@@ -7849,11 +7849,11 @@ button.marketing-cta {
 }
 
 .marketing-section h2 {
-  font-size: clamp(1.85rem, 3.8vw, 2.9rem);
-  font-weight: 300;
-  letter-spacing: -0.045em;
-  line-height: 1.05;
-  max-width: 18ch;
+  font-size: clamp(1.6rem, 2.6vw, 2.25rem);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+  max-width: 22ch;
 }
 
 .marketing-section__lede {
@@ -7868,11 +7868,11 @@ button.marketing-cta {
 }
 
 .marketing-hero h1 {
-  font-size: clamp(2.6rem, 7.2vw, 5.6rem);
-  font-weight: 300;
-  letter-spacing: -0.055em;
-  line-height: 0.98;
-  max-width: 15ch;
+  font-size: clamp(2.3rem, 5.2vw, 4.25rem);
+  font-weight: 500;
+  letter-spacing: -0.042em;
+  line-height: 1.02;
+  max-width: 16ch;
 }
 
 .marketing-word {
@@ -8093,8 +8093,8 @@ button.marketing-cta {
 
 .marketing-path__step h3 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 400;
+  font-size: 19px;
+  font-weight: 500;
   letter-spacing: -0.03em;
   color: var(--m-ink);
 }
@@ -8112,7 +8112,7 @@ button.marketing-cta {
 }
 
 .marketing-spec__item h3 {
-  font-weight: 400;
+  font-weight: 500;
   font-size: 17px;
 }
 
@@ -8168,7 +8168,7 @@ button.marketing-cta {
 }
 
 .marketing-trust h2 {
-  font-weight: 300;
+  font-weight: 500;
 }
 
 /* Doors */
@@ -8246,10 +8246,11 @@ button.marketing-cta {
 }
 
 .marketing-cta-panel h2 {
-  font-size: clamp(2rem, 5vw, 3.6rem);
-  font-weight: 300;
-  letter-spacing: -0.05em;
-  max-width: 16ch;
+  font-size: clamp(1.9rem, 3.6vw, 2.9rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.08;
+  max-width: 18ch;
 }
 
 .marketing-cta-panel .marketing-hero__actions {
