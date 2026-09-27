@@ -88,3 +88,38 @@ export const DEMO_WRITEBACK = {
   title: "Handoff saved.",
   body: "Decision changed, one test unverified, next action set. The next agent already knows.",
 } as const;
+
+// The four things the orb carries between agents in the hero illustration.
+export const DEMO_CARRIED = [
+  { kind: "Decision", text: "Hash tokens at rest" },
+  { kind: "Constraint", text: "Don't widen OAuth" },
+  { kind: "Unverified", text: "Stale-revision test" },
+  { kind: "Next", text: "Run it, then open the PR" },
+] as const;
+
+export type HandoffPhase = "working" | "saving" | "holding" | "resuming" | "done";
+
+export const HANDOFF_PHASES: HandoffPhase[] = ["working", "saving", "holding", "resuming", "done"];
+
+export const HANDOFF_PHASE_MS: Record<HandoffPhase, number> = {
+  working: 2400,
+  saving: 1500,
+  holding: 2200,
+  resuming: 1500,
+  done: 2800,
+};
+
+export function handoffCaption(phase: HandoffPhase, from: string, to: string, save: string, resume: string): string {
+  switch (phase) {
+    case "working":
+      return `${from} is working on the token gate.`;
+    case "saving":
+      return `It stops. ${save} seals the handoff.`;
+    case "holding":
+      return "Hypher holds the decision, the open test, and the next step.";
+    case "resuming":
+      return `${to} opens the same tree. ${resume}.`;
+    case "done":
+      return `${to} continues. No recap typed.`;
+  }
+}

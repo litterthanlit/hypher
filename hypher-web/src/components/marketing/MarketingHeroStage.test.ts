@@ -17,7 +17,10 @@ import {
   compileDemoBrief,
   compileDemoNote,
   DEMO_BEATS,
+  DEMO_CARRIED,
   DEMO_CHIPS,
+  HANDOFF_PHASES,
+  handoffCaption,
   DEMO_DIRECTIONS,
   DEMO_SOURCE_LOG,
   DEMO_WRITEBACK,
@@ -73,6 +76,25 @@ describe("compileDemoNote", () => {
     ]);
     expect(AGENTS["claude-code"].save).toBe("/hypher-save");
     expect(AGENTS.codex.resume).toBe("$hypher-resume");
+  });
+});
+
+describe("hero handoff illustration", () => {
+  it("carries a decision, a constraint, unverified work, and the next action", () => {
+    expect(DEMO_CARRIED.map((item) => item.kind)).toEqual(["Decision", "Constraint", "Unverified", "Next"]);
+  });
+
+  it("captions every phase in both directions without claiming code moved", () => {
+    for (const { from, to } of DEMO_DIRECTIONS) {
+      for (const phase of HANDOFF_PHASES) {
+        const text = handoffCaption(phase, AGENTS[from].name, AGENTS[to].name, AGENTS[from].save, AGENTS[to].resume);
+        expect(text.length).toBeGreaterThan(0);
+        expect(text).not.toMatch(/sync|upload|copies/i);
+      }
+    }
+    expect(handoffCaption("done", "Codex CLI", "Claude Code", "$hypher-save", "/hypher-resume")).toBe(
+      "Claude Code continues. No recap typed.",
+    );
   });
 });
 
