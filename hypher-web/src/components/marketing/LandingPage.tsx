@@ -1,5 +1,7 @@
+import { Fragment, type CSSProperties } from "react";
 import { MarketingCta, MarketingFooter, MarketingHeader } from "./MarketingChrome";
 import { MarketingHeroStage } from "./MarketingHeroStage";
+import { MarketingMotion } from "./MarketingMotion";
 import {
   LANDING_CTA,
   LANDING_DOORS,
@@ -11,6 +13,10 @@ import {
   LANDING_TRUST,
   type SupportCell,
 } from "./landingCopy";
+
+type Delay = CSSProperties & { "--d"?: number; "--w"?: number };
+
+const delay = (d: number): Delay => ({ "--d": d });
 
 const MODE_LABEL: Record<SupportCell["mode"], string> = {
   auto: "Automatic",
@@ -44,7 +50,10 @@ function SectionIntro({
   centered?: boolean;
 }) {
   return (
-    <div className={`marketing-section__intro${centered ? " marketing-section__intro--center" : ""}`}>
+    <div
+      className={`marketing-section__intro${centered ? " marketing-section__intro--center" : ""}`}
+      data-reveal
+    >
       <p className="marketing-eyebrow">{eyebrow}</p>
       <h2 id={id} className="tw-text-balance">
         {heading}
@@ -62,25 +71,41 @@ export function LandingPage() {
 
       <main>
         <section className="marketing-hero" aria-labelledby="hero-heading">
+          <div className="turrell" aria-hidden>
+            <div className="turrell__field" />
+            <div className="turrell__aperture" />
+          </div>
           <div className="marketing-wrap marketing-hero__copy">
-            <p className="marketing-pill">
+            <p className="marketing-pill marketing-intro" style={delay(0)}>
               <span className="marketing-pill__dot" aria-hidden />
               {LANDING_HERO.eyebrow}
             </p>
-            <h1 id="hero-heading" className="tw-text-balance">
-              {LANDING_HERO.headline}
+            <h1 id="hero-heading" className="tw-text-balance" aria-label={LANDING_HERO.headline}>
+              {LANDING_HERO.headline.split(" ").map((word, index) => (
+                <Fragment key={`${word}-${index}`}>
+                  <span className="marketing-word" style={{ "--w": index } as Delay} aria-hidden>
+                    {word}
+                  </span>{" "}
+                </Fragment>
+              ))}
             </h1>
-            <p className="marketing-hero__lede tw-text-pretty">{LANDING_HERO.lede}</p>
-            <div className="marketing-hero__actions">
+            <p className="marketing-hero__lede tw-text-pretty marketing-intro" style={delay(6)}>
+              {LANDING_HERO.lede}
+            </p>
+            <div className="marketing-hero__actions marketing-intro" style={delay(7)}>
               <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
               <MarketingCta href="/app" variant="ghost">
                 {LANDING_HERO.secondaryCta}
               </MarketingCta>
             </div>
-            <p className="marketing-hero__hint tw-text-pretty">{LANDING_HERO.hint}</p>
+            <p className="marketing-hero__hint tw-text-pretty marketing-intro" style={delay(8)}>
+              {LANDING_HERO.hint}
+            </p>
           </div>
-          <div className="marketing-wrap">
-            <MarketingHeroStage />
+          <div className="marketing-wrap marketing-intro" style={delay(9)}>
+            <div className="marketing-aperture">
+              <MarketingHeroStage />
+            </div>
             <p className="marketing-hero__caption">{LANDING_HERO.demoCaption}</p>
           </div>
         </section>
@@ -93,7 +118,7 @@ export function LandingPage() {
               heading={LANDING_SUPPORT.heading}
               lede={LANDING_SUPPORT.lede}
             />
-            <div className="marketing-support" role="region" aria-label="Support table" tabIndex={0}>
+            <div className="marketing-support" role="region" aria-label="Support table" tabIndex={0} data-reveal>
               <table>
                 <caption className="sr-only">
                   Which handoff steps are automatic, manual, or human-only in each agent
@@ -122,7 +147,9 @@ export function LandingPage() {
                 </tbody>
               </table>
             </div>
-            <p className="marketing-footnote">{LANDING_SUPPORT.footnote}</p>
+            <p className="marketing-footnote" data-reveal>
+              {LANDING_SUPPORT.footnote}
+            </p>
           </div>
         </section>
 
@@ -134,14 +161,18 @@ export function LandingPage() {
               heading={LANDING_LOOP.heading}
               lede={LANDING_LOOP.lede}
             />
-            <div className="marketing-loop">
-              {LANDING_LOOP.beats.map((beat) => (
-                <article key={beat.step} className="marketing-loop-card">
-                  <p className="marketing-loop-card__step">{beat.step}</p>
+            <div className="marketing-path-wrap">
+            <div className="marketing-path__rail" aria-hidden />
+            <ol className="marketing-path">
+              {LANDING_LOOP.beats.map((beat, index) => (
+                <li key={beat.step} className="marketing-path__step" data-reveal data-spot style={delay(index)}>
+                  <span className="marketing-path__node" aria-hidden />
+                  <p className="marketing-path__index">{beat.step}</p>
                   <h3>{beat.title}</h3>
                   <p>{beat.body}</p>
-                </article>
+                </li>
               ))}
+            </ol>
             </div>
           </div>
         </section>
@@ -156,7 +187,7 @@ export function LandingPage() {
             />
             <ol className="marketing-spec">
               {LANDING_HANDOFF.items.map((item, index) => (
-                <li key={item.title} className="marketing-spec__item">
+                <li key={item.title} className="marketing-spec__item" data-reveal style={delay(index % 2)}>
                   <span className="marketing-spec__index" aria-hidden>
                     {String(index + 1).padStart(2, "0")}
                   </span>
@@ -172,7 +203,10 @@ export function LandingPage() {
 
         <section id="trust" className="marketing-section" aria-labelledby="trust-heading">
           <div className="marketing-wrap">
-            <div className="marketing-trust">
+            <div className="marketing-trust" data-reveal>
+              <div className="marketing-trust__light" aria-hidden>
+                <div className="marketing-trust__aperture" />
+              </div>
               <SectionIntro
                 id="trust-heading"
                 eyebrow={LANDING_TRUST.eyebrow}
@@ -184,6 +218,8 @@ export function LandingPage() {
                   <div
                     key={column.title}
                     className={`marketing-trust__col${index === 1 ? " marketing-trust__col--stays" : ""}`}
+                    data-reveal
+                    style={delay(index + 1)}
                   >
                     <h3>{column.title}</h3>
                     <ul>
@@ -207,8 +243,8 @@ export function LandingPage() {
               lede={LANDING_DOORS.lede}
             />
             <div className="marketing-doors">
-              {LANDING_DOORS.items.map((door) => (
-                <article key={door.name} className="marketing-door">
+              {LANDING_DOORS.items.map((door, index) => (
+                <article key={door.name} className="marketing-door" data-reveal data-spot style={delay(index)}>
                   <div className="marketing-door__head">
                     <h3>{door.name}</h3>
                     <span className={`marketing-status marketing-status--${door.tone}`}>{door.status}</span>
@@ -223,7 +259,7 @@ export function LandingPage() {
         <section id="faq" className="marketing-section" aria-labelledby="faq-heading">
           <div className="marketing-wrap marketing-faq-layout">
             <SectionIntro id="faq-heading" eyebrow={LANDING_FAQ.eyebrow} heading={LANDING_FAQ.heading} />
-            <div className="marketing-faq">
+            <div className="marketing-faq" data-reveal>
               {LANDING_FAQ.items.map((item) => (
                 <details key={item.q} className="marketing-faq__item">
                   <summary>{item.q}</summary>
@@ -235,8 +271,9 @@ export function LandingPage() {
         </section>
 
         <section id="pilot" className="marketing-section marketing-section--cta" aria-labelledby="final-cta-heading">
+          <div className="marketing-horizon" aria-hidden />
           <div className="marketing-wrap">
-            <div className="marketing-cta-panel">
+            <div className="marketing-cta-panel" data-reveal>
               <p className="marketing-eyebrow">{LANDING_CTA.eyebrow}</p>
               <h2 id="final-cta-heading" className="tw-text-balance">
                 {LANDING_CTA.heading}
@@ -254,6 +291,7 @@ export function LandingPage() {
       </main>
 
       <MarketingFooter />
+      <MarketingMotion />
     </div>
   );
 }
