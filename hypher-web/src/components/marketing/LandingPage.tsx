@@ -1,4 +1,4 @@
-import { Fragment, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import { MarketingCta, MarketingFooter, MarketingHeader } from "./MarketingChrome";
 import { MarketingHeroStage } from "./MarketingHeroStage";
 import { MarketingMotion } from "./MarketingMotion";
@@ -14,7 +14,7 @@ import {
   type SupportCell,
 } from "./landingCopy";
 
-type Delay = CSSProperties & { "--d"?: number; "--w"?: number };
+type Delay = CSSProperties & { "--d"?: number };
 
 const delay = (d: number): Delay => ({ "--d": d });
 
@@ -80,29 +80,23 @@ export function LandingPage() {
               <span className="marketing-pill__dot" aria-hidden />
               {LANDING_HERO.eyebrow}
             </p>
-            <h1 id="hero-heading" className="tw-text-balance" aria-label={LANDING_HERO.headline}>
-              {LANDING_HERO.headline.split(" ").map((word, index) => (
-                <Fragment key={`${word}-${index}`}>
-                  <span className="marketing-word" style={{ "--w": index } as Delay} aria-hidden>
-                    {word}
-                  </span>{" "}
-                </Fragment>
-              ))}
+            <h1 id="hero-heading" className="tw-text-balance marketing-intro" style={delay(1)}>
+              {LANDING_HERO.headline}
             </h1>
-            <p className="marketing-hero__lede tw-text-pretty marketing-intro" style={delay(6)}>
+            <p className="marketing-hero__lede tw-text-pretty marketing-intro" style={delay(2)}>
               {LANDING_HERO.lede}
             </p>
-            <div className="marketing-hero__actions marketing-intro" style={delay(7)}>
+            <div className="marketing-hero__actions marketing-intro" style={delay(3)}>
               <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
               <MarketingCta href="/app" variant="ghost">
                 {LANDING_HERO.secondaryCta}
               </MarketingCta>
             </div>
-            <p className="marketing-hero__hint tw-text-pretty marketing-intro" style={delay(8)}>
+            <p className="marketing-hero__hint tw-text-pretty marketing-intro" style={delay(4)}>
               {LANDING_HERO.hint}
             </p>
           </div>
-          <div className="marketing-wrap marketing-intro" style={delay(9)}>
+          <div className="marketing-wrap marketing-intro" style={delay(5)}>
             <div className="marketing-aperture">
               <MarketingHeroStage />
             </div>
