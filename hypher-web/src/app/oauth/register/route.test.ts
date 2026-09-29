@@ -55,7 +55,29 @@ describe("RFC 7591 dynamic client registration", () => {
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toEqual({
       error: "invalid_redirect_uri",
-      error_description: "redirect_uris must intersect the registered Cursor MCP callbacks.",
+      error_description:
+        "redirect_uris must intersect the registered Cursor MCP callbacks or be http loopback callbacks on this computer.",
+    });
+  });
+
+  it("registers Codex's loopback callback as the built-in Codex client", async () => {
+    const response = await POST(
+      registerRequest({
+        client_name: "Codex",
+        redirect_uris: ["http://127.0.0.1:38683/callback/eG4orMmvS3RZ"],
+        grant_types: ["authorization_code", "refresh_token"],
+        token_endpoint_auth_method: "none",
+        response_types: ["code"],
+        scope: "hypher.projects.read",
+        application_type: "native",
+      })
+    );
+
+    expect(response.status).toBe(201);
+    await expect(response.json()).resolves.toMatchObject({
+      client_id: "hypher-codex",
+      client_name: "Codex",
+      redirect_uris: ["http://127.0.0.1:38683/callback/eG4orMmvS3RZ"],
     });
   });
 });

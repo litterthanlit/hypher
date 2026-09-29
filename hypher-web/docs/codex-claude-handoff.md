@@ -10,8 +10,8 @@ Memory stores the note. It does not checkout, copy, or sync files. Branch, commi
 
 | File | Who reads it |
 |---|---|
-| [`.mcp.json`](../../.mcp.json) | Claude Code project MCP. Header is `Bearer ${HYPHER_API_KEY}`. |
-| [`.codex/config.toml`](../../.codex/config.toml) | Codex, after the repo is trusted. Bearer token comes from `HYPHER_API_KEY`. |
+| [`.mcp.json`](../../.mcp.json) | Claude Code project MCP. Same endpoint as the user-level install, so it uses the same sign-in. No key header. |
+| [`.codex/config.toml`](../../.codex/config.toml) | Codex, after the repo is trusted. Uses the same sign-in. No `bearer_token_env_var`: inside this repo it would replace the sign-in. |
 | [`.claude/commands/hypher-resume.md`](../../.claude/commands/hypher-resume.md) | Claude `/hypher-resume` |
 | [`.claude/commands/hypher-save.md`](../../.claude/commands/hypher-save.md) | Claude `/hypher-save` |
 | [`.agents/skills/hypher-resume/SKILL.md`](../../.agents/skills/hypher-resume/SKILL.md) | Codex `$hypher-resume` |
@@ -47,30 +47,38 @@ Notes-only `prepare_handoff` (project id alone) still returns handoff text and d
 
 The same save and resume bodies are accepted on `POST /api/agent/events` (a `resume` object instead of `prepare_handoff`); acknowledgment uses an `acknowledge` object with receipt ID, revision, and destination. Prefer MCP when the agent already has Hypher tools.
 
+## Connect once (any repository)
+
+Hypher → Settings → Integrations shows the same commands with a Copy button.
+
+- **Claude Code** (terminal; the desktop app reads the same user settings, not yet verified):
+  `claude mcp add --transport http --scope user hypher https://www.hypher.app/api/mcp && claude mcp login hypher`
+- **Codex** (CLI and app): `codex mcp add hypher --url https://www.hypher.app/api/mcp`. Codex detects sign-in and opens the browser. If it does not, run `codex mcp login hypher`.
+
+Click **Allow** in the browser. There is no API key. Claude Code signs in with its client ID metadata document (`https://claude.ai/oauth/claude-code-client-metadata`) and Codex with a per-server one under `https://chatgpt.com/oauth/codex/`; both call back to a loopback port on your machine, and Hypher requires PKCE. Older versions register through `/oauth/register` and get `hypher-claude-code` or `hypher-codex`.
+
+The Hypher MCP server sends the save and resume steps with every connection (initialize `instructions` and the `prepare_handoff` / `post_agent_event` descriptions), including how to collect the repository snapshot with plain `git`. So in any repository, "resume from Hypher" and "save to Hypher" should be enough. That is not yet recorded. The helper script and the repo commands below still work in this repository.
+
+Headless or cloud sessions cannot open a browser. There, use a key: `claude mcp add --transport http hypher https://www.hypher.app/api/mcp --header "Authorization: Bearer $HYPHER_API_KEY"` or `codex mcp add hypher --url https://www.hypher.app/api/mcp --bearer-token-env-var HYPHER_API_KEY`. The committed cloud kit is Baton M3.
+
 ## Live run on a Mac
 
 Do not treat a green unit test as the switch.
 
-1. Install Codex CLI and Claude Code. Record `codex --version` and `claude --version`.
-2. Export `HYPHER_API_KEY` (`hyp_…` from Settings → API keys). Do not commit it.
-3. Trust the repo in both tools. Codex ignores `.codex/config.toml` until the project is trusted. Claude asks before it uses `.mcp.json`.
-4. Confirm the tools are the structured ones: `post_agent_event` accepts `proposal`, `expectedBaseRevision`, and `idempotencyKey`; `prepare_handoff` accepts `destination` and `currentRepo`. If `tools/list` lacks those fields, this branch is not what `https://www.hypher.app/api/mcp` is serving. Deploy is a separate step. This change does not deploy.
-5. From `hypher-web`:
+Setup:
 
-```bash
-node tools/codex-claude-handoff.mjs status
-node tools/codex-claude-handoff.mjs round-trip
-```
+1. Install Claude Code and Codex (terminal, or the desktop apps if you are checking those too). Record their versions.
+2. Connect both once, as above. Bind this repository to its project in Settings → Integrations; both cards should read **Connected**.
+3. Open the repository in both apps, on the same folder. In the Codex app use **Local**, not a worktree; in Claude Code, do not start the session in a separate worktree. A different folder or branch is reported as a difference, which is correct but not the run you want to record.
 
-`status` reports whether the binaries are on `PATH`, plus branch, commit, and dirty. It still sets `ranAgents` to false.
+The run, on this working tree with a real decision and some unfinished work:
 
-Then, on this working tree, with a real decision and some unfinished work:
+1. **Codex save.** Say "save to Hypher" (or `$hypher-save`). Approve the `post_agent_event` write. Note the revision it returns.
+2. **Claude Code resume.** New session, same folder. Say "resume from Hypher" (or `/hypher-resume`). The handoff text appears in the transcript; the agent acknowledges the receipt and continues without a recap.
+3. **Claude Code save.** Change one decision, then "save to Hypher". The save names the decision it replaces and labels the change agent-reported.
+4. **Codex resume.** New Codex session, "resume from Hypher". The changed decision carries with its status label.
+5. **Claude Code → Claude Code.** Save, start a fresh session, resume. It continues without a recap.
 
-1. **Codex save.** `$hypher-save`. The script prints `post_agent_event` for `source: "codex"`. Use `expectedBaseRevision: 0` only for the first structured save; otherwise use the current revision. Replace every `FILL:` value. Put unfinished work in `unverified`. Keep the freshly printed repository snapshot. Send that one MCP call.
-2. **Claude resume.** New session, same directory. `/hypher-resume`. Run the helper again to capture current metadata. Call `prepare_handoff` with `destination: "claude-code"`. Stop on a named difference; inspect dirty files when contents are unverified. Read the proposal and acknowledge its prepared receipt, then continue.
-3. **Claude save.** Change one decision. Use `/hypher-save` with `--supersedes "<exact prior decision>"`, the revision step 2 returned, and a new idempotency key. The payload explicitly retires the prior reported decision and labels the change as agent-reported. To mark it approved, pin a project decision capture in Hypher and add `--decision-capture-id "<capture id>"`. Keep unfinished work in `unverified`.
-4. **Codex resume.** New Codex session. `$hypher-resume` with `destination: "codex"` and a newly captured repository snapshot. Stop on a named difference; inspect unverified dirty contents and acknowledge the prepared receipt after reading it. The changed decision should carry with its status label, without a manual recap.
-
-Record the CLI versions, the stored handoff JSON, and a short recording of each direction. Until that exists, do not claim the proof ran.
+Record the app versions, the stored handoff JSON, and a short recording of each direction. Until that exists, do not claim the proof ran.
 
 The optional hook stub only prints the prompt text. Copy its `hooks` object into `.claude/settings.local.json` if you want that reminder. It is not an automatic save.

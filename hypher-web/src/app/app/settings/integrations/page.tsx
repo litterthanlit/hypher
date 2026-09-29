@@ -120,7 +120,7 @@ export default function IntegrationsPage() {
               </div>
             </section>
 
-            <AgentCliSetupSection />
+            <AgentCliSetupSection connections={oauthConnections} />
 
             <section className="integrations-section">
               <h4 className="integrations-section-title">Bind repositories</h4>

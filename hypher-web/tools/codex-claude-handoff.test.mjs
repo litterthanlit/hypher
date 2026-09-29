@@ -220,10 +220,11 @@ describe("project-local adapter samples", () => {
   it("points both CLIs at Hypher MCP without embedding a key", () => {
     const claude = JSON.parse(readFileSync(path.join(repoRoot, ".mcp.json"), "utf8"));
     expect(claude.mcpServers.hypher.url).toBe("https://www.hypher.app/api/mcp");
-    expect(claude.mcpServers.hypher.headers.Authorization).toBe("Bearer ${HYPHER_API_KEY}");
+    // Sign-in (OAuth) only. A key header here would replace the user's sign-in inside this repo.
+    expect(claude.mcpServers.hypher.headers).toBeUndefined();
     const codex = readFileSync(path.join(repoRoot, ".codex/config.toml"), "utf8");
     expect(codex).toMatch(/url = "https:\/\/www\.hypher\.app\/api\/mcp"/);
-    expect(codex).toMatch(/bearer_token_env_var = "HYPHER_API_KEY"/);
+    expect(codex).not.toMatch(/^bearer_token_env_var/m);
     expect(codex).not.toMatch(/features\.hooks\s*=\s*true/);
     expect(`${JSON.stringify(claude)}\n${codex}`).not.toMatch(/hyp_[A-Za-z0-9]/);
   });

@@ -31,16 +31,20 @@ vi.mock("@upstash/redis", () => {
   return { Redis: MockRedis };
 });
 
-function tokenRequest(): NextRequest {
+function tokenRequest(
+  overrides: Record<string, string> = {},
+  headers: Record<string, string> = {}
+): NextRequest {
   return new NextRequest("https://hypher.app/oauth/token", {
     method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
+    headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
     body: new URLSearchParams({
       grant_type: "authorization_code",
       code: "fake-authorization-code",
       redirect_uri: "https://www.cursor.com/agents/mcp/oauth/callback",
       client_id: "hypher-grok",
       code_verifier: "verifier-1",
+      ...overrides,
     }).toString(),
   });
 }
@@ -86,6 +90,45 @@ describe("OAuth token route rate limit", () => {
       error: "slow_down",
       error_description: "Too many token exchange attempts.",
     });
+    expect(fetchMutation).not.toHaveBeenCalled();
+  });
+
+  it("limits per client and caller address, since public client IDs are shared", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    process.env.UPSTASH_REDIS_REST_URL = "https://fake.upstash.io";
+    process.env.UPSTASH_REDIS_REST_TOKEN = "fake-token";
+
+    const { POST } = await import("./route");
+    await POST(
+      tokenRequest(
+        {
+          client_id: "https://claude.ai/oauth/claude-code-client-metadata",
+          redirect_uri: "http://localhost:59720/callback",
+        },
+        { "x-forwarded-for": "203.0.113.7, 10.0.0.1" }
+      )
+    );
+
+    expect(mockLimit).toHaveBeenCalledWith("https://claude.ai/oauth/claude-code-client-metadata:203.0.113.7");
+    expect(fetchMutation).toHaveBeenCalledWith(
+      "exchangeAuthorizationCode",
+      expect.objectContaining({
+        clientId: "https://claude.ai/oauth/claude-code-client-metadata",
+        redirectUri: "http://localhost:59720/callback",
+      })
+    );
+  });
+
+  it("rejects a Claude Code token exchange that redirects off the machine", async () => {
+    const { POST } = await import("./route");
+    const response = await POST(
+      tokenRequest({
+        client_id: "https://claude.ai/oauth/claude-code-client-metadata",
+        redirect_uri: "https://attacker.example/callback",
+      })
+    );
+
+    expect(response.status).toBe(400);
     expect(fetchMutation).not.toHaveBeenCalled();
   });
 });

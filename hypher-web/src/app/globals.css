@@ -1397,6 +1397,7 @@ body:has(.capture-root) {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -1414,6 +1415,12 @@ body:has(.capture-root) {
   background: var(--accent-subtle);
   color: var(--text-secondary);
   font-size: 11px;
+}
+
+.integrations-cli-status[data-connected="false"] {
+  background: none;
+  border: 1px solid var(--border-default);
+  color: var(--text-tertiary);
 }
 
 .integrations-cli-steps {
@@ -1467,6 +1474,9 @@ body:has(.capture-root) {
   font-size: 11px;
   line-height: 1.55;
   color: var(--text-primary);
+  /* One-line setup commands: show the whole command rather than a scroll. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .integrations-cli-commands {

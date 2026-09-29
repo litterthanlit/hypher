@@ -1,76 +1,79 @@
-// Setup for the explicit Codex CLI ↔ Claude Code handoff, shown in
-// Settings → Integrations. Mirrors the repo kit described in
-// docs/codex-claude-handoff.md. The snippets must match the checked-in
-// .mcp.json and .codex/config.toml (agentCliSetup.test.ts checks this).
+// Setup for Claude Code and Codex, shown in Settings → Integrations.
+// One command per tool installs Hypher for the user (every repository) and
+// signs in through the browser; there is no API key. The save and resume steps
+// ride on the MCP server itself (initialize instructions and tool descriptions).
 // This is a pilot path: the live switch is not recorded, so never label
 // either door as supported here.
+
+import { localAgentKindForClientId } from "../../shared/oauthClients";
+
+export const HYPHER_MCP_URL = "https://www.hypher.app/api/mcp";
+
+export const AGENT_CLI_PILOT_NOTE =
+  "Pilot: the switch between Claude Code and Codex is not yet recorded. Automatic checkpoints stay off until it is.";
 
 export type AgentCliDoor = {
   id: "claude-code" | "codex";
   name: string;
-  status: string;
-  configPath: string;
-  configLanguage: "json" | "toml";
-  config: string;
+  /** One line to paste into a terminal. Installs for the user, in every repository. */
+  connect: string;
+  signIn: string;
   save: string;
   resume: string;
-  steps: string[];
 };
-
-export const HYPHER_MCP_URL = "https://www.hypher.app/api/mcp";
-
-export const CLAUDE_CODE_MCP_JSON = `{
-  "mcpServers": {
-    "hypher": {
-      "type": "http",
-      "url": "${HYPHER_MCP_URL}",
-      "headers": {
-        "Authorization": "Bearer \${HYPHER_API_KEY}"
-      }
-    }
-  }
-}`;
-
-export const CODEX_CONFIG_TOML = `[mcp_servers.hypher]
-url = "${HYPHER_MCP_URL}"
-bearer_token_env_var = "HYPHER_API_KEY"
-startup_timeout_sec = 20
-
-[mcp_servers.hypher.tools.post_agent_event]
-approval_mode = "prompt"
-
-[mcp_servers.hypher.tools.prepare_handoff]
-approval_mode = "prompt"`;
 
 export const AGENT_CLI_DOORS: AgentCliDoor[] = [
   {
     id: "claude-code",
     name: "Claude Code",
-    status: "Pilot · not yet recorded",
-    configPath: ".mcp.json",
-    configLanguage: "json",
-    config: CLAUDE_CODE_MCP_JSON,
-    save: "/hypher-save",
-    resume: "/hypher-resume",
-    steps: [
-      "Add .mcp.json at the repository root.",
-      "Export HYPHER_API_KEY in your shell. Never commit it.",
-      "Approve the hypher server when Claude Code asks.",
-    ],
+    connect: `claude mcp add --transport http --scope user hypher ${HYPHER_MCP_URL} && claude mcp login hypher`,
+    signIn: "Your browser opens. Click Allow. The desktop app reads the same user settings (not yet verified).",
+    save: "“save to Hypher”",
+    resume: "“resume from Hypher”",
   },
   {
     id: "codex",
-    name: "Codex CLI",
-    status: "Pilot · not yet recorded",
-    configPath: ".codex/config.toml",
-    configLanguage: "toml",
-    config: CODEX_CONFIG_TOML,
-    save: "$hypher-save",
-    resume: "$hypher-resume",
-    steps: [
-      "Add .codex/config.toml to the repository.",
-      "Export HYPHER_API_KEY in your shell. Never commit it.",
-      "Trust the project in Codex. It ignores project config until you do.",
-    ],
+    name: "Codex",
+    connect: `codex mcp add hypher --url ${HYPHER_MCP_URL}`,
+    signIn:
+      "Codex opens your browser. Click Allow. If it does not, run codex mcp login hypher. The Codex app reads the same user settings (not yet verified).",
+    save: "“save to Hypher”",
+    resume: "“resume from Hypher”",
   },
 ];
+
+export interface OAuthConnectionRow {
+  clientId: string;
+  revokedAt?: number;
+  expiresAt: number;
+  lastUsedAt?: number;
+}
+
+export function agentConnectionStatus(
+  id: AgentCliDoor["id"],
+  connections: OAuthConnectionRow[],
+  now: number
+): { connected: boolean; lastUsedAt?: number } {
+  const active = connections.filter(
+    (connection) =>
+      localAgentKindForClientId(connection.clientId) === id &&
+      connection.revokedAt === undefined &&
+      connection.expiresAt > now
+  );
+  if (active.length === 0) return { connected: false };
+  const lastUsedAt = active
+    .map((connection) => connection.lastUsedAt)
+    .filter((value): value is number => typeof value === "number")
+    .sort((a, b) => b - a)[0];
+  return { connected: true, lastUsedAt };
+}
+
+export function formatLastUsed(lastUsedAt: number | undefined, now: number): string {
+  if (lastUsedAt === undefined) return "not used yet";
+  const minutes = Math.max(0, Math.round((now - lastUsedAt) / 60_000));
+  if (minutes < 1) return "last used just now";
+  if (minutes < 60) return `last used ${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `last used ${hours} h ago`;
+  return `last used ${Math.round(hours / 24)} days ago`;
+}

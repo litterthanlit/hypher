@@ -111,6 +111,7 @@ export const HANDOFF_PROPOSAL_JSON_SCHEMA = {
     constraints: { type: "array", items: { type: "string" } },
     decisions: {
       type: "array",
+      minItems: 1,
       items: {
         type: "object",
         additionalProperties: false,
@@ -119,7 +120,7 @@ export const HANDOFF_PROPOSAL_JSON_SCHEMA = {
           decision: { type: "string" },
           reason: { type: "string" },
           status: { type: "string", enum: ["reported", "approved"] },
-          sourceRefs: { type: "array", items: { type: "string" } },
+          sourceRefs: { type: "array", minItems: 1, items: { type: "string" } },
           supersedes: { type: "string" },
         },
       },
@@ -130,6 +131,7 @@ export const HANDOFF_PROPOSAL_JSON_SCHEMA = {
     nextAction: { type: "string" },
     sources: {
       type: "array",
+      minItems: 1,
       items: {
         type: "object",
         additionalProperties: false,
