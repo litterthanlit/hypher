@@ -1,16 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
-  compileDemoBrief,
-  DEMO_BEATS,
-  DEMO_CHIPS,
-  DEMO_WRITEBACK,
-  PUBLIC_CAPTURE_LABEL,
-  PUBLIC_DROP_HINT,
+  AGENTS,
+  DEMO_CARRIED,
+  DEMO_DIRECTIONS,
+  DEMO_TREE,
+  HANDOFF_PHASE_MS,
+  HANDOFF_PHASES,
+  handoffCaption,
+  type HandoffPhase,
 } from "./marketingHeroDemo";
 
-export type DemoPhase = "capture" | "brief" | "writeback";
+export type DemoPhase = HandoffPhase;
 
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(false);
@@ -26,166 +28,131 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
+const AGENT_STATE: Record<HandoffPhase, { from: string; to: string }> = {
+  working: { from: "working", to: "idle" },
+  saving: { from: "saving", to: "idle" },
+  holding: { from: "stopped", to: "idle" },
+  resuming: { from: "stopped", to: "resuming" },
+  done: { from: "stopped", to: "continuing" },
+};
+
+// One light carries the handoff from one agent to the other. It loops,
+// alternating direction, and pauses when off screen or when asked to.
 export function MarketingHeroStage() {
   const reducedMotion = usePrefersReducedMotion();
-  const [phase, setPhase] = useState<DemoPhase>("capture");
-  const [draft, setDraft] = useState("");
-  const [saved, setSaved] = useState("");
-  const [compiling, setCompiling] = useState(false);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const compileTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [directionIndex, setDirectionIndex] = useState(0);
+  const [phase, setPhase] = useState<HandoffPhase>("working");
+  const [paused, setPaused] = useState(false);
+  const [visible, setVisible] = useState(false);
+  const stageRef = useRef<HTMLDivElement>(null);
 
-  const brief = compileDemoBrief(saved || draft);
+  const direction = DEMO_DIRECTIONS[directionIndex];
+  const source = AGENTS[direction.from];
+  const destination = AGENTS[direction.to];
+  const rtl = directionIndex === 1;
+  const running = visible && !paused && !reducedMotion;
+  const shownPhase: HandoffPhase = reducedMotion ? "done" : phase;
 
   useEffect(() => {
-    return () => {
-      if (compileTimer.current) clearTimeout(compileTimer.current);
-    };
+    const node = stageRef.current;
+    if (!node) return;
+    const observer = new IntersectionObserver(
+      (entries) => setVisible(entries.some((entry) => entry.isIntersecting)),
+      { threshold: 0.25 },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
   }, []);
 
-  const runLoop = useCallback(
-    (text: string) => {
-      const note = text.trim() || DEMO_CHIPS[0];
-      setDraft(note);
-      setSaved(note);
-      setPhase("capture");
-      if (compileTimer.current) clearTimeout(compileTimer.current);
-
-      if (reducedMotion) {
-        setCompiling(false);
-        setPhase("writeback");
-        return;
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setTimeout(() => {
+      const next = HANDOFF_PHASES.indexOf(phase) + 1;
+      if (next < HANDOFF_PHASES.length) {
+        setPhase(HANDOFF_PHASES[next]);
+      } else {
+        setDirectionIndex((index) => (index + 1) % DEMO_DIRECTIONS.length);
+        setPhase("working");
       }
+    }, HANDOFF_PHASE_MS[phase]);
+    return () => window.clearTimeout(timer);
+  }, [phase, running]);
 
-      setCompiling(true);
-      compileTimer.current = setTimeout(() => {
-        setCompiling(false);
-        setPhase("brief");
-        compileTimer.current = setTimeout(() => setPhase("writeback"), 720);
-      }, 520);
-    },
-    [reducedMotion],
-  );
+  const togglePause = useCallback(() => setPaused((value) => !value), []);
 
-  const capture = useCallback(() => {
-    runLoop(draft);
-  }, [draft, runLoop]);
+  const caption = handoffCaption(shownPhase, source.name, destination.name, source.save, destination.resume);
+  const step = HANDOFF_PHASES.indexOf(shownPhase);
 
-  const reset = useCallback(() => {
-    if (compileTimer.current) clearTimeout(compileTimer.current);
-    setPhase("capture");
-    setDraft("");
-    setSaved("");
-    setCompiling(false);
-    window.requestAnimationFrame(() => textareaRef.current?.focus());
-  }, []);
-
-  const showNote = Boolean(saved) && !compiling;
-  const showWriteback = phase === "writeback" && Boolean(saved) && !compiling;
+  const agentCard = (side: "from" | "to") => {
+    const agent = side === "from" ? source : destination;
+    const state = AGENT_STATE[shownPhase][side];
+    const lit = state !== "idle" && state !== "stopped";
+    return (
+      <div className={`handoff__agent${lit ? " is-lit" : ""}`} data-side={side}>
+        <span className="handoff__agent-dot" aria-hidden />
+        <span className="handoff__agent-name">{agent.name}</span>
+        <span className="handoff__agent-state">{state}</span>
+      </div>
+    );
+  };
 
   return (
-    <div className="marketing-proto">
-      <div className="marketing-proto__beats">
-        <article
-          className={`marketing-proto__beat${phase === "capture" ? " is-active" : ""}`}
-          aria-current={phase === "capture" ? "step" : undefined}
-        >
-          <h3 className="marketing-proto__beat-label">{DEMO_BEATS[0]}</h3>
-          <label className="marketing-proto__field">
-            <span className="sr-only">Capture context for the next session</span>
-            <textarea
-              ref={textareaRef}
-              className="marketing-proto__textarea"
-              rows={3}
-              value={draft}
-              placeholder="Don't widen OAuth. Pulse stays three panels…"
-              onChange={(event) => {
-                setDraft(event.target.value);
-                setPhase("capture");
-              }}
-              onKeyDown={(event) => {
-                if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-                  event.preventDefault();
-                  capture();
-                }
-              }}
-            />
-            <button
-              type="button"
-              className="marketing-proto__save"
-              onClick={capture}
-              disabled={compiling}
-            >
-              {compiling ? "Compiling" : PUBLIC_CAPTURE_LABEL}
-            </button>
-          </label>
-          <div className="marketing-proto__chips" aria-label={PUBLIC_DROP_HINT}>
-            <span className="marketing-proto__chip-hint">{PUBLIC_DROP_HINT}</span>
-            {DEMO_CHIPS.map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                className="marketing-proto__chip"
-                onClick={() => runLoop(chip)}
-              >
-                {chip}
-              </button>
-            ))}
-          </div>
-        </article>
+    <div
+      ref={stageRef}
+      className="handoff"
+      data-phase={shownPhase}
+      data-dir={rtl ? "rtl" : "ltr"}
+      data-running={running ? "true" : "false"}
+    >
+      <div className="handoff__field">
+        <div className="handoff__rail" aria-hidden />
+        <div className="handoff__agents">
+          {rtl ? agentCard("to") : agentCard("from")}
+          {rtl ? agentCard("from") : agentCard("to")}
+        </div>
 
-        <article
-          className={`marketing-proto__beat${compiling || phase === "brief" ? " is-active" : ""}${!showNote && !compiling ? " is-waiting" : ""}`}
-          aria-current={phase === "brief" || compiling ? "step" : undefined}
-        >
-          <h3 className="marketing-proto__beat-label">{DEMO_BEATS[1]}</h3>
-          {compiling ? (
-            <p className="marketing-proto__empty">Compiling the note they actually read…</p>
-          ) : showNote ? (
-            <dl className="marketing-proto__note">
-              <div>
-                <dt>Direction</dt>
-                <dd>{brief.direction}</dd>
-              </div>
-              <div>
-                <dt>Do not</dt>
-                <dd>{brief.doNot}</dd>
-              </div>
-              <div>
-                <dt>Next</dt>
-                <dd>{brief.next}</dd>
-              </div>
-            </dl>
-          ) : (
-            <p className="marketing-proto__empty">
-              Direction, decisions, do-not-do, next move — after you capture.
-            </p>
-          )}
-        </article>
+        <div className="handoff__orb" aria-hidden>
+          <span className="handoff__orb-glow" />
+          <span className="handoff__orb-core" />
+        </div>
 
-        <article
-          className={`marketing-proto__beat${showWriteback ? " is-active" : ""}${!showWriteback ? " is-waiting" : ""}`}
-          aria-current={phase === "writeback" ? "step" : undefined}
-        >
-          <h3 className="marketing-proto__beat-label">{DEMO_BEATS[2]}</h3>
-          {showWriteback ? (
-            <p className="marketing-proto__writeback">
-              <strong>{DEMO_WRITEBACK.title}</strong>
-              {DEMO_WRITEBACK.body}
-            </p>
-          ) : (
-            <p className="marketing-proto__empty">What they post when they stop.</p>
-          )}
-        </article>
+        <ul className="handoff__items" aria-label="What the handoff carries">
+          {DEMO_CARRIED.map((item, index) => (
+            <li key={item.kind} className="handoff__item" style={{ "--i": index } as CSSProperties}>
+              <span className="handoff__item-kind">{item.kind}</span>
+              {item.text}
+            </li>
+          ))}
+        </ul>
       </div>
 
-      {saved ? (
-        <div className="marketing-proto__footer">
-          <button type="button" className="marketing-proto__reset" onClick={reset}>
-            Reset
+      <div className="handoff__caption-row">
+        <p key={`${shownPhase}-${directionIndex}`} className="handoff__caption" aria-live="polite">
+          {caption}
+        </p>
+        <p className="handoff__tree" aria-hidden={step < 3}>
+          {DEMO_TREE.branch} @ {DEMO_TREE.commit} · dirty {DEMO_TREE.dirty} · matches
+        </p>
+      </div>
+
+      <div className="handoff__controls">
+        <ol className="handoff__steps" aria-label="Handoff progress">
+          {HANDOFF_PHASES.map((name, index) => (
+            <li
+              key={name}
+              className={index <= step ? "is-done" : undefined}
+              aria-current={index === step ? "step" : undefined}
+            >
+              <span className="sr-only">{name}</span>
+            </li>
+          ))}
+        </ol>
+        {reducedMotion ? null : (
+          <button type="button" className="handoff__pause" onClick={togglePause} aria-pressed={paused}>
+            {paused ? "Play" : "Pause"}
           </button>
-        </div>
-      ) : null}
+        )}
+      </div>
     </div>
   );
 }
