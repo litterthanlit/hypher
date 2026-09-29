@@ -20,5 +20,6 @@ Business and implementation proposals for reliable agent-to-agent handoffs:
 - [Handoff gap analysis](./planning/Handoff-Gap-Analysis.md) — gaps between these plans, the code, and a zero-recap switch
 - [Baton implementation plan](./planning/Baton-Implementation-Plan.md) — the zero-recap switch: flight recorder, decision ledger, auto-resume, git truth check
 - [Launch plan](./planning/Launch-Plan.md) — launch gates, messaging, pricing hypothesis, checklist, channels
+- [Baton, just works: goal brief](./planning/Baton-Just-Works-Goal.md) — a `/goal` prompt and brief for a one-command install and zero-command resume
 
 Direction is locked in [PRODUCT.md](./PRODUCT.md) and [PLAN.md](./PLAN.md). These files stay the detailed proposal. They are not shipped adapters and not a second product document.
