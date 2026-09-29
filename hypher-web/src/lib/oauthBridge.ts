@@ -5,7 +5,9 @@ import {
   HYPHER_MCP_SCOPE,
   getRegisteredOAuthClient as lookupRegisteredOAuthClient,
   intersectCursorMcpRedirectUris,
+  isLoopbackRedirectUri,
   isRedirectUriRegistered as clientHasRedirectUri,
+  localAgentClientForName,
   registeredOAuthClients as loadRegisteredOAuthClients,
   type RegisteredOAuthClient,
 } from "../../shared/oauthClients";
@@ -141,6 +143,7 @@ export function buildOAuthMetadata(baseUrl: string) {
 }
 
 export type DynamicClientRegistrationRequest = {
+  client_name?: unknown;
   redirect_uris?: unknown;
   token_endpoint_auth_method?: unknown;
   grant_types?: unknown;
@@ -148,7 +151,7 @@ export type DynamicClientRegistrationRequest = {
 };
 
 export type DynamicClientRegistrationSuccess = {
-  client_id: typeof HYPHER_GROK_OAUTH_CLIENT_ID;
+  client_id: string;
   client_name: string;
   client_id_issued_at: number;
   redirect_uris: string[];
@@ -172,9 +175,11 @@ function asStringArray(value: unknown): string[] | null {
 
 /**
  * RFC 7591 public-client DCR. Reuses hypher-grok when requested redirects
- * intersect the Cursor/Grok allowlist. Does not persist new clients.
+ * intersect the Cursor/Grok allowlist. Otherwise, loopback redirects from a
+ * coding agent on the user's machine (Claude Code, Codex) map to a built-in
+ * local-agent client (RFC 8252). Does not persist new clients.
  */
-export function registerPublicGrokOAuthClient(
+export function registerPublicOAuthClient(
   body: DynamicClientRegistrationRequest,
   issuedAtSeconds = Math.floor(Date.now() / 1000)
 ): DynamicClientRegistrationResult {
@@ -228,22 +233,30 @@ export function registerPublicGrokOAuthClient(
     };
   }
 
-  const redirectUris = intersectCursorMcpRedirectUris(requested);
-  if (redirectUris.length === 0) {
+  const cursorRedirectUris = intersectCursorMcpRedirectUris(requested);
+  const loopbackRedirectUris = [...new Set(requested.filter(isLoopbackRedirectUri))];
+  let client: { clientId: string; name: string; redirectUris: string[] };
+  if (cursorRedirectUris.length > 0) {
+    client = { clientId: HYPHER_GROK_OAUTH_CLIENT_ID, name: GROK_OAUTH_CLIENT.name, redirectUris: cursorRedirectUris };
+  } else if (loopbackRedirectUris.length > 0) {
+    const local = localAgentClientForName(body.client_name);
+    client = { clientId: local.clientId, name: local.name, redirectUris: loopbackRedirectUris };
+  } else {
     return {
       ok: false,
       error: "invalid_redirect_uri",
-      error_description: "redirect_uris must intersect the registered Cursor MCP callbacks.",
+      error_description:
+        "redirect_uris must intersect the registered Cursor MCP callbacks or be http loopback callbacks on this computer.",
     };
   }
 
   return {
     ok: true,
     client: {
-      client_id: HYPHER_GROK_OAUTH_CLIENT_ID,
-      client_name: GROK_OAUTH_CLIENT.name,
+      client_id: client.clientId,
+      client_name: client.name,
       client_id_issued_at: issuedAtSeconds,
-      redirect_uris: redirectUris,
+      redirect_uris: client.redirectUris,
       token_endpoint_auth_method: "none",
       grant_types: ["authorization_code"],
       response_types: ["code"],

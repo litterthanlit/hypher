@@ -21,6 +21,7 @@ import {
   formatHandoffResumeResult,
   formatWriteProjectMemoryResult,
   getHypherMcpToolDescriptors,
+  HYPHER_MCP_INSTRUCTIONS,
   isMcpWriteTool,
   isStructuredHandoffResume,
   mcpToolNeedsProjectContext,
@@ -446,6 +447,7 @@ export async function POST(req: NextRequest) {
         protocolVersion: "2024-11-05",
         serverInfo: { name: "hypher", version: "0.1.0" },
         capabilities: { tools: {} },
+        instructions: HYPHER_MCP_INSTRUCTIONS,
       });
     }
 

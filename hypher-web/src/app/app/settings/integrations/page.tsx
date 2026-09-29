@@ -10,7 +10,74 @@ import {
   buildCursorMcpInstallDeeplink,
   cursorConnectionStatus,
 } from "@/lib/cursorPlugin";
+import {
+  LOCAL_AGENT_SETUPS,
+  formatLastUsed,
+  localAgentConnectionStatus,
+  type LocalAgentSetup,
+} from "@/lib/localAgentSetup";
 import { getSettingsAccessState } from "@/lib/settingsAccess";
+
+function LocalAgentCard({
+  setup,
+  status,
+  now,
+}: {
+  setup: LocalAgentSetup;
+  status: { connected: boolean; lastUsedAt?: number } | undefined;
+  now: number;
+}) {
+  const [copied, setCopied] = useState(false);
+  const headingId = `integrations-agent-${setup.kind}`;
+
+  const copy = useCallback(async () => {
+    try {
+      await navigator.clipboard.writeText(setup.command);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error("Could not copy. Select the command and copy it.");
+    }
+  }, [setup.command]);
+
+  const statusText =
+    status === undefined
+      ? "Checking…"
+      : status.connected
+        ? `Connected · ${formatLastUsed(status.lastUsedAt, now)}`
+        : "Not connected";
+
+  return (
+    <article className="integrations-agent-card" aria-labelledby={headingId}>
+      <div className="integrations-agent-head">
+        <h5 id={headingId} className="integrations-agent-name">{setup.name}</h5>
+        <p className="integrations-agent-status" data-connected={status?.connected ? "true" : "false"}>
+          <span className="integrations-agent-dot" aria-hidden="true" />
+          {statusText}
+        </p>
+      </div>
+      <ol className="integrations-agent-steps">
+        <li>
+          Paste this in Terminal:
+          <div className="api-key-revealed-value integrations-agent-command">
+            <code>{setup.command}</code>
+            <button
+              type="button"
+              className="api-key-copy-btn"
+              onClick={() => void copy()}
+              aria-label={`Copy the ${setup.name} setup command`}
+            >
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </div>
+        </li>
+        <li>{setup.signIn}</li>
+        <li>{setup.use}</li>
+      </ol>
+      <span className="sr-only" aria-live="polite">{copied ? `${setup.name} command copied` : ""}</span>
+    </article>
+  );
+}
 
 export default function IntegrationsPage() {
   const { isLoading, isAuthenticated } = useConvexAuth();
@@ -34,6 +101,19 @@ export default function IntegrationsPage() {
     [oauthConnections]
   );
   const cursorDeeplink = buildCursorMcpInstallDeeplink();
+  const statusNow = useMemo(() => Date.now(), [oauthConnections]);
+  const agentStatuses = useMemo(
+    () =>
+      oauthConnections === undefined
+        ? undefined
+        : Object.fromEntries(
+            LOCAL_AGENT_SETUPS.map((setup) => [
+              setup.kind,
+              localAgentConnectionStatus(setup.kind, oauthConnections, statusNow),
+            ])
+          ),
+    [oauthConnections, statusNow]
+  );
 
   const projects = useQuery(api.objects.list, canQuery ? {} : "skip");
   const projectList =
@@ -91,6 +171,25 @@ export default function IntegrationsPage() {
           </div>
         ) : (
           <>
+            <section className="integrations-section" aria-labelledby="integrations-local-agents">
+              <h4 id="integrations-local-agents" className="integrations-section-title">Claude Code and Codex</h4>
+              <p className="api-keys-desc">
+                Connect once on this computer and it works in every repository, in the terminal and the desktop
+                apps. Sign in with your Hypher account; there is no API key to copy. Hypher stores the handoff note.
+                Your code stays on your machine. Bind each repository below so handoffs find their project.
+              </p>
+              <div className="integrations-agent-grid">
+                {LOCAL_AGENT_SETUPS.map((setup) => (
+                  <LocalAgentCard
+                    key={setup.kind}
+                    setup={setup}
+                    status={agentStatuses?.[setup.kind]}
+                    now={statusNow}
+                  />
+                ))}
+              </div>
+            </section>
+
             <section className="integrations-section">
               <h4 className="integrations-section-title">Cursor</h4>
               <p className="integrations-status">

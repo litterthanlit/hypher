@@ -11,7 +11,7 @@ import {
   mcpWwwAuthenticateChallenge,
   oauthProtectedResourceMetadataUrl,
   parseOAuthConsentRequestParams,
-  registerPublicGrokOAuthClient,
+  registerPublicOAuthClient,
   validateOAuthAuthorizeParams,
 } from "./oauthBridge";
 
@@ -80,7 +80,7 @@ describe("OAuth bridge metadata", () => {
 describe("RFC 7591 public-client DCR", () => {
   it("reuses hypher-grok when requested redirects intersect the Cursor allowlist", () => {
     expect(
-      registerPublicGrokOAuthClient(
+      registerPublicOAuthClient(
         {
           redirect_uris: [
             "https://www.cursor.com/agents/mcp/oauth/callback",
@@ -112,14 +112,73 @@ describe("RFC 7591 public-client DCR", () => {
 
   it("rejects unknown redirects and does not invent grokbot URIs", () => {
     expect(
-      registerPublicGrokOAuthClient({
+      registerPublicOAuthClient({
         redirect_uris: ["grokbot://oauth/callback"],
       })
     ).toEqual({
       ok: false,
       error: "invalid_redirect_uri",
-      error_description: "redirect_uris must intersect the registered Cursor MCP callbacks.",
+      error_description:
+        "redirect_uris must intersect the registered Cursor MCP callbacks or be http loopback callbacks on this computer.",
     });
+  });
+
+  // Request bodies below are what Claude Code 2.1.285 and Codex 0.159.1 sent to a
+  // local test server that did not advertise client ID metadata documents.
+  it("maps a Claude Code loopback registration to the built-in Claude Code client", () => {
+    expect(
+      registerPublicOAuthClient(
+        {
+          client_name: "Claude Code (hypher)",
+          redirect_uris: ["http://localhost:60062/callback"],
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "none",
+        },
+        1_700_000_000
+      )
+    ).toMatchObject({
+      ok: true,
+      client: {
+        client_id: "hypher-claude-code",
+        client_name: "Claude Code",
+        redirect_uris: ["http://localhost:60062/callback"],
+        grant_types: ["authorization_code"],
+      },
+    });
+  });
+
+  it("maps a Codex loopback registration to the built-in Codex client", () => {
+    expect(
+      registerPublicOAuthClient({
+        client_name: "Codex",
+        redirect_uris: ["http://127.0.0.1:38683/callback/eG4orMmvS3RZ"],
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none",
+      })
+    ).toMatchObject({
+      ok: true,
+      client: { client_id: "hypher-codex", client_name: "Codex", redirect_uris: ["http://127.0.0.1:38683/callback/eG4orMmvS3RZ"] },
+    });
+  });
+
+  it("keeps only loopback redirects and never registers a remote one for a local agent", () => {
+    expect(
+      registerPublicOAuthClient({
+        client_name: "Some agent",
+        redirect_uris: ["https://attacker.example/callback", "http://127.0.0.1:5000/cb", "http://127.0.0.1:5000/cb"],
+      })
+    ).toMatchObject({
+      ok: true,
+      client: { client_id: "hypher-local-agent", redirect_uris: ["http://127.0.0.1:5000/cb"] },
+    });
+    expect(
+      registerPublicOAuthClient({
+        client_name: "Claude Code",
+        redirect_uris: ["https://localhost.attacker.example/callback", "http://127.0.0.1@attacker.example/cb"],
+      })
+    ).toMatchObject({ ok: false, error: "invalid_redirect_uri" });
   });
 });
 
@@ -269,6 +328,83 @@ describe("OAuth authorize params", () => {
       ok: false,
       error: "invalid_request",
       errorDescription: "redirect_uri is not registered for this OAuth client.",
+    });
+  });
+
+  // Authorize URLs below are what Claude Code 2.1.285 and Codex 0.159.1 opened
+  // against a local test server that advertised client ID metadata documents.
+  it("accepts Claude Code's client ID metadata document with a loopback callback on any port", () => {
+    const params = new URLSearchParams({
+      response_type: "code",
+      client_id: "https://claude.ai/oauth/claude-code-client-metadata",
+      code_challenge: "abc",
+      code_challenge_method: "S256",
+      redirect_uri: "http://localhost:59720/callback",
+      state: "state-1",
+      scope: "hypher.projects.read",
+      resource: "https://www.hypher.app/api/mcp",
+    });
+
+    expect(validateOAuthAuthorizeParams(params, "https://www.hypher.app")).toMatchObject({
+      ok: true,
+      clientId: "https://claude.ai/oauth/claude-code-client-metadata",
+      clientName: "Claude Code",
+      redirectUri: "http://localhost:59720/callback",
+    });
+  });
+
+  it("accepts Codex's per-server client ID metadata document with a loopback callback", () => {
+    const params = new URLSearchParams({
+      response_type: "code",
+      client_id: "https://chatgpt.com/oauth/codex/BZdKlv6G6YbW/client.json",
+      code_challenge: "abc",
+      code_challenge_method: "S256",
+      redirect_uri: "http://127.0.0.1:46573/callback/BZdKlv6G6YbW",
+      state: "state-1",
+      scope: "hypher.projects.read",
+      resource: "https://www.hypher.app/api/mcp",
+    });
+
+    expect(validateOAuthAuthorizeParams(params, "https://www.hypher.app")).toMatchObject({
+      ok: true,
+      clientId: "https://chatgpt.com/oauth/codex/BZdKlv6G6YbW/client.json",
+      clientName: "Codex",
+    });
+  });
+
+  it("rejects a local agent client that asks to redirect off the user's machine", () => {
+    for (const [clientId, redirectUri] of [
+      ["https://claude.ai/oauth/claude-code-client-metadata", "https://attacker.example/callback"],
+      ["https://chatgpt.com/oauth/codex/BZdKlv6G6YbW/client.json", "http://attacker.example:46573/callback"],
+      ["hypher-codex", "https://127.0.0.1/callback"],
+      ["hypher-claude-code", "http://localhost.attacker.example/callback"],
+    ]) {
+      const params = new URLSearchParams({
+        response_type: "code",
+        client_id: clientId,
+        redirect_uri: redirectUri,
+        code_challenge: "abc",
+        code_challenge_method: "S256",
+        resource: "https://hypher.app",
+      });
+      expect(validateOAuthAuthorizeParams(params, "https://hypher.app")).toEqual({
+        ok: false,
+        error: "invalid_request",
+        errorDescription: "redirect_uri is not registered for this OAuth client.",
+      });
+    }
+  });
+
+  it("still requires PKCE S256 from local agent clients", () => {
+    const params = new URLSearchParams({
+      response_type: "code",
+      client_id: "https://claude.ai/oauth/claude-code-client-metadata",
+      redirect_uri: "http://localhost:59720/callback",
+      resource: "https://hypher.app",
+    });
+    expect(validateOAuthAuthorizeParams(params, "https://hypher.app")).toMatchObject({
+      ok: false,
+      errorDescription: "Hypher requires PKCE S256.",
     });
   });
 

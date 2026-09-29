@@ -1370,6 +1370,89 @@ body:has(.capture-root) {
   color: var(--accent);
 }
 
+.integrations-agent-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+@media (min-width: 720px) {
+  .integrations-agent-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.integrations-agent-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.integrations-agent-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.integrations-agent-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.integrations-agent-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.integrations-agent-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid var(--text-tertiary);
+}
+
+.integrations-agent-status[data-connected="true"] {
+  color: var(--text-secondary);
+}
+
+.integrations-agent-status[data-connected="true"] .integrations-agent-dot {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.integrations-agent-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.integrations-agent-command {
+  margin: 6px 0 0;
+}
+
+.api-key-revealed-value.integrations-agent-command code {
+  min-width: 0;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
 .project-settings-header {
   display: flex;
   align-items: center;
