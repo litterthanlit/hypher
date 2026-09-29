@@ -103,7 +103,7 @@ export const HYPHER_MCP_INSTRUCTIONS = [
   "",
   "Save (\"save to Hypher\", or when the session ends):",
   "post_agent_event with kind handoff, source (this agent), projectId, a short title and body, and proposal: schemaVersion 1, goal, constraints, decisions with reasons, completed, unverified, blockers, nextAction, sources, and repo (a fresh currentRepo).",
-  "Keep earlier decisions unless one is replaced, and name the replaced decision in supersedes. Put unfinished or unchecked work in unverified.",
+  "decisions and sources each need at least one entry. Carry forward the decisions from the handoff you resumed, even when this session made none; unless one is replaced, keep it, and name a replaced decision in supersedes. With no other source, cite the resumed handoff revision (for example \"Hypher handoff revision 3\") or a file path. Put unfinished or unchecked work in unverified.",
   "expectedBaseRevision is the revision you resumed from, or 0 when no handoff exists yet. idempotencyKey is a new UUID. If the save is rejected as stale, resume again, merge the newer note, and save on its revision.",
 ].join("\n");
 

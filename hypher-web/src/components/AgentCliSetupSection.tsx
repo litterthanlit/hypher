@@ -45,8 +45,8 @@ export function AgentCliSetupSection({ connections }: { connections: OAuthConnec
         Claude Code and Codex
       </h4>
       <p className="api-keys-desc">
-        Connect once on this computer and it works in every repository, in the terminal and the desktop apps.
-        Sign in with your Hypher account; there is no API key. The agent that stops saves a structured handoff;
+        Connect once on this computer. The setup is per user, not per repository, and you sign in with your
+        Hypher account instead of an API key. The agent that stops saves a structured handoff;
         the agent that starts resumes it and checks branch, commit, and dirty state itself. Memory never moves
         code. Bind the repository below so handoffs find their project.
       </p>

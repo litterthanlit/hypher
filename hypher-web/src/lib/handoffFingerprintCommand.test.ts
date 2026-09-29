@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { worktreeTreeHash } from "../../../packages/hypher-git/index.mjs";
-import { HANDOFF_TREE_FINGERPRINT_COMMAND, getHypherMcpToolDescriptors } from "./mcpTools";
+import { HANDOFF_PROPOSAL_JSON_SCHEMA, parseHandoffProposal } from "../../shared/structuredHandoff";
+import { HANDOFF_TREE_FINGERPRINT_COMMAND, HYPHER_MCP_INSTRUCTIONS, getHypherMcpToolDescriptors } from "./mcpTools";
 
 const dirs: string[] = [];
 function git(cwd: string, args: string[]) {
@@ -41,5 +42,20 @@ describe("any-repository handoff fingerprint", () => {
     const currentRepo = (prepare?.inputSchema.properties as Record<string, { description?: string }>).currentRepo;
     expect(currentRepo?.description).toContain("git remote get-url origin");
     expect(currentRepo?.description).toContain(HANDOFF_TREE_FINGERPRINT_COMMAND);
+  });
+
+  it("publishes the same minimums the save validator enforces", () => {
+    const base = {
+      schemaVersion: 1, goal: "Ship sign-in", constraints: [], completed: [], unverified: [], blockers: [],
+      nextAction: "Record the switch", repo: { repository: "o/r", branch: "main", commit: "abc", dirty: false },
+    };
+    const decisions = [{ decision: "Use OAuth", reason: "No key to copy" }];
+    const sources = [{ ref: "Hypher handoff revision 3" }];
+    expect(parseHandoffProposal({ ...base, decisions: [], sources }).ok).toBe(false);
+    expect(parseHandoffProposal({ ...base, decisions, sources: [] }).ok).toBe(false);
+    expect(parseHandoffProposal({ ...base, decisions, sources }).ok).toBe(true);
+    expect(HANDOFF_PROPOSAL_JSON_SCHEMA.properties.decisions.minItems).toBe(1);
+    expect(HANDOFF_PROPOSAL_JSON_SCHEMA.properties.sources.minItems).toBe(1);
+    expect(HYPHER_MCP_INSTRUCTIONS).toContain("decisions and sources each need at least one entry");
   });
 });

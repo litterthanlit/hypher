@@ -27,11 +27,14 @@ describe("agent CLI setup", () => {
     expect(codex).not.toMatch(/^bearer_token_env_var/m);
   });
 
-  it("never claims the switch is proven", () => {
+  it("never claims the switch or the desktop apps are proven", () => {
     expect(AGENT_CLI_PILOT_NOTE.toLowerCase()).toContain("not yet recorded");
     for (const door of AGENT_CLI_DOORS) {
-      expect(`${door.signIn} ${door.save} ${door.resume}`.toLowerCase()).not.toMatch(/proven|supported|recorded/);
+      expect(`${door.signIn} ${door.save} ${door.resume}`.toLowerCase()).not.toMatch(/proven|supported|recorded|works in/);
+      expect(door.signIn).toContain("(not yet verified)");
     }
+    const section = readFileSync(path.join(repoRoot, "hypher-web/src/components/AgentCliSetupSection.tsx"), "utf8");
+    expect(section).not.toMatch(/works in every repository/);
   });
 
   it("reports connected only for live tokens from that agent", () => {

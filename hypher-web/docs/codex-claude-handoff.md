@@ -51,13 +51,13 @@ The same save and resume bodies are accepted on `POST /api/agent/events` (a `res
 
 Hypher → Settings → Integrations shows the same commands with a Copy button.
 
-- **Claude Code** (terminal and desktop app):
+- **Claude Code** (terminal; the desktop app reads the same user settings, not yet verified):
   `claude mcp add --transport http --scope user hypher https://www.hypher.app/api/mcp && claude mcp login hypher`
 - **Codex** (CLI and app): `codex mcp add hypher --url https://www.hypher.app/api/mcp`. Codex detects sign-in and opens the browser. If it does not, run `codex mcp login hypher`.
 
 Click **Allow** in the browser. There is no API key. Claude Code signs in with its client ID metadata document (`https://claude.ai/oauth/claude-code-client-metadata`) and Codex with a per-server one under `https://chatgpt.com/oauth/codex/`; both call back to a loopback port on your machine, and Hypher requires PKCE. Older versions register through `/oauth/register` and get `hypher-claude-code` or `hypher-codex`.
 
-The Hypher MCP server sends the save and resume steps with every connection (initialize `instructions` and the `prepare_handoff` / `post_agent_event` descriptions), including how to collect the repository snapshot with plain `git`. So in any repository, "resume from Hypher" and "save to Hypher" are enough. The helper script and the repo commands below still work in this repository.
+The Hypher MCP server sends the save and resume steps with every connection (initialize `instructions` and the `prepare_handoff` / `post_agent_event` descriptions), including how to collect the repository snapshot with plain `git`. So in any repository, "resume from Hypher" and "save to Hypher" should be enough. That is not yet recorded. The helper script and the repo commands below still work in this repository.
 
 Headless or cloud sessions cannot open a browser. There, use a key: `claude mcp add --transport http hypher https://www.hypher.app/api/mcp --header "Authorization: Bearer $HYPHER_API_KEY"` or `codex mcp add hypher --url https://www.hypher.app/api/mcp --bearer-token-env-var HYPHER_API_KEY`. The committed cloud kit is Baton M3.
 
@@ -67,7 +67,7 @@ Do not treat a green unit test as the switch.
 
 Setup:
 
-1. Install Claude Code and Codex (terminal or desktop apps). Record their versions.
+1. Install Claude Code and Codex (terminal, or the desktop apps if you are checking those too). Record their versions.
 2. Connect both once, as above. Bind this repository to its project in Settings → Integrations; both cards should read **Connected**.
 3. Open the repository in both apps, on the same folder. In the Codex app use **Local**, not a worktree; in Claude Code, do not start the session in a separate worktree. A different folder or branch is reported as a difference, which is correct but not the run you want to record.
 

@@ -27,7 +27,7 @@ export const AGENT_CLI_DOORS: AgentCliDoor[] = [
     id: "claude-code",
     name: "Claude Code",
     connect: `claude mcp add --transport http --scope user hypher ${HYPHER_MCP_URL} && claude mcp login hypher`,
-    signIn: "Your browser opens. Click Allow. The desktop app uses the same setup.",
+    signIn: "Your browser opens. Click Allow. The desktop app reads the same user settings (not yet verified).",
     save: "“save to Hypher”",
     resume: "“resume from Hypher”",
   },
@@ -35,7 +35,8 @@ export const AGENT_CLI_DOORS: AgentCliDoor[] = [
     id: "codex",
     name: "Codex",
     connect: `codex mcp add hypher --url ${HYPHER_MCP_URL}`,
-    signIn: "Codex opens your browser. Click Allow. If it does not, run codex mcp login hypher. The Codex app uses the same setup.",
+    signIn:
+      "Codex opens your browser. Click Allow. If it does not, run codex mcp login hypher. The Codex app reads the same user settings (not yet verified).",
     save: "“save to Hypher”",
     resume: "“resume from Hypher”",
   },
