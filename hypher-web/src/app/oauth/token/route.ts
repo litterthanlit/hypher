@@ -74,7 +74,10 @@ export async function POST(req: NextRequest) {
     return oauthError("invalid_request", "redirect_uri is not registered for this OAuth client.");
   }
 
-  const allowed = await ratelimitUser(clientId, "oauth-token", {
+  // Public client IDs are shared by every user of that app (all Claude Code
+  // installs send the same one), so limit per client and caller address.
+  const callerIp = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const allowed = await ratelimitUser(`${clientId}:${callerIp}`, "oauth-token", {
     requests: 30,
     window: "1h",
   });

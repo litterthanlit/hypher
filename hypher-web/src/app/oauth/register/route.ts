@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  registerPublicGrokOAuthClient,
+  registerPublicOAuthClient,
   type DynamicClientRegistrationRequest,
 } from "@/lib/oauthBridge";
 import { isRequestBodyTooLarge, readJsonWithLimit } from "@/lib/requestBody";
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
     return oauthError("invalid_request", "Invalid request body.");
   }
 
-  const result = registerPublicGrokOAuthClient(body as DynamicClientRegistrationRequest);
+  const result = registerPublicOAuthClient(body as DynamicClientRegistrationRequest);
   if (!result.ok) {
     return oauthError(result.error, result.error_description);
   }

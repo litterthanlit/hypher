@@ -87,10 +87,12 @@ describe("MCP HTTP auth challenge", () => {
     );
     expect(initialize.status).toBe(200);
     expect(initialize.headers.get("WWW-Authenticate")).toBeNull();
-    await expect(initialize.json()).resolves.toMatchObject({
-      jsonrpc: "2.0",
-      result: { serverInfo: { name: "hypher" } },
-    });
+    const initialized = await initialize.json() as { jsonrpc: string; result: { serverInfo: { name: string }; instructions?: string } };
+    expect(initialized).toMatchObject({ jsonrpc: "2.0", result: { serverInfo: { name: "hypher" } } });
+    // Save and resume work from any repository: the steps ride on the connection.
+    expect(initialized.result.instructions).toContain("resolve_project_for_repo");
+    expect(initialized.result.instructions).toContain("acknowledge_handoff");
+    expect(initialized.result.instructions).toContain("Never send code");
 
     const listed = await POST(
       jsonRpcRequest("https://www.hypher.app/api/mcp", "tools/list", "hya_test")
