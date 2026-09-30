@@ -19,6 +19,7 @@ import {
   formatAgentEventWriteResult,
   formatHandoffAcknowledgeResult,
   formatHandoffResumeResult,
+  formatUnmatchedRepositoryResult,
   formatWriteProjectMemoryResult,
   getHypherMcpToolDescriptors,
   HYPHER_MCP_INSTRUCTIONS,
@@ -29,6 +30,7 @@ import {
   parseHandoffAcknowledgeArgs,
   parsePostAgentEventArgs,
   parseWriteProjectMemoryArgs,
+  resolveZeroArgumentProject,
   type HypherMcpContext,
   type HypherMcpProjectContext,
   type HypherMcpToolResult,
@@ -459,11 +461,21 @@ export async function POST(req: NextRequest) {
   }
 
   const toolName = String(body.params?.name ?? "");
-  const args = (body.params?.arguments ?? {}) as Record<string, unknown>;
-  const projectId = typeof args.projectId === "string" ? args.projectId : undefined;
+  let args = (body.params?.arguments ?? {}) as Record<string, unknown>;
 
   try {
     const caller = await resolveMcpCaller(req);
+    // Zero-argument resume: the repository names the project.
+    if (caller && toolName === "prepare_handoff" && isStructuredHandoffResume(args) && !args.projectId) {
+      const listing = await loadMcpContext(caller);
+      if (!listing) {
+        return jsonRpcError(body.id, -32001, "unauth", 401, { "WWW-Authenticate": authChallenge(req) });
+      }
+      const resolved = resolveZeroArgumentProject(args, listing.projects);
+      if (!resolved.ok) return jsonRpc(body.id, formatUnmatchedRepositoryResult(resolved.repository));
+      args = resolved.args;
+    }
+    const projectId = typeof args.projectId === "string" ? args.projectId : undefined;
     const context = caller
       ? await loadMcpContext(caller, mcpToolNeedsProjectContext(toolName) ? projectId : undefined)
       : null;

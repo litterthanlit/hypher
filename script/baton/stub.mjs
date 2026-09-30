@@ -12,7 +12,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { parseArgs } from "node:util";
 import { normalizeGitHubRepo } from "../../hypher-web/shared/githubRepo.ts";
 import {
+  baseRevisionForSave,
   commitStructuredHandoff,
+  defaultIdempotencyKey,
   parseHandoffProposal,
   parseResumeCall,
   planHandoffDelivery,
@@ -131,8 +133,13 @@ const TOOLS = {
     if (!project) return fail("wrong-project", "project-not-found");
     if (!sameLinkedRepo(project.githubRepo, save.proposal.repo.repository)) return fail("wrong-project", "Handoff repository does not match the linked project.");
     const head = headFor(project.id);
-    const fingerprint = JSON.stringify({ proposal: save.proposal, source, expectedBaseRevision: save.expectedBaseRevision });
-    const existing = state.handoffs.find((row) => row.projectId === project.id && row.idempotencyKey === save.idempotencyKey.trim());
+    const handed = state.receipts.filter((item) => item.projectId === project.id && item.destination === source).pop();
+    const base = baseRevisionForSave({ expectedBaseRevision: save.expectedBaseRevision, headRevision: head?.revision ?? 0,
+      lastHandedRevision: handed ? handed.revision : null });
+    if (!base.ok) return fail("stale-revision", base.error, { headRevision: head?.revision ?? 0 });
+    const idempotencyKey = save.idempotencyKey ?? defaultIdempotencyKey(base.value, { proposal: save.proposal, source });
+    const fingerprint = JSON.stringify({ proposal: save.proposal, source, expectedBaseRevision: base.value });
+    const existing = state.handoffs.find((row) => row.projectId === project.id && row.idempotencyKey === idempotencyKey);
     if (existing && existing.fingerprint === fingerprint) {
       return toolResult({ ok: true, code: "already-saved", revision: existing.revision, headRevision: head?.revision, matchedProjectId: project.id, transfersCode: false, checksOut: false },
         `Already stored as revision ${existing.revision}.`);
@@ -146,8 +153,8 @@ const TOOLS = {
       projectId: project.id,
       headRevision: head?.revision ?? 0,
       existingKeyRevision: existing ? existing.revision : null,
-      expectedBaseRevision: save.expectedBaseRevision,
-      idempotencyKey: save.idempotencyKey,
+      expectedBaseRevision: base.value,
+      idempotencyKey,
       proposal: save.proposal,
       source,
       savedAt: Date.now(),

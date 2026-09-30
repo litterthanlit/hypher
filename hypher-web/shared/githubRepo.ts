@@ -22,3 +22,10 @@ export function normalizeGitHubRepo(input: string | undefined | null): string | 
   if (!/^[\w.-]+\/[\w.-]+$/.test(value)) return null;
   return value;
 }
+
+/** The project bound to this repository, by exact owner/repo (case-insensitive). No fuzzy name match. */
+export function projectForRepository<T extends { githubRepo?: string | null }>(projects: T[], repository: string | undefined | null): T | null {
+  const wanted = normalizeGitHubRepo(repository ?? "")?.toLowerCase();
+  if (!wanted) return null;
+  return projects.find((project) => project.githubRepo && normalizeGitHubRepo(project.githubRepo)?.toLowerCase() === wanted) ?? null;
+}

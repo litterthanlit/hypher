@@ -15,6 +15,7 @@ import { isProductWorkReceipt, PACKET_AGENT_EVENT_FETCH_LIMIT, prioritizeAgentEv
 import { applyReceiptForEvent } from "./lib/projectMemoryWrite";
 import { handoffProposalValidator, handoffResumeValidator } from "./lib/structuredHandoffValidators";
 import { readHandoffCommand } from "../shared/structuredHandoff";
+import { projectForRepository } from "../shared/githubRepo";
 
 const eventKind = v.union(
   v.literal("handoff"),
@@ -310,6 +311,22 @@ async function persistIncomingAgentEvent(
   const command = readHandoffCommand(payload);
   if (!command.ok) {
     return { ok: false, status: 400, code: "invalid", error: command.error };
+  }
+  // Zero-argument save and resume: no project id, so the repository names the project.
+  // Only a project a human bound to this repository matches; nothing is created.
+  if ((command.command?.type === "save" || command.command?.type === "resume") && !command.command.projectId && !projectId) {
+    const repository = command.command.type === "save" ? command.command.proposal.repo.repository : command.command.currentRepo.repository;
+    const projects = await ctx.runQuery(internal.agentEvents.listProjectsForApiUser, { userId }) as Array<{ id: string; name?: string; githubRepo?: string }>;
+    const matched = projectForRepository(projects, repository);
+    if (!matched) {
+      return {
+        ok: false,
+        status: 400,
+        code: "unmatched",
+        error: `No Hypher project is linked to ${repository ?? "this repository"}. Link it in Settings → Integrations, or run \`hypher link\`.`,
+      };
+    }
+    projectId = matched.id;
   }
   if (command.command?.type === "acknowledge") {
     const project = command.command.projectId || projectId;

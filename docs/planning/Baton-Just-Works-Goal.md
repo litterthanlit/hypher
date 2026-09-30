@@ -288,7 +288,7 @@ The goal sessions update this list after each stage commit, so a run survives co
 - [x] 1. Skeleton and scoreboard (`packages/hypher-cli`, `npm run baton:rehearse` lists all eleven checks, all failing)
 - [x] 2. Truth check (seven verdicts in `packages/hypher-git`, stat-cache tree hash with parity tests, `refs/hypher` kept per branch and pruned; rehearsal `verdicts` green through `hypher resume` and `hypher seal`)
 - [x] 3. Connect in one click (device flow: `cliDeviceGrants` table, `/api/cli/device`, `/api/cli/device/token`, `/connect` with Approve and Cancel, `/api/cli/key`; unit tests for expiry, replay, wrong user, rate limit, and the key in Settings → API keys)
-- [ ] 4. Zero-argument save and resume
+- [x] 4. Zero-argument save and resume (project from `currentRepo`; base revision from the caller's last receipt; idempotency key from the base plus the request; shared note renderer on the server; secret shapes refused; ninth decision fails with one line; instructions updated; protocol stays `2024-11-05`)
 - [ ] 5. Claude Code door
 
 Part 1 report: not written yet.
