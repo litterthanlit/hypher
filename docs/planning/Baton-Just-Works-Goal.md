@@ -284,7 +284,7 @@ The decision ledger and ops API v2 (M2), disputes, one-tap approval, the Pulse h
 
 The goal sessions update this list after each stage commit, so a run survives compaction.
 
-- [ ] 0. Baseline and decisions
+- [x] 0. Baseline and decisions (baseline 498 tests green: hypher-web 477, chrome 8, core 5, hypher-git 8; typecheck and docs gate green)
 - [ ] 1. Skeleton and scoreboard
 - [ ] 2. Truth check
 - [ ] 3. Connect in one click

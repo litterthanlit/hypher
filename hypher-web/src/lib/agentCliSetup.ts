@@ -10,7 +10,7 @@ import { localAgentKindForClientId } from "../../shared/oauthClients";
 export const HYPHER_MCP_URL = "https://www.hypher.app/api/mcp";
 
 export const AGENT_CLI_PILOT_NOTE =
-  "Pilot: the switch between Claude Code and Codex is not yet recorded. Automatic checkpoints stay off until it is.";
+  "Pilot · not yet recorded: the switch between Claude Code and Codex has not been recorded. Automatic checkpoints come only through the optional installer and claim nothing until a recording shows them working.";
 
 export type AgentCliDoor = {
   id: "claude-code" | "codex";
