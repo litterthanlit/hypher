@@ -264,69 +264,70 @@ body {
 }
 
 /*
- * Signed-in app, settings, and the connect / consent pages: the litt.design paper field.
- * Near-white paper, one ink, a muted grey scale, hairlines, and a single green status signal.
- * Faint warm and cool washes plus a dot grid sit behind everything; nothing glows.
+ * Signed-in app, settings, and the connect / consent pages: the cool gray field.
+ * Flat #EAEBE6 with a faint grain, one ink, lighter cards on hairlines, sans for reading and
+ * mono for labels, indices, and identifiers. One warm edge marks the live element.
  */
 body:has(.app-layout-simple),
 body:has(.capture-root),
 body:has(.settings-api-keys-page),
 body:has(.oauth-consent-page) {
   color-scheme: light;
-  --bg-root: #fafafa;
-  --bg-primary: #ffffff;
-  --bg-secondary: #f5f5f5;
-  --bg-tertiary: #f0f0f0;
-  --bg-hover: rgba(10, 10, 10, 0.04);
-  --bg-active: rgba(10, 10, 10, 0.06);
-  --bg-selected: rgba(10, 10, 10, 0.05);
-  --border-default: rgba(0, 0, 0, 0.08);
-  --border-hover: rgba(0, 0, 0, 0.14);
-  --border-focus: rgba(10, 10, 10, 0.4);
-  /* Ink scale. Primary through tertiary pass WCAG AA on --bg-root; quaternary is decorative only. */
-  --text-primary: #0a0a0a;
-  --text-secondary: #525252;
-  --text-tertiary: #737373;
-  --text-quaternary: #a3a3a3;
-  --text-meta: rgba(10, 10, 10, 0.6);
+  --bg-root: #eaebe6;
+  --bg-primary: #f4f4f1;
+  --bg-secondary: #e2e3de;
+  --bg-tertiary: #d0d1cc;
+  --bg-hover: rgba(17, 17, 17, 0.045);
+  --bg-active: rgba(17, 17, 17, 0.07);
+  --bg-selected: rgba(17, 17, 17, 0.06);
+  --border-default: rgba(17, 17, 17, 0.1);
+  --border-hover: rgba(17, 17, 17, 0.18);
+  --border-focus: rgba(17, 17, 17, 0.5);
+  /* Ink scale. Primary through tertiary pass WCAG AA on --bg-root and --bg-primary. */
+  --text-primary: #111111;
+  --text-secondary: #4a4a46;
+  --text-tertiary: #66665f;
+  --text-quaternary: #9a9a93;
+  --text-meta: #66665f;
   /* Monochrome: the primary action is ink. */
-  --accent: #0a0a0a;
-  --accent-hover: #262626;
-  --accent-subtle: rgba(10, 10, 10, 0.05);
-  --accent-muted: rgba(10, 10, 10, 0.1);
-  --text-on-accent: #ffffff;
-  /* The one colour: a status dot, always next to a word, never as text. */
-  --signal: #9bd62e;
-  --glass-fill: rgba(255, 255, 255, 0.72);
-  --glass-fill-strong: rgba(255, 255, 255, 0.86);
-  --glass-stroke: rgba(0, 0, 0, 0.08);
-  --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.9);
-  --glass-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.16);
-  --glass-blur: 16px;
+  --accent: #1a1a1a;
+  --accent-hover: #333330;
+  --accent-subtle: rgba(17, 17, 17, 0.05);
+  --accent-muted: rgba(17, 17, 17, 0.1);
+  --text-on-accent: #f4f4f1;
+  --ink-panel: #191919;
+  /* The one warm moment: the edge of the live element (the next action, the open project). */
+  --warm-edge: linear-gradient(180deg, #fde1a1 0%, #fd7f27 48%, #453629 100%);
+  --signal: #fd7f27;
+  --glass-fill: transparent;
+  --glass-fill-strong: var(--bg-primary);
+  --glass-stroke: var(--border-default);
+  --glass-inset: inset 0 0 0 0 transparent;
+  --glass-shadow: none;
+  --glass-blur: 0px;
   --radius-card: 10px;
+  --radius-control: 6px;
   --duration-exit: 0.15s;
   --duration-enter: 0.21s;
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  /* A faint film grain, like printed stock; the field itself stays flat. */
   --app-mesh:
-    radial-gradient(circle, rgba(10, 10, 10, 0.06) 1px, transparent 1.2px) 0 0 / 24px 24px,
-    radial-gradient(ellipse 40% 34% at 18% 10%, rgba(255, 214, 196, 0.22), transparent 70%),
-    radial-gradient(ellipse 36% 32% at 82% 22%, rgba(206, 220, 255, 0.28), transparent 70%),
-    radial-gradient(ellipse 60% 40% at 50% 92%, rgba(245, 236, 222, 0.3), transparent 70%),
-    #fafafa;
-  --capture-blue: #0a0a0a;
-  --capture-blue-soft: rgba(10, 10, 10, 0.03);
-  --capture-blue-border: rgba(0, 0, 0, 0.14);
-  --capture-blue-ring: rgba(10, 10, 10, 0.12);
-  --capture-blue-glow: rgba(0, 0, 0, 0.05);
-  --overlay-bg: rgba(250, 250, 250, 0.86);
-  --search-overlay-bg: rgba(250, 250, 250, 0.8);
+    url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.07 0 0 0 0 0.07 0 0 0 0 0.07 0 0 0 0.05 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"),
+    #eaebe6;
+  --capture-blue: #111111;
+  --capture-blue-soft: rgba(17, 17, 17, 0.03);
+  --capture-blue-border: rgba(17, 17, 17, 0.14);
+  --capture-blue-ring: rgba(17, 17, 17, 0.12);
+  --capture-blue-glow: transparent;
+  --overlay-bg: rgba(234, 235, 230, 0.88);
+  --search-overlay-bg: rgba(234, 235, 230, 0.82);
   --m-bg: transparent;
-  --m-ink: #0a0a0a;
-  --m-muted: #737373;
-  --m-faint: #a3a3a3;
-  --m-line: rgba(0, 0, 0, 0.08);
-  --m-wash: rgba(0, 0, 0, 0.03);
-  --m-mark: #0a0a0a;
+  --m-ink: #111111;
+  --m-muted: #66665f;
+  --m-faint: #9a9a93;
+  --m-line: rgba(17, 17, 17, 0.1);
+  --m-wash: rgba(17, 17, 17, 0.03);
+  --m-mark: #111111;
   background: var(--app-mesh);
   background-attachment: fixed;
   color: var(--text-primary);
@@ -11117,7 +11118,27 @@ button.marketing-cta {
   }
 }
 
-/* ─── Paper app: capture + pulse (litt.design) ─── */
+/* ─── Cool gray app: shell, home, and pulse ─── */
+
+/* Flat shell: the field is the surface. Hairlines divide; nothing floats or glows. */
+.app-layout-simple .sidebar {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.app-layout-simple .main-panel {
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--border-default);
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
 
 .capture-home-mock::before {
   content: none;
@@ -11135,29 +11156,48 @@ button.marketing-cta {
   display: none;
 }
 
-/* Medium, not display: the dump field is the hero, not the headline. */
+/* An editorial section opener: mono eyebrow, a large quiet headline, then the field. */
+.home-hero-mock {
+  align-items: stretch;
+  text-align: left;
+  max-width: 880px;
+  margin: 56px auto 72px;
+}
+
+.home-hero-eyebrow {
+  margin: 0 0 18px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
 .home-hero-title-mock {
   font-family: var(--font-sans);
-  font-size: clamp(1.5rem, 2.8vw, 1.875rem);
-  font-weight: 500;
-  letter-spacing: -0.03em;
-  line-height: 1.2;
-  max-width: 20ch;
-  margin: 0 auto 10px;
+  font-size: clamp(2rem, 4.4vw, 2.875rem);
+  font-weight: 400;
+  letter-spacing: -0.035em;
+  line-height: 1.06;
+  max-width: 17ch;
+  margin: 0 0 16px;
   color: var(--text-primary);
+  text-align: left;
 }
 
 .home-hero-subtitle-mock {
-  max-width: 40ch;
-  margin: 0 auto 28px;
-  color: var(--text-tertiary);
-  font-size: 15px;
-  line-height: 1.6;
+  max-width: 46ch;
+  margin: 0 0 40px;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1.55;
   letter-spacing: -0.01em;
+  text-align: left;
   text-wrap: pretty;
 }
 
 .home-hero-glass {
+  align-items: stretch;
   padding: 0;
   background: transparent;
   border: none;
@@ -11166,37 +11206,41 @@ button.marketing-cta {
 }
 
 .home-input-shell-mock {
-  max-width: 640px;
+  max-width: none;
 }
 
 .home-input-mock--area {
-  min-height: 128px;
+  min-height: 136px;
   resize: none;
-  border-radius: 14px;
-  padding: 18px 56px 18px 20px;
+  border-radius: 12px;
+  padding: 20px 72px 20px 22px;
   line-height: 1.6;
-  font-size: 15px;
+  font-size: 16px;
   background: var(--bg-primary);
   border: 1px solid var(--border-default);
   color: var(--text-primary);
-  box-shadow: var(--glass-shadow);
+  box-shadow: none;
   transition: border-color var(--duration-enter) ease-out, box-shadow var(--duration-enter) ease-out;
 }
 
 .home-input-mock--area::placeholder {
-  color: var(--text-quaternary);
+  color: var(--text-tertiary);
 }
 
 .home-input-mock--area:focus {
   outline: none;
   border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px var(--capture-blue-ring), var(--glass-shadow);
+  box-shadow: 0 0 0 3px var(--capture-blue-ring);
 }
 
 .home-input-submit-mock {
   top: auto;
-  bottom: 10px;
+  right: 12px;
+  bottom: 12px;
+  width: 36px;
+  height: 36px;
   transform: none;
+  border-radius: var(--radius-control);
   background: var(--accent);
   color: var(--text-on-accent);
   transition: opacity var(--duration-exit) ease-out, transform var(--duration-exit) ease-out;
@@ -11207,12 +11251,30 @@ button.marketing-cta {
 }
 
 .home-input-submit-mock:disabled {
-  opacity: 0.2;
+  opacity: 0.22;
 }
 
+.home-quick-row-mock {
+  justify-content: flex-start;
+  align-items: baseline;
+  gap: 4px 18px;
+  margin-top: 14px;
+}
+
+.home-quick-mock,
 .home-quick-hint {
-  font-size: 12px;
+  padding: 4px 0;
+  border: 0;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--text-tertiary);
+}
+
+.home-quick-mock:hover {
+  color: var(--text-primary);
+  background: transparent;
 }
 
 .capture-text-btn {
@@ -11223,7 +11285,7 @@ button.marketing-cta {
   font: inherit;
   font-size: 14px;
   padding: 6px 10px;
-  border-radius: 9999px;
+  border-radius: var(--radius-control);
   cursor: pointer;
   transition: color var(--duration-exit) ease-out;
 }
@@ -11233,13 +11295,19 @@ button.marketing-cta {
   background: transparent;
 }
 
+.home-projects-section-mock {
+  max-width: 880px;
+}
+
 .home-projects-add {
   appearance: none;
   border: 0;
   background: transparent;
   color: var(--text-tertiary);
-  font: inherit;
-  font-size: 14px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   cursor: pointer;
 }
 
@@ -11247,7 +11315,7 @@ button.marketing-cta {
   color: var(--text-primary);
 }
 
-/* Portfolio list rows: name left, meta right, a hairline between, an arrow that slides in. */
+/* Numbered rows: index, name, meta, a hairline between, an arrow that slides in. */
 .home-project-list {
   list-style: none;
   margin: 0;
@@ -11268,42 +11336,53 @@ button.marketing-cta {
   align-items: baseline;
   justify-content: space-between;
   gap: 16px;
-  padding: 14px 4px;
+  padding: 18px 4px;
   border: 0;
   border-radius: 0;
   background: transparent;
   color: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background var(--duration-exit) ease-out;
 }
 
 .home-project-row:hover {
-  background: transparent;
+  background: var(--bg-hover);
 }
 
 .home-project-row:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: 4px;
 }
 
 .home-project-row .home-project-name-mock {
   display: inline-flex;
   align-items: baseline;
-  gap: 6px;
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 400;
+  letter-spacing: -0.015em;
   color: var(--text-primary);
+}
+
+.row-index {
+  min-width: 3ch;
+  margin-right: 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
 }
 
 .home-project-row .home-project-foot-mock {
   display: inline-flex;
   gap: 8px;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   font-variant-numeric: tabular-nums;
   color: var(--text-meta);
 }
@@ -11323,10 +11402,83 @@ button.marketing-cta {
   transition-duration: var(--duration-enter);
 }
 
+/* Pulse: a large quiet title over three numbered columns, the loop in order. */
+.project-pulse-hero {
+  padding-bottom: 32px;
+}
+
 .project-pulse-hero h1 {
-  font-size: clamp(1.5rem, 2.4vw, 1.75rem);
+  font-size: clamp(2rem, 3.4vw, 2.75rem);
+  font-weight: 400;
+  letter-spacing: -0.035em;
+  line-height: 1.06;
+}
+
+.project-pulse-repo {
+  margin-top: 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  color: var(--text-tertiary);
+}
+
+.project-pulse-grid {
+  gap: 16px;
+  padding-top: 28px;
+}
+
+.project-pulse-panel {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-card);
+  box-shadow: none;
+}
+
+/* Like the reference tiles: label left, index before it, a hairline under the head. */
+.project-pulse-panel-head {
+  justify-content: flex-start;
+  align-items: baseline;
+  gap: 12px;
+  margin: -16px -16px 16px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--border-default);
+}
+
+.project-pulse-panel-head h2 {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+
+.panel-index {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+.project-pulse-panel-head span:not(.panel-index):last-child {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.project-pulse-btn,
+.project-pulse-inline-btn {
+  border-radius: var(--radius-control);
+  border-color: var(--border-hover);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
   font-weight: 500;
-  letter-spacing: -0.03em;
+}
+
+.project-pulse-btn {
+  padding: 9px 14px;
 }
 
 .project-pulse-btn--primary,
@@ -11361,16 +11513,16 @@ button.marketing-cta {
   gap: 6px;
   margin: 0;
   color: var(--text-meta, var(--text-tertiary));
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  line-height: 1.5;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  line-height: 1.6;
   font-variant-numeric: tabular-nums;
 }
 
 .structured-note-tree-id {
-  font-family: var(--font-mono);
-  font-weight: 400;
+  color: var(--text-secondary);
 }
 
 .structured-note-tree-id {
@@ -11382,13 +11534,14 @@ button.marketing-cta {
   display: grid;
   gap: 6px;
   margin: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border-default);
-  border-left: 2px solid var(--amber);
-  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  border: 0;
+  border-left: 2px solid var(--text-primary);
+  border-radius: 0 6px 6px 0;
+  background: var(--bg-secondary);
   color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 1.5;
 }
 
 .structured-note-list {
@@ -11424,8 +11577,10 @@ button.marketing-cta {
   align-items: center;
   gap: 6px;
   color: var(--text-tertiary);
-  font-size: 12px;
-  font-weight: 500;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   line-height: 1.4;
 }
 
@@ -11447,22 +11602,36 @@ button.marketing-cta {
   box-shadow: none;
 }
 
+/* The next action is the live element: it carries the warm edge. */
 .structured-note-next {
-  padding-top: 10px;
-  border-top: 1px solid var(--border-default);
+  position: relative;
+  padding: 2px 0 2px 14px;
+}
+
+.structured-note-next::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--warm-edge);
 }
 
 .structured-note-next dd {
   color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: -0.012em;
+  line-height: 1.45;
 }
 
 .structured-note-sources summary {
   cursor: pointer;
   color: var(--text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .structured-note-sources summary:focus-visible {
@@ -11483,8 +11652,10 @@ button.marketing-cta {
 
 .structured-note-source-kind {
   color: var(--text-tertiary);
-  font-size: 12px;
-  font-weight: 500;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .structured-note-tree {
@@ -11494,21 +11665,19 @@ button.marketing-cta {
   border-top: 1px solid var(--border-default);
 }
 
-/* Labels read like the portfolio's "Selected work": sentence case, muted, never shouted. */
+/* Mono for labels, indices, and identifiers; sans for everything people read. */
 .project-pulse-kicker,
 .project-memory-fields dt,
 .project-memory-mini span,
 .section-title,
-.sidebar-primary-link {
-  font-family: var(--font-sans);
-  font-size: 13px;
+.agent-event-meta,
+.integrations-section-title,
+.home-projects-title-mock {
+  font-family: var(--font-mono);
+  font-size: 11px;
   font-weight: 400;
-  letter-spacing: -0.006em;
-  text-transform: none;
-}
-
-.project-pulse-kicker,
-.project-memory-fields dt {
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--text-tertiary);
 }
 
@@ -11518,9 +11687,13 @@ button.marketing-cta {
 }
 
 .sidebar-primary-link {
+  font-family: var(--font-sans);
   font-size: 14px;
+  font-weight: 400;
+  letter-spacing: -0.006em;
+  text-transform: none;
   padding: 7px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
 }
 
 .sidebar-primary-link.is-active,
@@ -11528,67 +11701,30 @@ button.marketing-cta {
   background: var(--bg-hover);
 }
 
-.agent-event-meta {
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  text-transform: none;
-  color: var(--text-meta, var(--text-tertiary));
+/* The open project carries the warm edge, like the live tile in the reference. */
+.sidebar-item.selected::before {
+  width: 2px;
+  height: 22px;
+  border-radius: 1px;
+  background: var(--warm-edge);
 }
 
-.project-pulse-panel,
-.agent-update-row,
-.integrations-cli-card {
-  border-radius: var(--radius-card, 10px);
+.count,
+.sidebar .inbox-count {
+  background: transparent;
+  color: var(--text-tertiary) !important;
+  font-size: 11px;
+  padding: 0;
 }
 
-.agent-update-row {
-  box-shadow: none;
-}
-
-/* Integrations status: dot plus the word, like the portfolio's in-progress marker. */
-.integrations-cli-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.integrations-cli-status::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  box-shadow: inset 0 0 0 1px var(--text-quaternary);
-}
-
-.integrations-cli-status[data-connected="true"]::before {
-  background: var(--signal);
-  box-shadow: none;
-}
-
-/* Repository names are case-sensitive identifiers: never restyle their case. */
+/* Repository names are case-sensitive identifiers: mono, never restyled. */
 .sidebar-item .item-sub {
   text-transform: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
   color: var(--text-tertiary);
 }
 
-.integrations-cli-status,
-.integrations-cli-status[data-connected="false"] {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-tertiary);
-}
-
-.integrations-cli-status[data-connected="true"] {
-  color: var(--text-primary);
-}
-
-/* Titles at the portfolio's weight: medium, not bold. */
 .project-pulse-list-row strong,
 .agent-update-row h3,
 .integrations-cli-head h5 {
@@ -11600,20 +11736,150 @@ button.marketing-cta {
   font-size: 13.5px;
 }
 
+.project-pulse-list-row small {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 .project-pulse-list-row em {
   font-style: normal;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-meta, var(--text-tertiary));
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-meta);
   font-variant-numeric: tabular-nums;
 }
 
-.home-projects-title-mock {
-  font-size: 14px;
+.agent-update-row {
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
 }
 
-.home-quick-row-mock {
-  align-items: baseline;
+/* Settings and connect: one card on the field, a large quiet title, mono section labels. */
+.settings-api-keys-page .modal,
+.oauth-consent-panel {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-default);
+  border-radius: 12px;
+  box-shadow: none;
+}
+
+.project-settings-header h3,
+.oauth-consent-page h1 {
+  font-size: 28px;
+  font-weight: 400;
+  letter-spacing: -0.03em;
+}
+
+.oauth-consent-panel {
+  padding: 36px 40px 32px;
+}
+
+.oauth-consent-page h1 {
+  margin: 0 0 20px;
+}
+
+.connect-machine {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
+}
+
+.connect-form label,
+.connect-new-project label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+/* Repository names are case-sensitive: the label is mono caps, the name keeps its case. */
+.connect-repo {
+  text-transform: none;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+}
+
+.connect-code-input,
+.connect-select {
+  border-radius: var(--radius-control);
+  border-color: var(--border-hover);
+  background: var(--bg-root);
+}
+
+.oauth-consent-page .btn-secondary,
+.oauth-consent-page .settings-github-connect {
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  padding: 9px 16px;
+}
+
+/* `.oauth-consent-page p` sets body size on every paragraph; these two are not body text. */
+.oauth-consent-page .connect-code {
+  margin: 4px 0 28px;
+  font-family: var(--font-mono);
+  font-size: 32px;
+  letter-spacing: 0.14em;
+  color: var(--text-primary);
+}
+
+.oauth-consent-page .connect-note {
+  margin: 28px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-default);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+}
+
+@media (max-width: 520px) {
+  .oauth-consent-panel {
+    padding: 28px 20px 24px;
+  }
+}
+
+.integrations-cli-card {
+  background: transparent;
+  border-radius: var(--radius-card);
+}
+
+.integrations-cli-status,
+.integrations-cli-status[data-connected="false"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+/* Status is the word; the dot only repeats it. Filled means live, hollow means not. */
+.integrations-cli-status::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--text-quaternary);
+}
+
+.integrations-cli-status[data-connected="true"] {
+  color: var(--text-primary);
+}
+
+.integrations-cli-status[data-connected="true"]::before {
+  background: var(--signal);
+  box-shadow: none;
 }
 
 /* One inbox entry in the sidebar, with its count at the end of the row. */
@@ -11626,6 +11892,7 @@ button.marketing-cta {
 
 @media (prefers-reduced-motion: reduce) {
   .row-arrow,
+  .home-project-row,
   .home-input-submit-mock,
   .home-input-mock--area {
     transition: none;
@@ -11646,7 +11913,6 @@ button.marketing-cta {
   color: var(--text-tertiary);
 }
 
-.home-projects-title-mock,
 .home-projects-meta-mock {
   font-family: var(--font-sans);
   text-transform: none;

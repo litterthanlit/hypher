@@ -326,7 +326,7 @@ export function ProjectPulse({
           <p className="project-pulse-kicker">Pulse</p>
           <h1>{project.name}</h1>
           {project.githubRepo ? (
-            <p className="project-pulse-summary">{project.githubRepo}</p>
+            <p className="project-pulse-summary project-pulse-repo">{project.githubRepo}</p>
           ) : null}
         </div>
         <div className="project-pulse-actions">
@@ -342,6 +342,7 @@ export function ProjectPulse({
       <div className="project-pulse-grid">
         <section className="project-pulse-panel">
           <div className="project-pulse-panel-head">
+            <span className="panel-index" aria-hidden>01</span>
             <h2>Latest</h2>
             <span>{model.latestCaptures.length}</span>
           </div>
@@ -364,6 +365,7 @@ export function ProjectPulse({
 
         <section className="project-pulse-panel project-pulse-panel--handoffs">
           <div className="project-pulse-panel-head">
+            <span className="panel-index" aria-hidden>02</span>
             <h2>The brief</h2>
           </div>
           {structuredNote ? (
@@ -428,6 +430,7 @@ export function ProjectPulse({
 
         <section className="project-pulse-panel project-pulse-panel--agent">
           <div className="project-pulse-panel-head">
+            <span className="panel-index" aria-hidden>03</span>
             <h2>Wrote back</h2>
             <span>{agentEvents?.length ?? 0}</span>
           </div>

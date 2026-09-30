@@ -201,6 +201,7 @@ export function CaptureHome({
 
       <main className="capture-home-mock__main">
         <section className="home-hero-mock">
+          <p className="home-hero-eyebrow">Dump</p>
           <h1 className="home-hero-title-mock">Give them the context they don&apos;t have.</h1>
           <p className="home-hero-subtitle-mock">A decision, a don&apos;t, a rant, a next move. Hypher turns it into the brief they read.</p>
           <div className="home-hero-glass">
@@ -277,7 +278,7 @@ export function CaptureHome({
             </div>
           ) : (
             <ul className="home-project-list">
-              {sortedProjects.map((p) => (
+              {sortedProjects.map((p, index) => (
                 <li key={p.id}>
                   <button
                     type="button"
@@ -285,6 +286,7 @@ export function CaptureHome({
                     onClick={() => onProjectClick(p.id)}
                   >
                     <span className="home-project-name-mock">
+                      <span className="row-index" aria-hidden>{String(index + 1).padStart(2, "0")}</span>
                       {p.name}
                       <span className="row-arrow" aria-hidden>→</span>
                     </span>

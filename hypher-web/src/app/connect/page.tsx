@@ -108,7 +108,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
           ) : null}
           {request.needsProject && !onlyNew ? (
             <>
-              <label htmlFor="connect-project">Project for {request.repository}</label>
+              <label htmlFor="connect-project">Project for <span className="connect-repo">{request.repository}</span></label>
               <select id="connect-project" name="projectId" required defaultValue="" className="connect-select">
                 <option value="" disabled>Pick a project</option>
                 {request.projects.map((project) => (
