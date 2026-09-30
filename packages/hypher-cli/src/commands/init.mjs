@@ -1,7 +1,8 @@
 /**
  * `hypher init`: one command and at most one browser approval.
  * Installs a pinned copy under ~/.hypher, connects this computer, links this
- * repository when a human picks its project, and adds Claude Code hooks.
+ * repository when a human picks its project, and adds Claude Code and Codex
+ * hooks.
  * Every change goes into the manifest so `uninstall` can undo exactly it.
  */
 import { chmodSync, cpSync, existsSync, mkdirSync } from "node:fs";
@@ -15,7 +16,10 @@ import { runDeviceFlow } from "../device.mjs";
 import { readManifest, recordEntry, writeManifest, writeTrackedFile } from "../manifest.mjs";
 import { mergeClaudeHooks, renderSettings, CLAUDE_HOOKS } from "../claude.mjs";
 import { claudeHypherServer, claudeMcpAdd, detectTools, isSignInEntry } from "../tools.mjs";
-import { readJson } from "../fsutil.mjs";
+import { readBytes, readJson } from "../fsutil.mjs";
+import { CODEX_HOOKS, CODEX_TRUST_LINE, addBridge, codexHookTrust, codexHypherEntry, codexSupportsHooks, mergeCodexHooks, readCodexHooks } from "../codex.mjs";
+import { renderJson } from "../hookConfig.mjs";
+import { addBlock, agentsBlock, alreadyUsesHypher } from "../agentsBlock.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -71,9 +75,12 @@ export async function run({ flags, io }) {
   const tools = detectTools(env);
   summary.tools = tools;
   const claudeEntry = tools.claude.found ? claudeHypherServer(env) : null;
+  const codexText = readBytes(p.codexConfig)?.toString("utf8") ?? "";
+  const codexEntry = tools.codex.found ? codexHypherEntry(codexText) : null;
   io.out(`  ${tools.claude.found ? "✓" : "–"} ${pad(`Claude Code${tools.claude.version ? ` ${tools.claude.version}` : ""}`, 24)}${
     tools.claude.found ? `found${isSignInEntry(claudeEntry) ? " · Hypher sign-in kept" : ""}` : "not found"}`);
-  io.out(`  ${tools.codex.found ? "✓" : "–"} ${pad(`Codex${tools.codex.version ? ` ${tools.codex.version}` : ""}`, 24)}${tools.codex.found ? "found (Codex hooks come in a later step)" : "not found"}`);
+  io.out(`  ${tools.codex.found ? "✓" : "–"} ${pad(`Codex${tools.codex.version ? ` ${tools.codex.version}` : ""}`, 24)}${
+    tools.codex.found ? `found${codexEntry?.kind === "sign-in" ? " · Hypher sign-in kept" : ""}` : "not found"}`);
   io.out(`  ${tools.cursor.found ? "✓" : "–"} ${pad("Cursor", 24)}${tools.cursor.found ? "found (use the Cursor plugin)" : "not found"}`);
   io.out("");
 
@@ -172,6 +179,27 @@ export async function run({ flags, io }) {
     }
   }
 
+  // 5. Codex: the bridge unless a hypher entry is there, hooks where this version has them,
+  //    and the ~/.codex/AGENTS.md fallback for when the hooks are not trusted yet.
+  let codexHooks = false;
+  if (tools.codex.found) {
+    if (!codexEntry) {
+      const change = writeTrackedFile(manifest, p.codexConfig, addBridge(codexText, p.shim), "codex-config");
+      if (change !== "unchanged") changed.push([p.codexConfig, "+ MCP server hypher (bridge; resume, seal, acknowledge never prompt)"]);
+    }
+    if (codexSupportsHooks(env)) {
+      codexHooks = true;
+      const change = writeTrackedFile(manifest, p.codexHooks, renderJson(mergeCodexHooks(readCodexHooks(env), p.shim)), "codex-hooks");
+      if (change !== "unchanged") changed.push([p.codexHooks, `+ hooks ${CODEX_HOOKS.map((hook) => hook.event).join(", ")}`]);
+    }
+    const agentsText = readBytes(p.codexAgents)?.toString("utf8") ?? "";
+    if (!alreadyUsesHypher(agentsText)) {
+      const change = writeTrackedFile(manifest, p.codexAgents, addBlock(agentsText, agentsBlock("codex")), "codex-agents");
+      if (change !== "unchanged") changed.push([p.codexAgents, `+ Hypher block (${codexHooks ? "fallback until the hooks are trusted" : "this Codex has no hooks"})`]);
+    }
+    writeManifest(manifest, env);
+  }
+
   io.out("");
   if (changed.length) {
     io.out("  Changed");
@@ -183,6 +211,11 @@ export async function run({ flags, io }) {
   io.out("  Any other agent: add this MCP server, or run `hypher resume` in its terminal.");
   io.out(`    "hypher": { "command": "${p.shim}", "args": ["mcp"] }`);
   io.out("");
+  if (codexHooks) {
+    const trust = await codexHookTrust(env, io.cwd);
+    if (trust.known && trust.trusted) io.out("  ✓ Codex trusts Hypher's hooks.");
+    else io.out(`  ${CODEX_TRUST_LINE}`);
+  }
   io.out("  Undo everything: hypher uninstall");
   if (flags.json) io.out(JSON.stringify({ ...summary, changed: changed.map(([file, what]) => ({ file, what })) }));
   return summary.ok ? 0 : 1;

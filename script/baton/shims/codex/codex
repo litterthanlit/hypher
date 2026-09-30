@@ -1,0 +1,111 @@
+#!/usr/bin/env node
+// Rehearsal shim for `codex`, used only when the real binary is absent. It
+// implements the config commands Hypher runs and nothing else: `--version`,
+// `features list`, `mcp add|remove|get|list`, and `app-server` answering
+// `initialize` and `hooks/list` (Codex 0.159.2's shape: a key of
+// `<hooks.json>:<event_snake>:<group>:<hook>`, a current hash, and a trust
+// status read from `[hooks.state."<key>"] trusted_hash` in config.toml).
+// No model turns.
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const readline = require("node:readline");
+
+const codexHome = process.env.CODEX_HOME || path.join(process.env.HOME, ".codex");
+const configFile = path.join(codexHome, "config.toml");
+const hooksFile = path.join(codexHome, "hooks.json");
+const args = process.argv.slice(2);
+
+const readConfig = () => { try { return fs.readFileSync(configFile, "utf8"); } catch { return ""; } };
+const writeConfig = (text) => { fs.mkdirSync(codexHome, { recursive: true }); fs.writeFileSync(configFile, text); };
+
+/** Split into [header, text] chunks; header is the raw text inside [ ]. */
+function chunks(text) {
+  const out = [{ header: null, text: "" }];
+  for (const line of text.split(/(?<=\n)/)) {
+    const match = line.trim().match(/^\[\[?(.+?)\]\]?\s*(?:#.*)?$/);
+    if (match) out.push({ header: match[1].trim(), text: line });
+    else out[out.length - 1].text += line;
+  }
+  return out;
+}
+
+function serverChunk(name) {
+  return chunks(readConfig()).find((chunk) => chunk.header === `mcp_servers.${name}`) ?? null;
+}
+
+function value(text, key) {
+  const line = text.split("\n").find((item) => new RegExp(`^\\s*${key}\\s*=`).test(item));
+  if (!line) return undefined;
+  try { return JSON.parse(line.slice(line.indexOf("=") + 1).trim()); } catch { return undefined; }
+}
+
+if (args[0] === "--version") {
+  console.log("codex-cli 0.0.0-shim");
+} else if (args[0] === "features" && args[1] === "list") {
+  console.log("hooks                                    stable             true");
+} else if (args[0] === "mcp" && args[1] === "add") {
+  const dash = args.indexOf("--");
+  const head = args.slice(2, dash < 0 ? undefined : dash);
+  const name = head[0];
+  const url = head.includes("--url") ? head[head.indexOf("--url") + 1] : null;
+  if (serverChunk(name)) { console.error(`MCP server '${name}' already exists`); process.exit(1); }
+  const [command, ...rest] = dash < 0 ? [] : args.slice(dash + 1);
+  const body = url ? `url = ${JSON.stringify(url)}\n` : `command = ${JSON.stringify(command)}\nargs = ${JSON.stringify(rest)}\n`;
+  const current = readConfig();
+  writeConfig(`${current ? `${current.replace(/\n*$/, "\n")}\n` : ""}[mcp_servers.${name}]\n${body}`);
+  console.log(`Added global MCP server '${name}'.`);
+} else if (args[0] === "mcp" && args[1] === "remove") {
+  const name = args[2];
+  const all = chunks(readConfig());
+  const kept = all.filter((chunk) => !(chunk.header === `mcp_servers.${name}` || chunk.header?.startsWith(`mcp_servers.${name}.`)));
+  if (kept.length === all.length) { console.error(`No MCP server named '${name}' found.`); process.exit(1); }
+  writeConfig(kept.map((chunk) => chunk.text).join("").replace(/\n*$/, "\n"));
+  console.log(`Removed global MCP server '${name}'.`);
+} else if (args[0] === "mcp" && args[1] === "get") {
+  const chunk = serverChunk(args[2]);
+  if (!chunk) { console.error(`No MCP server named '${args[2]}' found.`); process.exit(1); }
+  const url = value(chunk.text, "url");
+  const transport = url ? { type: "streamable_http", url } : { type: "stdio", command: value(chunk.text, "command"), args: value(chunk.text, "args") ?? [] };
+  console.log(JSON.stringify({ name: args[2], enabled: true, transport }, null, 2));
+} else if (args[0] === "mcp" && args[1] === "list") {
+  for (const chunk of chunks(readConfig())) {
+    const match = chunk.header?.match(/^mcp_servers\.([A-Za-z0-9_-]+)$/);
+    if (match) console.log(`${match[1]}\t${value(chunk.text, "command") ?? value(chunk.text, "url") ?? ""}`);
+  }
+} else if (args[0] === "app-server") {
+  const lines = readline.createInterface({ input: process.stdin });
+  const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+  lines.on("line", (line) => {
+    let message;
+    try { message = JSON.parse(line); } catch { return; }
+    if (message.method === "initialize") {
+      send({ id: message.id, result: { userAgent: "codex-shim", codexHome, platformFamily: "unix", platformOs: process.platform } });
+    } else if (message.method === "hooks/list") {
+      let config = {};
+      try { config = JSON.parse(fs.readFileSync(hooksFile, "utf8")); } catch { config = {}; }
+      const trusted = {};
+      for (const chunk of chunks(readConfig())) {
+        const match = chunk.header?.match(/^hooks\.state\."(.+)"$/);
+        if (match) trusted[match[1]] = value(chunk.text, "trusted_hash");
+      }
+      const hooks = [];
+      for (const [event, groups] of Object.entries(config.hooks ?? {})) {
+        (groups ?? []).forEach((group, groupIndex) => (group.hooks ?? []).forEach((hook, hookIndex) => {
+          const snake = event.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
+          const key = `${hooksFile}:${snake}:${groupIndex}:${hookIndex}`;
+          const currentHash = `sha256:${crypto.createHash("sha256").update(JSON.stringify([event, group.matcher ?? null, hook.command, hook.timeout ?? null])).digest("hex")}`;
+          hooks.push({ key, eventName: event[0].toLowerCase() + event.slice(1), handlerType: "command", command: hook.command,
+            matcher: group.matcher ?? null, timeoutSec: hook.timeout ?? null, sourcePath: hooksFile, source: "user",
+            currentHash, trustStatus: trusted[key] === currentHash ? "trusted" : "untrusted" });
+        }));
+      }
+      send({ id: message.id, result: { data: [{ cwd: (message.params?.cwds ?? [process.cwd()])[0], hooks, warnings: [], errors: [] }] } });
+    } else if (message.id !== undefined) {
+      send({ id: message.id, error: { code: -32601, message: "codex shim: method not supported" } });
+    }
+  });
+} else {
+  console.error("codex shim: only config commands are supported in the rehearsal");
+  process.exit(2);
+}

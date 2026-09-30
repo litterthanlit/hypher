@@ -90,7 +90,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   if (prepared?.ok !== true) {
     if (prepared?.code === "no-handoff") {
       const shown = checkpoint && checkpoint.branch === snapshot.branch ? checkpoint : null;
-      updateWorktreeState(env, snapshot.root, (state) => withBranchState({ ...state, ...base, baseRevision: 0, proposal: null, receiptId: null },
+      updateWorktreeState(env, snapshot.root, (state) => withBranchState({ ...state, ...base, baseRevision: 0, proposal: null, receiptId: null, receiptRevision: null },
         snapshot.branch, { sealTree: snapshot.tree }));
       return { status: "no-handoff", note: renderNoHandoffNote({ repository: snapshot.repository, projectName: link.projectName, now, checkpoint: shown }), snapshot, checkpoint: shown };
     }
@@ -119,6 +119,8 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     baseRevision: prepared.revision,
     proposal,
     receiptId: prepared.receiptId ?? null,
+    // A later save moves baseRevision; the receipt stays tied to the revision that was read.
+    receiptRevision: prepared.revision,
   }, snapshot.branch, { sealTree: snapshot.tree }));
   return {
     status: "ready",

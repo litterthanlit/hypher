@@ -16,6 +16,7 @@ export function paths(env = process.env) {
   const home = env.HOME || os.homedir();
   const hypherHome = env.HYPHER_HOME || path.join(home, ".hypher");
   const claudeDir = env.CLAUDE_CONFIG_DIR || path.join(home, ".claude");
+  const codexHome = env.CODEX_HOME || path.join(home, ".codex");
   return {
     home,
     hypherHome,
@@ -37,7 +38,10 @@ export function paths(env = process.env) {
     claudeJson: env.CLAUDE_CONFIG_DIR
       ? path.join(env.CLAUDE_CONFIG_DIR, ".claude.json")
       : path.join(home, ".claude.json"),
-    codexHome: env.CODEX_HOME || path.join(home, ".codex"),
+    codexHome,
+    codexConfig: path.join(codexHome, "config.toml"),
+    codexHooks: path.join(codexHome, "hooks.json"),
+    codexAgents: path.join(codexHome, "AGENTS.md"),
   };
 }
 

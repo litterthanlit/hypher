@@ -11,7 +11,7 @@ import { cleanSettingsText, installedHookEvents, mergeClaudeHooks, removeClaudeH
 import { apiBase } from "../src/env.mjs";
 import { createClient } from "../src/api.mjs";
 import { main } from "../src/cli.mjs";
-import { handleMessage } from "../src/commands/mcp.mjs";
+import { agentFromClient, handleMessage } from "../src/commands/mcp.mjs";
 
 function tempEnv() {
   const home = mkdtempSync(path.join(os.tmpdir(), "hypher-cli-test-"));
@@ -126,12 +126,35 @@ test("the client logs what it sent, never the key", async () => {
   assert.equal(log.includes(KEY), false);
 });
 
-test("mcp bridge answers ping locally and asks for init without a key", async () => {
+test("mcp bridge answers locally, lists resume and seal with no ID fields, and asks for init only to proxy", async () => {
   const noKey = { apiKey: null };
-  assert.deepEqual(await handleMessage(noKey, { jsonrpc: "2.0", id: 1, method: "ping" }), { jsonrpc: "2.0", id: 1, result: {} });
-  const answer = await handleMessage(noKey, { jsonrpc: "2.0", id: 2, method: "tools/list" });
-  assert.match(answer.error.message, /hypher init/);
-  assert.equal(await handleMessage(noKey, { jsonrpc: "2.0", method: "notifications/initialized" }), null);
+  const session = { env: tempEnv(), cwd: os.tmpdir() };
+  assert.deepEqual(await handleMessage(noKey, { jsonrpc: "2.0", id: 1, method: "ping" }, session), { jsonrpc: "2.0", id: 1, result: {} });
+  const init = await handleMessage(noKey, { jsonrpc: "2.0", id: 2, method: "initialize",
+    params: { protocolVersion: "2025-06-18", clientInfo: { name: "codex-mcp-client" } } }, session);
+  assert.equal(init.result.protocolVersion, "2025-06-18");
+  assert.match(init.result.instructions, /call `resume`/);
+  assert.equal(session.clientName, "codex-mcp-client");
+  const listed = await handleMessage(noKey, { jsonrpc: "2.0", id: 3, method: "tools/list" }, session);
+  const names = listed.result.tools.map((tool) => tool.name);
+  assert.deepEqual(names, ["resume", "seal", "acknowledge"]);
+  const schemas = JSON.stringify(listed.result.tools.map((tool) => tool.inputSchema));
+  for (const field of ["projectId", "expectedBaseRevision", "idempotencyKey", "FILL:"]) assert.equal(schemas.includes(field), false, field);
+  const seal = listed.result.tools.find((tool) => tool.name === "seal");
+  assert.deepEqual(seal.inputSchema.required, ["nextAction"]);
+  const outside = await handleMessage(noKey, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "resume", arguments: {} } }, session);
+  assert.equal(outside.result.isError, true);
+  assert.match(outside.result.content[0].text, /not running inside a git repository/);
+  const proxied = await handleMessage(noKey, { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "prepare_handoff", arguments: {} } }, session);
+  assert.match(proxied.error.message, /hypher init/);
+  assert.equal(await handleMessage(noKey, { jsonrpc: "2.0", method: "notifications/initialized" }, session), null);
+});
+
+test("mcp bridge names the agent from the client", () => {
+  assert.equal(agentFromClient("claude-code"), "claude-code");
+  assert.equal(agentFromClient("codex-mcp-client"), "codex");
+  assert.equal(agentFromClient("Some Tool 2"), "some-tool-2");
+  assert.equal(agentFromClient(""), null);
 });
 
 test("help and unknown commands", async () => {

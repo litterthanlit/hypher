@@ -87,15 +87,29 @@ export function snapshotFiles(dir) {
   return files;
 }
 
-/** Real `claude` for config commands when present, else the shim. */
+/** A real binary for config commands when present, else the rehearsal shim for it. */
+export function toolBinary(name, env) {
+  const probe = spawnSync(name, ["--version"], { env, encoding: "utf8", timeout: 20_000 });
+  if (probe.status === 0) return { name, kind: "real", version: probe.stdout.trim().split("\n")[0], pathPrefix: "" };
+  return { name, kind: "shim", version: "shim", pathPrefix: path.join(REPO_ROOT, "script/baton/shims", name) };
+}
+
 export function claudeBinary(env) {
-  const probe = spawnSync("claude", ["--version"], { env, encoding: "utf8", timeout: 20_000 });
-  if (probe.status === 0) return { kind: "real", version: probe.stdout.trim(), pathPrefix: "" };
-  return { kind: "shim", version: "shim", pathPrefix: path.join(REPO_ROOT, "script/baton/shims") };
+  return toolBinary("claude", env);
+}
+
+export function codexBinary(env) {
+  return toolBinary("codex", env);
+}
+
+/** Put the shims (only for tools that are absent) first on PATH. */
+export function withTools(env, ...tools) {
+  const prefixes = tools.map((tool) => tool?.pathPrefix).filter(Boolean);
+  return prefixes.length ? { ...env, PATH: `${prefixes.join(":")}:${env.PATH}` } : env;
 }
 
 export function withClaude(env, claude) {
-  return claude.pathPrefix ? { ...env, PATH: `${claude.pathPrefix}:${env.PATH}` } : env;
+  return withTools(env, claude);
 }
 
 /** `npm pack` the CLI and unpack it, so the rehearsal runs what `init` installs. */
@@ -274,4 +288,209 @@ export function writeTranscript(world, sessionId, canary) {
   const file = path.join(world.root, "transcripts", `${sessionId}.jsonl`);
   write(file, `${JSON.stringify({ type: "user", message: { content: `please remember ${canary}` } })}\n`);
   return file;
+}
+
+// ---------------------------------------------------------------- Codex
+
+const CODEX_SCHEMAS = JSON.parse(readFileSync(path.join(REPO_ROOT, "script/baton/fixtures/codex-0.159.2-hook-schemas.json"), "utf8"));
+
+/**
+ * Check a value against the subset of JSON Schema Codex's hook schemas use
+ * (type, enum, const, required, properties, additionalProperties, $ref, allOf,
+ * items). Returns the problems, empty when it conforms.
+ */
+export function schemaProblems(schema, value, root = schema, at = "$") {
+  const problems = [];
+  if (!schema || typeof schema !== "object") return problems;
+  if (schema.$ref) return schemaProblems(root.definitions?.[schema.$ref.replace("#/definitions/", "")], value, root, at);
+  for (const part of schema.allOf ?? []) problems.push(...schemaProblems(part, value, root, at));
+  if (schema.type) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type];
+    const actual = value === null ? "null" : Array.isArray(value) ? "array" : Number.isInteger(value) ? "integer" : typeof value;
+    if (!types.includes(actual) && !(actual === "integer" && types.includes("number"))) problems.push(`${at}: ${actual}, expected ${types.join("|")}`);
+  }
+  if (schema.const !== undefined && value !== schema.const) problems.push(`${at}: ${JSON.stringify(value)} is not ${JSON.stringify(schema.const)}`);
+  if (schema.enum && !schema.enum.includes(value)) problems.push(`${at}: ${JSON.stringify(value)} not in ${schema.enum.join("|")}`);
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    for (const key of schema.required ?? []) if (!(key in value)) problems.push(`${at}.${key}: required`);
+    for (const [key, item] of Object.entries(value)) {
+      if (schema.properties?.[key]) problems.push(...schemaProblems(schema.properties[key], item, root, `${at}.${key}`));
+      else if (schema.additionalProperties === false) problems.push(`${at}.${key}: not allowed`);
+    }
+  }
+  if (Array.isArray(value) && schema.items) value.forEach((item, index) => problems.push(...schemaProblems(schema.items, item, root, `${at}[${index}]`)));
+  return problems;
+}
+
+/** A Codex hook payload with every field Codex 0.159.2 sends. */
+export function codexPayload(event, cwd, fields) {
+  const base = { cwd, hook_event_name: event, model: "gpt-5-codex", permission_mode: "default", transcript_path: null, ...fields };
+  if (event === "Stop") return { stop_hook_active: false, last_assistant_message: "Done for now.", turn_id: "turn-1", ...base };
+  return base;
+}
+
+/** Ask Codex (real or shim) for its view of the hooks: `codex app-server`, `hooks/list`. */
+export async function codexHooksList(world, cwd) {
+  const child = spawn("codex", ["app-server"], { cwd, env: world.env, stdio: ["pipe", "pipe", "ignore"] });
+  const result = await new Promise((resolve) => {
+    let buffer = "";
+    const timer = setTimeout(() => resolve(null), 20_000);
+    child.stdout.on("data", (chunk) => {
+      buffer += chunk;
+      for (const line of buffer.split("\n")) {
+        let message;
+        try { message = JSON.parse(line); } catch { continue; }
+        if (message.id === 1) {
+          child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method: "initialized" })}\n`);
+          child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "hooks/list", params: { cwds: [cwd] } })}\n`);
+          buffer = "";
+        } else if (message.id === 2) {
+          clearTimeout(timer);
+          resolve((message.result?.data ?? []).flatMap((item) => item.hooks ?? []));
+        }
+      }
+    });
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "rehearsal", version: "0" } } })}\n`);
+  });
+  child.stdin.end();
+  child.kill();
+  return result;
+}
+
+/**
+ * The one human step in Codex, simulated: in /hooks the builder approves
+ * Hypher's hooks, and Codex records a trust entry per hook in config.toml.
+ * Returns the hooks it trusted.
+ */
+export async function trustCodexHooks(world, cwd) {
+  const hooks = (await codexHooksList(world, cwd)) ?? [];
+  const ours = hooks.filter((hook) => hook.command.includes("hook codex"));
+  const file = path.join(world.env.CODEX_HOME, "config.toml");
+  let text = existsSync(file) ? readFileSync(file, "utf8") : "";
+  for (const hook of ours) {
+    text = `${text.replace(/\n*$/, "\n")}\n[hooks.state.${JSON.stringify(hook.key)}]\ntrusted_hash = ${JSON.stringify(hook.currentHash)}\n`;
+  }
+  writeFileSync(file, text);
+  return ours;
+}
+
+/**
+ * Run the Codex hooks for `event` from hooks.json the way Codex 0.159.2
+ * does: only hooks Codex reports as trusted, `sh -c`, the payload on stdin,
+ * and output that must match Codex's own output schema.
+ */
+export function runCodexHooks(world, event, fields, { cwd, trusted }) {
+  const file = path.join(world.env.CODEX_HOME, "hooks.json");
+  let config = {};
+  try {
+    config = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    config = {};
+  }
+  const payload = codexPayload(event, cwd, fields);
+  const slug = event === "SessionStart" ? "session-start" : "stop";
+  const inputProblems = schemaProblems(CODEX_SCHEMAS[`${slug}.command.input`], payload);
+  if (inputProblems.length) throw new Error(`rehearsal payload does not match Codex's schema: ${inputProblems.join("; ")}`);
+  const results = [];
+  (config.hooks?.[event] ?? []).forEach((group, groupIndex) => (group.hooks ?? []).forEach((hook, hookIndex) => {
+    const snake = event.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
+    const key = `${file}:${snake}:${groupIndex}:${hookIndex}`;
+    if (trusted && !trusted.has(key)) {
+      results.push({ command: hook.command, skipped: "untrusted" });
+      return;
+    }
+    const started = Date.now();
+    const result = spawnSync("sh", ["-c", hook.command], {
+      cwd, env: world.env, input: JSON.stringify(payload), encoding: "utf8", timeout: (hook.timeout ?? 60) * 1000,
+    });
+    let json = null;
+    try {
+      json = JSON.parse((result.stdout ?? "").trim() || "null");
+    } catch {
+      json = undefined;
+    }
+    const problems = json ? schemaProblems(CODEX_SCHEMAS[`${slug}.command.output`], json) : [];
+    results.push({ command: hook.command, status: result.status, stdout: result.stdout ?? "", json, problems,
+      ms: Date.now() - started, timedOut: result.error?.code === "ETIMEDOUT" });
+  }));
+  const hypher = results.filter((result) => result.command.includes("hook codex"));
+  const ran = hypher.filter((result) => !result.skipped);
+  const json = ran.map((result) => result.json).filter(Boolean).pop() ?? null;
+  return { results, hypher, ran, json, ms: ran.reduce((sum, result) => sum + result.ms, 0) };
+}
+
+/** The `[mcp_servers.<name>]` command and args in Codex's config.toml. */
+export function codexServerEntry(world, name = "hypher") {
+  const file = path.join(world.env.CODEX_HOME, "config.toml");
+  const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const tables = {};
+  let current = null;
+  for (const line of text.split("\n")) {
+    const header = line.trim().match(/^\[(.+?)\]\s*$/);
+    if (header) {
+      current = header[1];
+      tables[current] = {};
+      continue;
+    }
+    const pair = line.match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.+)$/);
+    if (current && pair) {
+      try { tables[current][pair[1]] = JSON.parse(pair[2]); } catch { tables[current][pair[1]] = pair[2]; }
+    }
+  }
+  const server = tables[`mcp_servers.${name}`];
+  if (!server) return null;
+  const approvals = {};
+  for (const [table, values] of Object.entries(tables)) {
+    const tool = table.match(new RegExp(`^mcp_servers\\.${name}\\.tools\\.(.+)$`))?.[1];
+    if (tool) approvals[tool] = values.approval_mode;
+  }
+  return { ...server, approvals, text };
+}
+
+/**
+ * A minimal stdio MCP client, the way Codex and Claude Code run a stdio
+ * server: spawn the configured command in the session's directory and speak
+ * newline-delimited JSON-RPC.
+ */
+export function stdioMcp({ command, args = [], cwd, env }) {
+  const child = spawn(command, args, { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+  const waiting = new Map();
+  let buffer = "";
+  let nextId = 1;
+  const sent = [];
+  child.stdout.on("data", (chunk) => {
+    buffer += chunk;
+    let newline;
+    while ((newline = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, newline);
+      buffer = buffer.slice(newline + 1);
+      try {
+        const message = JSON.parse(line);
+        waiting.get(message.id)?.(message);
+        waiting.delete(message.id);
+      } catch {
+        // Not JSON-RPC: a server must not print anything else on stdout.
+      }
+    }
+  });
+  return {
+    sent,
+    request(method, params) {
+      const id = nextId++;
+      const message = { jsonrpc: "2.0", id, method, ...(params ? { params } : {}) };
+      sent.push(message);
+      child.stdin.write(`${JSON.stringify(message)}\n`);
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`${method} timed out`)), 30_000);
+        waiting.set(id, (answer) => { clearTimeout(timer); resolve(answer); });
+      });
+    },
+    notify(method, params) {
+      child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, ...(params ? { params } : {}) })}\n`);
+    },
+    async close() {
+      child.stdin.end();
+      await new Promise((resolve) => { if (child.exitCode !== null) resolve(); else child.once("exit", resolve); });
+    },
+  };
 }

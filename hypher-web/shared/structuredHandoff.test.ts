@@ -271,6 +271,20 @@ describe("handoff proposal validation", () => {
       .toMatch(/requires a linked source/);
   });
 
+  it("lets a later save carry a replacement forward, but not bring the replaced decision back", () => {
+    const first = proposal({ decisions: [{ decision: "Use a queue", reason: "Agent report" }] });
+    const second = proposal({ decisions: [{ decision: "Use direct calls", reason: "Simpler", sourceRefs: ["session"], supersedes: "Use a queue" }],
+      sources: [{ ref: "session", kind: "agent_report" }] });
+    expect(validateDecisionTransition(first, second, new Set())).toBeNull();
+    const third = proposal({ decisions: [...second.decisions, { decision: "Retry twice", reason: "Flaky network", sourceRefs: ["session"] }],
+      sources: second.sources });
+    expect(validateDecisionTransition(second, third, new Set())).toBeNull();
+    const revived = proposal({ decisions: [...second.decisions, { decision: "Use a queue", reason: "Back again" }], sources: second.sources });
+    expect(validateDecisionTransition(second, revived, new Set())).toMatch(/Invalid decision supersession/);
+    const reTargeted = proposal({ decisions: [{ ...second.decisions[0]!, supersedes: "Something else" }], sources: second.sources });
+    expect(validateDecisionTransition(second, reTargeted, new Set())).toMatch(/Invalid decision supersession/);
+  });
+
   it("rejects duplicate decisions and downgrading an approved decision", () => {
     expect(parseHandoffProposal(proposal({ decisions: [
       { decision: "Keep guest checkout", reason: "First" },

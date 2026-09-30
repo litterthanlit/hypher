@@ -509,6 +509,11 @@ export function validateDecisionTransition(
     }
     if (!item.supersedes) continue;
     const old = item.supersedes.toLowerCase();
+    // Carried forward with the same supersession: that was checked when it was recorded.
+    if (oldDecision && oldDecision.supersedes?.toLowerCase() === old) {
+      if (current.has(old)) return `Invalid decision supersession: ${item.supersedes}`;
+      continue;
+    }
     const retired = prior.get(old);
     if (!retired || current.has(old) || superseded.has(old)) {
       return `Invalid decision supersession: ${item.supersedes}`;

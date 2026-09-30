@@ -115,6 +115,12 @@ export function undoTrackedFile(entry, clean) {
     return "restored";
   }
   const cleaned = clean(current.toString("utf8"));
+  // A file init created, with nothing left once Hypher's entries are out, goes away.
+  if (cleaned === "" && entry.originalBase64 === null) {
+    removeFile(entry.path);
+    removeEmptyDirs(entry.createdDirs);
+    return "removed";
+  }
   if (cleaned !== null && cleaned !== current.toString("utf8")) writeAtomic(entry.path, cleaned);
   return "cleaned";
 }

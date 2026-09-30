@@ -10,7 +10,9 @@ import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { installedHookEvents, CLAUDE_HOOKS } from "../claude.mjs";
 import { claudeHypherServer, detectTools, isSignInEntry, projectLevelHypherEntry } from "../tools.mjs";
 import { listOutbox } from "../outbox.mjs";
-import { readJson } from "../fsutil.mjs";
+import { readBytes, readJson } from "../fsutil.mjs";
+import { CODEX_HOOKS, codexHookTrust, codexHypherEntry, codexSupportsHooks, installedCodexHookEvents, readCodexHooks } from "../codex.mjs";
+import { hasBlock } from "../agentsBlock.mjs";
 import { remotesExposingHypherRefs, repoIdentity } from "../../vendor/hypher-git.mjs";
 
 function pad(text, width = 22) {
@@ -44,7 +46,32 @@ export async function run({ io }) {
   } else {
     add("–", "Claude Code", "not found");
   }
-  add("–", `Codex${tools.codex.version ? ` ${tools.codex.version}` : ""}`, tools.codex.found ? "found; Codex hooks come in a later step" : "not found");
+  if (tools.codex.found) {
+    const label = `Codex ${tools.codex.version}`;
+    const entry = codexHypherEntry(readBytes(p.codexConfig)?.toString("utf8") ?? "");
+    const mcp = entry ? `MCP hypher (${entry.kind === "sign-in" ? "sign-in" : entry.kind === "bridge" ? "bridge" : "custom"})` : "no hypher MCP entry";
+    const fallback = hasBlock(readBytes(p.codexAgents)?.toString("utf8") ?? "") ? " · AGENTS.md fallback" : "";
+    const events = installedCodexHookEvents(readCodexHooks(env));
+    if (events.length === CODEX_HOOKS.length) {
+      const trust = await codexHookTrust(env, io.cwd);
+      if (trust.known && trust.trusted) add("✓", label, `hooks ${events.join(", ")} (trusted) · ${mcp}${fallback}`);
+      else if (trust.known) {
+        add("!", label, `hooks ${events.join(", ")} are not trusted yet, so Codex skips them · ${mcp}${fallback}`,
+          "run /hooks in Codex and approve Hypher (once).");
+      } else {
+        add("!", label, `hooks ${events.join(", ")} · Codex did not say whether it trusts them · ${mcp}${fallback}`,
+          "run /hooks in Codex and check that Hypher's hooks are approved.");
+      }
+    } else if (codexSupportsHooks(env)) {
+      add("✗", label, `hooks missing: ${CODEX_HOOKS.map((hook) => hook.event).filter((event) => !events.includes(event)).join(", ")} · ${mcp}`, "run `hypher init`.");
+    } else if (entry && fallback) {
+      add("✓", label, `this version has no hooks; resume and seal through ${mcp}${fallback}`);
+    } else {
+      add("✗", label, `not set up (${mcp})`, "run `hypher init`.");
+    }
+  } else {
+    add("–", "Codex", "not found");
+  }
 
   const identity = repoIdentity(io.cwd);
   if (!identity.root) {

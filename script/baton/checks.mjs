@@ -4,21 +4,27 @@
  * has a sabotage that breaks exactly what it measures; under --sabotage every
  * check must FAIL. A check never passes because a step was skipped.
  */
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  codexHooksList,
+  codexServerEntry,
   commitAll,
   git,
   initWithApproval,
   makeRepo,
   makeWorld,
   runClaudeHooks,
+  runCodexHooks,
   runHypher,
   seedBuilderConfig,
   sleep,
   snapshotFiles,
   startStub,
-  withClaude,
+  stdioMcp,
+  trustCodexHooks,
+  withTools,
   write,
   writeTranscript,
 } from "./lib.mjs";
@@ -404,7 +410,7 @@ async function uninstallCheck(ctx, sabotage) {
 
   // Scenario 2: a fresh computer; the builder edits settings.json after install.
   const world = makeWorld("uninstall2");
-  world.env = withClaude(world.env, ctx.claude);
+  world.env = withTools(world.env, ctx.claude, ctx.codex);
   seedBuilderConfig(world);
   const pre = snapshotFiles(world.home);
   const repo = makeRepo(world, "checkout", "acme/checkout");
@@ -415,6 +421,11 @@ async function uninstallCheck(ctx, sabotage) {
   edited.permissions.allow.push("Bash(npm run lint)");
   edited.hooks.PreToolUse = [{ matcher: "Bash", hooks: [{ type: "command", command: "echo later-edit", timeout: 5 }] }];
   writeFileSync(settingsPath, JSON.stringify(edited, null, 2));
+  // Codex: the builder approves the hooks (Codex writes trust records) and later adds an MCP server.
+  const trusted = await trustCodexHooks(world, repo);
+  expect(trusted.length === 2, `second world: ${trusted.length} Codex hooks to trust`);
+  const codexConfig = path.join(world.env.CODEX_HOME, "config.toml");
+  writeFileSync(codexConfig, `${readFileSync(codexConfig, "utf8")}\n[mcp_servers.later]\ncommand = "later-mcp"\n`);
   if (sabotage) rmSync(path.join(world.home, ".hypher", "manifest.json"), { force: true });
   const second = runHypher(world, ["uninstall", "--yes"], { cwd: repo });
   expect(second.status === 0, `second uninstall failed: ${second.stdout}`);
@@ -423,10 +434,13 @@ async function uninstallCheck(ctx, sabotage) {
   expect(kept.hooks.PreToolUse?.[0]?.hooks?.[0]?.command === "echo later-edit", "the later hook edit was lost");
   expect(kept.hooks.Stop?.some((group) => group.hooks.some((hook) => hook.command === "echo builder-stop-hook")), "the builder's own Stop hook was lost");
   expect(!JSON.stringify(kept).includes("hook claude-code"), "Hypher hooks survived uninstall");
-  const others = compareSnapshots(pre, snapshotFiles(world.home), [path.relative(world.home, settingsPath)]);
+  const codexKept = readFileSync(codexConfig, "utf8");
+  expect(codexKept.includes("[mcp_servers.later]") && codexKept.includes("[mcp_servers.notes]"), "the builder's Codex MCP servers were lost");
+  expect(!codexKept.includes("mcp_servers.hypher") && !codexKept.includes("hooks.state"), `Hypher's Codex entries survived: ${codexKept}`);
+  const others = compareSnapshots(pre, snapshotFiles(world.home), [path.relative(world.home, settingsPath), path.relative(world.home, codexConfig)]);
   expect(others.length === 0, `second world not restored: ${others.join("; ")}`);
-  const leftovers = [...new Set(ignored.map((file) => path.basename(file).replace(/\.backup\.\d+$/, ".backup")))];
-  return `${Object.keys(ctx.preInstall).length} pre-install files byte-identical (.claude.json by MCP servers) · ~/.hypher removed · credential deleted · key revoked · later settings edits kept, only Hypher hooks removed · ignored ${ignored.length} files Claude Code wrote itself (${leftovers.join(", ") || "none"})`;
+  const leftovers = [...new Set(ignored.map((file) => (file.startsWith(".codex/") ? `.codex/${file.split("/")[1]}` : path.basename(file).replace(/\.backup\.\d+$/, ".backup"))))];
+  return `${Object.keys(ctx.preInstall).length} pre-install files byte-identical (.claude.json by MCP servers) · ~/.hypher removed · credential deleted · key revoked · later settings edits kept, only Hypher hooks removed · Codex: later MCP server kept, bridge and ${trusted.length} trust records removed · ignored ${ignored.length} files Claude Code or Codex wrote for themselves (${leftovers.join(", ") || "none"})`;
 }
 
 /**
@@ -436,12 +450,14 @@ async function uninstallCheck(ctx, sabotage) {
  */
 /** Files the real `claude` binary writes for itself whenever it runs; they are Claude Code's, not Hypher's. */
 const CLAUDE_OWN_FILES = /^\.claude\/(backups\/|statsig\/|todos\/|projects\/|shell-snapshots\/|session-env\/|policy-limits\.json|remote-settings\.json)/;
+/** Files the real `codex` binary writes for itself (state databases, its id, bundled skills and plugin cache). */
+const CODEX_OWN_FILES = /^\.codex\/(\.?tmp\/|skills\/\.system\/|log\/|sessions\/|[a-z_]+_\d+\.sqlite(-wal|-shm)?$|installation_id$|version\.json$)/;
 
 function compareSnapshots(before, after, skip = [], ignored = []) {
   const diffs = [];
   for (const file of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (skip.includes(file)) continue;
-    if (CLAUDE_OWN_FILES.test(file) && !before[file]) {
+    if ((CLAUDE_OWN_FILES.test(file) || CODEX_OWN_FILES.test(file)) && !before[file]) {
       ignored.push(file);
       continue;
     }
@@ -457,10 +473,124 @@ function compareSnapshots(before, after, skip = [], ignored = []) {
   return diffs;
 }
 
+
+/** What an agent sends must carry none of the bookkeeping the bridge fills in. */
+const ID_FIELDS = ["projectId", "expectedBaseRevision", "idempotencyKey", "revision", "receiptId", "FILL:"];
+
+function idFieldsIn(value) {
+  const text = JSON.stringify(value);
+  return ID_FIELDS.filter((field) => text.includes(field));
+}
+
+function textOf(answer) {
+  return (answer?.result?.content ?? []).map((item) => item.text).join("\n");
+}
+
+async function codexCheck(ctx, sabotage) {
+  const hooksFile = path.join(ctx.world.env.CODEX_HOME, "hooks.json");
+  const saved = readFileSync(hooksFile, "utf8");
+  if (sabotage) {
+    // Codex no longer resumes on its own: its SessionStart hook is gone.
+    const config = JSON.parse(saved);
+    config.hooks.SessionStart = (config.hooks.SessionStart ?? []).filter((group) => !(group.hooks ?? []).some((hook) => hook.command.includes("hook codex")));
+    writeFileSync(hooksFile, JSON.stringify(config, null, 2));
+  }
+  let bridge = null;
+  try {
+    // 1. Config: the bridge, with resume, seal, and acknowledge approved; hooks; the AGENTS.md fallback.
+    const entry = codexServerEntry(ctx.world);
+    const shim = path.join(ctx.world.home, ".hypher", "bin", "hypher");
+    expect(entry?.command === shim && JSON.stringify(entry.args) === '["mcp"]', `config.toml does not point at the bridge: ${JSON.stringify(entry && { command: entry.command, args: entry.args })}`);
+    for (const tool of ["resume", "seal", "acknowledge"]) expect(entry.approvals[tool] === "approve", `${tool} would prompt (approval_mode ${entry.approvals[tool] ?? "unset"})`);
+    const agentsMd = readFileSync(path.join(ctx.world.env.CODEX_HOME, "AGENTS.md"), "utf8");
+    expect(agentsMd.includes("<!-- hypher:begin") && agentsMd.includes("hypher resume") && agentsMd.includes("<hypher-memory>"), "~/.codex/AGENTS.md fallback block missing");
+    if (ctx.codex.kind === "real") {
+      const parsed = spawnSyncJson("codex", ["mcp", "get", "hypher", "--json"], ctx);
+      expect(parsed?.transport?.command === shim, "real codex does not read the bridge entry");
+    }
+
+    // 2. Trust: Codex reported the hooks untrusted until the (simulated) /hooks approval; init never bypassed it.
+    const trust = ctx.codexTrust;
+    const oursBefore = trust.before.filter((hook) => hook.command.includes("hook codex"));
+    const oursAfter = trust.after.filter((hook) => hook.command.includes("hook codex"));
+    expect(oursBefore.length === 2 && oursBefore.every((hook) => hook.trustStatus !== "trusted"), `init must leave trust to the builder (before: ${oursBefore.map((hook) => hook.trustStatus).join(",")})`);
+    expect(oursAfter.length === 2 && oursAfter.every((hook) => hook.trustStatus === "trusted"), "hooks not trusted after /hooks");
+    const trusted = new Set(((await codexHooksList(ctx.world, ctx.repo)) ?? []).filter((hook) => hook.trustStatus === "trusted").map((hook) => hook.key));
+
+    // 3. Codex resumes on its own: SessionStart injects the note, in Codex's own output schema.
+    const measured = [];
+    for (const source of ["startup", "resume", "clear", "compact"]) {
+      const started = runCodexHooks(ctx.world, "SessionStart", { session_id: newSession(`codex-${source}`), source }, { cwd: ctx.repo, trusted });
+      expect(started.ran.length === 1, `${source}: no trusted Hypher SessionStart hook ran for Codex`);
+      const hook = started.ran[0];
+      expect(hook.status === 0 && hook.problems.length === 0, `${source}: output does not match Codex's schema: ${hook.problems.join("; ")}`);
+      const note = started.json?.hookSpecificOutput?.additionalContext ?? "";
+      expect(note.includes("<hypher-memory>") && note.includes(ctx.seed.nextAction) && note.length < NOTE_LIMIT, `${source}: Codex got no note`);
+      measured.push(hook.ms);
+    }
+
+    // 4. Resume and save through the bridge, as Codex runs it: no IDs, no placeholders, no prompt.
+    const before = await ctx.stub.admin("state");
+    const headBefore = Math.max(0, ...before.handoffs.filter((row) => row.projectId === "p_checkout").map((row) => row.revision));
+    bridge = stdioMcp({ command: entry.command, args: entry.args, cwd: ctx.repo, env: ctx.world.env });
+    const init = await bridge.request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "codex-mcp-client", version: ctx.codex.version } });
+    expect(init.result?.instructions?.includes("resume"), "bridge initialize has no instructions");
+    bridge.notify("notifications/initialized");
+    const listed = await bridge.request("tools/list", {});
+    const tools = listed.result?.tools ?? [];
+    for (const name of ["resume", "seal"]) expect(tools.some((tool) => tool.name === name), `bridge does not list ${name}`);
+    const schemaIds = idFieldsIn(tools.filter((tool) => ["resume", "seal", "acknowledge"].includes(tool.name)).map((tool) => tool.inputSchema));
+    expect(schemaIds.length === 0, `bridge tool schemas ask for ${schemaIds.join(", ")}`);
+    const resumed = await bridge.request("tools/call", { name: "resume", arguments: {} });
+    const note = textOf(resumed);
+    expect(!resumed.result?.isError && note.includes(ctx.seed.decision) && note.includes("Tree:"), `bridge resume failed: ${note.slice(0, 200)}`);
+    write(path.join(ctx.repo, "src/cart/totals.ts"), "export const total = (a: number, b: number) => Math.round((a + b) * 100) / 100;\n");
+    const sealArgs = { nextAction: "Add a test for rounding half up", decisions: [{ decision: "Round half up at the end", why: "Matches the receipts" }], completed: ["Rounding in totals.ts"] };
+    const sealed = await bridge.request("tools/call", { name: "seal", arguments: sealArgs });
+    expect(!sealed.result?.isError && /Saved handoff revision/.test(textOf(sealed)), `bridge seal failed: ${textOf(sealed)}`);
+    const acked = await bridge.request("tools/call", { name: "acknowledge", arguments: {} });
+    const sentIds = idFieldsIn(bridge.sent.map((message) => message.params ?? {}));
+    expect(sentIds.length === 0, `the agent had to send ${sentIds.join(", ")}`);
+    await bridge.close();
+    bridge = null;
+
+    const after = await ctx.stub.admin("state");
+    const head = after.handoffs.filter((row) => row.projectId === "p_checkout").sort((a, b) => b.revision - a.revision)[0];
+    expect(head.revision === headBefore + 1 && head.source === "codex", `expected revision ${headBefore + 1} from codex, got ${head.revision} from ${head.source}`);
+    expect(!JSON.stringify(head.proposal).includes("FILL:"), "the saved handoff carries a FILL: value");
+    expect(head.proposal.decisions.some((item) => item.decision === ctx.seed.decision), "earlier decisions were not carried forward");
+    const receipt = after.receipts.filter((item) => item.destination === "codex").pop();
+    expect(receipt?.result === "acknowledged" && /Acknowledged/.test(textOf(acked)), "the bridge did not acknowledge the receipt");
+
+    // 5. Codex Stop records a checkpoint; the next Claude Code session reads Codex's save.
+    const stopped = runCodexHooks(ctx.world, "Stop", { session_id: "codex-stop" }, { cwd: ctx.repo, trusted });
+    expect(stopped.ran.length === 1 && stopped.ran[0].problems.length === 0, `Codex Stop hook failed: ${stopped.ran[0]?.problems?.join("; ")}`);
+    const queued = outboxItems(ctx).filter((item) => item.body?.source === "codex");
+    expect(queued.length === 1, "Codex Stop recorded no checkpoint");
+    const claude = sessionStart(ctx, ctx.repo, newSession("after-codex"));
+    const claudeNote = contextOf(claude);
+    expect(claudeNote.includes("from codex") && claudeNote.includes("Add a test for rounding half up"), "the next Claude Code session did not get Codex's save");
+    return `bridge ${path.basename(entry.command)} mcp · resume/seal/acknowledge approval_mode approve · hooks ${oursBefore.length} untrusted → trusted by simulated /hooks · SessionStart × 4 in Codex's schema, max ${Math.max(...measured)} ms · resume + seal + acknowledge with 0 ID fields sent · revision ${head.revision} from codex, receipt acknowledged · Stop checkpoint · Claude Code reads it`;
+  } finally {
+    await bridge?.close().catch(() => {});
+    if (sabotage) writeFileSync(hooksFile, saved);
+  }
+}
+
+function spawnSyncJson(bin, args, ctx) {
+  const result = spawnSync(bin, args, { env: ctx.world.env, encoding: "utf8", timeout: 30_000 });
+  try {
+    return JSON.parse(result.stdout);
+  } catch {
+    return null;
+  }
+}
+
 async function notBuilt(stage) {
   throw new CheckFailed(`not built yet (part 2, ${stage})`);
 }
 
+// uninstall runs last: it takes the world apart.
 export const CHECKS = [
   { name: "doctor", part: 1, run: doctorCheck },
   { name: "claude-start", part: 1, run: claudeStartCheck },
@@ -469,10 +599,10 @@ export const CHECKS = [
   { name: "hand-edit", part: 1, run: handEditCheck },
   { name: "verdicts", part: 1, run: verdictsCheck },
   { name: "privacy", part: 1, run: privacyCheck },
-  { name: "uninstall", part: 1, run: uninstallCheck },
-  { name: "install", part: 2, run: () => notBuilt("stage 8") },
-  { name: "codex", part: 2, run: () => notBuilt("stage 6") },
+  { name: "codex", part: 2, run: codexCheck },
   { name: "any-tool", part: 2, run: () => notBuilt("stage 7") },
+  { name: "install", part: 2, run: () => notBuilt("stage 8") },
+  { name: "uninstall", part: 1, run: uninstallCheck },
 ];
 
 export { CheckFailed, startStub };

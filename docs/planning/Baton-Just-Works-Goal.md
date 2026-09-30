@@ -337,7 +337,7 @@ September 30, 2026, branch `claude/laughing-volta-782fgm`, from `2caa8e4`. Pilot
 
 **Human-only steps left**, in the brief's order: (1) claim the npm name (`@hypher/cli` suggested) and publish; (2) deploy Convex and Vercel together from `main`, with `HYPHER_CLI_DEVICE_SECRET` set (or the existing `HYPHER_OAUTH_CONSENT_SECRET`), since the new tables and routes do nothing until then; (3) on a Mac, run `init` for real, click Approve on `/connect`, and allow the Keychain prompt (Codex `/hooks` trust comes with part 2); (4) another tool by hand, part 2; (5) record the M0 switch and the "Pull the plug" demo on named versions, with one honest failure; (6) time a pilot installing on their own repository.
 
-- [ ] 6. Codex door
+- [x] 6. Codex door (`init` adds the bridge to `~/.codex/config.toml` with `resume`, `seal`, and `acknowledge` on `approval_mode = "approve"`, or keeps M0a's sign-in entry; `SessionStart` and `Stop` in `~/.codex/hooks.json` when `codex features list` reports hooks; the marked `~/.codex/AGENTS.md` fallback; `doctor` asks Codex itself through `codex app-server` `hooks/list` whether the hooks are trusted; uninstall removes the bridge and Codex's trust records for Hypher's hooks. `hypher mcp` serves `resume`, `seal`, and `acknowledge` with no IDs. The server now lets a later save carry a replacement decision forward (it refused the third save in any chain that replaced a decision), and an acknowledgment after a save uses the receipt's own revision. Rehearsal `codex` green with the shim and with the real `codex-cli` 0.159.2, hook I/O checked against the schemas in that binary)
 - [ ] 7. Any-tool door
 - [ ] 8. Install polish and web
 - [ ] 9. Docs and report
