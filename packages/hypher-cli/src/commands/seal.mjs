@@ -4,7 +4,11 @@
  * decisions and sources, and bases the save on the revision this session read.
  *
  *   hypher seal --next "Fix rounding" --decision "Guest checkout only" --why "…" --replaces D1
- *   echo '{"nextAction":"…","decisions":[{"decision":"…","why":"…"}]}' | hypher seal --stdin
+ *   hypher seal '{"nextAction":"…","decisions":[{"decision":"…","why":"…"}]}'
+ *   echo '{"nextAction":"…"}' | hypher seal --stdin
+ *
+ * The JSON fields are the MCP `seal` tool's: nextAction, goal, decisions
+ * [{ decision, why, replaces }], constraints, completed, unverified, blockers.
  */
 import { detectAgent, sealHere } from "../session.mjs";
 import { readWorktreeState } from "../state.mjs";
@@ -37,35 +41,45 @@ async function readStdin(stream) {
   return Buffer.concat(chunks).toString("utf8");
 }
 
-export async function run({ flags, tokens, io }) {
-  let seal;
-  if (flags.stdin) {
-    try {
-      const parsed = JSON.parse(await readStdin(io.stdin));
-      seal = {
-        goal: parsed.goal,
-        nextAction: parsed.nextAction ?? parsed.next,
-        decisions: (parsed.decisions ?? []).map((item) => ({ decision: item.decision, why: item.why ?? item.reason, replaces: item.replaces })),
-        constraints: parsed.constraints,
-        completed: parsed.completed,
-        unverified: parsed.unverified,
-        blockers: parsed.blockers,
-      };
-    } catch {
-      io.err("hypher seal --stdin: expected JSON with at least nextAction.");
-      return 2;
-    }
-  } else {
-    const parsed = sealFromTokens(tokens);
-    if (parsed.error) {
-      io.err(`hypher seal: ${parsed.error}`);
-      return 2;
-    }
-    seal = parsed.seal;
+/** The seal from JSON with the MCP tool's field names (plus `next` and `reason` as aliases). */
+export function sealFromJson(parsed) {
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { error: "expected a JSON object with at least nextAction." };
+  const list = (value) => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : undefined);
+  return {
+    seal: {
+      goal: parsed.goal,
+      nextAction: parsed.nextAction ?? parsed.next,
+      decisions: (Array.isArray(parsed.decisions) ? parsed.decisions : [])
+        .map((item) => ({ decision: item?.decision, why: item?.why ?? item?.reason, replaces: item?.replaces })),
+      constraints: list(parsed.constraints),
+      completed: list(parsed.completed),
+      unverified: list(parsed.unverified),
+      blockers: list(parsed.blockers),
+    },
+  };
+}
+
+function parseJson(text) {
+  try {
+    return sealFromJson(JSON.parse(text));
+  } catch {
+    return { error: "expected JSON with at least nextAction." };
+  }
+}
+
+export async function run({ args, flags, tokens, io }) {
+  // stdin only when asked: an agent's shell may hold stdin open forever.
+  let parsed;
+  if (args[0]?.trim().startsWith("{")) parsed = parseJson(args[0]);
+  else if (flags.stdin) parsed = parseJson(await readStdin(io.stdin));
+  else parsed = sealFromTokens(tokens);
+  if (parsed.error) {
+    io.err(`hypher seal: ${parsed.error}`);
+    return 2;
   }
   const state = readWorktreeState(io.env, repoIdentity(io.cwd).root);
   const agent = flags.agent ?? detectAgent(io.env, state?.destination ?? "agent");
-  const result = await sealHere({ env: io.env, cwd: io.cwd, seal, agent });
+  const result = await sealHere({ env: io.env, cwd: io.cwd, seal: parsed.seal, agent });
   io.out(result.message);
   return result.ok ? 0 : 1;
 }

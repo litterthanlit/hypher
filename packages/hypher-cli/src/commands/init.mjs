@@ -20,13 +20,10 @@ import { readBytes, readJson } from "../fsutil.mjs";
 import { CODEX_HOOKS, CODEX_TRUST_LINE, addBridge, codexHookTrust, codexHypherEntry, codexSupportsHooks, mergeCodexHooks, readCodexHooks } from "../codex.mjs";
 import { renderJson } from "../hookConfig.mjs";
 import { addBlock, agentsBlock, alreadyUsesHypher } from "../agentsBlock.mjs";
+import { addRepositoryBlock, displayPath } from "../repoBlock.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-
-function tilde(file, home) {
-  return file.startsWith(`${home}/`) ? `~/${file.slice(home.length + 1)}` : file;
-}
 
 function pad(text, width) {
   return text.length >= width ? `${text} ` : text + " ".repeat(width - text.length);
@@ -159,6 +156,13 @@ export async function run({ flags, io }) {
   } else if (identity.root) {
     io.out("  – This repository has no GitHub remote, so Hypher cannot link it.");
   }
+  // The repository's AGENTS.md tells any agent to resume first and save at the end.
+  if (summary.link && identity.root) {
+    const block = addRepositoryBlock(manifest, identity.root);
+    writeManifest(manifest, env);
+    if (block.change === "skipped") io.out("  ✓ AGENTS.md already tells agents to use Hypher; left as is");
+    else if (block.change !== "unchanged") changed.push([block.file, "+ Hypher block (resume first, save at the end)"]);
+  }
 
   // 4. Claude Code: hooks, and the bridge only when M0a's sign-in is absent.
   if (tools.claude.found) {
@@ -203,7 +207,7 @@ export async function run({ flags, io }) {
   io.out("");
   if (changed.length) {
     io.out("  Changed");
-    for (const [file, what] of changed) io.out(`    ${pad(tilde(file, home), 28)}${what}`);
+    for (const [file, what] of changed) io.out(`    ${pad(displayPath(file, { cwd: io.cwd, home }), 28)}${what}`);
   } else {
     io.out("  Already set up. Nothing changed.");
   }

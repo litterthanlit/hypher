@@ -1,7 +1,8 @@
 /**
  * Stub of the Hypher HTTP API for the rehearsal. It reuses the validators and
  * the note renderer in hypher-web/shared, so the contract cannot drift from
- * the server. What it fakes: Convex storage (one JSON file), Clerk sign-in
+ * the server, and serves the server's own tool definitions and instructions
+ * (src/lib/mcpTools.ts). What it fakes: Convex storage (one JSON file), Clerk sign-in
  * (one user, "u1"), the browser approval (POST /__stub/approve), and
  * rate limits (in-memory counters). It logs every request it receives, raw,
  * so the privacy check can search for canaries.
@@ -22,6 +23,7 @@ import {
   validateDecisionTransition,
 } from "../../hypher-web/shared/structuredHandoff.ts";
 import { renderHandoffNote } from "../../hypher-web/shared/handoffNote.ts";
+import { getHypherMcpToolDescriptors, HYPHER_MCP_INSTRUCTIONS } from "../../hypher-web/src/lib/mcpTools.ts";
 import { isNewerCheckpoint, parseCheckpoint } from "../../hypher-web/shared/handoffCheckpoint.ts";
 import {
   DEVICE_CODE_TTL_MS,
@@ -219,10 +221,12 @@ async function mcp(req, res, body) {
   if (!key) return send(res, 401, { jsonrpc: "2.0", id: body?.id ?? null, error: { code: -32001, message: "unauth" } },
     { "www-authenticate": 'Bearer resource_metadata="stub"' });
   if (body.method === "initialize") {
-    return send(res, 200, { jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2024-11-05", serverInfo: { name: "hypher", version: "stub" }, capabilities: { tools: {} } } });
+    return send(res, 200, { jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2024-11-05", serverInfo: { name: "hypher", version: "stub" },
+      capabilities: { tools: {} }, instructions: HYPHER_MCP_INSTRUCTIONS } });
   }
   if (body.method === "tools/list") {
-    return send(res, 200, { jsonrpc: "2.0", id: body.id, result: { tools: Object.keys(TOOLS).map((name) => ({ name })) } });
+    // The server's real tool definitions; the stub answers calls for a subset (TOOLS).
+    return send(res, 200, { jsonrpc: "2.0", id: body.id, result: { tools: getHypherMcpToolDescriptors() } });
   }
   if (body.method !== "tools/call") return send(res, 200, { jsonrpc: "2.0", id: body.id, error: { code: -32601, message: "Method not found" } });
   const tool = TOOLS[body.params?.name];

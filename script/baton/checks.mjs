@@ -17,6 +17,7 @@ import {
   makeWorld,
   runClaudeHooks,
   runCodexHooks,
+  REPO_ROOT,
   runHypher,
   seedBuilderConfig,
   sleep,
@@ -407,6 +408,13 @@ async function uninstallCheck(ctx, sabotage) {
   expect(diffs.length === 0, `not restored: ${diffs.join("; ")}`);
   const state = await ctx.stub.admin("state");
   expect(state.keys.length > 0 && state.keys.every((key) => key.revokedAt), "the key was not revoked at the stub");
+  // The AGENTS.md blocks init and link added: gone, and files they created removed.
+  const work = path.join(ctx.world.root, "work");
+  const blocks = readdirSync(work).map((name) => path.join(work, name, "AGENTS.md")).filter((file) => existsSync(file))
+    .filter((file) => readFileSync(file, "utf8").includes("hypher:begin"));
+  expect(blocks.length === 0, `AGENTS.md blocks left in ${blocks.map((file) => path.basename(path.dirname(file))).join(", ")}`);
+  expect(!existsSync(path.join(ctx.repo, "AGENTS.md")), "the AGENTS.md init created in the repository is still there");
+  const removedBlocks = first.stdout.split("\n").filter((line) => line.includes("AGENTS.md")).length;
 
   // Scenario 2: a fresh computer; the builder edits settings.json after install.
   const world = makeWorld("uninstall2");
@@ -440,7 +448,7 @@ async function uninstallCheck(ctx, sabotage) {
   const others = compareSnapshots(pre, snapshotFiles(world.home), [path.relative(world.home, settingsPath), path.relative(world.home, codexConfig)]);
   expect(others.length === 0, `second world not restored: ${others.join("; ")}`);
   const leftovers = [...new Set(ignored.map((file) => (file.startsWith(".codex/") ? `.codex/${file.split("/")[1]}` : path.basename(file).replace(/\.backup\.\d+$/, ".backup"))))];
-  return `${Object.keys(ctx.preInstall).length} pre-install files byte-identical (.claude.json by MCP servers) · ~/.hypher removed · credential deleted · key revoked · later settings edits kept, only Hypher hooks removed · Codex: later MCP server kept, bridge and ${trusted.length} trust records removed · ignored ${ignored.length} files Claude Code or Codex wrote for themselves (${leftovers.join(", ") || "none"})`;
+  return `${Object.keys(ctx.preInstall).length} pre-install files byte-identical (.claude.json by MCP servers) · ~/.hypher removed · credential deleted · key revoked · later settings edits kept, only Hypher hooks removed · Codex: later MCP server kept, bridge and ${trusted.length} trust records removed · ${removedBlocks} AGENTS.md blocks removed · ignored ${ignored.length} files Claude Code or Codex wrote for themselves (${leftovers.join(", ") || "none"})`;
 }
 
 /**
@@ -586,6 +594,96 @@ function spawnSyncJson(bin, args, ctx) {
   }
 }
 
+
+/** The one MCP entry `init` printed for any other agent. */
+function printedEntry(output) {
+  const line = output.split("\n").find((item) => item.trim().startsWith('"hypher": {'));
+  if (!line) return null;
+  try {
+    return JSON.parse(`{${line.trim()}}`).hypher;
+  } catch {
+    return null;
+  }
+}
+
+async function anyToolCheck(ctx, sabotage) {
+  const shim = path.join(ctx.world.home, ".hypher", "bin", "hypher");
+  if (sabotage) renameSync(shim, `${shim}.sabotaged`);
+  let client = null;
+  try {
+    // 1. The entry init printed, and nothing else: no key, no URL, no IDs.
+    const entry = printedEntry(ctx.init.stdout);
+    expect(entry && entry.command === shim && JSON.stringify(entry.args) === '["mcp"]' && Object.keys(entry).length === 2,
+      `init printed no usable entry: ${JSON.stringify(entry)}`);
+
+    // 2. The repository's AGENTS.md: resume first, save at the end, skip when already in context or not installed.
+    const agentsMd = readFileSync(path.join(ctx.repo, "AGENTS.md"), "utf8");
+    expect(agentsMd.includes("<!-- hypher:begin") && agentsMd.includes("<!-- hypher:end -->"), "the repository's AGENTS.md has no Hypher block");
+    for (const phrase of ["At the start of a session", "`resume`", "hypher resume", "Before you finish", "hypher seal", "<hypher-memory>", "skip both steps silently", "No IDs"]) {
+      expect(agentsMd.includes(phrase), `the AGENTS.md block does not say "${phrase}"`);
+    }
+
+    // 3. The official MCP SDK client, configured with only that entry.
+    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+    const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
+    const sdkVersion = JSON.parse(readFileSync(path.join(REPO_ROOT, "node_modules/@modelcontextprotocol/sdk/package.json"), "utf8")).version;
+    const before = await ctx.stub.admin("state");
+    const head = () => before.handoffs.filter((row) => row.projectId === "p_checkout").reduce((max, row) => Math.max(max, row.revision), 0);
+    const startRevision = head();
+    client = new Client({ name: "any-agent", version: "1.0.0" });
+    await client.connect(new StdioClientTransport({ command: entry.command, args: entry.args, cwd: ctx.repo, env: ctx.world.env, stderr: "pipe" }));
+    const { tools } = await client.listTools();
+    for (const name of ["resume", "seal"]) expect(tools.some((tool) => tool.name === name), `the SDK client does not see ${name}`);
+    const ids = idFieldsIn(tools.filter((tool) => ["resume", "seal", "acknowledge"].includes(tool.name)).map((tool) => tool.inputSchema));
+    expect(ids.length === 0, `tool schemas ask for ${ids.join(", ")}`);
+    const resumed = await client.callTool({ name: "resume", arguments: {} });
+    const note = resumed.content.map((item) => item.text).join("\n");
+    expect(!resumed.isError && note.startsWith("<hypher-memory>") && note.includes("Tree:") && note.includes("Next:"), `SDK resume returned no note: ${note.slice(0, 200)}`);
+    const { prompts } = await client.listPrompts();
+    expect(["resume", "save"].every((name) => prompts.some((prompt) => prompt.name === name)), "the bridge lists no resume and save prompts");
+    const prompt = await client.getPrompt({ name: "resume" });
+    expect(prompt.messages[0].content.text.includes("<hypher-memory>"), "the resume prompt carries no note");
+    const resource = await client.readResource({ uri: "hypher://handoff" });
+    expect(resource.contents[0].text.includes("<hypher-memory>"), "the handoff resource is empty");
+    write(path.join(ctx.repo, "src/cart/discount.ts"), "export const discount = 0;\n");
+    const sealArgs = { nextAction: "Wire the discount into totals", decisions: [{ decision: "Discounts apply before tax", why: "Local rules" }] };
+    const sealed = await client.callTool({ name: "seal", arguments: sealArgs });
+    const sealText = sealed.content.map((item) => item.text).join("\n");
+    expect(!sealed.isError && /Saved handoff revision/.test(sealText), `SDK seal failed: ${sealText}`);
+    expect(idFieldsIn(sealArgs).length === 0, "the SDK seal needed IDs");
+    await client.close();
+    client = null;
+    const afterSdk = await ctx.stub.admin("state");
+    const sdkHead = afterSdk.handoffs.filter((row) => row.projectId === "p_checkout").sort((a, b) => b.revision - a.revision)[0];
+    expect(sdkHead.revision === startRevision + 1 && sdkHead.source === "any-agent", `SDK save: revision ${sdkHead.revision} from ${sdkHead.source}`);
+
+    // 4. A plain shell with no MCP: the same note and the same save, as flags, a JSON argument, and JSON on stdin.
+    const shell = runHypher(ctx.world, ["resume"], { cwd: ctx.repo });
+    expect(shell.status === 0 && shell.stdout.includes("Discounts apply before tax") && shell.stdout.includes("Wire the discount into totals"), `shell resume: ${shell.stdout.slice(0, 200)}${shell.stderr}`);
+    const flagSeal = runHypher(ctx.world, ["seal", "--decision", "Show discounts on receipts", "--why", "Support asked", "--next", "Render the discount line"], { cwd: ctx.repo });
+    const jsonSeal = runHypher(ctx.world, ["seal", JSON.stringify({ nextAction: "Test the discount line", completed: ["Discount line rendered"] })], { cwd: ctx.repo });
+    const stdinSeal = runHypher(ctx.world, ["seal", "--stdin"], { cwd: ctx.repo, input: JSON.stringify({ nextAction: "Ship the discount", unverified: ["Discount rounding"] }) });
+    for (const [label, result] of [["flags", flagSeal], ["json", jsonSeal], ["stdin", stdinSeal]]) {
+      expect(result.status === 0 && /Saved handoff revision/.test(result.stdout), `shell seal (${label}) failed: ${result.stdout}${result.stderr}`);
+    }
+    const final = (await ctx.stub.admin("state")).handoffs.filter((row) => row.projectId === "p_checkout").sort((a, b) => b.revision - a.revision)[0];
+    expect(final.revision === startRevision + 4 && final.source === "agent" && final.proposal.nextAction === "Ship the discount", `shell saves: revision ${final.revision}`);
+    expect(!JSON.stringify(final.proposal).includes("FILL:"), "a saved handoff carries a FILL: value");
+    // 5. A repository whose AGENTS.md already tells agents to use Hypher is left as it is.
+    await ctx.stub.admin("addProject", { id: "p_already", name: "Already", githubRepo: "acme/already" });
+    const already = makeRepo(ctx.world, "already", "acme/already");
+    const own = "# Agents\n\nIf Hypher MCP tools are connected, call prepare_handoff to resume, and post one handoff at the end.\n";
+    write(path.join(already, "AGENTS.md"), own);
+    const linked = runHypher(ctx.world, ["link"], { cwd: already });
+    expect(linked.status === 0, `hypher link failed: ${linked.stdout}${linked.stderr}`);
+    expect(readFileSync(path.join(already, "AGENTS.md"), "utf8") === own, "an AGENTS.md that already uses Hypher was changed");
+    return `SDK ${sdkVersion} client with only the printed entry: ${tools.length} tools, resume note ${note.length} chars, prompts resume/save, resource hypher://handoff, seal → revision ${sdkHead.revision} (0 ID fields) · shell: resume + seal as flags, JSON, stdin → revision ${final.revision} · AGENTS.md block in place; an AGENTS.md already using Hypher left byte-identical`;
+  } finally {
+    await client?.close().catch(() => {});
+    if (sabotage && existsSync(`${shim}.sabotaged`)) renameSync(`${shim}.sabotaged`, shim);
+  }
+}
+
 async function notBuilt(stage) {
   throw new CheckFailed(`not built yet (part 2, ${stage})`);
 }
@@ -600,7 +698,7 @@ export const CHECKS = [
   { name: "verdicts", part: 1, run: verdictsCheck },
   { name: "privacy", part: 1, run: privacyCheck },
   { name: "codex", part: 2, run: codexCheck },
-  { name: "any-tool", part: 2, run: () => notBuilt("stage 7") },
+  { name: "any-tool", part: 2, run: anyToolCheck },
   { name: "install", part: 2, run: () => notBuilt("stage 8") },
   { name: "uninstall", part: 1, run: uninstallCheck },
 ];

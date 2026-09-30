@@ -24,6 +24,7 @@
     "packages/core"
   ],
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.31.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "react": "^19.2.4",

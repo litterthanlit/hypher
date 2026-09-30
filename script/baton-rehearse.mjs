@@ -67,7 +67,7 @@ async function setup() {
   let stub = await startStub(world);
   const repo = makeRepo(world, "checkout", "acme/checkout");
   const ctx = {
-    world, claude, codex, pack, repo, preInstall, seed: SEED, transcripts: {}, codexTrust: null,
+    world, claude, codex, pack, repo, preInstall, seed: SEED, transcripts: {}, codexTrust: null, init: null,
     get stub() { return stub; },
     async restartStub() { stub = await startStub(world, { port: stub.port }); },
     transcript(sessionId) {
@@ -91,6 +91,7 @@ async function setup() {
     throw new Error(`init failed (exit ${init.status}): ${reason || init.stdout.slice(-300)}`);
   }
   console.log(`init     exit 0 in ${init.ms} ms · one simulated browser approval`);
+  ctx.init = init;
 
   // The one human step in Codex, simulated: /hooks, approve Hypher. Codex's own view before and after.
   const before = (await codexHooksList(world, repo)) ?? [];
