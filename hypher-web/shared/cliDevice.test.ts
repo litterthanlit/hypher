@@ -8,9 +8,11 @@ import {
   approvalDecision,
   generateDeviceCode,
   generateUserCode,
+  normalizeNewProjectName,
   normalizeUserCode,
   parseDeviceStart,
   pollDecision,
+  suggestedProjectName,
   type DeviceGrant,
 } from "./cliDevice";
 
@@ -87,5 +89,15 @@ describe("approval", () => {
     }
     expect(allowWithinWindow(history, now + 100, DEVICE_START_LIMIT).allowed).toBe(false);
     expect(allowWithinWindow(history, now + DEVICE_START_LIMIT.windowMs + 100, DEVICE_START_LIMIT).allowed).toBe(true);
+  });
+
+  it("normalizes a new project's name and suggests the repository's own", () => {
+    expect(normalizeNewProjectName("  Guest   checkout \n")).toBe("Guest checkout");
+    expect(normalizeNewProjectName("   ")).toBeNull();
+    expect(normalizeNewProjectName(42)).toBeNull();
+    expect(normalizeNewProjectName("x".repeat(200))).toHaveLength(80);
+    expect(suggestedProjectName("acme/shop")).toBe("shop");
+    expect(suggestedProjectName("acme/shop.git")).toBe("shop");
+    expect(suggestedProjectName(null)).toBe("");
   });
 });

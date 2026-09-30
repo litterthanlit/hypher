@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Archivo_Narrow, Geist, Geist_Mono, Michroma } from "next/font/google";
+import { Archivo_Narrow, Geist, Geist_Mono, Inter, Michroma } from "next/font/google";
 import "./globals.css";
 import "sonner/dist/styles.css";
 import { ClerkProvider } from "@clerk/nextjs";
@@ -10,6 +10,18 @@ const geist = Geist({
   subsets: ["latin"],
   variable: "--font-geist",
   display: "swap",
+});
+
+/**
+ * Signed-in app text: Inter with its optical-size axis, so display sizes get the tighter display cut.
+ * Not preloaded: marketing pages never use it, so only the app pages that do download it.
+ */
+const inter = Inter({
+  subsets: ["latin"],
+  axes: ["opsz"],
+  variable: "--font-inter",
+  display: "swap",
+  preload: false,
 });
 
 const geistMono = Geist_Mono({
@@ -61,7 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
-      className={`${geist.variable} ${geistMono.variable} ${hypherWordmark.variable} ${hypherDisplay.variable}`}
+      className={`${geist.variable} ${geistMono.variable} ${inter.variable} ${hypherWordmark.variable} ${hypherDisplay.variable}`}
     >
       <body>
         {clerkPublishableKey ? <ClerkProvider>{app}</ClerkProvider> : app}

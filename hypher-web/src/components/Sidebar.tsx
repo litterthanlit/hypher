@@ -71,10 +71,12 @@ export function Sidebar({
           {agentInboxCount > 0 && onAgentInbox ? (
             <button
               type="button"
-              className={`sidebar-primary-link${activeSection === "agent" ? " is-active" : ""}`}
+              className={`sidebar-primary-link sidebar-primary-link--count${activeSection === "agent" ? " is-active" : ""}`}
               onClick={() => { closeMobile(); onAgentInbox(); }}
+              aria-current={activeSection === "agent" ? "page" : undefined}
             >
-              Agent
+              Agent inbox
+              <span className="count inbox-count" aria-label={`${agentInboxCount} to review`}>{agentInboxCount}</span>
             </button>
           ) : null}
         </div>
@@ -102,19 +104,6 @@ export function Sidebar({
           </ul>
         </div>
 
-        {agentInboxCount > 0 && onAgentInbox ? (
-          <div className="section">
-            <button className="sidebar-digest-btn sidebar-agent-inbox-btn" onClick={() => { closeMobile(); onAgentInbox(); }}>
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M3 4.5h10" />
-                <path d="M4.5 2.5h7l1.5 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7l1.5-2Z" />
-                <path d="M6 8h4" />
-              </svg>
-              Agent Inbox
-              <span className="count inbox-count">{agentInboxCount}</span>
-            </button>
-          </div>
-        ) : null}
         <div className="section">
           <Link href="/app/settings" className="sidebar-digest-btn sidebar-settings-link" onClick={closeMobile}>
             <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" width={14} height={14}>

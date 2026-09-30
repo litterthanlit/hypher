@@ -14,8 +14,21 @@ describe("AgentCliSetupSection", () => {
     // Not on npm yet: the command is not offered to run.
     expect(html).toContain("Not on npm yet");
     expect(html).not.toContain("npx @hypher/cli init");
-    expect(html).toContain("&quot;hypher&quot;: { &quot;command&quot;: &quot;/Users/you/.hypher/bin/hypher&quot;, &quot;args&quot;: [&quot;mcp&quot;] }");
+    // Nor is the any-agent entry: it points at a bridge only the installer puts there.
+    expect(html).not.toContain("/Users/you/.hypher/bin/hypher");
+    expect(html).not.toContain("hypher seal --decision");
+    expect(html).toContain("The installer is not on npm yet; once it is, this card shows the MCP entry");
+    expect(html).not.toContain("hypher init prints it");
     expect(html).toContain("Not yet tested with any tool other than Claude Code, Codex, and Cursor.");
     expect(html.match(/Pilot · not yet recorded/g)?.length).toBe(1);
+  });
+
+  it("offers the installer and the any-agent entry once the CLI is published", () => {
+    const html = renderToStaticMarkup(<AgentCliSetupSection connections={[]} published />);
+    expect(html).toContain("npx @hypher/cli init");
+    expect(html).toContain("&quot;hypher&quot;: { &quot;command&quot;: &quot;/Users/you/.hypher/bin/hypher&quot;, &quot;args&quot;: [&quot;mcp&quot;] }");
+    expect(html).toContain("hypher seal --decision");
+    expect(html).not.toContain("not on npm yet");
+    expect(html).toContain("hypher init prints it");
   });
 });

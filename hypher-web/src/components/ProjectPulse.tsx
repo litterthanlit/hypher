@@ -16,7 +16,7 @@ import type {
 } from "@/types";
 import { getDisplayName } from "@/types";
 import { selectProjectActionQueue } from "@/lib/actions";
-import { compileProjectContextWithMeta } from "@/lib/projectContext";
+import { NEWER_CONTEXT_LABELS, compileProjectContextWithMeta } from "@/lib/projectContext";
 import { PACKET_AGENT_EVENT_FETCH_LIMIT } from "../../shared/projectMemoryGenerate";
 import {
   BUILDER_BRIEF_COPY_ERROR_TOAST,
@@ -77,6 +77,8 @@ function NoteList({ label, items, emptyLabel }: { label: string; items: string[]
   );
 }
 
+const NEWER_CONTEXT_SHOWN = 5;
+
 export function StructuredNote({ note }: { note: StructuredNoteView }) {
   return (
     <div className="structured-note">
@@ -87,10 +89,22 @@ export function StructuredNote({ note }: { note: StructuredNoteView }) {
         <span aria-hidden>·</span>
         <time dateTime={new Date(note.savedAt).toISOString()}>{timeAgo(note.savedAt)}</time>
       </p>
-      {note.newerWritebackTitle ? (
-        <p className="structured-note-warning" role="status">
-          <strong>May be stale.</strong> A newer writeback ({note.newerWritebackTitle}) is not in this revision yet.
-        </p>
+      {note.newerContext.length > 0 ? (
+        <div className="structured-note-warning" role="status">
+          <p>
+            <strong>May be stale.</strong> Newer than this revision, not in it yet. The next save should fold these in.
+          </p>
+          <ul className="structured-note-list">
+            {note.newerContext.slice(0, NEWER_CONTEXT_SHOWN).map((item, index) => (
+              <li key={`${index}-${item.text}`}>
+                <span className="structured-note-source-kind">{NEWER_CONTEXT_LABELS[item.kind]}</span> {item.text}
+              </li>
+            ))}
+            {note.newerContext.length > NEWER_CONTEXT_SHOWN ? (
+              <li>… {note.newerContext.length - NEWER_CONTEXT_SHOWN} more</li>
+            ) : null}
+          </ul>
+        </div>
       ) : null}
       <dl className="project-memory-fields">
         <div>
@@ -235,8 +249,8 @@ export function ProjectPulse({
     ? { packet: latestPacket, generatedAt: null as number | null }
     : { packet: livePacket, generatedAt: null as number | null };
   const structuredNote = useMemo(
-    () => structuredNoteView(handoffs ?? [], agentEvents ?? []),
-    [handoffs, agentEvents]
+    () => structuredNoteView(handoffs ?? [], agentEvents ?? [], model.projectCaptures),
+    [handoffs, agentEvents, model.projectCaptures]
   );
   const brief = builderBriefFields(memory ?? null, {
     actions: projectActions ?? [],
@@ -312,7 +326,7 @@ export function ProjectPulse({
           <p className="project-pulse-kicker">Pulse</p>
           <h1>{project.name}</h1>
           {project.githubRepo ? (
-            <p className="project-pulse-summary">{project.githubRepo}</p>
+            <p className="project-pulse-summary project-pulse-repo">{project.githubRepo}</p>
           ) : null}
         </div>
         <div className="project-pulse-actions">
@@ -328,6 +342,7 @@ export function ProjectPulse({
       <div className="project-pulse-grid">
         <section className="project-pulse-panel">
           <div className="project-pulse-panel-head">
+            <span className="panel-index" aria-hidden>01</span>
             <h2>Latest</h2>
             <span>{model.latestCaptures.length}</span>
           </div>
@@ -350,6 +365,7 @@ export function ProjectPulse({
 
         <section className="project-pulse-panel project-pulse-panel--handoffs">
           <div className="project-pulse-panel-head">
+            <span className="panel-index" aria-hidden>02</span>
             <h2>The brief</h2>
           </div>
           {structuredNote ? (
@@ -414,6 +430,7 @@ export function ProjectPulse({
 
         <section className="project-pulse-panel project-pulse-panel--agent">
           <div className="project-pulse-panel-head">
+            <span className="panel-index" aria-hidden>03</span>
             <h2>Wrote back</h2>
             <span>{agentEvents?.length ?? 0}</span>
           </div>

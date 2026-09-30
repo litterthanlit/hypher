@@ -50,13 +50,15 @@ export const listForProject = query({
       .order("desc")
       .take(Math.min(Math.max(limit ?? 10, 1), 50));
     const selected = rows.sort((a, b) => b.generatedAt - a.generatedAt);
+    // The latest structured revision and the one before it, however many "Copy brief" rows came
+    // since, so the note can always say what changed in the latest save.
     const latestStructured = await ctx.db
       .query("handoffs")
       .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))
       .order("desc")
-      .first();
-    if (latestStructured && !selected.some((row) => row._id === latestStructured._id)) {
-      selected.push(latestStructured);
+      .take(2);
+    for (const row of latestStructured) {
+      if (!selected.some((item) => item._id === row._id)) selected.push(row);
     }
     return selected.map(toClientHandoff);
   },

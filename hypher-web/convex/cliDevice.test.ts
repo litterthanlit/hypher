@@ -104,6 +104,36 @@ describe("cliDevice", () => {
     expect(await run(approve)(ctxFor(db), { userCode: "KQ7-M2P", projectId: "p2", now })).toMatchObject({ ok: false, error: expect.stringContaining("already used") });
   });
 
+  it("creates a named project for an unlinked repository only when the builder asks, and binds it", async () => {
+    const db = fakeDb();
+    await started(db, { repository: "acme/shop" });
+    expect(await run(approve)(ctxFor(db), { userCode: "KQ7-M2P", newProjectName: "   ", now }))
+      .toEqual({ ok: false, error: "Name the new project." });
+    expect([...db.rows.values()].filter((row) => row.kind === "project")).toHaveLength(3);
+
+    expect(await run(approve)(ctxFor(db), { userCode: "KQ7-M2P", newProjectName: "  Guest  checkout ", now })).toEqual({ ok: true });
+    const created = [...db.rows.values()].find((row) => row.kind === "project" && row.name === "Guest checkout");
+    expect(created).toMatchObject({ userId: "u1", githubRepo: "acme/shop", status: "active", description: "", createdAt: now });
+    const issued = await run(poll)(ctxFor(db, null), { serverSecret: SECRET, deviceCodeHash: "hash-1", now: now + 6_000 });
+    expect(issued).toMatchObject({ ok: true, link: { repository: "acme/shop", projectId: created!._id, projectName: "Guest checkout" } });
+  });
+
+  it("never creates a second project for a repository that is already linked", async () => {
+    const db = fakeDb();
+    await started(db, { repository: "acme/checkout" });
+    expect(await run(approve)(ctxFor(db), { userCode: "KQ7-M2P", newProjectName: "Duplicate", now })).toEqual({ ok: true });
+    expect([...db.rows.values()].some((row) => row.name === "Duplicate")).toBe(false);
+    const issued = await run(poll)(ctxFor(db, null), { serverSecret: SECRET, deviceCodeHash: "hash-1", now: now + 6_000 });
+    expect(issued).toMatchObject({ link: { projectId: "p1", projectName: "Checkout" } });
+  });
+
+  it("ignores a new project name on a connect request with no repository", async () => {
+    const db = fakeDb();
+    await started(db);
+    expect(await run(approve)(ctxFor(db), { userCode: "KQ7-M2P", newProjectName: "Stray", now })).toEqual({ ok: true });
+    expect([...db.rows.values()].some((row) => row.name === "Stray")).toBe(false);
+  });
+
   it("refuses a link request without a valid key", async () => {
     const db = fakeDb();
     const other = await run(start)(ctxFor(db, null), { serverSecret: SECRET, userCode: "AAA-BBB", deviceCodeHash: "h2", purpose: "link",

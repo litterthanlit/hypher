@@ -1,6 +1,6 @@
 import { fetchQuery } from "convex/nextjs";
 import { api } from "../../../convex/_generated/api";
-import { normalizeUserCode } from "../../../shared/cliDevice";
+import { NEW_PROJECT_CHOICE, normalizeUserCode, suggestedProjectName } from "../../../shared/cliDevice";
 import { requireBetaAccess } from "@/lib/serverAuth";
 
 export const metadata = { title: "Connect this computer · Hypher" };
@@ -84,7 +84,8 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
   }
 
   const linking = request.purpose === "link";
-  const cannotPick = request.needsProject && request.projects.length === 0;
+  // No free project to pick: creating one is the only choice, so there is no picker to show.
+  const onlyNew = request.needsProject && request.projects.length === 0;
   return (
     <main className="oauth-consent-page">
       <section className="oauth-consent-panel">
@@ -105,25 +106,41 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
               {request.repository} → project “{request.linkedProject.name}”
             </p>
           ) : null}
-          {request.needsProject && !cannotPick ? (
+          {request.needsProject && !onlyNew ? (
             <>
-              <label htmlFor="connect-project">Project for {request.repository}</label>
+              <label htmlFor="connect-project">Project for <span className="connect-repo">{request.repository}</span></label>
               <select id="connect-project" name="projectId" required defaultValue="" className="connect-select">
                 <option value="" disabled>Pick a project</option>
                 {request.projects.map((project) => (
                   <option key={project.id} value={project.id}>{project.name}</option>
                 ))}
+                <option value={NEW_PROJECT_CHOICE}>A new project…</option>
               </select>
             </>
           ) : null}
-          {cannotPick ? (
-            <p role="status">
-              No project is free to link {request.repository}. Create one in Hypher first, then run <code>hypher link</code> again.
-              Hypher never creates a project on its own.
-            </p>
+          {onlyNew ? (
+            <>
+              <p>No project is linked to {request.repository} yet. Approving creates one for it.</p>
+              <input type="hidden" name="projectId" value={NEW_PROJECT_CHOICE} />
+            </>
+          ) : null}
+          {request.needsProject ? (
+            // Shown only while "A new project" is picked (CSS :has); older browsers show it always, and the server ignores it otherwise.
+            <div className="connect-new-project" data-only={onlyNew ? "true" : undefined}>
+              <label htmlFor="connect-new-project-name">New project name</label>
+              <input
+                id="connect-new-project-name"
+                name="newProjectName"
+                defaultValue={suggestedProjectName(request.repository)}
+                maxLength={80}
+                required={onlyNew}
+                autoComplete="off"
+                className="connect-code-input"
+              />
+            </div>
           ) : null}
           <div className="connect-actions">
-            <button type="submit" name="action" value="approve" className="settings-github-connect" disabled={cannotPick}>Approve</button>
+            <button type="submit" name="action" value="approve" className="settings-github-connect">Approve</button>
             <button type="submit" name="action" value="cancel" className="btn-secondary" formNoValidate>Cancel</button>
           </div>
         </form>
