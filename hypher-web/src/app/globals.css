@@ -1393,6 +1393,28 @@ body:has(.capture-root) {
   border-radius: var(--radius-md);
 }
 
+.integrations-cli-card[data-wide="true"] {
+  grid-column: 1 / -1;
+}
+
+.integrations-cli-summary {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.integrations-cli-pair {
+  display: grid;
+  gap: 8px;
+}
+
+@media (min-width: 900px) {
+  .integrations-cli-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .integrations-cli-head {
   display: flex;
   align-items: center;

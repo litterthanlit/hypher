@@ -44,14 +44,15 @@ export const HELP = `hypher ${CLI_VERSION} · Pilot · not yet recorded
 
 Usage: hypher <command>
 
-  init        Connect this computer (one browser approval) and add Claude Code hooks
+  init        Connect this computer (one browser approval); add Claude Code and Codex hooks
+              [--yes: never ask in the terminal] [--json: one JSON summary] [--no-browser]
   link        Bind this repository to a Hypher project (one browser approval)
   doctor      Check every piece and print the fix for anything red
   status      What is installed; --last shows exactly what was last sent
   resume      Print the handoff note for this repository and its truth check
   seal        Save a handoff: --next "…" [--decision "…" --why "…" [--replaces "…"]] or JSON on stdin
   ack         Acknowledge the handoff this session read
-  mcp         Run the stdio MCP bridge (for any MCP client)
+  mcp         Run the stdio MCP bridge: resume, seal, acknowledge (for any MCP client)
   uninstall   Remove exactly what init added and revoke the key
 
 Only hashes, file names, repository and commit identity, and agent-written

@@ -1,7 +1,16 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { AGENT_CLI_DOORS, AGENT_CLI_PILOT_NOTE, agentConnectionStatus, formatLastUsed } from "./agentCliSetup";
+import {
+  AGENT_CLI_DOORS,
+  AGENT_CLI_PILOT_NOTE,
+  ANY_AGENT_DOOR,
+  HYPHER_CLI_PUBLISHED,
+  HYPHER_INSTALL_COMMAND,
+  INSTALLER_DOOR,
+  agentConnectionStatus,
+  formatLastUsed,
+} from "./agentCliSetup";
 
 const repoRoot = path.resolve(__dirname, "../../..");
 const NOW = 1_800_000_000_000;
@@ -35,6 +44,27 @@ describe("agent CLI setup", () => {
     }
     const section = readFileSync(path.join(repoRoot, "hypher-web/src/components/AgentCliSetupSection.tsx"), "utf8");
     expect(section).not.toMatch(/works in every repository/);
+  });
+
+  it("adds the installer above the sign-in cards without replacing them, and hides an unpublished command", () => {
+    expect(HYPHER_INSTALL_COMMAND).toBe("npx @hypher/cli init");
+    expect(HYPHER_CLI_PUBLISHED).toBe(false);
+    expect(INSTALLER_DOOR.summary).toMatch(/keeps the sign-in/);
+    expect(INSTALLER_DOOR.steps.join(" ")).toMatch(/\/hooks/);
+    expect(INSTALLER_DOOR.steps.join(" ")).toMatch(/hypher uninstall/);
+    const section = readFileSync(path.join(repoRoot, "hypher-web/src/components/AgentCliSetupSection.tsx"), "utf8");
+    expect(section).toMatch(/HYPHER_CLI_PUBLISHED \?/);
+    expect(section.indexOf("INSTALLER_DOOR")).toBeLessThan(section.indexOf("AGENT_CLI_DOORS.map"));
+    expect(section.indexOf("AGENT_CLI_DOORS.map")).toBeLessThan(section.indexOf("ANY_AGENT_DOOR.title"));
+  });
+
+  it("gives any other agent the standard doors, with no IDs, no key, and no tool named as tested", () => {
+    const entry = JSON.parse(`{${ANY_AGENT_DOOR.mcpEntry}}`);
+    expect(entry.hypher).toEqual({ command: "/Users/you/.hypher/bin/hypher", args: ["mcp"] });
+    expect(`${ANY_AGENT_DOOR.mcpEntry} ${ANY_AGENT_DOOR.shell}`).not.toMatch(/hyp_|projectId|revision|idempotency|FILL:|HYPHER_API_KEY/);
+    expect(ANY_AGENT_DOOR.shell).toMatch(/^hypher resume\nhypher seal /);
+    expect(ANY_AGENT_DOOR.tested).toMatch(/Not yet tested/);
+    expect(`${ANY_AGENT_DOOR.summary} ${INSTALLER_DOOR.summary}`.toLowerCase()).not.toMatch(/proven|supported|recorded|works with/);
   });
 
   it("reports connected only for live tokens from that agent", () => {

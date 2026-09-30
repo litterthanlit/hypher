@@ -62,3 +62,11 @@ describe("packages/hypher-cli vendor", () => {
     expect(vendored.equals(canonical), "run: node script/sync-hypher-git.mjs").toBe(true);
   });
 });
+
+describe("the Cursor plugin's credential store", () => {
+  it("is a byte-identical copy of the CLI's, so Cursor hooks use the key `hypher init` stored", () => {
+    const canonical = readFileSync(path.join(repoRoot, "packages/hypher-cli/src/credentials.mjs"));
+    const vendored = readFileSync(path.join(repoRoot, "extensions/cursor/scripts/vendor/hypher-credentials.mjs"));
+    expect(vendored.equals(canonical), "run: node script/sync-hypher-git.mjs").toBe(true);
+  });
+});

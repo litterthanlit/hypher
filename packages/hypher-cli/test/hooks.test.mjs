@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { handleClaudeHook, ASK_AGAIN_AFTER_MS } from "../src/hooks/claude.mjs";
+import { handleClaudeHook, ASK_AGAIN_AFTER_MS } from "../src/hooks/index.mjs";
 import { saveLink } from "../src/config.mjs";
 import { listOutbox } from "../src/outbox.mjs";
 import { main } from "../src/cli.mjs";

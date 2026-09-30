@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -55,6 +55,18 @@ test("normalizeGitHubRepo accepts ssh, https, and owner/repo", () => {
   assert.equal(normalizeGitHubRepo("https://github.com/litterthanlit/hypher.git"), "litterthanlit/hypher");
   assert.equal(normalizeGitHubRepo("litterthanlit/hypher"), "litterthanlit/hypher");
   assert.equal(normalizeGitHubRepo(""), null);
+});
+
+test("readCredentials falls back to the key hypher init stored, and the environment wins", () => {
+  const home = mkdtempSync(join(tmpdir(), "hypher-cursor-cred-"));
+  const stored = `hyp_${"0123456789abcdef".repeat(2)}`;
+  mkdirSync(join(home, ".hypher"), { recursive: true });
+  writeFileSync(join(home, ".hypher", "credentials"), JSON.stringify({ apiKey: stored }), { mode: 0o600 });
+  const env = { HOME: home, HYPHER_CREDENTIAL_STORE: "file" };
+  assert.deepEqual(readCredentials(env), { apiKey: stored, accessToken: "" });
+  assert.deepEqual(readCredentials({ ...env, HYPHER_API_KEY: "hyp_fromenv" }), { apiKey: "hyp_fromenv", accessToken: "" });
+  assert.deepEqual(readCredentials({ ...env, HYPHER_ACCESS_TOKEN: "oauth-token" }), { apiKey: "", accessToken: "oauth-token" });
+  assert.deepEqual(readCredentials({ HOME: mkdtempSync(join(tmpdir(), "hypher-cursor-empty-")), HYPHER_CREDENTIAL_STORE: "file" }), { apiKey: "", accessToken: "" });
 });
 
 test("readCredentials treats hyp_ tokens as API keys, not MCP OAuth", () => {

@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeGitHubRepo, repoIdentity } from "./vendor/hypher-git.mjs";
+import { loadCredential } from "./vendor/hypher-credentials.mjs";
 
 export const INTEGRATIONS_URL = "https://hypher.app/app/settings/integrations";
 export const DEFAULT_MCP_URL = "https://www.hypher.app/api/mcp";
@@ -16,16 +17,27 @@ const MAX_STATUS_FILES = 30;
 
 export { normalizeGitHubRepo };
 
+/**
+ * The hook's credential. The environment wins; otherwise the key `hypher init`
+ * stored on this computer (Keychain, libsecret, or ~/.hypher/credentials), read
+ * only when the hook knows its HOME, so a bare test environment never finds one.
+ */
 export function readCredentials(env = process.env) {
   const apiKey = String(env.HYPHER_API_KEY ?? "").trim();
   const accessToken = String(
     env.HYPHER_ACCESS_TOKEN ?? env.HYPHER_OAUTH_TOKEN ?? env.HYPHER_TOKEN ?? ""
   ).trim();
   const tokenIsApiKey = accessToken.startsWith("hyp_");
-  return {
+  const fromEnv = {
     apiKey: apiKey || (tokenIsApiKey ? accessToken : ""),
     accessToken: accessToken && !tokenIsApiKey ? accessToken : "",
   };
+  if (fromEnv.apiKey || fromEnv.accessToken || !(env.HOME || env.HYPHER_HOME)) return fromEnv;
+  try {
+    return { apiKey: loadCredential(env).apiKey ?? "", accessToken: "" };
+  } catch {
+    return fromEnv;
+  }
 }
 
 export function eventsUrl(env = process.env) {

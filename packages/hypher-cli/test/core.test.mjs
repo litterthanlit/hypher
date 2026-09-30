@@ -11,7 +11,9 @@ import { cleanSettingsText, installedHookEvents, mergeClaudeHooks, removeClaudeH
 import { apiBase } from "../src/env.mjs";
 import { createClient } from "../src/api.mjs";
 import { main } from "../src/cli.mjs";
-import { handleMessage } from "../src/commands/mcp.mjs";
+import { agentFromClient, handleMessage } from "../src/commands/mcp.mjs";
+import { sealFromJson } from "../src/commands/seal.mjs";
+import { addRepositoryBlock, displayPath } from "../src/repoBlock.mjs";
 
 function tempEnv() {
   const home = mkdtempSync(path.join(os.tmpdir(), "hypher-cli-test-"));
@@ -126,12 +128,35 @@ test("the client logs what it sent, never the key", async () => {
   assert.equal(log.includes(KEY), false);
 });
 
-test("mcp bridge answers ping locally and asks for init without a key", async () => {
+test("mcp bridge answers locally, lists resume and seal with no ID fields, and asks for init only to proxy", async () => {
   const noKey = { apiKey: null };
-  assert.deepEqual(await handleMessage(noKey, { jsonrpc: "2.0", id: 1, method: "ping" }), { jsonrpc: "2.0", id: 1, result: {} });
-  const answer = await handleMessage(noKey, { jsonrpc: "2.0", id: 2, method: "tools/list" });
-  assert.match(answer.error.message, /hypher init/);
-  assert.equal(await handleMessage(noKey, { jsonrpc: "2.0", method: "notifications/initialized" }), null);
+  const session = { env: tempEnv(), cwd: os.tmpdir() };
+  assert.deepEqual(await handleMessage(noKey, { jsonrpc: "2.0", id: 1, method: "ping" }, session), { jsonrpc: "2.0", id: 1, result: {} });
+  const init = await handleMessage(noKey, { jsonrpc: "2.0", id: 2, method: "initialize",
+    params: { protocolVersion: "2025-06-18", clientInfo: { name: "codex-mcp-client" } } }, session);
+  assert.equal(init.result.protocolVersion, "2025-06-18");
+  assert.match(init.result.instructions, /call `resume`/);
+  assert.equal(session.clientName, "codex-mcp-client");
+  const listed = await handleMessage(noKey, { jsonrpc: "2.0", id: 3, method: "tools/list" }, session);
+  const names = listed.result.tools.map((tool) => tool.name);
+  assert.deepEqual(names, ["resume", "seal", "acknowledge"]);
+  const schemas = JSON.stringify(listed.result.tools.map((tool) => tool.inputSchema));
+  for (const field of ["projectId", "expectedBaseRevision", "idempotencyKey", "FILL:"]) assert.equal(schemas.includes(field), false, field);
+  const seal = listed.result.tools.find((tool) => tool.name === "seal");
+  assert.deepEqual(seal.inputSchema.required, ["nextAction"]);
+  const outside = await handleMessage(noKey, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "resume", arguments: {} } }, session);
+  assert.equal(outside.result.isError, true);
+  assert.match(outside.result.content[0].text, /not running inside a git repository/);
+  const proxied = await handleMessage(noKey, { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "prepare_handoff", arguments: {} } }, session);
+  assert.match(proxied.error.message, /hypher init/);
+  assert.equal(await handleMessage(noKey, { jsonrpc: "2.0", method: "notifications/initialized" }, session), null);
+});
+
+test("mcp bridge names the agent from the client", () => {
+  assert.equal(agentFromClient("claude-code"), "claude-code");
+  assert.equal(agentFromClient("codex-mcp-client"), "codex");
+  assert.equal(agentFromClient("Some Tool 2"), "some-tool-2");
+  assert.equal(agentFromClient(""), null);
 });
 
 test("help and unknown commands", async () => {
@@ -180,4 +205,46 @@ test("M0a's hosted sign-in entry is recognized, so init keeps it and never adds 
   const entry = claudeHypherServer(env);
   assert.equal(isSignInEntry(entry), true);
   assert.equal(isSignInEntry({ type: "stdio", command: "/h/.hypher/bin/hypher", args: ["mcp"] }), false);
+});
+
+test("mcp bridge offers resume and save prompts and the handoff resource", async () => {
+  const noKey = { apiKey: null };
+  const session = { env: tempEnv(), cwd: os.tmpdir() };
+  const init = await handleMessage(noKey, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2099-01-01" } }, session);
+  assert.equal(init.result.protocolVersion, "2024-11-05", "an unknown version gets the oldest supported one");
+  assert.deepEqual(Object.keys(init.result.capabilities).sort(), ["prompts", "resources", "tools"]);
+  const prompts = await handleMessage(noKey, { jsonrpc: "2.0", id: 2, method: "prompts/list" }, session);
+  assert.deepEqual(prompts.result.prompts.map((prompt) => prompt.name), ["resume", "save"]);
+  const save = await handleMessage(noKey, { jsonrpc: "2.0", id: 3, method: "prompts/get", params: { name: "save", arguments: { next: "Ship it" } } }, session);
+  assert.match(save.result.messages[0].content.text, /`seal` tool.*No IDs.*Ship it/s);
+  const resources = await handleMessage(noKey, { jsonrpc: "2.0", id: 4, method: "resources/list" }, session);
+  assert.equal(resources.result.resources[0].uri, "hypher://handoff");
+  const read = await handleMessage(noKey, { jsonrpc: "2.0", id: 5, method: "resources/read", params: { uri: "hypher://handoff" } }, session);
+  assert.match(read.result.contents[0].text, /not running inside a git repository/);
+  const unknown = await handleMessage(noKey, { jsonrpc: "2.0", id: 6, method: "resources/read", params: { uri: "hypher://other" } }, session);
+  assert.match(unknown.error.message, /Unknown resource/);
+});
+
+test("seal takes the MCP tool's fields as JSON", () => {
+  const { seal } = sealFromJson({ next: "Ship", goal: "G", decisions: [{ decision: "D", reason: "R", replaces: "D1" }], blockers: ["B", 3] });
+  assert.equal(seal.nextAction, "Ship");
+  assert.deepEqual(seal.decisions, [{ decision: "D", why: "R", replaces: "D1" }]);
+  assert.deepEqual(seal.blockers, ["B"]);
+  assert.match(sealFromJson([1]).error, /JSON object/);
+});
+
+test("the repository block is added once and shown relative to the working directory", () => {
+  const env = tempEnv();
+  const repo = path.join(env.HOME, "repo");
+  mkdirSync(repo, { recursive: true });
+  const manifest = readManifest(env);
+  assert.equal(addRepositoryBlock(manifest, repo).change, "added");
+  assert.equal(addRepositoryBlock(manifest, repo).change, "unchanged");
+  assert.match(readFileSync(path.join(repo, "AGENTS.md"), "utf8"), /hypher:begin/);
+  assert.equal(displayPath(path.join(repo, "AGENTS.md"), { cwd: repo, home: env.HOME }), "./AGENTS.md");
+  assert.equal(displayPath(path.join(env.HOME, ".codex", "hooks.json"), { cwd: repo, home: env.HOME }), "~/.codex/hooks.json");
+  const other = path.join(env.HOME, "other");
+  mkdirSync(other);
+  writeFileSync(path.join(other, "AGENTS.md"), "Resume from Hypher with prepare_handoff.\n");
+  assert.equal(addRepositoryBlock(manifest, other).change, "skipped");
 });

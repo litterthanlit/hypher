@@ -20,6 +20,7 @@ function worktreeFile(env, root) {
  * @property {number} baseRevision 0 when no handoff existed.
  * @property {any} [proposal] The proposal at baseRevision.
  * @property {string} [receiptId]
+ * @property {number} [receiptRevision] The revision the receipt was prepared for.
  * @property {string} [destination]
  * @property {string} [agent]
  * @property {string} [sessionId]

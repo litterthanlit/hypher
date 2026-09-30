@@ -7,7 +7,7 @@
  * (refresh with `node script/sync-hypher-git.mjs`; do not edit the copy).
  */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -155,6 +155,11 @@ function treeHashInThrowawayIndex(cwd, { seed }) {
       try {
         if (real) {
           copyFileSync(real, index);
+          // Keep the real index's timestamp. Git trusts a cached entry only when the
+          // entry is older than the index file itself; a fresh mtime on the copy
+          // would make a same-size edit made in that same second look unchanged.
+          const { atime, mtime } = statSync(real);
+          utimesSync(index, atime, mtime);
           seeded = git(root, ["read-tree", "-m", "HEAD"], opts) !== null;
         }
       } catch {

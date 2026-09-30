@@ -11,14 +11,27 @@ import { deleteCredential, loadCredential } from "../credentials.mjs";
 import { createClient, HypherUnavailable } from "../api.mjs";
 import { readManifest, undoTrackedFile } from "../manifest.mjs";
 import { cleanSettingsText } from "../claude.mjs";
+import { cleanCodexHooksText, hypherTrustKeys, readCodexHooks, removeHypherTables } from "../codex.mjs";
+import { removeBlock } from "../agentsBlock.mjs";
 import { claudeHypherServer, claudeMcpRemove, detectTools } from "../tools.mjs";
 import { readJson, writeAtomic } from "../fsutil.mjs";
 
-const CLEANERS = {
-  "claude-settings": cleanSettingsText,
-  // Hypher's own files: when edited since, there is nothing of the builder's to keep.
-  shim: () => null,
-};
+/**
+ * How to take only Hypher's entries out of a file edited since install.
+ * @param {{ shim: string, trustKeys: string[] }} context
+ */
+function cleaners(context) {
+  return {
+    "claude-settings": cleanSettingsText,
+    // Codex writes a trust record for each hook the builder approves; those go too.
+    "codex-config": (text) => removeHypherTables(text, context),
+    "codex-hooks": cleanCodexHooksText,
+    "codex-agents": removeBlock,
+    "agents-md": removeBlock,
+    // Hypher's own files: when edited since, there is nothing of the builder's to keep.
+    shim: () => null,
+  };
+}
 
 function readLine(stdin) {
   return new Promise((resolve) => {
@@ -50,6 +63,8 @@ export async function run({ flags, io }) {
   }
   const undone = [];
   let problems = 0;
+  // Before hooks.json changes: where Hypher's Codex hooks sit is how Codex keyed their trust.
+  const CLEANERS = cleaners({ shim: p.shim, trustKeys: hypherTrustKeys(p.codexHooks, readCodexHooks(env)) });
 
   // 1. Revoke the key while we still hold it.
   const keyEntry = manifest.entries.find((entry) => entry.kind === "api-key");

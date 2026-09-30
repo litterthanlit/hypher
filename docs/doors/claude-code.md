@@ -1,0 +1,31 @@
+# Claude Code door
+
+Pilot · not yet recorded. See the [matrix](README.md#compatibility-matrix).
+
+## Two ways in
+
+| | Sign-in only (M0a) | With the installer |
+|---|---|---|
+| Setup | `claude mcp add --transport http --scope user hypher https://www.hypher.app/api/mcp && claude mcp login hypher` | `npx @hypher/cli init` in a git repository, then Approve in the browser |
+| Resume | Ask: "resume from Hypher" | Automatic at every session start, after `/clear`, and after compaction |
+| Save | Ask: "save to Hypher" | Checkpoints at every turn end; asked once for decisions and the next action when the tree changed |
+
+The installer keeps the sign-in entry when it finds one and never adds a second `hypher` server. Without one, it adds the local bridge (`~/.hypher/bin/hypher mcp`).
+
+## What `init` changes
+
+- `~/.claude/settings.json`: four hooks, after the builder's own: `SessionStart` (matcher `startup|resume|clear|compact`), `Stop`, `PreCompact`, `SessionEnd`. Each runs `~/.hypher/bin/hypher hook claude-code <Event>` with a short timeout.
+- `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`): the bridge, through `claude mcp add --scope user`, only when there is no `hypher` entry.
+- The repository's `AGENTS.md`: the marked Hypher block. Claude Code reads `CLAUDE.md`, not `AGENTS.md`, unless `CLAUDE.md` imports it; its hooks do the work either way.
+
+## What happens in a session
+
+1. `SessionStart` uploads any checkpoint a killed session left, loads the handoff, checks it against the working tree, prepares a receipt, and injects the note as `additionalContext` (under 10,000 characters). It never acknowledges; the note asks the agent to run `hypher ack`.
+2. `Stop` records a checkpoint (tree hash, branch, commit, changed file names). When the tree changed since the last seal and Hypher has not asked in 15 minutes, it blocks once and asks for `hypher seal --decision "…" --why "…" --next "…"`, or the `seal` tool. It never blocks twice in a row.
+3. `PreCompact` and `SessionEnd` record a checkpoint and upload the outbox.
+
+In a repository no human linked, the hooks upload nothing and inject one line pointing at `hypher link`. If Hypher is down, the session starts with one line: "Hypher unavailable; starting without it. Run `hypher doctor`."
+
+## Check and undo
+
+`hypher doctor` lists the hooks, which `hypher` entry Claude Code uses, and flags a project-level entry that overrides it. `hypher uninstall` removes exactly the hooks and entry `init` added and keeps later edits.

@@ -15,6 +15,8 @@ import path from "node:path";
 import { CHECKS, CheckFailed } from "./baton/checks.mjs";
 import {
   claudeBinary,
+  codexBinary,
+  codexHooksList,
   initWithApproval,
   makeRepo,
   makeWorld,
@@ -24,7 +26,8 @@ import {
   snapshotFiles,
   startStub,
   stopAllStubs,
-  withClaude,
+  trustCodexHooks,
+  withTools,
   write,
 } from "./baton/lib.mjs";
 
@@ -56,14 +59,15 @@ async function setup() {
   const world = makeWorld("main");
   worldRoot = world.root;
   const claude = claudeBinary(world.env);
-  world.env = withClaude(world.env, claude);
+  const codex = codexBinary(world.env);
+  world.env = withTools(world.env, claude, codex);
   seedBuilderConfig(world);
   const preInstall = snapshotFiles(world.home);
   const pack = packCli(world);
   let stub = await startStub(world);
   const repo = makeRepo(world, "checkout", "acme/checkout");
   const ctx = {
-    world, claude, pack, repo, preInstall, seed: SEED, transcripts: {},
+    world, claude, codex, pack, repo, preInstall, seed: SEED, transcripts: {}, codexTrust: null, init: null,
     get stub() { return stub; },
     async restartStub() { stub = await startStub(world, { port: stub.port }); },
     transcript(sessionId) {
@@ -77,7 +81,7 @@ async function setup() {
   };
   console.log(`world    ${world.root} (temp HOME, CLAUDE_CONFIG_DIR, CODEX_HOME, XDG dirs)`);
   console.log(`claude   ${claude.kind === "real" ? `real ${claude.version}, config commands only` : "shim (claude not installed), config commands only"}`);
-  console.log(`codex    not used in part 1`);
+  console.log(`codex    ${codex.kind === "real" ? `real ${codex.version}, config commands only` : "shim (codex not installed), config commands only"}`);
   console.log(`cli      npm pack → ${path.basename(pack.tarball)}`);
   console.log(`stub     ${stub.url} (reuses hypher-web/shared validators and note renderer)`);
 
@@ -87,19 +91,27 @@ async function setup() {
     throw new Error(`init failed (exit ${init.status}): ${reason || init.stdout.slice(-300)}`);
   }
   console.log(`init     exit 0 in ${init.ms} ms · one simulated browser approval`);
+  ctx.init = init;
+
+  // The one human step in Codex, simulated: /hooks, approve Hypher. Codex's own view before and after.
+  const before = (await codexHooksList(world, repo)) ?? [];
+  const trusted = await trustCodexHooks(world, repo);
+  const after = (await codexHooksList(world, repo)) ?? [];
+  ctx.codexTrust = { before, trusted, after };
+  console.log(`codex    /hooks simulated: ${trusted.length} Hypher hooks trusted (Codex reported ${before.filter((hook) => hook.command.includes("hook codex") && hook.trustStatus !== "trusted").length} untrusted before)`);
 
   // The seed: a Codex session through the shell door writes the first handoff,
   // and a second one changes a decision. Claude Code sessions resume from it.
-  const codex = { ...world.env, HYPHER_AGENT: "codex" };
+  const codexShell = { ...world.env, HYPHER_AGENT: "codex" };
   for (const [label, args] of [
     ["first", ["--goal", SEED.goal, "--constraint", SEED.constraint, "--decision", SEED.oldDecision, "--why", "Simpler fraud checks",
       "--unverified", "totals rounding", "--next", "Decide on accounts"]],
     ["second", ["--decision", SEED.decision, "--why", "Accounts block the pilot", "--replaces", "accounts", "--next", SEED.nextAction]],
   ]) {
-    const opened = runHypher(world, ["resume"], { cwd: repo, env: codex });
+    const opened = runHypher(world, ["resume"], { cwd: repo, env: codexShell });
     if (opened.status !== 0) throw new Error(`seed resume (${label}) failed: ${opened.stdout}${opened.stderr}`);
     if (label === "first") write(path.join(repo, "src/cart/totals.ts"), "export const total = (a: number, b: number) => a + b; // rounding next\n");
-    const sealed = runHypher(world, ["seal", ...args], { cwd: repo, env: codex });
+    const sealed = runHypher(world, ["seal", ...args], { cwd: repo, env: codexShell });
     if (sealed.status !== 0) throw new Error(`seed seal (${label}) failed: ${sealed.stdout}${sealed.stderr}`);
   }
   return ctx;
@@ -120,7 +132,7 @@ async function main() {
   for (const check of selected) {
     let line;
     try {
-      if (setupError && check.part === 1) throw new CheckFailed(`setup failed: ${setupError}`);
+      if (setupError) throw new CheckFailed(`setup failed: ${setupError}`);
       const detail = await check.run(ctx, sabotage);
       line = { name: check.name, pass: true, detail };
     } catch (error) {
@@ -128,7 +140,7 @@ async function main() {
       line = { name: check.name, pass: false, detail: message };
     }
     results.push(line);
-    console.log(`${line.pass ? "PASS" : "FAIL"} ${line.name.padEnd(13)} ${String(line.detail).replace(/\s+/g, " ").slice(0, 400)}`);
+    console.log(`${line.pass ? "PASS" : "FAIL"} ${line.name.padEnd(13)} ${String(line.detail).replace(/\s+/g, " ").slice(0, 1200)}`);
   }
   await stopAllStubs();
   const failed = results.filter((result) => !result.pass).length;

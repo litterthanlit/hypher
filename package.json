@@ -6,7 +6,7 @@
     "build:core": "npm --prefix packages/core run build",
     "build:extension": "npm --prefix extensions/chrome run build",
     "build:web": "npm --prefix hypher-web run build",
-    "test": "npm run test:web && npm run test:extension && npm run test:core && npm run test:git && npm run test:cli",
+    "test": "npm run test:web && npm run test:extension && npm run test:core && npm run test:git && npm run test:cli && npm run test:cursor",
     "test:core": "npm --prefix packages/core test",
     "test:extension": "npm --prefix extensions/chrome test",
     "test:git": "npm --prefix packages/hypher-git test",
@@ -16,6 +16,7 @@
     "typecheck:extension": "npm --prefix extensions/chrome run typecheck",
     "typecheck:web": "npm --prefix hypher-web run typecheck",
     "test:cli": "npm --prefix packages/hypher-cli test",
+    "test:cursor": "node --test extensions/cursor/scripts/hypher-session.test.mjs",
     "baton:rehearse": "node script/baton-rehearse.mjs"
   },
   "workspaces": [
@@ -24,6 +25,7 @@
     "packages/core"
   ],
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.31.0",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "react": "^19.2.4",

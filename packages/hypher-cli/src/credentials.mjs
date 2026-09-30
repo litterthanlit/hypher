@@ -6,14 +6,25 @@
  * reads stdin), else a 0600 file. HYPHER_CREDENTIAL_STORE picks one for
  * tests (`file`, `keychain`, `libsecret`, `none`). With no store at all, as
  * in a container, HYPHER_API_KEY is read. No command prints the key.
+ *
+ * Self-contained on purpose: the Cursor plugin vendors this file
+ * (extensions/cursor/scripts/vendor/hypher-credentials.mjs, refreshed with
+ * `node script/sync-hypher-git.mjs`), so its hooks use the same key.
  */
 import { spawnSync } from "node:child_process";
-import { paths } from "./env.mjs";
-import { readJson, removeFile, writeJson } from "./fsutil.mjs";
+import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 const SERVICE = "hypher-cli";
 const ACCOUNT = "api-key";
 const KEY_SHAPE = /^hyp_[A-Za-z0-9]{16,128}$/;
+
+/** ~/.hypher/credentials, honoring HYPHER_HOME and HOME. */
+export function credentialsFile(env = process.env) {
+  const home = env.HOME || os.homedir();
+  return path.join(env.HYPHER_HOME || path.join(home, ".hypher"), "credentials");
+}
 
 function onPath(bin, env) {
   const result = spawnSync("sh", ["-c", `command -v ${bin}`], { env, encoding: "utf8" });
@@ -38,6 +49,23 @@ export function credentialPromptLine(store) {
 
 export function isApiKeyShape(value) {
   return KEY_SHAPE.test(String(value ?? ""));
+}
+
+function readFileKey(env) {
+  try {
+    return JSON.parse(readFileSync(credentialsFile(env), "utf8"))?.apiKey ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function writeFileKey(apiKey, env) {
+  const file = credentialsFile(env);
+  mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify({ apiKey }, null, 2)}\n`, { mode: 0o600 });
+  chmodSync(tmp, 0o600);
+  renameSync(tmp, file);
 }
 
 /**
@@ -67,7 +95,7 @@ export function saveCredential(apiKey, env = process.env) {
     });
     return result.status === 0 ? { ok: true, store } : { ok: false, store, error: "The keyring refused the key." };
   }
-  writeJson(paths(env).credentials, { apiKey }, { mode: 0o600 });
+  writeFileKey(apiKey, env);
   return { ok: true, store };
 }
 
@@ -86,7 +114,7 @@ export function loadCredential(env = process.env) {
     });
     if (result.status === 0) apiKey = result.stdout.trim();
   } else if (store === "file") {
-    apiKey = readJson(paths(env).credentials)?.apiKey ?? null;
+    apiKey = readFileKey(env);
   }
   if (isApiKeyShape(apiKey)) return { apiKey, source: store };
   const fromEnv = String(env.HYPHER_API_KEY ?? "").trim();
@@ -101,6 +129,6 @@ export function deleteCredential(env = process.env) {
   } else if (store === "libsecret") {
     spawnSync("secret-tool", ["clear", "service", SERVICE, "account", ACCOUNT], { env, stdio: "ignore", timeout: 10_000 });
   }
-  removeFile(paths(env).credentials);
+  rmSync(credentialsFile(env), { force: true });
   return store;
 }

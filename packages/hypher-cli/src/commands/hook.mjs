@@ -6,7 +6,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { paths } from "../env.mjs";
-import { handleClaudeHook } from "../hooks/claude.mjs";
+import { HOOK_AGENTS, handleAgentHook } from "../hooks/index.mjs";
 import { HYPHER_UNAVAILABLE_LINE } from "../../vendor/handoffNote.mjs";
 
 const STDIN_TIMEOUT_MS = 2_000;
@@ -41,8 +41,8 @@ export async function run({ args, io }) {
   const [agent, event] = args;
   const payload = await readPayload(io.stdin);
   try {
-    if (agent !== "claude-code") return 0;
-    const output = await handleClaudeHook(event, payload, io.env);
+    if (!HOOK_AGENTS.includes(agent)) return 0;
+    const output = await handleAgentHook(agent, event, payload, io.env);
     if (output) io.stdout.write(`${JSON.stringify(output)}\n`);
   } catch (error) {
     logError(io.env, event, error);

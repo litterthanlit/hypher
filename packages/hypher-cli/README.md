@@ -2,9 +2,10 @@
 
 Pilot · not yet recorded. The bridge between coding agents and Hypher project memory.
 
-- `hypher init` connects this computer (one browser approval), installs a pinned copy under `~/.hypher/`, and adds Claude Code hooks.
+- `hypher init` connects this computer (one browser approval), installs a pinned copy under `~/.hypher/`, and adds Claude Code hooks and Codex hooks (Codex asks once to trust them: `/hooks`). It keeps M0a's `hypher` sign-in entry wherever it finds one.
 - `hypher doctor` checks each piece and prints the fix for anything red.
 - `hypher resume` prints the note for this repository; `hypher seal` saves a handoff.
+- `hypher mcp` is the bridge for any MCP client: `resume`, `seal`, and `acknowledge`, with no IDs.
 - `hypher uninstall` removes exactly what `init` added and revokes the key.
 
 Only hashes, file names, repository and commit identity, and agent-written handoff text leave the machine. Never code, diffs, or transcripts.

@@ -6,6 +6,22 @@ import { createClient, HypherUnavailable } from "../api.mjs";
 import { linkFor, saveLink } from "../config.mjs";
 import { runDeviceFlow } from "../device.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
+import { readManifest, writeManifest } from "../manifest.mjs";
+import { addRepositoryBlock, displayPath } from "../repoBlock.mjs";
+import { paths } from "../env.mjs";
+
+/** Link saved: add the AGENTS.md block and say what changed. */
+function linked(io, identity, link) {
+  saveLink(identity.repository, link, io.env);
+  io.out(`✓ ${identity.repository} → project "${link.projectName}"`);
+  const manifest = readManifest(io.env);
+  const block = addRepositoryBlock(manifest, identity.root);
+  writeManifest(manifest, io.env);
+  const shown = displayPath(block.file, { cwd: io.cwd, home: paths(io.env).home });
+  if (block.change === "skipped") io.out(`  ${shown} already tells agents to use Hypher; left as is`);
+  else if (block.change !== "unchanged") io.out(`  ${shown}: + Hypher block (resume first, save at the end). Commit it so teammates' agents see it; \`hypher uninstall\` removes it.`);
+  return 0;
+}
 
 export async function run({ flags, io }) {
   const identity = repoIdentity(io.cwd);
@@ -26,9 +42,7 @@ export async function run({ flags, io }) {
     // Already linked in Hypher (for example in Settings → Integrations)? Then no click is needed.
     const resolved = await client.tool("resolve_project_for_repo", { repo: identity.repository });
     if (resolved.structured.matched && resolved.structured.projectId) {
-      saveLink(identity.repository, { projectId: resolved.structured.projectId, projectName: resolved.structured.projectName }, io.env);
-      io.out(`✓ ${identity.repository} → project "${resolved.structured.projectName}"`);
-      return 0;
+      return linked(io, identity, { projectId: resolved.structured.projectId, projectName: resolved.structured.projectName });
     }
     const known = linkFor(identity.repository, io.env);
     if (known) io.out(`${identity.repository} was linked to "${known.projectName}" on this computer, but Hypher no longer has that link.`);
@@ -42,9 +56,7 @@ export async function run({ flags, io }) {
       io.out("✗ No project was picked.");
       return 1;
     }
-    saveLink(identity.repository, { projectId: link.projectId, projectName: link.projectName }, io.env);
-    io.out(`✓ ${identity.repository} → project "${link.projectName}"`);
-    return 0;
+    return linked(io, identity, { projectId: link.projectId, projectName: link.projectName });
   } catch (error) {
     if (!(error instanceof HypherUnavailable)) throw error;
     io.out("Hypher unavailable. Run `hypher doctor`.");
