@@ -284,7 +284,10 @@ export function CaptureHome({
                     className="home-project-row"
                     onClick={() => onProjectClick(p.id)}
                   >
-                    <span className="home-project-name-mock">{p.name}</span>
+                    <span className="home-project-name-mock">
+                      {p.name}
+                      <span className="row-arrow" aria-hidden>→</span>
+                    </span>
                     <span className="home-project-foot-mock">
                       {itemCount(p.id) ? `${itemCount(p.id)}` : "—"}
                       <span aria-hidden>·</span>
