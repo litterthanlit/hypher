@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AnyObject, NoteMaturity, ArtifactType } from "@/types";
+
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface Props {
   kind: "project" | "note" | "artifact";
@@ -15,6 +17,42 @@ export function CreateForm({ kind, onSubmit, onCancel }: Props) {
   const [content, setContent] = useState("");
   const [maturity, setMaturity] = useState<NoteMaturity>("fleeting");
   const [artType, setArtType] = useState<ArtifactType>("other");
+  const titleId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  const cancelRef = useRef(onCancel);
+  useEffect(() => {
+    cancelRef.current = onCancel;
+  }, [onCancel]);
+
+  // A modal dialog: Escape closes it, Tab stays inside it, and focus goes back to whatever opened it.
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        cancelRef.current();
+        return;
+      }
+      if (event.key !== "Tab" || !formRef.current) return;
+      const focusable = Array.from(formRef.current.querySelectorAll<HTMLElement>(FOCUSABLE));
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !formRef.current.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !formRef.current.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      if (opener?.isConnected) opener.focus();
+    };
+  }, []);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,12 +70,20 @@ export function CreateForm({ kind, onSubmit, onCancel }: Props) {
 
   return (
     <div className="modal-overlay" onClick={onCancel}>
-      <form className="modal" onClick={(e) => e.stopPropagation()} onSubmit={handleSubmit}>
-        <h3>{kind === "project" ? "New project" : `New ${kind}`}</h3>
+      <form
+        ref={formRef}
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={handleSubmit}
+      >
+        <h3 id={titleId}>{kind === "project" ? "New project" : `New ${kind}`}</h3>
 
         {kind === "project" && (
           <>
-            <label>Name<input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name" /></label>
+            <label>Name<input autoFocus required value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name" /></label>
             <label>Description<textarea value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional — what this project is" rows={3} /></label>
           </>
         )}

@@ -19,6 +19,34 @@ export { agentEventNeedsHumanAccept };
 export const BUILDER_BRIEF_COPY_LABEL = "Copy brief";
 export const BUILDER_BRIEF_COPY_SUCCESS_TOAST = "Brief copied";
 export const BUILDER_BRIEF_COPY_ERROR_TOAST = "Could not copy brief";
+/** What else "Copy brief" does, said where the builder sees the result. */
+export const BUILDER_BRIEF_RECORDED_NOTE = "Also recorded as a handoff on this project.";
+export const BUILDER_BRIEF_NOTHING_RECORDED_NOTE = "Nothing was recorded.";
+export const BUILDER_BRIEF_NOT_RECORDED_TOAST = "Brief copied, but not recorded";
+
+export type BriefCopyOutcome = "copied" | "copied-not-recorded" | "not-copied";
+
+/**
+ * "Copy brief" copies first. Only a brief that reached the clipboard is
+ * recorded as a handoff, so a failed copy leaves nothing behind; a failed
+ * record after a good copy says so instead of claiming either.
+ */
+export async function copyBriefThenRecord(
+  packet: string,
+  deps: { writeClipboard: (text: string) => Promise<void>; record: () => Promise<void> }
+): Promise<BriefCopyOutcome> {
+  try {
+    await deps.writeClipboard(packet);
+  } catch {
+    return "not-copied";
+  }
+  try {
+    await deps.record();
+    return "copied";
+  } catch {
+    return "copied-not-recorded";
+  }
+}
 
 export function isEmptyBuilderBrief(memory: ProjectMemory | null | undefined): boolean {
   if (!memory) return true;

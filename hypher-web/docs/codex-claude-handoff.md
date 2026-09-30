@@ -68,7 +68,7 @@ Do not treat a green unit test as the switch.
 Setup:
 
 1. Install Claude Code and Codex (terminal, or the desktop apps if you are checking those too). Record their versions.
-2. Connect both once, as above. Bind this repository to its project in Settings → Integrations; both cards should read **Connected**.
+2. Connect both once, as above. Bind this repository to its project in Settings → Integrations; both cards should read **Signed in**. That means save and resume on request, on some computer with this account; it does not mean automatic handoffs.
 3. Open the repository in both apps, on the same folder. In the Codex app use **Local**, not a worktree; in Claude Code, do not start the session in a separate worktree. A different folder or branch is reported as a difference, which is correct but not the run you want to record.
 
 The run, on this working tree with a real decision and some unfinished work:

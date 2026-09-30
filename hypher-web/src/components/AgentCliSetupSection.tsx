@@ -10,8 +10,10 @@ import {
   HYPHER_CLI_PUBLISHED,
   HYPHER_INSTALL_COMMAND,
   INSTALLER_DOOR,
+  MANUAL_MODE,
   agentConnectionStatus,
-  formatLastUsed,
+  agentSetupIntro,
+  signedInLabel,
   type OAuthConnectionRow,
 } from "@/lib/agentCliSetup";
 
@@ -20,10 +22,10 @@ const HANDOFF_DOCS_URL =
 
 const COPY_LABELS: Record<string, string> = {
   installer: "Installer command",
-  "any-mcp": "MCP entry",
   "any-shell": "Shell commands",
 };
 
+/** A command to run. Without `onCopy` it is an example: shown, never offered as something to paste. */
 function Snippet({
   id,
   label,
@@ -35,20 +37,22 @@ function Snippet({
   label: string;
   text: string;
   copied: string | null;
-  onCopy: (id: string, text: string) => void;
+  onCopy?: (id: string, text: string) => void;
 }) {
   return (
-    <div className="integrations-snippet">
+    <div className="integrations-snippet" data-example={onCopy ? undefined : "true"}>
       <div className="integrations-snippet-bar">
         <span>{label}</span>
-        <button
-          type="button"
-          className="integrations-snippet-copy"
-          onClick={() => onCopy(id, text)}
-          aria-label={`Copy the ${COPY_LABELS[id] ?? label}`}
-        >
-          {copied === id ? "Copied" : "Copy"}
-        </button>
+        {onCopy ? (
+          <button
+            type="button"
+            className="integrations-snippet-copy"
+            onClick={() => onCopy(id, text)}
+            aria-label={`Copy the ${COPY_LABELS[id] ?? label}`}
+          >
+            {copied === id ? "Copied" : "Copy"}
+          </button>
+        ) : null}
       </div>
       <pre tabIndex={0} aria-label={COPY_LABELS[id] ?? label}>
         <code>{text}</code>
@@ -84,10 +88,36 @@ export function AgentCliSetupSection({
     return Object.fromEntries(
       AGENT_CLI_DOORS.map((door) => {
         const status = agentConnectionStatus(door.id, connections, now);
-        return [door.id, status.connected ? `Connected · ${formatLastUsed(status.lastUsedAt, now)}` : null];
+        return [door.id, { connected: status.connected, label: signedInLabel(status, now) }];
       })
-    ) as Record<string, string | null>;
+    ) as Record<string, { connected: boolean; label: string }>;
   }, [connections]);
+
+  // Published: the installer leads and the sign-in cards are the lighter alternative.
+  // Not published: the sign-in cards are the only thing to run, so they lead and the installer is a note.
+  const installer = (
+    <article className="integrations-cli-card" data-wide="true" data-primary={published ? "true" : undefined} aria-labelledby="cli-installer">
+      <header className="integrations-cli-head">
+        <h5 id="cli-installer">{INSTALLER_DOOR.title}</h5>
+        <span className="integrations-cli-status" data-connected="false">
+          {published ? "Recommended · Pilot" : "Not on npm yet"}
+        </span>
+      </header>
+      {published ? (
+        <>
+          <p className="integrations-cli-summary">{INSTALLER_DOOR.summary}</p>
+          <Snippet id="installer" label="Terminal, in a git repository" text={HYPHER_INSTALL_COMMAND} copied={copied} onCopy={copy} />
+          <ul className="integrations-cli-steps">
+            {INSTALLER_DOOR.steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="integrations-cli-summary">{INSTALLER_DOOR.unpublished}</p>
+      )}
+    </article>
+  );
 
   return (
     <section className="integrations-section" aria-labelledby="agent-cli-heading">
@@ -95,42 +125,28 @@ export function AgentCliSetupSection({
         Claude Code and Codex
       </h4>
       <p className="api-keys-desc">
-        Connect once on this computer. The setup is per user, not per repository, and you sign in with your
-        Hypher account instead of an API key. The agent that stops saves a structured handoff;
-        the agent that starts resumes it and checks branch, commit, and dirty state itself. Memory never moves
-        code. Bind the repository below so handoffs find their project.
+        {agentSetupIntro(published)} The agent that starts checks branch, commit, and dirty state itself. Memory
+        never moves code.
       </p>
 
       <div className="integrations-cli-grid">
-        <article className="integrations-cli-card" data-wide="true" aria-labelledby="cli-installer">
-          <header className="integrations-cli-head">
-            <h5 id="cli-installer">{INSTALLER_DOOR.title}</h5>
-            <span className="integrations-cli-status" data-connected="false">
-              {published ? "Optional · Pilot" : "Not on npm yet"}
-            </span>
-          </header>
-          <p className="integrations-cli-summary">{INSTALLER_DOOR.summary}</p>
-          {published ? (
-            <Snippet id="installer" label="Terminal, in a git repository" text={HYPHER_INSTALL_COMMAND} copied={copied} onCopy={copy} />
-          ) : (
-            <p className="integrations-cli-summary">{INSTALLER_DOOR.unpublished}</p>
-          )}
-          <ul className="integrations-cli-steps">
-            {INSTALLER_DOOR.steps.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ul>
-        </article>
+        {published ? installer : null}
+        {published ? (
+          <p className="integrations-cli-alt" data-wide="true">
+            Or sign in only · {MANUAL_MODE.toLowerCase()}
+          </p>
+        ) : null}
         {AGENT_CLI_DOORS.map((door) => {
           const status = statuses?.[door.id];
           return (
             <article key={door.id} className="integrations-cli-card" aria-labelledby={`cli-${door.id}`}>
               <header className="integrations-cli-head">
                 <h5 id={`cli-${door.id}`}>{door.name}</h5>
-                <span className="integrations-cli-status" data-connected={status ? "true" : "false"}>
-                  {statuses === undefined ? "Checking…" : status ?? "Not connected"}
+                <span className="integrations-cli-status" data-connected={status?.connected ? "true" : "false"}>
+                  {status === undefined ? "Checking…" : status.label}
                 </span>
               </header>
+              <p className="integrations-cli-mode">{MANUAL_MODE}</p>
               <ol className="integrations-cli-steps">
                 <li>Run this once in Terminal.</li>
                 <li>{door.signIn}</li>
@@ -164,6 +180,7 @@ export function AgentCliSetupSection({
             </article>
           );
         })}
+        {published ? null : installer}
         <article className="integrations-cli-card" data-wide="true" aria-labelledby="cli-any-agent">
           <header className="integrations-cli-head">
             <h5 id="cli-any-agent">{ANY_AGENT_DOOR.title}</h5>
@@ -175,7 +192,7 @@ export function AgentCliSetupSection({
             <>
               <p className="integrations-cli-summary">{ANY_AGENT_DOOR.summary}</p>
               <div className="integrations-cli-pair">
-                <Snippet id="any-mcp" label="MCP entry" text={ANY_AGENT_DOOR.mcpEntry} copied={copied} onCopy={copy} />
+                <Snippet id="any-mcp" label={ANY_AGENT_DOOR.mcpEntryLabel} text={ANY_AGENT_DOOR.mcpEntry} copied={copied} />
                 <Snippet id="any-shell" label="Shell" text={ANY_AGENT_DOOR.shell} copied={copied} onCopy={copy} />
               </div>
             </>

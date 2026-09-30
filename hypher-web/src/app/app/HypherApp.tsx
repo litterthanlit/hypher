@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { useStore } from "@/lib/useStore";
 import { useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
@@ -39,6 +40,9 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
   const [dragOver, setDragOver] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showCreateProject, setShowCreateProject] = useState(false);
+  const router = useRouter();
+  // Set when Settings → Integrations sent the builder here to create a project it can bind.
+  const returnToIntegrations = useRef(false);
 
   const needsAllObjects = appMode === "capture" || showSearch;
   const store = useStore({
@@ -66,9 +70,17 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
     if (params.get("toast") === "captured") {
       toast.success("Captured");
     }
-    if (pid || params.get("toast")) {
+    // Settings → Integrations → "Create a project": open the same dialog as the sidebar's +.
+    const creating = params.get("new") === "project";
+    if (creating) {
+      returnToIntegrations.current = params.get("return") === "integrations";
+      setShowCreateProject(true);
+    }
+    if (pid || params.get("toast") || creating) {
       params.delete("project");
       params.delete("toast");
+      params.delete("new");
+      params.delete("return");
       const next = params.toString();
       window.history.replaceState({}, "", next ? `/app?${next}` : "/app");
     }
@@ -195,13 +207,20 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
   const handleCreateProject = useCallback(async (obj: AnyObject) => {
     const id = await store.addObject(obj);
     setShowCreateProject(false);
+    if (obj.kind === "project" && returnToIntegrations.current) {
+      // Back to where the builder binds its repository; nothing is bound on their behalf.
+      returnToIntegrations.current = false;
+      toast.success(`Created ${obj.name}. Bind its repo here.`);
+      router.push("/app/settings/integrations");
+      return;
+    }
     if (obj.kind === "project") {
       setSelectedProjectId(id);
       store.setSelectedId(id);
       setContentMode("pulse");
       setAppMode("workspace");
     }
-  }, [store]);
+  }, [store, router]);
 
   const openProject = useCallback((id: string) => {
     setSelectedProjectId(id);
@@ -231,7 +250,10 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
     <CreateForm
       kind="project"
       onSubmit={(obj) => void handleCreateProject(obj)}
-      onCancel={() => setShowCreateProject(false)}
+      onCancel={() => {
+        returnToIntegrations.current = false;
+        setShowCreateProject(false);
+      }}
     />
   ) : null;
   const searchDialog = showSearch ? (

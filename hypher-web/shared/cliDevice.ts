@@ -66,8 +66,11 @@ export function normalizeUserCode(input: unknown): string | null {
   return `${raw.slice(0, 3)}-${raw.slice(3)}`;
 }
 
+/** Every key the CLI receives is named this plus the machine, so Settings can tell them apart. */
+export const CLI_KEY_NAME_PREFIX = "Hypher CLI · ";
+
 export function keyNameFor(machineName: string): string {
-  return `Hypher CLI · ${machineName}`;
+  return `${CLI_KEY_NAME_PREFIX}${machineName}`;
 }
 
 const REPOSITORY = /^[\w.-]+\/[\w.-]+$/;

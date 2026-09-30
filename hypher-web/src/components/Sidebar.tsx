@@ -88,16 +88,19 @@ export function Sidebar({
           </div>
           <ul>
             {projects.map((p) => (
-              <li
-                key={p.id}
-                className={`sidebar-item ${selectedProjectId === p.id ? "selected" : ""}`}
-                onClick={() => { closeMobile(); onSelectProject(p.id); }}
-              >
-                <FolderIcon className="kind-icon" />
-                <div className="item-text">
-                  <span className="item-name">{p.name}</span>
-                  {p.githubRepo ? <span className="item-sub">{p.githubRepo}</span> : null}
-                </div>
+              <li key={p.id}>
+                <button
+                  type="button"
+                  className={`sidebar-item ${selectedProjectId === p.id ? "selected" : ""}`}
+                  onClick={() => { closeMobile(); onSelectProject(p.id); }}
+                  aria-current={selectedProjectId === p.id ? "page" : undefined}
+                >
+                  <FolderIcon className="kind-icon" />
+                  <span className="item-text">
+                    <span className="item-name">{p.name}</span>
+                    {p.githubRepo ? <span className="item-sub">{p.githubRepo}</span> : null}
+                  </span>
+                </button>
               </li>
             ))}
             {projects.length === 0 && <li className="empty-hint">No projects yet</li>}

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SETTINGS_INTEGRATIONS_SUMMARY } from "@/lib/agentCliSetup";
+import { SETTINGS_API_KEYS_SUMMARY, SETTINGS_INTEGRATIONS_SUMMARY } from "@/lib/agentCliSetup";
 
 export default function SettingsPage() {
   return (
@@ -12,16 +12,16 @@ export default function SettingsPage() {
           </Link>
         </div>
         <div className="settings-hub-list">
-          <Link href="/app/settings/api-keys" className="settings-hub-row">
-            <span>
-              <strong>API keys</strong>
-              <small>Connect captures and agent handoffs through a Hypher key.</small>
-            </span>
-          </Link>
           <Link href="/app/settings/integrations" className="settings-hub-row">
             <span>
               <strong>Integrations</strong>
               <small>{SETTINGS_INTEGRATIONS_SUMMARY}</small>
+            </span>
+          </Link>
+          <Link href="/app/settings/api-keys" className="settings-hub-row">
+            <span>
+              <strong>API keys</strong>
+              <small>{SETTINGS_API_KEYS_SUMMARY}</small>
             </span>
           </Link>
         </div>

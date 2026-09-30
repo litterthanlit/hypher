@@ -914,12 +914,23 @@ body:has(.capture-root) {
   display: flex;
   align-items: center;
   gap: 10px;
+  width: calc(100% - 16px);
   padding: 8px 16px;
   margin: 1px 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
   border-radius: var(--radius-md);
   transition: background var(--transition);
   position: relative;
+}
+
+.sidebar-item:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
 }
 
 .sidebar-item:hover {
@@ -12122,3 +12133,210 @@ button.marketing-cta {
   gap: 6px;
 }
 
+
+/* ─── Setup states (Settings → Integrations) and /connect recovery ───
+ * Separate states the builder has to tell apart: signed in, automatic setup, repositories.
+ * The word carries the state; the dot repeats it. Filled: evidence. Dashed: some, not the part
+ * that matters (unverified). Hollow: none.
+ */
+.setup-status {
+  display: grid;
+  gap: 0;
+  margin: 12px 0 0;
+  border-top: 1px solid var(--border-default);
+}
+
+.setup-status-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border-default);
+}
+
+@media (min-width: 640px) {
+  .setup-status-row {
+    grid-template-columns: 160px minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+
+.setup-status-row dt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.setup-status-row dt::before {
+  content: "";
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1px var(--text-quaternary);
+}
+
+.setup-status-row[data-state="on"] dt::before {
+  background: var(--signal);
+  box-shadow: none;
+}
+
+.setup-status-row[data-state="unverified"] dt::before {
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  box-shadow: none;
+  border: 1.5px dashed var(--signal);
+}
+
+.setup-status-row dd {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  min-width: 0;
+}
+
+.setup-status-value {
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  line-height: 1.5;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.setup-status-row[data-state="off"] .setup-status-value {
+  color: var(--text-secondary);
+}
+
+.setup-status-detail {
+  font-family: var(--font-sans);
+  font-size: var(--type-small);
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+.setup-status-note {
+  margin-top: 12px;
+}
+
+/* A sign-in card says what it does, so "Signed in" never reads as "automatic". */
+.integrations-cli-mode {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+/* Published: the installer leads; its edge says it is the main path. */
+.integrations-cli-card[data-primary="true"] {
+  border-color: var(--border-hover);
+  box-shadow: inset 2px 0 0 var(--signal);
+}
+
+.integrations-cli-alt {
+  grid-column: 1 / -1;
+  margin: 8px 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+/* An example is read, not pasted: no Copy, a dashed edge, quieter ink. */
+.integrations-snippet[data-example="true"] {
+  border-style: dashed;
+}
+
+.integrations-snippet[data-example="true"] pre {
+  color: var(--text-secondary);
+}
+
+.integrations-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.integrations-empty .api-keys-empty {
+  margin: 0;
+}
+
+.integrations-repo-unbound {
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.settings-github-input:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+/* /connect after Approve: what was authorized, then what the terminal still does. */
+.connect-summary {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 24px;
+}
+
+.connect-summary > div {
+  display: grid;
+  gap: 2px;
+}
+
+.connect-summary dt,
+.oauth-consent-page .connect-summary-head {
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.connect-summary dd {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  line-height: 1.5;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.oauth-consent-page .connect-summary-head {
+  margin: 0 0 8px;
+}
+
+.connect-next {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 24px;
+  padding-left: 18px;
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.oauth-consent-page .connect-recovery {
+  color: var(--text-primary);
+}
+
+.oauth-consent-page .connect-links {
+  margin-top: 16px;
+  font-size: var(--type-small);
+}

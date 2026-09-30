@@ -22,7 +22,11 @@ import {
   BUILDER_BRIEF_COPY_ERROR_TOAST,
   BUILDER_BRIEF_COPY_LABEL,
   BUILDER_BRIEF_COPY_SUCCESS_TOAST,
+  BUILDER_BRIEF_NOTHING_RECORDED_NOTE,
+  BUILDER_BRIEF_NOT_RECORDED_TOAST,
+  BUILDER_BRIEF_RECORDED_NOTE,
   agentEventNeedsHumanAccept,
+  copyBriefThenRecord,
   buildProjectContextInput,
   buildProjectPulseModel,
   builderBriefFields,
@@ -272,24 +276,42 @@ export function ProjectPulse({
         handoffs: handoffs ?? [],
         generatedAt: Date.now(),
       });
-      const handoffId = await createHandoff({
-        projectId: project.id as Id<"objects">,
-        generatedAt: compiled.generatedAt,
-        targetTool: compiled.targetTool,
-        packetContent: compiled.packet,
-        sourceCaptures: compiled.sourceCaptureIds,
-        requestedTask: compiled.requestedTask,
-        status: "pending",
+      // Copy first, while the click still counts as a user gesture; record only what was copied.
+      const outcome = await copyBriefThenRecord(compiled.packet, {
+        writeClipboard: (text) => navigator.clipboard.writeText(text),
+        record: async () => {
+          const handoffId = await createHandoff({
+            projectId: project.id as Id<"objects">,
+            generatedAt: compiled.generatedAt,
+            targetTool: compiled.targetTool,
+            packetContent: compiled.packet,
+            sourceCaptures: compiled.sourceCaptureIds,
+            requestedTask: compiled.requestedTask,
+            status: "pending",
+          });
+          // The handoff is recorded once it exists; a capture that fails to link keeps the rest.
+          for (const captureId of compiled.sourceCaptureIds) {
+            try {
+              await onUpdateCapture(captureId, { linkedHandoffId: String(handoffId) });
+            } catch (err) {
+              console.error("[ProjectPulse] link capture to handoff", err);
+            }
+          }
+        },
       });
-      for (const captureId of compiled.sourceCaptureIds) {
-        await onUpdateCapture(captureId, { linkedHandoffId: String(handoffId) });
+      if (outcome === "not-copied") {
+        toast.error(BUILDER_BRIEF_COPY_ERROR_TOAST, { description: BUILDER_BRIEF_NOTHING_RECORDED_NOTE });
+        return;
       }
-      await navigator.clipboard.writeText(compiled.packet);
       setLatestPacket(compiled.packet);
-      toast.success(BUILDER_BRIEF_COPY_SUCCESS_TOAST);
+      if (outcome === "copied") {
+        toast.success(BUILDER_BRIEF_COPY_SUCCESS_TOAST, { description: BUILDER_BRIEF_RECORDED_NOTE });
+      } else {
+        toast.warning(BUILDER_BRIEF_NOT_RECORDED_TOAST, { description: "Paste it anyway; Hypher has no record of this copy." });
+      }
     } catch (err) {
       console.error("[ProjectPulse] generate handoff", err);
-      toast.error(BUILDER_BRIEF_COPY_ERROR_TOAST);
+      toast.error(BUILDER_BRIEF_COPY_ERROR_TOAST, { description: BUILDER_BRIEF_NOTHING_RECORDED_NOTE });
     } finally {
       setPacketBusy(false);
     }

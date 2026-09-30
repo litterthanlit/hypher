@@ -5,6 +5,7 @@
 // This is a pilot path: the live switch is not recorded, so never label
 // either door as supported here.
 
+import { CLI_KEY_NAME_PREFIX } from "../../shared/cliDevice";
 import { localAgentKindForClientId } from "../../shared/oauthClients";
 
 export const HYPHER_MCP_URL = "https://www.hypher.app/api/mcp";
@@ -17,7 +18,8 @@ export const AGENT_CLI_PILOT_NOTE =
  * approval. The package is `@litterthanlit/hypher-cli` (the `@hypher` scope on
  * npm is taken). Turning this on shows the installer to every builder, so it
  * stays the owner's call (a human step), made once 0.1.1 or later is on npm:
- * 0.1.0's own hints still name the old package.
+ * 0.1.0's own hints still name the old package. This is a code constant, not
+ * an environment variable: flip it here and deploy the web app.
  */
 export const HYPHER_CLI_PUBLISHED = false;
 export const HYPHER_INSTALL_COMMAND = "npx @litterthanlit/hypher-cli init";
@@ -28,17 +30,30 @@ export const INSTALLER_DOOR = {
     "One command in any git repository, then Approve once in the browser. It keeps the sign-in below and adds hooks, so Claude Code and Codex load the handoff and record checkpoints without being asked. It lists every file it changes.",
   steps: [
     "Codex asks once to trust the hooks: run /hooks in Codex and approve Hypher.",
-    "Undo everything with hypher uninstall.",
+    "Check this computer any time with hypher doctor. Undo everything with hypher uninstall.",
   ],
-  unpublished: "Not on npm yet. This card shows the command once Hypher publishes it.",
+  unpublished:
+    "Once the installer is on npm, one command adds hooks so Claude Code and Codex load the handoff and record checkpoints without being asked. Until then, sign in above; the agent saves and resumes when you ask.",
 };
+
+/** What the sign-in cards do, said on each card so "signed in" never reads as "automatic". */
+export const MANUAL_MODE = "Save and resume on request";
+
+/** The section's opening line: which path is primary depends on whether the installer can be run. */
+export function agentSetupIntro(published: boolean): string {
+  return published
+    ? "Automatic setup is the main path: one command adds hooks, so the note loads when a session starts and checkpoints are recorded while the agent works. Signing in alone is the lighter option: the agent saves and resumes only when you ask."
+    : "Sign in once per tool on this computer, with your Hypher account instead of an API key. The agent then saves and resumes when you ask; nothing runs on its own. Automatic setup, with hooks, comes with the installer, which is not on npm yet.";
+}
 
 /** Any other agentic tool: open standards only, nothing tool-specific. `hypher init` prints the entry with the real path. */
 export const ANY_AGENT_DOOR = {
   title: "Any other agent",
   summary:
     "After the installer, give any agent that runs MCP servers this entry (hypher init prints it with your path), or let an agent with a terminal run the commands. The repository's AGENTS.md tells agents to resume first and save at the end. There are no hooks there, so the agent does it when it reads that block.",
+  /** Illustrative only: the path is the builder's own, so the card shows it without a Copy button. */
   mcpEntry: '"hypher": { "command": "/Users/you/.hypher/bin/hypher", "args": ["mcp"] }',
+  mcpEntryLabel: "Example · hypher init prints yours",
   shell: 'hypher resume\nhypher seal --decision "…" --why "…" --next "…"',
   tested: "Not yet tested with any tool other than Claude Code, Codex, and Cursor.",
   /** Replaces the summary and the snippets until the installer is on npm. */
@@ -64,7 +79,11 @@ export function bindRepositoriesCliHint(published: boolean): string | null {
 }
 
 export const SETTINGS_INTEGRATIONS_SUMMARY =
-  "Claude Code, Codex, Cursor, and any other agent. Bind each project to its GitHub repo.";
+  "Start here. Claude Code, Codex, Cursor, and any other agent, where your setup stands, and each project's GitHub repo.";
+
+/** Keys are the fallback: most builders sign in from Integrations and never make one. */
+export const SETTINGS_API_KEYS_SUMMARY =
+  "For headless and cloud sessions that cannot open a browser, and for Cursor hooks. Computers you approved show here too.";
 
 export type AgentCliDoor = {
   id: "claude-code" | "codex";
@@ -120,6 +139,95 @@ export function agentConnectionStatus(
     .filter((value): value is number => typeof value === "number")
     .sort((a, b) => b - a)[0];
   return { connected: true, lastUsedAt };
+}
+
+/** A sign-in is per account, not per computer, and it only covers save and resume on request. */
+export function signedInLabel(status: { connected: boolean; lastUsedAt?: number }, now: number): string {
+  return status.connected ? `Signed in · ${formatLastUsed(status.lastUsedAt, now)}` : "Not signed in";
+}
+
+export interface ApiKeyRow {
+  name: string;
+  createdAt: number;
+  lastUsed?: number;
+  revokedAt?: number;
+}
+
+/** Computers approved on /connect: each holds a live key named for it. */
+export function installerComputers(keys: ApiKeyRow[]): { machine: string; lastUsed?: number }[] {
+  return keys
+    .filter((key) => key.revokedAt === undefined && key.name.startsWith(CLI_KEY_NAME_PREFIX))
+    .map((key) => ({ machine: key.name.slice(CLI_KEY_NAME_PREFIX.length), lastUsed: key.lastUsed }))
+    .sort((a, b) => (b.lastUsed ?? 0) - (a.lastUsed ?? 0));
+}
+
+/** "on" has evidence; "unverified" has some but not the part that matters; "off" has none. */
+export type SetupState = "on" | "unverified" | "off";
+
+export interface SetupStatusRow {
+  id: "signed-in" | "automatic" | "repositories";
+  label: string;
+  state: SetupState;
+  value: string;
+  detail: string;
+}
+
+/**
+ * Where setup stands, from what the server can see. The browser cannot see a
+ * computer's hooks, so automatic setup is never "on" here: an approved
+ * computer is "unverified" until `hypher doctor` checks it there. None of
+ * these rows says a handoff reached the next agent.
+ */
+export function setupStatusRows(input: {
+  published: boolean;
+  signedIn: { name: string; connected: boolean; lastUsedAt?: number }[];
+  keys: ApiKeyRow[];
+  projects: { githubRepo?: string | null }[];
+  now: number;
+}): SetupStatusRow[] {
+  const live = input.signedIn.filter((tool) => tool.connected);
+  const computers = installerComputers(input.keys);
+  const bound = input.projects.filter((project) => Boolean(project.githubRepo)).length;
+  const total = input.projects.length;
+  return [
+    {
+      id: "signed-in",
+      label: "Signed in",
+      state: live.length > 0 ? "on" : "off",
+      value: live.length > 0
+        ? live.map((tool) => `${tool.name} · ${formatLastUsed(tool.lastUsedAt, input.now)}`).join("; ")
+        : "No agent yet",
+      detail: "A sign-in belongs to your account, not to one computer. The agent saves and resumes when you ask.",
+    },
+    computers.length > 0
+      ? {
+          id: "automatic",
+          label: "Automatic setup",
+          state: "unverified",
+          value: `Unverified · approved on ${computers.map((computer) => computer.machine).join(", ")}`,
+          detail: `${computers[0].lastUsed === undefined ? "Its key has not been used yet" : `Its key was ${formatLastUsed(computers[0].lastUsed, input.now)}`}. The browser cannot see a computer's hooks; run hypher doctor there to check them.`,
+        }
+      : {
+          id: "automatic",
+          label: "Automatic setup",
+          state: "off",
+          value: input.published ? "Not set up" : "Not available yet",
+          detail: input.published
+            ? "Run the installer below in any git repository."
+            : "The installer is not on npm yet. Sign-in still saves and resumes on request.",
+        },
+    {
+      id: "repositories",
+      label: "Repositories",
+      state: bound > 0 ? "on" : "off",
+      value: total === 0 ? "No projects yet" : `${bound} of ${total} ${total === 1 ? "project" : "projects"} bound`,
+      detail: total === 0
+        ? "Create a project, then bind its GitHub repo below."
+        : bound < total
+          ? "A handoff from an unbound repository finds no project."
+          : "Handoffs from these repositories find their project.",
+    },
+  ];
 }
 
 export function formatLastUsed(lastUsedAt: number | undefined, now: number): string {

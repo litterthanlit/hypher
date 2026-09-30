@@ -8,11 +8,17 @@ import {
   HYPHER_CLI_PUBLISHED,
   HYPHER_INSTALL_COMMAND,
   INSTALLER_DOOR,
+  MANUAL_MODE,
+  SETTINGS_API_KEYS_SUMMARY,
   SETTINGS_INTEGRATIONS_SUMMARY,
   agentConnectionStatus,
+  agentSetupIntro,
   bindRepositoriesCliHint,
   cursorHookKeyNote,
   formatLastUsed,
+  installerComputers,
+  setupStatusRows,
+  signedInLabel,
 } from "./agentCliSetup";
 
 const repoRoot = path.resolve(__dirname, "../../..");
@@ -49,18 +55,33 @@ describe("agent CLI setup", () => {
     expect(section).not.toMatch(/works in every repository/);
   });
 
-  it("adds the installer above the sign-in cards without replacing them, and hides an unpublished command", () => {
+  it("adds the installer to the sign-in cards without replacing them, and hides an unpublished command", () => {
     expect(HYPHER_INSTALL_COMMAND).toBe("npx @litterthanlit/hypher-cli init");
     expect(HYPHER_CLI_PUBLISHED).toBe(false);
     expect(INSTALLER_DOOR.summary).toMatch(/keeps the sign-in/);
     expect(INSTALLER_DOOR.steps.join(" ")).toMatch(/\/hooks/);
     expect(INSTALLER_DOOR.steps.join(" ")).toMatch(/hypher uninstall/);
+    expect(INSTALLER_DOOR.steps.join(" ")).toMatch(/hypher doctor/);
+    // Unpublished, the note names no command and points back at the sign-in that does work.
+    expect(INSTALLER_DOOR.unpublished).not.toMatch(/hypher (init|doctor|uninstall)|npx/);
+    expect(INSTALLER_DOOR.unpublished).toMatch(/sign in/i);
     const section = readFileSync(path.join(repoRoot, "hypher-web/src/components/AgentCliSetupSection.tsx"), "utf8");
-    // The page defaults to the flag; both published states are rendered in AgentCliSetupSection.test.tsx.
+    // The page defaults to the flag; both published states, and their order, are rendered in AgentCliSetupSection.test.tsx.
     expect(section).toMatch(/published = HYPHER_CLI_PUBLISHED/);
-    expect(section.match(/\{published \?/g)?.length).toBeGreaterThanOrEqual(3);
-    expect(section.indexOf("INSTALLER_DOOR")).toBeLessThan(section.indexOf("AGENT_CLI_DOORS.map"));
-    expect(section.indexOf("AGENT_CLI_DOORS.map")).toBeLessThan(section.indexOf("ANY_AGENT_DOOR.title"));
+  });
+
+  it("says on every sign-in card that it saves and resumes on request, and makes the installer primary only once it runs", () => {
+    expect(MANUAL_MODE).toBe("Save and resume on request");
+    expect(agentSetupIntro(true)).toMatch(/Automatic setup is the main path/);
+    expect(agentSetupIntro(true)).toMatch(/only when you ask/);
+    expect(agentSetupIntro(false)).toMatch(/nothing runs on its own/);
+    expect(agentSetupIntro(false)).toMatch(/not on npm yet/);
+    expect(agentSetupIntro(false)).not.toMatch(/hypher (init|doctor)|npx/);
+  });
+
+  it("the any-agent MCP entry is an example, labeled as one", () => {
+    expect(ANY_AGENT_DOOR.mcpEntryLabel).toMatch(/^Example/);
+    expect(ANY_AGENT_DOOR.mcpEntryLabel).toMatch(/prints yours/);
   });
 
   it("gives any other agent the standard doors, with no IDs, no key, and no tool named as tested", () => {
@@ -84,6 +105,64 @@ describe("agent CLI setup", () => {
     expect(agentConnectionStatus("codex", rows, NOW)).toEqual({ connected: false });
   });
 
+  it("calls a live sign-in signed in, never connected or automatic", () => {
+    expect(signedInLabel({ connected: true, lastUsedAt: NOW - 2 * 60_000 }, NOW)).toBe("Signed in · last used 2 min ago");
+    expect(signedInLabel({ connected: true }, NOW)).toBe("Signed in · not used yet");
+    expect(signedInLabel({ connected: false }, NOW)).toBe("Not signed in");
+  });
+
+  it("finds the computers approved on /connect by their live CLI keys only", () => {
+    const keys = [
+      { name: "Hypher CLI · studio-mbp", createdAt: NOW - 9, lastUsed: NOW - 60 * 60_000 },
+      { name: "Hypher CLI · old-air", createdAt: NOW - 8, revokedAt: NOW - 1 },
+      { name: "Hypher CLI · build-box", createdAt: NOW - 7 },
+      { name: "My script", createdAt: NOW - 6, lastUsed: NOW - 1 },
+    ];
+    expect(installerComputers(keys)).toEqual([
+      { machine: "studio-mbp", lastUsed: NOW - 60 * 60_000 },
+      { machine: "build-box", lastUsed: undefined },
+    ]);
+  });
+
+  it("keeps signed in, automatic setup, and repositories apart, and never marks automatic setup verified", () => {
+    const base = {
+      published: true,
+      signedIn: [
+        { name: "Claude Code", connected: true, lastUsedAt: NOW - 3 * 60_000 },
+        { name: "Codex", connected: false },
+        { name: "Cursor", connected: false },
+      ],
+      keys: [] as { name: string; createdAt: number; lastUsed?: number; revokedAt?: number }[],
+      projects: [{ githubRepo: "acme/shop" }, { githubRepo: null }, {}],
+      now: NOW,
+    };
+    const rows = setupStatusRows(base);
+    expect(rows.map((row) => row.id)).toEqual(["signed-in", "automatic", "repositories"]);
+    expect(rows[0]).toMatchObject({ state: "on", value: "Claude Code · last used 3 min ago" });
+    expect(rows[0].detail).toMatch(/not to one computer/);
+    expect(rows[0].detail).toMatch(/when you ask/);
+    // Signed in is not set up for automatic handoffs.
+    expect(rows[1]).toMatchObject({ state: "off", value: "Not set up" });
+    expect(rows[2]).toMatchObject({ state: "on", value: "1 of 3 projects bound" });
+    expect(rows[2].detail).toMatch(/finds no project/);
+
+    const approved = setupStatusRows({ ...base, keys: [{ name: "Hypher CLI · studio-mbp", createdAt: NOW - 9, lastUsed: NOW - 2 * 3_600_000 }] });
+    expect(approved[1]).toMatchObject({ state: "unverified", value: "Unverified · approved on studio-mbp" });
+    expect(approved[1].detail).toMatch(/last used 2 h ago/);
+    expect(approved[1].detail).toMatch(/cannot see a computer's hooks/);
+    expect(approved[1].detail).toMatch(/hypher doctor/);
+    for (const rowsFor of [rows, approved]) {
+      expect(rowsFor.find((row) => row.id === "automatic")?.state).not.toBe("on");
+      expect(rowsFor.map((row) => `${row.value} ${row.detail}`).join(" ").toLowerCase()).not.toMatch(/connected|(?<!un)verified|works|proven|recorded/);
+    }
+
+    const unpublished = setupStatusRows({ ...base, published: false, signedIn: [], projects: [] });
+    expect(unpublished[0]).toMatchObject({ state: "off", value: "No agent yet" });
+    expect(unpublished[1]).toMatchObject({ state: "off", value: "Not available yet" });
+    expect(unpublished[1].detail).not.toMatch(/hypher (init|doctor)|npx/);
+    expect(unpublished[2]).toMatchObject({ state: "off", value: "No projects yet" });
+  });
+
   it("says when a connection was last used in plain words", () => {
     expect(formatLastUsed(undefined, NOW)).toBe("not used yet");
     expect(formatLastUsed(NOW - 10_000, NOW)).toBe("last used just now");
@@ -101,9 +180,13 @@ describe("agent CLI setup", () => {
     expect(ANY_AGENT_DOOR.unpublished).toMatch(/not on npm yet/i);
   });
 
-  it("lists every door in the Settings summary", () => {
+  it("lists every door in the Settings summary, and keys as the fallback", () => {
     for (const name of ["Claude Code", "Codex", "Cursor", "any other agent"]) {
       expect(SETTINGS_INTEGRATIONS_SUMMARY).toContain(name);
     }
+    expect(SETTINGS_INTEGRATIONS_SUMMARY).toMatch(/^Start here/);
+    expect(SETTINGS_API_KEYS_SUMMARY).toMatch(/headless and cloud sessions/);
+    const hub = readFileSync(path.join(repoRoot, "hypher-web/src/app/app/settings/page.tsx"), "utf8");
+    expect(hub.indexOf("/app/settings/integrations")).toBeLessThan(hub.indexOf("/app/settings/api-keys"));
   });
 });
