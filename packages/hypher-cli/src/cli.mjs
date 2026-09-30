@@ -45,6 +45,7 @@ export const HELP = `hypher ${CLI_VERSION} · Pilot · not yet recorded
 Usage: hypher <command>
 
   init        Connect this computer (one browser approval); add Claude Code and Codex hooks
+              [--yes: never ask in the terminal] [--json: one JSON summary] [--no-browser]
   link        Bind this repository to a Hypher project (one browser approval)
   doctor      Check every piece and print the fix for anything red
   status      What is installed; --last shows exactly what was last sent

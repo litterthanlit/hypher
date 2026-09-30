@@ -140,7 +140,7 @@ async function main() {
       line = { name: check.name, pass: false, detail: message };
     }
     results.push(line);
-    console.log(`${line.pass ? "PASS" : "FAIL"} ${line.name.padEnd(13)} ${String(line.detail).replace(/\s+/g, " ").slice(0, 400)}`);
+    console.log(`${line.pass ? "PASS" : "FAIL"} ${line.name.padEnd(13)} ${String(line.detail).replace(/\s+/g, " ").slice(0, 1200)}`);
   }
   await stopAllStubs();
   const failed = results.filter((result) => !result.pass).length;

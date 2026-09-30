@@ -6,6 +6,10 @@ import { toast } from "sonner";
 import {
   AGENT_CLI_DOORS,
   AGENT_CLI_PILOT_NOTE,
+  ANY_AGENT_DOOR,
+  HYPHER_CLI_PUBLISHED,
+  HYPHER_INSTALL_COMMAND,
+  INSTALLER_DOOR,
   agentConnectionStatus,
   formatLastUsed,
   type OAuthConnectionRow,
@@ -13,6 +17,45 @@ import {
 
 const HANDOFF_DOCS_URL =
   "https://github.com/litterthanlit/hypher/blob/main/hypher-web/docs/codex-claude-handoff.md";
+
+const COPY_LABELS: Record<string, string> = {
+  installer: "Installer command",
+  "any-mcp": "MCP entry",
+  "any-shell": "Shell commands",
+};
+
+function Snippet({
+  id,
+  label,
+  text,
+  copied,
+  onCopy,
+}: {
+  id: string;
+  label: string;
+  text: string;
+  copied: string | null;
+  onCopy: (id: string, text: string) => void;
+}) {
+  return (
+    <div className="integrations-snippet">
+      <div className="integrations-snippet-bar">
+        <span>{label}</span>
+        <button
+          type="button"
+          className="integrations-snippet-copy"
+          onClick={() => onCopy(id, text)}
+          aria-label={`Copy the ${COPY_LABELS[id] ?? label}`}
+        >
+          {copied === id ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre tabIndex={0} aria-label={COPY_LABELS[id] ?? label}>
+        <code>{text}</code>
+      </pre>
+    </div>
+  );
+}
 
 export function AgentCliSetupSection({ connections }: { connections: OAuthConnectionRow[] | undefined }) {
   const [copied, setCopied] = useState<string | null>(null);
@@ -52,6 +95,25 @@ export function AgentCliSetupSection({ connections }: { connections: OAuthConnec
       </p>
 
       <div className="integrations-cli-grid">
+        <article className="integrations-cli-card" data-wide="true" aria-labelledby="cli-installer">
+          <header className="integrations-cli-head">
+            <h5 id="cli-installer">{INSTALLER_DOOR.title}</h5>
+            <span className="integrations-cli-status" data-connected="false">
+              {HYPHER_CLI_PUBLISHED ? "Optional · Pilot" : "Not on npm yet"}
+            </span>
+          </header>
+          <p className="integrations-cli-summary">{INSTALLER_DOOR.summary}</p>
+          {HYPHER_CLI_PUBLISHED ? (
+            <Snippet id="installer" label="Terminal, in a git repository" text={HYPHER_INSTALL_COMMAND} copied={copied} onCopy={copy} />
+          ) : (
+            <p className="integrations-cli-summary">{INSTALLER_DOOR.unpublished}</p>
+          )}
+          <ul className="integrations-cli-steps">
+            {INSTALLER_DOOR.steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ul>
+        </article>
         {AGENT_CLI_DOORS.map((door) => {
           const status = statuses?.[door.id];
           return (
@@ -95,9 +157,25 @@ export function AgentCliSetupSection({ connections }: { connections: OAuthConnec
             </article>
           );
         })}
+        <article className="integrations-cli-card" data-wide="true" aria-labelledby="cli-any-agent">
+          <header className="integrations-cli-head">
+            <h5 id="cli-any-agent">{ANY_AGENT_DOOR.title}</h5>
+            <span className="integrations-cli-status" data-connected="false">
+              Standard MCP or a shell
+            </span>
+          </header>
+          <p className="integrations-cli-summary">{ANY_AGENT_DOOR.summary}</p>
+          <div className="integrations-cli-pair">
+            <Snippet id="any-mcp" label="MCP entry" text={ANY_AGENT_DOOR.mcpEntry} copied={copied} onCopy={copy} />
+            <Snippet id="any-shell" label="Shell" text={ANY_AGENT_DOOR.shell} copied={copied} onCopy={copy} />
+          </div>
+          <p className="integrations-cli-summary">{ANY_AGENT_DOOR.tested}</p>
+        </article>
       </div>
       <span className="sr-only" aria-live="polite">
-        {copied ? `${AGENT_CLI_DOORS.find((door) => door.id === copied)?.name} command copied` : ""}
+        {copied
+          ? `${COPY_LABELS[copied] ?? `${AGENT_CLI_DOORS.find((door) => door.id === copied)?.name} command`} copied`
+          : ""}
       </span>
 
       <p className="api-keys-desc integrations-cli-note">

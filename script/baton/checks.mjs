@@ -113,7 +113,7 @@ async function doctorCheck(ctx, sabotage) {
     const ok = lines.filter((line) => line.trimStart().startsWith("✓"));
     const bad = lines.filter((line) => /^\s*(✗|!)/.test(line));
     expect(green.status === 0 && bad.length === 0 && ok.length >= 5, `doctor not all green (exit ${green.status}): ${bad.join(" | ") || green.stdout.slice(0, 300)}`);
-    for (const label of ["Credential", "Claude Code", "Repository", "Hypher reachable"]) {
+    for (const label of ["Credential", "Claude Code", "Codex", "Repository", "Hypher reachable"]) {
       expect(ok.some((line) => line.includes(label)), `doctor did not report ${label}`);
     }
 
@@ -399,6 +399,7 @@ async function privacyCheck(ctx, sabotage) {
 async function uninstallCheck(ctx, sabotage) {
   // Scenario 1: nothing touched since init, so everything returns byte for byte.
   const manifest = path.join(ctx.world.home, ".hypher", "manifest.json");
+  const keyId = JSON.parse(readFileSync(path.join(ctx.world.home, ".hypher", "config.json"), "utf8")).keyId;
   if (sabotage) rmSync(manifest, { force: true });
   const first = runHypher(ctx.world, ["uninstall", "--yes"], { cwd: ctx.repo });
   expect(first.status === 0, `uninstall exited ${first.status}: ${first.stdout}${first.stderr}`);
@@ -407,7 +408,7 @@ async function uninstallCheck(ctx, sabotage) {
   const diffs = compareSnapshots(ctx.preInstall, after, [], ignored);
   expect(diffs.length === 0, `not restored: ${diffs.join("; ")}`);
   const state = await ctx.stub.admin("state");
-  expect(state.keys.length > 0 && state.keys.every((key) => key.revokedAt), "the key was not revoked at the stub");
+  expect(keyId && state.keys.find((key) => key.id === keyId)?.revokedAt, `this computer's key (${keyId}) was not revoked at the stub`);
   // The AGENTS.md blocks init and link added: gone, and files they created removed.
   const work = path.join(ctx.world.root, "work");
   const blocks = readdirSync(work).map((name) => path.join(work, name, "AGENTS.md")).filter((file) => existsSync(file))
@@ -684,6 +685,135 @@ async function anyToolCheck(ctx, sabotage) {
   }
 }
 
+
+/** The paths `init` printed under "Changed", made absolute. */
+function listedChanges(output, { home, repo }) {
+  const lines = output.split("\n");
+  const start = lines.findIndex((line) => line.trim() === "Changed");
+  if (start < 0) return [];
+  const listed = [];
+  for (const line of lines.slice(start + 1)) {
+    if (!line.trim()) break;
+    const shown = line.trim().split(/\s{2,}/)[0];
+    listed.push(shown.startsWith("~/") ? path.join(home, shown.slice(2)) : shown.startsWith("./") ? path.join(repo, shown.slice(2)) : shown);
+  }
+  return listed;
+}
+
+/** Files that differ between two snapshots, as absolute paths; Hypher's own ~/.hypher counts as its shim. */
+function changedPaths(before, after, root) {
+  const changed = [];
+  for (const file of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (file.startsWith(".hypher/") && file !== ".hypher/bin/hypher") continue;
+    if ((CLAUDE_OWN_FILES.test(file) || CODEX_OWN_FILES.test(file)) && !before[file]) continue;
+    if (before[file] && after[file] && before[file].equals(after[file])) continue;
+    changed.push(path.join(root, file));
+  }
+  return changed;
+}
+
+function withoutState(files) {
+  return Object.fromEntries(Object.entries(files).filter(([file]) => !file.startsWith(".hypher/state/")));
+}
+
+async function installCheck(ctx, sabotage) {
+  // World 1: a builder with their own Claude Code hook and permissions, and MCP servers in both tools.
+  const world = makeWorld("install");
+  world.env = withTools(world.env, ctx.claude, ctx.codex);
+  seedBuilderConfig(world);
+  const repo = makeRepo(world, "checkout", "acme/checkout");
+  const homeBefore = snapshotFiles(world.home);
+  const repoBefore = snapshotFiles(repo);
+  const keysBefore = (await ctx.stub.admin("state")).keys.length;
+  const first = await initWithApproval(world, ctx.pack.bin, { cwd: repo, stub: ctx.stub, projectId: "p_checkout" });
+  expect(first.status === 0, `init exited ${first.status}: ${first.stdout.slice(-300)}${first.stderr}`);
+  expect(first.approvals === 1, `expected one approval, got ${first.approvals}`);
+  const timing = first.stdout.match(/Done in ([\d.]+) s \(([\d.]+) s without the wait/);
+  expect(timing && Number(timing[2]) < 30, `init took ${timing?.[2] ?? "?"} s without the approval`);
+  const homeAfter = snapshotFiles(world.home);
+  const actual = [...changedPaths(homeBefore, homeAfter, world.home), ...changedPaths(repoBefore, snapshotFiles(repo), repo)].sort();
+  const listed = listedChanges(first.stdout, { home: world.home, repo }).sort();
+  expect(JSON.stringify(listed) === JSON.stringify(actual), `listed ${JSON.stringify(listed.map((file) => path.basename(file)))} but changed ${JSON.stringify(actual.map((file) => path.basename(file)))}`);
+  for (const wanted of [".claude/settings.json", ".codex/config.toml", ".codex/hooks.json", ".codex/AGENTS.md"]) {
+    expect(listed.includes(path.join(world.home, wanted)), `init did not configure ${wanted}`);
+  }
+  expect(listed.includes(path.join(repo, "AGENTS.md")), "init did not add the repository's AGENTS.md block");
+  const entry = printedEntry(first.stdout);
+  expect(entry?.command === path.join(world.home, ".hypher", "bin", "hypher"), "init printed no MCP entry for other agents");
+  expect(first.stdout.includes("run /hooks in Codex and approve Hypher"), "init did not print the one Codex trust line");
+
+  // The builder's own entries are untouched.
+  const settings = JSON.parse(readFileSync(path.join(world.env.CLAUDE_CONFIG_DIR, "settings.json"), "utf8"));
+  expect(JSON.stringify(settings.permissions) === JSON.stringify({ allow: ["Bash(npm test)"] }), "the builder's permissions changed");
+  expect(JSON.stringify(settings.hooks.Stop[0]) === JSON.stringify({ hooks: [{ type: "command", command: "echo builder-stop-hook", timeout: 5 }] }), "the builder's Stop hook changed or moved");
+  const claudeJson = JSON.parse(readFileSync(path.join(world.env.CLAUDE_CONFIG_DIR, ".claude.json"), "utf8"));
+  expect(claudeJson.mcpServers.notes?.command === "notes-mcp", "the builder's Claude Code MCP server changed");
+  const codexConfig = readFileSync(path.join(world.env.CODEX_HOME, "config.toml"), "utf8");
+  expect(codexConfig.startsWith('[mcp_servers.notes]\ncommand = "notes-mcp"\n'), "the builder's Codex MCP server changed");
+
+  // A second run: already set up, nothing changes, no new key.
+  if (sabotage) {
+    // Something took Hypher's Claude Code hooks out, so the second run has work to do.
+    const file = path.join(world.env.CLAUDE_CONFIG_DIR, "settings.json");
+    const current = JSON.parse(readFileSync(file, "utf8"));
+    current.hooks.SessionStart = [];
+    writeFileSync(file, JSON.stringify(current, null, 2));
+  }
+  const settled = withoutState(snapshotFiles(world.home));
+  const repoSettled = snapshotFiles(repo);
+  const second = await initWithApproval(world, ctx.pack.bin, { cwd: repo, stub: ctx.stub, projectId: "p_checkout" });
+  expect(second.status === 0 && second.approvals === 0, `second run: exit ${second.status}, ${second.approvals} approvals`);
+  expect(/Already set up/i.test(second.stdout), `second run did not say "already set up": ${listedChanges(second.stdout, { home: world.home, repo }).map((file) => path.basename(file)).join(", ")}`);
+  const drift = changedPaths(settled, withoutState(snapshotFiles(world.home)), world.home).concat(changedPaths(repoSettled, snapshotFiles(repo), repo));
+  expect(drift.length === 0, `second run changed ${drift.join(", ")}`);
+  expect((await ctx.stub.admin("state")).keys.length === keysBefore + 1, "the second run minted another key");
+
+  // World 2: M0a's sign-in in both tools, and their stored OAuth tokens. --json this time.
+  const signIn = makeWorld("signin");
+  signIn.env = withTools(signIn.env, ctx.claude, ctx.codex);
+  const m0a = { type: "http", url: "https://www.hypher.app/api/mcp" };
+  write(path.join(signIn.env.CLAUDE_CONFIG_DIR, ".claude.json"), `${JSON.stringify({ mcpServers: { hypher: m0a } }, null, 2)}\n`);
+  write(path.join(signIn.env.CLAUDE_CONFIG_DIR, ".credentials.json"), '{"mcpOAuth":{"hypher":{"accessToken":"m0a-claude-token"}}}\n');
+  write(path.join(signIn.env.CODEX_HOME, "config.toml"), '[mcp_servers.hypher]\nurl = "https://www.hypher.app/api/mcp"\n');
+  write(path.join(signIn.env.CODEX_HOME, ".credentials.json"), '{"hypher":{"access_token":"m0a-codex-token"}}\n');
+  const signInRepo = makeRepo(signIn, "checkout", "acme/checkout");
+  const kept = snapshotFiles(signIn.home);
+  const json = await initWithApproval(signIn, ctx.pack.bin, { cwd: signInRepo, stub: ctx.stub, projectId: "p_checkout", args: ["--json"] });
+  expect(json.status === 0, `init --json exited ${json.status}: ${json.stderr.slice(-300)}`);
+  let summary = null;
+  try {
+    summary = JSON.parse(json.stdout);
+  } catch {
+    summary = null;
+  }
+  expect(summary?.ok === true && Array.isArray(summary.changed) && summary.mcpEntry?.hypher?.args?.[0] === "mcp", `--json printed no summary: ${json.stdout.slice(0, 200)}`);
+  expect((json.stderr.match(/Hypher sign-in kept/g) ?? []).length === 2, "init did not say it kept both sign-ins");
+  const afterSignIn = snapshotFiles(signIn.home);
+  for (const file of [".codex/config.toml", ".claude/.credentials.json", ".codex/.credentials.json"]) {
+    expect(kept[file].equals(afterSignIn[file]), `M0a's ${file} changed`);
+  }
+  const signInClaude = JSON.parse(afterSignIn[".claude/.claude.json"].toString("utf8"));
+  expect(JSON.stringify(signInClaude.mcpServers) === JSON.stringify({ hypher: m0a }), "M0a's Claude Code entry changed, or a second hypher server was added");
+  const gained = summary.changed.map((item) => path.relative(signIn.home, item.file));
+  expect(gained.includes(".claude/settings.json") && gained.includes(".codex/hooks.json") && !gained.some((file) => /claude\.json$|config\.toml$/.test(file)),
+    `with M0a's sign-in, init should gain only hooks: ${gained.join(", ")}`);
+  // Uninstall there keeps M0a's sign-in too.
+  const undone = runHypher(signIn, ["uninstall", "--yes"], { cwd: signInRepo });
+  expect(undone.status === 0, `uninstall in the sign-in world failed: ${undone.stdout}`);
+  const restored = snapshotFiles(signIn.home);
+  for (const file of [".codex/config.toml", ".claude/.credentials.json", ".codex/.credentials.json"]) {
+    expect(restored[file]?.equals(kept[file]), `uninstall changed M0a's ${file}`);
+  }
+  expect(JSON.stringify(JSON.parse(restored[".claude/.claude.json"].toString("utf8")).mcpServers) === JSON.stringify({ hypher: m0a }), "uninstall removed M0a's Claude Code entry");
+  runHypher(world, ["uninstall", "--yes"], { cwd: repo });
+  return `one command + 1 simulated approval · ${timing[2]} s without the approval · ${listed.length} changed paths, all listed (${listed.map((file) => displayName(file, world.home, repo)).join(", ")}) · MCP entry printed · builder's hooks, permissions, and MCP servers untouched · second run "Already set up", 0 bytes changed, no new key · M0a sign-in world (--json): both entries and tokens byte-identical, gained ${gained.length} (hooks and AGENTS.md blocks), and uninstall there keeps them`;
+}
+
+function displayName(file, home, repo) {
+  if (file.startsWith(`${repo}/`)) return `./${path.relative(repo, file)}`;
+  return `~/${path.relative(home, file)}`;
+}
+
 async function notBuilt(stage) {
   throw new CheckFailed(`not built yet (part 2, ${stage})`);
 }
@@ -699,7 +829,7 @@ export const CHECKS = [
   { name: "privacy", part: 1, run: privacyCheck },
   { name: "codex", part: 2, run: codexCheck },
   { name: "any-tool", part: 2, run: anyToolCheck },
-  { name: "install", part: 2, run: () => notBuilt("stage 8") },
+  { name: "install", part: 2, run: installCheck },
   { name: "uninstall", part: 1, run: uninstallCheck },
 ];
 

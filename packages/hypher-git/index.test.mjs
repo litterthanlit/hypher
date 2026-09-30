@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -146,6 +146,29 @@ test("worktreeTreeHash is deterministic, counts untracked, skips ignored, and le
     assert.doesNotThrow(() => repo.run("diff", "--cached", "--quiet"));
     assert.match(repo.run("status", "--porcelain"), /\?\? new\.txt/);
     assert.deepEqual(hypherTempDirs(), before);
+  } finally {
+    repo.cleanup();
+  }
+});
+
+/** Block until just after the next whole second. */
+function nextSecond() {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 - (Date.now() % 1000) + 50);
+}
+
+test("a same-size edit in the second the index was written is still seen (racy git)", () => {
+  // Git trusts a cached entry unless its mtime is at or after the index file's own mtime.
+  // The throwaway index must keep the real index's timestamp, or this edit is missed.
+  nextSecond();
+  const repo = tempRepo();
+  try {
+    writeFileSync(path.join(repo.dir, "a.txt"), "two\n");
+    const index = path.join(repo.dir, ".git", "index");
+    const sameSecond = Math.floor(statSync(index).mtimeMs / 1000) === Math.floor(statSync(path.join(repo.dir, "a.txt")).mtimeMs / 1000);
+    nextSecond();
+    const expected = worktreeTreeHashCold(repo.dir);
+    assert.notEqual(expected, repo.run("rev-parse", "HEAD^{tree}"));
+    assert.equal(worktreeTreeHash(repo.dir), expected, sameSecond ? "stale blob from the stat cache" : "differs");
   } finally {
     repo.cleanup();
   }

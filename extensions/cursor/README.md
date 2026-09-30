@@ -57,14 +57,14 @@ Headless / cloud: a Hypher API key from Settings → API keys, sent as a Bearer 
 
 If the brief is still a skeleton or heuristic after dump, follow the `thicken-note` skill: thin note → agent compiles on their model → `write_project_memory` once. Hypher does not call Anthropic for that path and does not use MCP sampling.
 
-The `sessionEnd` hook process cannot see Cursor's stored MCP OAuth token. Automatic writeback from the hook itself needs `HYPHER_API_KEY` or `HYPHER_ACCESS_TOKEN` in the environment; otherwise the agent still posts one `handoff` through MCP (`post_agent_event`), and `/hypher-handoff` remains the override.
+The `sessionEnd` hook process cannot see Cursor's stored MCP OAuth token. Automatic writeback from the hook itself needs `HYPHER_API_KEY` or `HYPHER_ACCESS_TOKEN` in the environment, or the key `npx @hypher/cli init` stored on this computer (Pilot · not yet recorded); otherwise the agent still posts one `handoff` through MCP (`post_agent_event`), and `/hypher-handoff` remains the override.
 
 ## Troubleshooting
 
 - **Tools do not appear.** Confirm the plugin is enabled and MCP logs show `https://www.hypher.app/api/mcp`.
 - **OAuth fails on redirect_uri.** Hypher allowlists `http://localhost:8787/callback`, `cursor://anysphere.cursor-mcp/oauth/callback`, and `https://www.cursor.com/agents/mcp/oauth/callback`.
 - **`resolve_project_for_repo` is unmatched.** Create a project in Hypher if needed, then bind `owner/repo` on [Integrations](https://hypher.app/app/settings/integrations). The plugin will not auto-mint.
-- **Handoff did not show up.** Check Agent Inbox, then Project Pulse for the matched project. Unmatched events stay in Inbox for review. The `sessionEnd` hook can post only when a Hypher API key or OAuth access token is in the hook environment (`HYPHER_API_KEY` / `HYPHER_ACCESS_TOKEN`). Cursor's MCP OAuth token is not exposed to shell hooks — without a token, the agent still writes one `handoff` via `post_agent_event` (rule + `/hypher-handoff`). `sessionEnd` may also fire late on window close.
+- **Handoff did not show up.** Check Agent Inbox, then Project Pulse for the matched project. Unmatched events stay in Inbox for review. The `sessionEnd` hook can post only when a Hypher API key or OAuth access token is in the hook environment (`HYPHER_API_KEY` / `HYPHER_ACCESS_TOKEN`), or `hypher init` stored a key on this computer (`hypher doctor` shows it). Cursor's MCP OAuth token is not exposed to shell hooks — without a token, the agent still writes one `handoff` via `post_agent_event` (rule + `/hypher-handoff`). `sessionEnd` may also fire late on window close.
 - **Brief did not load at session start.** Confirm the plugin is enabled and check the Hooks output channel. Then run `/hypher-brief`. Hooks do not run on Cursor cloud agents (`sessionStart` / `sessionEnd` are IDE session boundaries).
 - **Brief did not improve next time.** Make sure one `handoff` landed, then start the next session so `sessionStart` can load the updated brief. Do not paste context by hand.
 

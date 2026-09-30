@@ -12,6 +12,35 @@ export const HYPHER_MCP_URL = "https://www.hypher.app/api/mcp";
 export const AGENT_CLI_PILOT_NOTE =
   "Pilot · not yet recorded: the switch between Claude Code and Codex has not been recorded. Automatic checkpoints come only through the optional installer and claim nothing until a recording shows them working.";
 
+/**
+ * The automatic path: one command in any git repository and one browser
+ * approval. Keep this false until `@hypher/cli` is claimed and published on
+ * npm (a human step): an unclaimed name must never be shown as a command to run.
+ */
+export const HYPHER_CLI_PUBLISHED = false;
+export const HYPHER_INSTALL_COMMAND = "npx @hypher/cli init";
+
+export const INSTALLER_DOOR = {
+  title: "Automatic handoffs",
+  summary:
+    "One command in any git repository, then Approve once in the browser. It keeps the sign-in below and adds hooks, so Claude Code and Codex load the handoff and record checkpoints without being asked. It lists every file it changes.",
+  steps: [
+    "Codex asks once to trust the hooks: run /hooks in Codex and approve Hypher.",
+    "Undo everything with hypher uninstall.",
+  ],
+  unpublished: "Not on npm yet. This card shows the command once Hypher publishes it.",
+};
+
+/** Any other agentic tool: open standards only, nothing tool-specific. `hypher init` prints the entry with the real path. */
+export const ANY_AGENT_DOOR = {
+  title: "Any other agent",
+  summary:
+    "After the installer, give any agent that runs MCP servers this entry (hypher init prints it with your path), or let an agent with a terminal run the commands. The repository's AGENTS.md tells agents to resume first and save at the end. There are no hooks there, so the agent does it when it reads that block.",
+  mcpEntry: '"hypher": { "command": "/Users/you/.hypher/bin/hypher", "args": ["mcp"] }',
+  shell: 'hypher resume\nhypher seal --decision "…" --why "…" --next "…"',
+  tested: "Not yet tested with any tool other than Claude Code, Codex, and Cursor.",
+};
+
 export type AgentCliDoor = {
   id: "claude-code" | "codex";
   name: string;

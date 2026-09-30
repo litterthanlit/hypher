@@ -199,28 +199,31 @@ export function runHypher(world, args, options = {}) {
  * Run `init`, reading the user code from its output and approving it at the
  * stub: the one simulated human step (the browser click).
  */
-export async function initWithApproval(world, bin, { cwd, stub, projectId, env }) {
-  const child = spawn(process.execPath, [bin, "init", "--yes", "--no-browser"], {
+export async function initWithApproval(world, bin, { cwd, stub, projectId, env, args = [] }) {
+  const child = spawn(process.execPath, [bin, "init", "--yes", "--no-browser", ...args], {
     cwd, env: { ...(env ?? world.env), HYPHER_API_URL: stub.url }, stdio: ["ignore", "pipe", "pipe"],
   });
   let stdout = "";
   let stderr = "";
   let approved = false;
   const started = Date.now();
-  child.stderr.on("data", (chunk) => { stderr += chunk; });
+  let approvals = 0;
   const done = new Promise((resolve) => child.on("exit", (code) => resolve(code)));
-  child.stdout.on("data", async (chunk) => {
-    stdout += chunk;
-    const match = stdout.match(/code ([A-Z0-9]{3,4}-[A-Z0-9]{3,4})/);
+  // The code is on stdout, or on stderr with --json: the builder reads it either way.
+  const watch = async () => {
+    const match = `${stdout}\n${stderr}`.match(/code ([A-Z0-9]{3,4}-[A-Z0-9]{3,4})/);
     if (match && !approved) {
       approved = true;
+      approvals += 1;
       await stub.admin("approve", { userCode: match[1], ...(projectId ? { projectId } : {}) });
     }
-  });
+  };
+  child.stderr.on("data", (chunk) => { stderr += chunk; void watch(); });
+  child.stdout.on("data", (chunk) => { stdout += chunk; void watch(); });
   const timer = setTimeout(() => child.kill("SIGKILL"), 90_000);
   const status = await done;
   clearTimeout(timer);
-  return { status, stdout, stderr, approved, ms: Date.now() - started };
+  return { status, stdout, stderr, approved, approvals, ms: Date.now() - started };
 }
 
 /** A git repository with a GitHub remote. */
