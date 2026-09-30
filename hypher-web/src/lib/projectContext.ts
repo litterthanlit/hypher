@@ -97,6 +97,68 @@ export function newerLegacyWriteback(handoff: Handoff, events: AgentEvent[]): Ag
     .sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
 }
 
+export type NewerContextKind = "decision" | "accepted" | "capture" | "writeback";
+
+export type NewerContextItem = { kind: NewerContextKind; text: string };
+
+export const NEWER_CONTEXT_LABELS: Record<NewerContextKind, string> = {
+  decision: "Pinned decision",
+  accepted: "Accepted answer",
+  capture: "Capture",
+  writeback: "Writeback",
+};
+
+const NEWER_CONTEXT_TEXT_MAX = 140;
+
+/**
+ * What a person added after a structured revision was saved that the revision does not cite:
+ * pinned decisions, answers accepted in Pulse, new or edited captures, and a newer legacy
+ * writeback. The revision stays the note; these stay visible as "not in this revision yet"
+ * until the next save folds them in. Decisions come first, like constraints in the brief.
+ */
+export function newerContextSince(
+  handoff: Handoff,
+  params: { captures: AnyObject[]; agentEvents: AgentEvent[] }
+): NewerContextItem[] {
+  const savedAt = handoff.generatedAt;
+  const cited = new Set(
+    (handoff.proposal?.sources ?? []).map((source) => source.sourceId).filter((id): id is string => Boolean(id))
+  );
+  const byId = new Map<string, AnyObject>();
+  for (const item of params.captures) {
+    if (item.kind === "project" || !item.id || byId.has(item.id)) continue;
+    byId.set(item.id, item);
+  }
+  const captures = [...byId.values()]
+    .filter((item) => item.captureStatus !== "archived" && !item.stale && !item.excludeFromPackets)
+    .filter((item) => !cited.has(item.id) && (item.modifiedAt ?? item.createdAt ?? 0) > savedAt)
+    .sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0));
+  const captureText = (item: AnyObject) =>
+    truncate(normalizeText(item.kind === "note" ? item.content : item.name), NEWER_CONTEXT_TEXT_MAX);
+  const accepted = params.agentEvents
+    .filter((event) => event.status === "accepted"
+      && (event.reviewedAt ?? 0) > savedAt
+      && agentEventNeedsHumanAccept(event.kind, event.source))
+    .sort((a, b) => (b.reviewedAt ?? 0) - (a.reviewedAt ?? 0));
+  const writeback = newerLegacyWriteback(handoff, params.agentEvents);
+  const items: NewerContextItem[] = [
+    ...captures.filter((item) => item.pinnedAsDecision).map((item) => ({ kind: "decision" as const, text: captureText(item) })),
+    ...accepted.map((event) => ({ kind: "accepted" as const, text: truncate(normalizeText(event.title), NEWER_CONTEXT_TEXT_MAX) })),
+    ...captures.filter((item) => !item.pinnedAsDecision).map((item) => ({ kind: "capture" as const, text: captureText(item) })),
+    ...(writeback ? [{ kind: "writeback" as const, text: truncate(normalizeText(writeback.title), NEWER_CONTEXT_TEXT_MAX) }] : []),
+  ];
+  // "Save as note" writes both an accepted event and a capture with the same words: show it once.
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const key = item.text.toLowerCase();
+    if (!item.text || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+const NEWER_CONTEXT_PACKET_MAX = 5;
+
 export const BUILDER_BRIEF_COMPILER_VERSION = "project-context-v3";
 
 export const BUILDER_BRIEF_DEFAULT_LIMITS = {
@@ -856,6 +918,18 @@ export function compileProjectContextWithMeta(incoming: CompileProjectContextPar
     const reconciliationWarning = newerWriteback
       ? `Newer legacy agent writeback (${newerWriteback.title}) needs reconciliation into a structured revision. The snapshot below may be stale.`
       : null;
+    // The writeback already has its own line above; list only what a person added.
+    const newerHuman = newerContextSince(structured, {
+      captures: params.captures.concat(params.sourceAuditCaptures ?? []),
+      agentEvents: params.agentEvents,
+    }).filter((item) => item.kind !== "writeback");
+    const newerHumanLines = newerHuman.length
+      ? [
+        `Newer than revision ${structured.revision}, not in it yet (fold these into the next save):`,
+        ...newerHuman.slice(0, NEWER_CONTEXT_PACKET_MAX).map((item) => `- ${NEWER_CONTEXT_LABELS[item.kind]}: ${item.text}`),
+        ...(newerHuman.length > NEWER_CONTEXT_PACKET_MAX ? [`- … ${newerHuman.length - NEWER_CONTEXT_PACKET_MAX} more`] : []),
+      ]
+      : [];
     const sourceAudit = auditStructuredSources(structured.proposal, params);
     const active = activeRecordIds(params);
     const citedCaptureIds = structured.proposal.sources
@@ -869,6 +943,7 @@ export function compileProjectContextWithMeta(incoming: CompileProjectContextPar
       `Current structured handoff revision: ${structured.revision}`,
       "This is the current snapshot. Earlier handoffs and legacy note entries remain in history; they are not additional active decisions.",
       ...(reconciliationWarning ? [reconciliationWarning] : []),
+      ...newerHumanLines,
       "",
       renderHandoffPacket(structured.proposal),
       "",
@@ -886,7 +961,7 @@ export function compileProjectContextWithMeta(incoming: CompileProjectContextPar
       requestedTask: structured.proposal.nextAction,
       targetTool: params.targetTool ?? "MCP tool",
       generatedAt: params.generatedAt ?? structured.generatedAt,
-      freshness: `Structured handoff revision ${structured.revision}; repository state needs local inspection${newerWriteback ? "; newer legacy writeback needs reconciliation" : ""}`,
+      freshness: `Structured handoff revision ${structured.revision}; repository state needs local inspection${newerWriteback ? "; newer legacy writeback needs reconciliation" : ""}${newerHuman.length ? "; newer human context needs folding in" : ""}`,
     };
   }
   const limits = { ...DEFAULT_LIMITS, ...params.limits };

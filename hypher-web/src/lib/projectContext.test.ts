@@ -1763,6 +1763,38 @@ describe("brief standing and structured revision", () => {
     expect(stale.packet).toContain("Newer legacy agent writeback (Moved resume text into the tool result) needs reconciliation");
   });
 
+  it("tells agents what a person added after the revision, and nothing the revision already cites", () => {
+    const structured = structuredAt("s1", 2, 50, {
+      sources: [{ ref: "capture:cited", kind: "capture", sourceId: "cited", label: "Pinned" }],
+    });
+    const note = (id: string, content: string, modifiedAt: number, extra: Partial<AnyObject> = {}) => ({
+      id, kind: "note", content, maturity: "fleeting", projectId: "p1", createdAt: modifiedAt, modifiedAt, ...extra,
+    }) as AnyObject;
+    const captures = [
+      note("before", "Dumped before the save", 40),
+      note("cited", "Cited, then touched by Copy brief", 70, { pinnedAsDecision: true }),
+      note("pinned", "Round totals once, at the end", 80, { pinnedAsDecision: true }),
+      note("dump", "Coupons stay for v1", 90),
+    ];
+    const fresh = compileProjectContextWithMeta({
+      project, memory, captures: [captures[0], captures[1]], actions: [], agentEvents: [], handoffs: [structured], generatedAt: 123,
+    });
+    expect(fresh.packet).not.toContain("not in it yet");
+    expect(fresh.freshness).not.toContain("newer human context");
+
+    const stale = compileProjectContextWithMeta({
+      project, memory, captures, actions: [], agentEvents: [], handoffs: [structured], generatedAt: 123,
+    });
+    expect(stale.packet).toContain([
+      "Newer than revision 2, not in it yet (fold these into the next save):",
+      "- Pinned decision: Round totals once, at the end",
+      "- Capture: Coupons stay for v1",
+    ].join("\n"));
+    expect(stale.packet).not.toContain("Cited, then touched");
+    expect(stale.packet).not.toContain("Dumped before the save");
+    expect(stale.freshness).toContain("newer human context needs folding in");
+  });
+
   it("shows what changed since the previous structured revision, including a dropped constraint", () => {
     const previous = structuredAt("s2", 2, 40, {
       constraints: ["Do not transfer code", "Pulse stays three panels"],

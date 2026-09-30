@@ -611,8 +611,31 @@ describe("structuredNoteView", () => {
       createdAt: 30,
     } as AgentEvent;
     const stale = structuredNoteView([handoff(1, 10, proposal())], [newer]);
-    expect(stale?.newerWritebackTitle).toBe("Stopped mid rounding fix");
+    expect(stale?.newerContext).toEqual([{ kind: "writeback", text: "Stopped mid rounding fix" }]);
     const fresh = structuredNoteView([handoff(1, 40, proposal())], [newer]);
-    expect(fresh?.newerWritebackTitle).toBeNull();
+    expect(fresh?.newerContext).toEqual([]);
+  });
+
+  it("lists human context added after the revision, pinned decisions first, and skips what it cites", () => {
+    const note = (id: string, content: string, modifiedAt: number, extra: Partial<AnyObject> = {}) => ({
+      id, kind: "note", content, maturity: "fleeting", projectId: "p1", createdAt: modifiedAt, modifiedAt, ...extra,
+    }) as AnyObject;
+    const captures = [
+      note("c0", "Older dump, before the save", 5),
+      note("c1", "Cited capture, touched by Copy brief", 50),
+      note("c2", "Keep the coupon path for v1", 60),
+      note("c3", "Totals must round once", 70, { pinnedAsDecision: true }),
+      note("c4", "Archived thought", 80, { captureStatus: "archived" }),
+    ];
+    const accepted = {
+      id: "e2", userId: "u1", projectId: "p1", source: "codex", kind: "question", title: "Drop accounts entirely?",
+      body: "", status: "accepted", createdAt: 15, reviewedAt: 65,
+    } as AgentEvent;
+    const view = structuredNoteView([handoff(1, 10, proposal())], [accepted], captures);
+    expect(view?.newerContext).toEqual([
+      { kind: "decision", text: "Totals must round once" },
+      { kind: "accepted", text: "Drop accounts entirely?" },
+      { kind: "capture", text: "Keep the coupon path for v1" },
+    ]);
   });
 });

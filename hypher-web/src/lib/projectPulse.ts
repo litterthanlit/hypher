@@ -1,12 +1,13 @@
 import type { ActivityEntry, AgentEvent, AnyObject, Handoff, Project, ProjectAction, ProjectMemory } from "@/types";
 import {
   compileBuilderBrief,
-  newerLegacyWriteback,
+  newerContextSince,
   selectCompiledConstraints,
   selectCompiledDecisions,
   selectCompiledIdentity,
   selectCompiledNextAction,
   structuredRevisionDiff,
+  type NewerContextItem,
 } from "./projectContext";
 import {
   agentEventNeedsHumanAccept,
@@ -92,7 +93,8 @@ export type StructuredNoteView = {
   };
   previousRevision: number | null;
   changes: string[];
-  newerWritebackTitle: string | null;
+  /** Added after this revision and not cited by it; empty when the revision is current. */
+  newerContext: NewerContextItem[];
 };
 
 const SHORT_COMMIT_LENGTH = 7;
@@ -104,7 +106,8 @@ const SHORT_COMMIT_LENGTH = 7;
  */
 export function structuredNoteView(
   handoffs: Handoff[],
-  agentEvents: AgentEvent[] = []
+  agentEvents: AgentEvent[] = [],
+  captures: AnyObject[] = []
 ): StructuredNoteView | null {
   const revisions = handoffs
     .filter((handoff) => handoff.proposal && typeof handoff.revision === "number")
@@ -146,7 +149,7 @@ export function structuredNoteView(
     },
     previousRevision: previous?.revision ?? null,
     changes,
-    newerWritebackTitle: newerLegacyWriteback(latest, agentEvents)?.title ?? null,
+    newerContext: newerContextSince(latest, { captures, agentEvents }),
   };
 }
 

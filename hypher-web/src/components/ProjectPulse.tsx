@@ -16,7 +16,7 @@ import type {
 } from "@/types";
 import { getDisplayName } from "@/types";
 import { selectProjectActionQueue } from "@/lib/actions";
-import { compileProjectContextWithMeta } from "@/lib/projectContext";
+import { NEWER_CONTEXT_LABELS, compileProjectContextWithMeta } from "@/lib/projectContext";
 import { PACKET_AGENT_EVENT_FETCH_LIMIT } from "../../shared/projectMemoryGenerate";
 import {
   BUILDER_BRIEF_COPY_ERROR_TOAST,
@@ -77,6 +77,8 @@ function NoteList({ label, items, emptyLabel }: { label: string; items: string[]
   );
 }
 
+const NEWER_CONTEXT_SHOWN = 5;
+
 export function StructuredNote({ note }: { note: StructuredNoteView }) {
   return (
     <div className="structured-note">
@@ -87,10 +89,22 @@ export function StructuredNote({ note }: { note: StructuredNoteView }) {
         <span aria-hidden>·</span>
         <time dateTime={new Date(note.savedAt).toISOString()}>{timeAgo(note.savedAt)}</time>
       </p>
-      {note.newerWritebackTitle ? (
-        <p className="structured-note-warning" role="status">
-          <strong>May be stale.</strong> A newer writeback ({note.newerWritebackTitle}) is not in this revision yet.
-        </p>
+      {note.newerContext.length > 0 ? (
+        <div className="structured-note-warning" role="status">
+          <p>
+            <strong>May be stale.</strong> Newer than this revision, not in it yet. The next save should fold these in.
+          </p>
+          <ul className="structured-note-list">
+            {note.newerContext.slice(0, NEWER_CONTEXT_SHOWN).map((item, index) => (
+              <li key={`${index}-${item.text}`}>
+                <span className="structured-note-source-kind">{NEWER_CONTEXT_LABELS[item.kind]}</span> {item.text}
+              </li>
+            ))}
+            {note.newerContext.length > NEWER_CONTEXT_SHOWN ? (
+              <li>… {note.newerContext.length - NEWER_CONTEXT_SHOWN} more</li>
+            ) : null}
+          </ul>
+        </div>
       ) : null}
       <dl className="project-memory-fields">
         <div>
@@ -235,8 +249,8 @@ export function ProjectPulse({
     ? { packet: latestPacket, generatedAt: null as number | null }
     : { packet: livePacket, generatedAt: null as number | null };
   const structuredNote = useMemo(
-    () => structuredNoteView(handoffs ?? [], agentEvents ?? []),
-    [handoffs, agentEvents]
+    () => structuredNoteView(handoffs ?? [], agentEvents ?? [], model.projectCaptures),
+    [handoffs, agentEvents, model.projectCaptures]
   );
   const brief = builderBriefFields(memory ?? null, {
     actions: projectActions ?? [],

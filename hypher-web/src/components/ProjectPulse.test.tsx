@@ -21,7 +21,7 @@ const note: StructuredNoteView = {
   repo: { repository: "acme/shop", branch: "guest-checkout", commit: "0123456", dirty: true, fingerprinted: true },
   previousRevision: 2,
   changes: ["Superseded decision: Accounts in v1 → Guest checkout only"],
-  newerWritebackTitle: null,
+  newerContext: [],
 };
 
 describe("StructuredNote", () => {
@@ -50,8 +50,15 @@ describe("StructuredNote", () => {
     expect(html).toContain("uncommitted edits, fingerprinted");
     expect(html).toContain("Memory does not carry code or uncommitted files.");
     expect(html).not.toContain("May be stale");
-    const stale = renderToStaticMarkup(<StructuredNote note={{ ...note, newerWritebackTitle: "Stopped mid fix" }} />);
+    const stale = renderToStaticMarkup(<StructuredNote note={{
+      ...note,
+      newerContext: [
+        { kind: "decision", text: "Totals must round once" },
+        { kind: "writeback", text: "Stopped mid fix" },
+      ],
+    }} />);
     expect(stale).toContain("May be stale.");
-    expect(stale).toContain("Stopped mid fix");
+    expect(stale).toContain("Pinned decision</span> Totals must round once");
+    expect(stale).toContain("Writeback</span> Stopped mid fix");
   });
 });
