@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SETTINGS_INTEGRATIONS_SUMMARY } from "@/lib/agentCliSetup";
 
 export default function SettingsPage() {
   return (
@@ -20,7 +21,7 @@ export default function SettingsPage() {
           <Link href="/app/settings/integrations" className="settings-hub-row">
             <span>
               <strong>Integrations</strong>
-              <small>Cursor plugin and bind each project to its GitHub repo.</small>
+              <small>{SETTINGS_INTEGRATIONS_SUMMARY}</small>
             </span>
           </Link>
         </div>

@@ -119,8 +119,26 @@ export function approvalDecision(
     return { ok: false, error: "This request came from a computer connected to another Hypher account." };
   }
   if (input.project && input.project.userId !== input.userId) return { ok: false, error: "Pick one of your own projects." };
-  if (input.needsProject && !input.project) return { ok: false, error: "Pick the project this repository belongs to." };
+  if (input.needsProject && !input.project) return { ok: false, error: "Pick the project this repository belongs to, or name a new one." };
   return { ok: true };
+}
+
+/** The /connect picker value that means "create a project for this repository". */
+export const NEW_PROJECT_CHOICE = "new";
+
+const MAX_PROJECT_NAME = 80;
+
+/** A project name the builder typed on /connect: single-spaced, trimmed, at most 80 characters. */
+export function normalizeNewProjectName(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const name = input.replace(/\s+/g, " ").trim().slice(0, MAX_PROJECT_NAME).trim();
+  return name || null;
+}
+
+/** The name /connect suggests for a new project: the repository's own name ("acme/shop" → "shop"). */
+export function suggestedProjectName(repository: string | null | undefined): string {
+  const tail = (repository ?? "").split("/").filter(Boolean).pop() ?? "";
+  return normalizeNewProjectName(tail.replace(/\.git$/i, "")) ?? "";
 }
 
 /** What the connect page shows, so the builder can spot a request they did not make (RFC 8628 §5.4). */

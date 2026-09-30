@@ -11610,6 +11610,14 @@ button.marketing-cta {
   align-items: baseline;
 }
 
+/* One inbox entry in the sidebar, with its count at the end of the row. */
+.sidebar-primary-link--count {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .row-arrow,
   .home-input-submit-mock,
@@ -11707,6 +11715,25 @@ button.marketing-cta {
 .connect-select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* "A new project" on /connect: the name field shows only while that choice is picked. */
+.connect-new-project {
+  display: grid;
+  gap: 6px;
+}
+
+.connect-form:has(#connect-project) .connect-new-project {
+  display: none;
+}
+
+.connect-form:has(#connect-project option[value="new"]:checked) .connect-new-project {
+  display: grid;
+}
+
+.connect-new-project label {
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
 .connect-note {

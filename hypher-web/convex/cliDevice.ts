@@ -13,8 +13,10 @@ import { normalizeGitHubRepo } from "../shared/githubRepo";
 import {
   DEVICE_CODE_TTL_MS,
   DEVICE_POLL_INTERVAL_S,
+  NEW_PROJECT_CHOICE,
   approvalDecision,
   keyNameFor,
+  normalizeNewProjectName,
   normalizeUserCode,
   pollDecision,
   type DeviceGrant,
@@ -155,7 +157,13 @@ export const getForApproval = query({
 });
 
 export const approve = mutation({
-  args: { userCode: v.string(), projectId: v.optional(v.string()), now: v.number() },
+  args: {
+    userCode: v.string(),
+    projectId: v.optional(v.string()),
+    /** Set when the builder chose "A new project" for an unlinked repository. */
+    newProjectName: v.optional(v.string()),
+    now: v.number(),
+  },
   handler: async (ctx, args): Promise<{ ok: true } | { ok: false; error: string }> => {
     const userId = await requireBetaAccess(ctx);
     const code = normalizeUserCode(args.userCode);
@@ -170,26 +178,50 @@ export const approve = mutation({
       }
       if (picked && picked.kind !== "project") picked = null;
     }
+    // A human typed a name for a new project on /connect. Only for an unlinked repository; never on its own.
+    const creating = !linked && !picked && Boolean(row?.repository) && args.newProjectName !== undefined;
+    const newName = creating ? normalizeNewProjectName(args.newProjectName) : null;
+    if (creating && !newName) return { ok: false, error: "Name the new project." };
     const project = linked ?? picked;
     const decision = approvalDecision(row ? asGrant(row) : null, {
       userId,
       now: args.now,
-      project: project ? { id: String(project._id), userId: project.userId ?? "", name: project.name } : null,
+      project: project
+        ? { id: String(project._id), userId: project.userId ?? "", name: project.name }
+        : newName ? { id: NEW_PROJECT_CHOICE, userId, name: newName } : null,
       needsProject: Boolean(row?.repository),
     });
     if (!decision.ok) return decision;
-    if (picked && row?.repository) {
-      if (picked.githubRepo && normalizeGitHubRepo(picked.githubRepo)?.toLowerCase() !== normalizeGitHubRepo(row.repository)?.toLowerCase()) {
+    const repository = row?.repository ? normalizeGitHubRepo(row.repository) ?? row.repository : undefined;
+    if (picked && repository) {
+      if (picked.githubRepo && normalizeGitHubRepo(picked.githubRepo)?.toLowerCase() !== repository.toLowerCase()) {
         return { ok: false, error: `That project is linked to ${picked.githubRepo}. Pick another, or change it in Settings → Integrations.` };
       }
       // A human picked the project for this repository: bind it, as Settings → Integrations would.
-      await ctx.db.patch(picked._id, { githubRepo: normalizeGitHubRepo(row.repository) ?? row.repository });
+      await ctx.db.patch(picked._id, { githubRepo: repository });
+    }
+    let bound: { id: Id<"objects">; name: string } | null = project
+      ? { id: project._id, name: project.name ?? "Project" }
+      : null;
+    if (newName && repository) {
+      // The same fields the app writes when a builder creates a project, bound to this repository.
+      const createdId = await ctx.db.insert("objects", {
+        userId,
+        kind: "project",
+        name: newName,
+        description: "",
+        status: "active",
+        githubRepo: repository,
+        createdAt: args.now,
+        modifiedAt: args.now,
+      });
+      bound = { id: createdId, name: newName };
     }
     await ctx.db.patch(row!._id, {
       status: "approved",
       userId,
       approvedAt: args.now,
-      ...(project ? { projectId: project._id, projectName: project.name ?? "Project" } : {}),
+      ...(bound ? { projectId: bound.id, projectName: bound.name } : {}),
     });
     return { ok: true };
   },

@@ -39,7 +39,30 @@ export const ANY_AGENT_DOOR = {
   mcpEntry: '"hypher": { "command": "/Users/you/.hypher/bin/hypher", "args": ["mcp"] }',
   shell: 'hypher resume\nhypher seal --decision "…" --why "…" --next "…"',
   tested: "Not yet tested with any tool other than Claude Code, Codex, and Cursor.",
+  /** Replaces the summary and the snippets until the installer is on npm. */
+  unpublished:
+    "Any agent that runs MCP servers, or has a terminal, reaches the same note through the installer's bridge. The installer is not on npm yet; once it is, this card shows the MCP entry and the shell commands. The repository's AGENTS.md tells agents to resume first and save at the end. There are no hooks there, so the agent does it when it reads that block.",
 };
+
+/**
+ * Cursor's plugin hooks cannot see Cursor's MCP sign-in, so automatic load and
+ * writeback need a key in the hook process. Name `hypher init` only once it can be run.
+ */
+export function cursorHookKeyNote(published: boolean): string {
+  return published
+    ? "Signing in covers MCP. The plugin's automatic hooks cannot see that sign-in, so they use the key hypher init stored on this computer, or HYPHER_API_KEY from Settings → API keys."
+    : "Signing in covers MCP. The plugin's automatic hooks cannot see that sign-in, so they need HYPHER_API_KEY, a key from Settings → API keys, in Cursor's environment. Without it, the agent still saves through MCP.";
+}
+
+/** The terminal twin of Settings → Integrations → Bind repositories. Shown only once the CLI is installable. */
+export function bindRepositoriesCliHint(published: boolean): string | null {
+  return published
+    ? "From a terminal, hypher link binds the repository you are in, with one browser approval."
+    : null;
+}
+
+export const SETTINGS_INTEGRATIONS_SUMMARY =
+  "Claude Code, Codex, Cursor, and any other agent. Bind each project to its GitHub repo.";
 
 export type AgentCliDoor = {
   id: "claude-code" | "codex";

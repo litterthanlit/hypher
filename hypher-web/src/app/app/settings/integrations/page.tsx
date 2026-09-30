@@ -12,6 +12,9 @@ import {
 } from "@/lib/cursorPlugin";
 import { getSettingsAccessState } from "@/lib/settingsAccess";
 import { AgentCliSetupSection } from "@/components/AgentCliSetupSection";
+import { HYPHER_CLI_PUBLISHED, bindRepositoriesCliHint, cursorHookKeyNote } from "@/lib/agentCliSetup";
+
+const bindCliHint = bindRepositoriesCliHint(HYPHER_CLI_PUBLISHED);
 
 export default function IntegrationsPage() {
   const { isLoading, isAuthenticated } = useConvexAuth();
@@ -105,6 +108,7 @@ export default function IntegrationsPage() {
                 loads the project note; <code>/hypher-handoff</code> writes back when you stop. Hooks do not run on
                 Cursor cloud agents — those load the note through MCP.
               </p>
+              <p className="api-keys-desc">{cursorHookKeyNote(HYPHER_CLI_PUBLISHED)}</p>
               <div className="integrations-pat-form">
                 <a href={cursorDeeplink} className="settings-github-connect">
                   Add to Cursor
@@ -128,6 +132,7 @@ export default function IntegrationsPage() {
                 A project is a name and a GitHub repo, bound by a human. Paste{" "}
                 <code>owner/name</code> or a GitHub URL and Bind. That is enough for handoffs and writebacks to match.
                 Unbound repositories never create a project.
+                {bindCliHint ? ` ${bindCliHint}` : null}
               </p>
               <div className="integrations-project-list">
                 {projectList.length === 0 && (

@@ -79,7 +79,7 @@ Recommended before part 1: confirm production serves #93 (`initialize` returns `
 The builder's whole experience:
 
 1. Settings → Integrations keeps M0a's sign-in cards, one command per tool with nothing installed, and adds one line above them for the automatic path: `npx @hypher/cli init`. The builder pastes it in any git repository.
-2. The CLI finds Claude Code, Codex, and Cursor, and keeps any M0a sign-in it finds. It opens the browser once, on "Connect this computer," for the key its hooks use, and the builder clicks Approve. If the repository is not linked, the same page asks them to pick its project. Hypher never creates one on its own.
+2. The CLI finds Claude Code, Codex, and Cursor, and keeps any M0a sign-in it finds. It opens the browser once, on "Connect this computer," for the key its hooks use, and the builder clicks Approve. If the repository is not linked, the same page asks them to pick its project or name a new one. Hypher never creates one on its own.
 3. The CLI prints every file it changed, the one MCP entry for any other agent, and how to undo it.
 4. The builder works. Claude Code quits, crashes, hits a limit, compacts, or gets `/clear`. Nobody types save.
 5. The builder opens Codex, or Claude Code again, and types "continue." Its first answer names the goal, the changed decision and its status, what is unverified, any file edited since the handoff, and the next action. It continues.

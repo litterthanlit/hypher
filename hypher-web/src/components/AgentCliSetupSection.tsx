@@ -57,7 +57,14 @@ function Snippet({
   );
 }
 
-export function AgentCliSetupSection({ connections }: { connections: OAuthConnectionRow[] | undefined }) {
+export function AgentCliSetupSection({
+  connections,
+  published = HYPHER_CLI_PUBLISHED,
+}: {
+  connections: OAuthConnectionRow[] | undefined;
+  /** Whether `@hypher/cli` is on npm. Until it is, nothing here offers a `hypher` command to run. */
+  published?: boolean;
+}) {
   const [copied, setCopied] = useState<string | null>(null);
 
   const copy = useCallback(async (id: string, text: string) => {
@@ -99,11 +106,11 @@ export function AgentCliSetupSection({ connections }: { connections: OAuthConnec
           <header className="integrations-cli-head">
             <h5 id="cli-installer">{INSTALLER_DOOR.title}</h5>
             <span className="integrations-cli-status" data-connected="false">
-              {HYPHER_CLI_PUBLISHED ? "Optional · Pilot" : "Not on npm yet"}
+              {published ? "Optional · Pilot" : "Not on npm yet"}
             </span>
           </header>
           <p className="integrations-cli-summary">{INSTALLER_DOOR.summary}</p>
-          {HYPHER_CLI_PUBLISHED ? (
+          {published ? (
             <Snippet id="installer" label="Terminal, in a git repository" text={HYPHER_INSTALL_COMMAND} copied={copied} onCopy={copy} />
           ) : (
             <p className="integrations-cli-summary">{INSTALLER_DOOR.unpublished}</p>
@@ -164,11 +171,17 @@ export function AgentCliSetupSection({ connections }: { connections: OAuthConnec
               Standard MCP or a shell
             </span>
           </header>
-          <p className="integrations-cli-summary">{ANY_AGENT_DOOR.summary}</p>
-          <div className="integrations-cli-pair">
-            <Snippet id="any-mcp" label="MCP entry" text={ANY_AGENT_DOOR.mcpEntry} copied={copied} onCopy={copy} />
-            <Snippet id="any-shell" label="Shell" text={ANY_AGENT_DOOR.shell} copied={copied} onCopy={copy} />
-          </div>
+          {published ? (
+            <>
+              <p className="integrations-cli-summary">{ANY_AGENT_DOOR.summary}</p>
+              <div className="integrations-cli-pair">
+                <Snippet id="any-mcp" label="MCP entry" text={ANY_AGENT_DOOR.mcpEntry} copied={copied} onCopy={copy} />
+                <Snippet id="any-shell" label="Shell" text={ANY_AGENT_DOOR.shell} copied={copied} onCopy={copy} />
+              </div>
+            </>
+          ) : (
+            <p className="integrations-cli-summary">{ANY_AGENT_DOOR.unpublished}</p>
+          )}
           <p className="integrations-cli-summary">{ANY_AGENT_DOOR.tested}</p>
         </article>
       </div>

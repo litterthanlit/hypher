@@ -8,7 +8,10 @@ import {
   HYPHER_CLI_PUBLISHED,
   HYPHER_INSTALL_COMMAND,
   INSTALLER_DOOR,
+  SETTINGS_INTEGRATIONS_SUMMARY,
   agentConnectionStatus,
+  bindRepositoriesCliHint,
+  cursorHookKeyNote,
   formatLastUsed,
 } from "./agentCliSetup";
 
@@ -53,7 +56,9 @@ describe("agent CLI setup", () => {
     expect(INSTALLER_DOOR.steps.join(" ")).toMatch(/\/hooks/);
     expect(INSTALLER_DOOR.steps.join(" ")).toMatch(/hypher uninstall/);
     const section = readFileSync(path.join(repoRoot, "hypher-web/src/components/AgentCliSetupSection.tsx"), "utf8");
-    expect(section).toMatch(/HYPHER_CLI_PUBLISHED \?/);
+    // The page defaults to the flag; both published states are rendered in AgentCliSetupSection.test.tsx.
+    expect(section).toMatch(/published = HYPHER_CLI_PUBLISHED/);
+    expect(section.match(/\{published \?/g)?.length).toBeGreaterThanOrEqual(3);
     expect(section.indexOf("INSTALLER_DOOR")).toBeLessThan(section.indexOf("AGENT_CLI_DOORS.map"));
     expect(section.indexOf("AGENT_CLI_DOORS.map")).toBeLessThan(section.indexOf("ANY_AGENT_DOOR.title"));
   });
@@ -85,5 +90,20 @@ describe("agent CLI setup", () => {
     expect(formatLastUsed(NOW - 2 * 60_000, NOW)).toBe("last used 2 min ago");
     expect(formatLastUsed(NOW - 3 * 3_600_000, NOW)).toBe("last used 3 h ago");
     expect(formatLastUsed(NOW - 3 * 86_400_000, NOW)).toBe("last used 3 days ago");
+  });
+
+  it("names the hypher CLI only once it can be installed", () => {
+    expect(cursorHookKeyNote(false)).toContain("HYPHER_API_KEY");
+    expect(cursorHookKeyNote(false)).not.toContain("hypher init");
+    expect(cursorHookKeyNote(true)).toContain("hypher init");
+    expect(bindRepositoriesCliHint(false)).toBeNull();
+    expect(bindRepositoriesCliHint(true)).toContain("hypher link");
+    expect(ANY_AGENT_DOOR.unpublished).toMatch(/not on npm yet/i);
+  });
+
+  it("lists every door in the Settings summary", () => {
+    for (const name of ["Claude Code", "Codex", "Cursor", "any other agent"]) {
+      expect(SETTINGS_INTEGRATIONS_SUMMARY).toContain(name);
+    }
   });
 });
