@@ -19,7 +19,6 @@ import {
   makeRepo,
   makeWorld,
   packCli,
-  runClaudeHooks,
   runHypher,
   seedBuilderConfig,
   snapshotFiles,
@@ -89,20 +88,20 @@ async function setup() {
   }
   console.log(`init     exit 0 in ${init.ms} ms · one simulated browser approval`);
 
-  // The first real session writes the seed handoff; a second one changes a decision.
-  const first = "seed-1";
-  runClaudeHooks(world, "SessionStart", { session_id: first, source: "startup", transcript_path: ctx.transcript(first) }, { cwd: repo });
-  write(path.join(repo, "src/cart/totals.ts"), "export const total = (a: number, b: number) => a + b; // rounding next\n");
-  const seeded = runHypher(world, ["seal", "--goal", SEED.goal, "--constraint", SEED.constraint,
-    "--decision", SEED.oldDecision, "--why", "Simpler fraud checks", "--unverified", "totals rounding",
-    "--next", "Decide on accounts"], { cwd: repo });
-  if (seeded.status !== 0) throw new Error(`seed seal failed: ${seeded.stdout}${seeded.stderr}`);
-  const second = "seed-2";
-  runClaudeHooks(world, "SessionStart", { session_id: second, source: "startup", transcript_path: ctx.transcript(second) }, { cwd: repo });
-  const changed = runHypher(world, ["seal", "--decision", SEED.decision, "--why", "Accounts block the pilot",
-    "--replaces", "accounts", "--next", SEED.nextAction], { cwd: repo });
-  if (changed.status !== 0) throw new Error(`seed decision change failed: ${changed.stdout}${changed.stderr}`);
-  runClaudeHooks(world, "SessionEnd", { session_id: second, reason: "exit", transcript_path: ctx.transcript(second) }, { cwd: repo });
+  // The seed: a Codex session through the shell door writes the first handoff,
+  // and a second one changes a decision. Claude Code sessions resume from it.
+  const codex = { ...world.env, HYPHER_AGENT: "codex" };
+  for (const [label, args] of [
+    ["first", ["--goal", SEED.goal, "--constraint", SEED.constraint, "--decision", SEED.oldDecision, "--why", "Simpler fraud checks",
+      "--unverified", "totals rounding", "--next", "Decide on accounts"]],
+    ["second", ["--decision", SEED.decision, "--why", "Accounts block the pilot", "--replaces", "accounts", "--next", SEED.nextAction]],
+  ]) {
+    const opened = runHypher(world, ["resume"], { cwd: repo, env: codex });
+    if (opened.status !== 0) throw new Error(`seed resume (${label}) failed: ${opened.stdout}${opened.stderr}`);
+    if (label === "first") write(path.join(repo, "src/cart/totals.ts"), "export const total = (a: number, b: number) => a + b; // rounding next\n");
+    const sealed = runHypher(world, ["seal", ...args], { cwd: repo, env: codex });
+    if (sealed.status !== 0) throw new Error(`seed seal (${label}) failed: ${sealed.stdout}${sealed.stderr}`);
+  }
   return ctx;
 }
 
@@ -129,7 +128,7 @@ async function main() {
       line = { name: check.name, pass: false, detail: message };
     }
     results.push(line);
-    console.log(`${line.pass ? "PASS" : "FAIL"} ${line.name.padEnd(13)} ${line.detail}`);
+    console.log(`${line.pass ? "PASS" : "FAIL"} ${line.name.padEnd(13)} ${String(line.detail).replace(/\s+/g, " ").slice(0, 400)}`);
   }
   await stopAllStubs();
   const failed = results.filter((result) => !result.pass).length;

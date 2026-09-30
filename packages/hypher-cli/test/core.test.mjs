@@ -152,3 +152,20 @@ test("uninstall with no manifest changes nothing", async () => {
   assert.match(out.join(""), /Nothing to undo/);
   assert.equal(readFileSync(path.join(env.HOME, ".claude", "settings.json"), "utf8"), "{}");
 });
+
+test("seal pairs each --why and --replaces with the --decision before it", async () => {
+  const { sealFromTokens } = await import("../src/commands/seal.mjs");
+  const { parseArgs } = await import("node:util");
+  const { tokens } = parseArgs({
+    args: ["--decision", "A", "--why", "because A", "--decision", "B", "--replaces", "D1", "--why", "because B", "--next", "go", "--unverified", "x"],
+    options: { decision: { type: "string", multiple: true }, why: { type: "string", multiple: true }, replaces: { type: "string", multiple: true },
+      next: { type: "string" }, unverified: { type: "string", multiple: true } },
+    tokens: true,
+  });
+  assert.deepEqual(sealFromTokens(tokens).seal, {
+    decisions: [{ decision: "A", why: "because A" }, { decision: "B", why: "because B", replaces: "D1" }],
+    nextAction: "go",
+    unverified: ["x"],
+  });
+  assert.match(sealFromTokens([{ kind: "option", name: "why", value: "x" }]).error, /must follow a --decision/);
+});

@@ -286,7 +286,7 @@ The goal sessions update this list after each stage commit, so a run survives co
 
 - [x] 0. Baseline and decisions (baseline 498 tests green: hypher-web 477, chrome 8, core 5, hypher-git 8; typecheck and docs gate green)
 - [x] 1. Skeleton and scoreboard (`packages/hypher-cli`, `npm run baton:rehearse` lists all eleven checks, all failing)
-- [ ] 2. Truth check
+- [x] 2. Truth check (seven verdicts in `packages/hypher-git`, stat-cache tree hash with parity tests, `refs/hypher` kept per branch and pruned; rehearsal `verdicts` green through `hypher resume` and `hypher seal`)
 - [ ] 3. Connect in one click
 - [ ] 4. Zero-argument save and resume
 - [ ] 5. Claude Code door

@@ -280,8 +280,9 @@ async function verdictsCheck(ctx, sabotage) {
   for (const [kind, fixture] of Object.entries(VERDICT_FIXTURES)) {
     const name = `v-${kind}`;
     const repo = await linkedRepo(ctx, name);
-    const session = newSession(name);
-    sessionStart(ctx, repo, session);
+    // The shell door: no hooks, just `hypher resume` to read and `hypher seal` to save.
+    const opened = runHypher(ctx.world, ["resume"], { cwd: repo });
+    expect(opened.status === 0, `${kind}: resume failed: ${opened.stdout}${opened.stderr}`);
     if (fixture.before) fixture.before(ctx, repo);
     if (fixture.dirty) write(path.join(repo, "src/cart/totals.ts"), `// ${kind}\nexport const total = 1;\n`);
     const first = seal(ctx, repo, ["--goal", `Fixture ${kind}`, "--decision", `Keep ${kind}`, "--why", "fixture", "--next", "Check the verdict"]);
@@ -291,10 +292,11 @@ async function verdictsCheck(ctx, sabotage) {
       write(path.join(repo, "src/cart/totals.ts"), "// second seal\nexport const total = 2;\n");
       const second = seal(ctx, repo, ["--next", "Check the verdict again"]);
       expect(second.status === 0, `second seal failed: ${second.stdout}${second.stderr}`);
-      if (sabotage) git(repo, ["update-ref", "refs/hypher/main/stale", "HEAD"], ctx.world.env);
       pruned = git(repo, ["for-each-ref", "--format=%(refname)", "refs/hypher"], ctx.world.env).split("\n").filter(Boolean);
     }
     await fixture.build(ctx, repo, name);
+    // Sabotage: the checkout now points at another repository, so every verdict input is wrong.
+    if (sabotage) git(repo, ["remote", "set-url", "origin", "git@github.com:someone/else.git"], ctx.world.env);
     const resumed = runHypher(ctx.world, ["resume", "--json"], { cwd: repo });
     let parsed = null;
     try {

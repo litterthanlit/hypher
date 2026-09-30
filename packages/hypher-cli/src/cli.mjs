@@ -75,7 +75,7 @@ export async function main(argv, options = {}) {
   };
   let parsed;
   try {
-    parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: true });
+    parsed = parseArgs({ args: argv, options: OPTIONS, allowPositionals: true, strict: true, tokens: true });
   } catch (error) {
     io.err(`hypher: ${error instanceof Error ? error.message : String(error)}`);
     io.err("Run `hypher --help`.");
@@ -96,5 +96,5 @@ export async function main(argv, options = {}) {
     return 2;
   }
   const module = await load();
-  return await module.run({ args: rest, flags: parsed.values, io });
+  return await module.run({ args: rest, flags: parsed.values, tokens: parsed.tokens, io });
 }

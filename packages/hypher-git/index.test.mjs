@@ -200,3 +200,142 @@ test("commitRelation reports same, ahead, behind, and diverged with counts", () 
     repo.cleanup();
   }
 });
+
+import {
+  changedPathsBetweenTrees,
+  keepHandoffTree,
+  remotesExposingHypherRefs,
+  truthCheck,
+  worktreeTreeHashCold,
+} from "./index.mjs";
+
+const FINGERPRINT_COMMAND =
+  't=$(mktemp -d); GIT_INDEX_FILE="$t/i" git read-tree HEAD && GIT_INDEX_FILE="$t/i" git add -A && GIT_INDEX_FILE="$t/i" git write-tree; rm -rf "$t"';
+
+test("the stat-cache tree hash matches the cold hash and the agents' git command in every state", () => {
+  const repo = tempRepo();
+  try {
+    const states = [
+      ["clean", () => {}],
+      ["modified", () => writeFileSync(path.join(repo.dir, "a.txt"), "two\n")],
+      ["untracked", () => writeFileSync(path.join(repo.dir, "new.txt"), "new\n")],
+      ["ignored", () => writeFileSync(path.join(repo.dir, "ignored.log"), "noise\n")],
+      ["staged then edited", () => { repo.run("add", "a.txt"); writeFileSync(path.join(repo.dir, "a.txt"), "three\n"); }],
+      ["force-added ignored file", () => { writeFileSync(path.join(repo.dir, "ignored.log"), "forced\n"); repo.run("add", "-f", "ignored.log"); }],
+      ["deleted", () => rmSync(path.join(repo.dir, "a.txt"))],
+    ];
+    for (const [label, apply] of states) {
+      apply();
+      const status = repo.run("status", "--porcelain");
+      const seeded = worktreeTreeHash(repo.dir);
+      const cold = worktreeTreeHashCold(repo.dir);
+      const command = execFileSync("sh", ["-c", FINGERPRINT_COMMAND], { cwd: repo.dir, encoding: "utf8" }).trim();
+      assert.match(seeded, /^[0-9a-f]{40}$/, label);
+      assert.equal(seeded, cold, `${label}: seeded vs cold`);
+      assert.equal(seeded, command, `${label}: seeded vs HANDOFF_TREE_FINGERPRINT_COMMAND`);
+      assert.equal(repo.run("status", "--porcelain"), status, `${label}: the real index was touched`);
+    }
+  } finally {
+    repo.cleanup();
+  }
+});
+
+function snapshot(repo) {
+  const tree = worktreeTreeHash(repo.dir);
+  const commit = repo.run("rev-parse", "HEAD");
+  const dirty = Boolean(repo.run("status", "--porcelain"));
+  return { repository: "acme/widgets", branch: "main", commit, dirty, ...(dirty ? { dirtyFingerprint: `tree:${tree}` } : {}), tree };
+}
+
+test("truthCheck gives all seven verdicts, and only three stop", () => {
+  const cases = {
+    identical: (repo) => { const saved = snapshot(repo); return saved; },
+    "committed-since": (repo) => {
+      writeFileSync(path.join(repo.dir, "a.txt"), "work\n");
+      const saved = snapshot(repo);
+      repo.run("commit", "-qam", "work");
+      return saved;
+    },
+    ahead: (repo) => { const saved = snapshot(repo); repo.commitFile("b.txt", "b\n"); repo.commitFile("c.txt", "c\n"); return saved; },
+    "edited-since": (repo) => {
+      writeFileSync(path.join(repo.dir, "a.txt"), "work\n");
+      const saved = snapshot(repo);
+      writeFileSync(path.join(repo.dir, "notes.md"), "by hand\n");
+      return saved;
+    },
+    behind: (repo) => { repo.commitFile("b.txt", "b\n"); const saved = snapshot(repo); repo.run("reset", "-q", "--hard", "HEAD~1"); return saved; },
+    diverged: (repo) => {
+      repo.commitFile("b.txt", "b\n");
+      const saved = snapshot(repo);
+      repo.run("reset", "-q", "--hard", "HEAD~1");
+      repo.commitFile("c.txt", "c\n");
+      return saved;
+    },
+    "wrong-repository": (repo) => ({ ...snapshot(repo), repository: "acme/other" }),
+  };
+  for (const [kind, arrange] of Object.entries(cases)) {
+    const repo = tempRepo();
+    try {
+      const saved = arrange(repo);
+      const verdict = truthCheck(repo.dir, saved);
+      assert.equal(verdict.kind, kind);
+      assert.equal(verdict.stop, ["behind", "diverged", "wrong-repository"].includes(kind), `${kind} stop`);
+      if (kind === "ahead") assert.equal(verdict.ahead, 2);
+      if (kind === "edited-since") assert.deepEqual(verdict.files, ["notes.md"]);
+      if (kind === "committed-since") assert.equal(verdict.ahead, 1);
+      if (kind === "diverged") assert.deepEqual([verdict.ahead, verdict.behind], [1, 1]);
+    } finally {
+      repo.cleanup();
+    }
+  }
+});
+
+test("a handoff commit missing from this clone reads as behind; a missing tree cannot name files", () => {
+  const repo = tempRepo();
+  try {
+    const saved = snapshot(repo);
+    const missing = truthCheck(repo.dir, { ...saved, commit: "f".repeat(40) });
+    assert.equal(missing.kind, "behind");
+    assert.equal(missing.commitMissing, true);
+    const unknownTree = truthCheck(repo.dir, { ...saved, dirty: true, dirtyFingerprint: `tree:${"e".repeat(40)}` });
+    assert.equal(unknownTree.kind, "edited-since");
+    assert.equal(unknownTree.filesUnavailable, true);
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("keepHandoffTree keeps only the latest ref per branch and never touches others", () => {
+  const repo = tempRepo();
+  try {
+    writeFileSync(path.join(repo.dir, "a.txt"), "first\n");
+    const first = keepHandoffTree(repo.dir, { branch: "main", tree: worktreeTreeHash(repo.dir), commit: "HEAD" });
+    const other = keepHandoffTree(repo.dir, { branch: "feat/x", tree: worktreeTreeHash(repo.dir), commit: "HEAD" });
+    writeFileSync(path.join(repo.dir, "a.txt"), "second\n");
+    const tree = worktreeTreeHash(repo.dir);
+    const second = keepHandoffTree(repo.dir, { branch: "main", tree, commit: "HEAD" });
+    const refs = repo.run("for-each-ref", "--format=%(refname)", "refs/hypher").split("\n").sort();
+    assert.notEqual(first, second);
+    assert.deepEqual(refs, [other, second].sort());
+    assert.equal(repo.run("rev-parse", `${second}^{tree}`), tree);
+    assert.equal(repo.run("status", "--porcelain"), "M a.txt");
+    assert.deepEqual(changedPathsBetweenTrees(repo.dir, repo.run("rev-parse", "HEAD^{tree}"), tree), ["a.txt"]);
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("remotesExposingHypherRefs flags mirrors and wide push refspecs only", () => {
+  const repo = tempRepo();
+  try {
+    assert.deepEqual(remotesExposingHypherRefs(repo.dir), []);
+    repo.run("remote", "add", "backup", "git@github.com:acme/backup.git");
+    repo.run("config", "remote.backup.mirror", "true");
+    repo.run("config", "remote.origin.push", "refs/heads/*:refs/heads/*");
+    assert.deepEqual(remotesExposingHypherRefs(repo.dir), ["backup"]);
+    repo.run("config", "--add", "remote.origin.push", "refs/*:refs/*");
+    assert.deepEqual(remotesExposingHypherRefs(repo.dir).sort(), ["backup", "origin"]);
+  } finally {
+    repo.cleanup();
+  }
+});
