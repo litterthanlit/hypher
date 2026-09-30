@@ -1,5 +1,13 @@
 import type { ActivityEntry, AgentEvent, AnyObject, Handoff, Project, ProjectAction, ProjectMemory } from "@/types";
-import { compileBuilderBrief, selectCompiledConstraints, selectCompiledDecisions, selectCompiledIdentity, selectCompiledNextAction } from "./projectContext";
+import {
+  compileBuilderBrief,
+  newerLegacyWriteback,
+  selectCompiledConstraints,
+  selectCompiledDecisions,
+  selectCompiledIdentity,
+  selectCompiledNextAction,
+  structuredRevisionDiff,
+} from "./projectContext";
 import {
   agentEventNeedsHumanAccept,
   isSkeletonSummary,
@@ -48,6 +56,104 @@ export function builderBriefFields(
     questions: memory?.openQuestions ?? [],
     nextMove: next?.title ?? "",
   };
+}
+
+export type StructuredNoteDecision = {
+  decision: string;
+  reason: string;
+  /** Approved only through a pinned decision capture; everything else is an agent report. */
+  approved: boolean;
+  supersedes?: string;
+};
+
+export type StructuredNoteSource = {
+  label: string;
+  kind: "capture" | "agent_event" | "agent_report";
+};
+
+export type StructuredNoteView = {
+  revision: number;
+  savedBy: string;
+  savedAt: number;
+  goal: string;
+  constraints: string[];
+  decisions: StructuredNoteDecision[];
+  completed: string[];
+  unverified: string[];
+  blockers: string[];
+  nextAction: string;
+  sources: StructuredNoteSource[];
+  repo: {
+    repository: string | null;
+    branch: string;
+    commit: string;
+    dirty: boolean;
+    fingerprinted: boolean;
+  };
+  previousRevision: number | null;
+  changes: string[];
+  newerWritebackTitle: string | null;
+};
+
+const SHORT_COMMIT_LENGTH = 7;
+
+/**
+ * The note as agents receive it: the latest structured handoff revision, in the
+ * handoff shape from docs/PRODUCT.md. Null when no structured revision exists,
+ * so Pulse falls back to the compiled memory fields.
+ */
+export function structuredNoteView(
+  handoffs: Handoff[],
+  agentEvents: AgentEvent[] = []
+): StructuredNoteView | null {
+  const revisions = handoffs
+    .filter((handoff) => handoff.proposal && typeof handoff.revision === "number")
+    .sort((a, b) => (b.revision ?? 0) - (a.revision ?? 0));
+  const latest = revisions[0];
+  if (!latest?.proposal || typeof latest.revision !== "number") return null;
+  const proposal = latest.proposal;
+  const previous = revisions.find((handoff) => (handoff.revision ?? 0) < (latest.revision ?? 0)) ?? null;
+  const changes = previous?.proposal
+    ? structuredRevisionDiff(previous.proposal, proposal).map((line) => line.replace(/^- /, ""))
+    : [];
+  const commit = proposal.repo.commit.trim();
+  return {
+    revision: latest.revision,
+    savedBy: latest.sourceAgent?.trim() || "agent",
+    savedAt: latest.generatedAt,
+    goal: proposal.goal,
+    constraints: proposal.constraints,
+    decisions: proposal.decisions.map((item) => ({
+      decision: item.decision,
+      reason: item.reason,
+      approved: item.status === "approved",
+      ...(item.supersedes ? { supersedes: item.supersedes } : {}),
+    })),
+    completed: proposal.completed,
+    unverified: proposal.unverified,
+    blockers: proposal.blockers,
+    nextAction: proposal.nextAction,
+    sources: proposal.sources.map((item) => ({
+      label: item.label ? `${item.label}: ${item.ref}` : item.ref,
+      kind: item.kind ?? "agent_report",
+    })),
+    repo: {
+      repository: proposal.repo.repository ?? null,
+      branch: proposal.repo.branch,
+      commit: /^[0-9a-f]{8,}$/i.test(commit) ? commit.slice(0, SHORT_COMMIT_LENGTH) : commit,
+      dirty: proposal.repo.dirty,
+      fingerprinted: Boolean(proposal.repo.dirtyFingerprint),
+    },
+    previousRevision: previous?.revision ?? null,
+    changes,
+    newerWritebackTitle: newerLegacyWriteback(latest, agentEvents)?.title ?? null,
+  };
+}
+
+export function sourceKindLabel(kind: StructuredNoteSource["kind"]): string {
+  if (kind === "capture") return "Capture";
+  if (kind === "agent_event") return "Writeback";
+  return "Agent report";
 }
 
 export function livePulseBriefPacket(params: {

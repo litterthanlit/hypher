@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ActivityEntry, AgentEvent, AnyObject, Project, ProjectAction, ProjectMemory } from "@/types";
+import type { ActivityEntry, AgentEvent, AnyObject, Handoff, Project, ProjectAction, ProjectMemory } from "@/types";
+import type { HandoffProposalV1 } from "../../shared/structuredHandoff";
 import {
   BUILDER_BRIEF_COPY_ERROR_TOAST,
   BUILDER_BRIEF_COPY_LABEL,
@@ -9,6 +10,8 @@ import {
   buildProjectPulseModel,
   builderBriefFields,
   livePulseBriefPacket,
+  sourceKindLabel,
+  structuredNoteView,
 } from "./projectPulse";
 import { compileBuilderBrief } from "./projectContext";
 
@@ -509,5 +512,107 @@ describe("agent event Accept gating", () => {
     expect(agentEventNeedsHumanAccept("handoff", "cursor")).toBe(false);
     expect(agentEventNeedsHumanAccept("build_log", "cursor")).toBe(false);
     expect(agentEventNeedsHumanAccept("build_log", "github")).toBe(false);
+  });
+});
+
+describe("structuredNoteView", () => {
+  const proposal = (overrides: Partial<HandoffProposalV1> = {}): HandoffProposalV1 => ({
+    schemaVersion: 1,
+    goal: "Ship guest checkout",
+    constraints: ["Do not widen OAuth"],
+    decisions: [
+      { decision: "Guest checkout only", reason: "Accounts slow v1", status: "approved", supersedes: "Accounts in v1" },
+      { decision: "Round totals at the end", reason: "Matches Stripe" },
+    ],
+    completed: ["Cart form"],
+    unverified: ["npm test -- cart passes"],
+    blockers: [],
+    nextAction: "Fix rounding in totals.ts",
+    sources: [
+      { ref: "capture:c1", kind: "capture", sourceId: "c1", label: "Pinned decision" },
+      { ref: "session notes" },
+    ],
+    repo: {
+      repository: "acme/shop",
+      branch: "guest-checkout",
+      commit: "0123456789abcdef0123456789abcdef01234567",
+      dirty: true,
+      dirtyFingerprint: "abc",
+    },
+    ...overrides,
+  });
+
+  const handoff = (revision: number, generatedAt: number, value: HandoffProposalV1): Handoff => ({
+    id: `h${revision}`,
+    userId: "u1",
+    projectId: "p1",
+    generatedAt,
+    targetTool: "MCP tool",
+    packetContent: "",
+    sourceCaptures: [],
+    requestedTask: value.nextAction,
+    status: "pending",
+    schemaVersion: 1,
+    revision,
+    idempotencyKey: `k${revision}`,
+    sourceAgent: "codex",
+    proposal: value,
+  });
+
+  it("returns null without a structured revision", () => {
+    const legacy = { ...handoff(1, 10, proposal()), proposal: undefined, revision: undefined };
+    expect(structuredNoteView([legacy])).toBeNull();
+    expect(structuredNoteView([])).toBeNull();
+  });
+
+  it("shows the latest revision in the handoff shape", () => {
+    const note = structuredNoteView([handoff(1, 10, proposal({ goal: "Old goal" })), handoff(2, 20, proposal())]);
+    expect(note).not.toBeNull();
+    expect(note?.revision).toBe(2);
+    expect(note?.savedBy).toBe("codex");
+    expect(note?.goal).toBe("Ship guest checkout");
+    expect(note?.nextAction).toBe("Fix rounding in totals.ts");
+    expect(note?.repo).toEqual({
+      repository: "acme/shop",
+      branch: "guest-checkout",
+      commit: "0123456",
+      dirty: true,
+      fingerprinted: true,
+    });
+  });
+
+  it("keeps approved decisions apart from agent reports", () => {
+    const note = structuredNoteView([handoff(1, 10, proposal())]);
+    expect(note?.decisions.map((item) => item.approved)).toEqual([true, false]);
+    expect(note?.decisions[0].supersedes).toBe("Accounts in v1");
+    expect(note?.sources.map((item) => sourceKindLabel(item.kind))).toEqual(["Capture", "Agent report"]);
+    expect(note?.sources[0].label).toBe("Pinned decision: capture:c1");
+  });
+
+  it("names what changed since the previous revision", () => {
+    const note = structuredNoteView([
+      handoff(1, 10, proposal({ constraints: ["Do not widen OAuth", "No new Pulse panels"] })),
+      handoff(2, 20, proposal()),
+    ]);
+    expect(note?.previousRevision).toBe(1);
+    expect(note?.changes).toContain("Removed constraint: No new Pulse panels");
+  });
+
+  it("flags a newer writeback that the revision does not include", () => {
+    const newer: AgentEvent = {
+      id: "e1",
+      userId: "u1",
+      projectId: "p1",
+      source: "claude-code",
+      kind: "handoff",
+      title: "Stopped mid rounding fix",
+      body: "Rounding half done.",
+      status: "new",
+      createdAt: 30,
+    } as AgentEvent;
+    const stale = structuredNoteView([handoff(1, 10, proposal())], [newer]);
+    expect(stale?.newerWritebackTitle).toBe("Stopped mid rounding fix");
+    const fresh = structuredNoteView([handoff(1, 40, proposal())], [newer]);
+    expect(fresh?.newerWritebackTitle).toBeNull();
   });
 });
