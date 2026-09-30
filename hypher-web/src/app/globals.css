@@ -307,6 +307,15 @@ body:has(.oauth-consent-page) {
   --glass-blur: 0px;
   --radius-card: 10px;
   --radius-control: 6px;
+  /* Type: Inter (optical size) to read, Geist Mono to label. One weight; hierarchy is size and ink. */
+  --font-sans: var(--font-inter), var(--font-geist), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --type-display: clamp(2.25rem, 1.55rem + 2.1vw, 3rem);
+  --type-headline: 2rem;
+  --type-lead: 1.125rem;
+  --type-body: 0.9375rem;
+  --type-small: 0.8125rem;
+  --type-eyebrow: 0.8125rem;
+  --type-label: 0.75rem;
   --duration-exit: 0.15s;
   --duration-enter: 0.21s;
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
@@ -331,6 +340,10 @@ body:has(.oauth-consent-page) {
   background: var(--app-mesh);
   background-attachment: fixed;
   color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-optical-sizing: auto;
+  font-size: var(--type-body);
+  line-height: 1.55;
   letter-spacing: -0.006em;
 }
 
@@ -11166,19 +11179,10 @@ button.marketing-cta {
 
 .home-hero-eyebrow {
   margin: 0 0 18px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-tertiary);
 }
 
 .home-hero-title-mock {
-  font-family: var(--font-sans);
-  font-size: clamp(2rem, 4.4vw, 2.875rem);
-  font-weight: 400;
-  letter-spacing: -0.035em;
-  line-height: 1.06;
   max-width: 17ch;
   margin: 0 0 16px;
   color: var(--text-primary);
@@ -11189,9 +11193,6 @@ button.marketing-cta {
   max-width: 46ch;
   margin: 0 0 40px;
   color: var(--text-secondary);
-  font-size: 16px;
-  line-height: 1.55;
-  letter-spacing: -0.01em;
   text-align: left;
   text-wrap: pretty;
 }
@@ -11214,8 +11215,6 @@ button.marketing-cta {
   resize: none;
   border-radius: 12px;
   padding: 20px 72px 20px 22px;
-  line-height: 1.6;
-  font-size: 16px;
   background: var(--bg-primary);
   border: 1px solid var(--border-default);
   color: var(--text-primary);
@@ -11265,10 +11264,6 @@ button.marketing-cta {
 .home-quick-hint {
   padding: 4px 0;
   border: 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-tertiary);
 }
 
@@ -11283,7 +11278,6 @@ button.marketing-cta {
   background: transparent;
   color: var(--text-tertiary);
   font: inherit;
-  font-size: 14px;
   padding: 6px 10px;
   border-radius: var(--radius-control);
   cursor: pointer;
@@ -11304,10 +11298,6 @@ button.marketing-cta {
   border: 0;
   background: transparent;
   color: var(--text-tertiary);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   cursor: pointer;
 }
 
@@ -11360,29 +11350,18 @@ button.marketing-cta {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 17px;
-  font-weight: 400;
-  letter-spacing: -0.015em;
   color: var(--text-primary);
 }
 
 .row-index {
   min-width: 3ch;
   margin-right: 10px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.04em;
   color: var(--text-tertiary);
 }
 
 .home-project-row .home-project-foot-mock {
   display: inline-flex;
   gap: 8px;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   font-variant-numeric: tabular-nums;
   color: var(--text-meta);
 }
@@ -11407,18 +11386,8 @@ button.marketing-cta {
   padding-bottom: 32px;
 }
 
-.project-pulse-hero h1 {
-  font-size: clamp(2rem, 3.4vw, 2.75rem);
-  font-weight: 400;
-  letter-spacing: -0.035em;
-  line-height: 1.06;
-}
-
 .project-pulse-repo {
   margin-top: 14px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.02em;
   color: var(--text-tertiary);
 }
 
@@ -11445,25 +11414,15 @@ button.marketing-cta {
 }
 
 .project-pulse-panel-head h2 {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-primary);
 }
 
 .panel-index {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.04em;
   color: var(--text-tertiary);
 }
 
 .project-pulse-panel-head span:not(.panel-index):last-child {
   margin-left: auto;
-  font-family: var(--font-mono);
-  font-size: 11px;
   color: var(--text-tertiary);
 }
 
@@ -11473,8 +11432,6 @@ button.marketing-cta {
   border-color: var(--border-hover);
   background: transparent;
   color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 500;
 }
 
 .project-pulse-btn {
@@ -11513,11 +11470,6 @@ button.marketing-cta {
   gap: 6px;
   margin: 0;
   color: var(--text-meta, var(--text-tertiary));
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.02em;
-  line-height: 1.6;
   font-variant-numeric: tabular-nums;
 }
 
@@ -11540,8 +11492,6 @@ button.marketing-cta {
   border-radius: 0 6px 6px 0;
   background: var(--bg-secondary);
   color: var(--text-secondary);
-  font-size: 12.5px;
-  line-height: 1.5;
 }
 
 .structured-note-list {
@@ -11569,7 +11519,6 @@ button.marketing-cta {
 
 .structured-note-reason {
   color: var(--text-tertiary);
-  font-size: 12px;
 }
 
 .structured-note-badge {
@@ -11577,11 +11526,6 @@ button.marketing-cta {
   align-items: center;
   gap: 6px;
   color: var(--text-tertiary);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  line-height: 1.4;
 }
 
 /* Status is the word; the dot only repeats it. */
@@ -11628,10 +11572,6 @@ button.marketing-cta {
 .structured-note-sources summary {
   cursor: pointer;
   color: var(--text-secondary);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .structured-note-sources summary:focus-visible {
@@ -11652,10 +11592,6 @@ button.marketing-cta {
 
 .structured-note-source-kind {
   color: var(--text-tertiary);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .structured-note-tree {
@@ -11673,25 +11609,10 @@ button.marketing-cta {
 .agent-event-meta,
 .integrations-section-title,
 .home-projects-title-mock {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-tertiary);
 }
 
-.project-memory-fields dd {
-  font-size: 14px;
-  line-height: 1.55;
-}
-
 .sidebar-primary-link {
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 400;
-  letter-spacing: -0.006em;
-  text-transform: none;
   padding: 7px 12px;
   border-radius: var(--radius-control);
 }
@@ -11719,34 +11640,11 @@ button.marketing-cta {
 
 /* Repository names are case-sensitive identifiers: mono, never restyled. */
 .sidebar-item .item-sub {
-  text-transform: none;
-  font-family: var(--font-mono);
-  font-size: 11px;
   color: var(--text-tertiary);
-}
-
-.project-pulse-list-row strong,
-.agent-update-row h3,
-.integrations-cli-head h5 {
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-
-.project-pulse-list-row strong {
-  font-size: 13.5px;
-}
-
-.project-pulse-list-row small {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .project-pulse-list-row em {
   font-style: normal;
-  font-family: var(--font-mono);
-  font-size: 11px;
   color: var(--text-meta);
   font-variant-numeric: tabular-nums;
 }
@@ -11766,13 +11664,6 @@ button.marketing-cta {
   box-shadow: none;
 }
 
-.project-settings-header h3,
-.oauth-consent-page h1 {
-  font-size: 28px;
-  font-weight: 400;
-  letter-spacing: -0.03em;
-}
-
 .oauth-consent-panel {
   padding: 36px 40px 32px;
 }
@@ -11790,10 +11681,6 @@ button.marketing-cta {
 
 .connect-form label,
 .connect-new-project label {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   color: var(--text-tertiary);
 }
 
@@ -11814,7 +11701,6 @@ button.marketing-cta {
 .oauth-consent-page .btn-secondary,
 .oauth-consent-page .settings-github-connect {
   border-radius: var(--radius-control);
-  font-size: 13px;
   padding: 9px 16px;
 }
 
@@ -11831,9 +11717,6 @@ button.marketing-cta {
   margin: 28px 0 0;
   padding-top: 16px;
   border-top: 1px solid var(--border-default);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.04em;
   color: var(--text-tertiary);
 }
 
@@ -11857,10 +11740,6 @@ button.marketing-cta {
   border: 0;
   border-radius: 0;
   background: none;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--text-tertiary);
 }
 
@@ -11951,7 +11830,6 @@ button.marketing-cta {
 }
 
 .connect-form label {
-  font-size: 13px;
   color: var(--text-secondary);
 }
 
@@ -12004,7 +11882,6 @@ button.marketing-cta {
 }
 
 .connect-new-project label {
-  font-size: 13px;
   color: var(--text-secondary);
 }
 
@@ -12012,4 +11889,206 @@ button.marketing-cta {
   margin-top: 18px;
   font-size: 12px;
   color: var(--text-tertiary);
+}
+
+/* ─── Type system (the app field) ───
+ * One table for every text role. Sans (Inter, optical size) for reading, Geist Mono for labels and
+ * identifiers, one weight (400); hierarchy comes from size, ink, and space. Other rules may set
+ * color, margin, or layout for these elements, not their type.
+ */
+
+/* Body: everything people read in a card or list. */
+.project-memory-fields dd,
+.structured-note-decision,
+.project-pulse-list-row strong,
+.agent-update-row h3,
+.sidebar-primary-link,
+.sidebar-item .item-name,
+.api-keys-desc,
+.oauth-consent-page p,
+.integrations-cli-summary,
+.project-pulse-muted,
+.connect-code-input,
+.connect-select {
+  font-family: var(--font-sans);
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.55;
+  letter-spacing: -0.006em;
+  text-transform: none;
+}
+
+/* Small: secondary lines, controls, and chrome. */
+.agent-update-row p,
+.structured-note-reason,
+.structured-note-warning,
+.capture-text-btn,
+.project-pulse-btn,
+.project-pulse-inline-btn,
+.workspace-breadcrumb,
+.main-toolbar-settings,
+.btn-search,
+.sidebar-digest-btn,
+.integrations-cli-steps,
+.integrations-status,
+.integrations-cli-commands dt,
+.integrations-cli-commands dd,
+.settings-github-connect,
+.oauth-consent-page .btn-secondary,
+.workspace-breadcrumb__brand,
+.workspace-breadcrumb__current,
+.integrations-status strong,
+.workspace-breadcrumb__sep,
+.api-keys-back-link,
+.structured-note-sources .structured-note-list {
+  font-family: var(--font-sans);
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: -0.003em;
+  text-transform: none;
+}
+
+/* Display: the page's one big line. */
+.home-hero-title-mock,
+.project-pulse-hero h1 {
+  font-family: var(--font-sans);
+  font-size: var(--type-display);
+  font-weight: 400;
+  line-height: 1.04;
+  letter-spacing: -0.022em;
+  text-transform: none;
+}
+
+/* Headline: settings and approval page titles. */
+.project-settings-header h3,
+.oauth-consent-page h1 {
+  font-family: var(--font-sans);
+  font-size: var(--type-headline);
+  font-weight: 400;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-transform: none;
+}
+
+/* Lead: what the eye reads right after the title, and the things to act on. */
+.home-hero-subtitle-mock,
+.home-input-mock--area,
+.home-project-row .home-project-name-mock,
+.structured-note .project-memory-fields > div:first-child dd,
+.structured-note .structured-note-next dd,
+.integrations-cli-head h5 {
+  font-family: var(--font-sans);
+  font-size: var(--type-lead);
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: -0.011em;
+  text-transform: none;
+}
+
+/* Eyebrows: mono caps that open a page or a section. */
+.home-hero-eyebrow,
+.project-pulse-kicker,
+.home-projects-title-mock,
+.integrations-section-title,
+.section-title {
+  font-family: var(--font-mono);
+  font-size: var(--type-eyebrow);
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Labels: mono caps inside cards, tiles, and forms. */
+.project-memory-fields dt,
+.project-memory-mini span,
+.agent-event-meta,
+.project-pulse-panel-head h2,
+.project-pulse-panel-head .panel-index,
+.project-pulse-panel-head span:not(.panel-index):last-child,
+.structured-note-badge,
+.structured-note-source-kind,
+.structured-note-sources summary,
+.project-pulse-list-row small,
+.home-quick-mock,
+.home-quick-hint,
+.home-projects-add,
+.integrations-cli-status,
+.integrations-cli-status[data-connected="false"],
+.connect-form label,
+.connect-new-project label,
+.home-project-row .home-project-foot-mock,
+.integrations-snippet-bar,
+.integrations-snippet-copy,
+.handoff-preview summary {
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  font-weight: 400;
+  line-height: 1.35;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* Mono: identifiers, times, and counts, in their own case. */
+.structured-note-meta,
+.structured-note-tree-id,
+.project-pulse-repo,
+.sidebar-item .item-sub,
+.row-index,
+.project-pulse-list-row em,
+.oauth-consent-page .connect-machine,
+.oauth-consent-page .connect-note,
+.count,
+.sidebar .inbox-count,
+.toolbar-kbd,
+.integrations-snippet pre,
+.integrations-snippet code,
+.handoff-preview textarea {
+  font-family: var(--font-mono);
+  font-size: var(--type-label);
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
+
+/* Ink carries the reading order: titles and things to act on are ink; the rest steps down. */
+.project-memory-fields dd,
+.structured-note-reason,
+.api-keys-desc,
+.oauth-consent-page p,
+.integrations-cli-summary,
+.agent-update-row p,
+.home-hero-subtitle-mock {
+  color: var(--text-secondary);
+}
+
+.structured-note .project-memory-fields > div:first-child dd,
+.structured-note .structured-note-next dd,
+.structured-note-decision,
+.project-pulse-list-row strong,
+.agent-update-row h3 {
+  color: var(--text-primary);
+}
+
+/* Words are proportional; tabular figures belong to times and counts only. */
+.project-pulse-list-row strong {
+  font-variant-numeric: normal;
+}
+
+/* Space between a label and its value, and between fields, like the reference's card rhythm. */
+.structured-note .project-memory-fields {
+  gap: 20px;
+}
+
+.structured-note .project-memory-fields > div {
+  gap: 6px;
+}
+
+@media (max-width: 520px) {
+  .project-settings-header h3,
+  .oauth-consent-page h1 {
+    font-size: 1.625rem;
+  }
 }
