@@ -396,7 +396,8 @@ async function uninstallCheck(ctx, sabotage) {
   const first = runHypher(ctx.world, ["uninstall", "--yes"], { cwd: ctx.repo });
   expect(first.status === 0, `uninstall exited ${first.status}: ${first.stdout}${first.stderr}`);
   const after = snapshotFiles(ctx.world.home);
-  const diffs = compareSnapshots(ctx.preInstall, after);
+  const ignored = [];
+  const diffs = compareSnapshots(ctx.preInstall, after, [], ignored);
   expect(diffs.length === 0, `not restored: ${diffs.join("; ")}`);
   const state = await ctx.stub.admin("state");
   expect(state.keys.length > 0 && state.keys.every((key) => key.revokedAt), "the key was not revoked at the stub");
@@ -424,7 +425,8 @@ async function uninstallCheck(ctx, sabotage) {
   expect(!JSON.stringify(kept).includes("hook claude-code"), "Hypher hooks survived uninstall");
   const others = compareSnapshots(pre, snapshotFiles(world.home), [path.relative(world.home, settingsPath)]);
   expect(others.length === 0, `second world not restored: ${others.join("; ")}`);
-  return `${Object.keys(ctx.preInstall).length} files byte-identical · ~/.hypher removed · credential deleted · key revoked · later settings edits kept, only Hypher hooks removed`;
+  const leftovers = [...new Set(ignored.map((file) => path.basename(file).replace(/\.backup\.\d+$/, ".backup")))];
+  return `${Object.keys(ctx.preInstall).length} pre-install files byte-identical (.claude.json by MCP servers) · ~/.hypher removed · credential deleted · key revoked · later settings edits kept, only Hypher hooks removed · ignored ${ignored.length} files Claude Code wrote itself (${leftovers.join(", ") || "none"})`;
 }
 
 /**
@@ -432,11 +434,17 @@ async function uninstallCheck(ctx, sabotage) {
  * .claude.json itself, so that file compares by its MCP servers; its own
  * backups folder is not Hypher's.
  */
-function compareSnapshots(before, after, skip = []) {
+/** Files the real `claude` binary writes for itself whenever it runs; they are Claude Code's, not Hypher's. */
+const CLAUDE_OWN_FILES = /^\.claude\/(backups\/|statsig\/|todos\/|projects\/|shell-snapshots\/|session-env\/|policy-limits\.json|remote-settings\.json)/;
+
+function compareSnapshots(before, after, skip = [], ignored = []) {
   const diffs = [];
-  const isClaudeOwned = (file) => file.includes(`${path.sep}backups${path.sep}`) || /(^|\/)\.claude\/(statsig|todos|projects|shell-snapshots|session-env)\//.test(file);
   for (const file of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    if (skip.includes(file) || isClaudeOwned(file)) continue;
+    if (skip.includes(file)) continue;
+    if (CLAUDE_OWN_FILES.test(file) && !before[file]) {
+      ignored.push(file);
+      continue;
+    }
     if (file.endsWith(".claude.json")) {
       const servers = (bytes) => JSON.stringify(bytes ? JSON.parse(bytes.toString("utf8")).mcpServers ?? {} : {});
       if (servers(before[file]) !== servers(after[file])) diffs.push(`${file} MCP servers differ`);

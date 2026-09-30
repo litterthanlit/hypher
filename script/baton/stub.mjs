@@ -22,6 +22,7 @@ import {
   validateDecisionTransition,
 } from "../../hypher-web/shared/structuredHandoff.ts";
 import { renderHandoffNote } from "../../hypher-web/shared/handoffNote.ts";
+import { isNewerCheckpoint, parseCheckpoint } from "../../hypher-web/shared/handoffCheckpoint.ts";
 import {
   DEVICE_CODE_TTL_MS,
   DEVICE_START_LIMIT,
@@ -298,6 +299,35 @@ function devicePoll(req, res, body) {
   return send(res, 200, { status: "approved", apiKey, keyId, keyName, link });
 }
 
+// Mirrors convex/handoffCheckpoints.ts: the latest per project and branch, never the note.
+function recordCheckpoint(req, res, body) {
+  const key = keyFor(req);
+  if (!key) return send(res, 401, { ok: false, error: "unauthorized" });
+  const parsed = parseCheckpoint(body, Date.now());
+  if (!parsed.ok) return send(res, 400, { ok: false, code: "invalid", error: parsed.error });
+  const project = projectForRepo(parsed.value.repository);
+  if (!project || project.userId !== key.userId) return send(res, 400, { ok: false, code: "unmatched", error: "not linked" });
+  const index = state.checkpoints.findIndex((item) => item.projectId === project.id && item.branch === parsed.value.branch);
+  const current = index >= 0 ? state.checkpoints[index] : null;
+  if (isNewerCheckpoint(parsed.value, current)) {
+    const row = { projectId: project.id, ...parsed.value, receivedAt: Date.now() };
+    if (index >= 0) state.checkpoints[index] = row;
+    else state.checkpoints.push(row);
+  }
+  save();
+  return send(res, 200, { ok: true, code: "recorded" });
+}
+
+function latestCheckpoint(req, res, url) {
+  const key = keyFor(req);
+  if (!key) return send(res, 401, { ok: false, error: "unauthorized" });
+  const project = projectForRepo(url.searchParams.get("repository") ?? "");
+  if (!project || project.userId !== key.userId) return send(res, 400, { ok: false, code: "unmatched", error: "not linked" });
+  const row = state.checkpoints.find((item) => item.projectId === project.id && item.branch === url.searchParams.get("branch")) ?? null;
+  const { projectId: _projectId, receivedAt: _receivedAt, ...checkpoint } = row ?? {};
+  return send(res, 200, { ok: true, checkpoint: row ? checkpoint : null });
+}
+
 function revokeKey(req, res) {
   const key = keyFor(req);
   if (!key) return send(res, 401, { error: "unauthorized" });
@@ -360,12 +390,18 @@ const server = createServer((req, res) => {
       if (url.pathname === "/api/cli/device" && req.method === "POST") return deviceStart(req, res, body);
       if (url.pathname === "/api/cli/device/token" && req.method === "POST") return devicePoll(req, res, body);
       if (url.pathname === "/api/cli/key" && req.method === "DELETE") return revokeKey(req, res);
+      if (url.pathname === "/api/cli/checkpoints" && req.method === "POST") return recordCheckpoint(req, res, body);
+      if (url.pathname === "/api/cli/checkpoints" && req.method === "GET") return latestCheckpoint(req, res, url);
       return send(res, 404, { error: "not found" });
     } catch (error) {
       return send(res, 500, { error: error instanceof Error ? error.message : String(error) });
     }
   });
 });
+
+// The rehearsal reuses connections across long gaps; do not close them under it.
+server.keepAliveTimeout = 120_000;
+server.headersTimeout = 125_000;
 
 server.listen(Number(values.port ?? 0), "127.0.0.1", () => {
   save();

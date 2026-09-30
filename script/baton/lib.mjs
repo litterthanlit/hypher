@@ -151,7 +151,7 @@ export async function startStub(world, { port = 0 } = {}) {
     async admin(route, body) {
       const response = await fetch(`${url}/__stub/${route}`, {
         method: body === undefined ? "GET" : "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", connection: "close" },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       return await response.json();

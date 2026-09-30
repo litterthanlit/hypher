@@ -65,7 +65,8 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   let checkpoint = null;
   try {
     // A killed session's last checkpoint goes up first, so this note can name it.
-    await flushOutbox(client, { env, now, force: true });
+    const flushed = await flushOutbox(client, { env, now, force: true });
+    if (flushed.unavailable) return { status: "unavailable", note: HYPHER_UNAVAILABLE_LINE, snapshot };
     const [resume, latest] = await Promise.all([
       client.tool("prepare_handoff", { projectId: link.projectId, destination, currentRepo: snapshot.currentRepo }),
       client.send("GET", `/api/cli/checkpoints?repository=${encodeURIComponent(snapshot.repository)}&branch=${encodeURIComponent(snapshot.branch)}`)

@@ -305,6 +305,27 @@ export default defineSchema({
     .index("by_user_project", ["userId", "projectId"])
     .index("by_handoff", ["handoffId"]),
 
+  /**
+   * Baton checkpoints: the latest per user, project, and branch. What a hook
+   * records at a turn end (commit, tree hash, changed file names), never
+   * contents. Kept apart from agentEvents so they never show in Pulse as
+   * writebacks, and never rewrite the note.
+   */
+  handoffCheckpoints: defineTable({
+    userId: v.string(),
+    projectId: v.id("objects"),
+    repository: v.string(),
+    branch: v.string(),
+    commit: v.string(),
+    treeHash: v.string(),
+    dirty: v.boolean(),
+    changedFiles: v.array(v.string()),
+    source: v.string(),
+    event: v.string(),
+    capturedAt: v.number(),
+    receivedAt: v.number(),
+  }).index("by_user_project_branch", ["userId", "projectId", "branch"]),
+
   agentEvents: defineTable({
     userId: v.string(),
     projectId: v.optional(v.id("objects")),

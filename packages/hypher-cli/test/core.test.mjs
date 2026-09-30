@@ -169,3 +169,15 @@ test("seal pairs each --why and --replaces with the --decision before it", async
   });
   assert.match(sealFromTokens([{ kind: "option", name: "why", value: "x" }]).error, /must follow a --decision/);
 });
+
+test("M0a's hosted sign-in entry is recognized, so init keeps it and never adds a second hypher server", async () => {
+  const { claudeHypherServer, isSignInEntry } = await import("../src/tools.mjs");
+  const env = tempEnv();
+  mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  writeFileSync(path.join(env.CLAUDE_CONFIG_DIR, ".claude.json"), JSON.stringify({
+    mcpServers: { hypher: { type: "http", url: "https://www.hypher.app/api/mcp" } },
+  }));
+  const entry = claudeHypherServer(env);
+  assert.equal(isSignInEntry(entry), true);
+  assert.equal(isSignInEntry({ type: "stdio", command: "/h/.hypher/bin/hypher", args: ["mcp"] }), false);
+});
