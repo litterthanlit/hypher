@@ -1,0 +1,221 @@
+/**
+ * One-click connect for the Hypher CLI (RFC 8628 device flow). Start and poll
+ * run only through the Next.js routes, which hold the server secret and apply
+ * the per-address rate limit; approval runs as the signed-in builder. The key
+ * is created on the first poll after approval and returned exactly once.
+ */
+import { mutation, query, type MutationCtx } from "./_generated/server";
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { insertApiKey, validateApiKey } from "./apiKeys";
+import { requireBetaAccess } from "./lib/auth";
+import { normalizeGitHubRepo } from "../shared/githubRepo";
+import {
+  DEVICE_CODE_TTL_MS,
+  DEVICE_POLL_INTERVAL_S,
+  approvalDecision,
+  keyNameFor,
+  normalizeUserCode,
+  pollDecision,
+  type DeviceGrant,
+} from "../shared/cliDevice";
+
+export function cliDeviceServerSecret(): string | null {
+  return process.env.HYPHER_CLI_DEVICE_SECRET || process.env.HYPHER_OAUTH_CONSENT_SECRET || null;
+}
+
+function requireServerSecret(serverSecret: string) {
+  const expected = cliDeviceServerSecret();
+  if (!expected || serverSecret !== expected) throw new Error("Unauthorized CLI device server");
+}
+
+function asGrant(row: Doc<"cliDeviceGrants">): DeviceGrant {
+  return { ...row, projectId: row.projectId ? String(row.projectId) : undefined };
+}
+
+async function grantByUserCode(ctx: MutationCtx | Parameters<typeof validateApiKey>[0], userCode: string) {
+  return await ctx.db.query("cliDeviceGrants").withIndex("by_user_code", (q) => q.eq("userCode", userCode)).first();
+}
+
+/** The user's project already bound to this repository, if any. */
+async function linkedProject(ctx: MutationCtx | Parameters<typeof validateApiKey>[0], userId: string, repository: string | undefined) {
+  const wanted = repository ? normalizeGitHubRepo(repository)?.toLowerCase() : null;
+  if (!wanted) return null;
+  const projects = await ctx.db.query("objects").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
+  return projects.find((row) => row.kind === "project" && row.githubRepo
+    && normalizeGitHubRepo(row.githubRepo)?.toLowerCase() === wanted) ?? null;
+}
+
+export const start = mutation({
+  args: {
+    serverSecret: v.string(),
+    userCode: v.string(),
+    deviceCodeHash: v.string(),
+    purpose: v.union(v.literal("connect"), v.literal("link")),
+    machineName: v.string(),
+    repository: v.optional(v.string()),
+    apiKey: v.optional(v.string()),
+    requestIp: v.optional(v.string()),
+    requestUserAgent: v.optional(v.string()),
+    now: v.number(),
+  },
+  handler: async (ctx, args): Promise<{ ok: true; expiresIn: number; interval: number } | { ok: false; error: string }> => {
+    requireServerSecret(args.serverSecret);
+    const existing = await grantByUserCode(ctx, args.userCode);
+    if (existing && existing.expiresAt > args.now) return { ok: false, error: "collision" };
+    let requestedByUserId: string | undefined;
+    if (args.purpose === "link") {
+      const key = args.apiKey ? await validateApiKey(ctx, args.apiKey) : null;
+      if (!key) return { ok: false, error: "unauthorized" };
+      requestedByUserId = key.userId;
+    }
+    await ctx.db.insert("cliDeviceGrants", {
+      userCode: args.userCode,
+      deviceCodeHash: args.deviceCodeHash,
+      purpose: args.purpose,
+      machineName: args.machineName,
+      ...(args.repository ? { repository: args.repository } : {}),
+      ...(requestedByUserId ? { requestedByUserId } : {}),
+      requestedAt: args.now,
+      expiresAt: args.now + DEVICE_CODE_TTL_MS,
+      ...(args.requestIp ? { requestIp: args.requestIp } : {}),
+      ...(args.requestUserAgent ? { requestUserAgent: args.requestUserAgent.slice(0, 200) } : {}),
+      status: "pending",
+    });
+    return { ok: true, expiresIn: DEVICE_CODE_TTL_MS / 1000, interval: DEVICE_POLL_INTERVAL_S };
+  },
+});
+
+type PollWire =
+  | { ok: false; error: string }
+  | {
+      ok: true;
+      status: "approved";
+      apiKey?: string;
+      keyId?: string;
+      keyName?: string;
+      link?: { repository?: string; projectId: string; projectName?: string };
+    };
+
+export const poll = mutation({
+  args: { serverSecret: v.string(), deviceCodeHash: v.string(), now: v.number() },
+  handler: async (ctx, args): Promise<PollWire> => {
+    requireServerSecret(args.serverSecret);
+    const row = await ctx.db.query("cliDeviceGrants")
+      .withIndex("by_device_code_hash", (q) => q.eq("deviceCodeHash", args.deviceCodeHash)).first();
+    const outcome = pollDecision(row ? asGrant(row) : null, args.now);
+    if (row) await ctx.db.patch(row._id, { lastPolledAt: args.now });
+    if (outcome.kind === "error") return { ok: false, error: outcome.error };
+    const grant = row!;
+    const link = grant.projectId
+      ? { repository: grant.repository, projectId: String(grant.projectId), projectName: grant.projectName }
+      : undefined;
+    if (grant.purpose === "link") {
+      await ctx.db.patch(grant._id, { status: "consumed" });
+      return { ok: true, status: "approved", link };
+    }
+    const keyName = keyNameFor(grant.machineName);
+    const { plainKey, keyId } = await insertApiKey(ctx, grant.userId!, keyName);
+    await ctx.db.patch(grant._id, { status: "consumed", apiKeyId: keyId });
+    return { ok: true, status: "approved", apiKey: plainKey, keyId: String(keyId), keyName, link };
+  },
+});
+
+/** What /connect shows the signed-in builder for a code. */
+export const getForApproval = query({
+  args: { userCode: v.string(), now: v.number() },
+  handler: async (ctx, args) => {
+    const userId = await requireBetaAccess(ctx);
+    const code = normalizeUserCode(args.userCode);
+    const row = code ? await grantByUserCode(ctx, code) : null;
+    if (!row) return { found: false as const };
+    const linked = row.repository ? await linkedProject(ctx, userId, row.repository) : null;
+    const needsProject = Boolean(row.repository) && !linked;
+    const projects = needsProject
+      ? (await ctx.db.query("objects").withIndex("by_user", (q) => q.eq("userId", userId)).collect())
+        .filter((item) => item.kind === "project" && !item.githubRepo)
+        .map((item) => ({ id: String(item._id), name: item.name ?? "Untitled project" }))
+      : [];
+    return {
+      found: true as const,
+      userCode: row.userCode,
+      purpose: row.purpose,
+      machineName: row.machineName,
+      requestedAt: row.requestedAt,
+      requestIp: row.requestIp ?? null,
+      repository: row.repository ?? null,
+      status: row.status,
+      expired: args.now >= row.expiresAt,
+      otherAccount: Boolean(row.requestedByUserId && row.requestedByUserId !== userId),
+      linkedProject: linked ? { id: String(linked._id), name: linked.name ?? "Project" } : null,
+      needsProject,
+      projects,
+    };
+  },
+});
+
+export const approve = mutation({
+  args: { userCode: v.string(), projectId: v.optional(v.string()), now: v.number() },
+  handler: async (ctx, args): Promise<{ ok: true } | { ok: false; error: string }> => {
+    const userId = await requireBetaAccess(ctx);
+    const code = normalizeUserCode(args.userCode);
+    const row = code ? await grantByUserCode(ctx, code) : null;
+    const linked = row?.repository ? await linkedProject(ctx, userId, row.repository) : null;
+    let picked: Doc<"objects"> | null = null;
+    if (!linked && args.projectId) {
+      try {
+        picked = await ctx.db.get(args.projectId as Id<"objects">);
+      } catch {
+        picked = null;
+      }
+      if (picked && picked.kind !== "project") picked = null;
+    }
+    const project = linked ?? picked;
+    const decision = approvalDecision(row ? asGrant(row) : null, {
+      userId,
+      now: args.now,
+      project: project ? { id: String(project._id), userId: project.userId ?? "", name: project.name } : null,
+      needsProject: Boolean(row?.repository),
+    });
+    if (!decision.ok) return decision;
+    if (picked && row?.repository) {
+      if (picked.githubRepo && normalizeGitHubRepo(picked.githubRepo)?.toLowerCase() !== normalizeGitHubRepo(row.repository)?.toLowerCase()) {
+        return { ok: false, error: `That project is linked to ${picked.githubRepo}. Pick another, or change it in Settings → Integrations.` };
+      }
+      // A human picked the project for this repository: bind it, as Settings → Integrations would.
+      await ctx.db.patch(picked._id, { githubRepo: normalizeGitHubRepo(row.repository) ?? row.repository });
+    }
+    await ctx.db.patch(row!._id, {
+      status: "approved",
+      userId,
+      approvedAt: args.now,
+      ...(project ? { projectId: project._id, projectName: project.name ?? "Project" } : {}),
+    });
+    return { ok: true };
+  },
+});
+
+export const deny = mutation({
+  args: { userCode: v.string(), now: v.number() },
+  handler: async (ctx, args): Promise<{ ok: true } | { ok: false; error: string }> => {
+    const userId = await requireBetaAccess(ctx);
+    const code = normalizeUserCode(args.userCode);
+    const row = code ? await grantByUserCode(ctx, code) : null;
+    const decision = approvalDecision(row ? asGrant(row) : null, { userId, now: args.now, project: null, needsProject: false });
+    if (!decision.ok) return decision;
+    await ctx.db.patch(row!._id, { status: "denied", userId });
+    return { ok: true };
+  },
+});
+
+/** `hypher uninstall` revokes the key it holds. Only a key can revoke itself here. */
+export const revokeSelf = mutation({
+  args: { serverSecret: v.string(), apiKey: v.string(), now: v.number() },
+  handler: async (ctx, args): Promise<{ ok: boolean }> => {
+    requireServerSecret(args.serverSecret);
+    const key = await validateApiKey(ctx, args.apiKey);
+    if (!key) return { ok: false };
+    await ctx.db.patch(key.keyId, { revokedAt: args.now });
+    return { ok: true };
+  },
+});

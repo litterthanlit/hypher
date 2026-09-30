@@ -20,6 +20,11 @@ const isPublicRoute = createRouteMatcher([
   "/api/agent/events(.*)",
   "/mcp(.*)",
   "/api/mcp(.*)",
+  // The Hypher CLI authenticates these with its own key or device code.
+  "/api/cli/device",
+  "/api/cli/device/token",
+  "/api/cli/key",
+  "/api/cli/checkpoints",
   "/api/projects(.*)",
   "/api/stripe/checkout(.*)",
   "/api/stripe/webhook(.*)",

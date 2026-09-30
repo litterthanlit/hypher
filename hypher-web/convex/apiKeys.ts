@@ -4,7 +4,7 @@ import {
   internalQuery,
   internalMutation,
 } from "./_generated/server";
-import type { QueryCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { hasBetaAccess, requireBetaAccess } from "./lib/auth";
 import type { Id } from "./_generated/dataModel";
@@ -74,24 +74,33 @@ export function isLegacyKeyValidationAllowed(
   return now - row.createdAt <= LEGACY_HASH_SUNSET_MS;
 }
 
+/** Store a new named key for a user; the plaintext is returned once and never stored. */
+export async function insertApiKey(
+  ctx: MutationCtx,
+  userId: string,
+  name: string
+): Promise<{ plainKey: string; keyId: Id<"apiKeys"> }> {
+  const plainKey = generateApiKey();
+  const parts = splitKey(plainKey);
+  if (!parts) throw new Error("Invalid generated key");
+
+  const remainderBcrypt = bcrypt.hashSync(parts.remainder, BCRYPT_COST);
+
+  const keyId = await ctx.db.insert("apiKeys", {
+    userId,
+    name,
+    prefix: parts.prefix,
+    remainderBcrypt,
+    createdAt: Date.now(),
+  });
+  return { plainKey, keyId };
+}
+
 export const create = mutation({
   args: { name: v.string() },
   handler: async (ctx, { name }) => {
     const userId = await requireBetaAccess(ctx);
-    const plainKey = generateApiKey();
-    const parts = splitKey(plainKey);
-    if (!parts) throw new Error("Invalid generated key");
-
-    const remainderBcrypt = bcrypt.hashSync(parts.remainder, BCRYPT_COST);
-
-    await ctx.db.insert("apiKeys", {
-      userId,
-      name,
-      prefix: parts.prefix,
-      remainderBcrypt,
-      createdAt: Date.now(),
-    });
-
+    const { plainKey } = await insertApiKey(ctx, userId, name);
     return plainKey;
   },
 });
