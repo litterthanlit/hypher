@@ -1,0 +1,189 @@
+/**
+ * `hypher init`: one command and at most one browser approval.
+ * Installs a pinned copy under ~/.hypher, connects this computer, links this
+ * repository when a human picks its project, and adds Claude Code hooks.
+ * Every change goes into the manifest so `uninstall` can undo exactly it.
+ */
+import { chmodSync, cpSync, existsSync, mkdirSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { CLI_VERSION, API_KEYS_URL, apiBase, machineName, paths } from "../env.mjs";
+import { readConfig, writeConfig, linkFor, saveLink } from "../config.mjs";
+import { credentialPromptLine, credentialStore, loadCredential, saveCredential } from "../credentials.mjs";
+import { createClient, HypherUnavailable } from "../api.mjs";
+import { runDeviceFlow } from "../device.mjs";
+import { readManifest, recordEntry, writeManifest, writeTrackedFile } from "../manifest.mjs";
+import { mergeClaudeHooks, renderSettings, CLAUDE_HOOKS } from "../claude.mjs";
+import { claudeHypherServer, claudeMcpAdd, detectTools, isSignInEntry } from "../tools.mjs";
+import { readJson } from "../fsutil.mjs";
+import { repoIdentity } from "../../vendor/hypher-git.mjs";
+
+const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+function tilde(file, home) {
+  return file.startsWith(`${home}/`) ? `~/${file.slice(home.length + 1)}` : file;
+}
+
+function pad(text, width) {
+  return text.length >= width ? `${text} ` : text + " ".repeat(width - text.length);
+}
+
+/** Copy this package to ~/.hypher/lib and point ~/.hypher/bin/hypher at it. */
+export function installPinnedCopy(env, manifest) {
+  const p = paths(env);
+  const target = path.join(p.libDir, `cli-${CLI_VERSION}`);
+  if (path.resolve(PACKAGE_ROOT) !== path.resolve(target)) {
+    mkdirSync(p.libDir, { recursive: true });
+    cpSync(PACKAGE_ROOT, target, {
+      recursive: true,
+      filter: (source) => !/\/(node_modules|test)(\/|$)/.test(source.slice(PACKAGE_ROOT.length)),
+    });
+  }
+  const shim = [
+    "#!/bin/sh",
+    "# Hypher CLI. Installed by `hypher init`; removed by `hypher uninstall`.",
+    `exec "${process.execPath}" "${path.join(target, "bin", "hypher.mjs")}" "$@"`,
+    "",
+  ].join("\n");
+  const change = writeTrackedFile(manifest, p.shim, shim, "shim");
+  chmodSync(p.shim, 0o755);
+  return change;
+}
+
+/**
+ * @param {{ args: string[], flags: Record<string, any>, io: any }} input
+ */
+export async function run({ flags, io }) {
+  const env = io.env;
+  const p = paths(env);
+  const home = p.home;
+  const hypherHomeExisted = existsSync(p.hypherHome);
+  mkdirSync(p.hypherHome, { recursive: true });
+  const manifest = readManifest(env);
+  recordEntry(manifest, { kind: "hypher-home", id: "hypher-home", path: p.hypherHome,
+    createdByInit: manifest.entries.find((entry) => entry.id === "hypher-home")?.createdByInit ?? !hypherHomeExisted });
+  const changed = [];
+  const summary = { ok: true, tools: {}, changed, link: null, key: null };
+
+  io.out("Hypher · Baton  (Pilot · not yet recorded)");
+  io.out("");
+
+  const tools = detectTools(env);
+  summary.tools = tools;
+  const claudeEntry = tools.claude.found ? claudeHypherServer(env) : null;
+  io.out(`  ${tools.claude.found ? "✓" : "–"} ${pad(`Claude Code${tools.claude.version ? ` ${tools.claude.version}` : ""}`, 24)}${
+    tools.claude.found ? `found${isSignInEntry(claudeEntry) ? " · Hypher sign-in kept" : ""}` : "not found"}`);
+  io.out(`  ${tools.codex.found ? "✓" : "–"} ${pad(`Codex${tools.codex.version ? ` ${tools.codex.version}` : ""}`, 24)}${tools.codex.found ? "found (Codex hooks come in a later step)" : "not found"}`);
+  io.out(`  ${tools.cursor.found ? "✓" : "–"} ${pad("Cursor", 24)}${tools.cursor.found ? "found (use the Cursor plugin)" : "not found"}`);
+  io.out("");
+
+  // 1. Pinned copy, so nothing calls npx at session start.
+  const shimChange = installPinnedCopy(env, manifest);
+  if (shimChange !== "unchanged") changed.push([p.shim, `installed ${CLI_VERSION}`]);
+  const config = { ...(readConfig(env) ?? {}) };
+  config.apiBase = apiBase(env, config);
+  config.machineName = config.machineName ?? machineName(env);
+  config.nodePath = process.execPath;
+  config.installedVersion = CLI_VERSION;
+  writeConfig(config, env);
+  writeManifest(manifest, env);
+
+  // 2. The hook credential.
+  const client = createClient({ env });
+  const identity = repoIdentity(io.cwd);
+  const repository = identity.repository;
+  let credential = loadCredential(env);
+  let approved = null;
+  if (credential.apiKey) {
+    io.out(`  ✓ Connected · key "${config.keyName ?? "Hypher CLI"}" (${credential.source})`);
+  } else {
+    const store = credentialStore(env);
+    try {
+      const flow = await runDeviceFlow(client, {
+        purpose: "connect",
+        repository: repository && !linkFor(repository, env) ? repository : null,
+        io,
+        noBrowser: flags["no-browser"],
+      });
+      if (!flow.ok) {
+        io.out(`  ✗ ${flow.error}`);
+        summary.ok = false;
+      } else {
+        approved = flow.result;
+        const promptLine = credentialPromptLine(store);
+        if (promptLine) io.out(`  ${promptLine}`);
+        const saved = saveCredential(approved.apiKey, env);
+        if (!saved.ok) {
+          io.out(`  ✗ ${saved.error}`);
+          summary.ok = false;
+        } else {
+          config.keyId = approved.keyId;
+          config.keyName = approved.keyName;
+          config.credentialStore = saved.store;
+          writeConfig(config, env);
+          recordEntry(manifest, { kind: "credential", id: "credential", store: saved.store });
+          recordEntry(manifest, { kind: "api-key", id: "api-key", keyId: approved.keyId, keyName: approved.keyName });
+          writeManifest(manifest, env);
+          summary.key = approved.keyName;
+          credential = loadCredential(env);
+          io.out(`  ✓ Approved · key "${approved.keyName}" (revoke in Settings → API keys: ${API_KEYS_URL})`);
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof HypherUnavailable)) throw error;
+      io.out(`  ✗ Hypher unavailable at ${client.base}. Check your connection, then run \`hypher init\` again.`);
+      summary.ok = false;
+    }
+  }
+
+  // 3. This repository's project, picked by a human on the same page.
+  if (repository) {
+    const known = linkFor(repository, env);
+    if (known) {
+      io.out(`  ✓ ${repository} → project "${known.projectName ?? known.projectId}"`);
+      summary.link = known;
+    } else if (approved?.link?.projectId) {
+      saveLink(repository, { projectId: approved.link.projectId, projectName: approved.link.projectName }, env);
+      io.out(`  ✓ ${repository} → project "${approved.link.projectName ?? approved.link.projectId}"`);
+      summary.link = approved.link;
+    } else if (credential.apiKey) {
+      io.out(`  – ${repository} is not linked. Run \`hypher link\` here to pick its project.`);
+    }
+  } else if (identity.root) {
+    io.out("  – This repository has no GitHub remote, so Hypher cannot link it.");
+  }
+
+  // 4. Claude Code: hooks, and the bridge only when M0a's sign-in is absent.
+  if (tools.claude.found) {
+    const settings = readJson(p.claudeSettings, {}) ?? {};
+    const merged = mergeClaudeHooks(settings && typeof settings === "object" ? settings : {}, p.shim);
+    const change = writeTrackedFile(manifest, p.claudeSettings, renderSettings(merged), "claude-settings");
+    if (change !== "unchanged") changed.push([p.claudeSettings, `+ hooks ${CLAUDE_HOOKS.map((hook) => hook.event).join(", ")}`]);
+    writeManifest(manifest, env);
+    if (!claudeEntry) {
+      const added = claudeMcpAdd(env, p.shim);
+      if (added.status === 0) {
+        recordEntry(manifest, { kind: "claude-mcp", id: "claude-mcp", name: "hypher", command: p.shim });
+        writeManifest(manifest, env);
+        changed.push([p.claudeJson, "+ MCP server hypher (local bridge)"]);
+      } else {
+        io.out("  ✗ Could not add the Hypher MCP server to Claude Code. Run `hypher doctor`.");
+      }
+    }
+  }
+
+  io.out("");
+  if (changed.length) {
+    io.out("  Changed");
+    for (const [file, what] of changed) io.out(`    ${pad(tilde(file, home), 28)}${what}`);
+  } else {
+    io.out("  Already set up. Nothing changed.");
+  }
+  io.out("");
+  io.out("  Any other agent: add this MCP server, or run `hypher resume` in its terminal.");
+  io.out(`    "hypher": { "command": "${p.shim}", "args": ["mcp"] }`);
+  io.out("");
+  io.out("  Undo everything: hypher uninstall");
+  if (flags.json) io.out(JSON.stringify({ ...summary, changed: changed.map(([file, what]) => ({ file, what })) }));
+  return summary.ok ? 0 : 1;
+}

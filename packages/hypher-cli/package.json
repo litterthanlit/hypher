@@ -1,0 +1,23 @@
+{
+  "name": "@hypher/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hypher bridge for coding agents: hooks, a local outbox, and a truth check against the working tree. Pilot, not yet recorded.",
+  "type": "module",
+  "bin": {
+    "hypher": "bin/hypher.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "vendor",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "license": "UNLICENSED"
+}

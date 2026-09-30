@@ -54,3 +54,11 @@ describe("packages/hypher-git", () => {
     expect(vendored.equals(canonical), "run: node script/sync-hypher-git.mjs").toBe(true);
   });
 });
+
+describe("packages/hypher-cli vendor", () => {
+  it("carries a byte-identical copy of packages/hypher-git", () => {
+    const canonical = readFileSync(path.join(repoRoot, "packages/hypher-git/index.mjs"));
+    const vendored = readFileSync(path.join(repoRoot, "packages/hypher-cli/vendor/hypher-git.mjs"));
+    expect(vendored.equals(canonical), "run: node script/sync-hypher-git.mjs").toBe(true);
+  });
+});

@@ -1,0 +1,12 @@
+# @hypher/cli
+
+Pilot · not yet recorded. The bridge between coding agents and Hypher project memory.
+
+- `hypher init` connects this computer (one browser approval), installs a pinned copy under `~/.hypher/`, and adds Claude Code hooks.
+- `hypher doctor` checks each piece and prints the fix for anything red.
+- `hypher resume` prints the note for this repository; `hypher seal` saves a handoff.
+- `hypher uninstall` removes exactly what `init` added and revokes the key.
+
+Only hashes, file names, repository and commit identity, and agent-written handoff text leave the machine. Never code, diffs, or transcripts.
+
+Canonical git helpers are vendored from `packages/hypher-git` (`node script/sync-hypher-git.mjs`). The note renderer, validators, and secret scan are vendored from `hypher-web/shared` (`node script/sync-hypher-shared.mjs`). Do not edit `vendor/` by hand.

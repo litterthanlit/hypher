@@ -285,7 +285,7 @@ The decision ledger and ops API v2 (M2), disputes, one-tap approval, the Pulse h
 The goal sessions update this list after each stage commit, so a run survives compaction.
 
 - [x] 0. Baseline and decisions (baseline 498 tests green: hypher-web 477, chrome 8, core 5, hypher-git 8; typecheck and docs gate green)
-- [ ] 1. Skeleton and scoreboard
+- [x] 1. Skeleton and scoreboard (`packages/hypher-cli`, `npm run baton:rehearse` lists all eleven checks, all failing)
 - [ ] 2. Truth check
 - [ ] 3. Connect in one click
 - [ ] 4. Zero-argument save and resume
