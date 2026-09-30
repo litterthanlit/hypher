@@ -110,7 +110,7 @@ A model never mints approval. Agent-reported operations can never relax a human-
 
 A small Node package that is both a CLI and a stdio MCP server proxying to the hosted API:
 
-- `npx @hypher/cli init` detects Claude Code, Codex, and Cursor, installs the Claude Code plugin (hooks, MCP, commands), writes user-level Codex configuration and skills, stores one credential in the OS keychain, and prints every change. `hypher uninstall` reverses it.
+- `npx @litterthanlit/hypher-cli init` detects Claude Code, Codex, and Cursor, installs the Claude Code plugin (hooks, MCP, commands), writes user-level Codex configuration and skills, stores one credential in the OS keychain, and prints every change. `hypher uninstall` reverses it.
 - The bridge adds git metadata and tree hashes, keeps a durable outbox with retries, scans for secrets before upload, and hosts elicitation, which needs the server-to-client channel stdio has.
 - `hypher status` shows the current workstream, the last checkpoint's age, and the outbox state.
 - `hypher switch codex` seals if possible, then starts the other CLI with `continue`. This is the only part that launches an agent (see "Scope decisions").
@@ -148,13 +148,13 @@ One core, thin kits, no per-tool extension. The hosted MCP server and web API ar
 
 | Door | Setup | Credential | Automatic? |
 |---|---|---|---|
-| Claude Code, local | `npx @hypher/cli init` installs the plugin: MCP entry, hooks, commands | OS keychain, shared with hooks through the bridge | Yes (M3) |
-| Codex CLI, local | `npx @hypher/cli init` writes user-level MCP config, skills, and the `notify` script | Same | Load instructed by `AGENTS.md`; checkpoints via `notify` (M4) |
+| Claude Code, local | `npx @litterthanlit/hypher-cli init` installs the plugin: MCP entry, hooks, commands | OS keychain, shared with hooks through the bridge | Yes (M3) |
+| Codex CLI, local | `npx @litterthanlit/hypher-cli init` writes user-level MCP config, skills, and the `notify` script | Same | Load instructed by `AGENTS.md`; checkpoints via `notify` (M4) |
 | Cursor, local | Existing plugin | Existing | Yes, where its hooks run |
 | Claude Code on the web | `hypher init --repo` commits `.mcp.json`, `.claude/settings.json` hooks, and `AGENTS.md`/`CLAUDE.md` | `HYPHER_API_KEY` as an environment secret | Yes: repository hooks run in cloud sessions |
 | Codex cloud | Same repo kit: `.codex/config.toml`, `AGENTS.md` | Environment secret | Verify MCP support in cloud tasks on the tested version; otherwise the CLI over the web API |
 | Cursor cloud agents | `AGENTS.md` plus MCP (works today) | MCP OAuth | Instructed; cloud agents skip start/end hooks |
-| Anything with a shell | `npx @hypher/cli resume` / `seal` over the web API | Environment secret | Instructed |
+| Anything with a shell | `npx @litterthanlit/hypher-cli resume` / `seal` over the web API | Environment secret | Instructed |
 
 Rules for every door:
 
@@ -222,7 +222,7 @@ Each milestone ends in a proof, not a feature list. Estimates assume one builder
 | M2 | Ledger and ops API v2 (weeks 2–3) | Tables, fold, IDs, retire, rebase, disputes, precedence, v1 → ops diffing, shadow brief | Concurrency fixtures: two agents, both orders, same result; no silent constraint loss; v1 callers unchanged |
 | M3 | Flight recorder on Claude Code (weeks 3–4) | `hypher` bridge and outbox, Claude Code plugin hooks, `SessionStart` injection, seal on stop; `hypher init --repo` kit for cloud sessions; a "Hypher unavailable" notice | `kill -9` mid-task, resume in a new Claude Code session with zero commands; checkpoint age under 5 minutes |
 | M4 | Codex parity and destination distillation (week 5) | Codex kit, `notify` checkpoints, `resume` first via instructions, pending-checkpoint distillation | The "Pull the plug" demo, both directions, recorded |
-| M5 | Install and approve (week 6) | Sign-in and one-command connect for Claude Code and Codex moved to M0a (see `PLAN.md`). `npx @hypher/cli init`, uninstall, keychain, elicitation, Pulse approve button, handoff card; project-scoped API keys for cloud environments | A pilot installs on their own repository in under 2 minutes and approves a decision without leaving the terminal |
+| M5 | Install and approve (week 6) | Sign-in and one-command connect for Claude Code and Codex moved to M0a (see `PLAN.md`). `npx @litterthanlit/hypher-cli init`, uninstall, keychain, elicitation, Pulse approve button, handoff card; project-scoped API keys for cloud environments | A pilot installs on their own repository in under 2 minutes and approves a decision without leaving the terminal |
 | M6 | Harness and launch proof (week 7) | `eval/baton/` with `claude -p` and `codex exec`, five scenarios, three conditions, seeded-fact probes | Published sample size, failures, and metrics against the maintained-file baseline |
 
 `hypher switch` ships after M5 only if the scope decision below approves it.

@@ -14,10 +14,10 @@ A door is a way into the note, not a sync of the repository. Every door gets the
 Setup for all of them: one command in a git repository, then Approve once in the browser.
 
 ```sh
-npx @hypher/cli init        # not on npm yet: a human step (see the brief)
+npx @litterthanlit/hypher-cli init
 ```
 
-Until it is published, run it from a checkout: `node packages/hypher-cli/bin/hypher.mjs init`. `hypher doctor` checks every piece; `hypher uninstall` puts the machine back.
+From a checkout, the same command is `node packages/hypher-cli/bin/hypher.mjs init`. `hypher doctor` checks every piece; `hypher uninstall` puts the machine back.
 
 ## Compatibility matrix
 

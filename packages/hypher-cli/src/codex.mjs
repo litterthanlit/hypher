@@ -13,7 +13,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import path from "node:path";
-import { paths } from "./env.mjs";
+import { CLI_VERSION, paths } from "./env.mjs";
 import { hookCommand as taggedCommand, installedEvents, isTaggedCommand, mergeHooks, removeHooks, renderJson, taggedPositions } from "./hookConfig.mjs";
 import { readBytes } from "./fsutil.mjs";
 
@@ -287,7 +287,7 @@ export function codexHookList(env, cwd, { timeoutMs = 15_000 } = {}) {
       }
     });
     child.stdin.on("error", () => finish(null));
-    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "hypher", version: "0.1.0" } } })}\n`);
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { clientInfo: { name: "hypher", version: CLI_VERSION } } })}\n`);
   });
 }
 

@@ -1,4 +1,4 @@
-# @hypher/cli
+# @litterthanlit/hypher-cli
 
 Pilot · not yet recorded. The bridge between coding agents and Hypher project memory.
 

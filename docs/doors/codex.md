@@ -6,7 +6,7 @@ Pilot · not yet recorded. See the [matrix](README.md#compatibility-matrix).
 
 | | Sign-in only (M0a) | With the installer |
 |---|---|---|
-| Setup | `codex mcp add hypher --url https://www.hypher.app/api/mcp` | `npx @hypher/cli init` in a git repository, Approve in the browser, then `/hooks` in Codex once |
+| Setup | `codex mcp add hypher --url https://www.hypher.app/api/mcp` | `npx @litterthanlit/hypher-cli init` in a git repository, Approve in the browser, then `/hooks` in Codex once |
 | Resume | Ask: "resume from Hypher" | Automatic at session start once the hooks are trusted; the `~/.codex/AGENTS.md` block until then |
 | Save | Ask: "save to Hypher" | Checkpoint at every turn end; asked once for decisions and the next action when the tree changed |
 

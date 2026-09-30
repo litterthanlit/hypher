@@ -62,7 +62,7 @@ export function AgentCliSetupSection({
   published = HYPHER_CLI_PUBLISHED,
 }: {
   connections: OAuthConnectionRow[] | undefined;
-  /** Whether `@hypher/cli` is on npm. Until it is, nothing here offers a `hypher` command to run. */
+  /** Whether `@litterthanlit/hypher-cli` is on npm. Until it is, nothing here offers a `hypher` command to run. */
   published?: boolean;
 }) {
   const [copied, setCopied] = useState<string | null>(null);

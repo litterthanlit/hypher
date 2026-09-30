@@ -57,7 +57,7 @@ Headless / cloud: a Hypher API key from Settings → API keys, sent as a Bearer 
 
 If the brief is still a skeleton or heuristic after dump, follow the `thicken-note` skill: thin note → agent compiles on their model → `write_project_memory` once. Hypher does not call Anthropic for that path and does not use MCP sampling.
 
-The `sessionEnd` hook process cannot see Cursor's stored MCP OAuth token. Automatic writeback from the hook itself needs `HYPHER_API_KEY` or `HYPHER_ACCESS_TOKEN` in the environment, or the key `npx @hypher/cli init` stored on this computer (Pilot · not yet recorded); otherwise the agent still posts one `handoff` through MCP (`post_agent_event`), and `/hypher-handoff` remains the override.
+The `sessionEnd` hook process cannot see Cursor's stored MCP OAuth token. Automatic writeback from the hook itself needs `HYPHER_API_KEY` or `HYPHER_ACCESS_TOKEN` in the environment, or the key `npx @litterthanlit/hypher-cli init` stored on this computer (Pilot · not yet recorded); otherwise the agent still posts one `handoff` through MCP (`post_agent_event`), and `/hypher-handoff` remains the override.
 
 ## Troubleshooting
 

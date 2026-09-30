@@ -6,7 +6,7 @@ Pilot · not yet recorded. See the [matrix](README.md#compatibility-matrix).
 
 | | Sign-in only (M0a) | With the installer |
 |---|---|---|
-| Setup | `claude mcp add --transport http --scope user hypher https://www.hypher.app/api/mcp && claude mcp login hypher` | `npx @hypher/cli init` in a git repository, then Approve in the browser |
+| Setup | `claude mcp add --transport http --scope user hypher https://www.hypher.app/api/mcp && claude mcp login hypher` | `npx @litterthanlit/hypher-cli init` in a git repository, then Approve in the browser |
 | Resume | Ask: "resume from Hypher" | Automatic at every session start, after `/clear`, and after compaction |
 | Save | Ask: "save to Hypher" | Checkpoints at every turn end; asked once for decisions and the next action when the tree changed |
 

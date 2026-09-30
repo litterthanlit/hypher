@@ -50,7 +50,7 @@ describe("agent CLI setup", () => {
   });
 
   it("adds the installer above the sign-in cards without replacing them, and hides an unpublished command", () => {
-    expect(HYPHER_INSTALL_COMMAND).toBe("npx @hypher/cli init");
+    expect(HYPHER_INSTALL_COMMAND).toBe("npx @litterthanlit/hypher-cli init");
     expect(HYPHER_CLI_PUBLISHED).toBe(false);
     expect(INSTALLER_DOOR.summary).toMatch(/keeps the sign-in/);
     expect(INSTALLER_DOOR.steps.join(" ")).toMatch(/\/hooks/);
