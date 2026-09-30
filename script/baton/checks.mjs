@@ -700,12 +700,17 @@ function listedChanges(output, { home, repo }) {
   return listed;
 }
 
-/** Files that differ between two snapshots, as absolute paths; Hypher's own ~/.hypher counts as its shim. */
-function changedPaths(before, after, root) {
+/**
+ * Files that differ between two snapshots, as absolute paths; Hypher's own
+ * ~/.hypher counts as its shim. Files Claude Code or Codex write for
+ * themselves are skipped when new, or always with `ownAlways` (their state
+ * databases change whenever `init` asks them anything).
+ */
+function changedPaths(before, after, root, { ownAlways = false } = {}) {
   const changed = [];
   for (const file of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (file.startsWith(".hypher/") && file !== ".hypher/bin/hypher") continue;
-    if ((CLAUDE_OWN_FILES.test(file) || CODEX_OWN_FILES.test(file)) && !before[file]) continue;
+    if ((CLAUDE_OWN_FILES.test(file) || CODEX_OWN_FILES.test(file)) && (ownAlways || !before[file])) continue;
     if (before[file] && after[file] && before[file].equals(after[file])) continue;
     changed.push(path.join(root, file));
   }
@@ -764,7 +769,7 @@ async function installCheck(ctx, sabotage) {
   const second = await initWithApproval(world, ctx.pack.bin, { cwd: repo, stub: ctx.stub, projectId: "p_checkout" });
   expect(second.status === 0 && second.approvals === 0, `second run: exit ${second.status}, ${second.approvals} approvals`);
   expect(/Already set up/i.test(second.stdout), `second run did not say "already set up": ${listedChanges(second.stdout, { home: world.home, repo }).map((file) => path.basename(file)).join(", ")}`);
-  const drift = changedPaths(settled, withoutState(snapshotFiles(world.home)), world.home).concat(changedPaths(repoSettled, snapshotFiles(repo), repo));
+  const drift = changedPaths(settled, withoutState(snapshotFiles(world.home)), world.home, { ownAlways: true }).concat(changedPaths(repoSettled, snapshotFiles(repo), repo));
   expect(drift.length === 0, `second run changed ${drift.join(", ")}`);
   expect((await ctx.stub.admin("state")).keys.length === keysBefore + 1, "the second run minted another key");
 

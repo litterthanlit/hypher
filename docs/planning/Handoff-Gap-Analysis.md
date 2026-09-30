@@ -153,7 +153,7 @@ Fix: install once per machine, not per repository.
 
 - Claude Code: a plugin that bundles the MCP server, hooks, and commands, from a marketplace.
 - Codex: a user-level MCP entry and skills.
-- `npx hypher init` detects the installed CLIs, writes user-level configuration, stores one credential in the OS keychain, and prints every change. `hypher uninstall` reverses it.
+- `npx @hypher/cli init` detects the installed CLIs, writes user-level configuration, stores one credential in the OS keychain, and prints every change. `hypher uninstall` reverses it.
 - One credential for MCP and hooks. The Cursor blocker, shell hooks that cannot see the MCP OAuth token, will recur in every client. A small local stdio MCP process that proxies to the hosted API, reads the keychain, adds git metadata, and keeps a durable outbox removes it everywhere. It is an adapter, not a second storage stack.
 
 ### 9. Parallel agents and worktrees are neither in scope nor in the known limits

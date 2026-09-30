@@ -19,5 +19,6 @@ How, not what:
 - Handoff CLI: `hypher-web/docs/agent-handoff.md`
 - Codex ↔ Claude explicit handoff: `hypher-web/docs/codex-claude-handoff.md`
 - Baton design and milestones: `docs/planning/Baton-Implementation-Plan.md`
+- Doors (Claude Code, Codex, Cursor, any other agent), the compatibility matrix, and the Mac proof script: `docs/doors/`
 - UI styling: `hypher-web/STYLING.md`
 - Planning detail: `docs/planning/`
