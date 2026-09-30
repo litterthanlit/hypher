@@ -14,11 +14,13 @@ export const AGENT_CLI_PILOT_NOTE =
 
 /**
  * The automatic path: one command in any git repository and one browser
- * approval. Keep this false until `@hypher/cli` is claimed and published on
- * npm (a human step): an unclaimed name must never be shown as a command to run.
+ * approval. The package is `@litterthanlit/hypher-cli` (the `@hypher` scope on
+ * npm is taken). Turning this on shows the installer to every builder, so it
+ * stays the owner's call (a human step), made once 0.1.1 or later is on npm:
+ * 0.1.0's own hints still name the old package.
  */
 export const HYPHER_CLI_PUBLISHED = false;
-export const HYPHER_INSTALL_COMMAND = "npx @hypher/cli init";
+export const HYPHER_INSTALL_COMMAND = "npx @litterthanlit/hypher-cli init";
 
 export const INSTALLER_DOOR = {
   title: "Automatic handoffs",

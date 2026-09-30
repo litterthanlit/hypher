@@ -4,21 +4,21 @@ Pilot · not yet recorded until this script has been run and recorded. It is the
 
 ## 0. Before you start
 
-- [ ] `main` deployed to Convex and Vercel together, with `HYPHER_CLI_DEVICE_SECRET` set (or the existing `HYPHER_OAUTH_CONSENT_SECRET`). Check: `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://www.hypher.app/api/cli/device` prints `400`, not `404`.
-- [ ] `@hypher/cli` claimed and published on npm, or use the checkout: replace `npx @hypher/cli` below with `node <checkout>/packages/hypher-cli/bin/hypher.mjs`.
+- [ ] `main` deployed to Convex and Vercel together, with the same `HYPHER_CLI_DEVICE_SECRET` set in both (or the existing `HYPHER_OAUTH_CONSENT_SECRET`). Check: `curl -s -w ' %{http_code}\n' -X POST https://www.hypher.app/api/cli/device/token -H 'content-type: application/json' -d '{"deviceCode":"hdc_0000000000000000000000000000000000000000000000000000000000000000"}'` prints `{"error":"invalid_grant"} 400`. `404` means the route is not deployed; `500` most often means the secret is missing on either side, differs between them, or Convex is behind; any other server error also shows as `500`, so check the Vercel logs if the secrets look right. Do not probe `/api/cli/device` instead: it starts a real connection and uses one of the ten starts per 10 minutes that `init` needs.
+- [ ] `@litterthanlit/hypher-cli` on npm (record `npm view @litterthanlit/hypher-cli version`), or use the checkout: replace `npx @litterthanlit/hypher-cli` below with `node <checkout>/packages/hypher-cli/bin/hypher.mjs`.
 - [ ] Claude Code and Codex installed. Record `claude --version` and `codex --version`.
 - [ ] A test repository with a GitHub remote, linked to a Hypher project or ready to link. Commit or stash your own work there.
 - [ ] Screen recording on. Terminal font large enough to read.
 
 ## 1. Install (time it)
 
-1. In the test repository: `npx @hypher/cli init`. Start a stopwatch.
+1. In the test repository: `npx @litterthanlit/hypher-cli init`. Start a stopwatch.
 2. The browser opens "Connect this computer". Check that the code matches the terminal, pick the project if asked (or choose "A new project…" and name it), click Approve. If macOS asks about the keychain, click Always Allow.
 3. Stop the stopwatch when the terminal says "Done in … s". Record both numbers.
 4. Read the "Changed" list: `~/.claude/settings.json`, `~/.codex/config.toml` (unless you had M0a's sign-in), `~/.codex/hooks.json`, `~/.codex/AGENTS.md`, `./AGENTS.md`, and `~/.hypher/bin/hypher`.
 5. Open Codex in the repository, run `/hooks`, and approve Hypher's two hooks. Quit Codex.
 6. `hypher doctor`: every line ✓, including "Codex … (trusted)". Screenshot it.
-7. Run `npx @hypher/cli init` again: it must say "Already set up. Nothing changed."
+7. Run `npx @litterthanlit/hypher-cli init` again: it must say "Already set up. Nothing changed."
 
 ## 2. The M0 switch: Codex → Claude Code → Codex
 

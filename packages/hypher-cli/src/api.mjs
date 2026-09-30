@@ -5,7 +5,7 @@
  */
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
-import { apiBase, paths } from "./env.mjs";
+import { apiBase, CLI_VERSION, paths } from "./env.mjs";
 import { readConfig } from "./config.mjs";
 import { loadCredential } from "./credentials.mjs";
 
@@ -54,7 +54,7 @@ export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = 
    */
   async function send(method, route, { body, auth = true, timeoutMs: perCall } = {}) {
     const url = `${base}${route}`;
-    const headers = { accept: "application/json", "user-agent": "hypher-cli/0.1.0" };
+    const headers = { accept: "application/json", "user-agent": `hypher-cli/${CLI_VERSION}` };
     if (body !== undefined) headers["content-type"] = "application/json";
     if (auth && key) headers.authorization = `Bearer ${key}`;
     const payload = body === undefined ? undefined : JSON.stringify(body);

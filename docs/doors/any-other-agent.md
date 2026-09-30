@@ -4,7 +4,7 @@ Pilot · not yet recorded. No tool on this page is tested; see the [matrix](READ
 
 Any agentic developer tool can reach the same note through open standards. There is nothing tool-specific to build, and no IDs to fill in. Hypher writes no other tool's configuration: that would be a per-tool installer, which `PRODUCT.md` refuses. Only Claude Code, Codex, and Cursor get hooks, so only they are automatic. Everywhere else the agent resumes and saves because the repository's `AGENTS.md` tells it to.
 
-Run the installer once on the computer first (`npx @hypher/cli init`, then Approve).
+Run the installer once on the computer first (`npx @litterthanlit/hypher-cli init`, then Approve).
 
 ## 1. The repository's `AGENTS.md`
 

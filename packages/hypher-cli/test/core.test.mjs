@@ -8,7 +8,7 @@ import { deleteCredential, loadCredential, saveCredential } from "../src/credent
 import { readManifest, undoTrackedFile, writeTrackedFile } from "../src/manifest.mjs";
 import { enqueue, flushOutbox, listOutbox, shouldFlush, FLUSH_AGE_MS } from "../src/outbox.mjs";
 import { cleanSettingsText, installedHookEvents, mergeClaudeHooks, removeClaudeHooks } from "../src/claude.mjs";
-import { apiBase } from "../src/env.mjs";
+import { apiBase, CLI_VERSION } from "../src/env.mjs";
 import { createClient } from "../src/api.mjs";
 import { main } from "../src/cli.mjs";
 import { agentFromClient, handleMessage } from "../src/commands/mcp.mjs";
@@ -247,4 +247,14 @@ test("the repository block is added once and shown relative to the working direc
   mkdirSync(other);
   writeFileSync(path.join(other, "AGENTS.md"), "Resume from Hypher with prepare_handoff.\n");
   assert.equal(addRepositoryBlock(manifest, other).change, "skipped");
+});
+
+test("the version the CLI reports is the version npm publishes, from this repository", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(CLI_VERSION, pkg.version);
+  assert.equal(pkg.name, "@litterthanlit/hypher-cli");
+  assert.equal(pkg.private, undefined, "a private package cannot be published");
+  // npm trusted publishing needs this to match the GitHub repository exactly.
+  assert.equal(pkg.repository.url, "git+https://github.com/litterthanlit/hypher.git");
+  assert.equal(pkg.repository.directory, "packages/hypher-cli");
 });

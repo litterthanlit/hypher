@@ -30,7 +30,7 @@ export async function run({ io }) {
 
   const config = readConfig(env);
   if (config?.installedVersion && existsSync(p.shim)) add("✓", `Hypher CLI ${config.installedVersion}`, p.shim);
-  else add("✗", `Hypher CLI ${CLI_VERSION}`, "not installed on this computer", "run `npx @hypher/cli init` in a git repository.");
+  else add("✗", `Hypher CLI ${CLI_VERSION}`, "not installed on this computer", "run `npx @litterthanlit/hypher-cli init` in a git repository.");
 
   const credential = loadCredential(env);
   if (credential.apiKey) add("✓", "Credential", `key "${config?.keyName ?? "Hypher CLI"}" (${credential.source})`);

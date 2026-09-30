@@ -75,7 +75,7 @@ Baton depends on the hosted core — cloud agents must reach it — so its cost 
 
 ### Product
 
-- [ ] `npx @hypher/cli init` installs on a pilot's own repository in under 2 minutes; `hypher uninstall` reverses it
+- [ ] `npx @litterthanlit/hypher-cli init` installs on a pilot's own repository in under 2 minutes; `hypher uninstall` reverses it
 - [ ] `hypher init --repo` kit for cloud sessions
 - [ ] Project-scoped API keys with revoke and last-used
 - [ ] "Hypher unavailable" notice when the network blocks Hypher
