@@ -4,7 +4,7 @@ Pilot · not yet recorded until this script has been run and recorded. It is the
 
 ## 0. Before you start
 
-- [ ] `main` deployed to Convex and Vercel together, with `HYPHER_CLI_DEVICE_SECRET` set (or the existing `HYPHER_OAUTH_CONSENT_SECRET`). Check: `curl -s -o /dev/null -w '%{http_code}\n' -X POST https://www.hypher.app/api/cli/device` prints `400`, not `404`.
+- [ ] `main` deployed to Convex and Vercel together, with the same `HYPHER_CLI_DEVICE_SECRET` set in both (or the existing `HYPHER_OAUTH_CONSENT_SECRET`). Check: `curl -s -w ' %{http_code}\n' -X POST https://www.hypher.app/api/cli/device/token -H 'content-type: application/json' -d '{"deviceCode":"hdc_0000000000000000000000000000000000000000000000000000000000000000"}'` prints `{"error":"invalid_grant"} 400`. `404` means the route is not deployed; `500` means the secret is missing on either side, differs between them, or Convex is behind. Do not probe `/api/cli/device` instead: it starts a real connection and uses one of the ten starts per 10 minutes that `init` needs.
 - [ ] `@hypher/cli` claimed and published on npm, or use the checkout: replace `npx @hypher/cli` below with `node <checkout>/packages/hypher-cli/bin/hypher.mjs`.
 - [ ] Claude Code and Codex installed. Record `claude --version` and `codex --version`.
 - [ ] A test repository with a GitHub remote, linked to a Hypher project or ready to link. Commit or stash your own work there.
