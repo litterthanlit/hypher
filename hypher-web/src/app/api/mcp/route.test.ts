@@ -90,7 +90,9 @@ describe("MCP HTTP auth challenge", () => {
     const initialized = await initialize.json() as { jsonrpc: string; result: { serverInfo: { name: string }; instructions?: string } };
     expect(initialized).toMatchObject({ jsonrpc: "2.0", result: { serverInfo: { name: "hypher" } } });
     // Save and resume work from any repository: the steps ride on the connection.
-    expect(initialized.result.instructions).toContain("resolve_project_for_repo");
+    expect(initialized.result.instructions).toContain("prepare_handoff with currentRepo");
+    expect(initialized.result.instructions).toContain("No project id is needed");
+    expect(initialized.result.instructions).toContain("skip resume");
     expect(initialized.result.instructions).toContain("acknowledge_handoff");
     expect(initialized.result.instructions).toContain("Never send code");
 

@@ -1,0 +1,41 @@
+#!/usr/bin/env node
+// Rehearsal shim for `claude`, used only when the real binary is absent.
+// It implements the config commands Hypher runs and nothing else: no model turns.
+const fs = require("node:fs");
+const path = require("node:path");
+
+const args = process.argv.slice(2);
+const file = process.env.CLAUDE_CONFIG_DIR
+  ? path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json")
+  : path.join(process.env.HOME, ".claude.json");
+const read = () => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return {}; } };
+const save = (config) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, `${JSON.stringify(config, null, 2)}\n`); };
+
+if (args[0] === "--version") {
+  console.log("0.0.0-shim (Claude Code rehearsal shim)");
+} else if (args[0] === "mcp" && args[1] === "add") {
+  const dash = args.indexOf("--");
+  const head = args.slice(2, dash < 0 ? undefined : dash).filter((value, index, list) => value !== "--scope" && list[index - 1] !== "--scope");
+  const [name] = head;
+  const [command, ...rest] = dash < 0 ? [] : args.slice(dash + 1);
+  const config = read();
+  config.mcpServers = config.mcpServers ?? {};
+  if (config.mcpServers[name]) { console.error(`MCP server ${name} already exists in user config`); process.exit(1); }
+  config.mcpServers[name] = { type: "stdio", command, args: rest, env: {} };
+  save(config);
+  console.log(`Added stdio MCP server ${name} with command: ${[command, ...rest].join(" ")} to user config`);
+} else if (args[0] === "mcp" && args[1] === "remove") {
+  const name = args[2];
+  const config = read();
+  if (!config.mcpServers?.[name]) { console.error(`No user-scoped MCP server found with name: ${name}`); process.exit(1); }
+  delete config.mcpServers[name];
+  save(config);
+  console.log(`Removed MCP server ${name} from user config`);
+} else if (args[0] === "mcp" && args[1] === "get") {
+  const entry = read().mcpServers?.[args[2]];
+  if (!entry) process.exit(1);
+  console.log(JSON.stringify(entry));
+} else {
+  console.error("claude shim: only config commands are supported in the rehearsal");
+  process.exit(2);
+}

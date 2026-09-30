@@ -62,4 +62,6 @@ export const structuredHandoffWireValidator = v.object({
   repoSnapshot: v.optional(repoSnapshotValidator),
   destination: v.optional(v.string()),
   receiptId: v.optional(v.string()),
+  savedAt: v.optional(v.number()),
+  sourceAgent: v.optional(v.string()),
 });

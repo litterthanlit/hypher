@@ -1,0 +1,103 @@
+/**
+ * `hypher doctor`: one line per piece, each with the fix when it is red.
+ * ✓ green, ✗ broken (exit 1), ! worth knowing, – not applicable.
+ */
+import { existsSync } from "node:fs";
+import { CLI_VERSION, INTEGRATIONS_URL, paths } from "../env.mjs";
+import { linkFor, readConfig } from "../config.mjs";
+import { loadCredential } from "../credentials.mjs";
+import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
+import { installedHookEvents, CLAUDE_HOOKS } from "../claude.mjs";
+import { claudeHypherServer, detectTools, isSignInEntry, projectLevelHypherEntry } from "../tools.mjs";
+import { listOutbox } from "../outbox.mjs";
+import { readJson } from "../fsutil.mjs";
+import { remotesExposingHypherRefs, repoIdentity } from "../../vendor/hypher-git.mjs";
+
+function pad(text, width = 22) {
+  return text.length >= width ? `${text} ` : text + " ".repeat(width - text.length);
+}
+
+export async function run({ io }) {
+  const env = io.env;
+  const p = paths(env);
+  const lines = [];
+  const add = (mark, label, detail, fix) => {
+    lines.push({ mark, text: `  ${mark} ${pad(label)}${detail}` });
+    if (fix) lines.push({ mark: " ", text: `      Fix: ${fix}` });
+  };
+
+  const config = readConfig(env);
+  if (config?.installedVersion && existsSync(p.shim)) add("✓", `Hypher CLI ${config.installedVersion}`, p.shim);
+  else add("✗", `Hypher CLI ${CLI_VERSION}`, "not installed on this computer", "run `npx @hypher/cli init` in a git repository.");
+
+  const credential = loadCredential(env);
+  if (credential.apiKey) add("✓", "Credential", `key "${config?.keyName ?? "Hypher CLI"}" (${credential.source})`);
+  else add("✗", "Credential", "no key for the hooks", "run `hypher init` and click Approve in the browser.");
+
+  const tools = detectTools(env);
+  if (tools.claude.found) {
+    const events = installedHookEvents(readJson(p.claudeSettings, {}) ?? {});
+    const entry = claudeHypherServer(env);
+    const mcp = entry ? (isSignInEntry(entry) ? "MCP hypher (sign-in)" : "MCP hypher (bridge)") : "no hypher MCP entry";
+    if (events.length === CLAUDE_HOOKS.length) add("✓", `Claude Code ${tools.claude.version}`, `hooks ${events.join(", ")} · ${mcp}`);
+    else add("✗", `Claude Code ${tools.claude.version}`, `hooks missing: ${CLAUDE_HOOKS.map((hook) => hook.event).filter((event) => !events.includes(event)).join(", ")}`, "run `hypher init`.");
+  } else {
+    add("–", "Claude Code", "not found");
+  }
+  add("–", `Codex${tools.codex.version ? ` ${tools.codex.version}` : ""}`, tools.codex.found ? "found; Codex hooks come in a later step" : "not found");
+
+  const identity = repoIdentity(io.cwd);
+  if (!identity.root) {
+    add("–", "Repository", "not in a git repository");
+  } else if (!identity.repository) {
+    add("–", "Repository", "no GitHub remote, so Hypher has no note for it");
+  } else {
+    const link = linkFor(identity.repository, env);
+    if (link) add("✓", "Repository", `${identity.repository} → project "${link.projectName ?? link.projectId}"`);
+    else add("✗", "Repository", `${identity.repository} is not linked; hooks send nothing here`, "run `hypher link` here, or link it in Settings → Integrations.");
+    const projectLevel = projectLevelHypherEntry(identity.root);
+    if (projectLevel) {
+      add("!", "Project-level MCP", `${projectLevel.file.slice(identity.root.length + 1)} has its own hypher entry, which overrides your user-level one in this repository (hooks still work)`,
+        "remove the hypher entry from .mcp.json if you want the user-level one here.");
+    }
+    const exposed = remotesExposingHypherRefs(identity.root);
+    if (exposed.length) {
+      add("!", "refs/hypher", `remote ${exposed.join(", ")} would push refs/hypher, which can hold untracked files`,
+        "drop the mirror setting or narrow the push refspec to refs/heads/*.");
+    } else {
+      add("✓", "refs/hypher", "stay local (no remote pushes them)");
+    }
+  }
+
+  const client = createClient({ env, timeoutMs: 5_000 });
+  if (credential.apiKey) {
+    const started = Date.now();
+    try {
+      const { structured } = await client.tool("list_projects", {});
+      const count = Array.isArray(structured.projects) ? structured.projects.length : 0;
+      add("✓", "Hypher reachable", `${client.base} · ${Date.now() - started} ms · ${count} project${count === 1 ? "" : "s"}`);
+    } catch (error) {
+      if (error instanceof HypherUnavailable) {
+        add("✗", "Hypher unavailable", `${client.base} (${error.causeText || "no answer"})`,
+          "check your network, VPN, or proxy, then run `hypher doctor` again. Sessions start without Hypher until then.");
+      } else if (error instanceof HypherRejected) {
+        add("✗", "Hypher reachable", error.message, "run `hypher init` to connect this computer again.");
+      } else {
+        throw error;
+      }
+    }
+  } else {
+    add("–", "Hypher reachable", `not checked without a key (${client.base})`);
+  }
+
+  const waiting = listOutbox(env);
+  const oldest = waiting[0] ? Math.round((Date.now() - waiting[0].item.queuedAt) / 60_000) : 0;
+  if (waiting.length === 0 || oldest < 30) add("✓", "Outbox", `${waiting.length} checkpoint${waiting.length === 1 ? "" : "s"} waiting`);
+  else add("!", "Outbox", `${waiting.length} checkpoints waiting, oldest ${oldest} min`, "run `hypher doctor` once Hypher is reachable; they upload on the next session start.");
+
+  io.out(`Hypher doctor · ${CLI_VERSION} · Pilot · not yet recorded`);
+  for (const line of lines) io.out(line.text);
+  const broken = lines.filter((line) => line.mark === "✗").length;
+  io.out(broken ? `${broken} problem${broken === 1 ? "" : "s"}. See the fix under each ✗.` : `All green. Integrations: ${INTEGRATIONS_URL}`);
+  return broken ? 1 : 0;
+}

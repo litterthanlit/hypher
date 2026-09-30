@@ -16,7 +16,9 @@ import {
   structuredHandoffWireValidator,
 } from "./lib/structuredHandoffValidators";
 import {
+  baseRevisionForSave,
   commitStructuredHandoff,
+  defaultIdempotencyKey,
   parseHandoffProposal,
   planHandoffDelivery,
   renderHandoffPacket,
@@ -56,6 +58,8 @@ type Wire = {
   repoSnapshot?: HandoffProposalV1["repo"];
   destination?: string;
   receiptId?: string;
+  savedAt?: number;
+  sourceAgent?: string;
 };
 
 function withoutEmpty(value: Wire): Wire {
@@ -155,12 +159,31 @@ async function loadHead(
   };
 }
 
+/** The revision last handed to this agent for this project: its newest receipt. */
+async function lastHandedRevision(
+  ctx: MutationCtx,
+  userId: string,
+  projectId: Id<"objects">,
+  destination: string
+): Promise<number | null> {
+  const receipts = await ctx.db
+    .query("handoffDeliveries")
+    .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .collect();
+  const mine = receipts
+    .filter((row) => row.destination === destination && (row.result === "prepared" || row.result === "acknowledged"))
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  return mine ? mine.revision : null;
+}
+
 export const commitForUser = internalMutation({
   args: {
     userId: v.string(),
     projectId: v.id("objects"),
-    expectedBaseRevision: v.number(),
-    idempotencyKey: v.string(),
+    /** Omitted by zero-argument saves: the caller's last handed revision is used. */
+    expectedBaseRevision: v.optional(v.number()),
+    /** Omitted by zero-argument saves: a hash of the base revision and the request. */
+    idempotencyKey: v.optional(v.string()),
     proposal: handoffProposalValidator,
     source: v.string(),
     title: v.string(),
@@ -183,15 +206,20 @@ export const commitForUser = internalMutation({
       return { ok: false, status: 400, code: "wrong-project", error: "Handoff repository does not match the linked project." };
     }
     const loaded = await loadHead(ctx, args.userId, args.projectId);
-    const idempotencyKey = args.idempotencyKey.trim();
-    const fingerprint = requestFingerprint({
-      proposal: parsed.value,
-      source: args.source,
-      title: args.title,
-      body: args.body,
-      repo: args.repo,
+    const base = baseRevisionForSave({
       expectedBaseRevision: args.expectedBaseRevision,
+      headRevision: loaded?.head.revision ?? 0,
+      lastHandedRevision: args.expectedBaseRevision === undefined
+        ? await lastHandedRevision(ctx, args.userId, args.projectId, args.source)
+        : null,
     });
+    if (!base.ok) {
+      return { ok: false, status: 409, code: "stale-revision", error: base.error, headRevision: loaded?.head.revision ?? 0 };
+    }
+    const expectedBaseRevision = base.value;
+    const request = { proposal: parsed.value, source: args.source, title: args.title, body: args.body, repo: args.repo };
+    const idempotencyKey = args.idempotencyKey?.trim() || defaultIdempotencyKey(expectedBaseRevision, request);
+    const fingerprint = requestFingerprint({ ...request, expectedBaseRevision });
     const existing = await ctx.db
       .query("handoffs")
       .withIndex("by_user_project_idempotency", (q) =>
@@ -215,7 +243,7 @@ export const commitForUser = internalMutation({
       projectId: String(args.projectId),
       headRevision: loaded?.head.revision ?? 0,
       existingKeyRevision: typeof existing?.revision === "number" ? existing.revision : null,
-      expectedBaseRevision: args.expectedBaseRevision,
+      expectedBaseRevision,
       idempotencyKey,
       proposal: parsed.value,
       source: args.source,
@@ -355,6 +383,8 @@ export const deliverForUser = internalMutation({
       repoSnapshot: planned.repoSnapshot,
       destination: planned.receipt.destination,
       receiptId: String(receiptId),
+      savedAt: loaded.head.savedAt,
+      sourceAgent: loaded.head.source,
     });
   },
 });

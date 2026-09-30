@@ -284,14 +284,58 @@ The decision ledger and ops API v2 (M2), disputes, one-tap approval, the Pulse h
 
 The goal sessions update this list after each stage commit, so a run survives compaction.
 
-- [ ] 0. Baseline and decisions
-- [ ] 1. Skeleton and scoreboard
-- [ ] 2. Truth check
-- [ ] 3. Connect in one click
-- [ ] 4. Zero-argument save and resume
-- [ ] 5. Claude Code door
+- [x] 0. Baseline and decisions (baseline 498 tests green: hypher-web 477, chrome 8, core 5, hypher-git 8; typecheck and docs gate green)
+- [x] 1. Skeleton and scoreboard (`packages/hypher-cli`, `npm run baton:rehearse` lists all eleven checks, all failing)
+- [x] 2. Truth check (seven verdicts in `packages/hypher-git`, stat-cache tree hash with parity tests, `refs/hypher` kept per branch and pruned; rehearsal `verdicts` green through `hypher resume` and `hypher seal`)
+- [x] 3. Connect in one click (device flow: `cliDeviceGrants` table, `/api/cli/device`, `/api/cli/device/token`, `/connect` with Approve and Cancel, `/api/cli/key`; unit tests for expiry, replay, wrong user, rate limit, and the key in Settings → API keys)
+- [x] 4. Zero-argument save and resume (project from `currentRepo`; base revision from the caller's last receipt; idempotency key from the base plus the request; shared note renderer on the server; secret shapes refused; ninth decision fails with one line; instructions updated; protocol stays `2024-11-05`)
+- [x] 5. Claude Code door (hooks `SessionStart`, `Stop`, `PreCompact`, `SessionEnd`; checkpoints through the outbox into `handoffCheckpoints`; `doctor`; `uninstall`; `npm run baton:rehearse -- --part 1` passes its eight checks and fails all eight under `--sabotage`)
 
-Part 1 report: not written yet.
+### Part 1 report
+
+September 30, 2026, branch `claude/laughing-volta-782fgm`, from `2caa8e4`. Pilot · not yet recorded. This proves the code and a hermetic rehearsal, not the switch. Nothing was published, deployed, or run against a real Hypher.
+
+**What part 1 built.** `npx @hypher/cli init` (once published) installs a pinned copy under `~/.hypher/`, connects the computer with one browser approval (a device code, `/connect`), links the repository to a project the builder picks, and adds four Claude Code hooks to `~/.claude/settings.json`. It keeps M0a's `hypher` sign-in entry when present and adds the local bridge (`hypher mcp`) only when it is absent. Then every Claude Code session in a linked repository starts with the note and a local truth check (after startup, resume, `/clear`, and compaction), every turn end records a checkpoint, the first turn end after the tree changes asks once for the changed decisions and the next action (`hypher seal`, no IDs), and the next session names an unsealed checkpoint and its age. `hypher doctor` checks each piece; `hypher uninstall` removes exactly what `init` added and revokes the key. Any agent with a terminal can run `hypher resume` and `hypher seal`.
+
+**Rehearsal, as measured on the last run** (`npm run baton:rehearse -- --part 1`, real `claude` 2.1.285 for config commands only):
+
+| Check | Measured |
+|---|---|
+| doctor | 7 green lines; a project-level `hypher` entry flagged; with the stub stopped, "Hypher unavailable" plus a fix and exit 1; the `SessionStart` hook injects the one line in about 150 ms and exits 0 |
+| claude-start | `startup`, `resume`, `clear`, `compact` each inject the shared note as `additionalContext`, about 700 characters, about 200 ms each; 4 receipts prepared, none acknowledged |
+| claude-stop | 4 stops, 4 checkpoints, 1 seal request after the tree changed; unchanged, `stop_hook_active`, and within-15-minutes stops pass through |
+| kill-9 | a session cut off after one turn end, with no seal and no `SessionEnd`: the next session names the checkpoint, its age, and both changed files |
+| hand-edit | a tracked file edited by hand after the seal: "Tree: matches the handoff except files edited since: README.md." |
+| verdicts | all seven verdicts from fixture repositories through `hypher resume --json`; only behind, diverged, and wrong repository say Stop; `refs/hypher` pruned to one per branch |
+| privacy | canaries in a tracked file, an untracked file, and the transcript never reach the stub; all five secret shapes refused before upload; an unlinked repository sends 0 requests; agent text that closes the frame stays inside it |
+| uninstall | pre-install files byte-identical (`.claude.json` compared by its MCP servers); `~/.hypher` removed; credential deleted; key revoked at the stub; in a second computer, later edits to `settings.json` kept and only Hypher's hooks removed |
+
+`--sabotage` breaks what each check measures (the credential, the `SessionStart` and `Stop` hook entries, the outbox, the handoff tree, the checkout's remote, a canary in a file name, the manifest) and all eight print FAIL.
+
+**Changed paths** (from `2caa8e4`):
+
+- Decisions (stage 0): `AGENTS.md`, `docs/PLAN.md`, `docs/PRODUCT.md`, `hypher-web/src/lib/agentCliSetup.ts`, this brief.
+- CLI (new): `packages/hypher-cli/` (`bin/hypher.mjs`, `src/` commands, hooks, credential store, manifest, outbox, session state, snapshot; `vendor/` copies; `test/`).
+- Git helpers: `packages/hypher-git/index.mjs` and its tests (truth check, stat-cache tree hash, `refs/hypher`), vendored into `extensions/cursor/scripts/vendor/hypher-git.mjs` and the CLI; `script/sync-hypher-git.mjs`.
+- Shared contract: `hypher-web/shared/handoffNote.ts`, `handoffSeal.ts`, `secretScan.ts`, `cliDevice.ts`, `handoffCheckpoint.ts` (new, with tests), `structuredHandoff.ts` and `githubRepo.ts` (changed); `script/sync-hypher-shared.mjs` and `hypher-web/tools/hypher-shared-vendor.test.mjs`.
+- Server, additive: `hypher-web/convex/cliDevice.ts`, `handoffCheckpoints.ts` (new tables `cliDeviceGrants`, `handoffCheckpoints` in `schema.ts`, two lines each in `_generated/api.d.ts` by hand), `structuredHandoffs.ts`, `agentEvents.ts`, `apiKeys.ts` (`insertApiKey`), `lib/structuredHandoffValidators.ts`; routes `hypher-web/src/app/api/cli/{device,device/token,device/approve,key,checkpoints}/route.ts`, `hypher-web/src/lib/cliRoutes.ts`; page `hypher-web/src/app/connect/page.tsx` and its styles in `globals.css`; `next.config.ts` (no framing on `/connect`); `src/proxy.ts` (public CLI routes); `src/lib/mcpTools.ts` and `src/app/api/mcp/route.ts` (zero-argument resume, instructions, shared note).
+- Rehearsal: `script/baton-rehearse.mjs`, `script/baton/` (stub, checks, plumbing, `claude` shim, TypeScript loader); `package.json` (`baton:rehearse`, `test:cli`).
+
+**What the stub fakes.** Convex storage (one JSON file), Clerk (one signed-in user with beta access), the browser click on `/connect` (`POST /__stub/approve`), API key hashing (SHA-256, not bcrypt), and rate limits (in memory, device start only). It serves only `list_projects`, `resolve_project_for_repo`, `prepare_handoff`, `acknowledge_handoff`, and structured `post_agent_event`; it writes no Pulse rows and rejects capture and agent-event sources. It imports `hypher-web/shared` for every validator, the device-flow rules, the checkpoint validator, and the note renderer, so the contract cannot drift. The rehearsal also simulates the Claude Code hook runner (it runs `settings.json` hooks with `sh -c` and JSON on stdin, the way the docs describe), the killed session (no further hooks), the builder's hand edit, and a second computer for uninstall. The 15-minute rule is covered by unit tests, not by waiting.
+
+**Known limits.**
+
+- Server pieces (device flow, checkpoints, zero-argument save and resume) are unit-tested and rehearsed against the stub only. They are not deployed, and `npx convex dev` was not run.
+- Hook payloads follow the vendor docs; no live Claude Code session ran these hooks. `stop_hook_active` is honored when sent, with local state as the fallback.
+- The seal baseline is the later of session start and the last seal, so a hand edit made before a session starts does not trigger a seal request in that session.
+- A zero-argument MCP save is based on the newest receipt for the same agent name; two parallel sessions of one tool share it until M2.
+- Hooks send nothing for a repository missing from the local link list; a repository linked only on the web needs one `hypher link` (no click when Hypher already has the link).
+- The Keychain and libsecret stores were not exercised here (the rehearsal forces the file store); the shim is POSIX `sh`, so Windows is not supported.
+- `uninstall` leaves `refs/hypher/*` in repositories and prints how to delete them. The comparison ignores files the real `claude` binary writes for itself (`.claude.json` backups, `remote-settings.json`, `policy-limits.json`) and lists them in its PASS line.
+- `/connect` was type-checked and unit-tested, not rendered in a browser.
+- Codex is detected only; its hooks are part 2. The Cursor plugin's own tests pass (`node --test extensions/cursor/scripts/hypher-session.test.mjs`) but, as before, are not in `npm test`.
+
+**Human-only steps left**, in the brief's order: (1) claim the npm name (`@hypher/cli` suggested) and publish; (2) deploy Convex and Vercel together from `main`, with `HYPHER_CLI_DEVICE_SECRET` set (or the existing `HYPHER_OAUTH_CONSENT_SECRET`), since the new tables and routes do nothing until then; (3) on a Mac, run `init` for real, click Approve on `/connect`, and allow the Keychain prompt (Codex `/hooks` trust comes with part 2); (4) another tool by hand, part 2; (5) record the M0 switch and the "Pull the plug" demo on named versions, with one honest failure; (6) time a pilot installing on their own repository.
 
 - [ ] 6. Codex door
 - [ ] 7. Any-tool door

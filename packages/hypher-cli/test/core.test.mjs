@@ -1,0 +1,183 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, statSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createServer } from "node:http";
+import { deleteCredential, loadCredential, saveCredential } from "../src/credentials.mjs";
+import { readManifest, undoTrackedFile, writeTrackedFile } from "../src/manifest.mjs";
+import { enqueue, flushOutbox, listOutbox, shouldFlush, FLUSH_AGE_MS } from "../src/outbox.mjs";
+import { cleanSettingsText, installedHookEvents, mergeClaudeHooks, removeClaudeHooks } from "../src/claude.mjs";
+import { apiBase } from "../src/env.mjs";
+import { createClient } from "../src/api.mjs";
+import { main } from "../src/cli.mjs";
+import { handleMessage } from "../src/commands/mcp.mjs";
+
+function tempEnv() {
+  const home = mkdtempSync(path.join(os.tmpdir(), "hypher-cli-test-"));
+  return { HOME: home, HYPHER_CREDENTIAL_STORE: "file", PATH: process.env.PATH, CLAUDE_CONFIG_DIR: path.join(home, ".claude") };
+}
+
+const KEY = `hyp_${"0123456789abcdef".repeat(4)}`;
+
+test("file credential store writes 0600 and never needs an argument", () => {
+  const env = tempEnv();
+  assert.equal(loadCredential(env).apiKey, null);
+  assert.deepEqual(saveCredential(KEY, env), { ok: true, store: "file" });
+  const file = path.join(env.HOME, ".hypher", "credentials");
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(loadCredential(env).apiKey, KEY);
+  deleteCredential(env);
+  assert.equal(existsSync(file), false);
+});
+
+test("with no store, HYPHER_API_KEY is read; malformed keys are refused", () => {
+  const env = { ...tempEnv(), HYPHER_CREDENTIAL_STORE: "none", HYPHER_API_KEY: KEY };
+  assert.deepEqual(loadCredential(env), { apiKey: KEY, source: "HYPHER_API_KEY" });
+  assert.equal(saveCredential("not-a-key", tempEnv()).ok, false);
+});
+
+test("an untouched file returns byte for byte; a created file is removed", () => {
+  const env = tempEnv();
+  const manifest = readManifest(env);
+  const existing = path.join(env.HOME, "settings.json");
+  const original = '{\n    "odd":   "formatting"\n}\n';
+  writeFileSync(existing, original);
+  writeTrackedFile(manifest, existing, '{"odd":"formatting","hooks":{}}\n', "claude-settings");
+  const created = path.join(env.HOME, "new", "deep", "file.json");
+  writeTrackedFile(manifest, created, "{}\n", "claude-settings");
+  assert.equal(undoTrackedFile(manifest.entries[0], cleanSettingsText), "restored");
+  assert.equal(readFileSync(existing, "utf8"), original);
+  assert.equal(undoTrackedFile(manifest.entries[1], cleanSettingsText), "removed");
+  assert.equal(existsSync(path.join(env.HOME, "new")), false);
+});
+
+test("a file edited since keeps the edits and loses only Hypher's hooks", () => {
+  const env = tempEnv();
+  const manifest = readManifest(env);
+  const file = path.join(env.HOME, "settings.json");
+  const builder = { hooks: { Stop: [{ hooks: [{ type: "command", command: "echo mine" }] }] } };
+  writeFileSync(file, JSON.stringify(builder));
+  const merged = mergeClaudeHooks(builder, "/h/.hypher/bin/hypher");
+  writeTrackedFile(manifest, file, JSON.stringify(merged), "claude-settings");
+  const later = JSON.parse(readFileSync(file, "utf8"));
+  later.model = "later-edit";
+  writeFileSync(file, JSON.stringify(later));
+  assert.equal(undoTrackedFile(manifest.entries[0], cleanSettingsText), "cleaned");
+  const after = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(after.model, "later-edit");
+  assert.deepEqual(after.hooks, builder.hooks);
+});
+
+test("hook merge is idempotent and keeps the builder's hooks", () => {
+  const builder = { hooks: { Stop: [{ hooks: [{ type: "command", command: "echo mine" }] }] } };
+  const once = mergeClaudeHooks(builder, "/h/.hypher/bin/hypher");
+  const twice = mergeClaudeHooks(once, "/h/.hypher/bin/hypher");
+  assert.deepEqual(once, twice);
+  assert.deepEqual(installedHookEvents(twice), ["SessionStart", "Stop", "PreCompact", "SessionEnd"]);
+  assert.equal(twice.hooks.Stop.length, 2);
+  assert.equal(twice.hooks.SessionStart[0].matcher, "startup|resume|clear|compact");
+  assert.deepEqual(removeClaudeHooks(twice), builder);
+});
+
+test("outbox keeps one unsent checkpoint per key, and keeps its queue time", () => {
+  const env = tempEnv();
+  enqueue({ kind: "checkpoint", key: "acme/x#main", body: { n: 1 } }, { env, now: 1_000 });
+  enqueue({ kind: "checkpoint", key: "acme/x#main", body: { n: 2 } }, { env, now: 5_000 });
+  enqueue({ kind: "checkpoint", key: "acme/x#dev", body: { n: 3 } }, { env, now: 6_000 });
+  const items = listOutbox(env);
+  assert.equal(items.length, 2);
+  assert.equal(items[0].item.body.n, 2);
+  assert.equal(items[0].item.queuedAt, 1_000);
+  assert.equal(shouldFlush(env, 1_000 + FLUSH_AGE_MS - 1), false);
+  assert.equal(shouldFlush(env, 1_000 + FLUSH_AGE_MS), true);
+});
+
+test("outbox drops accepted items and backs off when Hypher is down", async () => {
+  const env = tempEnv();
+  enqueue({ kind: "checkpoint", key: "a", body: { n: 1 } }, { env, now: 1 });
+  enqueue({ kind: "checkpoint", key: "b", body: { n: 2 } }, { env, now: 2 });
+  const down = { base: "x", send: async () => { const { HypherUnavailable } = await import("../src/api.mjs"); throw new HypherUnavailable("x", "refused"); } };
+  const failed = await flushOutbox(down, { env, now: 10 });
+  assert.equal(failed.unavailable, true);
+  assert.equal(failed.remaining, 2);
+  const skipped = await flushOutbox({ send: async () => ({ ok: true, status: 200 }) }, { env, now: 11 });
+  assert.equal(skipped.sent, 1, "the item in back-off waits; the next one goes");
+  const forced = await flushOutbox({ send: async () => ({ ok: true, status: 200 }) }, { env, now: 12, force: true });
+  assert.equal(forced.sent, 1);
+  assert.equal(listOutbox(env).length, 0);
+});
+
+test("plain http is refused except on loopback", () => {
+  assert.equal(apiBase({ HYPHER_API_URL: "http://evil.example" }, null), "https://www.hypher.app");
+  assert.equal(apiBase({ HYPHER_API_URL: "http://127.0.0.1:9/" }, null), "http://127.0.0.1:9");
+  assert.equal(apiBase({}, { apiBase: "https://staging.hypher.app" }), "https://staging.hypher.app");
+});
+
+test("the client logs what it sent, never the key", async () => {
+  const env = tempEnv();
+  const server = createServer((req, res) => { res.writeHead(200, { "content-type": "application/json" }); res.end("{}"); });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const client = createClient({ env: { ...env, HYPHER_API_URL: `http://127.0.0.1:${server.address().port}` }, apiKey: KEY });
+  await client.send("POST", "/api/cli/checkpoints", { body: { branch: "main" } });
+  server.close();
+  const log = readFileSync(path.join(env.HOME, ".hypher", "state", "sent.jsonl"), "utf8");
+  assert.match(log, /"branch":"main"/);
+  assert.equal(log.includes(KEY), false);
+});
+
+test("mcp bridge answers ping locally and asks for init without a key", async () => {
+  const noKey = { apiKey: null };
+  assert.deepEqual(await handleMessage(noKey, { jsonrpc: "2.0", id: 1, method: "ping" }), { jsonrpc: "2.0", id: 1, result: {} });
+  const answer = await handleMessage(noKey, { jsonrpc: "2.0", id: 2, method: "tools/list" });
+  assert.match(answer.error.message, /hypher init/);
+  assert.equal(await handleMessage(noKey, { jsonrpc: "2.0", method: "notifications/initialized" }), null);
+});
+
+test("help and unknown commands", async () => {
+  const out = [];
+  const io = { stdout: { write: (text) => out.push(text) }, stderr: { write: (text) => out.push(text) } };
+  assert.equal(await main(["--help"], { ...io, env: tempEnv() }), 0);
+  assert.match(out.join(""), /Pilot · not yet recorded/);
+  assert.equal(await main(["nope"], { ...io, env: tempEnv() }), 2);
+});
+
+test("uninstall with no manifest changes nothing", async () => {
+  const env = tempEnv();
+  mkdirSync(path.join(env.HOME, ".claude"), { recursive: true });
+  writeFileSync(path.join(env.HOME, ".claude", "settings.json"), "{}");
+  const out = [];
+  const code = await main(["uninstall", "--yes"], { env, stdout: { write: (text) => out.push(text) }, stderr: { write: () => {} } });
+  assert.equal(code, 0);
+  assert.match(out.join(""), /Nothing to undo/);
+  assert.equal(readFileSync(path.join(env.HOME, ".claude", "settings.json"), "utf8"), "{}");
+});
+
+test("seal pairs each --why and --replaces with the --decision before it", async () => {
+  const { sealFromTokens } = await import("../src/commands/seal.mjs");
+  const { parseArgs } = await import("node:util");
+  const { tokens } = parseArgs({
+    args: ["--decision", "A", "--why", "because A", "--decision", "B", "--replaces", "D1", "--why", "because B", "--next", "go", "--unverified", "x"],
+    options: { decision: { type: "string", multiple: true }, why: { type: "string", multiple: true }, replaces: { type: "string", multiple: true },
+      next: { type: "string" }, unverified: { type: "string", multiple: true } },
+    tokens: true,
+  });
+  assert.deepEqual(sealFromTokens(tokens).seal, {
+    decisions: [{ decision: "A", why: "because A" }, { decision: "B", why: "because B", replaces: "D1" }],
+    nextAction: "go",
+    unverified: ["x"],
+  });
+  assert.match(sealFromTokens([{ kind: "option", name: "why", value: "x" }]).error, /must follow a --decision/);
+});
+
+test("M0a's hosted sign-in entry is recognized, so init keeps it and never adds a second hypher server", async () => {
+  const { claudeHypherServer, isSignInEntry } = await import("../src/tools.mjs");
+  const env = tempEnv();
+  mkdirSync(env.CLAUDE_CONFIG_DIR, { recursive: true });
+  writeFileSync(path.join(env.CLAUDE_CONFIG_DIR, ".claude.json"), JSON.stringify({
+    mcpServers: { hypher: { type: "http", url: "https://www.hypher.app/api/mcp" } },
+  }));
+  const entry = claudeHypherServer(env);
+  assert.equal(isSignInEntry(entry), true);
+  assert.equal(isSignInEntry({ type: "stdio", command: "/h/.hypher/bin/hypher", args: ["mcp"] }), false);
+});

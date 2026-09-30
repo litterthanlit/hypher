@@ -76,7 +76,7 @@ The first proof is one repository and the same local working tree:
 
 The receiving agent continues from the note. It can see why a decision changed, what is done, what is only claimed, and what to do next. It checks the working tree itself.
 
-Explicit handoff and resume are enough for this proof. Baton's automatic checkpoints start right after it is recorded, on the tested versions.
+Explicit handoff and resume are enough for this proof. Baton's automatic checkpoints for Claude Code may be built and rehearsed before it is recorded, as part of the M0a extension (owner decision, September 30, 2026); they claim nothing until a recording on named versions shows them working.
 
 **This proof has not been run.** Codex CLI and Claude Code adapters are the next integration spike. Do not claim they work. Do not claim a benchmark win. Do not advertise arbitrary desktop, browser, or cloud session compatibility.
 
@@ -136,6 +136,7 @@ These are in scope for Baton. They are sequenced in `docs/PLAN.md`. None of them
 - **One-tap approval** in the terminal or on a Pulse writeback row.
 - **`hypher` CLI and local bridge.** One install per machine for Claude Code, Codex, and Cursor. The bridge is an adapter with an outbox and a keychain credential. It is not a store; canonical memory stays in the existing Convex app.
 - **`hypher switch <agent>`.** Seals the current workstream and starts the other supported CLI with a resume prompt. That is all it does. Hypher still does not orchestrate, host, or supervise agents.
+- **Any-tool door** (owner decision, September 30, 2026). A tool without a Hypher kit plugs in through open standards: the `hypher` MCP server, a marked `AGENTS.md` block, or `hypher resume` and `hypher seal` in a shell. It gets the same note and the same truth check. Only Claude Code, Codex, and Cursor get hooks, so only they are automatic. A tool is listed as supported only after it is tested. The refusal of plugins and installers for other tools stays.
 
 ---
 

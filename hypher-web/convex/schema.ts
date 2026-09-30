@@ -305,6 +305,27 @@ export default defineSchema({
     .index("by_user_project", ["userId", "projectId"])
     .index("by_handoff", ["handoffId"]),
 
+  /**
+   * Baton checkpoints: the latest per user, project, and branch. What a hook
+   * records at a turn end (commit, tree hash, changed file names), never
+   * contents. Kept apart from agentEvents so they never show in Pulse as
+   * writebacks, and never rewrite the note.
+   */
+  handoffCheckpoints: defineTable({
+    userId: v.string(),
+    projectId: v.id("objects"),
+    repository: v.string(),
+    branch: v.string(),
+    commit: v.string(),
+    treeHash: v.string(),
+    dirty: v.boolean(),
+    changedFiles: v.array(v.string()),
+    source: v.string(),
+    event: v.string(),
+    capturedAt: v.number(),
+    receivedAt: v.number(),
+  }).index("by_user_project_branch", ["userId", "projectId", "branch"]),
+
   agentEvents: defineTable({
     userId: v.string(),
     projectId: v.optional(v.id("objects")),
@@ -393,6 +414,34 @@ export default defineSchema({
     .index("by_key", ["key"])
     .index("by_prefix", ["prefix"])
     .index("by_legacy_full", ["legacyFullKeyHash"]),
+
+  /**
+   * One-click connect for the Hypher CLI (RFC 8628 device flow). The CLI polls
+   * with a device code it never shows (stored hashed); the builder approves the
+   * short user code while signed in. A named API key is issued once, on the poll
+   * after approval. Codes expire in 10 minutes and work once.
+   */
+  cliDeviceGrants: defineTable({
+    userCode: v.string(),
+    deviceCodeHash: v.string(),
+    purpose: v.union(v.literal("connect"), v.literal("link")),
+    machineName: v.string(),
+    repository: v.optional(v.string()),
+    requestedByUserId: v.optional(v.string()),
+    requestedAt: v.number(),
+    expiresAt: v.number(),
+    requestIp: v.optional(v.string()),
+    requestUserAgent: v.optional(v.string()),
+    status: v.union(v.literal("pending"), v.literal("approved"), v.literal("denied"), v.literal("consumed")),
+    userId: v.optional(v.string()),
+    approvedAt: v.optional(v.number()),
+    projectId: v.optional(v.id("objects")),
+    projectName: v.optional(v.string()),
+    lastPolledAt: v.optional(v.number()),
+    apiKeyId: v.optional(v.id("apiKeys")),
+  })
+    .index("by_user_code", ["userCode"])
+    .index("by_device_code_hash", ["deviceCodeHash"]),
 
   captureTokens: defineTable({
     userId: v.string(),

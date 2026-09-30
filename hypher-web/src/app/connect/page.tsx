@@ -1,0 +1,134 @@
+import { fetchQuery } from "convex/nextjs";
+import { api } from "../../../convex/_generated/api";
+import { normalizeUserCode } from "../../../shared/cliDevice";
+import { requireBetaAccess } from "@/lib/serverAuth";
+
+export const metadata = { title: "Connect this computer · Hypher" };
+
+type Params = Record<string, string | string[] | undefined>;
+
+function first(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? value[0] ?? "" : value ?? "";
+}
+
+function asked(requestedAt: number, now: number, ip: string | null): string {
+  const minutes = Math.max(0, Math.round((now - requestedAt) / 60_000));
+  const when = minutes < 1 ? "just now" : `${minutes} min ago`;
+  return ip ? `Asked ${when} from ${ip}.` : `Asked ${when}.`;
+}
+
+/**
+ * Approve one Hypher CLI on one computer. One heading, the machine name, the
+ * code to compare, Approve and Cancel. Approve is never focused for you, and
+ * status is always written out, never shown by color alone.
+ */
+export default async function ConnectPage({ searchParams }: { searchParams: Promise<Params> }) {
+  const params = await searchParams;
+  const code = normalizeUserCode(first(params.code));
+  const done = first(params.done);
+  const error = first(params.error);
+
+  if (done === "approved" || done === "cancelled") {
+    return (
+      <main className="oauth-consent-page">
+        <section className="oauth-consent-panel" aria-live="polite">
+          <h1>{done === "approved" ? "Approved" : "Cancelled"}</h1>
+          <p>
+            {done === "approved"
+              ? "Go back to your terminal; it finishes on its own. You can revoke this key any time in Settings → API keys."
+              : "Nothing was connected. You can close this tab."}
+          </p>
+        </section>
+      </main>
+    );
+  }
+
+  if (!code) {
+    return (
+      <main className="oauth-consent-page">
+        <section className="oauth-consent-panel">
+          <h1>Connect this computer</h1>
+          {error ? <p role="alert">{error}</p> : null}
+          <form method="get" action="/connect" className="connect-form">
+            <label htmlFor="connect-code-input">Code shown in your terminal</label>
+            <input id="connect-code-input" name="code" autoComplete="off" spellCheck={false} placeholder="KQ7-M2P" className="connect-code-input" />
+            <button type="submit" className="btn-secondary">Continue</button>
+          </form>
+        </section>
+      </main>
+    );
+  }
+
+  const session = await requireBetaAccess();
+  const now = Date.now();
+  const request = await fetchQuery(api.cliDevice.getForApproval, { userCode: code, now }, { token: session.convexToken });
+  const unusable = !request.found
+    ? "That code is not valid. Check it against your terminal."
+    : request.expired
+      ? "That code expired. Run the command again for a new one."
+      : request.status !== "pending"
+        ? "That code was already used."
+        : request.otherAccount
+          ? "This request came from a computer connected to another Hypher account."
+          : null;
+
+  if (!request.found || unusable) {
+    return (
+      <main className="oauth-consent-page">
+        <section className="oauth-consent-panel">
+          <h1>Connect this computer</h1>
+          <p role="alert">{unusable}</p>
+        </section>
+      </main>
+    );
+  }
+
+  const linking = request.purpose === "link";
+  const cannotPick = request.needsProject && request.projects.length === 0;
+  return (
+    <main className="oauth-consent-page">
+      <section className="oauth-consent-panel">
+        <h1>{linking ? "Link a repository" : "Connect this computer"}</h1>
+        <p className="connect-machine">{request.machineName}</p>
+        <p>
+          {asked(request.requestedAt, now, request.requestIp)} Approve only if you just ran{" "}
+          <code>{linking ? "hypher link" : "hypher init"}</code> there.
+          {linking ? "" : " It gets its own API key, named for this computer, for its hooks. Hypher never reads your code."}
+        </p>
+        <p>Check that this code matches your terminal:</p>
+        <p className="connect-code" aria-label={`Code ${code.split("").join(" ")}`}>{code}</p>
+        {error ? <p role="alert">{error}</p> : null}
+        <form method="post" action="/api/cli/device/approve" className="connect-form">
+          <input type="hidden" name="code" value={code} />
+          {request.repository && request.linkedProject ? (
+            <p>
+              {request.repository} → project “{request.linkedProject.name}”
+            </p>
+          ) : null}
+          {request.needsProject && !cannotPick ? (
+            <>
+              <label htmlFor="connect-project">Project for {request.repository}</label>
+              <select id="connect-project" name="projectId" required defaultValue="" className="connect-select">
+                <option value="" disabled>Pick a project</option>
+                {request.projects.map((project) => (
+                  <option key={project.id} value={project.id}>{project.name}</option>
+                ))}
+              </select>
+            </>
+          ) : null}
+          {cannotPick ? (
+            <p role="status">
+              No project is free to link {request.repository}. Create one in Hypher first, then run <code>hypher link</code> again.
+              Hypher never creates a project on its own.
+            </p>
+          ) : null}
+          <div className="connect-actions">
+            <button type="submit" name="action" value="approve" className="settings-github-connect" disabled={cannotPick}>Approve</button>
+            <button type="submit" name="action" value="cancel" className="btn-secondary" formNoValidate>Cancel</button>
+          </div>
+        </form>
+        <p className="connect-note">Pilot · not yet recorded. Revoke this computer any time in Settings → API keys.</p>
+      </section>
+    </main>
+  );
+}

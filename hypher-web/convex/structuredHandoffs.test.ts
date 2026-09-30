@@ -35,6 +35,10 @@ function fakeDb() {
           return query;
         },
         order(value: string) { direction = value; return query; },
+        async collect() {
+          return [...rows.values()].filter((row) => row._id.startsWith(`${table}-`)
+            && Object.entries(filters).every(([key, value]) => row[key] === value));
+        },
         async first() {
           const found = [...rows.values()].filter((row) => row._id.startsWith(`${table}-`)
             && Object.entries(filters).every(([key, value]) => row[key] === value));
@@ -134,5 +138,62 @@ describe("Convex structured handoff mutation handlers", () => {
     expect(resumed).toMatchObject({ ok: true, revision: 2,
       proposal: { decisions: [{ decision: "Require accounts", status: "reported", supersedes: "Keep guest checkout" }],
         unverified: ["Account flow remains unimplemented"] } });
+  });
+});
+
+describe("zero-argument structured saves", () => {
+  function zeroArgs(next = proposal(), source = "claude-code") {
+    const { expectedBaseRevision: _base, idempotencyKey: _key, ...rest } = saveArgs(next);
+    return { ...rest, source };
+  }
+
+  it("bases a save on the revision this agent was handed, and a retry dedupes", async () => {
+    const db = fakeDb();
+    expect(await commit({ db } as any, zeroArgs(proposal(), "codex") as any)).toMatchObject({ ok: true, revision: 1 });
+    await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1", destination: "claude-code",
+      currentRepo: repo, result: "prepared", now: 101 } as any);
+    const next = proposal({ nextAction: "Ship it" });
+    const saved = await commit({ db } as any, zeroArgs(next) as any);
+    expect(saved).toMatchObject({ ok: true, code: "saved", revision: 2 });
+    expect(await commit({ db } as any, zeroArgs(next) as any)).toMatchObject({ ok: true, code: "already-saved", revision: 2 });
+  });
+
+  it("rejects a save based on an older handoff than the newest, instead of overwriting it", async () => {
+    const db = fakeDb();
+    await commit({ db } as any, zeroArgs(proposal(), "codex") as any);
+    await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1", destination: "claude-code",
+      currentRepo: repo, result: "prepared", now: 101 } as any);
+    // Codex saves again after Claude Code resumed revision 1.
+    await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1", destination: "codex",
+      currentRepo: repo, result: "prepared", now: 102 } as any);
+    expect(await commit({ db } as any, zeroArgs(proposal({ nextAction: "Codex move" }), "codex") as any)).toMatchObject({ ok: true, revision: 2 });
+    expect(await commit({ db } as any, zeroArgs(proposal({ nextAction: "Claude move" })) as any))
+      .toMatchObject({ ok: false, code: "stale-revision" });
+  });
+
+  it("asks an agent that never resumed to resume first once a handoff exists", async () => {
+    const db = fakeDb();
+    await commit({ db } as any, zeroArgs(proposal(), "codex") as any);
+    expect(await commit({ db } as any, zeroArgs(proposal({ nextAction: "Blind save" }), "cursor") as any))
+      .toMatchObject({ ok: false, code: "stale-revision", error: expect.stringContaining("Resume first") });
+  });
+
+  it("does not mistake a change back to earlier content for a duplicate", async () => {
+    const db = fakeDb();
+    const a = proposal({ nextAction: "A" });
+    await commit({ db } as any, zeroArgs(a, "codex") as any);
+    await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1", destination: "codex",
+      currentRepo: repo, result: "prepared", now: 101 } as any);
+    expect(await commit({ db } as any, zeroArgs(proposal({ nextAction: "B" }), "codex") as any)).toMatchObject({ revision: 2 });
+    await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1", destination: "codex",
+      currentRepo: repo, result: "prepared", now: 103 } as any);
+    expect(await commit({ db } as any, zeroArgs(a, "codex") as any)).toMatchObject({ ok: true, code: "saved", revision: 3 });
+  });
+
+  it("returns when and by whom the handoff was saved on resume", async () => {
+    const db = fakeDb();
+    await commit({ db } as any, zeroArgs(proposal(), "codex") as any);
+    expect(await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1", destination: "claude-code",
+      currentRepo: repo, result: "prepared", now: 101 } as any)).toMatchObject({ savedAt: 100, sourceAgent: "codex" });
   });
 });

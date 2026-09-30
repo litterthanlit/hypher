@@ -1,0 +1,125 @@
+/**
+ * Claude Code hooks. SessionStart injects the note (after startup, resume,
+ * clear, and compact); Stop, PreCompact, and SessionEnd record a checkpoint;
+ * Stop asks once for a seal when the tree changed. Hooks never acknowledge,
+ * never block twice in a row, and never block on Hypher being down. In a
+ * repository no human linked they record and upload nothing.
+ */
+import { createClient } from "../api.mjs";
+import { linkFor } from "../config.mjs";
+import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
+import { resumeHere } from "../session.mjs";
+import { takeSnapshot } from "../snapshot.mjs";
+import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "../state.mjs";
+import { findSecret } from "../secrets.mjs";
+
+export const ASK_AGAIN_AFTER_MS = 15 * 60_000;
+const HOOK_TIMEOUT_MS = 2_500;
+const MAX_FILES = 200;
+
+/** The linked snapshot at cwd, or null: not git, no remote, or not linked. */
+function linkedSnapshot(env, cwd) {
+  const snapshot = takeSnapshot(cwd);
+  if (!snapshot?.repository || !snapshot.tree) return null;
+  const link = linkFor(snapshot.repository, env);
+  return link ? { snapshot, link } : null;
+}
+
+/** Record a deterministic checkpoint in the outbox: identity, tree hash, file names. */
+export function recordCheckpoint(env, snapshot, event, now = Date.now()) {
+  const changedFiles = snapshot.changedFiles
+    .slice(0, MAX_FILES)
+    .map((name) => (findSecret(name) ? "[file name withheld]" : name));
+  return enqueue({
+    kind: "checkpoint",
+    key: `${snapshot.repository.toLowerCase()}#${snapshot.branch}`,
+    body: {
+      repository: snapshot.repository,
+      branch: snapshot.branch,
+      commit: snapshot.commit,
+      treeHash: snapshot.tree,
+      dirty: snapshot.dirty,
+      changedFiles: [...new Set(changedFiles)],
+      source: "claude-code",
+      event,
+      capturedAt: now,
+    },
+  }, { env, now });
+}
+
+function sealRequest(firstHandoff) {
+  const goal = firstHandoff ? ' --goal "<the goal>"' : "";
+  return [
+    "Hypher: the working tree changed since the last handoff, and no one saved why.",
+    "Before you stop, record the decisions that changed and the next action for the next agent:",
+    `run \`hypher seal${goal} --decision "<a decision that changed>" --why "<why>" --next "<the next action>"\` in the terminal.`,
+    "Add one --decision/--why pair per changed decision (--replaces D1 names one it replaces), or none if no decision changed; --next is always needed.",
+    "It sends only your text, file names, and commit identity. Hypher asks once; if you cannot save now, say so and stop.",
+  ].join(" ");
+}
+
+async function sessionStart(env, input) {
+  const result = await resumeHere({
+    env,
+    cwd: input.cwd || process.cwd(),
+    destination: "claude-code",
+    sessionId: typeof input.session_id === "string" ? input.session_id : undefined,
+    timeoutMs: HOOK_TIMEOUT_MS,
+  });
+  if (result.status === "not-git" || !result.note) return null;
+  return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: result.note } };
+}
+
+async function stop(env, input, now = Date.now()) {
+  const found = linkedSnapshot(env, input.cwd || process.cwd());
+  if (!found) return null;
+  const { snapshot } = found;
+  recordCheckpoint(env, snapshot, "Stop", now);
+  if (shouldFlush(env, now)) {
+    await flushOutbox(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now }).catch(() => null);
+  }
+
+  const state = readWorktreeState(env, snapshot.root) ?? {};
+  const branch = branchState(state, snapshot.branch);
+  const pass = (patch = {}) => {
+    updateWorktreeState(env, snapshot.root, (current) => withBranchState(current, snapshot.branch, { blockedLast: false, ...patch }));
+    return null;
+  };
+  // Never block twice in a row: the version's flag when it sends one, else local state.
+  if (input.stop_hook_active === true || branch.blockedLast) return pass();
+  if (!branch.sealTree) return pass({ sealTree: snapshot.tree });
+  const changed = snapshot.tree !== branch.sealTree;
+  const askedRecently = typeof branch.askedAt === "number" && now - branch.askedAt < ASK_AGAIN_AFTER_MS;
+  if (!changed || askedRecently) return pass();
+  updateWorktreeState(env, snapshot.root, (current) => withBranchState(current, snapshot.branch, {
+    askedAt: now, askedTree: snapshot.tree, blockedLast: true,
+  }));
+  return { decision: "block", reason: sealRequest(!state.proposal) };
+}
+
+async function checkpointAndUpload(env, input, event, now = Date.now()) {
+  const found = linkedSnapshot(env, input.cwd || process.cwd());
+  if (!found) return null;
+  recordCheckpoint(env, found.snapshot, event, now);
+  await flushOutbox(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now }).catch(() => null);
+  return null;
+}
+
+/**
+ * @param {string} event
+ * @param {Record<string, any>} input the hook payload
+ * @param {NodeJS.ProcessEnv} env
+ */
+export async function handleClaudeHook(event, input, env) {
+  switch (event) {
+    case "SessionStart":
+      return await sessionStart(env, input);
+    case "Stop":
+      return await stop(env, input);
+    case "PreCompact":
+    case "SessionEnd":
+      return await checkpointAndUpload(env, input, event);
+    default:
+      return null;
+  }
+}
