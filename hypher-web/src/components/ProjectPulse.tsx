@@ -27,6 +27,9 @@ import {
   buildProjectPulseModel,
   builderBriefFields,
   livePulseBriefPacket,
+  sourceKindLabel,
+  structuredNoteView,
+  type StructuredNoteView,
 } from "@/lib/projectPulse";
 
 interface Props {
@@ -54,6 +57,113 @@ function itemKindLabel(item: AnyObject): string {
   if (item.kind === "note") return "capture";
   if (item.kind === "artifact") return item.type;
   return "project";
+}
+
+function NoteList({ label, items, emptyLabel }: { label: string; items: string[]; emptyLabel?: string }) {
+  if (items.length === 0 && !emptyLabel) return null;
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>
+        {items.length > 0 ? (
+          <ul className="structured-note-list">
+            {items.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}
+          </ul>
+        ) : (
+          <span className="project-pulse-muted">{emptyLabel}</span>
+        )}
+      </dd>
+    </div>
+  );
+}
+
+export function StructuredNote({ note }: { note: StructuredNoteView }) {
+  return (
+    <div className="structured-note">
+      <p className="structured-note-meta">
+        <span>Revision {note.revision}</span>
+        <span aria-hidden>·</span>
+        <span>saved by {note.savedBy}</span>
+        <span aria-hidden>·</span>
+        <time dateTime={new Date(note.savedAt).toISOString()}>{timeAgo(note.savedAt)}</time>
+      </p>
+      {note.newerWritebackTitle ? (
+        <p className="structured-note-warning" role="status">
+          <strong>May be stale.</strong> A newer writeback ({note.newerWritebackTitle}) is not in this revision yet.
+        </p>
+      ) : null}
+      <dl className="project-memory-fields">
+        <div>
+          <dt>Goal</dt>
+          <dd>{note.goal}</dd>
+        </div>
+        <NoteList label="Constraints" items={note.constraints} />
+        {note.decisions.length > 0 ? (
+          <div>
+            <dt>Decisions</dt>
+            <dd>
+              <ul className="structured-note-list structured-note-decisions">
+                {note.decisions.map((item, index) => (
+                  <li key={`${index}-${item.decision}`}>
+                    <span
+                      className={`structured-note-badge${item.approved ? " structured-note-badge--approved" : ""}`}
+                    >
+                      {item.approved ? "Approved" : "Agent report"}
+                    </span>
+                    <span className="structured-note-decision">{item.decision}</span>
+                    <span className="structured-note-reason">{item.reason}</span>
+                    {item.supersedes ? (
+                      <span className="structured-note-reason">Replaces: {item.supersedes}</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        ) : null}
+        <NoteList label="Done · reported" items={note.completed} />
+        <NoteList label="Unverified" items={note.unverified} />
+        <NoteList label="Blockers" items={note.blockers} />
+        {note.changes.length > 0 ? (
+          <NoteList label={`Changed since revision ${note.previousRevision}`} items={note.changes} />
+        ) : null}
+        <div className="structured-note-next">
+          <dt>Next action</dt>
+          <dd>{note.nextAction}</dd>
+        </div>
+      </dl>
+      {note.sources.length > 0 ? (
+        <details className="structured-note-sources">
+          <summary>Sources · {note.sources.length}</summary>
+          <ul className="structured-note-list">
+            {note.sources.map((item, index) => (
+              <li key={`${index}-${item.label}`}>
+                <span className="structured-note-source-kind">{sourceKindLabel(item.kind)}</span> {item.label}
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+      <div className="structured-note-tree">
+        <p className="structured-note-tree-id">
+          <span>{note.repo.repository ?? "repository unknown"}</span>
+          <span aria-hidden>·</span>
+          <span>{note.repo.branch}</span>
+          <span aria-hidden>·</span>
+          <span>{note.repo.commit}</span>
+          <span aria-hidden>·</span>
+          <span>
+            {note.repo.dirty
+              ? note.repo.fingerprinted ? "uncommitted edits, fingerprinted" : "uncommitted edits, not fingerprinted"
+              : "clean tree"}
+          </span>
+        </p>
+        <p className="project-pulse-muted">
+          Memory does not carry code or uncommitted files. The next agent checks its own working tree against this.
+        </p>
+      </div>
+    </div>
+  );
 }
 
 export function ProjectPulse({
@@ -124,6 +234,10 @@ export function ProjectPulse({
   const lastBrief = latestPacket
     ? { packet: latestPacket, generatedAt: null as number | null }
     : { packet: livePacket, generatedAt: null as number | null };
+  const structuredNote = useMemo(
+    () => structuredNoteView(handoffs ?? [], agentEvents ?? []),
+    [handoffs, agentEvents]
+  );
   const brief = builderBriefFields(memory ?? null, {
     actions: projectActions ?? [],
     captures: model.latestCaptures,
@@ -238,7 +352,9 @@ export function ProjectPulse({
           <div className="project-pulse-panel-head">
             <h2>The brief</h2>
           </div>
-          {brief.empty ? (
+          {structuredNote ? (
+            <StructuredNote note={structuredNote} />
+          ) : brief.empty ? (
             <div className="project-brief-skeleton">
               <p className="project-pulse-muted">No summary captured yet.</p>
               <p className="project-pulse-muted">

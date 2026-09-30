@@ -11297,6 +11297,130 @@ button.marketing-cta {
   gap: 10px;
 }
 
+/* The note, from the latest structured handoff revision. Constraints first, next action last. */
+.structured-note {
+  display: grid;
+  gap: 14px;
+}
+
+.structured-note-meta,
+.structured-note-tree-id {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.structured-note-tree-id {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.structured-note-warning {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-default);
+  border-left: 2px solid var(--amber);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.structured-note-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 16px;
+}
+
+.structured-note-decisions {
+  gap: 10px;
+  padding-left: 0;
+  list-style: none;
+}
+
+.structured-note-decisions li {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+}
+
+.structured-note-decision {
+  color: var(--text-primary);
+}
+
+.structured-note-reason {
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+
+.structured-note-badge {
+  padding: 3px 6px;
+  border: 1px solid var(--border-default);
+  border-radius: 4px;
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+  text-transform: uppercase;
+}
+
+.structured-note-badge--approved {
+  border-color: transparent;
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+.structured-note-next {
+  padding-top: 10px;
+  border-top: 1px solid var(--border-default);
+}
+
+.structured-note-next dd {
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.structured-note-sources summary {
+  cursor: pointer;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.structured-note-sources summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.structured-note-sources .structured-note-list {
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.structured-note-source-kind {
+  color: var(--text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.structured-note-tree {
+  display: grid;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-default);
+}
+
 .project-pulse-kicker {
   font-weight: 500;
   letter-spacing: 0.1em;
