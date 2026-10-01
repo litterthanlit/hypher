@@ -11,3 +11,5 @@ Pilot · not yet recorded. The bridge between coding agents and Hypher project m
 Only hashes, file names, repository and commit identity, and agent-written handoff text leave the machine. Never code, diffs, or transcripts.
 
 Canonical git helpers are vendored from `packages/hypher-git` (`node script/sync-hypher-git.mjs`). The note renderer, validators, and secret scan are vendored from `hypher-web/shared` (`node script/sync-hypher-shared.mjs`). Do not edit `vendor/` by hand.
+
+Releases go out from GitHub Actions with npm trusted publishing; see `packages/hypher-cli/RELEASING.md` in the repository.

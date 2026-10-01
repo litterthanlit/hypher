@@ -1,0 +1,112 @@
+# Publish @litterthanlit/hypher-cli to npm with trusted publishing (OIDC).
+# No npm token is stored anywhere: npm trusts this exact file in this
+# repository. Setup and the release steps: packages/hypher-cli/RELEASING.md.
+#
+# - Push a tag `hypher-cli-v<version>` (matching packages/hypher-cli/package.json)
+#   on a commit already on main → checks, then publish.
+# - Run it by hand (Actions → Publish hypher-cli → Run workflow) → the same
+#   checks and `npm publish --dry-run`. A manual run never publishes.
+name: Publish hypher-cli
+
+on:
+  push:
+    tags:
+      - "hypher-cli-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-hypher-cli-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Must match the environment named in the npm trusted-publisher entry.
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write # the OIDC token npm exchanges for a one-time publish credential
+    defaults:
+      run:
+        shell: bash
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/hypher-cli-v') }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the main-ancestry check below needs history
+          persist-credentials: false
+
+      # Trusted publishing needs npm 11.5.1 or later; Node 24 ships it.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+
+      - name: Check npm supports trusted publishing
+        run: |
+          npm_version="$(npm --version)"
+          if [ "$(printf '%s\n' 11.5.1 "$npm_version" | sort -V | head -n1)" != 11.5.1 ]; then
+            npm install -g npm@^11.5.1
+          fi
+          npm --version
+
+      - name: Check the tag, main, and the registry
+        working-directory: packages/hypher-cli
+        run: |
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          echo "Package: $name@$version"
+
+          if [ "$PUBLISH" = true ]; then
+            tag="${GITHUB_REF#refs/tags/}"
+            if [ "$tag" != "hypher-cli-v$version" ]; then
+              echo "::error::Tag $tag does not match package.json version $version (expected hypher-cli-v$version)."
+              exit 1
+            fi
+            git fetch --no-tags origin main
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+              echo "::error::$tag points at a commit that is not on main. Merge first, then tag the merge commit."
+              exit 1
+            fi
+          fi
+
+          if [ -n "$(npm view "$name@$version" version 2>/dev/null)" ]; then
+            if [ "$PUBLISH" = true ]; then
+              echo "::error::$name@$version is already on npm. Bump the version in packages/hypher-cli/package.json."
+              exit 1
+            fi
+            echo "::warning::$name@$version is already on npm. Bump the version before tagging a release."
+          fi
+
+      # Install scripts stay off: this job holds a token that can publish.
+      - name: Install workspace dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Check vendored copies are in sync
+        run: |
+          node script/sync-hypher-git.mjs --check
+          node script/sync-hypher-shared.mjs --check
+
+      - name: Unit tests
+        run: |
+          npm run test:git
+          npm run test:cli
+
+      # Runs the `npm pack` copy of the CLI, the same bytes this job publishes,
+      # against a stub of the Hypher API. Claude Code and Codex are shims here.
+      - name: Baton rehearsal
+        run: npm run baton:rehearse
+
+      - name: Publish
+        working-directory: packages/hypher-cli
+        run: |
+          if [ "$PUBLISH" = true ]; then
+            npm publish --access public
+          else
+            npm publish --access public --dry-run
+          fi
