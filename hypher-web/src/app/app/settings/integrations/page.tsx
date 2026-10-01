@@ -14,14 +14,12 @@ import { getSettingsAccessState } from "@/lib/settingsAccess";
 import { AgentCliSetupSection } from "@/components/AgentCliSetupSection";
 import { SetupStatusSummary } from "@/components/SetupStatusSummary";
 import {
-  AGENT_CLI_DOORS,
   HYPHER_CLI_PUBLISHED,
-  agentConnectionStatus,
   bindRepositoriesCliHint,
   cursorHookKeyNote,
-  setupStatusRows,
   signedInLabel,
 } from "@/lib/agentCliSetup";
+import { useSetupStatusRows } from "@/lib/useSetupStatus";
 
 const bindCliHint = bindRepositoriesCliHint(HYPHER_CLI_PUBLISHED);
 
@@ -53,22 +51,7 @@ export default function IntegrationsPage() {
     () => projects?.filter((o) => o.kind === "project") ?? [],
     [projects]
   );
-  const apiKeys = useQuery(api.apiKeys.list, canQuery ? {} : "skip");
-
-  const statusRows = useMemo(() => {
-    if (oauthConnections === undefined || projects === undefined || apiKeys === undefined) return undefined;
-    const now = Date.now();
-    return setupStatusRows({
-      published: HYPHER_CLI_PUBLISHED,
-      signedIn: [
-        ...AGENT_CLI_DOORS.map((door) => ({ name: door.name, ...agentConnectionStatus(door.id, oauthConnections, now) })),
-        { name: "Cursor", ...cursorConnectionStatus(oauthConnections, now) },
-      ],
-      keys: apiKeys,
-      projects: projectList,
-      now,
-    });
-  }, [oauthConnections, projects, apiKeys, projectList]);
+  const statusRows = useSetupStatusRows(projects === undefined ? undefined : projectList, canQuery);
 
   const [repoByProject, setRepoByProject] = useState<Record<string, string>>({});
   const [connectingId, setConnectingId] = useState<string | null>(null);
@@ -136,12 +119,9 @@ export default function IntegrationsPage() {
               </p>
               <div className="integrations-project-list">
                 {projects !== undefined && projectList.length === 0 ? (
-                  <div className="integrations-empty">
-                    <p className="api-keys-empty">No projects yet. Create one, then bind its repo here.</p>
-                    <Link href="/app?new=project&return=integrations" className="settings-github-connect">
-                      Create a project
-                    </Link>
-                  </div>
+                  <p className="api-keys-empty">
+                    No projects yet. Add context in the app and put it on a project, then bind its repo here.
+                  </p>
                 ) : null}
                 {projectList.map((p) => {
                   const inputId = `bind-repo-${p._id}`;

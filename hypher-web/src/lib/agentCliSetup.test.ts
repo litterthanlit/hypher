@@ -17,6 +17,7 @@ import {
   cursorHookKeyNote,
   formatLastUsed,
   installerComputers,
+  serverSetupStatusRows,
   setupStatusRows,
   signedInLabel,
 } from "./agentCliSetup";
@@ -163,6 +164,35 @@ describe("agent CLI setup", () => {
     expect(unpublished[2]).toMatchObject({ state: "off", value: "No projects yet" });
   });
 
+  it("builds the same rows from the server's sign-ins, keys, and projects, for Integrations and the Overview", () => {
+    const rows = serverSetupStatusRows({
+      published: false,
+      oauthConnections: [
+        { clientId: "hypher-codex", expiresAt: NOW + 1, lastUsedAt: NOW - 5 * 60_000 },
+        { clientId: "hypher-claude-code", expiresAt: NOW + 1, revokedAt: NOW - 1 },
+        { clientId: "hypher-cursor", expiresAt: NOW + 1, lastUsedAt: NOW - 60 * 60_000 },
+        { clientId: "hypher-claude-code", expiresAt: NOW - 1 },
+      ],
+      apiKeys: [],
+      projects: [{ githubRepo: "acme/shop" }],
+      now: NOW,
+    });
+    expect(rows[0]).toMatchObject({ state: "on", value: "Codex · last used 5 min ago; Cursor · last used 1 h ago" });
+    expect(rows[0].value).not.toContain("Claude Code");
+    // No "below": the rows read the same on the Overview as in Settings.
+    for (const published of [true, false]) {
+      const empty = serverSetupStatusRows({ published, oauthConnections: [], apiKeys: [], projects: [], now: NOW });
+      expect(empty.map((row) => row.detail).join(" ")).not.toMatch(/\bbelow\b/);
+    }
+  });
+
+  it("offers no create prompt on Integrations and no create link into the app", () => {
+    const integrations = readFileSync(path.join(repoRoot, "hypher-web/src/app/app/settings/integrations/page.tsx"), "utf8");
+    const app = readFileSync(path.join(repoRoot, "hypher-web/src/app/app/HypherApp.tsx"), "utf8");
+    expect(integrations).not.toMatch(/new=project|Create a project/);
+    expect(app).not.toMatch(/new=project|returnToIntegrations/);
+  });
+
   it("says when a connection was last used in plain words", () => {
     expect(formatLastUsed(undefined, NOW)).toBe("not used yet");
     expect(formatLastUsed(NOW - 10_000, NOW)).toBe("last used just now");
@@ -186,7 +216,8 @@ describe("agent CLI setup", () => {
     }
     expect(SETTINGS_INTEGRATIONS_SUMMARY).toMatch(/^Start here/);
     expect(SETTINGS_API_KEYS_SUMMARY).toMatch(/headless and cloud sessions/);
-    const hub = readFileSync(path.join(repoRoot, "hypher-web/src/app/app/settings/page.tsx"), "utf8");
+    // The Settings hub and the Overview share these links.
+    const hub = readFileSync(path.join(repoRoot, "hypher-web/src/components/SettingsHubLinks.tsx"), "utf8");
     expect(hub.indexOf("/app/settings/integrations")).toBeLessThan(hub.indexOf("/app/settings/api-keys"));
   });
 });

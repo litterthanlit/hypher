@@ -14,7 +14,7 @@ interface Props {
   onAssignCaptured: (noteId: string, projectId: string) => Promise<void>;
   onKeepInInbox: (noteId: string) => Promise<void>;
   onCreateProjectAndCapture: (projectName: string, noteId: string) => Promise<void>;
-  onNavigateToWorkspace: () => void;
+  onOverview: () => void;
   onCreateProject?: () => void;
   onProjectClick: (projectId: string) => void;
   onClipboardCapture?: () => void;
@@ -46,7 +46,7 @@ export function CaptureHome({
   onAssignCaptured,
   onKeepInInbox,
   onCreateProjectAndCapture,
-  onNavigateToWorkspace,
+  onOverview,
   onCreateProject,
   onProjectClick,
   onClipboardCapture,
@@ -169,15 +169,13 @@ export function CaptureHome({
             </span>
           </div>
           <div className="capture-chrome-mock__right">
-            {projects.length > 0 ? (
-              <button
-                type="button"
-                className="capture-text-btn"
-                onClick={onNavigateToWorkspace}
-              >
-                Projects
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className="capture-text-btn"
+              onClick={onOverview}
+            >
+              Overview
+            </button>
             {onSearchClick ? (
               <button type="button" className="capture-icon-btn" aria-label="Search" title="Search (⌘K)" onClick={onSearchClick}>
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden>

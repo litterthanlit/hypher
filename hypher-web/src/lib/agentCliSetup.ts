@@ -7,6 +7,7 @@
 
 import { CLI_KEY_NAME_PREFIX } from "../../shared/cliDevice";
 import { localAgentKindForClientId } from "../../shared/oauthClients";
+import { cursorConnectionStatus } from "./cursorPlugin";
 
 export const HYPHER_MCP_URL = "https://www.hypher.app/api/mcp";
 
@@ -213,7 +214,7 @@ export function setupStatusRows(input: {
           state: "off",
           value: input.published ? "Not set up" : "Not available yet",
           detail: input.published
-            ? "Run the installer below in any git repository."
+            ? "Run the installer from Settings → Integrations in any git repository."
             : "The installer is not on npm yet. Sign-in still saves and resumes on request.",
         },
     {
@@ -222,12 +223,36 @@ export function setupStatusRows(input: {
       state: bound > 0 ? "on" : "off",
       value: total === 0 ? "No projects yet" : `${bound} of ${total} ${total === 1 ? "project" : "projects"} bound`,
       detail: total === 0
-        ? "Create a project, then bind its GitHub repo below."
+        ? "Put some context on a project, then bind its GitHub repo in Settings → Integrations."
         : bound < total
           ? "A handoff from an unbound repository finds no project."
           : "Handoffs from these repositories find their project.",
     },
   ];
+}
+
+/**
+ * The same rows from what the server returns: each agent's OAuth sign-in, the
+ * account's API keys, and its projects. Settings → Integrations and the
+ * Overview both use this, so they never disagree.
+ */
+export function serverSetupStatusRows(input: {
+  published: boolean;
+  oauthConnections: OAuthConnectionRow[];
+  apiKeys: ApiKeyRow[];
+  projects: { githubRepo?: string | null }[];
+  now: number;
+}): SetupStatusRow[] {
+  return setupStatusRows({
+    published: input.published,
+    signedIn: [
+      ...AGENT_CLI_DOORS.map((door) => ({ name: door.name, ...agentConnectionStatus(door.id, input.oauthConnections, input.now) })),
+      { name: "Cursor", ...cursorConnectionStatus(input.oauthConnections, input.now) },
+    ],
+    keys: input.apiKeys,
+    projects: input.projects,
+    now: input.now,
+  });
 }
 
 export function formatLastUsed(lastUsedAt: number | undefined, now: number): string {

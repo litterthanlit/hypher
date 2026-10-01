@@ -5576,7 +5576,6 @@ body:has(.capture-root) {
   background: var(--border-default);
 }
 
-.workspace-empty-actions,
 .capture-empty-actions {
   display: flex;
   align-items: center;
@@ -5584,36 +5583,6 @@ body:has(.capture-root) {
   gap: 8px;
   flex-wrap: wrap;
   margin-top: 6px;
-}
-
-.workspace-empty-btn {
-  appearance: none;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 600;
-  padding: 8px 12px;
-  border-radius: 7px;
-  border: 1px solid var(--border-default);
-  background: var(--bg-primary);
-  color: var(--text-primary);
-  cursor: pointer;
-  transition: background var(--transition), border-color var(--transition);
-}
-
-.workspace-empty-btn:hover {
-  background: var(--bg-hover);
-  border-color: var(--border-hover);
-}
-
-.workspace-empty-btn--primary {
-  background: var(--text-primary);
-  color: var(--bg-root);
-  border-color: var(--text-primary);
-}
-
-.workspace-empty-btn--primary:hover {
-  background: var(--text-secondary);
-  border-color: var(--text-secondary);
 }
 
 /* ─── Project Pulse ─── */
@@ -11973,7 +11942,8 @@ button.marketing-cta {
 
 /* Display: the page's title. Restrained: a weight step, not a poster size. */
 .home-hero-title-mock,
-.project-pulse-hero h1 {
+.project-pulse-hero h1,
+.overview .dashboard-title {
   font-family: var(--font-sans);
   font-size: var(--type-display);
   font-weight: 500;
@@ -11997,7 +11967,9 @@ button.marketing-cta {
 
 /* Title: a card's name. Body size, one weight step up, ink. */
 .integrations-cli-head h5,
-.agent-update-row h3 {
+.agent-update-row h3,
+.dashboard-card-name,
+.settings-hub-row strong {
   font-family: var(--font-sans);
   font-size: var(--type-body);
   font-weight: 500;
@@ -12262,17 +12234,6 @@ button.marketing-cta {
   color: var(--text-secondary);
 }
 
-.integrations-empty {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.integrations-empty .api-keys-empty {
-  margin: 0;
-}
-
 .integrations-repo-unbound {
   font-family: var(--font-mono);
   font-size: var(--type-label);
@@ -12339,4 +12300,52 @@ button.marketing-cta {
 .oauth-consent-page .connect-links {
   margin-top: 16px;
   font-size: var(--type-small);
+}
+
+/* ─── Overview (the app's home): projects, then setup and Settings side by side ───
+ * Layout only; type comes from the roles above (.dashboard-title is Display,
+ * .integrations-section-title an eyebrow, .api-keys-desc body).
+ */
+.overview .overview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.overview .dashboard-title {
+  margin: 0;
+  color: var(--text-primary);
+}
+
+.overview-section {
+  margin-top: 32px;
+  min-width: 0;
+}
+
+.overview-section > .integrations-section-title {
+  margin-bottom: 12px;
+}
+
+.overview-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 40px;
+}
+
+@media (min-width: 1000px) {
+  .overview-columns {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.overview .settings-hub-list {
+  margin-top: 0;
+}
+
+.overview-link {
+  margin-top: 12px;
 }

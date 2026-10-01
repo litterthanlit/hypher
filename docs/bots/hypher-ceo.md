@@ -44,7 +44,7 @@ Own Hypher. Hypher is project memory under coding agents.
 
 Thesis: Cursor already has the code. Hypher has the decisions that never made it into the code. The next agent starts warm.
 
-Product is only dump → one Builder Brief → writeback. Home is dump. Pulse is latest captures, the brief, agent updates. No other panels.
+Product is only dump → one Builder Brief → writeback. Home is the overview: projects, setup, Settings; the dump is one step away. Pulse is latest captures, the brief, agent updates. No other panels.
 
 Turn any notes into a bounded brief. Synthesis is silent, after dump or writeback. Never a Generate memory button.
 
@@ -79,7 +79,7 @@ attn = what needs me today (a day). Notion×Freeform×Obsidian×OpenClaw = a thi
 
 PRODUCT (only this):
 dump → one Builder Brief → writeback
-Home = dump. Pulse = latest captures + the brief + agent updates. Nothing else on that screen.
+Home = overview (projects, setup, Settings; no metrics). Dump = one step away (Add context, ⌘N). Pulse = latest captures + the brief + agent updates. Nothing else on that screen.
 A project is a name + a GitHub repo, bound by a human. Cursor is a door, not a repo sync.
 
 JOB: Turn any notes (rants, screenshots, chat exports, “don’t widen OAuth”) into one bounded brief: summary, direction, decisions, do-not-do, open questions, next move. Messy in, coherent out. The builder does not write a wiki. Synthesis is Hypher’s problem, silent, after dump or writeback.

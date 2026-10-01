@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SETTINGS_API_KEYS_SUMMARY, SETTINGS_INTEGRATIONS_SUMMARY } from "@/lib/agentCliSetup";
+import { SettingsHubLinks } from "@/components/SettingsHubLinks";
 
 export default function SettingsPage() {
   return (
@@ -11,20 +11,7 @@ export default function SettingsPage() {
             Back to app
           </Link>
         </div>
-        <div className="settings-hub-list">
-          <Link href="/app/settings/integrations" className="settings-hub-row">
-            <span>
-              <strong>Integrations</strong>
-              <small>{SETTINGS_INTEGRATIONS_SUMMARY}</small>
-            </span>
-          </Link>
-          <Link href="/app/settings/api-keys" className="settings-hub-row">
-            <span>
-              <strong>API keys</strong>
-              <small>{SETTINGS_API_KEYS_SUMMARY}</small>
-            </span>
-          </Link>
-        </div>
+        <SettingsHubLinks />
       </div>
     </div>
   );

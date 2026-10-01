@@ -27,6 +27,26 @@ describe("SetupStatusSummary", () => {
     expect(html).toContain("None of these rows says a handoff reached the next agent");
   });
 
+  it("the overview variant is compact: a Setup heading, values only, the note, and a way into Integrations", () => {
+    const rows = setupStatusRows({
+      published: false,
+      signedIn: [{ name: "Claude Code", connected: true, lastUsedAt: NOW - 60_000 }],
+      keys: [],
+      projects: [],
+      now: NOW,
+    });
+    const html = renderToStaticMarkup(<SetupStatusSummary rows={rows} variant="overview" />);
+    expect(html).toMatch(/<h3 id="overview-setup-heading" class="integrations-section-title">Setup<\/h3>/);
+    expect(html).not.toContain("<h4");
+    expect(html).toContain("Claude Code · last used 1 min ago");
+    expect(html).not.toContain("setup-status-detail");
+    expect(html).toContain("None of these rows says a handoff reached the next agent");
+    expect(html).toContain('href="/app/settings/integrations"');
+    const loading = renderToStaticMarkup(<SetupStatusSummary rows={undefined} variant="overview" />);
+    expect(loading).toContain("Checking…");
+    expect(loading).toContain("Open Integrations");
+  });
+
   it("says it is checking until the server answers", () => {
     const html = renderToStaticMarkup(<SetupStatusSummary rows={undefined} />);
     expect(html).toContain("Checking…");

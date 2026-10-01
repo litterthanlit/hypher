@@ -64,7 +64,7 @@ Session 2 starting warm and a switch from Codex to Claude Code are the same prod
 
 A project is a **name + a GitHub repo**, bound by a human. Unmatched repos do not mint projects. An agent door is a way into the note, not a sync of the repository.
 
-**Home** is dump. **Pulse** shows the loop and nothing else: latest captures, the note, writebacks. Handoff cards, approvals, and verdicts live inside those three.
+**Home** is the overview: your projects, where setup stands, and the way into Settings. A list and states, never metrics. The dump is one step away (Add context, ⌘N) and stays fast (owner decision, September 30, 2026). **Pulse** shows the loop and nothing else: latest captures, the note, writebacks. Handoff cards, approvals, and verdicts live inside those three.
 
 ---
 

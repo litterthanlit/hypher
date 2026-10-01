@@ -828,6 +828,8 @@ export function useStore(options: UseStoreOptions = {}) {
     clerkLoaded,
     isSignedIn: isSignedIn ?? false,
     skipConvex,
+    /** False until the project list has loaded, so an empty list is never shown as "no projects". */
+    projectsLoaded: rawProjects !== undefined,
     convexDataLoading,
     hasFullObjectSubscription: rawAllObjects !== undefined,
     objects,

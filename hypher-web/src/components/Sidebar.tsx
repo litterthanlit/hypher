@@ -12,13 +12,15 @@ interface Props {
   selectedProjectId: string | null;
   onSelectProject: (id: string) => void;
   onAdd: (obj: AnyObject) => void;
-  onGoHome: () => void;
-  onDashboard: () => void;
+  /** Home: projects, where setup stands, and Settings. */
+  onOverview: () => void;
+  /** The dump: paste anything, one step from everywhere. */
+  onAddContext: () => void;
   agentInboxCount?: number;
   onAgentInbox?: () => void;
   showBetaAdmin?: boolean;
   /** Which primary destination is current (workspace only). */
-  activeSection?: "projects" | "agent" | "project";
+  activeSection?: "overview" | "agent" | "project";
   /** Merged onto `<aside>` (e.g. `sidebar--drawer-open` on narrow screens). */
   className?: string;
   /** Called after a navigation action so mobile drawer can close. */
@@ -27,7 +29,7 @@ interface Props {
 
 export function Sidebar({
   projects, selectedProjectId,
-  onSelectProject, onAdd, onGoHome, onDashboard,
+  onSelectProject, onAdd, onOverview, onAddContext,
   agentInboxCount = 0,
   onAgentInbox,
   showBetaAdmin,
@@ -41,7 +43,7 @@ export function Sidebar({
   return (
     <aside className={["sidebar", className].filter(Boolean).join(" ")}>
       <div className="sidebar-header">
-        <button className="logo-btn" onClick={() => { closeMobile(); onGoHome(); }} title="Home">
+        <button type="button" className="logo-btn" onClick={() => { closeMobile(); onOverview(); }} title="Overview">
           <span className="logo logo--with-mark">
             <HypherMark className="hypher-signal-mark--sidebar" />
             hypher
@@ -56,17 +58,19 @@ export function Sidebar({
         <div className="sidebar-primary" aria-label="Workspace">
           <button
             type="button"
-            className="sidebar-primary-link"
-            onClick={() => { closeMobile(); onGoHome(); }}
+            className={`sidebar-primary-link${activeSection === "overview" ? " is-active" : ""}`}
+            onClick={() => { closeMobile(); onOverview(); }}
+            aria-current={activeSection === "overview" ? "page" : undefined}
           >
-            Home
+            Overview
           </button>
           <button
             type="button"
-            className={`sidebar-primary-link${activeSection === "projects" ? " is-active" : ""}`}
-            onClick={() => { closeMobile(); onDashboard(); }}
+            className="sidebar-primary-link"
+            onClick={() => { closeMobile(); onAddContext(); }}
+            title="Add context (⌘N)"
           >
-            All projects
+            Add context
           </button>
           {agentInboxCount > 0 && onAgentInbox ? (
             <button
