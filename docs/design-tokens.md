@@ -11,7 +11,7 @@ The signed-in app, settings, and the `/connect` and OAuth consent pages sit on a
 - **One type table.** Every text role is set in one block at the end of `globals.css` ("Type system"). Other rules may set an element's color, margin, or layout, not its type. To style new text, add its selector to a role; do not write a font-size.
 - **Identifiers keep their case.** Repository names and agent IDs are case-sensitive, so they never get `text-transform`, even inside an uppercase mono label.
 - **Monochrome, one warm moment.** The primary action is ink. `--warm-edge` (`#FDE1A1` → `#FD7F27` → dark) marks the live element only: the open project in the sidebar and the note's next action. `--signal` (`#FD7F27`) is the status dot beside a word ("Approved", "Connected"): filled means live, hollow means not. Status is never shown by colour alone.
-- **Numbered loop.** Pulse numbers its three columns in the loop's order: 01 Latest (dump), 02 The brief (the note), 03 Wrote back (writeback). Home numbers projects.
+- **Numbered loop.** Pulse numbers its three columns in the loop's order: 01 Latest (dump), 02 The brief (the note), 03 Wrote back (writeback). The dump numbers projects; the Overview (Home) lists them as cards.
 - **Hierarchy through restraint and space.** Modest titles, generous vertical rhythm, 6px controls, 10px cards, 12px on the settings card.
 - **Motion (Emil Kowalski's rules):** motion only where it answers the user.
   - Buttons scale to 0.97 while pressed, over `--duration-exit` (150ms) with `--ease-out` (`cubic-bezier(0.23, 1, 0.32, 1)`).
@@ -24,14 +24,14 @@ The signed-in app, settings, and the `/connect` and OAuth consent pages sit on a
 
 | Role | Token | Size | Face | Line height · tracking | Used for |
 |---|---|---|---|---|---|
-| Display | `--type-display` | 24–28px (fluid), 500 | Inter | 1.2 · -0.018em, balanced | The page's title: Home headline, Pulse project title |
+| Display | `--type-display` | 24–28px (fluid), 500 | Inter | 1.2 · -0.018em, balanced | The page's title: Overview title, dump headline, Pulse project title |
 | Headline | `--type-headline` | 22px, 500 | Inter | 1.25 · -0.015em, balanced | Settings and approval page titles |
 | Lead | `--type-lead` | 18px | Inter | 1.5 · -0.011em | Subtitles, the dump field, project names, the note's goal and next action, card titles |
 | Title | `--type-body` | 15px, 500 | Inter | 1.4 · -0.011em | A card's name |
 | Body | `--type-body` | 15px | Inter | 1.55 · -0.006em | Content in cards and lists, descriptions, form controls |
 | Control | `--type-small` | 13px, 500 | Inter | 1.2 | Buttons and links that act |
 | Small | `--type-small` | 13px | Inter | 1.5 | Secondary lines, reasons, chrome |
-| Eyebrow | `--type-eyebrow` | 13px | Geist Mono, caps | 1.3 · 0.04em | Page and section openers: DUMP, PULSE, PROJECTS |
+| Eyebrow | `--type-eyebrow` | 13px | Geist Mono, caps | 1.3 · 0.04em | Page and section openers: DUMP, PULSE, PROJECTS, SETUP |
 | Label | `--type-label` | 12px | Geist Mono, caps | 1.35 · 0.04em | Labels inside cards, tiles, and forms; status; indices |
 | Mono | `--type-label` | 12px | Geist Mono, own case | 1.5 · 0.01em | Identifiers, times, counts, commands |
 

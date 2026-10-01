@@ -6,7 +6,7 @@ import { useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
 import { CaptureHome } from "@/components/CaptureHome";
 import { Sidebar } from "@/components/Sidebar";
-import { ProjectDashboard } from "@/components/ProjectDashboard";
+import { Overview } from "@/components/Overview";
 import { ProjectPulse } from "@/components/ProjectPulse";
 import { AgentInboxPanel } from "@/components/AgentInboxPanel";
 import { AppErrorBoundary } from "@/components/AppErrorBoundary";
@@ -16,6 +16,7 @@ import { CreateForm } from "@/components/CreateForm";
 import { toast } from "sonner";
 import type { AgentEvent, AnyObject, ArtifactType } from "@/types";
 import type { BetaGateState } from "@/lib/beta";
+import { useSetupStatusRows } from "@/lib/useSetupStatus";
 
 function guessArtifactType(filename: string): ArtifactType {
   const ext = filename.split(".").pop()?.toLowerCase() ?? "";
@@ -32,8 +33,9 @@ type AppMode = "capture" | "workspace";
 type ContentMode = "pulse" | "dashboard" | "agent-inbox";
 
 export function HypherApp({ gateState }: { gateState: BetaGateState }) {
-  const [appMode, setAppMode] = useState<AppMode>("capture");
-  const [contentMode, setContentMode] = useState<ContentMode>("pulse");
+  // Home is the Overview: projects, where setup stands, and Settings. Adding context (the dump) is one step away.
+  const [appMode, setAppMode] = useState<AppMode>("workspace");
+  const [contentMode, setContentMode] = useState<ContentMode>("dashboard");
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [showSearch, setShowSearch] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -51,6 +53,32 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const agentInbox = useQuery((api as any).agentEvents.listInbox, skipTags ? "skip" : {}) as AgentEvent[] | undefined;
   const tags = useMemo(() => tagsList ?? [], [tagsList]);
+
+  const currentProject = selectedProjectId ? store.projects.find((p) => p.id === selectedProjectId) ?? null : null;
+  // A deep link to a project this account does not have falls back to the Overview instead of loading forever.
+  const projectMissing = Boolean(selectedProjectId) && store.projectsLoaded && !currentProject;
+  const showingOverview =
+    appMode === "workspace" &&
+    contentMode !== "agent-inbox" &&
+    (contentMode === "dashboard" || !selectedProjectId || projectMissing);
+  // The setup queries read whole tables on the server: subscribe only while the Overview is on screen.
+  const setupRows = useSetupStatusRows(
+    store.projectsLoaded ? store.projects : undefined,
+    !store.skipConvex && showingOverview
+  );
+
+  const goToOverview = useCallback(() => {
+    setMobileSidebarOpen(false);
+    setSelectedProjectId(null);
+    store.setSelectedId(null);
+    setContentMode("dashboard");
+    setAppMode("workspace");
+  }, [store]);
+
+  const goToAddContext = useCallback(() => {
+    setMobileSidebarOpen(false);
+    setAppMode("capture");
+  }, []);
 
   // Server /capture route redirects here with ?project=…&toast=captured (or /app/p/:id → /app?project=…)
   useEffect(() => {
@@ -91,9 +119,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
       }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "p" || e.key === "P")) {
         e.preventDefault();
-        setSelectedProjectId(null);
-        setContentMode("dashboard");
-        if (appMode !== "workspace") setAppMode("workspace");
+        goToOverview();
       }
       if (e.key === "Escape" && showSearch) {
         setShowSearch(false);
@@ -101,7 +127,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [showSearch, appMode, store]);
+  }, [showSearch, store, goToOverview]);
 
   const ingestLocalFiles = useCallback(
     (files: File[], projectId: string | null) => {
@@ -226,7 +252,6 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
         return proj ? [proj, ...children] : children;
       })()
     : [];
-  const currentProject = selectedProjectId ? store.projects.find((p) => p.id === selectedProjectId) : null;
   const createProjectModal = showCreateProject ? (
     <CreateForm
       kind="project"
@@ -271,7 +296,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
           onAssignCaptured={handleAssignCaptured}
           onKeepInInbox={handleKeepInInbox}
           onCreateProjectAndCapture={handleCreateProjectAndCapture}
-          onNavigateToWorkspace={() => setAppMode("workspace")}
+          onOverview={goToOverview}
           onCreateProject={() => setShowCreateProject(true)}
           onProjectClick={openProject}
           onClipboardCapture={store.captureFromClipboard}
@@ -308,24 +333,15 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
           setContentMode("pulse");
         }}
         onAdd={store.addObject}
-        onGoHome={() => { setMobileSidebarOpen(false); setAppMode("capture"); }}
-        onDashboard={() => {
-          setSelectedProjectId(null);
-          setContentMode("dashboard");
-        }}
+        onOverview={goToOverview}
+        onAddContext={goToAddContext}
         agentInboxCount={agentInbox?.length ?? 0}
         onAgentInbox={() => {
           setSelectedProjectId(null);
           setContentMode("agent-inbox");
         }}
         showBetaAdmin={gateState.isAdmin}
-        activeSection={
-          contentMode === "dashboard" && !selectedProjectId
-            ? "projects"
-            : contentMode === "agent-inbox"
-              ? "agent"
-              : "project"
-        }
+        activeSection={showingOverview ? "overview" : contentMode === "agent-inbox" ? "agent" : "project"}
         className={mobileSidebarOpen ? "sidebar--drawer-open" : undefined}
         onMobileSidebarClose={() => setMobileSidebarOpen(false)}
       />
@@ -348,26 +364,25 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
                 )}
               </svg>
             </button>
-            <button
-              type="button"
-              className="workspace-chrome-back"
-              aria-label="Back to home"
-              title="Home (⌘N)"
-              onClick={() => {
-                setMobileSidebarOpen(false);
-                setAppMode("capture");
-              }}
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M10 3 5 8l5 5" />
-              </svg>
-            </button>
+            {showingOverview ? null : (
+              <button
+                type="button"
+                className="workspace-chrome-back"
+                aria-label="Back to overview"
+                title="Overview (⌘⇧P)"
+                onClick={goToOverview}
+              >
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                  <path d="M10 3 5 8l5 5" />
+                </svg>
+              </button>
+            )}
             <nav className="workspace-breadcrumb" aria-label="Breadcrumb">
               <span className="workspace-breadcrumb__brand">hypher</span>
               <span className="workspace-breadcrumb__sep">/</span>
               <span className="workspace-breadcrumb__current">
-                {contentMode === "dashboard"
-                  ? "Projects"
+                {showingOverview
+                  ? "Overview"
                   : contentMode === "agent-inbox"
                     ? "Inbox"
                     : currentProject?.name ?? "Pulse"}
@@ -385,46 +400,31 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
           </div>
         </div>
 
-        {store.projects.length === 0 && contentMode !== "agent-inbox" ? (
-          <div className="workspace-empty">
-            <p>No pulse yet</p>
-            <p className="workspace-empty-sub">Give it a scrap of context first. Hypher will put it on a project.</p>
-            <div className="workspace-empty-actions">
-              <button type="button" className="workspace-empty-btn workspace-empty-btn--primary" onClick={() => setAppMode("capture")}>
-                Home
-              </button>
-              <button type="button" className="workspace-empty-btn" onClick={() => setShowCreateProject(true)}>
-                Create first project
-              </button>
-            </div>
-          </div>
-        ) : contentMode === "dashboard" || (!selectedProjectId && contentMode === "pulse") ? (
-          <ProjectDashboard
-            projects={store.projects}
-            onSelectProject={(id) => {
-              setSelectedProjectId(id);
-              store.setSelectedId(id);
-              setContentMode("pulse");
-            }}
-          />
-        ) : contentMode === "agent-inbox" ? (
+        {contentMode === "agent-inbox" ? (
           <AgentInboxPanel events={agentInbox ?? []} projects={store.projects} />
-        ) : selectedProjectId && !currentProject ? (
+        ) : showingOverview ? (
+          <Overview
+            projects={store.projectsLoaded ? store.projects : undefined}
+            setupRows={setupRows}
+            onAddContext={goToAddContext}
+            onSelectProject={openProject}
+          />
+        ) : !currentProject ? (
           <div className="workspace-empty">
             <p>Loading project pulse</p>
             <p className="workspace-empty-sub">Hypher is getting this project ready.</p>
           </div>
-        ) : currentProject ? (
+        ) : (
           <AppErrorBoundary label="Project Pulse">
             <ProjectPulse
               project={currentProject}
               allObjects={projectItems}
               activity={store.activity}
-              onCapture={() => setAppMode("capture")}
+              onCapture={goToAddContext}
               onUpdateCapture={store.updateCaptureMeta}
             />
           </AppErrorBoundary>
-        ) : null}
+        )}
       </div>
 
       {searchDialog}

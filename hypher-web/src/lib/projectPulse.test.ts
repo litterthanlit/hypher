@@ -5,6 +5,7 @@ import {
   BUILDER_BRIEF_COPY_ERROR_TOAST,
   BUILDER_BRIEF_COPY_LABEL,
   BUILDER_BRIEF_COPY_SUCCESS_TOAST,
+  copyBriefThenRecord,
   agentEventNeedsHumanAccept,
   buildProjectContextInput,
   buildProjectPulseModel,
@@ -216,6 +217,31 @@ describe("Builder Brief UI copy", () => {
     expect(BUILDER_BRIEF_COPY_SUCCESS_TOAST).toBe("Brief copied");
     expect(BUILDER_BRIEF_COPY_ERROR_TOAST).toBe("Could not copy brief");
     expect(BUILDER_BRIEF_COPY_LABEL).not.toMatch(/generate memory/i);
+  });
+});
+
+describe("copyBriefThenRecord", () => {
+  it("records only a brief that reached the clipboard", async () => {
+    const calls: string[] = [];
+    const outcome = await copyBriefThenRecord("brief", {
+      writeClipboard: async () => { calls.push("copy"); throw new Error("denied"); },
+      record: async () => { calls.push("record"); },
+    });
+    expect(outcome).toBe("not-copied");
+    expect(calls).toEqual(["copy"]);
+  });
+
+  it("copies before it records, and says so when the record fails", async () => {
+    const calls: string[] = [];
+    expect(await copyBriefThenRecord("brief", {
+      writeClipboard: async (text) => { calls.push(`copy:${text}`); },
+      record: async () => { calls.push("record"); },
+    })).toBe("copied");
+    expect(calls).toEqual(["copy:brief", "record"]);
+    expect(await copyBriefThenRecord("brief", {
+      writeClipboard: async () => {},
+      record: async () => { throw new Error("offline"); },
+    })).toBe("copied-not-recorded");
   });
 });
 
