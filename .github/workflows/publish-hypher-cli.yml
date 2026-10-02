@@ -1,11 +1,13 @@
-# Publish @litterthanlit/hypher-cli to npm with trusted publishing (OIDC).
+# Stage @litterthanlit/hypher-cli on npm with trusted publishing (OIDC).
 # No npm token is stored anywhere: npm trusts this exact file in this
-# repository. Setup and the release steps: packages/hypher-cli/RELEASING.md.
+# repository, and only for `npm stage publish`. A staged version goes live
+# when the owner approves it on npmjs.com with 2FA.
+# Setup and the release steps: packages/hypher-cli/RELEASING.md.
 #
 # - Push a tag `hypher-cli-v<version>` (matching packages/hypher-cli/package.json)
-#   on a commit already on main → checks, then publish.
+#   on a commit already on main → checks, then stage.
 # - Run it by hand (Actions → Publish hypher-cli → Run workflow) → the same
-#   checks and `npm publish --dry-run`. A manual run never publishes.
+#   checks and `npm stage publish --dry-run`. A manual run never stages.
 name: Publish hypher-cli
 
 on:
@@ -29,7 +31,7 @@ jobs:
     environment: npm
     permissions:
       contents: read
-      id-token: write # the OIDC token npm exchanges for a one-time publish credential
+      id-token: write # the OIDC token npm exchanges for a one-time staging credential
     defaults:
       run:
         shell: bash
@@ -41,19 +43,10 @@ jobs:
           fetch-depth: 0 # the main-ancestry check below needs history
           persist-credentials: false
 
-      # Trusted publishing needs npm 11.5.1 or later; Node 24 ships it.
       - uses: actions/setup-node@v5
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-
-      - name: Check npm supports trusted publishing
-        run: |
-          npm_version="$(npm --version)"
-          if [ "$(printf '%s\n' 11.5.1 "$npm_version" | sort -V | head -n1)" != 11.5.1 ]; then
-            npm install -g npm@^11.5.1
-          fi
-          npm --version
 
       - name: Check the tag, main, and the registry
         working-directory: packages/hypher-cli
@@ -83,7 +76,7 @@ jobs:
             echo "::warning::$name@$version is already on npm. Bump the version before tagging a release."
           fi
 
-      # Install scripts stay off: this job holds a token that can publish.
+      # Install scripts stay off: this job can get a credential that stages releases.
       - name: Install workspace dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
 
@@ -102,11 +95,19 @@ jobs:
       - name: Baton rehearsal
         run: npm run baton:rehearse
 
-      - name: Publish
+      # `npm stage` arrived in npm 12.1.0. Upgraded here, after the checks,
+      # so the tests and the rehearsal run on the npm that ships with Node.
+      - name: Install npm with staged publishing
+        run: |
+          npm install -g npm@^12.1.0
+          npm --version
+
+      - name: Stage on npm
         working-directory: packages/hypher-cli
         run: |
           if [ "$PUBLISH" = true ]; then
-            npm publish --access public
+            npm stage publish --access public
+            echo "::notice::Staged. Approve it on npmjs.com, or run npm stage list, then npm stage approve <stage-id> (2FA)."
           else
-            npm publish --access public --dry-run
+            npm stage publish --access public --dry-run
           fi
