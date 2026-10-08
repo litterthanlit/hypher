@@ -49,9 +49,9 @@ describe("agent CLI setup", () => {
     expect(section).not.toMatch(/works in every repository/);
   });
 
-  it("adds the installer above the sign-in cards without replacing them, and hides an unpublished command", () => {
+  it("adds the installer above the sign-in cards without replacing them, and shows the published command", () => {
     expect(HYPHER_INSTALL_COMMAND).toBe("npx @litterthanlit/hypher-cli init");
-    expect(HYPHER_CLI_PUBLISHED).toBe(false);
+    expect(HYPHER_CLI_PUBLISHED).toBe(true);
     expect(INSTALLER_DOOR.summary).toMatch(/keeps the sign-in/);
     expect(INSTALLER_DOOR.steps.join(" ")).toMatch(/\/hooks/);
     expect(INSTALLER_DOOR.steps.join(" ")).toMatch(/hypher uninstall/);

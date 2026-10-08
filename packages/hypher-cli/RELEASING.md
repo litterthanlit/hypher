@@ -42,5 +42,5 @@ If the repository is public, npm attaches a provenance statement to each release
 
 ## After the first approved release
 
-- Set `HYPHER_CLI_PUBLISHED` to `true` in `hypher-web/src/lib/agentCliSetup.ts` (and its test) so Settings → Integrations shows the installer command. That ships with the next web deploy.
+- `HYPHER_CLI_PUBLISHED` in `hypher-web/src/lib/agentCliSetup.ts` is `true` since 0.1.1, so Settings → Integrations shows the installer command. Turn it off there (and in its test) only to hide the installer again.
 - `npm view @litterthanlit/hypher-cli` should list the new version.
