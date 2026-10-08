@@ -9,6 +9,16 @@ export const repoSnapshotValidator = v.object({
   dirtyFingerprint: v.optional(v.string()),
 });
 
+/** Keep equal to HandoffEvidence in shared/structuredHandoff.ts. */
+export const handoffEvidenceValidator = v.object({
+  command: v.string(),
+  exitCode: v.number(),
+  tree: v.string(),
+  // `hook` is reserved for Baton M3 and refused until then.
+  capturedBy: v.literal("agent"),
+  capturedAt: v.number(),
+});
+
 export const handoffProposalValidator = v.object({
   schemaVersion: v.literal(1),
   goal: v.string(),
@@ -31,6 +41,7 @@ export const handoffProposalValidator = v.object({
     sourceId: v.optional(v.string()),
   })),
   repo: repoSnapshotValidator,
+  evidence: v.optional(v.array(handoffEvidenceValidator)),
 });
 
 export const handoffResumeValidator = v.object({

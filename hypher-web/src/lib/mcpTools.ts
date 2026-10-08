@@ -102,8 +102,9 @@ export const HYPHER_MCP_INSTRUCTIONS = [
   "If no structured handoff exists yet, say so and continue.",
   "",
   "Save (\"save to Hypher\", or when the session ends):",
-  "post_agent_event with kind handoff, source (this agent: claude-code, codex, or cursor), and proposal: schemaVersion 1, goal, constraints, decisions with reasons, completed, unverified, blockers, nextAction, sources, and repo (a fresh currentRepo). No project id, base revision, or idempotency key is needed: Hypher bases the save on the revision you resumed and dedupes a retry.",
+  "post_agent_event with kind handoff, source (this agent: claude-code, codex, or cursor), and proposal: schemaVersion 1, goal, constraints, decisions with reasons, completed, unverified, blockers, nextAction, sources, and repo (a fresh currentRepo), plus optional evidence (below). No project id, base revision, or idempotency key is needed: Hypher bases the save on the revision you resumed and dedupes a retry.",
   "decisions and sources each need at least one entry. Carry forward the decisions from the handoff you resumed, even when this session made none; unless one is replaced, keep it, and name a replaced decision in supersedes. With no other source, cite the resumed handoff revision (for example \"Hypher handoff revision 3\") or a file path. Put unfinished or unchecked work in unverified. Never include secrets; a save that looks like it holds one is refused.",
+  "evidence is optional: only checks you actually ran, newest first, at most 8, each { command (one line), exitCode (0 to 255), tree (the working-tree hash at the save, made the way repo.dirtyFingerprint is but without the tree: prefix), capturedBy \"agent\", capturedAt (milliseconds) }. It is an agent report. Hypher does not run the command, and you never send its output. The next agent's note says whether its tree still matches.",
   "If the save is rejected as stale, resume again, merge the newer note, and save again. With the hypher CLI installed, `hypher resume` and `hypher seal --decision … --why … --next …` do all of this with no IDs.",
 ].join("\n");
 

@@ -117,6 +117,8 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     from: prepared.sourceAgent,
     savedAt,
     verdict,
+    // Each reported check says whether its tree is the tree now.
+    currentTree: verdict?.current?.tree ?? snapshot.tree,
     checkpoint: shownCheckpoint,
     acknowledge: ACK_HINT,
   });
@@ -141,9 +143,19 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   };
 }
 
+/** Said once when an older server refuses the `evidence` field and the handoff goes without it. */
+export const NO_EVIDENCE_LINE = "This Hypher server does not accept evidence yet; the handoff was saved without it.";
+
+/** True when a refusal is the server rejecting the `evidence` field itself, not a bad entry. */
+export function refusesEvidenceField(text) {
+  const message = String(text ?? "");
+  return /\bevidence\b/i.test(message) && /not allowed|extra field|not in the validator|unknown (?:field|key)|unexpected/i.test(message);
+}
+
 /**
  * Save a handoff from what the agent knows: decisions that changed and why,
- * and the next action. Based on the revision this session was handed.
+ * the next action, and the checks it ran (command and exit code, bound to the
+ * tree at this save). Based on the revision this session was handed.
  * @param {{ env: NodeJS.ProcessEnv, cwd: string, seal: object, agent: string, now?: number }} options
  */
 export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
@@ -164,11 +176,21 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   }
   const prior = state.proposal ? parseHandoffProposal(state.proposal, { allowPlaceholders: true }) : null;
   const iso = new Date(now).toISOString().slice(0, 16).replace("T", " ");
+  // Checks are bound to the working-tree hash at this save. Without one, the handoff still
+  // saves; the checks are left out and the agent is told.
+  const lines = [];
+  let toSeal = seal;
+  if (Array.isArray(seal.evidence) && seal.evidence.length && !snapshot.tree) {
+    toSeal = { ...seal, evidence: undefined };
+    lines.push("The checks were not recorded: Hypher could not read the working tree hash.");
+  }
   const built = buildSealProposal({
     prior: prior?.ok ? prior.value : null,
-    seal,
+    seal: toSeal,
     repo: snapshot.currentRepo,
     sessionRef: `${agent} session on ${snapshot.branch}, ${iso} UTC`,
+    tree: snapshot.tree,
+    now,
   });
   if (!built.ok) return { ok: false, code: "invalid", message: built.error };
 
@@ -178,28 +200,41 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
       ? { ok: false, code: "sandboxed", message: SANDBOX_LINE }
       : { ok: false, code: "not-connected", message: "This computer is not connected. Run `hypher init`." };
   }
-  const request = {
-    kind: "handoff",
-    source: agent,
-    projectId: link.projectId,
-    proposal: built.proposal,
-    expectedBaseRevision: state.baseRevision,
-  };
-  // Same base and same request: same key, so a retry dedupes. A change that
-  // returns to earlier content has a newer base, so it is not a duplicate.
-  const idempotencyKey = `seal-${sha256(`${state.baseRevision}\n${canonicalJson(request)}`).slice(0, 40)}`;
-  let result;
-  try {
-    result = (await client.tool("post_agent_event", { ...request, idempotencyKey })).structured;
-  } catch (error) {
-    if (error instanceof HypherUnavailable) {
-      return inCodexSandbox(env)
-        ? { ok: false, code: "sandboxed", message: SANDBOX_LINE }
-        : { ok: false, code: "unavailable", message: "Hypher unavailable; nothing was saved. Run `hypher doctor`, then seal again." };
+  /** One save request. Returns the server's answer, or the failure to hand back. */
+  async function send(proposal) {
+    const request = {
+      kind: "handoff",
+      source: agent,
+      projectId: link.projectId,
+      proposal,
+      expectedBaseRevision: state.baseRevision,
+    };
+    // Same base and same request: same key, so a retry dedupes. A change that
+    // returns to earlier content has a newer base, so it is not a duplicate.
+    const idempotencyKey = `seal-${sha256(`${state.baseRevision}\n${canonicalJson(request)}`).slice(0, 40)}`;
+    try {
+      return { result: (await client.tool("post_agent_event", { ...request, idempotencyKey })).structured };
+    } catch (error) {
+      if (error instanceof HypherUnavailable) {
+        return { failure: inCodexSandbox(env)
+          ? { ok: false, code: "sandboxed", message: SANDBOX_LINE }
+          : { ok: false, code: "unavailable", message: "Hypher unavailable; nothing was saved. Run `hypher doctor`, then seal again." } };
+      }
+      if (error instanceof HypherRejected) return { failure: { ok: false, code: "rejected", message: error.message } };
+      throw error;
     }
-    if (error instanceof HypherRejected) return { ok: false, code: "rejected", message: error.message };
-    throw error;
   }
+  let saved = built.proposal;
+  let sent = await send(saved);
+  // A server that predates evidence refuses the field itself. Once, without it.
+  if (saved.evidence && (refusesEvidenceField(sent.failure?.message) || (sent.result?.ok === false && refusesEvidenceField(sent.result.error)))) {
+    const { evidence: _evidence, ...withoutEvidence } = saved;
+    saved = withoutEvidence;
+    sent = await send(saved);
+    lines.push(NO_EVIDENCE_LINE);
+  }
+  if (sent.failure) return sent.failure;
+  const result = sent.result;
   if (!result?.ok) {
     if (result?.code === "stale-revision") {
       return { ok: false, code: "stale", message: `Hypher has a newer handoff (revision ${result.headRevision}) than the one this session read (revision ${state.baseRevision}). Run \`hypher resume\`, read it, and seal again.` };
@@ -211,7 +246,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   updateWorktreeState(env, snapshot.root, (current) => withBranchState({
     ...current,
     baseRevision: result.revision,
-    proposal: built.proposal,
+    proposal: saved,
     agent,
   }, snapshot.branch, { sealTree: tree }));
   return {
@@ -219,7 +254,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     code: result.code,
     revision: result.revision,
     projectName: link.projectName,
-    message: `Saved handoff revision ${result.revision} for "${link.projectName}". Memory did not transfer code.`,
+    message: [`Saved handoff revision ${result.revision} for "${link.projectName}". Memory did not transfer code.`, ...lines].join("\n"),
   };
 }
 

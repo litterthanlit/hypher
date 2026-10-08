@@ -97,3 +97,102 @@ describe("buildSealProposal", () => {
       .toMatchObject({ ok: false, error: expect.stringContaining("next action") });
   });
 });
+
+describe("buildSealProposal evidence", () => {
+  const TREE_1 = "1".repeat(40);
+  const TREE_2 = "2".repeat(40);
+
+  function seal(prior: HandoffProposalV1 | null, input: Partial<Parameters<typeof buildSealProposal>[0]["seal"]>, tree: string | null, now: number) {
+    const built = buildSealProposal({ prior, repo, sessionRef: `session ${now}`, tree, now,
+      seal: { nextAction: "Keep going", ...input } });
+    if (!built.ok) throw new Error(built.error);
+    return built.proposal;
+  }
+
+  it("binds each reported check to the tree at the save, as an agent report stamped with the save time", () => {
+    const proposal = seal(first(), { evidence: [{ command: "npm test", exitCode: 0 }, { command: "npm run lint", exitCode: 1 }] }, TREE_1, 5_000);
+    expect(proposal.evidence).toEqual([
+      { command: "npm test", exitCode: 0, tree: TREE_1, capturedBy: "agent", capturedAt: 5_000 },
+      { command: "npm run lint", exitCode: 1, tree: TREE_1, capturedBy: "agent", capturedAt: 5_000 },
+    ]);
+  });
+
+  it("leaves the key out when nothing was reported or carried, so an older server still accepts the save", () => {
+    expect("evidence" in seal(first(), {}, TREE_1, 1)).toBe(false);
+    expect("evidence" in seal(first(), { evidence: [] }, TREE_1, 1)).toBe(false);
+    expect("evidence" in seal(first(), {}, null, 1)).toBe(false);
+  });
+
+  it("carries evidence forward while the goal holds, whether or not the save restates it", () => {
+    const prior = seal(first(), { evidence: [{ command: "npm test", exitCode: 1 }] }, TREE_1, 1_000);
+    const silent = seal(prior, { nextAction: "Polish" }, TREE_2, 2_000);
+    expect(silent.evidence).toEqual(prior.evidence);
+    const restated = seal(prior, { nextAction: "Polish", goal: "Ship guest checkout", evidence: [] }, TREE_2, 3_000);
+    expect(restated.evidence).toEqual(prior.evidence);
+    expect(restated.evidence?.[0].tree).toBe(TREE_1);
+  });
+
+  it("drops evidence when the goal changes, and keeps only what the new save reports", () => {
+    const prior = seal(first(), { evidence: [{ command: "npm test", exitCode: 0 }] }, TREE_1, 1_000);
+    const moved = seal(prior, { goal: "Add a CHANGELOG", nextAction: "Review commits" }, TREE_2, 2_000);
+    expect("evidence" in moved).toBe(false);
+    const movedWith = seal(prior, { goal: "Add a CHANGELOG", nextAction: "Review commits", evidence: [{ command: "npm run lint", exitCode: 0 }] }, TREE_2, 3_000);
+    expect(movedWith.evidence).toEqual([{ command: "npm run lint", exitCode: 0, tree: TREE_2, capturedBy: "agent", capturedAt: 3_000 }]);
+  });
+
+  it("lets a newer entry for the same command replace the older one, newest first", () => {
+    const one = seal(first(), { evidence: [{ command: "npm test", exitCode: 1 }, { command: "npm run lint", exitCode: 0 }] }, TREE_1, 1_000);
+    const two = seal(one, { evidence: [{ command: "npm test", exitCode: 0 }, { command: "npm run build", exitCode: 0 }] }, TREE_2, 2_000);
+    expect(two.evidence?.map((item) => [item.command, item.exitCode, item.capturedAt])).toEqual([
+      ["npm test", 0, 2_000],
+      ["npm run build", 0, 2_000],
+      ["npm run lint", 0, 1_000],
+    ]);
+  });
+
+  it("keeps the last entry when one save lists a command twice", () => {
+    const proposal = seal(first(), { evidence: [{ command: "npm test", exitCode: 1 }, { command: "npm run lint", exitCode: 0 }, { command: "npm test", exitCode: 0 }] }, TREE_1, 1_000);
+    expect(proposal.evidence?.map((item) => [item.command, item.exitCode])).toEqual([["npm run lint", 0], ["npm test", 0]]);
+  });
+
+  it("keeps at most eight, dropping the oldest carried entries first", () => {
+    let prior = seal(first(), { evidence: Array.from({ length: 6 }, (_, index) => ({ command: `old ${index}`, exitCode: 0 })) }, TREE_1, 1_000);
+    prior = seal(prior, { evidence: [{ command: "mid 0", exitCode: 0 }, { command: "mid 1", exitCode: 0 }] }, TREE_1, 2_000);
+    expect(prior.evidence).toHaveLength(8);
+    const next = seal(prior, { evidence: [{ command: "new 0", exitCode: 1 }, { command: "new 1", exitCode: 0 }, { command: "new 2", exitCode: 0 }] }, TREE_2, 3_000);
+    expect(next.evidence?.map((item) => item.command)).toEqual(["new 0", "new 1", "new 2", "mid 0", "mid 1", "old 0", "old 1", "old 2"]);
+  });
+
+  it("refuses a bad entry with one line that names it", () => {
+    const attempt = (evidence: unknown, tree: string | null = TREE_1) => buildSealProposal({ prior: first(), repo, sessionRef: "s", tree,
+      seal: { nextAction: "n", evidence: evidence as never } });
+    const reasons: Array<[unknown, RegExp]> = [
+      [[{ command: "npm test", exitCode: 256 }], /exit code for evidence "npm test" must be a whole number from 0 to 255/],
+      [[{ command: "npm test", exitCode: -1 }], /must be a whole number from 0 to 255/],
+      [[{ command: "npm test", exitCode: 0.5 }], /must be a whole number from 0 to 255/],
+      [[{ command: "npm test", exitCode: "0" }], /must be a whole number from 0 to 255/],
+      [[{ command: "npm test" }], /must be a whole number from 0 to 255/],
+      [[{ command: "  ", exitCode: 0 }], /needs a command/],
+      [[{ command: "npm test\nnpm run lint", exitCode: 0 }], /must be one line/],
+      [[{ command: "x".repeat(301), exitCode: 0 }], /301 characters; the limit is 300/],
+      [Array.from({ length: 9 }, (_, index) => ({ command: `check ${index}`, exitCode: 0 })), /at most 8 evidence entries; this one would have 9/],
+      ["npm test=0", /must be a list/],
+    ];
+    for (const [evidence, pattern] of reasons) {
+      const result = attempt(evidence);
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error).toMatch(pattern);
+        expect(result.error.split("\n")).toHaveLength(1);
+      }
+    }
+    const noTree = attempt([{ command: "npm test", exitCode: 0 }], null);
+    expect(noTree).toMatchObject({ ok: false, error: expect.stringContaining("could not read the working tree") });
+  });
+
+  it("refuses a secret in a command through the shared validator", () => {
+    const result = buildSealProposal({ prior: first(), repo, sessionRef: "s", tree: TREE_1,
+      seal: { nextAction: "n", evidence: [{ command: `deploy --token ghp_${"Zk4".repeat(12)}`, exitCode: 0 }] } });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("evidence[0].command looks like") });
+  });
+});

@@ -29,7 +29,7 @@ The bridge is a stdio MCP server that starts in the repository the tool opened. 
 | | Name | What it does |
 |---|---|---|
 | Tool | `resume` | The note for this repository as plain text, checked against the working tree. No arguments |
-| Tool | `seal` | Saves a handoff: `nextAction`, and only the `decisions` that changed (`decision`, `why`, optional `replaces`). Optional `goal`, `constraints`, `completed`, `unverified`, `blockers` |
+| Tool | `seal` | Saves a handoff: `nextAction`, and only the `decisions` that changed (`decision`, `why`, optional `replaces`). Optional `goal`, `constraints`, `completed`, `unverified`, `blockers`, and `evidence` (checks you ran: `command`, `exitCode`; recorded against the current tree as an agent report; Hypher accepts only agent reports until hooks capture checks in Baton M3) |
 | Tool | `acknowledge` | Records that this session read the note |
 | Prompt | `resume`, `save` | For clients that show prompts |
 | Resource | `hypher://handoff` | The note, for clients that read resources |
@@ -43,6 +43,7 @@ An agent with a terminal and no MCP runs the same two steps:
 ```sh
 hypher resume
 hypher seal --decision "Round half up at the end" --why "Matches the receipts" --next "Add a rounding test"
+hypher seal --next "Add a rounding test" --evidence "npm test=0" --evidence "npm run lint=1"
 hypher seal '{"nextAction":"Add a rounding test","unverified":["totals rounding"]}'
 echo '{"nextAction":"…"}' | hypher seal --stdin
 ```

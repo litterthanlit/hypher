@@ -6,7 +6,7 @@
  * one line and angle brackets are swapped, so no value can close the frame or
  * pass as a user or system message.
  */
-import type { HandoffProposalV1 } from "./structuredHandoff";
+import type { HandoffEvidence, HandoffProposalV1 } from "./structuredHandoff";
 
 /** Claude Code swaps any additionalContext string longer than this for a file path. */
 export const NOTE_CHAR_LIMIT = 10_000;
@@ -49,7 +49,7 @@ export type NoteVerdict = {
   commitMissing?: boolean;
   shallow?: boolean;
   branchNote?: string;
-  current?: { repository?: string | null; branch?: string | null; commit?: string | null };
+  current?: { repository?: string | null; branch?: string | null; commit?: string | null; tree?: string | null };
 };
 
 export type NoteCheckpoint = {
@@ -137,6 +137,29 @@ export function describeCheckpoint(checkpoint: NoteCheckpoint, now: number): str
   return `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago from ${noteText(checkpoint.source, 40)} (${noteText(checkpoint.event, 40)}), not sealed · branch ${noteText(checkpoint.branch, 200)} · ${files}.`;
 }
 
+/** A code span that survives backticks inside the text. */
+function codeSpan(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = "`".repeat(longest + 1);
+  return longest > 0 ? `${fence} ${text} ${fence}` : `${fence}${text}${fence}`;
+}
+
+/**
+ * One reported check: the command, its exit code, who reported it, how old it is, and
+ * whether the tree it ran against is the tree now. Hypher never runs the command; a check
+ * against an older tree says to run it again.
+ */
+export function describeEvidence(item: HandoffEvidence, now: number, currentTree?: string | null, max = 280): string {
+  // The validator refuses `hook` until Baton M3; the wording waits for it.
+  const who = item.capturedBy === "hook" ? "captured by a hook" : "agent report";
+  const tree = !currentTree
+    ? "tree not checked here"
+    : currentTree === item.tree
+      ? "same tree as now"
+      : "the tree changed since; run it again before relying on it";
+  return `${codeSpan(noteText(item.command, max))} exit ${item.exitCode}, ${who}, ${formatAge(now - item.capturedAt)} ago, ${tree}.`;
+}
+
 function joinItems(items: string[], empty: string, max = 280): string {
   const cleaned = items.map((item) => noteText(item, max)).filter(Boolean);
   return cleaned.length ? cleaned.map((item) => (/[.!?…]$/.test(item) ? item : `${item}.`)).join(" ") : empty;
@@ -156,6 +179,11 @@ export type HandoffNoteInput = {
   savedAt?: number;
   /** The local truth check. Absent on the server, which cannot see the working tree. */
   verdict?: NoteVerdict | null;
+  /**
+   * The working-tree hash now, from the local truth check, so each reported check can say whether
+   * its tree is still the tree. Absent on the server, which cannot see the working tree.
+   */
+  currentTree?: string | null;
   /** The newest checkpoint, shown when it is newer than the handoff. */
   checkpoint?: NoteCheckpoint | null;
   /** How to acknowledge, for example "call the `acknowledge` tool". */
@@ -186,6 +214,9 @@ function sections(input: HandoffNoteInput, max: number, listLimit: number) {
     `Completed (agent-reported, not verified): ${joinItems(limit(proposal.completed), "none.", max)}${more(proposal.completed)}`,
     `Unverified: ${joinItems(limit(proposal.unverified), "none.", max)}${more(proposal.unverified)}`,
     `Blockers: ${joinItems(limit(proposal.blockers), "none.", max)}${more(proposal.blockers)}`,
+    ...(proposal.evidence?.length
+      ? [`Evidence: ${limit(proposal.evidence).map((item) => describeEvidence(item, input.now, input.currentTree, max)).join(" ")}${more(proposal.evidence)}`]
+      : []),
     ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now)] : []),
     `Sources: ${limit(proposal.sources).map((source) => {
       const kind = source.kind === "capture" ? "project capture" : source.kind === "agent_event" ? "stored agent report" : "agent report";

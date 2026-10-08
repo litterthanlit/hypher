@@ -5,14 +5,36 @@
  *
  *   hypher seal --next "Fix rounding" --decision "Guest checkout only" --why "…" --replaces D1
  *   hypher seal '{"nextAction":"…","decisions":[{"decision":"…","why":"…"}]}'
+ *   hypher seal --next "Fix rounding" --evidence "npm test=0" --evidence "npm run lint=1"
  *   echo '{"nextAction":"…"}' | hypher seal --stdin
  *
  * The JSON fields are the MCP `seal` tool's: nextAction, goal, decisions
- * [{ decision, why, replaces }], constraints, completed, unverified, blockers.
+ * [{ decision, why, replaces }], constraints, completed, unverified, blockers,
+ * evidence [{ command, exitCode }]: the checks the agent ran. Hypher records each
+ * against the current tree as an agent report; it never runs the command.
  */
 import { detectAgent, sealHere } from "../session.mjs";
 import { readWorktreeState } from "../state.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
+
+/** `--evidence "<command>=<exit code>"`: split at the last `=`, so a command may hold its own. */
+export function parseEvidenceFlag(value) {
+  const text = String(value ?? "");
+  const at = text.lastIndexOf("=");
+  const command = at < 0 ? "" : text.slice(0, at).trim();
+  const code = at < 0 ? "" : text.slice(at + 1).trim();
+  if (!command) return { error: `--evidence "${text}" needs the form "<command>=<exit code>", for example --evidence "npm test=0".` };
+  if (!/^\d{1,3}$/.test(code) || Number(code) > 255) {
+    return { error: `--evidence "${command}": the exit code "${code}" must be a whole number from 0 to 255.` };
+  }
+  return { evidence: { command, exitCode: Number(code) } };
+}
+
+/** The evidence array from JSON or MCP arguments: only `command` and `exitCode` are read. */
+export function evidenceInput(value) {
+  if (!Array.isArray(value)) return value;
+  return value.map((item) => ({ command: item?.command, exitCode: item?.exitCode }));
+}
 
 /** Pair each --why and --replaces with the --decision before it. */
 export function sealFromTokens(tokens) {
@@ -23,7 +45,11 @@ export function sealFromTokens(tokens) {
     const value = token.value ?? "";
     if (token.name === "goal") seal.goal = value;
     else if (token.name === "next") seal.nextAction = value;
-    else if (token.name === "decision") seal.decisions.push({ decision: value, why: "" });
+    else if (token.name === "evidence") {
+      const parsed = parseEvidenceFlag(value);
+      if (parsed.error) return { error: parsed.error };
+      (seal.evidence ??= []).push(parsed.evidence);
+    } else if (token.name === "decision") seal.decisions.push({ decision: value, why: "" });
     else if (token.name === "why" || token.name === "replaces") {
       const last = seal.decisions[seal.decisions.length - 1];
       if (!last) return { error: `--${token.name} must follow a --decision.` };
@@ -55,6 +81,7 @@ export function sealFromJson(parsed) {
       completed: list(parsed.completed),
       unverified: list(parsed.unverified),
       blockers: list(parsed.blockers),
+      evidence: evidenceInput(parsed.evidence),
     },
   };
 }

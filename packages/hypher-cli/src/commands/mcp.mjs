@@ -14,6 +14,7 @@ import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { CLI_VERSION } from "../env.mjs";
 import { detectAgent, resumeHere, sealHere } from "../session.mjs";
 import { acknowledgeHere } from "./ack.mjs";
+import { evidenceInput } from "./seal.mjs";
 
 const SUPPORTED_PROTOCOLS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
 
@@ -40,7 +41,7 @@ export const LOCAL_TOOLS = [
   {
     name: "seal",
     title: "Save to Hypher",
-    description: "Call before you finish work that changed files, or when asked to save. Saves a handoff for the next agent from what you know: the decisions that changed and why, and the next action. The bridge adds repository, branch, commit, and tree identity and carries earlier decisions forward. Sends only this text, file names, and commit identity; never code. Needs no IDs. The first save in a repository also needs goal, and so does a save after the work moved on from the note's goal.",
+    description: "Call before you finish work that changed files, or when asked to save. Saves a handoff for the next agent from what you know: the decisions that changed and why, and the next action. The bridge adds repository, branch, commit, and tree identity and carries earlier decisions forward. To report checks, pass evidence: only commands you actually ran, with their exit codes. Hypher records them against the current tree as an agent report; it never runs them. Sends only this text, file names, and commit identity; never code or command output. Needs no IDs. The first save in a repository also needs goal, and so does a save after the work moved on from the note's goal.",
     inputSchema: {
       type: "object",
       properties: {
@@ -63,6 +64,18 @@ export const LOCAL_TOOLS = [
         completed: LIST("Work you finished (reported, not verified)."),
         unverified: LIST("Work that still needs checking."),
         blockers: LIST("What blocks the next action, if anything."),
+        evidence: {
+          type: "array",
+          description: "Checks you ran in this session: report only commands you actually ran, with their exit codes. Hypher records them against the current tree as an agent report and never runs them. The command text only, never its output. A check against an older tree is flagged for the next agent. At most 8.",
+          items: {
+            type: "object",
+            properties: {
+              command: { type: "string", description: "The command as you ran it, on one line." },
+              exitCode: { type: "integer", minimum: 0, maximum: 255, description: "Its exit code." },
+            },
+            required: ["command", "exitCode"],
+          },
+        },
         cwd: CWD_PROPERTY,
       },
       required: ["nextAction"],
@@ -171,6 +184,7 @@ export async function callLocalTool(name, args, session) {
       completed: asList(args?.completed),
       unverified: asList(args?.unverified),
       blockers: asList(args?.blockers),
+      evidence: evidenceInput(args?.evidence),
     };
     const result = await sealHere({ env: session.env, cwd, seal, agent });
     return textResult(result.message, !result.ok);

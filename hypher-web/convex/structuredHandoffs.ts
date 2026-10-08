@@ -1,5 +1,5 @@
 import { action, internalMutation, type MutationCtx } from "./_generated/server";
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { normalizeGitHubRepo } from "../shared/githubRepo";
@@ -37,6 +37,22 @@ const resumeArgs = {
   reason: v.optional(v.string()),
 };
 
+/**
+ * What storage and the wire validators hold. Narrower than HandoffProposalV1 until Baton M3: evidence
+ * is labeled `agent` only, and the parser already refuses `hook`.
+ */
+type StoredProposal = Infer<typeof handoffProposalValidator>;
+
+function isStorable(proposal: HandoffProposalV1): proposal is StoredProposal {
+  return !proposal.evidence?.some((item) => item.capturedBy !== "agent");
+}
+
+/** Narrows a parsed proposal to the stored type, and fails loudly if a `hook` label ever got past the parser. */
+function storable(proposal: HandoffProposalV1): StoredProposal {
+  if (!isStorable(proposal)) throw new Error("evidence.capturedBy must be agent");
+  return proposal;
+}
+
 type Wire = {
   ok: boolean;
   status: number;
@@ -54,7 +70,7 @@ type Wire = {
   warning?: string;
   transfersCode?: boolean;
   checksOut?: boolean;
-  proposal?: HandoffProposalV1;
+  proposal?: StoredProposal;
   repoSnapshot?: HandoffProposalV1["repo"];
   destination?: string;
   receiptId?: string;
@@ -276,7 +292,7 @@ export const commitForUser = internalMutation({
       idempotencyKey: planned.head.idempotencyKey,
       requestFingerprint: fingerprint,
       sourceAgent: args.source,
-      proposal: parsed.value,
+      proposal: storable(parsed.value),
     });
     const eventId = await ctx.db.insert("agentEvents", {
       userId: args.userId,
@@ -379,7 +395,7 @@ export const deliverForUser = internalMutation({
       warning: planned.warning,
       transfersCode: false,
       checksOut: false,
-      proposal: planned.proposal,
+      proposal: planned.proposal && storable(planned.proposal),
       repoSnapshot: planned.repoSnapshot,
       destination: planned.receipt.destination,
       receiptId: String(receiptId),

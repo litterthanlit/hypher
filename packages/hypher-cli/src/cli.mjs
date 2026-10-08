@@ -35,6 +35,7 @@ const OPTIONS = {
   completed: { type: "string", multiple: true },
   unverified: { type: "string", multiple: true },
   blocker: { type: "string", multiple: true },
+  evidence: { type: "string", multiple: true },
   source: { type: "string" },
   agent: { type: "string" },
   session: { type: "string" },
@@ -52,7 +53,8 @@ Usage: hypher <command>
   doctor      Check every piece and print the fix for anything red
   status      What is installed; --last shows exactly what was last sent
   resume      Print the handoff note for this repository and its truth check
-  seal        Save a handoff: --next "…" [--decision "…" --why "…" [--replaces "…"]] or JSON on stdin
+  seal        Save a handoff: --next "…" [--decision "…" --why "…" [--replaces "…"]]
+              [--evidence "<command>=<exit code>": a check you ran] or JSON on stdin
   ack         Acknowledge the handoff this session read
   mcp         Run the stdio MCP bridge: resume, seal, acknowledge (for any MCP client)
   uninstall   Remove exactly what init added and revoke the key

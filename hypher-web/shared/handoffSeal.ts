@@ -9,6 +9,7 @@ import {
   HANDOFF_PROPOSAL_SCHEMA_VERSION,
   parseHandoffProposal,
   type HandoffDecision,
+  type HandoffEvidence,
   type HandoffProposalV1,
   type HandoffSource,
   type RepoSnapshot,
@@ -18,6 +19,9 @@ export const MAX_HANDOFF_ITEMS = 8;
 
 export type SealDecisionInput = { decision: string; why: string; replaces?: string };
 
+/** A check the agent ran: only the command text and its exit code, never output. */
+export type SealEvidenceInput = { command: string; exitCode: number };
+
 export type SealInput = {
   goal?: string;
   nextAction: string;
@@ -26,6 +30,7 @@ export type SealInput = {
   completed?: string[];
   unverified?: string[];
   blockers?: string[];
+  evidence?: SealEvidenceInput[];
 };
 
 type Result = { ok: true; proposal: HandoffProposalV1 } | { ok: false; error: string };
@@ -84,6 +89,47 @@ function mergeUnique(prior: string[], added: string[] | undefined): string[] {
   return merged;
 }
 
+const MAX_EVIDENCE_COMMAND = 300;
+const TREE_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+/**
+ * The checks this save reports, bound to the tree at the save, as agent
+ * reports. The order given is kept; a command listed twice keeps its last entry.
+ */
+function evidenceFromSeal(
+  raw: unknown,
+  tree: string | null | undefined,
+  now: number
+): { ok: true; items: HandoffEvidence[] } | { ok: false; error: string } {
+  if (raw === undefined || raw === null) return { ok: true, items: [] };
+  if (!Array.isArray(raw)) return { ok: false, error: "evidence must be a list of { command, exitCode }." };
+  const reported: Array<{ command: string; exitCode: number }> = [];
+  for (const item of raw) {
+    const entry = (item ?? {}) as { command?: unknown; exitCode?: unknown };
+    const command = clean(entry.command);
+    if (!command) return { ok: false, error: "Each evidence entry needs a command (in a shell, --evidence \"<command>=<exit code>\")." };
+    if (/[\r\n\u2028\u2029]/.test(command)) return { ok: false, error: `Evidence command "${command.replace(/\s+/g, " ").slice(0, 40)}…" must be one line.` };
+    if (command.length > MAX_EVIDENCE_COMMAND) {
+      return { ok: false, error: `Evidence command "${command.slice(0, 40)}…" is ${command.length} characters; the limit is ${MAX_EVIDENCE_COMMAND}.` };
+    }
+    const exitCode = entry.exitCode;
+    if (typeof exitCode !== "number" || !Number.isInteger(exitCode) || exitCode < 0 || exitCode > 255) {
+      return { ok: false, error: `The exit code for evidence "${command}" must be a whole number from 0 to 255.` };
+    }
+    reported.push({ command, exitCode });
+  }
+  if (reported.length === 0) return { ok: true, items: [] };
+  if (!tree || !TREE_HASH.test(tree)) {
+    return { ok: false, error: "Hypher could not read the working tree, so it cannot record the checks against it." };
+  }
+  const seen = new Set<string>();
+  const latest = [...reported].reverse().filter((item) => !seen.has(item.command) && seen.add(item.command)).reverse();
+  return {
+    ok: true,
+    items: latest.map((item) => ({ command: item.command, exitCode: item.exitCode, tree, capturedBy: "agent" as const, capturedAt: now })),
+  };
+}
+
 function tooMany(field: string, count: number, hint: string): string {
   return `A handoff keeps at most ${MAX_HANDOFF_ITEMS} ${field}; this one would have ${count}. ${hint}`;
 }
@@ -97,6 +143,10 @@ export function buildSealProposal(input: {
   seal: SealInput;
   repo: RepoSnapshot;
   sessionRef: string;
+  /** The plain working-tree hash at the save. `repo.dirtyFingerprint` carries it only when dirty. */
+  tree?: string | null;
+  /** The save time, stamped on evidence. Defaults to now. */
+  now?: number;
 }): Result {
   const { prior, seal } = input;
   const nextAction = clean(seal.nextAction);
@@ -157,6 +207,17 @@ export function buildSealProposal(input: {
   // save kept "finish CONTRIBUTING.md" and its stale lines). Decisions and constraints still carry.
   const goalChanged = Boolean(prior && newGoal && newGoal !== prior.goal);
   const listOrPrior = (value: unknown, fallback: string[]) => cleanList(value) ?? (goalChanged ? [] : fallback);
+  // Evidence follows the goal rule: kept while the goal holds, dropped when it changes. A newer
+  // entry for a command replaces the older one. This save's entries come first, then the earlier
+  // ones, so the list runs newest first; beyond eight, the oldest go.
+  const reported = evidenceFromSeal(seal.evidence, input.tree, input.now ?? Date.now());
+  if (!reported.ok) return reported;
+  if (reported.items.length > MAX_HANDOFF_ITEMS) {
+    return { ok: false, error: tooMany("evidence entries", reported.items.length, "Report the checks the next agent needs.") };
+  }
+  const reportedCommands = new Set(reported.items.map((item) => item.command));
+  const carried = goalChanged ? [] : (prior?.evidence ?? []).filter((item) => !reportedCommands.has(item.command));
+  const evidence = [...reported.items, ...carried].slice(0, MAX_HANDOFF_ITEMS);
   const proposal = {
     schemaVersion: HANDOFF_PROPOSAL_SCHEMA_VERSION,
     goal,
@@ -168,6 +229,7 @@ export function buildSealProposal(input: {
     nextAction,
     sources,
     repo: input.repo,
+    ...(evidence.length ? { evidence } : {}),
   };
   for (const field of ["completed", "unverified", "blockers"] as const) {
     if (proposal[field].length > MAX_HANDOFF_ITEMS) {

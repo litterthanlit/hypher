@@ -13,6 +13,7 @@ const MAX_BRANCH = 200;
 const MAX_COMMIT = 80;
 const MAX_DESTINATION = 80;
 const MAX_REASON = 500;
+const MAX_COMMAND = 300;
 const PROPOSAL_KEYS = new Set([
     "schemaVersion",
     "goal",
@@ -24,7 +25,9 @@ const PROPOSAL_KEYS = new Set([
     "nextAction",
     "sources",
     "repo",
+    "evidence",
 ]);
+const EVIDENCE_KEYS = new Set(["command", "exitCode", "tree", "capturedBy", "capturedAt"]);
 export const HANDOFF_PROPOSAL_JSON_SCHEMA = {
     type: "object",
     additionalProperties: false,
@@ -93,6 +96,23 @@ export const HANDOFF_PROPOSAL_JSON_SCHEMA = {
             },
             description: "Working-tree metadata. This snapshot does not include file contents.",
         },
+        evidence: {
+            type: "array",
+            maxItems: MAX_ITEMS,
+            description: "Optional. Checks you ran, newest first: the command text and its exit code, bound to the working-tree hash at the save. An agent report; Hypher does not run it. Never include output or file contents.",
+            items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["command", "exitCode", "tree", "capturedBy", "capturedAt"],
+                properties: {
+                    command: { type: "string", maxLength: MAX_COMMAND, description: "One line." },
+                    exitCode: { type: "integer", minimum: 0, maximum: 255 },
+                    tree: { type: "string", pattern: "^([0-9a-f]{40}|[0-9a-f]{64})$", description: "Working-tree hash at the save: the same hash as repo.dirtyFingerprint, without the tree: prefix, and also when the tree is clean." },
+                    capturedBy: { type: "string", enum: ["agent"] },
+                    capturedAt: { type: "integer", minimum: 1, description: "Milliseconds since the epoch." },
+                },
+            },
+        },
     },
 };
 function isObject(value) {
@@ -156,6 +176,40 @@ export function parseRepoSnapshot(value) {
     }
     return { ok: true, value: result };
 }
+const TREE_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+export function parseEvidence(value) {
+    if (!Array.isArray(value))
+        return { ok: false, error: "evidence must be an array" };
+    if (value.length > MAX_ITEMS)
+        return { ok: false, error: "evidence has too many items" };
+    const items = [];
+    for (const item of value) {
+        if (!isObject(item))
+            return { ok: false, error: "evidence must be objects" };
+        const extra = unknownKey(item, EVIDENCE_KEYS);
+        if (extra)
+            return { ok: false, error: `evidence.${extra} is not allowed` };
+        const command = shortText(item.command, "evidence.command", MAX_COMMAND);
+        if (!command.ok)
+            return command;
+        if (/[\r\n\u2028\u2029]/.test(command.value))
+            return { ok: false, error: "evidence.command must be one line" };
+        if (typeof item.exitCode !== "number" || !Number.isInteger(item.exitCode) || item.exitCode < 0 || item.exitCode > 255) {
+            return { ok: false, error: "evidence.exitCode must be a whole number from 0 to 255" };
+        }
+        if (typeof item.tree !== "string" || !TREE_HASH.test(item.tree)) {
+            return { ok: false, error: "evidence.tree must be a 40 or 64 character lowercase hex hash" };
+        }
+        if (item.capturedBy !== "agent") {
+            return { ok: false, error: "evidence.capturedBy must be agent" };
+        }
+        if (typeof item.capturedAt !== "number" || !Number.isInteger(item.capturedAt) || item.capturedAt < 1) {
+            return { ok: false, error: "evidence.capturedAt must be a positive whole number of milliseconds" };
+        }
+        items.push({ command: command.value, exitCode: item.exitCode, tree: item.tree, capturedBy: item.capturedBy, capturedAt: item.capturedAt });
+    }
+    return { ok: true, value: items };
+}
 const PLACEHOLDER_PREFIX = "FILL:";
 function isPlaceholder(value) {
     return typeof value === "string" && value.trim().startsWith(PLACEHOLDER_PREFIX);
@@ -192,6 +246,8 @@ export function findHandoffPlaceholder(proposal) {
         if (isPlaceholder(proposal.repo[field]))
             return `repo.${field}`;
     }
+    if (proposal.evidence?.some((item) => isPlaceholder(item.command)))
+        return "evidence.command";
     return null;
 }
 /**
@@ -322,6 +378,13 @@ export function parseHandoffProposal(value, options = {}) {
     const repo = parseRepoSnapshot(value.repo);
     if (!repo.ok)
         return repo;
+    let evidence;
+    if (value.evidence !== undefined) {
+        const parsedEvidence = parseEvidence(value.evidence);
+        if (!parsedEvidence.ok)
+            return parsedEvidence;
+        evidence = parsedEvidence.value;
+    }
     const proposal = {
         schemaVersion: 1,
         goal: goal.value,
@@ -333,6 +396,7 @@ export function parseHandoffProposal(value, options = {}) {
         nextAction: nextAction.value,
         sources,
         repo: repo.value,
+        ...(evidence !== undefined ? { evidence } : {}),
     };
     if (!options.allowPlaceholders) {
         const placeholder = findHandoffPlaceholder(proposal);
@@ -354,6 +418,9 @@ export function renderHandoffPacket(proposal) {
         proposal.completed.length ? `Agent-reported completed work: ${proposal.completed.join("; ")}` : "Agent-reported completed work: none",
         proposal.unverified.length ? `Unverified: ${proposal.unverified.join("; ")}` : "Unverified: none",
         proposal.blockers.length ? `Blockers: ${proposal.blockers.join("; ")}` : "Blockers: none",
+        ...(proposal.evidence?.length
+            ? [`Evidence (agent reports against the tree at the save; Hypher did not run them): ${proposal.evidence.map((item) => `${item.command} exited ${item.exitCode}`).join("; ")}`]
+            : []),
         `Next action: ${proposal.nextAction}`,
         "Sources:",
         ...proposal.sources.map((item) => `- ${item.kind === "capture" ? "Project capture" : item.kind === "agent_event" ? "Stored agent report" : "Agent-reported"}: ${item.label ? `${item.label}: ` : ""}${item.ref}`),

@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   commitStructuredHandoff,
   compareRepoSnapshot,
+  defaultIdempotencyKey,
+  HANDOFF_PROPOSAL_JSON_SCHEMA,
+  parseEvidence,
   parseHandoffProposal,
   planHandoffDelivery,
   readHandoffCommand,
   renderHandoffPacket,
   validateDecisionTransition,
+  type HandoffEvidence,
   type HandoffProposalV1,
   type StructuredHandoffHead,
 } from "./structuredHandoff";
@@ -367,5 +371,110 @@ describe("handoff proposal validation", () => {
     }
     expect(parseHandoffProposal(proposal({ goal: "Replace FILL: markers in the template" })).ok).toBe(true);
     expect(parseHandoffProposal(proposal({ goal: "FILL: stored before the guard" }), { allowPlaceholders: true }).ok).toBe(true);
+  });
+});
+
+const TREE_A = "a".repeat(40);
+const TREE_B = "b".repeat(64);
+
+function evidence(overrides: Partial<HandoffEvidence> = {}): HandoffEvidence {
+  return { command: "npm test", exitCode: 0, tree: TREE_A, capturedBy: "agent", capturedAt: 1_700_000_000_000, ...overrides };
+}
+
+describe("handoff evidence", () => {
+  it("is optional: a proposal without it stays valid and parses without the key", () => {
+    const parsed = parseHandoffProposal(proposal());
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect("evidence" in parsed.value).toBe(false);
+    expect(HANDOFF_PROPOSAL_JSON_SCHEMA.required).not.toContain("evidence");
+    expect(HANDOFF_PROPOSAL_JSON_SCHEMA.properties.evidence.maxItems).toBe(8);
+  });
+
+  it("parses a full entry unchanged, in order, with 40 or 64 character trees", () => {
+    const items = [evidence(), evidence({ command: "npm run lint -- --fix", exitCode: 1, tree: TREE_B, capturedAt: 2 })];
+    const parsed = parseHandoffProposal(proposal({ evidence: items }));
+    expect(parsed).toEqual({ ok: true, value: expect.objectContaining({ evidence: items }) });
+    expect(parseHandoffProposal(proposal({ evidence: [] }))).toMatchObject({ ok: true, value: { evidence: [] } });
+    const edge = [evidence({ exitCode: 255, command: "x".repeat(300) })];
+    expect(parseHandoffProposal(proposal({ evidence: edge }))).toMatchObject({ ok: true });
+  });
+
+  it("rejects every field outside its range with a one-line error", () => {
+    const cases: Array<[unknown, string]> = [
+      [[{ ...evidence(), output: "ok" }], "evidence.output is not allowed"],
+      [[evidence({ command: "   " })], "evidence.command is required"],
+      [[evidence({ command: "x".repeat(301) })], "evidence.command is too long"],
+      [[evidence({ command: "npm test\nrm -rf /" })], "evidence.command must be one line"],
+      [[evidence({ exitCode: 256 })], "evidence.exitCode must be a whole number from 0 to 255"],
+      [[evidence({ exitCode: -1 })], "evidence.exitCode must be a whole number from 0 to 255"],
+      [[evidence({ exitCode: 1.5 })], "evidence.exitCode must be a whole number from 0 to 255"],
+      [[{ ...evidence(), exitCode: "0" }], "evidence.exitCode must be a whole number from 0 to 255"],
+      [[evidence({ tree: "A".repeat(40) })], "evidence.tree must be a 40 or 64 character lowercase hex hash"],
+      [[evidence({ tree: "a".repeat(39) })], "evidence.tree must be a 40 or 64 character lowercase hex hash"],
+      [[evidence({ tree: "a".repeat(41) })], "evidence.tree must be a 40 or 64 character lowercase hex hash"],
+      [[{ ...evidence(), capturedBy: "model" }], "evidence.capturedBy must be agent"],
+      [[{ ...evidence(), capturedBy: undefined }], "evidence.capturedBy must be agent"],
+      [[evidence({ capturedAt: 0 })], "evidence.capturedAt must be a positive whole number of milliseconds"],
+      [[evidence({ capturedAt: 1.5 })], "evidence.capturedAt must be a positive whole number of milliseconds"],
+      [Array.from({ length: 9 }, (_, index) => evidence({ command: `check ${index}` })), "evidence has too many items"],
+      ["npm test=0", "evidence must be an array"],
+      [["npm test"], "evidence must be objects"],
+    ];
+    for (const [value, error] of cases) {
+      expect(parseHandoffProposal({ ...proposal(), evidence: value })).toEqual({ ok: false, error });
+    }
+  });
+
+  it("accepts only capturedBy agent until Baton M3: a caller cannot label its own report as captured by a hook", () => {
+    const hooked = { ...evidence(), capturedBy: "hook" };
+    expect(parseEvidence([evidence()])).toEqual({ ok: true, value: [evidence()] });
+    expect(parseEvidence([hooked])).toEqual({ ok: false, error: "evidence.capturedBy must be agent" });
+    // One hook item among valid ones refuses the whole list, whatever its position.
+    expect(parseEvidence([evidence(), hooked])).toEqual({ ok: false, error: "evidence.capturedBy must be agent" });
+    expect(parseHandoffProposal({ ...proposal(), evidence: [hooked] })).toEqual({ ok: false, error: "evidence.capturedBy must be agent" });
+    // A stored proposal is re-read with the same rule.
+    expect(parseHandoffProposal({ ...proposal(), evidence: [hooked] }, { allowPlaceholders: true }))
+      .toEqual({ ok: false, error: "evidence.capturedBy must be agent" });
+    // The published JSON schema says the same, so a tool-calling model is not offered the value.
+    expect(HANDOFF_PROPOSAL_JSON_SCHEMA.properties.evidence.items.properties.capturedBy.enum).toEqual(["agent"]);
+  });
+
+  it("refuses a secret in a command and a FILL: placeholder, but re-reads a stored placeholder", () => {
+    const token = `ghp_${"Zk4".repeat(12)}`;
+    expect(parseHandoffProposal(proposal({ evidence: [evidence({ command: `curl -H "Authorization: ${token}" api` })] })))
+      .toMatchObject({ ok: false, error: expect.stringContaining("evidence[0].command looks like") });
+    const filled = proposal({ evidence: [evidence({ command: "FILL: command" })] });
+    expect(parseHandoffProposal(filled)).toEqual({ ok: false, error: "evidence.command still contains a FILL: placeholder" });
+    expect(parseHandoffProposal(filled, { allowPlaceholders: true }).ok).toBe(true);
+  });
+
+  it("round-trips through a save command, a stored head, and a delivery unchanged", () => {
+    const withEvidence = proposal({ evidence: [evidence(), evidence({ command: "npm run lint", exitCode: 2, capturedAt: 5 })] });
+    const read = readHandoffCommand({ proposal: withEvidence, expectedBaseRevision: 0, idempotencyKey: "k1" });
+    if (!read.ok || read.command?.type !== "save") throw new Error("expected a save command");
+    expect(read.command.proposal.evidence).toEqual(withEvidence.evidence);
+    expect(read.command.eventDefaults.body).toContain("Evidence (agent reports against the tree at the save; Hypher did not run them): npm test exited 0; npm run lint exited 2");
+
+    const ledger = emptyLedger();
+    const saved = save(ledger, "k1", 0, read.command.proposal);
+    expect(saved.ok).toBe(true);
+    const prepared = deliver(ledger, "project-hypher", "prepared");
+    if (!prepared.ok) throw new Error("expected a prepared delivery");
+    expect(prepared.proposal.evidence).toEqual(withEvidence.evidence);
+    expect(parseHandoffProposal(JSON.parse(JSON.stringify(prepared.proposal)), { allowPlaceholders: true }))
+      .toMatchObject({ ok: true, value: { evidence: withEvidence.evidence } });
+  });
+
+  it("changes the default idempotency key with the evidence, so a retry dedupes and a new check does not", () => {
+    const a = proposal({ evidence: [evidence()] });
+    const same = proposal({ evidence: [evidence()] });
+    const other = proposal({ evidence: [evidence({ exitCode: 1 })] });
+    expect(defaultIdempotencyKey(3, { proposal: a })).toBe(defaultIdempotencyKey(3, { proposal: same }));
+    expect(defaultIdempotencyKey(3, { proposal: a })).not.toBe(defaultIdempotencyKey(3, { proposal: other }));
+    expect(defaultIdempotencyKey(3, { proposal: a })).not.toBe(defaultIdempotencyKey(3, { proposal: proposal() }));
+  });
+
+  it("leaves the packet for a handoff without evidence as it was", () => {
+    expect(renderHandoffPacket(proposal())).not.toContain("Evidence");
   });
 });

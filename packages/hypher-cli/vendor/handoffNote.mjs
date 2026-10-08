@@ -89,6 +89,27 @@ export function describeCheckpoint(checkpoint, now) {
     const files = checkpoint.changedFiles.length ? `changed: ${fileList(checkpoint.changedFiles)}` : "no uncommitted changes";
     return `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago from ${noteText(checkpoint.source, 40)} (${noteText(checkpoint.event, 40)}), not sealed · branch ${noteText(checkpoint.branch, 200)} · ${files}.`;
 }
+/** A code span that survives backticks inside the text. */
+function codeSpan(text) {
+    const longest = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+    const fence = "`".repeat(longest + 1);
+    return longest > 0 ? `${fence} ${text} ${fence}` : `${fence}${text}${fence}`;
+}
+/**
+ * One reported check: the command, its exit code, who reported it, how old it is, and
+ * whether the tree it ran against is the tree now. Hypher never runs the command; a check
+ * against an older tree says to run it again.
+ */
+export function describeEvidence(item, now, currentTree, max = 280) {
+    // The validator refuses `hook` until Baton M3; the wording waits for it.
+    const who = item.capturedBy === "hook" ? "captured by a hook" : "agent report";
+    const tree = !currentTree
+        ? "tree not checked here"
+        : currentTree === item.tree
+            ? "same tree as now"
+            : "the tree changed since; run it again before relying on it";
+    return `${codeSpan(noteText(item.command, max))} exit ${item.exitCode}, ${who}, ${formatAge(now - item.capturedAt)} ago, ${tree}.`;
+}
 function joinItems(items, empty, max = 280) {
     const cleaned = items.map((item) => noteText(item, max)).filter(Boolean);
     return cleaned.length ? cleaned.map((item) => (/[.!?…]$/.test(item) ? item : `${item}.`)).join(" ") : empty;
@@ -122,6 +143,9 @@ function sections(input, max, listLimit) {
         `Completed (agent-reported, not verified): ${joinItems(limit(proposal.completed), "none.", max)}${more(proposal.completed)}`,
         `Unverified: ${joinItems(limit(proposal.unverified), "none.", max)}${more(proposal.unverified)}`,
         `Blockers: ${joinItems(limit(proposal.blockers), "none.", max)}${more(proposal.blockers)}`,
+        ...(proposal.evidence?.length
+            ? [`Evidence: ${limit(proposal.evidence).map((item) => describeEvidence(item, input.now, input.currentTree, max)).join(" ")}${more(proposal.evidence)}`]
+            : []),
         ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now)] : []),
         `Sources: ${limit(proposal.sources).map((source) => {
             const kind = source.kind === "capture" ? "project capture" : source.kind === "agent_event" ? "stored agent report" : "agent report";

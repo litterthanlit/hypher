@@ -41,6 +41,8 @@ test("Stop asks once when the tree changed, never twice in a row, and not again 
   assert.match(asked.reason, /decision/);
   assert.match(asked.reason, /next action/);
   assert.match(asked.reason, /hypher seal/);
+  assert.match(asked.reason, /checks you ran with their exit codes/);
+  assert.match(asked.reason, /Report only checks you ran/);
   // The MCP tool first (no shell, no approval prompt in Codex); the goal when this is the first handoff.
   assert.ok(asked.reason.indexOf("`seal` tool") < asked.reason.indexOf("hypher seal"), "the tool comes before the shell command");
   assert.match(asked.reason, /only if that tool is not available/);
