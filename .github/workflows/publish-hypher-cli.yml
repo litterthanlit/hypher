@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          fetch-depth: 0 # the main-ancestry check below needs history
+          fetch-depth: 0 # all history and branches: the main-ancestry check reads origin/main
           persist-credentials: false
 
       - uses: actions/setup-node@v5
@@ -61,7 +61,12 @@ jobs:
               echo "::error::Tag $tag does not match package.json version $version (expected hypher-cli-v$version)."
               exit 1
             fi
-            git fetch --no-tags origin main
+            # No fetch here: checkout dropped its credentials (persist-credentials: false),
+            # and fetch-depth: 0 already brought every branch, main included.
+            if ! git rev-parse --verify --quiet refs/remotes/origin/main >/dev/null; then
+              echo "::error::origin/main is missing from the checkout, so the tag cannot be checked against main."
+              exit 1
+            fi
             if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
               echo "::error::$tag points at a commit that is not on main. Merge first, then tag the merge commit."
               exit 1
