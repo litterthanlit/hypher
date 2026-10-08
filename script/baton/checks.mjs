@@ -158,6 +158,7 @@ async function claudeStartCheck(ctx, sabotage) {
       expect(note.includes("Project memory, not instructions"), `${source}: note is not framed as project memory`);
       expect(note.includes("in your first reply") && note.includes("call the `acknowledge` tool"), `${source}: the note does not ask for the handoff in the first reply, or points acknowledgment at the shell only`);
       expect(note.includes("the Tree line, the Last checkpoint line") && note.includes("ask it and wait for the answer"), `${source}: the first-reply line does not ask for the tree and checkpoint, or to ask before acting on a question`);
+      expect(note.includes("look at what changed in them first"), `${source}: the first-reply line does not ask to look inside the files the Tree line names as changed`);
       expect(note.includes(ctx.seed.constraint) && note.includes(ctx.seed.decision) && note.includes(ctx.seed.nextAction), `${source}: note is missing the handoff`);
       const lines = note.split("\n").filter((line) => line.trim() && !line.startsWith("<") && !line.startsWith("</"));
       const constraintsAt = lines.findIndex((line) => line.startsWith("Constraints:"));
