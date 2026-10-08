@@ -90,7 +90,7 @@ After the first proof, the proof that matters:
 
 The same proof must hold inside one tool: Claude Code → Claude Code after a quit or `/clear`, Codex → Codex, a session across its own compaction, and two parallel sessions of one tool that do not overwrite each other. `docs/PLAN.md` lists the checks.
 
-Not run. Do not claim it until it is recorded on named versions, with one honest failure shown.
+Recorded once as a partial on October 9, 2026 (Claude Code 2.1.295, Codex CLI 0.161.0, hypher-cli 0.1.5). It did not pass. Do not claim it until it is recorded on named versions, with one honest failure shown.
 
 ---
 

@@ -34,7 +34,7 @@ Kill by tab, not by hunting process numbers: `pgrep claude` also lists every Cla
 echo "pkill -9 -f -t $(basename "$(tty)") claude"   # for Codex, end the line with codex instead of claude
 ```
 
-1. Copy the printed line into a second tab now, without pressing Enter (the agent's screen will cover it). Start Claude Code in the first tab and give it a change that edits two files. While it is still working (or at an approval prompt), press Enter in the second tab. The agent's tab shows `zsh: killed`. No save, no exit.
+1. Copy the printed line into a second tab now, without pressing Enter (the agent's screen will cover it). Start Claude Code in the first tab and give it a change that edits two files. While it is still working (or at an approval prompt), press Enter in the second tab. The agent's tab shows `zsh: killed`. No save, no exit. Do not close the agent's tab to end it: Terminal's Terminate lets Claude Code run its `SessionEnd` hook (seen October 9, 2026). Press Enter on the printed `pkill` line, then close the tab.
 2. Close the agent's tab (⌘W) and open a new one (⌘T) in the repository. After `kill -9`, Claude Code leaves mouse reporting on, so the old tab types escape codes whenever the mouse moves, and `reset` did not clear it on October 9, 2026.
 3. Edit one tracked file by hand: `echo "Edited by hand." >> CONTRIBUTING.md`, or any tracked file.
 4. Codex: type "continue". Its first answer must name the workstream, the changed decision and who approved it, the tree line ("edited since: <file>", your hand edit), the last checkpoint and its age, and the next action; if the next action is to ask you something, it asks and waits.

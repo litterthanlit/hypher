@@ -53,6 +53,7 @@ describe("renderHandoffNote", () => {
       verdict: { kind: "identical", stop: false } });
     expect(NOTE_FIRST_REPLY).toContain("the Tree line, the Last checkpoint line if there is one, and the next action");
     expect(NOTE_FIRST_REPLY).toContain("If the next action is to ask the user something, ask it and wait for the answer.");
+    expect(NOTE_FIRST_REPLY).toContain("look at what changed in them first and say whether that contradicts a decision here");
     // The line names the note's own lines, so they must exist under those names.
     expect(contentLines(note).some((line) => line.startsWith("Tree: "))).toBe(true);
     expect(contentLines(note).some((line) => line.startsWith("Last checkpoint: "))).toBe(true);
