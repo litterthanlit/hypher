@@ -348,3 +348,26 @@ test("the note asks for the handoff in the first reply and points acknowledgment
   assert.match(note, /Replaces "Two spaces"/);
   assert.match(note, /Then acknowledge this handoff: call the `acknowledge` tool of the `hypher` MCP server, or run `hypher ack`\.\n<\/hypher-memory>$/);
 });
+
+test("the AGENTS.md block sends agents to the MCP tools first and asks for a new goal when the work moved on", async () => {
+  const { agentsBlock } = await import("../src/agentsBlock.mjs");
+  for (const scope of ["repository", "codex"]) {
+    const block = agentsBlock(scope);
+    assert.ok(block.indexOf("`resume` tool") < block.indexOf("hypher resume"), `${scope}: resume tool before the shell`);
+    assert.ok(block.indexOf("`seal` tool") < block.indexOf("hypher seal"), `${scope}: seal tool before the shell`);
+    assert.match(block, /only if that tool is not available/);
+    assert.match(block, /new goal if the work moved on/);
+  }
+});
+
+test("doctor's outbox line counts one checkpoint in the singular and needs no action", async () => {
+  const env = tempEnv();
+  enqueue({ kind: "checkpoint", key: "acme/demo:main", route: "/api/cli/checkpoints", body: { repository: "acme/demo" } },
+    { env, now: Date.now() - 45 * 60_000 });
+  const out = [];
+  await main(["doctor"], { env, cwd: env.HOME, stdout: { write: (text) => out.push(text) }, stderr: { write: () => {} } });
+  const text = out.join("");
+  assert.match(text, /! Outbox\s+1 checkpoint waiting, oldest 45 min/);
+  assert.match(text, /nothing to do: they upload when the next Claude Code or Codex session starts/);
+  assert.doesNotMatch(text, /1 checkpoints/);
+});

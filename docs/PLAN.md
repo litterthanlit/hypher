@@ -31,7 +31,7 @@ This change. [`PRODUCT.md`](./PRODUCT.md), this file, and [`AGENTS.md`](../AGENT
 
 Done when: those three files tell one story, and they do not describe Codex or Claude adapters as shipped.
 
-### Next. Integration spike
+### Done. Integration spike
 
 Codex CLI and Claude Code on one workspace. Same local working tree.
 
@@ -43,7 +43,7 @@ Acceptance: one real switch in each direction, including a changed decision and 
 
 If a surface cannot do this, narrow the support list immediately. Do not wrap an unproven integration in UI.
 
-Not done. Do not claim it.
+Recorded October 8, 2026: Codex CLI 0.161.0 → Claude Code 2.1.294 → Codex on `litterthanlit/hypher-demo` with `@litterthanlit/hypher-cli` 0.1.2, both directions, with a changed decision and unfinished work. Each destination's first reply restated the handoff and checked the working tree. The 0.1.1 run the same day is the honest failure. The support list is those two CLIs on macOS; other versions are untested. Details: [`planning/Baton-Just-Works-Goal.md`](./planning/Baton-Just-Works-Goal.md).
 
 ### Then. Smallest round trip
 
@@ -61,7 +61,7 @@ Tests that belong on this ticket: duplicate submission, stale revision, changed 
 
 The revisioned save and resume path lives on the existing Convex `handoffs` table and MCP (`post_agent_event` to save, `prepare_handoff` to prepare, `acknowledge_handoff` after the destination reads it). The latest structured snapshot is the Builder Brief; old note entries remain history. A simulated round trip covers failure cases. That is not the live proof.
 
-Done when: Codex → Claude Code → Codex on one repo leaves a stored handoff with sources and a receipt, and the return trip carries the changed decision, without a manually written recap. The live recording still needs a Mac with both CLIs. See [`hypher-web/docs/codex-claude-handoff.md`](../hypher-web/docs/codex-claude-handoff.md).
+Done when: Codex → Claude Code → Codex on one repo leaves a stored handoff with sources and a receipt, and the return trip carries the changed decision, without a manually written recap. Recorded October 8, 2026 (above): revisions 4 to 7 with receipts, and the return trip carried the changed decision. See [`hypher-web/docs/codex-claude-handoff.md`](../hypher-web/docs/codex-claude-handoff.md).
 
 ### Baton, in order
 
@@ -69,8 +69,8 @@ Done when: Codex → Claude Code → Codex on one repo leaves a stored handoff w
 
 | Step | Work | Done when |
 |---|---|---|
-| M0. Honest explicit path | Handoff text in tool results; reject `FILL:` placeholders; tree-hash dirty fingerprint; any repository, not only this one; hook receipts do not mark a structured note stale; a revision diff in the note; `CLAUDE.md` imports `AGENTS.md` | Unit tests green, then the Mac recording above, with the handoff text visible in both transcripts |
-| M0a. Sign in, one command (pulled forward from M5 before the M0 recording) | Hypher sign-in accepts Claude Code and Codex (loopback callbacks, their client ID metadata documents); Settings → Integrations shows one command per tool; the MCP server carries the save and resume steps, so other repositories do not need the helper script; the repo's MCP configs no longer demand `HYPHER_API_KEY` | Unit tests green; the M0 Mac recording then uses this path: connect both apps once, save and resume by asking. Extended by the owner on September 30, 2026, still ahead of the M0 recording, with the thin slice of M1 (local truth check), M3 (Claude Code hooks, outbox, checkpoints), and M5 (`npx @litterthanlit/hypher-cli init`, one-click connect, uninstall) in [`planning/Baton-Just-Works-Goal.md`](./planning/Baton-Just-Works-Goal.md), served to any agentic tool through open standards. It claims nothing until recorded; M2, the recorded M4 proof, and M6 stay in order |
+| M0. Honest explicit path | Handoff text in tool results; reject `FILL:` placeholders; tree-hash dirty fingerprint; any repository, not only this one; hook receipts do not mark a structured note stale; a revision diff in the note; `CLAUDE.md` imports `AGENTS.md` | Unit tests green, then the Mac recording above, with the handoff text visible in both transcripts. **Recorded October 8, 2026** (Claude Code 2.1.294, Codex CLI 0.161.0, hypher-cli 0.1.2) |
+| M0a. Sign in, one command (pulled forward from M5 before the M0 recording) | Hypher sign-in accepts Claude Code and Codex (loopback callbacks, their client ID metadata documents); Settings → Integrations shows one command per tool; the MCP server carries the save and resume steps, so other repositories do not need the helper script; the repo's MCP configs no longer demand `HYPHER_API_KEY` | Unit tests green; the M0 Mac recording then uses this path: connect both apps once, save and resume by asking. Extended by the owner on September 30, 2026, still ahead of the M0 recording, with the thin slice of M1 (local truth check), M3 (Claude Code hooks, outbox, checkpoints), and M5 (`npx @litterthanlit/hypher-cli init`, one-click connect, uninstall) in [`planning/Baton-Just-Works-Goal.md`](./planning/Baton-Just-Works-Goal.md), served to any agentic tool through open standards. The M0 recording used this path; its own proofs (Pull the plug, same-tool checks, another tool, uninstall, pilot install time) are not recorded and claim nothing. M2, the recorded M4 proof, and M6 stay in order |
 | M1. Truth check | Verdicts (identical, committed since, ahead, edited since, behind, diverged, wrong repository), `refs/hypher/*`, “what changed since”, evidence records | Fixtures for every verdict; false alarms under 5% |
 | M2. Ledger and ops v2 | Decision ledger with stable IDs, retire, supersede, approve; workstreams per branch; server-side fold, rebase, and disputes; v1 snapshots diffed into ops | Two agents writing at once lose nothing; no silent constraint loss; v1 callers unchanged |
 | M3. Flight recorder on Claude Code | `hypher` bridge and outbox; Claude Code plugin hooks; session-start injection including after compaction; seal on stop; `hypher init --repo` kit so cloud sessions get the same hooks; a "Hypher unavailable" notice when the network blocks it | Kill the session mid-task; a new session resumes with zero commands; checkpoint under 5 minutes old |
@@ -134,4 +134,4 @@ Not this milestone:
 | [`planning/Astra-Plan.md`](./planning/Astra-Plan.md) | Strategy history |
 | [`bots/hypher-ceo.md`](./bots/hypher-ceo.md) | Ship-or-cut judgment after this file |
 
-Next: on a Mac, follow [`hypher-web/docs/codex-claude-handoff.md`](../hypher-web/docs/codex-claude-handoff.md). The repo has MCP config samples and slash/skill instructions for an explicit Codex → Claude Code → Codex save and resume. That kit is not the live recording. Do not deploy from a cloud agent. In the repo, M0 comes before that recording.
+Next: M1, in order. The M0a extension's remaining recordings in [`doors/mac-proof-script.md`](./doors/mac-proof-script.md) (Pull the plug, same-tool switches, another tool, uninstall, pilot install time) can be recorded on the Mac at any time; each claims nothing until it is recorded. Do not deploy from a cloud agent.

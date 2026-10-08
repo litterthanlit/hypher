@@ -76,9 +76,9 @@ The first proof is one repository and the same local working tree:
 
 The receiving agent continues from the note. It can see why a decision changed, what is done, what is only claimed, and what to do next. It checks the working tree itself.
 
-Explicit handoff and resume are enough for this proof. Baton's automatic checkpoints for Claude Code may be built and rehearsed before it is recorded, as part of the M0a extension (owner decision, September 30, 2026); they claim nothing until a recording on named versions shows them working.
+Explicit handoff and resume are enough for this proof. Baton's automatic checkpoints for Claude Code may be built and rehearsed before it is recorded, as part of the M0a extension (owner decision, September 30, 2026); the M0 recording below ran through them (session-start hooks and the bridge) on the versions it names; their other proofs are not recorded.
 
-**This proof has not been run.** Codex CLI and Claude Code adapters are the next integration spike. Do not claim they work. Do not claim a benchmark win. Do not advertise arbitrary desktop, browser, or cloud session compatibility.
+**Recorded October 8, 2026: Codex CLI 0.161.0 → Claude Code 2.1.294 → Codex on `litterthanlit/hypher-demo` with `@litterthanlit/hypher-cli` 0.1.2.** Each destination's first reply restated the handoff, including the changed decision, and checked the working tree. The 0.1.1 run the same day failed that bar and is the honest failure. Claim it only on those versions. Do not claim a benchmark win. Do not advertise other tools, other versions, or desktop, browser, or cloud session compatibility.
 
 Cursor hooks and MCP already exist and stay supported. They are the working door for Cursor. They are not a stand-in for the Codex ↔ Claude Code proof.
 
@@ -101,7 +101,7 @@ The Cursor loop exists. Do not rebuild it to start the spike.
 - Dump and a matched `handoff` / `build_log` compile the note. No Generate button. Receipts update memory without an Accept click.
 - The Cursor plugin ships local `sessionStart` / `sessionEnd` hooks. Automatic inject and hook writeback still need a Hypher token in the hook process. Cursor does not give shell hooks the MCP OAuth token. Hooks do not run on Cursor cloud agents.
 - Sessions that never run those hooks load the note once through MCP: `resolve_project_for_repo`, then `get_project_context`. They post one `handoff` at the end. `/hypher-brief` and `/hypher-handoff` stay manual overrides.
-- Revisioned structured save and resume (`post_agent_event` with `proposal`, `prepare_handoff`, `acknowledge_handoff`) are in the tree. The live CLI round trip is not recorded.
+- Revisioned structured save and resume (`post_agent_event` with `proposal`, `prepare_handoff`, `acknowledge_handoff`) are in the tree. The live CLI round trip is recorded (see First proof).
 - Accept stays for **questions and suggestions**.
 - GitHub can surface CI failures, stale PRs, and labeled blockers. It does not ingest the repo as product memory.
 
@@ -196,7 +196,7 @@ The loop people already know stays:
 2. Keep dump fast. Keep the note bounded. Keep Pulse to captures, the note, and writebacks.
 3. Load the note once. Write one handoff at the end, in the shape above. Do not claim code was synced.
 4. Structured writeback (`handoff`, `build_log`, `question`, `suggestion`, `artifact`, `next_action`). Not a chat room for agents.
-5. Cursor stays supported. Codex and Claude adapters, and every Baton piece, are unproven until a recording says otherwise.
+5. Cursor stays supported. The Codex ↔ Claude Code switch is recorded on the versions in First proof; every other Baton piece is unproven until a recording says otherwise.
 6. Never claim a feature complete if only the backend is wired. There must be a path a builder or an agent actually takes.
 7. When stuck between more product and the round trip, build the round trip.
 
