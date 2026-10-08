@@ -134,4 +134,4 @@ Not this milestone:
 | [`planning/Astra-Plan.md`](./planning/Astra-Plan.md) | Strategy history |
 | [`bots/hypher-ceo.md`](./bots/hypher-ceo.md) | Ship-or-cut judgment after this file |
 
-Next: M1, in order. Its false-alarm corpus is in; evidence records are next. The M0a extension's remaining recordings in [`doors/mac-proof-script.md`](./doors/mac-proof-script.md) (Pull the plug, same-tool switches, another tool, uninstall, pilot install time) can be recorded on the Mac at any time; each claims nothing until it is recorded. Do not deploy from a cloud agent.
+Next: M1, in order. Its false-alarm corpus is in; evidence records are next. The M0a extension's remaining recordings in [`doors/mac-proof-script.md`](./doors/mac-proof-script.md) (Pull the plug, same-tool switches, another tool, uninstall, pilot install time) can be recorded on the Mac at any time; each claims nothing until it is recorded. Pull the plug was tried once without a recording on October 9, 2026 (partial; [`planning/Baton-Just-Works-Goal.md`](./planning/Baton-Just-Works-Goal.md)), and 0.1.5 fixes what it showed. Do not deploy from a cloud agent.

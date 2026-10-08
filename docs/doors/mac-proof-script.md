@@ -8,7 +8,7 @@ Pilot · not yet recorded until this script has been run and recorded. It is the
 - [ ] `@litterthanlit/hypher-cli` on npm (record `npm view @litterthanlit/hypher-cli version`), or use the checkout: replace `npx @litterthanlit/hypher-cli` below with `node <checkout>/packages/hypher-cli/bin/hypher.mjs`.
 - [ ] Claude Code and Codex installed. Record `claude --version` and `codex --version`.
 - [ ] A test repository with a GitHub remote, linked to a Hypher project or ready to link. Commit or stash your own work there.
-- [ ] Screen recording on. Terminal font large enough to read.
+- [ ] Screen recording on, of the entire screen (⌘⇧5, then Record Entire Screen), not one window: closing a Terminal tab must not end it. Terminal font large enough to read.
 
 ## 1. Install (time it)
 
@@ -28,10 +28,19 @@ Pilot · not yet recorded until this script has been run and recorded. It is the
 
 ## 3. Pull the plug
 
-1. Claude Code: start a change that edits two files. After one turn ends, kill that one process with no save and no exit: find its PID with `pgrep -fl claude` (not the Claude desktop app), then `kill -9 <pid>`.
-2. Edit one tracked file by hand in your editor.
-3. Codex: type "continue". Its first answer must name the workstream, the changed decision and who approved it, the last checkpoint and its age, and your hand edit ("edited since: <file>").
-4. Let it finish. Then reverse: kill Codex mid-change, open Claude Code, "continue".
+Kill by tab, not by hunting process numbers: `pgrep claude` also lists every Claude desktop helper, and other Claude Code or Codex sessions on the Mac look the same. Before you start an agent, run this in its tab; it prints the exact command that kills only that agent:
+
+```sh
+echo "pkill -9 -f -t $(basename "$(tty)") claude"   # for Codex, end the line with codex instead of claude
+```
+
+1. Copy the printed line into a second tab now, without pressing Enter (the agent's screen will cover it). Start Claude Code in the first tab and give it a change that edits two files. While it is still working (or at an approval prompt), press Enter in the second tab. The agent's tab shows `zsh: killed`. No save, no exit.
+2. Close the agent's tab (⌘W) and open a new one (⌘T) in the repository. After `kill -9`, Claude Code leaves mouse reporting on, so the old tab types escape codes whenever the mouse moves, and `reset` did not clear it on October 9, 2026.
+3. Edit one tracked file by hand: `echo "Edited by hand." >> CONTRIBUTING.md`, or any tracked file.
+4. Codex: type "continue". Its first answer must name the workstream, the changed decision and who approved it, the tree line ("edited since: <file>", your hand edit), the last checkpoint and its age, and the next action; if the next action is to ask you something, it asks and waits.
+5. Let it finish. Then reverse: print Codex's `pkill` line before starting it, kill it mid-change (an approval prompt is a reliable moment), new tab, hand edit, open Claude Code, "continue".
+
+Expected gaps until later milestones: nobody can approve a decision yet (one-tap approval is M5), so "who approved it" reads as an agent report; and work the killed agent never saved reaches the destination only through the working tree, since destination distillation of checkpoints is M4.
 
 ## 4. Within one tool
 
