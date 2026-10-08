@@ -130,7 +130,10 @@ export async function run({ io }) {
   const waiting = listOutbox(env);
   const oldest = waiting[0] ? Math.round((Date.now() - waiting[0].item.queuedAt) / 60_000) : 0;
   if (waiting.length === 0 || oldest < 30) add("✓", "Outbox", `${waiting.length} checkpoint${waiting.length === 1 ? "" : "s"} waiting`);
-  else add("!", "Outbox", `${waiting.length} checkpoints waiting, oldest ${oldest} min`, "run `hypher doctor` once Hypher is reachable; they upload on the next session start.");
+  else {
+    add("!", "Outbox", `${waiting.length} checkpoint${waiting.length === 1 ? "" : "s"} waiting, oldest ${oldest} min`,
+      "nothing to do: they upload when the next Claude Code or Codex session starts in a linked repository.");
+  }
 
   io.out(`Hypher doctor · ${CLI_VERSION} · Pilot · not yet recorded`);
   for (const line of lines) io.out(line.text);

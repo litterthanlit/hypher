@@ -41,6 +41,10 @@ test("Stop asks once when the tree changed, never twice in a row, and not again 
   assert.match(asked.reason, /decision/);
   assert.match(asked.reason, /next action/);
   assert.match(asked.reason, /hypher seal/);
+  // The MCP tool first (no shell, no approval prompt in Codex); the goal when this is the first handoff.
+  assert.ok(asked.reason.indexOf("`seal` tool") < asked.reason.indexOf("hypher seal"), "the tool comes before the shell command");
+  assert.match(asked.reason, /only if that tool is not available/);
+  assert.match(asked.reason, /give the goal|new goal/);
   assert.equal(await handleClaudeHook("Stop", { cwd: repo }, env), null, "no block twice in a row without stop_hook_active");
   writeFileSync(path.join(repo, "b.txt"), "more\n");
   assert.equal(await handleClaudeHook("Stop", { cwd: repo, stop_hook_active: false }, env), null, "asked within 15 minutes");

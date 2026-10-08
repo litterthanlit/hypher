@@ -71,7 +71,8 @@ export function buildSealProposal(input) {
     const nextAction = clean(seal.nextAction);
     if (!nextAction)
         return { ok: false, error: "The next action is required: nextAction (in a shell, --next \"…\")." };
-    const goal = clean(seal.goal) || prior?.goal || "";
+    const newGoal = clean(seal.goal);
+    const goal = newGoal || prior?.goal || "";
     if (!goal)
         return { ok: false, error: "The first handoff in this repository needs a goal: one sentence on what the work is for. Pass goal (in a shell, --goal \"…\") and save again." };
     const sessionSource = { ref: clean(input.sessionRef).slice(0, 280), kind: "agent_report" };
@@ -124,7 +125,11 @@ export function buildSealProposal(input) {
     if (constraints.length > MAX_HANDOFF_ITEMS) {
         return { ok: false, error: tooMany("constraints", constraints.length, "Constraints are only added here; ask the builder which one to retire.") };
     }
-    const listOrPrior = (value, fallback) => cleanList(value) ?? fallback;
+    // A new goal is new work: the old goal's completed, unverified, and blocker lines do not
+    // carry over unless this save restates them (first Mac re-run, October 8, 2026: a CHANGELOG
+    // save kept "finish CONTRIBUTING.md" and its stale lines). Decisions and constraints still carry.
+    const goalChanged = Boolean(prior && newGoal && newGoal !== prior.goal);
+    const listOrPrior = (value, fallback) => cleanList(value) ?? (goalChanged ? [] : fallback);
     const proposal = {
         schemaVersion: HANDOFF_PROPOSAL_SCHEMA_VERSION,
         goal,

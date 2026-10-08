@@ -38,6 +38,31 @@ describe("buildSealProposal", () => {
     expect(validateDecisionTransition(prior, built.proposal, new Set())).toBeNull();
   });
 
+  it("a new goal starts fresh lists; the same goal carries them; decisions and constraints always carry", () => {
+    const base = first();
+    const withLists = buildSealProposal({ prior: base, repo, sessionRef: "codex session 2",
+      seal: { nextAction: "Finish the guide", completed: ["Setup section"], unverified: ["Guide is untracked"], blockers: ["Waiting on review"] } });
+    if (!withLists.ok) throw new Error(withLists.error);
+    const prior = withLists.proposal;
+
+    const sameGoal = buildSealProposal({ prior, repo, sessionRef: "claude session 3", seal: { nextAction: "Polish", goal: "Ship guest checkout" } });
+    if (!sameGoal.ok) throw new Error(sameGoal.error);
+    expect(sameGoal.proposal.unverified).toEqual(["Guide is untracked"]);
+    expect(sameGoal.proposal.completed).toEqual(["Setup section"]);
+
+    const moved = buildSealProposal({ prior, repo, sessionRef: "codex session 4",
+      seal: { goal: "Add a CHANGELOG", nextAction: "Review earlier commits", unverified: ["Format choice inferred"],
+        decisions: [{ decision: "Plain list", why: "Small project" }] } });
+    if (!moved.ok) throw new Error(moved.error);
+    expect(moved.proposal.goal).toBe("Add a CHANGELOG");
+    expect(moved.proposal.completed).toEqual([]);
+    expect(moved.proposal.blockers).toEqual([]);
+    expect(moved.proposal.unverified).toEqual(["Format choice inferred"]);
+    expect(moved.proposal.decisions.map((item) => item.decision)).toEqual(["Accounts required in v1", "Stripe only", "Plain list"]);
+    expect(moved.proposal.constraints).toEqual(["No new provider"]);
+    expect(validateDecisionTransition(prior, moved.proposal, new Set())).toBeNull();
+  });
+
   it("resolves D-numbers, exact text, and unique parts; rejects ambiguity with the list", () => {
     const decisions = first().decisions;
     expect(resolveDecisionReference(decisions, "D2")).toEqual({ ok: true, index: 1 });
