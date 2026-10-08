@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { fetchMutation } from "convex/nextjs";
 import { api } from "../../../../../../convex/_generated/api";
 import { DEVICE_APPROVE_LIMIT, NEW_PROJECT_CHOICE, normalizeUserCode } from "../../../../../../shared/cliDevice";
+import { isSameOriginPost } from "@/lib/cliRoutes";
 import { ratelimitUser } from "@/lib/rateLimit";
 import { requireBetaAccess, ServerAuthError } from "@/lib/serverAuth";
 
@@ -18,8 +19,7 @@ function back(req: NextRequest, params: Record<string, string>) {
  * session only; a GET or a pre-filled link can never approve.
  */
 export async function POST(req: NextRequest) {
-  const origin = req.headers.get("origin");
-  if (origin && origin !== req.nextUrl.origin) return NextResponse.json({ error: "cross-origin" }, { status: 403 });
+  if (!isSameOriginPost(req)) return NextResponse.json({ error: "cross-origin" }, { status: 403 });
   let session;
   try {
     session = await requireBetaAccess();
