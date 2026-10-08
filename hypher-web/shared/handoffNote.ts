@@ -30,6 +30,7 @@ export type NoteVerdictKind =
   | "committed-since"
   | "ahead"
   | "edited-since"
+  | "rewritten"
   | "behind"
   | "diverged"
   | "wrong-repository";
@@ -42,6 +43,7 @@ export type NoteVerdict = {
   files?: string[];
   filesUnavailable?: boolean;
   commitMissing?: boolean;
+  shallow?: boolean;
   branchNote?: string;
   current?: { repository?: string | null; branch?: string | null; commit?: string | null };
 };
@@ -110,7 +112,12 @@ export function describeVerdict(verdict: NoteVerdict): string {
     case "edited-since":
       if (verdict.filesUnavailable) return `Tree: same commit, edited since the handoff${since}${branch}.`;
       return `Tree: matches the handoff except files edited since: ${fileList(verdict.files) || "none named"}${branch}.`;
+    case "rewritten":
+      return `Tree: the history changed since the handoff (an amend, rebase, squash, or reset), but every edit it made is still here${since || "; nothing else changed"}${branch}.`;
     case "behind":
+      if (verdict.commitMissing && verdict.shallow) {
+        return `Tree: the handoff's commit is not in this shallow clone; run \`git fetch --unshallow\` first${branch}. ${STOP}`;
+      }
       return verdict.commitMissing
         ? `Tree: the handoff's commit is not in this clone; fetch first${branch}. ${STOP}`
         : `Tree: behind the handoff by ${plural(verdict.behind ?? 0, "commit")}${branch}. ${STOP}`;

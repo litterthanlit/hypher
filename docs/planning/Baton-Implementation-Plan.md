@@ -90,6 +90,7 @@ The brief puts constraints first and the next step last, and stays near 1,500 to
 - **Ancestry:** ahead by N, behind, or diverged, via `merge-base --is-ancestor` and `rev-list --count`.
 - **What changed since:** a local-only ref `refs/hypher/<workstream>/<rev>` keeps the handoff tree reachable, so `git diff` names the exact files a person or third agent touched after the handoff.
 - **Verdicts, not warnings:** `identical`, `committed since`, `ahead by N`, `edited since: <files>`, `behind`, `diverged`, `wrong repository`. Only the last three stop the agent.
+- **Rewritten history:** when the handoff's commit left the branch (amend, rebase, squash, squash-merge, soft reset) but every edit it made is still in the working tree, the verdict is `rewritten` and the agent continues. Kept means the paths the handoff changed from the merge base are unchanged since, or still carry its hunks (its patch applies in reverse). Without it, 9 of 10 such scenarios stopped the agent ([corpus](Truth-Check-Corpus.md)).
 - **Evidence re-run:** captured commands can be re-run at the destination (`hypher verify`), upgrading "captured at the handoff" to "re-verified here."
 
 Hypher never receives code. Everything above runs locally; only hashes and file names leave the machine.
@@ -218,7 +219,7 @@ Each milestone ends in a proof, not a feature list. Estimates assume one builder
 | # | Milestone | Scope | Exit proof |
 |---|---|---|---|
 | M0 | Honest explicit path (days 1–3) | Gap-analysis fixes: handoff text in tool results, `FILL:` guard, tree-hash fingerprint, un-hard-code the repository, ignore hook receipts in staleness, `CLAUDE.md` importing `AGENTS.md` | Unit tests; then the `PLAN.md` Mac recording, with the handoff text visible in both transcripts |
-| M1 | Truth check (week 2) | Verdicts, `refs/hypher/*`, "what changed since", evidence records from explicit saves | Fixtures: identical, committed-since, human edit, behind, diverged, wrong repository. False-alarm rate under 5% |
+| M1 | Truth check (week 2) | Verdicts, `refs/hypher/*`, "what changed since", evidence records from explicit saves | Fixtures: identical, committed-since, human edit, rewritten, behind, diverged, wrong repository. False-alarm rate under 5% (before pilots: over the [corpus](Truth-Check-Corpus.md)) |
 | M2 | Ledger and ops API v2 (weeks 2–3) | Tables, fold, IDs, retire, rebase, disputes, precedence, v1 → ops diffing, shadow brief | Concurrency fixtures: two agents, both orders, same result; no silent constraint loss; v1 callers unchanged |
 | M3 | Flight recorder on Claude Code (weeks 3–4) | `hypher` bridge and outbox, Claude Code plugin hooks, `SessionStart` injection, seal on stop; `hypher init --repo` kit for cloud sessions; a "Hypher unavailable" notice | `kill -9` mid-task, resume in a new Claude Code session with zero commands; checkpoint age under 5 minutes |
 | M4 | Codex parity and destination distillation (week 5) | Codex kit, `notify` checkpoints, `resume` first via instructions, pending-checkpoint distillation | The "Pull the plug" demo, both directions, recorded |

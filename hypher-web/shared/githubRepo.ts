@@ -8,7 +8,8 @@ export function normalizeGitHubRepo(input: string | undefined | null): string | 
     value = sshMatch[1];
   } else if (/github\.com/i.test(value)) {
     try {
-      const url = new URL(value.startsWith("http") ? value : `https://${value.replace(/^git\+/, "")}`);
+      // Any scheme (ssh://, git+https://, git://) parses as https; only the path matters.
+      const url = new URL(`https://${value.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")}`);
       const parts = url.pathname.split("/").filter(Boolean);
       if (parts.length >= 2) {
         value = `${parts[0]}/${parts[1]}`;

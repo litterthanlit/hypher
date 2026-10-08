@@ -271,6 +271,8 @@ const VERDICT_FIXTURES = {
   "committed-since": { stop: false, dirty: true, build: (ctx, repo) => { commitAll(ctx.world, repo, "commit the work"); } },
   ahead: { stop: false, build: (ctx, repo) => { write(path.join(repo, "NEW.md"), "new\n"); commitAll(ctx.world, repo, "more"); } },
   "edited-since": { stop: false, dirty: true, build: (ctx, repo) => { write(path.join(repo, "README.md"), "# edited\n"); } },
+  rewritten: { stop: false, before: (ctx, repo) => { write(path.join(repo, "NEW.md"), "new\n"); commitAll(ctx.world, repo, "work"); },
+    build: (ctx, repo) => { git(repo, ["commit", "-q", "--amend", "-m", "work, amended"], ctx.world.env); } },
   behind: { stop: true, before: (ctx, repo) => { write(path.join(repo, "NEW.md"), "new\n"); commitAll(ctx.world, repo, "later"); },
     build: (ctx, repo) => { git(repo, ["reset", "-q", "--hard", "HEAD~1"], ctx.world.env); } },
   diverged: { stop: true, before: (ctx, repo) => { write(path.join(repo, "NEW.md"), "new\n"); commitAll(ctx.world, repo, "theirs"); },
@@ -323,7 +325,7 @@ async function verdictsCheck(ctx, sabotage) {
     seen.push(kind);
   }
   expect(pruned && pruned.length === 1, `older refs/hypher refs not pruned: ${JSON.stringify(pruned)}`);
-  return `7/7 verdicts (${seen.join(", ")}) · stop only on behind, diverged, wrong-repository · refs/hypher pruned to 1`;
+  return `${seen.length}/${Object.keys(VERDICT_FIXTURES).length} verdicts (${seen.join(", ")}) · stop only on behind, diverged, wrong-repository · refs/hypher pruned to 1`;
 }
 
 async function privacyCheck(ctx, sabotage) {

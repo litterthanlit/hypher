@@ -75,12 +75,26 @@ describe("renderHandoffNote", () => {
   });
 
   it("says Stop only for behind, diverged, and wrong repository", () => {
-    const kinds: NoteVerdict["kind"][] = ["identical", "committed-since", "ahead", "edited-since", "behind", "diverged", "wrong-repository"];
+    const kinds: NoteVerdict["kind"][] = ["identical", "committed-since", "ahead", "edited-since", "rewritten", "behind", "diverged", "wrong-repository"];
     for (const kind of kinds) {
       const line = describeVerdict({ kind, stop: ["behind", "diverged", "wrong-repository"].includes(kind), ahead: 1, behind: 1, files: ["a.ts"] });
       expect(line.startsWith("Tree: ")).toBe(true);
       expect(line.includes("Stop:")).toBe(["behind", "diverged", "wrong-repository"].includes(kind));
     }
+  });
+
+  it("says a rewritten history kept every edit, and names what changed since", () => {
+    expect(describeVerdict({ kind: "rewritten", stop: false, ahead: 1, behind: 1, files: [] }))
+      .toBe("Tree: the history changed since the handoff (an amend, rebase, squash, or reset), but every edit it made is still here; nothing else changed.");
+    expect(describeVerdict({ kind: "rewritten", stop: false, files: ["docs/guide.md"], branchNote: "on branch main; the handoff was on feat/x" }))
+      .toBe("Tree: the history changed since the handoff (an amend, rebase, squash, or reset), but every edit it made is still here; files changed since: docs/guide.md (on branch main; the handoff was on feat/x).");
+  });
+
+  it("tells a shallow clone how to get the handoff's commit", () => {
+    const line = describeVerdict({ kind: "behind", stop: true, commitMissing: true, shallow: true });
+    expect(line).toContain("not in this shallow clone; run `git fetch --unshallow` first");
+    expect(line).toContain("Stop:");
+    expect(describeVerdict({ kind: "behind", stop: true, commitMissing: true })).toContain("not in this clone; fetch first");
   });
 
   it("renders the empty and unlinked cases as short honest text", () => {

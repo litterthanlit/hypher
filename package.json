@@ -17,7 +17,8 @@
     "typecheck:web": "npm --prefix hypher-web run typecheck",
     "test:cli": "npm --prefix packages/hypher-cli test",
     "test:cursor": "node --test extensions/cursor/scripts/hypher-session.test.mjs",
-    "baton:rehearse": "node script/baton-rehearse.mjs"
+    "baton:rehearse": "node script/baton-rehearse.mjs",
+    "baton:false-alarms": "node script/baton-false-alarms.mjs"
   },
   "workspaces": [
     "hypher-web",

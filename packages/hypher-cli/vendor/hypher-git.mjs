@@ -18,15 +18,16 @@ export const TREE_TIMEOUT_MS = 60_000;
  * Run git and return stdout (trimmed unless `trim` is false), or null when git fails or times out.
  * @param {string | undefined} cwd
  * @param {string[]} args
- * @param {{ env?: Record<string, string>, timeoutMs?: number, trim?: boolean }} [options]
+ * @param {{ env?: Record<string, string>, timeoutMs?: number, trim?: boolean, input?: string }} [options]
  * @returns {string | null}
  */
-export function git(cwd, args, { env, timeoutMs = GIT_TIMEOUT_MS, trim = true } = {}) {
+export function git(cwd, args, { env, timeoutMs = GIT_TIMEOUT_MS, trim = true, input } = {}) {
   try {
     const out = execFileSync("git", args, {
       encoding: "utf8",
       timeout: timeoutMs,
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+      ...(input === undefined ? {} : { input }),
       ...(cwd ? { cwd } : {}),
       ...(env ? { env: { ...process.env, ...env } } : {}),
     });
@@ -52,7 +53,8 @@ export function normalizeGitHubRepo(input) {
     value = sshMatch[1];
   } else if (/github\.com/i.test(value)) {
     try {
-      const url = new URL(value.startsWith("http") ? value : `https://${value.replace(/^git\+/, "")}`);
+      // Any scheme (ssh://, git+https://, git://) parses as https; only the path matters.
+      const url = new URL(`https://${value.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")}`);
       const parts = url.pathname.split("/").filter(Boolean);
       if (parts.length >= 2) {
         value = `${parts[0]}/${parts[1]}`;
@@ -284,6 +286,13 @@ export function commitRelation(cwd, saved, current) {
   return { relation, ahead, behind };
 }
 
+/** The best common ancestor of two commits, or null when unknown or unrelated. */
+export function mergeBase(cwd, a, b) {
+  const from = commitSha(cwd, a);
+  const to = commitSha(cwd, b);
+  return from && to ? git(cwd, ["merge-base", from, to]) || null : null;
+}
+
 /** Tree of a commit, or null. */
 export function commitTree(cwd, rev) {
   const sha = commitSha(cwd, rev);
@@ -371,7 +380,38 @@ export function remotesExposingHypherRefs(cwd) {
 }
 
 /**
- * @typedef {"identical" | "committed-since" | "ahead" | "edited-since" | "behind" | "diverged" | "wrong-repository"} VerdictKind
+ * Whether every edit the handoff made is still in the working tree, after an
+ * amend, squash, rebase, squash-merge, or soft reset took its commit out of
+ * this branch's history. The handoff's edits are the paths its tree changed
+ * from the commit where its history and this one meet. A path changed on both
+ * sides counts as kept when the handoff's own hunks are still in it (its patch
+ * applies in reverse to the working tree; nothing is written). Null when it
+ * cannot tell: a commit or tree is missing, or the histories share no commit.
+ * @param {string} cwd Work tree top level.
+ * @param {{ savedCommit: string, savedTree: string | null, currentCommit: string | null, currentTree: string | null }} input
+ * @returns {boolean | null}
+ */
+export function handoffEditsKept(cwd, { savedCommit, savedTree, currentCommit, currentTree }) {
+  if (!savedTree || !currentTree) return null;
+  if (savedTree === currentTree) return true;
+  if (!hasObject(cwd, savedTree) || !hasObject(cwd, currentTree)) return null;
+  const base = currentCommit ? mergeBase(cwd, savedCommit, currentCommit) : null;
+  const baseTree = base ? commitTree(cwd, base) : null;
+  if (!baseTree) return null;
+  const edits = changedPathsBetweenTrees(cwd, baseTree, savedTree);
+  const since = changedPathsBetweenTrees(cwd, savedTree, currentTree);
+  if (!edits || !since) return null;
+  const changedSince = new Set(since);
+  const overlap = edits.filter((file) => changedSince.has(file));
+  if (overlap.length === 0) return true;
+  const patch = git(cwd, ["diff-tree", "-p", "--binary", "--no-renames", baseTree, savedTree, "--", ...overlap.map((file) => `:(literal)${file}`)],
+    { trim: false });
+  if (!patch) return null;
+  return git(cwd, ["apply", "--check", "--reverse", "-"], { input: patch }) !== null;
+}
+
+/**
+ * @typedef {"identical" | "committed-since" | "ahead" | "edited-since" | "rewritten" | "behind" | "diverged" | "wrong-repository"} VerdictKind
  * @typedef {object} TruthVerdict
  * @property {VerdictKind} kind
  * @property {boolean} stop Only behind, diverged, and wrong-repository stop the agent.
@@ -380,6 +420,7 @@ export function remotesExposingHypherRefs(cwd) {
  * @property {string[]} [files] Paths changed since the handoff tree.
  * @property {boolean} [filesUnavailable] The handoff tree is not on this machine.
  * @property {boolean} [commitMissing] The handoff commit is not in this clone.
+ * @property {boolean} [shallow] This clone is shallow, so the commit may be beyond its history.
  * @property {string} [branchNote] The current branch differs from the handoff's.
  * @property {{ repository: string | null, branch: string | null, commit: string | null, tree: string | null }} current
  */
@@ -410,14 +451,22 @@ export function truthCheck(cwd, saved) {
   const savedTree = fingerprint ?? (saved.dirty ? null : commitTree(cwd, saved.commit));
   const relation = commitRelation(cwd, saved.commit, commit ?? "");
   if (relation.relation === "unknown") {
-    return { kind: "behind", stop: true, behind: 0, commitMissing: true, ...base };
+    const shallow = git(cwd, ["rev-parse", "--is-shallow-repository"]) === "true";
+    return { kind: "behind", stop: true, behind: 0, commitMissing: true, ...(shallow ? { shallow } : {}), ...base };
+  }
+  const files = savedTree && tree ? changedPathsBetweenTrees(cwd, savedTree, tree) : null;
+  const detail = files === null ? { filesUnavailable: true } : { files };
+  if (relation.relation === "behind" || relation.relation === "diverged") {
+    // History moved under the handoff. Stop only when one of its edits is gone.
+    const root = git(cwd, ["rev-parse", "--show-toplevel"]) || cwd;
+    if (handoffEditsKept(root, { savedCommit: saved.commit, savedTree, currentCommit: commit, currentTree: tree }) === true) {
+      return { kind: "rewritten", stop: false, ahead: relation.ahead ?? 0, behind: relation.behind ?? 0, ...detail, ...base };
+    }
   }
   if (relation.relation === "behind") return { kind: "behind", stop: true, behind: relation.behind ?? 0, ...base };
   if (relation.relation === "diverged") {
     return { kind: "diverged", stop: true, ahead: relation.ahead ?? 0, behind: relation.behind ?? 0, ...base };
   }
-  const files = savedTree && tree ? changedPathsBetweenTrees(cwd, savedTree, tree) : null;
-  const detail = files === null ? { filesUnavailable: true } : { files };
   if (relation.relation === "same") {
     if (savedTree && tree && savedTree === tree) return { kind: "identical", stop: false, ...base };
     return { kind: "edited-since", stop: false, ...detail, ...base };
