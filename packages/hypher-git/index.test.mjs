@@ -50,6 +50,10 @@ test("normalizeGitHubRepo reads ssh, https, .git, trailing slash, and owner/repo
   assert.equal(normalizeGitHubRepo("https://github.com/acme/widgets.git"), "acme/widgets");
   assert.equal(normalizeGitHubRepo("https://github.com/acme/widgets/"), "acme/widgets");
   assert.equal(normalizeGitHubRepo("acme/widgets"), "acme/widgets");
+  assert.equal(normalizeGitHubRepo("ssh://git@github.com/acme/widgets.git"), "acme/widgets");
+  assert.equal(normalizeGitHubRepo("ssh://git@ssh.github.com:443/acme/widgets.git"), "acme/widgets");
+  assert.equal(normalizeGitHubRepo("git+https://github.com/acme/widgets.git"), "acme/widgets");
+  assert.equal(normalizeGitHubRepo("git://github.com/acme/widgets.git"), "acme/widgets");
   assert.equal(normalizeGitHubRepo("https://gitlab.com/acme/widgets.git"), null);
   assert.equal(normalizeGitHubRepo(""), null);
   assert.equal(normalizeGitHubRepo(null), null);
@@ -226,6 +230,7 @@ test("commitRelation reports same, ahead, behind, and diverged with counts", () 
 
 import {
   changedPathsBetweenTrees,
+  handoffEditsKept,
   keepHandoffTree,
   remotesExposingHypherRefs,
   truthCheck,
@@ -270,8 +275,14 @@ function snapshot(repo) {
   return { repository: "acme/widgets", branch: "main", commit, dirty, ...(dirty ? { dirtyFingerprint: `tree:${tree}` } : {}), tree };
 }
 
-test("truthCheck gives all seven verdicts, and only three stop", () => {
+test("truthCheck gives all eight verdicts, and only three stop", () => {
   const cases = {
+    rewritten: (repo) => {
+      repo.commitFile("b.txt", "b\n");
+      const saved = snapshot(repo);
+      repo.run("commit", "-q", "--amend", "-m", "b, amended");
+      return saved;
+    },
     identical: (repo) => { const saved = snapshot(repo); return saved; },
     "committed-since": (repo) => {
       writeFileSync(path.join(repo.dir, "a.txt"), "work\n");
@@ -307,9 +318,81 @@ test("truthCheck gives all seven verdicts, and only three stop", () => {
       if (kind === "edited-since") assert.deepEqual(verdict.files, ["notes.md"]);
       if (kind === "committed-since") assert.equal(verdict.ahead, 1);
       if (kind === "diverged") assert.deepEqual([verdict.ahead, verdict.behind], [1, 1]);
+      if (kind === "rewritten") assert.deepEqual([verdict.ahead, verdict.behind, verdict.files], [1, 1, []]);
     } finally {
       repo.cleanup();
     }
+  }
+});
+
+test("a rewritten history continues only while every edit the handoff made is still here", () => {
+  const lines = (edit) => Array.from({ length: 20 }, (_, index) => (edit[index] ?? `line ${index}`)).join("\n") + "\n";
+  const cases = [
+    ["soft reset keeps the files", (repo) => repo.run("reset", "-q", "--soft", "HEAD~1"), { kind: "rewritten", files: [] }],
+    ["soft reset, then the added file is deleted", (repo) => { repo.run("reset", "-q", "--soft", "HEAD~1"); rmSync(path.join(repo.dir, "b.txt")); }, { kind: "behind" }],
+    ["amend that reverts the edit", (repo) => { repo.run("checkout", "HEAD~1", "--", "a.txt"); repo.run("commit", "-q", "--amend", "-m", "only b"); }, { kind: "diverged" }],
+    ["rebase onto a commit that edited another part of the same file", (repo) => {
+      repo.run("branch", "-q", "work");
+      repo.run("reset", "-q", "--hard", "HEAD~1");
+      writeFileSync(path.join(repo.dir, "a.txt"), lines({ 18: "upstream" }));
+      repo.run("commit", "-qam", "upstream");
+      repo.run("switch", "-q", "work");
+      repo.run("rebase", "-q", "main");
+    }, { kind: "rewritten", files: ["a.txt"] }],
+  ];
+  for (const [label, rewrite, expected] of cases) {
+    const repo = tempRepo();
+    try {
+      writeFileSync(path.join(repo.dir, "a.txt"), lines({}));
+      repo.run("commit", "-qam", "twenty lines");
+      writeFileSync(path.join(repo.dir, "a.txt"), lines({ 1: "handoff" }));
+      writeFileSync(path.join(repo.dir, "b.txt"), "b\n");
+      repo.run("add", "-A");
+      repo.run("commit", "-q", "-m", "handoff work");
+      const saved = snapshot(repo);
+      rewrite(repo);
+      const verdict = truthCheck(repo.dir, saved);
+      assert.equal(verdict.kind, expected.kind, label);
+      assert.equal(verdict.stop, expected.kind !== "rewritten", label);
+      if (expected.files) assert.deepEqual(verdict.files, expected.files, label);
+    } finally {
+      repo.cleanup();
+    }
+  }
+});
+
+test("handoffEditsKept cannot tell for unrelated histories or a missing tree", () => {
+  const repo = tempRepo();
+  try {
+    const saved = snapshot(repo);
+    repo.run("checkout", "-q", "--orphan", "other");
+    repo.run("commit", "-q", "-m", "unrelated");
+    writeFileSync(path.join(repo.dir, "a.txt"), "changed\n");
+    const current = worktreeTreeHash(repo.dir);
+    assert.equal(handoffEditsKept(repo.dir, { savedCommit: saved.commit, savedTree: saved.tree, currentCommit: repo.run("rev-parse", "HEAD"), currentTree: current }), null);
+    assert.equal(handoffEditsKept(repo.dir, { savedCommit: saved.commit, savedTree: "e".repeat(40), currentCommit: saved.commit, currentTree: current }), null);
+    assert.equal(handoffEditsKept(repo.dir, { savedCommit: saved.commit, savedTree: current, currentCommit: saved.commit, currentTree: current }), true);
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("a commit missing from a shallow clone says the clone is shallow", () => {
+  const repo = tempRepo();
+  const dir = tempDir();
+  try {
+    repo.commitFile("b.txt", "b\n");
+    const saved = snapshot(repo);
+    repo.commitFile("c.txt", "c\n");
+    const clone = path.join(dir, "clone");
+    execFileSync("git", ["clone", "-q", "--depth", "1", `file://${repo.dir}`, clone]);
+    execFileSync("git", ["remote", "set-url", "origin", "git@github.com:acme/widgets.git"], { cwd: clone });
+    const verdict = truthCheck(clone, saved);
+    assert.deepEqual([verdict.kind, verdict.stop, verdict.commitMissing, verdict.shallow], ["behind", true, true, true]);
+    assert.equal(truthCheck(repo.dir, { ...saved, commit: "f".repeat(40) }).shallow, undefined);
+  } finally {
+    repo.cleanup();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

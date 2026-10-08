@@ -23,6 +23,7 @@ const INPUTS = [
   "github.com/acme/widgets",
   "github.com:acme/widgets",
   "ssh://git@github.com/acme/widgets.git",
+  "ssh://git@ssh.github.com:443/acme/widgets.git",
   "git://github.com/acme/widgets.git",
   "git+https://github.com/acme/widgets.git",
   "https://github.com/acme",
