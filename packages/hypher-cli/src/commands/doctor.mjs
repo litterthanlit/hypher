@@ -3,7 +3,7 @@
  * ✓ green, ✗ broken (exit 1), ! worth knowing, – not applicable.
  */
 import { existsSync } from "node:fs";
-import { CLI_VERSION, INTEGRATIONS_URL, paths } from "../env.mjs";
+import { CLI_VERSION, INTEGRATIONS_URL, inCodexSandbox, paths } from "../env.mjs";
 import { linkFor, readConfig } from "../config.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
@@ -28,12 +28,20 @@ export async function run({ io }) {
     if (fix) lines.push({ mark: " ", text: `      Fix: ${fix}` });
   };
 
+  // Inside Codex's sandbox the Keychain and the network are blocked, so a missing key there is not a broken setup.
+  const sandboxed = inCodexSandbox(env);
+  if (sandboxed) {
+    add("✗", "Codex sandbox", "this ran inside Codex's sandbox, which blocks the Keychain and the network, so this check cannot finish here",
+      `run \`${p.shim} doctor\` in a normal terminal, or approve running it outside the sandbox. Do not run \`hypher init\` again for this.`);
+  }
+
   const config = readConfig(env);
   if (config?.installedVersion && existsSync(p.shim)) add("✓", `Hypher CLI ${config.installedVersion}`, p.shim);
   else add("✗", `Hypher CLI ${CLI_VERSION}`, "not installed on this computer", "run `npx @litterthanlit/hypher-cli init` in a git repository.");
 
   const credential = loadCredential(env);
   if (credential.apiKey) add("✓", "Credential", `key "${config?.keyName ?? "Hypher CLI"}" (${credential.source})`);
+  else if (sandboxed) add("!", "Credential", "cannot be read inside Codex's sandbox");
   else add("✗", "Credential", "no key for the hooks", "run `hypher init` and click Approve in the browser.");
 
   const tools = detectTools(env);
@@ -104,7 +112,9 @@ export async function run({ io }) {
       const count = Array.isArray(structured.projects) ? structured.projects.length : 0;
       add("✓", "Hypher reachable", `${client.base} · ${Date.now() - started} ms · ${count} project${count === 1 ? "" : "s"}`);
     } catch (error) {
-      if (error instanceof HypherUnavailable) {
+      if (error instanceof HypherUnavailable && sandboxed) {
+        add("!", "Hypher reachable", `not reachable inside Codex's sandbox (${client.base})`);
+      } else if (error instanceof HypherUnavailable) {
         add("✗", "Hypher unavailable", `${client.base} (${error.causeText || "no answer"})`,
           "check your network, VPN, or proxy, then run `hypher doctor` again. Sessions start without Hypher until then.");
       } else if (error instanceof HypherRejected) {

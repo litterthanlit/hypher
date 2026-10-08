@@ -3,7 +3,8 @@ import { api } from "../../../convex/_generated/api";
 import { NEW_PROJECT_CHOICE, normalizeUserCode, suggestedProjectName } from "../../../shared/cliDevice";
 import { requireBetaAccess } from "@/lib/serverAuth";
 
-export const metadata = { title: "Connect this computer · Hypher" };
+// One title for both requests the page approves: connecting a computer and linking a repository.
+export const metadata = { title: "Approve in Hypher" };
 
 type Params = Record<string, string | string[] | undefined>;
 

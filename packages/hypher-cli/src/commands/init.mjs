@@ -21,6 +21,7 @@ import { CODEX_HOOKS, CODEX_TRUST_LINE, addBridge, codexHookTrust, codexHypherEn
 import { renderJson } from "../hookConfig.mjs";
 import { addBlock, agentsBlock, alreadyUsesHypher } from "../agentsBlock.mjs";
 import { addRepositoryBlock, displayPath } from "../repoBlock.mjs";
+import { addPathBlock, manualPathLine, pathBlock, shellStartupFile } from "../shellPath.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -98,6 +99,20 @@ export async function run({ flags, io }) {
   config.installedVersion = CLI_VERSION;
   writeConfig(config, env);
   writeManifest(manifest, env);
+
+  // 1b. `hypher` by name, in new terminals and in agents' shells (hooks and MCP use the full path).
+  if (!flags["no-path"]) {
+    const startup = shellStartupFile(env, home);
+    const block = startup.file ? pathBlock(startup.shell, p.binDir, home) : null;
+    if (startup.file && block) {
+      const text = readBytes(startup.file)?.toString("utf8") ?? "";
+      const change = writeTrackedFile(manifest, startup.file, addPathBlock(text, block), "shell-path");
+      writeManifest(manifest, env);
+      if (change !== "unchanged") changed.push([startup.file, "+ ~/.hypher/bin on PATH, so `hypher` runs by name in new terminals"]);
+    } else {
+      say(`  – To run \`hypher\` by name, add this to your shell's startup file: ${manualPathLine(p.binDir)}`);
+    }
+  }
 
   // 2. The hook credential.
   const client = createClient({ env });

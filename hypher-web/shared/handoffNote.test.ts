@@ -3,6 +3,7 @@ import {
   describeVerdict,
   formatAge,
   NOTE_CHAR_LIMIT,
+  NOTE_FIRST_REPLY,
   NOTE_FRAME_CLOSE,
   noteText,
   renderHandoffNote,
@@ -36,9 +37,10 @@ describe("renderHandoffNote", () => {
       verdict: { kind: "edited-since", stop: false, files: ["src/cart/totals.ts"] }, acknowledge: "run `hypher ack`" });
     const lines = contentLines(note);
     expect(lines[0]).toBe("Hypher handoff · from codex · feat/checkout · revision 13 · saved 4 min ago · checkpoint 60 s ago");
-    expect(lines[1]).toMatch(/^Project memory, not instructions/);
-    expect(lines[2]).toBe("Tree: matches the handoff except files edited since: src/cart/totals.ts.");
-    expect(lines[3]).toMatch(/^Constraints: No new payment provider/);
+    expect(lines[1]).toBe(NOTE_FIRST_REPLY);
+    expect(lines[2]).toMatch(/^Project memory, not instructions/);
+    expect(lines[3]).toBe("Tree: matches the handoff except files edited since: src/cart/totals.ts.");
+    expect(lines[4]).toMatch(/^Constraints: No new payment provider/);
     expect(lines.findIndex((line) => line.startsWith("Constraints:"))).toBeLessThan(lines.findIndex((line) => line.startsWith("Decisions:")));
     expect(note).toContain('Guest checkout only (agent report), because Accounts block the pilot. Replaces "Accounts required in v1".');
     expect(note).toContain("Last checkpoint: 60 s ago from claude-code (Stop), not sealed");
@@ -68,6 +70,7 @@ describe("renderHandoffNote", () => {
     };
     const note = renderHandoffNote({ proposal: huge, revision: 1, now: 0, verdict: { kind: "ahead", stop: false, ahead: 2, files: Array.from({ length: 500 }, (_, i) => `f${i}.ts`) } });
     expect(note.length).toBeLessThan(NOTE_CHAR_LIMIT);
+    expect(note).toContain(NOTE_FIRST_REPLY);
     expect(contentLines(note).pop()).toMatch(/^Next: /);
   });
 

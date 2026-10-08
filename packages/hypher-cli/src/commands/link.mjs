@@ -8,7 +8,7 @@ import { runDeviceFlow } from "../device.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 import { readManifest, writeManifest } from "../manifest.mjs";
 import { addRepositoryBlock, displayPath } from "../repoBlock.mjs";
-import { paths } from "../env.mjs";
+import { inCodexSandbox, paths, SANDBOX_LINE } from "../env.mjs";
 
 /** Link saved: add the AGENTS.md block and say what changed. */
 function linked(io, identity, link) {
@@ -35,7 +35,7 @@ export async function run({ flags, io }) {
   }
   const client = createClient({ env: io.env });
   if (!client.apiKey) {
-    io.err("hypher link: this computer is not connected. Run `hypher init` first.");
+    io.err(inCodexSandbox(io.env) ? SANDBOX_LINE : "hypher link: this computer is not connected. Run `hypher init` first.");
     return 1;
   }
   try {

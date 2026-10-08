@@ -409,6 +409,8 @@ Findings, in the order to fix:
 4. The first save's error names a CLI flag inside an MCP call. The `seal` tool description should say that the first save needs a goal.
 5. `/connect` keeps the tab title "Connect this computer" while it links a repository.
 
+All five are addressed in `@litterthanlit/hypher-cli` 0.1.2 and the matching web change (the first-reply line, `acknowledge` through the MCP tool, the PATH block, the sandbox message, a goal named on the first save, and the tab title "Approve in Hypher"), with unit tests and the rehearsal (11 pass, 11 fail under `--sabotage`). Not yet re-recorded: the bar above still decides.
+
 ## In plain words
 
 Today, Claude Code and Codex connect to Hypher with one command and a sign-in each. After that, nothing happens by itself: you ask to save and ask to resume, and the agent does the bookkeeping with IDs and git commands. These two goals build the version where you paste one command and click Approve once. After that, every new session already knows what the last one decided and what is left, checks it against your files, and tells you if you changed something in between. The first goal makes Claude Code do that on its own, and stops so you can try it. The second adds Codex, any other coding agent through one standard connection or the project's `AGENTS.md`, and the polished installer. Both build and test without touching your real setup, and both stop before anything only you can do: publishing, deploying, trying another tool by hand, and recording the real demo.

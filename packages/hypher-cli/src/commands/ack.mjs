@@ -5,6 +5,7 @@
 import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { readWorktreeState } from "../state.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
+import { inCodexSandbox, SANDBOX_LINE } from "../env.mjs";
 
 /** @returns {Promise<{ ok: boolean, message: string }>} */
 export async function acknowledgeHere({ env, cwd }) {
@@ -14,8 +15,11 @@ export async function acknowledgeHere({ env, cwd }) {
   if (!state?.receiptId || !revision) {
     return { ok: false, message: "Nothing to acknowledge: no handoff was loaded in this repository. Run `hypher resume`." };
   }
+  const client = createClient({ env });
+  if (!client.apiKey) {
+    return { ok: false, message: inCodexSandbox(env) ? SANDBOX_LINE : "This computer is not connected. Run `hypher init`." };
+  }
   try {
-    const client = createClient({ env });
     const { structured } = await client.tool("acknowledge_handoff", {
       projectId: state.projectId,
       receiptId: state.receiptId,
@@ -25,7 +29,7 @@ export async function acknowledgeHere({ env, cwd }) {
     if (!structured.ok) return { ok: false, message: `Hypher did not accept the acknowledgment: ${structured.error ?? "unknown error"}` };
     return { ok: true, message: `Acknowledged handoff revision ${structured.revision}.` };
   } catch (error) {
-    if (error instanceof HypherUnavailable) return { ok: false, message: "Hypher unavailable. Run `hypher doctor`." };
+    if (error instanceof HypherUnavailable) return { ok: false, message: inCodexSandbox(env) ? SANDBOX_LINE : "Hypher unavailable. Run `hypher doctor`." };
     if (error instanceof HypherRejected) return { ok: false, message: error.message };
     throw error;
   }

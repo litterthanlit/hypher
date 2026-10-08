@@ -258,3 +258,93 @@ test("the version the CLI reports is the version npm publishes, from this reposi
   assert.equal(pkg.repository.url, "git+https://github.com/litterthanlit/hypher.git");
   assert.equal(pkg.repository.directory, "packages/hypher-cli");
 });
+
+test("init's PATH block finds hypher in a non-interactive shell, adds it once, and comes out cleanly", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { addPathBlock, pathBlock, removePathBlock, shellStartupFile } = await import("../src/shellPath.mjs");
+  const env = tempEnv();
+  assert.deepEqual(shellStartupFile({ SHELL: "/bin/zsh" }, env.HOME), { shell: "zsh", file: path.join(env.HOME, ".zshenv") });
+  assert.equal(shellStartupFile({ SHELL: "/bin/bash" }, env.HOME, "darwin").file, path.join(env.HOME, ".bash_profile"));
+  assert.equal(shellStartupFile({ SHELL: "/bin/bash" }, env.HOME, "linux").file, path.join(env.HOME, ".bashrc"));
+  assert.equal(shellStartupFile({ SHELL: "/usr/bin/fish" }, env.HOME).file, path.join(env.HOME, ".config", "fish", "conf.d", "hypher.fish"));
+  assert.deepEqual(shellStartupFile({}, env.HOME), { shell: null, file: null });
+
+  const bin = path.join(env.HOME, ".hypher", "bin");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(path.join(bin, "hypher"), "#!/bin/sh\necho hypher\n", { mode: 0o755 });
+  const block = pathBlock("zsh", bin, env.HOME);
+  assert.match(block, /\$HOME\/\.hypher\/bin/);
+  const mine = "export EDITOR=vim\n";
+  const added = addPathBlock(mine, block);
+  assert.equal(addPathBlock(added, block), added, "a second init changes nothing");
+  const file = path.join(env.HOME, ".zshenv");
+  writeFileSync(file, added);
+  // What an agent's non-interactive shell does: read the file, then look the command up. Twice, as nested shells do.
+  const result = spawnSync("sh", ["-c", `. "${file}"; . "${file}"; command -v hypher; echo "$PATH"`],
+    { env: { HOME: env.HOME, PATH: "/usr/bin:/bin" }, encoding: "utf8" });
+  const [found, finalPath] = result.stdout.trim().split("\n");
+  assert.equal(found, path.join(bin, "hypher"));
+  assert.equal(finalPath.split(":").filter((dir) => dir === bin).length, 1, "the directory is added once");
+  assert.equal(removePathBlock(added), mine);
+  assert.equal(removePathBlock(block), "");
+  assert.equal(pathBlock("zsh", '/odd"dir/bin', env.HOME), null, "a directory that cannot be quoted safely gets no block");
+});
+
+test("inside Codex's sandbox a missing key says the sandbox blocked it, not that the computer is disconnected", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { saveLink } = await import("../src/config.mjs");
+  const { resumeHere, sealHere } = await import("../src/session.mjs");
+  const { acknowledgeHere } = await import("../src/commands/ack.mjs");
+  const env = { ...tempEnv(), GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+  const repo = path.join(env.HOME, "demo");
+  mkdirSync(repo);
+  const git = (...args) => execFileSync("git", args, { cwd: repo, env: { ...env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.test", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.test" } });
+  git("init", "-q", "-b", "main");
+  git("remote", "add", "origin", "https://github.com/acme/demo");
+  writeFileSync(path.join(repo, "README.md"), "demo\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "init");
+  saveLink("acme/demo", { projectId: "p_demo", projectName: "demo" }, env);
+
+  const outside = await resumeHere({ env, cwd: repo, destination: "codex" });
+  assert.equal(outside.status, "not-connected");
+  assert.match(outside.note, /not connected on this computer/);
+
+  const sandboxed = { ...env, CODEX_SANDBOX: "seatbelt", CODEX_SANDBOX_NETWORK_DISABLED: "1" };
+  const inside = await resumeHere({ env: sandboxed, cwd: repo, destination: "codex" });
+  assert.equal(inside.status, "sandboxed");
+  assert.match(inside.note, /inside Codex's sandbox/);
+  assert.doesNotMatch(inside.note, /not connected|hypher init/);
+  const sealed = await sealHere({ env: sandboxed, cwd: repo, seal: { nextAction: "go", goal: "demo" }, agent: "codex" });
+  assert.equal(sealed.ok, false);
+  assert.match(sealed.message, /^Run `hypher resume` first|inside Codex's sandbox/);
+
+  const out = [];
+  const code = await main(["doctor"], { env: sandboxed, cwd: repo, stdout: { write: (text) => out.push(text) }, stderr: { write: () => {} } });
+  const text = out.join("");
+  assert.equal(code, 1);
+  assert.match(text, /✗ Codex sandbox/);
+  assert.match(text, /Do not run `hypher init` again/);
+  assert.match(text, /! Credential\s+cannot be read inside Codex's sandbox/);
+  assert.doesNotMatch(text, /✗ Credential/);
+
+  const ack = await acknowledgeHere({ env: sandboxed, cwd: repo });
+  assert.equal(ack.ok, false);
+});
+
+test("the note asks for the handoff in the first reply and points acknowledgment at the MCP tool", async () => {
+  const { renderHandoffNote, NOTE_FIRST_REPLY } = await import("../vendor/handoffNote.mjs");
+  const { ACK_HINT } = await import("../src/session.mjs");
+  const note = renderHandoffNote({
+    proposal: {
+      schemaVersion: 1, goal: "Write CONTRIBUTING.md", constraints: [], completed: [], unverified: [], blockers: [],
+      decisions: [{ decision: "Tabs", reason: "readers pick the width", status: "agent_report", supersedes: "Two spaces" }],
+      nextAction: "Finish the checks section", sources: [{ ref: "codex session", kind: "agent_report" }],
+      repo: { repository: "acme/demo", branch: "main", commit: "abc", dirty: false },
+    },
+    revision: 3, now: 0, acknowledge: ACK_HINT,
+  });
+  assert.ok(note.includes(NOTE_FIRST_REPLY));
+  assert.match(note, /Replaces "Two spaces"/);
+  assert.match(note, /Then acknowledge this handoff: call the `acknowledge` tool of the `hypher` MCP server, or run `hypher ack`\.\n<\/hypher-memory>$/);
+});

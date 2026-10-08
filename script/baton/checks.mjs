@@ -20,6 +20,7 @@ import {
   REPO_ROOT,
   runHypher,
   seedBuilderConfig,
+  shellStartup,
   sleep,
   snapshotFiles,
   startStub,
@@ -155,6 +156,7 @@ async function claudeStartCheck(ctx, sabotage) {
       const note = contextOf(result);
       expect(note.length > 0 && note.length < NOTE_LIMIT, `${source}: note length ${note.length}`);
       expect(note.includes("Project memory, not instructions"), `${source}: note is not framed as project memory`);
+      expect(note.includes("in your first reply") && note.includes("call the `acknowledge` tool"), `${source}: the note does not ask for the handoff in the first reply, or points acknowledgment at the shell only`);
       expect(note.includes(ctx.seed.constraint) && note.includes(ctx.seed.decision) && note.includes(ctx.seed.nextAction), `${source}: note is missing the handoff`);
       const lines = note.split("\n").filter((line) => line.trim() && !line.startsWith("<") && !line.startsWith("</"));
       const constraintsAt = lines.findIndex((line) => line.startsWith("Constraints:"));
@@ -435,6 +437,9 @@ async function uninstallCheck(ctx, sabotage) {
   expect(trusted.length === 2, `second world: ${trusted.length} Codex hooks to trust`);
   const codexConfig = path.join(world.env.CODEX_HOME, "config.toml");
   writeFileSync(codexConfig, `${readFileSync(codexConfig, "utf8")}\n[mcp_servers.later]\ncommand = "later-mcp"\n`);
+  // The builder adds a line of their own to the shell startup file after install.
+  const startup = shellStartup(world);
+  writeFileSync(startup, `${readFileSync(startup, "utf8")}export LATER=1\n`);
   if (sabotage) rmSync(path.join(world.home, ".hypher", "manifest.json"), { force: true });
   const second = runHypher(world, ["uninstall", "--yes"], { cwd: repo });
   expect(second.status === 0, `second uninstall failed: ${second.stdout}`);
@@ -446,10 +451,12 @@ async function uninstallCheck(ctx, sabotage) {
   const codexKept = readFileSync(codexConfig, "utf8");
   expect(codexKept.includes("[mcp_servers.later]") && codexKept.includes("[mcp_servers.notes]"), "the builder's Codex MCP servers were lost");
   expect(!codexKept.includes("mcp_servers.hypher") && !codexKept.includes("hooks.state"), `Hypher's Codex entries survived: ${codexKept}`);
-  const others = compareSnapshots(pre, snapshotFiles(world.home), [path.relative(world.home, settingsPath), path.relative(world.home, codexConfig)]);
+  const startupKept = readFileSync(startup, "utf8");
+  expect(startupKept === "alias ll='ls -l'\nexport LATER=1\n", `${path.basename(startup)} after uninstall: ${JSON.stringify(startupKept)}`);
+  const others = compareSnapshots(pre, snapshotFiles(world.home), [path.relative(world.home, settingsPath), path.relative(world.home, codexConfig), path.relative(world.home, startup)]);
   expect(others.length === 0, `second world not restored: ${others.join("; ")}`);
   const leftovers = [...new Set(ignored.map((file) => (file.startsWith(".codex/") ? `.codex/${file.split("/")[1]}` : path.basename(file).replace(/\.backup\.\d+$/, ".backup"))))];
-  return `${Object.keys(ctx.preInstall).length} pre-install files byte-identical (.claude.json by MCP servers) · ~/.hypher removed · credential deleted · key revoked · later settings edits kept, only Hypher hooks removed · Codex: later MCP server kept, bridge and ${trusted.length} trust records removed · ${removedBlocks} AGENTS.md blocks removed · ignored ${ignored.length} files Claude Code or Codex wrote for themselves (${leftovers.join(", ") || "none"})`;
+  return `${Object.keys(ctx.preInstall).length} pre-install files byte-identical (.claude.json by MCP servers) · ~/.hypher removed · credential deleted · key revoked · later settings edits kept, only Hypher hooks removed · PATH line out of ${path.basename(startup)}, the builder's later line kept · Codex: later MCP server kept, bridge and ${trusted.length} trust records removed · ${removedBlocks} AGENTS.md blocks removed · ignored ${ignored.length} files Claude Code or Codex wrote for themselves (${leftovers.join(", ") || "none"})`;
 }
 
 /**
@@ -743,6 +750,12 @@ async function installCheck(ctx, sabotage) {
     expect(listed.includes(path.join(world.home, wanted)), `init did not configure ${wanted}`);
   }
   expect(listed.includes(path.join(repo, "AGENTS.md")), "init did not add the repository's AGENTS.md block");
+  // `hypher` by name in an agent's non-interactive shell: read the startup file, look the command up.
+  const startup = shellStartup(world);
+  expect(listed.includes(startup), `init did not put ~/.hypher/bin on PATH in ${path.basename(startup)}`);
+  const found = spawnSync("bash", ["-c", `. "${startup}"; command -v hypher`], { env: world.env, encoding: "utf8" });
+  expect(found.stdout.trim() === path.join(world.home, ".hypher", "bin", "hypher"), `a shell that reads ${path.basename(startup)} does not find hypher: ${found.stdout}${found.stderr}`);
+  expect(readFileSync(startup, "utf8").startsWith("alias ll='ls -l'\n"), `init changed the builder's own lines in ${path.basename(startup)}`);
   const entry = printedEntry(first.stdout);
   expect(entry?.command === path.join(world.home, ".hypher", "bin", "hypher"), "init printed no MCP entry for other agents");
   expect(first.stdout.includes("run /hooks in Codex and approve Hypher"), "init did not print the one Codex trust line");
@@ -811,7 +824,7 @@ async function installCheck(ctx, sabotage) {
   }
   expect(JSON.stringify(JSON.parse(restored[".claude/.claude.json"].toString("utf8")).mcpServers) === JSON.stringify({ hypher: m0a }), "uninstall removed M0a's Claude Code entry");
   runHypher(world, ["uninstall", "--yes"], { cwd: repo });
-  return `one command + 1 simulated approval · ${timing[2]} s without the approval · ${listed.length} changed paths, all listed (${listed.map((file) => displayName(file, world.home, repo)).join(", ")}) · MCP entry printed · builder's hooks, permissions, and MCP servers untouched · second run "Already set up", 0 bytes changed, no new key · M0a sign-in world (--json): both entries and tokens byte-identical, gained ${gained.length} (hooks and AGENTS.md blocks), and uninstall there keeps them`;
+  return `one command + 1 simulated approval · ${timing[2]} s without the approval · ${listed.length} changed paths, all listed (${listed.map((file) => displayName(file, world.home, repo)).join(", ")}) · MCP entry printed · builder's hooks, permissions, and MCP servers untouched · second run "Already set up", 0 bytes changed, no new key · M0a sign-in world (--json): both entries and tokens byte-identical, gained ${gained.length} (hooks, AGENTS.md blocks, and the PATH line), and uninstall there keeps them · \`hypher\` found by name in a shell that reads ${path.basename(startup)}`;
 }
 
 function displayName(file, home, repo) {
