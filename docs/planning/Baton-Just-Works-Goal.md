@@ -409,7 +409,25 @@ Findings, in the order to fix:
 4. The first save's error names a CLI flag inside an MCP call. The `seal` tool description should say that the first save needs a goal.
 5. `/connect` keeps the tab title "Connect this computer" while it links a repository.
 
-All five are addressed in `@litterthanlit/hypher-cli` 0.1.2 and the matching web change (the first-reply line, `acknowledge` through the MCP tool, the PATH block, the sandbox message, a goal named on the first save, and the tab title "Approve in Hypher"), with unit tests and the rehearsal (11 pass, 11 fail under `--sabotage`). Not yet re-recorded: the bar above still decides.
+All five are addressed in `@litterthanlit/hypher-cli` 0.1.2 and the matching web change (the first-reply line, `acknowledge` through the MCP tool, the PATH block, the sandbox message, a goal named on the first save, and the tab title "Approve in Hypher"), with unit tests and the rehearsal (11 pass, 11 fail under `--sabotage`). Re-recorded the same evening; see the next section.
+
+### Second Mac run (M0 re-recording, 0.1.2)
+
+October 8, 2026, about 9:49 to 9:52 PM (Europe/Sofia), same Mac and repository. Claude Code 2.1.294 (Opus 5.5, auto mode), Codex CLI 0.161.0, `@litterthanlit/hypher-cli` 0.1.2 (`doctor` all green; `hypher` on PATH through `~/.zshenv`). `CONTRIBUTING.md` from the first run was committed first (`a93337d`), and the task was new: a `CHANGELOG.md`. The recording (1 min 49 s, 1280×720) stays with the owner; it was read here from extracted frames. **The M0 switch passed in both directions on these versions.**
+
+| Step | Result | What happened |
+|---|---|---|
+| 1. Codex starts | Pass | Its first reply, before other work, restated the previous handoff (revision 4): "CONTRIBUTING.md is complete, with tabs for new files… It replaced an earlier partial guide and spaces policy. Its untracked status is stale according to the tree note". `command -v hypher` found `/Users/niki_g/.hypher/bin/hypher`. It acknowledged revision 4 and saved revision 5 with `hypher ack` and `hypher seal` in its shell, each after one approval prompt (they need the network outside the sandbox). Decision: a plain list |
+| 2. Claude Code continues | Pass | First reply: "Picking up from the Hypher handoff (from codex, revision 5)", then the goal, the decisions with the replaced ones named, CHANGELOG.md "added deliberately unfinished, as a plain list", what was unverified (the note called CONTRIBUTING.md untracked; git showed it committed), and the next action. No recap from the owner. It acknowledged revision 5 and saved revision 6 through the bridge's tools (no shell). Asked to switch, it moved to Keep a Changelog and saved revision 7, saying it read "the other format" as the one the plain list was chosen over |
+| 3. Codex returns | Pass | First reply: "the changelog now uses Keep a Changelog, replacing the earlier plain list. The changelog is still untracked, and that format choice was inferred." It checked the files and git, acknowledged revision 7 (`hypher ack`, one approval), and asked whether to commit on a new branch |
+
+The bar in `PLAN.md` for M0 (the handoff visible in both transcripts, named in the destination's first answer, the changed decision carried) is met for this pair, on these versions, in this repository. The first run above is the honest failure. Not covered by this recording: "Pull the plug", the same-tool checks, another agentic tool, uninstall on the Mac, and install timing for a pilot.
+
+Seen, still to fix:
+
+1. The goal went stale. Codex saved the CHANGELOG work without a new goal, so revision 5 still said "finish CONTRIBUTING.md", and carried-forward lines ("CONTRIBUTING.md is untracked") outlived the facts. Claude Code noticed and corrected it. The `seal` tool should ask for a new goal when the task changed; retiring stale lines belongs to the M2 ledger.
+2. Codex used `hypher ack` and `hypher seal` in its shell instead of the bridge's tools, so each needed an approval prompt. The `AGENTS.md` blocks should prefer the tools and keep the shell as the fallback.
+3. `doctor` says "1 checkpoints waiting", and its fix line ("once Hypher is reachable") reads oddly when Hypher is reachable; the checkpoint uploads at the next session start.
 
 ## In plain words
 
