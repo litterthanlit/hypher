@@ -19,10 +19,13 @@ export const NOTE_PREAMBLE =
 /**
  * Hypher's own line, not agent text. Without it the destination continued
  * the work but never told the builder what it picked up (first Mac run,
- * October 8, 2026), so nobody could see that the handoff arrived.
+ * October 8, 2026), so nobody could see that the handoff arrived. In the
+ * Pull the plug trial (October 9, 2026) neither destination named the tree
+ * line or the last checkpoint, and both acted on a next action that said to
+ * ask the user first.
  */
 export const NOTE_FIRST_REPLY =
-  "Hypher: in your first reply, before other work, tell the user in a few lines what this handoff says: the goal, the decisions (name any that replaced an earlier one), what is unverified, and the next action.";
+  "Hypher: in your first reply, before other work, tell the user in a few lines what this handoff says: the goal, the decisions (name any that replaced an earlier one), what is unverified, the Tree line, the Last checkpoint line if there is one, and the next action. If the next action is to ask the user something, ask it and wait for the answer.";
 export const HYPHER_UNAVAILABLE_LINE = "Hypher unavailable; starting without it. Run `hypher doctor`.";
 
 export type NoteVerdictKind =
