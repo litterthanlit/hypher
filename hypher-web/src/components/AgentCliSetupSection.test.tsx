@@ -4,7 +4,7 @@ import { AgentCliSetupSection } from "./AgentCliSetupSection";
 
 describe("AgentCliSetupSection", () => {
   it("renders the installer above M0a's two sign-in cards and the any-agent card below them", () => {
-    const html = renderToStaticMarkup(<AgentCliSetupSection connections={[]} />);
+    const html = renderToStaticMarkup(<AgentCliSetupSection connections={[]} published={false} />);
     const order = ["Automatic handoffs", "Claude Code", "Codex", "Any other agent"].map((label) => html.indexOf(`>${label}</h5>`));
     expect(order.every((index) => index >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -21,6 +21,12 @@ describe("AgentCliSetupSection", () => {
     expect(html).not.toContain("hypher init prints it");
     expect(html).toContain("Not yet tested with any tool other than Claude Code, Codex, and Cursor.");
     expect(html.match(/Pilot · not yet recorded/g)?.length).toBe(1);
+  });
+
+  it("shows the installer on the page by default, since the CLI is on npm", () => {
+    const html = renderToStaticMarkup(<AgentCliSetupSection connections={[]} />);
+    expect(html).toContain("npx @litterthanlit/hypher-cli init");
+    expect(html).not.toContain("Not on npm yet");
   });
 
   it("offers the installer and the any-agent entry once the CLI is published", () => {

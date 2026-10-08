@@ -15,11 +15,11 @@ export const AGENT_CLI_PILOT_NOTE =
 /**
  * The automatic path: one command in any git repository and one browser
  * approval. The package is `@litterthanlit/hypher-cli` (the `@hypher` scope on
- * npm is taken). Turning this on shows the installer to every builder, so it
- * stays the owner's call (a human step), made once 0.1.1 or later is on npm:
- * 0.1.0's own hints still name the old package.
+ * npm is taken). On since 0.1.1, the first release whose own hints name this
+ * package, went out through the publish workflow on October 8, 2026 (an owner
+ * decision: it shows the installer to every builder).
  */
-export const HYPHER_CLI_PUBLISHED = false;
+export const HYPHER_CLI_PUBLISHED = true;
 export const HYPHER_INSTALL_COMMAND = "npx @litterthanlit/hypher-cli init";
 
 export const INSTALLER_DOOR = {
