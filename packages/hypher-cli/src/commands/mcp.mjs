@@ -40,12 +40,12 @@ export const LOCAL_TOOLS = [
   {
     name: "seal",
     title: "Save to Hypher",
-    description: "Call before you finish work that changed files, or when asked to save. Saves a handoff for the next agent from what you know: the decisions that changed and why, and the next action. The bridge adds repository, branch, commit, and tree identity and carries earlier decisions forward. Sends only this text, file names, and commit identity; never code. Needs no IDs.",
+    description: "Call before you finish work that changed files, or when asked to save. Saves a handoff for the next agent from what you know: the decisions that changed and why, and the next action. The bridge adds repository, branch, commit, and tree identity and carries earlier decisions forward. Sends only this text, file names, and commit identity; never code. Needs no IDs. The first save in a repository also needs goal.",
     inputSchema: {
       type: "object",
       properties: {
         nextAction: { type: "string", description: "The one next action for the next agent." },
-        goal: { type: "string", description: "Only for the first handoff in a repository, or when the goal changed." },
+        goal: { type: "string", description: "Required on the first save in a repository: one sentence on what the work is for. After that, only when the goal changed." },
         decisions: {
           type: "array",
           description: "Only decisions that changed or are new. Leave out decisions that still hold.",

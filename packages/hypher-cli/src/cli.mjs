@@ -23,6 +23,7 @@ const OPTIONS = {
   json: { type: "boolean" },
   last: { type: "boolean" },
   "no-browser": { type: "boolean" },
+  "no-path": { type: "boolean" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "v" },
   goal: { type: "string" },
@@ -46,6 +47,7 @@ Usage: hypher <command>
 
   init        Connect this computer (one browser approval); add Claude Code and Codex hooks
               [--yes: never ask in the terminal] [--json: one JSON summary] [--no-browser]
+              [--no-path: leave your shell's PATH alone]
   link        Bind this repository to a Hypher project (one browser approval)
   doctor      Check every piece and print the fix for anything red
   status      What is installed; --last shows exactly what was last sent

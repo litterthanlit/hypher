@@ -8,6 +8,7 @@ import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
 import { handoffTreeOf, takeSnapshot } from "./snapshot.mjs";
 import { readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
+import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
 import { keepHandoffTree, truthCheck } from "../vendor/hypher-git.mjs";
 import {
@@ -19,7 +20,8 @@ import {
 import { buildSealProposal } from "../vendor/handoffSeal.mjs";
 import { parseHandoffProposal } from "../vendor/structuredHandoff.mjs";
 
-export const ACK_HINT = "run `hypher ack`";
+// The MCP tool first: in an agent's shell `hypher` may be off PATH or inside Codex's sandbox.
+export const ACK_HINT = "call the `acknowledge` tool of the `hypher` MCP server, or run `hypher ack`";
 const NOT_CONNECTED_LINE = "Hypher is not connected on this computer; starting without it. Run `hypher init` in a terminal.";
 
 /** The agent running this command, from its environment. */
@@ -59,14 +61,19 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   // A repository no human linked uploads nothing at all.
   if (!link) return { status: "unlinked", note: renderUnlinkedLine(snapshot.repository), snapshot };
   const client = createClient({ env, timeoutMs });
-  if (!client.apiKey) return { status: "not-connected", note: NOT_CONNECTED_LINE, snapshot };
+  if (!client.apiKey) {
+    return inCodexSandbox(env)
+      ? { status: "sandboxed", note: SANDBOX_LINE, snapshot }
+      : { status: "not-connected", note: NOT_CONNECTED_LINE, snapshot };
+  }
+  const unavailableLine = inCodexSandbox(env) ? SANDBOX_LINE : HYPHER_UNAVAILABLE_LINE;
 
   let prepared;
   let checkpoint = null;
   try {
     // A killed session's last checkpoint goes up first, so this note can name it.
     const flushed = await flushOutbox(client, { env, now, force: true });
-    if (flushed.unavailable) return { status: "unavailable", note: HYPHER_UNAVAILABLE_LINE, snapshot };
+    if (flushed.unavailable) return { status: "unavailable", note: unavailableLine, snapshot };
     const [resume, latest] = await Promise.all([
       client.tool("prepare_handoff", { projectId: link.projectId, destination, currentRepo: snapshot.currentRepo }),
       client.send("GET", `/api/cli/checkpoints?repository=${encodeURIComponent(snapshot.repository)}&branch=${encodeURIComponent(snapshot.branch)}`)
@@ -75,7 +82,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     prepared = resume.structured;
     checkpoint = checkpointFrom(latest);
   } catch (error) {
-    if (error instanceof HypherUnavailable) return { status: "unavailable", note: HYPHER_UNAVAILABLE_LINE, snapshot };
+    if (error instanceof HypherUnavailable) return { status: "unavailable", note: unavailableLine, snapshot };
     if (error instanceof HypherRejected) return { status: "rejected", note: `Hypher: ${error.message}`, snapshot };
     throw error;
   }
@@ -166,7 +173,11 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   if (!built.ok) return { ok: false, code: "invalid", message: built.error };
 
   const client = createClient({ env, timeoutMs: 10_000 });
-  if (!client.apiKey) return { ok: false, code: "not-connected", message: "This computer is not connected. Run `hypher init`." };
+  if (!client.apiKey) {
+    return inCodexSandbox(env)
+      ? { ok: false, code: "sandboxed", message: SANDBOX_LINE }
+      : { ok: false, code: "not-connected", message: "This computer is not connected. Run `hypher init`." };
+  }
   const request = {
     kind: "handoff",
     source: agent,
@@ -181,7 +192,11 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   try {
     result = (await client.tool("post_agent_event", { ...request, idempotencyKey })).structured;
   } catch (error) {
-    if (error instanceof HypherUnavailable) return { ok: false, code: "unavailable", message: "Hypher unavailable; nothing was saved. Run `hypher doctor`, then seal again." };
+    if (error instanceof HypherUnavailable) {
+      return inCodexSandbox(env)
+        ? { ok: false, code: "sandboxed", message: SANDBOX_LINE }
+        : { ok: false, code: "unavailable", message: "Hypher unavailable; nothing was saved. Run `hypher doctor`, then seal again." };
+    }
     if (error instanceof HypherRejected) return { ok: false, code: "rejected", message: error.message };
     throw error;
   }

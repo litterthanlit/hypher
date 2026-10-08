@@ -33,6 +33,8 @@ export function makeWorld(label = "world") {
   mkdirSync(home, { recursive: true });
   const env = {
     PATH: process.env.PATH,
+    // bash, so `init` puts ~/.hypher/bin on PATH in a file this container can source; zsh is unit-tested.
+    SHELL: "/bin/bash",
     LANG: "C.UTF-8",
     TMPDIR: path.join(root, "tmp"),
     HOME: home,
@@ -53,9 +55,15 @@ export function makeWorld(label = "world") {
   return { root, home, env };
 }
 
+/** The startup file `init` adds the PATH block to for SHELL=/bin/bash. */
+export function shellStartup(world) {
+  return path.join(world.home, process.platform === "darwin" ? ".bash_profile" : ".bashrc");
+}
+
 /** Pre-seed the builder's own config, so the rehearsal can prove it is kept. */
 export function seedBuilderConfig(world) {
   const { env } = world;
+  write(shellStartup(world), "alias ll='ls -l'\n");
   write(path.join(env.CLAUDE_CONFIG_DIR, "settings.json"), `${JSON.stringify({
     permissions: { allow: ["Bash(npm test)"] },
     hooks: { Stop: [{ hooks: [{ type: "command", command: "echo builder-stop-hook", timeout: 5 }] }] },

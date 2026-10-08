@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 
 // Keep equal to package.json; a test checks it.
-export const CLI_VERSION = "0.1.1";
+export const CLI_VERSION = "0.1.2";
 export const DEFAULT_API_BASE = "https://www.hypher.app";
 export const INTEGRATIONS_URL = "https://hypher.app/app/settings/integrations";
 export const API_KEYS_URL = "https://hypher.app/app/settings/api-keys";
@@ -74,3 +74,17 @@ export function machineName(env = process.env) {
   const host = (env.HYPHER_MACHINE_NAME || os.hostname() || "this computer").replace(/\.local$/i, "");
   return host.replace(/[^\w.-]+/g, "-").slice(0, 60) || "this-computer";
 }
+
+/**
+ * True inside a command Codex runs in its sandbox. Codex sets CODEX_SANDBOX
+ * ("seatbelt" on macOS) there, and CODEX_SANDBOX_NETWORK_DISABLED=1 when the
+ * network is off. The sandbox blocks the Keychain and the network, so a
+ * missing key or an unreachable Hypher there says nothing about this computer.
+ * Hooks and MCP servers Codex starts itself run outside it.
+ */
+export function inCodexSandbox(env = process.env) {
+  return Boolean(env.CODEX_SANDBOX) || env.CODEX_SANDBOX_NETWORK_DISABLED === "1";
+}
+
+export const SANDBOX_LINE =
+  "Hypher: this ran inside Codex's sandbox, which blocks the Keychain and the network, so it could not reach your Hypher key. Nothing is wrong with the setup: run the command outside the sandbox (approve running it outside, or use a normal terminal). Hypher's hooks and its MCP tools are not affected.";

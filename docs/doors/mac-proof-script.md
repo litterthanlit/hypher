@@ -15,9 +15,9 @@ Pilot · not yet recorded until this script has been run and recorded. It is the
 1. In the test repository: `npx @litterthanlit/hypher-cli init`. Start a stopwatch.
 2. The browser opens "Connect this computer". Check that the code matches the terminal, pick the project if asked (or choose "A new project…" and name it), click Approve. If macOS asks about the keychain, click Always Allow.
 3. Stop the stopwatch when the terminal says "Done in … s". Record both numbers.
-4. Read the "Changed" list: `~/.claude/settings.json`, `~/.codex/config.toml` (unless you had M0a's sign-in), `~/.codex/hooks.json`, `~/.codex/AGENTS.md`, `./AGENTS.md`, and `~/.hypher/bin/hypher`.
+4. Read the "Changed" list: `~/.claude/settings.json`, `~/.codex/config.toml` (unless you had M0a's sign-in), `~/.codex/hooks.json`, `~/.codex/AGENTS.md`, `./AGENTS.md`, `~/.hypher/bin/hypher`, and your shell's startup file (`~/.zshenv` for zsh, the macOS default), which now puts `hypher` on PATH. Open a new terminal tab so `hypher` runs by name.
 5. Open Codex in the repository, run `/hooks`, and approve Hypher's two hooks. Quit Codex.
-6. `hypher doctor`: every line ✓, including "Codex … (trusted)". Screenshot it.
+6. `hypher doctor` in that terminal, not inside Codex: every line ✓, including "Codex … (trusted)". Screenshot it. (Inside Codex's sandbox the Keychain and the network are blocked; `doctor` says so there instead of reporting a broken setup.)
 7. Run `npx @litterthanlit/hypher-cli init` again: it must say "Already set up. Nothing changed."
 
 ## 2. The M0 switch: Codex → Claude Code → Codex

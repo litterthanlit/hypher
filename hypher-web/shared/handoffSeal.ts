@@ -100,9 +100,9 @@ export function buildSealProposal(input: {
 }): Result {
   const { prior, seal } = input;
   const nextAction = clean(seal.nextAction);
-  if (!nextAction) return { ok: false, error: "The next action is required (--next \"…\")." };
+  if (!nextAction) return { ok: false, error: "The next action is required: nextAction (in a shell, --next \"…\")." };
   const goal = clean(seal.goal) || prior?.goal || "";
-  if (!goal) return { ok: false, error: "The first handoff needs a goal (--goal \"…\")." };
+  if (!goal) return { ok: false, error: "The first handoff in this repository needs a goal: one sentence on what the work is for. Pass goal (in a shell, --goal \"…\") and save again." };
 
   const sessionSource: HandoffSource = { ref: clean(input.sessionRef).slice(0, 280), kind: "agent_report" };
   const decisions: HandoffDecision[] = (prior?.decisions ?? []).map((item) => ({ ...item }));
