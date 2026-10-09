@@ -1,6 +1,6 @@
 # Hypher
 
-> Cursor already has the code. Hypher has the decisions that never made it into the code. The next agent starts warm.
+> Switch agents without starting over. Hypher has the decisions that never made it into the code. The next agent starts warm.
 
 **Read [docs/PRODUCT.md](docs/PRODUCT.md) before changing the product.** That is the only product document.
 **Build order:** [docs/PLAN.md](docs/PLAN.md).
