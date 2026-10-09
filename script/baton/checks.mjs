@@ -7,6 +7,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { worktreeTreeHash } from "../../packages/hypher-git/index.mjs";
 import {
   codexHooksList,
   codexServerEntry,
@@ -836,6 +837,74 @@ function displayName(file, home, repo) {
   return `~/${path.relative(home, file)}`;
 }
 
+/** The save requests the stub received for one repository, parsed. */
+function savesFor(ctx, repository) {
+  return ctx.stub.requests()
+    .map((entry) => {
+      try {
+        return JSON.parse(entry.body)?.params;
+      } catch {
+        return null;
+      }
+    })
+    .filter((params) => params?.name === "post_agent_event" && params.arguments?.proposal?.repo?.repository === repository);
+}
+
+async function evidenceCheck(ctx, sabotage) {
+  const canary = "CANARY-EVIDENCE-5b1d3e";
+  const repo = await linkedRepo(ctx, "evidence-fixture");
+  const opened = runHypher(ctx.world, ["resume"], { cwd: repo });
+  expect(opened.status === 0, `resume failed: ${opened.stdout}${opened.stderr}`);
+  write(path.join(repo, "src/cart/totals.ts"), `// ${canary}\nexport const total = (a: number, b: number) => a + b + 0;\n`);
+  const treeAtSave = worktreeTreeHash(repo);
+  expect(/^[0-9a-f]{40}$/.test(treeAtSave ?? ""), `no tree hash to bind the checks to: ${treeAtSave}`);
+
+  // The agent reports two checks it ran; sabotage seals without them.
+  const evidenceFlags = sabotage ? [] : ["--evidence", "npm test=0", "--evidence", "npm run lint=1"];
+  const saved = seal(ctx, repo, ["--goal", "Evidence fixture", "--decision", "Record the checks", "--why", "The next agent should see them", "--next", "Read the evidence line", ...evidenceFlags]);
+  expect(saved.status === 0, `seal failed: ${saved.stdout}${saved.stderr}`);
+
+  const lineOf = (result) => {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(result.stdout);
+    } catch {
+      parsed = null;
+    }
+    expect(parsed?.note, `resume --json printed no note: ${result.stdout.slice(0, 200)}${result.stderr.slice(0, 200)}`);
+    return parsed.note.split("\n").find((line) => line.startsWith("Evidence: ")) ?? "";
+  };
+
+  // The tree is unchanged since the save: both checks say so.
+  const same = lineOf(runHypher(ctx.world, ["resume", "--json"], { cwd: repo }));
+  expect(same, "the note has no Evidence line after a save that reported two checks");
+  expect(same.includes("`npm test` exit 0") && same.includes("`npm run lint` exit 1"), `the Evidence line does not name both checks with their exit codes: ${same}`);
+  expect((same.match(/same tree as now/g) ?? []).length === 2, `expected "same tree as now" for both checks: ${same}`);
+  expect((same.match(/agent report/g) ?? []).length === 2, `both checks must be labeled an agent report: ${same}`);
+  expect(!same.includes("the tree changed since"), `a check on the unchanged tree says the tree changed: ${same}`);
+
+  // The builder edits a tracked file by hand: the same checks now say the tree changed.
+  write(path.join(repo, "README.md"), "# evidence-fixture\n\nEdited by hand after the checks.\n");
+  const changed = lineOf(runHypher(ctx.world, ["resume", "--json"], { cwd: repo }));
+  expect((changed.match(/the tree changed since; run it again before relying on it/g) ?? []).length === 2, `expected "the tree changed since" for both checks after the edit: ${changed}`);
+  expect(!changed.includes("same tree as now"), `a check on an older tree still says same tree: ${changed}`);
+
+  // What left the machine: five fields per check, the tree at the save, and nothing else.
+  const requests = savesFor(ctx, "acme/evidence-fixture");
+  expect(requests.length === 1, `expected one save request, got ${requests.length}`);
+  const sent = requests[0].arguments.proposal.evidence;
+  expect(Array.isArray(sent) && sent.length === 2, `the save carried ${JSON.stringify(sent)}`);
+  for (const item of sent) {
+    expect(JSON.stringify(Object.keys(item).sort()) === JSON.stringify(["capturedAt", "capturedBy", "command", "exitCode", "tree"]), `evidence carried extra fields: ${Object.keys(item)}`);
+    expect(item.capturedBy === "agent" && Number.isInteger(item.capturedAt) && item.tree === treeAtSave, `evidence not bound to the tree at the save: ${JSON.stringify(item)}`);
+  }
+  expect(JSON.stringify(sent.map((item) => [item.command, item.exitCode])) === JSON.stringify([["npm test", 0], ["npm run lint", 1]]), `evidence commands or codes differ: ${JSON.stringify(sent)}`);
+  expect(!JSON.stringify(requests).includes(canary), "file contents reached Hypher");
+  const stored = (await ctx.stub.admin("state")).handoffs.find((row) => row.projectId === "p_evidence-fixture");
+  expect(stored?.proposal?.evidence?.length === 2, "the stub did not store the evidence");
+  return `2 checks sealed through the CLI (npm test exit 0, npm run lint exit 1) · note: "same tree as now" on both, "the tree changed since" on both after a hand edit · both labeled agent report · request carried 5 fields per check (command, exitCode, tree, capturedBy, capturedAt), tree = the tree at the save, 0 file contents`;
+}
+
 async function notBuilt(stage) {
   throw new CheckFailed(`not built yet (part 2, ${stage})`);
 }
@@ -852,6 +921,7 @@ export const CHECKS = [
   { name: "codex", part: 2, run: codexCheck },
   { name: "any-tool", part: 2, run: anyToolCheck },
   { name: "install", part: 2, run: installCheck },
+  { name: "evidence", part: 2, run: evidenceCheck },
   { name: "uninstall", part: 1, run: uninstallCheck },
 ];
 

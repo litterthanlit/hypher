@@ -26,6 +26,7 @@ Save from the agent that is stopping. `post_agent_event` with `kind: "handoff"`,
 
 - `source` — `codex` or `claude-code`
 - `proposal` — schema version 1: goal, constraints, decisions and reasons, agent-reported completed work, unverified work, blockers, next action, sources, and `repo` (`repository`, `branch`, `commit`, `dirty`; optional local path and dirty fingerprint)
+- `proposal.evidence` — optional, at most 8 checks the agent reports it ran, newest first. Each has `command` (one line, 300 characters at most), `exitCode` (0 to 255), `tree` (the working-tree hash at the save, 40 or 64 lowercase hex), `capturedBy` (`agent` only for now; `hook` arrives with Baton M3 and is refused until then), and `capturedAt` (milliseconds). Hypher stores them as agent reports. It never runs the command, and output and file contents never leave the machine. A proposal without `evidence` stays valid. On resume the CLI says whether each check's tree is still the working tree; the server's own text says the tree was not checked. A server older than this field rejects the unknown `evidence` key.
 - `expectedBaseRevision` — `0` for the first structured handoff, otherwise the current revision
 - `idempotencyKey` — a new key per save; an identical retry returns the original revision, while changed content under that key is rejected
 - `projectId` — the linked Hypher project (`resolve_project_for_repo` for `litterthanlit/hypher`)

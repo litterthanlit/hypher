@@ -25,6 +25,8 @@ Done on npmjs.com, signed in as an owner of `@litterthanlit/hypher-cli`. An agen
 
 ## Each release
 
+Deploy the web app (Convex and Vercel) before releasing 0.1.7: older servers refuse `evidence`, so 0.1.7 would save without it and say so. Once a save carries evidence, a CLI older than 0.1.7 cannot read that handoff and tells the builder to run `hypher init`.
+
 1. On a branch, bump `version` in `packages/hypher-cli/package.json`, and merge to `main`.
 2. Optional: **Actions** → **Publish hypher-cli** → **Run workflow** on `main`. It runs every check and `npm stage publish --dry-run`. A manual run never stages anything.
 3. Tag the merge commit and push the tag:

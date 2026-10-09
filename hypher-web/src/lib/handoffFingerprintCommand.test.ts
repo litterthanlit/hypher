@@ -58,4 +58,21 @@ describe("any-repository handoff fingerprint", () => {
     expect(HANDOFF_PROPOSAL_JSON_SCHEMA.properties.sources.minItems).toBe(1);
     expect(HYPHER_MCP_INSTRUCTIONS).toContain("decisions and sources each need at least one entry");
   });
+
+  it("publishes optional evidence in post_agent_event's proposal schema, with the validator's limits", () => {
+    const post = getHypherMcpToolDescriptors().find((tool) => tool.name === "post_agent_event");
+    const proposal = (post?.inputSchema.properties as Record<string, { properties: Record<string, any>; required: string[] }>).proposal;
+    expect(proposal.required).not.toContain("evidence");
+    const evidence = proposal.properties.evidence;
+    expect(evidence.maxItems).toBe(8);
+    expect(evidence.items.additionalProperties).toBe(false);
+    expect(evidence.items.required).toEqual(["command", "exitCode", "tree", "capturedBy", "capturedAt"]);
+    expect(evidence.items.properties.exitCode).toMatchObject({ type: "integer", minimum: 0, maximum: 255 });
+    expect(evidence.items.properties.command.maxLength).toBe(300);
+    expect(new RegExp(evidence.items.properties.tree.pattern).test("a".repeat(40))).toBe(true);
+    expect(new RegExp(evidence.items.properties.tree.pattern).test("a".repeat(64))).toBe(true);
+    expect(new RegExp(evidence.items.properties.tree.pattern).test("A".repeat(40))).toBe(false);
+    expect(HYPHER_MCP_INSTRUCTIONS).toContain("evidence is optional: only checks you actually ran");
+    expect(HYPHER_MCP_INSTRUCTIONS).toContain("Hypher does not run the command");
+  });
 });

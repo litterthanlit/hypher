@@ -640,6 +640,39 @@ describe("buildMcpToolResult", () => {
     });
   });
 
+  it("sends evidence through post_agent_event unchanged, refuses a malformed entry, and says the tree was not checked on resume", () => {
+    const evidence = [
+      { command: "npm test", exitCode: 1, tree: "a".repeat(40), capturedBy: "agent" as const, capturedAt: 1_700_000_000_000 },
+      { command: "npm run lint", exitCode: 0, tree: "a".repeat(40), capturedBy: "agent" as const, capturedAt: 1_700_000_000_000 },
+    ];
+    const proposal = {
+      schemaVersion: 1 as const,
+      goal: "Resume in Claude Code",
+      constraints: [],
+      decisions: [{ decision: "Use Convex", reason: "The pilot stays on the existing app" }],
+      completed: [],
+      unverified: [],
+      blockers: [],
+      nextAction: "Fix the failing test",
+      sources: [{ ref: "docs/PRODUCT.md" }],
+      repo: { repository: "litterthanlit/hypher", branch: "main", commit: "abc123", dirty: true, dirtyFingerprint: `tree:${"a".repeat(40)}` },
+      evidence,
+    };
+    const parsed = parsePostAgentEventArgs({ kind: "handoff", projectId: "p1", source: "codex", proposal });
+    expect(parsed.payload.proposal).toEqual(proposal);
+    expect(() => parsePostAgentEventArgs({ kind: "handoff", projectId: "p1", source: "codex",
+      proposal: { ...proposal, evidence: [{ ...evidence[0], exitCode: 300 }] } })).toThrow(/evidence.exitCode/);
+    expect(() => parsePostAgentEventArgs({ kind: "handoff", projectId: "p1", source: "codex",
+      proposal: { ...proposal, evidence: [{ ...evidence[0], output: "FAIL" }] } })).toThrow(/evidence.output is not allowed/);
+
+    const prepared = formatHandoffResumeResult({ ok: true, revision: 4, proposal, destination: "claude-code", receiptId: "r1" });
+    expect(prepared.structuredContent.proposal).toEqual(proposal);
+    const text = String(prepared.content[0]?.text);
+    expect(text).toContain("Evidence: `npm test` exit 1, agent report");
+    expect(text).toContain("`npm run lint` exit 0, agent report");
+    expect(text).toContain("tree not checked here");
+  });
+
   it("previews a stored handoff and warns when the working tree differs", () => {
     const stored = {
       ...handoffs[0]!,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { acknowledgeForUser, commitForUser, deliverForUser } from "./structuredHandoffs";
 import type { HandoffProposalV1 } from "../shared/structuredHandoff";
+import { handoffProposalValidator, structuredHandoffWireValidator } from "./lib/structuredHandoffValidators";
 
 type TestHandler = (ctx: any, args: any) => Promise<any>;
 const commit = (commitForUser as unknown as { _handler: TestHandler })._handler;
@@ -138,6 +139,60 @@ describe("Convex structured handoff mutation handlers", () => {
     expect(resumed).toMatchObject({ ok: true, revision: 2,
       proposal: { decisions: [{ decision: "Require accounts", status: "reported", supersedes: "Keep guest checkout" }],
         unverified: ["Account flow remains unimplemented"] } });
+  });
+});
+
+describe("handoff evidence in storage", () => {
+  const evidence = [
+    { command: "npm test", exitCode: 1, tree: "a".repeat(40), capturedBy: "agent" as const, capturedAt: 90 },
+    { command: "npm run lint", exitCode: 0, tree: "a".repeat(64), capturedBy: "agent" as const, capturedAt: 91 },
+  ];
+
+  it("stores evidence with the handoff and returns it unchanged on resume, and a retry dedupes", async () => {
+    const db = fakeDb();
+    const args = saveArgs(proposal({ evidence }));
+    const first = await commit({ db } as any, args as any);
+    expect(first).toMatchObject({ ok: true, code: "saved", revision: 1 });
+    expect(await commit({ db } as any, args as any)).toMatchObject({ ok: true, code: "already-saved", revision: 1 });
+    expect(db.rows.get(first.handoffId)).toMatchObject({ proposal: { evidence } });
+    const resumed = await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1",
+      destination: "claude-code", currentRepo: repo, result: "prepared", now: 101 } as any);
+    expect(resumed.proposal.evidence).toEqual(evidence);
+    // The same key with different evidence is a changed body, not a retry.
+    const changed = proposal({ evidence: [{ ...evidence[0], exitCode: 0 }] });
+    expect(await commit({ db } as any, saveArgs(changed) as any)).toMatchObject({ ok: false, code: "duplicate" });
+  });
+
+  it("declares evidence in the Convex validator that guards storage and every wire result", () => {
+    // Convex rejects a field its validator does not list, so a missing entry here would refuse every save with evidence.
+    const field = (handoffProposalValidator as any).fields.evidence;
+    expect(field.isOptional).toBe("optional");
+    expect(field.kind).toBe("array");
+    expect(Object.keys(field.element.fields).sort()).toEqual(["capturedAt", "capturedBy", "command", "exitCode", "tree"]);
+    expect(Object.keys(field.element.fields).every((key) => field.element.fields[key].isOptional === "required")).toBe(true);
+    // Until Baton M3 only an agent report is storable; the validator has no "hook" to accept.
+    expect(field.element.fields.capturedBy.kind).toBe("literal");
+    expect(field.element.fields.capturedBy.value).toBe("agent");
+    expect((structuredHandoffWireValidator as any).fields.proposal.fields.evidence.isOptional).toBe("optional");
+  });
+
+  it("refuses capturedBy hook until Baton M3, and stores nothing for it", async () => {
+    const db = fakeDb();
+    const hooked = proposal({ evidence: [{ ...evidence[0], capturedBy: "hook" as const }] });
+    expect(await commit({ db } as any, saveArgs(hooked) as any))
+      .toMatchObject({ ok: false, code: "invalid", error: "evidence.capturedBy must be agent" });
+    expect([...db.rows.keys()].filter((id) => id.startsWith("handoffs-"))).toEqual([]);
+  });
+
+  it("refuses an invalid entry and still stores a handoff saved before evidence existed", async () => {
+    const db = fakeDb();
+    const bad = proposal({ evidence: [{ ...evidence[0], tree: "not-a-tree" }] });
+    expect(await commit({ db } as any, saveArgs(bad) as any))
+      .toMatchObject({ ok: false, code: "invalid", error: expect.stringContaining("evidence.tree") });
+    expect(await commit({ db } as any, saveArgs() as any)).toMatchObject({ ok: true, revision: 1 });
+    const resumed = await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1",
+      destination: "codex", currentRepo: repo, result: "prepared", now: 101 } as any);
+    expect("evidence" in resumed.proposal).toBe(false);
   });
 });
 
