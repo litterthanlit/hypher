@@ -1,0 +1,215 @@
+/**
+ * The note for the decision ledger (M2 slice 2): constraints, open disputes, approved decisions, then
+ * active reported decisions, newest first, until the note budget is used; what does not fit is counted
+ * in one "N more" line. Retired items appear only as "Replaces d-7". Pure TypeScript with no database,
+ * network, or Node. Nothing calls this yet.
+ *
+ * Agent-written text goes through the existing note's `noteText`, inside the same frame, so no value can
+ * close the frame or pass as a user or system message.
+ */
+import {
+  describeCheckpoint,
+  describeEvidence,
+  describeVerdict,
+  formatAge,
+  NOTE_BUDGET,
+  NOTE_CHAR_LIMIT,
+  NOTE_FIRST_REPLY,
+  NOTE_FRAME_CLOSE,
+  NOTE_FRAME_OPEN,
+  NOTE_PREAMBLE,
+  noteText,
+  type NoteCheckpoint,
+  type NoteVerdict,
+} from "./handoffNote";
+import {
+  activeItems,
+  latestWorkstream,
+  workstreamOf,
+  type DisputeClaim,
+  type LedgerDispute,
+  type LedgerItem,
+  type LedgerState,
+} from "./ledgerFold";
+
+/** The v1 note's budget, so the two notes cannot drift apart. */
+export const LEDGER_NOTE_BUDGET = NOTE_BUDGET;
+
+export type LedgerNoteInput = {
+  state: LedgerState;
+  /** The reader's branch. With no workstream there, the most recently active one is shown, labeled. */
+  branch: string;
+  revision: number;
+  now: number;
+  from?: string;
+  savedAt?: number;
+  /** The local truth check. Absent on the server, which cannot see the working tree. */
+  verdict?: NoteVerdict | null;
+  currentTree?: string | null;
+  checkpoint?: NoteCheckpoint | null;
+  /** How to acknowledge, for example "call the `acknowledge` tool". */
+  acknowledge?: string | null;
+  /** How to read everything that did not fit. The real route arrives in slice 6, so the caller names it. */
+  readHint?: string | null;
+};
+
+type Piece = { id: string; text: string };
+
+const MORE_IDS_SHOWN = 5;
+
+function standingLabel(item: LedgerItem): string {
+  return item.status === "approved" ? "approved; pinned decision" : item.origin === "human" ? "human-sourced" : "agent report";
+}
+
+function who(claim: DisputeClaim): string {
+  return claim.by ? noteText(claim.by, 40) : claim.origin === "human" ? "a human-sourced op" : "an agent";
+}
+
+function describeClaim(claim: DisputeClaim, max: number, contested: boolean): string {
+  const reason = claim.reason ? ` (${noteText(claim.reason, max)})` : "";
+  if (claim.kind === "retire") return contested ? `${who(claim)} retired it${reason}` : `${who(claim)} proposed to retire it${reason}`;
+  const text = `${claim.itemId ?? "a replacement"} "${noteText(claim.text ?? "", max)}"`;
+  return contested ? `${text} (${who(claim)})` : `${who(claim)} proposed ${text} to replace it`;
+}
+
+function describeDispute(dispute: LedgerDispute, state: LedgerState, max: number): string {
+  const subject = state.items.find((item) => item.id === dispute.subject);
+  const claims = dispute.claims.map((claim) => describeClaim(claim, max, dispute.cause === "contested"));
+  return dispute.cause === "contested"
+    ? `${dispute.subject} is retired, but the claims on it disagree: ${claims.join("; ")}. Ask the user which stands.`
+    : `${dispute.subject}${subject ? ` (${standingLabel(subject)})` : ""} stays in force: ${claims.join("; ")}.`;
+}
+
+function pieces(state: LedgerState, max: number) {
+  const disputed = new Set(state.disputes.map((dispute) => dispute.subject));
+  const flag = (item: LedgerItem) => (disputed.has(item.id) ? "; disputed, see Disputes" : "");
+  const newest = (a: LedgerItem, b: LedgerItem) => b.seq - a.seq;
+  const constraints: Piece[] = activeItems(state, "constraint")
+    .sort((a, b) => Number(b.origin === "human") - Number(a.origin === "human") || newest(a, b))
+    .map((item) => ({ id: item.id, text: `${item.id}: ${noteText(item.text, max)} (${standingLabel(item)}${flag(item)}).` }));
+  const disputes: Piece[] = state.disputes.map((dispute) => ({ id: dispute.id, text: describeDispute(dispute, state, max) }));
+  const decision = (item: LedgerItem): Piece => ({
+    id: item.id,
+    text: `${item.id}: ${noteText(item.text, max)} (${standingLabel(item)}${flag(item)}), because ${noteText(item.reason ?? "", max)}.${item.supersedes ? ` Replaces ${item.supersedes}.` : ""}`,
+  });
+  // A decision in a dispute is described there, not twice.
+  const live = activeItems(state, "decision").filter((item) => item.status !== "disputed").sort(newest);
+  const decisions: Piece[] = [...live.filter((item) => item.status === "approved"), ...live.filter((item) => item.status !== "approved")].map(decision);
+  return { constraints, disputes, decisions };
+}
+
+function moreLine(left: Piece[], noun: string, hint: string): string {
+  const ids = left
+    .map((piece) => piece.id)
+    .sort((a, b) => Number(a.replace(/\D/g, "")) - Number(b.replace(/\D/g, "")));
+  const shown = ids.slice(0, MORE_IDS_SHOWN).join(", ");
+  return `${left.length} more ${noun}${left.length === 1 ? "" : "s"} (${shown}${ids.length > MORE_IDS_SHOWN ? ", …" : ""})${hint ? `: ${hint}` : ""}.`;
+}
+
+function joinItems(items: string[], empty: string, max: number): string {
+  const cleaned = items.map((item) => noteText(item, max)).filter(Boolean);
+  return cleaned.length ? cleaned.map((item) => (/[.!?…]$/.test(item) ? item : `${item}.`)).join(" ") : empty;
+}
+
+function frame(lines: string[]): string {
+  return [NOTE_FRAME_OPEN, ...lines, NOTE_FRAME_CLOSE].join("\n");
+}
+
+function build(input: LedgerNoteInput, max: number, listLimit: number) {
+  const { state } = input;
+  const hint = input.readHint ? noteText(input.readHint, 160) : "";
+  const exact = workstreamOf(state, input.branch);
+  const ws = exact ?? latestWorkstream(state);
+  const limit = <T,>(items: T[]) => items.slice(0, listLimit);
+  const more = (items: unknown[]) => (items.length > listLimit ? ` (${items.length - listLimit} more${hint ? `: ${hint}` : ""})` : "");
+  const tasks = [...(ws?.tasks ?? [])].sort((a, b) => b.seq - a.seq);
+  const done = tasks.filter((task) => task.status === "done").map((task) => task.text);
+  const unverified = tasks.filter((task) => task.status === "unverified").map((task) => task.text);
+  const open = tasks.filter((task) => task.status === "open").map((task) => task.text);
+  const blockers = [...(ws?.blockers ?? [])].sort((a, b) => b.seq - a.seq).map((blocker) => blocker.text);
+  const evidence = ws?.evidence ?? [];
+  const claims = ws?.nextActions ?? [];
+  const branchLabel = noteText(ws?.branch ?? input.branch, 200);
+  const nextText =
+    claims.length === 0
+      ? "none recorded; ask the user what to do next."
+      : claims.length === 1
+        ? `${noteText(claims[0].text, max)}${/[.!?…]$/.test(noteText(claims[0].text, max)) ? "" : "."}`
+        : `${claims.length} next actions were recorded on ${branchLabel} and none has settled it; ask the user which comes first: ${claims
+            .map((claim, index) => `${index + 1}) ${noteText(claim.text, max)}${claim.by ? ` (${noteText(claim.by, 40)})` : ""}`)
+            .join(" ")}.`;
+  const header = [
+    "Hypher handoff",
+    input.from ? `from ${noteText(input.from, 40)}` : null,
+    noteText(input.branch, 200),
+    `revision ${input.revision}`,
+    input.savedAt ? `saved ${formatAge(input.now - input.savedAt)} ago` : null,
+    input.checkpoint ? `checkpoint ${formatAge(input.now - input.checkpoint.capturedAt)} ago` : null,
+  ].filter(Boolean).join(" · ");
+  const all = pieces(state, max);
+
+  /** The note with the first `take` pieces of each group, and a line for what is left. */
+  const assemble = (take: { constraints: number; disputes: number; decisions: number }): { lines: string[]; left: number } => {
+    const left = {
+      constraints: all.constraints.slice(take.constraints),
+      disputes: all.disputes.slice(take.disputes),
+      decisions: all.decisions.slice(take.decisions),
+    };
+    const lines = [
+      header,
+      NOTE_FIRST_REPLY,
+      NOTE_PREAMBLE,
+      input.verdict ? describeVerdict(input.verdict)
+        : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
+      ...(!exact && ws ? [`Workstream: branch ${branchLabel}, the most recently active; ${noteText(input.branch, 200)} has no workstream yet.`] : []),
+      `Constraints: ${all.constraints.slice(0, take.constraints).map((piece) => piece.text).join(" ") || "none recorded."}`,
+      ...(left.constraints.length ? [moreLine(left.constraints, "active constraint", hint)] : []),
+      ...(all.disputes.length
+        ? [`Disputes (ask the user before acting on a disputed item): ${all.disputes.slice(0, take.disputes).map((piece) => piece.text).join(" ")}`.trim()]
+        : []),
+      ...(left.disputes.length ? [moreLine(left.disputes, "open dispute", hint)] : []),
+      `Goal: ${ws?.goal ? noteText(ws.goal, max) : "none recorded."}`,
+      `Decisions: ${all.decisions.slice(0, take.decisions).map((piece) => piece.text).join(" ") || "none recorded."}`,
+      ...(left.decisions.length ? [moreLine(left.decisions, "active decision", hint)] : []),
+      `Completed (agent-reported, not verified): ${joinItems(limit(done), "none.", max)}${more(done)}`,
+      `Unverified: ${joinItems(limit(unverified), "none.", max)}${more(unverified)}`,
+      ...(open.length ? [`Open: ${joinItems(limit(open), "none.", max)}${more(open)}`] : []),
+      `Blockers: ${joinItems(limit(blockers), "none.", max)}${more(blockers)}`,
+      ...(evidence.length
+        ? [`Evidence: ${limit(evidence).map((item) => describeEvidence({ ...item, capturedBy: "agent" }, input.now, input.currentTree, max)).join(" ")}${more(evidence)}`]
+        : []),
+      ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now)] : []),
+      `Next: ${nextText}${input.acknowledge ? ` Then acknowledge this handoff: ${input.acknowledge}.` : ""}`,
+    ];
+    return { lines, left: left.constraints.length + left.disputes.length + left.decisions.length };
+  };
+  return { all, assemble };
+}
+
+/**
+ * The ledger note for one reader, under the same 9,000-character budget as the v1 note. Pieces are
+ * taken in priority order (constraints with human-sourced first, open disputes, approved decisions,
+ * then reported decisions newest first) and the first one that does not fit ends the list; each group
+ * with pieces left over gets one line that counts them and names where to read the rest.
+ */
+export function renderLedgerNote(input: LedgerNoteInput): string {
+  for (const [max, listLimit] of [[600, 8], [200, 8], [120, 4], [80, 2]] as const) {
+    const { all, assemble } = build(input, max, listLimit);
+    const take = { constraints: 0, disputes: 0, decisions: 0 };
+    const total = { constraints: all.constraints.length, disputes: all.disputes.length, decisions: all.decisions.length };
+    if (frame(assemble(take).lines).length > LEDGER_NOTE_BUDGET) continue;
+    // Take pieces one at a time in priority order; the first that does not fit ends the selection.
+    const repeat = (group: keyof typeof take, count: number) => Array.from({ length: count }, () => group);
+    const order = [...repeat("constraints", total.constraints), ...repeat("disputes", total.disputes), ...repeat("decisions", total.decisions)];
+    for (const group of order) {
+      take[group] += 1;
+      if (frame(assemble(take).lines).length > LEDGER_NOTE_BUDGET) {
+        take[group] -= 1;
+        break;
+      }
+    }
+    return frame(assemble(take).lines);
+  }
+  const { assemble } = build(input, 60, 1);
+  return frame(assemble({ constraints: 0, disputes: 0, decisions: 0 }).lines).slice(0, NOTE_CHAR_LIMIT - NOTE_FRAME_CLOSE.length - 1) + `\n${NOTE_FRAME_CLOSE}`;
+}

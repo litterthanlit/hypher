@@ -274,3 +274,16 @@ The owner agreed with every recommendation below. On question 4 the count of ins
 6. The Gap analysis's "today" claims are partly stale: `MAX_ITEMS` is at `structuredHandoff.ts:9` and the continuity check near `:575`, not the cited lines, and several gaps (handoff text in results, the `FILL:` guard, the tree hash) were fixed in M0 (`PLAN.md`). I used the code.
 7. (Resolved October 13, 2026.) When this was written, `PLAN.md` said evidence was "not deployed, not recorded". It now says the server side is deployed and 0.1.7 is on npm (checked October 9, 2026), with no live end-to-end run and no recording.
 8. The note's "(N more: run `hypher resume`)" points at a command that prints the same shortened note (B).
+
+## Slice 2 decisions (October 13, 2026)
+
+Slice 2 is pure code in `hypher-web/shared/ledger*.ts`; nothing is wired. Where section E was silent, it decided:
+
+1. `task.drop {id}` is an op. A v1 save that removes a task it was shown needs one; blockers already had `blocker.resolve`.
+2. `decision.approve` may name `$n`: the item an earlier op of the same call created. A v1 save can then add and approve in one call. It never reaches another call.
+3. Standing is the literal ladder: approved (3), human-sourced (2), agent report (1). A human-origin retire of an approved decision files a dispute too; an approved decision is displaced only by approving its replacement.
+4. A held supersede still creates its replacement, as `disputed`, replacing nothing yet. Approving one claim retires the competing ones; a human-origin retire of a replacement lets the other stand. Older CLIs' windows do not show held candidates.
+5. In the v1 window, open tasks appear under "Unverified", because v1 has no other place for work that is not done. A v1 re-save keeps them open.
+6. Several unsettled next actions on one branch are listed in the ledger note and combined into one line in the v1 window. A later seal settles them.
+
+Known limits, for slice 4 when workstream writes are wired: two concurrent goal changes on one branch leave the last one in the log in force (the other stays in the log); a human add of text an agent already added, raced against an agent retire of it, depends on arrival order. Neither is in section E's race table. The 1,000-item sanity limit (D) is not built yet.
