@@ -1,6 +1,17 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
-import { handoffProposalValidator } from "./lib/structuredHandoffValidators";
+import { handoffProposalValidator, repoSnapshotValidator } from "./lib/structuredHandoffValidators";
+import {
+  ledgerActorValidator,
+  ledgerBlockersValidator,
+  ledgerCountersValidator,
+  ledgerDisputeClaimValidator,
+  ledgerEvidenceListValidator,
+  ledgerNextActionValidator,
+  ledgerOutcomeValidator,
+  ledgerStaleValidator,
+  ledgerTasksValidator,
+} from "./lib/ledgerValidators";
 
 export default defineSchema({
   userMeta: defineTable({
@@ -325,6 +336,144 @@ export default defineSchema({
     capturedAt: v.number(),
     receivedAt: v.number(),
   }).index("by_user_project_branch", ["userId", "projectId", "branch"]),
+
+  /**
+   * The decision ledger (M2), additive. The log is truth; `ledgerItems`, `workstreams`, and
+   * `ledgerDisputes` are a cache that `foldLedger` rebuilds from it. Every row is scoped by user and
+   * project, the way `handoffs` is. Op types, statuses, origins, and the mode are strings checked in
+   * shared/ledger*.ts, never closed literals (design, section I). Only internal functions touch
+   * these tables; there is no public read or write yet.
+   *
+   * One row per project. Every ledger write reads and patches it, which serializes writes per
+   * project. A missing row means `off`.
+   */
+  projectLedger: defineTable({
+    userId: v.string(),
+    projectId: v.id("objects"),
+    /** `off`, `shadow`, or `on`. Unknown values read as `off`. */
+    mode: v.string(),
+    /** The revision of the last accepted call. While v1 saves feed the ledger it is the last v1 revision folded. */
+    revision: v.number(),
+    /** The seq of the last log entry the cache was folded from. */
+    opSeq: v.number(),
+    /** The next number for each kind of ID (`d-`, `c-`, `t-`, `b-`). */
+    counters: ledgerCountersValidator,
+    /** The fold that wrote the cache. A different one in the code means a replay from the log. */
+    foldVersion: v.number(),
+    updatedAt: v.number(),
+  }).index("by_user_project", ["userId", "projectId"]),
+
+  /** The append-only log, one row per op. Only `outcome`, a cache, is ever rewritten (on a replay). */
+  handoffOps: defineTable({
+    userId: v.string(),
+    projectId: v.id("objects"),
+    seq: v.number(),
+    /** The op type as sent. A type the fold does not know yet is kept and replayed once it does. */
+    type: v.string(),
+    /** The op as canonical JSON text, so an op of an unknown type can hold any keys. */
+    payload: v.string(),
+    /** Position of the op inside its call. */
+    index: v.number(),
+    revision: v.number(),
+    baseRevision: v.number(),
+    branch: v.string(),
+    /** `agent` or `human`. The server sets `human`, never the writer; slice 3 writes only `agent`. */
+    origin: v.string(),
+    actor: v.optional(ledgerActorValidator),
+    /** The capture the server verified as project-owned, active, and pinned as a decision, for an approval. */
+    verifiedCaptureRef: v.optional(v.string()),
+    repo: v.optional(repoSnapshotValidator),
+    at: v.optional(v.number()),
+    idempotencyKey: v.string(),
+    /** A hash of the call's body; the same key with another hash is refused. */
+    contentHash: v.string(),
+    outcome: v.optional(ledgerOutcomeValidator),
+  })
+    .index("by_user_project_seq", ["userId", "projectId", "seq"])
+    .index("by_user_project_idempotency", ["userId", "projectId", "idempotencyKey"]),
+
+  /** Cache: every decision and constraint ever recorded, retired ones included. */
+  ledgerItems: defineTable({
+    userId: v.string(),
+    projectId: v.id("objects"),
+    /** `d-7` or `c-3`. Per project, in log order, never reused. */
+    displayId: v.string(),
+    kind: v.string(),
+    text: v.string(),
+    reason: v.optional(v.string()),
+    status: v.string(),
+    origin: v.string(),
+    sourceRefs: v.array(v.string()),
+    supersedes: v.optional(v.string()),
+    supersededBy: v.array(v.string()),
+    retiredReason: v.optional(v.string()),
+    approvedVia: v.optional(v.string()),
+    disputedWith: v.array(v.string()),
+    /** The branch it was recorded on. */
+    branch: v.string(),
+    seq: v.number(),
+    revision: v.number(),
+  }).index("by_user_project", ["userId", "projectId"]),
+
+  /** Cache: one per project and branch. */
+  workstreams: defineTable({
+    userId: v.string(),
+    projectId: v.id("objects"),
+    branch: v.string(),
+    goal: v.optional(v.string()),
+    /** More than one means writers disagreed and none has settled it. */
+    nextActions: v.array(ledgerNextActionValidator),
+    tasks: ledgerTasksValidator,
+    blockers: ledgerBlockersValidator,
+    /** Newest per command. */
+    evidence: ledgerEvidenceListValidator,
+    /** Moved here by a changed goal: hidden from the note, kept in the log. */
+    stale: ledgerStaleValidator,
+    repo: v.optional(repoSnapshotValidator),
+    lastSeq: v.number(),
+    /** The workstream's revision: the revision of the last call that touched it. */
+    lastRevision: v.number(),
+    lastSealAt: v.optional(v.number()),
+  }).index("by_user_project_branch", ["userId", "projectId", "branch"]),
+
+  /** Cache: open disputes only. How one ended is in the log. */
+  ledgerDisputes: defineTable({
+    userId: v.string(),
+    projectId: v.id("objects"),
+    /** `x:` plus the subject, so a dispute has one stable name. */
+    disputeId: v.string(),
+    subject: v.string(),
+    cause: v.string(),
+    claims: v.array(ledgerDisputeClaimValidator),
+  }).index("by_user_project", ["userId", "projectId"]),
+
+  /**
+   * A sixth table, beyond the five in the design: one row per v1 revision the ledger folded in
+   * shadow mode or by a backfill, holding the ledger's v1 window compared with the snapshot that was
+   * saved. A person reads it with `npx convex run`, and none of the five can hold one row per
+   * revision. `result` is `clean`, `differs`, or `failed`. A failed revision is retried by the next
+   * sync, and its row is rewritten with the attempt count.
+   */
+  ledgerShadowChecks: defineTable({
+    userId: v.string(),
+    projectId: v.id("objects"),
+    /** The v1 revision compared. */
+    revision: v.number(),
+    handoffId: v.optional(v.id("handoffs")),
+    result: v.string(),
+    /** Differences nobody chose, then how many there were in all. */
+    diffs: v.array(v.string()),
+    diffCount: v.number(),
+    /** Differences the design chose (a constraint kept after a snapshot left it out, an approval that could not be verified). */
+    expected: v.array(v.string()),
+    expectedCount: v.number(),
+    /** Why a failed revision could not be folded. */
+    error: v.optional(v.string()),
+    attempts: v.number(),
+    /** Ops this revision added to the log. */
+    opCount: v.number(),
+    checkedAt: v.number(),
+  }).index("by_user_project_revision", ["userId", "projectId", "revision"]),
 
   agentEvents: defineTable({
     userId: v.string(),

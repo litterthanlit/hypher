@@ -287,3 +287,20 @@ Slice 2 is pure code in `hypher-web/shared/ledger*.ts`; nothing is wired. Where 
 6. Several unsettled next actions on one branch are listed in the ledger note and combined into one line in the v1 window. A later seal settles them.
 
 Known limits, for slice 4 when workstream writes are wired: two concurrent goal changes on one branch leave the last one in the log in force (the other stays in the log); a human add of text an agent already added, raced against an agent retire of it, depends on arrival order. Neither is in section E's race table. The 1,000-item sanity limit (D) is not built yet.
+
+## Slice 3 decisions and findings (October 13, 2026)
+
+Slice 3 adds the tables, the per-project mode, append and fold in one transaction, the shadow follow-up, and the backfill. All functions are internal; nothing reads the ledger yet. It decided:
+
+1. A sixth table, `ledgerShadowChecks`: one row per compared revision (`clean`, `differs`, or `failed`), so the shadow comparison and its failures are readable without rewriting `projectLedger` on every save.
+2. The only change to the v1 save is one guarded call, last in `commitForUser`. Mode `off` (the default, and a missing row) costs one indexed read and schedules nothing. Anything the call throws is caught; the follow-up runs in its own mutation.
+3. The follow-up diffs each saved revision against the one before it, which v1 guarantees by requiring `expectedBaseRevision` to equal the head. When the branch changes between two saves, the earlier save's branch-scoped parts (goal, next action, tasks, blockers, evidence) are replaced with the new branch's ledger window before the diff.
+4. Everything is `agent` origin. A backfilled or shadowed decision stays approved only if a cited capture passes the pin check; otherwise it is an agent report, and the shadow comparison lists it as an expected difference. So no human-sourced constraint exists yet.
+5. Tests follow the repository's convention of a hand-written database fake (no `convex-test` dependency), made stricter: documents are checked against the real table validators, only real indexes are allowed, a throw rolls back, and Convex's per-mutation limits are counted.
+
+Findings, for slice 4:
+
+- The fold has no checkpoint: every call reads the whole log and folds it again. The log is capped at 4,000 entries (refused with `ledger-full` past it, never trimmed). That is reached after a few hundred to about a thousand saves, so a checkpointed fold is needed before mode `on` is real.
+- v1 lets a save edit a carried decision's reason in place; the ledger has no op for it, so the shadow comparison shows it as a real difference.
+- A clean stale v1 merge (question 2) will need the base revision stored on the row; slice 3 assumes the previous revision.
+- `ledgerShadowChecks` gains a row per save in shadow mode and is never pruned. A ledger with more than eight kept constraints shows a snapshot line outside the window as a difference. Ledger rows are not removed when a project is deleted, as `handoffs` rows are not today.
