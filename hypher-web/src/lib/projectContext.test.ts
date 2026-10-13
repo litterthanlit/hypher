@@ -1709,6 +1709,25 @@ describe("brief standing and structured revision", () => {
     expect(compiled.requestedTask).toBe("Compare the working tree");
   });
 
+  it("ignores fields on a stored revision that this compiler does not know", () => {
+    const withExtras = (extra: Record<string, unknown>) => ({
+      ...proposalBase,
+      goal: "Finish the source-backed brief",
+      sources: [{ ref: "agent session", kind: "agent_report" as const, ...extra }],
+      decisions: [{ ...proposalBase.decisions[0]!, ...extra }],
+      ...extra,
+    });
+    const compile = (proposal: Handoff["proposal"]) => compileProjectContextWithMeta({
+      project, memory, captures, actions, agentEvents, generatedAt: 123,
+      handoffs: [{ ...handoffs[0]!, id: "s1", revision: 2, generatedAt: 50, proposal }],
+    });
+    const plain = compile(withExtras({}));
+    const noisy = compile(withExtras({ ledgerId: "d-1", ledger: { revision: 14 }, durationMs: 960 }) as Handoff["proposal"]);
+    expect(noisy.packet).toBe(plain.packet);
+    expect(noisy.packet).not.toMatch(/ledger|d-1|durationMs/);
+    expect(noisy.requestedTask).toBe(plain.requestedTask);
+  });
+
   const structuredAt = (id: string, revision: number, generatedAt: number, overrides: Partial<Handoff["proposal"] & object> = {}): Handoff => ({
     ...handoffs[0]!,
     id,

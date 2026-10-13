@@ -905,6 +905,82 @@ async function evidenceCheck(ctx, sabotage) {
   return `2 checks sealed through the CLI (npm test exit 0, npm run lint exit 1) · note: "same tree as now" on both, "the tree changed since" on both after a hand edit · both labeled agent report · request carried 5 fields per check (command, exitCode, tree, capturedBy, capturedAt), tree = the tree at the save, 0 file contents`;
 }
 
+/**
+ * M2 slice 1: read leniently, write strictly. A handoff "from the future" (the CLI test fixture: an
+ * unknown field at the top level and on a decision, a source, and an evidence item, one inside
+ * repo, nine decisions, a goal over the cap) is shown as a note, and a save re-sends what it read.
+ */
+async function lenientReadCheck(ctx, sabotage) {
+  const fixture = JSON.parse(readFileSync(path.join(REPO_ROOT, "packages/hypher-cli/test/fixtures/future-handoff.json"), "utf8"));
+  const repo = await linkedRepo(ctx, "future-fixture");
+  const commit = git(repo, ["rev-parse", "HEAD"], ctx.world.env);
+  const mine = (overrides = {}) => ({ ...structuredClone(fixture), repo: { ...fixture.repo, repository: "acme/future-fixture", commit }, ...overrides });
+  // What a newer server knows, so it keeps these on a save and still refuses any other by name.
+  const fields = { top: ["ledger"], decision: ["ledgerId", "disputes"], source: ["origin"], evidence: ["durationMs"] };
+  const noteOf = (result) => {
+    let parsed = null;
+    try {
+      parsed = JSON.parse(result.stdout);
+    } catch {
+      parsed = null;
+    }
+    expect(parsed?.status === "ready", `resume did not show the note: ${result.stdout.slice(0, 300)}${result.stderr.slice(0, 200)}`);
+    return parsed.note;
+  };
+
+  // Resume shows the note: every known line, none of the unknown fields.
+  await ctx.stub.admin("seedFuture", { projectId: "p_future-fixture", fields, proposal: mine() });
+  const note = noteOf(runHypher(ctx.world, ["resume", "--json"], { cwd: repo }));
+  for (const label of ["Constraints:", "Goal:", "Decisions:", "Completed (agent-reported, not verified):", "Unverified:", "Blockers:", "Evidence:", "Sources:", "Next:"]) {
+    expect(note.split("\n").some((line) => line.startsWith(label)), `the note has no ${label} line`);
+  }
+  expect(note.includes("Guest checkout only (agent report)") && note.includes("(1 more: run `hypher resume`)"), `the note does not show the decisions: ${note.slice(0, 400)}`);
+  for (const unknown of ["ledger", "ledgerId", "disputes", "durationMs", "remoteUrl", "café"]) {
+    expect(!note.includes(unknown), `the note shows the unknown field ${unknown}`);
+  }
+  expect(!/read-only|cannot read/.test(note), "a version 1 handoff with extra fields was called unreadable or read-only");
+
+  // Writers stay strict: nine decisions and a long goal are readable, not saveable. Nothing is sent.
+  write(path.join(repo, "src/cart/totals.ts"), "export const total = (a: number, b: number) => a + b + 0; // rounding\n");
+  const refused = seal(ctx, repo, ["--next", "Polish"]);
+  expect(refused.status !== 0 && /at most 8 decisions/.test(refused.stdout + refused.stderr), `a nine-decision base was not refused: ${refused.stdout}${refused.stderr}`);
+  expect(savesFor(ctx, "acme/future-fixture").length === 0, "a refused save reached Hypher");
+
+  // The same handoff cut to what a strict writer can save over: eight decisions, a goal within the cap, every extra field kept.
+  const trimmed = mine({ goal: "Ship guest checkout", decisions: structuredClone(fixture.decisions.slice(0, 8)) });
+  await ctx.stub.admin("seedFuture", { projectId: "p_future-fixture", fields, proposal: trimmed });
+  noteOf(runHypher(ctx.world, ["resume", "--json"], { cwd: repo }));
+  if (sabotage) {
+    // A reader that drops what it does not understand: the CLI's own copy loses the fields before the save.
+    const dir = path.join(ctx.world.home, ".hypher", "state", "worktrees");
+    for (const name of readdirSync(dir)) {
+      const file = path.join(dir, name);
+      const state = JSON.parse(readFileSync(file, "utf8"));
+      if (state.repository !== "acme/future-fixture" || !state.proposal) continue;
+      delete state.proposal.ledger;
+      for (const item of state.proposal.decisions) delete item.ledgerId;
+      writeFileSync(file, JSON.stringify(state));
+    }
+  }
+  const saved = seal(ctx, repo, ["--decision", "Guests may save a cart", "--why", "Pilot feedback", "--replaces", "D1", "--next", "Polish the receipt copy", "--evidence", "npm run build=0"]);
+  expect(saved.status === 0, `seal failed: ${saved.stdout}${saved.stderr}`);
+
+  // The save re-sent the unknown fields unchanged, and the stub (a server that knows them) stored it.
+  const requests = savesFor(ctx, "acme/future-fixture");
+  expect(requests.length === 1, `expected one save request, got ${requests.length}`);
+  const sent = requests[0].arguments.proposal;
+  expect(JSON.stringify(sent.ledger) === JSON.stringify(fixture.ledger), `the top-level field was not re-sent unchanged: ${JSON.stringify(sent.ledger)}`);
+  expect(JSON.stringify(sent.decisions.map((item) => item.ledgerId)) === JSON.stringify(["d-2", "d-3", "d-4", "d-5", "d-6", "d-7", "d-8", undefined]), `decision fields: ${JSON.stringify(sent.decisions.map((item) => item.ledgerId))}`);
+  expect(JSON.stringify(sent.decisions[0].disputes) === JSON.stringify(fixture.decisions[1].disputes), "a carried decision lost its nested field");
+  expect(!JSON.stringify(sent).includes('"d-1"'), "the replaced decision's field was still sent");
+  expect(JSON.stringify(sent.sources.map((item) => item.origin)) === JSON.stringify(["agent", "agent", undefined]), `source fields: ${JSON.stringify(sent.sources)}`);
+  expect(JSON.stringify(sent.evidence.map((item) => [item.command, item.durationMs])) === JSON.stringify([["npm run build", undefined], ["npm test", 4210], ["npm run lint", 960]]), `evidence fields: ${JSON.stringify(sent.evidence)}`);
+  expect(!("remoteUrl" in sent.repo), "the unknown field inside repo was carried");
+  const stored = (await ctx.stub.admin("state")).handoffs.filter((row) => row.projectId === "p_future-fixture").sort((a, b) => b.revision - a.revision)[0];
+  expect(stored?.revision === 3 && JSON.stringify(stored.proposal.ledger) === JSON.stringify(fixture.ledger), "the stub did not store the save with its field");
+  return `fixture: 9 decisions, a ${fixture.goal.length}-character goal, unknown fields on the handoff, a decision, a source, an evidence item, and inside repo · resume: note with every known line, none of the unknown fields · seal over 9 decisions refused, 0 requests sent · seal over 8: top-level field re-sent byte-equal, carried decision/source/evidence fields kept, the replaced decision's field gone, repo extra not carried, stored as revision 3`;
+}
+
 async function notBuilt(stage) {
   throw new CheckFailed(`not built yet (part 2, ${stage})`);
 }
@@ -922,6 +998,7 @@ export const CHECKS = [
   { name: "any-tool", part: 2, run: anyToolCheck },
   { name: "install", part: 2, run: installCheck },
   { name: "evidence", part: 2, run: evidenceCheck },
+  { name: "lenient-read", part: 2, run: lenientReadCheck },
   { name: "uninstall", part: 1, run: uninstallCheck },
 ];
 

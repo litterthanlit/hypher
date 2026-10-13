@@ -17,12 +17,17 @@ import {
   renderNoHandoffNote,
   renderUnlinkedLine,
 } from "../vendor/handoffNote.mjs";
-import { buildSealProposal } from "../vendor/handoffSeal.mjs";
-import { parseHandoffProposal } from "../vendor/structuredHandoff.mjs";
+import { buildSealProposal, CLI_UPDATE_COMMAND, readOnlyHandoffMessage } from "../vendor/handoffSeal.mjs";
+import { parseHandoffProposalLenient } from "../vendor/structuredHandoff.mjs";
 
 // The MCP tool first: in an agent's shell `hypher` may be off PATH or inside Codex's sandbox.
 export const ACK_HINT = "call the `acknowledge` tool of the `hypher` MCP server, or run `hypher ack`";
 const NOT_CONNECTED_LINE = "Hypher is not connected on this computer; starting without it. Run `hypher init` in a terminal.";
+
+/** Said at the top of the note when the handoff is newer than this copy of Hypher can save over. */
+export function readOnlyNotice(version) {
+  return `Hypher: this handoff is read-only here. It is format version ${version}, newer than this copy of Hypher can save over, so a save would be refused and nothing would be sent. Use the note as it is. To save again, run \`${CLI_UPDATE_COMMAND}\` in a terminal.`;
+}
 
 /** The agent running this command, from its environment. */
 export function detectAgent(env, fallback) {
@@ -104,8 +109,9 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     return { status: "rejected", note: `Hypher: ${prepared?.error ?? "could not load the handoff"}. Run \`hypher doctor\`.`, snapshot };
   }
 
-  const parsed = parseHandoffProposal(prepared.proposal, { allowPlaceholders: true });
-  if (!parsed.ok) return { status: "rejected", note: "Hypher returned a handoff this CLI cannot read. Update with `hypher init`.", snapshot };
+  // Read leniently: a field, a longer list, or a newer version written by a newer Hypher is not a reason to refuse the note.
+  const parsed = parseHandoffProposalLenient(prepared.proposal);
+  if (!parsed.ok) return { status: "rejected", note: `Hypher returned a handoff this CLI cannot read. Update with \`${CLI_UPDATE_COMMAND}\`.`, snapshot };
   const proposal = parsed.value;
   const verdict = truthCheck(snapshot.root, proposal.repo);
   const savedAt = typeof prepared.savedAt === "number" ? prepared.savedAt : undefined;
@@ -121,6 +127,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     currentTree: verdict?.current?.tree ?? snapshot.tree,
     checkpoint: shownCheckpoint,
     acknowledge: ACK_HINT,
+    notice: parsed.readOnly ? readOnlyNotice(proposal.schemaVersion) : null,
   });
   updateWorktreeState(env, snapshot.root, (state) => withBranchState({
     ...state,
@@ -174,7 +181,9 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   if (!state || state.projectId !== link.projectId || typeof state.baseRevision !== "number") {
     return { ok: false, code: "no-base", message: "Run `hypher resume` first, so this save is based on the handoff you read." };
   }
-  const prior = state.proposal ? parseHandoffProposal(state.proposal, { allowPlaceholders: true }) : null;
+  const prior = state.proposal ? parseHandoffProposalLenient(state.proposal) : null;
+  // A newer format than this copy can write: refused before anything is built or sent.
+  if (prior?.ok && prior.readOnly) return { ok: false, code: "read-only", message: readOnlyHandoffMessage(prior.value.schemaVersion) };
   const iso = new Date(now).toISOString().slice(0, 16).replace("T", " ");
   // Checks are bound to the working-tree hash at this save. Without one, the handoff still
   // saves; the checks are left out and the agent is told.

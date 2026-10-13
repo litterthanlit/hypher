@@ -6,7 +6,7 @@
  * one line and angle brackets are swapped, so no value can close the frame or
  * pass as a user or system message.
  */
-import type { HandoffEvidence, HandoffProposalV1 } from "./structuredHandoff";
+import type { HandoffEvidence, HandoffProposalRead } from "./structuredHandoff";
 
 /** Claude Code swaps any additionalContext string longer than this for a file path. */
 export const NOTE_CHAR_LIMIT = 10_000;
@@ -165,14 +165,15 @@ function joinItems(items: string[], empty: string, max = 280): string {
   return cleaned.length ? cleaned.map((item) => (/[.!?…]$/.test(item) ? item : `${item}.`)).join(" ") : empty;
 }
 
-function describeDecision(item: HandoffProposalV1["decisions"][number], max: number): string {
+function describeDecision(item: HandoffProposalRead["decisions"][number], max: number): string {
   const status = item.status === "approved" ? "approved; pinned decision" : "agent report";
   const replaces = item.supersedes ? ` Replaces "${noteText(item.supersedes, max)}".` : "";
   return `${noteText(item.decision, max)} (${status}), because ${noteText(item.reason, max)}.${replaces}`;
 }
 
 export type HandoffNoteInput = {
-  proposal: HandoffProposalV1;
+  /** A stored handoff as a reader sees it: fields this code does not know are ignored. */
+  proposal: HandoffProposalRead;
   revision: number;
   now: number;
   from?: string;
@@ -188,6 +189,8 @@ export type HandoffNoteInput = {
   checkpoint?: NoteCheckpoint | null;
   /** How to acknowledge, for example "call the `acknowledge` tool". */
   acknowledge?: string | null;
+  /** One line of Hypher's own, right after the preamble: for example, that this handoff is read-only. */
+  notice?: string | null;
 };
 
 function sections(input: HandoffNoteInput, max: number, listLimit: number) {
@@ -206,6 +209,7 @@ function sections(input: HandoffNoteInput, max: number, listLimit: number) {
     header,
     NOTE_FIRST_REPLY,
     NOTE_PREAMBLE,
+    ...(input.notice ? [noteText(input.notice, 500)] : []),
     input.verdict ? describeVerdict(input.verdict)
       : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
     `Constraints: ${joinItems(limit(proposal.constraints), "none recorded.", max)}${more(proposal.constraints)}`,
