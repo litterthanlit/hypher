@@ -25,7 +25,9 @@ Done on npmjs.com, signed in as an owner of `@litterthanlit/hypher-cli`. An agen
 
 ## Each release
 
-Deploy the web app (Convex and Vercel) before releasing 0.1.7: older servers refuse `evidence`, so 0.1.7 would save without it and say so. Once a save carries evidence, a CLI older than 0.1.7 cannot read that handoff and tells the builder to run `hypher init`.
+Deploy in this order: Convex, then Vercel, then release the CLI. A CLI that ships before the server that accepts its field saves without it and says so (0.1.7: older servers refuse `evidence`). 0.1.8 changes Convex function code (`loadHead`) and the Vercel app (`mcpTools.ts`); it has no schema change.
+
+Updating an installed CLI: `npx @litterthanlit/hypher-cli@latest init`. Running `hypher init` from an installed copy finds itself already at its own path and keeps the same version, so it does not update. Once a save carries evidence, a CLI older than 0.1.7 cannot read that handoff, and its error line wrongly says to run `hypher init`; CLIs at 0.1.6 and older cannot be fixed from the server. From 0.1.8 the CLI reads a handoff with fields it does not know, and its own error line names the `npx` command.
 
 1. On a branch, bump `version` in `packages/hypher-cli/package.json`, and merge to `main`.
 2. Optional: **Actions** → **Publish hypher-cli** → **Run workflow** on `main`. It runs every check and `npm stage publish --dry-run`. A manual run never stages anything.

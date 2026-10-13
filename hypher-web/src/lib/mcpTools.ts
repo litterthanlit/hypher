@@ -24,7 +24,7 @@ import { renderHandoffNote } from "../../shared/handoffNote";
 import {
   compareRepoSnapshot,
   HANDOFF_PROPOSAL_JSON_SCHEMA,
-  parseHandoffProposal,
+  parseHandoffProposalLenient,
   parseRepoSnapshot,
   parseResumeCall,
   readHandoffCommand,
@@ -780,7 +780,8 @@ function handoffPacketText(
   meta: { savedAt?: number; from?: string } = {}
 ): string {
   if (proposal === undefined) return "";
-  const parsed = parseHandoffProposal(proposal, { allowPlaceholders: true });
+  // Lenient, so a handoff with a field this server does not know still gets its note, never an empty string.
+  const parsed = parseHandoffProposalLenient(proposal);
   if (!parsed.ok) return "";
   return `\n\n${renderHandoffNote({ proposal: parsed.value, revision: revision ?? 0, now: Date.now(), savedAt: meta.savedAt, from: meta.from })}`;
 }

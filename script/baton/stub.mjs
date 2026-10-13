@@ -3,8 +3,9 @@
  * the note renderer in hypher-web/shared, so the contract cannot drift from
  * the server, and serves the server's own tool definitions and instructions
  * (src/lib/mcpTools.ts). What it fakes: Convex storage (one JSON file), Clerk sign-in
- * (one user, "u1"), the browser approval (POST /__stub/approve), and
- * rate limits (in-memory counters). It logs every request it receives, raw,
+ * (one user, "u1"), the browser approval (POST /__stub/approve), rate limits
+ * (in-memory counters), and, for one repository only after POST /__stub/seedFuture, a
+ * newer server that keeps fields this code does not know. It logs every request it receives, raw,
  * so the privacy check can search for canaries.
  */
 import { createServer } from "node:http";
@@ -16,10 +17,13 @@ import {
   baseRevisionForSave,
   commitStructuredHandoff,
   defaultIdempotencyKey,
+  knownFieldsV1,
   parseHandoffProposal,
+  parseHandoffProposalLenient,
   parseResumeCall,
   planHandoffDelivery,
   readHandoffCommand,
+  reattachUnknownFields,
   validateDecisionTransition,
 } from "../../hypher-web/shared/structuredHandoff.ts";
 import { renderHandoffNote } from "../../hypher-web/shared/handoffNote.ts";
@@ -113,6 +117,29 @@ function resolveProjectId(args, repository) {
   return projectForRepo(repository)?.id ?? null;
 }
 
+/**
+ * A save as a newer server judges it, for a repository the rehearsal seeded with `seedFuture`: the
+ * fields in `fields` are known and kept as sent, any other unknown field is refused by name, and
+ * everything else is the strict check. Returns the known fields for `readHandoffCommand` and the
+ * read proposal the unknown fields go back from.
+ */
+function acceptFuture(proposal, fields) {
+  const read = parseHandoffProposalLenient(proposal);
+  if (!read.ok) throw new Error(read.error);
+  const known = knownFieldsV1(read.value);
+  if (!known) throw new Error("proposal.schemaVersion must be 1");
+  const check = (where, raw, kept, allowed = []) => {
+    const extra = Object.keys(raw ?? {}).find((key) => !(key in kept) && !allowed.includes(key));
+    if (extra) throw new Error(`${where}.${extra} is not allowed`);
+  };
+  check("proposal", proposal, known, fields.top);
+  proposal.decisions.forEach((item, index) => check("decisions", item, known.decisions[index], fields.decision));
+  proposal.sources.forEach((item, index) => check("sources", item, known.sources[index], fields.source));
+  (proposal.evidence ?? []).forEach((item, index) => check("evidence", item, known.evidence[index], fields.evidence));
+  check("repo", proposal.repo, known.repo);
+  return { value: read.value, known };
+}
+
 const TOOLS = {
   list_projects() {
     const projects = state.projects.map(({ id, name, githubRepo }) => ({ id, name, githubRepo }));
@@ -126,10 +153,12 @@ const TOOLS = {
   // Mirrors convex/structuredHandoffs.ts commitForUser through the same shared validators.
   post_agent_event(args, key) {
     const source = typeof args.source === "string" && args.source.trim() ? args.source.trim() : "cursor";
-    const command = readHandoffCommand({ ...args, source });
+    const future = state.futureFields?.[args.proposal?.repo?.repository] ? acceptFuture(args.proposal, state.futureFields[args.proposal.repo.repository]) : null;
+    const command = readHandoffCommand({ ...args, ...(future ? { proposal: future.known } : {}), source });
     if (!command.ok) throw new Error(command.error);
     if (command.command?.type !== "save") throw new Error("the stub only stores structured handoffs");
     const save = command.command;
+    if (future) save.proposal = reattachUnknownFields(save.proposal, future.value);
     const projectId = resolveProjectId(args, save.proposal.repo.repository);
     const project = projectId ? projectById(projectId, key.userId) : null;
     const fail = (code, error, extra = {}) => toolResult({ ok: false, code, error, transfersCode: false, checksOut: false, ...extra }, error);
@@ -345,6 +374,16 @@ const ADMIN = {
   addProject(body) {
     if (!state.projects.some((project) => project.id === body.id)) state.projects.push({ userId: USER, ...body });
     return { ok: true };
+  },
+  /** A handoff from a newer Hypher: stored as given, and later saves for that repository may carry the fields named in `fields`. */
+  seedFuture(body) {
+    const repository = body.proposal.repo.repository;
+    state.futureFields = { ...state.futureFields, [repository]: body.fields };
+    const head = headFor(body.projectId);
+    const revision = (head?.revision ?? 0) + 1;
+    state.handoffs.push({ projectId: body.projectId, revision, idempotencyKey: `seed-${revision}`, proposal: body.proposal, source: "codex",
+      savedAt: Date.now(), fingerprint: `seed-${revision}` });
+    return { ok: true, revision };
   },
   relink(body) {
     const project = state.projects.find((item) => item.id === body.projectId);

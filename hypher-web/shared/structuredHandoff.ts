@@ -458,6 +458,243 @@ export function parseHandoffProposal(
   return { ok: true, value: proposal };
 }
 
+/**
+ * A handoff as a reader sees it. Reading checks the shape and types of the fields this code
+ * knows, so a renderer can rely on them, and nothing else: caps, minimum counts, uniqueness,
+ * cross-references, the `FILL:` guard, and the secret scan are write rules. A field this code does
+ * not know stays on the object where it was found (the top level, a decision, a source, an
+ * evidence item) and rides along at runtime; the type shows only the known fields. Reach the
+ * unknown ones only through `knownFieldsV1` and `reattachUnknownFields`. Fields inside `repo` are
+ * not kept: `repo` describes the tree now and is replaced at every save.
+ */
+export type HandoffProposalRead = Omit<HandoffProposalV1, "schemaVersion"> & {
+  /** 1, or higher when a newer Hypher wrote it (see `readOnly` on the parse result). */
+  schemaVersion: number;
+};
+
+const DECISION_KEYS = new Set(["decision", "reason", "status", "sourceRefs", "supersedes"]);
+const SOURCE_KEYS = new Set(["ref", "label", "kind", "sourceId"]);
+const REPO_KEYS = new Set(["repository", "branch", "commit", "dirty", "worktreePath", "dirtyFingerprint"]);
+
+type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
+
+/** Required text, trimmed, with no length cap. */
+function readText(value: unknown, field: string): Parsed<string> {
+  return shortText(value, field, Number.POSITIVE_INFINITY);
+}
+
+function readTextList(value: unknown, field: string): Parsed<string[]> {
+  if (!Array.isArray(value)) return { ok: false, error: `${field} must be an array` };
+  const items: string[] = [];
+  for (const item of value) {
+    const parsed = readText(item, field);
+    if (!parsed.ok) return parsed;
+    items.push(parsed.value);
+  }
+  return { ok: true, value: items };
+}
+
+/** The own fields of `value` that are not in `known`, in their original order. */
+function unknownFieldsOf(value: Record<string, unknown>, known: Set<string>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(value).filter(([key]) => !known.has(key)));
+}
+
+function knownFieldsOnly(value: object, known: Set<string>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(value).filter(([key]) => known.has(key)));
+}
+
+function readRepo(value: unknown): Parsed<RepoSnapshot> {
+  if (!isObject(value)) return { ok: false, error: "repo must be an object" };
+  const branch = readText(value.branch, "repo.branch");
+  if (!branch.ok) return branch;
+  const commit = readText(value.commit, "repo.commit");
+  if (!commit.ok) return commit;
+  if (typeof value.dirty !== "boolean") return { ok: false, error: "repo.dirty must be a boolean" };
+  const result: RepoSnapshot = { branch: branch.value, commit: commit.value, dirty: value.dirty };
+  for (const field of ["repository", "worktreePath", "dirtyFingerprint"] as const) {
+    if (value[field] === undefined) continue;
+    const parsed = readText(value[field], `repo.${field}`);
+    if (!parsed.ok) return parsed;
+    result[field] = parsed.value;
+  }
+  return { ok: true, value: result };
+}
+
+function readEvidence(value: unknown): Parsed<HandoffEvidence[]> {
+  if (!Array.isArray(value)) return { ok: false, error: "evidence must be an array" };
+  const items: HandoffEvidence[] = [];
+  for (const item of value) {
+    if (!isObject(item)) return { ok: false, error: "evidence must be objects" };
+    const command = readText(item.command, "evidence.command");
+    if (!command.ok) return command;
+    if (typeof item.exitCode !== "number" || !Number.isFinite(item.exitCode)) {
+      return { ok: false, error: "evidence.exitCode must be a number" };
+    }
+    const tree = readText(item.tree, "evidence.tree");
+    if (!tree.ok) return tree;
+    if (item.capturedBy !== "agent" && item.capturedBy !== "hook") {
+      return { ok: false, error: "evidence.capturedBy must be agent or hook" };
+    }
+    if (typeof item.capturedAt !== "number" || !Number.isFinite(item.capturedAt)) {
+      return { ok: false, error: "evidence.capturedAt must be a number" };
+    }
+    items.push({
+      command: command.value,
+      exitCode: item.exitCode,
+      tree: tree.value,
+      capturedBy: item.capturedBy,
+      capturedAt: item.capturedAt,
+      ...unknownFieldsOf(item, EVIDENCE_KEYS),
+    });
+  }
+  return { ok: true, value: items };
+}
+
+/**
+ * Read a handoff leniently: the reader of a stored handoff, which must not refuse a note because
+ * a newer Hypher wrote a field, a longer list, or a longer line than this code would. For any
+ * input `parseHandoffProposal` accepts, the known fields come out equal. A `schemaVersion` above 1
+ * parses but is flagged `readOnly`: the meaning may have changed, so a writer must not save over
+ * it. A missing, non-integer, or below-1 `schemaVersion` is an error.
+ */
+export function parseHandoffProposalLenient(
+  value: unknown
+): { ok: true; value: HandoffProposalRead; readOnly: boolean } | { ok: false; error: string } {
+  if (!isObject(value)) return { ok: false, error: "proposal must be an object" };
+  const schemaVersion = value.schemaVersion;
+  if (typeof schemaVersion !== "number" || !Number.isInteger(schemaVersion) || schemaVersion < 1) {
+    return { ok: false, error: "proposal.schemaVersion must be a whole number, 1 or higher" };
+  }
+  const goal = readText(value.goal, "goal");
+  if (!goal.ok) return goal;
+  const constraints = readTextList(value.constraints, "constraints");
+  if (!constraints.ok) return constraints;
+  const completed = readTextList(value.completed, "completed");
+  if (!completed.ok) return completed;
+  const unverified = readTextList(value.unverified, "unverified");
+  if (!unverified.ok) return unverified;
+  const blockers = readTextList(value.blockers, "blockers");
+  if (!blockers.ok) return blockers;
+  const nextAction = readText(value.nextAction, "nextAction");
+  if (!nextAction.ok) return nextAction;
+  if (!Array.isArray(value.decisions)) return { ok: false, error: "decisions must be an array" };
+  const decisions: HandoffDecision[] = [];
+  for (const item of value.decisions) {
+    if (!isObject(item)) return { ok: false, error: "decisions must be objects" };
+    const decision = readText(item.decision, "decisions.decision");
+    if (!decision.ok) return decision;
+    const reason = readText(item.reason, "decisions.reason");
+    if (!reason.ok) return reason;
+    const entry: HandoffDecision = { decision: decision.value, reason: reason.value };
+    if (item.status !== undefined) {
+      if (item.status !== "reported" && item.status !== "approved") return { ok: false, error: "decisions.status is invalid" };
+      entry.status = item.status;
+    }
+    if (item.sourceRefs !== undefined) {
+      const sourceRefs = readTextList(item.sourceRefs, "decisions.sourceRefs");
+      if (!sourceRefs.ok) return sourceRefs;
+      entry.sourceRefs = sourceRefs.value;
+    }
+    if (item.supersedes !== undefined) {
+      const supersedes = readText(item.supersedes, "decisions.supersedes");
+      if (!supersedes.ok) return supersedes;
+      entry.supersedes = supersedes.value;
+    }
+    decisions.push({ ...entry, ...unknownFieldsOf(item, DECISION_KEYS) });
+  }
+  if (!Array.isArray(value.sources)) return { ok: false, error: "sources must be an array" };
+  const sources: HandoffSource[] = [];
+  for (const item of value.sources) {
+    if (!isObject(item)) return { ok: false, error: "sources must be objects" };
+    const ref = readText(item.ref, "sources.ref");
+    if (!ref.ok) return ref;
+    const source: HandoffSource = { ref: ref.value };
+    if (item.label !== undefined) {
+      const label = readText(item.label, "sources.label");
+      if (!label.ok) return label;
+      source.label = label.value;
+    }
+    if (item.kind !== undefined) {
+      if (item.kind !== "agent_report" && item.kind !== "capture" && item.kind !== "agent_event") {
+        return { ok: false, error: "sources.kind is invalid" };
+      }
+      source.kind = item.kind;
+    }
+    if (item.sourceId !== undefined) {
+      const sourceId = readText(item.sourceId, "sources.sourceId");
+      if (!sourceId.ok) return sourceId;
+      source.sourceId = sourceId.value;
+    }
+    sources.push({ ...source, ...unknownFieldsOf(item, SOURCE_KEYS) });
+  }
+  const repo = readRepo(value.repo);
+  if (!repo.ok) return repo;
+  let evidence: HandoffEvidence[] | undefined;
+  if (value.evidence !== undefined) {
+    const read = readEvidence(value.evidence);
+    if (!read.ok) return read;
+    evidence = read.value;
+  }
+  const proposal: HandoffProposalRead = {
+    schemaVersion,
+    goal: goal.value,
+    constraints: constraints.value,
+    decisions,
+    completed: completed.value,
+    unverified: unverified.value,
+    blockers: blockers.value,
+    nextAction: nextAction.value,
+    sources,
+    repo: repo.value,
+    ...(evidence !== undefined ? { evidence } : {}),
+    ...unknownFieldsOf(value, PROPOSAL_KEYS),
+  };
+  return { ok: true, value: proposal, readOnly: schemaVersion > HANDOFF_PROPOSAL_SCHEMA_VERSION };
+}
+
+/**
+ * A read handoff as version 1 with only the fields this code knows: unknown fields are dropped at
+ * the top level and on each decision, source, and evidence item. Null above version 1, whose known
+ * fields may no longer mean what they meant. What a writer sends to be checked by the strict parser.
+ */
+export function knownFieldsV1(read: HandoffProposalRead): HandoffProposalV1 | null {
+  if (read.schemaVersion !== HANDOFF_PROPOSAL_SCHEMA_VERSION) return null;
+  return {
+    schemaVersion: HANDOFF_PROPOSAL_SCHEMA_VERSION,
+    goal: read.goal,
+    constraints: read.constraints,
+    decisions: read.decisions.map((item) => knownFieldsOnly(item, DECISION_KEYS) as HandoffDecision),
+    completed: read.completed,
+    unverified: read.unverified,
+    blockers: read.blockers,
+    nextAction: read.nextAction,
+    sources: read.sources.map((item) => knownFieldsOnly(item, SOURCE_KEYS) as HandoffSource),
+    repo: knownFieldsOnly(read.repo, REPO_KEYS) as RepoSnapshot,
+    ...(read.evidence ? { evidence: read.evidence.map((item) => knownFieldsOnly(item, EVIDENCE_KEYS) as HandoffEvidence) } : {}),
+  };
+}
+
+/**
+ * Put back, unchanged, the unknown fields `carrier` held: the top-level ones, and those of each
+ * decision, source, and evidence item. `known` must be what a parse of `knownFieldsV1(carrier)`
+ * returns, or any list built from it, with the same items in the same order: the fields go back
+ * by position. Nothing is invented or edited.
+ */
+export function reattachUnknownFields<T extends HandoffProposalRead>(known: T, carrier: HandoffProposalRead): T {
+  const back = <Item extends object>(items: Item[], from: object[] | undefined, keys: Set<string>): Item[] =>
+    items.map((item, index) => {
+      const owner = from?.[index];
+      return isObject(owner) ? { ...item, ...unknownFieldsOf(owner, keys) } : item;
+    });
+  return {
+    ...known,
+    ...unknownFieldsOf(carrier as Record<string, unknown>, PROPOSAL_KEYS),
+    decisions: back(known.decisions, carrier.decisions, DECISION_KEYS),
+    sources: back(known.sources, carrier.sources, SOURCE_KEYS),
+    ...(known.evidence ? { evidence: back(known.evidence, carrier.evidence, EVIDENCE_KEYS) } : {}),
+  };
+}
+
 export function renderHandoffPacket(proposal: HandoffProposalV1): string {
   const lines = [
     `Goal: ${proposal.goal}`,
@@ -713,6 +950,47 @@ export function planHandoffDelivery(input: {
     transfersCode: false,
     checksOut: false,
     receipt,
+  };
+}
+
+/** The stored fields `headFromRow` reads; a Convex `handoffs` row has them. */
+export type StoredHandoffRow = {
+  proposal?: unknown;
+  revision?: number;
+  idempotencyKey?: string;
+  sourceAgent?: string;
+  generatedAt: number;
+};
+
+/**
+ * What the newest stored row means for a project. `none`: no structured handoff yet (a row from
+ * before revisions counts as none). `unreadable`: a structured revision exists and this code
+ * cannot read it, so a resume must say that, not "no handoff", and a save must not write
+ * revision 1 over it. The proposal is read leniently and comes back as known version 1 fields.
+ */
+export type HeadOutcome =
+  | { kind: "none" }
+  | { kind: "head"; head: StructuredHandoffHead }
+  | { kind: "unreadable"; revision: number; error: string };
+
+export function headFromRow(projectId: string, row: StoredHandoffRow | null | undefined): HeadOutcome {
+  if (!row || typeof row.revision !== "number") return { kind: "none" };
+  const unreadable = (error: string): HeadOutcome => ({ kind: "unreadable", revision: row.revision as number, error });
+  if (!row.proposal || !row.idempotencyKey || !row.sourceAgent) return unreadable("the stored row is incomplete");
+  const parsed = parseHandoffProposalLenient(row.proposal);
+  if (!parsed.ok) return unreadable(parsed.error);
+  const proposal = knownFieldsV1(parsed.value);
+  if (!proposal) return unreadable(`it is format version ${parsed.value.schemaVersion}, newer than this server reads`);
+  return {
+    kind: "head",
+    head: {
+      projectId,
+      revision: row.revision,
+      idempotencyKey: row.idempotencyKey,
+      proposal,
+      source: row.sourceAgent,
+      savedAt: row.generatedAt,
+    },
   };
 }
 

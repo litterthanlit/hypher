@@ -19,6 +19,7 @@ import {
   baseRevisionForSave,
   commitStructuredHandoff,
   defaultIdempotencyKey,
+  headFromRow,
   parseHandoffProposal,
   planHandoffDelivery,
   renderHandoffPacket,
@@ -147,31 +148,37 @@ function invalidId(error: unknown): Wire | null {
   return null;
 }
 
+type LoadedHead =
+  | { kind: "none" }
+  | { kind: "head"; handoffId: Id<"handoffs">; head: StructuredHandoffHead }
+  | { kind: "unreadable"; revision: number; error: string };
+
 async function loadHead(
   ctx: MutationCtx,
   userId: string,
   projectId: Id<"objects">
-): Promise<{ handoffId: Id<"handoffs">; head: StructuredHandoffHead } | null> {
+): Promise<LoadedHead> {
   const row = await ctx.db
     .query("handoffs")
     .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))
     .order("desc")
     .first();
-  if (!row?.proposal || typeof row.revision !== "number" || !row.idempotencyKey || !row.sourceAgent) {
-    return null;
-  }
-  const parsed = parseHandoffProposal(row.proposal, { allowPlaceholders: true });
-  if (!parsed.ok) return null;
+  // Read leniently. A head that is still unreadable is not "no handoff": resume says so, and a save
+  // does not write revision 1 over it.
+  const outcome = headFromRow(String(projectId), row);
+  if (outcome.kind === "head" && row) return { kind: "head", handoffId: row._id, head: outcome.head };
+  if (outcome.kind === "unreadable") return outcome;
+  return { kind: "none" };
+}
+
+/** The answer when the newest stored revision cannot be read. Nothing was written. */
+function unreadableHead(found: Extract<LoadedHead, { kind: "unreadable" }>, effect: string): Wire {
   return {
-    handoffId: row._id,
-    head: {
-      projectId: String(projectId),
-      revision: row.revision,
-      idempotencyKey: row.idempotencyKey,
-      proposal: parsed.value,
-      source: row.sourceAgent,
-      savedAt: row.generatedAt,
-    },
+    ok: false,
+    status: 409,
+    code: "unreadable-head",
+    error: `Unreadable head: the stored handoff (revision ${found.revision}) cannot be read (${found.error}). ${effect}`,
+    headRevision: found.revision,
   };
 }
 
@@ -221,7 +228,11 @@ export const commitForUser = internalMutation({
       || (args.repo && !sameLinkedRepo(project.githubRepo, args.repo))) {
       return { ok: false, status: 400, code: "wrong-project", error: "Handoff repository does not match the linked project." };
     }
-    const loaded = await loadHead(ctx, args.userId, args.projectId);
+    const found = await loadHead(ctx, args.userId, args.projectId);
+    if (found.kind === "unreadable") {
+      return unreadableHead(found, "Nothing was saved, so nothing is written over it. The builder needs to look at this project's stored handoff.");
+    }
+    const loaded = found.kind === "head" ? found : null;
     const base = baseRevisionForSave({
       expectedBaseRevision: args.expectedBaseRevision,
       headRevision: loaded?.head.revision ?? 0,
@@ -351,7 +362,11 @@ export const deliverForUser = internalMutation({
     if (!sameLinkedRepo(project.githubRepo, args.currentRepo.repository)) {
       return { ok: false, status: 400, code: "wrong-project", error: "Destination repository does not match the linked project." };
     }
-    const loaded = await loadHead(ctx, args.userId, args.projectId);
+    const found = await loadHead(ctx, args.userId, args.projectId);
+    if (found.kind === "unreadable") {
+      return unreadableHead(found, "No receipt was recorded. The builder needs to look at this project's stored handoff.");
+    }
+    const loaded = found.kind === "head" ? found : null;
     const planned = planHandoffDelivery({
       handoffProjectId: String(args.projectId),
       head: loaded?.head ?? null,

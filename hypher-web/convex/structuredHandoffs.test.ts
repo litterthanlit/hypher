@@ -252,3 +252,62 @@ describe("zero-argument structured saves", () => {
       currentRepo: repo, result: "prepared", now: 101 } as any)).toMatchObject({ savedAt: 100, sourceAgent: "codex" });
   });
 });
+
+describe("a stored head this code cannot read", () => {
+  const resumeArgs = { userId: "u1", projectId: "p1", destinationProjectId: "p1", destination: "claude-code",
+    currentRepo: repo, result: "prepared", now: 101 };
+
+  /** A structured revision as the table would hold it, with whatever proposal the test wants. */
+  function withStoredHead(db: ReturnType<typeof fakeDb>, stored: unknown, extra: Record<string, unknown> = {}) {
+    db.rows.set("handoffs-9", { _id: "handoffs-9", userId: "u1", projectId: "p1", generatedAt: 50, revision: 3,
+      idempotencyKey: "stored-3", sourceAgent: "codex", proposal: stored, ...extra });
+  }
+
+  function writes(db: ReturnType<typeof fakeDb>) {
+    return [...db.rows.keys()].filter((id) => /^(handoffs|agentEvents|handoffDeliveries)-/.test(id)).sort();
+  }
+
+  it("answers 'unreadable head' on resume, not 'no handoff', and records no receipt", async () => {
+    const db = fakeDb();
+    withStoredHead(db, { schemaVersion: 1, goal: 42 });
+    const answer = await deliver({ db } as any, resumeArgs as any);
+    expect(answer).toMatchObject({ ok: false, status: 409, code: "unreadable-head", headRevision: 3 });
+    expect(answer.error).toContain("Unreadable head: the stored handoff (revision 3) cannot be read");
+    expect(answer.error).not.toContain("No structured handoff");
+    expect(answer.receiptId).toBeUndefined();
+    expect(writes(db)).toEqual(["handoffs-9"]);
+  });
+
+  it("refuses to save over it, and writes nothing: no revision 1 on top of revision 3", async () => {
+    const db = fakeDb();
+    withStoredHead(db, "garbage");
+    const answer = await commit({ db } as any, { ...saveArgs(), expectedBaseRevision: 0, idempotencyKey: "fresh" } as any);
+    expect(answer).toMatchObject({ ok: false, status: 409, code: "unreadable-head", headRevision: 3 });
+    expect(answer.error).toContain("Nothing was saved");
+    expect(writes(db)).toEqual(["handoffs-9"]);
+    // A row that claims to be a revision but lost its proposal is the same: unreadable, never "no handoff".
+    const lost = fakeDb();
+    withStoredHead(lost, undefined);
+    expect(await commit({ db: lost } as any, saveArgs() as any)).toMatchObject({ ok: false, code: "unreadable-head" });
+    expect(await deliver({ db: lost } as any, resumeArgs as any)).toMatchObject({ ok: false, code: "unreadable-head" });
+    expect(writes(lost)).toEqual(["handoffs-9"]);
+  });
+
+  it("reads a head the strict parser would refuse for its size, and a plain 'no handoff' stays that", async () => {
+    const db = fakeDb();
+    const long = proposal({
+      goal: "g".repeat(700),
+      decisions: Array.from({ length: 9 }, (_, index) => ({ decision: `Decision ${index + 1}`, reason: "Because" })),
+    });
+    withStoredHead(db, long);
+    const answer = await deliver({ db } as any, resumeArgs as any);
+    expect(answer).toMatchObject({ ok: true, code: "prepared", revision: 3, sourceAgent: "codex" });
+    expect(answer.proposal.decisions).toHaveLength(9);
+    // A row from before revisions is not a structured revision: nothing stored, as before.
+    const legacy = fakeDb();
+    legacy.rows.set("handoffs-1", { _id: "handoffs-1", userId: "u1", projectId: "p1", generatedAt: 5, packetContent: "old" });
+    expect(await deliver({ db: legacy } as any, resumeArgs as any)).toMatchObject({ ok: false, code: "no-handoff" });
+    expect(await deliver({ db: fakeDb() } as any, resumeArgs as any)).toMatchObject({ ok: false, code: "no-handoff" });
+    expect(await commit({ db: legacy } as any, saveArgs() as any)).toMatchObject({ ok: true, code: "saved", revision: 1 });
+  });
+});

@@ -6,8 +6,17 @@
  * adds a source for this session, and maps short decision references ("D2",
  * or a unique part of the text) to the exact prior text for `supersedes`.
  */
-import { HANDOFF_PROPOSAL_SCHEMA_VERSION, parseHandoffProposal, } from "./structuredHandoff.mjs";
+import { HANDOFF_PROPOSAL_SCHEMA_VERSION, knownFieldsV1, parseHandoffProposal, reattachUnknownFields, } from "./structuredHandoff.mjs";
 export const MAX_HANDOFF_ITEMS = 8;
+/**
+ * What an installed copy runs to update itself. `hypher init` from an installed copy finds itself
+ * already at its own path and keeps the same version; the `@latest` fetch is what updates.
+ */
+export const CLI_UPDATE_COMMAND = "npx @litterthanlit/hypher-cli@latest init";
+/** Why a save on top of a newer-format handoff is refused. One line; nothing was sent. */
+export function readOnlyHandoffMessage(version) {
+    return `This handoff is format version ${version}, newer than this copy of Hypher can save over, so nothing was sent. Update with \`${CLI_UPDATE_COMMAND}\` in a terminal, then save again.`;
+}
 function clean(value) {
     return typeof value === "string" ? value.trim() : "";
 }
@@ -103,11 +112,23 @@ function tooMany(field, count, hint) {
     return `A handoff keeps at most ${MAX_HANDOFF_ITEMS} ${field}; this one would have ${count}. ${hint}`;
 }
 /**
+ * Carry rule: a save sends what it knows plus what it was handed, unchanged. Fields of the prior
+ * handoff that this code does not know are re-attached as they were: the top-level ones always,
+ * and those on a decision, source, or evidence item for as long as that item is carried forward.
+ * They leave with the item when it is replaced or dropped, because its owner was removed on
+ * purpose. Nothing this code did not read is invented or edited, and `repo` is replaced. The
+ * known fields are built only from the seal input and checked by the strict parser; the carried
+ * ones are not checked here, and the server refuses by name what it does not accept. A prior
+ * newer than version 1 is read-only: the save is refused.
+ *
  * @param prior the proposal this session resumed from (null for the first handoff)
  * @param sessionRef a unique label for this session, used as its source
  */
 export function buildSealProposal(input) {
     const { prior, seal } = input;
+    if (prior && prior.schemaVersion !== HANDOFF_PROPOSAL_SCHEMA_VERSION) {
+        return { ok: false, error: readOnlyHandoffMessage(prior.schemaVersion) };
+    }
     const nextAction = clean(seal.nextAction);
     if (!nextAction)
         return { ok: false, error: "The next action is required: nextAction (in a shell, --next \"…\")." };
@@ -200,8 +221,12 @@ export function buildSealProposal(input) {
             return { ok: false, error: tooMany(field, proposal[field].length, "Keep the ones the next agent needs.") };
         }
     }
-    const parsed = parseHandoffProposal(proposal);
+    // The strict parser sees only the fields this code knows; the carried ones go back afterwards.
+    const sendable = knownFieldsV1(proposal);
+    if (!sendable)
+        return { ok: false, error: readOnlyHandoffMessage(proposal.schemaVersion) };
+    const parsed = parseHandoffProposal(sendable);
     if (!parsed.ok)
         return parsed;
-    return { ok: true, proposal: parsed.value };
+    return { ok: true, proposal: reattachUnknownFields(parsed.value, { ...prior, ...proposal }) };
 }

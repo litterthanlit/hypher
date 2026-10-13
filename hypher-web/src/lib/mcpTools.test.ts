@@ -779,6 +779,35 @@ describe("buildMcpToolResult", () => {
       .not.toContain("Hypher handoff");
   });
 
+  it("puts the note in the resume text for a handoff with fields this server does not know, instead of an empty string", () => {
+    const proposal = {
+      schemaVersion: 1,
+      goal: "Finish the explicit Codex to Claude handoff ".repeat(20),
+      constraints: ["Pulse stays three panels"],
+      decisions: Array.from({ length: 9 }, (_, index) => ({ decision: `Decision ${index + 1}`, reason: "Because", ledgerId: `d-${index + 1}` })),
+      completed: [],
+      unverified: ["Live Mac recording"],
+      blockers: [],
+      nextAction: "Record the live switch on one Mac",
+      sources: [{ ref: "s1", kind: "agent_report", origin: "agent" }],
+      repo: { repository: "litterthanlit/hypher", branch: "main", commit: "abc123", dirty: false, remoteUrl: "x" },
+      ledger: { revision: 14 },
+    };
+    const text = String(formatHandoffResumeResult({ ok: true, revision: 5, proposal, destination: "claude-code", receiptId: "r1" }).content[0]?.text);
+    expect(text).toContain("Prepared handoff revision 5 for claude-code");
+    expect(text).toContain("Hypher handoff · main · revision 5");
+    expect(text).toContain("Goal: Finish the explicit Codex to Claude handoff");
+    expect(text).toContain("Decision 1 (agent report)");
+    expect(text).toContain("Next: Record the live switch on one Mac.");
+    expect(text).not.toMatch(/ledger|d-1|remoteUrl/);
+    const failed = String(formatHandoffResumeResult({ ok: false, code: "failed-delivery", error: "quota", preservedRevision: 5, proposal }).content[0]?.text);
+    expect(failed).toContain("Next: Record the live switch on one Mac.");
+    // A handoff that is not a handoff at all still gets no note, and no made-up one.
+    const junk = String(formatHandoffResumeResult({ ok: true, revision: 5, proposal: { schemaVersion: 1, goal: 42 }, destination: "claude-code", receiptId: "r1" }).content[0]?.text);
+    expect(junk).toContain("Prepared handoff revision 5");
+    expect(junk).not.toContain("Hypher handoff ·");
+  });
+
   it("parses a resume call without asking Hypher to sync files", () => {
     expect(parseHandoffResumeArgs({
       projectId: "p1",

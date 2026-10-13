@@ -135,6 +135,7 @@ function sections(input, max, listLimit) {
         header,
         NOTE_FIRST_REPLY,
         NOTE_PREAMBLE,
+        ...(input.notice ? [noteText(input.notice, 500)] : []),
         input.verdict ? describeVerdict(input.verdict)
             : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
         `Constraints: ${joinItems(limit(proposal.constraints), "none recorded.", max)}${more(proposal.constraints)}`,

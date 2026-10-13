@@ -7,15 +7,29 @@
  */
 import {
   HANDOFF_PROPOSAL_SCHEMA_VERSION,
+  knownFieldsV1,
   parseHandoffProposal,
+  reattachUnknownFields,
   type HandoffDecision,
   type HandoffEvidence,
+  type HandoffProposalRead,
   type HandoffProposalV1,
   type HandoffSource,
   type RepoSnapshot,
 } from "./structuredHandoff";
 
 export const MAX_HANDOFF_ITEMS = 8;
+
+/**
+ * What an installed copy runs to update itself. `hypher init` from an installed copy finds itself
+ * already at its own path and keeps the same version; the `@latest` fetch is what updates.
+ */
+export const CLI_UPDATE_COMMAND = "npx @litterthanlit/hypher-cli@latest init";
+
+/** Why a save on top of a newer-format handoff is refused. One line; nothing was sent. */
+export function readOnlyHandoffMessage(version: number): string {
+  return `This handoff is format version ${version}, newer than this copy of Hypher can save over, so nothing was sent. Update with \`${CLI_UPDATE_COMMAND}\` in a terminal, then save again.`;
+}
 
 export type SealDecisionInput = { decision: string; why: string; replaces?: string };
 
@@ -135,11 +149,20 @@ function tooMany(field: string, count: number, hint: string): string {
 }
 
 /**
+ * Carry rule: a save sends what it knows plus what it was handed, unchanged. Fields of the prior
+ * handoff that this code does not know are re-attached as they were: the top-level ones always,
+ * and those on a decision, source, or evidence item for as long as that item is carried forward.
+ * They leave with the item when it is replaced or dropped, because its owner was removed on
+ * purpose. Nothing this code did not read is invented or edited, and `repo` is replaced. The
+ * known fields are built only from the seal input and checked by the strict parser; the carried
+ * ones are not checked here, and the server refuses by name what it does not accept. A prior
+ * newer than version 1 is read-only: the save is refused.
+ *
  * @param prior the proposal this session resumed from (null for the first handoff)
  * @param sessionRef a unique label for this session, used as its source
  */
 export function buildSealProposal(input: {
-  prior: HandoffProposalV1 | null;
+  prior: HandoffProposalRead | null;
   seal: SealInput;
   repo: RepoSnapshot;
   sessionRef: string;
@@ -149,6 +172,9 @@ export function buildSealProposal(input: {
   now?: number;
 }): Result {
   const { prior, seal } = input;
+  if (prior && prior.schemaVersion !== HANDOFF_PROPOSAL_SCHEMA_VERSION) {
+    return { ok: false, error: readOnlyHandoffMessage(prior.schemaVersion) };
+  }
   const nextAction = clean(seal.nextAction);
   if (!nextAction) return { ok: false, error: "The next action is required: nextAction (in a shell, --next \"…\")." };
   const newGoal = clean(seal.goal);
@@ -236,7 +262,10 @@ export function buildSealProposal(input: {
       return { ok: false, error: tooMany(field, proposal[field].length, "Keep the ones the next agent needs.") };
     }
   }
-  const parsed = parseHandoffProposal(proposal);
+  // The strict parser sees only the fields this code knows; the carried ones go back afterwards.
+  const sendable = knownFieldsV1(proposal);
+  if (!sendable) return { ok: false, error: readOnlyHandoffMessage(proposal.schemaVersion) };
+  const parsed = parseHandoffProposal(sendable);
   if (!parsed.ok) return parsed;
-  return { ok: true, proposal: parsed.value };
+  return { ok: true, proposal: reattachUnknownFields(parsed.value, { ...prior, ...proposal }) };
 }

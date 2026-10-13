@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "goal": "Ship guest checkout for the pilot customers: a visitor adds items to the cart, enters an email and a card, and receives a receipt, without ever creating an account. The work covers the cart totals and their rounding, the Stripe test-mode payment flow, tax by region, the emailed receipt, and the copy on every checkout screen, and it is done when a pilot customer can complete a purchase end to end on the staging site while the builder watches, with no manual steps in between and no payment data stored on our servers. Anything that needs an account, a saved card, or a second payment provider is out of scope for this pilot and waits for a later release, whatever the customers ask for.",
+  "constraints": [
+    "No new payment provider in v1"
+  ],
+  "decisions": [
+    {
+      "decision": "Guest checkout only",
+      "reason": "Accounts block the pilot",
+      "sourceRefs": [
+        "codex session 1"
+      ],
+      "ledgerId": "d-1"
+    },
+    {
+      "decision": "Stripe is the only payment provider",
+      "reason": "One provider keeps fraud checks simple",
+      "sourceRefs": [
+        "codex session 1"
+      ],
+      "ledgerId": "d-2",
+      "disputes": [
+        {
+          "with": "d-8",
+          "claims": [
+            "Stripe only",
+            "Stripe or PayPal"
+          ],
+          "open": true
+        }
+      ]
+    },
+    {
+      "decision": "Round at the end of the cart total",
+      "reason": "Avoids drift across line items",
+      "sourceRefs": [
+        "codex session 1"
+      ],
+      "ledgerId": "d-3"
+    },
+    {
+      "decision": "Totals are stored in cents",
+      "reason": "No floating point in money",
+      "sourceRefs": [
+        "codex session 1"
+      ],
+      "ledgerId": "d-4"
+    },
+    {
+      "decision": "Tax is computed on the server",
+      "reason": "Rates change by region",
+      "sourceRefs": [
+        "codex session 1"
+      ],
+      "ledgerId": "d-5"
+    },
+    {
+      "decision": "Receipts are emailed, not downloaded",
+      "reason": "Fewer support requests",
+      "sourceRefs": [
+        "codex session 1"
+      ],
+      "ledgerId": "d-6"
+    },
+    {
+      "decision": "No coupon stacking in v1",
+      "reason": "Keeps the discount rules testable",
+      "sourceRefs": [
+        "codex session 1"
+      ],
+      "ledgerId": "d-7"
+    },
+    {
+      "decision": "The cart lives in the session cookie",
+      "reason": "There is no account to attach it to",
+      "sourceRefs": [
+        "codex session 1"
+      ],
+      "ledgerId": "d-8"
+    },
+    {
+      "decision": "The builder reviews the checkout copy",
+      "reason": "Wording affects conversion",
+      "sourceRefs": [
+        "codex session 1"
+      ],
+      "ledgerId": "d-9"
+    }
+  ],
+  "completed": [
+    "Cart totals module",
+    "Stripe test-mode checkout"
+  ],
+  "unverified": [
+    "Rounding on discounted carts"
+  ],
+  "blockers": [
+    "Waiting on regional tax rates"
+  ],
+  "nextAction": "Fix rounding in src/cart/totals.ts",
+  "sources": [
+    {
+      "ref": "codex session 1",
+      "kind": "agent_report",
+      "origin": "agent"
+    },
+    {
+      "ref": "claude-code session 2",
+      "kind": "agent_report",
+      "origin": "agent"
+    }
+  ],
+  "repo": {
+    "repository": "acme/widgets",
+    "branch": "main",
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "dirty": false,
+    "remoteUrl": "https://example.test/acme/widgets.git"
+  },
+  "evidence": [
+    {
+      "command": "npm test",
+      "exitCode": 0,
+      "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "capturedBy": "agent",
+      "capturedAt": 1760000000000,
+      "durationMs": 4210
+    },
+    {
+      "command": "npm run lint",
+      "exitCode": 1,
+      "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "capturedBy": "agent",
+      "capturedAt": 1760000000000,
+      "durationMs": 960
+    }
+  ],
+  "ledger": {
+    "revision": 14,
+    "next": {
+      "d": 10,
+      "c": 2
+    },
+    "label": "café \"quoted\" ☃  two  spaces",
+    "ratio": 0.5,
+    "flags": [
+      true,
+      null
+    ]
+  }
+}
