@@ -15,6 +15,7 @@ import {
   repoSnapshotValidator,
   structuredHandoffWireValidator,
 } from "./lib/structuredHandoffValidators";
+import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
 import {
   baseRevisionForSave,
   commitStructuredHandoff,
@@ -321,6 +322,8 @@ export const commitForUser = internalMutation({
       ...(args.repo ? { repo: args.repo } : {}),
     });
     await ctx.db.patch(handoffId, { eventId });
+    // Shadow mode only: the ledger folds this save in a mutation of its own, after this one commits.
+    await scheduleLedgerFollowUp(ctx, { userId: args.userId, projectId: args.projectId, revision: planned.head.revision });
     return {
       ok: true,
       status: 200,
