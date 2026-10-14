@@ -1,17 +1,18 @@
 /**
- * The decision ledger's functions (M2 slice 3). All of them are internal: no public query, mutation,
- * route, or MCP tool reads or writes the ledger yet, and a person runs them with `npx convex run`
- * (see the paragraph in docs/agent-handoff.md). Storage is in lib/ledgerEngine.ts; this file decides
- * what runs, catches what may fail, and schedules.
+ * The decision ledger's functions (M2 slices 3 and 4a). All of them are internal: no public query,
+ * mutation, route, or MCP tool reads or writes the ledger yet, and a person runs them with
+ * `npx convex run` (see the paragraph in docs/agent-handoff.md). Storage is in lib/ledgerEngine.ts;
+ * this file decides what runs, catches what may fail, and schedules.
  *
- * `mode` is `off`, `shadow`, or `on`. A missing row is `off`. In slice 3 `on` is `shadow`.
+ * `mode` is `off`, `shadow`, or `on`. A missing row is `off`. Until slice 4b `on` is `shadow`.
  */
 import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { checkpointSummary, LEDGER_CHECKPOINT_MAX_BYTES } from "../shared/ledgerCheckpoint";
 import { LEDGER_FOLD_VERSION } from "../shared/ledgerFold";
-import { ledgerModeOf, LEDGER_MAX_LOG_ENTRIES } from "../shared/ledgerStore";
+import { ledgerModeOf, LEDGER_MAX_LOG_ENTRIES, LEDGER_SHADOW_CHECKS_KEPT } from "../shared/ledgerStore";
 import { ledgerActorValidator } from "./lib/ledgerValidators";
 import {
   applyPlan,
@@ -145,7 +146,9 @@ export const backfillProject = internalMutation({
 
 /**
  * Where a project stands: its mode, how far the ledger has folded against the newest saved revision,
- * the counts of the comparison, and the latest checks (newest first) with what differed.
+ * the counts of the comparison (over the latest `checksKept` revisions, the rest are pruned), the
+ * checkpoint (`current` when the next call continues from it and replays nothing), and the latest
+ * checks (newest first) with what differed.
  */
 export const status = internalQuery({
   args: { userId: v.string(), projectId: v.id("objects"), checks: v.optional(v.number()) },
@@ -163,6 +166,11 @@ export const status = internalQuery({
       .take(500);
     const count = (result: string) => checks.filter((check) => check.result === result).length;
     const shown = Math.max(0, Math.min(Math.floor(args.checks ?? 10), 50));
+    const metaRow = await ctx.db
+      .query("ledgerCheckpoints")
+      .withIndex("by_user_project_key", (q) => q.eq("userId", args.userId).eq("projectId", args.projectId).eq("key", "meta"))
+      .first();
+    const meta = metaRow ? checkpointSummary(metaRow.payload) : null;
     return {
       mode: ledgerModeOf(ledger),
       hasRow: Boolean(ledger),
@@ -170,7 +178,18 @@ export const status = internalQuery({
       opSeq: ledger?.opSeq ?? 0,
       foldVersion: ledger?.foldVersion ?? null,
       codeFoldVersion: LEDGER_FOLD_VERSION,
+      /** The longest log a replay folds in one transaction; a call that continues from the checkpoint has no such limit. */
       logLimit: LEDGER_MAX_LOG_ENTRIES,
+      checksKept: LEDGER_SHADOW_CHECKS_KEPT,
+      checkpoint: {
+        present: Boolean(meta),
+        current: Boolean(meta && ledger && meta.foldVersion === LEDGER_FOLD_VERSION && meta.opSeq === ledger.opSeq),
+        opSeq: meta?.opSeq ?? null,
+        foldVersion: meta?.foldVersion ?? null,
+        parts: meta?.parts ?? 0,
+        bytes: meta?.bytes ?? 0,
+        limitBytes: LEDGER_CHECKPOINT_MAX_BYTES,
+      },
       headRevision: head?.revision ?? 0,
       behindBy: Math.max(0, (head?.revision ?? 0) - (ledger?.revision ?? 0)),
       checked: checks.length,

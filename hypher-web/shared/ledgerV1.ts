@@ -19,7 +19,7 @@ import {
   type LedgerState,
   type LedgerWorkstream,
 } from "./ledgerFold";
-import { LEDGER_MAX_SOURCE_REFS, LEDGER_MAX_TEXT, type LedgerOp } from "./ledgerOps";
+import { LEDGER_MAX_GOAL, LEDGER_MAX_SOURCE_REFS, LEDGER_MAX_TEXT, type LedgerOp } from "./ledgerOps";
 
 /** What `MAX_ITEMS` allows a v1 reader (`structuredHandoff`): the window never holds more. */
 export const V1_WINDOW_MAX = 8;
@@ -58,6 +58,17 @@ export function windowNextAction(ws: LedgerWorkstream | undefined): string {
     .map((claim, index) => `${index + 1}) ${claim.text}`)
     .join(" ")}`;
   return joined.length > LEDGER_MAX_TEXT ? `${joined.slice(0, LEDGER_MAX_TEXT - 1)}…` : joined;
+}
+
+/** The goal as the v1 field shows it; several that nobody has settled are shown together, as next actions are. */
+export function windowGoal(ws: LedgerWorkstream | undefined): string {
+  const claims = ws?.goals ?? [];
+  if (claims.length === 0) return NO_GOAL_YET;
+  if (claims.length === 1) return claims[0].text;
+  const joined = `${claims.length} goals were recorded and not settled; ask the user which applies: ${claims
+    .map((claim, index) => `${index + 1}) ${claim.text}`)
+    .join(" ")}`;
+  return joined.length > LEDGER_MAX_GOAL ? `${joined.slice(0, LEDGER_MAX_GOAL - 1)}…` : joined;
 }
 
 /** An agent's proposal held back by precedence: it is in the dispute, not a decision to carry. */
@@ -122,7 +133,7 @@ export function buildV1Window(input: { state: LedgerState; repo: RepoSnapshot })
 
   const proposal: HandoffProposalV1 = {
     schemaVersion: 1,
-    goal: ws?.goal ?? NO_GOAL_YET,
+    goal: windowGoal(ws),
     constraints: constraints.map((item) => item.text),
     decisions: proposalDecisions,
     completed: done.map((task) => task.text),
@@ -215,7 +226,8 @@ const taskList = (status: string): "completed" | "unverified" => (status === "do
  * applying them rebases the save onto the current state.
  *
  * - A decision new in the snapshot is `decision.add`, or `decision.supersede` when `supersedes` names
- *   a base decision. A base decision that vanishes with no supersession is refused, as today.
+ *   a base decision. A base decision that vanishes with no supersession is refused, as today. A carried
+ *   decision whose reason changed in place is `decision.amend`.
  * - A constraint missing from the snapshot is kept: a v1 snapshot cannot say "retire". When the
  *   missing one is human-sourced, the omission is sent as a `constraint.retire`, so the fold files
  *   the dispute and the constraint stays.
@@ -260,6 +272,17 @@ export function planV1Save(input: {
         const captureRef = captureOf(snapshot, decision);
         if (!captureRef) return invalid(`Approved decision requires a linked, project-owned pinned decision capture: ${decision.decision}`);
         ops.push({ type: "decision.approve", id: known.id, captureRef });
+      }
+      // A reason edited in place. Only an active decision with a reason the ledger accepts gets an op; the
+      // comparison with the window names anything else. A reason that someone else changed since the
+      // caller saw it is a conflict, as a changed goal is.
+      const current = known.id ? findItem(state, known.id) : undefined;
+      if (current && current.status !== "retired" && decision.reason !== known.decision.reason) {
+        if (current.reason !== null && current.reason !== known.decision.reason && current.reason !== decision.reason) {
+          conflicts.push(`the reason of ${current.id} was changed since you saw it`);
+        } else if (current.reason !== decision.reason && decision.reason.trim() && decision.reason.length <= LEDGER_MAX_TEXT) {
+          ops.push({ type: "decision.amend", id: current.id, reason: decision.reason });
+        }
       }
       continue;
     }
@@ -313,7 +336,7 @@ export function planV1Save(input: {
   const goalChanged = snapshot.goal !== base.proposal.goal;
   const nextChanged = snapshot.nextAction !== base.proposal.nextAction;
   if (goalChanged) {
-    const current = ws?.goal ?? null;
+    const current = ws && ws.goals.length > 0 ? windowGoal(ws) : null;
     if (current !== null && current !== base.proposal.goal && current !== snapshot.goal) {
       conflicts.push("the goal was changed since you saw it");
     }

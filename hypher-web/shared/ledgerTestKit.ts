@@ -81,6 +81,7 @@ export const decisionAdd = (text: string, reason = "Because it was agreed.", sou
 });
 export const decisionSupersede = (id: string, text: string, reason = "Because it changed.") => ({ type: "decision.supersede", id, text, reason });
 export const decisionRetire = (id: string, reason = "No longer true.") => ({ type: "decision.retire", id, reason });
+export const decisionAmend = (id: string, reason = "A clearer reason.") => ({ type: "decision.amend", id, reason });
 export const decisionApprove = (id: string, captureRef: string) => ({ type: "decision.approve", id, captureRef });
 export const constraintAdd = (text: string) => ({ type: "constraint.add", text });
 export const constraintRetire = (id: string, reason = "No longer needed.") => ({ type: "constraint.retire", id, reason });
@@ -132,6 +133,7 @@ export function normalize(state: LedgerState) {
       branch: ws.branch,
       goal: ws.goal,
       // Kept in order on purpose: the order is fixed and must not show arrival.
+      goals: ws.goals.map((claim) => claim.text),
       nextActions: ws.nextActions.map((claim) => claim.text),
       tasks: byJson(ws.tasks.map((task) => ({ text: task.text, status: task.status }))),
       blockers: byJson(ws.blockers.map((blocker) => blocker.text)),
@@ -161,4 +163,90 @@ export function bothOrders(
     return sim.state();
   };
   return { ab: run(first, second), ba: run(second, first) };
+}
+
+// ---- Seeded logs ------------------------------------------------------------------------------
+
+/** A small seeded generator (mulberry32), so a failing log names its seed and replays. */
+export function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const DECISIONS = ["Use Postgres", "Use Redis", "Use SQLite", "Ship under MIT", "Ship under GPL", "Require accounts", "Keep guest checkout", "Host on Vercel"];
+const CONSTRAINTS = ["No new payment provider", "Keep the CLI offline", "Never upload code", "Tests must pass"];
+const GOALS = ["Ship guest checkout", "Ship v2", "Plan the release", "Fix the CI"];
+const TASKS = ["Fix rounding", "Port the API", "Write the spec", "Add docs", "Wire the flag"];
+const NEXT = ["Fix rounding in totals.ts", "Open the PR", "Review the spec", "Run the tests"];
+const BRANCHES = ["main", "feat/x", "feat/y"];
+const COMMANDS = ["npm test", "npm run lint"];
+const TREES = ["a".repeat(40), "b".repeat(40), "c".repeat(40)];
+const CAPTURES = ["cap_1", "cap_2"];
+
+/**
+ * A realistic log built the way the server builds one: whole calls through the real parser and plan,
+ * from several branches, agents and people, some of them rebased from an older revision so that calls
+ * race. It mixes adds, supersede chains, retirements, reason changes, approvals (with `$n`), constraints,
+ * tasks, blockers, evidence, goal changes, ops of a type nobody knows, and ops that name nothing.
+ * Every call is checked by the real parser and plan; a refused one is left out.
+ */
+export function randomLedger(seed: number, calls = 30): LedgerSim {
+  const random = seeded(seed);
+  const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)];
+  const chance = (p: number) => random() < p;
+  const sim = new LedgerSim();
+  let clock = 1_000;
+  for (let call = 0; call < calls; call += 1) {
+    const state = sim.state();
+    const branch = pick(BRANCHES);
+    const ws = state.workstreams.find((item) => item.branch === branch);
+    const decisions = state.items.filter((item) => item.kind === "decision");
+    const constraints = state.items.filter((item) => item.kind === "constraint");
+    const decisionId = () => (decisions.length && !chance(0.06) ? pick(decisions).id : "d-99");
+    const ops: unknown[] = [];
+    const count = 1 + Math.floor(random() * 5);
+    for (let at = 0; at < count; at += 1) {
+      const roll = random();
+      const text = (pool: readonly string[]) => (chance(0.2) ? pick(pool).toUpperCase() : pick(pool));
+      if (roll < 0.14) ops.push(decisionAdd(text(DECISIONS), pick(["Because it was agreed.", "Because it is simpler.", "Because the pilot needs it."])));
+      else if (roll < 0.22) ops.push(decisionSupersede(decisionId(), text(DECISIONS), pick(["It changed.", "Cheaper.", "Safer."])));
+      else if (roll < 0.28) ops.push(decisionRetire(decisionId(), pick(["No longer true.", "Out of scope."])));
+      else if (roll < 0.33) ops.push(decisionAmend(decisionId(), pick(["A clearer reason.", "Because of the audit.", "Because the pilot needs it."])));
+      else if (roll < 0.38) ops.push(decisionApprove(decisionId(), pick(CAPTURES)));
+      else if (roll < 0.42) {
+        const added = ops.length - 1;
+        if (added >= 0 && (ops[added] as { type: string }).type === "decision.add") ops.push(decisionApprove(`$${added}`, pick(CAPTURES)));
+        else ops.push(constraintAdd(text(CONSTRAINTS)));
+      } else if (roll < 0.48) ops.push(constraintAdd(text(CONSTRAINTS)));
+      else if (roll < 0.52) ops.push(constraintRetire(constraints.length && !chance(0.1) ? pick(constraints).id : "c-99"));
+      else if (roll < 0.6) {
+        const own = ws?.tasks.length && chance(0.4) ? pick(ws.tasks).id : undefined;
+        ops.push({ type: "task.upsert", ...(own ? { id: own } : {}), text: pick(TASKS), status: pick(["open", "unverified", "done"]) });
+      } else if (roll < 0.64) ops.push({ type: "task.drop", id: ws?.tasks.length && !chance(0.2) ? pick(ws.tasks).id : "t-99" });
+      else if (roll < 0.69) ops.push({ type: "blocker.add", text: pick(["CI is red", "Waiting on review", "Staging is down"]) });
+      else if (roll < 0.72) ops.push({ type: "blocker.resolve", id: ws?.blockers.length && !chance(0.2) ? pick(ws.blockers).id : "b-99" });
+      else if (roll < 0.78) {
+        clock += 1 + Math.floor(random() * 50);
+        ops.push({ type: "evidence.record", command: pick(COMMANDS), exitCode: pick([0, 1]), tree: pick(TREES), capturedAt: clock });
+      } else if (roll < 0.94) ops.push(seal(pick(NEXT), chance(0.6) ? pick(GOALS) : undefined));
+      else ops.push({ type: "idea.defer", text: "Maybe a canvas", note: pick(["a", "b"]) });
+    }
+    const head = sim.head;
+    const origin: LedgerOrigin = chance(0.15) ? "human" : "agent";
+    sim.call(ops, {
+      branch,
+      base: chance(0.55) ? head : Math.max(0, head - Math.floor(random() * 5)),
+      actor: { agent: pick(["codex", "claude"]) },
+      at: clock,
+      // The server verifies a capture before it lets an approval through; here every capture in the pool is pinned.
+      context: (op) => ({ origin, ...(op.type === "decision.approve" && typeof op.captureRef === "string" ? { verifiedCaptureRef: op.captureRef } : {}) }),
+    });
+  }
+  return sim;
 }

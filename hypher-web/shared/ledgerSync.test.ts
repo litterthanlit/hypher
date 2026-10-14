@@ -112,9 +112,33 @@ describe("stepV1Row", () => {
     expect(state.items.find((item) => item.kind === "constraint")?.status).toBe("reported");
   });
 
-  it("names a reason edited in place, which the ledger has no op for", () => {
-    const { steps } = walk([proposal(), proposal({ decisions: [{ decision: "Keep guest checkout", reason: "A better reason" }] })]);
-    expect(steps[1].comparison.diffs).toEqual(['decision "Keep guest checkout": reason differs (the ledger has no op for editing a reason)']);
+  it("makes a reason edited in place one decision.amend, and the comparison is clean", () => {
+    const { steps, state } = walk([proposal(), proposal({ decisions: [{ decision: "Keep guest checkout", reason: "A better reason" }] })]);
+    expect(steps[1].entries.map((entry) => entry.op)).toEqual([{ type: "decision.amend", id: "d-1", reason: "A better reason" }]);
+    expect(steps[1].outcomes.map((record) => record.outcome)).toEqual([{ status: "applied", id: "d-1" }]);
+    expect(steps[1].comparison).toEqual({ diffs: [], diffCount: 0, expected: [], expectedCount: 0 });
+    expect(state.items[0]).toMatchObject({ id: "d-1", reason: "A better reason", status: "reported" });
+    expect(state.disputes).toEqual([]);
+  });
+
+  it("holds a reason edit on an approved decision as a dispute, changes nothing, and names it as a difference", () => {
+    const approved = (reason: string) => proposal({
+      decisions: [{ decision: "Use Postgres", reason, status: "approved", sourceRefs: ["pin"] }],
+      sources: [{ ref: "pin", kind: "capture", sourceId: "cap_1" }],
+    });
+    const { steps, state } = walk([approved("Team knows it"), approved("The pilot needs it")], new Set(["cap_1"]));
+    expect(state.items[0]).toMatchObject({ status: "approved", reason: "Team knows it" });
+    expect(steps[1].outcomes.map((record) => record.outcome)).toEqual([{ status: "disputed", subject: "d-1", id: "d-1" }]);
+    expect(state.disputes).toMatchObject([{ subject: "d-1", cause: "precedence", claims: [{ kind: "amend", reason: "The pilot needs it", origin: "agent" }] }]);
+    expect(steps[1].comparison.diffs).toEqual(['decision "Use Postgres": reason differs (ledger "Team knows it", saved "The pilot needs it")']);
+  });
+
+  it("does not make an op for a reason the ledger would refuse, and says so as a difference", () => {
+    const { steps, state } = walk([proposal(), proposal({ decisions: [{ decision: "Keep guest checkout", reason: "r".repeat(300) }] })]);
+    expect(steps[1].entries).toEqual([]);
+    expect(state.items[0].reason).toBe("User said so");
+    expect(steps[1].comparison.diffCount).toBe(1);
+    expect(steps[1].comparison.diffs[0]).toContain("reason differs");
   });
 
   describe("a save on another branch than the one before it", () => {

@@ -7,7 +7,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { appendCall, backfillProject, setMode, shadowFollowUp, status } from "./ledger";
 import { commitForUser } from "./structuredHandoffs";
-import { foldLedger } from "../shared/ledgerFold";
+import { foldLedger, LEDGER_FOLD_VERSION } from "../shared/ledgerFold";
 import { entryOfRow, LEDGER_MAX_LOG_ENTRIES, opRow, type OpRow } from "../shared/ledgerStore";
 import { buildV1Window } from "../shared/ledgerV1";
 import { FakeConvex, CONVEX_LIMITS } from "../shared/ledgerFakeConvex";
@@ -102,7 +102,7 @@ describe("append and fold in one transaction", () => {
       [2, "constraint.add", 1, "agent", "applied"],
       [3, "seal", 1, "agent", "applied"],
     ]);
-    expect(w.ledgerRow()).toMatchObject({ userId: "u1", projectId: w.projectId, mode: "off", revision: 1, opSeq: 3, counters: { d: 2, c: 2, t: 1, b: 1 }, foldVersion: 1 });
+    expect(w.ledgerRow()).toMatchObject({ userId: "u1", projectId: w.projectId, mode: "off", revision: 1, opSeq: 3, counters: { d: 2, c: 2, t: 1, b: 1 }, foldVersion: LEDGER_FOLD_VERSION });
     expect(w.fake.rows("ledgerItems").map((row) => [row.displayId, row.status])).toEqual([["d-1", "reported"], ["c-1", "reported"]]);
     expect(w.fake.rows("workstreams")).toMatchObject([{ branch: "main", goal: "Ship v2", nextActions: [{ text: "Write the spec" }] }]);
     // The folded rows are what the log folds to, not a patched copy.
@@ -171,7 +171,9 @@ describe("append and fold in one transaction", () => {
     expect(changed("workstreams")).toBe(0);
     expect(changed("ledgerDisputes")).toBe(0);
     expect(changed("projectLedger")).toBe(1);
-    expect(w.fake.lastRun.written).toBe(3);
+    // The op, the item, the ledger row, and the checkpoint: the part the new item lives in, and `meta`.
+    expect(changed("ledgerCheckpoints")).toBe(2);
+    expect(w.fake.lastRun.written).toBe(5);
   });
 
   it("applies an approval only for a capture that is project-owned, active, and pinned as a decision", async () => {
@@ -208,7 +210,7 @@ describe("replaying the cache from the log", () => {
     w.fake.edit(w.fake.rows("handoffOps")[0]._id, { outcome: { status: "refused", reason: "old fold" } });
 
     await w.append(call([decisionAdd("Use Redis")], { baseRevision: 1 }));
-    expect(w.ledgerRow()).toMatchObject({ foldVersion: 1, revision: 2, opSeq: 3, counters: { d: 3, c: 2, t: 1, b: 1 } });
+    expect(w.ledgerRow()).toMatchObject({ foldVersion: LEDGER_FOLD_VERSION, revision: 2, opSeq: 3, counters: { d: 3, c: 2, t: 1, b: 1 } });
     expect(w.fake.rows("ledgerItems").map((row) => [row.displayId, row.text, row.status])).toEqual([
       ["d-1", "Use Postgres", "reported"],
       ["c-1", "Keep it small", "reported"],
@@ -255,7 +257,10 @@ describe("the log's limits", () => {
     // Reading the log (and the cache the first fold has to write) stays a fraction of each limit.
     expect(used.scanned).toBeLessThan(CONVEX_LIMITS.documentsScanned / 2);
     expect(used.bytesRead).toBeLessThan(CONVEX_LIMITS.bytesRead / 4);
-    expect(used.written).toBeLessThan(CONVEX_LIMITS.documentsWritten / 2);
+    // This is a replay (the seeded ledger row was folded by another version and has no checkpoint), the
+    // worst case: every cache row, a checkpoint of about 80 parts, and an outcome for each of the
+    // 3,999 seeded ops, which carry none. About 8,100 documents, half of what a transaction may write.
+    expect(used.written).toBeLessThan(CONVEX_LIMITS.documentsWritten * 0.6);
   }, 60_000);
 
   it("refuses a call that would pass the cap by name, and writes nothing", async () => {
@@ -280,6 +285,8 @@ describe("the log's limits", () => {
     const w = await world();
     await w.append(call([decisionAdd("Use Postgres")]));
     const [row] = w.fake.rows("handoffOps");
+    // A replay is what reads the whole log, so the cache is marked as folded by another version.
+    w.fake.edit(w.ledgerRow()._id, { foldVersion: 0 });
     w.fake.edit(row._id, { payload: "{not json" });
     expect(await w.append(call([decisionAdd("Use Redis")], { baseRevision: 1 }))).toMatchObject({ ok: false, status: 409, code: "corrupt-log" });
     w.fake.edit(row._id, { payload: JSON.stringify({ type: "decision.add", text: "Use Postgres", reason: "r" }), seq: 3 });
@@ -485,7 +492,7 @@ describe("the mode", () => {
   it("is set by an internal mutation, starts a project's row empty, and keeps what the row holds", async () => {
     const w = await world();
     expect(await w.setMode("shadow")).toEqual({ ok: true, mode: "shadow", previous: "off" });
-    expect(w.ledgerRow()).toMatchObject({ mode: "shadow", revision: 0, opSeq: 0, counters: { d: 1, c: 1, t: 1, b: 1 }, foldVersion: 1, updatedAt: 50 });
+    expect(w.ledgerRow()).toMatchObject({ mode: "shadow", revision: 0, opSeq: 0, counters: { d: 1, c: 1, t: 1, b: 1 }, foldVersion: LEDGER_FOLD_VERSION, updatedAt: 50 });
     await w.append(call([decisionAdd("Use Postgres")]));
     expect(await w.setMode("on")).toEqual({ ok: true, mode: "on", previous: "shadow" });
     expect(w.fake.rows("projectLedger")).toHaveLength(1);
@@ -511,8 +518,10 @@ describe("a follow-up that fails", () => {
     await w.setMode("shadow");
     await w.save(chain()[0]);
     await w.drain();
-    // The ledger's log is damaged. The next v1 save does not notice.
+    // The ledger's log is damaged, and the cache is marked as folded by another version, so the next
+    // follow-up has to replay it. The next v1 save does not notice.
     w.fake.edit(w.fake.rows("handoffOps")[0]._id, { payload: "{not json" });
+    w.fake.edit(w.ledgerRow()._id, { foldVersion: LEDGER_FOLD_VERSION - 1 });
     const saved = await w.save(chain()[1]);
     expect(saved).toMatchObject({ ok: true, code: "saved", revision: 2 });
     const [ran] = await w.drain();
@@ -794,7 +803,7 @@ describe("what a person reads", () => {
     await w.setMode("shadow");
     await w.backfill();
     expect(await w.status()).toMatchObject({
-      mode: "shadow", hasRow: true, revision: 2, opSeq: w.fake.rows("handoffOps").length, foldVersion: 1, codeFoldVersion: 1, headRevision: 2, behindBy: 0,
+      mode: "shadow", hasRow: true, revision: 2, opSeq: w.fake.rows("handoffOps").length, foldVersion: LEDGER_FOLD_VERSION, codeFoldVersion: LEDGER_FOLD_VERSION, headRevision: 2, behindBy: 0,
       checked: 2, clean: 2, differs: 0, failed: 0,
       latest: [{ revision: 2, result: "clean", diffCount: 0 }, { revision: 1, result: "clean", diffCount: 0 }],
     });
