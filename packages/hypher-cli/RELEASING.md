@@ -25,7 +25,7 @@ Done on npmjs.com, signed in as an owner of `@litterthanlit/hypher-cli`. An agen
 
 ## Each release
 
-Deploy in this order: Convex, then Vercel, then release the CLI. A CLI that ships before the server that accepts its field saves without it and says so (0.1.7: older servers refuse `evidence`). 0.1.8 changes Convex function code (`loadHead`) and the Vercel app (`mcpTools.ts`); it has no schema change.
+Merging to `main` deploys Convex and the web app together. Vercel's production build runs `npx convex deploy --cmd 'npm run build'` (`hypher-web/vercel.json`): it builds the app, then pushes the Convex functions and schema from the same commit, and only then does the deployment go live. If either step fails, the deployment fails and the live site and Convex stay as they were. Preview builds only build the app. Do not run `npx convex deploy` by hand: it ships whatever the local folder holds, and on October 14, 2026 a deploy from a folder still on 0.1.8's commit removed the ledger's indexes until a redeploy. Release the CLI after the production deployment is Ready, so the server already accepts any field the CLI sends (0.1.7: older servers refuse `evidence`).
 
 Updating an installed CLI: `npx @litterthanlit/hypher-cli@latest init`. Running `hypher init` from an installed copy finds itself already at its own path and keeps the same version, so it does not update. Once a save carries evidence, a CLI older than 0.1.7 cannot read that handoff, and its error line wrongly says to run `hypher init`; CLIs at 0.1.6 and older cannot be fixed from the server. From 0.1.8 the CLI reads a handoff with fields it does not know, and its own error line names the `npx` command.
 
