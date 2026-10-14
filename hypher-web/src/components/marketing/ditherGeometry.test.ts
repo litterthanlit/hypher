@@ -1,111 +1,109 @@
 import { describe, expect, it } from "vitest";
-import { buildDitherFragmentShader, DITHER_TUNING, DITHER_UNIFORMS } from "./ditherFieldShader";
 import {
-  bandFor,
-  belowCopy,
-  computeVoidGeometry,
-  fieldHeight,
-  guardMargin,
+  clamp,
+  distToRect,
+  growRect,
+  markScale,
+  MARK_ASPECT,
   parseCssColor,
-  type Box,
+  placeBurst,
+  rectsOverlap,
+  voidWidth,
+  type Rect,
 } from "./ditherGeometry";
 
-// Measured on the live page at 1440 wide, and a 390 wide phone.
-const DESKTOP_COPY: Box = { x: 368, y: 112, width: 704, height: 379 };
-const DESKTOP = { width: 1440, height: 642 };
-const PHONE_COPY: Box = { x: 16, y: 88, width: 358, height: 401 };
-const PHONE = { width: 390, height: 650 };
+// Child boxes of the hero copy as measured on the live page at 1440 wide.
+const DESKTOP_GUARDS: Rect[] = [
+  { x0: 68, y0: 72, x1: 323, y1: 104 }, // pill
+  { x0: 68, y0: 126, x1: 944, y1: 211 }, // headline line 1
+  { x0: 68, y0: 211, x1: 912, y1: 287 }, // headline line 2
+  { x0: 68, y0: 310, x1: 474, y1: 366 }, // lede
+  { x0: 68, y0: 393, x1: 339, y1: 437 }, // actions
+  { x0: 68, y0: 453, x1: 447, y1: 493 }, // hint
+];
 
-describe("computeVoidGeometry", () => {
-  it("centres the void on the copy", () => {
-    const g = computeVoidGeometry(DESKTOP_COPY, DESKTOP);
-    expect(g.center).toEqual([720, 112 + 379 / 2]);
+describe("sizes", () => {
+  it("scales marks with the width, within bounds", () => {
+    expect(markScale(1440)).toBe(1);
+    expect(markScale(390)).toBeCloseTo(0.78);
+    expect(markScale(5000)).toBeCloseTo(1.3);
   });
 
-  it("keeps a guard rectangle around the copy that never gets ink", () => {
-    for (const [copy, canvas] of [
-      [DESKTOP_COPY, DESKTOP],
-      [PHONE_COPY, PHONE],
-    ] as const) {
-      const g = computeVoidGeometry(copy, canvas);
-      expect(g.guardHalf[0]).toBeGreaterThanOrEqual(copy.width / 2 + guardMargin(copy));
-      expect(g.guardHalf[1]).toBeCloseTo(copy.height / 2 + guardMargin(copy));
-    }
+  it("makes the void 31% of the width on the poster and 62% when stacked", () => {
+    expect(voidWidth(1440, true)).toBeCloseTo(446.4);
+    expect(voidWidth(390, false)).toBeCloseTo(241.8);
+    expect(voidWidth(820, false)).toBe(380); // a tablet doesn't get a 500 px void
   });
 
-  it("holds the frayed void edge off the guard at the neck", () => {
-    const g = computeVoidGeometry(DESKTOP_COPY, DESKTOP);
-    expect(g.neckHalf[1] - g.guardHalf[1]).toBeGreaterThanOrEqual(DITHER_TUNING.fray * 0.8 - 0.001);
-  });
-
-  it("is a bridge: lobes are taller than the neck, and reach past the copy on wide screens", () => {
-    const g = computeVoidGeometry(DESKTOP_COPY, DESKTOP);
-    expect(g.lobeHalf[1]).toBeGreaterThan(g.neckHalf[1]);
-    const outer = g.lobeX + g.lobeHalf[0];
-    expect(outer).toBeGreaterThan(g.guardHalf[0]);
-    // the neck runs from the centre out to where the lobes start
-    expect(g.neckHalf[0]).toBeCloseTo(g.lobeX);
-  });
-
-  it("keeps the lobe top edge below the field's top fade", () => {
-    const g = computeVoidGeometry(DESKTOP_COPY, DESKTOP);
-    const top = g.center[1] - g.lobeHalf[1];
-    expect(top).toBeGreaterThanOrEqual(DESKTOP_COPY.y - 96 - 0.001);
-    expect(top).toBeGreaterThanOrEqual(40 - 0.001);
-  });
-
-  it("never lets the corner radius exceed the shapes it rounds", () => {
-    for (const [copy, canvas] of [
-      [DESKTOP_COPY, DESKTOP],
-      [PHONE_COPY, PHONE],
-      [{ x: 0, y: 0, width: 40, height: 30 }, { width: 60, height: 80 }],
-    ] as const) {
-      const g = computeVoidGeometry(copy, canvas);
-      expect(g.radius).toBeGreaterThan(0);
-      expect(g.radius).toBeLessThanOrEqual(Math.min(g.lobeHalf[0], g.lobeHalf[1]));
-    }
-  });
-
-  it("covers the full width on a phone, where the copy nearly fills it", () => {
-    const g = computeVoidGeometry(PHONE_COPY, PHONE);
-    const cx = g.center[0];
-    expect(cx - g.guardHalf[0]).toBeLessThan(0);
-    expect(cx + g.guardHalf[0]).toBeGreaterThan(PHONE.width);
-  });
-
-  it("leaves room for ink on either side of the copy on a wide screen", () => {
-    const g = computeVoidGeometry(DESKTOP_COPY, DESKTOP);
-    const edge = g.center[0] - (g.lobeX + g.lobeHalf[0]);
-    expect(edge).toBeGreaterThan(200);
+  it("clamps", () => {
+    expect(clamp(5, 0, 3)).toBe(3);
+    expect(clamp(-1, 0, 3)).toBe(0);
   });
 });
 
-describe("field extent", () => {
-  it("extends below the copy by a bounded amount", () => {
-    expect(belowCopy(DESKTOP_COPY)).toBeGreaterThanOrEqual(110);
-    expect(belowCopy({ ...DESKTOP_COPY, height: 5000 })).toBe(170);
-    expect(fieldHeight(DESKTOP_COPY)).toBe(Math.round(112 + 379 + belowCopy(DESKTOP_COPY)));
+describe("rect helpers", () => {
+  const r: Rect = { x0: 10, y0: 10, x1: 20, y1: 20 };
+
+  it("measures distance to a rectangle", () => {
+    expect(distToRect(15, 15, r)).toBe(0);
+    expect(distToRect(25, 15, r)).toBe(5);
+    expect(distToRect(23, 24, r)).toBe(5);
   });
 
-  it("puts the dense band inside the copy's vertical span", () => {
-    const band = bandFor(DESKTOP_COPY);
-    expect(band.y).toBeGreaterThan(DESKTOP_COPY.y);
-    expect(band.y).toBeLessThan(DESKTOP_COPY.y + DESKTOP_COPY.height);
-    expect(band.sigma).toBeGreaterThanOrEqual(170);
+  it("grows and overlaps", () => {
+    expect(rectsOverlap(r, { x0: 19, y0: 19, x1: 30, y1: 30 })).toBe(true);
+    expect(rectsOverlap(r, { x0: 20, y0: 0, x1: 30, y1: 30 })).toBe(false);
+    expect(growRect(r, 2)).toEqual({ x0: 8, y0: 8, x1: 22, y1: 22 });
+  });
+});
+
+describe("placeBurst", () => {
+  it("centres the void near (0.62W, 0.62H) on the poster when the copy is out of the way", () => {
+    const guards: Rect[] = [{ x0: 68, y0: 72, x1: 500, y1: 300 }];
+    const b = placeBurst({ width: 1440, height: 835, guards, poster: true });
+    expect(b.cx).toBeCloseTo(0.62 * 1440);
+    expect(b.cy).toBeCloseTo(0.62 * 835);
+    expect(b.voidW).toBeCloseTo(0.31 * 1440);
+    expect(b.voidH).toBeCloseTo(b.voidW * MARK_ASPECT);
+    expect(b.unit).toBe(b.voidW);
+  });
+
+  it("slides the void clear of the copy rather than overlapping it", () => {
+    // a tall copy block reaching into where the void would sit
+    const guards: Rect[] = [{ x0: 68, y0: 72, x1: 900, y1: 560 }];
+    const b = placeBurst({ width: 1440, height: 900, guards, poster: true });
+    const voidBox: Rect = { x0: b.cx - b.voidW / 2, y0: b.cy - b.voidH / 2, x1: b.cx + b.voidW / 2, y1: b.cy + b.voidH / 2 };
+    expect(rectsOverlap(voidBox, guards[0])).toBe(false);
+    expect(voidBox.x1).toBeLessThanOrEqual(1440);
+    expect(voidBox.y1).toBeLessThanOrEqual(900);
+  });
+
+  it("keeps the real desktop layout where it is", () => {
+    const b = placeBurst({ width: 1440, height: 835, guards: DESKTOP_GUARDS, poster: true });
+    const voidBox = growRect({ x0: b.cx - b.voidW / 2, y0: b.cy - b.voidH / 2, x1: b.cx + b.voidW / 2, y1: b.cy + b.voidH / 2 }, 20);
+    for (const g of DESKTOP_GUARDS) expect(rectsOverlap(voidBox, g)).toBe(false);
+  });
+
+  it("stacks the burst in the block under the copy on a phone", () => {
+    const guards: Rect[] = [
+      { x0: 16, y0: 40, x1: 271, y1: 72 },
+      { x0: 16, y0: 94, x1: 374, y1: 435 },
+    ];
+    const b = placeBurst({ width: 390, height: 855, guards, poster: false });
+    expect(b.cx).toBeCloseTo(0.62 * 390);
+    expect(b.cy - b.voidH / 2).toBeGreaterThan(435);
+    expect(b.cy + b.voidH / 2).toBeLessThan(855);
+    expect(b.unit).toBeLessThan(b.voidW);
   });
 });
 
 describe("parseCssColor", () => {
   it("reads hex and rgb() and premultiplies by alpha", () => {
     expect(parseCssColor("#000000", 0.9)).toEqual([0, 0, 0, 0.9]);
-    const [r, g, b, a] = parseCssColor(" #ffffff ", 0.5);
-    expect([r, g, b, a]).toEqual([0.5, 0.5, 0.5, 0.5]);
-    const short = parseCssColor("#fff", 1);
-    expect(short).toEqual([1, 1, 1, 1]);
-    const rgb = parseCssColor("rgb(255, 0, 0)", 1);
-    expect(rgb).toEqual([1, 0, 0, 1]);
-    const rgba = parseCssColor("rgba(0, 51, 0, 0.4)", 1);
-    expect(rgba[1]).toBeCloseTo(0.2);
+    expect(parseCssColor(" #ffffff ", 0.5)).toEqual([0.5, 0.5, 0.5, 0.5]);
+    expect(parseCssColor("#fff", 1)).toEqual([1, 1, 1, 1]);
+    expect(parseCssColor("rgb(255, 0, 0)", 1)).toEqual([1, 0, 0, 1]);
+    expect(parseCssColor("rgba(0, 51, 0, 0.4)", 1)[1]).toBeCloseTo(0.2);
   });
 
   it("falls back to near-black for anything else", () => {
@@ -115,34 +113,5 @@ describe("parseCssColor", () => {
     expect(b).toBeCloseTo(0.067);
     expect(a).toBe(1);
     expect(parseCssColor("var(--nope)", 0.9)[3]).toBe(0.9);
-  });
-});
-
-describe("fragment shader source", () => {
-  const src = buildDitherFragmentShader(DITHER_TUNING);
-
-  it("is fully interpolated", () => {
-    expect(src).not.toMatch(/undefined|NaN|\$\{/);
-  });
-
-  it("defines every tuning value as a float literal", () => {
-    expect(src).toContain("#define CW 3.0");
-    expect(src).toContain("#define CH 6.0");
-    expect(src).toContain(`#define DRIFT ${DITHER_TUNING.drift}`);
-    const defines = src.match(/^#define \w+ .+$/gm) ?? [];
-    for (const line of defines) {
-      expect(line).toMatch(/^#define \w+ -?\d+(\.\d+)?$/);
-    }
-  });
-
-  it("declares every uniform the component sets", () => {
-    for (const name of DITHER_UNIFORMS) {
-      expect(src).toMatch(new RegExp(`uniform \\w+ ${name};`));
-    }
-  });
-
-  it("balances braces and has one main", () => {
-    expect((src.match(/\{/g) ?? []).length).toBe((src.match(/\}/g) ?? []).length);
-    expect((src.match(/void main\(\)/g) ?? []).length).toBe(1);
   });
 });

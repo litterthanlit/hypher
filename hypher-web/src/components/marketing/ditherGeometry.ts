@@ -1,106 +1,105 @@
-// Pure helpers for the hero dither field: where the void goes, how tall the
-// field is, and how to read the page's ink colour. All lengths are CSS px and
-// all boxes are in canvas-local coordinates (origin top-left, y down).
+// Pure helpers for the hero dither poster: where the burst and its void go,
+// how big the marks are, and how to read the page's ink colour. All lengths are
+// CSS px and all boxes are in canvas-local coordinates (origin top-left, y down).
 
-import { DITHER_TUNING } from "./ditherFieldShader";
+/**
+ * At this width and above the hero is a poster (copy top-left, burst right and
+ * below). Under it the burst sits in its own block below the copy. Keep in
+ * sync with the `min-width` media query on `.marketing-hero__poster`.
+ */
+export const POSTER_MIN_WIDTH = 1024;
 
-export interface Box {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
+/** Native size of the Hypher mark path (HYPHER_MARK_VIEWBOX "0 0 397 84"). */
+export const MARK_ASPECT = 84 / 397;
+
+export interface Rect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
 }
 
-export interface Size {
-  width: number;
-  height: number;
-}
-
-/** The "bridge": two rounded lobes joined by a narrower neck, around the copy. */
-export interface VoidGeometry {
-  center: [number, number];
-  /** Half size of each lobe. */
-  lobeHalf: [number, number];
-  /** Distance from the centre to each lobe's centre, along x. */
-  lobeX: number;
-  /** Half size of the neck between the lobes. */
-  neckHalf: [number, number];
-  /** Lobe corner radius. */
-  radius: number;
-  /** Rectangle around the copy that never receives ink. */
-  guardHalf: [number, number];
-  guardRadius: number;
-}
-
-export interface Band {
-  /** Vertical centre of the dense band. */
-  y: number;
-  /** Gaussian sigma of the band. */
-  sigma: number;
+export interface Burst {
+  /** Centre of the void (the Hypher mark). */
+  cx: number;
+  cy: number;
+  /** Void width and height (the mark's viewBox box). */
+  voidW: number;
+  voidH: number;
+  /** Length the cloud's radii are measured in: the void's width, less on a phone where the void fills the screen. */
+  unit: number;
 }
 
 export const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
-/** Gap between the copy and the nearest ink, at the neck. */
-export function guardMargin(copy: Box): number {
-  return clamp(copy.width * 0.03, 12, 22);
+/** How big the marks are, relative to the 1440 px design width. */
+export function markScale(width: number): number {
+  return clamp(width / 1440, 0.78, 1.3);
 }
 
-/** How far below the copy the field extends before the CSS mask finishes fading it. */
-export function belowCopy(copy: Box): number {
-  return clamp(copy.height * 0.4, 110, 170);
+/** The void is about 31% of the field width on the poster, 62% when stacked on a phone (capped on a tablet). */
+export function voidWidth(width: number, poster: boolean): number {
+  return poster ? width * 0.31 : Math.min(width * 0.62, 380);
 }
 
-/** Field height, measured from the top of the hero section. */
-export function fieldHeight(copy: Box): number {
-  return Math.round(copy.y + copy.height + belowCopy(copy));
+/** Ink keeps this far from the text boxes, hard; the density field feathers well before it. */
+export const GUARD_MARGIN = 10;
+
+/** No marks inside `zero`, ramping up to full density over `feather` more px. */
+export function guardFeather(scale: number): { zero: number; feather: number } {
+  return { zero: clamp(30 * scale, 20, 32), feather: clamp(70 * scale, 44, 76) };
 }
 
-export function bandFor(copy: Box): Band {
-  return {
-    y: copy.y + copy.height * 0.6,
-    sigma: Math.max(170, copy.height * 0.5 + 30),
-  };
+export function rectsOverlap(a: Rect, b: Rect): boolean {
+  return a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+}
+
+export function growRect(r: Rect, by: number): Rect {
+  return { x0: r.x0 - by, y0: r.y0 - by, x1: r.x1 + by, y1: r.y1 + by };
+}
+
+/** Distance from a point to a rectangle (0 inside). */
+export function distToRect(x: number, y: number, r: Rect): number {
+  const dx = Math.max(r.x0 - x, 0, x - r.x1);
+  const dy = Math.max(r.y0 - y, 0, y - r.y1);
+  return Math.hypot(dx, dy);
 }
 
 /**
- * Void sized from the copy's measured box. It is wider than the copy by a
- * share of the free space on each side (so on a phone it can only be as wide
- * as the screen), taller at the lobes than at the neck, and always contains
- * the guard rectangle with room to spare for the frayed edge.
+ * Where the burst goes. On the poster it is centred near (0.62W, 0.62H); if
+ * its void would crowd the copy it slides down, then right, to clear it. When
+ * stacked it is centred in the block under the copy.
  */
-export function computeVoidGeometry(copy: Box, canvas: Size): VoidGeometry {
-  const cx = copy.x + copy.width / 2;
-  const cy = copy.y + copy.height / 2;
-  const margin = guardMargin(copy);
+export function placeBurst(args: { width: number; height: number; guards: Rect[]; poster: boolean }): Burst {
+  const { width, height, guards, poster } = args;
+  const voidW = voidWidth(width, poster);
+  const voidH = voidW * MARK_ASPECT;
 
-  const free = Math.max(0, (canvas.width - copy.width) / 2);
-  const padX = clamp(free * 0.24, margin + 18, 120);
-  const neckPadY = margin + DITHER_TUNING.fray * 0.8; // the frayed edge must not reach the guard
-  // Keep the lobes' top edge clear of the CSS mask that fades the field in under the header.
-  const lobePadY = clamp(copy.height * 0.2, neckPadY + 8, Math.max(neckPadY + 8, Math.min(96, copy.y - 40)));
-
-  const outerHalfW = copy.width / 2 + padX;
-  const lobeHalfW = outerHalfW * 0.36;
-  const lobeHalf: [number, number] = [lobeHalfW, copy.height / 2 + lobePadY];
-  const neckHalf: [number, number] = [outerHalfW - lobeHalfW, copy.height / 2 + neckPadY];
-
-  // Where the guard would stop just short of the canvas edge, run it past the
-  // edge instead: a few px of ink beside the copy would only be slivers.
-  let guardHalfW = copy.width / 2 + margin;
-  if (Math.min(cx - guardHalfW, canvas.width - (cx + guardHalfW)) < 16) {
-    guardHalfW = Math.max(guardHalfW, cx + 24, canvas.width - cx + 24);
+  if (!poster) {
+    const copyBottom = guards.reduce((m, g) => Math.max(m, g.y1), 0);
+    const room = Math.max(height - copyBottom, voidH * 2);
+    return { cx: width * 0.62, cy: copyBottom + room * 0.52, voidW, voidH, unit: voidW * 0.72 };
   }
 
-  return {
-    center: [cx, cy],
-    lobeHalf,
-    lobeX: outerHalfW - lobeHalfW,
-    neckHalf,
-    radius: Math.min(lobeHalf[0] * 0.85, lobeHalf[1] * 0.5, 120),
-    guardHalf: [guardHalfW, copy.height / 2 + margin],
-    guardRadius: margin * 0.8,
-  };
+  const clearance = 44;
+  let cx = width * 0.62;
+  let cy = height * 0.62;
+  const maxCy = height - voidH / 2 - 16;
+  const maxCx = width - voidW / 2 - 16;
+  const voidRect = (): Rect => growRect({ x0: cx - voidW / 2, y0: cy - voidH / 2, x1: cx + voidW / 2, y1: cy + voidH / 2 }, clearance);
+
+  for (let i = 0; i < 12; i++) {
+    const hit = guards.find((g) => rectsOverlap(voidRect(), g));
+    if (!hit) break;
+    const down = hit.y1 + clearance + voidH / 2;
+    if (down <= maxCy) {
+      cy = down;
+    } else {
+      cx = Math.min(hit.x1 + clearance + voidW / 2, maxCx);
+      if (cx >= maxCx) break;
+    }
+  }
+  return { cx, cy, voidW, voidH, unit: voidW };
 }
 
 /** Premultiplied rgba (0..1) from a CSS colour string, or the fallback. */

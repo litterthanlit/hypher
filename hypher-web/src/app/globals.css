@@ -8005,20 +8005,99 @@ button.marketing-cta {
   max-width: 16ch;
 }
 
-/* Hero dither field: a 1-bit WebGL background with a void around the copy.
- * DitherField sets the wrapper height from the measured copy, fades the canvas
- * in once the first frame is drawn, and leaves the wrapper empty if WebGL is
- * unavailable. The mask clears the top (under the sticky header) and dissolves
- * the field before the demo stage. */
+/* Hero poster: copy top-left, a 1-bit WebGL burst of ink behind it with a void
+ * in the shape of the Hypher mark (DitherField). The canvas covers the whole
+ * poster; the field keeps clear of the copy itself, so nothing is masked. Under
+ * 1024px the burst gets its own block below the copy (keep POSTER_MIN_WIDTH in
+ * ditherGeometry.ts in sync). If WebGL is unavailable the poster is just paper. */
+section.marketing-hero {
+  padding-top: 0;
+}
+
+.marketing-hero__poster {
+  position: relative;
+  isolation: isolate;
+  padding: 40px 0 0;
+}
+
+/* The burst's block, in flow under the copy when stacked */
+.marketing-hero__poster::after {
+  content: "";
+  display: block;
+  height: 420px;
+}
+
+.marketing-hero__poster .marketing-hero__copy {
+  align-items: flex-start;
+  text-align: left;
+  max-width: none;
+  margin-inline: auto;
+}
+
+.marketing-hero__poster .marketing-pill {
+  margin-bottom: 22px;
+}
+
+.marketing-hero__poster h1 {
+  max-width: 11em;
+  font-size: clamp(2.2rem, 9.6vw, 3.4rem);
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  line-height: 0.95;
+}
+
+.marketing-hero__poster .marketing-hero__lede {
+  margin-top: 22px;
+  max-width: 34ch;
+  color: var(--m-ink);
+  opacity: 0.72;
+}
+
+.marketing-hero__poster .marketing-hero__copy .marketing-hero__actions {
+  justify-content: flex-start;
+}
+
+.marketing-hero__poster .marketing-hero__hint {
+  max-width: 44ch;
+}
+
+@media (min-width: 768px) {
+  .marketing-hero__poster {
+    padding-top: 56px;
+  }
+
+  .marketing-hero__poster::after {
+    height: 520px;
+  }
+
+  .marketing-hero__poster h1 {
+    font-size: clamp(3rem, 7.4vw, 4.6rem);
+  }
+}
+
+@media (min-width: 1024px) {
+  .marketing-hero__poster {
+    display: flex;
+    flex-direction: column;
+    min-height: clamp(680px, calc(100svh - 65px), 900px);
+    padding-top: 72px;
+  }
+
+  .marketing-hero__poster::after {
+    display: none;
+  }
+
+  .marketing-hero__poster h1 {
+    font-size: clamp(3.6rem, 5.9vw, 6.1rem);
+  }
+}
+
 .marketing-dither {
   position: absolute;
-  inset: 0 0 auto;
-  height: 760px;
+  inset: 0;
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
-  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 28px, #000 66%, transparent 100%);
-  mask-image: linear-gradient(180deg, transparent 0, #000 28px, #000 66%, transparent 100%);
 }
 
 .marketing-dither__canvas {
@@ -8026,7 +8105,7 @@ button.marketing-cta {
   width: 100%;
   height: 100%;
   opacity: 0;
-  transition: opacity 1100ms var(--m-ease);
+  transition: opacity 360ms ease-out;
 }
 
 .marketing-dither[data-ready="true"] .marketing-dither__canvas {
