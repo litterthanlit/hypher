@@ -304,3 +304,12 @@ Findings, for slice 4:
 - v1 lets a save edit a carried decision's reason in place; the ledger has no op for it, so the shadow comparison shows it as a real difference.
 - A clean stale v1 merge (question 2) will need the base revision stored on the row; slice 3 assumes the previous revision.
 - `ledgerShadowChecks` gains a row per save in shadow mode and is never pruned. A ledger with more than eight kept constraints shows a snapshot line outside the window as a difference. Ledger rows are not removed when a project is deleted, as `handoffs` rows are not today.
+
+Proof, October 14, 2026: on `litterthanlit/hypher-demo` in production, the backfill folded 13 saved revisions (80 ops) and every comparison was clean; a live save in shadow mode (revision 14, which changed nothing, so 0 ops) was folded and compared clean. 14 checked, 0 differences, 0 failures, nothing behind. The live path has not yet folded a save that changes something.
+
+## Slice 4 is split in two (October 14, 2026)
+
+Slice 3's findings come first, so mode `on` builds on a ledger that can carry it.
+
+- **4a, hardening; no save's answer changes.** A checkpointed fold: a call folds only the ops after the cached state, and the whole log is replayed only when the fold version changes. `decision.amend {id, reason}` for a reason edited in place, under the same standing rules as a supersede. Two concurrent goal changes on one branch are held like next actions until a seal settles them. `ledgerShadowChecks` keeps only the latest rows per project. Proof: tests, then the shadow comparison on `hypher-demo` stays clean.
+- **4b, mode `on`.** A v1 save of a project in mode `on` goes through the v1 diff and rebase (a clean stale save succeeds and an omitted constraint is kept, per question 2), each accepted call writes the v1 window of the writer's branch as its `handoffs` row, and resume serves the caller's branch (question 5). Proof: section F rows 8 and 13 through the handlers, then `hypher-demo` in mode `on`.
