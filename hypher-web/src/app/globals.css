@@ -6843,10 +6843,9 @@ button.marketing-cta {
 .marketing-hero__copy {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
-  max-width: 44rem;
-  margin-inline: auto;
+  align-items: flex-start;
+  text-align: left;
+  max-width: 62rem;
 }
 
 .marketing-eyebrow {
@@ -6867,11 +6866,6 @@ button.marketing-cta {
   letter-spacing: -0.045em;
   line-height: 1.04;
   color: var(--m-ink);
-}
-
-.marketing-hero h1 {
-  font-size: clamp(2.8rem, 7vw, 5rem);
-  max-width: 18ch;
 }
 
 .marketing-page-title {
@@ -6926,10 +6920,6 @@ button.marketing-cta {
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 28px;
-}
-
-.marketing-hero__copy .marketing-hero__actions {
-  justify-content: center;
 }
 
 .marketing-frame {
@@ -7128,28 +7118,6 @@ button.marketing-cta {
   align-items: center;
   justify-content: center;
   padding: 32px 16px;
-}
-
-/* Hero pill above the headline */
-.marketing-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 24px;
-  padding: 6px 12px 6px 10px;
-  border-radius: 9999px;
-  background: var(--m-surface);
-  box-shadow: var(--m-shadow);
-  font-size: 13px;
-  color: var(--m-muted);
-}
-
-.marketing-pill__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--m-accent);
-  box-shadow: 0 0 0 3px rgba(93, 121, 223, 0.16);
 }
 
 /* Hero handoff: one light carries the note between two agents (illustration) */
@@ -7851,10 +7819,6 @@ button.marketing-cta {
 }
 
 @media (max-width: 767px) {
-  .marketing-hero h1 {
-    font-size: clamp(2.35rem, 12vw, 3.1rem);
-  }
-
   .marketing-hero__actions {
     width: 100%;
   }
@@ -7997,66 +7961,179 @@ button.marketing-cta {
   padding-top: 88px;
 }
 
-.marketing-hero h1 {
-  font-size: clamp(2.3rem, 5.2vw, 4.25rem);
-  font-weight: 500;
-  letter-spacing: -0.042em;
-  line-height: 1.02;
-  max-width: 16ch;
+/* Hero card: a dark poster inset in the light page. A WebGL port of the brand
+ * playground's "Long Exposure" water (LongExposureField) fills it. The card's own
+ * background is a still frame of the same shader, so the hero is good before
+ * WebGL starts, with no WebGL and after a lost context; the canvas fades in over
+ * it. The still is cropped like `cover`, 30% in from the left: keep that in step
+ * with `anchorX` in longExposureShader.ts. The copy sits top-left on a scrim, in the
+ * tool's "tl" type layout: a label chip, heavy type, margin 6.5% of the short side. */
+section.marketing-hero {
+  padding-top: 16px;
 }
 
-.turrell {
-  position: absolute;
-  inset: -80px 0 auto;
-  height: 1400px;
-  z-index: -1;
+.marketing-hero__card {
+  /* Desktop height: the first screen less the sticky header (64px + 1px rule) and 16px above and below. */
+  --lx-h: clamp(620px, calc(100svh - 97px), 860px);
+  --lx-ink: #ededed;
+  --lx-bg: #0a0a0a;
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
   overflow: hidden;
-  pointer-events: none;
-  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 100%);
-  mask-image: linear-gradient(180deg, #000 55%, transparent 100%);
+  min-height: var(--lx-h);
+  /* Stacked, the short side is the width, and the bottom padding leaves open water under the copy. */
+  padding: 6.5% 6.5% 200px;
+  border-radius: 20px;
+  background-color: var(--lx-bg);
+  background-image: url("/marketing/long-exposure-hero.webp");
+  background-position: 30% 50%;
+  background-size: cover;
+  color: var(--lx-ink);
 }
 
-.turrell__field::before,
-.turrell__field::after {
+/* Legibility: a dark corner behind the copy (the shader also darkens it). */
+.marketing-hero__card::after {
   content: "";
   position: absolute;
-  left: 50%;
-  top: 180px;
-  width: min(1700px, 190vw);
-  height: 1100px;
-  translate: -50% 0;
-  border-radius: 50%;
-}
-
-.turrell__field::before {
-  background: radial-gradient(
-    closest-side,
-    rgba(var(--t-indigo), 0.42),
-    rgba(var(--t-violet), 0.24) 42%,
-    rgba(var(--t-sky), 0.1) 60%,
-    transparent 74%
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(10, 10, 10, 0.8) 0%,
+    rgba(10, 10, 10, 0.72) 42%,
+    rgba(10, 10, 10, 0.34) 66%,
+    rgba(10, 10, 10, 0) 86%
   );
 }
 
-.turrell__field::after {
-  background: radial-gradient(
-    closest-side,
-    rgba(var(--t-rose), 0.4),
-    rgba(var(--t-amber), 0.26) 44%,
-    transparent 72%
-  );
-  opacity: 0.3;
+.marketing-hero__card .marketing-hero__copy {
+  position: relative;
+  z-index: 2;
 }
 
-.turrell__aperture {
+.marketing-lx {
   position: absolute;
-  left: 50%;
-  top: 60px;
-  width: min(900px, 92vw);
-  height: 620px;
-  translate: -50% 0;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(253, 252, 252, 0.92), rgba(253, 252, 252, 0.6) 55%, rgba(253, 252, 252, 0) 100%);
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.marketing-lx__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 700ms ease-out;
+}
+
+.marketing-lx[data-ready="true"] .marketing-lx__canvas {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marketing-lx__canvas {
+    transition: none;
+  }
+}
+
+/* The eyebrow is a label chip, like the tool's highlighted label. */
+.marketing-hero__card .marketing-pill {
+  display: inline-block;
+  margin: 0 0 26px;
+  padding: 4px 8px;
+  border-radius: 3px;
+  background: var(--lx-ink);
+  color: var(--lx-bg);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.marketing-hero__card h1 {
+  max-width: 12.6em;
+  font-size: clamp(2.25rem, 9.6vw, 3rem);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 0.97;
+  color: var(--lx-ink);
+}
+
+.marketing-hero__card .marketing-hero__lede {
+  margin-top: 22px;
+  max-width: 34ch;
+  font-size: 17px;
+  color: rgba(237, 237, 237, 0.72);
+}
+
+.marketing-hero__card .marketing-hero__actions {
+  justify-content: flex-start;
+}
+
+.marketing-hero__card .marketing-hero__hint {
+  margin-top: 18px;
+  max-width: 44ch;
+  color: rgba(237, 237, 237, 0.54);
+}
+
+/* The dark variants of the CTAs belong to the card; the rest of the site keeps its own. */
+.marketing-hero__card .marketing-cta {
+  border: 1px solid transparent;
+  background: var(--lx-ink);
+  color: var(--lx-bg);
+  box-shadow: none;
+}
+
+.marketing-hero__card .marketing-cta:hover {
+  background: #ffffff;
+  color: var(--lx-bg);
+}
+
+.marketing-hero__card .marketing-cta--ghost {
+  border-color: rgba(237, 237, 237, 0.35);
+  background: transparent;
+  color: var(--lx-ink);
+}
+
+.marketing-hero__card .marketing-cta--ghost:hover {
+  border-color: rgba(237, 237, 237, 0.6);
+  background: rgba(237, 237, 237, 0.1);
+  color: var(--lx-ink);
+}
+
+.marketing-hero__card .marketing-cta:focus-visible {
+  outline-color: var(--lx-ink);
+}
+
+@media (min-width: 768px) {
+  .marketing-hero__card {
+    height: var(--lx-h);
+    min-height: 0;
+    padding: calc(var(--lx-h) * 0.065);
+    border-radius: 26px;
+  }
+
+  /* On a wide card the copy stops short of the middle, over the darkest water. */
+  .marketing-hero__card::after {
+    background: radial-gradient(
+      ellipse 58% 78% at 0% 0%,
+      rgba(10, 10, 10, 0.8) 0%,
+      rgba(10, 10, 10, 0.76) 30%,
+      rgba(10, 10, 10, 0.46) 62%,
+      rgba(10, 10, 10, 0) 100%
+    );
+  }
+
+  .marketing-hero__card h1 {
+    font-size: clamp(2.8rem, 5vw, 4.5rem);
+  }
+
+  .marketing-hero__card .marketing-hero__lede {
+    font-size: 18px;
+  }
 }
 
 /* The demo sits in a lit opening */
@@ -8402,14 +8479,6 @@ button.marketing-cta {
     animation-delay: calc(var(--d, 0) * 90ms + 80ms);
   }
 
-  .turrell__field::before {
-    animation: turrell-a 16s ease-in-out infinite alternate;
-  }
-
-  .turrell__field::after {
-    animation: turrell-b 16s ease-in-out infinite alternate;
-  }
-
   .marketing-trust__aperture {
     animation: room-drift 20s ease-in-out infinite alternate;
   }
@@ -8442,28 +8511,6 @@ button.marketing-cta {
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-@keyframes turrell-a {
-  from {
-    opacity: 1;
-    transform: scale(1);
-  }
-  to {
-    opacity: 0.45;
-    transform: scale(1.08) translateY(2%);
-  }
-}
-
-@keyframes turrell-b {
-  from {
-    opacity: 0.2;
-    transform: translateX(4%) scale(1.04);
-  }
-  to {
-    opacity: 0.95;
-    transform: translateX(-3%) scale(1);
   }
 }
 
