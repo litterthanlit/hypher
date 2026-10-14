@@ -218,7 +218,7 @@ One PR and one commit each, in order. Do not start a slice before the previous o
 | 5 | `record_ops` (MCP and HTTP), `decision.approve` check, ledger read route, budgeted note in `projectContext.ts` and the shared renderer | **Yes** | **Yes** | No | Tests 1-11 through the route handlers; the note with 30 decisions |
 | 6 | CLI sends ops when the server lists `record_ops`, else v1; `hypher resume --full`; fix the "N more" hint; vendored copies regenerated | No | No | **0.2.0** | Rehearsal parallel check; test 15 recorded by the owner |
 
-**Ordering for every slice that touches Convex (1, 3, 4, 5):** deploy Convex, then Vercel where marked, then release the CLI where marked. This is what 0.1.7 taught: a CLI that ships before the server that accepts its field saves without it, and says so (`RELEASING.md`). Slice 1 only adds tolerance, so a different order would not break it; follow the rule anyway. Also: schema changes are additive only, readers go out before writers, and `mode` is flipped one project at a time, starting with a demo project. Nothing is deployed from a cloud agent (`PLAN.md`).
+**Ordering for every slice that touches Convex (1, 3, 4, 5):** deploy Convex, then Vercel where marked, then release the CLI where marked. Merging to `main` does the first two: Vercel's production build pushes Convex from the same commit before the new site goes live (`hypher-web/vercel.json`). Nobody deploys Convex by hand. This is what 0.1.7 taught: a CLI that ships before the server that accepts its field saves without it, and says so (`RELEASING.md`). Slice 1 only adds tolerance, so a different order would not break it; follow the rule anyway. Also: schema changes are additive only, readers go out before writers, and `mode` is flipped one project at a time, starting with a demo project. Nothing is deployed from a cloud agent (`PLAN.md`).
 
 Slice 2 is the riskiest logic with no deploy, so it is reviewed as plain code and tests. Slices 1 and 6 change shared files copied into the CLI. The copy check must pass in the same PR (`script/sync-hypher-shared.mjs --check`).
 
@@ -250,7 +250,7 @@ What I would regret in a year if slices 1 and 2 are wrong:
 - Reusing or renumbering IDs, or keying IDs to branch. Numbers are per project and never freed.
 - Writing the v1 view forever. Record the client version on every write so the day it can stop is a measurement, not a guess.
 - `human` origin inferred loosely. Keep it to the two server-checked routes.
-- Convex and Vercel deploy separately. Both ship the same shared parser, so skew is real: readers lenient, schema additive.
+- Convex and Vercel deploy from the same commit in one build, but a hand deploy from an old folder can still put them out of step (October 14, 2026), and the CLI ships on its own schedule. Both ship the same shared parser, so skew is real: readers lenient, schema additive.
 
 **Long-term shape.** The server owns the state. Clients send small ops and read a server-rendered view, and they never round-trip data they do not understand. The log is the truth; the fold, the v1 snapshot, and the note are caches that can be recomputed. A client gets only a shape it can parse, chosen by which tool it calls, not by a version handshake. The v1 snapshot stays as a frozen compatibility view until the recorded client versions say it can go.
 
