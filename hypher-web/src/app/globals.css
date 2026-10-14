@@ -8005,58 +8005,38 @@ button.marketing-cta {
   max-width: 16ch;
 }
 
-.turrell {
+/* Hero dither field: a 1-bit WebGL background with a void around the copy.
+ * DitherField sets the wrapper height from the measured copy, fades the canvas
+ * in once the first frame is drawn, and leaves the wrapper empty if WebGL is
+ * unavailable. The mask clears the top (under the sticky header) and dissolves
+ * the field before the demo stage. */
+.marketing-dither {
   position: absolute;
-  inset: -80px 0 auto;
-  height: 1400px;
+  inset: 0 0 auto;
+  height: 760px;
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
-  -webkit-mask-image: linear-gradient(180deg, #000 55%, transparent 100%);
-  mask-image: linear-gradient(180deg, #000 55%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 28px, #000 66%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 28px, #000 66%, transparent 100%);
 }
 
-.turrell__field::before,
-.turrell__field::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 180px;
-  width: min(1700px, 190vw);
-  height: 1100px;
-  translate: -50% 0;
-  border-radius: 50%;
+.marketing-dither__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 1100ms var(--m-ease);
 }
 
-.turrell__field::before {
-  background: radial-gradient(
-    closest-side,
-    rgba(var(--t-indigo), 0.42),
-    rgba(var(--t-violet), 0.24) 42%,
-    rgba(var(--t-sky), 0.1) 60%,
-    transparent 74%
-  );
+.marketing-dither[data-ready="true"] .marketing-dither__canvas {
+  opacity: 1;
 }
 
-.turrell__field::after {
-  background: radial-gradient(
-    closest-side,
-    rgba(var(--t-rose), 0.4),
-    rgba(var(--t-amber), 0.26) 44%,
-    transparent 72%
-  );
-  opacity: 0.3;
-}
-
-.turrell__aperture {
-  position: absolute;
-  left: 50%;
-  top: 60px;
-  width: min(900px, 92vw);
-  height: 620px;
-  translate: -50% 0;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(253, 252, 252, 0.92), rgba(253, 252, 252, 0.6) 55%, rgba(253, 252, 252, 0) 100%);
+@media (prefers-reduced-motion: reduce) {
+  .marketing-dither__canvas {
+    transition: none;
+  }
 }
 
 /* The demo sits in a lit opening */
@@ -8402,14 +8382,6 @@ button.marketing-cta {
     animation-delay: calc(var(--d, 0) * 90ms + 80ms);
   }
 
-  .turrell__field::before {
-    animation: turrell-a 16s ease-in-out infinite alternate;
-  }
-
-  .turrell__field::after {
-    animation: turrell-b 16s ease-in-out infinite alternate;
-  }
-
   .marketing-trust__aperture {
     animation: room-drift 20s ease-in-out infinite alternate;
   }
@@ -8442,28 +8414,6 @@ button.marketing-cta {
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-@keyframes turrell-a {
-  from {
-    opacity: 1;
-    transform: scale(1);
-  }
-  to {
-    opacity: 0.45;
-    transform: scale(1.08) translateY(2%);
-  }
-}
-
-@keyframes turrell-b {
-  from {
-    opacity: 0.2;
-    transform: translateX(4%) scale(1.04);
-  }
-  to {
-    opacity: 0.95;
-    transform: translateX(-3%) scale(1);
   }
 }
 

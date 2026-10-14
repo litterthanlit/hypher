@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { DitherField } from "./DitherField";
 import { MarketingCta, MarketingFooter, MarketingHeader } from "./MarketingChrome";
 import { MarketingHeroStage } from "./MarketingHeroStage";
 import { MarketingMotion } from "./MarketingMotion";
@@ -71,10 +72,7 @@ export function LandingPage() {
 
       <main>
         <section className="marketing-hero" aria-labelledby="hero-heading">
-          <div className="turrell" aria-hidden>
-            <div className="turrell__field" />
-            <div className="turrell__aperture" />
-          </div>
+          <DitherField />
           <div className="marketing-wrap marketing-hero__copy">
             <p className="marketing-pill marketing-intro" style={delay(0)}>
               <span className="marketing-pill__dot" aria-hidden />
