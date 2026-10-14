@@ -6843,10 +6843,9 @@ button.marketing-cta {
 .marketing-hero__copy {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
-  max-width: 44rem;
-  margin-inline: auto;
+  align-items: flex-start;
+  text-align: left;
+  max-width: 62rem;
 }
 
 .marketing-eyebrow {
@@ -6867,11 +6866,6 @@ button.marketing-cta {
   letter-spacing: -0.045em;
   line-height: 1.04;
   color: var(--m-ink);
-}
-
-.marketing-hero h1 {
-  font-size: clamp(2.8rem, 7vw, 5rem);
-  max-width: 18ch;
 }
 
 .marketing-page-title {
@@ -6926,10 +6920,6 @@ button.marketing-cta {
   flex-wrap: wrap;
   gap: 10px;
   margin-top: 28px;
-}
-
-.marketing-hero__copy .marketing-hero__actions {
-  justify-content: center;
 }
 
 .marketing-frame {
@@ -7128,28 +7118,6 @@ button.marketing-cta {
   align-items: center;
   justify-content: center;
   padding: 32px 16px;
-}
-
-/* Hero pill above the headline */
-.marketing-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 24px;
-  padding: 6px 12px 6px 10px;
-  border-radius: 9999px;
-  background: var(--m-surface);
-  box-shadow: var(--m-shadow);
-  font-size: 13px;
-  color: var(--m-muted);
-}
-
-.marketing-pill__dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--m-accent);
-  box-shadow: 0 0 0 3px rgba(93, 121, 223, 0.16);
 }
 
 /* Hero handoff: one light carries the note between two agents (illustration) */
@@ -7851,10 +7819,6 @@ button.marketing-cta {
 }
 
 @media (max-width: 767px) {
-  .marketing-hero h1 {
-    font-size: clamp(2.35rem, 12vw, 3.1rem);
-  }
-
   .marketing-hero__actions {
     width: 100%;
   }
@@ -7997,124 +7961,178 @@ button.marketing-cta {
   padding-top: 88px;
 }
 
-.marketing-hero h1 {
-  font-size: clamp(2.3rem, 5.2vw, 4.25rem);
-  font-weight: 500;
-  letter-spacing: -0.042em;
-  line-height: 1.02;
-  max-width: 16ch;
-}
-
-/* Hero poster: copy top-left, a 1-bit WebGL burst of ink behind it with a void
- * in the shape of the Hypher mark (DitherField). The canvas covers the whole
- * poster; the field keeps clear of the copy itself, so nothing is masked. Under
- * 1024px the burst gets its own block below the copy (keep POSTER_MIN_WIDTH in
- * ditherGeometry.ts in sync). If WebGL is unavailable the poster is just paper. */
+/* Hero card: a dark poster inset in the light page. A WebGL port of the brand
+ * playground's "Long Exposure" water (LongExposureField) fills it. The card's own
+ * background is a still frame of the same shader, so the hero is good before
+ * WebGL starts, with no WebGL and after a lost context; the canvas fades in over
+ * it. The still is cropped like `cover`, 30% in from the left: keep that in step
+ * with `anchorX` in longExposureShader.ts. The copy sits top-left on a scrim, in the
+ * tool's "tl" type layout: a label chip, heavy type, margin 6.5% of the short side. */
 section.marketing-hero {
-  padding-top: 0;
+  padding-top: 16px;
 }
 
-.marketing-hero__poster {
+.marketing-hero__card {
+  /* Desktop height: the first screen less the sticky header (64px + 1px rule) and 16px above and below. */
+  --lx-h: clamp(620px, calc(100svh - 97px), 860px);
+  --lx-ink: #ededed;
+  --lx-bg: #0a0a0a;
   position: relative;
   isolation: isolate;
-  padding: 40px 0 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  min-height: var(--lx-h);
+  /* Stacked, the short side is the width, and the bottom padding leaves open water under the copy. */
+  padding: 6.5% 6.5% 200px;
+  border-radius: 20px;
+  background-color: var(--lx-bg);
+  background-image: url("/marketing/long-exposure-hero.webp");
+  background-position: 30% 50%;
+  background-size: cover;
+  color: var(--lx-ink);
 }
 
-/* The burst's block, in flow under the copy when stacked */
-.marketing-hero__poster::after {
+/* Legibility: a dark corner behind the copy (the shader also darkens it). */
+.marketing-hero__card::after {
   content: "";
-  display: block;
-  height: 420px;
-}
-
-.marketing-hero__poster .marketing-hero__copy {
-  align-items: flex-start;
-  text-align: left;
-  max-width: none;
-  margin-inline: auto;
-}
-
-.marketing-hero__poster .marketing-pill {
-  margin-bottom: 22px;
-}
-
-.marketing-hero__poster h1 {
-  max-width: 11em;
-  font-size: clamp(2.2rem, 9.6vw, 3.4rem);
-  font-weight: 650;
-  letter-spacing: -0.045em;
-  line-height: 0.95;
-}
-
-.marketing-hero__poster .marketing-hero__lede {
-  margin-top: 22px;
-  max-width: 34ch;
-  color: var(--m-ink);
-  opacity: 0.72;
-}
-
-.marketing-hero__poster .marketing-hero__copy .marketing-hero__actions {
-  justify-content: flex-start;
-}
-
-.marketing-hero__poster .marketing-hero__hint {
-  max-width: 44ch;
-}
-
-@media (min-width: 768px) {
-  .marketing-hero__poster {
-    padding-top: 56px;
-  }
-
-  .marketing-hero__poster::after {
-    height: 520px;
-  }
-
-  .marketing-hero__poster h1 {
-    font-size: clamp(3rem, 7.4vw, 4.6rem);
-  }
-}
-
-@media (min-width: 1024px) {
-  .marketing-hero__poster {
-    display: flex;
-    flex-direction: column;
-    min-height: clamp(680px, calc(100svh - 65px), 900px);
-    padding-top: 72px;
-  }
-
-  .marketing-hero__poster::after {
-    display: none;
-  }
-
-  .marketing-hero__poster h1 {
-    font-size: clamp(3.6rem, 5.9vw, 6.1rem);
-  }
-}
-
-.marketing-dither {
   position: absolute;
   inset: 0;
-  z-index: -1;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(10, 10, 10, 0.8) 0%,
+    rgba(10, 10, 10, 0.72) 42%,
+    rgba(10, 10, 10, 0.34) 66%,
+    rgba(10, 10, 10, 0) 86%
+  );
+}
+
+.marketing-hero__card .marketing-hero__copy {
+  position: relative;
+  z-index: 2;
+}
+
+.marketing-lx {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   overflow: hidden;
   pointer-events: none;
 }
 
-.marketing-dither__canvas {
+.marketing-lx__canvas {
   display: block;
   width: 100%;
   height: 100%;
+  pointer-events: none;
   opacity: 0;
-  transition: opacity 360ms ease-out;
+  transition: opacity 700ms ease-out;
 }
 
-.marketing-dither[data-ready="true"] .marketing-dither__canvas {
+.marketing-lx[data-ready="true"] .marketing-lx__canvas {
   opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .marketing-dither__canvas {
+  .marketing-lx__canvas {
     transition: none;
+  }
+}
+
+/* The eyebrow is a label chip, like the tool's highlighted label. */
+.marketing-hero__card .marketing-pill {
+  display: inline-block;
+  margin: 0 0 26px;
+  padding: 4px 8px;
+  border-radius: 3px;
+  background: var(--lx-ink);
+  color: var(--lx-bg);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.marketing-hero__card h1 {
+  max-width: 12.6em;
+  font-size: clamp(2.25rem, 9.6vw, 3rem);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 0.97;
+  color: var(--lx-ink);
+}
+
+.marketing-hero__card .marketing-hero__lede {
+  margin-top: 22px;
+  max-width: 34ch;
+  font-size: 17px;
+  color: rgba(237, 237, 237, 0.72);
+}
+
+.marketing-hero__card .marketing-hero__actions {
+  justify-content: flex-start;
+}
+
+.marketing-hero__card .marketing-hero__hint {
+  margin-top: 18px;
+  max-width: 44ch;
+  color: rgba(237, 237, 237, 0.54);
+}
+
+/* The dark variants of the CTAs belong to the card; the rest of the site keeps its own. */
+.marketing-hero__card .marketing-cta {
+  border: 1px solid transparent;
+  background: var(--lx-ink);
+  color: var(--lx-bg);
+  box-shadow: none;
+}
+
+.marketing-hero__card .marketing-cta:hover {
+  background: #ffffff;
+  color: var(--lx-bg);
+}
+
+.marketing-hero__card .marketing-cta--ghost {
+  border-color: rgba(237, 237, 237, 0.35);
+  background: transparent;
+  color: var(--lx-ink);
+}
+
+.marketing-hero__card .marketing-cta--ghost:hover {
+  border-color: rgba(237, 237, 237, 0.6);
+  background: rgba(237, 237, 237, 0.1);
+  color: var(--lx-ink);
+}
+
+.marketing-hero__card .marketing-cta:focus-visible {
+  outline-color: var(--lx-ink);
+}
+
+@media (min-width: 768px) {
+  .marketing-hero__card {
+    height: var(--lx-h);
+    min-height: 0;
+    padding: calc(var(--lx-h) * 0.065);
+    border-radius: 26px;
+  }
+
+  /* On a wide card the copy stops short of the middle, over the darkest water. */
+  .marketing-hero__card::after {
+    background: radial-gradient(
+      ellipse 58% 78% at 0% 0%,
+      rgba(10, 10, 10, 0.8) 0%,
+      rgba(10, 10, 10, 0.76) 30%,
+      rgba(10, 10, 10, 0.46) 62%,
+      rgba(10, 10, 10, 0) 100%
+    );
+  }
+
+  .marketing-hero__card h1 {
+    font-size: clamp(2.8rem, 5vw, 4.5rem);
+  }
+
+  .marketing-hero__card .marketing-hero__lede {
+    font-size: 18px;
   }
 }
 
