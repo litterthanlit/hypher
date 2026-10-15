@@ -1,6 +1,8 @@
 import type { CSSProperties } from "react";
+import { AgentMark } from "./agentLogos";
+import { DitherCanvas } from "./DitherCanvas";
+import { DitherField } from "./DitherField";
 import { MarketingCta, MarketingFooter, MarketingHeader } from "./MarketingChrome";
-import { LongExposureField } from "./LongExposureField";
 import { MarketingHeroStage } from "./MarketingHeroStage";
 import { MarketingMotion } from "./MarketingMotion";
 import {
@@ -16,8 +18,10 @@ import {
 } from "./landingCopy";
 
 type Delay = CSSProperties & { "--d"?: number };
+type Offset = CSSProperties & { "--o"?: number };
 
 const delay = (d: number): Delay => ({ "--d": d });
+const offset = (o: number): Offset => ({ "--o": o });
 
 const MODE_LABEL: Record<SupportCell["mode"], string> = {
   auto: "Automatic",
@@ -64,42 +68,50 @@ function SectionIntro({
   );
 }
 
+/** A divider made of streaks, the hero's thin marks laid end to end. `o` slides the pattern so no two match. */
+function Rule({ o }: { o: number }) {
+  return <div className="marketing-rule" aria-hidden data-reveal style={offset(o)} />;
+}
+
+// The landing page is the dark, 1-bit one: `marketing-root--dark` redefines the
+// marketing tokens (globals.css), so pricing, sign-in and the rest of the
+// marketing pages keep their light paper.
 export function LandingPage() {
   return (
-    <div className="marketing-root">
-      <div className="marketing-atmosphere" aria-hidden />
+    <div className="marketing-root marketing-root--dark">
       <MarketingHeader />
 
       <main>
         <section className="marketing-hero" aria-labelledby="hero-heading">
-          <div className="marketing-wrap">
-            <div className="marketing-hero__card">
-              <LongExposureField />
-              <div className="marketing-hero__copy">
-                <p className="marketing-pill marketing-intro" style={delay(0)}>
-                  {LANDING_HERO.eyebrow}
-                </p>
-                <h1 id="hero-heading" className="tw-text-balance marketing-intro" style={delay(1)}>
-                  {LANDING_HERO.headline}
-                </h1>
-                <p className="marketing-hero__lede tw-text-pretty marketing-intro" style={delay(2)}>
-                  {LANDING_HERO.lede}
-                </p>
-                <div className="marketing-hero__actions marketing-intro" style={delay(3)}>
-                  <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
-                  <MarketingCta href="/app" variant="ghost">
-                    {LANDING_HERO.secondaryCta}
-                  </MarketingCta>
-                </div>
-                <p className="marketing-hero__hint tw-text-pretty marketing-intro" style={delay(4)}>
-                  {LANDING_HERO.hint}
-                </p>
+          <div className="marketing-hero__poster">
+            <DitherField />
+            {/* Shown only when WebGL is not (see DitherField's data-fallback); never painted otherwise. */}
+            <DitherCanvas variant="echo" level={1} seed={71} voidShare={0.4} fade className="marketing-hero__fallback" />
+            <div className="marketing-wrap marketing-hero__copy">
+              <p className="marketing-pill marketing-intro" style={delay(0)}>
+                {LANDING_HERO.eyebrow}
+              </p>
+              <h1 id="hero-heading" className="tw-text-balance marketing-intro" style={delay(1)}>
+                {LANDING_HERO.headline}
+              </h1>
+              <p className="marketing-hero__lede tw-text-pretty marketing-intro" style={delay(2)}>
+                {LANDING_HERO.lede}
+              </p>
+              <div className="marketing-hero__actions marketing-intro" style={delay(3)}>
+                <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
+                <MarketingCta href="/app" variant="ghost">
+                  {LANDING_HERO.secondaryCta}
+                </MarketingCta>
               </div>
+              <p className="marketing-hero__hint tw-text-pretty marketing-intro" style={delay(4)}>
+                {LANDING_HERO.hint}
+              </p>
             </div>
           </div>
           <div className="marketing-wrap marketing-intro" style={delay(5)}>
             <div className="marketing-aperture">
               <MarketingHeroStage />
+              <DitherCanvas variant="edge" edge="top" seed={11} level={0.75} fade className="marketing-aperture__drip" />
             </div>
             <p className="marketing-hero__caption">{LANDING_HERO.demoCaption}</p>
           </div>
@@ -107,12 +119,15 @@ export function LandingPage() {
 
         <section id="support" className="marketing-section" aria-labelledby="support-heading">
           <div className="marketing-wrap">
+            <Rule o={0} />
             <SectionIntro
               id="support-heading"
               eyebrow={LANDING_SUPPORT.eyebrow}
               heading={LANDING_SUPPORT.heading}
               lede={LANDING_SUPPORT.lede}
             />
+            <div className="marketing-support-wrap">
+              <DitherCanvas variant="corner" corner="br" level={0.95} seed={21} scale={1} className="marketing-support__burst" />
             <div className="marketing-support" role="region" aria-label="Support table" tabIndex={0} data-reveal>
               <table>
                 <caption className="sr-only">
@@ -142,6 +157,7 @@ export function LandingPage() {
                 </tbody>
               </table>
             </div>
+            </div>
             <p className="marketing-footnote" data-reveal>
               {LANDING_SUPPORT.footnote}
             </p>
@@ -150,6 +166,7 @@ export function LandingPage() {
 
         <section id="the-loop" className="marketing-section" aria-labelledby="loop-heading">
           <div className="marketing-wrap">
+            <Rule o={90} />
             <SectionIntro
               id="loop-heading"
               eyebrow={LANDING_LOOP.eyebrow}
@@ -160,7 +177,14 @@ export function LandingPage() {
             <div className="marketing-path__rail" aria-hidden />
             <ol className="marketing-path">
               {LANDING_LOOP.beats.map((beat, index) => (
-                <li key={beat.step} className="marketing-path__step" data-reveal data-spot style={delay(index)}>
+                <li key={beat.step} className="marketing-path__step" data-reveal style={delay(index)}>
+                  <DitherCanvas
+                    variant="corner"
+                    corner="tr"
+                    level={0.5 + index * 0.32}
+                    seed={31 + index * 4}
+                    className="marketing-path__burst"
+                  />
                   <span className="marketing-path__node" aria-hidden />
                   <p className="marketing-path__index">{beat.step}</p>
                   <h3>{beat.title}</h3>
@@ -174,6 +198,7 @@ export function LandingPage() {
 
         <section id="handoff" className="marketing-section" aria-labelledby="handoff-heading">
           <div className="marketing-wrap marketing-handoff">
+            <Rule o={210} />
             <SectionIntro
               id="handoff-heading"
               eyebrow={LANDING_HANDOFF.eyebrow}
@@ -199,9 +224,7 @@ export function LandingPage() {
         <section id="trust" className="marketing-section" aria-labelledby="trust-heading">
           <div className="marketing-wrap">
             <div className="marketing-trust" data-reveal>
-              <div className="marketing-trust__light" aria-hidden>
-                <div className="marketing-trust__aperture" />
-              </div>
+              <DitherCanvas variant="edge" edge="top" level={0.62} seed={41} scale={1} className="marketing-trust__band" />
               <SectionIntro
                 id="trust-heading"
                 eyebrow={LANDING_TRUST.eyebrow}
@@ -231,6 +254,7 @@ export function LandingPage() {
 
         <section id="doors" className="marketing-section" aria-labelledby="doors-heading">
           <div className="marketing-wrap">
+            <Rule o={150} />
             <SectionIntro
               id="doors-heading"
               eyebrow={LANDING_DOORS.eyebrow}
@@ -239,12 +263,22 @@ export function LandingPage() {
             />
             <div className="marketing-doors">
               {LANDING_DOORS.items.map((door, index) => (
-                <article key={door.name} className="marketing-door" data-reveal data-spot style={delay(index)}>
+                <article key={door.name} className="marketing-door" data-reveal style={delay(index)}>
                   <div className="marketing-door__head">
-                    <h3>{door.name}</h3>
+                    <h3 className="marketing-door__name">
+                      <AgentMark name={door.name} className="marketing-door__logo" />
+                      <span className="sr-only">{door.name}</span>
+                    </h3>
                     <span className={`marketing-status marketing-status--${door.tone}`}>{door.status}</span>
                   </div>
                   <p>{door.body}</p>
+                  <DitherCanvas
+                    variant="edge"
+                    edge="bottom"
+                    level={0.7}
+                    seed={51 + index * 3}
+                    className="marketing-door__tex"
+                  />
                 </article>
               ))}
             </div>
@@ -253,6 +287,7 @@ export function LandingPage() {
 
         <section id="faq" className="marketing-section" aria-labelledby="faq-heading">
           <div className="marketing-wrap marketing-faq-layout">
+            <Rule o={60} />
             <SectionIntro id="faq-heading" eyebrow={LANDING_FAQ.eyebrow} heading={LANDING_FAQ.heading} />
             <div className="marketing-faq" data-reveal>
               {LANDING_FAQ.items.map((item) => (
@@ -266,7 +301,6 @@ export function LandingPage() {
         </section>
 
         <section id="pilot" className="marketing-section marketing-section--cta" aria-labelledby="final-cta-heading">
-          <div className="marketing-horizon" aria-hidden />
           <div className="marketing-wrap">
             <div className="marketing-cta-panel" data-reveal>
               <p className="marketing-eyebrow">{LANDING_CTA.eyebrow}</p>
@@ -282,6 +316,7 @@ export function LandingPage() {
               </div>
             </div>
           </div>
+          <DitherCanvas variant="echo" level={1} seed={61} className="marketing-cta-echo" />
         </section>
       </main>
 

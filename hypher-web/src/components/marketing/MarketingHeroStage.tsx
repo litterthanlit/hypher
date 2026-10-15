@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { DitherCanvas } from "./DitherCanvas";
 import {
   AGENTS,
   DEMO_CARRIED,
@@ -37,7 +38,10 @@ const AGENT_STATE: Record<HandoffPhase, { from: string; to: string }> = {
 };
 
 // One light carries the handoff from one agent to the other. It loops,
-// alternating direction, and pauses when off screen or when asked to.
+// alternating direction, and pauses when off screen or when asked to. The light
+// is a dithered sphere in a halo of marks, painted once (DitherCanvas). A second,
+// denser halo steps in over the first while the note is being saved and resumed;
+// the phases only scale the orb and step that layer's opacity.
 export function MarketingHeroStage() {
   const reducedMotion = usePrefersReducedMotion();
   const [directionIndex, setDirectionIndex] = useState(0);
@@ -112,8 +116,9 @@ export function MarketingHeroStage() {
         </div>
 
         <div className="handoff__orb" aria-hidden>
-          <span className="handoff__orb-glow" />
-          <span className="handoff__orb-core" />
+          <DitherCanvas variant="halo" level={0.6} seed={7} scale={0.5} pixel={2} className="handoff__orb-glow" />
+          <DitherCanvas variant="halo" level={1.2} seed={9} scale={0.5} pixel={2} className="handoff__orb-pulse" />
+          <DitherCanvas variant="sphere" pixel={2} className="handoff__orb-core" />
         </div>
 
         <ul className="handoff__items" aria-label="What the handoff carries">
