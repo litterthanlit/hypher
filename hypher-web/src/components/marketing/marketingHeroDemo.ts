@@ -109,6 +109,14 @@ export const HANDOFF_PHASE_MS: Record<HandoffPhase, number> = {
   done: 2800,
 };
 
+// The chips break up (on a save) and re-form (on a resume) one after another, through a stepped
+// 1-bit mask that CSS runs on the DOM chips (`.handoff__item` in globals.css, which uses the same
+// numbers). The canvas times its streams of marks to match.
+export const CHIP_STAGGER_MS = 110;
+/** The chips stack on the rail this far apart, px (`.handoff__item` in globals.css). */
+export const CHIP_PITCH_PX = 46;
+export const CHIP_DISSOLVE_MS = 480;
+
 export function handoffCaption(phase: HandoffPhase, from: string, to: string, save: string, resume: string): string {
   switch (phase) {
     case "working":

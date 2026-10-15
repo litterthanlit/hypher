@@ -7120,15 +7120,14 @@ button.marketing-cta {
   padding: 32px 16px;
 }
 
-/* Hero handoff: one light carries the note between two agents (illustration) */
+/* Hero handoff: ink on paper. One note carries between two agents. The centre is drawn on a canvas in
+ * 1-bit ink (a dithered sphere that resolves into the Hypher mark, streams of marks along the rail;
+ * see ditherDemo.ts). The chips are real DOM text: they break up and re-form through a stepped 1-bit mask. */
 .handoff {
+  --ink: var(--m-ink, #111);
   container-type: inline-size;
   position: relative;
-  overflow: hidden;
   padding: 28px 28px 20px;
-  border-radius: 25px;
-  background: linear-gradient(180deg, #fff 0%, #faf9f8 100%);
-  box-shadow: 0 30px 80px -40px rgba(var(--t-indigo), 0.45);
 }
 
 .handoff__field {
@@ -7136,18 +7135,14 @@ button.marketing-cta {
   height: clamp(300px, 40cqw, 420px);
 }
 
+/* The rail: a dotted ink line, on the cell grid's beat. */
 .handoff__rail {
   position: absolute;
   left: 11%;
   right: 11%;
   top: 50%;
   height: 1px;
-  background: linear-gradient(
-    90deg,
-    rgba(var(--t-indigo), 0.3),
-    rgba(var(--t-violet), 0.12) 50%,
-    rgba(var(--t-rose), 0.3)
-  );
+  background: repeating-linear-gradient(90deg, rgba(17, 17, 17, 0.5) 0 3px, transparent 3px 7px);
 }
 
 .handoff__agents {
@@ -7176,9 +7171,8 @@ button.marketing-cta {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: #0c0c0e;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06);
-  transition: box-shadow 700ms var(--m-ease), background 700ms ease;
+  background: var(--ink);
+  transition: box-shadow 500ms ease;
 }
 
 .handoff__agent-dot::after {
@@ -7186,205 +7180,80 @@ button.marketing-cta {
   position: absolute;
   inset: 17px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.28);
-  transition: background 700ms ease;
+  background: rgba(255, 255, 255, 0.3);
+  transition: background 500ms ease;
 }
 
+/* Lit: a paper gap and an ink ring around the dot, and a paper centre. */
 .handoff__agent.is-lit .handoff__agent-dot {
-  box-shadow: 0 0 0 6px rgba(var(--t-indigo), 0.12), 0 0 36px 4px rgba(var(--t-indigo), 0.35);
+  box-shadow: 0 0 0 3px #fff, 0 0 0 4.5px var(--ink);
 }
 
 .handoff__agent.is-lit .handoff__agent-dot::after {
-  background: #7fe0b3;
+  background: #fff;
 }
 
 .handoff__agent-name {
   font-size: 14px;
   font-weight: 500;
-  color: var(--m-ink);
+  color: var(--ink);
 }
 
 .handoff__agent-state {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--m-faint);
+  color: var(--vc-muted, #66625b);
   transition: color 400ms ease;
 }
 
 .handoff__agent.is-lit .handoff__agent-state {
-  color: var(--m-accent-deep);
+  color: var(--ink);
 }
 
-/* The centre piece: a light that resolves into the Hypher mark. It is one box (--stage-w x
- * --stage-h, from hypherMarkMorph.ts) cut by a clip-path that CSS animates between a circle
- * (--orb-clip) and the mark (--mark-clip). Both paths carry the same commands, so the circle
- * splits into the left block, the bridge and the slanted right block. The box scales as a
- * whole with the card. Only clip-path, scale and opacity move. */
-.handoff {
-  --m-ease-io: cubic-bezier(0.65, 0, 0.35, 1);
-  --ink: #0c0c0e;
-}
-
-.handoff__orb {
+/* The canvas sits under the chips, so a chip hides the ink behind it, and through a chip's dissolving mask the
+ * marks show. Its size is set by script, to a whole number of device pixels per cell. */
+.handoff__canvas {
   position: absolute;
-  left: 50%;
-  top: 50%;
-  width: var(--stage-w);
-  height: var(--stage-h);
-  translate: -50% -50%;
-  scale: 0.8;
-  scale: clamp(0.36, tan(atan2(100cqw - 340px, 900px)), 1);
+  left: 0;
+  top: 0;
+  z-index: 1;
+  max-width: none;
   pointer-events: none;
 }
 
-.handoff__orb-glow {
+/* With no script (or if the canvas fails) the finished mark shows, solid. */
+.handoff__fallback {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 340px;
-  height: 340px;
+  z-index: 1;
+  width: min(340px, 36cqw);
+  height: auto;
   translate: -50% -50%;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    rgba(var(--t-violet), 0.55),
-    rgba(var(--t-rose), 0.3) 55%,
-    transparent 80%
-  );
-  opacity: 0.45;
-  transition:
-    opacity 1000ms ease,
-    scale 1100ms var(--m-ease-io);
+  color: var(--ink);
+  pointer-events: none;
 }
 
-.handoff__orb-core {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  background: rgb(var(--t-indigo));
-  clip-path: var(--orb-clip);
-  scale: 0.9;
-  transition:
-    clip-path 1000ms var(--m-ease-io),
-    scale 1000ms var(--m-ease);
+@media (scripting: enabled) {
+  .handoff__fallback {
+    display: none;
+  }
 }
 
-/* The light: a slow conic gradient. Square and centred, so it covers the circle and the mark at any angle. */
-.handoff__orb-core::before {
-  content: "";
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 620px;
-  height: 620px;
-  translate: -50% -50%;
-  background: conic-gradient(
-    from 0deg,
-    rgb(var(--t-indigo)),
-    rgb(var(--t-violet)),
-    rgb(var(--t-rose)),
-    rgb(var(--t-amber)),
-    rgb(var(--t-sky)),
-    rgb(var(--t-indigo))
-  );
-  filter: blur(18px);
+.handoff[data-canvas="ready"] .handoff__fallback {
+  display: none;
 }
 
-/* The sphere's glass: a highlight and a soft edge. They fade as the ink arrives. */
-.handoff__orb-core::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(circle 80px at 148px 64px, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0)),
-    radial-gradient(circle 100px at 50% 50%, transparent 55px, rgba(12, 12, 20, 0.18) 100px);
-  transition: opacity 600ms ease;
+.handoff[data-canvas="failed"] .handoff__fallback {
+  display: block;
 }
 
-/* The ink: once the mark has formed it is inked in, left to right, to the brand's black (the header
- * mark and the agent dots are the same ink). A wipe, not a fade: a fade passes through muddy browns. */
-.handoff__orb-ink {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -45%;
-  width: 160%;
-  background: linear-gradient(90deg, rgba(12, 12, 14, 0) 0%, #18181c 12%, var(--ink) 100%);
-  translate: -100% 0;
-  transition: translate 800ms var(--m-ease-io);
-}
-
-/* A glint that crosses the mark while the note is held. */
-.handoff__orb-sheen {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    105deg,
-    transparent 36%,
-    rgba(var(--t-sky), 0.95) 45%,
-    rgba(255, 255, 255, 0.95) 50%,
-    rgba(var(--t-rose), 0.9) 55%,
-    transparent 64%
-  );
-  translate: -110% 0;
-}
-
-.handoff[data-phase="saving"] .handoff__orb-core,
-.handoff[data-phase="holding"] .handoff__orb-core,
-.handoff[data-phase="resuming"] .handoff__orb-core,
-.handoff[data-phase="done"] .handoff__orb-core {
-  clip-path: var(--mark-clip);
-  scale: 1;
-}
-
-/* Saving: the carried items arrive first, then the circle gives way to the mark. */
-.handoff[data-phase="saving"] .handoff__orb-core {
-  transition-delay: 350ms;
-}
-
-.handoff[data-phase="saving"] .handoff__orb-ink,
-.handoff[data-phase="holding"] .handoff__orb-ink,
-.handoff[data-phase="resuming"] .handoff__orb-ink,
-.handoff[data-phase="done"] .handoff__orb-ink {
-  translate: 0 0;
-}
-
-.handoff[data-phase="saving"] .handoff__orb-ink {
-  transition-delay: 850ms;
-}
-
-.handoff[data-phase="saving"] .handoff__orb-core::after,
-.handoff[data-phase="holding"] .handoff__orb-core::after,
-.handoff[data-phase="resuming"] .handoff__orb-core::after,
-.handoff[data-phase="done"] .handoff__orb-core::after {
-  opacity: 0;
-}
-
-/* The glow turns from a round halo into a wide one under the mark. */
-.handoff[data-phase="saving"] .handoff__orb-glow,
-.handoff[data-phase="holding"] .handoff__orb-glow,
-.handoff[data-phase="resuming"] .handoff__orb-glow,
-.handoff[data-phase="done"] .handoff__orb-glow {
-  scale: 1.9 0.68;
-  opacity: 0.9;
-}
-
-.handoff[data-phase="saving"] .handoff__orb-glow {
-  transition-delay: 300ms;
-}
-
-.handoff[data-phase="holding"] .handoff__orb-glow {
-  opacity: 1;
-}
-
-.handoff[data-phase="done"] .handoff__orb-glow {
-  opacity: 0.6;
-}
-
-/* The four carried items travel: source → into the light → destination */
+/* The carried items: chips outlined in ink. On a save they break up where they sit and their marks stream
+ * to the centre; on a resume the marks arrive and the chips re-form at the other agent. */
 .handoff__items {
   position: absolute;
   inset: 0;
+  z-index: 2;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -7394,7 +7263,6 @@ button.marketing-cta {
 .handoff__item {
   --x: 26;
   --y: calc((var(--i) - 1.5) * 46);
-  --s: 1;
   position: absolute;
   left: 0;
   top: 50%;
@@ -7403,16 +7271,14 @@ button.marketing-cta {
   gap: 8px;
   padding: 8px 14px;
   border-radius: 9999px;
-  border: 1px solid var(--m-line-strong);
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: var(--m-shadow);
+  border: 1px solid var(--ink);
+  background: #fff;
   font-size: 13px;
-  color: var(--m-ink);
+  color: var(--ink);
   white-space: nowrap;
-  transform: translate(calc(var(--x) * 1cqw - 50%), calc(var(--y) * 1px - 50%)) scale(var(--s));
-  transition:
-    transform 1100ms var(--m-ease) calc(var(--i) * 80ms),
-    opacity 500ms ease calc(var(--i) * 80ms);
+  transform: translate(calc(var(--x) * 1cqw - 50%), calc(var(--y) * 1px - 50%));
+  -webkit-mask-size: 12px 12px;
+  mask-size: 12px 12px;
 }
 
 .handoff__item-kind {
@@ -7420,26 +7286,16 @@ button.marketing-cta {
   font-size: 10px;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: var(--m-accent-deep);
+  color: var(--vc-muted, #66625b);
 }
 
 .handoff[data-dir="rtl"] .handoff__item {
   --x: 74;
 }
 
-.handoff[data-phase="saving"] .handoff__item,
+/* Held, the chips are the mark; they are back at the other agent once the note is resumed. */
 .handoff[data-phase="holding"] .handoff__item {
-  --x: 50;
-  --y: 0;
-  --s: 0.4;
   opacity: 0;
-}
-
-/* Flowing in, the items stay visible until the mark has them, then dissolve into it. */
-.handoff[data-phase="saving"] .handoff__item {
-  transition:
-    transform 1100ms var(--m-ease) calc(var(--i) * 80ms),
-    opacity 380ms ease calc(720ms + var(--i) * 80ms);
 }
 
 .handoff[data-phase="resuming"] .handoff__item,
@@ -7473,7 +7329,7 @@ button.marketing-cta {
   margin: 0;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--m-accent-deep);
+  color: var(--vc-muted, #66625b);
   opacity: 0;
   transition: opacity 500ms ease;
 }
@@ -7508,7 +7364,7 @@ button.marketing-cta {
 }
 
 .handoff__steps li.is-done {
-  background: rgb(var(--t-indigo));
+  background: var(--ink);
 }
 
 .handoff__pause {
@@ -7518,12 +7374,19 @@ button.marketing-cta {
   padding: 4px 0;
   font: inherit;
   font-size: 13px;
-  color: var(--m-faint);
+  color: var(--vc-muted, #66625b);
   cursor: pointer;
 }
 
 .handoff__pause:hover {
   color: var(--m-ink);
+}
+
+/* Without script there is nothing to pause. */
+@media (scripting: none) {
+  .handoff__pause {
+    display: none;
+  }
 }
 
 .handoff__pause:focus-visible,
@@ -7533,27 +7396,26 @@ button.marketing-cta {
 }
 
 /* Narrower than about 940px the carried items would sit on the agents and the mark, so: agents
- * and the light on one line, the carried items as a row below. */
+ * and the mark on one line, the carried items as a row below. They come back, re-formed, when the note is held. */
 @container (max-width: 940px) {
   .handoff__field {
     height: auto;
-    padding-top: 176px;
+    padding-top: 200px;
   }
 
   .handoff__agents {
     bottom: auto;
-    height: 176px;
+    height: 200px;
   }
 
-  .handoff__rail,
-  .handoff__orb {
-    top: 88px;
+  .handoff__rail {
+    top: 100px;
   }
 
-  /* Between the two agent dots: about 150px on a phone, more as the card widens. */
-  .handoff__orb {
-    scale: 0.4;
-    scale: clamp(0.4, tan(atan2(100cqw - 160px, 700px)), 0.8);
+  .handoff__fallback {
+    top: 100px;
+    width: min(300px, calc(100cqw - 200px));
+    min-width: 90px;
   }
 
   .handoff__items {
@@ -7578,7 +7440,6 @@ button.marketing-cta {
   .handoff[data-phase="resuming"] .handoff__item,
   .handoff[data-phase="done"] .handoff__item {
     opacity: 1;
-    transform: none;
   }
 }
 
@@ -7603,109 +7464,91 @@ button.marketing-cta {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .handoff__orb-core::before {
-    animation: orb-spin 9s linear infinite;
-  }
-
-  .handoff__orb-glow {
-    animation: orb-breathe 3.2s ease-in-out infinite alternate;
-  }
-
-  /* Held: a glint crosses the mark while the note is compiled. */
-  .handoff[data-phase="holding"] .handoff__orb-sheen {
-    animation: mark-sheen 1500ms var(--m-ease-io) 250ms both;
-  }
-
-  /* Resuming: the mark lets the note go with one soft pulse, then relaxes into a slow breath. */
-  .handoff[data-phase="resuming"] .handoff__orb-core {
-    animation: mark-pulse 1100ms var(--m-ease) both;
-  }
-
-  .handoff[data-phase="done"] .handoff__orb-core {
-    animation: mark-breathe 3.2s ease-in-out infinite alternate;
-  }
-
-  .handoff[data-running="false"] .handoff__orb-core,
-  .handoff[data-running="false"] .handoff__orb-core::before,
-  .handoff[data-running="false"] .handoff__orb-glow,
-  .handoff[data-running="false"] .handoff__orb-sheen {
-    animation-play-state: paused;
-  }
-
   .handoff__caption {
     animation: caption-in 700ms var(--m-ease) both;
   }
-}
 
-/* Reduced motion: the finished mark, still, from the first paint (no flash of the circle). */
-@media (prefers-reduced-motion: reduce) {
-  .handoff *,
-  .handoff *::before,
-  .handoff *::after {
-    transition: none !important;
+  /* A save: each chip breaks up through five 1-bit steps (the masks are --dm-1 ... --dm-5, set on the stage from
+   * ditherMask.ts), one after another. The canvas times its streams of marks to the same numbers
+   * (CHIP_STAGGER_MS, CHIP_DISSOLVE_MS in marketingHeroDemo.ts). */
+  .handoff[data-phase="saving"] .handoff__item {
+    animation: chip-dissolve 480ms steps(1, end) calc(var(--i) * 110ms) both;
   }
 
-  .handoff__orb-core {
-    clip-path: var(--mark-clip);
-    scale: 1;
+  /* A resume: the marks arrive, then the chip re-forms, in the same steps backwards. */
+  .handoff[data-phase="resuming"] .handoff__item {
+    animation: chip-reform 480ms steps(1, end) calc(560ms + var(--i) * 110ms) both;
   }
 
-  .handoff__orb-ink {
-    translate: 0 0;
-  }
-
-  .handoff__orb-core::after {
-    opacity: 0;
-  }
-
-  .handoff__orb-glow {
-    scale: 1.9 0.68;
-    opacity: 0.6;
+  .handoff[data-running="false"] .handoff__item {
+    animation-play-state: paused;
   }
 }
 
-@keyframes orb-spin {
-  to {
-    transform: rotate(360deg);
+/* On a narrow stage the chips are a row below, so they re-form when the note is held, and stay. */
+@container (max-width: 940px) {
+  @media (prefers-reduced-motion: no-preference) {
+    .handoff[data-phase="holding"] .handoff__item {
+      animation: chip-reform 480ms steps(1, end) calc(var(--i) * 110ms) both;
+    }
+
+    .handoff[data-phase="resuming"] .handoff__item {
+      animation: none;
+    }
   }
 }
 
-@keyframes orb-breathe {
-  from {
-    transform: scale(0.94);
-  }
-  to {
-    transform: scale(1.06);
-  }
-}
-
-@keyframes mark-sheen {
-  from {
-    translate: -110% 0;
-  }
-  to {
-    translate: 110% 0;
-  }
-}
-
-@keyframes mark-pulse {
+@keyframes chip-dissolve {
   0% {
-    transform: scale(1);
+    -webkit-mask-image: none;
+    mask-image: none;
   }
-  35% {
-    transform: scale(1.045);
+  20% {
+    -webkit-mask-image: var(--dm-1);
+    mask-image: var(--dm-1);
+  }
+  40% {
+    -webkit-mask-image: var(--dm-2);
+    mask-image: var(--dm-2);
+  }
+  60% {
+    -webkit-mask-image: var(--dm-3);
+    mask-image: var(--dm-3);
+  }
+  80% {
+    -webkit-mask-image: var(--dm-4);
+    mask-image: var(--dm-4);
   }
   100% {
-    transform: scale(1);
+    -webkit-mask-image: var(--dm-5);
+    mask-image: var(--dm-5);
   }
 }
 
-@keyframes mark-breathe {
-  from {
-    transform: scale(1);
+@keyframes chip-reform {
+  0% {
+    -webkit-mask-image: var(--dm-5);
+    mask-image: var(--dm-5);
   }
-  to {
-    transform: scale(1.025);
+  20% {
+    -webkit-mask-image: var(--dm-4);
+    mask-image: var(--dm-4);
+  }
+  40% {
+    -webkit-mask-image: var(--dm-3);
+    mask-image: var(--dm-3);
+  }
+  60% {
+    -webkit-mask-image: var(--dm-2);
+    mask-image: var(--dm-2);
+  }
+  80% {
+    -webkit-mask-image: var(--dm-1);
+    mask-image: var(--dm-1);
+  }
+  100% {
+    -webkit-mask-image: none;
+    mask-image: none;
   }
 }
 
@@ -7863,58 +7706,6 @@ button.marketing-cta {
   color: var(--m-muted);
 }
 
-/* Trust: what leaves the machine */
-.marketing-trust {
-  display: grid;
-  gap: 36px;
-  padding: 36px 28px;
-  border-radius: 20px;
-  background: #0c0c0e;
-  color: #fff;
-}
-
-.marketing-trust .marketing-eyebrow,
-.marketing-trust .marketing-section__lede {
-  color: rgba(255, 255, 255, 0.62);
-}
-
-.marketing-trust h2 {
-  color: #fff;
-}
-
-.marketing-trust__cols {
-  display: grid;
-  gap: 12px;
-}
-
-.marketing-trust__col {
-  padding: 20px 22px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.marketing-trust__col h3 {
-  margin: 0 0 12px;
-  font-size: 13px;
-  font-weight: 500;
-  color: #a9b8ff;
-}
-
-.marketing-trust__col--stays h3 {
-  color: #7fe0b3;
-}
-
-.marketing-trust__col ul {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 15px;
-  color: rgba(255, 255, 255, 0.9);
-}
-
 /* Doors */
 .marketing-doors {
   display: grid;
@@ -8018,14 +7809,6 @@ button.marketing-cta {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .marketing-trust {
-    padding: 56px 48px;
-  }
-
-  .marketing-trust__cols {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .marketing-footer__row {
     flex-direction: row;
     align-items: center;
@@ -8055,12 +7838,6 @@ button.marketing-cta {
     column-gap: 32px;
   }
 
-  .marketing-trust {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-    align-items: center;
-    gap: 56px;
-  }
-
   .marketing-doors {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -8071,10 +7848,6 @@ button.marketing-cta {
  * gradients that crossfade. Everything stops under reduced motion. */
 .marketing-root {
   --t-indigo: 93, 121, 223;
-  --t-violet: 139, 108, 246;
-  --t-rose: 240, 128, 182;
-  --t-amber: 251, 186, 120;
-  --t-sky: 125, 200, 250;
   --m-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --m-line-strong: rgba(0, 0, 0, 0.09);
 }
@@ -8294,35 +8067,14 @@ section.marketing-hero {
   }
 }
 
-/* The demo sits in a lit opening */
+/* The demo sits in a calm hairline frame, on paper. */
 .marketing-aperture {
   position: relative;
-  isolation: isolate;
+  overflow: hidden;
   margin-top: 64px;
-  padding: 1px;
+  border: 1px solid var(--m-line-strong);
   border-radius: 26px;
-  background: linear-gradient(
-    135deg,
-    rgba(var(--t-indigo), 0.55),
-    rgba(var(--t-violet), 0.35) 30%,
-    rgba(var(--t-rose), 0.35) 55%,
-    rgba(var(--t-amber), 0.45) 78%,
-    rgba(var(--t-sky), 0.5)
-  );
-}
-
-.marketing-aperture::before {
-  content: "";
-  position: absolute;
-  inset: -48px -24px;
-  z-index: -1;
-  border-radius: 64px;
-  background:
-    radial-gradient(60% 70% at 18% 30%, rgba(var(--t-indigo), 0.35), transparent 70%),
-    radial-gradient(55% 65% at 82% 70%, rgba(var(--t-rose), 0.28), transparent 70%),
-    radial-gradient(50% 60% at 60% 10%, rgba(var(--t-amber), 0.22), transparent 70%);
-  filter: blur(28px);
-  opacity: 0.7;
+  background: #fff;
 }
 
 .marketing-hero__caption {
@@ -8345,8 +8097,8 @@ section.marketing-hero {
   border-radius: inherit;
   background: radial-gradient(
     420px circle at var(--mx, 50%) var(--my, 0%),
-    rgba(var(--t-indigo), 0.11),
-    rgba(var(--t-rose), 0.05) 40%,
+    rgba(17, 17, 17, 0.045),
+    rgba(17, 17, 17, 0.02) 40%,
     transparent 65%
   );
   opacity: 0;
@@ -8377,7 +8129,7 @@ section.marketing-hero {
 }
 
 .marketing-support tbody tr:hover {
-  background: rgba(var(--t-indigo), 0.035);
+  background: rgba(17, 17, 17, 0.03);
 }
 
 /* Handoff spec */
@@ -8390,59 +8142,182 @@ section.marketing-hero {
   font-size: 17px;
 }
 
-/* Trust: a dark room with one lit opening */
+/* ─── Photographic backdrops ───
+ * Three scans of long exposures (public/marketing/visuals) sit behind the page's cards: a crisp
+ * panel or card floats over a grainy photo, like a window over a wallpaper. Text never sits on a
+ * photo, only on the panel or card above it. A fine grain goes over every photo: a tiny noise tile,
+ * painted once. It matches the grain in the scans and hides how far the 1100 px sources are
+ * stretched on a wide card. */
+.marketing-photo {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background-color: var(--photo-bg, #3f525a);
+  pointer-events: none;
+}
+
+.marketing-photo__img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--photo-pos, 50% 50%);
+}
+
+.marketing-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 200px 200px;
+  mix-blend-mode: overlay;
+  opacity: 0.55;
+}
+
+/* Trust: a dark panel floating over a photo. The photo shows along the top and the left; the panel
+ * runs off the right and bottom edges. It has a hairline border and a little frost. */
 .marketing-trust {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  border-radius: 28px;
-  background: #060609;
+  padding: 56px 0 0 12px;
+  border-radius: 24px;
+  background: #0d1214;
+  color: #fff;
 }
 
-.marketing-trust__light {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
+.marketing-trust__panel {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 20px 0 0 0;
+  background: rgba(9, 10, 12, 0.9);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  backdrop-filter: blur(24px) saturate(1.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), -28px -20px 70px -34px rgba(0, 0, 0, 0.5);
 }
 
-.marketing-trust__aperture {
-  position: absolute;
-  right: -12%;
-  top: -40%;
-  width: 78%;
-  height: 150%;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    rgba(var(--t-violet), 0.55),
-    rgba(var(--t-indigo), 0.32) 42%,
-    rgba(var(--t-indigo), 0.08) 64%,
-    transparent 76%
-  );
+/* Hairlines divide the panel into cells: the header, the tile, the two lists. */
+.marketing-trust__panel > * + * {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.marketing-trust__aperture::after {
-  content: "";
-  position: absolute;
-  left: -30%;
-  bottom: -10%;
-  width: 70%;
-  height: 60%;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(var(--t-rose), 0.4), rgba(var(--t-amber), 0.18) 50%, transparent 76%);
-  opacity: 0.5;
+.marketing-trust .marketing-section__intro {
+  padding: 32px 22px 30px;
+}
+
+.marketing-trust .marketing-section__intro--split h2 {
+  max-width: none;
+  color: #fff;
+  font-weight: 500;
+}
+
+.marketing-trust .marketing-section__intro--split .marketing-eyebrow,
+.marketing-trust .marketing-section__intro--split .marketing-section__lede {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.marketing-trust .marketing-h2__soft {
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.marketing-trust__visual {
+  min-width: 0;
+  padding: 22px;
+}
+
+.marketing-trust .marketing-trust__note {
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.marketing-trust__cols {
+  display: grid;
+  gap: 12px;
+  padding: 22px 22px 28px;
 }
 
 .marketing-trust__col {
+  padding: 20px 22px;
+  border-radius: 14px;
   background: rgba(255, 255, 255, 0.045);
-  border-color: rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.marketing-trust h2 {
+.marketing-trust__col h3 {
+  margin: 0 0 12px;
+  font-size: 13px;
   font-weight: 500;
+  color: #c4cdff;
+}
+
+.marketing-trust__col--stays h3 {
+  color: #9bf0c8;
+}
+
+.marketing-trust__col ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+@media (min-width: 768px) {
+  .marketing-trust {
+    padding: 72px 0 0 56px;
+  }
+
+  .marketing-trust .marketing-section__intro {
+    padding: 44px 40px 40px;
+  }
+
+  .marketing-trust__visual {
+    padding: 32px 40px;
+  }
+
+  .marketing-trust__cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 32px 40px 40px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .marketing-trust {
+    padding: 80px 0 0 clamp(96px, 13vw, 176px);
+  }
+
+  .marketing-trust__panel {
+    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+    grid-template-areas:
+      "intro intro"
+      "visual cols";
+  }
+
+  .marketing-trust__panel > .marketing-section__intro {
+    grid-area: intro;
+    padding: 56px 56px 48px;
+  }
+
+  .marketing-trust__visual {
+    grid-area: visual;
+    padding: 40px 48px 40px 56px;
+    border-right: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .marketing-trust__cols {
+    grid-area: cols;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    padding: 40px 40px 48px 32px;
+  }
 }
 
 /* Doors */
@@ -8456,7 +8331,7 @@ section.marketing-hero {
 .marketing-door:hover {
   transform: none;
   translate: 0 -3px;
-  border-color: rgba(var(--t-indigo), 0.28);
+  border-color: rgba(17, 17, 17, 0.2);
 }
 
 /* FAQ: smooth open where the browser supports it */
@@ -8484,39 +8359,55 @@ section.marketing-hero {
   block-size: auto;
 }
 
-/* Final call: a horizon of light */
+/* Final call: a light card floating over a photo, the trust panel's counterpart. */
 .marketing-section--cta {
-  isolation: isolate;
-  overflow: clip;
-  padding: 120px 0 200px;
+  padding: 96px 0 56px;
 }
 
-.marketing-horizon {
-  position: absolute;
-  left: 50%;
-  bottom: -380px;
-  width: min(1700px, 190vw);
-  height: 620px;
-  translate: -50% 0;
-  z-index: -1;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    rgba(var(--t-amber), 0.6),
-    rgba(var(--t-rose), 0.38) 38%,
-    rgba(var(--t-indigo), 0.22) 62%,
-    transparent 80%
-  );
-  pointer-events: none;
+.marketing-cta-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  padding: 36px 14px;
+  border-radius: 24px;
+  background: #738690;
 }
 
 .marketing-cta-panel {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 640px);
+  padding: 44px 22px 48px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-radius: 20px;
+  background: rgba(253, 252, 252, 0.95);
+  -webkit-backdrop-filter: blur(20px) saturate(1.1);
+  backdrop-filter: blur(20px) saturate(1.1);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06), 0 34px 70px -30px rgba(0, 0, 0, 0.6);
   text-align: center;
+}
+
+@media (min-width: 768px) {
+  .marketing-cta-stage {
+    padding: 88px 40px;
+  }
+
+  .marketing-cta-panel {
+    padding: 56px 56px 60px;
+  }
 }
 
 .marketing-cta-panel h2,
 .marketing-cta-panel .marketing-section__lede {
   margin-inline: auto;
+}
+
+/* The card is light and nearly opaque: its small text takes the darker greys. */
+.marketing-cta-panel .marketing-eyebrow,
+.marketing-cta-panel .marketing-section__lede {
+  color: var(--vc-muted);
 }
 
 .marketing-cta-panel h2 {
@@ -8540,9 +8431,6 @@ section.marketing-hero {
     padding-top: 112px;
   }
 
-  .marketing-trust {
-    padding: 72px 64px;
-  }
 }
 
 /* Motion (only when the visitor allows it) */
@@ -8550,18 +8438,6 @@ section.marketing-hero {
   .marketing-intro {
     animation: marketing-rise 900ms var(--m-ease) both;
     animation-delay: calc(var(--d, 0) * 90ms + 80ms);
-  }
-
-  .marketing-trust__aperture {
-    animation: room-drift 20s ease-in-out infinite alternate;
-  }
-
-  .marketing-trust__aperture::after {
-    animation: room-warm 14s ease-in-out infinite alternate;
-  }
-
-  .marketing-horizon {
-    animation: horizon-rise 18s ease-in-out infinite alternate;
   }
 
   @media (scripting: enabled) {
@@ -8584,35 +8460,6 @@ section.marketing-hero {
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-@keyframes room-drift {
-  from {
-    transform: translate(0, 0) scale(1);
-  }
-  to {
-    transform: translate(-6%, 6%) scale(1.08);
-  }
-}
-
-@keyframes room-warm {
-  from {
-    opacity: 0.25;
-  }
-  to {
-    opacity: 0.8;
-  }
-}
-
-@keyframes horizon-rise {
-  from {
-    opacity: 0.75;
-    transform: translateY(20px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1.03);
   }
 }
 
@@ -8702,6 +8549,27 @@ section.marketing-hero {
   border-radius: 16px;
   background: var(--vc-tile);
   container-type: inline-size;
+}
+
+/* A tile is a photo with a white card floating over it, with the soft shadow of a window on a
+ * wallpaper. The card and anything else in the tile sits above the photo; the lines that link two
+ * cards over the photo are drawn in white. */
+.marketing-vtile > :not(.marketing-photo) {
+  position: relative;
+  z-index: 1;
+}
+
+.marketing-vtile .vm-card {
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow:
+    0 1px 1px rgba(8, 12, 20, 0.06),
+    0 3px 8px rgba(8, 12, 20, 0.1),
+    0 24px 44px -16px rgba(8, 12, 20, 0.5);
+}
+
+.marketing-vtile .vm-arrow {
+  color: #fff;
+  filter: drop-shadow(0 1px 3px rgba(8, 12, 20, 0.5));
 }
 
 .marketing-vcard__copy {
@@ -9148,7 +9016,8 @@ section.marketing-hero {
   width: 0;
   height: calc(100% + 24px);
   margin-block: -12px;
-  border-left: 1.5px dashed rgba(17, 17, 17, 0.24);
+  border-left: 1.5px dashed rgba(255, 255, 255, 0.85);
+  filter: drop-shadow(0 1px 2px rgba(8, 12, 20, 0.45));
 }
 
 .vm-arrive {
@@ -9202,7 +9071,7 @@ section.marketing-hero {
     height: 0;
     margin: 0 -12px;
     border-left: 0;
-    border-top: 1.5px dashed rgba(17, 17, 17, 0.24);
+    border-top: 1.5px dashed rgba(255, 255, 255, 0.85);
   }
 
   .vm-gate__valve .vm-icon {
@@ -9606,69 +9475,6 @@ section.marketing-hero {
   }
 
   .marketing-handoff-body .marketing-spec {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* The room's drifting light stops while the room is off screen. */
-@media (prefers-reduced-motion: no-preference) {
-  .marketing-trust__light[data-live]:not(.is-live) .marketing-trust__aperture,
-  .marketing-trust__light[data-live]:not(.is-live) .marketing-trust__aperture::after {
-    animation-play-state: paused;
-  }
-}
-
-/* Trust, dark room: header across the top, then the tile beside the two lists. */
-.marketing-trust .marketing-section__intro--split h2 {
-  max-width: none;
-}
-
-.marketing-trust .marketing-section__intro--split .marketing-eyebrow,
-.marketing-trust .marketing-section__intro--split .marketing-section__lede {
-  color: rgba(255, 255, 255, 0.66);
-}
-
-.marketing-trust .marketing-h2__soft {
-  color: rgba(255, 255, 255, 0.5);
-}
-
-.marketing-trust__visual {
-  min-width: 0;
-}
-
-/* The list titles sit on the room's brightest light: a touch paler than before so they hold 4.5:1. */
-.marketing-trust__col h3 {
-  color: #c4cdff;
-}
-
-.marketing-trust__col--stays h3 {
-  color: #9bf0c8;
-}
-
-.marketing-trust__note {
-  color: rgba(255, 255, 255, 0.6);
-}
-
-@media (min-width: 1024px) {
-  .marketing-trust {
-    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
-    grid-template-areas:
-      "intro intro"
-      "visual cols";
-    align-items: start;
-    gap: 48px 16px;
-  }
-
-  .marketing-trust > .marketing-section__intro {
-    grid-area: intro;
-  }
-
-  .marketing-trust__visual {
-    grid-area: visual;
-  }
-
-  .marketing-trust__cols {
-    grid-area: cols;
     grid-template-columns: minmax(0, 1fr);
   }
 }

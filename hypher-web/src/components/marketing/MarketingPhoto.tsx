@@ -1,0 +1,30 @@
+import type { CSSProperties } from "react";
+import { MARKETING_PHOTOS, photoSrcSet, type PhotoPlacement } from "./marketingPhotos";
+
+type PhotoVars = CSSProperties & { "--photo-pos": string; "--photo-bg": string };
+
+// A photographic backdrop that fills its (positioned) parent: a scan with a fine grain over it.
+// Decorative: no alt text, hidden from assistive tech. The files are already sized and
+// compressed, and `srcSet` hands a phone the 640 px one, so a plain `<img>` is all it needs
+// (no optimizer round trip, no second compression of the grain). Lazy: every photo sits
+// below the first screen.
+export function MarketingPhoto({ placement }: { placement: PhotoPlacement }) {
+  const photo = MARKETING_PHOTOS[placement.id];
+  const style: PhotoVars = { "--photo-pos": placement.position, "--photo-bg": photo.color };
+  return (
+    <div className="marketing-photo" style={style} aria-hidden="true">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        className="marketing-photo__img"
+        src={photo.src}
+        srcSet={photoSrcSet(photo)}
+        sizes={placement.sizes}
+        width={photo.width}
+        height={photo.height}
+        alt=""
+        loading="lazy"
+        decoding="async"
+      />
+    </div>
+  );
+}

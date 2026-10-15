@@ -170,9 +170,11 @@ describe("motion rules", () => {
     expect(motion).toContain("liveObserver?.disconnect()");
   });
 
-  it("also stop the trust room's own drifting light while the room is off screen", () => {
-    expect(landingPage).toContain('<div className="marketing-trust__light" data-live aria-hidden>');
-    expect(css).toMatch(/\.marketing-trust__light\[data-live\]:not\(\.is-live\) \.marketing-trust__aperture,[\s\S]*?animation-play-state: paused;/);
+  it("have no drifting lights left: the trust panel floats over a still photo, and nothing else glows or drifts", () => {
+    expect(landingPage).not.toContain("marketing-trust__light");
+    expect(landingPage).not.toContain("marketing-trust__aperture");
+    expect(landingPage).not.toContain("marketing-horizon");
+    expect(css).not.toMatch(/room-drift|room-warm|horizon-rise|marketing-horizon|marketing-trust__aperture/);
   });
 
   it("leave the loop out of reduced motion altogether (the static state is the default)", () => {
@@ -180,26 +182,96 @@ describe("motion rules", () => {
   });
 });
 
-describe("hero demo mark", () => {
+describe("hero demo", () => {
   const stage = read("./MarketingHeroStage.tsx");
+  const canvas = read("./ditherDemoCanvas.ts");
 
-  it("takes its shapes from the canonical mark and puts them on the stage", () => {
-    expect(stage).toContain('import { MARK_CLIPS, MARK_STAGE } from "./hypherMarkMorph";');
-    expect(stage).toContain('"--orb-clip": MARK_CLIPS.orb');
-    expect(stage).toContain('"--mark-clip": MARK_CLIPS.mark');
-    expect(read("./hypherMarkMorph.ts")).toContain('from "../hypherMarkPath"');
+  it("draws its centre on a decorative canvas, and leaves the chips as the readable text", () => {
+    expect(stage).toContain('<canvas ref={canvasRef} className="handoff__canvas" aria-hidden="true" />');
+    expect(stage).toContain('<ul className="handoff__items" aria-label="What the handoff carries">');
+    expect(stage).toContain("DEMO_CARRIED.map");
+    // The canvas never takes the pointer or the focus.
+    expect(css).toMatch(/\.handoff__canvas \{[^}]*pointer-events: none;/);
   });
 
-  it("shows the finished mark, still, from the first paint under reduced motion", () => {
-    const reduce = css.slice(css.indexOf("/* Reduced motion: the finished mark, still"));
-    expect(reduce.slice(0, 700)).toMatch(/\.handoff__orb-core \{\s*clip-path: var\(--mark-clip\);/);
-    expect(reduce.slice(0, 700)).toMatch(/transition: none !important/);
+  it("is ink on paper: nothing iridescent is left in the stage, and the frame is a hairline", () => {
+    const start = css.indexOf("/* Hero handoff: ink on paper.");
+    const end = css.indexOf("@keyframes caption-in");
+    expect(start).toBeGreaterThan(0);
+    const stageCss = css.slice(start, end);
+    expect(stageCss).not.toMatch(/--t-(indigo|violet|rose|amber|sky)|conic-gradient|radial-gradient|hue-rotate/);
+    expect(css).not.toMatch(/handoff__orb/);
+    const frameStart = css.indexOf("/* The demo sits in a calm hairline frame");
+    const aperture = css.slice(frameStart, css.indexOf(".marketing-hero__caption {", frameStart));
+    expect(frameStart).toBeGreaterThan(0);
+    expect(aperture).toMatch(/border: 1px solid var\(--m-line-strong\)/);
+    expect(aperture).not.toMatch(/gradient|filter: blur|::before/);
   });
 
-  it("keeps the pause button and the state machine", () => {
+  it("draws strictly 1-bit: the page's ink, and the stage's white paper inside the shape, nothing between", () => {
+    expect(canvas).toContain('getPropertyValue("--m-ink")');
+    expect(canvas).toContain("imageSmoothingEnabled = false");
+    expect(canvas).not.toMatch(/globalAlpha|createLinearGradient|createRadialGradient|filter =/);
+  });
+
+  it("caps the pixel ratio at 2 and keeps cells a whole number of device pixels", () => {
+    expect(canvas).toContain("const DPR_CAP = 2;");
+    expect(canvas).toContain("Math.min(window.devicePixelRatio || 1, DPR_CAP)");
+    expect(canvas).toContain("Math.round((narrow ? CELL_NARROW : CELL_WIDE) * dpr)");
+  });
+
+  it("runs one loop, only while the stage is on screen, not paused, with motion allowed, at 30 frames a second at most", () => {
+    expect(stage).toContain("const running = visible && !paused && !reducedMotion;");
+    expect(stage).toContain("if (!running) return;");
+    expect(stage).toContain("const FRAME_MS = 1000 / 30;");
+    expect(stage).toContain("cancelAnimationFrame(raf)");
+    // The only requestAnimationFrame calls are the loop's own (the start and the tick's reschedule).
+    expect((stage.match(/requestAnimationFrame\(/g) ?? []).length).toBe(2);
+    // Nothing else schedules work: no timers, no intervals.
+    expect(stage).not.toMatch(/setTimeout|setInterval/);
+    // Nothing in the renderer starts a loop of its own.
+    expect(canvas).not.toMatch(/requestAnimationFrame|setTimeout|setInterval/);
+  });
+
+  it("freezes the picture when paused: the canvas holds its last frame and the chips' steps stop with it", () => {
+    expect(css).toMatch(/\.handoff\[data-running="false"\] \.handoff__item \{\s*animation-play-state: paused;/);
+  });
+
+  it("shows a static dithered mark with its burst and the chips under reduced motion, with no streaming", () => {
+    expect(stage).toContain("if (reducedMotion) staticFrame(frame, false);");
+    expect(stage).toContain('const shownPhase: HandoffPhase = reducedMotion ? "done" : phase;');
+    // Every animation of the stage sits behind the no-preference query.
+    const stageCss = css.slice(css.indexOf("/* Hero handoff: ink on paper."), css.indexOf("@keyframes caption-in"));
+    const withoutMotion = stageCss.replace(/@media \(prefers-reduced-motion: no-preference\) \{[\s\S]*?\n\}\n/g, "");
+    expect(withoutMotion).not.toMatch(/animation:/);
+  });
+
+  it("falls back to a solid mark with no script or no canvas, without a flash of it for visitors with script", () => {
+    expect(stage).toContain("HYPHER_MARK_PATH");
+    expect(css).toMatch(/@media \(scripting: enabled\) \{\s*\.handoff__fallback \{\s*display: none;/);
+    expect(css).toContain('.handoff[data-canvas="failed"] .handoff__fallback');
+  });
+
+  it("keeps the pause button, the state machine and the caption", () => {
     expect(stage).toContain("handoff__pause");
     expect(stage).toContain("HANDOFF_PHASES");
-    expect(css).toMatch(/\.handoff\[data-running="false"\] \.handoff__orb-core/);
+    expect(stage).toContain("handoffCaption(");
+    expect(stage).toContain("handoff__steps");
+  });
+
+  it("breaks the chips up with the numbers the canvas times its streams to", () => {
+    expect(css).toContain("animation: chip-dissolve 480ms steps(1, end) calc(var(--i) * 110ms) both;");
+    expect(css).toContain("animation: chip-reform 480ms steps(1, end) calc(560ms + var(--i) * 110ms) both;");
+    expect(css).toContain("--y: calc((var(--i) - 1.5) * 46);");
+    const demo = read("./marketingHeroDemo.ts");
+    expect(demo).toContain("export const CHIP_STAGGER_MS = 110;");
+    expect(demo).toContain("export const CHIP_DISSOLVE_MS = 480;");
+    expect(demo).toContain("export const CHIP_PITCH_PX = 46;");
+  });
+
+  it("no longer carries the old clip-path morph", () => {
+    expect(stage).not.toMatch(/hypherMarkMorph|MARK_CLIPS|--orb-clip/);
+    expect(() => read("./hypherMarkMorph.ts")).toThrow();
   });
 });
 

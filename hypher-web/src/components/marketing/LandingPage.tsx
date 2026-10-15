@@ -3,9 +3,11 @@ import { MarketingCta, MarketingFooter, MarketingHeader } from "./MarketingChrom
 import { LongExposureField } from "./LongExposureField";
 import { MarketingHeroStage } from "./MarketingHeroStage";
 import { MarketingMotion } from "./MarketingMotion";
+import { MarketingPhoto } from "./MarketingPhoto";
 import { AgentMark } from "./agentLogos";
 import { BriefMock, CaptureMock, NoteMock, TrustMock, WritebackMock } from "./LandingVisuals";
 import { ILLUSTRATION_NOTE } from "./marketingVisuals";
+import { PHOTO_PLACEMENTS } from "./marketingPhotos";
 import {
   LANDING_CTA,
   LANDING_DOORS,
@@ -88,7 +90,6 @@ const LOOP_TILES = [CaptureMock, NoteMock, WritebackMock] as const;
 export function LandingPage() {
   return (
     <div className="marketing-root">
-      <div className="marketing-atmosphere" aria-hidden />
       <MarketingHeader />
 
       <main>
@@ -185,6 +186,7 @@ export function LandingPage() {
                 return (
                   <li key={beat.step} className="marketing-vcard" data-reveal style={delay(index)}>
                     <div className="marketing-vtile" aria-hidden="true">
+                      <MarketingPhoto placement={PHOTO_PLACEMENTS.loop[index]} />
                       <Mock />
                     </div>
                     <div className="marketing-vcard__copy">
@@ -230,6 +232,7 @@ export function LandingPage() {
                 ))}
               </ol>
               <div className="marketing-vtile marketing-vtile--brief" data-reveal aria-hidden="true">
+                <MarketingPhoto placement={PHOTO_PLACEMENTS.brief} />
                 <BriefMock />
               </div>
             </div>
@@ -239,39 +242,40 @@ export function LandingPage() {
         <section id="trust" className="marketing-section" aria-labelledby="trust-heading">
           <div className="marketing-wrap">
             <div className="marketing-trust" data-reveal>
-              <div className="marketing-trust__light" data-live aria-hidden>
-                <div className="marketing-trust__aperture" />
-              </div>
-              <SectionIntro
-                id="trust-heading"
-                eyebrow={LANDING_TRUST.eyebrow}
-                heading={LANDING_TRUST.heading}
-                lede={LANDING_TRUST.lede}
-                split
-                softFrom="your machine."
-              />
-              <div className="marketing-trust__visual">
-                <div className="marketing-vtile marketing-vtile--trust" data-live aria-hidden="true">
-                  <TrustMock />
-                </div>
-                <p className="marketing-footnote marketing-trust__note">{ILLUSTRATION_NOTE}</p>
-              </div>
-              <div className="marketing-trust__cols">
-                {[LANDING_TRUST.leaves, LANDING_TRUST.stays].map((column, index) => (
-                  <div
-                    key={column.title}
-                    className={`marketing-trust__col${index === 1 ? " marketing-trust__col--stays" : ""}`}
-                    data-reveal
-                    style={delay(index + 1)}
-                  >
-                    <h3>{column.title}</h3>
-                    <ul>
-                      {column.items.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
+              <MarketingPhoto placement={PHOTO_PLACEMENTS.trust} />
+              <div className="marketing-trust__panel">
+                <SectionIntro
+                  id="trust-heading"
+                  eyebrow={LANDING_TRUST.eyebrow}
+                  heading={LANDING_TRUST.heading}
+                  lede={LANDING_TRUST.lede}
+                  split
+                  softFrom="your machine."
+                />
+                <div className="marketing-trust__visual">
+                  <div className="marketing-vtile marketing-vtile--trust" data-live aria-hidden="true">
+                    <MarketingPhoto placement={PHOTO_PLACEMENTS.trustTile} />
+                    <TrustMock />
                   </div>
-                ))}
+                  <p className="marketing-footnote marketing-trust__note">{ILLUSTRATION_NOTE}</p>
+                </div>
+                <div className="marketing-trust__cols">
+                  {[LANDING_TRUST.leaves, LANDING_TRUST.stays].map((column, index) => (
+                    <div
+                      key={column.title}
+                      className={`marketing-trust__col${index === 1 ? " marketing-trust__col--stays" : ""}`}
+                      data-reveal
+                      style={delay(index + 1)}
+                    >
+                      <h3>{column.title}</h3>
+                      <ul>
+                        {column.items.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -317,19 +321,21 @@ export function LandingPage() {
         </section>
 
         <section id="pilot" className="marketing-section marketing-section--cta" aria-labelledby="final-cta-heading">
-          <div className="marketing-horizon" aria-hidden />
           <div className="marketing-wrap">
-            <div className="marketing-cta-panel" data-reveal>
-              <p className="marketing-eyebrow">{LANDING_CTA.eyebrow}</p>
-              <h2 id="final-cta-heading" className="tw-text-balance">
-                {LANDING_CTA.heading}
-              </h2>
-              <p className="marketing-section__lede tw-text-pretty">{LANDING_CTA.lede}</p>
-              <div className="marketing-hero__actions">
-                <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
-                <MarketingCta href="/app" variant="ghost">
-                  {LANDING_HERO.secondaryCta}
-                </MarketingCta>
+            <div className="marketing-cta-stage" data-reveal>
+              <MarketingPhoto placement={PHOTO_PLACEMENTS.cta} />
+              <div className="marketing-cta-panel">
+                <p className="marketing-eyebrow">{LANDING_CTA.eyebrow}</p>
+                <h2 id="final-cta-heading" className="tw-text-balance">
+                  {LANDING_CTA.heading}
+                </h2>
+                <p className="marketing-section__lede tw-text-pretty">{LANDING_CTA.lede}</p>
+                <div className="marketing-hero__actions">
+                  <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
+                  <MarketingCta href="/app" variant="ghost">
+                    {LANDING_HERO.secondaryCta}
+                  </MarketingCta>
+                </div>
               </div>
             </div>
           </div>
