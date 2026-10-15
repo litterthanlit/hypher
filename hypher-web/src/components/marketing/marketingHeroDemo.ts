@@ -109,6 +109,14 @@ export const HANDOFF_PHASE_MS: Record<HandoffPhase, number> = {
   done: 2800,
 };
 
+// Where the chips sit on the stage, as a share of its width: next to the agent that is working, and
+// next to the one that picks the note up. The chips stack on that line `CHIP_PITCH_PX` apart. The
+// stage's CSS reads these as custom properties (see `stageVars` in handoffMotion.ts), and the light
+// trails (lightTrails.ts) start and end on the same points.
+export const CHIP_NEAR_PCT = 26;
+export const CHIP_FAR_PCT = 74;
+export const CHIP_PITCH_PX = 46;
+
 export function handoffCaption(phase: HandoffPhase, from: string, to: string, save: string, resume: string): string {
   switch (phase) {
     case "working":

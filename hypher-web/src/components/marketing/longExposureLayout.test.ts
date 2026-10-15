@@ -6,7 +6,7 @@ import {
   coverWindow,
   fieldSize,
   frameDue,
-  grainCellPx,
+  grainSeed,
   loopPhase,
   maxStreakPx,
   REFERENCE_ASPECT,
@@ -142,12 +142,37 @@ describe("loopPhase", () => {
   });
 });
 
-describe("grainCellPx", () => {
-  it("is one buffer pixel up to a 1.5 pixel ratio, so specks stay fine", () => {
-    expect(grainCellPx(1304, 1304)).toBe(1);
-    expect(grainCellPx(1956, 1304)).toBe(1);
-    expect(grainCellPx(2608, 1304)).toBe(2);
-    expect(grainCellPx(10, 0)).toBeGreaterThanOrEqual(1);
+describe("grainSeed", () => {
+  it("is (0, 0) for frame 0, so the still and reduced motion get fixed grain", () => {
+    expect(grainSeed(0)).toEqual({ x: 0, y: 0 });
+    expect(grainSeed(-4)).toEqual({ x: 0, y: 0 });
+    expect(grainSeed(Number.NaN)).toEqual({ x: 0, y: 0 });
+  });
+
+  it("is deterministic and whole-pixel", () => {
+    expect(grainSeed(41)).toEqual(grainSeed(41));
+    expect(grainSeed(41.9)).toEqual(grainSeed(41));
+    for (const f of [1, 2, 3, 29, 30, 31, 1000, 123456]) {
+      const s = grainSeed(f);
+      expect(Number.isInteger(s.x) && Number.isInteger(s.y)).toBe(true);
+      expect(s.x).toBeGreaterThanOrEqual(0);
+      expect(s.x).toBeLessThan(2048);
+      expect(s.y).toBeGreaterThanOrEqual(0);
+      expect(s.y).toBeLessThan(2048);
+    }
+  });
+
+  it("moves the grain on every frame, and a long way, so it shimmers instead of repeating", () => {
+    const seen = new Set<string>();
+    let prev = grainSeed(0);
+    for (let f = 1; f <= 900; f++) {
+      const s = grainSeed(f);
+      expect(s).not.toEqual(prev);
+      expect(Math.hypot(s.x - prev.x, s.y - prev.y)).toBeGreaterThan(64);
+      seen.add(`${s.x},${s.y}`);
+      prev = s;
+    }
+    expect(seen.size).toBe(900); // 30 seconds at 30 fps without one repeat
   });
 });
 

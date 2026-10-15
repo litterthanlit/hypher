@@ -12,6 +12,9 @@ import { LONG_EXPOSURE_TUNING } from "./longExposureShader";
 // is good before WebGL starts, with no WebGL, after a lost context and after a
 // failed compile; the canvas fades in over it once its first frame is drawn.
 //
+// The finish is film grain, not speckle: see the composite pass in longExposureShader.ts.
+// It re-seeds each drawn frame while the water runs, and stays fixed under reduced motion.
+//
 // The server renders only an empty wrapper; the canvas is created in the
 // effect, so there is nothing heavy to hydrate and a fresh GL context on every
 // mount (React strict mode mounts twice, and a lost context cannot be reused).
@@ -114,13 +117,16 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
   // The clock advances only while frames run, so a pause never skips ahead. It
   // starts at the still frame, so the first live frame matches the image under it.
   let clock = STILL_CLOCK;
+  // Film grain re-seeds on every drawn frame (at most 30 a second), so it shimmers with the water. Frame
+  // 0 is the fixed grain of the still; reduced motion always draws it.
+  let grainFrame = 0;
   let anchorNow = -1;
   let anchorClock = clock;
   let layoutKey = "";
 
   function draw(time: number) {
     if (!renderer || contextLost) return;
-    renderer.render(time);
+    renderer.render(time, reduced ? 0 : grainFrame);
     if (!shown) {
       shown = true;
       void canvas.offsetHeight; // commit opacity: 0 first so the fade-in runs
@@ -161,6 +167,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
       anchorClock = clock;
     }
     clock = anchorClock + (now - anchorNow) / 1000;
+    grainFrame++;
     draw(clock);
   }
 

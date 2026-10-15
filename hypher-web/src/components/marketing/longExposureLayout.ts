@@ -84,9 +84,18 @@ export function frameDue(now: number, lastFrame: number, frameMs: number): boole
   return lastFrame === 0 || now - lastFrame >= frameMs - 2;
 }
 
-/** Pixel size of one speckle cell: one CSS pixel, rounded down to whole drawing-buffer pixels so specks stay crisp and fine. */
-export function grainCellPx(bufferWidth: number, cssWidth: number): number {
-  return Math.max(1, Math.floor(bufferWidth / Math.max(1, cssWidth) + 0.01));
+/**
+ * Where the film grain's noise starts for a frame: a whole-pixel offset into the hash. Frame 0 is
+ * (0, 0), so the still and reduced motion get fixed grain; every other frame lands somewhere new
+ * (a golden-ratio sequence, so consecutive frames never look alike and none repeats for ages).
+ */
+export function grainSeed(frame: number): { x: number; y: number } {
+  const n = Number.isFinite(frame) ? Math.max(0, Math.floor(frame)) : 0;
+  const part = (a: number) => {
+    const v = (n * a) % 1;
+    return Math.floor(v * 2048);
+  };
+  return { x: part(0.7548776662466927), y: part(0.5698402909980532) };
 }
 
 /** A box inside the card, in CSS pixels, y down from the card's top-left corner. */

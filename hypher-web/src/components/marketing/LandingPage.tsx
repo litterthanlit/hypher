@@ -3,6 +3,11 @@ import { MarketingCta, MarketingFooter, MarketingHeader } from "./MarketingChrom
 import { LongExposureField } from "./LongExposureField";
 import { MarketingHeroStage } from "./MarketingHeroStage";
 import { MarketingMotion } from "./MarketingMotion";
+import { MarketingPhoto } from "./MarketingPhoto";
+import { AgentMark } from "./agentLogos";
+import { BriefMock, CaptureMock, NoteMock, TrustMock, WritebackMock } from "./LandingVisuals";
+import { ILLUSTRATION_NOTE } from "./marketingVisuals";
+import { PHOTO_PLACEMENTS } from "./marketingPhotos";
 import {
   LANDING_CTA,
   LANDING_DOORS,
@@ -15,7 +20,7 @@ import {
   type SupportCell,
 } from "./landingCopy";
 
-type Delay = CSSProperties & { "--d"?: number };
+type Delay = CSSProperties & { "--d"?: number; "--i"?: number };
 
 const delay = (d: number): Delay => ({ "--d": d });
 
@@ -43,31 +48,48 @@ function SectionIntro({
   heading,
   lede,
   centered = false,
+  split = false,
+  softFrom,
 }: {
   id: string;
   eyebrow: string;
   heading: string;
   lede?: string;
   centered?: boolean;
+  /** Heading on the left, lede on the right on wide screens. */
+  split?: boolean;
+  /** Set the heading from this text on in the softer tone. The words stay exactly the same. */
+  softFrom?: string;
 }) {
+  const cut = softFrom ? heading.indexOf(softFrom) : -1;
   return (
     <div
-      className={`marketing-section__intro${centered ? " marketing-section__intro--center" : ""}`}
+      className={`marketing-section__intro${centered ? " marketing-section__intro--center" : ""}${
+        split ? " marketing-section__intro--split" : ""
+      }`}
       data-reveal
     >
       <p className="marketing-eyebrow">{eyebrow}</p>
       <h2 id={id} className="tw-text-balance">
-        {heading}
+        {cut > 0 ? (
+          <>
+            {heading.slice(0, cut)}
+            <span className="marketing-h2__soft">{heading.slice(cut)}</span>
+          </>
+        ) : (
+          heading
+        )}
       </h2>
       {lede ? <p className="marketing-section__lede tw-text-pretty">{lede}</p> : null}
     </div>
   );
 }
 
+const LOOP_TILES = [CaptureMock, NoteMock, WritebackMock] as const;
+
 export function LandingPage() {
   return (
     <div className="marketing-root">
-      <div className="marketing-atmosphere" aria-hidden />
       <MarketingHeader />
 
       <main>
@@ -148,82 +170,112 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section id="the-loop" className="marketing-section" aria-labelledby="loop-heading">
+        <section id="the-loop" className="marketing-section marketing-section--visual" aria-labelledby="loop-heading">
           <div className="marketing-wrap">
             <SectionIntro
               id="loop-heading"
               eyebrow={LANDING_LOOP.eyebrow}
               heading={LANDING_LOOP.heading}
               lede={LANDING_LOOP.lede}
+              split
+              softFrom="writeback."
             />
-            <div className="marketing-path-wrap">
-            <div className="marketing-path__rail" aria-hidden />
-            <ol className="marketing-path">
-              {LANDING_LOOP.beats.map((beat, index) => (
-                <li key={beat.step} className="marketing-path__step" data-reveal data-spot style={delay(index)}>
-                  <span className="marketing-path__node" aria-hidden />
-                  <p className="marketing-path__index">{beat.step}</p>
-                  <h3>{beat.title}</h3>
-                  <p>{beat.body}</p>
-                </li>
-              ))}
+            <ol className="marketing-vcards">
+              {LANDING_LOOP.beats.map((beat, index) => {
+                const Mock = LOOP_TILES[index];
+                return (
+                  <li key={beat.step} className="marketing-vcard" data-reveal style={delay(index)}>
+                    <div className="marketing-vtile" aria-hidden="true">
+                      <MarketingPhoto placement={PHOTO_PLACEMENTS.loop[index]} />
+                      <Mock />
+                    </div>
+                    <div className="marketing-vcard__copy">
+                      <p className="marketing-vcard__index">{beat.step}</p>
+                      <h3>{beat.title}</h3>
+                      <p>{beat.body}</p>
+                    </div>
+                  </li>
+                );
+              })}
             </ol>
-            </div>
+            <p className="marketing-footnote marketing-vcards__note">{ILLUSTRATION_NOTE}</p>
           </div>
         </section>
 
-        <section id="handoff" className="marketing-section" aria-labelledby="handoff-heading">
-          <div className="marketing-wrap marketing-handoff">
+        <section id="handoff" className="marketing-section marketing-section--visual" aria-labelledby="handoff-heading">
+          <div className="marketing-wrap">
             <SectionIntro
               id="handoff-heading"
               eyebrow={LANDING_HANDOFF.eyebrow}
               heading={LANDING_HANDOFF.heading}
               lede={LANDING_HANDOFF.lede}
+              split
+              softFrom="reads."
             />
-            <ol className="marketing-spec">
-              {LANDING_HANDOFF.items.map((item, index) => (
-                <li key={item.title} className="marketing-spec__item" data-reveal style={delay(index % 2)}>
-                  <span className="marketing-spec__index" aria-hidden>
-                    {String(index + 1).padStart(2, "0")}
-                  </span>
-                  <div>
-                    <h3>{item.title}</h3>
-                    <p>{item.body}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
+            <div className="marketing-handoff-body">
+              <ol className="marketing-spec">
+                {LANDING_HANDOFF.items.map((item, index) => (
+                  <li
+                    key={item.title}
+                    className="marketing-spec__item"
+                    data-reveal
+                    style={{ ...delay(index % 2), "--i": index } as Delay}
+                  >
+                    <span className="marketing-spec__index" aria-hidden>
+                      {String(index + 1).padStart(2, "0")}
+                    </span>
+                    <div>
+                      <h3>{item.title}</h3>
+                      <p>{item.body}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <div className="marketing-vtile marketing-vtile--brief" data-reveal aria-hidden="true">
+                <MarketingPhoto placement={PHOTO_PLACEMENTS.brief} />
+                <BriefMock />
+              </div>
+            </div>
           </div>
         </section>
 
         <section id="trust" className="marketing-section" aria-labelledby="trust-heading">
           <div className="marketing-wrap">
             <div className="marketing-trust" data-reveal>
-              <div className="marketing-trust__light" aria-hidden>
-                <div className="marketing-trust__aperture" />
-              </div>
-              <SectionIntro
-                id="trust-heading"
-                eyebrow={LANDING_TRUST.eyebrow}
-                heading={LANDING_TRUST.heading}
-                lede={LANDING_TRUST.lede}
-              />
-              <div className="marketing-trust__cols">
-                {[LANDING_TRUST.leaves, LANDING_TRUST.stays].map((column, index) => (
-                  <div
-                    key={column.title}
-                    className={`marketing-trust__col${index === 1 ? " marketing-trust__col--stays" : ""}`}
-                    data-reveal
-                    style={delay(index + 1)}
-                  >
-                    <h3>{column.title}</h3>
-                    <ul>
-                      {column.items.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
+              <MarketingPhoto placement={PHOTO_PLACEMENTS.trust} />
+              <div className="marketing-trust__panel">
+                <SectionIntro
+                  id="trust-heading"
+                  eyebrow={LANDING_TRUST.eyebrow}
+                  heading={LANDING_TRUST.heading}
+                  lede={LANDING_TRUST.lede}
+                  split
+                  softFrom="your machine."
+                />
+                <div className="marketing-trust__visual">
+                  <div className="marketing-vtile marketing-vtile--trust" data-live aria-hidden="true">
+                    <MarketingPhoto placement={PHOTO_PLACEMENTS.trustTile} />
+                    <TrustMock />
                   </div>
-                ))}
+                  <p className="marketing-footnote marketing-trust__note">{ILLUSTRATION_NOTE}</p>
+                </div>
+                <div className="marketing-trust__cols">
+                  {[LANDING_TRUST.leaves, LANDING_TRUST.stays].map((column, index) => (
+                    <div
+                      key={column.title}
+                      className={`marketing-trust__col${index === 1 ? " marketing-trust__col--stays" : ""}`}
+                      data-reveal
+                      style={delay(index + 1)}
+                    >
+                      <h3>{column.title}</h3>
+                      <ul>
+                        {column.items.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -241,7 +293,10 @@ export function LandingPage() {
               {LANDING_DOORS.items.map((door, index) => (
                 <article key={door.name} className="marketing-door" data-reveal data-spot style={delay(index)}>
                   <div className="marketing-door__head">
-                    <h3>{door.name}</h3>
+                    <h3>
+                      <span className="sr-only">{door.name}</span>
+                      <AgentMark name={door.name} className="marketing-door__mark" />
+                    </h3>
                     <span className={`marketing-status marketing-status--${door.tone}`}>{door.status}</span>
                   </div>
                   <p>{door.body}</p>
@@ -266,19 +321,21 @@ export function LandingPage() {
         </section>
 
         <section id="pilot" className="marketing-section marketing-section--cta" aria-labelledby="final-cta-heading">
-          <div className="marketing-horizon" aria-hidden />
           <div className="marketing-wrap">
-            <div className="marketing-cta-panel" data-reveal>
-              <p className="marketing-eyebrow">{LANDING_CTA.eyebrow}</p>
-              <h2 id="final-cta-heading" className="tw-text-balance">
-                {LANDING_CTA.heading}
-              </h2>
-              <p className="marketing-section__lede tw-text-pretty">{LANDING_CTA.lede}</p>
-              <div className="marketing-hero__actions">
-                <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
-                <MarketingCta href="/app" variant="ghost">
-                  {LANDING_HERO.secondaryCta}
-                </MarketingCta>
+            <div className="marketing-cta-stage" data-reveal>
+              <MarketingPhoto placement={PHOTO_PLACEMENTS.cta} />
+              <div className="marketing-cta-panel">
+                <p className="marketing-eyebrow">{LANDING_CTA.eyebrow}</p>
+                <h2 id="final-cta-heading" className="tw-text-balance">
+                  {LANDING_CTA.heading}
+                </h2>
+                <p className="marketing-section__lede tw-text-pretty">{LANDING_CTA.lede}</p>
+                <div className="marketing-hero__actions">
+                  <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
+                  <MarketingCta href="/app" variant="ghost">
+                    {LANDING_HERO.secondaryCta}
+                  </MarketingCta>
+                </div>
               </div>
             </div>
           </div>

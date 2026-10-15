@@ -2,8 +2,8 @@
 
 import { useEffect } from "react";
 
-// One observer for every [data-reveal] element on the page, and one pointer
-// listener that feeds the light spill on [data-spot] cards. Content is only
+// One observer for every [data-reveal] element on the page, one for [data-live] loops
+// (on while in view), and one pointer listener that feeds the light spill on [data-spot] cards. Content is only
 // hidden before reveal when scripting is on (see globals.css), so the page
 // reads fine without JS and with reduced motion.
 export function MarketingMotion() {
@@ -31,6 +31,20 @@ export function MarketingMotion() {
       targets.forEach((el) => observer?.observe(el));
     }
 
+    // Loops (a tile marked [data-live]) run only while on screen: `.is-live` is on while it is in view.
+    // Off screen, or with reduced motion, nothing runs, so an idle page costs nothing.
+    let liveObserver: IntersectionObserver | null = null;
+    const live = Array.from(root.querySelectorAll<HTMLElement>("[data-live]"));
+    if (!reduced && "IntersectionObserver" in window) {
+      liveObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) entry.target.classList.toggle("is-live", entry.isIntersecting);
+        },
+        { threshold: 0.2 },
+      );
+      live.forEach((el) => liveObserver?.observe(el));
+    }
+
     let frame = 0;
     const onPointerMove = (event: PointerEvent) => {
       const card = (event.target as Element | null)?.closest<HTMLElement>("[data-spot]");
@@ -46,6 +60,7 @@ export function MarketingMotion() {
 
     return () => {
       observer?.disconnect();
+      liveObserver?.disconnect();
       root.removeEventListener("pointermove", onPointerMove);
       cancelAnimationFrame(frame);
     };

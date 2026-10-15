@@ -7120,39 +7120,98 @@ button.marketing-cta {
   padding: 32px 16px;
 }
 
-/* Hero handoff: one light carries the note between two agents (illustration) */
+/* Hero handoff: light trails. One note carries between two agents. The centre is an orb of slow light in
+ * the colours of the long-exposure photographs; on a save each chip becomes a trail of light that races
+ * into it and the orb becomes the Hypher mark; on a resume trails leave the mark and the chips re-form
+ * where they land. All of it is CSS and SVG, keyed on the stage's `data-phase` (MarketingHeroStage.tsx):
+ * no canvas, no script per frame. The chips are real DOM text; the light is decoration.
+ *
+ * The default is the finished frame: the mark, filled with light, and the chips beside the second agent.
+ * That is what shows with no script and with reduced motion. Everything that moves, and the orb the
+ * mark starts as, is inside the one media query below. */
 .handoff {
+  /* Sampled from the photographs in public/marketing/visuals. The translucent layers below spell the same
+   * colours as rgba(): green-black 16 23 16 and 29 41 32, deep blue 51 83 104, 64 119 154 and 71 131 172,
+   * mid blue 86 123 155 and 104 143 179, pale blue 156 196 215 and 214 229 233, paper 242 245 247, hot 218 104 73. */
+  --c-night: #101710;
+  --c-moss: #1d2920;
+  --c-deep: #335368;
+  --c-sky: #4783ac;
+  --c-haze: #688fb3;
+  --c-pale: #9cc4d7;
+  --c-hot: #da6849;
+
+  /* The stage: the pale air of the first photograph. */
+  --ink: var(--m-ink, #000);
+  --muted: #50666f;
+  --stage-top: #f7f9fa;
+  --stage-mid: #eef3f5;
+  --stage-low: #e4edf1;
+  --stage-haze: rgba(156, 196, 215, 0.34);
+  --rail: rgba(51, 83, 104, 0.3);
+  --chip-bg: rgba(255, 255, 255, 0.78);
+  --chip-line: rgba(51, 83, 104, 0.2);
+  --chip-shadow: 0 10px 24px -14px rgba(51, 83, 104, 0.55);
+  --step-off: rgba(51, 83, 104, 0.16);
+  --grain-opacity: 0.16;
+
+  /* An agent's glass dot: at rest, lit blue (working, continuing), lit hot (saving, resuming). */
+  --dot-rest: 0 0 0 1px rgba(51, 83, 104, 0.32), 0 10px 20px -10px rgba(16, 23, 16, 0.7);
+  --dot-lit:
+    0 0 0 1px rgba(71, 131, 172, 0.55), 0 0 0 5px rgba(71, 131, 172, 0.14), 0 0 26px 2px rgba(71, 131, 172, 0.5),
+    0 10px 20px -10px rgba(16, 23, 16, 0.7);
+  --dot-hot:
+    0 0 0 1px rgba(218, 104, 73, 0.6), 0 0 0 5px rgba(218, 104, 73, 0.14), 0 0 28px 3px rgba(218, 104, 73, 0.5),
+    0 10px 20px -10px rgba(16, 23, 16, 0.7);
+
+  --dir: 1;
+  --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
+  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='w' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 2.6 -1.4'/></filter><filter id='k' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' seed='9' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2.6 -1.4'/></filter><rect width='100%' height='100%' filter='url(%23w)'/><rect width='100%' height='100%' filter='url(%23k)'/></svg>");
+
   container-type: inline-size;
   position: relative;
-  overflow: hidden;
   padding: 28px 28px 20px;
-  border-radius: 25px;
-  background: linear-gradient(180deg, #fff 0%, #faf9f8 100%);
-  box-shadow: 0 30px 80px -40px rgba(var(--t-indigo), 0.45);
+  color: var(--ink);
+  background:
+    linear-gradient(104deg, rgba(255, 255, 255, 0) 24%, rgba(255, 255, 255, 0.5) 40%, rgba(255, 255, 255, 0) 56%),
+    radial-gradient(62% 78% at 50% 46%, var(--stage-haze), rgba(156, 196, 215, 0) 72%),
+    linear-gradient(180deg, var(--stage-top), var(--stage-mid) 58%, var(--stage-low));
+}
+
+/* A fine film grain over the whole stage: static, one tile. */
+.handoff::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--grain) 0 0 / 200px 200px;
+  opacity: calc(var(--grain-opacity) * 0.3);
+  pointer-events: none;
+}
+
+.handoff[data-dir="rtl"] {
+  --dir: -1;
 }
 
 .handoff__field {
   position: relative;
+  isolation: isolate;
   height: clamp(300px, 40cqw, 420px);
 }
 
+/* The rail: a hairline that fades out at both agents. */
 .handoff__rail {
   position: absolute;
   left: 11%;
   right: 11%;
   top: 50%;
   height: 1px;
-  background: linear-gradient(
-    90deg,
-    rgba(var(--t-indigo), 0.3),
-    rgba(var(--t-violet), 0.12) 50%,
-    rgba(var(--t-rose), 0.3)
-  );
+  background: linear-gradient(90deg, transparent, var(--rail) 16%, var(--rail) 84%, transparent);
 }
 
 .handoff__agents {
   position: absolute;
   inset: 0;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -7171,129 +7230,500 @@ button.marketing-cta {
   text-align: center;
 }
 
+/* An agent is a small glass sphere of the same light as the orb. Lit, it glows; its ring pulses. */
 .handoff__agent-dot {
   position: relative;
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: #0c0c0e;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06);
-  transition: box-shadow 700ms var(--m-ease), background 700ms ease;
+  background:
+    radial-gradient(circle at 34% 26%, rgba(255, 255, 255, 0.9) 0 6%, rgba(255, 255, 255, 0) 24%),
+    radial-gradient(circle at 50% 56%, var(--c-sky) 0, var(--c-deep) 54%, var(--c-night) 100%);
+  box-shadow: var(--dot-rest);
+  opacity: 0.62;
+  transition:
+    opacity 500ms ease,
+    box-shadow 500ms ease;
 }
 
 .handoff__agent-dot::after {
   content: "";
   position: absolute;
-  inset: 17px;
+  inset: -1px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.28);
-  transition: background 700ms ease;
+  border: 1.5px solid var(--c-hot);
+  opacity: 0;
 }
 
 .handoff__agent.is-lit .handoff__agent-dot {
-  box-shadow: 0 0 0 6px rgba(var(--t-indigo), 0.12), 0 0 36px 4px rgba(var(--t-indigo), 0.35);
+  opacity: 1;
+  box-shadow: var(--dot-lit);
 }
 
-.handoff__agent.is-lit .handoff__agent-dot::after {
-  background: #7fe0b3;
+.handoff__agent.is-lit[data-state="saving"] .handoff__agent-dot,
+.handoff__agent.is-lit[data-state="resuming"] .handoff__agent-dot {
+  box-shadow: var(--dot-hot);
 }
 
 .handoff__agent-name {
   font-size: 14px;
   font-weight: 500;
-  color: var(--m-ink);
+  color: var(--ink);
 }
 
 .handoff__agent-state {
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--m-faint);
+  color: var(--muted);
   transition: color 400ms ease;
 }
 
 .handoff__agent.is-lit .handoff__agent-state {
-  color: var(--m-accent-deep);
+  color: var(--ink);
 }
 
-.handoff__orb {
+/* ── The light trails ──────────────────────────────────────────────────────────────────────────
+ * A comet: a soft tail behind a hot head. It sits at its start (--x0, --y0) and moves by transform alone:
+ * the outer span travels in x, the next one in y, each on its own easing, so the head leaves level, bends
+ * through the middle and arrives level (a smooth S), and the innermost leans into the bend (--tilt). The
+ * tail is a pre-blurred gradient, so there is no filter to run. Mirrored for the other direction. */
+.handoff__trails {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.handoff[data-dir="rtl"] .handoff__trails {
+  scale: -1 1;
+}
+
+.comet,
+.comet__y,
+.comet__aim {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+.comet {
+  --len: clamp(96px, 16cqw, 188px);
+  left: var(--x0);
+  top: var(--y0);
+  opacity: 0;
+}
+
+.comet__y,
+.comet__aim {
+  left: 0;
+  top: 0;
+}
+
+.comet__tail {
+  position: absolute;
+  right: 0;
+  top: -10px;
+  width: var(--len);
+  height: 20px;
+  transform-origin: 100% 50%;
+  scale: 0.06 1;
+  background: radial-gradient(
+    ellipse 100% 100% at 100% 50%,
+    rgba(90, 160, 203, 0.62) 0%,
+    rgba(90, 160, 203, 0.2) 46%,
+    rgba(90, 160, 203, 0) 76%
+  );
+}
+
+/* The body of the streak, and the white thread through it. */
+.comet__tail::before,
+.comet__tail::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 50%;
+  border-radius: 4px;
+}
+
+.comet__tail::before {
+  width: 88%;
+  height: 7px;
+  margin-top: -3.5px;
+  background: linear-gradient(90deg, rgba(61, 125, 172, 0), rgba(61, 125, 172, 0.6) 46%, rgba(90, 160, 203, 0.96));
+}
+
+.comet__tail::after {
+  width: 64%;
+  height: 2px;
+  margin-top: -1px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.92) 68%, #fff);
+}
+
+.comet__head {
+  position: absolute;
+  left: -10px;
+  top: -10px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  scale: 0.3;
+  background: radial-gradient(
+    circle,
+    #fff 0 36%,
+    rgba(255, 247, 238, 1) 48%,
+    rgba(255, 156, 104, 0.95) 64%,
+    rgba(218, 104, 73, 0.42) 84%,
+    rgba(218, 104, 73, 0) 100%
+  );
+}
+
+/* Its halo. */
+.comet__head::after {
+  content: "";
+  position: absolute;
+  inset: -15px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(218, 104, 73, 0.3), rgba(218, 104, 73, 0) 70%);
+}
+
+/* ── The orb, and the mark it becomes ───────────────────────────────────────────────────────────
+ * One box (--core-w x --core-h, from hypherMarkMorph.ts) cut by a clip-path that CSS animates between a
+ * circle (--orb-clip) and the mark (--mark-clip). Both paths carry the same commands, so the circle
+ * splits into the left block, the bridge and the slanted right block. The box scales as a whole with
+ * the stage. Inside the cut: blurred-looking gradients (radial gradients, so no filter), drifting. */
+.handoff__core {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: clamp(120px, 24cqw, 220px);
-  aspect-ratio: 1;
+  z-index: 3;
+  width: var(--core-w);
+  height: var(--core-h);
   translate: -50% -50%;
-  scale: 0.86;
-  transition: scale 1000ms var(--m-ease);
+  scale: 0.8;
+  scale: clamp(0.5, tan(atan2(100cqw - 500px, 760px)), 1);
+  pointer-events: none;
 }
 
-.handoff__orb-glow {
+.core__halo,
+.core__bloom {
   position: absolute;
-  inset: -22%;
+  left: 50%;
+  top: 50%;
   border-radius: 50%;
+  translate: -50% -50%;
+}
+
+/* The soft light around it: round around the orb, long and flat around the mark. */
+.core__halo {
+  width: 560px;
+  height: 560px;
+  background:
+    radial-gradient(closest-side at 60% 56%, rgba(218, 104, 73, 0.14), rgba(218, 104, 73, 0) 62%),
+    radial-gradient(closest-side, rgba(156, 196, 215, 0.46), rgba(156, 196, 215, 0.15) 52%, rgba(156, 196, 215, 0) 100%);
+  scale: 1.5 0.52;
+}
+
+/* The flash as the trails land. */
+.core__bloom {
+  width: 440px;
+  height: 440px;
   background: radial-gradient(
     closest-side,
-    rgba(var(--t-violet), 0.55),
-    rgba(var(--t-rose), 0.3) 55%,
-    transparent 80%
+    rgba(255, 230, 206, 0.92) 0%,
+    rgba(255, 160, 112, 0.5) 26%,
+    rgba(218, 104, 73, 0.22) 54%,
+    rgba(218, 104, 73, 0) 100%
   );
-  opacity: 0.45;
-  transition: opacity 1000ms ease;
+  opacity: 0;
 }
 
-.handoff__orb-core {
+/* An anamorphic flare: one thin line of light across the stage as the trails land. */
+.core__flare {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 760px;
+  height: 3px;
+  margin-top: -1.5px;
+  translate: -50% 0;
+  border-radius: 3px;
+  background: linear-gradient(
+    90deg,
+    rgba(71, 131, 172, 0) 0%,
+    rgba(71, 131, 172, 0.8) 30%,
+    #fff 50%,
+    rgba(218, 104, 73, 0.85) 70%,
+    rgba(218, 104, 73, 0) 100%
+  );
+  box-shadow: 0 0 18px 3px rgba(218, 104, 73, 0.3);
+  opacity: 0;
+}
+
+.core__shape {
   position: absolute;
   inset: 0;
-  overflow: hidden;
-  border-radius: 50%;
-  background: rgb(var(--t-indigo));
-  box-shadow: 0 24px 60px -24px rgba(var(--t-indigo), 0.8);
 }
 
-.handoff__orb-core::before {
-  content: "";
+/* A soft light under the finished mark, in the mark's own shape: a static copy, blurred once and moved
+ * by nothing but opacity. */
+.core__glow {
   position: absolute;
-  inset: -30%;
-  background: conic-gradient(
-    from 0deg,
-    rgb(var(--t-indigo)),
-    rgb(var(--t-violet)),
-    rgb(var(--t-rose)),
-    rgb(var(--t-amber)),
-    rgb(var(--t-sky)),
-    rgb(var(--t-indigo))
-  );
-  filter: blur(18px);
+  inset: 0;
+  translate: 0 7px;
+  filter: blur(15px);
+  opacity: 0.55;
 }
 
-.handoff__orb-core::after {
+.core__glow::before {
   content: "";
   position: absolute;
   inset: 0;
+  clip-path: var(--mark-clip);
+  background: linear-gradient(90deg, var(--c-sky) 0%, var(--c-haze) 40%, var(--c-pale) 62%, var(--c-hot) 100%);
+}
+
+.core__clip {
+  position: absolute;
+  inset: 0;
+  clip-path: var(--mark-clip);
+  isolation: isolate;
+  background: linear-gradient(100deg, var(--c-sky) 0%, #3d7298 36%, #2f5d7b 66%, #22404f 100%);
+}
+
+.core__mesh,
+.core__streaks {
+  position: absolute;
+  inset: 0;
+}
+
+.blob {
+  position: absolute;
   border-radius: 50%;
+  will-change: transform;
+}
+
+/* The pale haze that trails left of the hot spot, as in the first photograph. */
+.blob--pale {
+  left: 30px;
+  top: 58px;
+  width: 300px;
+  height: 130px;
+  background: radial-gradient(
+    closest-side,
+    rgba(242, 245, 247, 0.9),
+    rgba(214, 229, 233, 0.55) 38%,
+    rgba(156, 196, 215, 0.22) 70%,
+    rgba(156, 196, 215, 0) 100%
+  );
+}
+
+/* The fan: every ribbon and the hot spot share one convergence point (the origin of this box), like the
+ * ribbons in the first photograph, and it drifts. */
+.core__fan {
+  position: absolute;
+  left: 204px;
+  top: 126px;
+  width: 0;
+  height: 0;
+  will-change: transform;
+}
+
+/* A ribbon: a long lens of blue with a pale edge of light, tapering away from the convergence point. */
+.ribbon {
+  position: absolute;
+  left: 0;
+  top: calc(var(--h) / -2);
+  width: 620px;
+  height: var(--h);
+  transform-origin: 0 50%;
+  rotate: var(--a);
+  border-radius: 0 50% 50% 0 / 0 50% 50% 0;
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    var(--edge) 34%,
+    var(--lit) 50%,
+    var(--edge) 66%,
+    rgba(0, 0, 0, 0) 100%
+  );
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, #000 16%, #000 48%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, #000 16%, #000 48%, rgba(0, 0, 0, 0) 100%);
+  will-change: transform;
+}
+
+.ribbon--a {
+  --a: -22deg;
+  --h: 84px;
+  --edge: rgba(71, 131, 172, 0.95);
+  --lit: rgba(242, 245, 247, 1);
+}
+
+.ribbon--b {
+  --a: -7deg;
+  --h: 118px;
+  --edge: rgba(71, 131, 172, 0.92);
+  --lit: rgba(156, 196, 215, 1);
+}
+
+.ribbon--c {
+  --a: 10deg;
+  --h: 96px;
+  --edge: rgba(16, 23, 16, 0.85);
+  --lit: rgba(29, 41, 32, 0.98);
+}
+
+.ribbon--d {
+  --a: 26deg;
+  --h: 70px;
+  --edge: rgba(104, 143, 179, 0.9);
+  --lit: rgba(214, 229, 233, 1);
+}
+
+/* The other way: the light trails out to the left too. */
+.ribbon--e {
+  --a: 166deg;
+  --h: 76px;
+  --edge: rgba(71, 131, 172, 0.95);
+  --lit: rgba(242, 245, 247, 1);
+}
+
+.ribbon--f {
+  --a: 184deg;
+  --h: 104px;
+  --edge: rgba(64, 119, 154, 0.9);
+  --lit: rgba(156, 196, 215, 1);
+}
+
+.ribbon--g {
+  --a: 203deg;
+  --h: 60px;
+  --edge: rgba(86, 123, 155, 0.9);
+  --lit: rgba(214, 229, 233, 1);
+}
+
+/* The dark core beside the hot spot. */
+.blob--dark {
+  left: 20px;
+  top: -78px;
+  width: 150px;
+  height: 84px;
+  background: radial-gradient(closest-side, rgba(16, 23, 16, 0.96), rgba(29, 41, 32, 0.55) 60%, rgba(29, 41, 32, 0) 100%);
+}
+
+/* The hot spot: a near-white core in orange-red. */
+.blob--hot {
+  left: -78px;
+  top: -52px;
+  width: 156px;
+  height: 104px;
+  background: radial-gradient(
+    closest-side,
+    rgba(255, 246, 236, 0.99) 0%,
+    rgba(255, 208, 172, 0.94) 15%,
+    rgba(218, 104, 73, 0.94) 42%,
+    rgba(218, 104, 73, 0.4) 70%,
+    rgba(218, 104, 73, 0) 100%
+  );
+}
+
+/* Filaments: short fine lenses of light that run through the mark the way the note goes. */
+.streak {
+  position: absolute;
+  left: -4%;
+  width: 46%;
+  border-radius: 50%;
+  background: linear-gradient(
+    90deg,
+    rgba(214, 229, 233, 0) 0%,
+    rgba(156, 196, 215, 0.55) 40%,
+    rgba(242, 245, 247, 0.95) 74%,
+    rgba(214, 229, 233, 0) 100%
+  );
+  will-change: transform;
+}
+
+.streak--a {
+  top: 100px;
+  height: 2px;
+  rotate: -2.5deg;
+}
+
+.streak--b {
+  top: 118px;
+  height: 5px;
+  rotate: 1.5deg;
+  opacity: 0.8;
+}
+
+.streak--c {
+  top: 138px;
+  height: 2px;
+  rotate: -1deg;
+}
+
+/* A white sweep. */
+.core__sweep {
+  position: absolute;
+  top: -30%;
+  bottom: -30%;
+  left: 0;
+  width: 150px;
+  rotate: 18deg;
+  translate: 130% 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(214, 235, 245, 0.4) 30%,
+    #fff 46%,
+    rgba(255, 255, 255, 0.9) 50%,
+    rgba(255, 206, 172, 0.7) 57%,
+    rgba(218, 104, 73, 0.5) 63%,
+    rgba(218, 104, 73, 0) 74%
+  );
+  will-change: transform;
+}
+
+/* The sphere's depth: a dark edge and a glossy highlight. They ease off as the mark forms. */
+.core__shade {
+  position: absolute;
+  inset: 0;
   background:
-    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 38%),
-    radial-gradient(circle at 50% 50%, transparent 55%, rgba(12, 12, 20, 0.18) 100%);
+    radial-gradient(86px 52px at 37% 24%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0)),
+    radial-gradient(circle closest-side at 50% 50%, rgba(8, 16, 14, 0) 62%, rgba(8, 16, 14, 0.38) 100%);
+  opacity: 0.55;
 }
 
-.handoff[data-phase="saving"] .handoff__orb,
-.handoff[data-phase="resuming"] .handoff__orb {
-  scale: 0.96;
+/* The white-hot flash as the trails land, inside the shape: it covers the middle of the morph. */
+.core__flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    closest-side,
+    #fff 0%,
+    #fff 24%,
+    rgba(236, 246, 251, 0.88) 50%,
+    rgba(214, 235, 245, 0.42) 76%,
+    rgba(214, 235, 245, 0) 100%
+  );
+  opacity: 0;
 }
 
-.handoff[data-phase="holding"] .handoff__orb {
-  scale: 1.06;
+.core__grain {
+  position: absolute;
+  inset: 0;
+  background: var(--grain) 0 0 / 200px 200px;
+  opacity: var(--grain-opacity);
 }
 
-.handoff[data-phase="holding"] .handoff__orb-glow,
-.handoff[data-phase="saving"] .handoff__orb-glow,
-.handoff[data-phase="resuming"] .handoff__orb-glow {
+.core__streaks {
   opacity: 0.95;
 }
 
-/* The four carried items travel: source → into the light → destination */
+/* The carried items: pale glass chips. */
 .handoff__items {
   position: absolute;
   inset: 0;
+  z-index: 4;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -7301,9 +7731,8 @@ button.marketing-cta {
 }
 
 .handoff__item {
-  --x: 29;
-  --y: calc((var(--i) - 1.5) * 46);
-  --s: 1;
+  --x: var(--chip-far);
+  --y: calc((var(--i) - 1.5) * var(--chip-pitch));
   position: absolute;
   left: 0;
   top: 50%;
@@ -7312,17 +7741,25 @@ button.marketing-cta {
   gap: 8px;
   padding: 8px 14px;
   border-radius: 9999px;
-  border: 1px solid var(--m-line-strong);
-  background: rgba(255, 255, 255, 0.92);
-  box-shadow: var(--m-shadow);
+  border: 1px solid var(--chip-line);
+  background: var(--chip-bg);
+  box-shadow: var(--chip-shadow);
   font-size: 13px;
-  color: var(--m-ink);
+  color: var(--ink);
   white-space: nowrap;
-  transform: translate(calc(var(--x) * 1cqw - 50%), calc(var(--y) * 1px - 50%)) scale(var(--s));
-  transition:
-    transform 1100ms var(--m-ease),
-    opacity 600ms ease;
-  transition-delay: calc(var(--i) * 80ms);
+  transform: translate(calc(var(--x) * 1cqw - 50%), calc(var(--y) * 1px - 50%));
+}
+
+/* The flash of a chip lighting up or landing. */
+.handoff__item::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow:
+    0 0 0 1px rgba(218, 104, 73, 0.75),
+    0 0 20px 2px rgba(218, 104, 73, 0.45);
+  opacity: 0;
 }
 
 .handoff__item-kind {
@@ -7330,29 +7767,11 @@ button.marketing-cta {
   font-size: 10px;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: var(--m-accent-deep);
+  color: var(--muted);
 }
 
 .handoff[data-dir="rtl"] .handoff__item {
-  --x: 71;
-}
-
-.handoff[data-phase="saving"] .handoff__item,
-.handoff[data-phase="holding"] .handoff__item {
-  --x: 50;
-  --y: 0;
-  --s: 0.4;
-  opacity: 0;
-}
-
-.handoff[data-phase="resuming"] .handoff__item,
-.handoff[data-phase="done"] .handoff__item {
-  --x: 71;
-}
-
-.handoff[data-dir="rtl"][data-phase="resuming"] .handoff__item,
-.handoff[data-dir="rtl"][data-phase="done"] .handoff__item {
-  --x: 29;
+  --x: var(--chip-near);
 }
 
 .handoff__caption-row {
@@ -7369,14 +7788,14 @@ button.marketing-cta {
   font-size: clamp(17px, 2.4cqw, 22px);
   font-weight: 500;
   letter-spacing: -0.02em;
-  color: var(--m-ink);
+  color: var(--ink);
 }
 
 .handoff__tree {
   margin: 0;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--m-accent-deep);
+  color: var(--muted);
   opacity: 0;
   transition: opacity 500ms ease;
 }
@@ -7406,12 +7825,12 @@ button.marketing-cta {
   width: 22px;
   height: 3px;
   border-radius: 3px;
-  background: var(--m-line-strong);
+  background: var(--step-off);
   transition: background 400ms ease;
 }
 
 .handoff__steps li.is-done {
-  background: rgb(var(--t-indigo));
+  background: var(--ink);
 }
 
 .handoff__pause {
@@ -7421,12 +7840,37 @@ button.marketing-cta {
   padding: 4px 0;
   font: inherit;
   font-size: 13px;
-  color: var(--m-faint);
+  color: var(--muted);
   cursor: pointer;
 }
 
 .handoff__pause:hover {
-  color: var(--m-ink);
+  color: var(--ink);
+}
+
+/* Without script there is nothing to pause, and the caption and labels are for the finished frame. The server's
+ * first frame says the first agent is working; the picture is the finished one, so the second agent is lit
+ * and every step is done. */
+@media (scripting: none) {
+  .handoff__pause,
+  .handoff__caption--live,
+  .handoff__agent-state {
+    display: none;
+  }
+
+  .handoff__agent.is-lit .handoff__agent-dot {
+    opacity: 0.62;
+    box-shadow: var(--dot-rest);
+  }
+
+  .handoff__agent[data-side="to"] .handoff__agent-dot {
+    opacity: 1;
+    box-shadow: var(--dot-lit);
+  }
+
+  .handoff__steps li {
+    background: var(--ink);
+  }
 }
 
 .handoff__pause:focus-visible,
@@ -7435,43 +7879,32 @@ button.marketing-cta {
   outline-offset: 2px;
 }
 
-/* Narrow: agents and light on one line, carried items as a row below */
-@container (max-width: 560px) {
+/* Narrower than about 940px the carried items would sit on the agents and the mark, so: agents
+ * and the light on one line, the carried items as a row below. */
+@container (max-width: 940px) {
   .handoff__field {
     height: auto;
-    padding-top: 176px;
+    padding-top: 200px;
   }
 
   .handoff__agents {
     bottom: auto;
-    height: 176px;
+    height: 200px;
   }
 
-  .handoff__rail,
-  .handoff__orb {
-    top: 88px;
+  .handoff__rail {
+    top: 100px;
   }
 
-  .handoff__orb {
-    width: 92px;
+  /* Between the two agent dots: about 160px on a phone, more as the stage widens. */
+  .handoff__core {
+    top: 100px;
+    scale: 0.46;
+    scale: clamp(0.46, tan(atan2(100cqw - 150px, 540px)), 0.8);
   }
 
-  .handoff__agent {
-    min-width: 72px;
-  }
-
-  .handoff__agent-dot {
-    width: 36px;
-    height: 36px;
-  }
-
-  .handoff__agent-dot::after {
-    inset: 12px;
-  }
-
-  .handoff__agent-name {
-    font-size: 12px;
-    white-space: nowrap;
+  .comet {
+    --len: clamp(52px, 22cqw, 130px);
   }
 
   .handoff__items {
@@ -7489,56 +7922,737 @@ button.marketing-cta {
     transform: none;
     font-size: 12px;
     padding: 6px 10px;
-    opacity: 0;
-  }
-
-  .handoff[data-phase="holding"] .handoff__item,
-  .handoff[data-phase="resuming"] .handoff__item,
-  .handoff[data-phase="done"] .handoff__item {
-    opacity: 1;
-    transform: none;
   }
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .handoff__orb-core::before {
-    animation: orb-spin 9s linear infinite;
+@container (max-width: 560px) {
+  .handoff__agent {
+    min-width: 72px;
   }
 
-  .handoff__orb-glow {
-    animation: orb-breathe 3.2s ease-in-out infinite alternate;
+  .handoff__agent-dot {
+    width: 36px;
+    height: 36px;
   }
 
-  .handoff[data-running="false"] .handoff__orb-core::before,
-  .handoff[data-running="false"] .handoff__orb-glow {
-    animation-play-state: paused;
+  .handoff__agent-name {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+}
+
+/* ── Motion ─────────────────────────────────────────────────────────────────────────────────────
+ * Only with script on and motion allowed. The stage is then driven by `data-phase`, and every animation
+ * stops with `data-running="false"` (off screen, paused, or a background tab). Only opacity, transform
+ * (translate, scale, rotate), clip-path and stroke-dashoffset move. Durations and delays are the
+ * custom properties set from handoffMotion.ts. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .handoff[data-running="false"] *,
+  .handoff[data-running="false"] *::before,
+  .handoff[data-running="false"] *::after {
+    animation-play-state: paused !important;
   }
 
   .handoff__caption {
     animation: caption-in 700ms var(--m-ease) both;
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .handoff *,
-  .handoff *::before,
-  .handoff *::after {
-    transition: none !important;
+  /* The orb: until the trails land, the centre is a sphere. */
+  .handoff[data-phase="working"] .core__clip,
+  .handoff[data-phase="saving"] .core__clip {
+    clip-path: var(--orb-clip);
+  }
+
+  .handoff[data-phase="working"] .core__shade,
+  .handoff[data-phase="saving"] .core__shade {
+    opacity: 1;
+  }
+
+  .handoff[data-phase="working"] .core__streaks,
+  .handoff[data-phase="saving"] .core__streaks {
+    opacity: 0.32;
+  }
+
+  .handoff[data-phase="working"] .core__halo,
+  .handoff[data-phase="saving"] .core__halo {
+    scale: 1 1;
+  }
+
+  .handoff[data-phase="working"] .core__glow,
+  .handoff[data-phase="saving"] .core__glow {
+    opacity: 0;
+  }
+
+  /* Saving: the trails land, then the orb gives way to the mark. */
+  .handoff[data-phase="saving"] .core__clip {
+    animation: ht-clip var(--t-morph) var(--ease-io) var(--t-morph-delay) both;
+  }
+
+  .handoff[data-phase="saving"] .core__shade {
+    animation: ht-shade var(--t-morph) var(--ease-io) var(--t-morph-delay) both;
+  }
+
+  .handoff[data-phase="saving"] .core__streaks {
+    animation: ht-streaks var(--t-morph) var(--ease-io) var(--t-morph-delay) both;
+  }
+
+  .handoff[data-phase="saving"] .core__halo {
+    animation: ht-halo var(--t-morph) var(--ease-io) var(--t-morph-delay) both;
+  }
+
+  .handoff[data-phase="saving"] .core__glow {
+    animation: ht-glow var(--t-morph) var(--ease-io) var(--t-morph-delay) both;
+  }
+
+  .handoff[data-phase="saving"] .core__bloom {
+    animation: ht-bloom 1000ms var(--m-ease) 620ms both;
+  }
+
+  .handoff[data-phase="saving"] .core__flash {
+    animation: ht-flash 860ms ease-out 700ms both;
+  }
+
+  .handoff[data-phase="saving"] .core__flare {
+    animation: ht-flare 760ms var(--m-ease) 760ms both;
+  }
+
+  .handoff[data-phase="saving"] .core__shape {
+    animation: ht-punch 900ms var(--m-ease) 640ms both;
+  }
+
+  /* Working again after a loop: the mark gives itself back to the sphere, the same keyframes backwards. */
+  .handoff[data-phase="working"][data-loop="next"] .core__clip {
+    animation: ht-clip 1100ms var(--ease-io) both reverse;
+  }
+
+  .handoff[data-phase="working"][data-loop="next"] .core__shade {
+    animation: ht-shade 1100ms var(--ease-io) both reverse;
+  }
+
+  .handoff[data-phase="working"][data-loop="next"] .core__streaks {
+    animation: ht-streaks 1100ms var(--ease-io) both reverse;
+  }
+
+  .handoff[data-phase="working"][data-loop="next"] .core__halo {
+    animation: ht-halo 1100ms var(--ease-io) both reverse;
+  }
+
+  .handoff[data-phase="working"][data-loop="next"] .core__glow {
+    animation: ht-glow 1100ms var(--ease-io) both reverse;
+  }
+
+  /* The sphere is alive: the gradients drift, a pale sweep passes now and then. */
+  .handoff[data-phase="working"] .core__shape {
+    animation: ht-breathe 5s ease-in-out infinite alternate;
+  }
+
+  .blob--pale {
+    animation: ht-drift-b 11s ease-in-out -4s infinite alternate;
+  }
+
+  .core__fan {
+    animation: ht-fan 15s ease-in-out -6s infinite alternate;
+  }
+
+  .ribbon {
+    animation: ht-ribbon 8s ease-in-out infinite alternate;
+  }
+
+  .ribbon--a {
+    animation-duration: 7s;
+    animation-delay: -3s;
+  }
+
+  .ribbon--b {
+    animation-duration: 10s;
+    animation-delay: -6s;
+  }
+
+  .ribbon--c {
+    animation-duration: 9s;
+    animation-delay: -4s;
+  }
+
+  .ribbon--d {
+    animation-duration: 6.5s;
+    animation-delay: -1s;
+  }
+
+  .ribbon--e {
+    animation-duration: 8s;
+    animation-delay: -2s;
+  }
+
+  .ribbon--f {
+    animation-duration: 11s;
+    animation-delay: -7s;
+  }
+
+  .ribbon--g {
+    animation-duration: 7.5s;
+    animation-delay: -5s;
+  }
+
+  .blob--hot {
+    animation: ht-hot 6s ease-in-out -2s infinite alternate;
+  }
+
+  .blob--dark {
+    animation: ht-dark 10s ease-in-out -7s infinite alternate;
+  }
+
+  .streak {
+    animation: ht-streak 5.6s linear infinite;
+  }
+
+  .streak--a {
+    animation-duration: 4.4s;
+    animation-delay: -1.2s;
+  }
+
+  .streak--b {
+    animation-duration: 6.4s;
+    animation-delay: -3.9s;
+  }
+
+  .streak--c {
+    animation-duration: 5.2s;
+    animation-delay: -2.4s;
+  }
+
+  .core__sweep {
+    animation: ht-sweep-idle 9s var(--ease-io) -2s infinite;
+  }
+
+  /* Holding: the light flows inside the mark, and a white sweep crosses it. */
+  .handoff[data-phase="holding"] .core__sweep {
+    animation: ht-sweep var(--t-glint) var(--ease-io) var(--t-glint-delay) both;
+  }
+
+  .handoff[data-phase="holding"] .core__shape {
+    animation: ht-breathe 3.6s ease-in-out infinite alternate;
+  }
+
+  .handoff[data-phase="holding"] .core__halo {
+    animation: ht-halo-hold 2200ms ease-out both;
+  }
+
+  /* Resuming: the mark lets go with a soft pulse, then settles into a slow breath. */
+  .handoff[data-phase="resuming"] .core__shape {
+    animation: ht-release 900ms var(--m-ease) both;
+  }
+
+  .handoff[data-phase="done"] .core__shape {
+    animation: ht-breathe 3.6s ease-in-out infinite alternate;
+  }
+
+  /* The trails of the phase run; the others have no animation and stay clear. */
+  .handoff[data-phase="saving"] .comet--save {
+    --ease-x: cubic-bezier(0.55, 0, 0.2, 1);
+    --ease-y: cubic-bezier(0.8, 0, 0.25, 1);
+    animation:
+      ht-comet-x var(--t-head-save) var(--ease-x) var(--delay) both,
+      ht-comet-fade var(--t-run-save) linear var(--delay) both;
+  }
+
+  .handoff[data-phase="resuming"] .comet--resume {
+    --ease-x: cubic-bezier(0.25, 0.75, 0.2, 1);
+    --ease-y: cubic-bezier(0.55, 0, 0.2, 1);
+    animation:
+      ht-comet-x var(--t-head-resume) var(--ease-x) var(--delay) both,
+      ht-comet-fade var(--t-run-resume) linear var(--delay) both;
+  }
+
+  .handoff[data-phase="saving"] .comet--save .comet__y {
+    animation: ht-comet-y var(--t-head-save) var(--ease-y) var(--delay) both;
+  }
+
+  .handoff[data-phase="resuming"] .comet--resume .comet__y {
+    animation: ht-comet-y var(--t-head-resume) var(--ease-y) var(--delay) both;
+  }
+
+  .handoff[data-phase="saving"] .comet--save .comet__aim {
+    animation: ht-comet-aim var(--t-head-save) var(--ease-io) var(--delay) both;
+  }
+
+  .handoff[data-phase="resuming"] .comet--resume .comet__aim {
+    animation: ht-comet-aim var(--t-head-resume) var(--ease-io) var(--delay) both;
+  }
+
+  .handoff[data-phase="saving"] .comet--save .comet__tail {
+    animation: ht-comet-tail var(--t-run-save) ease-out var(--delay) both;
+  }
+
+  .handoff[data-phase="resuming"] .comet--resume .comet__tail {
+    animation: ht-comet-tail var(--t-run-resume) ease-out var(--delay) both;
+  }
+
+  .handoff[data-phase="saving"] .comet--save .comet__head {
+    animation: ht-comet-head var(--t-run-save) ease-out var(--delay) both;
+  }
+
+  .handoff[data-phase="resuming"] .comet--resume .comet__head {
+    animation: ht-comet-head var(--t-run-resume) ease-out var(--delay) both;
+  }
+
+  /* Chips, wide stage. Next to the agent that is working until the note is saved; then next to the other one. */
+  .handoff[data-phase="working"] .handoff__item,
+  .handoff[data-phase="saving"] .handoff__item,
+  .handoff[data-phase="holding"] .handoff__item {
+    --x: var(--chip-near);
+  }
+
+  .handoff[data-dir="rtl"][data-phase="working"] .handoff__item,
+  .handoff[data-dir="rtl"][data-phase="saving"] .handoff__item,
+  .handoff[data-dir="rtl"][data-phase="holding"] .handoff__item {
+    --x: var(--chip-far);
+  }
+
+  /* A save: the chip lights, slides toward the orb and becomes its trail. */
+  .handoff[data-phase="saving"] .handoff__item {
+    animation: ht-chip-exit var(--t-chip-exit) cubic-bezier(0.5, 0, 0.8, 0.5) calc(var(--t-launch-save) + var(--i) * var(--t-stagger)) both;
+  }
+
+  .handoff[data-phase="saving"] .handoff__item::after {
+    animation: ht-chip-flash var(--t-chip-exit) ease-out calc(var(--t-launch-save) + var(--i) * var(--t-stagger)) both;
+  }
+
+  /* Held, the chips are the mark. */
+  .handoff[data-phase="holding"] .handoff__item {
+    opacity: 0;
+  }
+
+  /* A resume: each chip re-forms where its trail's head lands. */
+  .handoff[data-phase="resuming"] .handoff__item {
+    animation: ht-chip-land var(--t-chip-land) var(--m-ease) calc(var(--t-land) + var(--i) * var(--t-stagger)) both;
+  }
+
+  .handoff[data-phase="resuming"] .handoff__item::after {
+    animation: ht-chip-flash 640ms ease-out calc(var(--t-land) + var(--i) * var(--t-stagger)) both;
+  }
+
+  /* The agents: a ring leaves the one that saves; the one that resumes answers when the light reaches it. */
+  .handoff[data-phase="saving"] .handoff__agent[data-side="from"] .handoff__agent-dot::after {
+    animation: ht-ring 760ms ease-out both;
+  }
+
+  .handoff[data-phase="resuming"] .handoff__agent[data-side="to"] .handoff__agent-dot::after {
+    animation: ht-ring 760ms ease-out calc(var(--t-run-resume) * 0.72) both;
   }
 }
 
-@keyframes orb-spin {
-  to {
-    transform: rotate(360deg);
+/* On a narrow stage the chips are a row below: hidden while the orb works, they come out of the mark when it
+ * forms, and stay. */
+@container (max-width: 940px) {
+  @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+    .handoff[data-phase="working"] .handoff__item,
+    .handoff[data-phase="saving"] .handoff__item {
+      opacity: 0;
+      animation: none;
+    }
+
+    .handoff[data-phase="working"][data-loop="next"] .handoff__item {
+      animation: ht-chip-out 360ms ease-in both;
+    }
+
+    .handoff[data-phase="holding"] .handoff__item {
+      opacity: 1;
+      animation: ht-chip-rise 640ms var(--m-ease) calc(240ms + var(--i) * var(--t-stagger)) both;
+    }
+
+    .handoff[data-phase="resuming"] .handoff__item {
+      opacity: 1;
+      animation: none;
+    }
+
+    .handoff[data-phase="holding"] .handoff__item::after,
+    .handoff[data-phase="resuming"] .handoff__item::after {
+      animation: none;
+    }
   }
 }
 
-@keyframes orb-breathe {
+/* ── Keyframes ──────────────────────────────────────────────────────────────────────────────────
+ * ht-clip, -shade, -streaks, -halo and -glow run orb to mark; the working phase runs them backwards. */
+@keyframes ht-clip {
   from {
-    transform: scale(0.94);
+    clip-path: var(--orb-clip);
   }
   to {
-    transform: scale(1.06);
+    clip-path: var(--mark-clip);
+  }
+}
+
+@keyframes ht-shade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+
+@keyframes ht-streaks {
+  from {
+    opacity: 0.32;
+  }
+  to {
+    opacity: 0.95;
+  }
+}
+
+@keyframes ht-halo {
+  from {
+    scale: 1 1;
+  }
+  to {
+    scale: 1.5 0.52;
+  }
+}
+
+@keyframes ht-glow {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.55;
+  }
+}
+
+/* The flash as the trails land: it blooms with the morph's middle, and clears. */
+@keyframes ht-bloom {
+  0% {
+    opacity: 0;
+    scale: 0.45;
+  }
+  34% {
+    opacity: 1;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.5;
+  }
+}
+
+/* A punch with a slight overshoot as the light arrives. */
+@keyframes ht-punch {
+  0% {
+    scale: 1;
+  }
+  32% {
+    scale: 1.075;
+  }
+  62% {
+    scale: 0.985;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes ht-release {
+  0% {
+    scale: 1;
+  }
+  30% {
+    scale: 1.045;
+  }
+  100% {
+    scale: 1;
+  }
+}
+
+@keyframes ht-breathe {
+  from {
+    scale: 1;
+  }
+  to {
+    scale: 1.014;
+  }
+}
+
+@keyframes ht-halo-hold {
+  from {
+    opacity: 1;
+    scale: 1.62 0.58;
+  }
+  to {
+    opacity: 1;
+    scale: 1.5 0.52;
+  }
+}
+
+/* The mesh: slow drifts and turns. */
+@keyframes ht-drift-b {
+  from {
+    transform: translate3d(-10px, 8px, 0) rotate(0deg) scale(1);
+  }
+  to {
+    transform: translate3d(48px, 4px, 0) rotate(-22deg) scale(1.14);
+  }
+}
+
+/* The fan drifts, so the convergence point (and the hot spot at it) travels slowly. */
+@keyframes ht-fan {
+  from {
+    transform: translate3d(-44px, 8px, 0);
+  }
+  to {
+    transform: translate3d(64px, -10px, 0);
+  }
+}
+
+/* Each ribbon sways about the convergence point. */
+@keyframes ht-ribbon {
+  from {
+    rotate: calc(var(--a) - 7deg);
+    scale: 1 0.82;
+  }
+  to {
+    rotate: calc(var(--a) + 7deg);
+    scale: 1.08 1.18;
+  }
+}
+
+@keyframes ht-hot {
+  from {
+    transform: scale(0.9);
+  }
+  to {
+    transform: scale(1.12);
+  }
+}
+
+@keyframes ht-dark {
+  from {
+    transform: translate3d(-12px, 6px, 0) scale(0.92);
+  }
+  to {
+    transform: translate3d(22px, -4px, 0) scale(1.1);
+  }
+}
+
+/* The flare opens from the middle and thins away. */
+@keyframes ht-flare {
+  0% {
+    opacity: 0;
+    scale: 0.15 1;
+  }
+  34% {
+    opacity: 1;
+    scale: 1 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 1.12 0.2;
+  }
+}
+
+/* The white-hot flash of the landing, in the middle of the morph. */
+@keyframes ht-flash {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* A streak runs the way the note goes (--dir) and fades in and out at the ends of its run. */
+@keyframes ht-streak {
+  0% {
+    transform: translate3d(calc(var(--dir) * -110%), 0, 0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(calc(var(--dir) * 250%), 0, 0);
+    opacity: 0;
+  }
+}
+
+/* The sweep: idle, a pale pass every nine seconds or so; held, one white pass across the mark. */
+@keyframes ht-sweep-idle {
+  0%,
+  62% {
+    translate: calc(var(--dir) * -170%) 0;
+  }
+  100% {
+    translate: calc(var(--dir) * 400%) 0;
+  }
+}
+
+@keyframes ht-sweep {
+  from {
+    translate: calc(var(--dir) * -170%) 0;
+  }
+  to {
+    translate: calc(var(--dir) * 400%) 0;
+  }
+}
+
+/* A comet's run. The head leaves, bends and lands (x and y ease separately); the tail grows as it speeds up,
+ * and folds into the head as it lands. */
+@keyframes ht-comet-x {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: var(--dx) 0;
+  }
+}
+
+@keyframes ht-comet-y {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: 0 var(--dy);
+  }
+}
+
+@keyframes ht-comet-aim {
+  0% {
+    rotate: 0deg;
+  }
+  46% {
+    rotate: var(--tilt);
+  }
+  100% {
+    rotate: 0deg;
+  }
+}
+
+@keyframes ht-comet-fade {
+  0% {
+    opacity: 0;
+  }
+  3% {
+    opacity: 1;
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ht-comet-tail {
+  0% {
+    scale: 0.06 1;
+  }
+  30% {
+    scale: 1 1;
+  }
+  70% {
+    scale: 0.8 1;
+  }
+  100% {
+    scale: 0 0.5;
+  }
+}
+
+@keyframes ht-comet-head {
+  0% {
+    scale: 0.3;
+  }
+  12% {
+    scale: 1;
+  }
+  70% {
+    scale: 1;
+  }
+  74% {
+    scale: 1.8;
+  }
+  100% {
+    scale: 0.2;
+  }
+}
+
+@keyframes ht-chip-exit {
+  0% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: calc(var(--dir) * 52px) 0;
+    scale: 0.9;
+  }
+}
+
+@keyframes ht-chip-flash {
+  0% {
+    opacity: 0;
+  }
+  22% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ht-chip-land {
+  0% {
+    opacity: 0;
+    translate: calc(var(--dir) * -38px) 0;
+    scale: 0.9;
+  }
+  58% {
+    opacity: 1;
+    translate: calc(var(--dir) * 3px) 0;
+    scale: 1.035;
+  }
+  100% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+@keyframes ht-chip-rise {
+  from {
+    opacity: 0;
+    translate: 0 -12px;
+    scale: 0.94;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+@keyframes ht-chip-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ht-ring {
+  0% {
+    opacity: 0.9;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    scale: 2;
   }
 }
 
@@ -7657,11 +8771,6 @@ button.marketing-cta {
 }
 
 /* Handoff spec list */
-.marketing-handoff {
-  display: grid;
-  gap: 40px;
-}
-
 .marketing-spec {
   display: grid;
   gap: 0;
@@ -7699,58 +8808,6 @@ button.marketing-cta {
   font-size: 14px;
   line-height: 1.55;
   color: var(--m-muted);
-}
-
-/* Trust: what leaves the machine */
-.marketing-trust {
-  display: grid;
-  gap: 36px;
-  padding: 36px 28px;
-  border-radius: 20px;
-  background: #0c0c0e;
-  color: #fff;
-}
-
-.marketing-trust .marketing-eyebrow,
-.marketing-trust .marketing-section__lede {
-  color: rgba(255, 255, 255, 0.62);
-}
-
-.marketing-trust h2 {
-  color: #fff;
-}
-
-.marketing-trust__cols {
-  display: grid;
-  gap: 12px;
-}
-
-.marketing-trust__col {
-  padding: 20px 22px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.marketing-trust__col h3 {
-  margin: 0 0 12px;
-  font-size: 13px;
-  font-weight: 500;
-  color: #a9b8ff;
-}
-
-.marketing-trust__col--stays h3 {
-  color: #7fe0b3;
-}
-
-.marketing-trust__col ul {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 15px;
-  color: rgba(255, 255, 255, 0.9);
 }
 
 /* Doors */
@@ -7856,14 +8913,6 @@ button.marketing-cta {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .marketing-trust {
-    padding: 56px 48px;
-  }
-
-  .marketing-trust__cols {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .marketing-footer__row {
     flex-direction: row;
     align-items: center;
@@ -7888,21 +8937,9 @@ button.marketing-cta {
 }
 
 @media (min-width: 1024px) {
-  .marketing-handoff {
-    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.4fr);
-    align-items: start;
-    gap: 64px;
-  }
-
   .marketing-spec {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 32px;
-  }
-
-  .marketing-trust {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-    align-items: center;
-    gap: 56px;
   }
 
   .marketing-doors {
@@ -7915,10 +8952,6 @@ button.marketing-cta {
  * gradients that crossfade. Everything stops under reduced motion. */
 .marketing-root {
   --t-indigo: 93, 121, 223;
-  --t-violet: 139, 108, 246;
-  --t-rose: 240, 128, 182;
-  --t-amber: 251, 186, 120;
-  --t-sky: 125, 200, 250;
   --m-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --m-line-strong: rgba(0, 0, 0, 0.09);
 }
@@ -8054,11 +9087,13 @@ section.marketing-hero {
 }
 
 .marketing-hero__card h1 {
-  max-width: 12.6em;
-  font-size: clamp(2.25rem, 9.6vw, 3rem);
-  font-weight: 600;
-  letter-spacing: -0.045em;
-  line-height: 0.97;
+  max-width: 14em;
+  /* 30% smaller and lighter than the first cut (2.25rem / 9.6vw / 3rem, weight 600). Variable
+     font, so 420 is a real weight. Tracking and leading ease up as the type gets lighter. */
+  font-size: clamp(1.575rem, 6.72vw, 2.1rem);
+  font-weight: 420;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
   color: var(--lx-ink);
 }
 
@@ -8128,7 +9163,7 @@ section.marketing-hero {
   }
 
   .marketing-hero__card h1 {
-    font-size: clamp(2.8rem, 5vw, 4.5rem);
+    font-size: clamp(1.96rem, 3.5vw, 3.15rem);
   }
 
   .marketing-hero__card .marketing-hero__lede {
@@ -8136,35 +9171,14 @@ section.marketing-hero {
   }
 }
 
-/* The demo sits in a lit opening */
+/* The demo sits in a calm hairline frame; the stage paints its own pale air inside. */
 .marketing-aperture {
   position: relative;
-  isolation: isolate;
+  overflow: hidden;
   margin-top: 64px;
-  padding: 1px;
+  border: 1px solid var(--m-line-strong);
   border-radius: 26px;
-  background: linear-gradient(
-    135deg,
-    rgba(var(--t-indigo), 0.55),
-    rgba(var(--t-violet), 0.35) 30%,
-    rgba(var(--t-rose), 0.35) 55%,
-    rgba(var(--t-amber), 0.45) 78%,
-    rgba(var(--t-sky), 0.5)
-  );
-}
-
-.marketing-aperture::before {
-  content: "";
-  position: absolute;
-  inset: -48px -24px;
-  z-index: -1;
-  border-radius: 64px;
-  background:
-    radial-gradient(60% 70% at 18% 30%, rgba(var(--t-indigo), 0.35), transparent 70%),
-    radial-gradient(55% 65% at 82% 70%, rgba(var(--t-rose), 0.28), transparent 70%),
-    radial-gradient(50% 60% at 60% 10%, rgba(var(--t-amber), 0.22), transparent 70%);
-  filter: blur(28px);
-  opacity: 0.7;
+  background: #fff;
 }
 
 .marketing-hero__caption {
@@ -8187,8 +9201,8 @@ section.marketing-hero {
   border-radius: inherit;
   background: radial-gradient(
     420px circle at var(--mx, 50%) var(--my, 0%),
-    rgba(var(--t-indigo), 0.11),
-    rgba(var(--t-rose), 0.05) 40%,
+    rgba(17, 17, 17, 0.045),
+    rgba(17, 17, 17, 0.02) 40%,
     transparent 65%
   );
   opacity: 0;
@@ -8219,66 +9233,7 @@ section.marketing-hero {
 }
 
 .marketing-support tbody tr:hover {
-  background: rgba(var(--t-indigo), 0.035);
-}
-
-/* The loop as a lit path */
-.marketing-path-wrap {
-  position: relative;
-  margin-top: 48px;
-}
-
-.marketing-path {
-  display: grid;
-  gap: 14px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.marketing-path__rail {
-  display: none;
-}
-
-.marketing-path__step {
-  padding: 26px 28px 30px;
-  border-radius: 20px;
-  border: 1px solid var(--m-line-strong);
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-}
-
-.marketing-path__node {
-  display: block;
-  width: 10px;
-  height: 10px;
-  margin-bottom: 28px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 1px rgba(var(--t-indigo), 0.5), 0 0 0 5px rgba(var(--t-indigo), 0.08);
-}
-
-.marketing-path__index {
-  margin: 0 0 10px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--m-faint);
-}
-
-.marketing-path__step h3 {
-  margin: 0;
-  font-size: 19px;
-  font-weight: 500;
-  letter-spacing: -0.03em;
-  color: var(--m-ink);
-}
-
-.marketing-path__step p:last-child {
-  margin: 10px 0 0;
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--m-muted);
+  background: rgba(17, 17, 17, 0.03);
 }
 
 /* Handoff spec */
@@ -8291,59 +9246,182 @@ section.marketing-hero {
   font-size: 17px;
 }
 
-/* Trust: a dark room with one lit opening */
+/* ─── Photographic backdrops ───
+ * Three scans of long exposures (public/marketing/visuals) sit behind the page's cards: a crisp
+ * panel or card floats over a grainy photo, like a window over a wallpaper. Text never sits on a
+ * photo, only on the panel or card above it. A fine grain goes over every photo: a tiny noise tile,
+ * painted once. It matches the grain in the scans and hides how far the 1100 px sources are
+ * stretched on a wide card. */
+.marketing-photo {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background-color: var(--photo-bg, #3f525a);
+  pointer-events: none;
+}
+
+.marketing-photo__img {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: var(--photo-pos, 50% 50%);
+}
+
+.marketing-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+  background-size: 200px 200px;
+  mix-blend-mode: overlay;
+  opacity: 0.55;
+}
+
+/* Trust: a dark panel floating over a photo. The photo shows along the top and the left; the panel
+ * runs off the right and bottom edges. It has a hairline border and a little frost. */
 .marketing-trust {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  border-radius: 28px;
-  background: #060609;
+  padding: 56px 0 0 12px;
+  border-radius: 24px;
+  background: #0d1214;
+  color: #fff;
 }
 
-.marketing-trust__light {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
+.marketing-trust__panel {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 20px 0 0 0;
+  background: rgba(9, 10, 12, 0.9);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  backdrop-filter: blur(24px) saturate(1.2);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), -28px -20px 70px -34px rgba(0, 0, 0, 0.5);
 }
 
-.marketing-trust__aperture {
-  position: absolute;
-  right: -12%;
-  top: -40%;
-  width: 78%;
-  height: 150%;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    rgba(var(--t-violet), 0.55),
-    rgba(var(--t-indigo), 0.32) 42%,
-    rgba(var(--t-indigo), 0.08) 64%,
-    transparent 76%
-  );
+/* Hairlines divide the panel into cells: the header, the tile, the two lists. */
+.marketing-trust__panel > * + * {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.marketing-trust__aperture::after {
-  content: "";
-  position: absolute;
-  left: -30%;
-  bottom: -10%;
-  width: 70%;
-  height: 60%;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(var(--t-rose), 0.4), rgba(var(--t-amber), 0.18) 50%, transparent 76%);
-  opacity: 0.5;
+.marketing-trust .marketing-section__intro {
+  padding: 32px 22px 30px;
+}
+
+.marketing-trust .marketing-section__intro--split h2 {
+  max-width: none;
+  color: #fff;
+  font-weight: 500;
+}
+
+.marketing-trust .marketing-section__intro--split .marketing-eyebrow,
+.marketing-trust .marketing-section__intro--split .marketing-section__lede {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+.marketing-trust .marketing-h2__soft {
+  color: rgba(255, 255, 255, 0.56);
+}
+
+.marketing-trust__visual {
+  min-width: 0;
+  padding: 22px;
+}
+
+.marketing-trust .marketing-trust__note {
+  color: rgba(255, 255, 255, 0.66);
+}
+
+.marketing-trust__cols {
+  display: grid;
+  gap: 12px;
+  padding: 22px 22px 28px;
 }
 
 .marketing-trust__col {
+  padding: 20px 22px;
+  border-radius: 14px;
   background: rgba(255, 255, 255, 0.045);
-  border-color: rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
 }
 
-.marketing-trust h2 {
+.marketing-trust__col h3 {
+  margin: 0 0 12px;
+  font-size: 13px;
   font-weight: 500;
+  color: #c4cdff;
+}
+
+.marketing-trust__col--stays h3 {
+  color: #9bf0c8;
+}
+
+.marketing-trust__col ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+@media (min-width: 768px) {
+  .marketing-trust {
+    padding: 72px 0 0 56px;
+  }
+
+  .marketing-trust .marketing-section__intro {
+    padding: 44px 40px 40px;
+  }
+
+  .marketing-trust__visual {
+    padding: 32px 40px;
+  }
+
+  .marketing-trust__cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 32px 40px 40px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .marketing-trust {
+    padding: 80px 0 0 clamp(96px, 13vw, 176px);
+  }
+
+  .marketing-trust__panel {
+    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
+    grid-template-areas:
+      "intro intro"
+      "visual cols";
+  }
+
+  .marketing-trust__panel > .marketing-section__intro {
+    grid-area: intro;
+    padding: 56px 56px 48px;
+  }
+
+  .marketing-trust__visual {
+    grid-area: visual;
+    padding: 40px 48px 40px 56px;
+    border-right: 1px solid rgba(255, 255, 255, 0.1);
+  }
+
+  .marketing-trust__cols {
+    grid-area: cols;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    padding: 40px 40px 48px 32px;
+  }
 }
 
 /* Doors */
@@ -8357,7 +9435,7 @@ section.marketing-hero {
 .marketing-door:hover {
   transform: none;
   translate: 0 -3px;
-  border-color: rgba(var(--t-indigo), 0.28);
+  border-color: rgba(17, 17, 17, 0.2);
 }
 
 /* FAQ: smooth open where the browser supports it */
@@ -8385,39 +9463,55 @@ section.marketing-hero {
   block-size: auto;
 }
 
-/* Final call: a horizon of light */
+/* Final call: a light card floating over a photo, the trust panel's counterpart. */
 .marketing-section--cta {
-  isolation: isolate;
-  overflow: clip;
-  padding: 120px 0 200px;
+  padding: 96px 0 56px;
 }
 
-.marketing-horizon {
-  position: absolute;
-  left: 50%;
-  bottom: -380px;
-  width: min(1700px, 190vw);
-  height: 620px;
-  translate: -50% 0;
-  z-index: -1;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    rgba(var(--t-amber), 0.6),
-    rgba(var(--t-rose), 0.38) 38%,
-    rgba(var(--t-indigo), 0.22) 62%,
-    transparent 80%
-  );
-  pointer-events: none;
+.marketing-cta-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  padding: 36px 14px;
+  border-radius: 24px;
+  background: #738690;
 }
 
 .marketing-cta-panel {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 640px);
+  padding: 44px 22px 48px;
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  border-radius: 20px;
+  background: rgba(253, 252, 252, 0.95);
+  -webkit-backdrop-filter: blur(20px) saturate(1.1);
+  backdrop-filter: blur(20px) saturate(1.1);
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.06), 0 34px 70px -30px rgba(0, 0, 0, 0.6);
   text-align: center;
+}
+
+@media (min-width: 768px) {
+  .marketing-cta-stage {
+    padding: 88px 40px;
+  }
+
+  .marketing-cta-panel {
+    padding: 56px 56px 60px;
+  }
 }
 
 .marketing-cta-panel h2,
 .marketing-cta-panel .marketing-section__lede {
   margin-inline: auto;
+}
+
+/* The card is light and nearly opaque: its small text takes the darker greys. */
+.marketing-cta-panel .marketing-eyebrow,
+.marketing-cta-panel .marketing-section__lede {
+  color: var(--vc-muted);
 }
 
 .marketing-cta-panel h2 {
@@ -8441,35 +9535,6 @@ section.marketing-hero {
     padding-top: 112px;
   }
 
-  .marketing-path {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
-  }
-
-  .marketing-path__rail {
-    display: block;
-    position: absolute;
-    left: 32px;
-    right: 0;
-    top: 31px;
-    height: 1px;
-    z-index: 2;
-    overflow: hidden;
-    pointer-events: none;
-    background: linear-gradient(90deg, rgba(var(--t-indigo), 0.35), rgba(var(--t-indigo), 0.18) 70%, transparent);
-  }
-
-
-  .marketing-trust {
-    padding: 72px 64px;
-  }
-}
-
-@media (min-width: 1024px) {
-  .marketing-handoff .marketing-section__intro {
-    position: sticky;
-    top: 112px;
-  }
 }
 
 /* Motion (only when the visitor allows it) */
@@ -8477,18 +9542,6 @@ section.marketing-hero {
   .marketing-intro {
     animation: marketing-rise 900ms var(--m-ease) both;
     animation-delay: calc(var(--d, 0) * 90ms + 80ms);
-  }
-
-  .marketing-trust__aperture {
-    animation: room-drift 20s ease-in-out infinite alternate;
-  }
-
-  .marketing-trust__aperture::after {
-    animation: room-warm 14s ease-in-out infinite alternate;
-  }
-
-  .marketing-horizon {
-    animation: horizon-rise 18s ease-in-out infinite alternate;
   }
 
   @media (scripting: enabled) {
@@ -8514,33 +9567,1032 @@ section.marketing-hero {
   }
 }
 
-@keyframes room-drift {
-  from {
-    transform: translate(0, 0) scale(1);
+/* ─── Landing: visual sections (tiles with product mock-ups) ───
+ * A light-grey tile holds a small white product card with real-looking UI. The section header sits
+ * heading-left, lede-right on wide screens. All motion is CSS (opacity, transform, clip-path, and one
+ * stroke draw), starts when the card gets .is-revealed (or, for loops, .is-live while in view), and is
+ * only ever applied when scripting is on and motion is allowed: otherwise every tile shows its
+ * finished state. The `.vm-` classes belong to LandingVisuals.tsx. */
+.marketing-root {
+  --vc-tile: #f3f3f2;
+  --vc-line: rgba(17, 17, 17, 0.08);
+  --vc-muted: #66625b;
+  --vc-body: #34312d;
+  --vc-accent: #3447b8;
+  --vc-soft: #8a857e;
+}
+
+/* Header: eyebrow, then a two-tone heading on the left and the lede on the right. */
+.marketing-section__intro--split {
+  max-width: none;
+}
+
+.marketing-section__intro--split .marketing-eyebrow {
+  color: var(--vc-muted);
+}
+
+.marketing-section__intro--split h2 {
+  max-width: 16ch;
+  font-size: clamp(1.9rem, 3.4vw, 2.9rem);
+  font-weight: 500;
+  letter-spacing: -0.04em;
+  line-height: 1.06;
+}
+
+.marketing-h2__soft {
+  display: block;
+  color: var(--vc-soft);
+}
+
+.marketing-section__intro--split .marketing-section__lede {
+  max-width: 26rem;
+  color: var(--vc-muted);
+}
+
+@media (min-width: 1024px) {
+  .marketing-section__intro--split {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 26rem);
+    column-gap: 64px;
+    align-items: end;
   }
-  to {
-    transform: translate(-6%, 6%) scale(1.08);
+
+  .marketing-section__intro--split .marketing-eyebrow {
+    grid-column: 1 / -1;
+  }
+
+  .marketing-section__intro--split .marketing-section__lede {
+    margin-top: 0;
+    padding-bottom: 6px;
   }
 }
 
-@keyframes room-warm {
-  from {
-    opacity: 0.25;
+/* The three cards */
+.marketing-vcards {
+  display: grid;
+  gap: 36px;
+  margin: 40px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.marketing-vcard {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+
+.marketing-vtile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 316px;
+  padding: 20px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--vc-tile);
+  container-type: inline-size;
+}
+
+/* A tile is a photo with a white card floating over it, with the soft shadow of a window on a
+ * wallpaper. The card and anything else in the tile sits above the photo; the lines that link two
+ * cards over the photo are drawn in white. */
+.marketing-vtile > :not(.marketing-photo) {
+  position: relative;
+  z-index: 1;
+}
+
+.marketing-vtile .vm-card {
+  border-color: rgba(255, 255, 255, 0.55);
+  box-shadow:
+    0 1px 1px rgba(8, 12, 20, 0.06),
+    0 3px 8px rgba(8, 12, 20, 0.1),
+    0 24px 44px -16px rgba(8, 12, 20, 0.5);
+}
+
+.marketing-vtile .vm-arrow {
+  color: #fff;
+  filter: drop-shadow(0 1px 3px rgba(8, 12, 20, 0.5));
+}
+
+.marketing-vcard__copy {
+  padding: 0 2px;
+}
+
+.marketing-vcard__index {
+  margin: 0 0 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--vc-muted);
+}
+
+.marketing-vcard__copy h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  color: var(--m-ink);
+}
+
+.marketing-vcard__copy p:last-child {
+  margin: 8px 0 0;
+  max-width: 40ch;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--vc-muted);
+}
+
+.marketing-vcards__note,
+.marketing-trust__note {
+  margin: 28px 0 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--vc-muted);
+}
+
+@media (min-width: 1100px) {
+  .marketing-vcards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 56px;
   }
-  to {
-    opacity: 0.8;
+
+  .marketing-vtile {
+    height: 340px;
   }
 }
 
-@keyframes horizon-rise {
+/* A narrow tile (three across on a small laptop): the pin drops under the decision instead of squeezing it. */
+@container (max-width: 380px) {
+  .vm-row {
+    grid-template-columns: 62px minmax(0, 1fr);
+  }
+
+  .vm-pin {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: 5px;
+  }
+}
+
+/* A mock-up card */
+.vm-card {
+  width: min(100%, 320px);
+  padding: 16px;
+  border: 1px solid var(--vc-line);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow:
+    0 1px 1px rgba(17, 17, 17, 0.03),
+    0 10px 26px -12px rgba(17, 17, 17, 0.12);
+  color: var(--m-ink);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.vm-label {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--vc-muted);
+}
+
+.vm-label--spaced {
+  margin-top: 18px;
+}
+
+.vm-icon {
+  flex: none;
+  color: var(--vc-muted);
+}
+
+.vm-icon--sm {
+  width: 11px;
+  height: 11px;
+}
+
+.vm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px solid var(--vc-line);
+  border-radius: 8px;
+  background: #fbfbfa;
+  color: var(--vc-body);
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+/* 01 Capture */
+.vm-capture {
+  width: min(100%, 320px);
+  padding: 18px;
+}
+
+.vm-field {
+  display: flex;
+  align-items: flex-start;
+  height: 96px;
+  margin-top: 9px;
+  padding: 12px 13px;
+  border: 1px solid rgba(17, 17, 17, 0.12);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: inset 0 1px 1px rgba(17, 17, 17, 0.04);
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.vm-type {
+  position: relative;
+  display: inline-block;
+  line-height: 1;
+}
+
+.vm-type__text {
+  display: inline-block;
+  white-space: pre;
+}
+
+.vm-type__caret {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1.5px;
+  height: 16px;
+  margin-top: -8px;
+  background: var(--vc-accent);
+  translate: calc(var(--n) * 1ch) 0;
+}
+
+.vm-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+/* 02 The note */
+.vm-note {
+  isolation: isolate;
+  width: min(100%, 320px);
+}
+
+.vm-note__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.vm-tag {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--vc-tile);
+  color: var(--vc-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.vm-rows {
+  display: grid;
+  margin: 10px 0 0;
+}
+
+.vm-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr) auto;
+  column-gap: 8px;
+  align-items: start;
+  padding: 8px 0;
+  border-top: 1px solid var(--vc-line);
+}
+
+.vm-row dt {
+  padding-top: 1px;
+  font-size: 11px;
+  color: var(--vc-muted);
+}
+
+.vm-row dd {
+  margin: 0;
+  font-size: 13px;
+  color: var(--m-ink);
+}
+
+.vm-row__replaces {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--vc-muted);
+}
+
+.vm-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 2px 6px;
+  border-radius: 999px;
+  background: rgba(64, 86, 206, 0.1);
+  color: var(--vc-accent);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.vm-pin .vm-icon {
+  color: inherit;
+}
+
+/* 03 Writeback */
+.vm-writeback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(100%, 320px);
+}
+
+.vm-stub {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 10px 12px 12px;
+}
+
+.vm-skel {
+  display: block;
+  height: 6px;
+  border-radius: 3px;
+  background: #e8e7e3;
+}
+
+.vm-skel--a {
+  width: 74%;
+}
+
+.vm-skel--b {
+  width: 46%;
+}
+
+.vm-stub__new {
+  justify-self: start;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(64, 86, 206, 0.1);
+  color: var(--vc-accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.vm-arrow {
+  display: block;
+  margin: 2px 0;
+  color: var(--vc-accent);
+}
+
+.vm-arrow__line,
+.vm-arrow__head {
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vm-arrow__line {
+  stroke-dasharray: 1;
+}
+
+.vm-wb {
+  width: 100%;
+  padding: 12px 14px 13px;
+}
+
+.vm-wb__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vm-wb__logo {
+  flex: none;
+  color: var(--m-ink);
+}
+
+.vm-wb__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.vm-wb__tree {
+  margin: 2px 0 8px 24px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--vc-muted);
+}
+
+.vm-wb__line {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--vc-body);
+}
+
+.vm-wb__k {
+  font-size: 11px;
+  color: var(--vc-muted);
+}
+
+/* Trust: what stays on the machine, and what travels out */
+.marketing-vtile--trust {
+  height: auto;
+  min-height: 316px;
+  padding: 22px;
+}
+
+.vm-trust {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
+  align-items: stretch;
+  width: 100%;
+  max-width: 660px;
+}
+
+.vm-machine,
+.vm-hypher {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+
+.vm-machine {
+  z-index: 2;
+}
+
+.vm-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 11px;
+}
+
+.vm-card__head .vm-icon {
+  color: var(--vc-body);
+}
+
+.vm-mark {
+  width: 36px;
+  height: auto;
+  flex: none;
+  color: var(--m-ink);
+}
+
+.vm-locks,
+.vm-arrived {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.vm-lock {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--vc-line);
+  border-radius: 8px;
+  background: #f7f7f6;
+  font-size: 12.5px;
+  color: var(--vc-body);
+}
+
+.vm-lock__icon {
+  width: 15px;
+  height: 15px;
+  color: var(--m-ink);
+}
+
+.vm-lock__name {
+  font-weight: 500;
+}
+
+.vm-lock__detail {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--vc-muted);
+}
+
+.vm-gate {
+  position: relative;
+  align-self: stretch;
+  display: grid;
+  place-items: center;
+}
+
+.vm-gate__valve {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  translate: -50% -50%;
+  border: 1px solid rgba(17, 17, 17, 0.14);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(17, 17, 17, 0.06);
+  color: var(--vc-accent);
+}
+
+.vm-gate__line {
+  width: 0;
+  height: calc(100% + 24px);
+  margin-block: -12px;
+  border-left: 1.5px dashed rgba(255, 255, 255, 0.85);
+  filter: drop-shadow(0 1px 2px rgba(8, 12, 20, 0.45));
+}
+
+.vm-arrive {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  border-color: rgba(64, 86, 206, 0.22);
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(17, 17, 17, 0.05);
+  font-size: 12.5px;
+  color: var(--m-ink);
+}
+
+.vm-chip__kind {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--vc-accent);
+}
+
+.vm-badge {
+  display: inline-block;
+  align-self: flex-start;
+  margin: auto 0 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.vm-badge--stays {
+  background: rgba(47, 158, 110, 0.12);
+  color: #1c704c;
+}
+
+.vm-badge--leaves {
+  background: rgba(64, 86, 206, 0.1);
+  color: var(--vc-accent);
+}
+
+@container (max-width: 470px) {
+  .vm-trust {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 38px auto;
+    max-width: 320px;
+  }
+
+  .vm-gate__line {
+    width: calc(100% + 24px);
+    height: 0;
+    margin: 0 -12px;
+    border-left: 0;
+    border-top: 1.5px dashed rgba(255, 255, 255, 0.85);
+  }
+
+  .vm-gate__valve .vm-icon {
+    rotate: 90deg;
+  }
+}
+
+/* Motion. Only with scripting on and motion allowed; otherwise the finished state above stands. */
+@media (prefers-reduced-motion: no-preference) {
+  @media (scripting: enabled) {
+    /* 01 Capture: the line types in, then two files drop in */
+    .marketing-vcard:not(.is-revealed) .vm-type__text {
+      clip-path: inset(0 100% 0 0);
+    }
+
+    .marketing-vcard:not(.is-revealed) .vm-type__caret {
+      translate: 0 0;
+    }
+
+    .marketing-vcard:not(.is-revealed) .vm-chip--drop {
+      opacity: 0;
+    }
+
+    .marketing-vcard.is-revealed .vm-type__text {
+      animation: vm-type calc(var(--n) * 55ms) steps(var(--n), end) 700ms both;
+    }
+
+    .marketing-vcard.is-revealed .vm-type__caret {
+      animation:
+        vm-caret calc(var(--n) * 55ms) steps(var(--n), end) 700ms both,
+        vm-blink 900ms steps(1, end) calc(700ms + var(--n) * 55ms) 3;
+    }
+
+    .marketing-vcard.is-revealed .vm-chip--drop {
+      animation: vm-drop 650ms cubic-bezier(0.34, 1.4, 0.64, 1) calc(2s + var(--i) * 280ms) both;
+    }
+
+    /* 02 The note: rows fill in one by one; the decision gets pinned */
+    .marketing-vcard:not(.is-revealed) .vm-row,
+    .marketing-vcard:not(.is-revealed) .vm-pin {
+      opacity: 0;
+    }
+
+    .marketing-vcard.is-revealed .vm-row {
+      animation: vm-row-in 520ms var(--m-ease) calc(450ms + var(--i) * 520ms) both;
+    }
+
+    .marketing-vcard.is-revealed .vm-pin {
+      animation: vm-pop 480ms cubic-bezier(0.34, 1.56, 0.64, 1) calc(450ms + 2 * 520ms + 520ms) both;
+    }
+
+    .marketing-vcard.is-revealed .vm-row--decision::after {
+      content: "";
+      position: absolute;
+      inset: 2px -8px;
+      z-index: -1;
+      border-radius: 8px;
+      background: rgba(64, 86, 206, 0.06);
+      animation: vm-fade-in 600ms ease calc(450ms + 2 * 520ms + 520ms) both;
+    }
+
+    /* 03 Writeback: the agent writes back, a line draws toward the note, the note gains a line */
+    .marketing-vcard:not(.is-revealed) .vm-wb,
+    .marketing-vcard:not(.is-revealed) .vm-wb__line,
+    .marketing-vcard:not(.is-revealed) .vm-arrow__head,
+    .marketing-vcard:not(.is-revealed) .vm-stub__new {
+      opacity: 0;
+    }
+
+    .marketing-vcard:not(.is-revealed) .vm-arrow__line {
+      stroke-dashoffset: 1;
+    }
+
+    .marketing-vcard.is-revealed .vm-wb {
+      animation: vm-row-in 600ms var(--m-ease) 200ms both;
+    }
+
+    .marketing-vcard.is-revealed .vm-wb__line {
+      animation: vm-row-in 520ms var(--m-ease) calc(750ms + var(--i) * 300ms) both;
+    }
+
+    .marketing-vcard.is-revealed .vm-arrow__line {
+      animation: vm-draw 700ms cubic-bezier(0.65, 0, 0.35, 1) 1500ms both;
+    }
+
+    .marketing-vcard.is-revealed .vm-arrow__head {
+      animation: vm-fade-in 260ms ease 2150ms both;
+    }
+
+    .marketing-vcard.is-revealed .vm-stub__new {
+      animation: vm-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) 2250ms both;
+    }
+
+    /* The handoff: the brief assembles one section at a time as its tile comes in; the list's numbers light in step */
+    .marketing-vtile--brief:not(.is-revealed) .vm-section,
+    .marketing-vtile--brief:not(.is-revealed) .vm-brief__head {
+      opacity: 0;
+    }
+
+    .marketing-vtile--brief:not(.is-revealed) .vm-section::before {
+      transform: scaleY(0);
+    }
+
+    .marketing-vtile--brief.is-revealed .vm-brief__head {
+      animation: vm-row-in 520ms var(--m-ease) 250ms both;
+    }
+
+    .marketing-vtile--brief.is-revealed .vm-section {
+      animation: vm-row-in 520ms var(--m-ease) calc(600ms + var(--i) * 360ms) both;
+    }
+
+    .marketing-vtile--brief.is-revealed .vm-section::before {
+      animation: vm-bar 520ms var(--m-ease) calc(700ms + var(--i) * 360ms) both;
+    }
+
+    @supports selector(:has(a)) {
+      .marketing-handoff-body:has(.marketing-vtile--brief.is-revealed) .marketing-spec__index {
+        animation: vm-lit 1100ms ease calc(600ms + var(--i) * 360ms) both;
+      }
+    }
+
+    /* Trust: locks close, then note items cross the line, rest, and go again (only while in view) */
+    .marketing-vtile[data-live] .vm-shackle {
+      translate: 0 -1.8px;
+      animation: vm-shut 420ms var(--m-ease) calc(250ms + var(--i) * 200ms) forwards;
+    }
+
+    .marketing-vtile[data-live] .vm-arrive {
+      opacity: 0;
+      animation: vm-travel 11s ease-in-out calc(1100ms + var(--i) * 260ms) infinite both;
+    }
+
+    .marketing-vtile[data-live] .vm-hypher .vm-badge {
+      animation: vm-badge 11s ease-in-out 1100ms infinite both;
+    }
+
+    /* Stacked tile: the items cross the line downward. */
+    @container (max-width: 470px) {
+      .marketing-vtile[data-live] .vm-arrive {
+        animation-name: vm-travel-y;
+      }
+    }
+
+    /* Off screen, nothing runs. This comes last: the animation shorthands above reset the play state. */
+    .marketing-vtile[data-live]:not(.is-live) *,
+    .marketing-vtile[data-live]:not(.is-live) *::before,
+    .marketing-vtile[data-live]:not(.is-live) *::after {
+      animation-play-state: paused;
+    }
+  }
+}
+
+@keyframes vm-type {
   from {
-    opacity: 0.75;
-    transform: translateY(20px) scale(0.98);
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes vm-caret {
+  from {
+    translate: 0 0;
+  }
+  to {
+    translate: calc(var(--n) * 1ch) 0;
+  }
+}
+
+@keyframes vm-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes vm-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-18px) scale(0.94);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1.03);
+    transform: none;
   }
+}
+
+@keyframes vm-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes vm-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes vm-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes vm-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes vm-bar {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes vm-lit {
+  30% {
+    color: var(--vc-accent);
+  }
+}
+
+@keyframes vm-shut {
+  to {
+    translate: 0 0;
+  }
+}
+
+/* One 11 s cycle: slip out from behind the machine, cross the line, rest (long), fade, repeat. */
+@keyframes vm-travel {
+  0%,
+  4% {
+    opacity: 0;
+    transform: translateX(-128px) scale(0.96);
+  }
+  10% {
+    opacity: 1;
+  }
+  22%,
+  86% {
+    opacity: 1;
+    transform: none;
+  }
+  94%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+@keyframes vm-travel-y {
+  0%,
+  4% {
+    opacity: 0;
+    transform: translateY(-120px) scale(0.96);
+  }
+  10% {
+    opacity: 1;
+  }
+  22%,
+  86% {
+    opacity: 1;
+    transform: none;
+  }
+  94%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+@keyframes vm-badge {
+  0%,
+  16% {
+    opacity: 0.5;
+  }
+  26%,
+  86% {
+    opacity: 1;
+  }
+  94%,
+  100% {
+    opacity: 0.5;
+  }
+}
+
+/* The handoff: the list, and a brief that assembles beside it */
+.marketing-handoff-body {
+  display: grid;
+  gap: 28px;
+  margin-top: 40px;
+}
+
+.marketing-handoff-body .marketing-spec__item p {
+  color: var(--vc-muted);
+}
+
+.marketing-handoff-body .marketing-spec__index {
+  color: var(--vc-muted);
+}
+
+.marketing-vtile--brief {
+  height: auto;
+  min-height: 340px;
+  padding: 26px 20px;
+}
+
+.vm-brief {
+  width: min(100%, 390px);
+  padding: 16px 18px 6px;
+}
+
+.vm-brief__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 12px;
+}
+
+.vm-brief__sections {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vm-section {
+  position: relative;
+  padding: 10px 0 11px 12px;
+  border-top: 1px solid var(--vc-line);
+}
+
+.vm-section::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 11px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 2px;
+  background: rgba(64, 86, 206, 0.28);
+  transform-origin: top;
+}
+
+.vm-section__title {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--vc-muted);
+}
+
+.vm-section__text {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--m-ink);
+}
+
+.vm-section__tag {
+  display: inline-block;
+  margin-right: 7px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: rgba(64, 86, 206, 0.1);
+  color: var(--vc-accent);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.55;
+}
+
+@media (min-width: 1024px) {
+  .marketing-handoff-body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+    margin-top: 56px;
+    align-items: start;
+  }
+
+  .marketing-vtile--brief {
+    position: sticky;
+    top: 96px;
+  }
+
+  .marketing-handoff-body .marketing-spec {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Doors: the agent marks, in ink */
+.marketing-door__mark {
+  display: block;
+  width: 30px;
+  height: 30px;
+  color: var(--m-ink);
+}
+
+.marketing-door h3 {
+  line-height: 0;
 }
 
 .capture-home {

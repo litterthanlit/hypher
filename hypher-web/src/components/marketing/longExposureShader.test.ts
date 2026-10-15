@@ -44,6 +44,28 @@ describe("owner's settings", () => {
   });
 });
 
+describe("film grain tuning", () => {
+  it("is low amplitude, a little clumped, and off in deep blacks", () => {
+    expect(T.grainAmount).toBeGreaterThan(0);
+    expect(T.grainAmount).toBeLessThanOrEqual(0.4); // shimmer, not buzz
+    expect(T.grainClump).toBeGreaterThanOrEqual(0);
+    expect(T.grainClump).toBeLessThanOrEqual(1);
+    const [lo, hi] = T.grainFadeIn;
+    expect(lo).toBeGreaterThan(0);
+    expect(hi).toBeGreaterThan(lo);
+    expect(hi).toBeLessThanOrEqual(0.5);
+  });
+
+  it("is a #define per value", () => {
+    const d = tuningDefines({ ...T, grainAmount: 0.2, grainClump: 0.5, grainFadeIn: [0.1, 0.4] });
+    expect(d).toContain("#define LX_GRAIN_AMOUNT 0.2\n");
+    expect(d).toContain("#define LX_GRAIN_CLUMP 0.5\n");
+    expect(d).toContain("#define LX_GRAIN_LO 0.1\n");
+    expect(d).toContain("#define LX_GRAIN_HI 0.4\n");
+    expect(d).not.toMatch(/SPECKLE/);
+  });
+});
+
 describe("glslFloat", () => {
   it("always writes a decimal point", () => {
     expect(glslFloat(0)).toBe("0.0");
@@ -200,9 +222,24 @@ describe("pass contracts", () => {
     expect((loop.match(/fetch\(/g) ?? []).length).toBe(1);
   });
 
-  it("composite: grain is static, with no time or phase input at all", () => {
+  it("composite: grain is film grain, not speckle, and the only thing that moves is its seed", () => {
+    expect(composite.src).not.toMatch(/speck|SPECKLE/i);
     expect(composite.src).not.toMatch(/uTime|uPhase|uClock/);
-    expect(composite.uniforms).not.toContain("uPhase");
+    expect(composite.src).toContain("uniform vec2 uGrainSeed;");
+    expect(composite.src).toContain("grainAt(frag + uGrainSeed)");
+  });
+
+  it("composite: grain deviates both ways (zero-mean, triangular) and is soft-light blended", () => {
+    expect(composite.src).toContain("hash12(p) + hash12(p + 61.7) - 1.0");
+    expect(composite.src).toMatch(/g = \(1\.0 - 2\.0 \* b\) \* g \* g \+ 2\.0 \* b \* g;/);
+    // b sits at 0.5 (no change) and moves by a signed amount
+    expect(composite.src).toMatch(/float b = 0\.5 \+ 0\.5 \* clamp\(grainAt\(frag \+ uGrainSeed\) \* LX_GRAIN_AMOUNT \* body, -1\.0, 1\.0\);/);
+  });
+
+  it("composite: grain fades in with luminance, so deep blacks stay clean", () => {
+    expect(composite.src).toContain("float body = smoothstep(LX_GRAIN_LO, LX_GRAIN_HI, g);");
+    // the grain is applied after the copy is darkened, so the water behind the type is in the clean range
+    expect(composite.src.indexOf("g *= 1.0 - dark")).toBeLessThan(composite.src.indexOf("float body ="));
   });
 
   it("composite: the copy boxes darken the water", () => {
