@@ -32,6 +32,11 @@ export type DecisionAddOp = { type: "decision.add"; text: string; reason: string
 export type DecisionSupersedeOp = { type: "decision.supersede"; id: string; text: string; reason: string; sourceRefs?: string[] };
 export type DecisionRetireOp = { type: "decision.retire"; id: string; reason: string };
 /**
+ * Changes the reason of an active decision, under the standing rules of a supersede. Added in slice 4a
+ * so a v1 save that edits a carried decision's reason in place is one op and not a difference.
+ */
+export type DecisionAmendOp = { type: "decision.amend"; id: string; reason: string };
+/**
  * `id` is a display ID, or `$n` for the item that the op at index n of the same call created or
  * merged into (an earlier op), so one call can add a decision and approve it.
  */
@@ -61,6 +66,7 @@ export type LedgerOp =
   | DecisionAddOp
   | DecisionSupersedeOp
   | DecisionRetireOp
+  | DecisionAmendOp
   | DecisionApproveOp
   | ConstraintAddOp
   | ConstraintRetireOp
@@ -77,6 +83,7 @@ export const LEDGER_OP_TYPES: readonly LedgerOpType[] = [
   "decision.add",
   "decision.supersede",
   "decision.retire",
+  "decision.amend",
   "decision.approve",
   "constraint.add",
   "constraint.retire",
@@ -243,6 +250,15 @@ function parseKnown(type: string, value: Record<string, unknown>, field: string)
       const extra = noExtra(["type", "id", "reason"]);
       if (extra) return fail(extra);
       const id = idField(value.id, `${field}.id`, type === "decision.retire" ? "d" : "c");
+      if (!id.ok) return id;
+      const reason = shortText(value.reason, `${field}.reason`);
+      if (!reason.ok) return reason;
+      return { ok: true, value: { type, id: id.value, reason: reason.value } };
+    }
+    case "decision.amend": {
+      const extra = noExtra(["type", "id", "reason"]);
+      if (extra) return fail(extra);
+      const id = idField(value.id, `${field}.id`, "d");
       if (!id.ok) return id;
       const reason = shortText(value.reason, `${field}.reason`);
       if (!reason.ok) return reason;

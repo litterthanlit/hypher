@@ -12,6 +12,10 @@
  * that set. That is what makes two agents racing on one item reach the same state in either arrival
  * order. Only the IDs two new items get may swap, because IDs are handed out in log order and never
  * reused.
+ *
+ * The fold can stop and continue (slice 4a): `foldLedgerFrom` takes a checkpoint, which is everything
+ * the fold carries between two ops, and the ops after it, and gives exactly the state that folding the
+ * whole log gives. The checkpoint holds the claims and the internal fields the cache rows leave out.
  */
 import type { RepoSnapshot } from "./structuredHandoff";
 import {
@@ -23,8 +27,12 @@ import {
   type TaskStatus,
 } from "./ledgerOps";
 
-/** Bump when the fold changes meaning. A fixed fold is replayed from the log, never patched. */
-export const LEDGER_FOLD_VERSION = 1;
+/**
+ * Bump when the fold changes meaning. A fixed fold is replayed from the log, never patched.
+ * 2 (slice 4a): `decision.amend`; concurrent goal changes on a branch are held side by side, as next
+ * actions are; an add of a text that a call its writer had not seen retired merges into that item.
+ */
+export const LEDGER_FOLD_VERSION = 2;
 
 export type ItemKind = "decision" | "constraint";
 export type ItemStatus = "reported" | "approved" | "disputed" | "retired";
@@ -54,7 +62,7 @@ export type LedgerItem = {
 };
 
 export type DisputeClaim = {
-  kind: "retire" | "supersede";
+  kind: "retire" | "supersede" | "amend";
   origin: LedgerOrigin;
   reason: string;
   /** The replacement item, for a supersede. */
@@ -82,10 +90,15 @@ export type LedgerEvidence = { command: string; exitCode: number; tree: string; 
 
 /** One writer's next action. Several claims on a branch mean writers disagreed and none has settled it. */
 export type NextActionClaim = { text: string; revision: number; seq: number; origin: LedgerOrigin; by?: string };
+/** One writer's goal, held the way next actions are. */
+export type GoalClaim = NextActionClaim;
 
 export type LedgerWorkstream = {
   branch: string;
+  /** The goal when exactly one stands; null for none, and for several nobody has settled (see `goals`). */
   goal: string | null;
+  /** In a fixed order that does not depend on arrival: by text. */
+  goals: GoalClaim[];
   /** In a fixed order that does not depend on arrival: by text. */
   nextActions: NextActionClaim[];
   tasks: LedgerTask[];
@@ -129,6 +142,8 @@ export type LedgerState = {
 type Claim = {
   kind: "retire" | "supersede";
   seq: number;
+  /** The revision of the call that made it, to tell a claim a writer saw from one made meanwhile. */
+  revision: number;
   origin: LedgerOrigin;
   opStanding: number;
   reason: string;
@@ -136,11 +151,23 @@ type Claim = {
   by?: string;
 };
 
+/**
+ * A reason change, kept as a claim the way a retirement is: whether it stands is read off the item's
+ * standing, now and when the standing rises later (an approval, a person's add of the same text). At
+ * most one per standing: the latest, or, of two made without seeing each other, the smaller reason.
+ * Of the changes that stand, the one of the highest standing is the reason, so a person's change is not
+ * overwritten by an agent's, and the order two racing writers arrive in never shows.
+ */
+type AmendRec = { standing: number; origin: LedgerOrigin; reason: string; seq: number; revision: number; by?: string };
+
 type ItemRec = {
   id: string;
   kind: ItemKind;
   text: string;
+  /** What the reason is now: `baseReason`, or the latest reason change that stands. */
   reason: string | null;
+  /** The reason the item was recorded with. */
+  baseReason: string | null;
   origin: LedgerOrigin;
   sourceRefs: Set<string>;
   approvedVia: string | null;
@@ -150,6 +177,7 @@ type ItemRec = {
   /** The item this one was proposed to replace, whether or not the claim stands. */
   claimOn: string | null;
   claims: Claim[];
+  amends: AmendRec[];
   // Read off the claims by `settle`.
   ownRetired: boolean;
   ownRetiredReason: string | null;
@@ -162,14 +190,23 @@ type ItemRec = {
   status: ItemStatus;
 };
 
-type TaskRec = LedgerTask & { branch: string; state: "active" | "stale" | "dropped" };
-type BlockerRec = LedgerBlocker & { branch: string; state: "active" | "stale" | "resolved" };
+/** `revision` is that of the call that last wrote it, so a changed goal can move out what its writer could see. */
+type TaskRec = LedgerTask & { branch: string; state: "active" | "stale" | "dropped"; revision: number };
+type BlockerRec = LedgerBlocker & { branch: string; state: "active" | "stale" | "resolved"; revision: number };
+type EvidenceRec = LedgerEvidence & { revision: number };
 type WsRec = {
   branch: string;
-  goal: string | null;
+  goals: GoalClaim[];
+  /**
+   * The goals that stood after each goal change, as indexes into `goalTexts` (sorted), for the writer
+   * of a later seal to find what it was shown: the last entry at or below the revision it rebased from.
+   * An entry is added only when the set changes.
+   */
+  goalLog: Array<{ revision: number; goals: number[] }>;
+  goalTexts: string[];
   nextActions: NextActionClaim[];
-  evidence: Map<string, LedgerEvidence>;
-  staleEvidence: LedgerEvidence[];
+  evidence: Map<string, EvidenceRec>;
+  staleEvidence: EvidenceRec[];
   repo: RepoSnapshot | null;
   lastSeq: number;
   lastRevision: number;
@@ -182,8 +219,11 @@ type Builder = {
   blockers: Map<string, BlockerRec>;
   workstreams: Map<string, WsRec>;
   counters: { d: number; c: number; t: number; b: number };
-  /** Per call revision: op index to the item that op created or merged into, for `$n` references. */
-  callRefs: Map<number, Map<number, string>>;
+  /**
+   * For `$n` references: op index to the item that op created or merged into, for the revision of the
+   * latest call that made one. A reference never reaches another call, so older ones are not kept.
+   */
+  callRefs: { revision: number; refs: Map<number, string> };
   outcomes: LedgerOutcomeRecord[];
   opSeq: number;
   revision: number;
@@ -241,8 +281,20 @@ function replacementText(b: Builder, claim: Claim): string {
   return lower(claim.replacementId ? b.items.get(claim.replacementId)?.text ?? "" : "");
 }
 
+/** The standing a reason change needs to count: the item's, or that of the highest change made so far if that is higher. */
+function reasonStanding(rec: ItemRec): number {
+  return rec.amends.reduce((bar, amend) => Math.max(bar, amend.standing), itemStanding(rec));
+}
+
+/** The reason an item has: the change of the highest standing, if it stands against the item, else the one it was recorded with. */
+function settleReason(rec: ItemRec): void {
+  const bar = reasonStanding(rec);
+  rec.reason = rec.amends.find((amend) => amend.standing === bar)?.reason ?? rec.baseReason;
+}
+
 /** Read the status of an item and of the replacements proposed for it off its set of claims. */
 function settle(b: Builder, subject: ItemRec): void {
+  settleReason(subject);
   const { effective, live, winners, contested } = classify(b, subject);
   subject.ownRetired = effective.length > 0;
   const pool = live.length ? winners : effective;
@@ -294,7 +346,7 @@ function newItem(
   const id = `${prefix}-${b.counters[prefix]}`;
   b.counters[prefix] += 1;
   const rec: ItemRec = {
-    id, kind, text, reason, origin,
+    id, kind, text, reason, baseReason: reason, origin,
     sourceRefs: new Set(refs ?? []),
     approvedVia: null,
     branch: entry.branch,
@@ -302,6 +354,7 @@ function newItem(
     revision: entry.revision,
     claimOn,
     claims: [],
+    amends: [],
     ownRetired: false,
     ownRetiredReason: null,
     supersededBy: [],
@@ -336,12 +389,8 @@ function mergeInto(b: Builder, rec: ItemRec, origin: LedgerOrigin, refs: readonl
 }
 
 function rememberRef(b: Builder, entry: LedgerLogEntry, id: string): void {
-  let calls = b.callRefs.get(entry.revision);
-  if (!calls) {
-    calls = new Map();
-    b.callRefs.set(entry.revision, calls);
-  }
-  calls.set(entry.index, id);
+  if (b.callRefs.revision !== entry.revision) b.callRefs = { revision: entry.revision, refs: new Map() };
+  b.callRefs.refs.set(entry.index, id);
 }
 
 function refused(reason: string): OpOutcome {
@@ -352,7 +401,7 @@ function resolveItem(b: Builder, entry: LedgerLogEntry, id: string, kind: ItemKi
   let resolved = id;
   const index = callRefIndex(id);
   if (index !== null) {
-    const found = index < entry.index ? b.callRefs.get(entry.revision)?.get(index) : undefined;
+    const found = index < entry.index && b.callRefs.revision === entry.revision ? b.callRefs.refs.get(index) : undefined;
     if (!found) return `${id} does not refer to an earlier op of this call`;
     resolved = found;
   }
@@ -365,12 +414,46 @@ function claimStands(b: Builder, subject: ItemRec, claim: Claim): boolean {
   return claimStanding(b, claim) >= itemStanding(subject);
 }
 
+/** Made by a call after the revision this writer rebased from, and not by the writer's own call. */
+function isUnseen(entry: LedgerLogEntry, revision: number): boolean {
+  return revision > entry.baseRevision && revision !== entry.revision;
+}
+
+/** Retired, and only by claims that this writer had not seen: from where it stands the item is still active. */
+function retiredUnseen(b: Builder, rec: ItemRec, entry: LedgerLogEntry): boolean {
+  if (rec.status !== "retired" || !rec.ownRetired) return false;
+  const standing = rec.claims.filter((claim) => claimStands(b, rec, claim));
+  return standing.length > 0 && standing.every((claim) => isUnseen(entry, claim.revision));
+}
+
+/**
+ * The item an add of this text joins: an active one, else one retired meanwhile by a call the writer
+ * had not seen. Without the second, a human add of text an agent already added, raced against an agent
+ * retire of it, would make a new item in one arrival order and raise the item (so the retire is held)
+ * in the other.
+ */
+function findForAdd(b: Builder, kind: ItemKind, text: string, entry: LedgerLogEntry): ItemRec | undefined {
+  const key = lower(text);
+  let unseen: ItemRec | undefined;
+  for (const rec of b.items.values()) {
+    if (rec.kind !== kind || lower(rec.text) !== key) continue;
+    if (rec.status !== "retired") return rec;
+    if (!unseen && retiredUnseen(b, rec, entry)) unseen = rec;
+  }
+  return unseen;
+}
+
+/** Of two reason changes at one standing made without seeing each other, the one that stays: the smaller reason, then the smaller name. */
+function amendFirst(a: AmendRec, b: AmendRec): boolean {
+  return a.reason !== b.reason ? a.reason < b.reason : (a.by ?? "") < (b.by ?? "");
+}
+
 function addRetireClaim(b: Builder, subject: ItemRec, entry: LedgerLogEntry, origin: LedgerOrigin, reason: string): OpOutcome {
   const standing = originStanding(origin);
   if (subject.claims.some((claim) => claim.kind === "retire" && claim.opStanding === standing)) {
     return { status: "noop", id: subject.id, note: `${subject.id} already has this retirement on record.` };
   }
-  const claim: Claim = { kind: "retire", seq: entry.seq, origin, opStanding: standing, reason, replacementId: null, by: entry.actor?.agent };
+  const claim: Claim = { kind: "retire", seq: entry.seq, revision: entry.revision, origin, opStanding: standing, reason, replacementId: null, by: entry.actor?.agent };
   subject.claims.push(claim);
   settleUp(b, subject.id);
   return claimStands(b, subject, claim) ? { status: "applied", id: subject.id } : { status: "disputed", subject: subject.id };
@@ -381,11 +464,19 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
     case "decision.add":
     case "constraint.add": {
       const kind: ItemKind = op.type === "decision.add" ? "decision" : "constraint";
-      const match = activeByText(b, kind, op.text);
+      const match = findForAdd(b, kind, op.text, entry);
       if (match) {
+        const wasRetired = match.status === "retired";
         mergeInto(b, match, origin, op.sourceRefs);
         rememberRef(b, entry, match.id);
-        return { status: "merged", id: match.id };
+        if (!wasRetired) return { status: "merged", id: match.id };
+        return {
+          status: "merged",
+          id: match.id,
+          note: match.status === "retired"
+            ? `${match.id} was retired by a call you had not seen; that retirement stands.`
+            : `${match.id} was retired by a call you had not seen; your add outranks that retirement, which is now a dispute.`,
+        };
       }
       const rec = newItem(b, kind, entry, origin, op.text, op.type === "decision.add" ? op.reason : null, op.sourceRefs, null);
       rememberRef(b, entry, rec.id);
@@ -407,7 +498,7 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
       const replacement = newItem(b, "decision", entry, origin, op.text, op.reason, op.sourceRefs, subject.id);
       rememberRef(b, entry, replacement.id);
       const claim: Claim = {
-        kind: "supersede", seq: entry.seq, origin, opStanding: originStanding(origin),
+        kind: "supersede", seq: entry.seq, revision: entry.revision, origin, opStanding: originStanding(origin),
         reason: op.reason, replacementId: replacement.id, by: entry.actor?.agent,
       };
       subject.claims.push(claim);
@@ -421,6 +512,26 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
       const subject = resolveItem(b, entry, op.id, op.type === "decision.retire" ? "decision" : "constraint");
       if (typeof subject === "string") return refused(subject);
       return addRetireClaim(b, subject, entry, origin, op.reason);
+    }
+    case "decision.amend": {
+      const subject = resolveItem(b, entry, op.id, "decision");
+      if (typeof subject === "string") return refused(subject);
+      // A decision retired meanwhile, by a call this writer had not seen, still takes the change: it is
+      // what the reason is if that retirement is held, and it keeps the state the same in either order.
+      const unseen = subject.status === "retired" && retiredUnseen(b, subject, entry);
+      if (subject.status === "retired" && !unseen) return refused(`${subject.id} is retired; only an active decision's reason can change.`);
+      const standing = originStanding(origin);
+      const incoming: AmendRec = { standing, origin, reason: op.reason, seq: entry.seq, revision: entry.revision, by: entry.actor?.agent };
+      const at = subject.amends.findIndex((amend) => amend.standing === standing);
+      if (at < 0) subject.amends.push(incoming);
+      else if (!isUnseen(entry, subject.amends[at].revision) || amendFirst(incoming, subject.amends[at])) subject.amends[at] = incoming;
+      subject.amends.sort((x, y) => x.standing - y.standing);
+      const before = subject.reason;
+      settleReason(subject);
+      if (unseen) return { status: "noop", id: subject.id, note: `${subject.id} was retired by a call you had not seen.` };
+      if (standing < reasonStanding(subject)) return { status: "disputed", subject: subject.id, id: subject.id };
+      if (subject.reason === op.reason) return subject.reason === before ? { status: "noop", id: subject.id, note: `${subject.id} already has this reason.` } : { status: "applied", id: subject.id };
+      return { status: "noop", id: subject.id, note: `A change to the reason of ${subject.id} made at the same time stands instead of yours.` };
     }
     case "decision.approve": {
       const subject = resolveItem(b, entry, op.id, "decision");
@@ -447,7 +558,7 @@ function compareEvidence(a: LedgerEvidence, b: LedgerEvidence): number {
   return a.capturedAt - b.capturedAt || (a.tree < b.tree ? -1 : a.tree > b.tree ? 1 : 0) || a.exitCode - b.exitCode;
 }
 
-/** The fixed order of several next actions: by text, so arrival order never shows. */
+/** The fixed order of several next actions or goals: by text, so arrival order never shows. */
 function byNextActionText(a: NextActionClaim, b: NextActionClaim): number {
   return lower(a.text) < lower(b.text) ? -1 : lower(a.text) > lower(b.text) ? 1 : a.text < b.text ? -1 : a.text > b.text ? 1 : 0;
 }
@@ -455,7 +566,7 @@ function byNextActionText(a: NextActionClaim, b: NextActionClaim): number {
 function ensureWorkstream(b: Builder, entry: LedgerLogEntry): WsRec {
   let ws = b.workstreams.get(entry.branch);
   if (!ws) {
-    ws = { branch: entry.branch, goal: null, nextActions: [], evidence: new Map(), staleEvidence: [], repo: null, lastSeq: 0, lastRevision: 0, lastSealAt: null };
+    ws = { branch: entry.branch, goals: [], goalLog: [], goalTexts: [], nextActions: [], evidence: new Map(), staleEvidence: [], repo: null, lastSeq: 0, lastRevision: 0, lastSealAt: null };
     b.workstreams.set(entry.branch, ws);
   }
   ws.lastSeq = entry.seq;
@@ -464,12 +575,46 @@ function ensureWorkstream(b: Builder, entry: LedgerLogEntry): WsRec {
   return ws;
 }
 
-/** A changed goal moves the old tasks, blockers, and evidence out of the note. */
-function markStale(b: Builder, ws: WsRec): void {
-  for (const task of b.tasks.values()) if (task.branch === ws.branch && task.state === "active") task.state = "stale";
-  for (const blocker of b.blockers.values()) if (blocker.branch === ws.branch && blocker.state === "active") blocker.state = "stale";
-  ws.staleEvidence.push(...ws.evidence.values());
-  ws.evidence = new Map();
+/**
+ * A changed goal moves the old tasks, blockers, and evidence out of the note: those its writer could see,
+ * which are the ones written at or below the revision it rebased from and the ones in its own call. What
+ * another writer added meanwhile is not something this writer saw, so it stays, and the result does not
+ * depend on which of two racing writers arrives first.
+ */
+function markStale(b: Builder, ws: WsRec, entry: LedgerLogEntry): void {
+  const seen = (revision: number) => !isUnseen(entry, revision);
+  for (const task of b.tasks.values()) if (task.branch === ws.branch && task.state === "active" && seen(task.revision)) task.state = "stale";
+  for (const blocker of b.blockers.values()) if (blocker.branch === ws.branch && blocker.state === "active" && seen(blocker.revision)) blocker.state = "stale";
+  const kept = new Map<string, EvidenceRec>();
+  for (const [command, item] of ws.evidence) {
+    if (seen(item.revision)) ws.staleEvidence.push(item);
+    else kept.set(command, item);
+  }
+  ws.evidence = kept;
+}
+
+/** The goals a writer was shown: the set after the last goal change at or below its base, and what its own call set before. */
+function goalsShown(ws: WsRec, entry: LedgerLogEntry): Set<string> {
+  let shown: number[] = [];
+  for (const item of ws.goalLog) if (item.revision <= entry.baseRevision) shown = item.goals;
+  const texts = new Set(shown.map((at) => ws.goalTexts[at]));
+  for (const claim of ws.goals) if (claim.revision === entry.revision) texts.add(claim.text);
+  return texts;
+}
+
+/** Remember the goals that stand now, unless they are the set already remembered. */
+function logGoals(ws: WsRec, revision: number): void {
+  const goals = ws.goals.map((claim) => {
+    let at = ws.goalTexts.indexOf(claim.text);
+    if (at < 0) {
+      ws.goalTexts.push(claim.text);
+      at = ws.goalTexts.length - 1;
+    }
+    return at;
+  }).sort((x, y) => x - y);
+  const last = ws.goalLog[ws.goalLog.length - 1];
+  if (last && last.revision === revision) last.goals = goals;
+  else if (!last || last.goals.join(",") !== goals.join(",")) ws.goalLog.push({ revision, goals });
 }
 
 function activeTaskByText(b: Builder, branch: string, text: string): TaskRec | undefined {
@@ -492,6 +637,7 @@ function applyWorkstreamOp(b: Builder, entry: LedgerLogEntry, op: LedgerOp): OpO
         task.status = op.status;
         task.state = "active";
         task.seq = entry.seq;
+        task.revision = entry.revision;
         return { status: "applied", id: task.id };
       }
       ensureWorkstream(b, entry);
@@ -499,11 +645,12 @@ function applyWorkstreamOp(b: Builder, entry: LedgerLogEntry, op: LedgerOp): OpO
       if (same) {
         same.status = op.status;
         same.seq = entry.seq;
+        same.revision = entry.revision;
         return { status: "merged", id: same.id };
       }
       const id = `t-${b.counters.t}`;
       b.counters.t += 1;
-      b.tasks.set(id, { id, text: op.text, status: op.status, seq: entry.seq, branch: entry.branch, state: "active" });
+      b.tasks.set(id, { id, text: op.text, status: op.status, seq: entry.seq, branch: entry.branch, state: "active", revision: entry.revision });
       return { status: "applied", id };
     }
     case "task.drop": {
@@ -524,7 +671,7 @@ function applyWorkstreamOp(b: Builder, entry: LedgerLogEntry, op: LedgerOp): OpO
       }
       const id = `b-${b.counters.b}`;
       b.counters.b += 1;
-      b.blockers.set(id, { id, text: op.text, seq: entry.seq, branch: entry.branch, state: "active" });
+      b.blockers.set(id, { id, text: op.text, seq: entry.seq, branch: entry.branch, state: "active", revision: entry.revision });
       return { status: "applied", id };
     }
     case "blocker.resolve": {
@@ -538,7 +685,7 @@ function applyWorkstreamOp(b: Builder, entry: LedgerLogEntry, op: LedgerOp): OpO
     }
     case "evidence.record": {
       const ws = ensureWorkstream(b, entry);
-      const incoming: LedgerEvidence = { command: op.command, exitCode: op.exitCode, tree: op.tree, capturedBy: "agent", capturedAt: op.capturedAt, seq: entry.seq };
+      const incoming: EvidenceRec = { command: op.command, exitCode: op.exitCode, tree: op.tree, capturedBy: "agent", capturedAt: op.capturedAt, seq: entry.seq, revision: entry.revision };
       const current = ws.evidence.get(op.command);
       if (current && compareEvidence(incoming, current) <= 0) {
         return { status: "noop", note: "A newer or identical record for this command is already kept." };
@@ -548,14 +695,22 @@ function applyWorkstreamOp(b: Builder, entry: LedgerLogEntry, op: LedgerOp): OpO
     }
     case "seal": {
       const ws = ensureWorkstream(b, entry);
+      const origin: LedgerOrigin = entry.origin === "human" ? "human" : "agent";
       if (op.goal !== undefined) {
-        if (ws.goal !== null && ws.goal !== op.goal) markStale(b, ws);
-        ws.goal = op.goal;
+        // Goals are held as next actions are. A writer settles the goals it was shown and its own
+        // earlier ones in the same call; goals written after its base are concurrent: they stay.
+        const concurrent = ws.goals.filter((item) => isUnseen(entry, item.revision));
+        // A change is a goal in force from this writer's view that none of what it was shown says again.
+        const shown = goalsShown(ws, entry);
+        if (shown.size > 0 && !shown.has(op.goal)) markStale(b, ws, entry);
+        const goalClaim: GoalClaim = { text: op.goal, revision: entry.revision, seq: entry.seq, origin, by: entry.actor?.agent };
+        ws.goals = [...concurrent.filter((item) => item.text !== op.goal), goalClaim].sort(byNextActionText);
+        logGoals(ws, entry.revision);
       }
       // A writer settles the next actions it was shown (revision at or below its base) and its own
       // earlier ones in the same call. Next actions written after its base are concurrent: they stay.
-      const kept = ws.nextActions.filter((claim) => claim.revision > entry.baseRevision && claim.revision !== entry.revision);
-      const claim: NextActionClaim = { text: op.nextAction, revision: entry.revision, seq: entry.seq, origin: entry.origin === "human" ? "human" : "agent", by: entry.actor?.agent };
+      const kept = ws.nextActions.filter((claim) => isUnseen(entry, claim.revision));
+      const claim: NextActionClaim = { text: op.nextAction, revision: entry.revision, seq: entry.seq, origin, by: entry.actor?.agent };
       const withoutSame = kept.filter((item) => lower(item.text) !== lower(op.nextAction));
       ws.nextActions = [...withoutSame, claim].sort(byNextActionText);
       ws.lastSealAt = entry.at ?? null;
@@ -579,6 +734,7 @@ function applyEntry(b: Builder, entry: LedgerLogEntry): OpOutcome {
     case "decision.add":
     case "decision.supersede":
     case "decision.retire":
+    case "decision.amend":
     case "decision.approve":
     case "constraint.add":
     case "constraint.retire":
@@ -627,15 +783,22 @@ function snapshot(b: Builder): LedgerState {
       seq: rec.seq,
       revision: rec.revision,
     });
-    if (rec.claims.length === 0) continue;
+    // A reason change held back by a higher-standing item is a claim on it too, while the item is active
+    // and the proposal says something else than it does now.
+    const bar = reasonStanding(rec);
+    const amends = rec.status === "retired" ? [] : rec.amends.filter((amend) => amend.standing < bar && amend.reason !== rec.reason);
+    if (rec.claims.length === 0 && amends.length === 0) continue;
     const { effective, held, winners, contested } = classify(b, rec);
-    const claims = contested ? winners : held.length > 0 && effective.length === 0 ? held : [];
+    const claims = (contested ? winners : held.length > 0 && effective.length === 0 ? held : []).map((claim) => toDisputeClaim(b, claim));
+    for (const amend of amends) {
+      claims.push({ kind: "amend", origin: amend.origin, reason: amend.reason, itemId: null, text: null, seq: amend.seq, ...(amend.by ? { by: amend.by } : {}) });
+    }
     if (claims.length) {
       disputes.push({
         id: `x:${rec.id}`,
         subject: rec.id,
         cause: contested ? "contested" : "precedence",
-        claims: claims.map((claim) => toDisputeClaim(b, claim)).sort(claimOrder),
+        claims: claims.sort(claimOrder),
       });
     }
   }
@@ -648,10 +811,13 @@ function snapshot(b: Builder): LedgerState {
       const blockersOf = (state: BlockerRec["state"]) =>
         [...b.blockers.values()].filter((blocker) => blocker.branch === ws.branch && blocker.state === state)
           .map(({ id, text, seq }) => ({ id, text, seq }));
-      const newestFirst = (list: LedgerEvidence[]) => [...list].sort((x, y) => compareEvidence(y, x) || (x.command < y.command ? -1 : 1));
+      const newestFirst = (list: EvidenceRec[]): LedgerEvidence[] =>
+        [...list].sort((x, y) => compareEvidence(y, x) || (x.command < y.command ? -1 : 1))
+          .map(({ command, exitCode, tree, capturedBy, capturedAt, seq }) => ({ command, exitCode, tree, capturedBy, capturedAt, seq }));
       return {
         branch: ws.branch,
-        goal: ws.goal,
+        goal: ws.goals.length === 1 ? ws.goals[0].text : null,
+        goals: ws.goals.map((claim) => ({ ...claim })),
         nextActions: ws.nextActions.map((claim) => ({ ...claim })),
         tasks: tasksOf("active"),
         blockers: blockersOf("active"),
@@ -675,26 +841,118 @@ function snapshot(b: Builder): LedgerState {
   };
 }
 
+// ---- Checkpoint ------------------------------------------------------------------------------
+
+export type CheckpointItem = Omit<ItemRec, "sourceRefs"> & { sourceRefs: string[] };
+export type CheckpointTask = TaskRec;
+export type CheckpointBlocker = BlockerRec;
+export type CheckpointWorkstream = Omit<WsRec, "evidence"> & { evidence: EvidenceRec[] };
+
 /**
- * Fold the ordered log into state. Pure: the same log always gives the same state, the log is not
- * changed, and it never throws on a log it can read (a malformed or unknown op has an outcome and no
- * effect). Only a fold version this code does not know is refused, because replaying it would be a guess.
+ * Everything the fold carries from one op to the next, as plain JSON: not only what `LedgerState`
+ * shows, but the claims on each item, the held reason changes, dropped and resolved tasks and
+ * blockers (so their IDs stay refused), stale lists, and the `$n` references of the call in progress.
+ * Lists are in a fixed order (items, tasks, and blockers in the order they were created, workstreams
+ * by branch), so two checkpoints of the same log are equal.
  */
-export function foldLedger(log: readonly LedgerLogEntry[], foldVersion: number = LEDGER_FOLD_VERSION): LedgerState {
-  if (foldVersion !== LEDGER_FOLD_VERSION) {
-    throw new RangeError(`Ledger fold version ${foldVersion} is not known to this code (it folds version ${LEDGER_FOLD_VERSION}).`);
-  }
-  const b: Builder = {
+export type LedgerCheckpoint = {
+  foldVersion: number;
+  /** The last seq folded. */
+  opSeq: number;
+  revision: number;
+  counters: { d: number; c: number; t: number; b: number };
+  items: CheckpointItem[];
+  tasks: CheckpointTask[];
+  blockers: CheckpointBlocker[];
+  workstreams: CheckpointWorkstream[];
+  callRefs: { revision: number; refs: Array<[number, string]> };
+};
+
+export type LedgerFold = {
+  state: LedgerState;
+  checkpoint: LedgerCheckpoint;
+};
+
+function newBuilder(): Builder {
+  return {
     items: new Map(),
     tasks: new Map(),
     blockers: new Map(),
     workstreams: new Map(),
     counters: { d: 1, c: 1, t: 1, b: 1 },
-    callRefs: new Map(),
+    callRefs: { revision: 0, refs: new Map() },
     outcomes: [],
     opSeq: 0,
     revision: 0,
   };
+}
+
+/** A builder holding copies of a checkpoint, so folding on from it never changes the checkpoint. */
+function builderFrom(cp: LedgerCheckpoint | null): Builder {
+  const b = newBuilder();
+  if (!cp) return b;
+  for (const item of cp.items) {
+    b.items.set(item.id, {
+      ...item,
+      sourceRefs: new Set(item.sourceRefs),
+      claims: item.claims.map((claim) => ({ ...claim })),
+      amends: item.amends.map((amend) => ({ ...amend })),
+      supersededBy: [...item.supersededBy],
+      disputedWith: [...item.disputedWith],
+    });
+  }
+  for (const task of cp.tasks) b.tasks.set(task.id, { ...task });
+  for (const blocker of cp.blockers) b.blockers.set(blocker.id, { ...blocker });
+  for (const ws of cp.workstreams) {
+    b.workstreams.set(ws.branch, {
+      ...ws,
+      goals: ws.goals.map((claim) => ({ ...claim })),
+      goalLog: ws.goalLog.map((item) => ({ revision: item.revision, goals: [...item.goals] })),
+      goalTexts: [...ws.goalTexts],
+      nextActions: ws.nextActions.map((claim) => ({ ...claim })),
+      evidence: new Map(ws.evidence.map((item) => [item.command, { ...item }])),
+      staleEvidence: ws.staleEvidence.map((item) => ({ ...item })),
+    });
+  }
+  b.counters = { ...cp.counters };
+  b.callRefs = { revision: cp.callRefs.revision, refs: new Map(cp.callRefs.refs) };
+  b.opSeq = cp.opSeq;
+  b.revision = cp.revision;
+  return b;
+}
+
+function checkpointOf(b: Builder): LedgerCheckpoint {
+  return {
+    foldVersion: LEDGER_FOLD_VERSION,
+    opSeq: b.opSeq,
+    revision: b.revision,
+    counters: { ...b.counters },
+    items: [...b.items.values()].map((rec) => ({
+      ...rec,
+      sourceRefs: [...rec.sourceRefs],
+      claims: rec.claims.map((claim) => ({ ...claim })),
+      amends: rec.amends.map((amend) => ({ ...amend })),
+      supersededBy: [...rec.supersededBy],
+      disputedWith: [...rec.disputedWith],
+    })),
+    tasks: [...b.tasks.values()].map((task) => ({ ...task })),
+    blockers: [...b.blockers.values()].map((blocker) => ({ ...blocker })),
+    workstreams: [...b.workstreams.values()]
+      .sort((x, y) => (x.branch < y.branch ? -1 : x.branch > y.branch ? 1 : 0))
+      .map((ws) => ({
+        ...ws,
+        goals: ws.goals.map((claim) => ({ ...claim })),
+        goalLog: ws.goalLog.map((item) => ({ revision: item.revision, goals: [...item.goals] })),
+        goalTexts: [...ws.goalTexts],
+        nextActions: ws.nextActions.map((claim) => ({ ...claim })),
+        evidence: [...ws.evidence.values()].map((item) => ({ ...item })),
+        staleEvidence: ws.staleEvidence.map((item) => ({ ...item })),
+      })),
+    callRefs: { revision: b.callRefs.revision, refs: [...b.callRefs.refs.entries()] },
+  };
+}
+
+function apply(b: Builder, log: readonly LedgerLogEntry[]): void {
   for (const entry of log) {
     const outcome = applyEntry(b, entry);
     b.outcomes.push({
@@ -707,7 +965,44 @@ export function foldLedger(log: readonly LedgerLogEntry[], foldVersion: number =
     b.opSeq = entry.seq;
     b.revision = Math.max(b.revision, entry.revision);
   }
+}
+
+function assertKnown(foldVersion: number): void {
+  if (foldVersion !== LEDGER_FOLD_VERSION) {
+    throw new RangeError(`Ledger fold version ${foldVersion} is not known to this code (it folds version ${LEDGER_FOLD_VERSION}).`);
+  }
+}
+
+/**
+ * Fold the ordered log into state. Pure: the same log always gives the same state, the log is not
+ * changed, and it never throws on a log it can read (a malformed or unknown op has an outcome and no
+ * effect). Only a fold version this code does not know is refused, because replaying it would be a guess.
+ */
+export function foldLedger(log: readonly LedgerLogEntry[], foldVersion: number = LEDGER_FOLD_VERSION): LedgerState {
+  assertKnown(foldVersion);
+  const b = newBuilder();
+  apply(b, log);
   return snapshot(b);
+}
+
+/**
+ * Continue a fold: the state after `entries` on top of a checkpoint (null for the empty ledger), and the
+ * checkpoint to continue from next time. For any split of a log, folding the first part, then
+ * continuing with the rest, gives exactly the state and checkpoint that folding all of it gives, except
+ * that `state.outcomes` holds only the outcomes of the entries passed here. The checkpoint is not
+ * changed. A checkpoint of another fold version is refused, because continuing from it would be a guess.
+ */
+export function foldLedgerFrom(from: LedgerCheckpoint | null, entries: readonly LedgerLogEntry[]): LedgerFold {
+  if (from) assertKnown(from.foldVersion);
+  const b = builderFrom(from);
+  apply(b, entries);
+  return { state: snapshot(b), checkpoint: checkpointOf(b) };
+}
+
+/** The state a checkpoint stands for, with no outcomes. */
+export function stateOfCheckpoint(cp: LedgerCheckpoint | null): LedgerState {
+  if (cp) assertKnown(cp.foldVersion);
+  return snapshot(builderFrom(cp));
 }
 
 /** Active items of a kind: everything not retired, in log order. */

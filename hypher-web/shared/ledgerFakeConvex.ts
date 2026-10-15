@@ -29,8 +29,9 @@ export const CONVEX_LIMITS = {
   documentBytes: 1024 * 1024,
 };
 
-export type RunStats = { scanned: number; written: number; calls: number; bytesRead: number; bytesWritten: number };
-const zero = (): RunStats => ({ scanned: 0, written: 0, calls: 0, bytesRead: 0, bytesWritten: 0 });
+/** `reads` counts documents read per table, so a test can say which table a call scanned and how much. */
+export type RunStats = { scanned: number; written: number; calls: number; bytesRead: number; bytesWritten: number; reads: Record<string, number> };
+const zero = (): RunStats => ({ scanned: 0, written: 0, calls: 0, bytesRead: 0, bytesWritten: 0, reads: {} });
 
 type ValidatorJson = { type: string; [key: string]: any };
 
@@ -241,6 +242,8 @@ export class FakeConvex {
 
   private read(row: FakeRow): void {
     this.stats.scanned += 1;
+    const table = row._id.slice(0, row._id.indexOf(":"));
+    this.stats.reads[table] = (this.stats.reads[table] ?? 0) + 1;
     this.stats.bytesRead += JSON.stringify(row).length;
     this.limit();
   }

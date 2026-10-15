@@ -8,7 +8,7 @@
  * stale save merge and will have to store its base; this step does not need it.
  */
 import { planLedgerCall } from "./ledgerCall";
-import { foldLedger, type LedgerOutcomeRecord, type LedgerState } from "./ledgerFold";
+import { foldLedgerFrom, type LedgerCheckpoint, type LedgerOutcomeRecord, type LedgerState } from "./ledgerFold";
 import { ledgerCallContentHash, parseLedgerOp, type LedgerCall, type LedgerLogEntry, type LedgerOp } from "./ledgerOps";
 import { compareShadow, type ShadowComparison } from "./ledgerShadow";
 import { agentContext } from "./ledgerStore";
@@ -27,6 +27,8 @@ export type V1StepResult =
       entries: LedgerLogEntry[];
       /** The state after folding them, and what happened to each op. */
       state: LedgerState;
+      /** The checkpoint to fold the next revision from. */
+      checkpoint: LedgerCheckpoint;
       outcomes: LedgerOutcomeRecord[];
       call: { idempotencyKey: string; contentHash: string } | null;
       comparison: ShadowComparison;
@@ -107,16 +109,20 @@ export function prepareV1Snapshot(
 }
 
 /**
- * Fold revision `row.revision`. `log` and `state` are the ledger as of the previous revision, `prev` is
- * that revision's snapshot (null for the first). Returns the entries to append, the state after them,
- * and the comparison of the ledger's window with the snapshot. Nothing is stored here.
+ * Fold revision `row.revision`. `state` is the ledger as of the previous revision and `checkpoint` is
+ * the fold that gave it (null for an empty ledger), so only this revision's ops are folded; a caller
+ * with a small ledger may pass the whole `log` instead. `prev` is the previous revision's snapshot
+ * (null for the first). Returns the entries to append, the state after them, the checkpoint to continue
+ * from, and the comparison of the ledger's window with the snapshot. Nothing is stored here.
  *
  * The ops are checked one by one with the ledger's own op check and not as a call, because a first
  * save with every list full makes up to 57 ops and a call is limited to 50. That limit is for what
  * agents send; these ops are made by the server from a snapshot it already accepted.
  */
 export function stepV1Row(input: {
-  log: readonly LedgerLogEntry[];
+  /** The whole log so far. Ignored when `checkpoint` is given. */
+  log?: readonly LedgerLogEntry[];
+  checkpoint?: LedgerCheckpoint | null;
   state: LedgerState;
   prev: HandoffProposalV1 | null;
   row: V1Row;
@@ -166,20 +172,33 @@ export function stepV1Row(input: {
     call = { idempotencyKey: planned.idempotencyKey, contentHash: ledgerCallContentHash(ledgerCall) };
   }
 
+  const whole = input.checkpoint === undefined;
   let next = state;
-  if (entries.length) {
-    try {
-      next = foldLedger([...input.log, ...entries]);
-    } catch (error) {
-      return { ok: false, kind: "fold", error: error instanceof Error ? error.message : String(error) };
+  let checkpoint: LedgerCheckpoint;
+  let outcomes: LedgerOutcomeRecord[] = [];
+  try {
+    if (!entries.length && input.checkpoint) {
+      checkpoint = input.checkpoint;
+    } else {
+      // From a checkpoint only these entries are folded. From a whole log, every one is, and the
+      // earlier outcomes come back with the new ones.
+      const folded = foldLedgerFrom(whole ? null : (input.checkpoint as null), whole ? [...(input.log ?? []), ...entries] : entries);
+      checkpoint = folded.checkpoint;
+      if (entries.length) {
+        next = folded.state;
+        outcomes = whole ? folded.state.outcomes.slice(input.log?.length ?? 0) : folded.state.outcomes;
+      }
     }
+  } catch (error) {
+    return { ok: false, kind: "fold", error: error instanceof Error ? error.message : String(error) };
   }
   const window = buildV1Window({ state: next, repo: row.proposal.repo });
   return {
     ok: true,
     entries,
     state: next,
-    outcomes: next.outcomes.slice(state.outcomes.length),
+    checkpoint,
+    outcomes,
     call,
     comparison: compareShadow({ snapshot: row.proposal, window: window.proposal, downgraded: prepared.downgraded }),
   };
