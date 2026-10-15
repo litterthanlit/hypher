@@ -22,7 +22,8 @@ const handoffStatus = v.union(
 );
 
 function toClientHandoff(handoff: any) {
-  const { _id, _creationTime, ...rest } = handoff;
+  // `submitted` (a mode `on` row's copy of what the writer sent) is for the server's next diff, not the page.
+  const { _id, _creationTime, submitted: _submitted, ...rest } = handoff;
   return { ...rest, id: String(_id) };
 }
 

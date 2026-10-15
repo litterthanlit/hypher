@@ -1,18 +1,21 @@
 /**
  * Folding one saved v1 revision into the ledger (M2 slice 3), as a pure step: the same code for the
- * shadow follow-up after a save and for the backfill of rows that were saved before the ledger existed.
- * Pure TypeScript with no database, network, Node, Convex, or Next.js.
+ * shadow follow-up after a save, for the backfill of rows that were saved before the ledger existed,
+ * and (slice 4b) for a v1 save in mode `on`. Pure TypeScript with no database, network, Node, Convex,
+ * or Next.js.
  *
- * Every v1 save today is made against the head (`expectedBaseRevision` must equal the head), so the
- * base the caller was shown is the previous row, and revision R rebases from R - 1. Slice 4 will let a
- * stale save merge and will have to store its base; this step does not need it.
+ * In shadow mode and in the backfill every v1 save was made against the head (`expectedBaseRevision`
+ * had to equal the head), so the base the caller was shown is the previous row, and revision R
+ * rebases from R - 1. In mode `on` a stale save may merge: the caller passes the revision it was
+ * shown and the view it was shown, and the step rebases from there.
  */
 import { planLedgerCall } from "./ledgerCall";
 import { foldLedgerFrom, type LedgerCheckpoint, type LedgerOutcomeRecord, type LedgerState } from "./ledgerFold";
 import { ledgerCallContentHash, parseLedgerOp, type LedgerCall, type LedgerLogEntry, type LedgerOp } from "./ledgerOps";
 import { compareShadow, type ShadowComparison } from "./ledgerShadow";
 import { agentContext } from "./ledgerStore";
-import { buildV1Window, planV1Save } from "./ledgerV1";
+import { workstreamOf } from "./ledgerFold";
+import { buildV1Window, planV1Save, type LedgerWindow } from "./ledgerV1";
 import type { HandoffProposalV1, RepoSnapshot } from "./structuredHandoff";
 
 const MAX_ACTOR = 200;
@@ -20,25 +23,34 @@ const MAX_ACTOR = 200;
 /** What a v1 row has to say about itself: the revision, who saved it and when, and the snapshot. */
 export type V1Row = { revision: number; source: string; savedAt: number; proposal: HandoffProposalV1 };
 
-export type V1StepResult =
-  | {
-      ok: true;
-      /** The log entries this revision adds; none when the save changed nothing the ledger keeps. */
-      entries: LedgerLogEntry[];
-      /** The state after folding them, and what happened to each op. */
-      state: LedgerState;
-      /** The checkpoint to fold the next revision from. */
-      checkpoint: LedgerCheckpoint;
-      outcomes: LedgerOutcomeRecord[];
-      call: { idempotencyKey: string; contentHash: string } | null;
-      comparison: ShadowComparison;
-    }
-  | {
-      ok: false;
-      /** `plan`: the diff refused the save. `ops`: an op it made does not pass the ledger's checks. `fold`: the fold itself failed. */
-      kind: "plan" | "ops" | "fold";
-      error: string;
-    };
+type V1StepOk = {
+  ok: true;
+  /** The log entries this revision adds; none when the save changed nothing the ledger keeps. */
+  entries: LedgerLogEntry[];
+  /** The state after folding them, and what happened to each op. */
+  state: LedgerState;
+  /** The checkpoint to fold the next revision from. */
+  checkpoint: LedgerCheckpoint;
+  outcomes: LedgerOutcomeRecord[];
+  call: { idempotencyKey: string; contentHash: string } | null;
+  comparison: ShadowComparison;
+  /** The v1 window of the saver's branch after this revision: what a v1 row of this revision holds in mode `on`. */
+  window: LedgerWindow;
+};
+
+export type V1StepFailure = {
+  ok: false;
+  /** `plan`: the diff refused the save. `ops`: an op it made does not pass the ledger's checks. `fold`: the fold itself failed. */
+  kind: "plan" | "ops" | "fold";
+  error: string;
+};
+
+export type V1StepResult = V1StepOk | V1StepFailure;
+
+/** What a v1 save in mode `on` needs of a refusal: the answer the caller gets. `stale-revision` is the 409 a stale save gets today. */
+export type V1SaveStepResult =
+  | V1StepOk
+  | (V1StepFailure & { status?: 400 | 409; code?: "invalid" | "stale-revision"; headRevision?: number });
 
 /** The idempotency key of the ledger call that stands for v1 revision R. */
 export function v1CallKey(revision: number): string {
@@ -52,20 +64,37 @@ export function v1CallKey(revision: number): string {
  * was saved on another one (or there is none), the caller's own branch was shown what the ledger holds
  * for it, which is what the diff must compare with. Otherwise a snapshot on a new branch would read as
  * a conflict with a next action it never saw, and its carried lines would never reach its workstream.
+ *
+ * "What the ledger holds for it" is the ledger as it is now, which is what the caller was shown only if
+ * its branch has not been written since the base revision. For a save older than the head (mode `on`)
+ * that is checked with the workstream's last revision. When the branch was written since, the view the
+ * caller had cannot be rebuilt from a row of another branch, and the save is answered as a stale one.
  */
-function baseView(state: LedgerState, prev: HandoffProposalV1 | null, repo: RepoSnapshot): HandoffProposalV1 {
+function baseView(
+  state: LedgerState,
+  prev: HandoffProposalV1 | null,
+  repo: RepoSnapshot,
+  revisions: { base: number; head: number }
+): { ok: true; view: HandoffProposalV1 } | { ok: false; error: string } {
   const own = buildV1Window({ state, repo }).proposal;
-  if (!prev) return own;
-  if (prev.repo.branch === repo.branch) return prev;
+  if (!prev) return { ok: true, view: own };
+  if (prev.repo.branch === repo.branch) return { ok: true, view: prev };
+  const ws = workstreamOf(state, repo.branch);
+  if (revisions.base < revisions.head && ws && ws.lastRevision > revisions.base) {
+    return { ok: false, error: `${repo.branch} was written after revision ${revisions.base}, and the revision you were shown is another branch's` };
+  }
   return {
-    ...prev,
-    goal: own.goal,
-    nextAction: own.nextAction,
-    completed: own.completed,
-    unverified: own.unverified,
-    blockers: own.blockers,
-    ...(own.evidence ? { evidence: own.evidence } : { evidence: undefined }),
-    repo,
+    ok: true,
+    view: {
+      ...prev,
+      goal: own.goal,
+      nextAction: own.nextAction,
+      completed: own.completed,
+      unverified: own.unverified,
+      blockers: own.blockers,
+      ...(own.evidence ? { evidence: own.evidence } : { evidence: undefined }),
+      repo,
+    },
   };
 }
 
@@ -119,7 +148,7 @@ export function prepareV1Snapshot(
  * save with every list full makes up to 57 ops and a call is limited to 50. That limit is for what
  * agents send; these ops are made by the server from a snapshot it already accepted.
  */
-export function stepV1Row(input: {
+export function stepV1Save(input: {
   /** The whole log so far. Ignored when `checkpoint` is given. */
   log?: readonly LedgerLogEntry[];
   checkpoint?: LedgerCheckpoint | null;
@@ -128,18 +157,35 @@ export function stepV1Row(input: {
   row: V1Row;
   /** Captures verified as project-owned, active, and pinned as a decision. */
   verifiedCaptures: ReadonlySet<string>;
-}): V1StepResult {
+  /**
+   * The revision the caller was shown, when it is older than the one before this row (a stale save in
+   * mode `on`). `prev` is then the view it was shown. Default: the revision before this row.
+   */
+  baseRevision?: number;
+}): V1SaveStepResult {
   const { state, row } = input;
-  const baseRevision = row.revision - 1;
+  const headRevision = row.revision - 1;
+  const baseRevision = input.baseRevision ?? headRevision;
   const prepared = prepareV1Snapshot(row.proposal, input.verifiedCaptures);
+  const base = baseView(state, input.prev, row.proposal.repo, { base: baseRevision, head: headRevision });
+  if (!base.ok) {
+    return {
+      ok: false,
+      kind: "plan",
+      status: 409,
+      code: "stale-revision",
+      headRevision,
+      error: `Stale handoff revision. Expected base ${baseRevision}, current revision is ${headRevision}. This save changes what newer revisions changed: ${base.error}.`,
+    };
+  }
   const plan = planV1Save({
-    base: { proposal: baseView(state, input.prev, row.proposal.repo) },
+    base: { proposal: base.view },
     baseRevision,
-    headRevision: baseRevision,
+    headRevision,
     snapshot: prepared.snapshot,
     state,
   });
-  if (!plan.ok) return { ok: false, kind: "plan", error: plan.error };
+  if (!plan.ok) return { ok: false, kind: "plan", error: plan.error, status: plan.status, code: plan.code, headRevision: plan.headRevision };
 
   const ops: LedgerOp[] = [];
   for (let index = 0; index < plan.ops.length; index += 1) {
@@ -159,7 +205,7 @@ export function stepV1Row(input: {
       ops,
     };
     const planned = planLedgerCall({
-      headRevision: baseRevision,
+      headRevision,
       lastSeq: state.opSeq,
       existingKey: null,
       call: ledgerCall,
@@ -201,5 +247,12 @@ export function stepV1Row(input: {
     outcomes,
     call,
     comparison: compareShadow({ snapshot: row.proposal, window: window.proposal, downgraded: prepared.downgraded }),
+    window,
   };
+}
+
+/** `stepV1Save` as the shadow follow-up and the backfill use it: a refusal is its kind and its error. */
+export function stepV1Row(input: Parameters<typeof stepV1Save>[0]): V1StepResult {
+  const result = stepV1Save(input);
+  return result.ok ? result : { ok: false, kind: result.kind, error: result.error };
 }

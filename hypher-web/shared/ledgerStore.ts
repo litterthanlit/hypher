@@ -13,7 +13,11 @@ import type { LedgerDispute, LedgerItem, LedgerState, LedgerWorkstream, OpOutcom
 import type { LedgerActor, LedgerLogEntry, LedgerRawOp } from "./ledgerOps";
 import { canonicalJson, type RepoSnapshot } from "./structuredHandoff";
 
-/** `off`: the ledger does nothing. `shadow`: every accepted v1 save is also folded into the ledger and compared. `on` is `shadow` until slice 4. */
+/**
+ * `off`: the ledger does nothing. `shadow`: every accepted v1 save is also folded into the ledger and
+ * compared, after the save commits. `on` (slice 4b): the ledger is the truth; a v1 save is folded in the
+ * same transaction and its row holds the ledger's window, and a resume serves the window.
+ */
 export const LEDGER_MODES = ["off", "shadow", "on"] as const;
 export type LedgerMode = (typeof LEDGER_MODES)[number];
 
@@ -26,9 +30,12 @@ export function ledgerModeOf(row: { mode?: unknown } | null | undefined): Ledger
   return parseLedgerMode(row?.mode);
 }
 
-/** Until slice 4b only `off` and `shadow` do anything; `on` follows v1 saves exactly as `shadow` does. */
+/**
+ * Whether a v1 save in this mode is followed by the shadow follow-up, a separate mutation that folds it
+ * and compares. Only `shadow`: in `on` the save folds itself, and in `off` nothing does.
+ */
 export function followsV1Saves(mode: LedgerMode): boolean {
-  return mode === "shadow" || mode === "on";
+  return mode === "shadow";
 }
 
 /**

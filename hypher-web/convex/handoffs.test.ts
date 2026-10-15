@@ -55,4 +55,15 @@ describe("handoffs.listForProject", () => {
     expect(ids).toContain("s2");
     expect(ids).toContain("s1");
   });
+
+  it("does not send a mode on row's copy of what the writer sent to the page", async () => {
+    const rows: Record<string, any>[] = [
+      { _table: "objects", _id: "p1", userId: "u1", kind: "project", name: "Shop" },
+      { _table: "handoffs", _id: "s1", _creationTime: 10, userId: "u1", projectId: "p1", generatedAt: 10, revision: 1, proposal: { goal: "window" }, submitted: { goal: "as sent" } },
+    ];
+    const ctx = { db: fakeDb(rows), auth: { getUserIdentity: async () => ({ subject: "u1" }) } };
+    const [row] = await run(listForProject)(ctx, { projectId: "p1" });
+    expect(row).toMatchObject({ id: "s1", proposal: { goal: "window" } });
+    expect("submitted" in row).toBe(false);
+  });
 });
