@@ -1,11 +1,5 @@
 "use client";
 
-// ALTERNATE HERO, KEPT FOR LATER AND NOT MOUNTED. The landing page uses the dither
-// burst (DitherField) instead. This file, its renderer, shader, layout helpers,
-// their tests and public/marketing/long-exposure-hero.webp stay in the tree; to
-// bring it back, render it in LandingPage.tsx in place of DitherField (the
-// `.marketing-hero__card` and `.marketing-lx*` rules in globals.css are kept for it).
-
 import { useEffect, useRef } from "react";
 import { frameDue, type Rect } from "./longExposureLayout";
 import { createLongExposureRenderer, type LongExposureRenderer } from "./longExposureRenderer";

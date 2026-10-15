@@ -386,76 +386,6 @@ body:has(.marketing-root) {
   color: var(--m-ink);
 }
 
-/* Landing: dark. The marketing tokens redefined for the landing page only
- * (`marketing-root--dark`); pricing, sign-in, the beta form and the rest of the
- * marketing pages keep the light paper above. Ink #ededed on #0a0a0a, cards
- * lifted to #0f0f0f / #141414, hairlines at 10-14% white. Muted and faint are
- * picked for contrast, not for a ratio: 7.9:1 and 5.4:1 on the page, 5.0:1 on the
- * lifted #141414. There is no hue; focus rings and marks are ink. */
-body:has(.marketing-root--dark),
-.marketing-root.marketing-root--dark {
-  color-scheme: dark;
-  --bg-root: #0a0a0a;
-  --bg-primary: #0f0f0f;
-  --bg-secondary: #141414;
-  --bg-tertiary: #1a1a1a;
-  --bg-hover: rgba(255, 255, 255, 0.05);
-  --bg-active: rgba(255, 255, 255, 0.08);
-  --text-primary: #ededed;
-  --text-secondary: #a3a3a3;
-  --text-tertiary: #858585;
-  --border-default: rgba(255, 255, 255, 0.1);
-  --border-hover: rgba(255, 255, 255, 0.18);
-  --accent: #ededed;
-  --accent-hover: #ffffff;
-  --text-on-accent: #0a0a0a;
-  --glass-fill: #0f0f0f;
-  --glass-fill-strong: #141414;
-  --glass-stroke: rgba(255, 255, 255, 0.1);
-  --glass-inset: none;
-  --glass-shadow: none;
-  --m-bg: #0a0a0a;
-  --m-warm: #141414;
-  --m-surface: #0f0f0f;
-  --m-ink: #ededed;
-  --m-muted: #a3a3a3;
-  --m-faint: #858585;
-  --m-line: rgba(255, 255, 255, 0.1);
-  --m-line-strong: rgba(255, 255, 255, 0.14);
-  --m-wash: rgba(255, 255, 255, 0.04);
-  --m-mark: #ededed;
-  --m-accent: #ededed;
-  --m-accent-deep: #ededed;
-  --m-shadow: none;
-  --m-shadow-cta: none;
-  /* Reveal masks: a 4 x 4 Bayer tile at 1/16 .. 15/16 coverage, stepped in by dk-resolve. */
-  --dk-t0: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h-1z'/%3E%3C/svg%3E");
-  --dk-t1: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h-1zM2 0h1v1h-1zM2 2h1v1h-1z'/%3E%3C/svg%3E");
-  --dk-t2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h-1zM2 0h1v1h-1zM1 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1z'/%3E%3C/svg%3E");
-  --dk-t3: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h-1zM2 0h1v1h-1zM1 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 3h1v1h-1z'/%3E%3C/svg%3E");
-  --dk-t4: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM1 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM1 3h1v1h-1zM3 3h1v1h-1z'/%3E%3C/svg%3E");
-  --dk-t5: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM1 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM3 3h1v1h-1z'/%3E%3C/svg%3E");
-  --dk-t6: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM3 3h1v1h-1z'/%3E%3C/svg%3E");
-  --dk-t7: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='4' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h1v1h-1zM1 0h1v1h-1zM2 0h1v1h-1zM3 0h1v1h-1zM0 1h1v1h-1zM1 1h1v1h-1zM2 1h1v1h-1zM3 1h1v1h-1zM0 2h1v1h-1zM1 2h1v1h-1zM2 2h1v1h-1zM3 2h1v1h-1zM1 3h1v1h-1zM2 3h1v1h-1zM3 3h1v1h-1z'/%3E%3C/svg%3E");
-  /* Status glyphs, on 10 x 10 grids. */
-  --dk-glyph-block: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h10v10H0z'/%3E%3C/svg%3E");
-  --dk-glyph-hollow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' shape-rendering='crispEdges'%3E%3Cpath fill-rule='evenodd' d='M0 0h10v10H0zM2 2v6h6V2z'/%3E%3C/svg%3E");
-  --dk-glyph-pin: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' shape-rendering='crispEdges'%3E%3Cpath fill-rule='evenodd' d='M0 0h10v10H0zM2 2v6h6V2zM4 4h2v2H4z'/%3E%3C/svg%3E");
-  --dk-glyph-x: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' shape-rendering='crispEdges'%3E%3Cpath d='M0 0h2v2H0zM2 2h2v2H2zM4 4h2v2H4zM6 6h2v2H6zM8 8h2v2H8zM8 0h2v2H8zM6 2h2v2H6zM2 6h2v2H2zM0 8h2v2H0z'/%3E%3C/svg%3E");
-  --dk-glyph-dash: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' shape-rendering='crispEdges'%3E%3Cpath d='M0 4h10v2H0z'/%3E%3C/svg%3E");
-}
-
-body:has(.marketing-root--dark) {
-  background: var(--m-bg);
-  color: var(--m-ink);
-}
-
-/* Overscroll and rubber-banding show the page, not white. */
-html:has(.marketing-root--dark) {
-  color-scheme: dark;
-  background: #0a0a0a;
-}
-
 body:has(.app-layout-simple) {
   height: 100dvh;
   overflow: hidden;
@@ -7196,9 +7126,9 @@ button.marketing-cta {
   position: relative;
   overflow: hidden;
   padding: 28px 28px 20px;
-  border: 1px solid var(--m-line-strong);
-  border-radius: 8px;
-  background: var(--m-surface);
+  border-radius: 25px;
+  background: linear-gradient(180deg, #fff 0%, #faf9f8 100%);
+  box-shadow: 0 30px 80px -40px rgba(var(--t-indigo), 0.45);
 }
 
 .handoff__field {
@@ -7212,9 +7142,12 @@ button.marketing-cta {
   right: 11%;
   top: 50%;
   height: 1px;
-  /* A line of streaks, not a gradient */
-  background: repeating-linear-gradient(90deg, var(--m-ink) 0 5px, transparent 5px 9px);
-  opacity: 0.4;
+  background: linear-gradient(
+    90deg,
+    rgba(var(--t-indigo), 0.3),
+    rgba(var(--t-violet), 0.12) 50%,
+    rgba(var(--t-rose), 0.3)
+  );
 }
 
 .handoff__agents {
@@ -7242,27 +7175,27 @@ button.marketing-cta {
   position: relative;
   width: 48px;
   height: 48px;
-  box-sizing: border-box;
-  border: 1px solid rgba(255, 255, 255, 0.34);
-  background: var(--m-bg);
+  border-radius: 50%;
+  background: #0c0c0e;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06);
+  transition: box-shadow 700ms var(--m-ease), background 700ms ease;
 }
 
 .handoff__agent-dot::after {
   content: "";
   position: absolute;
   inset: 17px;
-  background: var(--m-faint);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.28);
+  transition: background 700ms ease;
 }
 
 .handoff__agent.is-lit .handoff__agent-dot {
-  border-color: var(--m-ink);
-  background: var(--m-ink);
-  outline: 1px dashed var(--m-ink);
-  outline-offset: 6px;
+  box-shadow: 0 0 0 6px rgba(var(--t-indigo), 0.12), 0 0 36px 4px rgba(var(--t-indigo), 0.35);
 }
 
 .handoff__agent.is-lit .handoff__agent-dot::after {
-  background: var(--m-bg);
+  background: #7fe0b3;
 }
 
 .handoff__agent-name {
@@ -7275,10 +7208,11 @@ button.marketing-cta {
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--m-faint);
+  transition: color 400ms ease;
 }
 
 .handoff__agent.is-lit .handoff__agent-state {
-  color: var(--m-ink);
+  color: var(--m-accent-deep);
 }
 
 .handoff__orb {
@@ -7289,22 +7223,56 @@ button.marketing-cta {
   aspect-ratio: 1;
   translate: -50% -50%;
   scale: 0.86;
-  transition: scale 1000ms steps(5, end);
+  transition: scale 1000ms var(--m-ease);
 }
 
-/* The light: a dithered sphere (DitherCanvas) in a halo of marks. Both are painted once. */
 .handoff__orb-glow {
-  left: -22%;
-  top: -22%;
-  width: 144%;
-  height: 144%;
+  position: absolute;
+  inset: -22%;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    rgba(var(--t-violet), 0.55),
+    rgba(var(--t-rose), 0.3) 55%,
+    transparent 80%
+  );
+  opacity: 0.45;
+  transition: opacity 1000ms ease;
 }
 
 .handoff__orb-core {
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 100%;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 50%;
+  background: rgb(var(--t-indigo));
+  box-shadow: 0 24px 60px -24px rgba(var(--t-indigo), 0.8);
+}
+
+.handoff__orb-core::before {
+  content: "";
+  position: absolute;
+  inset: -30%;
+  background: conic-gradient(
+    from 0deg,
+    rgb(var(--t-indigo)),
+    rgb(var(--t-violet)),
+    rgb(var(--t-rose)),
+    rgb(var(--t-amber)),
+    rgb(var(--t-sky)),
+    rgb(var(--t-indigo))
+  );
+  filter: blur(18px);
+}
+
+.handoff__orb-core::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 32% 26%, rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 38%),
+    radial-gradient(circle at 50% 50%, transparent 55%, rgba(12, 12, 20, 0.18) 100%);
 }
 
 .handoff[data-phase="saving"] .handoff__orb,
@@ -7316,20 +7284,10 @@ button.marketing-cta {
   scale: 1.06;
 }
 
-/* While the note is saved and resumed the denser halo steps in over the sparse one. */
-.handoff__orb-pulse {
-  left: -22%;
-  top: -22%;
-  width: 144%;
-  height: 144%;
-  opacity: 0;
-  transition: opacity 1000ms steps(5, end);
-}
-
-.handoff[data-phase="holding"] .handoff__orb-pulse,
-.handoff[data-phase="saving"] .handoff__orb-pulse,
-.handoff[data-phase="resuming"] .handoff__orb-pulse {
-  opacity: 1;
+.handoff[data-phase="holding"] .handoff__orb-glow,
+.handoff[data-phase="saving"] .handoff__orb-glow,
+.handoff[data-phase="resuming"] .handoff__orb-glow {
+  opacity: 0.95;
 }
 
 /* The four carried items travel: source → into the light → destination */
@@ -7352,17 +7310,18 @@ button.marketing-cta {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
-  padding: 8px 12px;
-  border-radius: 3px;
+  padding: 8px 14px;
+  border-radius: 9999px;
   border: 1px solid var(--m-line-strong);
-  background: var(--m-warm);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: var(--m-shadow);
   font-size: 13px;
   color: var(--m-ink);
   white-space: nowrap;
   transform: translate(calc(var(--x) * 1cqw - 50%), calc(var(--y) * 1px - 50%)) scale(var(--s));
   transition:
     transform 1100ms var(--m-ease),
-    opacity 600ms steps(5, end);
+    opacity 600ms ease;
   transition-delay: calc(var(--i) * 80ms);
 }
 
@@ -7371,7 +7330,7 @@ button.marketing-cta {
   font-size: 10px;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: var(--m-muted);
+  color: var(--m-accent-deep);
 }
 
 .handoff[data-dir="rtl"] .handoff__item {
@@ -7417,9 +7376,9 @@ button.marketing-cta {
   margin: 0;
   font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--m-muted);
+  color: var(--m-accent-deep);
   opacity: 0;
-  transition: opacity 500ms steps(5, end);
+  transition: opacity 500ms ease;
 }
 
 .handoff[data-phase="resuming"] .handoff__tree,
@@ -7446,11 +7405,13 @@ button.marketing-cta {
 .handoff__steps li {
   width: 22px;
   height: 3px;
-  background: rgba(255, 255, 255, 0.4);
+  border-radius: 3px;
+  background: var(--m-line-strong);
+  transition: background 400ms ease;
 }
 
 .handoff__steps li.is-done {
-  background: var(--m-ink);
+  background: rgb(var(--t-indigo));
 }
 
 .handoff__pause {
@@ -7540,13 +7501,16 @@ button.marketing-cta {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .handoff__orb-glow,
-  .handoff__orb-pulse {
-    animation: orb-breathe 3.2s steps(6, end) infinite alternate;
+  .handoff__orb-core::before {
+    animation: orb-spin 9s linear infinite;
   }
 
-  .handoff[data-running="false"] .handoff__orb-glow,
-  .handoff[data-running="false"] .handoff__orb-pulse {
+  .handoff__orb-glow {
+    animation: orb-breathe 3.2s ease-in-out infinite alternate;
+  }
+
+  .handoff[data-running="false"] .handoff__orb-core::before,
+  .handoff[data-running="false"] .handoff__orb-glow {
     animation-play-state: paused;
   }
 
@@ -7560,6 +7524,12 @@ button.marketing-cta {
   .handoff *::before,
   .handoff *::after {
     transition: none !important;
+  }
+}
+
+@keyframes orb-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -7594,17 +7564,12 @@ button.marketing-cta {
   margin-inline: auto;
 }
 
-/* Automatic / manual support table: a dark card with hairlines. The status glyphs
- * are the hero's marks (a block, a hollow block, an x, a dash), cut from 10 x 10 grids. */
-.marketing-support-wrap {
-  position: relative;
-  margin-top: 36px;
-}
-
+/* Automatic / manual support table */
 .marketing-support {
+  margin-top: 36px;
   overflow-x: auto;
-  border: 1px solid var(--m-line-strong);
-  border-radius: 6px;
+  border: 1px solid var(--m-line);
+  border-radius: 16px;
   background: var(--m-surface);
 }
 
@@ -7629,9 +7594,8 @@ button.marketing-cta {
 }
 
 .marketing-support thead th {
-  font-family: var(--font-mono);
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 500;
   color: var(--m-faint);
   background: var(--m-warm);
 }
@@ -7641,60 +7605,49 @@ button.marketing-cta {
   color: var(--m-ink);
 }
 
-.marketing-support tbody tr:hover {
-  background: rgba(255, 255, 255, 0.03);
-}
-
 .marketing-support__cell {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   color: var(--m-muted);
 }
 
 .marketing-support__glyph {
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   flex-shrink: 0;
-  background: var(--m-ink);
-  -webkit-mask: var(--dk-glyph-block) center / contain no-repeat;
-  mask: var(--dk-glyph-block) center / contain no-repeat;
+  border-radius: 50%;
 }
 
-/* automatic: a filled block */
 .marketing-support__cell--auto .marketing-support__glyph {
-  -webkit-mask-image: var(--dk-glyph-block);
-  mask-image: var(--dk-glyph-block);
+  background: #2f9e6e;
 }
 
-/* you run it: a hollow block */
 .marketing-support__cell--manual .marketing-support__glyph {
-  -webkit-mask-image: var(--dk-glyph-hollow);
-  mask-image: var(--dk-glyph-hollow);
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--m-muted);
 }
 
-/* human only, the pin: a hollow block with a dot in it */
 .marketing-support__cell--human .marketing-support__glyph {
-  -webkit-mask-image: var(--dk-glyph-pin);
-  mask-image: var(--dk-glyph-pin);
+  background: var(--m-accent);
+  border-radius: 2px;
 }
 
-/* nothing to do: a dash */
 .marketing-support__cell--none .marketing-support__glyph {
+  width: 10px;
+  height: 1.5px;
+  border-radius: 0;
   background: var(--m-faint);
-  -webkit-mask-image: var(--dk-glyph-dash);
-  mask-image: var(--dk-glyph-dash);
 }
 
-/* not available yet: an x */
 .marketing-support__cell--gap {
   color: var(--m-faint);
 }
 
 .marketing-support__cell--gap .marketing-support__glyph {
-  background: var(--m-faint);
-  -webkit-mask-image: var(--dk-glyph-x);
-  mask-image: var(--dk-glyph-x);
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--m-faint);
+  border-radius: 2px;
 }
 
 .marketing-support__cell--manual .marketing-support__label {
@@ -7748,25 +7701,23 @@ button.marketing-cta {
   color: var(--m-muted);
 }
 
-/* Trust: what leaves the machine. A lifted panel with a band of marks along its top edge. */
+/* Trust: what leaves the machine */
 .marketing-trust {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
   display: grid;
   gap: 36px;
-  padding: 116px 24px 32px;
-  border: 1px solid var(--m-line-strong);
-  border-radius: 8px;
-  background: var(--m-surface);
-  color: var(--m-ink);
+  padding: 36px 28px;
+  border-radius: 20px;
+  background: #0c0c0e;
+  color: #fff;
 }
 
-.marketing-trust__band {
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 84px;
+.marketing-trust .marketing-eyebrow,
+.marketing-trust .marketing-section__lede {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.marketing-trust h2 {
+  color: #fff;
 }
 
 .marketing-trust__cols {
@@ -7776,54 +7727,33 @@ button.marketing-cta {
 
 .marketing-trust__col {
   padding: 20px 22px;
-  border-radius: 4px;
-  border: 1px solid var(--m-line);
-  background: var(--m-warm);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .marketing-trust__col h3 {
-  margin: 0 0 14px;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 0.02em;
-  color: var(--m-muted);
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #a9b8ff;
+}
+
+.marketing-trust__col--stays h3 {
+  color: #7fe0b3;
 }
 
 .marketing-trust__col ul {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
   font-size: 15px;
-  color: var(--m-ink);
+  color: rgba(255, 255, 255, 0.9);
 }
 
-/* A block for what leaves, an x for what never does. */
-.marketing-trust__col li {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.marketing-trust__col li::before {
-  content: "";
-  flex: none;
-  width: 8px;
-  height: 8px;
-  margin-top: 0.5em;
-  background: var(--m-ink);
-  -webkit-mask: var(--dk-glyph-block) center / contain no-repeat;
-  mask: var(--dk-glyph-block) center / contain no-repeat;
-}
-
-.marketing-trust__col--stays li::before {
-  -webkit-mask-image: var(--dk-glyph-x);
-  mask-image: var(--dk-glyph-x);
-}
-
-/* Doors: a mark, a status, a line of copy, and a band of marks along the bottom edge. */
+/* Doors */
 .marketing-doors {
   display: grid;
   gap: 14px;
@@ -7831,19 +7761,16 @@ button.marketing-cta {
 }
 
 .marketing-door {
-  position: relative;
-  overflow: hidden;
-  padding: 24px 24px 88px;
-  border: 1px solid var(--m-line-strong);
-  border-radius: 6px;
+  padding: 24px;
+  border-radius: 16px;
+  border: 1px solid var(--m-line);
   background: var(--m-surface);
-  translate: 0 0;
-  transition: translate 240ms steps(3, end);
+  transition: box-shadow 200ms ease, transform 200ms ease;
 }
 
 .marketing-door:hover {
-  translate: 0 -3px;
-  border-color: rgba(255, 255, 255, 0.32);
+  box-shadow: var(--m-shadow-cta);
+  transform: translateY(-2px);
 }
 
 .marketing-door__head {
@@ -7853,61 +7780,37 @@ button.marketing-cta {
   gap: 12px;
 }
 
-.marketing-door__name {
-  display: flex;
+.marketing-door h3 {
   margin: 0;
-  line-height: 0;
-}
-
-.marketing-door__logo {
-  display: block;
-  width: 30px;
-  height: 30px;
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
   color: var(--m-ink);
 }
 
 .marketing-door p {
-  margin: 18px 0 0;
+  margin: 10px 0 0;
   font-size: 14px;
   line-height: 1.55;
   color: var(--m-muted);
 }
 
-.marketing-door__tex {
-  left: 0;
-  bottom: 0;
-  width: 100%;
-  height: 60px;
-  transform-origin: 50% 100%;
-  transition: transform 320ms steps(4, end);
-}
-
-/* On hover the band lifts and coarsens a little: the marks scatter. */
-.marketing-door:hover .marketing-door__tex,
-.marketing-door:focus-within .marketing-door__tex {
-  transform: translateY(-6px) scale(1.04, 1.14);
-}
-
-/* Filled for what is supported today, outlined for the pilot paths. */
 .marketing-status {
   flex-shrink: 0;
-  padding: 3px 8px;
-  border: 1px solid transparent;
-  border-radius: 2px;
-  font-family: var(--font-mono);
+  padding: 3px 9px;
+  border-radius: 9999px;
   font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.02em;
+  font-weight: 500;
 }
 
 .marketing-status--live {
-  background: var(--m-ink);
-  color: var(--m-bg);
+  background: rgba(47, 158, 110, 0.12);
+  color: #1f7a53;
 }
 
 .marketing-status--pilot {
-  border-color: rgba(255, 255, 255, 0.28);
-  color: var(--m-muted);
+  background: rgba(93, 121, 223, 0.12);
+  color: var(--m-accent-deep);
 }
 
 .beta-request-card {
@@ -7954,7 +7857,7 @@ button.marketing-cta {
   }
 
   .marketing-trust {
-    padding: 120px 48px 56px;
+    padding: 56px 48px;
   }
 
   .marketing-trust__cols {
@@ -8058,10 +7961,7 @@ button.marketing-cta {
   padding-top: 88px;
 }
 
-/* ALTERNATE HERO, NOT MOUNTED. The rules for the long-exposure card
- * (.marketing-hero__card, .marketing-lx*), kept with LongExposureField for later.
- * Nothing on the landing page renders them; the landing uses the dither poster below.
- * Hero card: a dark poster inset in the light page. A WebGL port of the brand
+/* Hero card: a dark poster inset in the light page. A WebGL port of the brand
  * playground's "Long Exposure" water (LongExposureField) fills it. The card's own
  * background is a still frame of the same shader, so the hero is good before
  * WebGL starts, with no WebGL and after a lost context; the canvas fades in over
@@ -8140,17 +8040,14 @@ section.marketing-hero {
   }
 }
 
-/* The eyebrow is a label chip, like the tool's highlighted label. Shared by the
- * long-exposure card and the dark landing's dither poster (the card sets --lx-*;
- * the landing falls back to its own tokens). */
-.marketing-hero__card .marketing-pill,
-.marketing-hero__poster .marketing-pill {
+/* The eyebrow is a label chip, like the tool's highlighted label. */
+.marketing-hero__card .marketing-pill {
   display: inline-block;
   margin: 0 0 26px;
   padding: 4px 8px;
   border-radius: 3px;
-  background: var(--lx-ink, var(--m-ink));
-  color: var(--lx-bg, var(--m-bg));
+  background: var(--lx-ink);
+  color: var(--lx-bg);
   font-size: 13px;
   font-weight: 500;
   line-height: 1.25;
@@ -8182,40 +8079,33 @@ section.marketing-hero {
   color: rgba(237, 237, 237, 0.54);
 }
 
-/* The dark variants of the CTAs: on the card and on the whole dark landing page;
- * the rest of the site keeps its own. */
-.marketing-hero__card .marketing-cta,
-.marketing-root--dark .marketing-cta {
+/* The dark variants of the CTAs belong to the card; the rest of the site keeps its own. */
+.marketing-hero__card .marketing-cta {
   border: 1px solid transparent;
-  background: var(--lx-ink, var(--m-ink));
-  color: var(--lx-bg, var(--m-bg));
+  background: var(--lx-ink);
+  color: var(--lx-bg);
   box-shadow: none;
 }
 
-.marketing-hero__card .marketing-cta:hover,
-.marketing-root--dark .marketing-cta:hover {
+.marketing-hero__card .marketing-cta:hover {
   background: #ffffff;
-  color: var(--lx-bg, var(--m-bg));
+  color: var(--lx-bg);
 }
 
-/* The ghost's outline is a UI boundary: 4:1 against the page. */
-.marketing-hero__card .marketing-cta--ghost,
-.marketing-root--dark .marketing-cta--ghost {
-  border-color: rgba(237, 237, 237, 0.45);
+.marketing-hero__card .marketing-cta--ghost {
+  border-color: rgba(237, 237, 237, 0.35);
   background: transparent;
-  color: var(--lx-ink, var(--m-ink));
+  color: var(--lx-ink);
 }
 
-.marketing-hero__card .marketing-cta--ghost:hover,
-.marketing-root--dark .marketing-cta--ghost:hover {
-  border-color: rgba(237, 237, 237, 0.7);
+.marketing-hero__card .marketing-cta--ghost:hover {
+  border-color: rgba(237, 237, 237, 0.6);
   background: rgba(237, 237, 237, 0.1);
-  color: var(--lx-ink, var(--m-ink));
+  color: var(--lx-ink);
 }
 
-.marketing-hero__card .marketing-cta:focus-visible,
-.marketing-root--dark .marketing-cta:focus-visible {
-  outline-color: var(--lx-ink, var(--m-ink));
+.marketing-hero__card .marketing-cta:focus-visible {
+  outline-color: var(--lx-ink);
 }
 
 @media (min-width: 768px) {
@@ -8246,250 +8136,93 @@ section.marketing-hero {
   }
 }
 
-/* ═══ Landing: dark, 1-bit ═══
- * One system, an editorial black-and-white print: ink on near-black, hairlines,
- * and the hero's mark vocabulary (bars, blocks, x-crosses, dots, thin streaks) as
- * the only decoration. Texture lives at edges, corners and in empty zones, never
- * under text. Everything here is scoped to `.marketing-root--dark`, or to
- * elements only the landing page renders, so the other marketing pages are
- * untouched. Motion is transform, opacity, clip-path and mask, in steps, and is
- * off under prefers-reduced-motion (see the motion block below). */
-
-/* The textures (DitherCanvas): painted once, shown at an integer scale, 1-bit at any pixel ratio. */
-.dk-canvas {
-  position: absolute;
-  display: block;
-  pointer-events: none;
-  image-rendering: crisp-edges;
-  image-rendering: pixelated;
-}
-
-.marketing-root--dark {
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-.marketing-root--dark .marketing-header {
-  background: rgba(10, 10, 10, 0.86);
-}
-
-/* Nothing runs while idle: the header mark's breathing loop would keep the compositor
- * awake for as long as the page is open, so the dark landing page holds it still. */
-.marketing-root--dark .marketing-header .hypher-signal-mark--marketing {
-  animation: none;
-}
-
-/* Eyebrows: a block and a mono label. */
-.marketing-root--dark .marketing-section .marketing-eyebrow::before {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: 10px;
-  background: var(--m-ink);
-  vertical-align: 0.08em;
-}
-
-.marketing-root--dark .marketing-section .marketing-wrap {
-  position: relative;
-}
-
-/* ── Hero: the dither burst (DitherField), inverted ──
- * Ink marks on the page; the void in the shape of the Hypher mark and the holes
- * in the ink are the page showing through. Copy top-left, kept clear of the marks
- * by the shader's text guard. Under 1024px the burst gets its own block under the
- * copy (keep POSTER_MIN_WIDTH in ditherGeometry.ts in sync). With no WebGL the
- * poster is just the page. */
-.marketing-root--dark section.marketing-hero {
-  padding-top: 0;
-}
-
-.marketing-hero__poster {
-  position: relative;
-  isolation: isolate;
-  padding: 40px 0 0;
-}
-
-/* The burst's block, in flow under the copy when stacked */
-.marketing-hero__poster::after {
-  content: "";
-  display: block;
-  height: 420px;
-}
-
-.marketing-hero__poster .marketing-hero__copy {
-  max-width: none;
-  margin-inline: auto;
-}
-
-.marketing-hero__poster h1 {
-  max-width: 15em;
-  font-size: clamp(2.3rem, 1.4rem + 2.75vw, 4.25rem);
-  font-weight: 500;
-  letter-spacing: -0.035em;
-  line-height: 1;
-  color: var(--m-ink);
-}
-
-.marketing-hero__poster .marketing-hero__lede {
-  margin-top: 22px;
-  max-width: 34ch;
-  font-size: 18px;
-  color: var(--m-muted);
-}
-
-.marketing-hero__poster .marketing-hero__actions {
-  justify-content: flex-start;
-}
-
-.marketing-hero__poster .marketing-hero__hint {
-  margin-top: 18px;
-  max-width: 44ch;
-  color: var(--m-faint);
-}
-
-.marketing-dither {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.marketing-dither__canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  transition: opacity 360ms steps(4, end);
-}
-
-.marketing-dither[data-ready="true"] .marketing-dither__canvas {
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .marketing-dither__canvas {
-    transition: none;
-  }
-}
-
-/* No WebGL: a still echo of the burst (DitherCanvas) takes its place, below the copy
- * when stacked and bottom right on the poster. Hidden, so never painted, otherwise. */
-.marketing-hero__fallback {
-  display: none;
-  z-index: -1;
-  left: 0;
-  bottom: 0;
-  width: 100%;
-  height: 420px;
-}
-
-.marketing-dither[data-fallback="true"] + .marketing-hero__fallback {
-  display: block;
-}
-
-@media (min-width: 768px) {
-  .marketing-hero__fallback {
-    height: 520px;
-  }
-}
-
-@media (min-width: 1024px) {
-  .marketing-hero__fallback {
-    left: auto;
-    right: 0;
-    bottom: 0;
-    width: 66%;
-    height: 64%;
-  }
-}
-
-@media (min-width: 768px) {
-  .marketing-hero__poster {
-    padding-top: 56px;
-  }
-
-  .marketing-hero__poster::after {
-    height: 520px;
-  }
-}
-
-@media (min-width: 1024px) {
-  .marketing-hero__poster {
-    display: flex;
-    flex-direction: column;
-    min-height: clamp(680px, calc(100svh - 65px), 900px);
-    padding-top: 72px;
-  }
-
-  .marketing-hero__poster::after {
-    display: none;
-  }
-}
-
-/* ── Dividers: the hero's thin streaks, laid end to end ── */
-.marketing-rule {
-  grid-column: 1 / -1;
-  position: relative;
-  height: 9px;
-  margin: 0 0 clamp(40px, 5vw, 64px);
-  pointer-events: none;
-}
-
-.marketing-rule::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(90deg, var(--m-ink) 0 41%, transparent 41%) calc(var(--o, 0) * 1px) 0 / 137px 1px,
-    linear-gradient(90deg, transparent 0 18%, var(--m-ink) 18% 33%, transparent 33% 52%, var(--m-ink) 52% 79%, transparent 79%)
-      calc(var(--o, 0) * 1px + 53px) 2px / 211px 1px,
-    linear-gradient(90deg, var(--m-ink) 0 14%, transparent 14% 61%, var(--m-ink) 61% 100%)
-      calc(var(--o, 0) * 1px + 29px) 4px / 173px 1px,
-    linear-gradient(90deg, transparent 0 30%, var(--m-ink) 30% 37%, transparent 37% 70%, var(--m-ink) 70% 91%, transparent 91%)
-      calc(var(--o, 0) * 1px + 11px) 6px / 97px 1px,
-    linear-gradient(90deg, var(--m-ink) 0 52%, transparent 52%) calc(var(--o, 0) * 1px + 77px) 8px / 251px 1px;
-  background-repeat: repeat-x;
-  -webkit-mask-image: linear-gradient(90deg, #000, #000 34%, transparent 94%);
-  mask-image: linear-gradient(90deg, #000, #000 34%, transparent 94%);
-}
-
-/* ── The demo stage: a hairline card, a dithered sphere, and a drip of marks under it ── */
+/* The demo sits in a lit opening */
 .marketing-aperture {
   position: relative;
+  isolation: isolate;
   margin-top: 64px;
+  padding: 1px;
+  border-radius: 26px;
+  background: linear-gradient(
+    135deg,
+    rgba(var(--t-indigo), 0.55),
+    rgba(var(--t-violet), 0.35) 30%,
+    rgba(var(--t-rose), 0.35) 55%,
+    rgba(var(--t-amber), 0.45) 78%,
+    rgba(var(--t-sky), 0.5)
+  );
 }
 
-.marketing-aperture__drip {
-  left: 4%;
-  top: 100%;
-  width: 92%;
-  height: 56px;
+.marketing-aperture::before {
+  content: "";
+  position: absolute;
+  inset: -48px -24px;
+  z-index: -1;
+  border-radius: 64px;
+  background:
+    radial-gradient(60% 70% at 18% 30%, rgba(var(--t-indigo), 0.35), transparent 70%),
+    radial-gradient(55% 65% at 82% 70%, rgba(var(--t-rose), 0.28), transparent 70%),
+    radial-gradient(50% 60% at 60% 10%, rgba(var(--t-amber), 0.22), transparent 70%);
+  filter: blur(28px);
+  opacity: 0.7;
 }
 
 .marketing-hero__caption {
-  margin-top: 80px;
+  margin-top: 20px;
   font-family: var(--font-mono);
   font-size: 12px;
 }
 
-/* ── Support table: a burst rising out of its top-right corner, where the intro leaves room ── */
-.marketing-support__burst {
-  display: none;
-  right: 0;
-  bottom: 100%;
-  width: min(380px, 38%);
-  height: 150px;
+/* Cursor light on cards */
+[data-spot] {
+  position: relative;
+  isolation: isolate;
 }
 
-@media (min-width: 1024px) {
-  .marketing-support__burst {
-    display: block;
-  }
+[data-spot]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 0%),
+    rgba(var(--t-indigo), 0.11),
+    rgba(var(--t-rose), 0.05) 40%,
+    transparent 65%
+  );
+  opacity: 0;
+  transition: opacity 400ms var(--m-ease);
+  pointer-events: none;
 }
 
-/* ── The loop: three cards, each with a burst in its corner that thickens from capture to writeback ── */
+[data-spot]:hover::before {
+  opacity: 1;
+}
+
+/* Support table */
+.marketing-support {
+  border-color: var(--m-line-strong);
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.marketing-support thead th {
+  font-family: var(--font-mono);
+  font-weight: 400;
+  background: transparent;
+}
+
+.marketing-support tbody tr {
+  transition: background 200ms ease;
+}
+
+.marketing-support tbody tr:hover {
+  background: rgba(var(--t-indigo), 0.035);
+}
+
+/* The loop as a lit path */
 .marketing-path-wrap {
   position: relative;
   margin-top: 48px;
@@ -8508,30 +8241,12 @@ section.marketing-hero {
 }
 
 .marketing-path__step {
-  position: relative;
-  z-index: 1;
-  overflow: hidden;
   padding: 26px 28px 30px;
-  border-radius: 6px;
+  border-radius: 20px;
   border: 1px solid var(--m-line-strong);
-  background: var(--m-surface);
-}
-
-.marketing-path__step:hover {
-  border-color: rgba(255, 255, 255, 0.32);
-}
-
-.marketing-path__burst {
-  top: 0;
-  right: 0;
-  width: 150px;
-  height: 104px;
-  transform-origin: 100% 0;
-  transition: transform 320ms steps(4, end);
-}
-
-.marketing-path__step:hover .marketing-path__burst {
-  transform: translate(-6px, 4px) scale(1.06);
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 .marketing-path__node {
@@ -8539,7 +8254,9 @@ section.marketing-hero {
   width: 10px;
   height: 10px;
   margin-bottom: 28px;
-  background: var(--m-ink);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(var(--t-indigo), 0.5), 0 0 0 5px rgba(var(--t-indigo), 0.08);
 }
 
 .marketing-path__index {
@@ -8564,9 +8281,9 @@ section.marketing-hero {
   color: var(--m-muted);
 }
 
-/* ── Handoff spec: hairline rows; on hover a block steps in beside the index ── */
+/* Handoff spec */
 .marketing-spec__item {
-  position: relative;
+  transition: background 200ms ease;
 }
 
 .marketing-spec__item h3 {
@@ -8574,66 +8291,124 @@ section.marketing-hero {
   font-size: 17px;
 }
 
-@media (hover: hover) and (min-width: 1024px) {
-  .marketing-spec__item::before {
-    content: "";
-    position: absolute;
-    left: -16px;
-    top: 24px;
-    width: 6px;
-    height: 6px;
-    background: var(--m-ink);
-    transform: scale(0);
-    transition: transform 160ms steps(2, end);
-  }
-
-  .marketing-spec__item:hover::before {
-    transform: scale(1);
-  }
+/* Trust: a dark room with one lit opening */
+.marketing-trust {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 28px;
+  background: #060609;
 }
 
-/* ── FAQ: a pixel plus that turns into an x ── */
-.marketing-faq__item summary::after {
+.marketing-trust__light {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.marketing-trust__aperture {
+  position: absolute;
+  right: -12%;
+  top: -40%;
+  width: 78%;
+  height: 150%;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    rgba(var(--t-violet), 0.55),
+    rgba(var(--t-indigo), 0.32) 42%,
+    rgba(var(--t-indigo), 0.08) 64%,
+    transparent 76%
+  );
+}
+
+.marketing-trust__aperture::after {
   content: "";
-  width: 12px;
-  height: 12px;
-  flex-shrink: 0;
-  background:
-    linear-gradient(var(--m-muted), var(--m-muted)) center / 100% 2px no-repeat,
-    linear-gradient(var(--m-muted), var(--m-muted)) center / 2px 100% no-repeat;
-  transition: rotate 180ms steps(3, end);
+  position: absolute;
+  left: -30%;
+  bottom: -10%;
+  width: 70%;
+  height: 60%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(var(--t-rose), 0.4), rgba(var(--t-amber), 0.18) 50%, transparent 76%);
+  opacity: 0.5;
+}
+
+.marketing-trust__col {
+  background: rgba(255, 255, 255, 0.045);
+  border-color: rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.marketing-trust h2 {
+  font-weight: 500;
+}
+
+/* Doors */
+.marketing-door {
+  border-color: var(--m-line-strong);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.78);
+  transition: box-shadow 300ms var(--m-ease), translate 300ms var(--m-ease), border-color 300ms ease;
+}
+
+.marketing-door:hover {
+  transform: none;
+  translate: 0 -3px;
+  border-color: rgba(var(--t-indigo), 0.28);
+}
+
+/* FAQ: smooth open where the browser supports it */
+.marketing-faq {
+  interpolate-size: allow-keywords;
+}
+
+.marketing-faq__item summary::after {
+  content: "+";
+  transition: rotate 300ms var(--m-ease);
 }
 
 .marketing-faq__item[open] summary::after {
-  content: "";
+  content: "+";
   rotate: 45deg;
 }
 
-.marketing-faq__item summary:hover::after {
-  background:
-    linear-gradient(var(--m-ink), var(--m-ink)) center / 100% 2px no-repeat,
-    linear-gradient(var(--m-ink), var(--m-ink)) center / 2px 100% no-repeat;
+.marketing-faq__item::details-content {
+  block-size: 0;
+  overflow: clip;
+  transition: block-size 400ms var(--m-ease), content-visibility 400ms allow-discrete;
 }
 
-.marketing-faq__item summary:focus-visible {
-  outline: 2px solid var(--m-ink);
-  outline-offset: 4px;
+.marketing-faq__item[open]::details-content {
+  block-size: auto;
 }
 
-/* ── Final call: an echo of the hero, a burst around the Hypher mark rising from the foot of the page ── */
+/* Final call: a horizon of light */
 .marketing-section--cta {
-  --echo-h: clamp(260px, 26vw, 360px);
   isolation: isolate;
   overflow: clip;
-  padding: 120px 0 calc(var(--echo-h) + 32px);
+  padding: 120px 0 200px;
 }
 
-.marketing-cta-echo {
-  left: 0;
-  bottom: 0;
+.marketing-horizon {
+  position: absolute;
+  left: 50%;
+  bottom: -380px;
+  width: min(1700px, 190vw);
+  height: 620px;
+  translate: -50% 0;
   z-index: -1;
-  width: 100%;
-  height: var(--echo-h);
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    rgba(var(--t-amber), 0.6),
+    rgba(var(--t-rose), 0.38) 38%,
+    rgba(var(--t-indigo), 0.22) 62%,
+    transparent 80%
+  );
+  pointer-events: none;
 }
 
 .marketing-cta-panel {
@@ -8657,37 +8432,6 @@ section.marketing-hero {
   justify-content: center;
 }
 
-/* ── Footer: a streak line instead of a hairline ── */
-.marketing-root--dark .marketing-footer {
-  position: relative;
-  border-top: 0;
-  padding-top: 40px;
-}
-
-.marketing-root--dark .marketing-footer::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 50%;
-  width: min(81.5rem, calc(100% - 32px));
-  height: 9px;
-  translate: -50% 0;
-  background:
-    linear-gradient(90deg, var(--m-ink) 0 24%, transparent 24%) 0 0 / 173px 1px,
-    linear-gradient(90deg, transparent 0 40%, var(--m-ink) 40% 78%, transparent 78%) 61px 2px / 131px 1px,
-    linear-gradient(90deg, var(--m-ink) 0 9%, transparent 9% 44%, var(--m-ink) 44% 63%, transparent 63%) 17px 4px / 251px 1px,
-    linear-gradient(90deg, transparent 0 55%, var(--m-ink) 55% 100%) 97px 6px / 97px 1px;
-  background-repeat: repeat-x;
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 40%, #000 66%, transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 40%, #000 66%, transparent);
-}
-
-@media (min-width: 1024px) {
-  .marketing-root--dark .marketing-footer::before {
-    width: min(81.5rem, calc(100% - 64px));
-  }
-}
-
 @media (min-width: 768px) {
   .marketing-section {
     padding-top: 112px;
@@ -8702,22 +8446,22 @@ section.marketing-hero {
     gap: 16px;
   }
 
-  /* The rail shows only in the gaps between the cards, joining the three nodes. */
   .marketing-path__rail {
     display: block;
     position: absolute;
     left: 32px;
     right: 0;
-    top: 32px;
+    top: 31px;
     height: 1px;
-    z-index: 0;
+    z-index: 2;
+    overflow: hidden;
     pointer-events: none;
-    background: repeating-linear-gradient(90deg, var(--m-ink) 0 5px, transparent 5px 9px);
-    opacity: 0.55;
+    background: linear-gradient(90deg, rgba(var(--t-indigo), 0.35), rgba(var(--t-indigo), 0.18) 70%, transparent);
   }
 
+
   .marketing-trust {
-    padding: 120px 64px 72px;
+    padding: 72px 64px;
   }
 }
 
@@ -8728,94 +8472,34 @@ section.marketing-hero {
   }
 }
 
-/* ── Motion: only when the visitor allows it. Every reveal is a stepped dissolve (a
- * 4 x 4 Bayer mask filling in over about half a second), then it is gone and the
- * element is plain. Transform, opacity, clip-path and mask only. Content is
- * visible without JS and under reduced motion. */
+/* Motion (only when the visitor allows it) */
 @media (prefers-reduced-motion: no-preference) {
-  .marketing-root--dark .marketing-intro {
-    -webkit-mask-size: 8px 8px;
-    mask-size: 8px 8px;
-    animation: dk-resolve 560ms steps(1, end) both;
+  .marketing-intro {
+    animation: marketing-rise 900ms var(--m-ease) both;
     animation-delay: calc(var(--d, 0) * 90ms + 80ms);
   }
 
+  .marketing-trust__aperture {
+    animation: room-drift 20s ease-in-out infinite alternate;
+  }
+
+  .marketing-trust__aperture::after {
+    animation: room-warm 14s ease-in-out infinite alternate;
+  }
+
+  .marketing-horizon {
+    animation: horizon-rise 18s ease-in-out infinite alternate;
+  }
+
   @media (scripting: enabled) {
-    .marketing-root--dark [data-reveal]:not(.is-revealed) {
+    [data-reveal]:not(.is-revealed) {
       opacity: 0;
     }
 
-    .marketing-root--dark [data-reveal].is-revealed {
-      -webkit-mask-size: 8px 8px;
-      mask-size: 8px 8px;
-      animation: dk-resolve 560ms steps(1, end) both;
+    [data-reveal].is-revealed {
+      animation: marketing-rise 800ms var(--m-ease) both;
       animation-delay: calc(var(--d, 0) * 90ms);
     }
-
-    /* Dividers sweep in left to right instead. */
-    .marketing-root--dark .marketing-rule[data-reveal].is-revealed {
-      animation: dk-sweep 520ms steps(14, end) both;
-      animation-delay: 0ms;
-    }
-  }
-
-  /* An answer resolves as its question opens. */
-  .marketing-root--dark .marketing-faq__item[open] p {
-    -webkit-mask-size: 8px 8px;
-    mask-size: 8px 8px;
-    animation: dk-resolve 360ms steps(1, end) both;
-  }
-}
-
-@keyframes dk-resolve {
-  0% {
-    opacity: 0;
-  }
-  3% {
-    opacity: 1;
-    -webkit-mask-image: var(--dk-t0);
-    mask-image: var(--dk-t0);
-  }
-  13% {
-    -webkit-mask-image: var(--dk-t1);
-    mask-image: var(--dk-t1);
-  }
-  23% {
-    -webkit-mask-image: var(--dk-t2);
-    mask-image: var(--dk-t2);
-  }
-  33% {
-    -webkit-mask-image: var(--dk-t3);
-    mask-image: var(--dk-t3);
-  }
-  43% {
-    -webkit-mask-image: var(--dk-t4);
-    mask-image: var(--dk-t4);
-  }
-  53% {
-    -webkit-mask-image: var(--dk-t5);
-    mask-image: var(--dk-t5);
-  }
-  63% {
-    -webkit-mask-image: var(--dk-t6);
-    mask-image: var(--dk-t6);
-  }
-  73% {
-    -webkit-mask-image: var(--dk-t7);
-    mask-image: var(--dk-t7);
-  }
-  83% {
-    -webkit-mask-image: linear-gradient(#000, #000);
-    mask-image: linear-gradient(#000, #000);
-  }
-}
-
-@keyframes dk-sweep {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0 0 0);
   }
 }
 
@@ -8827,6 +8511,35 @@ section.marketing-hero {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes room-drift {
+  from {
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    transform: translate(-6%, 6%) scale(1.08);
+  }
+}
+
+@keyframes room-warm {
+  from {
+    opacity: 0.25;
+  }
+  to {
+    opacity: 0.8;
+  }
+}
+
+@keyframes horizon-rise {
+  from {
+    opacity: 0.75;
+    transform: translateY(20px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1.03);
   }
 }
 
