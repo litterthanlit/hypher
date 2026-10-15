@@ -4,7 +4,7 @@
 //
 //   A  field    (half working res, RGBA8)   tone + flow direction, upsampled bilinearly
 //   B  smear    (working res, RGBA8)        line integral convolution along the flow, with hairline grain
-//   C  compose  (canvas res, canvas)   upscale, dark water behind the copy, speckle
+//   C  compose  (canvas res, canvas)   upscale, dark water behind the copy, film grain
 //
 // Everything is RGBA8, for the widest support. The convolution averages in float
 // inside the shader and the composite adds a hair of static dither, so the 8-bit
@@ -27,7 +27,7 @@ import {
   canvasSize,
   coverWindow,
   fieldSize,
-  grainCellPx,
+  grainSeed,
   loopPhase,
   maxStreakPx,
   workingSize,
@@ -42,8 +42,12 @@ export interface LongExposureRenderer {
    * dark. Takes effect on the next render. An empty list falls back to where the copy usually is.
    */
   setCopyRects(rects: readonly Rect[]): void;
-  /** Draw one frame. `clockSeconds` is the animation clock; the loop phase follows from it. */
-  render(clockSeconds: number): void;
+  /**
+   * Draw one frame. `clockSeconds` is the animation clock; the loop phase follows from it. `grainFrame`
+   * re-seeds the film grain: pass a new number for each drawn frame, and 0 (the default) for fixed
+   * grain, as in the still and under reduced motion.
+   */
+  render(clockSeconds: number, grainFrame?: number): void;
   /** Free every GL object. The context itself is the caller's to lose. */
   dispose(): void;
 }
@@ -222,7 +226,7 @@ export function createLongExposureRenderer(
       rects = next;
     },
 
-    render(clock) {
+    render(clock, grainFrame = 0) {
       if (!ready || !fieldTarget || !smearTarget || gl.isContextLost()) return;
       const aspect = cssW / cssH;
       const win = coverWindow(aspect, tuning.anchorX);
@@ -258,7 +262,8 @@ export function createLongExposureRenderer(
       bindTexture(0, smearTarget);
       gl.uniform1i(compose.uniforms.uImage, 0);
       gl.uniform2f(compose.uniforms.uRes, canvas.width, canvas.height);
-      gl.uniform1f(compose.uniforms.uGrainCell, grainCellPx(canvas.width, cssW));
+      const seed = grainSeed(grainFrame);
+      gl.uniform2f(compose.uniforms.uGrainSeed, seed.x, seed.y);
       const scale = canvas.width / cssW;
       gl.uniform4fv(compose.uniforms.uRects, biasSlots(rects, cssW, cssH, scale, tuning.bias));
       gl.uniform1f(compose.uniforms.uFeather, biasFeatherPx(cssW, cssH, scale, tuning.bias));

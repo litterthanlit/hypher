@@ -16,8 +16,11 @@
 //                 grain (the tool's `hair`) is multiplied into every texel it
 //                 reads, before the smear, so the convolution turns it into silk.
 //   C  composite  Bilinear upscale to canvas resolution, darker water behind the
-//                 copy so it stays legible, and the tool's "speckle" finish: sparse
-//                 dark single-pixel specks, static per pixel. Never animated.
+//                 copy so it stays legible, and a film-grain finish: fine monochrome
+//                 grain that is lighter and darker, soft-light blended and weighted by
+//                 luminance (none in deep blacks, strongest in the midtones, soft in
+//                 the highlights). It re-seeds every drawn frame, and is static when
+//                 the renderer is handed frame 0 (the still, and reduced motion).
 //
 // B runs at a reduced working resolution (the smear hides the upscale), A at half
 // of that; C runs at canvas resolution. Every number you would want to tune is in
@@ -47,11 +50,18 @@ export interface LongExposureTuning {
   /** Contrast around mid-grey. */
   readonly contrast: number;
 
-  // The brand tool's "speckle" finish.
-  /** Share of cells that hold a speck. Calibrated against the tool's grain 0.45 at 1 px: about 2% of pixels end up as specks, like the tool. */
-  readonly speckleDensity: number;
-  /** How far a speck pulls the colour toward black, 0..1. */
-  readonly speckleOpacity: number;
+  // Film grain. This replaces the brand tool's sparse dark "speckle" finish: on the moving
+  // water those black single pixels sat on top of the bright foam and read as dirt on the glass.
+  /**
+   * Grain strength, 0..1. A soft-light blend moves a tone by `amount x noise x tone x (1 - tone)`, so in
+   * the midtones (tone 0.5) one standard deviation of the noise is about amount x 0.1 of full scale:
+   * 0.25 gives roughly +-2% (5 levels of 255) in the midtones, and the strongest grains about +-6%.
+   */
+  readonly grainAmount: number;
+  /** Share of 2 px-correlated noise in the mix, 0..1. 0 is pure per-pixel noise; a little clumping reads as film and buzzes less when it re-seeds every frame. */
+  readonly grainClump: number;
+  /** Luminance (0..1) where grain starts and where it is fully on. Below the first there is none, so the dark water behind the copy stays clean. */
+  readonly grainFadeIn: readonly [number, number];
 
   // Scene.
   /** Moves the noise to a different patch of noise space: a different composition. */
@@ -98,8 +108,9 @@ export const LONG_EXPOSURE_TUNING: LongExposureTuning = {
   detail: 0.35, // owner: 0.35
   contrast: 1.3, // owner: 1.3
 
-  speckleDensity: 0.027,
-  speckleOpacity: 0.65,
+  grainAmount: 0.25,
+  grainClump: 0.35,
+  grainFadeIn: [0.05, 0.3],
 
   seed: 7, // the owner used seed 5; this is a different noise function, so seeds were compared by eye and 7 composes best
   breakerX: 0.7,
@@ -198,8 +209,10 @@ export function tuningDefines(t: LongExposureTuning): string {
     ["LX_DETAIL", f(t.detail)],
     ["LX_CONTRAST", f(t.contrast)],
     ["LX_LIC_STEPS", String(Math.max(1, Math.round(t.licSteps)))],
-    ["LX_SPECKLE_DENSITY", f(t.speckleDensity)],
-    ["LX_SPECKLE_OPACITY", f(t.speckleOpacity)],
+    ["LX_GRAIN_AMOUNT", f(t.grainAmount)],
+    ["LX_GRAIN_CLUMP", f(t.grainClump)],
+    ["LX_GRAIN_LO", f(t.grainFadeIn[0])],
+    ["LX_GRAIN_HI", f(t.grainFadeIn[1])],
     ["LX_BIAS_FLOOR", f(t.bias.floor)],
     ["LX_RECT_SLOTS", String(Math.max(1, Math.round(t.bias.slots)))],
   ];
@@ -414,18 +427,34 @@ void main() {
 
 // --- Pass C: composite ------------------------------------------------------
 
-export const COMPOSITE_UNIFORMS = ["uImage", "uRes", "uGrainCell", "uRects", "uFeather"] as const;
+export const COMPOSITE_UNIFORMS = ["uImage", "uRes", "uGrainSeed", "uRects", "uFeather"] as const;
 
 export function buildCompositeFragmentShader(t: LongExposureTuning): string {
   return `${PRECISION}${tuningDefines(t)}
 varying vec2 vUv;
 uniform sampler2D uImage;
 uniform vec2 uRes;
-uniform float uGrainCell;
+uniform vec2 uGrainSeed;
 uniform vec4 uRects[LX_RECT_SLOTS];
 uniform float uFeather;
 
 ${HASH}
+
+// Noise in about [-1, 1] with a triangular spread (two uniforms summed): grain deviates both ways, mostly by a little.
+float tri(vec2 p) {
+  return hash12(p) + hash12(p + 61.7) - 1.0;
+}
+
+// Film grain at a pixel: per-pixel noise mixed with value noise over 2 px cells (gain 1.7 restores the spread the interpolation loses).
+float grainAt(vec2 cell) {
+  float fine = tri(cell);
+  vec2 q = cell * 0.5;
+  vec2 i = floor(q);
+  vec2 f = q - i;
+  f = f * f * (3.0 - 2.0 * f);
+  float clump = mix(mix(tri(i), tri(i + vec2(1.0, 0.0)), f.x), mix(tri(i + vec2(0.0, 1.0)), tri(i + vec2(1.0, 1.0)), f.x), f.y);
+  return mix(fine, clump * 1.7, LX_GRAIN_CLUMP);
+}
 
 void main() {
   vec2 frag = floor(gl_FragCoord.xy);
@@ -443,11 +472,13 @@ void main() {
   }
   g *= 1.0 - dark * (1.0 - LX_BIAS_FLOOR);
 
-  // Speckle finish: sparse dark single-pixel specks, static per cell (no time input at all).
-  vec2 cell = floor(frag / uGrainCell);
-  float h = hash12(cell + 7.31);
-  float speck = smoothstep(LX_SPECKLE_DENSITY, LX_SPECKLE_DENSITY * 0.5, h) * LX_SPECKLE_OPACITY;
-  g *= 1.0 - speck;
+  // Film grain: monochrome, one drawing-buffer pixel, lighter and darker. It is soft-light blended, which
+  // already moves a tone by tone x (1 - tone): nothing at pure black or white, most in the midtones. The
+  // fade-in on top keeps the deep blacks (the water behind the copy) completely clean. uGrainSeed shifts
+  // the noise by whole pixels, so a new seed is a new frame of grain and a fixed seed is a still.
+  float body = smoothstep(LX_GRAIN_LO, LX_GRAIN_HI, g);
+  float b = 0.5 + 0.5 * clamp(grainAt(frag + uGrainSeed) * LX_GRAIN_AMOUNT * body, -1.0, 1.0);
+  g = (1.0 - 2.0 * b) * g * g + 2.0 * b * g;
 
   // A hair of static dither so smooth ramps never band on 8-bit output.
   g += (hash12(frag + 91.7) - 0.5) / 255.0;

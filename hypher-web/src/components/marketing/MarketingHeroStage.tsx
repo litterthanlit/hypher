@@ -11,6 +11,7 @@ import {
   handoffCaption,
   type HandoffPhase,
 } from "./marketingHeroDemo";
+import { MARK_CLIPS, MARK_STAGE } from "./hypherMarkMorph";
 
 export type DemoPhase = HandoffPhase;
 
@@ -36,8 +37,18 @@ const AGENT_STATE: Record<HandoffPhase, { from: string; to: string }> = {
   done: { from: "stopped", to: "continuing" },
 };
 
+// The clip-paths and the box size the centre piece needs, set once on the stage. The circle and the
+// mark are two paths with the same commands, so CSS can animate one into the other.
+const STAGE_VARS = {
+  "--orb-clip": MARK_CLIPS.orb,
+  "--mark-clip": MARK_CLIPS.mark,
+  "--stage-w": `${MARK_STAGE.width}px`,
+  "--stage-h": `${MARK_STAGE.height}px`,
+} as CSSProperties;
+
 // One light carries the handoff from one agent to the other. It loops,
-// alternating direction, and pauses when off screen or when asked to.
+// alternating direction, and pauses when off screen or when asked to. In the
+// middle it resolves into the Hypher mark while the note is held.
 export function MarketingHeroStage() {
   const reducedMotion = usePrefersReducedMotion();
   const [directionIndex, setDirectionIndex] = useState(0);
@@ -103,6 +114,7 @@ export function MarketingHeroStage() {
       data-phase={shownPhase}
       data-dir={rtl ? "rtl" : "ltr"}
       data-running={running ? "true" : "false"}
+      style={STAGE_VARS}
     >
       <div className="handoff__field">
         <div className="handoff__rail" aria-hidden />
@@ -113,7 +125,10 @@ export function MarketingHeroStage() {
 
         <div className="handoff__orb" aria-hidden>
           <span className="handoff__orb-glow" />
-          <span className="handoff__orb-core" />
+          <span className="handoff__orb-core">
+            <span className="handoff__orb-ink" />
+            <span className="handoff__orb-sheen" />
+          </span>
         </div>
 
         <ul className="handoff__items" aria-label="What the handoff carries">
