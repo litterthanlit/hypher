@@ -1,0 +1,2645 @@
+{
+ "none": {
+  "answers": [
+   [
+    "resume with nothing saved",
+    {
+     "ok": false,
+     "status": 400,
+     "code": "no-handoff",
+     "error": "No structured handoff is stored for this project."
+    }
+   ],
+   [
+    "save 1",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "saved",
+     "eventId": "agentEvents:5",
+     "handoffId": "handoffs:4",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "revision": 1,
+     "headRevision": 1,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "save 1 again: an identical retry",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "already-saved",
+     "handoffId": "handoffs:4",
+     "eventId": "agentEvents:5",
+     "revision": 1,
+     "headRevision": 1,
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "save 1's key with another body",
+    {
+     "ok": false,
+     "status": 409,
+     "code": "duplicate",
+     "error": "Duplicate handoff write. Idempotency key already stored at revision 1.",
+     "headRevision": 1,
+     "revision": 1,
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher"
+    }
+   ],
+   [
+    "resume, claude-code",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "prepared",
+     "handoffId": "handoffs:4",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "revision": 1,
+     "repoMatch": true,
+     "warning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "transfersCode": false,
+     "checksOut": false,
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider"
+      ],
+      "decisions": [
+       {
+        "decision": "Keep guest checkout",
+        "reason": "User said so"
+       }
+      ],
+      "completed": [],
+      "unverified": [
+       "Tests not run"
+      ],
+      "blockers": [],
+      "nextAction": "Finish checkout",
+      "sources": [
+       {
+        "ref": "codex-session",
+        "kind": "agent_report"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      },
+      "evidence": [
+       {
+        "command": "npm test",
+        "exitCode": 1,
+        "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "capturedBy": "agent",
+        "capturedAt": 90
+       }
+      ]
+     },
+     "repoSnapshot": {
+      "branch": "main",
+      "commit": "abc123",
+      "dirty": false,
+      "repository": "litterthanlit/hypher"
+     },
+     "destination": "claude-code",
+     "receiptId": "handoffDeliveries:6",
+     "savedAt": 2001,
+     "sourceAgent": "codex"
+    }
+   ],
+   [
+    "acknowledge the wrong revision",
+    {
+     "ok": false,
+     "status": 400,
+     "code": "invalid",
+     "error": "Receipt does not match this handoff."
+    }
+   ],
+   [
+    "acknowledge",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "acknowledged",
+     "revision": 1,
+     "receiptId": "handoffDeliveries:6",
+     "destination": "claude-code",
+     "matchedProjectId": "objects:1"
+    }
+   ],
+   [
+    "acknowledge again",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "already-acknowledged",
+     "revision": 1,
+     "receiptId": "handoffDeliveries:6",
+     "destination": "claude-code",
+     "matchedProjectId": "objects:1"
+    }
+   ],
+   [
+    "save 2: a supersession and an approval",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "saved",
+     "eventId": "agentEvents:8",
+     "handoffId": "handoffs:7",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "revision": 2,
+     "headRevision": 2,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "a stale save by codex",
+    {
+     "ok": false,
+     "status": 409,
+     "code": "stale-revision",
+     "error": "Stale handoff revision. Expected base 1, current revision is 2.",
+     "headRevision": 2,
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher"
+    }
+   ],
+   [
+    "a blind save by an agent that never resumed",
+    {
+     "ok": false,
+     "status": 409,
+     "code": "stale-revision",
+     "error": "A handoff (revision 2) exists that this session has not read. Resume first (prepare_handoff with currentRepo), then save.",
+     "headRevision": 2
+    }
+   ],
+   [
+    "a zero-argument save on an old receipt",
+    {
+     "ok": false,
+     "status": 409,
+     "code": "stale-revision",
+     "error": "Stale handoff revision. Expected base 1, current revision is 2.",
+     "headRevision": 2,
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher"
+    }
+   ],
+   [
+    "resume, claude-code again",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "prepared",
+     "handoffId": "handoffs:7",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "revision": 2,
+     "repoMatch": true,
+     "warning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "transfersCode": false,
+     "checksOut": false,
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Build the account flow",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:2"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      }
+     },
+     "repoSnapshot": {
+      "branch": "main",
+      "commit": "abc123",
+      "dirty": false,
+      "repository": "litterthanlit/hypher"
+     },
+     "destination": "claude-code",
+     "receiptId": "handoffDeliveries:9",
+     "savedAt": 2005,
+     "sourceAgent": "claude-code"
+    }
+   ],
+   [
+    "acknowledge the second read",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "acknowledged",
+     "revision": 2,
+     "receiptId": "handoffDeliveries:9",
+     "destination": "claude-code",
+     "matchedProjectId": "objects:1"
+    }
+   ],
+   [
+    "a zero-argument save",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "saved",
+     "eventId": "agentEvents:11",
+     "handoffId": "handoffs:10",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "revision": 3,
+     "headRevision": 3,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "a zero-argument save, retried",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "already-saved",
+     "handoffId": "handoffs:10",
+     "eventId": "agentEvents:11",
+     "revision": 3,
+     "headRevision": 3,
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "a decision that disappears",
+    {
+     "ok": false,
+     "status": 400,
+     "code": "invalid",
+     "error": "Decision cannot disappear without sourced supersession: Ship behind a flag"
+    }
+   ],
+   [
+    "an approval without a pinned capture",
+    {
+     "ok": false,
+     "status": 400,
+     "code": "invalid",
+     "error": "Approved decision requires a linked, project-owned pinned decision capture: Use the new gateway"
+    }
+   ],
+   [
+    "a capture source from nowhere",
+    {
+     "ok": false,
+     "status": 400,
+     "code": "invalid",
+     "error": "Capture source is unavailable in this project: ghost"
+    }
+   ],
+   [
+    "a wrong repository",
+    {
+     "ok": false,
+     "status": 400,
+     "code": "wrong-project",
+     "error": "Handoff repository does not match the linked project."
+    }
+   ],
+   [
+    "a failed delivery report",
+    {
+     "ok": false,
+     "status": 409,
+     "code": "failed-delivery",
+     "error": "Could not read it",
+     "handoffId": "handoffs:10",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "revision": 3,
+     "preservedRevision": 3,
+     "repoMatch": true,
+     "warning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "transfersCode": false,
+     "checksOut": false,
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Open the PR",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:2"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      }
+     },
+     "repoSnapshot": {
+      "branch": "main",
+      "commit": "abc123",
+      "dirty": false,
+      "repository": "litterthanlit/hypher"
+     },
+     "destination": "claude-code",
+     "receiptId": "handoffDeliveries:12",
+     "savedAt": 2010,
+     "sourceAgent": "claude-code"
+    }
+   ],
+   [
+    "a resume from another branch",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "prepared",
+     "handoffId": "handoffs:10",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "revision": 3,
+     "repoMatch": false,
+     "warning": "Supplied repository metadata does not establish the same working tree (branch is feature/x; handoff recorded main; commit is def456; handoff recorded abc123). Memory did not transfer code or uncommitted files. Compare the tree yourself before continuing.",
+     "transfersCode": false,
+     "checksOut": false,
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Open the PR",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:2"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      }
+     },
+     "repoSnapshot": {
+      "branch": "main",
+      "commit": "abc123",
+      "dirty": false,
+      "repository": "litterthanlit/hypher"
+     },
+     "destination": "codex",
+     "receiptId": "handoffDeliveries:13",
+     "savedAt": 2010,
+     "sourceAgent": "claude-code"
+    }
+   ],
+   [
+    "a resume with a different commit",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "prepared",
+     "handoffId": "handoffs:10",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "revision": 3,
+     "repoMatch": false,
+     "warning": "Supplied repository metadata does not establish the same working tree (commit is zzz999; handoff recorded abc123; dirty is true; handoff recorded false). Memory did not transfer code or uncommitted files. Compare the tree yourself before continuing.",
+     "transfersCode": false,
+     "checksOut": false,
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Open the PR",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:2"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      }
+     },
+     "repoSnapshot": {
+      "branch": "main",
+      "commit": "abc123",
+      "dirty": false,
+      "repository": "litterthanlit/hypher"
+     },
+     "destination": "codex",
+     "receiptId": "handoffDeliveries:14",
+     "savedAt": 2010,
+     "sourceAgent": "claude-code"
+    }
+   ],
+   [
+    "a save from another branch",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "saved",
+     "eventId": "agentEvents:16",
+     "handoffId": "handoffs:15",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "revision": 4,
+     "headRevision": 4,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "a second save from that branch",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "saved",
+     "eventId": "agentEvents:18",
+     "handoffId": "handoffs:17",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "revision": 5,
+     "headRevision": 5,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "resume, codex",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "prepared",
+     "handoffId": "handoffs:17",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "revision": 5,
+     "repoMatch": true,
+     "warning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "transfersCode": false,
+     "checksOut": false,
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship the account flow",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Merge it",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:2"
+       }
+      ],
+      "repo": {
+       "branch": "feature/x",
+       "commit": "def456",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      },
+      "evidence": [
+       {
+        "command": "npm run lint",
+        "exitCode": 0,
+        "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "capturedBy": "agent",
+        "capturedAt": 120
+       }
+      ]
+     },
+     "repoSnapshot": {
+      "branch": "feature/x",
+      "commit": "def456",
+      "dirty": false,
+      "repository": "litterthanlit/hypher"
+     },
+     "destination": "codex",
+     "receiptId": "handoffDeliveries:19",
+     "savedAt": 2020,
+     "sourceAgent": "claude-code"
+    }
+   ]
+  ],
+  "v1": {
+   "handoffs": [
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "generatedAt": 2001,
+     "targetTool": "MCP tool",
+     "packetContent": "Goal: Ship guest checkout\nConstraints: No new payment provider\nDecisions:\n- Agent-reported: Keep guest checkout — User said so\nAgent-reported completed work: none\nUnverified: Tests not run\nBlockers: none\nEvidence (agent reports against the tree at the save; Hypher did not run them): npm test exited 1\nNext action: Finish checkout\nSources:\n- Agent-reported: codex-session\nRepo: litterthanlit/hypher, branch main, commit abc123, dirty false\nMemory does not transfer code or uncommitted files.",
+     "sourceCaptures": [
+      "codex-session"
+     ],
+     "requestedTask": "Finish checkout",
+     "status": "pending",
+     "schemaVersion": 1,
+     "revision": 1,
+     "idempotencyKey": "k-1",
+     "requestFingerprint": "{\"proposal\":{\"schemaVersion\":1,\"goal\":\"Ship guest checkout\",\"constraints\":[\"No new payment provider\"],\"decisions\":[{\"decision\":\"Keep guest checkout\",\"reason\":\"User said so\"}],\"completed\":[],\"unverified\":[\"Tests not run\"],\"blockers\":[],\"nextAction\":\"Finish checkout\",\"sources\":[{\"ref\":\"codex-session\",\"kind\":\"agent_report\"}],\"repo\":{\"branch\":\"main\",\"commit\":\"abc123\",\"dirty\":false,\"repository\":\"litterthanlit/hypher\"},\"evidence\":[{\"command\":\"npm test\",\"exitCode\":1,\"tree\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"capturedBy\":\"agent\",\"capturedAt\":90}]},\"source\":\"codex\",\"title\":\"Handoff\",\"body\":\"Agent reported state\",\"repo\":\"litterthanlit/hypher\",\"expectedBaseRevision\":0}",
+     "sourceAgent": "codex",
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider"
+      ],
+      "decisions": [
+       {
+        "decision": "Keep guest checkout",
+        "reason": "User said so"
+       }
+      ],
+      "completed": [],
+      "unverified": [
+       "Tests not run"
+      ],
+      "blockers": [],
+      "nextAction": "Finish checkout",
+      "sources": [
+       {
+        "ref": "codex-session",
+        "kind": "agent_report"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      },
+      "evidence": [
+       {
+        "command": "npm test",
+        "exitCode": 1,
+        "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "capturedBy": "agent",
+        "capturedAt": 90
+       }
+      ]
+     },
+     "_id": "handoffs:4",
+     "_creationTime": 1000004,
+     "eventId": "agentEvents:5"
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "generatedAt": 2005,
+     "targetTool": "Claude",
+     "packetContent": "Goal: Ship guest checkout\nConstraints: No new payment provider; Keep the CLI offline\nDecisions:\n- Agent-reported: Require accounts — Claude changed the plan [claude-session] (supersedes: Keep guest checkout)\n- Approved: Ship behind a flag — The owner approved it [owner-note]\nAgent-reported completed work: Cart totals\nUnverified: Account flow remains unimplemented\nBlockers: none\nNext action: Build the account flow\nSources:\n- Agent-reported: claude-session\n- Project capture: owner-note\nRepo: litterthanlit/hypher, branch main, commit abc123, dirty false\nMemory does not transfer code or uncommitted files.",
+     "sourceCaptures": [
+      "claude-session",
+      "owner-note"
+     ],
+     "requestedTask": "Build the account flow",
+     "status": "pending",
+     "schemaVersion": 1,
+     "revision": 2,
+     "idempotencyKey": "k-2",
+     "requestFingerprint": "{\"proposal\":{\"schemaVersion\":1,\"goal\":\"Ship guest checkout\",\"constraints\":[\"No new payment provider\",\"Keep the CLI offline\"],\"decisions\":[{\"decision\":\"Require accounts\",\"reason\":\"Claude changed the plan\",\"status\":\"reported\",\"sourceRefs\":[\"claude-session\"],\"supersedes\":\"Keep guest checkout\"},{\"decision\":\"Ship behind a flag\",\"reason\":\"The owner approved it\",\"status\":\"approved\",\"sourceRefs\":[\"owner-note\"]}],\"completed\":[\"Cart totals\"],\"unverified\":[\"Account flow remains unimplemented\"],\"blockers\":[],\"nextAction\":\"Build the account flow\",\"sources\":[{\"ref\":\"claude-session\",\"kind\":\"agent_report\"},{\"ref\":\"owner-note\",\"kind\":\"capture\",\"sourceId\":\"objects:2\"}],\"repo\":{\"branch\":\"main\",\"commit\":\"abc123\",\"dirty\":false,\"repository\":\"litterthanlit/hypher\"}},\"source\":\"claude-code\",\"title\":\"Handoff\",\"body\":\"Agent reported state\",\"repo\":\"litterthanlit/hypher\",\"expectedBaseRevision\":1}",
+     "sourceAgent": "claude-code",
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Build the account flow",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:2"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      }
+     },
+     "_id": "handoffs:7",
+     "_creationTime": 1000007,
+     "eventId": "agentEvents:8"
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "generatedAt": 2010,
+     "targetTool": "Claude",
+     "packetContent": "Goal: Ship guest checkout\nConstraints: No new payment provider; Keep the CLI offline\nDecisions:\n- Agent-reported: Require accounts — Claude changed the plan [claude-session] (supersedes: Keep guest checkout)\n- Approved: Ship behind a flag — The owner approved it [owner-note]\nAgent-reported completed work: Cart totals\nUnverified: Account flow remains unimplemented\nBlockers: none\nNext action: Open the PR\nSources:\n- Agent-reported: claude-session\n- Project capture: owner-note\nRepo: litterthanlit/hypher, branch main, commit abc123, dirty false\nMemory does not transfer code or uncommitted files.",
+     "sourceCaptures": [
+      "claude-session",
+      "owner-note"
+     ],
+     "requestedTask": "Open the PR",
+     "status": "pending",
+     "schemaVersion": 1,
+     "revision": 3,
+     "idempotencyKey": "auto-7f4d890df00d7460e9751c9b63515ec44138277ddf681a4d",
+     "requestFingerprint": "{\"proposal\":{\"schemaVersion\":1,\"goal\":\"Ship guest checkout\",\"constraints\":[\"No new payment provider\",\"Keep the CLI offline\"],\"decisions\":[{\"decision\":\"Require accounts\",\"reason\":\"Claude changed the plan\",\"status\":\"reported\",\"sourceRefs\":[\"claude-session\"],\"supersedes\":\"Keep guest checkout\"},{\"decision\":\"Ship behind a flag\",\"reason\":\"The owner approved it\",\"status\":\"approved\",\"sourceRefs\":[\"owner-note\"]}],\"completed\":[\"Cart totals\"],\"unverified\":[\"Account flow remains unimplemented\"],\"blockers\":[],\"nextAction\":\"Open the PR\",\"sources\":[{\"ref\":\"claude-session\",\"kind\":\"agent_report\"},{\"ref\":\"owner-note\",\"kind\":\"capture\",\"sourceId\":\"objects:2\"}],\"repo\":{\"branch\":\"main\",\"commit\":\"abc123\",\"dirty\":false,\"repository\":\"litterthanlit/hypher\"}},\"source\":\"claude-code\",\"title\":\"Handoff\",\"body\":\"Agent reported state\",\"repo\":\"litterthanlit/hypher\",\"expectedBaseRevision\":2}",
+     "sourceAgent": "claude-code",
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Open the PR",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:2"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      }
+     },
+     "_id": "handoffs:10",
+     "_creationTime": 1000010,
+     "eventId": "agentEvents:11"
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "generatedAt": 2019,
+     "targetTool": "MCP tool",
+     "packetContent": "Goal: Ship the account flow\nConstraints: No new payment provider; Keep the CLI offline\nDecisions:\n- Agent-reported: Require accounts — Claude changed the plan [claude-session] (supersedes: Keep guest checkout)\n- Approved: Ship behind a flag — The owner approved it [owner-note]\nAgent-reported completed work: Cart totals\nUnverified: Account flow remains unimplemented\nBlockers: none\nEvidence (agent reports against the tree at the save; Hypher did not run them): npm run lint exited 0\nNext action: Review the flag\nSources:\n- Agent-reported: claude-session\n- Project capture: owner-note\nRepo: litterthanlit/hypher, branch feature/x, commit def456, dirty false\nMemory does not transfer code or uncommitted files.",
+     "sourceCaptures": [
+      "claude-session",
+      "owner-note"
+     ],
+     "requestedTask": "Review the flag",
+     "status": "pending",
+     "schemaVersion": 1,
+     "revision": 4,
+     "idempotencyKey": "k-8",
+     "requestFingerprint": "{\"proposal\":{\"schemaVersion\":1,\"goal\":\"Ship the account flow\",\"constraints\":[\"No new payment provider\",\"Keep the CLI offline\"],\"decisions\":[{\"decision\":\"Require accounts\",\"reason\":\"Claude changed the plan\",\"status\":\"reported\",\"sourceRefs\":[\"claude-session\"],\"supersedes\":\"Keep guest checkout\"},{\"decision\":\"Ship behind a flag\",\"reason\":\"The owner approved it\",\"status\":\"approved\",\"sourceRefs\":[\"owner-note\"]}],\"completed\":[\"Cart totals\"],\"unverified\":[\"Account flow remains unimplemented\"],\"blockers\":[],\"nextAction\":\"Review the flag\",\"sources\":[{\"ref\":\"claude-session\",\"kind\":\"agent_report\"},{\"ref\":\"owner-note\",\"kind\":\"capture\",\"sourceId\":\"objects:2\"}],\"repo\":{\"branch\":\"feature/x\",\"commit\":\"def456\",\"dirty\":false,\"repository\":\"litterthanlit/hypher\"},\"evidence\":[{\"command\":\"npm run lint\",\"exitCode\":0,\"tree\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"capturedBy\":\"agent\",\"capturedAt\":120}]},\"source\":\"codex\",\"title\":\"Handoff\",\"body\":\"Agent reported state\",\"repo\":\"litterthanlit/hypher\",\"expectedBaseRevision\":3}",
+     "sourceAgent": "codex",
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship the account flow",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Review the flag",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:2"
+       }
+      ],
+      "repo": {
+       "branch": "feature/x",
+       "commit": "def456",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      },
+      "evidence": [
+       {
+        "command": "npm run lint",
+        "exitCode": 0,
+        "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "capturedBy": "agent",
+        "capturedAt": 120
+       }
+      ]
+     },
+     "_id": "handoffs:15",
+     "_creationTime": 1000015,
+     "eventId": "agentEvents:16"
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "generatedAt": 2020,
+     "targetTool": "Claude",
+     "packetContent": "Goal: Ship the account flow\nConstraints: No new payment provider; Keep the CLI offline\nDecisions:\n- Agent-reported: Require accounts — Claude changed the plan [claude-session] (supersedes: Keep guest checkout)\n- Approved: Ship behind a flag — The owner approved it [owner-note]\nAgent-reported completed work: Cart totals\nUnverified: Account flow remains unimplemented\nBlockers: none\nEvidence (agent reports against the tree at the save; Hypher did not run them): npm run lint exited 0\nNext action: Merge it\nSources:\n- Agent-reported: claude-session\n- Project capture: owner-note\nRepo: litterthanlit/hypher, branch feature/x, commit def456, dirty false\nMemory does not transfer code or uncommitted files.",
+     "sourceCaptures": [
+      "claude-session",
+      "owner-note"
+     ],
+     "requestedTask": "Merge it",
+     "status": "pending",
+     "schemaVersion": 1,
+     "revision": 5,
+     "idempotencyKey": "k-9",
+     "requestFingerprint": "{\"proposal\":{\"schemaVersion\":1,\"goal\":\"Ship the account flow\",\"constraints\":[\"No new payment provider\",\"Keep the CLI offline\"],\"decisions\":[{\"decision\":\"Require accounts\",\"reason\":\"Claude changed the plan\",\"status\":\"reported\",\"sourceRefs\":[\"claude-session\"],\"supersedes\":\"Keep guest checkout\"},{\"decision\":\"Ship behind a flag\",\"reason\":\"The owner approved it\",\"status\":\"approved\",\"sourceRefs\":[\"owner-note\"]}],\"completed\":[\"Cart totals\"],\"unverified\":[\"Account flow remains unimplemented\"],\"blockers\":[],\"nextAction\":\"Merge it\",\"sources\":[{\"ref\":\"claude-session\",\"kind\":\"agent_report\"},{\"ref\":\"owner-note\",\"kind\":\"capture\",\"sourceId\":\"objects:2\"}],\"repo\":{\"branch\":\"feature/x\",\"commit\":\"def456\",\"dirty\":false,\"repository\":\"litterthanlit/hypher\"},\"evidence\":[{\"command\":\"npm run lint\",\"exitCode\":0,\"tree\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"capturedBy\":\"agent\",\"capturedAt\":120}]},\"source\":\"claude-code\",\"title\":\"Handoff\",\"body\":\"Agent reported state\",\"repo\":\"litterthanlit/hypher\",\"expectedBaseRevision\":4}",
+     "sourceAgent": "claude-code",
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship the account flow",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Merge it",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:2"
+       }
+      ],
+      "repo": {
+       "branch": "feature/x",
+       "commit": "def456",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      },
+      "evidence": [
+       {
+        "command": "npm run lint",
+        "exitCode": 0,
+        "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "capturedBy": "agent",
+        "capturedAt": 120
+       }
+      ]
+     },
+     "_id": "handoffs:17",
+     "_creationTime": 1000017,
+     "eventId": "agentEvents:18"
+    }
+   ],
+   "agentEvents": [
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "source": "codex",
+     "kind": "handoff",
+     "title": "Handoff",
+     "body": "Agent reported state",
+     "suggestedActions": [
+      "Finish checkout"
+     ],
+     "branch": "main",
+     "commitSha": "abc123",
+     "status": "reviewed",
+     "createdAt": 2001,
+     "reviewedAt": 2001,
+     "repo": "litterthanlit/hypher",
+     "_id": "agentEvents:5",
+     "_creationTime": 1000005
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "source": "claude-code",
+     "kind": "handoff",
+     "title": "Handoff",
+     "body": "Agent reported state",
+     "suggestedActions": [
+      "Build the account flow"
+     ],
+     "branch": "main",
+     "commitSha": "abc123",
+     "status": "reviewed",
+     "createdAt": 2005,
+     "reviewedAt": 2005,
+     "repo": "litterthanlit/hypher",
+     "_id": "agentEvents:8",
+     "_creationTime": 1000008
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "source": "claude-code",
+     "kind": "handoff",
+     "title": "Handoff",
+     "body": "Agent reported state",
+     "suggestedActions": [
+      "Open the PR"
+     ],
+     "branch": "main",
+     "commitSha": "abc123",
+     "status": "reviewed",
+     "createdAt": 2010,
+     "reviewedAt": 2010,
+     "repo": "litterthanlit/hypher",
+     "_id": "agentEvents:11",
+     "_creationTime": 1000011
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "source": "codex",
+     "kind": "handoff",
+     "title": "Handoff",
+     "body": "Agent reported state",
+     "suggestedActions": [
+      "Review the flag"
+     ],
+     "branch": "feature/x",
+     "commitSha": "def456",
+     "status": "reviewed",
+     "createdAt": 2019,
+     "reviewedAt": 2019,
+     "repo": "litterthanlit/hypher",
+     "_id": "agentEvents:16",
+     "_creationTime": 1000016
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "source": "claude-code",
+     "kind": "handoff",
+     "title": "Handoff",
+     "body": "Agent reported state",
+     "suggestedActions": [
+      "Merge it"
+     ],
+     "branch": "feature/x",
+     "commitSha": "def456",
+     "status": "reviewed",
+     "createdAt": 2020,
+     "reviewedAt": 2020,
+     "repo": "litterthanlit/hypher",
+     "_id": "agentEvents:18",
+     "_creationTime": 1000018
+    }
+   ],
+   "handoffDeliveries": [
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "handoffId": "handoffs:4",
+     "revision": 1,
+     "destination": "claude-code",
+     "result": "acknowledged",
+     "createdAt": 2004,
+     "repoWarning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "_id": "handoffDeliveries:6",
+     "_creationTime": 1000006,
+     "acknowledgedAt": 1002
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "handoffId": "handoffs:7",
+     "revision": 2,
+     "destination": "claude-code",
+     "result": "acknowledged",
+     "createdAt": 2009,
+     "repoWarning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "_id": "handoffDeliveries:9",
+     "_creationTime": 1000009,
+     "acknowledgedAt": 1004
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "handoffId": "handoffs:10",
+     "revision": 3,
+     "destination": "claude-code",
+     "result": "failed",
+     "createdAt": 2016,
+     "reason": "Could not read it",
+     "repoWarning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "_id": "handoffDeliveries:12",
+     "_creationTime": 1000012
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "handoffId": "handoffs:10",
+     "revision": 3,
+     "destination": "codex",
+     "result": "prepared",
+     "createdAt": 2017,
+     "repoWarning": "Supplied repository metadata does not establish the same working tree (branch is feature/x; handoff recorded main; commit is def456; handoff recorded abc123). Memory did not transfer code or uncommitted files. Compare the tree yourself before continuing.",
+     "_id": "handoffDeliveries:13",
+     "_creationTime": 1000013
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "handoffId": "handoffs:10",
+     "revision": 3,
+     "destination": "codex",
+     "result": "prepared",
+     "createdAt": 2018,
+     "repoWarning": "Supplied repository metadata does not establish the same working tree (commit is zzz999; handoff recorded abc123; dirty is true; handoff recorded false). Memory did not transfer code or uncommitted files. Compare the tree yourself before continuing.",
+     "_id": "handoffDeliveries:14",
+     "_creationTime": 1000014
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "handoffId": "handoffs:17",
+     "revision": 5,
+     "destination": "codex",
+     "result": "prepared",
+     "createdAt": 2021,
+     "repoWarning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "_id": "handoffDeliveries:19",
+     "_creationTime": 1000019
+    }
+   ]
+  },
+  "scheduled": [],
+  "checks": [],
+  "ledgerRevision": null,
+  "ledger": {
+   "projectLedger": {
+    "rows": 0,
+    "hash": "4f53cda18c2baa0c"
+   },
+   "handoffOps": {
+    "rows": 0,
+    "hash": "4f53cda18c2baa0c"
+   },
+   "ledgerItems": {
+    "rows": 0,
+    "hash": "4f53cda18c2baa0c"
+   },
+   "workstreams": {
+    "rows": 0,
+    "hash": "4f53cda18c2baa0c"
+   },
+   "ledgerDisputes": {
+    "rows": 0,
+    "hash": "4f53cda18c2baa0c"
+   },
+   "ledgerCheckpoints": {
+    "rows": 0,
+    "hash": "4f53cda18c2baa0c"
+   },
+   "ledgerShadowChecks": {
+    "rows": 0,
+    "hash": "4f53cda18c2baa0c"
+   }
+  }
+ },
+ "shadow": {
+  "answers": [
+   [
+    "resume with nothing saved",
+    {
+     "ok": false,
+     "status": 400,
+     "code": "no-handoff",
+     "error": "No structured handoff is stored for this project."
+    }
+   ],
+   [
+    "save 1",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "saved",
+     "eventId": "agentEvents:6",
+     "handoffId": "handoffs:5",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "revision": 1,
+     "headRevision": 1,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "save 1 again: an identical retry",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "already-saved",
+     "handoffId": "handoffs:5",
+     "eventId": "agentEvents:6",
+     "revision": 1,
+     "headRevision": 1,
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "save 1's key with another body",
+    {
+     "ok": false,
+     "status": 409,
+     "code": "duplicate",
+     "error": "Duplicate handoff write. Idempotency key already stored at revision 1.",
+     "headRevision": 1,
+     "revision": 1,
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher"
+    }
+   ],
+   [
+    "resume, claude-code",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "prepared",
+     "handoffId": "handoffs:5",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "revision": 1,
+     "repoMatch": true,
+     "warning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "transfersCode": false,
+     "checksOut": false,
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider"
+      ],
+      "decisions": [
+       {
+        "decision": "Keep guest checkout",
+        "reason": "User said so"
+       }
+      ],
+      "completed": [],
+      "unverified": [
+       "Tests not run"
+      ],
+      "blockers": [],
+      "nextAction": "Finish checkout",
+      "sources": [
+       {
+        "ref": "codex-session",
+        "kind": "agent_report"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      },
+      "evidence": [
+       {
+        "command": "npm test",
+        "exitCode": 1,
+        "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "capturedBy": "agent",
+        "capturedAt": 90
+       }
+      ]
+     },
+     "repoSnapshot": {
+      "branch": "main",
+      "commit": "abc123",
+      "dirty": false,
+      "repository": "litterthanlit/hypher"
+     },
+     "destination": "claude-code",
+     "receiptId": "handoffDeliveries:7",
+     "savedAt": 2001,
+     "sourceAgent": "codex"
+    }
+   ],
+   [
+    "acknowledge the wrong revision",
+    {
+     "ok": false,
+     "status": 400,
+     "code": "invalid",
+     "error": "Receipt does not match this handoff."
+    }
+   ],
+   [
+    "acknowledge",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "acknowledged",
+     "revision": 1,
+     "receiptId": "handoffDeliveries:7",
+     "destination": "claude-code",
+     "matchedProjectId": "objects:1"
+    }
+   ],
+   [
+    "acknowledge again",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "already-acknowledged",
+     "revision": 1,
+     "receiptId": "handoffDeliveries:7",
+     "destination": "claude-code",
+     "matchedProjectId": "objects:1"
+    }
+   ],
+   [
+    "save 2: a supersession and an approval",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "saved",
+     "eventId": "agentEvents:9",
+     "handoffId": "handoffs:8",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "revision": 2,
+     "headRevision": 2,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "a stale save by codex",
+    {
+     "ok": false,
+     "status": 409,
+     "code": "stale-revision",
+     "error": "Stale handoff revision. Expected base 1, current revision is 2.",
+     "headRevision": 2,
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher"
+    }
+   ],
+   [
+    "a blind save by an agent that never resumed",
+    {
+     "ok": false,
+     "status": 409,
+     "code": "stale-revision",
+     "error": "A handoff (revision 2) exists that this session has not read. Resume first (prepare_handoff with currentRepo), then save.",
+     "headRevision": 2
+    }
+   ],
+   [
+    "a zero-argument save on an old receipt",
+    {
+     "ok": false,
+     "status": 409,
+     "code": "stale-revision",
+     "error": "Stale handoff revision. Expected base 1, current revision is 2.",
+     "headRevision": 2,
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher"
+    }
+   ],
+   [
+    "resume, claude-code again",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "prepared",
+     "handoffId": "handoffs:8",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "revision": 2,
+     "repoMatch": true,
+     "warning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "transfersCode": false,
+     "checksOut": false,
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Build the account flow",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:3"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      }
+     },
+     "repoSnapshot": {
+      "branch": "main",
+      "commit": "abc123",
+      "dirty": false,
+      "repository": "litterthanlit/hypher"
+     },
+     "destination": "claude-code",
+     "receiptId": "handoffDeliveries:10",
+     "savedAt": 2005,
+     "sourceAgent": "claude-code"
+    }
+   ],
+   [
+    "acknowledge the second read",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "acknowledged",
+     "revision": 2,
+     "receiptId": "handoffDeliveries:10",
+     "destination": "claude-code",
+     "matchedProjectId": "objects:1"
+    }
+   ],
+   [
+    "a zero-argument save",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "saved",
+     "eventId": "agentEvents:12",
+     "handoffId": "handoffs:11",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "revision": 3,
+     "headRevision": 3,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "a zero-argument save, retried",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "already-saved",
+     "handoffId": "handoffs:11",
+     "eventId": "agentEvents:12",
+     "revision": 3,
+     "headRevision": 3,
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "a decision that disappears",
+    {
+     "ok": false,
+     "status": 400,
+     "code": "invalid",
+     "error": "Decision cannot disappear without sourced supersession: Ship behind a flag"
+    }
+   ],
+   [
+    "an approval without a pinned capture",
+    {
+     "ok": false,
+     "status": 400,
+     "code": "invalid",
+     "error": "Approved decision requires a linked, project-owned pinned decision capture: Use the new gateway"
+    }
+   ],
+   [
+    "a capture source from nowhere",
+    {
+     "ok": false,
+     "status": 400,
+     "code": "invalid",
+     "error": "Capture source is unavailable in this project: ghost"
+    }
+   ],
+   [
+    "a wrong repository",
+    {
+     "ok": false,
+     "status": 400,
+     "code": "wrong-project",
+     "error": "Handoff repository does not match the linked project."
+    }
+   ],
+   [
+    "a failed delivery report",
+    {
+     "ok": false,
+     "status": 409,
+     "code": "failed-delivery",
+     "error": "Could not read it",
+     "handoffId": "handoffs:11",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "revision": 3,
+     "preservedRevision": 3,
+     "repoMatch": true,
+     "warning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "transfersCode": false,
+     "checksOut": false,
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Open the PR",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:3"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      }
+     },
+     "repoSnapshot": {
+      "branch": "main",
+      "commit": "abc123",
+      "dirty": false,
+      "repository": "litterthanlit/hypher"
+     },
+     "destination": "claude-code",
+     "receiptId": "handoffDeliveries:13",
+     "savedAt": 2010,
+     "sourceAgent": "claude-code"
+    }
+   ],
+   [
+    "a resume from another branch",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "prepared",
+     "handoffId": "handoffs:11",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "revision": 3,
+     "repoMatch": false,
+     "warning": "Supplied repository metadata does not establish the same working tree (branch is feature/x; handoff recorded main; commit is def456; handoff recorded abc123). Memory did not transfer code or uncommitted files. Compare the tree yourself before continuing.",
+     "transfersCode": false,
+     "checksOut": false,
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Open the PR",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:3"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      }
+     },
+     "repoSnapshot": {
+      "branch": "main",
+      "commit": "abc123",
+      "dirty": false,
+      "repository": "litterthanlit/hypher"
+     },
+     "destination": "codex",
+     "receiptId": "handoffDeliveries:14",
+     "savedAt": 2010,
+     "sourceAgent": "claude-code"
+    }
+   ],
+   [
+    "a resume with a different commit",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "prepared",
+     "handoffId": "handoffs:11",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "revision": 3,
+     "repoMatch": false,
+     "warning": "Supplied repository metadata does not establish the same working tree (commit is zzz999; handoff recorded abc123; dirty is true; handoff recorded false). Memory did not transfer code or uncommitted files. Compare the tree yourself before continuing.",
+     "transfersCode": false,
+     "checksOut": false,
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Open the PR",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:3"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      }
+     },
+     "repoSnapshot": {
+      "branch": "main",
+      "commit": "abc123",
+      "dirty": false,
+      "repository": "litterthanlit/hypher"
+     },
+     "destination": "codex",
+     "receiptId": "handoffDeliveries:15",
+     "savedAt": 2010,
+     "sourceAgent": "claude-code"
+    }
+   ],
+   [
+    "a save from another branch",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "saved",
+     "eventId": "agentEvents:17",
+     "handoffId": "handoffs:16",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "revision": 4,
+     "headRevision": 4,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "a second save from that branch",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "saved",
+     "eventId": "agentEvents:19",
+     "handoffId": "handoffs:18",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "needsReview": false,
+     "revision": 5,
+     "headRevision": 5,
+     "transfersCode": false,
+     "checksOut": false
+    }
+   ],
+   [
+    "resume, codex",
+    {
+     "ok": true,
+     "status": 200,
+     "code": "prepared",
+     "handoffId": "handoffs:18",
+     "matchedProjectId": "objects:1",
+     "matchedProjectName": "Hypher",
+     "revision": 5,
+     "repoMatch": true,
+     "warning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "transfersCode": false,
+     "checksOut": false,
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship the account flow",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Merge it",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:3"
+       }
+      ],
+      "repo": {
+       "branch": "feature/x",
+       "commit": "def456",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      },
+      "evidence": [
+       {
+        "command": "npm run lint",
+        "exitCode": 0,
+        "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "capturedBy": "agent",
+        "capturedAt": 120
+       }
+      ]
+     },
+     "repoSnapshot": {
+      "branch": "feature/x",
+      "commit": "def456",
+      "dirty": false,
+      "repository": "litterthanlit/hypher"
+     },
+     "destination": "codex",
+     "receiptId": "handoffDeliveries:20",
+     "savedAt": 2020,
+     "sourceAgent": "claude-code"
+    }
+   ]
+  ],
+  "v1": {
+   "handoffs": [
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "generatedAt": 2001,
+     "targetTool": "MCP tool",
+     "packetContent": "Goal: Ship guest checkout\nConstraints: No new payment provider\nDecisions:\n- Agent-reported: Keep guest checkout — User said so\nAgent-reported completed work: none\nUnverified: Tests not run\nBlockers: none\nEvidence (agent reports against the tree at the save; Hypher did not run them): npm test exited 1\nNext action: Finish checkout\nSources:\n- Agent-reported: codex-session\nRepo: litterthanlit/hypher, branch main, commit abc123, dirty false\nMemory does not transfer code or uncommitted files.",
+     "sourceCaptures": [
+      "codex-session"
+     ],
+     "requestedTask": "Finish checkout",
+     "status": "pending",
+     "schemaVersion": 1,
+     "revision": 1,
+     "idempotencyKey": "k-1",
+     "requestFingerprint": "{\"proposal\":{\"schemaVersion\":1,\"goal\":\"Ship guest checkout\",\"constraints\":[\"No new payment provider\"],\"decisions\":[{\"decision\":\"Keep guest checkout\",\"reason\":\"User said so\"}],\"completed\":[],\"unverified\":[\"Tests not run\"],\"blockers\":[],\"nextAction\":\"Finish checkout\",\"sources\":[{\"ref\":\"codex-session\",\"kind\":\"agent_report\"}],\"repo\":{\"branch\":\"main\",\"commit\":\"abc123\",\"dirty\":false,\"repository\":\"litterthanlit/hypher\"},\"evidence\":[{\"command\":\"npm test\",\"exitCode\":1,\"tree\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"capturedBy\":\"agent\",\"capturedAt\":90}]},\"source\":\"codex\",\"title\":\"Handoff\",\"body\":\"Agent reported state\",\"repo\":\"litterthanlit/hypher\",\"expectedBaseRevision\":0}",
+     "sourceAgent": "codex",
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider"
+      ],
+      "decisions": [
+       {
+        "decision": "Keep guest checkout",
+        "reason": "User said so"
+       }
+      ],
+      "completed": [],
+      "unverified": [
+       "Tests not run"
+      ],
+      "blockers": [],
+      "nextAction": "Finish checkout",
+      "sources": [
+       {
+        "ref": "codex-session",
+        "kind": "agent_report"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      },
+      "evidence": [
+       {
+        "command": "npm test",
+        "exitCode": 1,
+        "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "capturedBy": "agent",
+        "capturedAt": 90
+       }
+      ]
+     },
+     "_id": "handoffs:5",
+     "_creationTime": 1000005,
+     "eventId": "agentEvents:6"
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "generatedAt": 2005,
+     "targetTool": "Claude",
+     "packetContent": "Goal: Ship guest checkout\nConstraints: No new payment provider; Keep the CLI offline\nDecisions:\n- Agent-reported: Require accounts — Claude changed the plan [claude-session] (supersedes: Keep guest checkout)\n- Approved: Ship behind a flag — The owner approved it [owner-note]\nAgent-reported completed work: Cart totals\nUnverified: Account flow remains unimplemented\nBlockers: none\nNext action: Build the account flow\nSources:\n- Agent-reported: claude-session\n- Project capture: owner-note\nRepo: litterthanlit/hypher, branch main, commit abc123, dirty false\nMemory does not transfer code or uncommitted files.",
+     "sourceCaptures": [
+      "claude-session",
+      "owner-note"
+     ],
+     "requestedTask": "Build the account flow",
+     "status": "pending",
+     "schemaVersion": 1,
+     "revision": 2,
+     "idempotencyKey": "k-2",
+     "requestFingerprint": "{\"proposal\":{\"schemaVersion\":1,\"goal\":\"Ship guest checkout\",\"constraints\":[\"No new payment provider\",\"Keep the CLI offline\"],\"decisions\":[{\"decision\":\"Require accounts\",\"reason\":\"Claude changed the plan\",\"status\":\"reported\",\"sourceRefs\":[\"claude-session\"],\"supersedes\":\"Keep guest checkout\"},{\"decision\":\"Ship behind a flag\",\"reason\":\"The owner approved it\",\"status\":\"approved\",\"sourceRefs\":[\"owner-note\"]}],\"completed\":[\"Cart totals\"],\"unverified\":[\"Account flow remains unimplemented\"],\"blockers\":[],\"nextAction\":\"Build the account flow\",\"sources\":[{\"ref\":\"claude-session\",\"kind\":\"agent_report\"},{\"ref\":\"owner-note\",\"kind\":\"capture\",\"sourceId\":\"objects:3\"}],\"repo\":{\"branch\":\"main\",\"commit\":\"abc123\",\"dirty\":false,\"repository\":\"litterthanlit/hypher\"}},\"source\":\"claude-code\",\"title\":\"Handoff\",\"body\":\"Agent reported state\",\"repo\":\"litterthanlit/hypher\",\"expectedBaseRevision\":1}",
+     "sourceAgent": "claude-code",
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Build the account flow",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:3"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      }
+     },
+     "_id": "handoffs:8",
+     "_creationTime": 1000008,
+     "eventId": "agentEvents:9"
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "generatedAt": 2010,
+     "targetTool": "Claude",
+     "packetContent": "Goal: Ship guest checkout\nConstraints: No new payment provider; Keep the CLI offline\nDecisions:\n- Agent-reported: Require accounts — Claude changed the plan [claude-session] (supersedes: Keep guest checkout)\n- Approved: Ship behind a flag — The owner approved it [owner-note]\nAgent-reported completed work: Cart totals\nUnverified: Account flow remains unimplemented\nBlockers: none\nNext action: Open the PR\nSources:\n- Agent-reported: claude-session\n- Project capture: owner-note\nRepo: litterthanlit/hypher, branch main, commit abc123, dirty false\nMemory does not transfer code or uncommitted files.",
+     "sourceCaptures": [
+      "claude-session",
+      "owner-note"
+     ],
+     "requestedTask": "Open the PR",
+     "status": "pending",
+     "schemaVersion": 1,
+     "revision": 3,
+     "idempotencyKey": "auto-18c9a5971945876cb6be795cb5e39936d1bcc920b1b416b5",
+     "requestFingerprint": "{\"proposal\":{\"schemaVersion\":1,\"goal\":\"Ship guest checkout\",\"constraints\":[\"No new payment provider\",\"Keep the CLI offline\"],\"decisions\":[{\"decision\":\"Require accounts\",\"reason\":\"Claude changed the plan\",\"status\":\"reported\",\"sourceRefs\":[\"claude-session\"],\"supersedes\":\"Keep guest checkout\"},{\"decision\":\"Ship behind a flag\",\"reason\":\"The owner approved it\",\"status\":\"approved\",\"sourceRefs\":[\"owner-note\"]}],\"completed\":[\"Cart totals\"],\"unverified\":[\"Account flow remains unimplemented\"],\"blockers\":[],\"nextAction\":\"Open the PR\",\"sources\":[{\"ref\":\"claude-session\",\"kind\":\"agent_report\"},{\"ref\":\"owner-note\",\"kind\":\"capture\",\"sourceId\":\"objects:3\"}],\"repo\":{\"branch\":\"main\",\"commit\":\"abc123\",\"dirty\":false,\"repository\":\"litterthanlit/hypher\"}},\"source\":\"claude-code\",\"title\":\"Handoff\",\"body\":\"Agent reported state\",\"repo\":\"litterthanlit/hypher\",\"expectedBaseRevision\":2}",
+     "sourceAgent": "claude-code",
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship guest checkout",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Open the PR",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:3"
+       }
+      ],
+      "repo": {
+       "branch": "main",
+       "commit": "abc123",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      }
+     },
+     "_id": "handoffs:11",
+     "_creationTime": 1000011,
+     "eventId": "agentEvents:12"
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "generatedAt": 2019,
+     "targetTool": "MCP tool",
+     "packetContent": "Goal: Ship the account flow\nConstraints: No new payment provider; Keep the CLI offline\nDecisions:\n- Agent-reported: Require accounts — Claude changed the plan [claude-session] (supersedes: Keep guest checkout)\n- Approved: Ship behind a flag — The owner approved it [owner-note]\nAgent-reported completed work: Cart totals\nUnverified: Account flow remains unimplemented\nBlockers: none\nEvidence (agent reports against the tree at the save; Hypher did not run them): npm run lint exited 0\nNext action: Review the flag\nSources:\n- Agent-reported: claude-session\n- Project capture: owner-note\nRepo: litterthanlit/hypher, branch feature/x, commit def456, dirty false\nMemory does not transfer code or uncommitted files.",
+     "sourceCaptures": [
+      "claude-session",
+      "owner-note"
+     ],
+     "requestedTask": "Review the flag",
+     "status": "pending",
+     "schemaVersion": 1,
+     "revision": 4,
+     "idempotencyKey": "k-8",
+     "requestFingerprint": "{\"proposal\":{\"schemaVersion\":1,\"goal\":\"Ship the account flow\",\"constraints\":[\"No new payment provider\",\"Keep the CLI offline\"],\"decisions\":[{\"decision\":\"Require accounts\",\"reason\":\"Claude changed the plan\",\"status\":\"reported\",\"sourceRefs\":[\"claude-session\"],\"supersedes\":\"Keep guest checkout\"},{\"decision\":\"Ship behind a flag\",\"reason\":\"The owner approved it\",\"status\":\"approved\",\"sourceRefs\":[\"owner-note\"]}],\"completed\":[\"Cart totals\"],\"unverified\":[\"Account flow remains unimplemented\"],\"blockers\":[],\"nextAction\":\"Review the flag\",\"sources\":[{\"ref\":\"claude-session\",\"kind\":\"agent_report\"},{\"ref\":\"owner-note\",\"kind\":\"capture\",\"sourceId\":\"objects:3\"}],\"repo\":{\"branch\":\"feature/x\",\"commit\":\"def456\",\"dirty\":false,\"repository\":\"litterthanlit/hypher\"},\"evidence\":[{\"command\":\"npm run lint\",\"exitCode\":0,\"tree\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"capturedBy\":\"agent\",\"capturedAt\":120}]},\"source\":\"codex\",\"title\":\"Handoff\",\"body\":\"Agent reported state\",\"repo\":\"litterthanlit/hypher\",\"expectedBaseRevision\":3}",
+     "sourceAgent": "codex",
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship the account flow",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Review the flag",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:3"
+       }
+      ],
+      "repo": {
+       "branch": "feature/x",
+       "commit": "def456",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      },
+      "evidence": [
+       {
+        "command": "npm run lint",
+        "exitCode": 0,
+        "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "capturedBy": "agent",
+        "capturedAt": 120
+       }
+      ]
+     },
+     "_id": "handoffs:16",
+     "_creationTime": 1000016,
+     "eventId": "agentEvents:17"
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "generatedAt": 2020,
+     "targetTool": "Claude",
+     "packetContent": "Goal: Ship the account flow\nConstraints: No new payment provider; Keep the CLI offline\nDecisions:\n- Agent-reported: Require accounts — Claude changed the plan [claude-session] (supersedes: Keep guest checkout)\n- Approved: Ship behind a flag — The owner approved it [owner-note]\nAgent-reported completed work: Cart totals\nUnverified: Account flow remains unimplemented\nBlockers: none\nEvidence (agent reports against the tree at the save; Hypher did not run them): npm run lint exited 0\nNext action: Merge it\nSources:\n- Agent-reported: claude-session\n- Project capture: owner-note\nRepo: litterthanlit/hypher, branch feature/x, commit def456, dirty false\nMemory does not transfer code or uncommitted files.",
+     "sourceCaptures": [
+      "claude-session",
+      "owner-note"
+     ],
+     "requestedTask": "Merge it",
+     "status": "pending",
+     "schemaVersion": 1,
+     "revision": 5,
+     "idempotencyKey": "k-9",
+     "requestFingerprint": "{\"proposal\":{\"schemaVersion\":1,\"goal\":\"Ship the account flow\",\"constraints\":[\"No new payment provider\",\"Keep the CLI offline\"],\"decisions\":[{\"decision\":\"Require accounts\",\"reason\":\"Claude changed the plan\",\"status\":\"reported\",\"sourceRefs\":[\"claude-session\"],\"supersedes\":\"Keep guest checkout\"},{\"decision\":\"Ship behind a flag\",\"reason\":\"The owner approved it\",\"status\":\"approved\",\"sourceRefs\":[\"owner-note\"]}],\"completed\":[\"Cart totals\"],\"unverified\":[\"Account flow remains unimplemented\"],\"blockers\":[],\"nextAction\":\"Merge it\",\"sources\":[{\"ref\":\"claude-session\",\"kind\":\"agent_report\"},{\"ref\":\"owner-note\",\"kind\":\"capture\",\"sourceId\":\"objects:3\"}],\"repo\":{\"branch\":\"feature/x\",\"commit\":\"def456\",\"dirty\":false,\"repository\":\"litterthanlit/hypher\"},\"evidence\":[{\"command\":\"npm run lint\",\"exitCode\":0,\"tree\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"capturedBy\":\"agent\",\"capturedAt\":120}]},\"source\":\"claude-code\",\"title\":\"Handoff\",\"body\":\"Agent reported state\",\"repo\":\"litterthanlit/hypher\",\"expectedBaseRevision\":4}",
+     "sourceAgent": "claude-code",
+     "proposal": {
+      "schemaVersion": 1,
+      "goal": "Ship the account flow",
+      "constraints": [
+       "No new payment provider",
+       "Keep the CLI offline"
+      ],
+      "decisions": [
+       {
+        "decision": "Require accounts",
+        "reason": "Claude changed the plan",
+        "status": "reported",
+        "sourceRefs": [
+         "claude-session"
+        ],
+        "supersedes": "Keep guest checkout"
+       },
+       {
+        "decision": "Ship behind a flag",
+        "reason": "The owner approved it",
+        "status": "approved",
+        "sourceRefs": [
+         "owner-note"
+        ]
+       }
+      ],
+      "completed": [
+       "Cart totals"
+      ],
+      "unverified": [
+       "Account flow remains unimplemented"
+      ],
+      "blockers": [],
+      "nextAction": "Merge it",
+      "sources": [
+       {
+        "ref": "claude-session",
+        "kind": "agent_report"
+       },
+       {
+        "ref": "owner-note",
+        "kind": "capture",
+        "sourceId": "objects:3"
+       }
+      ],
+      "repo": {
+       "branch": "feature/x",
+       "commit": "def456",
+       "dirty": false,
+       "repository": "litterthanlit/hypher"
+      },
+      "evidence": [
+       {
+        "command": "npm run lint",
+        "exitCode": 0,
+        "tree": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "capturedBy": "agent",
+        "capturedAt": 120
+       }
+      ]
+     },
+     "_id": "handoffs:18",
+     "_creationTime": 1000018,
+     "eventId": "agentEvents:19"
+    }
+   ],
+   "agentEvents": [
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "source": "codex",
+     "kind": "handoff",
+     "title": "Handoff",
+     "body": "Agent reported state",
+     "suggestedActions": [
+      "Finish checkout"
+     ],
+     "branch": "main",
+     "commitSha": "abc123",
+     "status": "reviewed",
+     "createdAt": 2001,
+     "reviewedAt": 2001,
+     "repo": "litterthanlit/hypher",
+     "_id": "agentEvents:6",
+     "_creationTime": 1000006
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "source": "claude-code",
+     "kind": "handoff",
+     "title": "Handoff",
+     "body": "Agent reported state",
+     "suggestedActions": [
+      "Build the account flow"
+     ],
+     "branch": "main",
+     "commitSha": "abc123",
+     "status": "reviewed",
+     "createdAt": 2005,
+     "reviewedAt": 2005,
+     "repo": "litterthanlit/hypher",
+     "_id": "agentEvents:9",
+     "_creationTime": 1000009
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "source": "claude-code",
+     "kind": "handoff",
+     "title": "Handoff",
+     "body": "Agent reported state",
+     "suggestedActions": [
+      "Open the PR"
+     ],
+     "branch": "main",
+     "commitSha": "abc123",
+     "status": "reviewed",
+     "createdAt": 2010,
+     "reviewedAt": 2010,
+     "repo": "litterthanlit/hypher",
+     "_id": "agentEvents:12",
+     "_creationTime": 1000012
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "source": "codex",
+     "kind": "handoff",
+     "title": "Handoff",
+     "body": "Agent reported state",
+     "suggestedActions": [
+      "Review the flag"
+     ],
+     "branch": "feature/x",
+     "commitSha": "def456",
+     "status": "reviewed",
+     "createdAt": 2019,
+     "reviewedAt": 2019,
+     "repo": "litterthanlit/hypher",
+     "_id": "agentEvents:17",
+     "_creationTime": 1000017
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "source": "claude-code",
+     "kind": "handoff",
+     "title": "Handoff",
+     "body": "Agent reported state",
+     "suggestedActions": [
+      "Merge it"
+     ],
+     "branch": "feature/x",
+     "commitSha": "def456",
+     "status": "reviewed",
+     "createdAt": 2020,
+     "reviewedAt": 2020,
+     "repo": "litterthanlit/hypher",
+     "_id": "agentEvents:19",
+     "_creationTime": 1000019
+    }
+   ],
+   "handoffDeliveries": [
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "handoffId": "handoffs:5",
+     "revision": 1,
+     "destination": "claude-code",
+     "result": "acknowledged",
+     "createdAt": 2004,
+     "repoWarning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "_id": "handoffDeliveries:7",
+     "_creationTime": 1000007,
+     "acknowledgedAt": 1002
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "handoffId": "handoffs:8",
+     "revision": 2,
+     "destination": "claude-code",
+     "result": "acknowledged",
+     "createdAt": 2009,
+     "repoWarning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "_id": "handoffDeliveries:10",
+     "_creationTime": 1000010,
+     "acknowledgedAt": 1004
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "handoffId": "handoffs:11",
+     "revision": 3,
+     "destination": "claude-code",
+     "result": "failed",
+     "createdAt": 2016,
+     "reason": "Could not read it",
+     "repoWarning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "_id": "handoffDeliveries:13",
+     "_creationTime": 1000013
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "handoffId": "handoffs:11",
+     "revision": 3,
+     "destination": "codex",
+     "result": "prepared",
+     "createdAt": 2017,
+     "repoWarning": "Supplied repository metadata does not establish the same working tree (branch is feature/x; handoff recorded main; commit is def456; handoff recorded abc123). Memory did not transfer code or uncommitted files. Compare the tree yourself before continuing.",
+     "_id": "handoffDeliveries:14",
+     "_creationTime": 1000014
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "handoffId": "handoffs:11",
+     "revision": 3,
+     "destination": "codex",
+     "result": "prepared",
+     "createdAt": 2018,
+     "repoWarning": "Supplied repository metadata does not establish the same working tree (commit is zzz999; handoff recorded abc123; dirty is true; handoff recorded false). Memory did not transfer code or uncommitted files. Compare the tree yourself before continuing.",
+     "_id": "handoffDeliveries:15",
+     "_creationTime": 1000015
+    },
+    {
+     "userId": "u1",
+     "projectId": "objects:1",
+     "handoffId": "handoffs:18",
+     "revision": 5,
+     "destination": "codex",
+     "result": "prepared",
+     "createdAt": 2021,
+     "repoWarning": "Supplied repository metadata matches. Inspect the local working tree before continuing; Hypher did not verify file contents.",
+     "_id": "handoffDeliveries:20",
+     "_creationTime": 1000020
+    }
+   ]
+  },
+  "scheduled": [
+   "ledger:shadowFollowUp",
+   "ledger:shadowFollowUp",
+   "ledger:shadowFollowUp",
+   "ledger:shadowFollowUp",
+   "ledger:shadowFollowUp"
+  ],
+  "checks": [
+   [
+    1,
+    "clean"
+   ],
+   [
+    2,
+    "clean"
+   ],
+   [
+    3,
+    "clean"
+   ],
+   [
+    4,
+    "clean"
+   ],
+   [
+    5,
+    "clean"
+   ]
+  ],
+  "ledgerRevision": 5,
+  "ledger": {
+   "projectLedger": {
+    "rows": 1,
+    "hash": "c0abefd63a17304f"
+   },
+   "handoffOps": {
+    "rows": 19,
+    "hash": "6091cf777e55c63f"
+   },
+   "ledgerItems": {
+    "rows": 5,
+    "hash": "b8f6e1f853762f61"
+   },
+   "workstreams": {
+    "rows": 2,
+    "hash": "a3c9cfae5ea60c48"
+   },
+   "ledgerDisputes": {
+    "rows": 0,
+    "hash": "4f53cda18c2baa0c"
+   },
+   "ledgerCheckpoints": {
+    "rows": 6,
+    "hash": "2aa7e682c1c0551b"
+   },
+   "ledgerShadowChecks": {
+    "rows": 5,
+    "hash": "29a41b2557ad3083"
+   }
+  }
+ }
+}

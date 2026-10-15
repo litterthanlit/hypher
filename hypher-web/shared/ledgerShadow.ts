@@ -112,7 +112,7 @@ export function compareShadow(input: {
       diffs.push(`decision saved but not in the ledger window: ${name}`);
       continue;
     }
-    if (shown.reason !== saved.reason) diffs.push(`decision ${name}: reason differs (the ledger has no op for editing a reason)`);
+    if (shown.reason !== saved.reason) diffs.push(`decision ${name}: reason differs (ledger ${quote(shown.reason)}, saved ${quote(saved.reason)})`);
     const savedApproved = saved.status === "approved";
     const shownApproved = shown.status === "approved";
     if (savedApproved && !shownApproved) {

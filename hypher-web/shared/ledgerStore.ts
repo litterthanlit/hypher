@@ -13,7 +13,11 @@ import type { LedgerDispute, LedgerItem, LedgerState, LedgerWorkstream, OpOutcom
 import type { LedgerActor, LedgerLogEntry, LedgerRawOp } from "./ledgerOps";
 import { canonicalJson, type RepoSnapshot } from "./structuredHandoff";
 
-/** `off`: the ledger does nothing. `shadow`: every accepted v1 save is also folded into the ledger and compared. `on` is `shadow` until slice 4. */
+/**
+ * `off`: the ledger does nothing. `shadow`: every accepted v1 save is also folded into the ledger and
+ * compared, after the save commits. `on` (slice 4b): the ledger is the truth; a v1 save is folded in the
+ * same transaction and its row holds the ledger's window, and a resume serves the window.
+ */
 export const LEDGER_MODES = ["off", "shadow", "on"] as const;
 export type LedgerMode = (typeof LEDGER_MODES)[number];
 
@@ -26,9 +30,12 @@ export function ledgerModeOf(row: { mode?: unknown } | null | undefined): Ledger
   return parseLedgerMode(row?.mode);
 }
 
-/** In slice 3 only `off` and `shadow` do anything; `on` follows v1 saves exactly as `shadow` does. */
+/**
+ * Whether a v1 save in this mode is followed by the shadow follow-up, a separate mutation that folds it
+ * and compares. Only `shadow`: in `on` the save folds itself, and in `off` nothing does.
+ */
 export function followsV1Saves(mode: LedgerMode): boolean {
-  return mode === "shadow" || mode === "on";
+  return mode === "shadow";
 }
 
 /**
@@ -38,25 +45,39 @@ export function followsV1Saves(mode: LedgerMode): boolean {
  * 1 MiB and 16 levels of nesting per document, 8,192 elements per array. Re-read that page before
  * raising a number here.
  *
- * A fold has no checkpoint: each transaction reads the whole log and folds it again. So the log is
- * capped well below what one transaction could take, and a project that reaches the cap is refused
- * loudly (the follow-up records it) and never trimmed. Folding 4,000 entries took about 30 ms in
- * Node; the cap leaves room for the slower Convex runtime and for the second fold a sync does.
- * 4,000 entries read about 2 MB (about 0.5 KB each, measured in convex/ledger.test.ts) and scan 4,000
- * of the 32,000 documents; the cache rows add at most as many again, since an entry creates at most
- * one item.
+ * A normal call continues the fold from a stored checkpoint and reads only the ops after it, so the
+ * log can grow past any number. Only a replay reads the whole log: it happens when the fold version
+ * changes or the cache is found inconsistent, and it folds in one transaction. So 4,000 is the
+ * longest log a REPLAY takes; a replay of a longer one is refused by name (`ledger-full`), never
+ * trimmed, and a log that long cannot be re-folded until replay is made resumable. Folding 4,000
+ * entries took about 30 ms in Node; the cap leaves room for the slower Convex runtime. 4,000 entries
+ * read about 2 MB (about 0.5 KB each, measured in convex/ledger.test.ts) and scan 4,000 of the 32,000
+ * documents; the cache rows add at most as many again, since an entry creates at most one item.
  */
 export const LEDGER_MAX_LOG_ENTRIES = 4_000;
-/** Entries one transaction may fold in all: a sync of B rows folds B + 1 times. */
+/** Entries one transaction may fold in all, when it folds the log again for every saved row it takes in. */
 export const LEDGER_FOLD_ENTRY_BUDGET = 20_000;
 /** Saved v1 rows one sync folds, however short the log. A row is at most 57 ops, so 20 rows write well under 2,000 documents. */
 export const LEDGER_MAX_ROWS_PER_SYNC = 20;
+/**
+ * `ledgerShadowChecks` keeps the checks of the latest 200 revisions of a project and no more. One row
+ * is at most 20 differences and 20 expected differences of a few hundred characters (under 10 KB,
+ * usually under 1 KB), so 200 rows are about 2 MB at worst for a project, and `status` reads at most
+ * 500. The 14 of 14 proof of slice 3 needs 14. At ten saves a day 200 is three weeks of history.
+ */
+export const LEDGER_SHADOW_CHECKS_KEPT = 200;
+/** Check rows one mutation deletes, so a project far past the limit is pruned over several saves and no save carries the cost. */
+export const LEDGER_SHADOW_PRUNE_BATCH = 25;
 /** A cache row over this is refused before any write, instead of failing inside one (limit: 1 MiB). */
 export const LEDGER_MAX_DOC_BYTES = 700_000;
 /** Limit: 8,192 elements. */
 export const LEDGER_MAX_ARRAY_LENGTH = 8_000;
 
-/** Rows to fold in one transaction: fewer as the log grows, so folds times log length stays inside the budget. */
+/**
+ * Rows to fold in one transaction: fewer as `logLength` grows, so folds times log length stays inside
+ * the budget. That is for a caller that folds the whole log again for every row. The engine continues
+ * from a checkpoint and passes 0.
+ */
 export function syncBatchSize(logLength: number, requested?: number): number {
   const asked = typeof requested === "number" && Number.isFinite(requested) ? Math.floor(requested) : LEDGER_MAX_ROWS_PER_SYNC;
   const cap = Math.max(1, Math.min(LEDGER_MAX_ROWS_PER_SYNC, asked));
@@ -212,7 +233,10 @@ export function itemRow(item: LedgerItem): ItemRow {
 
 export type WorkstreamRow = {
   branch: string;
+  /** The goal when exactly one stands. */
   goal?: string;
+  /** Every goal that stands: more than one means writers disagreed and none has settled it. */
+  goals: Array<{ text: string; revision: number; seq: number; origin: string; by?: string }>;
   nextActions: Array<{ text: string; revision: number; seq: number; origin: string; by?: string }>;
   tasks: Array<{ id: string; text: string; status: string; seq: number }>;
   blockers: Array<{ id: string; text: string; seq: number }>;
@@ -232,6 +256,7 @@ export function workstreamRow(ws: LedgerWorkstream): WorkstreamRow {
   return compact<WorkstreamRow>({
     branch: ws.branch,
     goal: ws.goal,
+    goals: ws.goals.map((claim) => compact<WorkstreamRow["goals"][number]>({ text: claim.text, revision: claim.revision, seq: claim.seq, origin: claim.origin, by: claim.by })),
     nextActions: ws.nextActions.map((claim) => compact<WorkstreamRow["nextActions"][number]>({ text: claim.text, revision: claim.revision, seq: claim.seq, origin: claim.origin, by: claim.by })),
     tasks: ws.tasks.map((task) => ({ id: task.id, text: task.text, status: task.status, seq: task.seq })),
     blockers: ws.blockers.map((blocker) => ({ id: blocker.id, text: blocker.text, seq: blocker.seq })),

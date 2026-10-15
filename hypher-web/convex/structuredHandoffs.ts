@@ -1,5 +1,5 @@
 import { action, internalMutation, type MutationCtx } from "./_generated/server";
-import { v, type Infer } from "convex/values";
+import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { normalizeGitHubRepo } from "../shared/githubRepo";
@@ -16,6 +16,9 @@ import {
   structuredHandoffWireValidator,
 } from "./lib/structuredHandoffValidators";
 import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
+import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView } from "./lib/ledgerEngine";
+import { storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
+import { ledgerModeOf } from "../shared/ledgerStore";
 import {
   baseRevisionForSave,
   commitStructuredHandoff,
@@ -38,22 +41,6 @@ const resumeArgs = {
   result: v.union(v.literal("prepared"), v.literal("failed")),
   reason: v.optional(v.string()),
 };
-
-/**
- * What storage and the wire validators hold. Narrower than HandoffProposalV1 until Baton M3: evidence
- * is labeled `agent` only, and the parser already refuses `hook`.
- */
-type StoredProposal = Infer<typeof handoffProposalValidator>;
-
-function isStorable(proposal: HandoffProposalV1): proposal is StoredProposal {
-  return !proposal.evidence?.some((item) => item.capturedBy !== "agent");
-}
-
-/** Narrows a parsed proposal to the stored type, and fails loudly if a `hook` label ever got past the parser. */
-function storable(proposal: HandoffProposalV1): StoredProposal {
-  if (!isStorable(proposal)) throw new Error("evidence.capturedBy must be agent");
-  return proposal;
-}
 
 type Wire = {
   ok: boolean;
@@ -83,13 +70,6 @@ type Wire = {
 function withoutEmpty(value: Wire): Wire {
   const entries = Object.entries(value).filter(([, item]) => item !== undefined);
   return Object.fromEntries(entries) as Wire;
-}
-
-function targetToolForSource(source: string) {
-  const value = source.toLowerCase();
-  if (value.includes("claude")) return "Claude" as const;
-  if (value.includes("cursor")) return "Cursor" as const;
-  return "MCP tool" as const;
 }
 
 function sameLinkedRepo(linked: string | undefined, supplied: string | undefined): boolean {
@@ -151,7 +131,7 @@ function invalidId(error: unknown): Wire | null {
 
 type LoadedHead =
   | { kind: "none" }
-  | { kind: "head"; handoffId: Id<"handoffs">; head: StructuredHandoffHead }
+  | { kind: "head"; handoffId: Id<"handoffs">; head: StructuredHandoffHead; submitted?: unknown }
   | { kind: "unreadable"; revision: number; error: string };
 
 async function loadHead(
@@ -167,7 +147,7 @@ async function loadHead(
   // Read leniently. A head that is still unreadable is not "no handoff": resume says so, and a save
   // does not write revision 1 over it.
   const outcome = headFromRow(String(projectId), row);
-  if (outcome.kind === "head" && row) return { kind: "head", handoffId: row._id, head: outcome.head };
+  if (outcome.kind === "head" && row) return { kind: "head", handoffId: row._id, head: outcome.head, submitted: row.submitted };
   if (outcome.kind === "unreadable") return outcome;
   return { kind: "none" };
 }
@@ -181,6 +161,26 @@ function unreadableHead(found: Extract<LoadedHead, { kind: "unreadable" }>, effe
     error: `Unreadable head: the stored handoff (revision ${found.revision}) cannot be read (${found.error}). ${effect}`,
     headRevision: found.revision,
   };
+}
+
+/**
+ * The project's ledger row, to learn its mode. If it cannot be read the answer is `undefined` and the
+ * call goes on as it did before the ledger existed, as the shadow follow-up scheduler does: a ledger
+ * that cannot be reached must not stop a project that never asked for it. (A project in mode `on`
+ * whose row cannot be read would be served that way too; Convex fails a whole mutation, not one read,
+ * so that is not a state it reaches.)
+ */
+async function readLedgerRow(
+  ctx: MutationCtx,
+  userId: string,
+  projectId: Id<"objects">
+): Promise<{ row: Awaited<ReturnType<typeof loadLedgerRow>> } | undefined> {
+  try {
+    return { row: await loadLedgerRow(ctx, userId, projectId) };
+  } catch (error) {
+    console.error("The ledger row could not be read; the call goes on without the ledger.", error instanceof Error ? error.message : String(error));
+    return undefined;
+  }
 }
 
 /** The revision last handed to this agent for this project: its newest receipt. */
@@ -198,6 +198,138 @@ async function lastHandedRevision(
     .filter((row) => row.destination === destination && (row.result === "prepared" || row.result === "acknowledged"))
     .sort((a, b) => b.createdAt - a.createdAt)[0];
   return mine ? mine.revision : null;
+}
+
+/**
+ * A v1 save in a project whose ledger mode is `on` (M2 slice 4b). The checks a v1 save always makes
+ * (sources, decision transition, idempotency) are made against the view the caller was shown. Then the
+ * ledger takes the save in this transaction: the snapshot is diffed into ops against that view, rebased
+ * onto the ledger, folded, and the new `handoffs` row holds the ledger's window of the writer's branch.
+ *
+ * - A save based on an older revision than the head is accepted when it merges cleanly, and is the same
+ *   `stale-revision` 409 as today when it touches what newer revisions changed. A base the project has
+ *   no readable row for (revision 0, or one above the head) is a stale 409 as it always was.
+ * - The ledger is the truth. If it cannot take the save, the answer says so and nothing is written. The
+ *   save never falls back to a plain v1 write around it.
+ * - Everything is planned before the first write, and the writes are not caught: a throw while writing
+ *   rolls the whole mutation back, and there is no half a save.
+ */
+async function commitThroughLedger(
+  ctx: MutationCtx,
+  input: {
+    args: { userId: string; projectId: Id<"objects">; source: string; title: string; body: string; repo?: string; now: number };
+    project: { name?: string };
+    proposal: HandoffProposalV1;
+    ledger: NonNullable<Awaited<ReturnType<typeof loadLedgerRow>>>;
+    loaded: Extract<LoadedHead, { kind: "head" }> | null;
+    expectedBaseRevision: number;
+    idempotencyKey: string;
+    existingKeyRevision: number | null;
+    fingerprint: string;
+  }
+): Promise<Wire> {
+  const { args, proposal, loaded, expectedBaseRevision } = input;
+  const headRevision = loaded?.head.revision ?? 0;
+  const writer = { source: args.source, branch: proposal.repo.branch, snapshot: proposal };
+
+  // The view the caller was shown: the saved row at the revision it names.
+  let shown: HandoffProposalV1 | null = null;
+  let merges = false;
+  if (loaded && expectedBaseRevision === headRevision) {
+    shown = shownView({ sourceAgent: loaded.head.source, submitted: loaded.submitted }, loaded.head.proposal, writer);
+  } else if (loaded && expectedBaseRevision >= 1 && expectedBaseRevision < headRevision) {
+    const row = await ctx.db
+      .query("handoffs")
+      .withIndex("by_user_project_revision", (q) =>
+        q.eq("userId", args.userId).eq("projectId", args.projectId).eq("revision", expectedBaseRevision)
+      )
+      .first();
+    const read = headFromRow(String(args.projectId), row);
+    if (row && read.kind === "head") {
+      shown = shownView(row, read.head.proposal, writer);
+      merges = true;
+    }
+  }
+
+  const sources = await validateProposalSources(ctx, args.userId, args.projectId, proposal);
+  if (sources.error) return { ok: false, status: 400, code: "invalid", error: sources.error };
+  const transitionError = validateDecisionTransition(shown ?? loaded?.head.proposal ?? null, proposal, sources.approvedSourceRefs);
+  if (transitionError) return { ok: false, status: 400, code: "invalid", error: transitionError };
+  // Key reuse and the head are decided as for any v1 save. A save that merges is not stale to this check.
+  const planned = commitStructuredHandoff({
+    projectId: String(args.projectId),
+    headRevision,
+    existingKeyRevision: input.existingKeyRevision,
+    expectedBaseRevision: merges ? headRevision : expectedBaseRevision,
+    idempotencyKey: input.idempotencyKey,
+    proposal,
+    source: args.source,
+    savedAt: args.now,
+  });
+  const matched = { matchedProjectId: String(args.projectId), matchedProjectName: input.project.name ?? "Project" };
+  if (!planned.ok) {
+    return withoutEmpty({
+      ok: false, status: planned.status, code: planned.code, error: planned.error,
+      headRevision: planned.headRevision, revision: planned.revision, ...matched,
+    });
+  }
+
+  const onLedger = await planV1Commit(ctx, {
+    userId: args.userId,
+    projectId: args.projectId,
+    ledger: input.ledger,
+    headRevision,
+    baseRevision: expectedBaseRevision,
+    shown,
+    snapshot: proposal,
+    source: args.source,
+    now: args.now,
+  });
+  if (onLedger.kind === "refused") {
+    return withoutEmpty({ ok: false, status: onLedger.status, code: onLedger.code, error: onLedger.error, headRevision: onLedger.headRevision, ...matched });
+  }
+
+  const handoffId = await ctx.db.insert("handoffs", windowRowDoc({
+    userId: args.userId,
+    projectId: args.projectId,
+    now: args.now,
+    window: onLedger.window,
+    source: args.source,
+    revision: planned.head.revision,
+    idempotencyKey: planned.head.idempotencyKey,
+    requestFingerprint: input.fingerprint,
+    submitted: proposal,
+  }));
+  const eventId = await ctx.db.insert("agentEvents", {
+    userId: args.userId,
+    projectId: args.projectId,
+    source: args.source,
+    kind: "handoff",
+    title: args.title,
+    body: args.body,
+    suggestedActions: [proposal.nextAction],
+    branch: proposal.repo.branch,
+    commitSha: proposal.repo.commit,
+    status: "reviewed",
+    createdAt: args.now,
+    reviewedAt: args.now,
+    ...(args.repo ? { repo: args.repo } : {}),
+  });
+  await ctx.db.patch(handoffId, { eventId });
+  await applyPlan(ctx, onLedger.plan);
+  return {
+    ok: true,
+    status: 200,
+    code: "saved",
+    eventId: String(eventId),
+    handoffId: String(handoffId),
+    ...matched,
+    needsReview: false,
+    revision: planned.head.revision,
+    headRevision: planned.head.revision,
+    transfersCode: false,
+    checksOut: false,
+  };
 }
 
 export const commitForUser = internalMutation({
@@ -263,6 +395,16 @@ export const commitForUser = internalMutation({
         needsReview: false, transfersCode: false, checksOut: false,
       });
     }
+    // The project's mode decides how the rest of the save goes. `on`: the ledger takes it (below).
+    // `off` and `shadow`: as it always was, and the row read here is handed to the follow-up scheduler.
+    const ledger = await readLedgerRow(ctx, args.userId, args.projectId);
+    if (ledger?.row && ledgerModeOf(ledger.row) === "on") {
+      return await commitThroughLedger(ctx, {
+        args, project, proposal: parsed.value, ledger: ledger.row, loaded,
+        expectedBaseRevision, fingerprint,
+        idempotencyKey, existingKeyRevision: typeof existing?.revision === "number" ? existing.revision : null,
+      });
+    }
     const sources = await validateProposalSources(ctx, args.userId, args.projectId, parsed.value);
     if (sources.error) return { ok: false, status: 400, code: "invalid", error: sources.error };
     const transitionError = validateDecisionTransition(loaded?.head.proposal ?? null, parsed.value, sources.approvedSourceRefs);
@@ -323,7 +465,7 @@ export const commitForUser = internalMutation({
     });
     await ctx.db.patch(handoffId, { eventId });
     // Shadow mode only: the ledger folds this save in a mutation of its own, after this one commits.
-    await scheduleLedgerFollowUp(ctx, { userId: args.userId, projectId: args.projectId, revision: planned.head.revision });
+    await scheduleLedgerFollowUp(ctx, { userId: args.userId, projectId: args.projectId, revision: planned.head.revision }, ledger);
     return {
       ok: true,
       status: 200,
@@ -370,9 +512,30 @@ export const deliverForUser = internalMutation({
       return unreadableHead(found, "No receipt was recorded. The builder needs to look at this project's stored handoff.");
     }
     const loaded = found.kind === "head" ? found : null;
+    // In mode `on` the ledger is the truth, so what is served is its window of the caller's branch, not
+    // the newest saved row (which is the window of whoever saved last). A failed-delivery report serves
+    // nothing new and does not read the ledger. If the ledger cannot be read the answer says so, with
+    // no receipt, and the stored row is not served in its place.
+    let head = loaded?.head ?? null;
+    if (loaded && args.result === "prepared") {
+      const ledger = await readLedgerRow(ctx, args.userId, args.projectId);
+      if (ledger?.row && ledgerModeOf(ledger.row) === "on") {
+        const served = await planV1Resume(ctx, {
+          userId: args.userId,
+          projectId: args.projectId,
+          ledger: ledger.row,
+          head: loaded.head,
+          branch: args.currentRepo.branch,
+        });
+        if (served.kind === "refused") {
+          return { ok: false, status: served.status, code: served.code, error: served.error, headRevision: served.headRevision };
+        }
+        head = { ...loaded.head, proposal: served.window };
+      }
+    }
     const planned = planHandoffDelivery({
       handoffProjectId: String(args.projectId),
-      head: loaded?.head ?? null,
+      head,
       destinationProjectId: String(args.destinationProjectId),
       destination: args.destination,
       currentRepo: args.currentRepo,

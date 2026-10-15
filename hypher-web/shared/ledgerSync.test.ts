@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { foldLedger, type LedgerState } from "./ledgerFold";
 import type { LedgerLogEntry } from "./ledgerOps";
-import { approvalCaptureIds, prepareV1Snapshot, stepV1Row, v1CallKey, type V1StepResult } from "./ledgerSync";
+import { approvalCaptureIds, prepareV1Snapshot, stepV1Row, stepV1Save, v1CallKey, type V1StepResult } from "./ledgerSync";
 import { buildV1Window } from "./ledgerV1";
 import { parseHandoffProposal, type HandoffProposalV1 } from "./structuredHandoff";
 
@@ -112,9 +112,33 @@ describe("stepV1Row", () => {
     expect(state.items.find((item) => item.kind === "constraint")?.status).toBe("reported");
   });
 
-  it("names a reason edited in place, which the ledger has no op for", () => {
-    const { steps } = walk([proposal(), proposal({ decisions: [{ decision: "Keep guest checkout", reason: "A better reason" }] })]);
-    expect(steps[1].comparison.diffs).toEqual(['decision "Keep guest checkout": reason differs (the ledger has no op for editing a reason)']);
+  it("makes a reason edited in place one decision.amend, and the comparison is clean", () => {
+    const { steps, state } = walk([proposal(), proposal({ decisions: [{ decision: "Keep guest checkout", reason: "A better reason" }] })]);
+    expect(steps[1].entries.map((entry) => entry.op)).toEqual([{ type: "decision.amend", id: "d-1", reason: "A better reason" }]);
+    expect(steps[1].outcomes.map((record) => record.outcome)).toEqual([{ status: "applied", id: "d-1" }]);
+    expect(steps[1].comparison).toEqual({ diffs: [], diffCount: 0, expected: [], expectedCount: 0 });
+    expect(state.items[0]).toMatchObject({ id: "d-1", reason: "A better reason", status: "reported" });
+    expect(state.disputes).toEqual([]);
+  });
+
+  it("holds a reason edit on an approved decision as a dispute, changes nothing, and names it as a difference", () => {
+    const approved = (reason: string) => proposal({
+      decisions: [{ decision: "Use Postgres", reason, status: "approved", sourceRefs: ["pin"] }],
+      sources: [{ ref: "pin", kind: "capture", sourceId: "cap_1" }],
+    });
+    const { steps, state } = walk([approved("Team knows it"), approved("The pilot needs it")], new Set(["cap_1"]));
+    expect(state.items[0]).toMatchObject({ status: "approved", reason: "Team knows it" });
+    expect(steps[1].outcomes.map((record) => record.outcome)).toEqual([{ status: "disputed", subject: "d-1", id: "d-1" }]);
+    expect(state.disputes).toMatchObject([{ subject: "d-1", cause: "precedence", claims: [{ kind: "amend", reason: "The pilot needs it", origin: "agent" }] }]);
+    expect(steps[1].comparison.diffs).toEqual(['decision "Use Postgres": reason differs (ledger "Team knows it", saved "The pilot needs it")']);
+  });
+
+  it("does not make an op for a reason the ledger would refuse, and says so as a difference", () => {
+    const { steps, state } = walk([proposal(), proposal({ decisions: [{ decision: "Keep guest checkout", reason: "r".repeat(300) }] })]);
+    expect(steps[1].entries).toEqual([]);
+    expect(state.items[0].reason).toBe("User said so");
+    expect(steps[1].comparison.diffCount).toBe(1);
+    expect(steps[1].comparison.diffs[0]).toContain("reason differs");
   });
 
   describe("a save on another branch than the one before it", () => {
@@ -216,5 +240,48 @@ describe("approvals", () => {
     expect(steps[1].entries.map((entry) => entry.op.type)).toEqual(["seal"]);
     expect(state.items[0].status).toBe("approved");
     expect(steps[1].comparison.diffCount).toBe(0);
+  });
+});
+
+describe("stepV1Save: a v1 save in mode on, based on an older revision than the one before it", () => {
+  /** Revision 1 on main, revision 2 on feat/x, both folded. The caller was shown revision 1 (main's row). */
+  function twoBranches() {
+    const first = proposal({ constraints: ["No new payment provider"], unverified: ["Fix rounding"], nextAction: "Fix it" });
+    const second = proposal({ ...first, repo: { ...repo, branch: "feat/x" }, goal: "Build X", unverified: ["X task"], nextAction: "X: one", decisions: [...first.decisions, { decision: "Parse by hand", reason: "No dependency", sourceRefs: ["x"] }], sources: [...first.sources, { ref: "x", kind: "agent_report" }] });
+    return { first, second, ...walk([first, second]) };
+  }
+
+  it("merges a save on a branch nobody has written since, against the view of that branch it was shown", () => {
+    const { first, state, log } = twoBranches();
+    // A caller on feat/y (no workstream), shown main's row 1 in a ledger that is now at revision 2.
+    const snapshot = proposal({ ...first, repo: { ...repo, branch: "feat/y" }, nextAction: "Y: one", unverified: ["Y task"] });
+    const step = stepV1Save({ log, state, prev: first, baseRevision: 1, row: { revision: 3, source: "codex", savedAt: 9, proposal: snapshot }, verifiedCaptures: new Set() });
+    expect(step.ok).toBe(true);
+    if (!step.ok) return;
+    // Decisions merged: the decision feat/x added is in the window feat/y gets; its own lines are its own.
+    expect(step.window.proposal.decisions.map((item) => item.decision).sort()).toEqual(["Keep guest checkout", "Parse by hand"]);
+    expect(step.window.proposal).toMatchObject({ nextAction: "Y: one", unverified: ["Y task"], repo: { branch: "feat/y" } });
+    expect(step.entries.every((entry) => entry.baseRevision === 1 && entry.revision === 3 && entry.branch === "feat/y")).toBe(true);
+  });
+
+  it("answers the stale 409 when the caller's branch was written after its base and the base is another branch's row", () => {
+    const { first, state, log } = twoBranches();
+    const snapshot = proposal({ ...first, repo: { ...repo, branch: "feat/x" }, nextAction: "X: mine" });
+    const step = stepV1Save({ log, state, prev: first, baseRevision: 1, row: { revision: 3, source: "codex", savedAt: 9, proposal: snapshot }, verifiedCaptures: new Set() });
+    expect(step).toMatchObject({ ok: false, kind: "plan", status: 409, code: "stale-revision", headRevision: 2 });
+    if (step.ok) return;
+    expect(step.error).toBe("Stale handoff revision. Expected base 1, current revision is 2. This save changes what newer revisions changed: feat/x was written after revision 1, and the revision you were shown is another branch's.");
+    // The same save against the head is a plain save: only a stale base needs the view rebuilt.
+    const fresh = stepV1Save({ log, state, prev: first, baseRevision: 2, row: { revision: 3, source: "codex", savedAt: 9, proposal: snapshot }, verifiedCaptures: new Set() });
+    expect(fresh.ok).toBe(true);
+  });
+
+  it("keeps the shape stepV1Row always had for a refusal, so the shadow follow-up and the backfill do not change", () => {
+    const { first, state, log } = twoBranches();
+    const snapshot = proposal({ ...first, decisions: [{ decision: "Something else", reason: "r" }] });
+    const rich = stepV1Save({ log, state, prev: first, baseRevision: 1, row: { revision: 3, source: "codex", savedAt: 9, proposal: snapshot }, verifiedCaptures: new Set() });
+    const plain = stepV1Row({ log, state, prev: first, row: { revision: 3, source: "codex", savedAt: 9, proposal: snapshot }, verifiedCaptures: new Set() });
+    expect(rich).toMatchObject({ ok: false, kind: "plan", status: 400, code: "invalid" });
+    expect(Object.keys(plain).sort()).toEqual(["error", "kind", "ok"]);
   });
 });

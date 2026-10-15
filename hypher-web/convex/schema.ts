@@ -294,6 +294,12 @@ export default defineSchema({
     eventId: v.optional(v.id("agentEvents")),
     sourceAgent: v.optional(v.string()),
     proposal: v.optional(handoffProposalValidator),
+    /**
+     * Only in a project whose ledger mode is `on` (M2 slice 4b), where `proposal` is the v1 window of
+     * the writer's branch: the snapshot the v1 writer sent, as it sent it. A writer that does not re-read
+     * after saving builds its next snapshot from this, so the next save is diffed against it.
+     */
+    submitted: v.optional(handoffProposalValidator),
   })
     .index("by_user", ["userId"])
     .index("by_user_project", ["userId", "projectId"])
@@ -413,14 +419,19 @@ export default defineSchema({
     branch: v.string(),
     seq: v.number(),
     revision: v.number(),
-  }).index("by_user_project", ["userId", "projectId"]),
+  })
+    .index("by_user_project", ["userId", "projectId"])
+    .index("by_user_project_display", ["userId", "projectId", "displayId"]),
 
   /** Cache: one per project and branch. */
   workstreams: defineTable({
     userId: v.string(),
     projectId: v.id("objects"),
     branch: v.string(),
+    /** The goal when exactly one stands. */
     goal: v.optional(v.string()),
+    /** Every goal that stands (slice 4a). More than one means writers disagreed and none has settled it. Rows written by fold version 1 have none until the next replay. */
+    goals: v.optional(v.array(ledgerNextActionValidator)),
     /** More than one means writers disagreed and none has settled it. */
     nextActions: v.array(ledgerNextActionValidator),
     tasks: ledgerTasksValidator,
@@ -445,14 +456,33 @@ export default defineSchema({
     subject: v.string(),
     cause: v.string(),
     claims: v.array(ledgerDisputeClaimValidator),
-  }).index("by_user_project", ["userId", "projectId"]),
+  })
+    .index("by_user_project", ["userId", "projectId"])
+    .index("by_user_project_dispute", ["userId", "projectId", "disputeId"]),
+
+  /**
+   * What the fold needs to continue, as rows (slice 4a): a `meta` row and parts of at most 600,000
+   * bytes each, 6,000,000 in all. The cache tables above hold what a reader sees, not the claims on
+   * each item or the dropped tasks the fold needs, so a call continues from these and reads only the
+   * log after them. shared/ledgerCheckpoint.ts has the layout and the size bound. Only internal
+   * functions touch it; a missing or damaged checkpoint means a replay from the log.
+   */
+  ledgerCheckpoints: defineTable({
+    userId: v.string(),
+    projectId: v.id("objects"),
+    /** `meta`, or a part: `d:0`, `c:0`, `t:0`, `b:0`, `w:<branch>`. */
+    key: v.string(),
+    /** The part as JSON text. */
+    payload: v.string(),
+  }).index("by_user_project_key", ["userId", "projectId", "key"]),
 
   /**
    * A sixth table, beyond the five in the design: one row per v1 revision the ledger folded in
    * shadow mode or by a backfill, holding the ledger's v1 window compared with the snapshot that was
    * saved. A person reads it with `npx convex run`, and none of the five can hold one row per
    * revision. `result` is `clean`, `differs`, or `failed`. A failed revision is retried by the next
-   * sync, and its row is rewritten with the attempt count.
+   * sync, and its row is rewritten with the attempt count. Only the latest 200 revisions of a project
+   * are kept (slice 4a): a sync that writes checks deletes up to 25 older rows of that project.
    */
   ledgerShadowChecks: defineTable({
     userId: v.string(),

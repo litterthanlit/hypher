@@ -214,7 +214,8 @@ describe("ledger fold: purity", () => {
   });
 
   it("refuses a fold version it does not know rather than guess", () => {
-    expect(() => foldLedger([], 2)).toThrow(RangeError);
+    expect(() => foldLedger([], LEDGER_FOLD_VERSION + 1)).toThrow(RangeError);
+    expect(() => foldLedger([], LEDGER_FOLD_VERSION - 1)).toThrow(RangeError);
     expect(foldLedger([])).toMatchObject({ items: [], disputes: [], workstreams: [], opSeq: 0, revision: 0 });
   });
 });

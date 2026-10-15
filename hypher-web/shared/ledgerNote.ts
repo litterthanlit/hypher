@@ -67,6 +67,7 @@ function who(claim: DisputeClaim): string {
 
 function describeClaim(claim: DisputeClaim, max: number, contested: boolean): string {
   const reason = claim.reason ? ` (${noteText(claim.reason, max)})` : "";
+  if (claim.kind === "amend") return `${who(claim)} proposed to change its reason to "${noteText(claim.reason, max)}"`;
   if (claim.kind === "retire") return contested ? `${who(claim)} retired it${reason}` : `${who(claim)} proposed to retire it${reason}`;
   const text = `${claim.itemId ?? "a replacement"} "${noteText(claim.text ?? "", max)}"`;
   return contested ? `${text} (${who(claim)})` : `${who(claim)} proposed ${text} to replace it`;
@@ -129,7 +130,16 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
   const blockers = [...(ws?.blockers ?? [])].sort((a, b) => b.seq - a.seq).map((blocker) => blocker.text);
   const evidence = ws?.evidence ?? [];
   const claims = ws?.nextActions ?? [];
+  const goals = ws?.goals ?? [];
   const branchLabel = noteText(ws?.branch ?? input.branch, 200);
+  const goalText =
+    goals.length === 0
+      ? "none recorded."
+      : goals.length === 1
+        ? noteText(goals[0].text, max)
+        : `${goals.length} goals were recorded on ${branchLabel} and none has settled it; ask the user which applies: ${goals
+            .map((goal, index) => `${index + 1}) ${noteText(goal.text, max)}${goal.by ? ` (${noteText(goal.by, 40)})` : ""}`)
+            .join(" ")}.`;
   const nextText =
     claims.length === 0
       ? "none recorded; ask the user what to do next."
@@ -168,7 +178,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
         ? [`Disputes (ask the user before acting on a disputed item): ${all.disputes.slice(0, take.disputes).map((piece) => piece.text).join(" ")}`.trim()]
         : []),
       ...(left.disputes.length ? [moreLine(left.disputes, "open dispute", hint)] : []),
-      `Goal: ${ws?.goal ? noteText(ws.goal, max) : "none recorded."}`,
+      `Goal: ${goalText}`,
       `Decisions: ${all.decisions.slice(0, take.decisions).map((piece) => piece.text).join(" ") || "none recorded."}`,
       ...(left.decisions.length ? [moreLine(left.decisions, "active decision", hint)] : []),
       `Completed (agent-reported, not verified): ${joinItems(limit(done), "none.", max)}${more(done)}`,
