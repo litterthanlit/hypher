@@ -36,10 +36,11 @@ describe("the mode", () => {
     expect(ledgerModeOf({ mode: "shadow" })).toBe("shadow");
   });
 
-  it("follows v1 saves in shadow and in on, and only there", () => {
+  // Slice 4b: in `on` a save folds itself in its own transaction, so no follow-up follows it.
+  it("follows v1 saves with a follow-up in shadow, and only there", () => {
     expect(followsV1Saves("off")).toBe(false);
     expect(followsV1Saves("shadow")).toBe(true);
-    expect(followsV1Saves("on")).toBe(true);
+    expect(followsV1Saves("on")).toBe(false);
   });
 });
 

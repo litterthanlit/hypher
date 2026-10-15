@@ -17,6 +17,12 @@
  * ledger row's position. A replay folds the log from nothing, rewrites the checkpoint, and compares
  * every cache row.
  *
+ * Mode `on` (slice 4b). `planV1Commit` and `planV1Resume` are the v1 save and resume of a project whose
+ * ledger is the truth: a save is diffed against the view the caller was shown, rebased onto the ledger,
+ * folded, and planned together with the window its `handoffs` row holds; a resume serves the window of the
+ * caller's branch. A refusal there is a plain answer with nothing written; it never falls back to a write
+ * that goes around the ledger.
+ *
  * Limits (shared/ledgerStore.ts and shared/ledgerCheckpoint.ts have the numbers and where they come
  * from): a normal call has no limit on the length of the log, only on the size of the state, which the
  * checkpoint bounds at 6,000,000 bytes. A replay is read with `take`, never `collect`, and is capped
@@ -27,8 +33,10 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
   foldLedgerFrom,
+  latestWorkstream,
   LEDGER_FOLD_VERSION,
   stateOfCheckpoint,
+  workstreamOf,
   type LedgerCheckpoint,
   type LedgerOutcomeRecord,
   type LedgerState,
@@ -50,6 +58,7 @@ import {
   cacheRows,
   diffCache,
   entryOfRow,
+  ledgerModeOf,
   LEDGER_MAX_LOG_ENTRIES,
   LEDGER_SHADOW_CHECKS_KEPT,
   LEDGER_SHADOW_PRUNE_BATCH,
@@ -61,8 +70,18 @@ import {
   type OpRow,
   type OutcomeRow,
 } from "../../shared/ledgerStore";
-import { approvalCaptureIds, stepV1Row } from "../../shared/ledgerSync";
-import { canonicalJson, headFromRow, type HandoffProposalV1 } from "../../shared/structuredHandoff";
+import { approvalCaptureIds, stepV1Row, stepV1Save } from "../../shared/ledgerSync";
+import { buildV1Window } from "../../shared/ledgerV1";
+import {
+  canonicalJson,
+  headFromRow,
+  parseHandoffProposal,
+  parseHandoffProposalLenient,
+  knownFieldsV1,
+  type HandoffProposalV1,
+  type RepoSnapshot,
+  type StructuredHandoffHead,
+} from "../../shared/structuredHandoff";
 
 type Reader = Pick<QueryCtx, "db">;
 type Writer = Pick<MutationCtx, "db">;
@@ -575,7 +594,18 @@ export type AppendResult =
 
 export type AppendPlan =
   | { kind: "done"; result: AppendResult }
-  | { kind: "write"; plan: WritePlan; result: AppendResult };
+  | {
+      kind: "write";
+      plan: WritePlan;
+      result: AppendResult;
+      /**
+       * Mode `on` only: the v1 window of the call's branch after it, which the `handoffs` row of this
+       * revision holds. A project whose ledger is the truth keeps one row per accepted call.
+       */
+      window?: HandoffProposalV1;
+      /** The call's content hash, for that row's request fingerprint. */
+      contentHash: string;
+    };
 
 /**
  * Plan one v2-shaped call: check it, decide with `planLedgerCall` whether it is accepted, a retry, or
@@ -620,6 +650,15 @@ export async function planAppend(
   });
   if (keyed.length && keyed[0].contentHash === ledgerCallContentHash(call)) return replayOf(keyed[0].revision);
 
+  // In mode `on` every accepted call writes the row v1 readers read, so the ledger and the saved
+  // handoffs must be at the same revision before this call takes the next one.
+  const onMode = ledgerModeOf(ledger) === "on";
+  if (onMode && ledger) {
+    const newest = await newestSavedRevision(ctx, userId, projectId);
+    const apart = outOfStep(ledger, newest);
+    if (apart) return refuse(409, "ledger-out-of-step", `In mode on the ledger and the saved handoffs move together, and they are apart: ${apart} Nothing was written.`, headRevision);
+  }
+
   const loaded = await loadBase(ctx, userId, projectId, ledger);
   if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error, headRevision);
   const { base } = loaded;
@@ -657,6 +696,12 @@ export async function planAppend(
   } catch (error) {
     return refuse(409, "too-large", error instanceof Error ? error.message : String(error), headRevision);
   }
+  let window: HandoffProposalV1 | undefined;
+  if (onMode) {
+    const built = windowOf(folded.state, call.repo);
+    if (!built.ok) return refuse(500, "window-invalid", `The ledger's window for this branch is not a handoff v1 readers accept: ${built.error}`, headRevision);
+    window = built.window;
+  }
   const plan: WritePlan = {
     ...emptyPlan(userId, projectId, ledger, input.now),
     head: { revision: planned.revision, opSeq: folded.state.opSeq, counters: folded.state.counters },
@@ -668,6 +713,8 @@ export async function planAppend(
   return {
     kind: "write",
     plan,
+    ...(window ? { window } : {}),
+    contentHash: planned.contentHash,
     result: { ok: true, replay: false, revision: planned.revision, idempotencyKey: planned.idempotencyKey, outcomes: outcomes.map((record) => record.outcome) },
   };
 }
@@ -676,8 +723,10 @@ export async function planAppend(
 
 export type SyncResult = {
   ok: boolean;
-  /** `up-to-date`: nothing to fold. `wrong-project`: not this user's project. */
-  code?: "up-to-date" | "wrong-project";
+  /** `up-to-date`: nothing to fold. `wrong-project`: not this user's project. `mode-on`: the project's saves fold themselves. */
+  code?: "up-to-date" | "wrong-project" | "mode-on";
+  /** Why a sync did nothing, when `code` does not say enough. */
+  message?: string;
   folded: number;
   fromRevision: number;
   toRevision: number;
@@ -864,4 +913,230 @@ export async function planSync(
       ...(replay ? { replayed: true, replayedBecause: base.why ?? "" } : {}),
     },
   };
+}
+
+// ---- Mode on: a v1 save and a resume through the ledger (slice 4b) ---------------------------
+
+/** The newest saved revision of the project, 0 for none: what a v1 caller calls the head. */
+async function newestSavedRevision(ctx: Reader, userId: string, projectId: Id<"objects">): Promise<number> {
+  const row = await ctx.db
+    .query("handoffs")
+    .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .order("desc")
+    .first();
+  return typeof row?.revision === "number" ? row.revision : 0;
+}
+
+/** Why the ledger cannot take the next revision: it is not at the revision of the newest saved handoff. Null when it is. */
+function outOfStep(ledger: LedgerRow, newest: number): string | null {
+  if (ledger.revision === newest) return null;
+  return ledger.revision < newest
+    ? `the ledger is at revision ${ledger.revision} and the saved handoffs are at revision ${newest}, so ${newest - ledger.revision} of them are not in it.`
+    : `the ledger is at revision ${ledger.revision} and the newest saved handoff is revision ${newest}.`;
+}
+
+/** The v1 window of a branch as a handoff the strict parser accepts, which is what every installed CLI reads. */
+function windowOf(state: LedgerState, repo: RepoSnapshot): { ok: true; window: HandoffProposalV1 } | { ok: false; error: string } {
+  const parsed = parseHandoffProposal(buildV1Window({ state, repo }).proposal);
+  return parsed.ok ? { ok: true, window: parsed.value } : { ok: false, error: parsed.error };
+}
+
+/**
+ * The view a v1 caller was shown at a saved revision. It is the row's window, except for the writer of
+ * that very row, when the row kept what that writer sent: an installed CLI does not read again after it
+ * saves, it builds its next snapshot from what it sent, and the window differs from that whenever other
+ * writers' changes merged into the same save. Diffed against the window, the next save would look like
+ * it removed decisions it never saw.
+ *
+ * For that writer the view is what it sent, plus the window's decisions that its new snapshot says
+ * (carries, or names in `supersedes`): a caller that did read the window again may build on those, and
+ * they are visibly the ones it saw. The cost of this guess is small and safe: a line only the window held
+ * (a task or blocker another writer added) that the snapshot leaves out is not carried out as a removal,
+ * and a person's constraint left out of such a snapshot files no dispute (it stays either way).
+ */
+export function shownView(
+  row: { sourceAgent?: string; submitted?: unknown },
+  window: HandoffProposalV1,
+  writer: { source: string; branch: string; snapshot: HandoffProposalV1 }
+): HandoffProposalV1 {
+  if (!row.submitted || row.sourceAgent !== writer.source) return window;
+  const read = parseHandoffProposalLenient(row.submitted);
+  const sent = read.ok ? knownFieldsV1(read.value) : null;
+  if (!sent || sent.repo.branch !== writer.branch) return window;
+  const lower = (text: string) => text.toLowerCase();
+  const has = new Set(sent.decisions.map((item) => lower(item.decision)));
+  const said = new Set(writer.snapshot.decisions.flatMap((item) => [lower(item.decision), ...(item.supersedes ? [lower(item.supersedes)] : [])]));
+  const seen = window.decisions.filter((item) => !has.has(lower(item.decision)) && said.has(lower(item.decision)));
+  return seen.length ? { ...sent, decisions: [...sent.decisions, ...seen] } : sent;
+}
+
+/** A save or resume the ledger cannot take, as the answer a caller gets. Nothing was written. */
+export type OnRefusal = { kind: "refused"; status: number; code: string; error: string; headRevision: number };
+
+function sentence(text: string): string {
+  const trimmed = text.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+/**
+ * Plain, for an agent and the person behind it: what was not done, why, and who can act. It does not
+ * name a field or a validator, so it cannot be mistaken for a refused `evidence` field (the CLI retries
+ * a save without evidence when it reads that).
+ */
+function refusal(what: "save" | "resume", status: number, code: string, reason: string, headRevision: number): OnRefusal {
+  const text = what === "save"
+    ? `Nothing was saved. This project saves through its decision ledger, and the ledger cannot take this save: ${sentence(reason)} Hypher does not write a save around the ledger. The builder needs to look at this project's ledger.`
+    : `No receipt was recorded. This project serves its handoff from its decision ledger, and the ledger cannot be read: ${sentence(reason)} Hypher does not serve a handoff around the ledger. The builder needs to look at this project's ledger.`;
+  return { kind: "refused", status, code, error: text, headRevision };
+}
+
+export type V1CommitPlan = OnRefusal | { kind: "write"; plan: WritePlan; window: HandoffProposalV1; revision: number };
+
+/**
+ * Plan a v1 save in a project whose ledger mode is `on`: diff the snapshot against the view the caller
+ * was shown (`shown`, the saved row at `baseRevision`; null for the first save), rebase the ops onto the
+ * ledger as it stands, fold them onto the checkpoint, and plan the cache rows, the checkpoint, the log,
+ * and the window the new `handoffs` row holds. Only reads. Anything that goes wrong is a refusal, and a
+ * refusal is the whole answer: the caller writes nothing, and never falls back to a plain v1 write.
+ *
+ * A stale save (`baseRevision` below the head) that merges cleanly is accepted; one that touches what
+ * newer revisions changed is the same `stale-revision` 409 a v1 save gets today. The new revision is
+ * the head plus one, as for any accepted call.
+ */
+export async function planV1Commit(
+  ctx: Reader,
+  input: {
+    userId: string;
+    projectId: Id<"objects">;
+    ledger: LedgerRow;
+    /** The newest saved revision. */
+    headRevision: number;
+    baseRevision: number;
+    shown: HandoffProposalV1 | null;
+    snapshot: HandoffProposalV1;
+    source: string;
+    now: number;
+  }
+): Promise<V1CommitPlan> {
+  const { userId, projectId, ledger, headRevision } = input;
+  const refuse = (status: number, code: string, reason: string) => refusal("save", status, code, reason, headRevision);
+  const apart = outOfStep(ledger, headRevision);
+  if (apart) return refuse(409, "ledger-out-of-step", apart);
+
+  const loaded = await loadBase(ctx, userId, projectId, ledger);
+  if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error);
+  const { base } = loaded;
+  const verified = await verifyPinnedCaptures(ctx, userId, projectId, approvalCaptureIds(input.snapshot));
+  const revision = headRevision + 1;
+  const step = stepV1Save({
+    checkpoint: base.checkpoint,
+    state: base.state,
+    prev: input.shown,
+    row: { revision, source: input.source, savedAt: input.now, proposal: input.snapshot },
+    verifiedCaptures: verified,
+    baseRevision: input.baseRevision,
+  });
+  if (!step.ok) {
+    // The diff's own refusals are the answers a v1 caller gets today: a stale 409, or a 400 that names the line.
+    if (step.kind === "plan") {
+      return { kind: "refused", status: step.status ?? 400, code: step.code ?? "invalid", error: step.error, headRevision };
+    }
+    return refuse(step.kind === "fold" ? 500 : 409, step.kind === "fold" ? "fold-failed" : "ops-refused", step.error);
+  }
+  if (base.log && base.log.count + step.entries.length > LEDGER_MAX_LOG_ENTRIES) {
+    return refuse(409, "ledger-full", `This save adds ${step.entries.length} ops to a log of ${base.log.count}; the most one transaction replays is ${LEDGER_MAX_LOG_ENTRIES}, and this save had to replay (${base.why}). Nothing was trimmed.`);
+  }
+  // The window the row holds is what every installed CLI reads, so it must pass the strict parser.
+  const built = parseHandoffProposal(step.window.proposal);
+  if (!built.ok) return refuse(500, "window-invalid", `the window of this branch is not a handoff v1 readers accept (${built.error})`);
+
+  // A save that changed nothing the ledger keeps still takes a revision, and writes no cache row.
+  const touches = step.entries.length > 0 || base.via === "replay";
+  let cache: Pick<WritePlan, "items" | "workstreams" | "disputes"> = { items: NO_WRITES, workstreams: NO_WRITES, disputes: NO_WRITES };
+  let checkpoint: CacheWrites<CheckpointDoc> = NO_WRITES;
+  if (touches) {
+    try {
+      cache = await planCacheFor(ctx, userId, projectId, base, step.state);
+      checkpoint = planCheckpoint(userId, projectId, step.checkpoint, base.stored);
+    } catch (error) {
+      return refuse(409, "too-large", error instanceof Error ? error.message : String(error));
+    }
+  }
+  const outcomeBySeq = new Map(step.outcomes.map((record) => [record.seq, record.outcome]));
+  const call = step.call;
+  const plan: WritePlan = {
+    ...emptyPlan(userId, projectId, ledger, input.now),
+    head: { revision, opSeq: step.state.opSeq, counters: step.state.counters },
+    newOps: call ? step.entries.map((entry) => opRow(entry, call, outcomeBySeq.get(entry.seq))) : [],
+    outcomePatches: base.log ? outcomeRewrites(base.log.docs, base.state.outcomes) : [],
+    ...cache,
+    checkpoint,
+  };
+  return { kind: "write", plan, window: built.value, revision };
+}
+
+export type V1ResumePlan =
+  | OnRefusal
+  | {
+      kind: "served";
+      /** The window of the caller's branch, or of the most recently active workstream when the caller's branch has none. */
+      window: HandoffProposalV1;
+      /** The branch the window is of when it is not the caller's: the label a branch with no workstream gets. */
+      labeledBranch: string | null;
+    };
+
+/**
+ * What a v1 resume serves in a project whose ledger mode is `on`: the ledger's window for the caller's
+ * branch. A branch with no workstream yet gets the most recently active one, labeled with its branch
+ * (the window's `repo.branch`, so the destination's repository comparison says it too). Only reads; a
+ * damaged checkpoint is replayed in memory and mended by the next save.
+ */
+export async function planV1Resume(
+  ctx: Reader,
+  input: { userId: string; projectId: Id<"objects">; ledger: LedgerRow; head: StructuredHandoffHead; branch: string }
+): Promise<V1ResumePlan> {
+  const { userId, projectId, ledger, head } = input;
+  const refuse = (status: number, code: string, reason: string) => refusal("resume", status, code, reason, head.revision);
+  const apart = outOfStep(ledger, head.revision);
+  if (apart) return refuse(409, "ledger-out-of-step", apart);
+  const loaded = await loadBase(ctx, userId, projectId, ledger);
+  if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error);
+  const { state } = loaded.base;
+  const own = workstreamOf(state, input.branch);
+  const shown = own ?? latestWorkstream(state);
+  const repo: RepoSnapshot = shown ? { ...(shown.repo ?? head.proposal.repo), branch: shown.branch } : head.proposal.repo;
+  const built = windowOf(state, repo);
+  if (!built.ok) return refuse(500, "window-invalid", `the window of this branch is not a handoff v1 readers accept (${built.error})`);
+  return { kind: "served", window: built.window, labeledBranch: shown && !own ? shown.branch : null };
+}
+
+/** How many of the newest shadow checks `setMode` reads before it lets a project go to `on`. */
+export const LEDGER_ON_CHECKS = 20;
+
+/**
+ * Why a project may not be switched to mode `on` now; an empty list means it may. The ledger must be at
+ * the revision of the newest saved handoff (behind, and ahead, are both refused), the newest shadow
+ * checks must be clean (no difference, none failed), at least one must exist for a project that has
+ * saves, and the ledger must be able to take a call (its checkpoint readable, or its log replayable
+ * within limits). Switching to `shadow` or `off` is never checked.
+ */
+export async function reasonsNotToSwitchOn(ctx: Reader, userId: string, projectId: Id<"objects">, ledger: LedgerRow | null): Promise<string[]> {
+  const reasons: string[] = [];
+  const newest = await newestSavedRevision(ctx, userId, projectId);
+  const at = ledger?.revision ?? 0;
+  if (at < newest) reasons.push(`The ledger is behind: it is at revision ${at} and the saved handoffs are at revision ${newest}. Set the mode to shadow, or run backfillProject, and let it catch up.`);
+  if (at > newest) reasons.push(`The ledger is ahead of the saved handoffs: it is at revision ${at} and the newest saved handoff is revision ${newest}.`);
+  const checks = await ctx.db
+    .query("ledgerShadowChecks")
+    .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .order("desc")
+    .take(LEDGER_ON_CHECKS);
+  const failed = checks.filter((check) => check.result === "failed").map((check) => check.revision);
+  const differs = checks.filter((check) => check.result === "differs").map((check) => check.revision);
+  if (failed.length) reasons.push(`The ledger could not fold revision ${failed.join(", ")}: the shadow check failed. Read status.`);
+  if (differs.length) reasons.push(`The ledger and the saved snapshot differ at revision ${differs.join(", ")}. Read status.`);
+  if (newest >= 1 && checks.length === 0) reasons.push("No shadow comparison has been recorded for this project. Set the mode to shadow, make a save, and read status.");
+  const loaded = await loadBase(ctx, userId, projectId, ledger);
+  if (!loaded.ok) reasons.push(`The ledger cannot take a call now: ${sentence(loaded.error)}`);
+  return reasons;
 }

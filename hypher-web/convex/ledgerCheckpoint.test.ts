@@ -206,8 +206,9 @@ describe("no save's answer changes", () => {
     return rest;
   };
 
-  it("gives the same answers and writes the same v1 rows in modes off, shadow, and on, through follow-ups that checkpoint and prune", async () => {
-    const run = async (value: "off" | "shadow" | "on") => {
+  // Slice 4b: `on` no longer answers and stores as `off` does (a save is stored as the ledger's window), so it is not in this comparison.
+  it("gives the same answers and writes the same v1 rows in modes off and shadow, through follow-ups that checkpoint and prune", async () => {
+    const run = async (value: "off" | "shadow") => {
       const w = await world();
       if (value !== "off") await w.setMode(value);
       const answers: unknown[] = [];
@@ -236,19 +237,14 @@ describe("no save's answer changes", () => {
     };
     const off = await run("off");
     const shadow = await run("shadow");
-    const on = await run("on");
     expect(off.refused[0]).toMatchObject({ ok: false });
     expect(off.refused[1]).toMatchObject({ ok: false });
     expect(shadow.answers).toEqual(off.answers);
     expect(shadow.refused).toEqual(off.refused);
     expect(shadow.v1).toEqual(off.v1);
-    expect(on.answers).toEqual(off.answers);
-    expect(on.refused).toEqual(off.refused);
-    expect(on.v1).toEqual(off.v1);
     // And the ledger did its work only where it was asked to.
     expect(off.ledgerRows).toBe(0);
     expect(shadow.ledgerRows).toBeGreaterThan(30);
-    expect(on.ledgerRows).toBe(shadow.ledgerRows);
   }, 60_000);
 });
 

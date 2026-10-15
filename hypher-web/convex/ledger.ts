@@ -1,10 +1,12 @@
 /**
- * The decision ledger's functions (M2 slices 3 and 4a). All of them are internal: no public query,
- * mutation, route, or MCP tool reads or writes the ledger yet, and a person runs them with
+ * The decision ledger's functions (M2 slices 3 to 4b). All of them are internal: no public query,
+ * mutation, route, or MCP tool reads or writes the ledger directly, and a person runs them with
  * `npx convex run` (see the paragraph in docs/agent-handoff.md). Storage is in lib/ledgerEngine.ts;
  * this file decides what runs, catches what may fail, and schedules.
  *
- * `mode` is `off`, `shadow`, or `on`. A missing row is `off`. Until slice 4b `on` is `shadow`.
+ * `mode` is `off`, `shadow`, or `on`. A missing row is `off`. In `shadow` a v1 save is also folded and
+ * compared after it commits. In `on` (slice 4b) the ledger is the truth: `commitForUser` folds the save
+ * in its own transaction and `deliverForUser` serves the ledger's window; see structuredHandoffs.ts.
  */
 import { internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
@@ -20,24 +22,47 @@ import {
   ownedProject,
   planAppend,
   planSync,
+  reasonsNotToSwitchOn,
   recordFailure,
   type AppendResult,
   type SyncResult,
 } from "./lib/ledgerEngine";
+import { windowRowDoc } from "./lib/handoffRows";
 
 const modeValidator = v.union(v.literal("off"), v.literal("shadow"), v.literal("on"));
+
+/** What a v1 reader finds in the saved rows after a project leaves mode `on`. The rows written in `on` are windows. */
+const LEFT_ON =
+  "Rows saved while the mode was on hold the ledger's window of the writer's branch: at most 8 decisions and 8 constraints, and the workstream of that branch only. "
+  + "A v1 reader (and every installed CLI) reads exactly that, and it parses. The ledger still holds everything else (decisions and constraints past the window, other branches' next actions and tasks) and none of it is in the rows. "
+  + "In shadow the ledger keeps following saves from the last row; in off it stops, and saves follow the last row alone. To go to on again the ledger must be caught up and clean: set shadow, save, read status.";
+const WENT_ON =
+  "Saves for this project now go through the ledger: a v1 save is diffed against the saved row it was based on, merged onto the ledger in the same transaction, and stored as the window of the writer's branch. "
+  + "A stale save that merges cleanly succeeds, a constraint left out of a snapshot is kept, a resume serves the caller's branch, and a save the ledger cannot take is refused with nothing written.";
 
 /**
  * Set a project's mode. Creating the row does not fold anything: the first follow-up after a save
  * (or a backfill) catches the ledger up from the saved revisions. Switching a project to `off` stops
  * new follow-ups; one already scheduled sees `off` when it runs and does nothing.
+ *
+ * Switching to `on` is refused, with every reason in the answer, unless the ledger is at the revision
+ * of the newest saved handoff (behind, and ahead, are both refused), the newest shadow checks are
+ * clean and none failed, and the ledger can take a call now. Switching to `shadow` or `off` always
+ * works, and says what a v1 reader sees in the rows saved while the mode was `on`.
  */
 export const setMode = internalMutation({
   args: { userId: v.string(), projectId: v.id("objects"), mode: modeValidator, now: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<{ ok: boolean; mode?: string; previous?: string; error?: string }> => {
+  handler: async (ctx, args): Promise<{ ok: boolean; mode?: string; previous?: string; error?: string; reasons?: string[]; note?: string }> => {
     if (!(await ownedProject(ctx, args.userId, args.projectId))) return { ok: false, error: "project-not-found" };
     const now = args.now ?? Date.now();
     const ledger = await loadLedgerRow(ctx, args.userId, args.projectId);
+    const previous = ledgerModeOf(ledger);
+    if (args.mode === "on" && previous !== "on") {
+      const reasons = await reasonsNotToSwitchOn(ctx, args.userId, args.projectId, ledger);
+      if (reasons.length) {
+        return { ok: false, mode: previous, previous, error: `Not switched to on, and nothing changed. ${reasons.join(" ")}`, reasons };
+      }
+    }
     if (ledger) {
       await ctx.db.patch(ledger._id, { mode: args.mode, updatedAt: now });
     } else {
@@ -52,7 +77,8 @@ export const setMode = internalMutation({
         updatedAt: now,
       });
     }
-    return { ok: true, mode: args.mode, previous: ledgerModeOf(ledger) };
+    const note = args.mode === "on" && previous !== "on" ? WENT_ON : previous === "on" && args.mode !== "on" ? LEFT_ON : undefined;
+    return { ok: true, mode: args.mode, previous, ...(note ? { note } : {}) };
   },
 });
 
@@ -61,8 +87,10 @@ export const setMode = internalMutation({
  * (`baseRevision`, an optional `idempotencyKey`, `repo`, `ops`), checked here; the server decides each
  * op's origin (always `agent` in slice 3) and whether a `decision.approve` names a capture that is
  * project-owned, active, and pinned as a decision. An identical retry returns the original revision
- * and appends nothing; the same key with another body is refused. Do not call it on a project whose
- * ledger follows v1 saves: those calls take their revision from the saved handoff.
+ * and appends nothing; the same key with another body is refused. Do not call it on a project in
+ * `shadow`: its ledger follows v1 saves, whose calls take their revision from the saved handoff. In
+ * `on` the project keeps one saved row per accepted call, so this writes the row too (the window of the
+ * call's branch), in the same transaction, and refuses if the ledger and the saved rows are apart.
  */
 export const appendCall = internalMutation({
   args: {
@@ -73,14 +101,30 @@ export const appendCall = internalMutation({
     now: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<AppendResult> => {
+    const now = args.now ?? Date.now();
     const planned = await planAppend(ctx, {
       userId: args.userId,
       projectId: args.projectId,
       call: args.call,
       actor: args.actor,
-      now: args.now ?? Date.now(),
+      now,
     });
-    if (planned.kind === "write") await applyPlan(ctx, planned.plan);
+    if (planned.kind === "write") {
+      // In mode `on` every accepted call also writes the row v1 readers read: the window of the call's branch.
+      if (planned.window && planned.result.ok) {
+        await ctx.db.insert("handoffs", windowRowDoc({
+          userId: args.userId,
+          projectId: args.projectId,
+          now,
+          window: planned.window,
+          source: args.actor?.agent ?? "ledger",
+          revision: planned.result.revision,
+          idempotencyKey: planned.result.idempotencyKey,
+          requestFingerprint: planned.contentHash,
+        }));
+      }
+      await applyPlan(ctx, planned.plan);
+    }
     return planned.result;
   },
 });
@@ -111,7 +155,7 @@ async function runSync(ctx: MutationCtx, args: SyncArgs): Promise<SyncResult> {
 }
 
 /**
- * Runs after a v1 save in a project whose mode is `shadow` or `on` (scheduled by `commitForUser`, which
+ * Runs after a v1 save in a project whose mode is `shadow` (scheduled by `commitForUser`, which
  * never waits for it). Folds every saved revision after the ledger's, in order, and records the
  * comparison of the ledger's v1 window with each snapshot. If more revisions wait than one
  * transaction folds, it schedules itself again. It never throws for a ledger problem: the problem is
@@ -119,9 +163,12 @@ async function runSync(ctx: MutationCtx, args: SyncArgs): Promise<SyncResult> {
  */
 export const shadowFollowUp = internalMutation({
   args: { userId: v.string(), projectId: v.id("objects"), revision: v.number(), now: v.optional(v.number()) },
-  handler: async (ctx, args): Promise<SyncResult | { ok: true; skipped: "off" }> => {
+  handler: async (ctx, args): Promise<SyncResult | { ok: true; skipped: "off" | "on" }> => {
     const ledger = await loadLedgerRow(ctx, args.userId, args.projectId);
-    if (ledgerModeOf(ledger) === "off") return { ok: true, skipped: "off" };
+    const mode = ledgerModeOf(ledger);
+    if (mode === "off") return { ok: true, skipped: "off" };
+    // A project switched to `on` after this was scheduled folds its own saves; the rows it holds now are windows, not snapshots.
+    if (mode === "on") return { ok: true, skipped: "on" };
     const result = await runSync(ctx, { userId: args.userId, projectId: args.projectId, now: args.now ?? Date.now() });
     if (result.more) await ctx.scheduler.runAfter(0, internal.ledger.shadowFollowUp, { userId: args.userId, projectId: args.projectId, revision: args.revision });
     return result;
@@ -138,6 +185,22 @@ export const shadowFollowUp = internalMutation({
 export const backfillProject = internalMutation({
   args: { userId: v.string(), projectId: v.id("objects"), maxRows: v.optional(v.number()), now: v.optional(v.number()) },
   handler: async (ctx, args): Promise<SyncResult> => {
+    const ledger = await loadLedgerRow(ctx, args.userId, args.projectId);
+    if (ledgerModeOf(ledger) === "on") {
+      // In `on` the rows after the ledger's revision cannot exist, and the rows before it are windows: folding them as snapshots would be wrong.
+      const at = ledger?.revision ?? 0;
+      return {
+        ok: false,
+        code: "mode-on",
+        message: "This project is in mode on: its saves fold themselves, and its saved rows are windows, not snapshots. Set the mode to shadow first.",
+        folded: 0,
+        fromRevision: at,
+        toRevision: at,
+        clean: 0,
+        differs: 0,
+        more: false,
+      };
+    }
     const result = await runSync(ctx, { userId: args.userId, projectId: args.projectId, maxRows: args.maxRows, now: args.now ?? Date.now() });
     if (result.more) await ctx.scheduler.runAfter(0, internal.ledger.backfillProject, { userId: args.userId, projectId: args.projectId, maxRows: args.maxRows });
     return result;

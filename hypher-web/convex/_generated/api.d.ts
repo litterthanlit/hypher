@@ -39,6 +39,7 @@ import type * as lib_clerk from "../lib/clerk.js";
 import type * as lib_generatedApiGap from "../lib/generatedApiGap.js";
 import type * as lib_githubAgentEvents from "../lib/githubAgentEvents.js";
 import type * as lib_githubBind from "../lib/githubBind.js";
+import type * as lib_handoffRows from "../lib/handoffRows.js";
 import type * as lib_ledgerEngine from "../lib/ledgerEngine.js";
 import type * as lib_ledgerSchedule from "../lib/ledgerSchedule.js";
 import type * as lib_ledgerValidators from "../lib/ledgerValidators.js";
@@ -96,6 +97,7 @@ declare const fullApi: ApiFromModules<{
   "lib/generatedApiGap": typeof lib_generatedApiGap;
   "lib/githubAgentEvents": typeof lib_githubAgentEvents;
   "lib/githubBind": typeof lib_githubBind;
+  "lib/handoffRows": typeof lib_handoffRows;
   "lib/ledgerEngine": typeof lib_ledgerEngine;
   "lib/ledgerSchedule": typeof lib_ledgerSchedule;
   "lib/ledgerValidators": typeof lib_ledgerValidators;

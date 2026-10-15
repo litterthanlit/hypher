@@ -294,6 +294,12 @@ export default defineSchema({
     eventId: v.optional(v.id("agentEvents")),
     sourceAgent: v.optional(v.string()),
     proposal: v.optional(handoffProposalValidator),
+    /**
+     * Only in a project whose ledger mode is `on` (M2 slice 4b), where `proposal` is the v1 window of
+     * the writer's branch: the snapshot the v1 writer sent, as it sent it. A writer that does not re-read
+     * after saving builds its next snapshot from this, so the next save is diffed against it.
+     */
+    submitted: v.optional(handoffProposalValidator),
   })
     .index("by_user", ["userId"])
     .index("by_user_project", ["userId", "projectId"])

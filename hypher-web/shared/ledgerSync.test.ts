@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { foldLedger, type LedgerState } from "./ledgerFold";
 import type { LedgerLogEntry } from "./ledgerOps";
-import { approvalCaptureIds, prepareV1Snapshot, stepV1Row, v1CallKey, type V1StepResult } from "./ledgerSync";
+import { approvalCaptureIds, prepareV1Snapshot, stepV1Row, stepV1Save, v1CallKey, type V1StepResult } from "./ledgerSync";
 import { buildV1Window } from "./ledgerV1";
 import { parseHandoffProposal, type HandoffProposalV1 } from "./structuredHandoff";
 
@@ -240,5 +240,48 @@ describe("approvals", () => {
     expect(steps[1].entries.map((entry) => entry.op.type)).toEqual(["seal"]);
     expect(state.items[0].status).toBe("approved");
     expect(steps[1].comparison.diffCount).toBe(0);
+  });
+});
+
+describe("stepV1Save: a v1 save in mode on, based on an older revision than the one before it", () => {
+  /** Revision 1 on main, revision 2 on feat/x, both folded. The caller was shown revision 1 (main's row). */
+  function twoBranches() {
+    const first = proposal({ constraints: ["No new payment provider"], unverified: ["Fix rounding"], nextAction: "Fix it" });
+    const second = proposal({ ...first, repo: { ...repo, branch: "feat/x" }, goal: "Build X", unverified: ["X task"], nextAction: "X: one", decisions: [...first.decisions, { decision: "Parse by hand", reason: "No dependency", sourceRefs: ["x"] }], sources: [...first.sources, { ref: "x", kind: "agent_report" }] });
+    return { first, second, ...walk([first, second]) };
+  }
+
+  it("merges a save on a branch nobody has written since, against the view of that branch it was shown", () => {
+    const { first, state, log } = twoBranches();
+    // A caller on feat/y (no workstream), shown main's row 1 in a ledger that is now at revision 2.
+    const snapshot = proposal({ ...first, repo: { ...repo, branch: "feat/y" }, nextAction: "Y: one", unverified: ["Y task"] });
+    const step = stepV1Save({ log, state, prev: first, baseRevision: 1, row: { revision: 3, source: "codex", savedAt: 9, proposal: snapshot }, verifiedCaptures: new Set() });
+    expect(step.ok).toBe(true);
+    if (!step.ok) return;
+    // Decisions merged: the decision feat/x added is in the window feat/y gets; its own lines are its own.
+    expect(step.window.proposal.decisions.map((item) => item.decision).sort()).toEqual(["Keep guest checkout", "Parse by hand"]);
+    expect(step.window.proposal).toMatchObject({ nextAction: "Y: one", unverified: ["Y task"], repo: { branch: "feat/y" } });
+    expect(step.entries.every((entry) => entry.baseRevision === 1 && entry.revision === 3 && entry.branch === "feat/y")).toBe(true);
+  });
+
+  it("answers the stale 409 when the caller's branch was written after its base and the base is another branch's row", () => {
+    const { first, state, log } = twoBranches();
+    const snapshot = proposal({ ...first, repo: { ...repo, branch: "feat/x" }, nextAction: "X: mine" });
+    const step = stepV1Save({ log, state, prev: first, baseRevision: 1, row: { revision: 3, source: "codex", savedAt: 9, proposal: snapshot }, verifiedCaptures: new Set() });
+    expect(step).toMatchObject({ ok: false, kind: "plan", status: 409, code: "stale-revision", headRevision: 2 });
+    if (step.ok) return;
+    expect(step.error).toBe("Stale handoff revision. Expected base 1, current revision is 2. This save changes what newer revisions changed: feat/x was written after revision 1, and the revision you were shown is another branch's.");
+    // The same save against the head is a plain save: only a stale base needs the view rebuilt.
+    const fresh = stepV1Save({ log, state, prev: first, baseRevision: 2, row: { revision: 3, source: "codex", savedAt: 9, proposal: snapshot }, verifiedCaptures: new Set() });
+    expect(fresh.ok).toBe(true);
+  });
+
+  it("keeps the shape stepV1Row always had for a refusal, so the shadow follow-up and the backfill do not change", () => {
+    const { first, state, log } = twoBranches();
+    const snapshot = proposal({ ...first, decisions: [{ decision: "Something else", reason: "r" }] });
+    const rich = stepV1Save({ log, state, prev: first, baseRevision: 1, row: { revision: 3, source: "codex", savedAt: 9, proposal: snapshot }, verifiedCaptures: new Set() });
+    const plain = stepV1Row({ log, state, prev: first, row: { revision: 3, source: "codex", savedAt: 9, proposal: snapshot }, verifiedCaptures: new Set() });
+    expect(rich).toMatchObject({ ok: false, kind: "plan", status: 400, code: "invalid" });
+    expect(Object.keys(plain).sort()).toEqual(["error", "kind", "ok"]);
   });
 });

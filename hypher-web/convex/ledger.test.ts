@@ -436,14 +436,16 @@ describe("mode shadow: the follow-up after a v1 save", () => {
     ]);
   });
 
-  it("treats mode on as shadow", async () => {
+  // Slice 4b: `on` is no longer `shadow`. A save folds itself in its own transaction, so nothing follows it;
+  // the saves, the resumes, and the guards of the mode are in ledgerOn.test.ts.
+  it("does not treat mode on as shadow: the save folds itself and schedules no follow-up", async () => {
     const w = await world();
     await w.setMode("on");
-    await w.save(chain()[0]);
-    expect(w.fake.scheduled).toHaveLength(1);
-    await w.drain();
-    expect(w.checks()).toMatchObject([{ revision: 1, result: "clean" }]);
-    expect(w.ledgerRow().mode).toBe("on");
+    expect(await w.save(chain()[0])).toMatchObject({ ok: true, revision: 1 });
+    expect(w.fake.scheduled).toEqual([]);
+    expect(w.checks()).toEqual([]);
+    expect(w.ledgerRow()).toMatchObject({ mode: "on", revision: 1 });
+    expect(w.fake.rows("handoffOps").length).toBeGreaterThan(0);
   });
 
   it("does nothing when the mode went back to off before the follow-up ran", async () => {
@@ -493,10 +495,14 @@ describe("the mode", () => {
     const w = await world();
     expect(await w.setMode("shadow")).toEqual({ ok: true, mode: "shadow", previous: "off" });
     expect(w.ledgerRow()).toMatchObject({ mode: "shadow", revision: 0, opSeq: 0, counters: { d: 1, c: 1, t: 1, b: 1 }, foldVersion: LEDGER_FOLD_VERSION, updatedAt: 50 });
-    await w.append(call([decisionAdd("Use Postgres")]));
-    expect(await w.setMode("on")).toEqual({ ok: true, mode: "on", previous: "shadow" });
+    // Slice 4b: `on` is refused unless the ledger is at the revision of the newest saved handoff (the guards are in ledgerOn.test.ts).
+    await w.save(chain()[0]);
+    await w.drain();
+    const on = await w.setMode("on");
+    expect(on).toMatchObject({ ok: true, mode: "on", previous: "shadow" });
+    expect(Object.keys(on).sort()).toEqual(["mode", "note", "ok", "previous"]);
     expect(w.fake.rows("projectLedger")).toHaveLength(1);
-    expect(w.ledgerRow()).toMatchObject({ mode: "on", revision: 1, opSeq: 1 });
+    expect(w.ledgerRow()).toMatchObject({ mode: "on", revision: 1, opSeq: 4 });
     expect(await w.setMode("off")).toMatchObject({ previous: "on" });
   });
 
