@@ -1,7 +1,7 @@
 /**
  * The fold of the decision ledger (M2 slice 2): a pure function from the ordered op log to state.
  * The log is truth; everything here is a cache that can be replayed. Pure TypeScript with no database,
- * network, Node, Convex, or Next.js. Nothing calls this yet.
+ * network, Node, Convex, or Next.js.
  *
  * Standing, from section E: approved (3), then human-sourced (2), then agent report (1). An op may
  * change an item of equal or lower standing. A lower-standing op against a higher item changes
