@@ -1,9 +1,11 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { AGENT_MARK_NAMES } from "./agentLogos";
-import { LANDING_DOORS, LANDING_HANDOFF, LANDING_LOOP, LANDING_TRUST } from "./landingCopy";
-import { MOTION } from "./handoffMotion";
+import { AMBIENT_PACE, ITEM_RUN, LOOP_MS, STAGGER_MS, ambientName, conduitKeyframes } from "./conduitMotion";
+import { LAYOUTS } from "./conduitGeometry";
+import { LANDING_DOORS, LANDING_HANDOFF, LANDING_HERO, LANDING_LOOP, LANDING_TRUST } from "./landingCopy";
+import { MARK_CLIPS } from "./hypherMarkMorph";
 import { compileDemoNote, DEMO_TREE } from "./marketingHeroDemo";
 import {
   BRIEF_MOCK,
@@ -198,37 +200,72 @@ function withoutBlocks(source: string, header: string): string {
   return out;
 }
 
-const MOTION_QUERY = "@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {";
+const AMBIENT_SLOTS = [0, 1] as const;
 
-describe("hero demo", () => {
+const INTRO_QUERY = "@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {";
+
+describe("hero demo: Conduit", () => {
   const stage = read("./MarketingHeroStage.tsx");
-  const motion = read("./handoffMotion.ts");
-  const stageStart = css.indexOf("/* Hero handoff: light trails.");
-  const keyframesStart = css.indexOf("@keyframes ht-clip");
-  const stageCss = css.slice(stageStart, keyframesStart);
-  const keyframesCss = css.slice(keyframesStart, css.indexOf("@keyframes caption-in"));
+  const stageStart = css.indexOf('/* Hero "Conduit".');
+  const stageEnd = css.indexOf("/* Centered section intro */");
+  const stageCss = css.slice(stageStart, stageEnd);
+  const handKeyframes = stageCss.slice(stageCss.indexOf("@keyframes cd-morph"));
+  const generated = conduitKeyframes();
 
-  it("leaves the chips as the readable text and keeps every piece of light out of the accessibility tree", () => {
-    expect(stage).toContain('<ul className="handoff__items" aria-label="What the handoff carries">');
-    expect(stage).toContain("DEMO_CARRIED.map");
-    expect(stage).toContain('<div className="handoff__trails" aria-hidden="true">');
-    expect(stage).toContain('<div ref={coreRef} className="handoff__core" aria-hidden="true">');
+  it("is one stage with a wide band and a vertical conduit, and the stage's own CSS is in one place", () => {
+    expect(stageStart).toBeGreaterThan(0);
+    expect(stageEnd).toBeGreaterThan(stageStart);
+    expect(landingPage).toContain("<MarketingHeroStage />");
+    expect(stage).toContain("Object.values(LAYOUTS)");
+    expect(Object.keys(LAYOUTS)).toEqual(["wide", "tall"]);
+    // The scenes are scaled as wholes from the canvas they are drawn on, and the narrow one takes over below 880px.
+    expect(stageCss).toContain(`aspect-ratio: ${LAYOUTS.wide.width} / ${LAYOUTS.wide.height};`);
+    expect(stageCss).toContain(`tan(atan2(100cqw, ${LAYOUTS.wide.width}px))`);
+    expect(stageCss).toContain(`tan(atan2(100cqw, ${LAYOUTS.tall.width}px))`);
+    expect(stageCss).toContain(`height: calc(${LAYOUTS.tall.height}px * var(--s));`);
+    expect(stageCss).toMatch(/@container \(max-width: 879px\) \{\s*\.cd-scene\[data-layout="wide"\] \{\s*display: none;/);
+    expect(stageCss).toMatch(/\.cd-scene\[data-layout="tall"\] \{\s*display: block;/);
+  });
+
+  it("is hidden from assistive technology and replaced by one static description, with nothing that talks", () => {
+    expect(stage).toContain('<div className="cd-scenes" aria-hidden="true">');
+    expect(stage).toContain('<p className="sr-only">{DESCRIPTION}</p>');
+    expect(stage).toContain("const DESCRIPTION = heroIllustrationDescription(DIRECTION.from, DIRECTION.to);");
+    expect(stage).not.toMatch(/aria-live|role="(status|log|alert)"/);
+    expect(stage).not.toMatch(/<noscript|aria-current|<ol/);
     // The light never takes the pointer or the focus.
-    expect(css).toMatch(/\.handoff__trails \{[^}]*pointer-events: none;/);
-    expect(css).toMatch(/\.handoff__core \{[^}]*pointer-events: none;/);
+    for (const selector of [".cd-streams", ".cd-chips", ".cd-mark", ".cd-air"]) {
+      expect(stageCss).toMatch(new RegExp(`${selector.replace(".", "\\.")} \\{[^}]*pointer-events: none;`));
+    }
   });
 
-  it("is CSS and SVG only: no canvas, no WebGL, no per-frame script", () => {
-    expect(stage).not.toMatch(/<canvas|getContext|webgl|WebGL/);
-    expect(stage).not.toMatch(/\.style\.|setProperty/);
-    expect(stage).not.toMatch(/setTimeout|setInterval/);
+  it("has no visible words of its own: the agents, the commands, the chips and the mark's name are the demo's sample data", () => {
+    for (const piece of ["{item.kind}", "{item.text}", "FROM.name", "FROM.save", "TO.name", "TO.resume", 'name="Hypher"']) expect(stage).toContain(piece);
+    expect(stage).toContain('import { AGENTS, DEMO_DIRECTIONS, heroIllustrationDescription } from "./marketingHeroDemo";');
+    // No claim in any string: no figures, no results, no recordings.
+    for (const literal of stage.match(/"[^"\n]{3,}"/g) ?? []) expect(literal).not.toMatch(/\d+ ?%|benchmark|faster|recorded|recording|users?\b|teams?\b/i);
+    // The caption under the stage is the page's, and says what the picture is.
+    expect(landingPage).toContain("{LANDING_HERO.demoCaption}");
+    expect(LANDING_HERO.demoCaption).toBe("Illustration of an explicit handoff. Not a recording. No code leaves the machine.");
   });
 
-  it("is pale air with the long-exposure palette, in a hairline frame", () => {
-    for (const hex of ["#101710", "#1d2920", "#335368", "#4783ac", "#688fb3", "#9cc4d7", "#da6849"]) {
+  it("is CSS and SVG only: no canvas, no WebGL, no frame loop, no timer, no measuring, no styling from script", () => {
+    expect(stage).not.toMatch(/<canvas|getContext|webgl|WebGL/i);
+    expect(stage).not.toMatch(/requestAnimationFrame|cancelAnimationFrame|setTimeout|setInterval|performance\.now/);
+    expect(stage).not.toMatch(/getBoundingClientRect|getComputedStyle|ResizeObserver|\.style\b|setProperty|innerHTML/);
+  });
+
+  it("is pale air with the long-exposure palette, a fine grain, and the owner's photograph far behind", () => {
+    for (const hex of ["#101710", "#1d2920", "#335368", "#40779a", "#4783ac", "#567b9b", "#688fb3", "#9cc4d7", "#d6e5e9", "#f2f5f7", "#da6849"]) {
       expect(stageCss.toLowerCase()).toContain(hex);
     }
     expect(stageCss).toContain("--stage-top: #f7f9fa;");
+    expect(stageCss).toMatch(/\.cd-air__grain \{[^}]*var\(--grain\)/);
+    const photo = /\.cd-air__photo \{[^}]*url\("(\/marketing\/visuals\/[\w-]+\.webp)"\)[^}]*opacity: ([\d.]+);/.exec(stageCss);
+    expect(photo).not.toBeNull();
+    expect(existsSync(path.resolve(__dirname, "../../../public", photo![1].slice(1)))).toBe(true);
+    expect(Number(photo![2])).toBeLessThanOrEqual(0.25);
+    // The hairline frame is the page's (.marketing-aperture); the stage adds none of its own.
     const frameStart = css.indexOf("/* The demo sits in a calm hairline frame");
     const aperture = css.slice(frameStart, css.indexOf(".marketing-hero__caption {", frameStart));
     expect(frameStart).toBeGreaterThan(0);
@@ -236,97 +273,179 @@ describe("hero demo", () => {
     expect(aperture).not.toMatch(/gradient|filter: blur|::before/);
   });
 
-  it("morphs the orb into the mark with a clip-path both paths of which have the mark's commands", () => {
-    expect(motion).toContain('"--orb-clip": MARK_CLIPS.orb');
-    expect(motion).toContain('"--mark-clip": MARK_CLIPS.mark');
-    expect(keyframesCss).toMatch(/@keyframes ht-clip \{\s*from \{\s*clip-path: var\(--orb-clip\);\s*\}\s*to \{\s*clip-path: var\(--mark-clip\);\s*\}\s*\}/);
-    // The orb is a state of the working and saving phases; the mark is what everything else shows.
-    expect(stageCss).toMatch(/\.core__clip \{[^}]*clip-path: var\(--mark-clip\);/);
-    expect(stageCss).toMatch(/\.handoff\[data-phase="working"\] \.core__clip,\s*\.handoff\[data-phase="saving"\] \.core__clip \{\s*clip-path: var\(--orb-clip\);/);
+  it("reads the timetable from custom properties set once on the stage, and from the generated keyframes", () => {
+    expect(stage).toContain("<style>{CSS_KEYFRAMES}</style>");
+    expect(stage).toContain("const CSS_KEYFRAMES = conduitCss();");
+    for (const name of ["--orb-clip", "--mark-clip", "--cd-pose", "--cd-loop", "--cd-stagger", "--cd-swift", "--box-w", "--box-h"]) {
+      expect(stage).toContain(`"${name}"`);
+      expect(stageCss).toContain(`var(${name})`);
+    }
+    expect(stage).toContain('"--orb-clip": MARK_CLIPS.orb');
+    expect(stage).toContain('"--mark-clip": MARK_CLIPS.mark');
+    expect(stage).toContain("ms(LOOP_MS)");
+    expect(stage).toContain("ms(STAGGER_MS)");
   });
 
-  it("covers the middle of the morph with a flash, so a browser that cannot interpolate clip-path still reads as intentional", () => {
-    const peak = 700 + 0.3 * 860;
-    const middle = MOTION.morphDelay + MOTION.morph / 2;
-    expect(stageCss).toContain("animation: ht-flash 860ms ease-out 700ms both;");
-    expect(keyframesCss).toMatch(/@keyframes ht-flash \{\s*0% \{\s*opacity: 0;\s*\}\s*30% \{\s*opacity: 0\.95;/);
-    expect(Math.abs(peak - middle)).toBeLessThan(80);
-  });
-
-  it("shows the finished frame by default (no script, reduced motion) and keeps every animation behind one query", () => {
-    expect(stage).toContain('const shownPhase: HandoffPhase = reducedMotion ? "done" : phase;');
-    expect(stage).toContain("<noscript>");
-    expect(stageCss).toMatch(/@media \(scripting: none\) \{\s*\.handoff__pause,\s*\.handoff__caption--live,\s*\.handoff__agent-state \{\s*display: none;/);
-    // Take the motion out, and no animation, transition-less state or loop is left in the stage.
-    const stillCss = withoutBlocks(stageCss, MOTION_QUERY);
-    expect(stillCss).not.toMatch(/\banimation(-[a-z-]+)?:/);
-    // What is left is the finished frame: the mark, the chips beside the second agent, a flat orb-less core.
-    expect(stillCss).toMatch(/\.handoff__item \{\s*--x: var\(--chip-far\);/);
-    expect(stillCss).toMatch(/\.core__clip \{[^}]*clip-path: var\(--mark-clip\);/);
-    expect(stillCss).toContain(".core__halo {");
-  });
-
-  it("freezes every animation when paused, off screen or in a background tab", () => {
-    expect(stage).toContain("const running = visible && pageVisible && !paused && !reducedMotion;");
-    expect(stage).toContain('data-running={running ? "true" : "false"}');
-    expect(stage).toContain('document.visibilityState !== "hidden"');
-    expect(stageCss).toMatch(
-      /\.handoff\[data-running="false"\] \*,\s*\.handoff\[data-running="false"\] \*::before,\s*\.handoff\[data-running="false"\] \*::after \{\s*animation-play-state: paused !important;/,
-    );
-  });
-
-  it("runs one loop, only while running, at 30 frames a second at most, and writes nothing per frame", () => {
-    expect(stage).toContain("if (!running) return;");
-    expect(stage).toContain("const FRAME_MS = 1000 / 30;");
-    expect(stage).toContain("cancelAnimationFrame(raf)");
-    // The only requestAnimationFrame calls are the loop's own (the start and the tick's reschedule).
-    expect((stage.match(/requestAnimationFrame\(/g) ?? []).length).toBe(2);
-    // The tick moves the state machine and nothing else: no measuring, no painting.
-    const tick = stage.slice(stage.indexOf("const tick = (now: number)"), stage.indexOf("raf = requestAnimationFrame(tick);\n    return"));
-    expect(tick).not.toMatch(/getBoundingClientRect|getComputedStyle|\.style|innerHTML/);
+  it("uses every keyframe it has and none it has not (the generated ones and the hand-written ones)", () => {
+    const defined = new Set([...Object.keys(generated), ...[...handKeyframes.matchAll(/@keyframes ([\w-]+)/g)].map((m) => m[1])]);
+    // The CSS names the hand-written ones; the stage names the comets' (as custom properties, from conduitMotion).
+    const referenced = new Set<string>([ITEM_RUN.a, ITEM_RUN.b]);
+    for (const side of ["a", "b"] as const) {
+      for (const pace of ["swift", "drift"] as const) AMBIENT_SLOTS.forEach((slot) => referenced.add(ambientName(side, pace, slot)));
+    }
+    for (const name of [...referenced]) referenced.add(`${name}-tail`);
+    for (const m of stageCss.matchAll(/(?:animation(?:-name)?):\s*([^;]+);/g)) {
+      const name = /(?:^|\s)(cd-[\w-]+)/.exec(m[1]);
+      if (name) referenced.add(name[1]);
+    }
+    for (const name of referenced) expect(defined.has(name), `${name} is used but not defined`).toBe(true);
+    for (const name of defined) expect(referenced.has(name), `${name} is defined but not used`).toBe(true);
   });
 
   it("only moves cheap properties: opacity, transform (translate, rotate, scale) and clip-path", () => {
-    const blocks = [...keyframesCss.matchAll(/@keyframes (ht-[\w-]+) \{\n([\s\S]*?)\n\}\n/g)];
-    expect(blocks.length).toBeGreaterThanOrEqual(24);
+    const allowed = ["opacity", "transform", "translate", "rotate", "scale", "clip-path"];
     const props = new Set<string>();
+    const blocks = [...handKeyframes.matchAll(/@keyframes ([\w-]+) \{\n([\s\S]*?)\n\}\n/g)];
+    expect(blocks.length).toBeGreaterThanOrEqual(12);
     for (const [, , body] of blocks) for (const m of body.matchAll(/^\s+([a-z-]+):/gm)) props.add(m[1]);
-    for (const p of props) expect(["opacity", "transform", "translate", "rotate", "scale", "clip-path"]).toContain(p);
-    // No animated filter, and the one filter in the stage (the soft glow under the mark) is static.
-    expect(stageCss).not.toMatch(/backdrop-filter|mix-blend-mode/);
-    expect(stageCss.match(/[^-]filter:/g)?.length).toBe(1);
-    expect(stageCss).toMatch(/\.core__glow \{[^}]*filter: blur\(15px\);/);
+    for (const sheet of Object.values(generated)) for (const m of sheet.matchAll(/([a-z-]+): [^;]+;/g)) if (m[1] !== "animation-timing-function") props.add(m[1]);
+    for (const p of props) expect(allowed, p).toContain(p);
+    // No filter, mask or blend is ever animated; the stage's few filters are static (blurs, set once).
+    expect(stageCss).not.toMatch(/backdrop-filter|mix-blend-mode|will-change: (filter|clip-path)/);
+    for (const m of stageCss.matchAll(/filter: ([^;]+);/g)) expect(m[1]).toMatch(/^blur\([\d.]+px\)$/);
   });
 
-  it("mirrors the light for the other direction and runs the streaks the way the note goes", () => {
-    expect(stageCss).toMatch(/\.handoff\[data-dir="rtl"\] \.handoff__trails \{\s*scale: -1 1;/);
-    expect(stageCss).toMatch(/\.handoff\[data-dir="rtl"\] \{\s*--dir: -1;/);
-    expect(keyframesCss).toContain("translate3d(calc(var(--dir) * -110%), 0, 0)");
+  it("freezes every animation when it is off screen, in a background tab, paused, or with reduced motion", () => {
+    expect(stage).toContain("const running = visible && pageVisible && !paused && !reducedMotion;");
+    expect(stage).toContain('data-running={running ? "true" : "false"}');
+    expect(stage).toContain('document.visibilityState !== "hidden"');
+    expect(stage).toContain("new IntersectionObserver");
+    expect(stage).toContain("observer.disconnect()");
+    expect(stageCss).toMatch(
+      /\.cd\[data-running="false"\] \*,\s*\.cd\[data-running="false"\] \*::before,\s*\.cd\[data-running="false"\] \*::after \{\s*animation-play-state: paused !important;/,
+    );
+    expect(stageCss).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.cd \*,\s*\.cd \*::before,\s*\.cd \*::after \{\s*animation-play-state: paused !important;/);
+    // The server's first frame is a stopped one, so no script and no motion means nothing moves.
+    expect(stage).toContain('data-running={running ? "true" : "false"}');
+    expect(stage).toContain("const [visible, setVisible] = useState(false);");
   });
 
-  it("keeps the pause button, the state machine, the caption and the step dots", () => {
-    expect(stage).toContain("handoff__pause");
-    expect(stage).toContain("HANDOFF_PHASES");
-    expect(stage).toContain("handoffCaption(");
-    expect(stage).toContain("handoff__steps");
-    expect(stage).toContain("HANDOFF_PHASE_MS[clock.phase]");
-  });
-
-  it("hands every duration and delay to the CSS from handoffMotion.ts", () => {
-    expect(stage).toContain("const STAGE_VARS = stageVars() as CSSProperties;");
-    for (const name of ["--t-stagger", "--t-launch-save", "--t-run-save", "--t-head-save", "--t-run-resume", "--t-head-resume", "--t-morph", "--t-morph-delay", "--t-chip-exit", "--t-chip-land", "--t-land", "--t-glint", "--t-glint-delay"]) {
-      expect(stageCss).toContain(`var(${name})`);
+  it("starts every loop at the pose: all of them have an inline delay, and none waits to start", () => {
+    for (const piece of ["itemDelayMs(index)", "ambientDelayMs(comet.pace, comet.step)", 'sharedDelayMs("core")', '"nodeA"', '"nodeB"', 'sharedDelayMs("pulse")', 'sharedDelayMs("entry")', 'sharedDelayMs("exit")']) {
+      expect(stage).toContain(piece);
     }
-    // The chips use the stage's layout numbers, not their own.
-    expect(stageCss).toContain("--y: calc((var(--i) - 1.5) * var(--chip-pitch));");
+    // The CSS never spells out a delay: every one is the pose, plus a whole number of staggers, so that every animation
+    // in the stage turns over at the same instants (and a negative one: a fixed offset into its loop, never a wait).
+    const loops = [...stageCss.matchAll(/animation:[^;]*infinite[^;]*;/g)].map((m) => m[0]);
+    expect(loops.length).toBeGreaterThanOrEqual(15);
+    for (const decl of loops) {
+      const outside = decl.replace(/\([^()]*(?:\([^()]*\)[^()]*)*\)/g, "");
+      expect(outside.match(/-?\d+ms/g) ?? [], decl).toEqual([]);
+    }
+    const delays = [...stageCss.matchAll(/calc\(var\(--cd-pose\) \* -1(?: - (\d+)ms)?\)/g)];
+    expect(delays.length).toBeGreaterThanOrEqual(15);
+    for (const m of delays) expect(Number(m[1] ?? 0) % STAGGER_MS, m[0]).toBe(0);
+    for (const m of stageCss.matchAll(/animation-delay: ([^;]+);/g)) expect(m[1] === "inherit" || m[1].startsWith("calc(var(--cd-pose) * -1"), m[1]).toBe(true);
   });
 
-  it("leaves none of the dither demo behind", () => {
-    for (const gone of ["ditherDemo", "ditherDemoCanvas", "ditherMarks", "ditherMask", "ditherTimeline", "hypherMarkShape"]) {
+  it("repeats without a seam: every period in the CSS divides the loop", () => {
+    const loop = LOOP_MS;
+    for (const m of stageCss.matchAll(/calc\(var\(--cd-loop\) \/ (\d+)\)/g)) expect(loop % Number(m[1])).toBe(0);
+    expect(LOOP_MS % STAGGER_MS).toBe(0);
+    for (const { periodMs } of Object.values(AMBIENT_PACE)) expect(LOOP_MS % periodMs).toBe(0);
+  });
+
+  it("shows a still frame by default (no script, reduced motion): the finished mark, nothing hidden, no orb", () => {
+    expect(stage).toContain("const [seen, setSeen] = useState(false);");
+    // Everything that makes the mark an orb, or hides a layer until the intro has played, is inside one query.
+    const still = withoutBlocks(withoutBlocks(stageCss, INTRO_QUERY), "@keyframes cd-morph");
+    expect(still).not.toMatch(/data-intro/);
+    expect(still).not.toMatch(/clip-path: var\(--orb-clip\)/);
+    expect(still).toMatch(/\.cd-mark__clip \{[^}]*clip-path: var\(--mark-clip\);/);
+    expect(still).toMatch(/\.cd-mark__glow::before \{[^}]*clip-path: var\(--mark-clip\);/);
+    // And the query says scripting is on and motion is welcome.
+    expect(stageCss).toContain(INTRO_QUERY);
+    expect(stageCss).toMatch(/\.cd\[data-intro="wait"\] \.cd-mark__clip \{\s*clip-path: var\(--orb-clip\);/);
+  });
+
+  it("has a pause button, because the picture moves for longer than five seconds, and none where nothing moves", () => {
+    expect(stage).toContain('className="cd-pause"');
+    expect(stage).toContain('aria-label={paused ? "Play animation" : "Pause animation"}');
+    expect(stage.match(/<button/g)).toHaveLength(1);
+    expect(stage).toContain("{reducedMotion ? null : (");
+    expect(stageCss).toMatch(/@media \(scripting: none\), \(prefers-reduced-motion: reduce\) \{\s*\.cd-pause \{\s*display: none;/);
+    expect(stageCss).toMatch(/\.cd-pause:focus-visible \{\s*outline: 2px solid var\(--m-accent\);/);
+    expect(stageCss).toMatch(/\.cd-pause \{[^}]*width: 30px;[^}]*height: 30px;/);
+  });
+
+  it("morphs the orb into the mark once, with a clip-path both paths of which have the mark's commands", () => {
+    expect(handKeyframes).toMatch(/@keyframes cd-morph \{\s*from \{\s*clip-path: var\(--orb-clip\);\s*\}\s*to \{\s*clip-path: var\(--mark-clip\);\s*\}\s*\}/);
+    expect(stageCss).toMatch(/\.cd\[data-intro="play"\] \.cd-mark__clip \{\s*animation: cd-morph 1250ms var\(--cd-io\) both;/);
+    expect(MARK_CLIPS.orb).toMatch(/^path\("M[^"]+Z"\)$/);
+    expect(MARK_CLIPS.mark).toMatch(/^path\("M[^"]+Z"\)$/);
+    // It plays when the stage is first seen, then stays the mark: no loop, no repeat.
+    expect(stage).toContain('data-intro={seen ? "play" : "wait"}');
+    expect(stage).toContain("if (on) setSeen(true);");
+    const morph = /cd-morph (\d+)ms/.exec(stageCss)![1];
+    const flash = /\.cd-mark__flash \{\s*animation: cd-flash (\d+)ms ease-out (\d+)ms both;/.exec(stageCss)!;
+    expect(stageCss).not.toMatch(/cd-morph [^;]*infinite/);
+    // A white flash covers the middle of the morph, so a browser that cannot interpolate clip-path still reads as intentional.
+    const peak = Number(flash[2]) + 0.3 * Number(flash[1]);
+    expect(Math.abs(peak - Number(morph) / 2)).toBeLessThan(80);
+    expect(handKeyframes).toMatch(/@keyframes cd-flash \{\s*0% \{\s*opacity: 0;\s*\}\s*30% \{\s*opacity: 0\.95;/);
+  });
+
+  it("lets a light run along its lane by transform alone: translate to follow the curve, rotate to lean along it", () => {
+    for (const name of [ITEM_RUN.a, ITEM_RUN.b, ambientName("a", "swift", 0), ambientName("b", "drift", 1)]) {
+      for (const m of generated[name].matchAll(/^\s+[\d.]+% \{ ([^}]*) \}/gm)) expect(m[1]).toMatch(/translate: calc\(.+rotate: atan2\(/);
+    }
+    expect(stageCss).toMatch(/\.cd-run \{[^}]*will-change: transform, opacity;/);
+    expect(stageCss).toMatch(/\.cd-tail \{[^}]*animation-name: var\(--tail-run\);[^}]*animation-duration: inherit;[^}]*animation-delay: inherit;/);
+    expect(stageCss).toMatch(/\.cd-run \{[^}]*animation-name: var\(--run\);[^}]*animation-duration: var\(--dur\);/);
+  });
+
+  it("is a bow-tie of ribbons that gather into the mark and fan out of it, from one set of paths per stream", () => {
+    expect(stage).toContain("crescentPath(stream.curve, stream.length");
+    expect(stage).toContain("RIBBONS.map");
+    expect(stage).toContain("HAZE.map");
+    expect(stage).toContain('className="cd-ribbons"');
+    expect(stage).toContain('className="cd-haze"');
+    // Static: nothing in the ribbons' own markup moves except the breathing of their opacity.
+    expect(stageCss).toMatch(/\.cd-ribbons \{[^}]*animation: cd-breathe var\(--cd-swift\) linear calc\(var\(--cd-pose\) \* -1\) infinite both;/);
+  });
+
+  it("lights the mark with a fan converging on one point, a sweep, filaments and a hot core, and turns only the core on the tall layout", () => {
+    for (const cls of ["cd-fill__fan", "cd-fill__ember", "cd-fill__sweep", "cd-fill__streak", "cd-core__hot", "cd-core__thread", "cd-core__fan"]) expect(stage).toContain(cls);
+    expect(stageCss).toMatch(/\.cd-fill__fan \{[^}]*conic-gradient\(/);
+    expect(stageCss).toMatch(/\.cd-core-frame \{[^}]*rotate: var\(--crot\);/);
+    expect(LAYOUTS.wide.core.rotation).toBe(0);
+    expect(LAYOUTS.tall.core.rotation).toBe(90);
+    expect(stage).toContain('"--crot": `${layout.core.rotation}deg`');
+    expect(generated["cd-core"]).toContain("var(--cu)");
+  });
+
+  it("leaves the pale, the dark and the hot where the photographs have them", () => {
+    expect(stageCss).toMatch(/\.cd-core__hot \{[^}]*rgba\(218, 104, 73/);
+    expect(stageCss).toMatch(/\.cd-fill__dark \{[^}]*rgba\(16, 23, 16/);
+    expect(stageCss).toMatch(/\.cd-fill__base \{[^}]*#4684ae/);
+  });
+
+  it("uses the agents' own marks and Geist for everything it says", () => {
+    expect(stage).toContain('import { AgentMark } from "./agentLogos";');
+    expect(stage).toContain("<AgentMark name={name} className=\"cd-node__logo\" />");
+    expect(stageCss).toMatch(/\.cd-label__cmd \{[^}]*font-family: var\(--font-mono\);/);
+    expect(stageCss).toMatch(/\.cd-chip__kind \{[^}]*font-family: var\(--font-mono\);/);
+    expect(stageCss).not.toMatch(/font-family: (?!var\(--font-mono\))/);
+  });
+
+  it("leaves none of the earlier demos behind: no phase machine, no step dots, no trails, no dither", () => {
+    for (const gone of ["handoffMotion", "lightTrails", "ditherDemo", "ditherDemoCanvas", "ditherMarks", "ditherMask", "ditherTimeline", "hypherMarkShape"]) {
       expect(() => read(`./${gone}.ts`), gone).toThrow();
+      expect(() => read(`./${gone}.test.ts`), gone).toThrow();
     }
-    expect(stage).not.toMatch(/dither|DemoCanvas|DISSOLVE_VARS|staticFrame|handoff__canvas|handoff__fallback/);
-    expect(css).not.toMatch(/chip-dissolve|chip-reform|handoff__canvas|handoff__fallback|--dm-/);
+    expect(stage).not.toMatch(/HANDOFF_PHASE|handoffCaption|data-phase|data-dir|DemoPhase|handoff__|dither|DemoCanvas/);
+    expect(css).not.toMatch(/\.handoff(\[|__|\s*\{)|data-phase|ht-clip|ht-flash|@keyframes ht-|@keyframes caption-in|chip-dissolve|chip-reform|--dm-/);
+    expect(read("./marketingHeroDemo.ts")).not.toMatch(/HANDOFF_PHASE|HandoffPhase|handoffCaption|CHIP_NEAR_PCT|CHIP_FAR_PCT|CHIP_PITCH_PX/);
   });
 });
 

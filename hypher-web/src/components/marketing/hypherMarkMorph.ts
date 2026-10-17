@@ -1,11 +1,11 @@
-// Geometry for the hero demo's centre piece: a circle that resolves into the Hypher
-// mark. Pure maths, no DOM, so every rule here is unit-tested.
+// Geometry for the hero demo's centre piece: the Hypher mark, and the circle it resolves
+// out of in the intro (played once, when the stage first comes into view). Pure maths, no
+// DOM, so every rule here is unit-tested.
 //
 // The mark is the canonical path in `hypherMarkPath.ts`. CSS can animate between two
-// `clip-path: path()` values (no JS per frame, and the transition follows the demo's
-// phase attribute), but only when both paths have exactly the same commands in the
-// same order. So the circle is not drawn by hand: it is built from the mark's own
-// command list, one command for one command.
+// `clip-path: path()` values (no JS per frame), but only when both paths have exactly the
+// same commands in the same order. So the circle is not drawn by hand: it is built from
+// the mark's own command list, one command for one command.
 //
 //   - Each of the mark's 8 rounded corners (the convex arcs) becomes a 45 degree arc of the
 //     circle, going clockwise from the west point, like the mark's own outline.
@@ -168,12 +168,12 @@ export function circleLike(
 
 /** Where everything sits, in CSS px. The piece is a box of `width` x `height` that CSS scales as a whole. */
 export const MARK_STAGE = {
-  width: 440,
-  height: 240,
+  width: 460,
+  height: 210,
   /** The finished mark's width. */
-  markWidth: 340,
+  markWidth: 420,
   /** The circle's radius. */
-  orbRadius: 108,
+  orbRadius: 84,
 } as const;
 
 export interface MarkClips {
