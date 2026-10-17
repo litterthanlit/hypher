@@ -1,10 +1,10 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { HYPHER_MARK_PATH, HYPHER_MARK_VIEWBOX } from "../hypherMarkPath";
 import { AGENTS, DEMO_DIRECTIONS, DEMO_TREE, heroIllustrationDescription } from "./marketingHeroDemo";
 import { startWarpCanvas, type WarpCanvas } from "./warpCanvas";
-import { FIELD, GLOW, PAINT, round, stillStars, TAIL_STOPS } from "./warpStars";
+import { FIELD, HALO, PAINT, stillGroups, stillStars, TAIL_STOPS } from "./warpStars";
 
 // The hero's illustration: "Warp stars", in one light colour on a near-black stage. The Hypher mark is cut into parts:
 // the left block is the agent you leave (Claude Code, and /hypher-save), the right block is the agent you start in
@@ -20,6 +20,10 @@ import { FIELD, GLOW, PAINT, round, stillStars, TAIL_STOPS } from "./warpStars";
 // stage is on screen, the tab is visible, the visitor has not paused it and motion is allowed. Otherwise the loop is
 // stopped completely, and the stage costs nothing.
 //
+// Each block also pulses: a soft glow of its own, behind the mark, that swells and fades (see Glow). Claude Code, the
+// sender, goes first and Codex, the receiver, answers a star's crossing later. It is two more small layers in the same
+// box and not a line of script: the stylesheet moves their opacity, and stops it with the stars (data-running).
+//
 // The picture is decoration, so it is hidden from assistive technology and replaced by one static description.
 
 const [DIRECTION] = DEMO_DIRECTIONS;
@@ -28,6 +32,7 @@ const TO = AGENTS[DIRECTION.to];
 const DESCRIPTION = heroIllustrationDescription(DIRECTION.from, DIRECTION.to);
 const META = `Handoff · ${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`;
 const STILL = stillStars();
+const STILL_GROUPS = stillGroups(STILL);
 
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(false);
@@ -84,19 +89,38 @@ function Mark() {
       <rect className="ws-body" {...PAINT} mask="url(#ws-cut)" />
       <g clipPath="url(#ws-bridge)">
         <g className="ws-stars" clipPath="url(#ws-box)" fill="url(#ws-tail)">
-          {STILL.map((star) => {
-            const width = round(star.width);
-            const glow = round(star.width * GLOW.scale);
-            return (
-              <Fragment key={star.id}>
-                {star.glow ? (
-                  <rect x={round(star.tail)} y={round(star.y - glow / 2)} width={round(star.length)} height={glow} opacity={round(star.alpha * GLOW.alpha)} />
-                ) : null}
-                <rect x={round(star.tail)} y={round(star.y - width / 2)} width={round(star.length)} height={width} opacity={round(star.alpha)} />
-              </Fragment>
-            );
-          })}
+          {STILL_GROUPS.map((group) => (
+            <g key={`${group.glow}${group.opacity}`} fillOpacity={group.opacity}>
+              {group.paths.map((d, index) => (
+                <path key={index} d={d} />
+              ))}
+            </g>
+          ))}
         </g>
+      </g>
+    </svg>
+  );
+}
+
+/**
+ * One block's glow: its silhouette (the supplied path, cut at the bridge's edge, reused from the mark and not copied)
+ * blurred once, in an svg of the mark's own size and viewBox, behind the mark. Its opacity is all that ever changes
+ * (globals.css, `.ws-glow`), so the blur is painted once and the pulse is the compositor's. It is a layer of its own, so
+ * the halo may reach past the mark's box.
+ */
+function Glow({ side }: { side: "from" | "to" }) {
+  return (
+    <svg className={`ws-glow ws-glow--${side}`} viewBox={HYPHER_MARK_VIEWBOX} focusable="false" aria-hidden="true">
+      <defs>
+        <clipPath id={`ws-block-${side}`}>
+          <rect {...HALO[side]} />
+        </clipPath>
+        <filter id={`ws-halo-${side}`} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB" {...HALO.region}>
+          <feGaussianBlur stdDeviation={HALO.blur} />
+        </filter>
+      </defs>
+      <g filter={`url(#ws-halo-${side})`}>
+        <use href="#ws-outline" clipPath={`url(#ws-block-${side})`} />
       </g>
     </svg>
   );
@@ -159,6 +183,8 @@ export function MarketingHeroStage() {
         <p className="ws-meta">{META}</p>
         <div className="ws-figure">
           <div className="ws-mark">
+            <Glow side="from" />
+            <Glow side="to" />
             <div ref={liveRef} className="ws-live" />
             <Mark />
           </div>

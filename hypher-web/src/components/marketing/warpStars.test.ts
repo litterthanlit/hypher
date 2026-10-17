@@ -2,11 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   BRIDGE,
   clamp,
+  compact,
   createStarField,
   EDGE,
   FIELD,
   FILLET,
   GLOW,
+  HALO,
   hash01,
   isShown,
   LAYERS,
@@ -17,10 +19,13 @@ import {
   SHUTTER,
   STAR_COUNT,
   STAR_SEED,
+  STILL_STEP,
   STILL_TIME,
+  stillGroups,
   stillStars,
   STREAK,
   streakLength,
+  streakPath,
   TAIL_STOPS,
   TRAVEL,
   type Star,
@@ -135,9 +140,14 @@ describe("the layers", () => {
       expect(mid[key][1]).toBeLessThanOrEqual(near[key][0]);
     }
     expect(STAR_COUNT).toBe(far.count + mid.count + near.count);
-    // Several hundred stars, as the picture needs to read as the mark.
-    expect(STAR_COUNT).toBeGreaterThanOrEqual(200);
-    expect(STAR_COUNT).toBeLessThanOrEqual(500);
+    // A dense river of light, the field as it was (220, 140 and 40) made 1.8 to 2 times as thick, in about the same shares.
+    expect(STAR_COUNT).toBeGreaterThanOrEqual(1.8 * 400);
+    expect(STAR_COUNT).toBeLessThanOrEqual(2 * 400);
+    for (const layer of LAYERS) {
+      const before = { far: 220, mid: 140, near: 40 }[layer.name];
+      expect(layer.count).toBeGreaterThanOrEqual(1.7 * before);
+      expect(layer.count).toBeLessThanOrEqual(2 * before);
+    }
     // The owner's numbers: thin (0.3 to 0.7 units), fast (about 150 to 700 units a second), dim far stars (0.3 to 0.5).
     expect(Math.min(...LAYERS.map((l) => l.width[0]))).toBeGreaterThanOrEqual(0.3);
     expect(Math.max(...LAYERS.map((l) => l.width[1]))).toBeLessThanOrEqual(0.7);
@@ -209,7 +219,8 @@ describe("the field", () => {
         if (Math.abs(star.x - star.tail - star.length) > 1e-9) wrong.push(`tail ${star.id}`);
         // Inside the bridge, whole: never half cut by the top or the bottom.
         if (star.y - star.width / 2 < BRIDGE.y - 1e-9 || star.y + star.width / 2 > BRIDGE.y + BRIDGE.height + 1e-9) wrong.push(`height ${star.id}`);
-        speeds.set(star.layer, [...(speeds.get(star.layer) ?? []), star.speed]);
+        speeds.set(star.layer, speeds.get(star.layer) ?? []);
+        speeds.get(star.layer)!.push(star.speed);
       }
     }
     expect(wrong.slice(0, 5)).toEqual([]);
@@ -397,6 +408,56 @@ describe("the field", () => {
   });
 });
 
+describe("how bright the bridge is", () => {
+  // The ink the stars lay on the bridge, as a share of a solid fill: each star's area in view, times its brightness, times
+  // how bright a streak is on average (its tail fades from nothing to full, which is a little under a half). The field this
+  // one replaced (220, 140 and 40 stars) laid down 0.09; a slab would be 1.
+  it("is a dense river of light and not a slab: about twice what it was, and nowhere near solid", () => {
+    const meanTail = TAIL_STOPS.slice(1).reduce((sum, [offset, opacity], i) => sum + ((offset - TAIL_STOPS[i][0]) * (opacity + TAIL_STOPS[i][1])) / 2, 0);
+    const field = createStarField();
+    let ink = 0;
+    let frames = 0;
+    for (let t = 0; t < 30; t += 0.37) {
+      for (const star of field.frame(t)) {
+        const seen = Math.min(star.x, EDGE.right) - Math.max(star.tail, EDGE.left);
+        if (seen > 0) ink += seen * star.width * star.alpha * meanTail;
+      }
+      frames++;
+    }
+    const share = ink / frames / (BRIDGE.width * BRIDGE.height);
+    expect(share).toBeGreaterThan(0.09 * 1.7);
+    expect(share).toBeLessThan(0.3);
+  });
+});
+
+describe("the glow behind each block", () => {
+  it("is cut from the mark at the bridge's edges: the left block up to x 122, the right block from x 247", () => {
+    expect(HALO.from.x + HALO.from.width).toBe(EDGE.left);
+    expect(HALO.to.x).toBe(EDGE.right);
+    // Both boxes reach to the paint box's far sides, so nothing of a block is cut but at the bridge.
+    expect(HALO.from.x).toBe(PAINT.x);
+    expect(HALO.to.x + HALO.to.width).toBe(PAINT.x + PAINT.width);
+    for (const box of [HALO.from, HALO.to]) {
+      expect(box.y).toBe(PAINT.y);
+      expect(box.height).toBe(PAINT.height);
+    }
+    // They do not overlap: the bridge between them has no glow of its own.
+    expect(HALO.from.x + HALO.from.width).toBeLessThan(HALO.to.x);
+  });
+
+  it("is a soft one: it is seen about a tenth of a block's height (8 to 14 per cent) past the edge, and the blur has room to spread", () => {
+    const BLOCK_HEIGHT = 80; // the blocks run from y 2 to y 82
+    const seen = 1.5 * HALO.blur;
+    expect(seen / BLOCK_HEIGHT).toBeGreaterThanOrEqual(0.08);
+    expect(seen / BLOCK_HEIGHT).toBeLessThanOrEqual(0.14);
+    // The filter's region holds the paint box and three spreads more on every side, so the blur is never cut short.
+    expect(HALO.region.x).toBeLessThanOrEqual(PAINT.x - 3 * HALO.blur);
+    expect(HALO.region.y).toBeLessThanOrEqual(PAINT.y - 3 * HALO.blur);
+    expect(HALO.region.x + HALO.region.width).toBeGreaterThanOrEqual(PAINT.x + PAINT.width + 3 * HALO.blur);
+    expect(HALO.region.y + HALO.region.height).toBeGreaterThanOrEqual(PAINT.y + PAINT.height + 3 * HALO.blur);
+  });
+});
+
 describe("the still frame", () => {
   it("is the field at one fixed moment, with only the stars that show", () => {
     const stills = stillStars();
@@ -418,6 +479,72 @@ describe("the still frame", () => {
     expect(isShown({ ...base, x: EDGE.left + 1, tail: EDGE.left - 5 })).toBe(true);
     expect(isShown({ ...base, x: EDGE.right + 5, tail: EDGE.right - 1 })).toBe(true);
     expect(isShown({ ...base, x: EDGE.right + 6, tail: EDGE.right })).toBe(false);
+  });
+});
+
+describe("the still, written short", () => {
+  it("writes a number as short as it can be: rounded, no trailing zeros, no leading one", () => {
+    expect(compact(130.46)).toBe("130.5");
+    expect(compact(130)).toBe("130");
+    expect(compact(0.4)).toBe(".4");
+    expect(compact(-0.46)).toBe("-.5");
+    expect(compact(-8.14)).toBe("-8.1");
+    expect(compact(0.35, 2)).toBe(".35");
+    expect(compact(2.171, 2)).toBe("2.17");
+    expect(compact(0)).toBe("0");
+  });
+
+  it("draws a star as one level box, from its tail: right by its length, down by its thickness, back", () => {
+    expect(streakPath(130.46, 30.2, 8.14, 0.4)).toBe("M130.5 30.2h8.1v.4h-8.1");
+    expect(streakPath(-1, 2, 5, 0.35)).toBe("M-1 2h5v.35h-5");
+  });
+
+  it("holds the stars in a few groups of near brightness, and the glows apart, behind", () => {
+    const stills = stillStars();
+    const groups = stillGroups(stills);
+    const glows = stills.filter((star) => star.glow).length;
+    // One path for every star and for every glow, no more and no fewer.
+    expect(groups.flatMap((group) => group.paths)).toHaveLength(stills.length + glows);
+    expect(groups.filter((group) => group.glow).flatMap((group) => group.paths)).toHaveLength(glows);
+    // A few groups, not one for each star: that is what keeps the markup light.
+    expect(groups.length).toBeLessThanOrEqual(24);
+    expect(groups.length).toBeGreaterThanOrEqual(8);
+    // Each group's brightness is a multiple of its step, in (0, 1], and no two groups share one.
+    const keys = new Set<string>();
+    for (const group of groups) {
+      const step = group.glow ? STILL_STEP.glow : STILL_STEP.star;
+      expect(group.opacity).toBeGreaterThan(0);
+      expect(group.opacity).toBeLessThanOrEqual(1);
+      expect(Math.abs(group.opacity / step - Math.round(group.opacity / step))).toBeLessThan(1e-6);
+      keys.add(`${group.glow} ${group.opacity}`);
+    }
+    expect(keys.size).toBe(groups.length);
+    // Glows first (they sit behind), then the stars, and the dimmest first inside each kind so the brightest is on top.
+    expect(groups.map((group) => group.glow)).toEqual([...groups.map((group) => group.glow)].sort((a, b) => Number(b) - Number(a)));
+    for (const glow of [true, false]) {
+      const of = groups.filter((group) => group.glow === glow).map((group) => group.opacity);
+      expect(of).toEqual([...of].sort((a, b) => a - b));
+    }
+    // Only near stars have a glow, and it is faint.
+    expect(Math.max(...groups.filter((group) => group.glow).map((group) => group.opacity))).toBeLessThanOrEqual(0.17);
+  });
+
+  it("keeps each star's brightness to within half a step, and its place and size to a tenth of a unit", () => {
+    const stills = stillStars();
+    const byKey = new Map(stillGroups(stills).flatMap((group) => group.paths.map((path) => [`${group.glow} ${path}`, group.opacity] as const)));
+    for (const star of stills) {
+      const path = streakPath(star.tail, star.y - star.width / 2, star.length, star.width);
+      expect(Math.abs(byKey.get(`false ${path}`)! - star.alpha)).toBeLessThanOrEqual(STILL_STEP.star / 2 + 1e-9);
+      const [, x, y, length, thickness] = /^M(-?[\d.]+) (-?[\d.]+)h(-?[\d.]+)v(-?[\d.]+)h-?[\d.]+$/.exec(path)!.map(Number) as number[];
+      expect(Math.abs(x - star.tail)).toBeLessThanOrEqual(0.05 + 1e-9);
+      expect(Math.abs(y - (star.y - star.width / 2))).toBeLessThanOrEqual(0.05 + 1e-9);
+      expect(Math.abs(length - star.length)).toBeLessThanOrEqual(0.05 + 1e-9);
+      expect(Math.abs(thickness - star.width)).toBeLessThanOrEqual(0.005 + 1e-9);
+    }
+  });
+
+  it("is the same every time it is made: the server and the browser write the same markup", () => {
+    expect(JSON.stringify(stillGroups(stillStars()))).toBe(JSON.stringify(stillGroups(stillStars())));
   });
 });
 

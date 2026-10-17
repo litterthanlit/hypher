@@ -1,6 +1,6 @@
 // The hero "Warp stars" as numbers. Pure, so the picture can be tested; the canvas (warpCanvas.ts) only paints what this
-// file says, and the still frame (MarketingHeroStage.tsx) paints the same thing at one fixed time. The stage's CSS
-// (globals.css, `.ws`) holds how it looks.
+// file says, and the still frame (MarketingHeroStage.tsx) paints the same thing at one fixed time, written short (see
+// the end of this file). The stage's CSS (globals.css, `.ws`) holds how it looks, and when the blocks pulse.
 //
 // The Hypher mark is cut into parts: a block on the left (the agent you leave), a block on the right (the agent you
 // start in), and between them the bridge. The bridge is a starfield at warp speed: hundreds of tiny stars race left to
@@ -17,6 +17,9 @@
 //   trip     a star's head starts at the bridge's left edge (its tail still under the left block), crosses at its own
 //            speed, and the star is gone when its tail is past the right edge. The same instant the next star of that
 //            slot starts at the left edge, at a new height and brightness. So the count never changes
+//
+//   halo     each block also has a soft glow of its own that swells and fades (the pulse): where it is cut from the mark, and
+//            how far it reaches, are numbers here; when it happens is the stylesheet's
 //
 // Nothing here is random at run time and nothing is remembered. A slot's place is a function of the time alone (its
 // speed, its phase and the number of trips made), and every trip's height and brightness come from a hash of the
@@ -44,8 +47,12 @@ export const FIELD = { x: BRIDGE.x, y: BRIDGE.y - FILLET, width: BRIDGE.width, h
 /** Where the bridge meets the left block and the right block. */
 export const EDGE = { left: BRIDGE.x, right: BRIDGE.x + BRIDGE.width } as const;
 
-/** Rounded to the hundredth: what goes into the markup. */
-export const round = (n: number) => Math.round(n * 100) / 100;
+/** A number written as short as it can be in the markup: rounded, with no trailing zeros and no leading one (".4", "-.5"). */
+export function compact(n: number, digits = 1): string {
+  const scale = 10 ** digits;
+  return String(Math.round(n * scale) / scale).replace(/^(-?)0\./, "$1.");
+}
+
 export const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 
 export type Range = readonly [number, number];
@@ -102,9 +109,9 @@ export interface LayerSpec {
 }
 
 export const LAYERS: readonly LayerSpec[] = [
-  { name: "far", count: 220, speed: [150, 250], width: [0.3, 0.4], alpha: [0.35, 0.55], glow: false },
-  { name: "mid", count: 140, speed: [250, 430], width: [0.4, 0.55], alpha: [0.55, 0.8], glow: false },
-  { name: "near", count: 40, speed: [430, 700], width: [0.55, 0.7], alpha: [0.85, 1], glow: true },
+  { name: "far", count: 420, speed: [150, 250], width: [0.3, 0.4], alpha: [0.35, 0.55], glow: false },
+  { name: "mid", count: 260, speed: [250, 430], width: [0.4, 0.55], alpha: [0.55, 0.8], glow: false },
+  { name: "near", count: 70, speed: [430, 700], width: [0.55, 0.7], alpha: [0.85, 1], glow: true },
 ];
 
 export const STAR_COUNT = LAYERS.reduce((sum, layer) => sum + layer.count, 0);
@@ -128,6 +135,20 @@ export const GLOW = { scale: 3.5, alpha: 0.16 } as const;
 
 /** How far a star travels from the left edge to the right one, head to head. */
 export const TRAVEL = EDGE.right - EDGE.left;
+
+/**
+ * The glow behind each block, the one that pulses. It is the block's own silhouette (the mark's path, cut at the bridge's
+ * edge) blurred once, so the light follows the slanted side and the chamfer. `blur` is the blur's spread in mark units:
+ * the glow is seen about 1.5 times that far past the block's edge, a tenth of the block's height. `region` is the box the
+ * blur may spread in, wide enough that it is never cut short.
+ */
+export const HALO = {
+  blur: 6,
+  region: { x: PAINT.x - 24, y: PAINT.y - 24, width: PAINT.width + 48, height: PAINT.height + 48 },
+  /** The left block is everything up to the bridge, the right block everything from it on: each is a box to cut the mark with. */
+  from: { x: PAINT.x, y: PAINT.y, width: EDGE.left - PAINT.x, height: PAINT.height },
+  to: { x: EDGE.right, y: PAINT.y, width: PAINT.x + PAINT.width - EDGE.right, height: PAINT.height },
+} as const;
 
 /** One star at one moment. `x` is the head, `tail` is `length` behind it. */
 export interface Star {
@@ -214,4 +235,46 @@ export const STILL_TIME = 12.4;
 /** What the still frame (and the canvas's first frame) shows. */
 export function stillStars(field: StarField = createStarField()): Star[] {
   return field.frame(STILL_TIME).filter(isShown);
+}
+
+// ── The still, written short ───────────────────────────────────────────────────────────────────
+// The server sends the still as markup, and a visitor with no script or with reduced motion is left with it, so it has the
+// same density as the live field. It is kept light: a star is one path (a level box, whose gradient is its own), stars of
+// near brightness share one group that holds their `fill-opacity`, numbers are written to a tenth, and only a near star
+// has a glow.
+
+/** What a star's brightness is rounded to in the still: stars within a step of each other share a group. */
+export const STILL_STEP = { star: 0.05, glow: 0.01 } as const;
+
+/** Stars of one brightness: the `fill-opacity` their group holds, and a path for each. */
+export interface StillGroup {
+  glow: boolean;
+  opacity: number;
+  paths: string[];
+}
+
+/** A level box from its tail, as path data: right by its length, down by its thickness, back. A fill closes it. */
+export function streakPath(left: number, top: number, length: number, thickness: number): string {
+  return `M${compact(left)} ${compact(top)}h${compact(length)}v${compact(thickness, 2)}h${compact(-length)}`;
+}
+
+/** The stars as groups, glows first (they sit behind), and the dimmest first inside each kind, so the brightest is on top. */
+export function stillGroups(stars: readonly Star[]): StillGroup[] {
+  const groups = new Map<string, StillGroup>();
+  const add = (glow: boolean, alpha: number, path: string) => {
+    const step = glow ? STILL_STEP.glow : STILL_STEP.star;
+    const opacity = Number((Math.round(alpha / step) * step).toFixed(2));
+    const key = `${glow ? "glow" : "star"} ${opacity}`;
+    const group = groups.get(key) ?? { glow, opacity, paths: [] };
+    group.paths.push(path);
+    groups.set(key, group);
+  };
+  for (const star of stars) {
+    if (star.glow) {
+      const thick = star.width * GLOW.scale;
+      add(true, star.alpha * GLOW.alpha, streakPath(star.tail, star.y - thick / 2, star.length, thick));
+    }
+    add(false, star.alpha, streakPath(star.tail, star.y - star.width / 2, star.length, star.width));
+  }
+  return [...groups.values()].sort((a, b) => Number(b.glow) - Number(a.glow) || a.opacity - b.opacity);
 }

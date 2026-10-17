@@ -7129,8 +7129,9 @@ button.marketing-cta {
  * What happens is in warpStars.ts and what is painted each frame is in warpCanvas.ts. The picture has two layers in
  * one box (.ws-mark): the SVG, which is what the server sends, what no script sees and what reduced motion sees (the
  * blocks and a still frame of the stars), and a small live canvas exactly over the bridge,
- * which fades in over the still's stars once its first frame is drawn. Nothing in this stylesheet moves but that
- * fade; the canvas runs only while the stage is on screen, visible and not paused (data-running). */
+ * which fades in over the still's stars once its first frame is drawn. Behind the mark, each block has a glow of its own
+ * that pulses. Nothing in this stylesheet moves but that fade and those two pulses (opacity, and nothing else); the
+ * canvas and the pulses run only while the stage is on screen, visible and not paused (data-running). */
 .ws {
   /* The stage, and the one ink the mark and the stars are drawn in. */
   --ws-stage: #0b0c0e;
@@ -7208,6 +7209,11 @@ button.marketing-cta {
   position: relative;
   width: 100%;
   aspect-ratio: 397 / 84;
+  /* The heartbeat, the one place its timing is written: the cycle, how long after the sender the receiver answers (about
+   * a star's crossing), and the glow's strongest opacity. How a pulse rises and fades inside the cycle is @keyframes ws-pulse. */
+  --ws-beat: 4s;
+  --ws-lag: 0.6s;
+  --ws-peak: 0.45;
 }
 
 .ws-svg {
@@ -7217,6 +7223,56 @@ button.marketing-cta {
   display: block;
   width: 100%;
   height: 100%;
+}
+
+/* ── The pulse ──────────────────────────────────────────────────────────────────────────────────
+ * Each block's glow is an svg of its own, the mark's size, behind the mark: the block's silhouette, blurred once by the
+ * svg itself. The animation changes its opacity and nothing else, so the compositor does it and the blur is never
+ * painted again. The sender (left) goes first and the receiver (right) answers --ws-lag later: a quick rise, a long
+ * fade, then rest until the cycle comes round. It overflows the mark's box, which is meant: the halo reaches past the
+ * blocks' edges. At rest, with no script and with reduced motion, it is not there (opacity 0), and the still is the still. */
+.ws-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: var(--ws-ink);
+  opacity: 0;
+  animation: ws-pulse var(--ws-beat) infinite;
+  animation-play-state: paused;
+}
+
+.ws-glow--to {
+  animation-delay: var(--ws-lag);
+}
+
+.ws[data-running="true"] .ws-glow {
+  animation-play-state: running;
+}
+
+/* 9% of the 4s cycle is a rise of 0.36s, and 35% more is a fade of 1.4s; the rest of the cycle is rest. */
+@keyframes ws-pulse {
+  0% {
+    opacity: 0;
+    animation-timing-function: ease-out;
+  }
+  9% {
+    opacity: var(--ws-peak);
+    animation-timing-function: ease-in-out;
+  }
+  44%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (scripting: none), (prefers-reduced-motion: reduce) {
+  .ws-glow {
+    animation: none;
+  }
 }
 
 /* The mark's blocks, with the bridge and its fillets cut out by the mask (so they are transparent: the stage shows through). */
