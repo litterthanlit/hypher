@@ -14,7 +14,7 @@ import { createStarField, FIELD, GLOW, isShown, STILL_TIME, TAIL_STOPS } from ".
 //   2. the mark, last: everything above is cut to the supplied path in one pass (`destination-in`), so the stars
 //      end exactly on the bridge's edges and in its fillets, and the edge is anti-aliased once
 //
-// The base fill of the bridge and the blocks are the SVG's (MarketingHeroStage.tsx), under the canvas: this canvas
+// The blocks are the SVG's (MarketingHeroStage.tsx), and the bridge is open to the stage: this canvas
 // is transparent where there is no star. The colour is the stage's ink token, read from the page once.
 //
 // Like LongExposureField.tsx: the canvas is created after the page has painted (the server renders an empty wrapper

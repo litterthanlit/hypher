@@ -294,7 +294,7 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(LANDING_HERO.demoCaption).toBe("Illustration of an explicit handoff. Not a recording. No code leaves the machine.");
   });
 
-  it("sends a composed still frame with the markup: the blocks, the bridge's faint fill and the stars of one fixed moment", () => {
+  it("sends a composed still frame with the markup: the blocks and the stars of one fixed moment", () => {
     expect(stage).toContain("const STILL = stillStars();");
     expect(svg).toContain('viewBox="0 0 397 84"');
     // The supplied mark, once: the blocks' mask and the bridge's clip both use it, so nothing but its path draws an edge.
@@ -303,11 +303,10 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(svg.match(/<use href="#ws-outline"/g)).toHaveLength(2);
     expect(svg).toContain('<clipPath id="ws-bridge">');
     expect(svg).toContain('<g clip-path="url(#ws-bridge)">');
-    // The faint fill of the bridge, under the stars, and the stars, cut to the bridge's box, each in its own box.
-    expect(svg).toContain('<rect class="ws-fill" x="122" y="22" width="125" height="44"></rect>');
+    // Nothing fills the bridge but the stars: between them is the stage. The stars are cut to the bridge's box, each in its own box.
+    expect(svg).not.toContain("ws-fill");
     expect(svg).toContain('<clipPath id="ws-box"><rect x="122" y="22" width="125" height="44"></rect></clipPath>');
     expect(svg).toContain('<g class="ws-stars" clip-path="url(#ws-box)" fill="url(#ws-tail)">');
-    expect(svg.indexOf('class="ws-fill"')).toBeLessThan(svg.indexOf('class="ws-stars"'));
     const still = stillStars();
     const glows = still.filter((star) => star.glow).length;
     const starsMarkup = /<g class="ws-stars".*<\/g>/.exec(svg)![0];
@@ -365,26 +364,22 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(stageCss).toMatch(/\.ws-body \{\s*fill: var\(--ws-ink\);/);
   });
 
-  it("draws the mark, the bridge's fill and the stars in one light ink, and keeps every colour in a token on the stage", () => {
-    // Colours written once, in the stage's token rule: the stage, the ink, and two light greys for the words; and the one
-    // number, how much of the ink the bridge is filled with.
+  it("draws the mark and the stars in one light ink, and keeps every colour in a token on the stage", () => {
+    // Colours written once, in the stage's token rule: the stage, the ink, and two light greys for the words.
     expect(token("stage")).toBe("#0b0c0e");
     expect(token("ink")).toBe("#f4f4f2");
     expect(token("text")).toBe("#d6d7da");
     expect(token("muted")).toBe("#a3a5ab");
     expect(token("focus")).toBe("var(--ws-ink)");
-    expect([...tokenRule.matchAll(/--ws-[a-z]+:/g)].map((m) => m[0])).toEqual(["--ws-stage:", "--ws-ink:", "--ws-fill:", "--ws-text:", "--ws-muted:", "--ws-focus:"]);
+    expect([...tokenRule.matchAll(/--ws-[a-z]+:/g)].map((m) => m[0])).toEqual(["--ws-stage:", "--ws-ink:", "--ws-text:", "--ws-muted:", "--ws-focus:"]);
     // Everything else reads a token: no colour literal anywhere else in the stage's CSS, none of the page's light tokens.
     const rest = stageCss.replace(tokenRule, "").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(rest).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(|(?<![\w-])(?:white|black)(?![\w-])|--m-/i);
     expect(rest).toMatch(/\.ws-body \{\s*fill: var\(--ws-ink\);/);
-    expect(rest).toMatch(/\.ws-fill \{\s*fill: var\(--ws-ink\);\s*fill-opacity: var\(--ws-fill\);/);
     expect(rest).toMatch(/\.ws-tail stop \{\s*stop-color: var\(--ws-ink\);/);
     expect(rest).toMatch(/\.ws-live \{[^}]*color: var\(--ws-ink\);/);
-    // The base fill is very faint: 6 to 10 per cent of the ink. The stars bring the rest.
-    const fill = Number(token("fill"));
-    expect(fill).toBeGreaterThanOrEqual(0.06);
-    expect(fill).toBeLessThanOrEqual(0.1);
+    // No base fill: between the stars the bridge is the stage itself.
+    expect(stageCss).not.toMatch(/ws-fill|fill-opacity/);
     // One colour: no ember, no accent, no blue, no second stroke or fill.
     expect(rest).not.toMatch(/ember|accent|stroke/i);
     expect(stage).not.toMatch(/ember|tone|accent/i);
@@ -485,7 +480,7 @@ describe("hero demo: Warp stars, in one colour", () => {
     // Only those fades and the pause button's colour move in CSS.
     expect(stageCss.match(/transition:/g)).toHaveLength(3);
     expect(stageCss).toMatch(/\.ws-pause \{[^}]*transition: color 200ms ease;/);
-    // The base fill and the blocks are the SVG's and stay put: only the stars of the still go.
+    // The blocks are the SVG's and stay put: only the stars of the still go.
     expect(stageCss).not.toMatch(/\.ws-(fill|body)[^{]*\{[^}]*(transition|[^-]opacity:)/);
   });
 

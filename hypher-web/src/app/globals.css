@@ -7128,15 +7128,13 @@ button.marketing-cta {
  * What looks how is here, and every colour is a token on .ws (a colour version is a change of tokens, not of code).
  * What happens is in warpStars.ts and what is painted each frame is in warpCanvas.ts. The picture has two layers in
  * one box (.ws-mark): the SVG, which is what the server sends, what no script sees and what reduced motion sees (the
- * blocks, the bridge's faint fill and a still frame of the stars), and a small live canvas exactly over the bridge,
+ * blocks and a still frame of the stars), and a small live canvas exactly over the bridge,
  * which fades in over the still's stars once its first frame is drawn. Nothing in this stylesheet moves but that
  * fade; the canvas runs only while the stage is on screen, visible and not paused (data-running). */
 .ws {
   /* The stage, and the one ink the mark and the stars are drawn in. */
   --ws-stage: #0b0c0e;
   --ws-ink: #f4f4f2;
-  /* How much of the ink the bridge is filled with under its stars: just enough that the bridge is a solid part of the mark. */
-  --ws-fill: 0.1;
   /* The words on it: the names, then the commands, the meta line and the Pause button. Contrast on the stage is 13.6:1 and 7.9:1; AA asks 4.5:1. */
   --ws-text: #d6d7da;
   --ws-muted: #a3a5ab;
@@ -7224,12 +7222,6 @@ button.marketing-cta {
 /* The mark's blocks, with the bridge and its fillets cut out by the mask (so they are transparent: the stage shows through). */
 .ws-body {
   fill: var(--ws-ink);
-}
-
-/* The bridge's own faint fill, and the stars of the still: the same ink. */
-.ws-fill {
-  fill: var(--ws-ink);
-  fill-opacity: var(--ws-fill);
 }
 
 .ws-tail stop {

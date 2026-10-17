@@ -13,7 +13,7 @@ import { FIELD, GLOW, PAINT, round, stillStars, TAIL_STOPS } from "./warpStars";
 // reads as part of the mark. The mark's outline is the supplied mark, exactly.
 //
 // Two layers share one box: the SVG (below), which is what the server sends, what a visitor with no script sees and
-// what reduced motion sees: the blocks, a very faint fill in the bridge, and a still frame of the stars, a fixed
+// what reduced motion sees: the blocks and a still frame of the stars, a fixed
 // moment of the same field; and a canvas (warpCanvas.ts) over the bridge, built after the page has painted, which
 // fades in over the still's stars and runs the picture (warpStars.ts is what happens in it). This component decides
 // whether anything moves and nothing else: the one frame loop is in the canvas module, and it runs only when the
@@ -54,9 +54,9 @@ function usePageVisible(): boolean {
 }
 
 /**
- * The Hypher mark, its bridge cut open, with the bridge's faint fill and a still frame of the stars in it. The
- * supplied path is written once (`ws-outline`) and used three times: the mask that cuts the blocks, and the clip that
- * cuts the fill and the stars to the bridge, so the outline, fillets and all, is the mark's and nothing else's.
+ * The Hypher mark, its bridge cut open to the stage, with a still frame of the stars in it. The
+ * supplied path is written once (`ws-outline`) and used twice: the mask that cuts the blocks, and the clip that
+ * cuts the stars to the bridge, so the outline, fillets and all, is the mark's and nothing else's.
  */
 function Mark() {
   return (
@@ -83,7 +83,6 @@ function Mark() {
       </defs>
       <rect className="ws-body" {...PAINT} mask="url(#ws-cut)" />
       <g clipPath="url(#ws-bridge)">
-        <rect className="ws-fill" {...FIELD} />
         <g className="ws-stars" clipPath="url(#ws-box)" fill="url(#ws-tail)">
           {STILL.map((star) => {
             const width = round(star.width);
