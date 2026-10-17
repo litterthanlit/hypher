@@ -7120,36 +7120,42 @@ button.marketing-cta {
   padding: 32px 16px;
 }
 
-/* Hero "Warp". The Hypher mark, cut into parts: Claude Code's field on the left, Codex's on the right, and between them
- * a dark bridge that is a channel of warp light. Context leaves one field, jumps through the bridge as a streak of
- * light and lands in the other as a speck of ink; once in a while the streak is ember: the decision that changed.
+/* Hero "Ribbon". The Hypher mark, cut into parts: the agent you leave on the left, the agent you start in on the
+ * right, and between them a bridge of five lanes along which context flies, as particles, from left to right. The whole
+ * picture is one light colour on a near-black stage: white mark, white particles, dark everywhere else.
  *
- * What looks how is here; what happens is in warpField.ts and what is painted each frame is in warpCanvas.ts. The
- * picture has two layers in one box (.wp-mark): the still frame, plain SVG, which is what the server sends, what no
- * script sees and what reduced motion sees, and the live canvas, which fades in over it once its first frame is drawn
- * and then lets it go. Nothing in this stylesheet moves but that fade; the canvas runs only while the stage is on
- * screen, visible and not paused (data-running).
+ * What looks how is here, and every colour is a token on .rb (a colour version is a change of tokens, not of code).
+ * Where things are, how fast they go and the keyframes (rb-flow, one for every lane) are in ribbonGeometry.ts, which
+ * writes them into a <style> in the stage. Only stroke-dashoffset moves, and linearly, so the lanes are a steady
+ * conveyor, all at one speed; everything else is still. Nothing runs unless the stage is on screen, visible and not
+ * paused.
  *
- * The mark is up to 760px wide where there is room and scales with the stage; the stage is taller on a phone, so the
- * labels under it never meet each other, the meta line or the pause button. */
-.wp {
-  --wp-stage: #fff;
-  --wp-ink: var(--m-mark, #000);
-  --wp-milk: #e8ecf2;
-  --wp-muted: var(--m-muted, #777169);
+ * Without script, or with reduced motion, every animation is paused at its first frame: each line stands at its
+ * offset, a composed still. */
+.rb {
+  /* The stage, and the one ink the mark and the particles are drawn in. */
+  --rb-stage: #0b0c0e;
+  --rb-ink: #f4f4f2;
+  /* The words on it: the names, then the commands, the meta line and the Pause button. Contrast on the stage is 13.6:1 and 7.9:1; AA asks 4.5:1. */
+  --rb-text: #d6d7da;
+  --rb-muted: #a3a5ab;
+  --rb-focus: var(--rb-ink);
 
   container-type: inline-size;
   position: relative;
-  color: var(--m-ink, #000);
-  background: var(--wp-stage);
+  color: var(--rb-text);
+  background: var(--rb-stage);
 }
 
-/* ── The stage ──────────────────────────────────────────────────────────────────────────────── */
-.wp-stage {
-  --wp-mark: calc(100cqw - 48px);
-  --wp-name: 15px;
-  --wp-cmd: 11px;
-  --wp-note: 10px;
+/* ── The stage ──────────────────────────────────────────────────────────────────────────────────
+ * A calm dark field with the mark in the middle. The mark is up to 760px wide where there is room and scales with the
+ * stage; the stage is taller on a phone, so the labels under the blocks never meet each other, the meta line or the
+ * pause button. */
+.rb-stage {
+  --rb-mark: calc(100cqw - 48px);
+  --rb-name: 15px;
+  --rb-cmd: 11px;
+  --rb-note: 10px;
   position: relative;
   display: grid;
   place-items: center;
@@ -7157,118 +7163,79 @@ button.marketing-cta {
 }
 
 @container (min-width: 480px) {
-  .wp-stage {
-    --wp-mark: 72cqw;
-    --wp-name: 16px;
-    --wp-cmd: 12px;
-    --wp-note: 11px;
+  .rb-stage {
+    --rb-mark: 72cqw;
+    --rb-name: 16px;
+    --rb-cmd: 12px;
+    --rb-note: 11px;
     aspect-ratio: 4 / 3;
   }
 }
 
 @container (min-width: 640px) {
-  .wp-stage {
-    --wp-mark: min(760px, 58cqw);
+  .rb-stage {
+    --rb-mark: min(760px, 58cqw);
     aspect-ratio: 1104 / 500;
   }
 }
 
-/* On the narrowest phones the labels step down a size, so the three never touch. */
-@container (max-width: 339px) {
-  .wp-stage {
-    --wp-name: 13px;
-    --wp-cmd: 10px;
-    --wp-note: 9px;
-  }
-}
-
-.wp-meta {
+.rb-meta {
   position: absolute;
   left: 16px;
   top: 16px;
   margin: 0;
   font-family: var(--font-mono);
-  font-size: var(--wp-note);
+  font-size: var(--rb-note);
   line-height: 1.2;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--wp-muted);
+  color: var(--rb-muted);
 }
 
 @container (min-width: 640px) {
-  .wp-meta {
+  .rb-meta {
     left: 28px;
     top: 24px;
   }
 }
 
-.wp-figure {
-  width: var(--wp-mark);
+.rb-figure {
+  width: var(--rb-mark);
 }
 
-/* ── The picture ────────────────────────────────────────────────────────────────────────────────
- * The box is the mark's own (its viewBox is 397 by 84). The still and the canvas fill it, one over the other. */
-.wp-mark {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 397 / 84;
-}
-
-.wp-still {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
+.rb-mark {
   display: block;
   width: 100%;
-  height: 100%;
+  height: auto;
 }
 
-.wp-live {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
+/* The mark's body, with the bridge and the gaps cut out by the mask (so they are transparent: the stage shows through). */
+.rb-body {
+  fill: var(--rb-ink);
 }
 
-.wp-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  transition: opacity 700ms ease-out;
-}
-
-.wp-live[data-ready="true"] .wp-canvas {
-  opacity: 1;
-}
-
-/* Once the canvas has faded in the still steps aside (after the fade, so the two never leave a gap), and the mark's
- * edge is anti-aliased once, not twice. It comes back at once if the canvas goes. */
-.wp-live[data-ready="true"] ~ .wp-still {
-  opacity: 0;
-  transition: opacity 0s linear 760ms;
-}
-
-/* What is cut from a photo's block before the photo is in: the milk the photographs are made of. */
-.wp-milk {
-  fill: var(--wp-milk);
-}
-
-/* Light adds up, in the still as on the canvas. */
-.wp-light path,
-.wp-light circle {
-  mix-blend-mode: plus-lighter;
+/* ── The lines ──────────────────────────────────────────────────────────────────────────────────
+ * Square dash ends (butt caps) are the brand's; the stage's skew leans them. Every line slides its pattern right by one
+ * period, linearly, for ever, and all five in step, so the columns of particles stay on their diagonal; --run is the
+ * keyframes and --dur its period over the speed, both set once by the stage, on the group the lines are in. */
+.rb-line {
+  fill: none;
+  stroke: var(--rb-ink);
+  stroke-linecap: butt;
+  animation-name: var(--run);
+  animation-duration: var(--dur);
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
 }
 
 /* ── The labels ─────────────────────────────────────────────────────────────────────────────────
- * Each is centred under its part of the mark: the blocks' centres are 15.4% and 81.1% of the mark's width, and the
- * note's is the bridge's. */
-.wp-labels {
+ * Each is centred under its block: the blocks' centres are 15.4% and 81.1% of the mark's width. */
+.rb-labels {
   display: grid;
-  margin-top: max(16px, calc(var(--wp-mark) * 0.042));
+  margin-top: max(16px, calc(var(--rb-mark) * 0.042));
 }
 
-.wp-label {
+.rb-label {
   grid-area: 1 / 1;
   justify-self: start;
   position: relative;
@@ -7282,51 +7249,29 @@ button.marketing-cta {
   white-space: nowrap;
 }
 
-.wp-label--note {
-  left: 46.9%;
-}
-
-.wp-label--to {
+.rb-label--to {
   left: 81.1%;
 }
 
-.wp-label__name {
+.rb-label__name {
   font-family: var(--font-sans);
-  font-size: var(--wp-name);
+  font-size: var(--rb-name);
   font-weight: 500;
   line-height: 1.3;
-  color: var(--m-ink, #000);
+  color: var(--rb-text);
 }
 
-.wp-label__cmd {
+.rb-label__cmd {
   font-family: var(--font-mono);
-  font-size: var(--wp-cmd);
+  font-size: var(--rb-cmd);
   line-height: 1.4;
-  color: var(--wp-muted);
-}
-
-/* What the note carries, in small mono capitals. It is as wide as the bridge and the type around it, so it goes where
- * the stage is too narrow for it to clear the two labels. */
-.wp-label__kinds {
-  display: none;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 1.4;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--wp-muted);
-}
-
-@container (min-width: 1200px) {
-  .wp-label__kinds {
-    display: block;
-  }
+  color: var(--rb-muted);
 }
 
 /* ── The pause button ───────────────────────────────────────────────────────────────────────────
  * The picture moves for longer than five seconds, so it can be stopped (WCAG 2.2.2). Without script, or with
  * reduced motion, nothing moves and there is nothing to stop. */
-.wp-pause {
+.rb-pause {
   position: absolute;
   right: 8px;
   bottom: 8px;
@@ -7339,7 +7284,7 @@ button.marketing-cta {
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--wp-muted);
+  color: var(--rb-muted);
   font-family: var(--font-sans);
   font-size: 14px;
   font-weight: 500;
@@ -7349,24 +7294,37 @@ button.marketing-cta {
 }
 
 @container (min-width: 640px) {
-  .wp-pause {
+  .rb-pause {
     right: 20px;
     bottom: 18px;
   }
 }
 
-.wp-pause:hover {
-  color: var(--wp-ink);
+.rb-pause:hover {
+  color: var(--rb-ink);
 }
 
-.wp-pause:focus-visible {
-  outline: 2px solid var(--m-accent);
+.rb-pause:focus-visible {
+  outline: 2px solid var(--rb-focus);
   outline-offset: 2px;
 }
 
 @media (scripting: none), (prefers-reduced-motion: reduce) {
-  .wp-pause {
+  .rb-pause {
     display: none;
+  }
+}
+
+/* ── Running, and not ───────────────────────────────────────────────────────────────────────────
+ * No line runs until the stage says so: off screen, in a background tab, paused by the visitor or with reduced motion
+ * they are all paused, together, which is also the still frame. */
+.rb[data-running="false"] .rb-line {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rb .rb-line {
+    animation-play-state: paused;
   }
 }
 

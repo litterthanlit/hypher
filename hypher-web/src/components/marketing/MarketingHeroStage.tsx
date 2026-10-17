@@ -1,32 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { AGENTS, DEMO_BEATS, DEMO_CARRIED, DEMO_DIRECTIONS, DEMO_TREE, heroIllustrationDescription } from "./marketingHeroDemo";
-import { startWarpCanvas, type WarpCanvas } from "./warpCanvas";
-import { WarpStill } from "./WarpStill";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { HYPHER_MARK_PATH, HYPHER_MARK_VIEWBOX } from "../hypherMarkPath";
+import { AGENTS, DEMO_DIRECTIONS, DEMO_TREE, heroIllustrationDescription } from "./marketingHeroDemo";
+import { BRIDGE, CLIP, DASHARRAY, FLOW, FLOW_NAME, GAPS, LANES, LANE_HEIGHT, LINE, PAINT, SKEW_TRANSFORM, durationMs, ribbonCss, round } from "./ribbonGeometry";
 
-// The hero's illustration: "Warp". The Hypher mark is cut into parts: the left block is the agent you leave (Claude
-// Code, and /hypher-save), the right block is the agent you start in (Codex CLI, and $hypher-resume), and the bridge
-// between them is a channel of warp light. Context leaves one field, jumps through the channel as a streak and lands in
-// the other as a speck of ink; once in a while the streak is ember, the decision that changed. The mark's outline is
-// the supplied mark, exactly.
+// The hero's illustration: "Ribbon", in one light colour on a near-black stage. The Hypher mark is cut into parts:
+// the left block is the agent you leave (Claude Code, and /hypher-save), the right block is the agent you start in
+// (Codex CLI, and $hypher-resume), and the bridge between them is five parallel lanes. Context flies along every lane
+// from left to right, as particles, for ever, all together at one speed; each particle leans forward, so they stack on
+// a diagonal. The mark's outline is the supplied mark, exactly.
 //
-// Two layers share one box: the still frame (WarpStill.tsx), plain SVG, which is what the server sends, what a visitor
-// with no script sees and what reduced motion sees, and a canvas (warpCanvas.ts) that is built after the page has
-// painted, fades in over it and runs the picture (warpField.ts is what happens in it). This component decides whether
-// anything moves and nothing else: the one frame loop is in the canvas module, and it runs only when the stage is on
-// screen, the tab is visible, the visitor has not paused it and motion is allowed. Otherwise the loop is stopped
-// completely, and the stage costs nothing.
+// It is all CSS (globals.css, `.rb`): one stroke-dashoffset keyframe, and static SVG. The numbers (lanes, particles,
+// slant, speed) and the keyframes live in ribbonGeometry.ts, which hands the page one <style> (below). This component
+// only sets what the CSS reads, and decides whether anything moves: there is no frame loop, no timer and no measuring.
+// Off screen, in a background tab, paused or with reduced motion every animation is paused (`data-running="false"`),
+// and the stage costs nothing.
 //
-// The picture is decoration, so it is hidden from assistive technology and replaced by one static description.
+// With no script, or with reduced motion, nothing moves: every line stands at its offset, a composed frame of the real
+// thing. The animation is decoration, so it is hidden from assistive technology and replaced by one static description.
+
+const CSS_KEYFRAMES = ribbonCss();
 
 const [DIRECTION] = DEMO_DIRECTIONS;
 const FROM = AGENTS[DIRECTION.from];
 const TO = AGENTS[DIRECTION.to];
 const DESCRIPTION = heroIllustrationDescription(DIRECTION.from, DIRECTION.to);
 const META = `Handoff · ${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`;
-const NOTE = DEMO_BEATS[1];
-const KINDS = DEMO_CARRIED.map((item) => item.kind).join(" · ");
 
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(false);
@@ -52,11 +52,55 @@ function usePageVisible(): boolean {
   return visible;
 }
 
+/** The Hypher mark, its bridge cut into lanes, with a line of particles on each. */
+function Mark() {
+  return (
+    <svg className="rb-mark" viewBox={HYPHER_MARK_VIEWBOX} focusable="false">
+      <defs>
+        {/* The mark in white; the bridge and the gaps between lanes in black: what is cut out is transparent. */}
+        <mask id="rb-cut" maskUnits="userSpaceOnUse" {...PAINT}>
+          <path d={HYPHER_MARK_PATH} fill="#fff" />
+          <rect {...BRIDGE} fill="#000" />
+          {GAPS.map((gap) => (
+            <rect key={gap.y} {...gap} fill="#000" />
+          ))}
+        </mask>
+        <clipPath id="rb-bridge">
+          <rect {...CLIP} />
+        </clipPath>
+      </defs>
+      <rect className="rb-body" {...PAINT} mask="url(#rb-cut)" />
+      {/* The clip is upright; the lines inside it are skewed, so the particles lean and the ends of the bridge do not. */}
+      <g clipPath="url(#rb-bridge)">
+        <g
+          className="rb-flow"
+          transform={SKEW_TRANSFORM}
+          strokeWidth={round(LANE_HEIGHT)}
+          style={{ "--run": FLOW_NAME, "--dur": `${durationMs()}ms` } as CSSProperties}
+        >
+          {LANES.map((lane) => (
+            <line
+              key={lane.id}
+              className="rb-line"
+              x1={LINE.x1}
+              x2={LINE.x2}
+              y1={lane.y}
+              y2={lane.y}
+              strokeDasharray={DASHARRAY}
+              strokeDashoffset={FLOW.offset}
+            />
+          ))}
+        </g>
+      </g>
+    </svg>
+  );
+}
+
 function Label({ side, name, command }: { side: "from" | "to"; name: string; command: string }) {
   return (
-    <div className={`wp-label wp-label--${side}`}>
-      <span className="wp-label__name">{name}</span>
-      <span className="wp-label__cmd">{command}</span>
+    <div className={`rb-label rb-label--${side}`}>
+      <span className="rb-label__name">{name}</span>
+      <span className="rb-label__cmd">{command}</span>
     </div>
   );
 }
@@ -67,9 +111,6 @@ export function MarketingHeroStage() {
   const [visible, setVisible] = useState(false);
   const [paused, setPaused] = useState(false);
   const [node, setNode] = useState<HTMLDivElement | null>(null);
-  const liveRef = useRef<HTMLDivElement>(null);
-  const warpRef = useRef<WarpCanvas | null>(null);
-  const runningRef = useRef(false);
 
   const running = visible && pageVisible && !paused && !reducedMotion;
 
@@ -82,48 +123,24 @@ export function MarketingHeroStage() {
     return () => observer.disconnect();
   }, [node]);
 
-  // The canvas is built where there is motion to show. With reduced motion there is none: the still stays, as it is.
-  useEffect(() => {
-    const host = liveRef.current;
-    if (!host || reducedMotion) return;
-    const warp = startWarpCanvas(host);
-    warpRef.current = warp;
-    warp.setRunning(runningRef.current);
-    return () => {
-      warp.dispose();
-      warpRef.current = null;
-    };
-  }, [reducedMotion]);
-
-  useEffect(() => {
-    runningRef.current = running;
-    warpRef.current?.setRunning(running);
-  }, [running]);
-
   const toggle = useCallback(() => setPaused((value) => !value), []);
 
   return (
-    <div ref={setNode} className="wp" data-running={running ? "true" : "false"}>
+    <div ref={setNode} className="rb" data-running={running ? "true" : "false"}>
+      <style>{CSS_KEYFRAMES}</style>
       <p className="sr-only">{DESCRIPTION}</p>
-      <div className="wp-stage" aria-hidden="true">
-        <p className="wp-meta">{META}</p>
-        <div className="wp-figure">
-          <div className="wp-mark">
-            <div ref={liveRef} className="wp-live" />
-            <WarpStill />
-          </div>
-          <div className="wp-labels">
+      <div className="rb-stage" aria-hidden="true">
+        <p className="rb-meta">{META}</p>
+        <div className="rb-figure">
+          <Mark />
+          <div className="rb-labels">
             <Label side="from" name={FROM.name} command={FROM.save} />
-            <div className="wp-label wp-label--note">
-              <span className="wp-label__name">{NOTE}</span>
-              <span className="wp-label__kinds">{KINDS}</span>
-            </div>
             <Label side="to" name={TO.name} command={TO.resume} />
           </div>
         </div>
       </div>
       {reducedMotion ? null : (
-        <button type="button" className="wp-pause" onClick={toggle} aria-label={paused ? "Play animation" : "Pause animation"}>
+        <button type="button" className="rb-pause" onClick={toggle} aria-label={paused ? "Play animation" : "Pause animation"}>
           {paused ? "Play" : "Pause"}
         </button>
       )}
