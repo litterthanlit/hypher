@@ -7120,1210 +7120,210 @@ button.marketing-cta {
   padding: 32px 16px;
 }
 
-/* Hero "Conduit". One agent passes what it knows through Hypher to the other, as light, in a loop that never
- * stops: Claude Code on one side, Codex CLI on the other, and between them the Hypher mark, filled with
- * long-exposure light. Ribbons stream into the mark and fan out of it; four small chips ride the stream.
+/* Hero "Ribbon". The Hypher mark, cut into parts: the agent you leave on the left, the agent you start in on the
+ * right, and between them a bridge of six lines along which context flies, as dashes, from left to right. One dash is
+ * ember: the decision that changed.
  *
- * What looks how is here. When things happen is in conduitMotion.ts, which also writes the keyframes (cd-run-*,
- * cd-chip-*, cd-core, ...) into a <style> in the stage, and where things are is in conduitGeometry.ts. The
- * stage is drawn on a fixed canvas (--cw by --ch px, inline) that is scaled as a whole: a wide band, or a
- * vertical conduit when the stage is narrow. Only opacity, transform (translate, rotate, scale) and clip-path
- * move; every other layer is still. Nothing runs unless the stage is on screen, visible and not paused.
+ * What looks how is here. Where things are, how fast they go and the keyframes (rb-flow-*, one per line) are in
+ * ribbonGeometry.ts, which writes them into a <style> in the stage. Only stroke-dashoffset moves, and linearly, so the
+ * lines are a steady conveyor; everything else is still. Nothing runs unless the stage is on screen, visible and not
+ * paused.
  *
- * Without script, or with reduced motion, every animation is paused at the loop's pose (a negative delay
- * on each), which is a composed frame of the real thing: the finished mark, the stream in a beautiful moment,
- * chips beside the mark and the second agent. The orb the mark starts as, and the intro that makes it the mark,
- * exist only inside the one media query below. */
-.cd {
-  /* Sampled from the photographs in public/marketing/visuals. */
-  --c-night: #101710;
-  --c-moss: #1d2920;
-  --c-deep: #335368;
-  --c-ocean: #40779a;
-  --c-sky: #4783ac;
-  --c-steel: #567b9b;
-  --c-haze: #688fb3;
-  --c-pale: #9cc4d7;
-  --c-mist: #d6e5e9;
-  --c-paper: #f2f5f7;
-  --c-hot: #da6849;
-
-  /* The pale air of the first photograph. */
-  --ink: var(--m-ink, #000);
-  --muted: #4e646d;
-  --stage-top: #f7f9fa;
-  --stage-mid: #eef3f5;
-  --stage-low: #e4edf1;
-  --line: rgba(51, 83, 104, 0.2);
-  --cd-io: cubic-bezier(0.65, 0, 0.35, 1);
-  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='w' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 2.6 -1.4'/></filter><filter id='k' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' seed='9' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2.6 -1.4'/></filter><rect width='100%' height='100%' filter='url(%23w)'/><rect width='100%' height='100%' filter='url(%23k)'/></svg>");
+ * Without script, or with reduced motion, every animation is paused at its first frame, which is the approved
+ * sketch: each line stands at its offset. */
+.rb {
+  --rb-stage: #fff;
+  --rb-ink: var(--m-mark, #000);
+  --rb-ember: #d46a3e;
+  --rb-muted: var(--m-muted, #777169);
 
   container-type: inline-size;
   position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  color: var(--ink);
-  background: linear-gradient(180deg, var(--stage-top), var(--stage-mid) 58%, var(--stage-low));
+  color: var(--m-ink, #000);
+  background: var(--rb-stage);
 }
 
-.cd-scenes {
+/* ── The stage ──────────────────────────────────────────────────────────────────────────────────
+ * A calm field with the mark in the middle. The mark is up to 760px wide where there is room and scales with the stage;
+ * the stage is taller on a phone, so the labels under the blocks never meet each other, the meta line or the
+ * pause button. */
+.rb-stage {
+  --rb-mark: calc(100cqw - 48px);
+  --rb-name: 15px;
+  --rb-cmd: 11px;
+  --rb-note: 10px;
   position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
 }
 
-/* ── The canvas ─────────────────────────────────────────────────────────────────────────────────
- * Each layout is a scene on its own canvas in CSS px, scaled by --s (the stage's width over the canvas's, by
- * the usual atan2 trick that turns a ratio of lengths into a number). The one that does not fit is not
- * displayed, so it does not run. */
-.cd-scene {
-  position: relative;
-  overflow: hidden;
-}
-
-.cd-scene[data-layout="wide"] {
-  --s: clamp(0.62, tan(atan2(100cqw, 1280px)), 1.12);
-  aspect-ratio: 1280 / 400;
-}
-
-.cd-scene[data-layout="tall"] {
-  --s: clamp(0.78, tan(atan2(100cqw, 360px)), 1.15);
-  display: none;
-  height: calc(606px * var(--s));
-}
-
-@container (max-width: 879px) {
-  .cd-scene[data-layout="wide"] {
-    display: none;
-  }
-
-  .cd-scene[data-layout="tall"] {
-    display: block;
+@container (min-width: 480px) {
+  .rb-stage {
+    --rb-mark: 72cqw;
+    --rb-name: 16px;
+    --rb-cmd: 12px;
+    --rb-note: 11px;
+    aspect-ratio: 4 / 3;
   }
 }
 
-.cd-canvas {
+@container (min-width: 640px) {
+  .rb-stage {
+    --rb-mark: min(760px, 58cqw);
+    aspect-ratio: 1104 / 500;
+  }
+}
+
+.rb-meta {
   position: absolute;
-  left: 0;
-  top: 0;
-  width: calc(var(--cw) * 1px);
-  height: calc(var(--ch) * 1px);
-  transform-origin: 0 0;
-  scale: var(--s);
+  left: 16px;
+  top: 16px;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--rb-note);
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--rb-muted);
 }
 
-.cd-scene[data-layout="tall"] .cd-canvas {
-  left: 50%;
-  margin-left: -180px;
-  transform-origin: 50% 0;
+@container (min-width: 640px) {
+  .rb-meta {
+    left: 28px;
+    top: 24px;
+  }
 }
 
-/* ── The air ────────────────────────────────────────────────────────────────────────────────────
- * Pale air, very soft sweeps of blue that drift, one of the photographs far behind (it is the same light,
- * at low strength), and a fine grain: the band itself is a long exposure. */
-.cd-air {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
+.rb-figure {
+  width: var(--rb-mark);
 }
 
-.cd-air__photo {
-  position: absolute;
-  inset: -6% -3%;
-  background: url("/marketing/visuals/light-streak-640.webp") 50% 58% / cover no-repeat;
-  opacity: 0.14;
-  -webkit-mask-image: radial-gradient(ellipse 60% 74% at 50% 50%, #000 14%, rgba(0, 0, 0, 0) 78%);
-  mask-image: radial-gradient(ellipse 60% 74% at 50% 50%, #000 14%, rgba(0, 0, 0, 0) 78%);
+.rb-mark {
+  display: block;
+  width: 100%;
+  height: auto;
 }
 
-.cd-air__sweep {
-  position: absolute;
-  border-radius: 50%;
-  will-change: transform;
+/* The mark's body, with the bridge and the gaps cut out by the mask (so they are transparent: the stage's colour is free). */
+.rb-body {
+  fill: var(--rb-ink);
 }
 
-.cd-air__sweep--a {
-  left: -8%;
-  top: 6%;
-  width: 82%;
-  height: 40%;
-  rotate: -5deg;
-  background: radial-gradient(closest-side, rgba(71, 131, 172, 0.11), rgba(71, 131, 172, 0.045) 58%, rgba(71, 131, 172, 0) 100%);
-  animation: cd-air-a calc(var(--cd-loop) / 2) ease-in-out calc(var(--cd-pose) * -1) infinite alternate;
-}
-
-.cd-air__sweep--b {
-  right: -10%;
-  top: 40%;
-  width: 78%;
-  height: 36%;
-  rotate: 4deg;
-  background: radial-gradient(closest-side, rgba(104, 143, 179, 0.15), rgba(156, 196, 215, 0.1) 56%, rgba(156, 196, 215, 0) 100%);
-  animation: cd-air-b calc(var(--cd-loop) / 2) ease-in-out calc(var(--cd-pose) * -1 - 3000ms) infinite alternate;
-}
-
-.cd-air__sweep--c {
-  left: 14%;
-  top: 24%;
-  width: 70%;
-  height: 24%;
-  rotate: -2deg;
-  background: radial-gradient(closest-side, rgba(214, 229, 233, 0.7), rgba(214, 229, 233, 0.26) 58%, rgba(214, 229, 233, 0) 100%);
-  animation: cd-air-a calc(var(--cd-loop) / 4) ease-in-out calc(var(--cd-pose) * -1) infinite alternate;
-}
-
-.cd-air__grain {
-  position: absolute;
-  inset: 0;
-  background: var(--grain) 0 0 / 200px 200px;
-  opacity: 0.05;
-}
-
-/* ── The stream ─────────────────────────────────────────────────────────────────────────────────
- * A lane is a frame (u along the stream, v across it) turned onto the canvas. Its ribbons are static SVG
- * crescents, soft by one blur; the light that runs along them is a comet: a pre-blurred gradient tail and a
- * hot head, moved by transform alone (translate along the lane's own curve, rotate to follow it). */
-.cd-streams {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.cd-lane {
-  position: absolute;
-  width: 0;
-  height: 0;
-  transform-origin: 0 0;
-}
-
-.cd-ribbons,
-.cd-haze {
-  position: absolute;
-  left: 0;
-  overflow: visible;
-}
-
-.cd-ribbons {
-  filter: blur(1px);
-  animation: cd-breathe var(--cd-swift) linear calc(var(--cd-pose) * -1) infinite both;
-}
-
-/* The haze a long exposure leaves around its streaks: broad lenses, blurred once. */
-.cd-haze {
-  filter: blur(9px);
-}
-
-/* A comet moves in one animation (translate along the lane, rotate to follow it, fade, shrink); its tail has
- * another that grows it out of the head. Both take their period and delay from the comet. */
-.cd-run {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 0;
-  height: 0;
-  opacity: 0;
-  will-change: transform, opacity;
+/* ── The lines ──────────────────────────────────────────────────────────────────────────────────
+ * Square dash ends (butt caps) are the brand's. Each line slides its pattern right by one period, linearly, for ever;
+ * --run is its keyframes and --dur its period over its speed, both set by the stage. */
+.rb-line {
+  fill: none;
+  stroke: var(--rb-ink);
+  stroke-linecap: butt;
   animation-name: var(--run);
   animation-duration: var(--dur);
   animation-timing-function: linear;
   animation-iteration-count: infinite;
-  animation-fill-mode: both;
 }
 
-/* The tail: a lens of blue light that tapers away behind the head, with a white thread through it. */
-.cd-tail {
-  position: absolute;
-  right: 0;
-  top: -8px;
-  width: var(--tail, 160px);
-  height: 24px;
-  transform-origin: 100% 50%;
-  animation-name: var(--tail-run);
-  animation-duration: inherit;
-  animation-delay: inherit;
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-  animation-fill-mode: both;
-  /* The glow around the streak: soft all round, and gone by the far end. */
-  background: radial-gradient(
-    ellipse 100% 50% at 100% 50%,
-    rgba(71, 131, 172, 0.34) 0%,
-    rgba(71, 131, 172, 0.14) 44%,
-    rgba(71, 131, 172, 0) 76%
-  );
+.rb-line--ember {
+  stroke: var(--rb-ember);
 }
 
-/* The streak itself and the white thread in it: each is feathered across (a vertical gradient) and along (a mask),
- * so neither has an edge. */
-.cd-tail::before,
-.cd-tail::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0), #000 72%);
-  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0), #000 72%);
-}
-
-.cd-tail::before {
-  top: 4px;
-  bottom: 4px;
-  width: 88%;
-  background: linear-gradient(180deg, rgba(61, 125, 172, 0), rgba(61, 125, 172, 0.62) 50%, rgba(61, 125, 172, 0));
-}
-
-.cd-tail::after {
-  top: 9px;
-  bottom: 9px;
-  width: 58%;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.95) 50%, rgba(255, 255, 255, 0));
-}
-
-/* The head: a near-white core in orange-red, and its halo. */
-.cd-head {
-  position: absolute;
-  left: -9px;
-  top: -9px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    #fff 0 34%,
-    rgba(255, 247, 238, 1) 46%,
-    rgba(255, 156, 104, 0.95) 64%,
-    rgba(218, 104, 73, 0.4) 84%,
-    rgba(218, 104, 73, 0) 100%
-  );
-}
-
-.cd-head::after {
-  content: "";
-  position: absolute;
-  inset: -16px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(218, 104, 73, 0.3), rgba(218, 104, 73, 0) 70%);
-}
-
-/* What carries a chip has a warm tail near its head; plain light is cool and smaller. */
-.cd-run[data-tone="hot"] .cd-tail::before {
-  background: linear-gradient(180deg, rgba(255, 176, 130, 0), rgba(255, 176, 130, 0.62) 50%, rgba(255, 176, 130, 0));
-}
-
-.cd-run[data-tone="hot"] .cd-tail {
-  background: radial-gradient(
-    ellipse 100% 50% at 100% 50%,
-    rgba(255, 150, 104, 0.42) 0%,
-    rgba(96, 140, 180, 0.16) 44%,
-    rgba(71, 131, 172, 0) 76%
-  );
-}
-
-.cd-run[data-tone="cool"] {
-  scale: 0.9;
-}
-
-.cd-run[data-tone="cool"] .cd-tail {
-  opacity: 0.85;
-}
-
-.cd-run[data-tone="cool"] .cd-head {
-  left: -6px;
-  top: -6px;
-  width: 12px;
-  height: 12px;
-  background: radial-gradient(circle, #fff 0 38%, rgba(214, 229, 233, 0.95) 58%, rgba(156, 196, 215, 0.5) 80%, rgba(156, 196, 215, 0) 100%);
-}
-
-.cd-run[data-tone="cool"] .cd-head::after {
-  inset: -12px;
-  background: radial-gradient(circle, rgba(71, 131, 172, 0.22), rgba(71, 131, 172, 0) 70%);
-}
-
-/* ── The mark ───────────────────────────────────────────────────────────────────────────────────
- * One box (--box-w by --box-h, from hypherMarkMorph.ts) scaled onto the canvas and cut by the mark's own
- * outline (--mark-clip); the light inside it flows along the stream, so on the vertical layout the fill is
- * turned a quarter and flows downward. The finished mark is the default; the circle (--orb-clip) is only the
- * first frame of the intro. */
-.cd-mark {
-  position: absolute;
-  width: var(--box-w);
-  height: var(--box-h);
-  translate: -50% -50%;
-  scale: var(--ms);
-  pointer-events: none;
-}
-
-.cd-mark__halo,
-.cd-mark__bloom {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  border-radius: 50%;
-  translate: -50% -50%;
-}
-
-/* The soft light around it: long and flat. */
-.cd-mark__halo {
-  width: 860px;
-  height: 330px;
-  background:
-    radial-gradient(closest-side at 62% 54%, rgba(218, 104, 73, 0.05), rgba(218, 104, 73, 0) 60%),
-    radial-gradient(closest-side, rgba(156, 196, 215, 0.55), rgba(156, 196, 215, 0.18) 54%, rgba(156, 196, 215, 0) 100%);
-}
-
-/* The mark pulses once, softly, as each chip is drawn into it. */
-.cd-mark__bloom {
-  width: 580px;
-  height: 250px;
-  opacity: 0;
-  background: radial-gradient(
-    closest-side,
-    rgba(255, 246, 238, 0.95) 0%,
-    rgba(255, 214, 184, 0.4) 32%,
-    rgba(236, 160, 128, 0.12) 60%,
-    rgba(218, 104, 73, 0) 100%
-  );
-  animation: cd-pulse var(--cd-stagger) linear infinite both;
-}
-
-.cd-mark__shape {
-  position: absolute;
-  inset: 0;
-  will-change: transform;
-  animation: cd-swell var(--cd-stagger) linear infinite both;
-}
-
-/* A soft light under the finished mark, in the mark's own shape: a static copy, blurred once. */
-.cd-mark__glow {
-  position: absolute;
-  inset: 0;
-  translate: 0 8px;
-  filter: blur(16px);
-  opacity: 0.55;
-}
-
-.cd-mark__glow::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  clip-path: var(--mark-clip);
-  background: linear-gradient(90deg, var(--c-sky) 0%, var(--c-haze) 42%, var(--c-pale) 76%, var(--c-mist) 100%);
-}
-
-.cd-mark__clip {
-  position: absolute;
-  inset: 0;
-  clip-path: var(--mark-clip);
-  isolation: isolate;
-  background: var(--c-deep);
-}
-
-/* The light inside always flows left to right, like the mark reads: on the vertical layout too. Only the hot core
- * changes direction there (see .cd-core-frame). */
-.cd-fill {
-  position: absolute;
-  inset: 0;
-}
-
-.cd-fill > i,
-.cd-fill > div {
-  position: absolute;
-}
-
-.cd-fill__base {
-  inset: 0;
-  background: linear-gradient(90deg, #66acd3 0%, #4684ae 12%, #386f98 32%, #2a5873 54%, #1f3e4d 76%, #152829 100%);
-}
-
-/* The fan: every ribbon of light converges on one hot point, as in the first photograph, pale and white-hot to
- * one side, deep blue between green-black shadows to the other. The point drifts slowly through the mark and the
- * ribbons sway about it. */
-.cd-fill__anchor {
-  left: calc(var(--box-w) * 0.46);
-  top: 50%;
-  width: 0;
-  height: 0;
-  will-change: transform;
-  animation: cd-fill-anchor calc(var(--cd-loop) / 2) ease-in-out calc(var(--cd-pose) * -1 - 3000ms) infinite alternate;
-}
-
-.cd-fill__fan,
-.cd-fill__ember {
-  position: absolute;
-}
-
-.cd-fill__fan {
-  left: -380px;
-  top: -380px;
-  width: 760px;
-  height: 760px;
-  filter: blur(1px);
-  will-change: transform;
-  background: conic-gradient(
-    from 0deg at 50% 50%,
-    rgba(71, 131, 172, 0) 0deg,
-    rgba(71, 131, 172, 0) 60deg,
-    rgba(71, 131, 172, 0.78) 65deg,
-    rgba(214, 229, 233, 0.95) 70deg,
-    rgba(51, 83, 104, 0.62) 75deg,
-    rgba(16, 23, 16, 0.74) 80deg,
-    rgba(16, 23, 16, 0.5) 85deg,
-    rgba(255, 255, 255, 0.9) 90deg,
-    rgba(104, 143, 179, 0.82) 94deg,
-    rgba(71, 131, 172, 0.7) 98deg,
-    rgba(16, 23, 16, 0.5) 103deg,
-    rgba(156, 196, 215, 0.82) 108deg,
-    rgba(71, 131, 172, 0.45) 113deg,
-    rgba(71, 131, 172, 0) 120deg,
-    rgba(71, 131, 172, 0) 238deg,
-    rgba(156, 196, 215, 0.5) 246deg,
-    rgba(242, 245, 247, 0.92) 254deg,
-    rgba(104, 143, 179, 0.4) 262deg,
-    rgba(255, 255, 255, 1) 270deg,
-    rgba(214, 229, 233, 0.86) 278deg,
-    rgba(71, 131, 172, 0.4) 286deg,
-    rgba(242, 245, 247, 0.7) 294deg,
-    rgba(71, 131, 172, 0) 302deg,
-    rgba(71, 131, 172, 0) 360deg
-  );
-  -webkit-mask-image: radial-gradient(closest-side, #000 14%, rgba(0, 0, 0, 0.62) 52%, rgba(0, 0, 0, 0) 100%);
-  mask-image: radial-gradient(closest-side, #000 14%, rgba(0, 0, 0, 0.62) 52%, rgba(0, 0, 0, 0) 100%);
-  animation: cd-fill-sway calc(var(--cd-loop) / 2) ease-in-out calc(var(--cd-pose) * -1) infinite alternate;
-}
-
-/* The point the ribbons converge on: near-white, warmed at its edge. The orange-red is the core's, which carries a
- * chip through; this one is the quiet light the mark always has. */
-.cd-fill__ember {
-  left: -52px;
-  top: -34px;
-  width: 104px;
-  height: 68px;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    rgba(255, 252, 247, 0.98) 0%,
-    rgba(255, 232, 210, 0.82) 22%,
-    rgba(240, 160, 120, 0.4) 52%,
-    rgba(218, 104, 73, 0.12) 76%,
-    rgba(218, 104, 73, 0) 100%
-  );
-}
-
-/* The pale haze that sits in the first block, as in the first photograph. */
-.cd-fill__haze {
-  left: 14px;
-  top: calc(50% - 66px);
-  width: 300px;
-  height: 132px;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    rgba(242, 245, 247, 0.8),
-    rgba(214, 229, 233, 0.46) 38%,
-    rgba(156, 196, 215, 0.2) 70%,
-    rgba(156, 196, 215, 0) 100%
-  );
-  will-change: transform;
-  animation: cd-fill-drift calc(var(--cd-loop) / 2) ease-in-out calc(var(--cd-pose) * -1) infinite alternate;
-}
-
-/* The deep green-black shadows between the ribbons. */
-.cd-fill__dark {
-  border-radius: 50%;
-  will-change: transform;
-  background: radial-gradient(closest-side, rgba(16, 23, 16, 0.8), rgba(29, 41, 32, 0.42) 62%, rgba(29, 41, 32, 0) 100%);
-}
-
-.cd-fill__dark--a {
-  left: 150px;
-  top: calc(50% - 52px);
-  width: 250px;
-  height: 24px;
-  rotate: -7deg;
-  animation: cd-fill-drift calc(var(--cd-loop) / 2) ease-in-out calc(var(--cd-pose) * -1 - 3000ms) infinite alternate;
-}
-
-.cd-fill__dark--b {
-  left: 250px;
-  top: calc(50% + 26px);
-  width: 210px;
-  height: 18px;
-  rotate: 5deg;
-  animation: cd-fill-drift calc(var(--cd-loop) / 2) ease-in-out calc(var(--cd-pose) * -1) infinite alternate-reverse;
-}
-
-/* The blue sweep: a pale diagonal that crosses the blocks and the bridge, left to right. */
-.cd-fill__sweep {
-  top: -30%;
-  bottom: -30%;
-  left: 0;
-  will-change: transform, opacity;
-  background: linear-gradient(
-    90deg,
-    rgba(214, 235, 245, 0) 0%,
-    rgba(214, 235, 245, 0.34) 34%,
-    rgba(255, 255, 255, 0.74) 52%,
-    rgba(214, 235, 245, 0.3) 68%,
-    rgba(214, 235, 245, 0) 100%
-  );
-}
-
-.cd-fill__sweep--a {
-  width: 130px;
-  rotate: 17deg;
-  animation: cd-fill-sweep var(--cd-swift) var(--cd-io) calc(var(--cd-pose) * -1) infinite both;
-}
-
-.cd-fill__sweep--b {
-  width: 64px;
-  rotate: 12deg;
-  animation: cd-fill-sweep var(--cd-loop) var(--cd-io) calc(var(--cd-pose) * -1 - 6000ms) infinite both;
-}
-
-/* Filaments: fine lenses of light that run through the mark the way the stream goes. */
-.cd-fill__streak {
-  left: -4%;
-  width: 46%;
-  border-radius: 50%;
-  will-change: transform, opacity;
-  background: linear-gradient(
-    90deg,
-    rgba(214, 229, 233, 0) 0%,
-    rgba(156, 196, 215, 0.55) 40%,
-    rgba(242, 245, 247, 0.95) 74%,
-    rgba(214, 229, 233, 0)
-  );
-  animation: cd-fill-streak calc(var(--cd-loop) / 4) linear infinite both;
-}
-
-.cd-fill__streak--a {
-  top: calc(50% - 24px);
-  height: 2px;
-  rotate: -2.5deg;
-  animation-delay: calc(var(--cd-pose) * -1);
-}
-
-.cd-fill__streak--b {
-  left: 18%;
-  top: calc(50% - 4px);
-  height: 5px;
-  rotate: 1.5deg;
-  animation-delay: calc(var(--cd-pose) * -1);
-}
-
-.cd-fill__streak--c {
-  top: calc(50% + 16px);
-  height: 2px;
-  rotate: -1deg;
-  animation-duration: calc(var(--cd-loop) / 2);
-  animation-delay: calc(var(--cd-pose) * -1 - 3000ms);
-}
-
-.cd-fill__streak--d {
-  top: calc(50% + 32px);
-  height: 3px;
-  rotate: 2deg;
-  animation-duration: var(--cd-loop);
-  animation-delay: calc(var(--cd-pose) * -1 - 6000ms);
-}
-
-/* The hot core: what carries a chip through the mark. A brighter point of light at the head, a white-hot thread and
- * a fan of ribbons behind it that all converge on it. One element serves all four chips (a period of one stagger). */
-.cd-core-frame {
-  left: 50%;
-  top: 50%;
-  width: 0;
-  height: 0;
-  rotate: var(--crot);
-}
-
-.cd-core {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 0;
-  height: 0;
-  opacity: 0;
-  will-change: transform, opacity;
-  animation: cd-core var(--cd-stagger) linear infinite both;
-}
-
-.cd-core__fan {
-  position: absolute;
-  right: 0;
-  top: -96px;
-  width: 340px;
-  height: 192px;
-  filter: blur(1.1px);
-  background: conic-gradient(
-    from 236deg at 100% 50%,
-    rgba(71, 131, 172, 0) 0deg,
-    rgba(71, 131, 172, 0.55) 5deg,
-    rgba(214, 229, 233, 0.95) 9deg,
-    rgba(71, 131, 172, 0.4) 13deg,
-    rgba(71, 131, 172, 0) 16deg,
-    rgba(16, 23, 16, 0.55) 21deg,
-    rgba(16, 23, 16, 0) 25deg,
-    rgba(156, 196, 215, 0.85) 30deg,
-    rgba(255, 255, 255, 1) 34deg,
-    rgba(71, 131, 172, 0.5) 38deg,
-    rgba(71, 131, 172, 0) 42deg,
-    rgba(104, 143, 179, 0.7) 47deg,
-    rgba(242, 245, 247, 0.9) 52deg,
-    rgba(71, 131, 172, 0.35) 57deg,
-    rgba(71, 131, 172, 0) 62deg,
-    rgba(71, 131, 172, 0) 360deg
-  );
-  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, #000 58%, #000 100%);
-  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, #000 58%, #000 100%);
-}
-
-.cd-core__thread {
-  position: absolute;
-  right: 0;
-  top: -2px;
-  width: 300px;
-  height: 4px;
-  border-radius: 4px;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.8) 70%, #fff);
-}
-
-.cd-core__hot {
-  position: absolute;
-  left: -60px;
-  top: -42px;
-  width: 120px;
-  height: 84px;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    #fff 0%,
-    rgba(255, 244, 232, 1) 20%,
-    rgba(255, 190, 148, 0.96) 38%,
-    rgba(236, 118, 82, 0.78) 58%,
-    rgba(218, 104, 73, 0.28) 80%,
-    rgba(218, 104, 73, 0) 100%
-  );
-}
-
-/* The depth of the mark: a sheen along its top and a shade along its bottom. And, while it is an orb, a sphere's
- * glossy highlight and dark edge, which go as it becomes the mark. */
-.cd-mark__sheen {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    180deg,
-    rgba(255, 255, 255, 0.3) 0%,
-    rgba(255, 255, 255, 0) 28%,
-    rgba(8, 16, 14, 0) 64%,
-    rgba(8, 16, 14, 0.3) 100%
-  );
-}
-
-.cd-mark__shade {
-  position: absolute;
-  inset: 0;
-  opacity: 0.2;
-  background:
-    radial-gradient(92px 54px at 38% 30%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0)),
-    radial-gradient(circle closest-side at 50% 50%, rgba(8, 16, 14, 0) 62%, rgba(8, 16, 14, 0.4) 100%);
-}
-
-/* A white-hot flash that covers the middle of the intro's morph. */
-.cd-mark__flash {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  background: radial-gradient(
-    closest-side,
-    #fff 0%,
-    #fff 24%,
-    rgba(236, 246, 251, 0.88) 50%,
-    rgba(214, 235, 245, 0.42) 76%,
-    rgba(214, 235, 245, 0) 100%
-  );
-}
-
-.cd-mark__grain {
-  position: absolute;
-  inset: 0;
-  background: var(--grain) 0 0 / 200px 200px;
-  opacity: 0.16;
-}
-
-/* Where a light enters and leaves the mark: a flare that opens and thins away. */
-.cd-flare {
-  position: absolute;
-  width: 112px;
-  height: 112px;
-  margin: -56px 0 0 -56px;
-  border-radius: 50%;
-  opacity: 0;
-  will-change: transform, opacity;
-  background: radial-gradient(
-    closest-side,
-    #fff 0%,
-    rgba(255, 230, 206, 0.9) 18%,
-    rgba(255, 160, 112, 0.5) 40%,
-    rgba(218, 104, 73, 0.18) 66%,
-    rgba(218, 104, 73, 0) 100%
-  );
-}
-
-.cd-flare--entry {
-  animation: cd-entry var(--cd-stagger) linear infinite both;
-}
-
-.cd-flare--exit {
-  animation: cd-exit var(--cd-stagger) linear infinite both;
-}
-
-/* ── The agents ─────────────────────────────────────────────────────────────────────────────────
- * A small glowing node with the agent's mark; a flash of its glow and a ring when a light leaves it (the first
- * one) or reaches it (the second). */
-.cd-node {
-  position: absolute;
-  width: calc(var(--nr) * 2px);
-  height: calc(var(--nr) * 2px);
-  margin: calc(var(--nr) * -1px) 0 0 calc(var(--nr) * -1px);
-}
-
-.cd-node__halo,
-.cd-node__flash,
-.cd-node__ring,
-.cd-node__orb {
-  position: absolute;
-  border-radius: 50%;
-}
-
-.cd-node__halo {
-  inset: -38px;
-  background: radial-gradient(closest-side, rgba(71, 131, 172, 0.3), rgba(71, 131, 172, 0.1) 56%, rgba(71, 131, 172, 0) 100%);
-}
-
-.cd-node__flash {
-  inset: -34px;
-  opacity: 0;
-  background: radial-gradient(closest-side, rgba(255, 208, 172, 0.85), rgba(218, 104, 73, 0.38) 46%, rgba(218, 104, 73, 0) 100%);
-  animation: cd-node-flash var(--cd-stagger) linear infinite both;
-}
-
-.cd-node__ring {
-  inset: -1px;
-  opacity: 0;
-  border: 1.5px solid var(--c-hot);
-  animation: cd-node-ring var(--cd-stagger) linear infinite both;
-}
-
-.cd-node__orb {
-  inset: 0;
+/* ── The labels ─────────────────────────────────────────────────────────────────────────────────
+ * Each is centred under its block: the blocks' centres are 15.4% and 81.1% of the mark's width. */
+.rb-labels {
   display: grid;
-  place-items: center;
-  background:
-    radial-gradient(circle at 34% 24%, rgba(255, 255, 255, 0.5) 0 7%, rgba(255, 255, 255, 0) 26%),
-    radial-gradient(circle at 50% 60%, var(--c-sky) 0, var(--c-deep) 54%, var(--c-night) 100%);
-  box-shadow:
-    0 0 0 1px rgba(51, 83, 104, 0.4),
-    0 14px 24px -12px rgba(16, 23, 16, 0.8),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  margin-top: max(16px, calc(var(--rb-mark) * 0.042));
 }
 
-.cd-node__logo {
-  width: calc(var(--nr) * 0.86px);
-  height: calc(var(--nr) * 0.86px);
-  color: var(--c-paper);
-}
-
-.cd-label {
-  position: absolute;
-  width: 220px;
-  margin-left: -110px;
+.rb-label {
+  grid-area: 1 / 1;
+  justify-self: start;
+  position: relative;
+  left: 15.4%;
+  translate: -50% 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 6px;
   text-align: center;
-}
-
-.cd-label__name {
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 20px;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-}
-
-.cd-label__cmd {
-  padding: 3px 9px;
-  border-radius: 7px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.62);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 16px;
-  color: #2b4654;
-}
-
-/* ── The chips ──────────────────────────────────────────────────────────────────────────────────
- * Pale glass. A chip forms out of a hot point (the glow behind it blooms, then it is crisp), and leaves again:
- * into the mark, or into the agent. They are the only text in the picture. */
-.cd-chips {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.cd-chip-pos {
-  position: absolute;
-  translate: -50% -50%;
-}
-
-.cd-chip {
-  --kind: var(--c-sky);
-  position: relative;
-  display: grid;
-  gap: 3px;
-  padding: 9px 15px 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(51, 83, 104, 0.2);
-  background: rgba(255, 255, 255, 0.86);
-  box-shadow:
-    0 16px 30px -18px rgba(51, 83, 104, 0.65),
-    0 2px 6px -2px rgba(51, 83, 104, 0.18),
-    inset 0 1px 0 rgba(255, 255, 255, 0.9);
   white-space: nowrap;
-  opacity: 0;
-  will-change: transform, opacity;
-  animation-duration: var(--cd-loop);
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-  animation-fill-mode: both;
 }
 
-.cd-chip--in {
-  animation-name: cd-chip-in;
+.rb-label--to {
+  left: 81.1%;
 }
 
-.cd-chip--out {
-  animation-name: cd-chip-out;
-}
-
-.cd-chip[data-kind="decision"] {
-  --kind: var(--c-sky);
-}
-
-.cd-chip[data-kind="constraint"] {
-  --kind: var(--c-moss);
-}
-
-.cd-chip[data-kind="unverified"] {
-  --kind: var(--c-hot);
-}
-
-.cd-chip[data-kind="next"] {
-  --kind: var(--c-deep);
-}
-
-.cd-chip__kind {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  line-height: 12px;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.cd-chip__kind::before {
-  content: "";
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--kind);
-  box-shadow: 0 0 7px var(--kind);
-}
-
-.cd-chip__text {
-  font-size: 13.5px;
+.rb-label__name {
+  font-family: var(--font-sans);
+  font-size: var(--rb-name);
   font-weight: 500;
-  line-height: 18px;
-  letter-spacing: -0.01em;
-  color: var(--ink);
+  line-height: 1.3;
+  color: var(--m-ink, #000);
 }
 
-.cd-glow {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 280px;
-  height: 120px;
-  margin: -60px 0 0 -140px;
-  border-radius: 50%;
-  opacity: 0;
-  will-change: transform, opacity;
-  background: radial-gradient(
-    closest-side,
-    rgba(255, 243, 230, 0.95),
-    rgba(255, 170, 124, 0.42) 38%,
-    rgba(218, 104, 73, 0.14) 66%,
-    rgba(218, 104, 73, 0) 100%
-  );
-  animation-duration: var(--cd-loop);
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
-  animation-fill-mode: both;
-}
-
-.cd-glow--in {
-  animation-name: cd-glow-in;
-}
-
-.cd-glow--out {
-  animation-name: cd-glow-out;
+.rb-label__cmd {
+  font-family: var(--font-mono);
+  font-size: var(--rb-cmd);
+  line-height: 1.4;
+  color: var(--rb-muted);
 }
 
 /* ── The pause button ───────────────────────────────────────────────────────────────────────────
  * The picture moves for longer than five seconds, so it can be stopped (WCAG 2.2.2). Without script, or with
  * reduced motion, nothing moves and there is nothing to stop. */
-.cd-pause {
+.rb-pause {
   position: absolute;
-  right: 14px;
-  bottom: 14px;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.7);
-  color: var(--muted);
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--rb-muted);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
   cursor: pointer;
-  transition:
-    color 200ms ease,
-    background 200ms ease;
+  transition: color 200ms ease;
 }
 
-.cd-pause svg {
-  fill: currentColor;
+@container (min-width: 640px) {
+  .rb-pause {
+    right: 20px;
+    bottom: 18px;
+  }
 }
 
-.cd-pause:hover {
-  color: var(--ink);
-  background: #fff;
+.rb-pause:hover {
+  color: var(--rb-ink);
 }
 
-.cd-pause:focus-visible {
+.rb-pause:focus-visible {
   outline: 2px solid var(--m-accent);
   outline-offset: 2px;
 }
 
 @media (scripting: none), (prefers-reduced-motion: reduce) {
-  .cd-pause {
+  .rb-pause {
     display: none;
   }
 }
 
 /* ── Running, and not ───────────────────────────────────────────────────────────────────────────
- * Every animation has a negative delay that puts it at the pose, and none runs until the stage says so:
- * off screen, in a background tab, paused by the visitor or with reduced motion they are all paused, which is also
- * the still frame. */
-.cd[data-running="false"] *,
-.cd[data-running="false"] *::before,
-.cd[data-running="false"] *::after {
-  animation-play-state: paused !important;
+ * No line runs until the stage says so: off screen, in a background tab, paused by the visitor or with reduced motion
+ * they are all paused, which is also the still frame. */
+.rb[data-running="false"] .rb-line {
+  animation-play-state: paused;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cd *,
-  .cd *::before,
-  .cd *::after {
-    animation-play-state: paused !important;
-  }
-}
-
-/* ── The intro ──────────────────────────────────────────────────────────────────────────────────
- * Only with script on and motion allowed. When the stage first comes into view the mark is an orb of slow light
- * that becomes the mark (a clip-path morph: both paths have the same commands), a white flash covers the middle
- * of it, and the stream fades up around it. After that the mark is the mark. */
-@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
-  .cd[data-intro="wait"] .cd-mark__clip {
-    clip-path: var(--orb-clip);
-  }
-
-  .cd[data-intro="wait"] .cd-mark__shade {
-    opacity: 1;
-  }
-
-  .cd[data-intro="wait"] .cd-streams,
-  .cd[data-intro="wait"] .cd-chips,
-  .cd[data-intro="wait"] .cd-label--mark,
-  .cd[data-intro="wait"] .cd-mark__glow,
-  .cd[data-intro="wait"] .cd-flare {
-    opacity: 0;
-  }
-
-  .cd[data-intro="play"] .cd-mark__clip {
-    animation: cd-morph 1250ms var(--cd-io) both;
-  }
-
-  .cd[data-intro="play"] .cd-mark__shade {
-    animation: cd-shade 1250ms var(--cd-io) both;
-  }
-
-  .cd[data-intro="play"] .cd-mark__flash {
-    animation: cd-flash 900ms ease-out 380ms both;
-  }
-
-  .cd[data-intro="play"] .cd-mark__glow {
-    animation: cd-glow-up 1100ms ease-out 700ms both;
-  }
-
-  .cd[data-intro="play"] .cd-streams,
-  .cd[data-intro="play"] .cd-chips {
-    animation: cd-fade-in 1500ms ease-out 700ms both;
-  }
-
-  /* The mark's name waits until it is the mark: the orb is bigger than the mark is tall. */
-  .cd[data-intro="play"] .cd-label--mark {
-    animation: cd-fade-in 700ms ease-out 1000ms both;
-  }
-}
-
-/* ── Keyframes ──────────────────────────────────────────────────────────────────────────────────
- * The keyframes that depend on the timetable (cd-run-*, cd-amb-*, cd-chip-*, cd-glow-*, cd-core, cd-entry, cd-exit,
- * cd-pulse, cd-swell, cd-node-*, cd-breathe) are written by conduitMotion.ts. These do not. All periods divide
- * the loop, so it repeats without a seam. */
-@keyframes cd-morph {
-  from {
-    clip-path: var(--orb-clip);
-  }
-  to {
-    clip-path: var(--mark-clip);
-  }
-}
-
-@keyframes cd-shade {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0.4;
-  }
-}
-
-@keyframes cd-flash {
-  0% {
-    opacity: 0;
-  }
-  30% {
-    opacity: 0.95;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes cd-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes cd-glow-up {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 0.55;
-  }
-}
-
-/* The air drifts, a hair. */
-@keyframes cd-air-a {
-  from {
-    transform: translate3d(-5%, 0, 0);
-  }
-  to {
-    transform: translate3d(7%, 4%, 0);
-  }
-}
-
-@keyframes cd-air-b {
-  from {
-    transform: translate3d(6%, 0, 0);
-  }
-  to {
-    transform: translate3d(-8%, -3%, 0);
-  }
-}
-
-@keyframes cd-fill-drift {
-  from {
-    transform: translate3d(-28px, 4px, 0);
-  }
-  to {
-    transform: translate3d(34px, -5px, 0);
-  }
-}
-
-/* The fan's hot point drifts through the mark, and its ribbons sway about it. */
-@keyframes cd-fill-anchor {
-  from {
-    transform: translate3d(calc(var(--box-w) * -0.12), 5px, 0);
-  }
-  to {
-    transform: translate3d(calc(var(--box-w) * 0.1), -5px, 0);
-  }
-}
-
-@keyframes cd-fill-sway {
-  from {
-    rotate: -5deg;
-  }
-  to {
-    rotate: 5deg;
-  }
-}
-
-/* The sweep crosses the mark and rests. */
-@keyframes cd-fill-sweep {
-  0% {
-    translate: calc(var(--box-w) * -0.34) 0;
-    opacity: 0;
-  }
-  12% {
-    opacity: 1;
-  }
-  64% {
-    opacity: 1;
-  }
-  76%,
-  100% {
-    translate: calc(var(--box-w) * 1.1) 0;
-    opacity: 0;
-  }
-}
-
-@keyframes cd-fill-streak {
-  0% {
-    translate: -110% 0;
-    opacity: 0;
-  }
-  20% {
-    opacity: 1;
-  }
-  80% {
-    opacity: 1;
-  }
-  100% {
-    translate: 250% 0;
-    opacity: 0;
+  .rb .rb-line {
+    animation-play-state: paused;
   }
 }
 
