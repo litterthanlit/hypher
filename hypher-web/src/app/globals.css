@@ -7120,42 +7120,43 @@ button.marketing-cta {
   padding: 32px 16px;
 }
 
-/* Hero "Ribbon". The Hypher mark, cut into parts: the agent you leave on the left, the agent you start in on the
- * right, and between them a bridge of five lanes along which context flies, as particles, from left to right. The whole
- * picture is one light colour on a near-black stage: white mark, white particles, dark everywhere else.
+/* Hero "Warp stars". The Hypher mark, cut into parts: the agent you leave on the left, the agent you start in on the
+ * right, and between them a bridge that is a starfield at warp speed: hundreds of tiny stars race from left to right,
+ * out from under the left block and into the right one, and where they are thick the bridge reads as part of the mark.
+ * The whole picture is one light colour on a near-black stage: white mark, white stars, dark everywhere else.
  *
- * What looks how is here, and every colour is a token on .rb (a colour version is a change of tokens, not of code).
- * Where things are, how fast they go and the keyframes (rb-flow, one for every lane) are in ribbonGeometry.ts, which
- * writes them into a <style> in the stage. Only stroke-dashoffset moves, and linearly, so the lanes are a steady
- * conveyor, all at one speed; everything else is still. Nothing runs unless the stage is on screen, visible and not
- * paused.
- *
- * Without script, or with reduced motion, every animation is paused at its first frame: each line stands at its
- * offset, a composed still. */
-.rb {
-  /* The stage, and the one ink the mark and the particles are drawn in. */
-  --rb-stage: #0b0c0e;
-  --rb-ink: #f4f4f2;
+ * What looks how is here, and every colour is a token on .ws (a colour version is a change of tokens, not of code).
+ * What happens is in warpStars.ts and what is painted each frame is in warpCanvas.ts. The picture has two layers in
+ * one box (.ws-mark): the SVG, which is what the server sends, what no script sees and what reduced motion sees (the
+ * blocks, the bridge's faint fill and a still frame of the stars), and a small live canvas exactly over the bridge,
+ * which fades in over the still's stars once its first frame is drawn. Nothing in this stylesheet moves but that
+ * fade; the canvas runs only while the stage is on screen, visible and not paused (data-running). */
+.ws {
+  /* The stage, and the one ink the mark and the stars are drawn in. */
+  --ws-stage: #0b0c0e;
+  --ws-ink: #f4f4f2;
+  /* How much of the ink the bridge is filled with under its stars: just enough that the bridge is a solid part of the mark. */
+  --ws-fill: 0.1;
   /* The words on it: the names, then the commands, the meta line and the Pause button. Contrast on the stage is 13.6:1 and 7.9:1; AA asks 4.5:1. */
-  --rb-text: #d6d7da;
-  --rb-muted: #a3a5ab;
-  --rb-focus: var(--rb-ink);
+  --ws-text: #d6d7da;
+  --ws-muted: #a3a5ab;
+  --ws-focus: var(--ws-ink);
 
   container-type: inline-size;
   position: relative;
-  color: var(--rb-text);
-  background: var(--rb-stage);
+  color: var(--ws-text);
+  background: var(--ws-stage);
 }
 
 /* ── The stage ──────────────────────────────────────────────────────────────────────────────────
  * A calm dark field with the mark in the middle. The mark is up to 760px wide where there is room and scales with the
  * stage; the stage is taller on a phone, so the labels under the blocks never meet each other, the meta line or the
  * pause button. */
-.rb-stage {
-  --rb-mark: calc(100cqw - 48px);
-  --rb-name: 15px;
-  --rb-cmd: 11px;
-  --rb-note: 10px;
+.ws-stage {
+  --ws-mark: calc(100cqw - 48px);
+  --ws-name: 15px;
+  --ws-cmd: 11px;
+  --ws-note: 10px;
   position: relative;
   display: grid;
   place-items: center;
@@ -7163,79 +7164,120 @@ button.marketing-cta {
 }
 
 @container (min-width: 480px) {
-  .rb-stage {
-    --rb-mark: 72cqw;
-    --rb-name: 16px;
-    --rb-cmd: 12px;
-    --rb-note: 11px;
+  .ws-stage {
+    --ws-mark: 72cqw;
+    --ws-name: 16px;
+    --ws-cmd: 12px;
+    --ws-note: 11px;
     aspect-ratio: 4 / 3;
   }
 }
 
 @container (min-width: 640px) {
-  .rb-stage {
-    --rb-mark: min(760px, 58cqw);
+  .ws-stage {
+    --ws-mark: min(760px, 58cqw);
     aspect-ratio: 1104 / 500;
   }
 }
 
-.rb-meta {
+.ws-meta {
   position: absolute;
   left: 16px;
   top: 16px;
   margin: 0;
   font-family: var(--font-mono);
-  font-size: var(--rb-note);
+  font-size: var(--ws-note);
   line-height: 1.2;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--rb-muted);
+  color: var(--ws-muted);
 }
 
 @container (min-width: 640px) {
-  .rb-meta {
+  .ws-meta {
     left: 28px;
     top: 24px;
   }
 }
 
-.rb-figure {
-  width: var(--rb-mark);
+.ws-figure {
+  width: var(--ws-mark);
 }
 
-.rb-mark {
+/* ── The picture ────────────────────────────────────────────────────────────────────────────────
+ * The box is the mark's own (its viewBox is 397 by 84). The SVG fills it, and the live canvas sits over the bridge. */
+.ws-mark {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 397 / 84;
+}
+
+.ws-svg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
 }
 
-/* The mark's body, with the bridge and the gaps cut out by the mask (so they are transparent: the stage shows through). */
-.rb-body {
-  fill: var(--rb-ink);
+/* The mark's blocks, with the bridge and its fillets cut out by the mask (so they are transparent: the stage shows through). */
+.ws-body {
+  fill: var(--ws-ink);
 }
 
-/* ── The lines ──────────────────────────────────────────────────────────────────────────────────
- * Square dash ends (butt caps) are the brand's; the stage's skew leans them. Every line slides its pattern right by one
- * period, linearly, for ever, and all five in step, so the columns of particles stay on their diagonal; --run is the
- * keyframes and --dur its period over the speed, both set once by the stage, on the group the lines are in. */
-.rb-line {
-  fill: none;
-  stroke: var(--rb-ink);
-  stroke-linecap: butt;
-  animation-name: var(--run);
-  animation-duration: var(--dur);
-  animation-timing-function: linear;
-  animation-iteration-count: infinite;
+/* The bridge's own faint fill, and the stars of the still: the same ink. */
+.ws-fill {
+  fill: var(--ws-ink);
+  fill-opacity: var(--ws-fill);
+}
+
+.ws-tail stop {
+  stop-color: var(--ws-ink);
+}
+
+/* The canvas is exactly the bridge and its fillets: x 122 to 247 and y 22 to 66 of the mark's 397 by 84. Its colour is
+ * the ink, which the canvas reads from here once. */
+.ws-live {
+  position: absolute;
+  left: calc(122 / 397 * 100%);
+  top: calc(22 / 84 * 100%);
+  width: calc(125 / 397 * 100%);
+  height: calc(44 / 84 * 100%);
+  z-index: 1;
+  pointer-events: none;
+  color: var(--ws-ink);
+}
+
+.ws-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 500ms ease-out;
+}
+
+.ws-live[data-ready="true"] .ws-canvas {
+  opacity: 1;
+}
+
+/* The still's stars step aside as the canvas fades in, and come back at once if the canvas goes. */
+.ws-stars {
+  transition: opacity 500ms ease-out;
+}
+
+.ws-live[data-ready="true"] ~ .ws-svg .ws-stars {
+  opacity: 0;
 }
 
 /* ── The labels ─────────────────────────────────────────────────────────────────────────────────
  * Each is centred under its block: the blocks' centres are 15.4% and 81.1% of the mark's width. */
-.rb-labels {
+.ws-labels {
   display: grid;
-  margin-top: max(16px, calc(var(--rb-mark) * 0.042));
+  margin-top: max(16px, calc(var(--ws-mark) * 0.042));
 }
 
-.rb-label {
+.ws-label {
   grid-area: 1 / 1;
   justify-self: start;
   position: relative;
@@ -7249,29 +7291,29 @@ button.marketing-cta {
   white-space: nowrap;
 }
 
-.rb-label--to {
+.ws-label--to {
   left: 81.1%;
 }
 
-.rb-label__name {
+.ws-label__name {
   font-family: var(--font-sans);
-  font-size: var(--rb-name);
+  font-size: var(--ws-name);
   font-weight: 500;
   line-height: 1.3;
-  color: var(--rb-text);
+  color: var(--ws-text);
 }
 
-.rb-label__cmd {
+.ws-label__cmd {
   font-family: var(--font-mono);
-  font-size: var(--rb-cmd);
+  font-size: var(--ws-cmd);
   line-height: 1.4;
-  color: var(--rb-muted);
+  color: var(--ws-muted);
 }
 
 /* ── The pause button ───────────────────────────────────────────────────────────────────────────
  * The picture moves for longer than five seconds, so it can be stopped (WCAG 2.2.2). Without script, or with
  * reduced motion, nothing moves and there is nothing to stop. */
-.rb-pause {
+.ws-pause {
   position: absolute;
   right: 8px;
   bottom: 8px;
@@ -7284,7 +7326,7 @@ button.marketing-cta {
   border: 0;
   border-radius: 4px;
   background: transparent;
-  color: var(--rb-muted);
+  color: var(--ws-muted);
   font-family: var(--font-sans);
   font-size: 14px;
   font-weight: 500;
@@ -7294,37 +7336,24 @@ button.marketing-cta {
 }
 
 @container (min-width: 640px) {
-  .rb-pause {
+  .ws-pause {
     right: 20px;
     bottom: 18px;
   }
 }
 
-.rb-pause:hover {
-  color: var(--rb-ink);
+.ws-pause:hover {
+  color: var(--ws-ink);
 }
 
-.rb-pause:focus-visible {
-  outline: 2px solid var(--rb-focus);
+.ws-pause:focus-visible {
+  outline: 2px solid var(--ws-focus);
   outline-offset: 2px;
 }
 
 @media (scripting: none), (prefers-reduced-motion: reduce) {
-  .rb-pause {
+  .ws-pause {
     display: none;
-  }
-}
-
-/* ── Running, and not ───────────────────────────────────────────────────────────────────────────
- * No line runs until the stage says so: off screen, in a background tab, paused by the visitor or with reduced motion
- * they are all paused, together, which is also the still frame. */
-.rb[data-running="false"] .rb-line {
-  animation-play-state: paused;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rb .rb-line {
-    animation-play-state: paused;
   }
 }
 
