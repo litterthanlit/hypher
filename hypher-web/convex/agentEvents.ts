@@ -236,6 +236,7 @@ const writeResultValidator = v.object({
   })),
   destination: v.optional(v.string()),
   receiptId: v.optional(v.string()),
+  ledgerNote: v.optional(v.string()),
 });
 
 type WriteResult = {
@@ -270,6 +271,7 @@ type WriteResult = {
   repoSnapshot?: { branch: string; commit: string; dirty: boolean };
   destination?: string;
   receiptId?: string;
+  ledgerNote?: string;
 };
 
 const mcpEventPayloadValidator = v.object({

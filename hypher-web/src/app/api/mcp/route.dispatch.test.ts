@@ -29,6 +29,7 @@ vi.mock("../../../../convex/_generated/api", () => {
       projectMemoryMcp: refs("projectMemoryMcp", kinds("writeCompiled")),
       agentEvents: refs("agentEvents", ["listForProject", ...kinds("create")]),
       structuredHandoffs: refs("structuredHandoffs", [...kinds("resume"), ...kinds("acknowledge")]),
+      ledgerApi: refs("ledgerApi", [...kinds("recordOps"), ...kinds("read")]),
     },
   };
 });
@@ -83,6 +84,27 @@ const tools = [
     module: "agentEvents.create",
     args: { projectId: "p1", kind: "build_log", title: "Ran tests", body: "All green." },
     result: { ok: true, status: 200, eventId: "e1", matchedProjectId: "p1", matchedProjectName: "Hypher", needsReview: false },
+  },
+  {
+    name: "record_ops",
+    module: "ledgerApi.recordOps",
+    args: { source: "claude-code", baseRevision: 1, repo: { branch: "main", commit: "abc123", dirty: false }, ops: [{ type: "decision.add", text: "Use Postgres", reason: "Team knows it" }] },
+    result: {
+      ok: true, status: 200, code: "recorded", replay: false, revision: 2, headRevision: 2, matchedProjectId: "p1", matchedProjectName: "Hypher", branch: "main",
+      results: [{ index: 0, type: "decision.add", status: "applied", id: "d-2" }],
+      counts: { applied: 1, merged: 0, noop: 0, disputed: 0, refused: 0, unsupported: 0 },
+      ask: [],
+    },
+  },
+  {
+    name: "read_ledger",
+    module: "ledgerApi.read",
+    args: { repository: "litterthanlit/hypher", branch: "main" },
+    result: {
+      ok: true, status: 200, ledgerOn: true, mode: "on", matchedProjectId: "p1", matchedProjectName: "Hypher", revision: 2, branch: "main",
+      counts: { decisions: 1, constraints: 0, retired: 0, disputes: 0, workstreams: 1 },
+      note: "<hypher-memory>\nLedger: on for this project.\n</hypher-memory>",
+    },
   },
 ];
 
@@ -154,6 +176,37 @@ describe("MCP tools/call caller dispatch", () => {
       expect((actionArgs.payload as { projectId?: string }).projectId).toBe("p1");
       if (kind === "apiKey") expect(Object.keys(actionArgs).sort()).toEqual(["apiKey", "payload"]);
       else expect(actionArgs.projectId).toBe("p1");
+    }
+  });
+
+  it("record_ops and read_ledger pass the arguments as the request, and record_ops adds the caller's user agent", async () => {
+    const { fetchAction } = await import("convex/nextjs");
+    const { POST } = await import("./route");
+    for (const kind of ["apiKey", "oauth", "session"] as const) {
+      await setCaller(kind);
+      for (const tool of tools.filter((item) => item.name === "record_ops" || item.name === "read_ledger")) {
+        vi.mocked(fetchAction).mockClear();
+        vi.mocked(fetchAction).mockResolvedValue(tool.result as never);
+        const request = new NextRequest("https://www.hypher.app/api/mcp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "user-agent": "hypher-cli/0.1.8",
+            ...(kind === "apiKey" ? { authorization: `Bearer ${API_KEY}` } : kind === "oauth" ? { authorization: `Bearer ${OAUTH_TOKEN}` } : {}),
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: tool.name, arguments: tool.args } }),
+        });
+        await POST(request);
+        const actionArgs = vi.mocked(fetchAction).mock.calls[0]?.[1] as Record<string, unknown>;
+        if (tool.name === "record_ops") {
+          expect(actionArgs.request).toEqual(tool.args);
+          expect(actionArgs.userAgent).toBe("hypher-cli/0.1.8");
+        } else {
+          expect(actionArgs.query).toEqual(tool.args);
+          expect(actionArgs.userAgent).toBeUndefined();
+        }
+        expect(actionArgs.payload).toBeUndefined();
+      }
     }
   });
 

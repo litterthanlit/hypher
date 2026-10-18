@@ -75,4 +75,6 @@ export const structuredHandoffWireValidator = v.object({
   receiptId: v.optional(v.string()),
   savedAt: v.optional(v.number()),
   sourceAgent: v.optional(v.string()),
+  /** Mode `on` only: the budgeted ledger note for the caller's branch, which is the text of `prepare_handoff`. */
+  ledgerNote: v.optional(v.string()),
 });

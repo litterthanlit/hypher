@@ -19,6 +19,8 @@ import {
   formatAgentEventWriteResult,
   formatHandoffAcknowledgeResult,
   formatHandoffResumeResult,
+  formatLedgerReadResult,
+  formatRecordOpsResult,
   formatUnmatchedRepositoryResult,
   formatWriteProjectMemoryResult,
   getHypherMcpToolDescriptors,
@@ -143,7 +145,7 @@ async function getProjectContext(projectId: string, token: string): Promise<Hyph
     fetchQuery(api.projectMemories.listForDashboard, {}, { token }) as Promise<ProjectMemory[]>,
     fetchQuery(api.actions.listForProject, { projectId: projectId as Id<"objects"> }, { token }) as Promise<ProjectAction[]>,
     fetchQuery(api.agentEvents.listForProject, { projectId: projectId as Id<"objects">, limit: PACKET_AGENT_EVENT_FETCH_LIMIT }, { token }) as Promise<AgentEvent[]>,
-    fetchQuery(api.handoffs.listForProject, { projectId: projectId as Id<"objects">, limit: 6 }, { token }) as Promise<Handoff[]>,
+    fetchQuery(api.handoffs.listForProject, { projectId: projectId as Id<"objects">, limit: 6, withLedgerNote: true }, { token }) as Promise<Handoff[]>,
     fetchQuery(api.subscriptions.getMine, {}, { token }) as Promise<{ status?: string; plan?: string } | null>,
   ]);
 
@@ -327,10 +329,13 @@ async function callAuthed<Result extends { status?: number }>(
   return result;
 }
 
+/** What the request says about itself, for the log: not who the caller is (that is `McpCaller`). */
+type McpRequestMeta = { userAgent?: string };
+
 type McpToolHandler = {
   /** When set and false, the call falls through to the read tools. */
   when?: (args: Record<string, unknown>) => boolean;
-  handle: (args: Record<string, unknown>, caller: McpCaller, context: HypherMcpContext) => Promise<HypherMcpToolResult>;
+  handle: (args: Record<string, unknown>, caller: McpCaller, context: HypherMcpContext, meta: McpRequestMeta) => Promise<HypherMcpToolResult>;
 };
 
 /**
@@ -368,6 +373,28 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         session: (options) => fetchAction(api.structuredHandoffs.resumeFromSession, resumeArgs, options),
       });
       return formatHandoffResumeResult(result);
+    },
+  }],
+  ["record_ops", {
+    handle: async (args, caller, _context, meta) => {
+      // The action checks the request, the project, the mode, and every op; the route only forwards it.
+      const request = { request: args, ...(meta.userAgent ? { userAgent: meta.userAgent } : {}) };
+      const result = await callAuthed(caller, {
+        apiKey: (auth) => fetchAction(api.ledgerApi.recordOpsFromApiRequest, { ...auth, ...request }),
+        oauth: (auth) => fetchAction(api.ledgerApi.recordOpsFromOAuthRequest, { ...auth, ...request }),
+        session: (options) => fetchAction(api.ledgerApi.recordOpsFromSession, request, options),
+      });
+      return formatRecordOpsResult(result);
+    },
+  }],
+  ["read_ledger", {
+    handle: async (args, caller) => {
+      const result = await callAuthed(caller, {
+        apiKey: (auth) => fetchAction(api.ledgerApi.readFromApiRequest, { ...auth, query: args }),
+        oauth: (auth) => fetchAction(api.ledgerApi.readFromOAuthRequest, { ...auth, query: args }),
+        session: (options) => fetchAction(api.ledgerApi.readFromSession, { query: args }, options),
+      });
+      return formatLedgerReadResult(result);
     },
   }],
   ["write_project_memory", {
@@ -488,7 +515,7 @@ export async function POST(req: NextRequest) {
 
     const tool = MCP_TOOL_HANDLERS.get(toolName);
     if (tool && (!tool.when || tool.when(args))) {
-      return jsonRpc(body.id, await tool.handle(args, caller, context));
+      return jsonRpc(body.id, await tool.handle(args, caller, context, { userAgent: req.headers.get("user-agent") ?? undefined }));
     }
     if (isMcpWriteTool(toolName)) {
       throw new Error("unknown-tool");

@@ -35,6 +35,11 @@ const zero = (): RunStats => ({ scanned: 0, written: 0, calls: 0, bytesRead: 0, 
 
 type ValidatorJson = { type: string; [key: string]: any };
 
+/** Why `value` does not satisfy a validator's JSON (`fn.exportArgs()`, `fn.exportReturns()`), or null when it does. */
+export function validatorProblem(json: ValidatorJson, value: unknown, path: string): string | null {
+  return matches(json, value, path);
+}
+
 function matches(json: ValidatorJson, value: unknown, path: string): string | null {
   if (value === undefined) return `${path} is undefined`;
   switch (json.type) {

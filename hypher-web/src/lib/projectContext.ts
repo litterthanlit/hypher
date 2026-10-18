@@ -912,8 +912,12 @@ export function compileProjectContextWithMeta(incoming: CompileProjectContextPar
     .sort((a, b) => (b.revision ?? 0) - (a.revision ?? 0));
   const structured = structuredRevisions[0];
   if (structured?.proposal) {
+    // A project in ledger mode `on` (M2 slice 5): the note is the ledger's, budgeted. The saved row is only
+    // the window of whoever wrote last, and the rows before it may be windows of other branches, so the
+    // diff between rows would say things about branches, not about the ledger; it is left out.
+    const ledgerNote = structured.ledgerNote;
     const previous = structuredRevisions.find((handoff) => (handoff.revision ?? 0) < (structured.revision ?? 0));
-    const revisionDiff = previous?.proposal ? structuredRevisionDiff(previous.proposal, structured.proposal) : [];
+    const revisionDiff = !ledgerNote && previous?.proposal ? structuredRevisionDiff(previous.proposal, structured.proposal) : [];
     const newerWriteback = newerLegacyWriteback(structured, params.agentEvents);
     const reconciliationWarning = newerWriteback
       ? `Newer legacy agent writeback (${newerWriteback.title}) needs reconciliation into a structured revision. The snapshot below may be stale.`
@@ -944,8 +948,14 @@ export function compileProjectContextWithMeta(incoming: CompileProjectContextPar
       "This is the current snapshot. Earlier handoffs and legacy note entries remain in history; they are not additional active decisions.",
       ...(reconciliationWarning ? [reconciliationWarning] : []),
       ...newerHumanLines,
+      ...(structured.ledgerProblem
+        ? [
+          `The decision ledger is on for this project and could not be read just now: ${structured.ledgerProblem}`,
+          "What follows is the last saved window: at most 8 decisions and 8 constraints. It is not the whole ledger; do not treat it as complete.",
+        ]
+        : []),
       "",
-      renderHandoffPacket(structured.proposal),
+      ledgerNote ?? renderHandoffPacket(structured.proposal),
       "",
       ...(revisionDiff.length ? [`Changed since revision ${previous?.revision}:`, ...revisionDiff, ""] : []),
       "Active source check:",

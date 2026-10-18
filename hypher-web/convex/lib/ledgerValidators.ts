@@ -68,3 +68,61 @@ export const ledgerDisputeClaimValidator = v.object({
   seq: v.number(),
   by: v.optional(v.string()),
 });
+
+/** Keep equal to `OpResult` in shared/ledgerApi.ts. */
+const opResultValidator = v.object({
+  index: v.number(),
+  type: v.string(),
+  status: v.string(),
+  id: v.optional(v.string()),
+  subject: v.optional(v.string()),
+  note: v.optional(v.string()),
+  reason: v.optional(v.string()),
+  ask: v.optional(v.string()),
+});
+
+/** What `record_ops` answers (M2 slice 5). Keep equal to the answer built in convex/ledgerApi.ts. */
+export const recordOpsWireValidator = v.object({
+  ok: v.boolean(),
+  status: v.number(),
+  code: v.optional(v.string()),
+  error: v.optional(v.string()),
+  replay: v.optional(v.boolean()),
+  revision: v.optional(v.number()),
+  headRevision: v.optional(v.number()),
+  idempotencyKey: v.optional(v.string()),
+  matchedProjectId: v.optional(v.union(v.string(), v.null())),
+  matchedProjectName: v.optional(v.string()),
+  branch: v.optional(v.string()),
+  handoffId: v.optional(v.string()),
+  eventId: v.optional(v.string()),
+  results: v.optional(v.array(opResultValidator)),
+  counts: v.optional(v.record(v.string(), v.number())),
+  ask: v.optional(v.array(v.string())),
+  transfersCode: v.optional(v.boolean()),
+  checksOut: v.optional(v.boolean()),
+});
+
+/** What the ledger read route answers (M2 slice 5). The lists are `Page<…>` of shared/ledgerApi.ts; they are checked there, not here. */
+export const ledgerReadWireValidator = v.object({
+  ok: v.boolean(),
+  status: v.number(),
+  code: v.optional(v.string()),
+  error: v.optional(v.string()),
+  /** False, with `mode` and `message`, for a project whose ledger is not on. */
+  ledgerOn: v.optional(v.boolean()),
+  mode: v.optional(v.string()),
+  message: v.optional(v.string()),
+  headRevision: v.optional(v.number()),
+  matchedProjectId: v.optional(v.union(v.string(), v.null())),
+  matchedProjectName: v.optional(v.string()),
+  revision: v.optional(v.number()),
+  branch: v.optional(v.string()),
+  counts: v.optional(v.record(v.string(), v.number())),
+  note: v.optional(v.string()),
+  items: v.optional(v.any()),
+  disputes: v.optional(v.any()),
+  workstreams: v.optional(v.any()),
+  transfersCode: v.optional(v.boolean()),
+  checksOut: v.optional(v.boolean()),
+});

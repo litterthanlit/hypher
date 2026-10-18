@@ -71,6 +71,10 @@ import {
   type OutcomeRow,
 } from "../../shared/ledgerStore";
 import { approvalCaptureIds, stepV1Row, stepV1Save } from "../../shared/ledgerSync";
+import { windowRowDoc } from "./handoffRows";
+import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "../../shared/ledgerApi";
+import { renderLedgerNote } from "../../shared/ledgerNote";
+import { capturePinnedAsDecision } from "./captureChecks";
 import { buildV1Window } from "../../shared/ledgerV1";
 import {
   canonicalJson,
@@ -227,8 +231,8 @@ async function loadBase(ctx: Reader, userId: string, projectId: Id<"objects">, l
 
 /**
  * The captures, among `ids`, that are project-owned, active, and pinned as a decision. The same
- * conditions as `validateProposalSources` in structuredHandoffs.ts, which decides whether a v1 save
- * may call a decision approved; a test holds the two together.
+ * rule (`captureStandsInProject`, then the pin) as `validateProposalSources` in structuredHandoffs.ts,
+ * which decides whether a v1 save may call a decision approved; a test holds the two together.
  */
 export async function verifyPinnedCaptures(
   ctx: Reader,
@@ -247,16 +251,7 @@ export async function verifyPinnedCaptures(
       } catch {
         capture = null;
       }
-      pinned = Boolean(
-        capture
-          && capture.userId === userId
-          && capture.kind !== "project"
-          && (capture.projectId === String(projectId) || capture.confirmedProjectId === String(projectId))
-          && capture.captureStatus !== "archived"
-          && !capture.stale
-          && !capture.excludeFromPackets
-          && capture.pinnedAsDecision
-      );
+      pinned = capturePinnedAsDecision(capture, userId, projectId);
       known.set(id, pinned);
     }
     if (pinned) verified.add(id);
@@ -719,6 +714,68 @@ export async function planAppend(
   };
 }
 
+/** What a `record_ops` call leaves in Pulse, the way a v1 save leaves its event: one writeback row per accepted call. */
+export type AppendEvent = { source: string; title: string; body: string; repo?: string };
+
+/**
+ * Plan one call and store it, in this transaction: the log, the folded rows, the checkpoint, the ledger
+ * row, and, in mode `on`, the `handoffs` row of this revision (the window of the call's branch), which is
+ * what a v1 reader of the project reads. `event`, when given, is also inserted as a writeback and linked
+ * from that row. A refused or replayed call writes nothing. Used by the internal `appendCall` and by
+ * `record_ops`, which checks the project, the repository, and the mode before it gets here.
+ */
+export async function appendAndStore(
+  ctx: Writer & Reader,
+  input: {
+    userId: string;
+    projectId: Id<"objects">;
+    call: unknown;
+    actor?: LedgerActor;
+    now: number;
+    /** The writeback to leave, given what the call did; called only for an accepted call that stores a row. */
+    event?: (done: { revision: number; outcomes: OpOutcome[]; branch: string }) => AppendEvent;
+  }
+): Promise<{ result: AppendResult; handoffId?: Id<"handoffs">; eventId?: Id<"agentEvents">; branch?: string }> {
+  const planned = await planAppend(ctx, { userId: input.userId, projectId: input.projectId, call: input.call, actor: input.actor, now: input.now });
+  if (planned.kind !== "write") return { result: planned.result };
+  let handoffId: Id<"handoffs"> | undefined;
+  let eventId: Id<"agentEvents"> | undefined;
+  // In mode `on` every accepted call also writes the row v1 readers read: the window of the call's branch.
+  if (planned.window && planned.result.ok) {
+    handoffId = await ctx.db.insert("handoffs", windowRowDoc({
+      userId: input.userId,
+      projectId: input.projectId,
+      now: input.now,
+      window: planned.window,
+      source: input.actor?.agent ?? "ledger",
+      revision: planned.result.revision,
+      idempotencyKey: planned.result.idempotencyKey,
+      requestFingerprint: planned.contentHash,
+    }));
+    if (input.event) {
+      const event = input.event({ revision: planned.result.revision, outcomes: planned.result.outcomes, branch: planned.window.repo.branch });
+      eventId = await ctx.db.insert("agentEvents", {
+        userId: input.userId,
+        projectId: input.projectId,
+        source: event.source,
+        kind: "handoff",
+        title: event.title,
+        body: event.body,
+        suggestedActions: [planned.window.nextAction],
+        branch: planned.window.repo.branch,
+        commitSha: planned.window.repo.commit,
+        status: "reviewed",
+        createdAt: input.now,
+        reviewedAt: input.now,
+        ...(event.repo ? { repo: event.repo } : {}),
+      });
+      await ctx.db.patch(handoffId, { eventId });
+    }
+  }
+  await applyPlan(ctx, planned.plan);
+  return { result: planned.result, ...(handoffId ? { handoffId } : {}), ...(eventId ? { eventId } : {}), ...(planned.window ? { branch: planned.window.repo.branch } : {}) };
+}
+
 // ---- A sync of saved v1 revisions (the shadow follow-up and the backfill) --------------------
 
 export type SyncResult = {
@@ -971,7 +1028,15 @@ export function shownView(
 }
 
 /** A save or resume the ledger cannot take, as the answer a caller gets. Nothing was written. */
-export type OnRefusal = { kind: "refused"; status: number; code: string; error: string; headRevision: number };
+export type OnRefusal = {
+  kind: "refused";
+  status: number;
+  code: string;
+  error: string;
+  headRevision: number;
+  /** Why, in a sentence, without the words around it: for a Brief that says the ledger could not be read. */
+  reason?: string;
+};
 
 function sentence(text: string): string {
   const trimmed = text.trim();
@@ -983,11 +1048,13 @@ function sentence(text: string): string {
  * name a field or a validator, so it cannot be mistaken for a refused `evidence` field (the CLI retries
  * a save without evidence when it reads that).
  */
-function refusal(what: "save" | "resume", status: number, code: string, reason: string, headRevision: number): OnRefusal {
+function refusal(what: "save" | "resume" | "read", status: number, code: string, reason: string, headRevision: number): OnRefusal {
   const text = what === "save"
     ? `Nothing was saved. This project saves through its decision ledger, and the ledger cannot take this save: ${sentence(reason)} Hypher does not write a save around the ledger. The builder needs to look at this project's ledger.`
-    : `No receipt was recorded. This project serves its handoff from its decision ledger, and the ledger cannot be read: ${sentence(reason)} Hypher does not serve a handoff around the ledger. The builder needs to look at this project's ledger.`;
-  return { kind: "refused", status, code, error: text, headRevision };
+    : what === "resume"
+      ? `No receipt was recorded. This project serves its handoff from its decision ledger, and the ledger cannot be read: ${sentence(reason)} Hypher does not serve a handoff around the ledger. The builder needs to look at this project's ledger.`
+      : `This project's decision ledger cannot be read now: ${sentence(reason)} Hypher does not answer from a window around the ledger. The builder needs to look at this project's ledger.`;
+  return { kind: "refused", status, code, error: text, headRevision, reason: sentence(reason) };
 }
 
 export type V1CommitPlan = OnRefusal | { kind: "write"; plan: WritePlan; window: HandoffProposalV1; revision: number };
@@ -1083,6 +1150,12 @@ export type V1ResumePlan =
       window: HandoffProposalV1;
       /** The branch the window is of when it is not the caller's: the label a branch with no workstream gets. */
       labeledBranch: string | null;
+      /**
+       * The budgeted ledger note for the caller's branch (slice 5): constraints first, open disputes,
+       * approved decisions, then reported decisions newest first, with "N more" lines that name the read
+       * route. The text of `prepare_handoff` is this; the window above is what a v1 reader parses.
+       */
+      note: string;
     };
 
 /**
@@ -1093,7 +1166,7 @@ export type V1ResumePlan =
  */
 export async function planV1Resume(
   ctx: Reader,
-  input: { userId: string; projectId: Id<"objects">; ledger: LedgerRow; head: StructuredHandoffHead; branch: string }
+  input: { userId: string; projectId: Id<"objects">; ledger: LedgerRow; head: StructuredHandoffHead; branch: string; now: number }
 ): Promise<V1ResumePlan> {
   const { userId, projectId, ledger, head } = input;
   const refuse = (status: number, code: string, reason: string) => refusal("resume", status, code, reason, head.revision);
@@ -1107,7 +1180,59 @@ export async function planV1Resume(
   const repo: RepoSnapshot = shown ? { ...(shown.repo ?? head.proposal.repo), branch: shown.branch } : head.proposal.repo;
   const built = windowOf(state, repo);
   if (!built.ok) return refuse(500, "window-invalid", `the window of this branch is not a handoff v1 readers accept (${built.error})`);
-  return { kind: "served", window: built.window, labeledBranch: shown && !own ? shown.branch : null };
+  const note = renderLedgerNote({
+    state,
+    branch: input.branch,
+    revision: head.revision,
+    now: input.now,
+    from: head.source,
+    savedAt: head.savedAt,
+    readHint: LEDGER_READ_HINT,
+    ledgerTools: LEDGER_TOOLS_LINE,
+  });
+  return { kind: "served", window: built.window, labeledBranch: shown && !own ? shown.branch : null, note };
+}
+
+export type LedgerReadPlan =
+  | OnRefusal
+  | {
+      kind: "state";
+      state: LedgerState;
+      /** The newest saved revision, which equals the ledger's. */
+      revision: number;
+      /** The newest saved row's writer and time, and the branch it was written for. */
+      head: { source: string; savedAt: number; branch: string };
+    };
+
+/**
+ * The ledger's state for a read, in a project whose mode is `on`: folded from the checkpoint (or, if it
+ * cannot be trusted, from the log, in memory), never from a v1 row. Only reads. Like a resume, it
+ * refuses when the ledger and the saved rows are apart or the ledger cannot be folded; it does not
+ * answer from the last window instead.
+ */
+export async function planLedgerRead(
+  ctx: Reader,
+  input: { userId: string; projectId: Id<"objects">; ledger: LedgerRow }
+): Promise<LedgerReadPlan> {
+  const { userId, projectId, ledger } = input;
+  const row = await ctx.db
+    .query("handoffs")
+    .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .order("desc")
+    .first();
+  const newest = typeof row?.revision === "number" ? row.revision : 0;
+  const refuse = (status: number, code: string, reason: string) => refusal("read", status, code, reason, newest);
+  const apart = outOfStep(ledger, newest);
+  if (apart) return refuse(409, "ledger-out-of-step", apart);
+  const loaded = await loadBase(ctx, userId, projectId, ledger);
+  if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error);
+  const proposalBranch = (row?.proposal as { repo?: { branch?: string } } | undefined)?.repo?.branch;
+  return {
+    kind: "state",
+    state: loaded.base.state,
+    revision: newest,
+    head: { source: row?.sourceAgent ?? "agent", savedAt: row?.generatedAt ?? 0, branch: proposalBranch ?? "main" },
+  };
 }
 
 /** How many of the newest shadow checks `setMode` reads before it lets a project go to `on`. */

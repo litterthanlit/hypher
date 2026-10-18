@@ -21,6 +21,7 @@ import {
 } from "./agentEvents";
 import { normalizeGitHubRepo, projectForRepository } from "../../shared/githubRepo";
 import { renderHandoffNote } from "../../shared/handoffNote";
+import { ledgerReadText, recordOpsText, type LedgerRead, type OpResult, type RecordOpsCounts } from "../../shared/ledgerApi";
 import {
   compareRepoSnapshot,
   HANDOFF_PROPOSAL_JSON_SCHEMA,
@@ -87,6 +88,20 @@ const CURRENT_REPO_HOW =
   HANDOFF_TREE_FINGERPRINT_COMMAND +
   "`. Omit worktreePath. No helper script is needed.";
 
+const REPO_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["branch", "commit", "dirty"],
+  properties: {
+    repository: { type: "string" },
+    branch: { type: "string" },
+    commit: { type: "string" },
+    dirty: { type: "boolean" },
+    worktreePath: { type: "string" },
+    dirtyFingerprint: { type: "string" },
+  },
+};
+
 /**
  * Sent in the MCP initialize result, so a connected agent can save and resume
  * in any repository without repo-local commands.
@@ -106,6 +121,9 @@ export const HYPHER_MCP_INSTRUCTIONS = [
   "decisions and sources each need at least one entry. Carry forward the decisions from the handoff you resumed, even when this session made none; unless one is replaced, keep it, and name a replaced decision in supersedes. With no other source, cite the resumed handoff revision (for example \"Hypher handoff revision 3\") or a file path. Put unfinished or unchecked work in unverified. Never include secrets; a save that looks like it holds one is refused.",
   "evidence is optional: only checks you actually ran, newest first, at most 8, each { command (one line), exitCode (0 to 255), tree (the working-tree hash at the save, made the way repo.dirtyFingerprint is but without the tree: prefix), capturedBy \"agent\", capturedAt (milliseconds) }. It is an agent report. Hypher does not run the command, and you never send its output. The next agent's note says whether its tree still matches.",
   "If the save is rejected as stale, resume again, merge the newer note, and save again. With the hypher CLI installed, `hypher resume` and `hypher seal --decision … --why … --next …` do all of this with no IDs.",
+  "",
+  "Decision ledger (only for a project whose handoff note says \"Ledger: on\", or whose read_ledger answer says the ledger is on):",
+  "Such a note lists decisions and constraints with IDs (d-7, c-3) and counts the ones it left out (\"N more\"). Send small changes with record_ops instead of rebuilding the whole proposal: baseRevision is the note's revision, repo is a fresh currentRepo, and each op is one change (decision.add, decision.supersede or decision.retire with the old ID, constraint.add, task.upsert, blocker.add, seal with the next action). Read everything the note left out with read_ledger. record_ops never approves anything and never relaxes a rule the user set: a disputed item stays as it was, and the answer says what to ask the user. If the note does not say the ledger is on, or record_ops answers that it is not, ignore these two tools and save as above.",
 ].join("\n");
 
 const READ_ONLY: HypherMcpToolAnnotations = {
@@ -129,7 +147,7 @@ const PROJECT_ID_SCHEMA = {
   additionalProperties: false,
 };
 
-const WRITE_TOOLS = new Set(["post_agent_event", "write_project_memory"]);
+const WRITE_TOOLS = new Set(["post_agent_event", "write_project_memory", "record_ops"]);
 const PROJECT_CONTEXT_TOOLS = new Set([
   "get_project_context",
   "get_current_state",
@@ -382,6 +400,84 @@ export function getHypherMcpToolDescriptors(): HypherMcpToolDescriptor[] {
         additionalProperties: false,
       },
       annotations: WRITE,
+    },
+    {
+      name: "record_ops",
+      title: "Record ledger ops",
+      description:
+        "Only when the handoff note says this project's decision ledger is on (\"Ledger: on\"); otherwise it refuses and writes nothing, and you keep saving with post_agent_event. Send small changes to the decision ledger instead of rebuilding the whole proposal: up to 50 ops in one call, applied together. Hypher merges them with what other agents wrote; a true disagreement is stored as a dispute and the answer says what to ask the user. You cannot set origin, status, or approval: every op is an agent report, and decision.approve works only for a capture the user pinned as a decision in Hypher. No project id or idempotency key is needed. Never send code, diffs, file contents, or secrets; a secret or a FILL: placeholder refuses the call.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          source: { type: "string", description: "This agent: claude-code, codex, or cursor." },
+          projectId: { type: "string", description: "Optional. Hypher project id; by default the project linked to repo.repository." },
+          baseRevision: {
+            type: "integer",
+            minimum: 0,
+            description: "The ledger revision you last read: the note's revision, or the revision a record_ops answer gave. Your ops are rebased onto the current ledger, so it may be behind; it cannot be ahead.",
+          },
+          idempotencyKey: {
+            type: "string",
+            description: "Optional. By default a hash of baseRevision, the branch, and the ops, so an identical retry returns the original revision. The same key with other ops is refused.",
+          },
+          repo: {
+            ...REPO_SCHEMA,
+            description: `Working-tree metadata of the branch you are on; tasks, blockers, evidence, and the next action belong to that branch's workstream. Same shape as prepare_handoff currentRepo. ${CURRENT_REPO_HOW}`,
+          },
+          ops: {
+            type: "array",
+            minItems: 1,
+            maxItems: 50,
+            items: {
+              type: "object",
+              required: ["type"],
+              properties: {
+                type: {
+                  type: "string",
+                  description: "decision.add {text, reason, sourceRefs?}; decision.supersede {id, text, reason, sourceRefs?} (replaces the decision id); decision.retire {id, reason}; decision.amend {id, reason}; decision.approve {id, captureRef}; constraint.add {text, sourceRefs?}; constraint.retire {id, reason}; task.upsert {id?, text, status}; task.drop {id}; blocker.add {text}; blocker.resolve {id}; evidence.record {command, exitCode, tree, capturedAt}; seal {goal?, nextAction}. A type this server does not know is kept in the log and not applied.",
+                },
+                id: { type: "string", description: "The ID the op acts on: d-7, c-3, t-2, or b-1. In decision.approve, $0 names the item the first op of this call created." },
+                text: { type: "string", description: "At most 280 characters." },
+                reason: { type: "string", description: "Why. At most 280 characters." },
+                sourceRefs: { type: "array", items: { type: "string" }, description: "Where it comes from: a capture id, a file path, or a label such as \"Hypher handoff revision 3\". With nothing else, it is an agent report." },
+                captureRef: { type: "string", description: "decision.approve only: the id of a capture the user pinned as a decision in Hypher. Without that pin the op is refused." },
+                status: { type: "string", enum: ["open", "unverified", "done"], description: "task.upsert only." },
+                command: { type: "string", description: "evidence.record: one line, a check you actually ran." },
+                exitCode: { type: "integer", minimum: 0, maximum: 255 },
+                tree: { type: "string", description: "evidence.record: the working-tree hash at the check, the way repo.dirtyFingerprint is made but without the tree: prefix." },
+                capturedAt: { type: "integer", minimum: 1, description: "Milliseconds since the epoch." },
+                goal: { type: "string", description: "seal only. A changed goal moves the branch's old tasks, blockers, and evidence out of the note." },
+                nextAction: { type: "string", description: "seal only: what the next session should do first." },
+              },
+              additionalProperties: true,
+            },
+          },
+        },
+        required: ["source", "baseRevision", "repo", "ops"],
+        additionalProperties: false,
+      },
+      annotations: WRITE,
+    },
+    {
+      name: "read_ledger",
+      title: "Read the decision ledger",
+      description:
+        "Only when the handoff note says this project's decision ledger is on; otherwise it answers that the ledger is not on. Returns the budgeted ledger note for your branch and the structured items (decisions and constraints with IDs, status, origin, and replacements), open disputes, and workstreams, in pages. Use it when the note says \"N more\", to see every item. Read-only.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          repository: { type: "string", description: "GitHub owner/repo; Hypher finds the project linked to it. Not needed with projectId." },
+          projectId: { type: "string", description: "Optional. Hypher project id." },
+          branch: { type: "string", description: "Your git branch: its workstream is shown first and the note is written for it. By default the most recently active workstream." },
+          section: { type: "string", enum: ["all", "items", "disputes", "workstreams"], description: "all (default) is the note and the first page of each list. The others return one list; continue it with cursor." },
+          kind: { type: "string", enum: ["decision", "constraint"], description: "Items only." },
+          includeRetired: { type: "boolean", description: "Items only. Retired items are left out unless asked for." },
+          cursor: { type: "string", description: "The next value of a list in the last answer. Requires section." },
+          limit: { type: "integer", minimum: 1, maximum: 100, description: "Page size for the section named. Defaults: 25 items, 25 disputes, 10 workstreams." },
+        },
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
     },
   ];
 }
@@ -733,6 +829,7 @@ export function formatHandoffResumeResult(result: {
   checksOut?: boolean;
   savedAt?: number;
   sourceAgent?: string;
+  ledgerNote?: string;
 }): HypherMcpToolResult {
   const structured = {
     ok: result.ok,
@@ -763,9 +860,11 @@ export function formatHandoffResumeResult(result: {
     );
   }
   const warning = result.warning ? ` ${result.warning}` : " Inspect the local working tree before continuing.";
+  // A project whose decision ledger is on gets the ledger's budgeted note (M2 slice 5); every other project gets the handoff note it always did.
+  const packet = result.ledgerNote ? `\n\n${result.ledgerNote}` : handoffPacketText(result.proposal, result.revision, note);
   return textResult(
     structured,
-    `Prepared handoff revision ${result.revision ?? "unknown"} for ${result.destination ?? "the destination"}. Receipt ${result.receiptId ?? "unknown"}.${warning} Acknowledge only after reading it. Do not checkout or sync files from this note. Memory does not transfer code or uncommitted files.${handoffPacketText(result.proposal, result.revision, note)}`
+    `Prepared handoff revision ${result.revision ?? "unknown"} for ${result.destination ?? "the destination"}. Receipt ${result.receiptId ?? "unknown"}.${warning} Acknowledge only after reading it. Do not checkout or sync files from this note. Memory does not transfer code or uncommitted files.${packet}`
   );
 }
 
@@ -784,6 +883,100 @@ function handoffPacketText(
   const parsed = parseHandoffProposalLenient(proposal);
   if (!parsed.ok) return "";
   return `\n\n${renderHandoffNote({ proposal: parsed.value, revision: revision ?? 0, now: Date.now(), savedAt: meta.savedAt, from: meta.from })}`;
+}
+
+export function formatRecordOpsResult(result: {
+  ok: boolean;
+  status?: number;
+  code?: string;
+  error?: string;
+  replay?: boolean;
+  revision?: number;
+  headRevision?: number;
+  idempotencyKey?: string;
+  matchedProjectId?: string | null;
+  matchedProjectName?: string;
+  branch?: string;
+  handoffId?: string;
+  eventId?: string;
+  results?: OpResult[];
+  counts?: RecordOpsCounts;
+  ask?: string[];
+}): HypherMcpToolResult {
+  if (!result.ok || typeof result.revision !== "number" || !result.results || !result.counts) {
+    return textResult(
+      { ok: false, code: result.code ?? "write-failed", error: result.error ?? "write-failed", headRevision: result.headRevision, transfersCode: false, checksOut: false },
+      result.error ?? "Could not record the ops."
+    );
+  }
+  return textResult(
+    {
+      ok: true,
+      code: result.code,
+      replay: result.replay ?? false,
+      revision: result.revision,
+      headRevision: result.headRevision,
+      idempotencyKey: result.idempotencyKey,
+      matchedProjectId: result.matchedProjectId ?? null,
+      matchedProjectName: result.matchedProjectName,
+      branch: result.branch,
+      handoffId: result.handoffId,
+      eventId: result.eventId,
+      results: result.results,
+      counts: result.counts,
+      ask: result.ask ?? [],
+      transfersCode: false,
+      checksOut: false,
+    },
+    `${recordOpsText({
+      revision: result.revision,
+      replay: result.replay ?? false,
+      projectName: result.matchedProjectName,
+      branch: result.branch,
+      results: result.results,
+      counts: result.counts,
+      ask: result.ask ?? [],
+    })} Memory did not transfer code.`
+  );
+}
+
+export function formatLedgerReadResult(result: Partial<LedgerRead> & {
+  ok: boolean;
+  status?: number;
+  code?: string;
+  error?: string;
+  ledgerOn?: boolean;
+  mode?: string;
+  message?: string;
+  headRevision?: number;
+  matchedProjectId?: string | null;
+  matchedProjectName?: string;
+}): HypherMcpToolResult {
+  if (!result.ok) {
+    return textResult(
+      { ok: false, code: result.code ?? "read-failed", error: result.error ?? "read-failed", headRevision: result.headRevision, transfersCode: false, checksOut: false },
+      result.error ?? "Could not read the decision ledger."
+    );
+  }
+  if (!result.ledgerOn) {
+    return textResult(
+      { ok: true, ledgerOn: false, mode: result.mode, message: result.message, matchedProjectId: result.matchedProjectId ?? null, matchedProjectName: result.matchedProjectName, transfersCode: false, checksOut: false },
+      result.message ?? "This project's decision ledger is not on."
+    );
+  }
+  const read: LedgerRead = {
+    revision: result.revision ?? 0,
+    branch: result.branch ?? "",
+    counts: result.counts ?? { decisions: 0, constraints: 0, retired: 0, disputes: 0, workstreams: 0 },
+    ...(result.note ? { note: result.note } : {}),
+    ...(result.items ? { items: result.items } : {}),
+    ...(result.disputes ? { disputes: result.disputes } : {}),
+    ...(result.workstreams ? { workstreams: result.workstreams } : {}),
+  };
+  return textResult(
+    { ok: true, ledgerOn: true, mode: "on", matchedProjectId: result.matchedProjectId ?? null, matchedProjectName: result.matchedProjectName, ...read, transfersCode: false, checksOut: false },
+    `${ledgerReadText(read)}\nMemory does not transfer code or uncommitted files.`
+  );
 }
 
 export function formatHandoffAcknowledgeResult(result: {
