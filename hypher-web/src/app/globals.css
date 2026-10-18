@@ -7121,23 +7121,24 @@ button.marketing-cta {
 }
 
 /* Hero "Warp stars". The Hypher mark, cut into parts: the agent you leave on the left, the agent you start in on the
- * right, and between them a bridge, open to the stage. The picture is a short story, told on a loop, that ends on the whole
- * mark: stars come out from under the left block, jump to lightspeed and race across as a river of warp light, slow to
- * a stop, and lock into a solid bridge, so the context travelling from one agent to the other builds the bridge. The whole mark
- * holds, its bridge lets go, and the story starts again.
+ * right, and between them a bridge, open to the stage at every moment. The picture is one crescendo, told on a loop:
+ * a sparse, slow trickle of small stars comes out from under the left block, and speed and density climb together until
+ * the bridge is so full of racing light that it almost reads as the mark itself, though it is still made of streaks;
+ * then the stream is cut, its tail rushes on into the right block, which flares as the last light enters, and everything
+ * fades. Nothing closes and nothing stops: the context travelling from one agent to the other is light.
  * The whole picture is one light colour on a near-black stage: white mark, white stars, dark everywhere else.
  *
  * What looks how is here, and every colour is a token on .ws (a colour version is a change of tokens, not of code).
  * What happens, and when, is in warpStars.ts and what is painted each frame is in warpCanvas.ts. The picture has two
  * layers in one box (.ws-mark): the SVG, which is what the server sends (the blocks and, in a mask, the bridge's cut),
- * and a small live canvas exactly over the bridge for the stars. Behind the mark, each block has a glow of its own that
- * pulses once, and a softer one behind the whole mark carries the light across it. Nothing in this stylesheet moves: the
- * story's clock, in the one frame loop, paints the stars and sets the opacity of the glows and of the mask's seal, and
- * the loop runs only while the stage is on screen, visible and not paused (data-running).
+ * and a live canvas over the bridge and a margin round it, for the stars and their bloom. Behind the mark, each block has
+ * a tight glow and a wider, softer bloom of its own. Nothing in this stylesheet moves: the story's clock, in the one
+ * frame loop, paints the stars and sets the opacity of the glows, and the loop runs only while the stage is on screen,
+ * visible and not paused (data-running).
  *
- * Two frames are the stylesheet's. Apart is what the server sends: the blocks, an empty bridge, no glow. The end frame is
- * the whole mark and nothing else: the mask is taken off, so it is the supplied path alone. It is what a visitor with no
- * script sees, what reduced motion sees, and what a stage with no canvas shows (data-ended). */
+ * Two frames are the stylesheet's. The calm one is what the server sends: the blocks, an empty bridge, no glow. The end
+ * frame is the whole mark and nothing else: the mask is taken off, so it is the supplied path alone. It is what a
+ * visitor with no script sees, what reduced motion sees, and what a stage with no canvas shows (data-ended). */
 .ws {
   /* The stage, and the one ink the mark and the stars are drawn in. */
   --ws-stage: #0b0c0e;
@@ -7226,13 +7227,12 @@ button.marketing-cta {
   height: 100%;
 }
 
-/* ── The pulse ──────────────────────────────────────────────────────────────────────────────────
- * Each block's glow is an svg of its own, the mark's size, behind the mark: the block's silhouette, blurred once by the
- * svg itself. The story's clock changes its opacity and nothing else, so the blur is never painted again. The sender
- * (left) pulses while it saves and the receiver (right) answers at the end, once each, and a third, softer glow behind
- * the whole mark follows the receiver's (warpStars.ts, PULSE). It overflows
- * the mark's box, which is meant: the halo reaches past the blocks' edges. At rest, with no script and with reduced
- * motion, it is not there (opacity 0). */
+/* ── The glows ──────────────────────────────────────────────────────────────────────────────────
+ * Each glow is an svg of its own, the mark's size, behind the mark: a block's silhouette, blurred once by the svg itself,
+ * tight for the glow and wide for the bloom. The story's clock changes its opacity and nothing else, so the blur is never
+ * painted again. The sender's (left) builds as the stream leaves it, and the receiver's (right) as the stream pours into
+ * it, and flares as the last stars enter (warpStars.ts, GLOWS). They overflow the mark's box, which is meant: the glow reaches past the blocks' edges. At rest, with no script
+ * and with reduced motion, they are not there (opacity 0). */
 .ws-glow {
   position: absolute;
   inset: 0;
@@ -7246,7 +7246,7 @@ button.marketing-cta {
 }
 
 /* The mark: the supplied path, with the bridge and its fillets cut out by the mask (so they are transparent: the stage shows
- * through) until the bridge locks. The end frame has no mask at all, so it is the supplied path and nothing else. */
+ * through) at every moment of the story. The end frame has no mask at all, so it is the supplied path and nothing else. */
 .ws-body {
   fill: var(--ws-ink);
 }
@@ -7255,14 +7255,15 @@ button.marketing-cta {
   mask: none;
 }
 
-/* The canvas is exactly the bridge and its fillets: x 122 to 247 and y 22 to 66 of the mark's 397 by 84. It is empty in
- * Apart and while the whole mark holds. Its colour is the ink, which the canvas reads from here once. */
+/* The canvas is the bridge's width and the mark's whole height, and a margin of 6 units all round, for the bloom to spill
+ * into: x 116 to 253 and y -6 to 90 of the mark's 397 by 84. It is empty in the calm and in the rest. Its colour is the
+ * ink, which the canvas reads from here once. */
 .ws-live {
   position: absolute;
-  left: calc(122 / 397 * 100%);
-  top: calc(22 / 84 * 100%);
-  width: calc(125 / 397 * 100%);
-  height: calc(44 / 84 * 100%);
+  left: calc(116 / 397 * 100%);
+  top: calc(-6 / 84 * 100%);
+  width: calc(137 / 397 * 100%);
+  height: calc(96 / 84 * 100%);
   z-index: 1;
   pointer-events: none;
   color: var(--ws-ink);
@@ -7315,8 +7316,8 @@ button.marketing-cta {
 }
 
 /* ── The button ─────────────────────────────────────────────────────────────────────────────────
- * The picture moves for longer than five seconds, so it can be stopped (WCAG 2.2.2): Pause and Play. Without script, or with reduced motion, nothing moves and there is nothing to
- * stop, and the stage shows its end frame. */
+ * The picture moves for longer than five seconds, so it can be stopped (WCAG 2.2.2): Pause and Play. Without script, or with
+ * reduced motion, nothing moves and there is nothing to stop, and the stage shows its end frame. */
 .ws-pause {
   position: absolute;
   right: 8px;

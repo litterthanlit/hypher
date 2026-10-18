@@ -8,7 +8,7 @@ import { AGENT_MARK_NAMES } from "./agentLogos";
 import { LANDING_DOORS, LANDING_HANDOFF, LANDING_HERO, LANDING_LOOP, LANDING_TRUST } from "./landingCopy";
 import { heroButton, MarketingHeroStage } from "./MarketingHeroStage";
 import { compileDemoNote, DEMO_DIRECTIONS, DEMO_TREE, heroIllustrationDescription } from "./marketingHeroDemo";
-import { BRIDGE, createStarField, DURATION, EDGE, FIELD, FILLET, fillAt, HALO, MARK_BOX, PULSE, pulseAt, speedAt, TIMES } from "./warpStars";
+import { BRIDGE, createStarField, CYCLE, EDGE, FIELD, FILLET, GLOW_NAMES, glowAt, glowRegion, GLOWS, HALO, isShown, LIVE, MARK_BOX, speedAt, TIMES } from "./warpStars";
 import {
   BRIEF_MOCK,
   buildNoteMock,
@@ -25,7 +25,7 @@ const read = (file: string) => readFileSync(path.resolve(__dirname, file), "utf8
 const css = read("../../app/globals.css");
 const landingPage = read("./LandingPage.tsx");
 const motion = read("./MarketingMotion.tsx");
-/** The most the stage's server markup may weigh, in bytes: the blocks, three glows, the mask, two labels, the button and the words. It is about 3.2 KB; the 750-star still it had made it 37.9 KB. */
+/** The most the stage's server markup may weigh, in bytes: the blocks, four glows, the mask, two labels, the button and the words. It is about 3.5 KB; the 750-star still it had made it 37.9 KB. */
 const BUDGET = 4_000;
 
 /** Every string a visitor can read in the mock-ups. */
@@ -227,8 +227,8 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(landingPage).toContain("<MarketingHeroStage />");
     expect(stage.match(/export function MarketingHeroStage/g)).toHaveLength(1);
     expect(html.match(/class="ws"/g)).toHaveLength(1);
-    // Nothing in the stylesheet is animated: the story's clock sets the opacity of the glows and of the mask's seal from the
-    // one frame loop. The only transition left is the button's colour.
+    // Nothing in the stylesheet is animated: the story's clock sets the opacity of the glows from the one frame loop. The
+    // only transition left is the button's colour.
     expect(plainCss).not.toMatch(/@keyframes|animation|infinite/);
     expect(plainCss.match(/transition:/g)).toHaveLength(1);
     expect(plainCss).toMatch(/\.ws-pause \{[^}]*transition: color 200ms ease;/);
@@ -262,7 +262,7 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(stage).toContain('<div className="ws-stage" aria-hidden="true">');
     expect(stage).toContain('<p className="sr-only">{DESCRIPTION}</p>');
     expect(stage).toContain("const DESCRIPTION = heroIllustrationDescription(DIRECTION.from, DIRECTION.to);");
-    // The stage, and each glow layer (one component, used three times) says so itself too, though it is inside the hidden stage.
+    // The stage, and each glow layer (one component, used four times) says so itself too, though it is inside the hidden stage.
     expect(stage.match(/aria-hidden/g)).toHaveLength(2);
     expect(stage.match(/className="sr-only"/g)).toHaveLength(1);
     // The canvas it builds is hidden too, and the picture's SVG has no text of its own.
@@ -273,8 +273,8 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(html.match(/class="sr-only"/g)).toHaveLength(1);
     expect(html).toContain(heroIllustrationDescription(DIRECTION.from, DIRECTION.to).replace(/'/g, "&#x27;"));
     expect(html.indexOf("sr-only")).toBeLessThan(html.indexOf('aria-hidden="true"'));
-    expect(html.match(/aria-hidden/g)).toHaveLength(4);
-    expect(html.match(/<svg class="ws-glow[^>]*aria-hidden="true"/g)).toHaveLength(3);
+    expect(html.match(/aria-hidden/g)).toHaveLength(5);
+    expect(html.match(/<svg class="ws-glow[^>]*aria-hidden="true"/g)).toHaveLength(4);
     // The description is the page's own words, and the stage adds none.
     expect(html).toContain(`<p class="sr-only">${heroIllustrationDescription(DIRECTION.from, DIRECTION.to).replace(/'/g, "&#x27;")}</p>`);
   });
@@ -303,23 +303,23 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(LANDING_HERO.demoCaption).toBe("Illustration of an explicit handoff. Not a recording. No code leaves the machine.");
   });
 
-  it("sends Apart with the markup: the two blocks, an empty dark bridge and no glow, and nothing of the 750 stars", () => {
+  it("sends the calm frame with the markup: the two blocks, an empty dark bridge and no glow, and nothing of the 1,600 stars", () => {
     expect(svg).toContain('viewBox="0 0 397 84"');
     // The supplied mark, once: the picture is cut from it, and the glows use it by reference, so nothing but its path draws an edge.
     expect(svg.split(HYPHER_MARK_PATH)).toHaveLength(2);
     expect(html.split(HYPHER_MARK_PATH)).toHaveLength(2);
     expect(svg).toContain('<path id="ws-outline"');
     expect(svg).toContain('<use class="ws-body" href="#ws-outline" mask="url(#ws-cut)"></use>');
-    // The bridge is cut open by the mask: its seal is in force (no opacity written, so black in full), and nothing fills it.
-    expect(svg).toContain(`<rect class="ws-seal" x="${FIELD.x}" y="${FIELD.y}" width="${FIELD.width}" height="${FIELD.height}" fill="#000"></rect>`);
+    // The bridge is cut open by the mask, in black, and nothing fills it: no seal to fade, no fill, no lock, at any moment.
+    expect(svg).toContain(`<rect x="${FIELD.x}" y="${FIELD.y}" width="${FIELD.width}" height="${FIELD.height}" fill="#000"></rect>`);
     expect(svg).not.toMatch(/ opacity=|style=/);
-    expect(svg).not.toContain("ws-fill");
+    expect(svg).not.toMatch(/ws-fill|ws-seal/);
     // No stars in the markup: no gradient, no streak, no brightness groups, no canvas. Between the blocks is the stage.
     expect(html).not.toMatch(/<canvas|linearGradient|<stop |fill-opacity|ws-stars|ws-tail|ws-bridge|ws-box/);
     expect(html.match(/<path /g)).toHaveLength(1);
     for (const gone of ["stillStars", "stillGroups", "streakPath", "compact(", "STILL_", "TAIL_STOPS }", "const STILL"]) expect(code(stage), gone).not.toContain(gone);
     expect(stars).not.toMatch(/stillStars|stillGroups|streakPath|STILL_STEP|STILL_TIME|export function compact/);
-    // Nothing runs until the stage is on screen: the loop's first state is a stopped one, the story is not over, the canvas empty.
+    // Nothing runs until the stage is on screen: the loop's first state is a stopped one, the canvas empty.
     expect(html).toContain('<div class="ws-live"></div>');
     expect(html).toContain('data-running="false"');
     expect(html).toContain('data-ended="false"');
@@ -335,12 +335,13 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(stage).toContain("viewBox={HYPHER_MARK_VIEWBOX}");
     expect(stage.match(/d=\{HYPHER_MARK_PATH\}/g)).toHaveLength(1);
     for (const source of [stage, canvas, stars]) expect(source).not.toMatch(/\bd="[MmLl]|new Path2D\("/);
-    // White over the whole box, then the bridge's box in black over it: what the mask hides is transparent. The box is the
-    // bridge and its four 2-unit fillets, which is exactly where the stars run and the fill comes in.
+    // White over the whole box, then the bridge's box in black over it: what the mask hides is transparent, at every moment.
+    // The box is the bridge and its four 2-unit fillets, which is exactly where the stars run.
     const mask = /<mask id="ws-cut"[^>]*>([\s\S]*?)<\/mask>/.exec(stage)![1];
     expect(mask.indexOf("PAINT")).toBeLessThan(mask.indexOf("FIELD"));
     expect(mask).toContain('<rect {...PAINT} fill="#fff" />');
-    expect(mask).toContain('<rect ref={sealRef} className="ws-seal" {...FIELD} fill="#000" />');
+    expect(mask).toContain('<rect {...FIELD} fill="#000" />');
+    expect(code(stage)).not.toMatch(/sealRef|ws-seal|fillAt|\block\b/i);
     expect(stage).toContain('<use className="ws-body" href="#ws-outline" mask="url(#ws-cut)" />');
     expect(stage).toContain('<mask id="ws-cut" maskUnits="userSpaceOnUse" {...PAINT}>');
     expect(svg).toContain('<mask id="ws-cut" maskUnits="userSpaceOnUse" x="-1" y="-1" width="399" height="86">');
@@ -382,15 +383,14 @@ describe("hero demo: Warp stars, in one colour", () => {
     // Nothing else shows in it: no glow (at nothing in the stylesheet), no stars (the canvas is empty and not even built here).
     expect(plainCss).toMatch(/\.ws-glow \{[^}]*opacity: 0;/);
     expect(html).not.toContain("<canvas");
-    // The story ends there: fill full, every star out, every glow at nothing, nothing moving.
-    expect(fillAt(DURATION)).toBe(1);
-    expect(speedAt(DURATION)).toBe(0);
-    expect(createStarField().frame(DURATION).every((star) => star.alpha === 0 && star.length === 0)).toBe(true);
-    for (const side of ["from", "to", "whole"] as const) expect(pulseAt(side, DURATION)).toBeCloseTo(0, 9);
-    // And the canvas leaves nothing of the stars behind: at the end it draws nothing but a clear.
+    // The story has no end frame of its own, only the wrap: at the wrap every glow is at nothing, the bridge is empty and the
+    // stars are as slow as they get, so a visitor never sees a pop and the stage's calm frame is the story's first.
+    for (const name of GLOW_NAMES) expect(glowAt(name, CYCLE)).toBe(0);
+    expect(speedAt(CYCLE)).toBe(speedAt(0));
+    expect(createStarField().frame(CYCLE - 1e-6).some((star) => isShown(star))).toBe(false);
+    // And the canvas draws only what shows: nothing that is not let out, not yet out from under the left block or past the right.
     expect(canvas).toContain("if (star.alpha <= 0 || star.length < MIN_STREAK || !isShown(star)) continue;");
     expect(canvas).toContain("if (star.alpha <= 0 || star.point < MIN_STREAK || !isShown(star)) continue;");
-    expect(canvas).toContain("if (star.alpha <= 0 || star.bloom <= 0 || !isShown(star)) continue;");
   });
 
   it("shows that end frame with no script and with reduced motion, and no button there; Apart for everyone else", () => {
@@ -424,7 +424,7 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(rest).toMatch(/\.ws-body \{\s*fill: var\(--ws-ink\);/);
     expect(rest).toMatch(/\.ws-glow \{[^}]*fill: var\(--ws-ink\);/);
     expect(rest).toMatch(/\.ws-live \{[^}]*color: var\(--ws-ink\);/);
-    // No base fill: between the stars the bridge is the stage itself, until the lock.
+    // No base fill: between the stars the bridge is the stage itself, always.
     expect(stageCss).not.toMatch(/ws-fill|fill-opacity/);
     // One colour: no ember, no accent, no blue, no second stroke or fill.
     expect(rest).not.toMatch(/ember|accent|stroke/i);
@@ -433,9 +433,9 @@ describe("hero demo: Warp stars, in one colour", () => {
     // The canvas has no colour of its own either: it reads the ink from the page, and the mask's black is the only literal.
     expect([...canvas.matchAll(/#[0-9a-f]{3,6}\b/gi)].map((m) => m[0])).toEqual(["#000"]);
     expect(canvas).toContain("getComputedStyle(host).color");
-    // Two gradients, the streak's and the bloom's, and the points' solid ink: all of that one colour.
-    expect(canvas.match(/`rgba\(\$\{red\}, \$\{green\}, \$\{blue\}, \$\{opacity\}\)`/g)).toHaveLength(2);
-    expect(canvas).toContain("ink = `rgb(${red}, ${green}, ${blue})`;");
+    // One gradient, the streak's, and the points' solid ink: all of that one colour. The bloom is the stars' own light, drawn again.
+    expect(canvas.match(/`rgba\(\$\{red\}, \$\{green\}, \$\{blue\}, \$\{opacity\}\)`/g)).toHaveLength(1);
+    expect(canvas).toContain("ink = `rgb(${channels[0]}, ${channels[1]}, ${channels[2]})`;");
   });
 
   it("is near-black, not black, and its words, button and focus ring are readable on it", () => {
@@ -461,15 +461,18 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(contrast(token("ink")!, stageColour)).toBeGreaterThanOrEqual(3);
   });
 
-  it("puts one small canvas exactly over the bridge: its box is the bridge and its fillets, as shares of the mark's own", () => {
-    // x 122 to 247 and y 22 to 66 of the mark's 397 by 84, written as the fractions they are.
+  it("puts one canvas over the bridge and a margin round it: the bridge's width and the mark's whole height and 6 units more all round, as shares of the mark's own", () => {
+    // x 116 to 253 and y -6 to 90 of the mark's 397 by 84, written as the fractions they are: the bloom spills onto the stage here.
     expect(stageCss).toMatch(
-      /\.ws-live \{[^}]*position: absolute;[^}]*left: calc\(122 \/ 397 \* 100%\);[^}]*top: calc\(22 \/ 84 \* 100%\);[^}]*width: calc\(125 \/ 397 \* 100%\);[^}]*height: calc\(44 \/ 84 \* 100%\);[^}]*pointer-events: none;/,
+      /\.ws-live \{[^}]*position: absolute;[^}]*left: calc\(116 \/ 397 \* 100%\);[^}]*top: calc\(-6 \/ 84 \* 100%\);[^}]*width: calc\(137 \/ 397 \* 100%\);[^}]*height: calc\(96 \/ 84 \* 100%\);[^}]*pointer-events: none;/,
     );
-    expect(FIELD.x).toBe(122);
-    expect(FIELD.y).toBe(22);
-    expect(FIELD.width).toBe(125);
-    expect(FIELD.height).toBe(44);
+    expect(LIVE).toEqual({ x: 116, y: -6, width: 137, height: 96 });
+    // It holds the bridge and its fillets whole (which the mark is cut open at), and the mark's box from top to bottom.
+    expect(FIELD).toEqual({ x: 122, y: 22, width: 125, height: 44 });
+    expect(LIVE.x).toBeLessThan(FIELD.x);
+    expect(LIVE.x + LIVE.width).toBeGreaterThan(FIELD.x + FIELD.width);
+    expect(LIVE.y).toBeLessThan(0);
+    expect(LIVE.y + LIVE.height).toBeGreaterThan(MARK_BOX.height);
     // It is in the picture's box, in front of the SVG, and the SVG is the box's other layer.
     expect(stage).toContain('<div ref={liveRef} className="ws-live" />');
     expect(stage.indexOf('className="ws-live"')).toBeLessThan(stage.indexOf("<Mark "));
@@ -477,36 +480,57 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(stageCss).toMatch(/\.ws-live \{[^}]*z-index: 1;/);
   });
 
-  it("is drawn in one canvas, with Canvas 2D: no WebGL, no blurred shadows, light that adds up, a frame cap and a capped pixel ratio", () => {
+  it("is drawn in one canvas, with Canvas 2D: no WebGL, no blurred shadows, no filter, light that adds up, a frame cap and a capped pixel ratio", () => {
     expect(stage).not.toMatch(/<canvas|getContext|webgl|WebGL/i);
-    expect(canvas.match(/document\.createElement\("canvas"\)/g)).toHaveLength(1);
+    // The visible canvas, and the offscreen ones the bloom is made of (one helper makes them): nothing else is made.
+    expect(canvas.match(/document\.createElement\("canvas"\)/g)).toHaveLength(2);
+    expect(canvas.match(/\.getContext\("2d"\)/g)).toHaveLength(2);
     expect(canvas).toContain('element.getContext("2d")');
-    expect(canvas).not.toMatch(/webgl|WebGL|shadowBlur|filter =|\.filter\b/);
-    expect(canvas).toContain('ctx.globalCompositeOperation = "lighter";');
+    expect(code(canvas)).not.toMatch(/webgl|WebGL|shadowBlur|\bfilter\b|OffscreenCanvas|ImageData|getImageData/);
+    expect(canvas).toContain('g.globalCompositeOperation = "lighter";');
+    expect(canvas).toContain('soft.ctx.globalCompositeOperation = "lighter";');
+    // The ink never goes past itself: after the stars add up, every pixel is the ink again (keeping its alpha), and the bloom is laid over them as plain light of the same ink, not added.
+    expect(canvas.match(/"source-in"/g)).toHaveLength(1);
+    expect(canvas).toContain("g.fillStyle = ink;\n    g.fillRect(0, 0, target.width, target.height);");
+    expect(canvas.match(/"lighter"/g)).toHaveLength(2);
     expect(canvas).toContain("const MAX_DPR = 2;");
     expect(canvas).toContain("Math.min(window.devicePixelRatio || 1, MAX_DPR)");
     expect(canvas).toContain("const FRAME_MS = 1000 / 60;");
     expect(canvas).toContain("frameDue(now, lastFrame, FRAME_MS)");
     // A stalled frame never skips the clock ahead.
     expect(canvas).toContain("Math.min(MAX_STEP, (now - lastFrame) / 1000)");
-    // The gradients are made once, in a unit box (the streak's, and the bloom's); each star is a transform of one, so a frame
-    // makes no gradient and no path.
+    // The one gradient is made once, in a unit box (the streak's); each star is a transform of it, so a frame makes no gradient
+    // and no path. The bloom has none: it is the stars' own light, drawn again.
     expect(canvas.match(/createLinearGradient\(/g)).toHaveLength(1);
-    expect(canvas.match(/createRadialGradient\(/g)).toHaveLength(1);
+    expect(canvas).not.toMatch(/createRadialGradient|createPattern/);
     expect(canvas).toContain("createLinearGradient(0, 0, 1, 0)");
-    expect(canvas).toContain("createRadialGradient(0.5, 0.5, 0, 0.5, 0.5, 0.5)");
     expect(canvas).toContain("for (const [offset, opacity] of TAIL_STOPS) tail.addColorStop(");
-    expect(canvas).toContain("ctx.fillRect(0, 0, 1, 1);");
+    expect(canvas).toContain("g.fillRect(0, 0, 1, 1);");
     expect(canvas).not.toMatch(/beginPath|arc\(|moveTo|lineTo|stroke\(/);
-    // The canvas is the bridge's box, so the mark is cut to it in one pass, which makes the edge the mark's own.
+    // The crisp stars are cut to the supplied path in one pass, on the star layer only, which makes their edge the mark's own;
+    // the bloom is not cut, so it spills past the bridge's top and bottom edges.
     expect(canvas).toContain('import { HYPHER_MARK_PATH } from "../hypherMarkPath";');
     expect(canvas.match(/new Path2D\(HYPHER_MARK_PATH\)/g)).toHaveLength(1);
     expect(canvas.match(/"destination-in"/g)).toHaveLength(1);
-    expect(canvas.match(/ctx\.fill\(mark\)/g)).toHaveLength(1);
-    expect(canvas).toContain("ctx.setTransform(scaleX, 0, 0, scaleY, -FIELD.x * scaleX, -FIELD.y * scaleY);");
+    expect(canvas.match(/\.fill\(mark\)/g)).toHaveLength(1);
+    expect(canvas).toContain("g.fill(mark);");
+    // The crisp stars are painted on the bridge's box only (a clip, so nothing is painted on a block), and the bloom is not clipped.
+    expect(canvas).toContain("bridge.rect(FIELD.x - SEAM, FIELD.y, FIELD.width + 2 * SEAM, FIELD.height);");
+    expect(canvas).toContain("const SEAM = 1;");
+    expect(canvas.match(/\.clip\(/g)).toHaveLength(1);
+    expect(canvas).toContain("g.clip(bridge);");
+    expect(canvas).toContain("g.setTransform(scaleX, 0, 0, scaleY, -LIVE.x * scaleX, -LIVE.y * scaleY);");
     // Only what shows is drawn, and a near star's faint glow comes from the one constant.
-    expect(canvas.match(/!isShown\(star\)\) continue;/g)).toHaveLength(3);
+    expect(canvas.match(/!isShown\(star\)\) continue;/g)).toHaveLength(2);
     expect(canvas).toContain("star.alpha * GLOW.alpha");
+    // The bloom: the star layer halved step by step (a plain average of two by two pixels each time, so a copy never shimmers),
+    // the copies added into one small canvas, and that drawn up over the stars once, added.
+    expect(canvas).toContain("step.ctx.drawImage(from.canvas, 0, 0, from.width, from.height, 0, 0, step.width, step.height);");
+    expect(canvas).toContain("size = { width: Math.max(1, Math.ceil(size.width / 2)), height: Math.max(1, Math.ceil(size.height / 2)) };");
+    expect(canvas).toContain("copies = BLOOM.map((pass) => Math.max(1, Math.round(Math.log2(pass.divisor * dpr))) - 1);");
+    expect(canvas).toContain("ctx.drawImage(soft.canvas, 0, 0, soft.width, soft.height, 0, 0, canvas.width, canvas.height);");
+    expect(canvas).toContain("if (blooming) bloomUp();");
+    expect(canvas.match(/\.drawImage\(/g)).toHaveLength(4);
     expect(stage).not.toMatch(/framer-motion|from "motion/);
   });
 
@@ -517,18 +541,18 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(canvas).toContain("hooks.onUnavailable(); // no 2D context: no story, and the stage shows the whole mark");
     expect(stage).toContain("const warp = startWarpCanvas(");
     expect(stage).toContain("warp.dispose();");
-    // It draws its first frame, Apart, as soon as it has a size, never a half-made one, and a stage that is not laid out waits.
+    // It draws its first frame, the calm, as soon as it has a size, never a half-made one, and a stage that is not laid out waits.
     expect(canvas).toContain("if (cssWidth < 1 || cssHeight < 1) return false;");
     expect(canvas).toContain("if (ready || disposed || !canvas || canvas.width < 2) return;");
     expect(canvas).toContain('host.setAttribute("data-ready", "true");');
     expect(canvas).toContain('host.removeAttribute("data-ready");');
-    // There is no still to cross-fade from, so nothing fades: the canvas is empty in Apart, and the stage has one transition (the button's).
+    // There is no still to cross-fade from, so nothing fades: the canvas is empty in the calm, and the stage has one transition (the button's).
     expect(plainCss).not.toMatch(/\.ws-canvas \{[^}]*(opacity|transition)/);
     expect(plainCss).not.toMatch(/data-ready/);
     expect(plainCss.match(/transition:/g)).toHaveLength(1);
-    // Dispose gives the server's stage back: the seal as it was sent and the glows at nothing.
-    expect(canvas).toContain('parts.seal?.removeAttribute("opacity");');
-    expect(canvas).toContain('parts.glows[side]?.style.removeProperty("opacity");');
+    // Dispose gives the server's stage back: the glows at nothing. A canvas that cannot make its second canvas gives up the same way.
+    expect(canvas).toContain('for (const name of GLOW_NAMES) parts.glows[name]?.style.removeProperty("opacity");');
+    expect(canvas).toContain("abandon(); // a second canvas could not be made: no story, and the stage shows the whole mark");
   });
 
   it("has its one frame loop in the canvas module, and nowhere else in the stage", () => {
@@ -537,17 +561,20 @@ describe("hero demo: Warp stars, in one colour", () => {
       expect(source).not.toMatch(/getBoundingClientRect|getComputedStyle|ResizeObserver|\.style\b|setProperty|innerHTML|\.animate\(|getAnimations/);
     }
     expect(canvas.match(/raf = requestAnimationFrame\(/g)).toHaveLength(2); // the loop's first call, and the tick's next
-    expect(canvas.match(/cancelAnimationFrame\(raf\)/g)).toHaveLength(2); // stopped by sync, and by dispose
+    expect(canvas.match(/cancelAnimationFrame\(raf\)/g)).toHaveLength(3); // stopped by sync, by dispose, and by giving up
     expect(canvas).not.toMatch(/Math\.random|setInterval|Date\.now|performance\.now/);
     // The module that decides what happens has no clock of its own and nothing from the page.
     expect(code(stars)).not.toMatch(/document|window|navigator|performance|Date|import .* from "react"/);
     expect(stars).toContain("export function createStarField(");
     expect(stars).toContain("export function seeded(seed: number)");
-    // The story is one clock: the timeline, the fill and the pulses are all functions of it, read in the one loop.
+    // The story is one clock: the timeline, the intensity, the density, the exposure, the bloom and the glows are all functions of it, read in the one loop.
+    expect(stars).toContain("export function intensityAt(time: number): number");
     expect(stars).toContain("export function speedAt(time: number): number");
     expect(stars).toContain("export function warpClock(time: number): number");
-    expect(stars).toContain("export function fillAt(time: number): number");
-    expect(stars).toContain("export function pulseAt(side: PulseName, time: number): number");
+    expect(stars).toContain("export function densityAt(time: number): number");
+    expect(stars).toContain("export function glowAt(name: GlowName, time: number): number");
+    expect(stars).toContain("export const bloomAt = (time: number)");
+    expect(code(stars)).not.toMatch(/fillAt|pulseAt|starLightAt|LOCK|PULSE|DURATION/);
     expect(code(canvas).match(/\bclock\b/g)!.length).toBeGreaterThan(8);
   });
 
@@ -576,15 +603,13 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(canvas).toContain("clock = (clock + dt) % CYCLE;");
   });
 
-  it("loops: the clock goes round the story, the hold and the release, and paints nothing while the whole mark holds", () => {
-    expect(stars).toContain("export const LOOP = { hold: 2.6, release: 0.7 } as const;");
-    expect(stars).toContain("export const CYCLE = DURATION + LOOP.hold + LOOP.release;");
+  it("loops: the clock goes round one turn of about 8.4 seconds, with no hold, no lock and no stop, and paints nothing in the rest at the end", () => {
+    expect(stars).toContain("export const CYCLE = 8.4;");
     expect(canvas).toContain("clock = (clock + dt) % CYCLE;");
-    expect(canvas).toContain("const holding = (t: number) => t >= DURATION && t <= DURATION + LOOP.hold;");
-    expect(canvas).toContain("if (!(holding(before) && holding(clock))) draw();");
-    // There is no end to tell the stage about, and nothing to replay.
-    expect(code(canvas)).not.toMatch(/onEnd|replay|finished/);
-    expect(code(stage)).not.toMatch(/onEnd|replay|setEnded/);
+    expect(canvas).toContain("const resting = (t: number) => t >= TIMES.dark;");
+    expect(canvas).toContain("if (!(resting(before) && resting(clock))) draw();");
+    // There is no hold, no release, no fill and no lock left, and no end to tell the stage about, and nothing to replay.
+    for (const source of [canvas, stars, stage]) expect(code(source)).not.toMatch(/holding|\bLOOP\b|DURATION|release|fillAt|\block\b|\bseal|onEnd|replay|finished|setEnded/i);
     // (How many frames it draws is proved by running the loop, in warpCanvas.test.ts.)
   });
 
@@ -630,17 +655,18 @@ describe("hero demo: Warp stars, in one colour", () => {
   });
 
   // ── The blocks' pulses ─────────────────────────────────────────────────────────────────────────
-  const glowSvgs = [...html.matchAll(/<svg class="ws-glow ws-glow--(from|to|whole)".*?<\/svg>/g)];
+  const glowSvgs = [...html.matchAll(/<svg class="ws-glow ws-glow--(fromBloom|from|toBloom|to)".*?<\/svg>/g)];
   /** The rule for a selector, as its declarations: the first rule that starts with it. */
   const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|]/g, "\\$&")} \\{([^}]*)\\}`).exec(plainCss)?.[1];
 
-  it("has a glow behind each block, and one behind the whole mark: an svg of the mark's own size for each, the supplied path cut at the bridge's edge and blurred once, hidden", () => {
-    expect(glowSvgs.map((m) => m[1])).toEqual(["from", "to", "whole"]);
-    expect(stage.match(/<Glow side=/g)).toHaveLength(3);
-    expect(stage).toContain('<Glow side="from" glowRef={fromRef} />');
-    expect(stage).toContain('<Glow side="to" glowRef={toRef} />');
-    expect(stage).toContain('<Glow side="whole" glowRef={wholeRef} />');
-    for (const [markup, side] of glowSvgs as unknown as [string, "from" | "to" | "whole"][]) {
+  it("has a tight glow and a wider bloom behind each block: an svg of the mark's own size for each, the supplied path cut at the bridge's edge and blurred once, hidden", () => {
+    expect(glowSvgs.map((m) => m[1])).toEqual([...GLOW_NAMES]);
+    expect(glowSvgs.map((m) => m[1])).toEqual(["fromBloom", "from", "toBloom", "to"]);
+    expect(stage.match(/<Glow /g)).toHaveLength(1);
+    expect(stage).toContain("{GLOW_NAMES.map((name) => (");
+    expect(stage).toContain("<Glow key={name} name={name} glowRef={(node) => void (glowRefs.current[name] = node)} />");
+    for (const [markup, name] of glowSvgs as unknown as [string, (typeof GLOW_NAMES)[number]][]) {
+      const { side, blur } = GLOWS[name];
       expect(markup).toContain('viewBox="0 0 397 84"');
       expect(markup).toContain('aria-hidden="true"');
       expect(markup).toContain('focusable="false"');
@@ -648,25 +674,32 @@ describe("hero demo: Warp stars, in one colour", () => {
       expect(markup).not.toContain(HYPHER_MARK_PATH);
       expect(markup).not.toContain("<path");
       expect(markup).toContain(`<use href="#ws-outline" clip-path="url(#ws-block-${side})"></use>`);
-      // Cut at the bridge's edge: the left block is the mark up to x 122, the right block from x 247, the whole is all of it.
+      // Cut at the bridge's edge: the left block is the mark up to x 122, the right block from x 247. The tight glow makes the
+      // cut and the bloom of the same block uses it, so the cut is written twice, once for each block, and not four times.
       const box = HALO[side];
-      expect(markup).toContain(`<clipPath id="ws-block-${side}"><rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}"></rect></clipPath>`);
+      const clip = `<clipPath id="ws-block-${side}"><rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}"></rect></clipPath>`;
+      if (name === side) expect(markup).toContain(clip);
+      else expect(markup).not.toContain("<clipPath");
       // One blur, written into the svg and static; wide enough that it is never cut short.
       expect(markup.match(/<feGaussianBlur /g)).toHaveLength(1);
-      expect(markup).toContain(`<feGaussianBlur stdDeviation="${HALO.blur}"></feGaussianBlur>`);
-      expect(markup).toContain(`<filter id="ws-halo-${side}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="${HALO.region.x}" y="${HALO.region.y}" width="${HALO.region.width}" height="${HALO.region.height}">`);
-      expect(markup).toContain(`<g filter="url(#ws-halo-${side})">`);
+      expect(markup).toContain(`<feGaussianBlur stdDeviation="${blur}"></feGaussianBlur>`);
+      const region = glowRegion(name);
+      expect(markup).toContain(`<filter id="ws-halo-${name}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="${region.x}" y="${region.y}" width="${region.width}" height="${region.height}">`);
+      expect(markup).toContain(`<g filter="url(#ws-halo-${name})">`);
       // Nothing in it moves or has a colour of its own.
       expect(markup).not.toMatch(/<animate|<set|<style|style=|fill=|opacity|transform/);
     }
+    expect(html.match(/<clipPath /g)).toHaveLength(2);
+    expect(html.match(/<feGaussianBlur /g)).toHaveLength(4);
     expect(HALO.from.x + HALO.from.width).toBe(EDGE.left);
     expect(HALO.to.x).toBe(EDGE.right);
-    // Behind the mark: in the picture's box before the canvas and the mark's own svg, and no higher in the stack.
+    // Behind the mark: in the picture's box before the canvas and the mark's own svg, the wide bloom behind its tight glow.
     const at = (needle: string) => html.indexOf(needle);
-    expect(at('<div class="ws-mark">')).toBeLessThan(at('<svg class="ws-glow ws-glow--from"'));
-    expect(at('<svg class="ws-glow ws-glow--from"')).toBeLessThan(at('<svg class="ws-glow ws-glow--to"'));
-    expect(at('<svg class="ws-glow ws-glow--to"')).toBeLessThan(at('<svg class="ws-glow ws-glow--whole"'));
-    expect(at('<svg class="ws-glow ws-glow--whole"')).toBeLessThan(at('<div class="ws-live"'));
+    expect(at('<div class="ws-mark">')).toBeLessThan(at('<svg class="ws-glow ws-glow--fromBloom"'));
+    expect(at('<svg class="ws-glow ws-glow--fromBloom"')).toBeLessThan(at('<svg class="ws-glow ws-glow--from"'));
+    expect(at('<svg class="ws-glow ws-glow--from"')).toBeLessThan(at('<svg class="ws-glow ws-glow--toBloom"'));
+    expect(at('<svg class="ws-glow ws-glow--toBloom"')).toBeLessThan(at('<svg class="ws-glow ws-glow--to"'));
+    expect(at('<svg class="ws-glow ws-glow--to"')).toBeLessThan(at('<div class="ws-live"'));
     expect(at('<div class="ws-live"')).toBeLessThan(at('<svg class="ws-svg"'));
     expect(rule(".ws-glow")).toMatch(/z-index: 0;/);
     expect(rule(".ws-svg")).toMatch(/z-index: 0;/);
@@ -676,51 +709,47 @@ describe("hero demo: Warp stars, in one colour", () => {
     for (const selector of [".ws", ".ws-stage", ".ws-figure", ".ws-mark"]) expect(rule(selector), selector).not.toMatch(/overflow|clip|contain:/);
   });
 
-  it("animates opacity and nothing else, and only the glows' and the seal's: no filter, transform, stroke or geometry, and nothing in CSS", () => {
-    // The only thing the frame loop writes to the page besides the canvas: the seal's opacity, and each glow's opacity.
+  it("animates opacity and nothing else, and only the glows': the bloom layers too, with no filter, transform, stroke or geometry written, and nothing in CSS", () => {
+    // The only thing the frame loop writes to the page besides the canvas: each glow's opacity, tight and bloom alike.
     const writes = code(canvas)
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => /opacity/.test(line) && /style|setAttribute|removeAttribute/.test(line));
-    expect(writes.sort()).toEqual(
-      [
-        'for (const side of PULSE_NAMES) parts.glows[side]?.style.removeProperty("opacity");',
-        'parts.seal?.removeAttribute("opacity");',
-        'parts.seal?.setAttribute("opacity", seal);',
-        "glow.style.opacity = opacity;",
-      ].sort(),
-    );
+    expect(writes.sort()).toEqual(['for (const name of GLOW_NAMES) parts.glows[name]?.style.removeProperty("opacity");', "glow.style.opacity = opacity;"].sort());
     expect([...code(canvas).matchAll(/\.style\b/g)]).toHaveLength(2);
-    expect(code(canvas)).not.toMatch(/style\.(?!opacity|removeProperty)|setProperty|\.animate\(|getAnimations|animationPlayState|filter|transform =|classList/);
+    expect(code(canvas)).not.toMatch(/style\.(?!opacity|removeProperty)|setProperty|\.animate\(|getAnimations|animationPlayState|classList|transform =/);
+    // Every glow is written, and each from its own curve on the one clock.
+    expect(canvas).toContain("for (const name of GLOW_NAMES) {");
+    expect(canvas).toContain("const opacity = glowOpacity(name, clock).toFixed(3);");
     // Not a line of the stage's script touches them: no timers, no animations made from script, no style written.
     for (const source of [stage, stars]) expect(code(source)).not.toMatch(/animationPlayState|\.animate\(|getAnimations|setTimeout|setInterval|\.style\b|setProperty/);
-    // The glows and the blocks keep what they are made of: nothing in the stylesheet touches them in a transition or an animation.
+    // The glows and the blocks keep what they are made of: nothing in the stylesheet touches them in a transition or an animation,
+    // and the blur is in the svg (which is painted once), never a CSS filter.
     expect(rule(".ws-glow")).not.toMatch(/transition|animation|filter|transform|will-change|stroke/);
-    expect(plainCss).not.toMatch(/animation|infinite|@keyframes/);
+    expect(plainCss).not.toMatch(/animation|infinite|@keyframes|filter:/);
     expect(rule(".ws-glow")).toMatch(/opacity: 0;/);
   });
 
-  it("pulses once each, never in a loop: the left block's during Save and the right block's during Received, from the story's own clock", () => {
-    // The timing is the story's (warpStars.ts, PULSE), not the stylesheet's: no cycle, no delay, no repeat.
+  it("takes every glow from the story's own clock, never from a loop of its own: the left block's builds first and the right block's flares as the stream is delivered", () => {
+    // The timing is the story's (warpStars.ts, GLOWS), not the stylesheet's: no cycle, no delay, no repeat.
     expect(plainCss).not.toMatch(/infinite|animation-delay|animation-duration|--ws-beat|--ws-lag|--ws-peak/);
     expect(stars).not.toContain("infinite");
     expect(canvas).not.toMatch(/infinite|setInterval|iterationCount|iterations/);
-    expect(PULSE.from.start).toBe(TIMES.save);
-    expect(PULSE.from.start + PULSE.from.rise).toBe(TIMES.jump);
-    expect(PULSE.to.start).toBe(TIMES.received);
-    expect(PULSE.to.start + PULSE.to.rise + PULSE.to.fade).toBeCloseTo(DURATION, 9);
-    // The pulses are painted from the one frame loop's clock, in the same frame as the stars.
-    expect(canvas).toContain("const opacity = pulseAt(side, clock).toFixed(4);");
-    expect(canvas).toContain("const seal = (1 - fillAt(clock)).toFixed(4);");
-    // Their halos are never above the old pulse's strength.
-    for (const side of ["from", "to", "whole"] as const) expect(PULSE[side].peak).toBeLessThanOrEqual(0.45);
+    expect(glowAt("from", 3)).toBeGreaterThan(glowAt("to", 3));
+    expect(glowAt("to", TIMES.flare)).toBe(GLOWS.to.peak);
+    expect(glowAt("to", TIMES.flare)).toBeGreaterThan(glowAt("from", TIMES.flare));
+    // The glows are painted from the one frame loop's clock, in the same frame as the stars.
+    expect(canvas).toContain("const opacity = glowOpacity(name, clock).toFixed(3);");
+    // Strong, with bloom: the tight glow is at 0.6 to 0.75 at the flare, and the bloom is wider and fainter.
+    expect(GLOWS.to.peak).toBeGreaterThanOrEqual(0.6);
+    for (const name of GLOW_NAMES) expect(GLOWS[name].peak).toBeLessThanOrEqual(0.75);
   });
 
   it("has no script, no animation and no timer for the glows: they sit at nothing until the story's clock lifts them, and are at nothing at the end", () => {
     expect(rule(".ws-glow")).toMatch(/opacity: 0;/);
     expect(html).toContain('<div class="ws" data-running="false" data-ended="false">');
     // The first state is a stopped one, and the glows are at nothing in it: nothing on them but their classes and their box.
-    expect(glowSvgs).toHaveLength(3);
+    expect(glowSvgs).toHaveLength(4);
     for (const [markup] of glowSvgs) expect(markup).not.toMatch(/data-running|opacity|style=/);
     // Nothing in the stylesheet reaches them in a media query either: with no script or with reduced motion they are at rest, as they are.
     expect(plainCss).not.toMatch(/@media[^{]*\{[^}]*\.ws-glow/);
@@ -729,12 +758,13 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(code(stage)).not.toMatch(/ws-pulse/);
   });
 
-  it("keeps the server's markup for the stage small: the 750-star still is gone, and what is left is the blocks, three glows and the labels", () => {
+  it("keeps the server's markup for the stage small: the 750-star still is gone, and what is left is the blocks, four glows and the labels", () => {
     const bytes = Buffer.byteLength(html);
     expect(bytes).toBeLessThanOrEqual(BUDGET);
-    // What it was: a path of about 40 bytes for each of 750 stars made it 37.9 KB. Now it is the mark's path once, three
-    // glows that use it by reference, a mask, two labels, the button and the words.
+    // What it was: a path of about 40 bytes for each of 750 stars made it 37.9 KB. Now it is the mark's path once, four
+    // glows that use it by reference (a bloom shares its block's cut), a mask, two labels, the button and the words.
     expect(Buffer.byteLength(svg)).toBeLessThan(1_000);
+    expect(bytes).toBeLessThan(3_800);
     expect(html.match(/<path /g)).toHaveLength(1);
     expect(html.match(/<rect /g)!.length).toBeLessThanOrEqual(8);
     // And it is the same markup every time the server writes it.

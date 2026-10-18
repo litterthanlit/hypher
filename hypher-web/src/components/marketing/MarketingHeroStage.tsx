@@ -4,32 +4,31 @@ import { useCallback, useEffect, useRef, useState, type Ref } from "react";
 import { HYPHER_MARK_PATH, HYPHER_MARK_VIEWBOX } from "../hypherMarkPath";
 import { AGENTS, DEMO_DIRECTIONS, DEMO_TREE, heroIllustrationDescription } from "./marketingHeroDemo";
 import { startWarpCanvas, type WarpCanvas } from "./warpCanvas";
-import { FIELD, HALO, PAINT, type PulseName } from "./warpStars";
+import { FIELD, GLOW_NAMES, GLOWS, glowRegion, HALO, PAINT, type GlowName } from "./warpStars";
 
-// The hero's illustration: "Warp stars", in one light colour on a near-black stage. It is a short story, told on a loop,
-// and each telling ends on the whole Hypher mark: the context travelling from one agent to the other builds the bridge.
+// The hero's illustration: "Warp stars", in one light colour on a near-black stage. It is one crescendo, told on a loop:
+// the context travelling from one agent to the other, as light.
 //
 // The Hypher mark is cut into parts: the left block is the agent you leave (Claude Code, and /hypher-save), the right
-// block is the agent you start in (Codex CLI, and $hypher-resume), and the bridge between them is open to the stage. It
-// starts as two halves, not connected. Claude Code's block pulses, stars come out from under it, jump to lightspeed and
-// race across as a river of warp light, slow to a stop spread over the bridge and lock into a solid bridge; Codex's
-// block answers with a pulse; and the mark, exactly the supplied mark, holds still, until its bridge lets go and the
-// story starts again. The mark's outline is the supplied
-// mark, exactly, at every moment: its path is written once and the picture is cut from it.
+// block is the agent you start in (Codex CLI, and $hypher-resume), and the bridge between them is open to the stage at every
+// moment. It starts calm, as two blocks, not connected, with a sparse trickle of small stars leaving Claude Code's block.
+// Then speed and density climb together, the left block glowing more as it goes, until the bridge is so full of racing
+// light that it almost reads as the mark itself, though it is still made of streaks. The stream is cut, its tail rushes on
+// into Codex's block, which flares as the last light enters, and everything fades. A short rest, and it begins again. The
+// mark's outline is the supplied mark, exactly, at every moment: its path is written once and the picture is cut from it.
 //
 // Two layers share one box: the SVG (below), which is what the server sends and holds the blocks and, in a mask, the
-// bridge's cut; and a canvas (warpCanvas.ts) over the bridge, built after the page has painted, which paints the stars
-// (warpStars.ts is what happens in them). The server's frame, and the one a visitor sees until the story starts, is
-// Apart: the blocks, an empty bridge, no glow. With no script, and with reduced motion, it is the end frame instead: the
-// whole mark, nothing else (the stylesheet does that, so there is no flash of the other). This component decides whether
-// anything moves and nothing else: the one frame loop is in the canvas module, and it runs only when the stage is on
-// screen, the tab is visible, the visitor has not paused it and motion is allowed. Otherwise the loop is stopped
-// completely, and the stage costs nothing. The story starts the first time the stage is mostly on screen, pauses where it
-// is when the stage leaves it, and goes on from there; the button pauses and plays it.
+// bridge's cut; and a canvas (warpCanvas.ts) over the bridge and a margin round it, built after the page has painted, which
+// paints the stars and their bloom (warpStars.ts is what happens in them). The server's frame, and the one a visitor sees
+// until the story starts, is the calm one: the blocks, an empty bridge, no glow. With no script, and with reduced motion, it is
+// the whole mark instead: nothing else (the stylesheet does that, so there is no flash of the other). This component decides
+// whether anything moves and nothing else: the one frame loop is in the canvas module, and it runs only when the stage is on
+// screen, the tab is visible, the visitor has not paused it and motion is allowed. Otherwise the loop is stopped completely,
+// and the stage costs nothing. The story starts the first time the stage is mostly on screen, pauses where it is when the
+// stage leaves it, and goes on from there; the button pauses and plays it.
 //
-// Each block also pulses once: a soft glow of its own, behind the mark (see Glow). Claude Code, the sender, goes first
-// and Codex, the receiver, answers at the end. They are two more small layers in the same box, and the story's clock
-// moves their opacity and nothing else, from the same frame loop as the stars.
+// Each block also glows: a tight glow of its own and a wider, softer bloom behind it (see Glow). They are more small layers
+// in the same box, and the story's clock moves their opacity and nothing else, from the same frame loop as the stars.
 //
 // The picture is decoration, so it is hidden from assistive technology and replaced by one static description.
 
@@ -79,19 +78,18 @@ function usePageVisible(): boolean {
 /**
  * The Hypher mark, its bridge cut open to the stage. The supplied path is written once (`ws-outline`) and used for the
  * mark and for the glows, so the outline, fillets and all, is the mark's and nothing else's. The mark is drawn through a
- * mask: white over the whole box, and over it in black the bridge and its fillets (the seal), which is what cuts the
- * mark open. The story fades the seal out as the bridge locks (its opacity, 1 to 0); with the seal gone the mask is white
- * all over. Where there is no story (no script, reduced motion, no canvas) the stylesheet takes the mask off, so the
- * mark is the plain supplied path.
+ * mask: white over the whole box, and over it in black the bridge and its fillets, which is what cuts the mark open, at
+ * every moment of the story. Where there is no story (no script, reduced motion, no canvas) the stylesheet takes the mask
+ * off, so the mark is the plain supplied path.
  */
-function Mark({ sealRef }: { sealRef: Ref<SVGRectElement> }) {
+function Mark() {
   return (
     <svg className="ws-svg" viewBox={HYPHER_MARK_VIEWBOX} focusable="false">
       <defs>
         <path id="ws-outline" d={HYPHER_MARK_PATH} />
         <mask id="ws-cut" maskUnits="userSpaceOnUse" {...PAINT}>
           <rect {...PAINT} fill="#fff" />
-          <rect ref={sealRef} className="ws-seal" {...FIELD} fill="#000" />
+          <rect {...FIELD} fill="#000" />
         </mask>
       </defs>
       <use className="ws-body" href="#ws-outline" mask="url(#ws-cut)" />
@@ -100,23 +98,28 @@ function Mark({ sealRef }: { sealRef: Ref<SVGRectElement> }) {
 }
 
 /**
- * One block's glow: its silhouette (the supplied path, cut at the bridge's edge, reused from the mark and not copied)
- * blurred once, in an svg of the mark's own size and viewBox, behind the mark. Its opacity is all that ever changes
- * (the story's clock sets it, warpCanvas.ts), so the blur is painted once. It is a layer of its own, so the halo may
- * reach past the mark's box.
+ * One glow: a block's silhouette (the supplied path, cut at the bridge's edge, reused from the mark and not copied)
+ * blurred once, in an svg of the mark's own size and viewBox, behind the mark. A block has two: a tight glow, and a wider,
+ * softer bloom of the same silhouette (the bloom reuses the tight glow's cut). Its opacity is all that ever changes (the
+ * story's clock sets it, warpCanvas.ts), so the blur is painted once. It is a layer of its own, so the glow may reach past
+ * the mark's box.
  */
-function Glow({ side, glowRef }: { side: PulseName; glowRef: Ref<SVGSVGElement> }) {
+function Glow({ name, glowRef }: { name: GlowName; glowRef: Ref<SVGSVGElement> }) {
+  const { side, blur } = GLOWS[name];
+  const { x, y, width, height } = glowRegion(name);
   return (
-    <svg ref={glowRef} className={`ws-glow ws-glow--${side}`} viewBox={HYPHER_MARK_VIEWBOX} focusable="false" aria-hidden="true">
+    <svg ref={glowRef} className={`ws-glow ws-glow--${name}`} viewBox={HYPHER_MARK_VIEWBOX} focusable="false" aria-hidden="true">
       <defs>
-        <clipPath id={`ws-block-${side}`}>
-          <rect {...HALO[side]} />
-        </clipPath>
-        <filter id={`ws-halo-${side}`} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB" {...HALO.region}>
-          <feGaussianBlur stdDeviation={HALO.blur} />
+        {name === side ? (
+          <clipPath id={`ws-block-${side}`}>
+            <rect {...HALO[side]} />
+          </clipPath>
+        ) : null}
+        <filter id={`ws-halo-${name}`} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB" x={x} y={y} width={width} height={height}>
+          <feGaussianBlur stdDeviation={blur} />
         </filter>
       </defs>
-      <g filter={`url(#ws-halo-${side})`}>
+      <g filter={`url(#ws-halo-${name})`}>
         <use href="#ws-outline" clipPath={`url(#ws-block-${side})`} />
       </g>
     </svg>
@@ -140,10 +143,7 @@ export function MarketingHeroStage() {
   const [unavailable, setUnavailable] = useState(false);
   const [node, setNode] = useState<HTMLDivElement | null>(null);
   const liveRef = useRef<HTMLDivElement>(null);
-  const sealRef = useRef<SVGRectElement>(null);
-  const fromRef = useRef<SVGSVGElement>(null);
-  const toRef = useRef<SVGSVGElement>(null);
-  const wholeRef = useRef<SVGSVGElement>(null);
+  const glowRefs = useRef<Record<GlowName, SVGSVGElement | null>>({ fromBloom: null, from: null, toBloom: null, to: null });
   const warpRef = useRef<WarpCanvas | null>(null);
   const runningRef = useRef(false);
 
@@ -172,7 +172,7 @@ export function MarketingHeroStage() {
     if (!host || reducedMotion) return;
     const warp = startWarpCanvas(
       host,
-      { seal: sealRef.current, glows: { from: fromRef.current, to: toRef.current, whole: wholeRef.current } },
+      { glows: { ...glowRefs.current } },
       { onUnavailable: () => setUnavailable(true) },
     );
     warpRef.current = warp;
@@ -199,11 +199,11 @@ export function MarketingHeroStage() {
         <p className="ws-meta">{META}</p>
         <div className="ws-figure">
           <div className="ws-mark">
-            <Glow side="from" glowRef={fromRef} />
-            <Glow side="to" glowRef={toRef} />
-            <Glow side="whole" glowRef={wholeRef} />
+            {GLOW_NAMES.map((name) => (
+              <Glow key={name} name={name} glowRef={(node) => void (glowRefs.current[name] = node)} />
+            ))}
             <div ref={liveRef} className="ws-live" />
-            <Mark sealRef={sealRef} />
+            <Mark />
           </div>
           <div className="ws-labels">
             <Label side="from" name={FROM.name} command={FROM.save} />
