@@ -19,11 +19,10 @@ import {
   DEMO_BEATS,
   DEMO_CARRIED,
   DEMO_CHIPS,
-  HANDOFF_PHASES,
-  handoffCaption,
   DEMO_DIRECTIONS,
   DEMO_SOURCE_LOG,
   DEMO_WRITEBACK,
+  heroIllustrationDescription,
   PUBLIC_CAPTURE_LABEL,
   PUBLIC_DROP_HINT,
 } from "./marketingHeroDemo";
@@ -84,17 +83,23 @@ describe("hero handoff illustration", () => {
     expect(DEMO_CARRIED.map((item) => item.kind)).toEqual(["Decision", "Constraint", "Unverified", "Next"]);
   });
 
-  it("captions every phase in both directions without claiming code moved", () => {
-    for (const { from, to } of DEMO_DIRECTIONS) {
-      for (const phase of HANDOFF_PHASES) {
-        const text = handoffCaption(phase, AGENTS[from].name, AGENTS[to].name, AGENTS[from].save, AGENTS[to].resume);
-        expect(text.length).toBeGreaterThan(0);
-        expect(text).not.toMatch(/sync|upload|copies/i);
-      }
-    }
-    expect(handoffCaption("done", "Codex CLI", "Claude Code", "$hypher-save", "/hypher-resume")).toBe(
-      "Claude Code continues. No recap typed.",
-    );
+  it("describes the illustration once, accurately, for a screen reader", () => {
+    const text = heroIllustrationDescription();
+    expect(text).toContain("Illustration of an explicit handoff");
+    expect(text).toMatch(/not a recording/i);
+    expect(text).toContain("Claude Code, /hypher-save saves the handoff to Hypher");
+    expect(text).toContain("Codex CLI, $hypher-resume reads it");
+    for (const item of DEMO_CARRIED) expect(text).toContain(item.text);
+    // The handoff is explicit and carries no code.
+    expect(text).toMatch(/code and uncommitted files do not travel/i);
+    expect(text).not.toMatch(/sync|upload|copies|automatic|recorded/i);
+    expect(text).not.toMatch(/\d/);
+  });
+
+  it("describes the other direction too, with the other agent's commands", () => {
+    const text = heroIllustrationDescription("codex", "claude-code");
+    expect(text).toContain("Codex CLI, $hypher-save saves");
+    expect(text).toContain("Claude Code, /hypher-resume reads it");
   });
 });
 

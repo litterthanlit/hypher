@@ -89,7 +89,7 @@ export const DEMO_WRITEBACK = {
   body: "Decision changed, one test unverified, next action set. The next agent already knows.",
 } as const;
 
-// The four things the orb carries between agents in the hero illustration.
+// The four things that ride the stream between the agents in the hero illustration.
 export const DEMO_CARRIED = [
   { kind: "Decision", text: "Hash tokens at rest" },
   { kind: "Constraint", text: "Don't widen OAuth" },
@@ -97,37 +97,29 @@ export const DEMO_CARRIED = [
   { kind: "Next", text: "Run it, then open the PR" },
 ] as const;
 
-export type HandoffPhase = "working" | "saving" | "holding" | "resuming" | "done";
-
-export const HANDOFF_PHASES: HandoffPhase[] = ["working", "saving", "holding", "resuming", "done"];
-
-export const HANDOFF_PHASE_MS: Record<HandoffPhase, number> = {
-  working: 2400,
-  saving: 1500,
-  holding: 2200,
-  resuming: 1500,
-  done: 2800,
+const CARRIED_NOUN: Record<(typeof DEMO_CARRIED)[number]["kind"], string> = {
+  Decision: "a decision",
+  Constraint: "a constraint",
+  Unverified: "unverified work",
+  Next: "the next step",
 };
 
-// Where the chips sit on the stage, as a share of its width: next to the agent that is working, and
-// next to the one that picks the note up. The chips stack on that line `CHIP_PITCH_PX` apart. The
-// stage's CSS reads these as custom properties (see `stageVars` in handoffMotion.ts), and the light
-// trails (lightTrails.ts) start and end on the same points.
-export const CHIP_NEAR_PCT = 26;
-export const CHIP_FAR_PCT = 74;
-export const CHIP_PITCH_PX = 46;
-
-export function handoffCaption(phase: HandoffPhase, from: string, to: string, save: string, resume: string): string {
-  switch (phase) {
-    case "working":
-      return `${from} is working on the token gate.`;
-    case "saving":
-      return `It stops. ${save} seals the handoff.`;
-    case "holding":
-      return "Hypher holds the decision, the open test, and the next step.";
-    case "resuming":
-      return `${to} opens the same tree. ${resume}.`;
-    case "done":
-      return `${to} continues. No recap typed.`;
-  }
+/**
+ * What a screen reader gets instead of the animation: one static, accurate description of the
+ * illustration. It says what the picture shows and nothing the product does not do: the handoff is
+ * explicit, and no code or uncommitted files travel with it.
+ */
+export function heroIllustrationDescription(
+  from: AgentId = DEMO_DIRECTIONS[0].from,
+  to: AgentId = DEMO_DIRECTIONS[0].to,
+): string {
+  const source = AGENTS[from];
+  const destination = AGENTS[to];
+  const carried = DEMO_CARRIED.map((item) => `${CARRIED_NOUN[item.kind]} (${item.text})`);
+  const list = `${carried.slice(0, -1).join(", ")} and ${carried[carried.length - 1]}`;
+  return (
+    "Illustration of an explicit handoff, with sample data. Not a recording. " +
+    `In ${source.name}, ${source.save} saves the handoff to Hypher. The note carries ${list}. ` +
+    `In ${destination.name}, ${destination.resume} reads it. Code and uncommitted files do not travel with it.`
+  );
 }

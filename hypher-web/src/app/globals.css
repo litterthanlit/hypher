@@ -7120,1550 +7120,249 @@ button.marketing-cta {
   padding: 32px 16px;
 }
 
-/* Hero handoff: light trails. One note carries between two agents. The centre is an orb of slow light in
- * the colours of the long-exposure photographs; on a save each chip becomes a trail of light that races
- * into it and the orb becomes the Hypher mark; on a resume trails leave the mark and the chips re-form
- * where they land. All of it is CSS and SVG, keyed on the stage's `data-phase` (MarketingHeroStage.tsx):
- * no canvas, no script per frame. The chips are real DOM text; the light is decoration.
+/* Hero "Warp stars". The Hypher mark, cut into parts: the agent you leave on the left, the agent you start in on the
+ * right, and between them a bridge, open to the stage at every moment. The picture is one crescendo, told on a loop:
+ * a sparse, slow trickle of small stars comes out from under the left block, and speed and density climb together until
+ * the bridge is so full of racing light that it almost reads as the mark itself, though it is still made of streaks;
+ * then the stream is cut, its tail rushes on into the right block, which flares as the last light enters, and everything
+ * fades. Nothing closes and nothing stops: the context travelling from one agent to the other is light.
+ * The whole picture is one light colour on a near-black stage: white mark, white stars, dark everywhere else.
  *
- * The default is the finished frame: the mark, filled with light, and the chips beside the second agent.
- * That is what shows with no script and with reduced motion. Everything that moves, and the orb the
- * mark starts as, is inside the one media query below. */
-.handoff {
-  /* Sampled from the photographs in public/marketing/visuals. The translucent layers below spell the same
-   * colours as rgba(): green-black 16 23 16 and 29 41 32, deep blue 51 83 104, 64 119 154 and 71 131 172,
-   * mid blue 86 123 155 and 104 143 179, pale blue 156 196 215 and 214 229 233, paper 242 245 247, hot 218 104 73. */
-  --c-night: #101710;
-  --c-moss: #1d2920;
-  --c-deep: #335368;
-  --c-sky: #4783ac;
-  --c-haze: #688fb3;
-  --c-pale: #9cc4d7;
-  --c-hot: #da6849;
-
-  /* The stage: the pale air of the first photograph. */
-  --ink: var(--m-ink, #000);
-  --muted: #50666f;
-  --stage-top: #f7f9fa;
-  --stage-mid: #eef3f5;
-  --stage-low: #e4edf1;
-  --stage-haze: rgba(156, 196, 215, 0.34);
-  --rail: rgba(51, 83, 104, 0.3);
-  --chip-bg: rgba(255, 255, 255, 0.78);
-  --chip-line: rgba(51, 83, 104, 0.2);
-  --chip-shadow: 0 10px 24px -14px rgba(51, 83, 104, 0.55);
-  --step-off: rgba(51, 83, 104, 0.16);
-  --grain-opacity: 0.16;
-
-  /* An agent's glass dot: at rest, lit blue (working, continuing), lit hot (saving, resuming). */
-  --dot-rest: 0 0 0 1px rgba(51, 83, 104, 0.32), 0 10px 20px -10px rgba(16, 23, 16, 0.7);
-  --dot-lit:
-    0 0 0 1px rgba(71, 131, 172, 0.55), 0 0 0 5px rgba(71, 131, 172, 0.14), 0 0 26px 2px rgba(71, 131, 172, 0.5),
-    0 10px 20px -10px rgba(16, 23, 16, 0.7);
-  --dot-hot:
-    0 0 0 1px rgba(218, 104, 73, 0.6), 0 0 0 5px rgba(218, 104, 73, 0.14), 0 0 28px 3px rgba(218, 104, 73, 0.5),
-    0 10px 20px -10px rgba(16, 23, 16, 0.7);
-
-  --dir: 1;
-  --ease-io: cubic-bezier(0.65, 0, 0.35, 1);
-  --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='w' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 2.6 -1.4'/></filter><filter id='k' x='0' y='0' width='100%' height='100%'><feTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' seed='9' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2.6 -1.4'/></filter><rect width='100%' height='100%' filter='url(%23w)'/><rect width='100%' height='100%' filter='url(%23k)'/></svg>");
+ * What looks how is here, and every colour is a token on .ws (a colour version is a change of tokens, not of code).
+ * What happens, and when, is in warpStars.ts and what is painted each frame is in warpCanvas.ts. The picture has two
+ * layers in one box (.ws-mark): the SVG, which is what the server sends (the blocks and, in a mask, the bridge's cut),
+ * and a live canvas over the bridge and a margin round it, for the stars and their bloom. Behind the mark, each block has
+ * a tight glow and a wider, softer bloom of its own. Nothing in this stylesheet moves: the story's clock, in the one
+ * frame loop, paints the stars and sets the opacity of the glows, and the loop runs only while the stage is on screen,
+ * visible and not paused (data-running).
+ *
+ * Two frames are the stylesheet's. The calm one is what the server sends: the blocks, an empty bridge, no glow. The end
+ * frame is the whole mark and nothing else: the mask is taken off, so it is the supplied path alone. It is what a
+ * visitor with no script sees, what reduced motion sees, and what a stage with no canvas shows (data-ended). */
+.ws {
+  /* The stage, and the one ink the mark and the stars are drawn in. */
+  --ws-stage: #0b0c0e;
+  --ws-ink: #f4f4f2;
+  /* The words on it: the names, then the commands, the meta line and the Pause button. Contrast on the stage is 13.6:1 and 7.9:1; AA asks 4.5:1. */
+  --ws-text: #d6d7da;
+  --ws-muted: #a3a5ab;
+  --ws-focus: var(--ws-ink);
 
   container-type: inline-size;
   position: relative;
-  padding: 28px 28px 20px;
-  color: var(--ink);
-  background:
-    linear-gradient(104deg, rgba(255, 255, 255, 0) 24%, rgba(255, 255, 255, 0.5) 40%, rgba(255, 255, 255, 0) 56%),
-    radial-gradient(62% 78% at 50% 46%, var(--stage-haze), rgba(156, 196, 215, 0) 72%),
-    linear-gradient(180deg, var(--stage-top), var(--stage-mid) 58%, var(--stage-low));
+  color: var(--ws-text);
+  background: var(--ws-stage);
 }
 
-/* A fine film grain over the whole stage: static, one tile. */
-.handoff::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: var(--grain) 0 0 / 200px 200px;
-  opacity: calc(var(--grain-opacity) * 0.3);
-  pointer-events: none;
-}
-
-.handoff[data-dir="rtl"] {
-  --dir: -1;
-}
-
-.handoff__field {
+/* ── The stage ──────────────────────────────────────────────────────────────────────────────────
+ * A calm dark field with the mark in the middle. The mark is up to 760px wide where there is room and scales with the
+ * stage; the stage is taller on a phone, so the labels under the blocks never meet each other, the meta line or the
+ * pause button. */
+.ws-stage {
+  --ws-mark: calc(100cqw - 48px);
+  --ws-name: 15px;
+  --ws-cmd: 11px;
+  --ws-note: 10px;
   position: relative;
-  isolation: isolate;
-  height: clamp(300px, 40cqw, 420px);
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
 }
 
-/* The rail: a hairline that fades out at both agents. */
-.handoff__rail {
+@container (min-width: 480px) {
+  .ws-stage {
+    --ws-mark: 72cqw;
+    --ws-name: 16px;
+    --ws-cmd: 12px;
+    --ws-note: 11px;
+    aspect-ratio: 4 / 3;
+  }
+}
+
+@container (min-width: 640px) {
+  .ws-stage {
+    --ws-mark: min(760px, 58cqw);
+    aspect-ratio: 1104 / 500;
+  }
+}
+
+.ws-meta {
   position: absolute;
-  left: 11%;
-  right: 11%;
-  top: 50%;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--rail) 16%, var(--rail) 84%, transparent);
+  left: 16px;
+  top: 16px;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--ws-note);
+  line-height: 1.2;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ws-muted);
 }
 
-.handoff__agents {
+@container (min-width: 640px) {
+  .ws-meta {
+    left: 28px;
+    top: 24px;
+  }
+}
+
+.ws-figure {
+  width: var(--ws-mark);
+}
+
+/* ── The picture ────────────────────────────────────────────────────────────────────────────────
+ * The box is the mark's own (its viewBox is 397 by 84). The SVG fills it, and the live canvas sits over the bridge. */
+.ws-mark {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 397 / 84;
+}
+
+.ws-svg {
   position: absolute;
   inset: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  pointer-events: none;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
-.handoff__agent {
+/* ── The glows ──────────────────────────────────────────────────────────────────────────────────
+ * Each glow is an svg of its own, the mark's size, behind the mark: a block's silhouette, blurred once by the svg itself,
+ * tight for the glow and wide for the bloom. The story's clock changes its opacity and nothing else, so the blur is never
+ * painted again. The sender's (left) builds as the stream leaves it, and the receiver's (right) as the stream pours into
+ * it, and flares as the last stars enter (warpStars.ts, GLOWS). They overflow the mark's box, which is meant: the glow reaches past the blocks' edges. At rest, with no script
+ * and with reduced motion, they are not there (opacity 0). */
+.ws-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: var(--ws-ink);
+  opacity: 0;
+}
+
+/* The mark: the supplied path, with the bridge and its fillets cut out by the mask (so they are transparent: the stage shows
+ * through) at every moment of the story. The end frame has no mask at all, so it is the supplied path and nothing else. */
+.ws-body {
+  fill: var(--ws-ink);
+}
+
+.ws[data-ended="true"] .ws-body {
+  mask: none;
+}
+
+/* The canvas is the bridge's width and the mark's whole height, and a margin of 6 units all round, for the bloom to spill
+ * into: x 116 to 253 and y -6 to 90 of the mark's 397 by 84. It is empty in the calm and in the rest. Its colour is the
+ * ink, which the canvas reads from here once. */
+.ws-live {
+  position: absolute;
+  left: calc(116 / 397 * 100%);
+  top: calc(-6 / 84 * 100%);
+  width: calc(137 / 397 * 100%);
+  height: calc(96 / 84 * 100%);
+  z-index: 1;
+  pointer-events: none;
+  color: var(--ws-ink);
+}
+
+.ws-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ── The labels ─────────────────────────────────────────────────────────────────────────────────
+ * Each is centred under its block: the blocks' centres are 15.4% and 81.1% of the mark's width. */
+.ws-labels {
+  display: grid;
+  margin-top: max(16px, calc(var(--ws-mark) * 0.042));
+}
+
+.ws-label {
+  grid-area: 1 / 1;
+  justify-self: start;
+  position: relative;
+  left: 15.4%;
+  translate: -50% 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  /* Centre the dot, not the whole label, on the rail */
-  translate: 0 23px;
-  width: 22cqw;
-  min-width: 88px;
+  gap: 6px;
   text-align: center;
+  white-space: nowrap;
 }
 
-/* An agent is a small glass sphere of the same light as the orb. Lit, it glows; its ring pulses. */
-.handoff__agent-dot {
-  position: relative;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 34% 26%, rgba(255, 255, 255, 0.9) 0 6%, rgba(255, 255, 255, 0) 24%),
-    radial-gradient(circle at 50% 56%, var(--c-sky) 0, var(--c-deep) 54%, var(--c-night) 100%);
-  box-shadow: var(--dot-rest);
-  opacity: 0.62;
-  transition:
-    opacity 500ms ease,
-    box-shadow 500ms ease;
+.ws-label--to {
+  left: 81.1%;
 }
 
-.handoff__agent-dot::after {
-  content: "";
+.ws-label__name {
+  font-family: var(--font-sans);
+  font-size: var(--ws-name);
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--ws-text);
+}
+
+.ws-label__cmd {
+  font-family: var(--font-mono);
+  font-size: var(--ws-cmd);
+  line-height: 1.4;
+  color: var(--ws-muted);
+}
+
+/* ── The button ─────────────────────────────────────────────────────────────────────────────────
+ * The picture moves for longer than five seconds, so it can be stopped (WCAG 2.2.2): Pause and Play. Without script, or with
+ * reduced motion, nothing moves and there is nothing to stop, and the stage shows its end frame. */
+.ws-pause {
   position: absolute;
-  inset: -1px;
-  border-radius: 50%;
-  border: 1.5px solid var(--c-hot);
-  opacity: 0;
-}
-
-.handoff__agent.is-lit .handoff__agent-dot {
-  opacity: 1;
-  box-shadow: var(--dot-lit);
-}
-
-.handoff__agent.is-lit[data-state="saving"] .handoff__agent-dot,
-.handoff__agent.is-lit[data-state="resuming"] .handoff__agent-dot {
-  box-shadow: var(--dot-hot);
-}
-
-.handoff__agent-name {
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ws-muted);
+  font-family: var(--font-sans);
   font-size: 14px;
   font-weight: 500;
-  color: var(--ink);
-}
-
-.handoff__agent-state {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--muted);
-  transition: color 400ms ease;
-}
-
-.handoff__agent.is-lit .handoff__agent-state {
-  color: var(--ink);
-}
-
-/* ── The light trails ──────────────────────────────────────────────────────────────────────────
- * A comet: a soft tail behind a hot head. It sits at its start (--x0, --y0) and moves by transform alone:
- * the outer span travels in x, the next one in y, each on its own easing, so the head leaves level, bends
- * through the middle and arrives level (a smooth S), and the innermost leans into the bend (--tilt). The
- * tail is a pre-blurred gradient, so there is no filter to run. Mirrored for the other direction. */
-.handoff__trails {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-}
-
-.handoff[data-dir="rtl"] .handoff__trails {
-  scale: -1 1;
-}
-
-.comet,
-.comet__y,
-.comet__aim {
-  position: absolute;
-  width: 0;
-  height: 0;
-}
-
-.comet {
-  --len: clamp(96px, 16cqw, 188px);
-  left: var(--x0);
-  top: var(--y0);
-  opacity: 0;
-}
-
-.comet__y,
-.comet__aim {
-  left: 0;
-  top: 0;
-}
-
-.comet__tail {
-  position: absolute;
-  right: 0;
-  top: -10px;
-  width: var(--len);
-  height: 20px;
-  transform-origin: 100% 50%;
-  scale: 0.06 1;
-  background: radial-gradient(
-    ellipse 100% 100% at 100% 50%,
-    rgba(90, 160, 203, 0.62) 0%,
-    rgba(90, 160, 203, 0.2) 46%,
-    rgba(90, 160, 203, 0) 76%
-  );
-}
-
-/* The body of the streak, and the white thread through it. */
-.comet__tail::before,
-.comet__tail::after {
-  content: "";
-  position: absolute;
-  right: 0;
-  top: 50%;
-  border-radius: 4px;
-}
-
-.comet__tail::before {
-  width: 88%;
-  height: 7px;
-  margin-top: -3.5px;
-  background: linear-gradient(90deg, rgba(61, 125, 172, 0), rgba(61, 125, 172, 0.6) 46%, rgba(90, 160, 203, 0.96));
-}
-
-.comet__tail::after {
-  width: 64%;
-  height: 2px;
-  margin-top: -1px;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.92) 68%, #fff);
-}
-
-.comet__head {
-  position: absolute;
-  left: -10px;
-  top: -10px;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  scale: 0.3;
-  background: radial-gradient(
-    circle,
-    #fff 0 36%,
-    rgba(255, 247, 238, 1) 48%,
-    rgba(255, 156, 104, 0.95) 64%,
-    rgba(218, 104, 73, 0.42) 84%,
-    rgba(218, 104, 73, 0) 100%
-  );
-}
-
-/* Its halo. */
-.comet__head::after {
-  content: "";
-  position: absolute;
-  inset: -15px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(218, 104, 73, 0.3), rgba(218, 104, 73, 0) 70%);
-}
-
-/* ── The orb, and the mark it becomes ───────────────────────────────────────────────────────────
- * One box (--core-w x --core-h, from hypherMarkMorph.ts) cut by a clip-path that CSS animates between a
- * circle (--orb-clip) and the mark (--mark-clip). Both paths carry the same commands, so the circle
- * splits into the left block, the bridge and the slanted right block. The box scales as a whole with
- * the stage. Inside the cut: blurred-looking gradients (radial gradients, so no filter), drifting. */
-.handoff__core {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  z-index: 3;
-  width: var(--core-w);
-  height: var(--core-h);
-  translate: -50% -50%;
-  scale: 0.8;
-  scale: clamp(0.5, tan(atan2(100cqw - 500px, 760px)), 1);
-  pointer-events: none;
-}
-
-.core__halo,
-.core__bloom {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  border-radius: 50%;
-  translate: -50% -50%;
-}
-
-/* The soft light around it: round around the orb, long and flat around the mark. */
-.core__halo {
-  width: 560px;
-  height: 560px;
-  background:
-    radial-gradient(closest-side at 60% 56%, rgba(218, 104, 73, 0.14), rgba(218, 104, 73, 0) 62%),
-    radial-gradient(closest-side, rgba(156, 196, 215, 0.46), rgba(156, 196, 215, 0.15) 52%, rgba(156, 196, 215, 0) 100%);
-  scale: 1.5 0.52;
-}
-
-/* The flash as the trails land. */
-.core__bloom {
-  width: 440px;
-  height: 440px;
-  background: radial-gradient(
-    closest-side,
-    rgba(255, 230, 206, 0.92) 0%,
-    rgba(255, 160, 112, 0.5) 26%,
-    rgba(218, 104, 73, 0.22) 54%,
-    rgba(218, 104, 73, 0) 100%
-  );
-  opacity: 0;
-}
-
-/* An anamorphic flare: one thin line of light across the stage as the trails land. */
-.core__flare {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 760px;
-  height: 3px;
-  margin-top: -1.5px;
-  translate: -50% 0;
-  border-radius: 3px;
-  background: linear-gradient(
-    90deg,
-    rgba(71, 131, 172, 0) 0%,
-    rgba(71, 131, 172, 0.8) 30%,
-    #fff 50%,
-    rgba(218, 104, 73, 0.85) 70%,
-    rgba(218, 104, 73, 0) 100%
-  );
-  box-shadow: 0 0 18px 3px rgba(218, 104, 73, 0.3);
-  opacity: 0;
-}
-
-.core__shape {
-  position: absolute;
-  inset: 0;
-}
-
-/* A soft light under the finished mark, in the mark's own shape: a static copy, blurred once and moved
- * by nothing but opacity. */
-.core__glow {
-  position: absolute;
-  inset: 0;
-  translate: 0 7px;
-  filter: blur(15px);
-  opacity: 0.55;
-}
-
-.core__glow::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  clip-path: var(--mark-clip);
-  background: linear-gradient(90deg, var(--c-sky) 0%, var(--c-haze) 40%, var(--c-pale) 62%, var(--c-hot) 100%);
-}
-
-.core__clip {
-  position: absolute;
-  inset: 0;
-  clip-path: var(--mark-clip);
-  isolation: isolate;
-  background: linear-gradient(100deg, var(--c-sky) 0%, #3d7298 36%, #2f5d7b 66%, #22404f 100%);
-}
-
-.core__mesh,
-.core__streaks {
-  position: absolute;
-  inset: 0;
-}
-
-.blob {
-  position: absolute;
-  border-radius: 50%;
-  will-change: transform;
-}
-
-/* The pale haze that trails left of the hot spot, as in the first photograph. */
-.blob--pale {
-  left: 30px;
-  top: 58px;
-  width: 300px;
-  height: 130px;
-  background: radial-gradient(
-    closest-side,
-    rgba(242, 245, 247, 0.9),
-    rgba(214, 229, 233, 0.55) 38%,
-    rgba(156, 196, 215, 0.22) 70%,
-    rgba(156, 196, 215, 0) 100%
-  );
-}
-
-/* The fan: every ribbon and the hot spot share one convergence point (the origin of this box), like the
- * ribbons in the first photograph, and it drifts. */
-.core__fan {
-  position: absolute;
-  left: 204px;
-  top: 126px;
-  width: 0;
-  height: 0;
-  will-change: transform;
-}
-
-/* A ribbon: a long lens of blue with a pale edge of light, tapering away from the convergence point. */
-.ribbon {
-  position: absolute;
-  left: 0;
-  top: calc(var(--h) / -2);
-  width: 620px;
-  height: var(--h);
-  transform-origin: 0 50%;
-  rotate: var(--a);
-  border-radius: 0 50% 50% 0 / 0 50% 50% 0;
-  background: linear-gradient(
-    180deg,
-    rgba(0, 0, 0, 0) 0%,
-    var(--edge) 34%,
-    var(--lit) 50%,
-    var(--edge) 66%,
-    rgba(0, 0, 0, 0) 100%
-  );
-  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, #000 16%, #000 48%, rgba(0, 0, 0, 0) 100%);
-  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0) 0%, #000 16%, #000 48%, rgba(0, 0, 0, 0) 100%);
-  will-change: transform;
-}
-
-.ribbon--a {
-  --a: -22deg;
-  --h: 84px;
-  --edge: rgba(71, 131, 172, 0.95);
-  --lit: rgba(242, 245, 247, 1);
-}
-
-.ribbon--b {
-  --a: -7deg;
-  --h: 118px;
-  --edge: rgba(71, 131, 172, 0.92);
-  --lit: rgba(156, 196, 215, 1);
-}
-
-.ribbon--c {
-  --a: 10deg;
-  --h: 96px;
-  --edge: rgba(16, 23, 16, 0.85);
-  --lit: rgba(29, 41, 32, 0.98);
-}
-
-.ribbon--d {
-  --a: 26deg;
-  --h: 70px;
-  --edge: rgba(104, 143, 179, 0.9);
-  --lit: rgba(214, 229, 233, 1);
-}
-
-/* The other way: the light trails out to the left too. */
-.ribbon--e {
-  --a: 166deg;
-  --h: 76px;
-  --edge: rgba(71, 131, 172, 0.95);
-  --lit: rgba(242, 245, 247, 1);
-}
-
-.ribbon--f {
-  --a: 184deg;
-  --h: 104px;
-  --edge: rgba(64, 119, 154, 0.9);
-  --lit: rgba(156, 196, 215, 1);
-}
-
-.ribbon--g {
-  --a: 203deg;
-  --h: 60px;
-  --edge: rgba(86, 123, 155, 0.9);
-  --lit: rgba(214, 229, 233, 1);
-}
-
-/* The dark core beside the hot spot. */
-.blob--dark {
-  left: 20px;
-  top: -78px;
-  width: 150px;
-  height: 84px;
-  background: radial-gradient(closest-side, rgba(16, 23, 16, 0.96), rgba(29, 41, 32, 0.55) 60%, rgba(29, 41, 32, 0) 100%);
-}
-
-/* The hot spot: a near-white core in orange-red. */
-.blob--hot {
-  left: -78px;
-  top: -52px;
-  width: 156px;
-  height: 104px;
-  background: radial-gradient(
-    closest-side,
-    rgba(255, 246, 236, 0.99) 0%,
-    rgba(255, 208, 172, 0.94) 15%,
-    rgba(218, 104, 73, 0.94) 42%,
-    rgba(218, 104, 73, 0.4) 70%,
-    rgba(218, 104, 73, 0) 100%
-  );
-}
-
-/* Filaments: short fine lenses of light that run through the mark the way the note goes. */
-.streak {
-  position: absolute;
-  left: -4%;
-  width: 46%;
-  border-radius: 50%;
-  background: linear-gradient(
-    90deg,
-    rgba(214, 229, 233, 0) 0%,
-    rgba(156, 196, 215, 0.55) 40%,
-    rgba(242, 245, 247, 0.95) 74%,
-    rgba(214, 229, 233, 0) 100%
-  );
-  will-change: transform;
-}
-
-.streak--a {
-  top: 100px;
-  height: 2px;
-  rotate: -2.5deg;
-}
-
-.streak--b {
-  top: 118px;
-  height: 5px;
-  rotate: 1.5deg;
-  opacity: 0.8;
-}
-
-.streak--c {
-  top: 138px;
-  height: 2px;
-  rotate: -1deg;
-}
-
-/* A white sweep. */
-.core__sweep {
-  position: absolute;
-  top: -30%;
-  bottom: -30%;
-  left: 0;
-  width: 150px;
-  rotate: 18deg;
-  translate: 130% 0;
-  background: linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0) 0%,
-    rgba(214, 235, 245, 0.4) 30%,
-    #fff 46%,
-    rgba(255, 255, 255, 0.9) 50%,
-    rgba(255, 206, 172, 0.7) 57%,
-    rgba(218, 104, 73, 0.5) 63%,
-    rgba(218, 104, 73, 0) 74%
-  );
-  will-change: transform;
-}
-
-/* The sphere's depth: a dark edge and a glossy highlight. They ease off as the mark forms. */
-.core__shade {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(86px 52px at 37% 24%, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0)),
-    radial-gradient(circle closest-side at 50% 50%, rgba(8, 16, 14, 0) 62%, rgba(8, 16, 14, 0.38) 100%);
-  opacity: 0.55;
-}
-
-/* The white-hot flash as the trails land, inside the shape: it covers the middle of the morph. */
-.core__flash {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(
-    closest-side,
-    #fff 0%,
-    #fff 24%,
-    rgba(236, 246, 251, 0.88) 50%,
-    rgba(214, 235, 245, 0.42) 76%,
-    rgba(214, 235, 245, 0) 100%
-  );
-  opacity: 0;
-}
-
-.core__grain {
-  position: absolute;
-  inset: 0;
-  background: var(--grain) 0 0 / 200px 200px;
-  opacity: var(--grain-opacity);
-}
-
-.core__streaks {
-  opacity: 0.95;
-}
-
-/* The carried items: pale glass chips. */
-.handoff__items {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  pointer-events: none;
-}
-
-.handoff__item {
-  --x: var(--chip-far);
-  --y: calc((var(--i) - 1.5) * var(--chip-pitch));
-  position: absolute;
-  left: 0;
-  top: 50%;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 8px 14px;
-  border-radius: 9999px;
-  border: 1px solid var(--chip-line);
-  background: var(--chip-bg);
-  box-shadow: var(--chip-shadow);
-  font-size: 13px;
-  color: var(--ink);
-  white-space: nowrap;
-  transform: translate(calc(var(--x) * 1cqw - 50%), calc(var(--y) * 1px - 50%));
-}
-
-/* The flash of a chip lighting up or landing. */
-.handoff__item::after {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border-radius: inherit;
-  box-shadow:
-    0 0 0 1px rgba(218, 104, 73, 0.75),
-    0 0 20px 2px rgba(218, 104, 73, 0.45);
-  opacity: 0;
-}
-
-.handoff__item-kind {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.handoff[data-dir="rtl"] .handoff__item {
-  --x: var(--chip-near);
-}
-
-.handoff__caption-row {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  min-height: 64px;
-  margin-top: 8px;
-  text-align: center;
-}
-
-.handoff__caption {
-  margin: 0;
-  font-size: clamp(17px, 2.4cqw, 22px);
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-}
-
-.handoff__tree {
-  margin: 0;
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: var(--muted);
-  opacity: 0;
-  transition: opacity 500ms ease;
-}
-
-.handoff[data-phase="resuming"] .handoff__tree,
-.handoff[data-phase="done"] .handoff__tree {
-  opacity: 1;
-}
-
-.handoff__controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-top: 16px;
-}
-
-.handoff__steps {
-  display: flex;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.handoff__steps li {
-  width: 22px;
-  height: 3px;
-  border-radius: 3px;
-  background: var(--step-off);
-  transition: background 400ms ease;
-}
-
-.handoff__steps li.is-done {
-  background: var(--ink);
-}
-
-.handoff__pause {
-  appearance: none;
-  border: 0;
-  background: none;
-  padding: 4px 0;
-  font: inherit;
-  font-size: 13px;
-  color: var(--muted);
+  line-height: 1;
   cursor: pointer;
+  transition: color 200ms ease;
 }
 
-.handoff__pause:hover {
-  color: var(--ink);
-}
-
-/* Without script there is nothing to pause, and the caption and labels are for the finished frame. The server's
- * first frame says the first agent is working; the picture is the finished one, so the second agent is lit
- * and every step is done. */
-@media (scripting: none) {
-  .handoff__pause,
-  .handoff__caption--live,
-  .handoff__agent-state {
-    display: none;
-  }
-
-  .handoff__agent.is-lit .handoff__agent-dot {
-    opacity: 0.62;
-    box-shadow: var(--dot-rest);
-  }
-
-  .handoff__agent[data-side="to"] .handoff__agent-dot {
-    opacity: 1;
-    box-shadow: var(--dot-lit);
-  }
-
-  .handoff__steps li {
-    background: var(--ink);
+@container (min-width: 640px) {
+  .ws-pause {
+    right: 20px;
+    bottom: 18px;
   }
 }
 
-.handoff__pause:focus-visible,
-.marketing-support:focus-visible {
-  outline: 2px solid var(--m-accent);
+.ws-pause:hover {
+  color: var(--ws-ink);
+}
+
+.ws-pause:focus-visible {
+  outline: 2px solid var(--ws-focus);
   outline-offset: 2px;
 }
 
-/* Narrower than about 940px the carried items would sit on the agents and the mark, so: agents
- * and the light on one line, the carried items as a row below. */
-@container (max-width: 940px) {
-  .handoff__field {
-    height: auto;
-    padding-top: 200px;
+@media (scripting: none), (prefers-reduced-motion: reduce) {
+  .ws-pause {
+    display: none;
   }
 
-  .handoff__agents {
-    bottom: auto;
-    height: 200px;
-  }
-
-  .handoff__rail {
-    top: 100px;
-  }
-
-  /* Between the two agent dots: about 160px on a phone, more as the stage widens. */
-  .handoff__core {
-    top: 100px;
-    scale: 0.46;
-    scale: clamp(0.46, tan(atan2(100cqw - 150px, 540px)), 0.8);
-  }
-
-  .comet {
-    --len: clamp(52px, 22cqw, 130px);
-  }
-
-  .handoff__items {
-    position: static;
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px;
-    min-height: 76px;
-  }
-
-  .handoff__item,
-  .handoff[data-dir="rtl"] .handoff__item {
-    position: static;
-    transform: none;
-    font-size: 12px;
-    padding: 6px 10px;
-  }
-}
-
-@container (max-width: 560px) {
-  .handoff__agent {
-    min-width: 72px;
-  }
-
-  .handoff__agent-dot {
-    width: 36px;
-    height: 36px;
-  }
-
-  .handoff__agent-name {
-    font-size: 12px;
-    white-space: nowrap;
-  }
-}
-
-/* ── Motion ─────────────────────────────────────────────────────────────────────────────────────
- * Only with script on and motion allowed. The stage is then driven by `data-phase`, and every animation
- * stops with `data-running="false"` (off screen, paused, or a background tab). Only opacity, transform
- * (translate, scale, rotate), clip-path and stroke-dashoffset move. Durations and delays are the
- * custom properties set from handoffMotion.ts. */
-@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
-  .handoff[data-running="false"] *,
-  .handoff[data-running="false"] *::before,
-  .handoff[data-running="false"] *::after {
-    animation-play-state: paused !important;
-  }
-
-  .handoff__caption {
-    animation: caption-in 700ms var(--m-ease) both;
-  }
-
-  /* The orb: until the trails land, the centre is a sphere. */
-  .handoff[data-phase="working"] .core__clip,
-  .handoff[data-phase="saving"] .core__clip {
-    clip-path: var(--orb-clip);
-  }
-
-  .handoff[data-phase="working"] .core__shade,
-  .handoff[data-phase="saving"] .core__shade {
-    opacity: 1;
-  }
-
-  .handoff[data-phase="working"] .core__streaks,
-  .handoff[data-phase="saving"] .core__streaks {
-    opacity: 0.32;
-  }
-
-  .handoff[data-phase="working"] .core__halo,
-  .handoff[data-phase="saving"] .core__halo {
-    scale: 1 1;
-  }
-
-  .handoff[data-phase="working"] .core__glow,
-  .handoff[data-phase="saving"] .core__glow {
-    opacity: 0;
-  }
-
-  /* Saving: the trails land, then the orb gives way to the mark. */
-  .handoff[data-phase="saving"] .core__clip {
-    animation: ht-clip var(--t-morph) var(--ease-io) var(--t-morph-delay) both;
-  }
-
-  .handoff[data-phase="saving"] .core__shade {
-    animation: ht-shade var(--t-morph) var(--ease-io) var(--t-morph-delay) both;
-  }
-
-  .handoff[data-phase="saving"] .core__streaks {
-    animation: ht-streaks var(--t-morph) var(--ease-io) var(--t-morph-delay) both;
-  }
-
-  .handoff[data-phase="saving"] .core__halo {
-    animation: ht-halo var(--t-morph) var(--ease-io) var(--t-morph-delay) both;
-  }
-
-  .handoff[data-phase="saving"] .core__glow {
-    animation: ht-glow var(--t-morph) var(--ease-io) var(--t-morph-delay) both;
-  }
-
-  .handoff[data-phase="saving"] .core__bloom {
-    animation: ht-bloom 1000ms var(--m-ease) 620ms both;
-  }
-
-  .handoff[data-phase="saving"] .core__flash {
-    animation: ht-flash 860ms ease-out 700ms both;
-  }
-
-  .handoff[data-phase="saving"] .core__flare {
-    animation: ht-flare 760ms var(--m-ease) 760ms both;
-  }
-
-  .handoff[data-phase="saving"] .core__shape {
-    animation: ht-punch 900ms var(--m-ease) 640ms both;
-  }
-
-  /* Working again after a loop: the mark gives itself back to the sphere, the same keyframes backwards. */
-  .handoff[data-phase="working"][data-loop="next"] .core__clip {
-    animation: ht-clip 1100ms var(--ease-io) both reverse;
-  }
-
-  .handoff[data-phase="working"][data-loop="next"] .core__shade {
-    animation: ht-shade 1100ms var(--ease-io) both reverse;
-  }
-
-  .handoff[data-phase="working"][data-loop="next"] .core__streaks {
-    animation: ht-streaks 1100ms var(--ease-io) both reverse;
-  }
-
-  .handoff[data-phase="working"][data-loop="next"] .core__halo {
-    animation: ht-halo 1100ms var(--ease-io) both reverse;
-  }
-
-  .handoff[data-phase="working"][data-loop="next"] .core__glow {
-    animation: ht-glow 1100ms var(--ease-io) both reverse;
-  }
-
-  /* The sphere is alive: the gradients drift, a pale sweep passes now and then. */
-  .handoff[data-phase="working"] .core__shape {
-    animation: ht-breathe 5s ease-in-out infinite alternate;
-  }
-
-  .blob--pale {
-    animation: ht-drift-b 11s ease-in-out -4s infinite alternate;
-  }
-
-  .core__fan {
-    animation: ht-fan 15s ease-in-out -6s infinite alternate;
-  }
-
-  .ribbon {
-    animation: ht-ribbon 8s ease-in-out infinite alternate;
-  }
-
-  .ribbon--a {
-    animation-duration: 7s;
-    animation-delay: -3s;
-  }
-
-  .ribbon--b {
-    animation-duration: 10s;
-    animation-delay: -6s;
-  }
-
-  .ribbon--c {
-    animation-duration: 9s;
-    animation-delay: -4s;
-  }
-
-  .ribbon--d {
-    animation-duration: 6.5s;
-    animation-delay: -1s;
-  }
-
-  .ribbon--e {
-    animation-duration: 8s;
-    animation-delay: -2s;
-  }
-
-  .ribbon--f {
-    animation-duration: 11s;
-    animation-delay: -7s;
-  }
-
-  .ribbon--g {
-    animation-duration: 7.5s;
-    animation-delay: -5s;
-  }
-
-  .blob--hot {
-    animation: ht-hot 6s ease-in-out -2s infinite alternate;
-  }
-
-  .blob--dark {
-    animation: ht-dark 10s ease-in-out -7s infinite alternate;
-  }
-
-  .streak {
-    animation: ht-streak 5.6s linear infinite;
-  }
-
-  .streak--a {
-    animation-duration: 4.4s;
-    animation-delay: -1.2s;
-  }
-
-  .streak--b {
-    animation-duration: 6.4s;
-    animation-delay: -3.9s;
-  }
-
-  .streak--c {
-    animation-duration: 5.2s;
-    animation-delay: -2.4s;
-  }
-
-  .core__sweep {
-    animation: ht-sweep-idle 9s var(--ease-io) -2s infinite;
-  }
-
-  /* Holding: the light flows inside the mark, and a white sweep crosses it. */
-  .handoff[data-phase="holding"] .core__sweep {
-    animation: ht-sweep var(--t-glint) var(--ease-io) var(--t-glint-delay) both;
-  }
-
-  .handoff[data-phase="holding"] .core__shape {
-    animation: ht-breathe 3.6s ease-in-out infinite alternate;
-  }
-
-  .handoff[data-phase="holding"] .core__halo {
-    animation: ht-halo-hold 2200ms ease-out both;
-  }
-
-  /* Resuming: the mark lets go with a soft pulse, then settles into a slow breath. */
-  .handoff[data-phase="resuming"] .core__shape {
-    animation: ht-release 900ms var(--m-ease) both;
-  }
-
-  .handoff[data-phase="done"] .core__shape {
-    animation: ht-breathe 3.6s ease-in-out infinite alternate;
-  }
-
-  /* The trails of the phase run; the others have no animation and stay clear. */
-  .handoff[data-phase="saving"] .comet--save {
-    --ease-x: cubic-bezier(0.55, 0, 0.2, 1);
-    --ease-y: cubic-bezier(0.8, 0, 0.25, 1);
-    animation:
-      ht-comet-x var(--t-head-save) var(--ease-x) var(--delay) both,
-      ht-comet-fade var(--t-run-save) linear var(--delay) both;
-  }
-
-  .handoff[data-phase="resuming"] .comet--resume {
-    --ease-x: cubic-bezier(0.25, 0.75, 0.2, 1);
-    --ease-y: cubic-bezier(0.55, 0, 0.2, 1);
-    animation:
-      ht-comet-x var(--t-head-resume) var(--ease-x) var(--delay) both,
-      ht-comet-fade var(--t-run-resume) linear var(--delay) both;
-  }
-
-  .handoff[data-phase="saving"] .comet--save .comet__y {
-    animation: ht-comet-y var(--t-head-save) var(--ease-y) var(--delay) both;
-  }
-
-  .handoff[data-phase="resuming"] .comet--resume .comet__y {
-    animation: ht-comet-y var(--t-head-resume) var(--ease-y) var(--delay) both;
-  }
-
-  .handoff[data-phase="saving"] .comet--save .comet__aim {
-    animation: ht-comet-aim var(--t-head-save) var(--ease-io) var(--delay) both;
-  }
-
-  .handoff[data-phase="resuming"] .comet--resume .comet__aim {
-    animation: ht-comet-aim var(--t-head-resume) var(--ease-io) var(--delay) both;
-  }
-
-  .handoff[data-phase="saving"] .comet--save .comet__tail {
-    animation: ht-comet-tail var(--t-run-save) ease-out var(--delay) both;
-  }
-
-  .handoff[data-phase="resuming"] .comet--resume .comet__tail {
-    animation: ht-comet-tail var(--t-run-resume) ease-out var(--delay) both;
-  }
-
-  .handoff[data-phase="saving"] .comet--save .comet__head {
-    animation: ht-comet-head var(--t-run-save) ease-out var(--delay) both;
-  }
-
-  .handoff[data-phase="resuming"] .comet--resume .comet__head {
-    animation: ht-comet-head var(--t-run-resume) ease-out var(--delay) both;
-  }
-
-  /* Chips, wide stage. Next to the agent that is working until the note is saved; then next to the other one. */
-  .handoff[data-phase="working"] .handoff__item,
-  .handoff[data-phase="saving"] .handoff__item,
-  .handoff[data-phase="holding"] .handoff__item {
-    --x: var(--chip-near);
-  }
-
-  .handoff[data-dir="rtl"][data-phase="working"] .handoff__item,
-  .handoff[data-dir="rtl"][data-phase="saving"] .handoff__item,
-  .handoff[data-dir="rtl"][data-phase="holding"] .handoff__item {
-    --x: var(--chip-far);
-  }
-
-  /* A save: the chip lights, slides toward the orb and becomes its trail. */
-  .handoff[data-phase="saving"] .handoff__item {
-    animation: ht-chip-exit var(--t-chip-exit) cubic-bezier(0.5, 0, 0.8, 0.5) calc(var(--t-launch-save) + var(--i) * var(--t-stagger)) both;
-  }
-
-  .handoff[data-phase="saving"] .handoff__item::after {
-    animation: ht-chip-flash var(--t-chip-exit) ease-out calc(var(--t-launch-save) + var(--i) * var(--t-stagger)) both;
-  }
-
-  /* Held, the chips are the mark. */
-  .handoff[data-phase="holding"] .handoff__item {
-    opacity: 0;
-  }
-
-  /* A resume: each chip re-forms where its trail's head lands. */
-  .handoff[data-phase="resuming"] .handoff__item {
-    animation: ht-chip-land var(--t-chip-land) var(--m-ease) calc(var(--t-land) + var(--i) * var(--t-stagger)) both;
-  }
-
-  .handoff[data-phase="resuming"] .handoff__item::after {
-    animation: ht-chip-flash 640ms ease-out calc(var(--t-land) + var(--i) * var(--t-stagger)) both;
-  }
-
-  /* The agents: a ring leaves the one that saves; the one that resumes answers when the light reaches it. */
-  .handoff[data-phase="saving"] .handoff__agent[data-side="from"] .handoff__agent-dot::after {
-    animation: ht-ring 760ms ease-out both;
-  }
-
-  .handoff[data-phase="resuming"] .handoff__agent[data-side="to"] .handoff__agent-dot::after {
-    animation: ht-ring 760ms ease-out calc(var(--t-run-resume) * 0.72) both;
-  }
-}
-
-/* On a narrow stage the chips are a row below: hidden while the orb works, they come out of the mark when it
- * forms, and stay. */
-@container (max-width: 940px) {
-  @media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
-    .handoff[data-phase="working"] .handoff__item,
-    .handoff[data-phase="saving"] .handoff__item {
-      opacity: 0;
-      animation: none;
-    }
-
-    .handoff[data-phase="working"][data-loop="next"] .handoff__item {
-      animation: ht-chip-out 360ms ease-in both;
-    }
-
-    .handoff[data-phase="holding"] .handoff__item {
-      opacity: 1;
-      animation: ht-chip-rise 640ms var(--m-ease) calc(240ms + var(--i) * var(--t-stagger)) both;
-    }
-
-    .handoff[data-phase="resuming"] .handoff__item {
-      opacity: 1;
-      animation: none;
-    }
-
-    .handoff[data-phase="holding"] .handoff__item::after,
-    .handoff[data-phase="resuming"] .handoff__item::after {
-      animation: none;
-    }
-  }
-}
-
-/* ── Keyframes ──────────────────────────────────────────────────────────────────────────────────
- * ht-clip, -shade, -streaks, -halo and -glow run orb to mark; the working phase runs them backwards. */
-@keyframes ht-clip {
-  from {
-    clip-path: var(--orb-clip);
-  }
-  to {
-    clip-path: var(--mark-clip);
-  }
-}
-
-@keyframes ht-shade {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0.55;
-  }
-}
-
-@keyframes ht-streaks {
-  from {
-    opacity: 0.32;
-  }
-  to {
-    opacity: 0.95;
-  }
-}
-
-@keyframes ht-halo {
-  from {
-    scale: 1 1;
-  }
-  to {
-    scale: 1.5 0.52;
-  }
-}
-
-@keyframes ht-glow {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 0.55;
-  }
-}
-
-/* The flash as the trails land: it blooms with the morph's middle, and clears. */
-@keyframes ht-bloom {
-  0% {
-    opacity: 0;
-    scale: 0.45;
-  }
-  34% {
-    opacity: 1;
-    scale: 1;
-  }
-  100% {
-    opacity: 0;
-    scale: 1.5;
-  }
-}
-
-/* A punch with a slight overshoot as the light arrives. */
-@keyframes ht-punch {
-  0% {
-    scale: 1;
-  }
-  32% {
-    scale: 1.075;
-  }
-  62% {
-    scale: 0.985;
-  }
-  100% {
-    scale: 1;
-  }
-}
-
-@keyframes ht-release {
-  0% {
-    scale: 1;
-  }
-  30% {
-    scale: 1.045;
-  }
-  100% {
-    scale: 1;
-  }
-}
-
-@keyframes ht-breathe {
-  from {
-    scale: 1;
-  }
-  to {
-    scale: 1.014;
-  }
-}
-
-@keyframes ht-halo-hold {
-  from {
-    opacity: 1;
-    scale: 1.62 0.58;
-  }
-  to {
-    opacity: 1;
-    scale: 1.5 0.52;
-  }
-}
-
-/* The mesh: slow drifts and turns. */
-@keyframes ht-drift-b {
-  from {
-    transform: translate3d(-10px, 8px, 0) rotate(0deg) scale(1);
-  }
-  to {
-    transform: translate3d(48px, 4px, 0) rotate(-22deg) scale(1.14);
-  }
-}
-
-/* The fan drifts, so the convergence point (and the hot spot at it) travels slowly. */
-@keyframes ht-fan {
-  from {
-    transform: translate3d(-44px, 8px, 0);
-  }
-  to {
-    transform: translate3d(64px, -10px, 0);
-  }
-}
-
-/* Each ribbon sways about the convergence point. */
-@keyframes ht-ribbon {
-  from {
-    rotate: calc(var(--a) - 7deg);
-    scale: 1 0.82;
-  }
-  to {
-    rotate: calc(var(--a) + 7deg);
-    scale: 1.08 1.18;
-  }
-}
-
-@keyframes ht-hot {
-  from {
-    transform: scale(0.9);
-  }
-  to {
-    transform: scale(1.12);
-  }
-}
-
-@keyframes ht-dark {
-  from {
-    transform: translate3d(-12px, 6px, 0) scale(0.92);
-  }
-  to {
-    transform: translate3d(22px, -4px, 0) scale(1.1);
-  }
-}
-
-/* The flare opens from the middle and thins away. */
-@keyframes ht-flare {
-  0% {
-    opacity: 0;
-    scale: 0.15 1;
-  }
-  34% {
-    opacity: 1;
-    scale: 1 1;
-  }
-  100% {
-    opacity: 0;
-    scale: 1.12 0.2;
-  }
-}
-
-/* The white-hot flash of the landing, in the middle of the morph. */
-@keyframes ht-flash {
-  0% {
-    opacity: 0;
-  }
-  30% {
-    opacity: 0.95;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-/* A streak runs the way the note goes (--dir) and fades in and out at the ends of its run. */
-@keyframes ht-streak {
-  0% {
-    transform: translate3d(calc(var(--dir) * -110%), 0, 0);
-    opacity: 0;
-  }
-  20% {
-    opacity: 1;
-  }
-  80% {
-    opacity: 1;
-  }
-  100% {
-    transform: translate3d(calc(var(--dir) * 250%), 0, 0);
-    opacity: 0;
-  }
-}
-
-/* The sweep: idle, a pale pass every nine seconds or so; held, one white pass across the mark. */
-@keyframes ht-sweep-idle {
-  0%,
-  62% {
-    translate: calc(var(--dir) * -170%) 0;
-  }
-  100% {
-    translate: calc(var(--dir) * 400%) 0;
-  }
-}
-
-@keyframes ht-sweep {
-  from {
-    translate: calc(var(--dir) * -170%) 0;
-  }
-  to {
-    translate: calc(var(--dir) * 400%) 0;
-  }
-}
-
-/* A comet's run. The head leaves, bends and lands (x and y ease separately); the tail grows as it speeds up,
- * and folds into the head as it lands. */
-@keyframes ht-comet-x {
-  from {
-    translate: 0 0;
-  }
-  to {
-    translate: var(--dx) 0;
-  }
-}
-
-@keyframes ht-comet-y {
-  from {
-    translate: 0 0;
-  }
-  to {
-    translate: 0 var(--dy);
-  }
-}
-
-@keyframes ht-comet-aim {
-  0% {
-    rotate: 0deg;
-  }
-  46% {
-    rotate: var(--tilt);
-  }
-  100% {
-    rotate: 0deg;
-  }
-}
-
-@keyframes ht-comet-fade {
-  0% {
-    opacity: 0;
-  }
-  3% {
-    opacity: 1;
-  }
-  90% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes ht-comet-tail {
-  0% {
-    scale: 0.06 1;
-  }
-  30% {
-    scale: 1 1;
-  }
-  70% {
-    scale: 0.8 1;
-  }
-  100% {
-    scale: 0 0.5;
-  }
-}
-
-@keyframes ht-comet-head {
-  0% {
-    scale: 0.3;
-  }
-  12% {
-    scale: 1;
-  }
-  70% {
-    scale: 1;
-  }
-  74% {
-    scale: 1.8;
-  }
-  100% {
-    scale: 0.2;
-  }
-}
-
-@keyframes ht-chip-exit {
-  0% {
-    opacity: 1;
-    translate: 0 0;
-    scale: 1;
-  }
-  100% {
-    opacity: 0;
-    translate: calc(var(--dir) * 52px) 0;
-    scale: 0.9;
-  }
-}
-
-@keyframes ht-chip-flash {
-  0% {
-    opacity: 0;
-  }
-  22% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes ht-chip-land {
-  0% {
-    opacity: 0;
-    translate: calc(var(--dir) * -38px) 0;
-    scale: 0.9;
-  }
-  58% {
-    opacity: 1;
-    translate: calc(var(--dir) * 3px) 0;
-    scale: 1.035;
-  }
-  100% {
-    opacity: 1;
-    translate: 0 0;
-    scale: 1;
-  }
-}
-
-@keyframes ht-chip-rise {
-  from {
-    opacity: 0;
-    translate: 0 -12px;
-    scale: 0.94;
-  }
-  to {
-    opacity: 1;
-    translate: 0 0;
-    scale: 1;
-  }
-}
-
-@keyframes ht-chip-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes ht-ring {
-  0% {
-    opacity: 0.9;
-    scale: 1;
-  }
-  100% {
-    opacity: 0;
-    scale: 2;
-  }
-}
-
-@keyframes caption-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
+  .ws-body {
+    mask: none;
   }
 }
 

@@ -1,30 +1,58 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import {
-  AGENTS,
-  DEMO_CARRIED,
-  DEMO_DIRECTIONS,
-  DEMO_TREE,
-  HANDOFF_PHASE_MS,
-  HANDOFF_PHASES,
-  handoffCaption,
-  type HandoffPhase,
-} from "./marketingHeroDemo";
-import { stageVars } from "./handoffMotion";
-import { buildTrails, type TrailLayout } from "./lightTrails";
+import { useCallback, useEffect, useRef, useState, type Ref } from "react";
+import { HYPHER_MARK_PATH, HYPHER_MARK_VIEWBOX } from "../hypherMarkPath";
+import { AGENTS, DEMO_DIRECTIONS, DEMO_TREE, heroIllustrationDescription } from "./marketingHeroDemo";
+import { startWarpCanvas, type WarpCanvas } from "./warpCanvas";
+import { FIELD, GLOW_NAMES, GLOWS, glowRegion, HALO, PAINT, type GlowName } from "./warpStars";
 
-export type DemoPhase = HandoffPhase;
+// The hero's illustration: "Warp stars", in one light colour on a near-black stage. It is one crescendo, told on a loop:
+// the context travelling from one agent to the other, as light.
+//
+// The Hypher mark is cut into parts: the left block is the agent you leave (Claude Code, and /hypher-save), the right
+// block is the agent you start in (Codex CLI, and $hypher-resume), and the bridge between them is open to the stage at every
+// moment. It starts calm, as two blocks, not connected, with a sparse trickle of small stars leaving Claude Code's block.
+// Then speed and density climb together, the left block glowing more as it goes, until the bridge is so full of racing
+// light that it almost reads as the mark itself, though it is still made of streaks. The stream is cut, its tail rushes on
+// into Codex's block, which flares as the last light enters, and everything fades. A short rest, and it begins again. The
+// mark's outline is the supplied mark, exactly, at every moment: its path is written once and the picture is cut from it.
+//
+// Two layers share one box: the SVG (below), which is what the server sends and holds the blocks and, in a mask, the
+// bridge's cut; and a canvas (warpCanvas.ts) over the bridge and a margin round it, built after the page has painted, which
+// paints the stars and their bloom (warpStars.ts is what happens in them). The server's frame, and the one a visitor sees
+// until the story starts, is the calm one: the blocks, an empty bridge, no glow. With no script, and with reduced motion, it is
+// the whole mark instead: nothing else (the stylesheet does that, so there is no flash of the other). This component decides
+// whether anything moves and nothing else: the one frame loop is in the canvas module, and it runs only when the stage is on
+// screen, the tab is visible, the visitor has not paused it and motion is allowed. Otherwise the loop is stopped completely,
+// and the stage costs nothing. The story starts the first time the stage is mostly on screen, pauses where it is when the
+// stage leaves it, and goes on from there; the button pauses and plays it.
+//
+// Each block also glows: a tight glow of its own and a wider, softer bloom behind it (see Glow). They are more small layers
+// in the same box, and the story's clock moves their opacity and nothing else, from the same frame loop as the stars.
+//
+// The picture is decoration, so it is hidden from assistive technology and replaced by one static description.
 
-/** The loop that advances the phases wakes at most this often. */
-const FRAME_MS = 1000 / 30;
+const [DIRECTION] = DEMO_DIRECTIONS;
+const FROM = AGENTS[DIRECTION.from];
+const TO = AGENTS[DIRECTION.to];
+const DESCRIPTION = heroIllustrationDescription(DIRECTION.from, DIRECTION.to);
+const META = `Handoff · ${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`;
+/** The story starts when this much of the stage is on screen. */
+const ON_SCREEN = 0.4;
 
-/** Narrower than this (the stage's own width, as in the CSS container query) the chips sit in a row below. */
-const NARROW_MAX_PX = 940;
+/** The button: it pauses and plays the story. */
+const BUTTON = {
+  pause: { text: "Pause", label: "Pause animation" },
+  play: { text: "Play", label: "Play animation" },
+} as const;
+
+/** Which button the stage shows: Play while the visitor has paused it, otherwise Pause. */
+export function heroButton(state: { paused: boolean }) {
+  return state.paused ? BUTTON.play : BUTTON.pause;
+}
 
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(false);
-
   useEffect(() => {
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const sync = () => setReduced(media.matches);
@@ -32,298 +60,162 @@ function usePrefersReducedMotion(): boolean {
     media.addEventListener("change", sync);
     return () => media.removeEventListener("change", sync);
   }, []);
-
   return reduced;
 }
 
-/** False while the tab is in the background: nothing should advance there. */
+/** False while the tab is in the background: nothing should run there. */
 function usePageVisible(): boolean {
   const [visible, setVisible] = useState(true);
-
   useEffect(() => {
     const sync = () => setVisible(document.visibilityState !== "hidden");
     sync();
     document.addEventListener("visibilitychange", sync);
     return () => document.removeEventListener("visibilitychange", sync);
   }, []);
-
   return visible;
 }
 
-const AGENT_STATE: Record<HandoffPhase, { from: string; to: string }> = {
-  working: { from: "working", to: "idle" },
-  saving: { from: "saving", to: "idle" },
-  holding: { from: "stopped", to: "idle" },
-  resuming: { from: "stopped", to: "resuming" },
-  done: { from: "stopped", to: "continuing" },
-};
-
-// The two clip-paths, the box they cut, where the chips sit and every duration, set once on the stage
-// for the CSS (see handoffMotion.ts).
-const STAGE_VARS = stageVars() as CSSProperties;
-
-/** The ribbons of the fan inside the orb; their colours, angles and sways are in the CSS. */
-const RIBBONS = ["a", "b", "c", "d", "e", "f", "g"] as const;
-/** The fine filaments that run through the mark. */
-const STREAKS = ["a", "b", "c"] as const;
-
-interface Clock {
-  phase: HandoffPhase;
-  directionIndex: number;
-  /** Ms into the phase, counted only while the demo runs. */
-  elapsed: number;
+/**
+ * The Hypher mark, its bridge cut open to the stage. The supplied path is written once (`ws-outline`) and used for the
+ * mark and for the glows, so the outline, fillets and all, is the mark's and nothing else's. The mark is drawn through a
+ * mask: white over the whole box, and over it in black the bridge and its fillets, which is what cuts the mark open, at
+ * every moment of the story. Where there is no story (no script, reduced motion, no canvas) the stylesheet takes the mask
+ * off, so the mark is the plain supplied path.
+ */
+function Mark() {
+  return (
+    <svg className="ws-svg" viewBox={HYPHER_MARK_VIEWBOX} focusable="false">
+      <defs>
+        <path id="ws-outline" d={HYPHER_MARK_PATH} />
+        <mask id="ws-cut" maskUnits="userSpaceOnUse" {...PAINT}>
+          <rect {...PAINT} fill="#fff" />
+          <rect {...FIELD} fill="#000" />
+        </mask>
+      </defs>
+      <use className="ws-body" href="#ws-outline" mask="url(#ws-cut)" />
+    </svg>
+  );
 }
 
-/** Where everything is, measured from the field: the trails are drawn to fit it. */
-function measureLayout(field: HTMLElement, core: HTMLElement): TrailLayout | null {
-  const box = field.getBoundingClientRect();
-  const card = field.querySelector<HTMLElement>(".handoff__agent");
-  if (box.width < 2 || box.height < 2 || !card) return null;
-  const centre = core.getBoundingClientRect();
-  const agent = card.getBoundingClientRect();
-  const scale = Number.parseFloat(getComputedStyle(core).scale);
-  const cy = centre.top + centre.height / 2 - box.top;
-  return {
-    width: Math.round(box.width),
-    height: Math.round(box.height),
-    core: { x: Math.round(box.width) / 2, y: Math.round(cy) },
-    scale: Number.isFinite(scale) && scale > 0 ? Math.round(scale * 1000) / 1000 : 1,
-    // The dot is centred in its card and sits on the rail.
-    agent: { x: Math.round(agent.left + agent.width / 2 - box.left), y: Math.round(cy) },
-    narrow: box.width <= NARROW_MAX_PX,
-  };
+/**
+ * One glow: a block's silhouette (the supplied path, cut at the bridge's edge, reused from the mark and not copied)
+ * blurred once, in an svg of the mark's own size and viewBox, behind the mark. A block has two: a tight glow, and a wider,
+ * softer bloom of the same silhouette (the bloom reuses the tight glow's cut). Its opacity is all that ever changes (the
+ * story's clock sets it, warpCanvas.ts), so the blur is painted once. It is a layer of its own, so the glow may reach past
+ * the mark's box.
+ */
+function Glow({ name, glowRef }: { name: GlowName; glowRef: Ref<SVGSVGElement> }) {
+  const { side, blur } = GLOWS[name];
+  const { x, y, width, height } = glowRegion(name);
+  return (
+    <svg ref={glowRef} className={`ws-glow ws-glow--${name}`} viewBox={HYPHER_MARK_VIEWBOX} focusable="false" aria-hidden="true">
+      <defs>
+        {name === side ? (
+          <clipPath id={`ws-block-${side}`}>
+            <rect {...HALO[side]} />
+          </clipPath>
+        ) : null}
+        <filter id={`ws-halo-${name}`} filterUnits="userSpaceOnUse" colorInterpolationFilters="sRGB" x={x} y={y} width={width} height={height}>
+          <feGaussianBlur stdDeviation={blur} />
+        </filter>
+      </defs>
+      <g filter={`url(#ws-halo-${name})`}>
+        <use href="#ws-outline" clipPath={`url(#ws-block-${side})`} />
+      </g>
+    </svg>
+  );
 }
 
-const sameLayout = (a: TrailLayout | null, b: TrailLayout | null) => JSON.stringify(a) === JSON.stringify(b);
+function Label({ side, name, command }: { side: "from" | "to"; name: string; command: string }) {
+  return (
+    <div className={`ws-label ws-label--${side}`}>
+      <span className="ws-label__name">{name}</span>
+      <span className="ws-label__cmd">{command}</span>
+    </div>
+  );
+}
 
-// One note carries between two agents. It loops, alternating direction, and stops when off screen or
-// when asked to. In the middle sits a light: an orb of slow gradients in the colours of a long
-// exposure. On a save every chip turns into a trail of light that races into it and the orb becomes
-// the Hypher mark, still full of moving light; on a resume trails leave the mark and the chips re-form
-// where they land. The DOM chips are the readable text; all the light is decoration.
-//
-// The light is CSS (gradients, transforms, opacity and one clip-path) and an SVG grain tile: keyframes
-// keyed on `data-phase` (globals.css, `.handoff`), no canvas and no per-frame script. This component
-// only moves the state machine on, in one requestAnimationFrame loop that runs while the stage is on
-// screen, the tab is open and the demo is not paused, and it measures the field once (and on resize)
-// so the trails fit it. Every CSS animation pauses with `data-running="false"`, so off screen or
-// paused nothing in the stage moves or is scheduled.
 export function MarketingHeroStage() {
   const reducedMotion = usePrefersReducedMotion();
   const pageVisible = usePageVisible();
-  const [directionIndex, setDirectionIndex] = useState(0);
-  const [phase, setPhase] = useState<HandoffPhase>("working");
-  const [looped, setLooped] = useState(false);
-  const [paused, setPaused] = useState(false);
   const [visible, setVisible] = useState(false);
-  const [layout, setLayout] = useState<TrailLayout | null>(null);
-  const stageRef = useRef<HTMLDivElement>(null);
-  const fieldRef = useRef<HTMLDivElement>(null);
-  const coreRef = useRef<HTMLDivElement>(null);
-  const clockRef = useRef<Clock>({ phase: "working", directionIndex: 0, elapsed: 0 });
+  const [paused, setPaused] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  const [node, setNode] = useState<HTMLDivElement | null>(null);
+  const liveRef = useRef<HTMLDivElement>(null);
+  const glowRefs = useRef<Record<GlowName, SVGSVGElement | null>>({ fromBloom: null, from: null, toBloom: null, to: null });
+  const warpRef = useRef<WarpCanvas | null>(null);
+  const runningRef = useRef(false);
 
-  const direction = DEMO_DIRECTIONS[directionIndex];
-  const source = AGENTS[direction.from];
-  const destination = AGENTS[direction.to];
-  const rtl = directionIndex === 1;
+  // Nothing runs before the stage is mostly on screen, so the story starts there; it pauses where it is when the stage
+  // scrolls away or the tab is hidden, and goes on from the same place.
   const running = visible && pageVisible && !paused && !reducedMotion;
-  const shownPhase: HandoffPhase = reducedMotion ? "done" : phase;
+  // The whole mark is shown where there is no story: no canvas to build.
+  const whole = unavailable;
 
   useEffect(() => {
-    const node = stageRef.current;
     if (!node) return;
     const observer = new IntersectionObserver(
-      (entries) => setVisible(entries.some((entry) => entry.isIntersecting)),
-      { threshold: 0.25 },
+      (entries) => {
+        const entry = entries[entries.length - 1];
+        if (entry) setVisible(entry.intersectionRatio >= ON_SCREEN);
+      },
+      { threshold: ON_SCREEN },
     );
     observer.observe(node);
     return () => observer.disconnect();
-  }, []);
+  }, [node]);
 
-  // Measure the field now and whenever it changes size, so the trails run between the real things.
+  // The canvas is built where there is motion to show. With reduced motion there is none: the whole mark stays, as it is.
   useEffect(() => {
-    const field = fieldRef.current;
-    const core = coreRef.current;
-    if (!field || !core) return;
-    const measure = () => {
-      const next = measureLayout(field, core);
-      setLayout((previous) => (sameLayout(previous, next) ? previous : next));
+    const host = liveRef.current;
+    if (!host || reducedMotion) return;
+    const warp = startWarpCanvas(
+      host,
+      { glows: { ...glowRefs.current } },
+      { onUnavailable: () => setUnavailable(true) },
+    );
+    warpRef.current = warp;
+    warp.setRunning(runningRef.current);
+    return () => {
+      warp.dispose();
+      warpRef.current = null;
     };
-    measure();
-    const resize = new ResizeObserver(measure);
-    resize.observe(field);
-    return () => resize.disconnect();
-  }, []);
+  }, [reducedMotion]);
 
   useEffect(() => {
-    if (!running) return;
-    let raf = 0;
-    let last = performance.now();
-    const tick = (now: number) => {
-      raf = requestAnimationFrame(tick);
-      const dt = now - last;
-      if (dt < FRAME_MS - 2) return;
-      last = now;
-      const clock = clockRef.current;
-      // A frame that took long (a busy tab) does not skip ahead in the script.
-      clock.elapsed += Math.min(dt, 100);
-      if (clock.elapsed < HANDOFF_PHASE_MS[clock.phase]) return;
-      clock.elapsed -= HANDOFF_PHASE_MS[clock.phase];
-      const next = HANDOFF_PHASES.indexOf(clock.phase) + 1;
-      if (next < HANDOFF_PHASES.length) {
-        clock.phase = HANDOFF_PHASES[next];
-      } else {
-        clock.phase = "working";
-        clock.directionIndex = (clock.directionIndex + 1) % DEMO_DIRECTIONS.length;
-        setDirectionIndex(clock.directionIndex);
-        setLooped(true);
-      }
-      setPhase(clock.phase);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    runningRef.current = running;
+    warpRef.current?.setRunning(running);
   }, [running]);
 
-  const togglePause = useCallback(() => setPaused((value) => !value), []);
+  const press = useCallback(() => setPaused((value) => !value), []);
 
-  const caption = handoffCaption(shownPhase, source.name, destination.name, source.save, destination.resume);
-  // With no script the stage shows its finished frame: the mark, and the chips beside the second agent.
-  const stillCaption = handoffCaption("done", source.name, destination.name, source.save, destination.resume);
-  const step = HANDOFF_PHASES.indexOf(shownPhase);
-  const trails = useMemo(() => (layout ? buildTrails(layout) : []), [layout]);
-
-  const agentCard = (side: "from" | "to") => {
-    const agent = side === "from" ? source : destination;
-    const state = AGENT_STATE[shownPhase][side];
-    const lit = state !== "idle" && state !== "stopped";
-    return (
-      <div className={`handoff__agent${lit ? " is-lit" : ""}`} data-side={side} data-state={state}>
-        <span className="handoff__agent-dot" aria-hidden />
-        <span className="handoff__agent-name">{agent.name}</span>
-        <span className="handoff__agent-state">{state}</span>
-      </div>
-    );
-  };
+  const button = heroButton({ paused });
 
   return (
-    <div
-      ref={stageRef}
-      className="handoff"
-      data-phase={shownPhase}
-      data-dir={rtl ? "rtl" : "ltr"}
-      data-running={running ? "true" : "false"}
-      data-loop={looped ? "next" : "first"}
-      style={STAGE_VARS}
-    >
-      <div ref={fieldRef} className="handoff__field">
-        <div className="handoff__rail" aria-hidden />
-
-        {/* Decoration: the light trails, laid out to fit the field. Each is a comet: a soft tail and a hot head, moved by transforms. */}
-        {layout ? (
-          <div className="handoff__trails" aria-hidden="true">
-            {trails.map((trail) => (
-              <span
-                key={`${trail.mode}-${trail.group}`}
-                className={`comet comet--${trail.mode}`}
-                style={
-                  {
-                    "--x0": `${trail.from.x}px`,
-                    "--y0": `${trail.from.y}px`,
-                    "--dx": `${trail.dx}px`,
-                    "--dy": `${trail.dy}px`,
-                    "--tilt": `${trail.tilt}deg`,
-                    "--delay": `${trail.delayMs}ms`,
-                  } as CSSProperties
-                }
-              >
-                <span className="comet__y">
-                  <span className="comet__aim">
-                    <span className="comet__tail" />
-                    <span className="comet__head" />
-                  </span>
-                </span>
-              </span>
+    <div ref={setNode} className="ws" data-running={running ? "true" : "false"} data-ended={whole ? "true" : "false"}>
+      <p className="sr-only">{DESCRIPTION}</p>
+      <div className="ws-stage" aria-hidden="true">
+        <p className="ws-meta">{META}</p>
+        <div className="ws-figure">
+          <div className="ws-mark">
+            {GLOW_NAMES.map((name) => (
+              <Glow key={name} name={name} glowRef={(node) => void (glowRefs.current[name] = node)} />
             ))}
+            <div ref={liveRef} className="ws-live" />
+            <Mark />
           </div>
-        ) : null}
-
-        <div className="handoff__agents">
-          {rtl ? agentCard("to") : agentCard("from")}
-          {rtl ? agentCard("from") : agentCard("to")}
+          <div className="ws-labels">
+            <Label side="from" name={FROM.name} command={FROM.save} />
+            <Label side="to" name={TO.name} command={TO.resume} />
+          </div>
         </div>
-
-        {/* Decoration: an orb of slow light that becomes the Hypher mark. The finished mark is its default
-            (no script, reduced motion); the stage's CSS turns it into an orb only while it animates. */}
-        <div ref={coreRef} className="handoff__core" aria-hidden="true">
-          <span className="core__halo" />
-          <span className="core__bloom" />
-          <span className="core__shape">
-            <span className="core__glow" />
-            <span className="core__clip">
-              <span className="core__mesh">
-                <i className="blob blob--pale" />
-                <span className="core__fan">
-                  {RIBBONS.map((name) => (
-                    <i key={name} className={`ribbon ribbon--${name}`} />
-                  ))}
-                  <i className="blob blob--dark" />
-                  <i className="blob blob--hot" />
-                </span>
-              </span>
-              <span className="core__streaks">
-                {STREAKS.map((name) => (
-                  <i key={name} className={`streak streak--${name}`} />
-                ))}
-              </span>
-              <i className="core__sweep" />
-              <i className="core__shade" />
-              <i className="core__flash" />
-              <i className="core__grain" />
-            </span>
-          </span>
-          <i className="core__flare" />
-        </div>
-
-        <ul className="handoff__items" aria-label="What the handoff carries">
-          {DEMO_CARRIED.map((item, index) => (
-            <li key={item.kind} className="handoff__item" style={{ "--i": index } as CSSProperties}>
-              <span className="handoff__item-kind">{item.kind}</span>
-              {item.text}
-            </li>
-          ))}
-        </ul>
       </div>
-
-      <div className="handoff__caption-row">
-        <p key={`${shownPhase}-${directionIndex}`} className="handoff__caption handoff__caption--live" aria-live="polite">
-          {caption}
-        </p>
-        <noscript>
-          <p className="handoff__caption">{stillCaption}</p>
-        </noscript>
-        <p className="handoff__tree" aria-hidden={step < 3}>
-          {DEMO_TREE.branch} @ {DEMO_TREE.commit} · dirty {DEMO_TREE.dirty} · matches
-        </p>
-      </div>
-
-      <div className="handoff__controls">
-        <ol className="handoff__steps" aria-label="Handoff progress">
-          {HANDOFF_PHASES.map((name, index) => (
-            <li
-              key={name}
-              className={index <= step ? "is-done" : undefined}
-              aria-current={index === step ? "step" : undefined}
-            >
-              <span className="sr-only">{name}</span>
-            </li>
-          ))}
-        </ol>
-        {reducedMotion ? null : (
-          <button type="button" className="handoff__pause" onClick={togglePause} aria-pressed={paused}>
-            {paused ? "Play" : "Pause"}
-          </button>
-        )}
-      </div>
+      {reducedMotion || unavailable ? null : (
+        <button type="button" className="ws-pause" onClick={press} aria-label={button.label}>
+          {button.text}
+        </button>
+      )}
     </div>
   );
 }

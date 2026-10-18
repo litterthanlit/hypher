@@ -1,10 +1,14 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { HYPHER_MARK_PATH, HYPHER_MARK_VIEWBOX } from "../hypherMarkPath";
 import { AGENT_MARK_NAMES } from "./agentLogos";
-import { LANDING_DOORS, LANDING_HANDOFF, LANDING_LOOP, LANDING_TRUST } from "./landingCopy";
-import { MOTION } from "./handoffMotion";
-import { compileDemoNote, DEMO_TREE } from "./marketingHeroDemo";
+import { LANDING_DOORS, LANDING_HANDOFF, LANDING_HERO, LANDING_LOOP, LANDING_TRUST } from "./landingCopy";
+import { heroButton, MarketingHeroStage } from "./MarketingHeroStage";
+import { compileDemoNote, DEMO_DIRECTIONS, DEMO_TREE, heroIllustrationDescription } from "./marketingHeroDemo";
+import { BRIDGE, createStarField, CYCLE, EDGE, FIELD, FILLET, GLOW_NAMES, glowAt, glowRegion, GLOWS, HALO, isShown, LIVE, MARK_BOX, speedAt, TIMES } from "./warpStars";
 import {
   BRIEF_MOCK,
   buildNoteMock,
@@ -21,6 +25,8 @@ const read = (file: string) => readFileSync(path.resolve(__dirname, file), "utf8
 const css = read("../../app/globals.css");
 const landingPage = read("./LandingPage.tsx");
 const motion = read("./MarketingMotion.tsx");
+/** The most the stage's server markup may weigh, in bytes: the blocks, four glows, the mask, two labels, the button and the words. It is about 3.5 KB; the 750-star still it had made it 37.9 KB. */
+const BUDGET = 4_000;
 
 /** Every string a visitor can read in the mock-ups. */
 function mockStrings(): string[] {
@@ -183,150 +189,607 @@ describe("motion rules", () => {
   });
 });
 
-/** `source` with every block that starts at `header` (up to its matching brace) taken out. */
-function withoutBlocks(source: string, header: string): string {
-  let out = source;
-  for (let at = out.indexOf(header); at !== -1; at = out.indexOf(header)) {
-    let depth = 0;
-    let end = out.indexOf("{", at);
-    for (; end < out.length; end++) {
-      if (out[end] === "{") depth++;
-      else if (out[end] === "}" && --depth === 0) break;
-    }
-    out = out.slice(0, at) + out.slice(end + 1);
-  }
-  return out;
+/** WCAG 2.x relative luminance and contrast ratio, for the stage's own tokens. */
+function luminance(hex: string): number {
+  const n = parseInt(hex.slice(1), 16);
+  const linear = (channel: number) => {
+    const c = channel / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * linear(n >> 16) + 0.7152 * linear((n >> 8) & 255) + 0.0722 * linear(n & 255);
+}
+function contrast(a: string, b: string): number {
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
 }
 
-const MOTION_QUERY = "@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {";
-
-describe("hero demo", () => {
+describe("hero demo: Warp stars, in one colour", () => {
   const stage = read("./MarketingHeroStage.tsx");
-  const motion = read("./handoffMotion.ts");
-  const stageStart = css.indexOf("/* Hero handoff: light trails.");
-  const keyframesStart = css.indexOf("@keyframes ht-clip");
-  const stageCss = css.slice(stageStart, keyframesStart);
-  const keyframesCss = css.slice(keyframesStart, css.indexOf("@keyframes caption-in"));
+  const canvas = read("./warpCanvas.ts");
+  const stars = read("./warpStars.ts");
+  const stageStart = css.indexOf('/* Hero "Warp stars".');
+  const stageEnd = css.indexOf("/* Centered section intro */");
+  const stageCss = css.slice(stageStart, stageEnd);
+  /** The stage's CSS without its comments: what it does, not what it says. */
+  const plainCss = stageCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  const html = renderToStaticMarkup(createElement(MarketingHeroStage));
+  const svg = /<svg class="ws-svg".*?<\/svg>/.exec(html)![0];
+  const [DIRECTION] = DEMO_DIRECTIONS;
+  /** A source file's code, without its comments: what it does, not what it says. */
+  const code = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  /** The stage's tokens: the one rule where a colour is written down. */
+  const tokenRule = /\n\.ws \{([^}]*)\}/.exec(stageCss)![1];
+  const token = (name: string) => new RegExp(`--ws-${name}: ([^;]+);`).exec(tokenRule)?.[1];
 
-  it("leaves the chips as the readable text and keeps every piece of light out of the accessibility tree", () => {
-    expect(stage).toContain('<ul className="handoff__items" aria-label="What the handoff carries">');
-    expect(stage).toContain("DEMO_CARRIED.map");
-    expect(stage).toContain('<div className="handoff__trails" aria-hidden="true">');
-    expect(stage).toContain('<div ref={coreRef} className="handoff__core" aria-hidden="true">');
-    // The light never takes the pointer or the focus.
-    expect(css).toMatch(/\.handoff__trails \{[^}]*pointer-events: none;/);
-    expect(css).toMatch(/\.handoff__core \{[^}]*pointer-events: none;/);
+  it("is one stage, and the stage's own CSS is in one place", () => {
+    expect(stageStart).toBeGreaterThan(0);
+    expect(stageEnd).toBeGreaterThan(stageStart);
+    expect(landingPage).toContain("<MarketingHeroStage />");
+    expect(stage.match(/export function MarketingHeroStage/g)).toHaveLength(1);
+    expect(html.match(/class="ws"/g)).toHaveLength(1);
+    // Nothing in the stylesheet is animated: the story's clock sets the opacity of the glows from the one frame loop. The
+    // only transition left is the button's colour.
+    expect(plainCss).not.toMatch(/@keyframes|animation|infinite/);
+    expect(plainCss.match(/transition:/g)).toHaveLength(1);
+    expect(plainCss).toMatch(/\.ws-pause \{[^}]*transition: color 200ms ease;/);
   });
 
-  it("is CSS and SVG only: no canvas, no WebGL, no per-frame script", () => {
-    expect(stage).not.toMatch(/<canvas|getContext|webgl|WebGL/);
-    expect(stage).not.toMatch(/\.style\.|setProperty/);
-    expect(stage).not.toMatch(/setTimeout|setInterval/);
-  });
-
-  it("is pale air with the long-exposure palette, in a hairline frame", () => {
-    for (const hex of ["#101710", "#1d2920", "#335368", "#4783ac", "#688fb3", "#9cc4d7", "#da6849"]) {
-      expect(stageCss.toLowerCase()).toContain(hex);
-    }
-    expect(stageCss).toContain("--stage-top: #f7f9fa;");
+  it("is a calm dark stage that scales with its frame: up to 760px of mark where there is room, and taller on a phone", () => {
+    expect(stageCss).toMatch(/\.ws \{[^}]*--ws-stage: #0b0c0e;[^}]*container-type: inline-size;[^}]*background: var\(--ws-stage\);/);
+    // Phone first, then two steps up, by the stage's own width.
+    expect(stageCss).toMatch(/\.ws-stage \{[^}]*--ws-mark: calc\(100cqw - 48px\);[^}]*aspect-ratio: 1;/);
+    expect(stageCss).toMatch(/@container \(min-width: 480px\) \{\s*\.ws-stage \{[^}]*--ws-mark: 72cqw;[^}]*aspect-ratio: 4 \/ 3;/);
+    expect(stageCss).toMatch(/@container \(min-width: 640px\) \{\s*\.ws-stage \{[^}]*--ws-mark: min\(760px, 58cqw\);[^}]*aspect-ratio: 1104 \/ 500;/);
+    expect(stageCss).toMatch(/\.ws-figure \{\s*width: var\(--ws-mark\);/);
+    // The picture's box is the mark's own: its viewBox is 397 by 84.
+    expect(HYPHER_MARK_VIEWBOX).toBe("0 0 397 84");
+    expect(stageCss).toMatch(/\.ws-mark \{[^}]*position: relative;[^}]*width: 100%;[^}]*aspect-ratio: 397 \/ 84;/);
+    // The type steps down a size on a narrow stage.
+    expect(stageCss).toMatch(/\.ws-stage \{[^}]*--ws-name: 15px;[^}]*--ws-cmd: 11px;[^}]*--ws-note: 10px;/);
+    expect(stageCss).toMatch(/@container \(min-width: 480px\) \{\s*\.ws-stage \{[^}]*--ws-name: 16px;[^}]*--ws-cmd: 12px;[^}]*--ws-note: 11px;/);
+    // The hairline frame and its rounded clip are the page's (.marketing-aperture); the stage adds none of its own.
     const frameStart = css.indexOf("/* The demo sits in a calm hairline frame");
     const aperture = css.slice(frameStart, css.indexOf(".marketing-hero__caption {", frameStart));
     expect(frameStart).toBeGreaterThan(0);
+    expect(aperture).toMatch(/overflow: hidden;/);
     expect(aperture).toMatch(/border: 1px solid var\(--m-line-strong\)/);
+    expect(aperture).toMatch(/border-radius: 26px;/);
     expect(aperture).not.toMatch(/gradient|filter: blur|::before/);
+    expect(stageCss).not.toMatch(/gradient|box-shadow|border: [1-9]|filter:|backdrop-filter|mix-blend-mode|will-change/);
   });
 
-  it("morphs the orb into the mark with a clip-path both paths of which have the mark's commands", () => {
-    expect(motion).toContain('"--orb-clip": MARK_CLIPS.orb');
-    expect(motion).toContain('"--mark-clip": MARK_CLIPS.mark');
-    expect(keyframesCss).toMatch(/@keyframes ht-clip \{\s*from \{\s*clip-path: var\(--orb-clip\);\s*\}\s*to \{\s*clip-path: var\(--mark-clip\);\s*\}\s*\}/);
-    // The orb is a state of the working and saving phases; the mark is what everything else shows.
-    expect(stageCss).toMatch(/\.core__clip \{[^}]*clip-path: var\(--mark-clip\);/);
-    expect(stageCss).toMatch(/\.handoff\[data-phase="working"\] \.core__clip,\s*\.handoff\[data-phase="saving"\] \.core__clip \{\s*clip-path: var\(--orb-clip\);/);
+  it("is hidden from assistive technology and replaced by one static description, with nothing that talks", () => {
+    expect(stage).toContain('<div className="ws-stage" aria-hidden="true">');
+    expect(stage).toContain('<p className="sr-only">{DESCRIPTION}</p>');
+    expect(stage).toContain("const DESCRIPTION = heroIllustrationDescription(DIRECTION.from, DIRECTION.to);");
+    // The stage, and each glow layer (one component, used four times) says so itself too, though it is inside the hidden stage.
+    expect(stage.match(/aria-hidden/g)).toHaveLength(2);
+    expect(stage.match(/className="sr-only"/g)).toHaveLength(1);
+    // The canvas it builds is hidden too, and the picture's SVG has no text of its own.
+    expect(canvas.match(/setAttribute\("aria-hidden", "true"\)/g)).toHaveLength(1);
+    // The one thing a visitor can act on is the button, and its words are the label's: no live region, no alert, no title.
+    for (const source of [stage, canvas, stars]) expect(source).not.toMatch(/aria-live|role="(status|log|alert)"|<noscript|aria-current|<ol|<title|<desc|<text|aria-label="[^"{]/);
+    // In the server's markup: the description once, then the stage, which is hidden.
+    expect(html.match(/class="sr-only"/g)).toHaveLength(1);
+    expect(html).toContain(heroIllustrationDescription(DIRECTION.from, DIRECTION.to).replace(/'/g, "&#x27;"));
+    expect(html.indexOf("sr-only")).toBeLessThan(html.indexOf('aria-hidden="true"'));
+    expect(html.match(/aria-hidden/g)).toHaveLength(5);
+    expect(html.match(/<svg class="ws-glow[^>]*aria-hidden="true"/g)).toHaveLength(4);
+    // The description is the page's own words, and the stage adds none.
+    expect(html).toContain(`<p class="sr-only">${heroIllustrationDescription(DIRECTION.from, DIRECTION.to).replace(/'/g, "&#x27;")}</p>`);
   });
 
-  it("covers the middle of the morph with a flash, so a browser that cannot interpolate clip-path still reads as intentional", () => {
-    const peak = 700 + 0.3 * 860;
-    const middle = MOTION.morphDelay + MOTION.morph / 2;
-    expect(stageCss).toContain("animation: ht-flash 860ms ease-out 700ms both;");
-    expect(keyframesCss).toMatch(/@keyframes ht-flash \{\s*0% \{\s*opacity: 0;\s*\}\s*30% \{\s*opacity: 0\.95;/);
-    expect(Math.abs(peak - middle)).toBeLessThan(80);
+  it("has no visible words of its own: the agents, the commands and the branch are the demo's sample data", () => {
+    for (const piece of ["FROM.name", "FROM.save", "TO.name", "TO.resume", "DEMO_TREE.branch", "DEMO_TREE.commit"]) expect(stage).toContain(piece);
+    expect(stage).toContain('import { AGENTS, DEMO_DIRECTIONS, DEMO_TREE, heroIllustrationDescription } from "./marketingHeroDemo";');
+    expect(stage).toContain("const META = `Handoff · ${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`;");
+    expect(stage).toContain("const FROM = AGENTS[DIRECTION.from];");
+    expect(stage).toContain("const TO = AGENTS[DIRECTION.to];");
+    // Upper case is the stylesheet's, so the sample data stays as it is written.
+    expect(stageCss).toMatch(/\.ws-meta \{[^}]*font-family: var\(--font-mono\);[^}]*letter-spacing: 0\.14em;[^}]*text-transform: uppercase;/);
+    // The only other words are the button's. No claim in any string: no figures, no results, no recordings.
+    for (const source of [stage, canvas]) for (const literal of source.match(/"[^"\n]{3,}"/g) ?? []) expect(literal).not.toMatch(/\d+ ?%|benchmark|faster|recorded|recording|users?\b|teams?\b/i);
+    // What a visitor can read in the server's markup is those words and nothing else.
+    const text = html
+      .replace(/<p class="sr-only">.*?<\/p>/, "")
+      .replace(/<svg.*?<\/svg>/g, "")
+      .replace(/<[^>]+>/g, "|")
+      .split("|")
+      .map((t) => t.trim())
+      .filter(Boolean);
+    expect(text).toEqual([`Handoff · ${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`, "Claude Code", "/hypher-save", "Codex CLI", "$hypher-resume", "Pause"]);
+    // The caption under the stage is the page's, and says what the picture is.
+    expect(landingPage).toContain("{LANDING_HERO.demoCaption}");
+    expect(LANDING_HERO.demoCaption).toBe("Illustration of an explicit handoff. Not a recording. No code leaves the machine.");
   });
 
-  it("shows the finished frame by default (no script, reduced motion) and keeps every animation behind one query", () => {
-    expect(stage).toContain('const shownPhase: HandoffPhase = reducedMotion ? "done" : phase;');
-    expect(stage).toContain("<noscript>");
-    expect(stageCss).toMatch(/@media \(scripting: none\) \{\s*\.handoff__pause,\s*\.handoff__caption--live,\s*\.handoff__agent-state \{\s*display: none;/);
-    // Take the motion out, and no animation, transition-less state or loop is left in the stage.
-    const stillCss = withoutBlocks(stageCss, MOTION_QUERY);
-    expect(stillCss).not.toMatch(/\banimation(-[a-z-]+)?:/);
-    // What is left is the finished frame: the mark, the chips beside the second agent, a flat orb-less core.
-    expect(stillCss).toMatch(/\.handoff__item \{\s*--x: var\(--chip-far\);/);
-    expect(stillCss).toMatch(/\.core__clip \{[^}]*clip-path: var\(--mark-clip\);/);
-    expect(stillCss).toContain(".core__halo {");
+  it("sends the calm frame with the markup: the two blocks, an empty dark bridge and no glow, and nothing of the 1,600 stars", () => {
+    expect(svg).toContain('viewBox="0 0 397 84"');
+    // The supplied mark, once: the picture is cut from it, and the glows use it by reference, so nothing but its path draws an edge.
+    expect(svg.split(HYPHER_MARK_PATH)).toHaveLength(2);
+    expect(html.split(HYPHER_MARK_PATH)).toHaveLength(2);
+    expect(svg).toContain('<path id="ws-outline"');
+    expect(svg).toContain('<use class="ws-body" href="#ws-outline" mask="url(#ws-cut)"></use>');
+    // The bridge is cut open by the mask, in black, and nothing fills it: no seal to fade, no fill, no lock, at any moment.
+    expect(svg).toContain(`<rect x="${FIELD.x}" y="${FIELD.y}" width="${FIELD.width}" height="${FIELD.height}" fill="#000"></rect>`);
+    expect(svg).not.toMatch(/ opacity=|style=/);
+    expect(svg).not.toMatch(/ws-fill|ws-seal/);
+    // No stars in the markup: no gradient, no streak, no brightness groups, no canvas. Between the blocks is the stage.
+    expect(html).not.toMatch(/<canvas|linearGradient|<stop |fill-opacity|ws-stars|ws-tail|ws-bridge|ws-box/);
+    expect(html.match(/<path /g)).toHaveLength(1);
+    for (const gone of ["stillStars", "stillGroups", "streakPath", "compact(", "STILL_", "TAIL_STOPS }", "const STILL"]) expect(code(stage), gone).not.toContain(gone);
+    expect(stars).not.toMatch(/stillStars|stillGroups|streakPath|STILL_STEP|STILL_TIME|export function compact/);
+    // Nothing runs until the stage is on screen: the loop's first state is a stopped one, the canvas empty.
+    expect(html).toContain('<div class="ws-live"></div>');
+    expect(html).toContain('data-running="false"');
+    expect(html).toContain('data-ended="false"');
+    // The glows are at nothing and have nothing written on them.
+    for (const [markup] of glowSvgs) expect(markup).not.toMatch(/opacity|style=/);
+    // And what reduced motion sees is the end frame, not this one: the canvas is not built, and the button is not there.
+    expect(stage).toContain("if (!host || reducedMotion) return;");
+    expect(stage).toContain("{reducedMotion || unavailable ? null : (");
   });
 
-  it("freezes every animation when paused, off screen or in a background tab", () => {
+  it("draws the supplied mark, not a copy, through a mask that cuts the bridge and its fillets open, so the stage shows through", () => {
+    expect(stage).toContain('import { HYPHER_MARK_PATH, HYPHER_MARK_VIEWBOX } from "../hypherMarkPath";');
+    expect(stage).toContain("viewBox={HYPHER_MARK_VIEWBOX}");
+    expect(stage.match(/d=\{HYPHER_MARK_PATH\}/g)).toHaveLength(1);
+    for (const source of [stage, canvas, stars]) expect(source).not.toMatch(/\bd="[MmLl]|new Path2D\("/);
+    // White over the whole box, then the bridge's box in black over it: what the mask hides is transparent, at every moment.
+    // The box is the bridge and its four 2-unit fillets, which is exactly where the stars run.
+    const mask = /<mask id="ws-cut"[^>]*>([\s\S]*?)<\/mask>/.exec(stage)![1];
+    expect(mask.indexOf("PAINT")).toBeLessThan(mask.indexOf("FIELD"));
+    expect(mask).toContain('<rect {...PAINT} fill="#fff" />');
+    expect(mask).toContain('<rect {...FIELD} fill="#000" />');
+    expect(code(stage)).not.toMatch(/sealRef|ws-seal|fillAt|\block\b/i);
+    expect(stage).toContain('<use className="ws-body" href="#ws-outline" mask="url(#ws-cut)" />');
+    expect(stage).toContain('<mask id="ws-cut" maskUnits="userSpaceOnUse" {...PAINT}>');
+    expect(svg).toContain('<mask id="ws-cut" maskUnits="userSpaceOnUse" x="-1" y="-1" width="399" height="86">');
+    expect(svg).toContain('<rect x="-1" y="-1" width="399" height="86" fill="#fff"></rect>');
+    expect(FIELD).toEqual({ x: BRIDGE.x, y: BRIDGE.y - FILLET, width: BRIDGE.width, height: BRIDGE.height + 2 * FILLET });
+    // Nothing is painted in the stage's colour to look like a cut-out: the only colours in the markup are the mask's.
+    expect([...stage.matchAll(/#[0-9a-f]{3,6}\b/gi)].map((m) => m[0])).toEqual(["#fff", "#000"]);
+    expect(stage).not.toMatch(/--ws-stage|backgroundColor|stopColor|stroke/);
+    expect(stageCss).toMatch(/\.ws-body \{\s*fill: var\(--ws-ink\);/);
+  });
+
+  /** What the end frame shows: the painted elements of the markup (outside the defs), with the stylesheet's end-frame rules applied. */
+  function endFrame() {
+    const painted = svg.replace(/<svg[^>]*>/, "").replace(/<defs>[\s\S]*<\/defs>/, "").replace(/<\/svg>$/, "");
+    const use = /^<use class="ws-body" href="#(ws-outline)" mask="url\(#ws-cut\)"><\/use>$/.exec(painted);
+    const d = /<path id="ws-outline" d="([^"]+)"/.exec(svg)![1];
+    // The end frame's rules: the mask comes off wherever there is no story to tell.
+    const ended = /\.ws\[data-ended="true"\] \.ws-body \{\s*mask: none;\s*\}/.test(plainCss);
+    const noStory = /@media \(scripting: none\), \(prefers-reduced-motion: reduce\) \{[^@]*\.ws-body \{\s*mask: none;\s*\}/.test(plainCss);
+    return { painted, shapes: use ? [{ d, fill: token("ink"), mask: ended && noStory ? "none" : "url(#ws-cut)" }] : [], viewBox: /viewBox="([^"]+)"/.exec(svg)![1] };
+  }
+
+  it("ends on the supplied mark and nothing else: the end frame is the plain path, in the ink, with no mask, no stars and no glow", () => {
+    const supplied = readFileSync(path.resolve(__dirname, "../../../public/hypher-logo.svg"), "utf8");
+    const suppliedPath = /<path d="([^"]+)"/.exec(supplied)![1];
+    const suppliedBox = /viewBox="([^"]+)"/.exec(supplied)![1];
+    expect(suppliedPath).toBe(HYPHER_MARK_PATH);
+    expect(suppliedBox).toBe(HYPHER_MARK_VIEWBOX);
+    const end = endFrame();
+    // One painted element: the mark. It is the supplied path, whole, in the stage's one ink, and the mask that cut the bridge is off.
+    expect(end.shapes).toEqual([{ d: suppliedPath, fill: "#f4f4f2", mask: "none" }]);
+    expect(end.viewBox).toBe(suppliedBox);
+    expect(end.painted).toBe('<use class="ws-body" href="#ws-outline" mask="url(#ws-cut)"></use>');
+    // Where the mask is dropped: with no story to tell (data-ended), with no script and with reduced motion. Nowhere else is it, and the
+    // default (what the server sends, and Apart) is the mask in force.
+    expect(plainCss.match(/mask: none;/g)).toHaveLength(2);
+    expect(rule(".ws-body")!.trim()).toBe("fill: var(--ws-ink);");
+    expect(plainCss).not.toMatch(/\.ws-seal/);
+    // Nothing else shows in it: no glow (at nothing in the stylesheet), no stars (the canvas is empty and not even built here).
+    expect(plainCss).toMatch(/\.ws-glow \{[^}]*opacity: 0;/);
+    expect(html).not.toContain("<canvas");
+    // The story has no end frame of its own, only the wrap: at the wrap every glow is at nothing, the bridge is empty and the
+    // stars are as slow as they get, so a visitor never sees a pop and the stage's calm frame is the story's first.
+    for (const name of GLOW_NAMES) expect(glowAt(name, CYCLE)).toBe(0);
+    expect(speedAt(CYCLE)).toBe(speedAt(0));
+    expect(createStarField().frame(CYCLE - 1e-6).some((star) => isShown(star))).toBe(false);
+    // And the canvas draws only what shows: nothing that is not let out, not yet out from under the left block or past the right.
+    expect(canvas).toContain("if (star.alpha <= 0 || star.length < MIN_STREAK || !isShown(star)) continue;");
+    expect(canvas).toContain("if (star.alpha <= 0 || star.point < MIN_STREAK || !isShown(star)) continue;");
+  });
+
+  it("shows that end frame with no script and with reduced motion, and no button there; Apart for everyone else", () => {
+    // The stylesheet does it, so there is no flash of the other frame, and it needs no script to do it.
+    expect(stageCss).toMatch(/@media \(scripting: none\), \(prefers-reduced-motion: reduce\) \{\s*\.ws-pause \{\s*display: none;\s*\}\s*\.ws-body \{\s*mask: none;\s*\}\s*\}/);
+    // Reduced motion: the canvas is never built, so no star is drawn, the pulses never run and the end frame stays as it is.
+    expect(stage).toContain("if (!host || reducedMotion) return;");
+    expect(stage).toContain("const running = visible && pageVisible && !paused && !reducedMotion;");
+    expect(stage).toContain('window.matchMedia("(prefers-reduced-motion: reduce)")');
+    expect(stage).toContain("{reducedMotion || unavailable ? null : (");
+    // A stage with scripting on and motion allowed is in Apart until the story runs, and its button is the Pause the server sent.
+    expect(html).toContain('data-ended="false"');
+    expect(html).toContain('<button type="button" class="ws-pause" aria-label="Pause animation">Pause</button>');
+    // A stage that cannot play (no 2D context) shows the whole mark too, and has no button.
+    expect(stage).toContain("onUnavailable: () => setUnavailable(true)");
+    expect(stage).toContain("const whole = unavailable;");
+    expect(stage).toContain('data-ended={whole ? "true" : "false"}');
+  });
+
+  it("draws the stars in one light ink, and keeps every colour in a token on the stage", () => {
+    // Colours written once, in the stage's token rule: the stage, the ink, and two light greys for the words.
+    expect(token("stage")).toBe("#0b0c0e");
+    expect(token("ink")).toBe("#f4f4f2");
+    expect(token("text")).toBe("#d6d7da");
+    expect(token("muted")).toBe("#a3a5ab");
+    expect(token("focus")).toBe("var(--ws-ink)");
+    expect([...tokenRule.matchAll(/--ws-[a-z]+:/g)].map((m) => m[0])).toEqual(["--ws-stage:", "--ws-ink:", "--ws-text:", "--ws-muted:", "--ws-focus:"]);
+    // Everything else reads a token: no colour literal anywhere else in the stage's CSS, none of the page's light tokens.
+    const rest = stageCss.replace(tokenRule, "").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(rest).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(|(?<![\w-])(?:white|black)(?![\w-])|--m-/i);
+    expect(rest).toMatch(/\.ws-body \{\s*fill: var\(--ws-ink\);/);
+    expect(rest).toMatch(/\.ws-glow \{[^}]*fill: var\(--ws-ink\);/);
+    expect(rest).toMatch(/\.ws-live \{[^}]*color: var\(--ws-ink\);/);
+    // No base fill: between the stars the bridge is the stage itself, always.
+    expect(stageCss).not.toMatch(/ws-fill|fill-opacity/);
+    // One colour: no ember, no accent, no blue, no second stroke or fill.
+    expect(rest).not.toMatch(/ember|accent|stroke/i);
+    expect(stage).not.toMatch(/ember|tone|accent/i);
+    expect(code(stars)).not.toMatch(/ember|tone|accent|#[0-9a-f]{3,6}\b|rgb/i);
+    // The canvas has no colour of its own either: it reads the ink from the page, and the mask's black is the only literal.
+    expect([...canvas.matchAll(/#[0-9a-f]{3,6}\b/gi)].map((m) => m[0])).toEqual(["#000"]);
+    expect(canvas).toContain("getComputedStyle(host).color");
+    // One gradient, the streak's, and the points' solid ink: all of that one colour. The bloom is the stars' own light, drawn again.
+    expect(canvas.match(/`rgba\(\$\{red\}, \$\{green\}, \$\{blue\}, \$\{opacity\}\)`/g)).toHaveLength(1);
+    expect(canvas).toContain("ink = `rgb(${channels[0]}, ${channels[1]}, ${channels[2]})`;");
+  });
+
+  it("is near-black, not black, and its words, button and focus ring are readable on it", () => {
+    const stageColour = token("stage")!;
+    expect(stageColour).not.toBe("#000");
+    expect(luminance(stageColour)).toBeLessThan(0.01);
+    expect(luminance(token("ink")!)).toBeGreaterThan(0.85);
+    // WCAG AA for text is 4.5 to 1, and 3 to 1 for the focus ring.
+    expect(contrast(token("text")!, stageColour)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token("muted")!, stageColour)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token("ink")!, stageColour)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token("muted")!, stageColour)).toBeGreaterThanOrEqual(7);
+    // The words are lighter greys than the mark, so the mark stays the brightest thing on the stage.
+    expect(luminance(token("text")!)).toBeLessThan(luminance(token("ink")!));
+    expect(luminance(token("muted")!)).toBeLessThan(luminance(token("text")!));
+    // The meta line, the commands and the button are the muted grey; the names are the lighter one.
+    expect(stageCss).toMatch(/\.ws-meta \{[^}]*color: var\(--ws-muted\);/);
+    expect(stageCss).toMatch(/\.ws-label__cmd \{[^}]*color: var\(--ws-muted\);/);
+    expect(stageCss).toMatch(/\.ws-label__name \{[^}]*color: var\(--ws-text\);/);
+    expect(stageCss).toMatch(/\.ws-pause \{[^}]*color: var\(--ws-muted\);/);
+    expect(stageCss).toMatch(/\.ws-pause:hover \{\s*color: var\(--ws-ink\);/);
+    expect(stageCss).toMatch(/\.ws-pause:focus-visible \{\s*outline: 2px solid var\(--ws-focus\);/);
+    expect(contrast(token("ink")!, stageColour)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("puts one canvas over the bridge and a margin round it: the bridge's width and the mark's whole height and 6 units more all round, as shares of the mark's own", () => {
+    // x 116 to 253 and y -6 to 90 of the mark's 397 by 84, written as the fractions they are: the bloom spills onto the stage here.
+    expect(stageCss).toMatch(
+      /\.ws-live \{[^}]*position: absolute;[^}]*left: calc\(116 \/ 397 \* 100%\);[^}]*top: calc\(-6 \/ 84 \* 100%\);[^}]*width: calc\(137 \/ 397 \* 100%\);[^}]*height: calc\(96 \/ 84 \* 100%\);[^}]*pointer-events: none;/,
+    );
+    expect(LIVE).toEqual({ x: 116, y: -6, width: 137, height: 96 });
+    // It holds the bridge and its fillets whole (which the mark is cut open at), and the mark's box from top to bottom.
+    expect(FIELD).toEqual({ x: 122, y: 22, width: 125, height: 44 });
+    expect(LIVE.x).toBeLessThan(FIELD.x);
+    expect(LIVE.x + LIVE.width).toBeGreaterThan(FIELD.x + FIELD.width);
+    expect(LIVE.y).toBeLessThan(0);
+    expect(LIVE.y + LIVE.height).toBeGreaterThan(MARK_BOX.height);
+    // It is in the picture's box, in front of the SVG, and the SVG is the box's other layer.
+    expect(stage).toContain('<div ref={liveRef} className="ws-live" />');
+    expect(stage.indexOf('className="ws-live"')).toBeLessThan(stage.indexOf("<Mark "));
+    expect(stageCss).toMatch(/\.ws-svg \{[^}]*position: absolute;[^}]*inset: 0;[^}]*z-index: 0;/);
+    expect(stageCss).toMatch(/\.ws-live \{[^}]*z-index: 1;/);
+  });
+
+  it("is drawn in one canvas, with Canvas 2D: no WebGL, no blurred shadows, no filter, light that adds up, a frame cap and a capped pixel ratio", () => {
+    expect(stage).not.toMatch(/<canvas|getContext|webgl|WebGL/i);
+    // The visible canvas, and the offscreen ones the bloom is made of (one helper makes them): nothing else is made.
+    expect(canvas.match(/document\.createElement\("canvas"\)/g)).toHaveLength(2);
+    expect(canvas.match(/\.getContext\("2d"\)/g)).toHaveLength(2);
+    expect(canvas).toContain('element.getContext("2d")');
+    expect(code(canvas)).not.toMatch(/webgl|WebGL|shadowBlur|\bfilter\b|OffscreenCanvas|ImageData|getImageData/);
+    expect(canvas).toContain('g.globalCompositeOperation = "lighter";');
+    expect(canvas).toContain('soft.ctx.globalCompositeOperation = "lighter";');
+    // The ink never goes past itself: after the stars add up, every pixel is the ink again (keeping its alpha), and the bloom is laid over them as plain light of the same ink, not added.
+    expect(canvas.match(/"source-in"/g)).toHaveLength(1);
+    expect(canvas).toContain("g.fillStyle = ink;\n    g.fillRect(0, 0, target.width, target.height);");
+    expect(canvas.match(/"lighter"/g)).toHaveLength(2);
+    expect(canvas).toContain("const MAX_DPR = 2;");
+    expect(canvas).toContain("Math.min(window.devicePixelRatio || 1, MAX_DPR)");
+    expect(canvas).toContain("const FRAME_MS = 1000 / 60;");
+    expect(canvas).toContain("frameDue(now, lastFrame, FRAME_MS)");
+    // A stalled frame never skips the clock ahead.
+    expect(canvas).toContain("Math.min(MAX_STEP, (now - lastFrame) / 1000)");
+    // The one gradient is made once, in a unit box (the streak's); each star is a transform of it, so a frame makes no gradient
+    // and no path. The bloom has none: it is the stars' own light, drawn again.
+    expect(canvas.match(/createLinearGradient\(/g)).toHaveLength(1);
+    expect(canvas).not.toMatch(/createRadialGradient|createPattern/);
+    expect(canvas).toContain("createLinearGradient(0, 0, 1, 0)");
+    expect(canvas).toContain("for (const [offset, opacity] of TAIL_STOPS) tail.addColorStop(");
+    expect(canvas).toContain("g.fillRect(0, 0, 1, 1);");
+    expect(canvas).not.toMatch(/beginPath|arc\(|moveTo|lineTo|stroke\(/);
+    // The crisp stars are cut to the supplied path in one pass, on the star layer only, which makes their edge the mark's own;
+    // the bloom is not cut, so it spills past the bridge's top and bottom edges.
+    expect(canvas).toContain('import { HYPHER_MARK_PATH } from "../hypherMarkPath";');
+    expect(canvas.match(/new Path2D\(HYPHER_MARK_PATH\)/g)).toHaveLength(1);
+    expect(canvas.match(/"destination-in"/g)).toHaveLength(1);
+    expect(canvas.match(/\.fill\(mark\)/g)).toHaveLength(1);
+    expect(canvas).toContain("g.fill(mark);");
+    // The crisp stars are painted on the bridge's box only (a clip, so nothing is painted on a block), and the bloom is not clipped.
+    expect(canvas).toContain("bridge.rect(FIELD.x - SEAM, FIELD.y, FIELD.width + 2 * SEAM, FIELD.height);");
+    expect(canvas).toContain("const SEAM = 1;");
+    expect(canvas.match(/\.clip\(/g)).toHaveLength(1);
+    expect(canvas).toContain("g.clip(bridge);");
+    expect(canvas).toContain("g.setTransform(scaleX, 0, 0, scaleY, -LIVE.x * scaleX, -LIVE.y * scaleY);");
+    // Only what shows is drawn, and a near star's faint glow comes from the one constant.
+    expect(canvas.match(/!isShown\(star\)\) continue;/g)).toHaveLength(2);
+    expect(canvas).toContain("star.alpha * GLOW.alpha");
+    // The bloom: the star layer halved step by step (a plain average of two by two pixels each time, so a copy never shimmers),
+    // the copies added into one small canvas, and that drawn up over the stars once, added.
+    expect(canvas).toContain("step.ctx.drawImage(from.canvas, 0, 0, from.width, from.height, 0, 0, step.width, step.height);");
+    expect(canvas).toContain("size = { width: Math.max(1, Math.ceil(size.width / 2)), height: Math.max(1, Math.ceil(size.height / 2)) };");
+    expect(canvas).toContain("copies = BLOOM.map((pass) => Math.max(1, Math.round(Math.log2(pass.divisor * dpr))) - 1);");
+    expect(canvas).toContain("ctx.drawImage(soft.canvas, 0, 0, soft.width, soft.height, 0, 0, canvas.width, canvas.height);");
+    expect(canvas).toContain("if (blooming) bloomUp();");
+    expect(canvas.match(/\.drawImage\(/g)).toHaveLength(4);
+    expect(stage).not.toMatch(/framer-motion|from "motion/);
+  });
+
+  it("is built after the page has painted, fresh on every mount, and shows the whole mark if it cannot be built", () => {
+    // Like the long-exposure hero: the canvas is made in the effect, never on the server, and idle-scheduled.
+    expect(canvas).toContain("window.requestIdleCallback(build, { timeout: 600 })");
+    expect(canvas).toContain("window.setTimeout(build, 80)");
+    expect(canvas).toContain("hooks.onUnavailable(); // no 2D context: no story, and the stage shows the whole mark");
+    expect(stage).toContain("const warp = startWarpCanvas(");
+    expect(stage).toContain("warp.dispose();");
+    // It draws its first frame, the calm, as soon as it has a size, never a half-made one, and a stage that is not laid out waits.
+    expect(canvas).toContain("if (cssWidth < 1 || cssHeight < 1) return false;");
+    expect(canvas).toContain("if (ready || disposed || !canvas || canvas.width < 2) return;");
+    expect(canvas).toContain('host.setAttribute("data-ready", "true");');
+    expect(canvas).toContain('host.removeAttribute("data-ready");');
+    // There is no still to cross-fade from, so nothing fades: the canvas is empty in the calm, and the stage has one transition (the button's).
+    expect(plainCss).not.toMatch(/\.ws-canvas \{[^}]*(opacity|transition)/);
+    expect(plainCss).not.toMatch(/data-ready/);
+    expect(plainCss.match(/transition:/g)).toHaveLength(1);
+    // Dispose gives the server's stage back: the glows at nothing. A canvas that cannot make its second canvas gives up the same way.
+    expect(canvas).toContain('for (const name of GLOW_NAMES) parts.glows[name]?.style.removeProperty("opacity");');
+    expect(canvas).toContain("abandon(); // a second canvas could not be made: no story, and the stage shows the whole mark");
+  });
+
+  it("has its one frame loop in the canvas module, and nowhere else in the stage", () => {
+    for (const source of [stage, stars]) {
+      expect(source).not.toMatch(/requestAnimationFrame|cancelAnimationFrame|setTimeout|setInterval|requestIdleCallback|performance\.now|Date\.now|Math\.random/);
+      expect(source).not.toMatch(/getBoundingClientRect|getComputedStyle|ResizeObserver|\.style\b|setProperty|innerHTML|\.animate\(|getAnimations/);
+    }
+    expect(canvas.match(/raf = requestAnimationFrame\(/g)).toHaveLength(2); // the loop's first call, and the tick's next
+    expect(canvas.match(/cancelAnimationFrame\(raf\)/g)).toHaveLength(3); // stopped by sync, by dispose, and by giving up
+    expect(canvas).not.toMatch(/Math\.random|setInterval|Date\.now|performance\.now/);
+    // The module that decides what happens has no clock of its own and nothing from the page.
+    expect(code(stars)).not.toMatch(/document|window|navigator|performance|Date|import .* from "react"/);
+    expect(stars).toContain("export function createStarField(");
+    expect(stars).toContain("export function seeded(seed: number)");
+    // The story is one clock: the timeline, the intensity, the density, the exposure, the bloom and the glows are all functions of it, read in the one loop.
+    expect(stars).toContain("export function intensityAt(time: number): number");
+    expect(stars).toContain("export function speedAt(time: number): number");
+    expect(stars).toContain("export function warpClock(time: number): number");
+    expect(stars).toContain("export function densityAt(time: number): number");
+    expect(stars).toContain("export function glowAt(name: GlowName, time: number): number");
+    expect(stars).toContain("export const bloomAt = (time: number)");
+    expect(code(stars)).not.toMatch(/fillAt|pulseAt|starLightAt|LOCK|PULSE|DURATION/);
+    expect(code(canvas).match(/\bclock\b/g)!.length).toBeGreaterThan(8);
+  });
+
+  it("runs the loop only when the stage is mostly on screen, the tab is visible, the visitor has not paused it and motion is allowed", () => {
     expect(stage).toContain("const running = visible && pageVisible && !paused && !reducedMotion;");
     expect(stage).toContain('data-running={running ? "true" : "false"}');
     expect(stage).toContain('document.visibilityState !== "hidden"');
-    expect(stageCss).toMatch(
-      /\.handoff\[data-running="false"\] \*,\s*\.handoff\[data-running="false"\] \*::before,\s*\.handoff\[data-running="false"\] \*::after \{\s*animation-play-state: paused !important;/,
-    );
+    expect(stage).toContain("new IntersectionObserver");
+    expect(stage).toContain("observer.disconnect()");
+    expect(stage).toContain('window.matchMedia("(prefers-reduced-motion: reduce)")');
+    expect(stage).toContain("warpRef.current?.setRunning(running);");
+    // It starts once at least 40 per cent of the stage is on screen: the threshold, and the test of the ratio it reports.
+    expect(stage).toContain("const ON_SCREEN = 0.4;");
+    expect(stage).toContain("{ threshold: ON_SCREEN }");
+    expect(stage).toContain("setVisible(entry.intersectionRatio >= ON_SCREEN)");
+    // The server's first frame is a stopped one, and the story does not start before the stage is seen.
+    expect(stage).toContain("const [visible, setVisible] = useState(false);");
+    // In the canvas module the loop is switched on and off in one place, and off means stopped completely.
+    expect(canvas).toContain("const run = ready && wanted && !disposed;");
+    expect(canvas).toContain("if (run && !raf) {");
+    expect(canvas).toContain("} else if (!run && raf) {");
+    expect(canvas).toContain("setRunning(running: boolean) {");
+    // The clock moves only while frames run, and picks up where it left off: no catching up.
+    expect(canvas).toContain("lastFrame = 0;\n      raf = requestAnimationFrame(tick);");
+    expect(canvas).toContain("const dt = lastFrame === 0 ? 0 :");
+    expect(canvas).toContain("clock = (clock + dt) % CYCLE;");
   });
 
-  it("runs one loop, only while running, at 30 frames a second at most, and writes nothing per frame", () => {
-    expect(stage).toContain("if (!running) return;");
-    expect(stage).toContain("const FRAME_MS = 1000 / 30;");
-    expect(stage).toContain("cancelAnimationFrame(raf)");
-    // The only requestAnimationFrame calls are the loop's own (the start and the tick's reschedule).
-    expect((stage.match(/requestAnimationFrame\(/g) ?? []).length).toBe(2);
-    // The tick moves the state machine and nothing else: no measuring, no painting.
-    const tick = stage.slice(stage.indexOf("const tick = (now: number)"), stage.indexOf("raf = requestAnimationFrame(tick);\n    return"));
-    expect(tick).not.toMatch(/getBoundingClientRect|getComputedStyle|\.style|innerHTML/);
+  it("loops: the clock goes round one turn of about 8.4 seconds, with no hold, no lock and no stop, and paints nothing in the rest at the end", () => {
+    expect(stars).toContain("export const CYCLE = 8.4;");
+    expect(canvas).toContain("clock = (clock + dt) % CYCLE;");
+    expect(canvas).toContain("const resting = (t: number) => t >= TIMES.dark;");
+    expect(canvas).toContain("if (!(resting(before) && resting(clock))) draw();");
+    // There is no hold, no release, no fill and no lock left, and no end to tell the stage about, and nothing to replay.
+    for (const source of [canvas, stars, stage]) expect(code(source)).not.toMatch(/holding|\bLOOP\b|DURATION|release|fillAt|\block\b|\bseal|onEnd|replay|finished|setEnded/i);
+    // (How many frames it draws is proved by running the loop, in warpCanvas.test.ts.)
   });
 
-  it("only moves cheap properties: opacity, transform (translate, rotate, scale) and clip-path", () => {
-    const blocks = [...keyframesCss.matchAll(/@keyframes (ht-[\w-]+) \{\n([\s\S]*?)\n\}\n/g)];
-    expect(blocks.length).toBeGreaterThanOrEqual(24);
-    const props = new Set<string>();
-    for (const [, , body] of blocks) for (const m of body.matchAll(/^\s+([a-z-]+):/gm)) props.add(m[1]);
-    for (const p of props) expect(["opacity", "transform", "translate", "rotate", "scale", "clip-path"]).toContain(p);
-    // No animated filter, and the one filter in the stage (the soft glow under the mark) is static.
-    expect(stageCss).not.toMatch(/backdrop-filter|mix-blend-mode/);
-    expect(stageCss.match(/[^-]filter:/g)?.length).toBe(1);
-    expect(stageCss).toMatch(/\.core__glow \{[^}]*filter: blur\(15px\);/);
+  it("has a button that is Pause and Play, and none where nothing moves", () => {
+    // The two states, with the words and the labels a visitor and a screen reader get.
+    expect(heroButton({ paused: false })).toEqual({ text: "Pause", label: "Pause animation" });
+    expect(heroButton({ paused: true })).toEqual({ text: "Play", label: "Play animation" });
+    expect(stage).toContain("aria-label={button.label}");
+    expect(stage).toContain("{button.text}");
+    expect(stage).toContain("const button = heroButton({ paused });");
+    expect(stage).toContain('className="ws-pause"');
+    expect(stage.match(/<button/g)).toHaveLength(1);
+    expect(html.match(/<button/g)).toHaveLength(1);
+    // Pause and Play toggle.
+    expect(stage).toContain("setPaused((value) => !value)");
+    // It is a 44px target with a visible focus ring, and is hidden where nothing moves.
+    expect(stageCss).toMatch(/@media \(scripting: none\), \(prefers-reduced-motion: reduce\) \{\s*\.ws-pause \{\s*display: none;/);
+    expect(stageCss).toMatch(/\.ws-pause \{[^}]*position: absolute;[^}]*min-width: 44px;[^}]*min-height: 44px;/);
+    expect(stageCss).toMatch(/@container \(min-width: 640px\) \{\s*\.ws-pause \{\s*right: 20px;\s*bottom: 18px;/);
+    expect(stageCss).toMatch(/\.ws-pause:focus-visible \{\s*outline: 2px solid var\(--ws-focus\);\s*outline-offset: 2px;/);
   });
 
-  it("mirrors the light for the other direction and runs the streaks the way the note goes", () => {
-    expect(stageCss).toMatch(/\.handoff\[data-dir="rtl"\] \.handoff__trails \{\s*scale: -1 1;/);
-    expect(stageCss).toMatch(/\.handoff\[data-dir="rtl"\] \{\s*--dir: -1;/);
-    expect(keyframesCss).toContain("translate3d(calc(var(--dir) * -110%), 0, 0)");
+  it("puts each agent's name and command under its block, and nothing under the bridge: the blocks' centres are 15.4% and 81.1% of the mark", () => {
+    expect(stage).toContain('<Label side="from" name={FROM.name} command={FROM.save} />');
+    expect(stage).toContain('<Label side="to" name={TO.name} command={TO.resume} />');
+    expect(stage.match(/<Label /g)).toHaveLength(2);
+    expect(stageCss).toMatch(/\.ws-label \{[^}]*grid-area: 1 \/ 1;[^}]*position: relative;[^}]*left: 15\.4%;[^}]*translate: -50% 0;/);
+    expect(stageCss).toMatch(/\.ws-label--to \{\s*left: 81\.1%;/);
+    expect(stageCss.match(/\.ws-label--[a-z]+ \{/g)).toEqual([".ws-label--to {"]);
+    expect(stageCss).toMatch(/\.ws-labels \{[^}]*margin-top: max\(16px, calc\(var\(--ws-mark\) \* 0\.042\)\);/);
+    // The blocks' own centres, in the mark's units: the left block is x 0 to 122, the right one runs 247 to about 395.
+    expect(Math.abs(61 / MARK_BOX.width - 0.154)).toBeLessThan(0.001);
+    expect(Math.abs(322 / MARK_BOX.width - 0.811)).toBeLessThan(0.002);
   });
 
-  it("keeps the pause button, the state machine, the caption and the step dots", () => {
-    expect(stage).toContain("handoff__pause");
-    expect(stage).toContain("HANDOFF_PHASES");
-    expect(stage).toContain("handoffCaption(");
-    expect(stage).toContain("handoff__steps");
-    expect(stage).toContain("HANDOFF_PHASE_MS[clock.phase]");
+  it("says everything in the site's own fonts: Geist in sans for the name, mono for the commands and the meta line", () => {
+    expect(stageCss).toMatch(/\.ws-label__name \{[^}]*font-family: var\(--font-sans\);[^}]*font-size: var\(--ws-name\);[^}]*font-weight: 500;/);
+    expect(stageCss).toMatch(/\.ws-label__cmd \{[^}]*font-family: var\(--font-mono\);[^}]*font-size: var\(--ws-cmd\);/);
+    expect(stageCss).toMatch(/\.ws-meta \{[^}]*position: absolute;[^}]*left: 16px;[^}]*top: 16px;/);
+    expect(stageCss).toMatch(/@container \(min-width: 640px\) \{\s*\.ws-meta \{\s*left: 28px;\s*top: 24px;/);
+    for (const m of stageCss.matchAll(/font-family: ([^;]+);/g)) expect(m[1]).toMatch(/^var\(--font-(sans|mono)\)$/);
+    expect(stage).not.toMatch(/next\/font|@import|<link/);
   });
 
-  it("hands every duration and delay to the CSS from handoffMotion.ts", () => {
-    expect(stage).toContain("const STAGE_VARS = stageVars() as CSSProperties;");
-    for (const name of ["--t-stagger", "--t-launch-save", "--t-run-save", "--t-head-save", "--t-run-resume", "--t-head-resume", "--t-morph", "--t-morph-delay", "--t-chip-exit", "--t-chip-land", "--t-land", "--t-glint", "--t-glint-delay"]) {
-      expect(stageCss).toContain(`var(${name})`);
+  // ── The blocks' pulses ─────────────────────────────────────────────────────────────────────────
+  const glowSvgs = [...html.matchAll(/<svg class="ws-glow ws-glow--(fromBloom|from|toBloom|to)".*?<\/svg>/g)];
+  /** The rule for a selector, as its declarations: the first rule that starts with it. */
+  const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|]/g, "\\$&")} \\{([^}]*)\\}`).exec(plainCss)?.[1];
+
+  it("has a tight glow and a wider bloom behind each block: an svg of the mark's own size for each, the supplied path cut at the bridge's edge and blurred once, hidden", () => {
+    expect(glowSvgs.map((m) => m[1])).toEqual([...GLOW_NAMES]);
+    expect(glowSvgs.map((m) => m[1])).toEqual(["fromBloom", "from", "toBloom", "to"]);
+    expect(stage.match(/<Glow /g)).toHaveLength(1);
+    expect(stage).toContain("{GLOW_NAMES.map((name) => (");
+    expect(stage).toContain("<Glow key={name} name={name} glowRef={(node) => void (glowRefs.current[name] = node)} />");
+    for (const [markup, name] of glowSvgs as unknown as [string, (typeof GLOW_NAMES)[number]][]) {
+      const { side, blur } = GLOWS[name];
+      expect(markup).toContain('viewBox="0 0 397 84"');
+      expect(markup).toContain('aria-hidden="true"');
+      expect(markup).toContain('focusable="false"');
+      // The supplied mark by reference, never copied: its path is in the markup once, in the mark's own svg.
+      expect(markup).not.toContain(HYPHER_MARK_PATH);
+      expect(markup).not.toContain("<path");
+      expect(markup).toContain(`<use href="#ws-outline" clip-path="url(#ws-block-${side})"></use>`);
+      // Cut at the bridge's edge: the left block is the mark up to x 122, the right block from x 247. The tight glow makes the
+      // cut and the bloom of the same block uses it, so the cut is written twice, once for each block, and not four times.
+      const box = HALO[side];
+      const clip = `<clipPath id="ws-block-${side}"><rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}"></rect></clipPath>`;
+      if (name === side) expect(markup).toContain(clip);
+      else expect(markup).not.toContain("<clipPath");
+      // One blur, written into the svg and static; wide enough that it is never cut short.
+      expect(markup.match(/<feGaussianBlur /g)).toHaveLength(1);
+      expect(markup).toContain(`<feGaussianBlur stdDeviation="${blur}"></feGaussianBlur>`);
+      const region = glowRegion(name);
+      expect(markup).toContain(`<filter id="ws-halo-${name}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB" x="${region.x}" y="${region.y}" width="${region.width}" height="${region.height}">`);
+      expect(markup).toContain(`<g filter="url(#ws-halo-${name})">`);
+      // Nothing in it moves or has a colour of its own.
+      expect(markup).not.toMatch(/<animate|<set|<style|style=|fill=|opacity|transform/);
     }
-    // The chips use the stage's layout numbers, not their own.
-    expect(stageCss).toContain("--y: calc((var(--i) - 1.5) * var(--chip-pitch));");
+    expect(html.match(/<clipPath /g)).toHaveLength(2);
+    expect(html.match(/<feGaussianBlur /g)).toHaveLength(4);
+    expect(HALO.from.x + HALO.from.width).toBe(EDGE.left);
+    expect(HALO.to.x).toBe(EDGE.right);
+    // Behind the mark: in the picture's box before the canvas and the mark's own svg, the wide bloom behind its tight glow.
+    const at = (needle: string) => html.indexOf(needle);
+    expect(at('<div class="ws-mark">')).toBeLessThan(at('<svg class="ws-glow ws-glow--fromBloom"'));
+    expect(at('<svg class="ws-glow ws-glow--fromBloom"')).toBeLessThan(at('<svg class="ws-glow ws-glow--from"'));
+    expect(at('<svg class="ws-glow ws-glow--from"')).toBeLessThan(at('<svg class="ws-glow ws-glow--toBloom"'));
+    expect(at('<svg class="ws-glow ws-glow--toBloom"')).toBeLessThan(at('<svg class="ws-glow ws-glow--to"'));
+    expect(at('<svg class="ws-glow ws-glow--to"')).toBeLessThan(at('<div class="ws-live"'));
+    expect(at('<div class="ws-live"')).toBeLessThan(at('<svg class="ws-svg"'));
+    expect(rule(".ws-glow")).toMatch(/z-index: 0;/);
+    expect(rule(".ws-svg")).toMatch(/z-index: 0;/);
+    expect(rule(".ws-live")).toMatch(/z-index: 1;/);
+    // The same box as the mark, in the mark's one colour, and it may reach past the box: nothing around it clips.
+    expect(rule(".ws-glow")).toMatch(/position: absolute;[^}]*inset: 0;[^}]*width: 100%;[^}]*height: 100%;[^}]*overflow: visible;[^}]*fill: var\(--ws-ink\);/);
+    for (const selector of [".ws", ".ws-stage", ".ws-figure", ".ws-mark"]) expect(rule(selector), selector).not.toMatch(/overflow|clip|contain:/);
   });
 
-  it("leaves none of the dither demo behind", () => {
-    for (const gone of ["ditherDemo", "ditherDemoCanvas", "ditherMarks", "ditherMask", "ditherTimeline", "hypherMarkShape"]) {
+  it("animates opacity and nothing else, and only the glows': the bloom layers too, with no filter, transform, stroke or geometry written, and nothing in CSS", () => {
+    // The only thing the frame loop writes to the page besides the canvas: each glow's opacity, tight and bloom alike.
+    const writes = code(canvas)
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => /opacity/.test(line) && /style|setAttribute|removeAttribute/.test(line));
+    expect(writes.sort()).toEqual(['for (const name of GLOW_NAMES) parts.glows[name]?.style.removeProperty("opacity");', "glow.style.opacity = opacity;"].sort());
+    expect([...code(canvas).matchAll(/\.style\b/g)]).toHaveLength(2);
+    expect(code(canvas)).not.toMatch(/style\.(?!opacity|removeProperty)|setProperty|\.animate\(|getAnimations|animationPlayState|classList|transform =/);
+    // Every glow is written, and each from its own curve on the one clock.
+    expect(canvas).toContain("for (const name of GLOW_NAMES) {");
+    expect(canvas).toContain("const opacity = glowOpacity(name, clock).toFixed(3);");
+    // Not a line of the stage's script touches them: no timers, no animations made from script, no style written.
+    for (const source of [stage, stars]) expect(code(source)).not.toMatch(/animationPlayState|\.animate\(|getAnimations|setTimeout|setInterval|\.style\b|setProperty/);
+    // The glows and the blocks keep what they are made of: nothing in the stylesheet touches them in a transition or an animation,
+    // and the blur is in the svg (which is painted once), never a CSS filter.
+    expect(rule(".ws-glow")).not.toMatch(/transition|animation|filter|transform|will-change|stroke/);
+    expect(plainCss).not.toMatch(/animation|infinite|@keyframes|filter:/);
+    expect(rule(".ws-glow")).toMatch(/opacity: 0;/);
+  });
+
+  it("takes every glow from the story's own clock, never from a loop of its own: the left block's builds first and the right block's flares as the stream is delivered", () => {
+    // The timing is the story's (warpStars.ts, GLOWS), not the stylesheet's: no cycle, no delay, no repeat.
+    expect(plainCss).not.toMatch(/infinite|animation-delay|animation-duration|--ws-beat|--ws-lag|--ws-peak/);
+    expect(stars).not.toContain("infinite");
+    expect(canvas).not.toMatch(/infinite|setInterval|iterationCount|iterations/);
+    expect(glowAt("from", 3)).toBeGreaterThan(glowAt("to", 3));
+    expect(glowAt("to", TIMES.flare)).toBe(GLOWS.to.peak);
+    expect(glowAt("to", TIMES.flare)).toBeGreaterThan(glowAt("from", TIMES.flare));
+    // The glows are painted from the one frame loop's clock, in the same frame as the stars.
+    expect(canvas).toContain("const opacity = glowOpacity(name, clock).toFixed(3);");
+    // Strong, with bloom: the tight glow is at 0.6 to 0.75 at the flare, and the bloom is wider and fainter.
+    expect(GLOWS.to.peak).toBeGreaterThanOrEqual(0.6);
+    for (const name of GLOW_NAMES) expect(GLOWS[name].peak).toBeLessThanOrEqual(0.75);
+  });
+
+  it("has no script, no animation and no timer for the glows: they sit at nothing until the story's clock lifts them, and are at nothing at the end", () => {
+    expect(rule(".ws-glow")).toMatch(/opacity: 0;/);
+    expect(html).toContain('<div class="ws" data-running="false" data-ended="false">');
+    // The first state is a stopped one, and the glows are at nothing in it: nothing on them but their classes and their box.
+    expect(glowSvgs).toHaveLength(4);
+    for (const [markup] of glowSvgs) expect(markup).not.toMatch(/data-running|opacity|style=/);
+    // Nothing in the stylesheet reaches them in a media query either: with no script or with reduced motion they are at rest, as they are.
+    expect(plainCss).not.toMatch(/@media[^{]*\{[^}]*\.ws-glow/);
+    expect(plainCss).not.toMatch(/animation/);
+    expect(code(canvas)).not.toMatch(/ws-glow|ws-pulse|halo/i);
+    expect(code(stage)).not.toMatch(/ws-pulse/);
+  });
+
+  it("keeps the server's markup for the stage small: the 750-star still is gone, and what is left is the blocks, four glows and the labels", () => {
+    const bytes = Buffer.byteLength(html);
+    expect(bytes).toBeLessThanOrEqual(BUDGET);
+    // What it was: a path of about 40 bytes for each of 750 stars made it 37.9 KB. Now it is the mark's path once, four
+    // glows that use it by reference (a bloom shares its block's cut), a mask, two labels, the button and the words.
+    expect(Buffer.byteLength(svg)).toBeLessThan(1_000);
+    expect(bytes).toBeLessThan(3_800);
+    expect(html.match(/<path /g)).toHaveLength(1);
+    expect(html.match(/<rect /g)!.length).toBeLessThanOrEqual(8);
+    // And it is the same markup every time the server writes it.
+    expect(renderToStaticMarkup(createElement(MarketingHeroStage))).toBe(html);
+  });
+
+  it("leaves none of the earlier demos behind: no Ribbon (lanes, slant, dashes), no photos, no Conduit, no phase machine, no dither", () => {
+    for (const gone of ["ribbonGeometry", "warpField", "conduitMotion", "conduitGeometry", "hypherMarkMorph", "handoffMotion", "lightTrails", "ditherDemo", "ditherDemoCanvas", "ditherMarks", "ditherMask", "ditherTimeline", "hypherMarkShape"]) {
       expect(() => read(`./${gone}.ts`), gone).toThrow();
+      expect(() => read(`./${gone}.test.ts`), gone).toThrow();
     }
-    expect(stage).not.toMatch(/dither|DemoCanvas|DISSOLVE_VARS|staticFrame|handoff__canvas|handoff__fallback/);
-    expect(css).not.toMatch(/chip-dissolve|chip-reform|handoff__canvas|handoff__fallback|--dm-/);
+    expect(() => read("./WarpStill.tsx")).toThrow();
+    for (const photo of ["field-left", "field-left-640", "field-right", "field-right-640"]) {
+      expect(existsSync(path.resolve(__dirname, `../../../public/marketing/visuals/${photo}.webp`)), photo).toBe(false);
+    }
+    for (const source of [stage, canvas, stars].map(code)) {
+      expect(source).not.toMatch(/ribbon|\blanes?\b|skew|SLANT|dasharray|dashoffset|LANES|GAPS|conduit|photo|PHOTOS|WarpStill|warpField|HANDOFF_PHASE|handoffCaption|data-phase|data-dir|DemoPhase|handoff__|dither|DemoCanvas|MARK_CLIPS|AgentMark/i);
+    }
+    expect(css).not.toMatch(/\.rb(\[|-|\s*\{)|@keyframes rb-|Hero "Ribbon"|--rb-|rb-line|rb-flow/);
+    expect(css).not.toMatch(/\.wp(\[|-|\s*\{)|Hero "Warp"|@keyframes wp-|--wp-/);
+    expect(css).not.toMatch(/\.cd(\[|-|\s*\{)|@keyframes cd-|Hero "Conduit"|--orb-clip|--mark-clip/);
+    expect(css).not.toMatch(/\.handoff(\[|__|\s*\{)|data-phase|ht-clip|ht-flash|@keyframes ht-|@keyframes caption-in|chip-dissolve|chip-reform|--dm-/);
+    expect(read("./marketingHeroDemo.ts")).not.toMatch(/HANDOFF_PHASE|HandoffPhase|handoffCaption|CHIP_NEAR_PCT|CHIP_FAR_PCT|CHIP_PITCH_PX/);
+    // Nor of the endless loop this story replaced: no 4 s beat, no still frame, no ws-pulse keyframes.
+    expect(css).not.toMatch(/@keyframes ws-pulse|--ws-beat|--ws-lag|--ws-peak|\.ws-stars|\.ws-tail/);
   });
 });
 
