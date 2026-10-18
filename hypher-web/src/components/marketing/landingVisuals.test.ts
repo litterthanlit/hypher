@@ -357,7 +357,7 @@ describe("hero demo: Warp stars, in one colour", () => {
     const painted = svg.replace(/<svg[^>]*>/, "").replace(/<defs>[\s\S]*<\/defs>/, "").replace(/<\/svg>$/, "");
     const use = /^<use class="ws-body" href="#(ws-outline)" mask="url\(#ws-cut\)"><\/use>$/.exec(painted);
     const d = /<path id="ws-outline" d="([^"]+)"/.exec(svg)![1];
-    // The end frame's rules: the mask comes off, once the story has ended and wherever there is no story to tell.
+    // The end frame's rules: the mask comes off wherever there is no story to tell.
     const ended = /\.ws\[data-ended="true"\] \.ws-body \{\s*mask: none;\s*\}/.test(plainCss);
     const noStory = /@media \(scripting: none\), \(prefers-reduced-motion: reduce\) \{[^@]*\.ws-body \{\s*mask: none;\s*\}/.test(plainCss);
     return { painted, shapes: use ? [{ d, fill: token("ink"), mask: ended && noStory ? "none" : "url(#ws-cut)" }] : [], viewBox: /viewBox="([^"]+)"/.exec(svg)![1] };
@@ -374,7 +374,7 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(end.shapes).toEqual([{ d: suppliedPath, fill: "#f4f4f2", mask: "none" }]);
     expect(end.viewBox).toBe(suppliedBox);
     expect(end.painted).toBe('<use class="ws-body" href="#ws-outline" mask="url(#ws-cut)"></use>');
-    // Where the mask is dropped: after the story (data-ended), with no script and with reduced motion. Nowhere else is it, and the
+    // Where the mask is dropped: with no story to tell (data-ended), with no script and with reduced motion. Nowhere else is it, and the
     // default (what the server sends, and Apart) is the mask in force.
     expect(plainCss.match(/mask: none;/g)).toHaveLength(2);
     expect(rule(".ws-body")!.trim()).toBe("fill: var(--ws-ink);");
@@ -398,15 +398,15 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(stageCss).toMatch(/@media \(scripting: none\), \(prefers-reduced-motion: reduce\) \{\s*\.ws-pause \{\s*display: none;\s*\}\s*\.ws-body \{\s*mask: none;\s*\}\s*\}/);
     // Reduced motion: the canvas is never built, so no star is drawn, the pulses never run and the end frame stays as it is.
     expect(stage).toContain("if (!host || reducedMotion) return;");
-    expect(stage).toContain("const running = visible && pageVisible && !paused && !ended && !reducedMotion;");
+    expect(stage).toContain("const running = visible && pageVisible && !paused && !reducedMotion;");
     expect(stage).toContain('window.matchMedia("(prefers-reduced-motion: reduce)")');
     expect(stage).toContain("{reducedMotion || unavailable ? null : (");
     // A stage with scripting on and motion allowed is in Apart until the story runs, and its button is the Pause the server sent.
     expect(html).toContain('data-ended="false"');
     expect(html).toContain('<button type="button" class="ws-pause" aria-label="Pause animation">Pause</button>');
-    // A stage that cannot play (no 2D context) shows the whole mark too, and has no button to replay with.
+    // A stage that cannot play (no 2D context) shows the whole mark too, and has no button.
     expect(stage).toContain("onUnavailable: () => setUnavailable(true)");
-    expect(stage).toContain("const whole = ended || unavailable;");
+    expect(stage).toContain("const whole = unavailable;");
     expect(stage).toContain('data-ended={whole ? "true" : "false"}');
   });
 
@@ -551,8 +551,8 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(code(canvas).match(/\bclock\b/g)!.length).toBeGreaterThan(8);
   });
 
-  it("runs the loop only when the stage is mostly on screen, the tab is visible, the visitor has not paused it, motion is allowed and the story is not over", () => {
-    expect(stage).toContain("const running = visible && pageVisible && !paused && !ended && !reducedMotion;");
+  it("runs the loop only when the stage is mostly on screen, the tab is visible, the visitor has not paused it and motion is allowed", () => {
+    expect(stage).toContain("const running = visible && pageVisible && !paused && !reducedMotion;");
     expect(stage).toContain('data-running={running ? "true" : "false"}');
     expect(stage).toContain('document.visibilityState !== "hidden"');
     expect(stage).toContain("new IntersectionObserver");
@@ -566,46 +566,40 @@ describe("hero demo: Warp stars, in one colour", () => {
     // The server's first frame is a stopped one, and the story does not start before the stage is seen.
     expect(stage).toContain("const [visible, setVisible] = useState(false);");
     // In the canvas module the loop is switched on and off in one place, and off means stopped completely.
-    expect(canvas).toContain("const run = ready && wanted && !disposed && !finished;");
+    expect(canvas).toContain("const run = ready && wanted && !disposed;");
     expect(canvas).toContain("if (run && !raf) {");
     expect(canvas).toContain("} else if (!run && raf) {");
     expect(canvas).toContain("setRunning(running: boolean) {");
     // The clock moves only while frames run, and picks up where it left off: no catching up.
     expect(canvas).toContain("lastFrame = 0;\n      raf = requestAnimationFrame(tick);");
     expect(canvas).toContain("const dt = lastFrame === 0 ? 0 :");
-    expect(canvas).toContain("clock = Math.min(DURATION, clock + dt);");
+    expect(canvas).toContain("clock = (clock + dt) % CYCLE;");
   });
 
-  it("stops the loop after the end: the last frame is drawn, the stage is told, the frame request is cancelled, and nothing runs again until a replay", () => {
-    expect(canvas).toContain("if (clock >= DURATION) finish();");
-    expect(canvas).toContain("function finish() {\n    finished = true;\n    sync();\n    hooks.onEnd();\n  }");
-    // finish() is the only thing that sets `finished`, and replay() the only thing that clears it.
-    expect(canvas.match(/finished = true;/g)).toHaveLength(1);
-    expect(canvas.match(/^\s+finished = false;/gm)).toHaveLength(1);
-    expect(canvas.match(/let finished = false;/g)).toHaveLength(1);
-    expect(canvas).toContain("replay() {\n      clock = 0;\n      finished = false;");
-    // The stage stops asking for frames when the story has ended, and a replay starts them again from Apart.
-    expect(stage).toContain("onEnd: () => setEnded(true)");
-    expect(stage).toMatch(/if \(ended\) \{\s*setEnded\(false\);\s*setPaused\(false\);\s*warpRef\.current\?\.replay\(\);/);
+  it("loops: the clock goes round the story, the hold and the release, and paints nothing while the whole mark holds", () => {
+    expect(stars).toContain("export const LOOP = { hold: 2.6, release: 0.7 } as const;");
+    expect(stars).toContain("export const CYCLE = DURATION + LOOP.hold + LOOP.release;");
+    expect(canvas).toContain("clock = (clock + dt) % CYCLE;");
+    expect(canvas).toContain("const holding = (t: number) => t >= DURATION && t <= DURATION + LOOP.hold;");
+    expect(canvas).toContain("if (!(holding(before) && holding(clock))) draw();");
+    // There is no end to tell the stage about, and nothing to replay.
+    expect(code(canvas)).not.toMatch(/onEnd|replay|finished/);
+    expect(code(stage)).not.toMatch(/onEnd|replay|setEnded/);
     // (How many frames it draws is proved by running the loop, in warpCanvas.test.ts.)
   });
 
-  it("has a button that is Pause and Play while the story plays and Replay once it has ended, and none where nothing moves", () => {
-    // The three states, with the words and the labels a visitor and a screen reader get.
-    expect(heroButton({ ended: false, paused: false })).toEqual({ text: "Pause", label: "Pause animation" });
-    expect(heroButton({ ended: false, paused: true })).toEqual({ text: "Play", label: "Play animation" });
-    expect(heroButton({ ended: true, paused: false })).toEqual({ text: "Replay", label: "Replay animation" });
-    // Once it has ended there is nothing to pause: Replay, whatever the pause was.
-    expect(heroButton({ ended: true, paused: true })).toEqual({ text: "Replay", label: "Replay animation" });
+  it("has a button that is Pause and Play, and none where nothing moves", () => {
+    // The two states, with the words and the labels a visitor and a screen reader get.
+    expect(heroButton({ paused: false })).toEqual({ text: "Pause", label: "Pause animation" });
+    expect(heroButton({ paused: true })).toEqual({ text: "Play", label: "Play animation" });
     expect(stage).toContain("aria-label={button.label}");
     expect(stage).toContain("{button.text}");
-    expect(stage).toContain("const button = heroButton({ ended, paused });");
+    expect(stage).toContain("const button = heroButton({ paused });");
     expect(stage).toContain('className="ws-pause"');
     expect(stage.match(/<button/g)).toHaveLength(1);
     expect(html.match(/<button/g)).toHaveLength(1);
-    // Replay restarts from Apart, Pause and Play toggle.
-    expect(stage).toContain("setPaused((value) => !value);");
-    expect(stage).toContain("warpRef.current?.replay();");
+    // Pause and Play toggle.
+    expect(stage).toContain("setPaused((value) => !value)");
     // It is a 44px target with a visible focus ring, and is hidden where nothing moves.
     expect(stageCss).toMatch(/@media \(scripting: none\), \(prefers-reduced-motion: reduce\) \{\s*\.ws-pause \{\s*display: none;/);
     expect(stageCss).toMatch(/\.ws-pause \{[^}]*position: absolute;[^}]*min-width: 44px;[^}]*min-height: 44px;/);

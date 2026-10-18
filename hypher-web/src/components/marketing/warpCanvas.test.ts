@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startWarpCanvas, SEEK_EVENT, type WarpCanvas, type WarpParts } from "./warpCanvas";
-import { DURATION, fillAt, PULSE, pulseAt, type PulseName } from "./warpStars";
+import { CYCLE, DURATION, fillAt, LOOP, PULSE, pulseAt, type PulseName } from "./warpStars";
 
 // The story's frame loop, run for real against a stand-in for the browser: a canvas that counts its frames, a clock and
-// an animation-frame queue that the test drives by hand. It is what proves "no frame is drawn once the end state is drawn",
-// "paused means stopped" and "replay starts again from Apart" without a browser. (The page itself is driven in a real
+// an animation-frame queue that the test drives by hand. It is what proves "the story loops and paints nothing while the
+// whole mark holds", "paused means stopped" and "it goes on from where it was" without a browser. (The page itself is driven in a real
 // browser by the hero's check in the pull request.)
 
 class FakeContext {
@@ -162,10 +162,9 @@ describe("the story's frame loop", () => {
   let browser: ReturnType<typeof fakeBrowser>;
   let warp: WarpCanvas;
   let parts: ReturnType<typeof fakeParts>;
-  const hooks = { onEnd: vi.fn(), onUnavailable: vi.fn() };
+  const hooks = { onUnavailable: vi.fn() };
 
   beforeEach(() => {
-    hooks.onEnd.mockClear();
     hooks.onUnavailable.mockClear();
     browser = fakeBrowser();
     parts = fakeParts();
@@ -201,34 +200,36 @@ describe("the story's frame loop", () => {
     expect(browser.frames()).toBe(1);
   });
 
-  it("plays the story once, in about 6.2 seconds at 60 a second, then stops: not one more frame, and the stage is told once", () => {
+  it("loops: plays the story to the whole mark, holds it without painting, lets the bridge go and starts again from Apart", () => {
     start().setRunning(true);
     expect(browser.pending()).toBe(1);
-    const ran = browser.play(DURATION + 2);
-    // 6.2 seconds of 60ths of a second, and the first frame (clock 0) is one more.
-    expect(ran).toBeGreaterThanOrEqual(DURATION * 60);
-    expect(ran).toBeLessThanOrEqual(DURATION * 60 + 3);
-    expect(hooks.onEnd).toHaveBeenCalledTimes(1);
-    expect(browser.pending()).toBe(0);
-    const drawn = browser.frames();
-    expect(drawn).toBe(ran + 1); // the frames it ran, and Apart
-    // Asking for more does nothing: the loop is cancelled, and a stage that says "run" again does not start it.
-    browser.frame();
-    browser.frame();
-    warp.setRunning(false);
-    warp.setRunning(true);
-    expect(browser.pending()).toBe(0);
-    browser.play(1);
-    expect(browser.frames()).toBe(drawn);
-    expect(hooks.onEnd).toHaveBeenCalledTimes(1);
-    // The last frame it drew is the end state: the whole mark. The fill is full, the glows are at nothing.
+    browser.play(DURATION + 0.5);
+    // The end of the story: the whole mark. The fill is full, the glows are at nothing.
     expect(parts.seal.opacity).toBe("0.0000");
     for (const side of ["from", "to", "whole"] as const) expect(parts.glows[side].style.opacity).toBe("0.0000");
+    // The hold: the loop keeps time, but nothing changes, so nothing is painted.
+    const held = browser.frames();
+    browser.play(LOOP.hold - 1);
+    expect(browser.frames()).toBe(held);
+    expect(browser.pending()).toBe(1);
+    // The release: the bridge lets go, smoothly.
+    browser.play(1 + LOOP.release / 2 - 0.5);
+    expect(browser.frames()).toBeGreaterThan(held);
+    expect(Number(parts.seal.opacity)).toBeGreaterThan(0);
+    expect(Number(parts.seal.opacity)).toBeLessThan(1);
+    // And round again: Apart, with an empty bridge and no glow, and then the whole story a second time.
+    browser.play(LOOP.release / 2 + 0.3);
+    expect(parts.seal.opacity).toBe("1.0000");
+    for (const side of ["from", "to", "whole"] as const) expect(parts.glows[side].style.opacity).toBe("0.0000");
+    browser.play(DURATION);
+    expect(parts.seal.opacity).toBe("0.0000");
+    expect(browser.pending()).toBe(1);
+    expect(CYCLE).toBeCloseTo(DURATION + LOOP.hold + LOOP.release, 10);
   });
 
   it("stops completely when paused and picks up where it left off: it neither skips ahead nor starts over", () => {
     start().setRunning(true);
-    const first = browser.play(2.5);
+    browser.play(2.5);
     const before = browser.frames();
     warp.setRunning(false);
     expect(browser.pending()).toBe(0);
@@ -236,18 +237,19 @@ describe("the story's frame loop", () => {
     browser.frame(5000);
     expect(browser.frames()).toBe(before);
     warp.setRunning(true);
-    // A long wait while paused is not time the story spends: the rest of it takes the rest of its seconds.
-    const second = browser.play(DURATION);
-    expect(hooks.onEnd).toHaveBeenCalledTimes(1);
-    expect(first + second).toBeGreaterThanOrEqual(DURATION * 60 - 3);
-    expect(first + second).toBeLessThanOrEqual(DURATION * 60 + 6);
+    // A long wait while paused is not time the story spends: 1.5 seconds on, the bridge has not begun to fill...
+    browser.play(1.5);
+    expect(parts.seal.opacity).toBe("1.0000");
+    // ...and a little after that it is whole: it went on from where it was, and did not start over.
+    browser.play(1.3);
+    expect(parts.seal.opacity).toBe("0.0000");
   });
 
   it("never moves the clock on by more than a tenth of a second at a time: a stalled frame does not skip the story", () => {
     start().setRunning(true);
     browser.frame(); // the first frame
     browser.frame(10_000); // a stall of ten seconds
-    expect(hooks.onEnd).not.toHaveBeenCalled();
+    expect(parts.seal.opacity).toBe("1.0000"); // still early in the story, nowhere near the lock
     expect(browser.pending()).toBe(1);
     browser.seek(0);
     const frames = browser.play(DURATION);
@@ -273,14 +275,16 @@ describe("the story's frame loop", () => {
     for (const side of ["to", "whole"] as PulseName[]) expect(parts.glows[side].style.opacity).toBe(pulseAt(side, to).toFixed(4));
     expect(Number(parts.glows.to.style.opacity)).toBeCloseTo(PULSE.to.peak, 4);
     expect(parts.glows.from.style.opacity).toBe("0.0000");
-    // A time past the end is the end, and a time that is not a time is ignored. Seeking never starts the loop or ends the story.
-    browser.seek(DURATION + 50);
+    // A time in the hold is the whole mark, a time past the loop is its start, and a time that is not a time is ignored.
+    // Seeking never starts the loop.
+    browser.seek(DURATION + 1);
     expect(parts.seal.opacity).toBe("0.0000");
+    browser.seek(CYCLE + 50);
+    expect(parts.seal.opacity).toBe("1.0000");
     const frames = browser.frames();
     browser.seek(Number.NaN);
     expect(browser.frames()).toBe(frames);
     expect(browser.pending()).toBe(0);
-    expect(hooks.onEnd).not.toHaveBeenCalled();
   });
 
   it("writes only what changed: the fill and each glow are set when their value moves, and not again while it holds", () => {
@@ -294,30 +298,6 @@ describe("the story's frame loop", () => {
     expect(parts.glows.to.style.opacity).toBe("0.0000");
   });
 
-  it("goes back to Apart on replay and plays through again, telling the stage a second time when it ends", () => {
-    start().setRunning(true);
-    browser.play(DURATION + 1);
-    expect(hooks.onEnd).toHaveBeenCalledTimes(1);
-    expect(parts.seal.opacity).toBe("0.0000");
-    // What the stage does when the story has ended: it stops asking for frames, and when Replay is pressed starts the story over.
-    warp.setRunning(false);
-    warp.replay();
-    expect(parts.seal.opacity).toBe("1.0000");
-    expect(browser.pending()).toBe(0);
-    const drawn = browser.frames();
-    warp.setRunning(true);
-    expect(browser.pending()).toBe(1);
-    browser.play(1);
-    expect(browser.frames()).toBeGreaterThan(drawn + 50);
-    expect(hooks.onEnd).toHaveBeenCalledTimes(1);
-    browser.play(DURATION + 1);
-    expect(hooks.onEnd).toHaveBeenCalledTimes(2);
-    expect(browser.pending()).toBe(0);
-    const done = browser.frames();
-    browser.play(2);
-    expect(browser.frames()).toBe(done);
-  });
-
   it("has no story without a 2D context: it tells the stage, builds nothing, and runs nothing", () => {
     vi.unstubAllGlobals();
     browser = fakeBrowser({ context: false });
@@ -327,7 +307,6 @@ describe("the story's frame loop", () => {
     expect(browser.listenerCount()).toBe(0);
     warp.setRunning(true);
     expect(browser.pending()).toBe(0);
-    expect(hooks.onEnd).not.toHaveBeenCalled();
   });
 
   it("gives the stage back as the server sent it when it is taken down: no loop, no canvas, the seal and the glows reset", () => {

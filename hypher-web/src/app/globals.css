@@ -7121,9 +7121,10 @@ button.marketing-cta {
 }
 
 /* Hero "Warp stars". The Hypher mark, cut into parts: the agent you leave on the left, the agent you start in on the
- * right, and between them a bridge, open to the stage. The picture is a short story, told once, that ends on the whole
+ * right, and between them a bridge, open to the stage. The picture is a short story, told on a loop, that ends on the whole
  * mark: stars come out from under the left block, jump to lightspeed and race across as a river of warp light, slow to
- * a stop, and lock into a solid bridge, so the context travelling from one agent to the other builds the bridge.
+ * a stop, and lock into a solid bridge, so the context travelling from one agent to the other builds the bridge. The whole mark
+ * holds, its bridge lets go, and the story starts again.
  * The whole picture is one light colour on a near-black stage: white mark, white stars, dark everywhere else.
  *
  * What looks how is here, and every colour is a token on .ws (a colour version is a change of tokens, not of code).
@@ -7132,11 +7133,11 @@ button.marketing-cta {
  * and a small live canvas exactly over the bridge for the stars. Behind the mark, each block has a glow of its own that
  * pulses once, and a softer one behind the whole mark carries the light across it. Nothing in this stylesheet moves: the
  * story's clock, in the one frame loop, paints the stars and sets the opacity of the glows and of the mask's seal, and
- * the loop runs only while the stage is on screen, visible, not paused and the story not over (data-running).
+ * the loop runs only while the stage is on screen, visible and not paused (data-running).
  *
  * Two frames are the stylesheet's. Apart is what the server sends: the blocks, an empty bridge, no glow. The end frame is
  * the whole mark and nothing else: the mask is taken off, so it is the supplied path alone. It is what a visitor with no
- * script sees, what reduced motion sees, and where the story stops (data-ended). */
+ * script sees, what reduced motion sees, and what a stage with no canvas shows (data-ended). */
 .ws {
   /* The stage, and the one ink the mark and the stars are drawn in. */
   --ws-stage: #0b0c0e;
@@ -7255,7 +7256,7 @@ button.marketing-cta {
 }
 
 /* The canvas is exactly the bridge and its fillets: x 122 to 247 and y 22 to 66 of the mark's 397 by 84. It is empty in
- * Apart and when the story is over. Its colour is the ink, which the canvas reads from here once. */
+ * Apart and while the whole mark holds. Its colour is the ink, which the canvas reads from here once. */
 .ws-live {
   position: absolute;
   left: calc(122 / 397 * 100%);
@@ -7314,8 +7315,7 @@ button.marketing-cta {
 }
 
 /* ── The button ─────────────────────────────────────────────────────────────────────────────────
- * The picture moves for longer than five seconds, so it can be stopped (WCAG 2.2.2): Pause and Play while the story
- * plays, and Replay once it has ended. Without script, or with reduced motion, nothing moves and there is nothing to
+ * The picture moves for longer than five seconds, so it can be stopped (WCAG 2.2.2): Pause and Play. Without script, or with reduced motion, nothing moves and there is nothing to
  * stop, and the stage shows its end frame. */
 .ws-pause {
   position: absolute;

@@ -1,13 +1,13 @@
 import { HYPHER_MARK_PATH } from "../hypherMarkPath";
 import { frameDue } from "./longExposureLayout";
-import { BLOOM, createStarField, DURATION, FIELD, fillAt, GLOW, isShown, pointThickness, pulseAt, PULSE, TAIL_STOPS, type PulseName } from "./warpStars";
+import { BLOOM, createStarField, CYCLE, DURATION, FIELD, fillAt, GLOW, isShown, LOOP, pointThickness, pulseAt, PULSE, TAIL_STOPS, type PulseName } from "./warpStars";
 
 // The live half of the hero "Warp stars": one small <canvas>, drawn with Canvas 2D, exactly over the bridge (the box
 // FIELD in warpStars.ts: the bridge and its four fillets), and the one frame loop of the stage. What happens is
 // warpStars.ts's: this file keeps the story's clock, paints the stars with it, and hands the same clock to the two
 // other things that change with the story, so everything is on one timeline:
 //   - the fill: the bridge becomes ink as the stars lock. It is the opacity of the black rect that cuts the bridge out
-//     of the mark's mask, so at 1 the mark is whole (the stage's CSS drops the mask altogether when the story is over)
+//     of the mark's mask, so at 1 the mark is whole (the stage's CSS drops the mask altogether where there is no story)
 //   - the pulses: the opacity of each block's glow, a layer that was blurred once, and nothing else about it
 // A frame is painted in this order, in the mark's own units (so one transform per star places it):
 //   1. the stars, added up (`lighter`): a thin rectangle from the tail to the head, filled with one gradient that
@@ -23,9 +23,9 @@ import { BLOOM, createStarField, DURATION, FIELD, fillAt, GLOW, isShown, pointTh
 // The blocks are the SVG's (MarketingHeroStage.tsx), and the bridge is open to the stage: this canvas
 // is transparent where there is no star. The colour is the stage's ink token, read from the page once.
 //
-// The story plays once, from 0 to DURATION, and stops: when its last frame is drawn the loop is cancelled and the stage
-// is told (`onEnd`), and from then on no frame is drawn until `replay`. The canvas is created after the page has
-// painted (the server renders an empty wrapper and the stage's Apart frame), and is fresh on every mount. With no 2D
+// The story loops: it plays from 0 to DURATION, the whole mark holds, the bridge lets go, and the clock goes back to
+// Apart (one turn is CYCLE). While the mark holds nothing changes, so no frame is painted then. The canvas is created
+// after the page has painted (the server renders an empty wrapper and the stage's Apart frame), and is fresh on every mount. With no 2D
 // context there is no story, and the stage shows its end frame (`onUnavailable`). The loop runs only while the stage
 // says it may, and it picks up where it left off: pausing never skips ahead or starts over.
 //
@@ -39,6 +39,8 @@ const MAX_STEP = 0.1;
 /** A streak or a point shorter than this (mark units) is not drawn: it would be less than a hundredth of a pixel. */
 const MIN_STREAK = 0.01;
 const PULSE_NAMES = Object.keys(PULSE) as PulseName[];
+/** Whether the story is in the loop's hold, when the whole mark is still and a frame would paint what is already there. */
+const holding = (t: number) => t >= DURATION && t <= DURATION + LOOP.hold;
 /** The bloom's fade from its middle to its edge, as [position, opacity]. */
 const BLOOM_STOPS = [
   [0, 1],
@@ -60,17 +62,13 @@ export interface WarpParts {
 }
 
 export interface WarpHooks {
-  /** The story has played to its end and its last frame is drawn. The loop is stopped. */
-  onEnd(): void;
   /** There is no 2D context, so there will be no story. */
   onUnavailable(): void;
 }
 
 export interface WarpCanvas {
-  /** Starts or stops the frame loop. The last frame stays on the canvas. The loop never runs once the story has ended. */
+  /** Starts or stops the frame loop. The last frame stays on the canvas, and the story goes on from there. */
   setRunning(running: boolean): void;
-  /** Goes back to Apart: the first frame, drawn, with the loop as `setRunning` last left it. */
-  replay(): void;
   dispose(): void;
 }
 
@@ -94,7 +92,6 @@ export function startWarpCanvas(host: HTMLElement, parts: WarpParts, hooks: Warp
   let disposed = false;
   let ready = false;
   let wanted = false;
-  let finished = false;
   let raf = 0;
   let lastFrame = 0;
   /** Where the story stands, in seconds from Apart. */
@@ -214,26 +211,19 @@ export function startWarpCanvas(host: HTMLElement, parts: WarpParts, hooks: Warp
     sync();
   }
 
-  /** The story's last frame is drawn: nothing more will be, until a replay. */
-  function finish() {
-    finished = true;
-    sync();
-    hooks.onEnd();
-  }
-
   function tick(now: number) {
     raf = requestAnimationFrame(tick);
     if (!frameDue(now, lastFrame, FRAME_MS)) return;
     const dt = lastFrame === 0 ? 0 : Math.min(MAX_STEP, (now - lastFrame) / 1000);
     lastFrame = now;
-    clock = Math.min(DURATION, clock + dt);
-    draw();
-    if (clock >= DURATION) finish();
+    const before = clock;
+    clock = (clock + dt) % CYCLE;
+    if (!(holding(before) && holding(clock))) draw();
   }
 
-  /** The loop runs when the stage says so, there is a first frame to build on and the story is not over. Otherwise it stops completely. */
+  /** The loop runs when the stage says so and there is a first frame to build on. Otherwise it stops completely. */
   function sync() {
-    const run = ready && wanted && !disposed && !finished;
+    const run = ready && wanted && !disposed;
     if (run && !raf) {
       lastFrame = 0;
       raf = requestAnimationFrame(tick);
@@ -246,7 +236,7 @@ export function startWarpCanvas(host: HTMLElement, parts: WarpParts, hooks: Warp
   function seek(event: Event) {
     const time = (event as CustomEvent<number>).detail;
     if (!Number.isFinite(time)) return;
-    clock = Math.min(DURATION, Math.max(0, time));
+    clock = Math.min(CYCLE, Math.max(0, time)) % CYCLE;
     draw();
   }
 
@@ -293,12 +283,6 @@ export function startWarpCanvas(host: HTMLElement, parts: WarpParts, hooks: Warp
   return {
     setRunning(running: boolean) {
       wanted = running;
-      sync();
-    },
-    replay() {
-      clock = 0;
-      finished = false;
-      draw();
       sync();
     },
     dispose() {

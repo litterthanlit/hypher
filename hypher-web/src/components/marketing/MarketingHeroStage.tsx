@@ -6,14 +6,15 @@ import { AGENTS, DEMO_DIRECTIONS, DEMO_TREE, heroIllustrationDescription } from 
 import { startWarpCanvas, type WarpCanvas } from "./warpCanvas";
 import { FIELD, HALO, PAINT, type PulseName } from "./warpStars";
 
-// The hero's illustration: "Warp stars", in one light colour on a near-black stage. It is a short story, told once, and
-// it ends on the whole Hypher mark: the context travelling from one agent to the other builds the bridge.
+// The hero's illustration: "Warp stars", in one light colour on a near-black stage. It is a short story, told on a loop,
+// and each telling ends on the whole Hypher mark: the context travelling from one agent to the other builds the bridge.
 //
 // The Hypher mark is cut into parts: the left block is the agent you leave (Claude Code, and /hypher-save), the right
 // block is the agent you start in (Codex CLI, and $hypher-resume), and the bridge between them is open to the stage. It
 // starts as two halves, not connected. Claude Code's block pulses, stars come out from under it, jump to lightspeed and
 // race across as a river of warp light, slow to a stop spread over the bridge and lock into a solid bridge; Codex's
-// block answers with a pulse; and the mark, exactly the supplied mark, is left still. The mark's outline is the supplied
+// block answers with a pulse; and the mark, exactly the supplied mark, holds still, until its bridge lets go and the
+// story starts again. The mark's outline is the supplied
 // mark, exactly, at every moment: its path is written once and the picture is cut from it.
 //
 // Two layers share one box: the SVG (below), which is what the server sends and holds the blocks and, in a mask, the
@@ -22,9 +23,9 @@ import { FIELD, HALO, PAINT, type PulseName } from "./warpStars";
 // Apart: the blocks, an empty bridge, no glow. With no script, and with reduced motion, it is the end frame instead: the
 // whole mark, nothing else (the stylesheet does that, so there is no flash of the other). This component decides whether
 // anything moves and nothing else: the one frame loop is in the canvas module, and it runs only when the stage is on
-// screen, the tab is visible, the visitor has not paused it and motion is allowed, and the story is not over. Otherwise
-// the loop is stopped completely, and the stage costs nothing. The story starts the first time the stage is mostly on
-// screen, plays once, and stays on the whole mark; the button replays it.
+// screen, the tab is visible, the visitor has not paused it and motion is allowed. Otherwise the loop is stopped
+// completely, and the stage costs nothing. The story starts the first time the stage is mostly on screen, pauses where it
+// is when the stage leaves it, and goes on from there; the button pauses and plays it.
 //
 // Each block also pulses once: a soft glow of its own, behind the mark (see Glow). Claude Code, the sender, goes first
 // and Codex, the receiver, answers at the end. They are two more small layers in the same box, and the story's clock
@@ -40,16 +41,15 @@ const META = `Handoff · ${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`;
 /** The story starts when this much of the stage is on screen. */
 const ON_SCREEN = 0.4;
 
-/** The button: it pauses and plays the story while it plays, and replays it once it has ended. */
+/** The button: it pauses and plays the story. */
 const BUTTON = {
   pause: { text: "Pause", label: "Pause animation" },
   play: { text: "Play", label: "Play animation" },
-  replay: { text: "Replay", label: "Replay animation" },
 } as const;
 
-/** Which button the stage shows: Replay once the story has ended, otherwise Pause or Play by whether the visitor has paused it. */
-export function heroButton(state: { ended: boolean; paused: boolean }) {
-  return state.ended ? BUTTON.replay : state.paused ? BUTTON.play : BUTTON.pause;
+/** Which button the stage shows: Play while the visitor has paused it, otherwise Pause. */
+export function heroButton(state: { paused: boolean }) {
+  return state.paused ? BUTTON.play : BUTTON.pause;
 }
 
 function usePrefersReducedMotion(): boolean {
@@ -81,7 +81,8 @@ function usePageVisible(): boolean {
  * mark and for the glows, so the outline, fillets and all, is the mark's and nothing else's. The mark is drawn through a
  * mask: white over the whole box, and over it in black the bridge and its fillets (the seal), which is what cuts the
  * mark open. The story fades the seal out as the bridge locks (its opacity, 1 to 0); with the seal gone the mask is white
- * all over, and when the story is over the stylesheet takes the mask off, so the mark is the plain supplied path.
+ * all over. Where there is no story (no script, reduced motion, no canvas) the stylesheet takes the mask off, so the
+ * mark is the plain supplied path.
  */
 function Mark({ sealRef }: { sealRef: Ref<SVGRectElement> }) {
   return (
@@ -136,7 +137,6 @@ export function MarketingHeroStage() {
   const pageVisible = usePageVisible();
   const [visible, setVisible] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [ended, setEnded] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
   const [node, setNode] = useState<HTMLDivElement | null>(null);
   const liveRef = useRef<HTMLDivElement>(null);
@@ -148,10 +148,10 @@ export function MarketingHeroStage() {
   const runningRef = useRef(false);
 
   // Nothing runs before the stage is mostly on screen, so the story starts there; it pauses where it is when the stage
-  // scrolls away or the tab is hidden, and goes on from the same place. Once it is over, nothing runs.
-  const running = visible && pageVisible && !paused && !ended && !reducedMotion;
-  // The whole mark is shown when the story is over, and where there is no story: no canvas to build.
-  const whole = ended || unavailable;
+  // scrolls away or the tab is hidden, and goes on from the same place.
+  const running = visible && pageVisible && !paused && !reducedMotion;
+  // The whole mark is shown where there is no story: no canvas to build.
+  const whole = unavailable;
 
   useEffect(() => {
     if (!node) return;
@@ -173,7 +173,7 @@ export function MarketingHeroStage() {
     const warp = startWarpCanvas(
       host,
       { seal: sealRef.current, glows: { from: fromRef.current, to: toRef.current, whole: wholeRef.current } },
-      { onEnd: () => setEnded(true), onUnavailable: () => setUnavailable(true) },
+      { onUnavailable: () => setUnavailable(true) },
     );
     warpRef.current = warp;
     warp.setRunning(runningRef.current);
@@ -188,17 +188,9 @@ export function MarketingHeroStage() {
     warpRef.current?.setRunning(running);
   }, [running]);
 
-  const press = useCallback(() => {
-    if (ended) {
-      setEnded(false);
-      setPaused(false);
-      warpRef.current?.replay();
-    } else {
-      setPaused((value) => !value);
-    }
-  }, [ended]);
+  const press = useCallback(() => setPaused((value) => !value), []);
 
-  const button = heroButton({ ended, paused });
+  const button = heroButton({ paused });
 
   return (
     <div ref={setNode} className="ws" data-running={running ? "true" : "false"} data-ended={whole ? "true" : "false"}>

@@ -2,7 +2,7 @@
 // file says, and owns the one frame loop. The stage's CSS (globals.css, `.ws`) holds how it looks.
 //
 // The Hypher mark is cut into parts: a block on the left (the agent you leave), a block on the right (the agent you
-// start in), and between them the bridge. The picture is a story, told once, and it ends on the whole mark: the context
+// start in), and between them the bridge. The picture is a story, told on a loop, and each telling ends on the whole mark: the context
 // travelling from one agent to the other builds the bridge. Starting empty (the two halves, not connected), stars come
 // out from under the left block, jump to lightspeed and race across as a river of warp light, slow to a stop spread
 // evenly over the bridge, and lock: they brighten and dissolve into a solid bridge, and the mark is the supplied mark,
@@ -114,11 +114,15 @@ export const TIMES = {
   stopped: 4.6,
   /** The bridge is solid: Codex's block answers. */
   received: 5.0,
-  /** The pulse is over and the mark is whole. Nothing moves again. */
+  /** The pulse is over and the mark is whole. Nothing moves until the loop lets the bridge go. */
   end: 6.2,
 } as const;
 /** The story's length, in seconds. */
 export const DURATION = TIMES.end;
+/** Then the loop: the whole mark holds for `hold`, its bridge lets go over `release`, and the story starts again from Apart. */
+export const LOOP = { hold: 2.6, release: 0.7 } as const;
+/** One turn of the loop, in seconds: the story, the hold and the release. */
+export const CYCLE = DURATION + LOOP.hold + LOOP.release;
 
 /** The seven phases, in the order they are told. Arrive and Lock overlap: the bridge fills as the last of the speed dies away. */
 export const PHASES = [
@@ -234,9 +238,12 @@ export const LOCK = {
   fade: [4.6, TIMES.received],
 } as const;
 
-/** How much of the bridge is ink: 0 until the lock, then the stop's own ease-out to 1 (it starts softly), and 1 from then on. */
+/**
+ * How much of the bridge is ink: 0 until the lock, then the stop's own ease-out to 1 (it starts softly), 1 through the
+ * hold, and a smooth fade back to 0 as the loop lets go, so the next turn starts from Apart with nothing jumping.
+ */
 export function fillAt(time: number): number {
-  return EASE.out.at(along(time, LOCK.from, LOCK.to));
+  return EASE.out.at(along(time, LOCK.from, LOCK.to)) * (1 - EASE.smooth.at(along(time, DURATION + LOOP.hold, CYCLE)));
 }
 
 /**
