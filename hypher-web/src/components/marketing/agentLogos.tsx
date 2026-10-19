@@ -5,11 +5,12 @@
 // trademarks of their owners and are used here only to show which agents
 // Hypher works with. They do not imply endorsement.
 //
-// Cloud agents has no brand mark. Its glyph is ours: a cloud cut into scan-line
-// bars, in the same 1-bit language as the rest of the page.
+// "Any other agent" has no brand mark. Its glyph is ours: a plug, two prongs over a
+// body cut into scan-line bars, with a short cord, in the same 1-bit language as the
+// rest of the page.
 //
-// Every mark is decorative (aria-hidden); the product name stays in the page as
-// visually hidden text, so the accessible name does not depend on the picture.
+// Every mark is decorative (aria-hidden); the card shows the agent's name as text
+// beside it, so the accessible name does not depend on the picture.
 
 import type { ReactNode, SVGProps } from "react";
 
@@ -22,15 +23,18 @@ const CODEX_PATH =
 const CURSOR_PATH =
   "M22.106 5.68L12.5.135a.998.998 0 00-.998 0L1.893 5.68a.84.84 0 00-.419.726v11.186c0 .3.16.577.42.727l9.607 5.547a.999.999 0 00.998 0l9.608-5.547a.84.84 0 00.42-.727V6.407a.84.84 0 00-.42-.726zm-.603 1.176L12.228 22.92c-.063.108-.228.064-.228-.061V12.34a.59.59 0 00-.295-.51l-9.11-5.26c-.107-.062-.063-.228.062-.228h18.55c.264 0 .428.286.296.514z";
 
-/** The cloud, as scan-line bars: x, y, width on the 24 grid; every bar is 2 tall with a 1 gap, and two bumps share a row. */
-const CLOUD_BARS: ReadonlyArray<readonly [number, number, number]> = [
-  [12, 3, 6],
-  [6, 6, 4],
-  [12, 6, 7],
-  [4, 9, 16],
-  [2, 12, 20],
-  [1, 15, 22],
-  [2, 18, 20],
+/**
+ * The plug, in whole units on the 24 grid and centred on x 12: x, y, width, height. Two prongs, then a body cut into
+ * scan-line bars (every bar is 2 tall with a 1 gap, the last two narrower), then a short cord.
+ */
+const PLUG_RECTS: ReadonlyArray<readonly [number, number, number, number]> = [
+  [7, 1, 3, 5],
+  [14, 1, 3, 5],
+  [4, 7, 16, 2],
+  [4, 10, 16, 2],
+  [4, 13, 16, 2],
+  [6, 16, 12, 2],
+  [11, 19, 2, 4],
 ];
 
 type MarkProps = Omit<SVGProps<SVGSVGElement>, "children" | "viewBox">;
@@ -67,11 +71,11 @@ export function CursorLogo(props: MarkProps) {
   );
 }
 
-export function CloudAgentsGlyph(props: MarkProps) {
+export function PlugGlyph(props: MarkProps) {
   return (
     <Mark shapeRendering="crispEdges" {...props}>
-      {CLOUD_BARS.map(([x, y, w]) => (
-        <rect key={`${x}-${y}`} x={x} y={y} width={w} height={2} />
+      {PLUG_RECTS.map(([x, y, w, h]) => (
+        <rect key={`${x}-${y}`} x={x} y={y} width={w} height={h} />
       ))}
     </Mark>
   );
@@ -81,7 +85,7 @@ const MARKS: Record<string, (props: MarkProps) => ReactNode> = {
   Cursor: CursorLogo,
   "Claude Code": ClaudeCodeLogo,
   "Codex CLI": CodexLogo,
-  "Cloud agents": CloudAgentsGlyph,
+  "Any other agent": PlugGlyph,
 };
 
 /** Names (as in LANDING_DOORS) that have a mark. */

@@ -7126,7 +7126,8 @@ button.marketing-cta {
  * the bridge is so full of racing light that it almost reads as the mark itself, though it is still made of streaks;
  * then the stream is cut, its tail rushes on into the right block, which flares as the last light enters, and everything
  * fades. Nothing closes and nothing stops: the context travelling from one agent to the other is light.
- * The whole picture is one light colour on a near-black stage: white mark, white stars, dark everywhere else.
+ * The drawing is one light colour on a near-black stage: white mark, white stars, white glows, dark everywhere else.
+ * The only other colour is one ember accent (--ws-accent), and only the two commands under the blocks wear it.
  *
  * What looks how is here, and every colour is a token on .ws (a colour version is a change of tokens, not of code).
  * What happens, and when, is in warpStars.ts and what is painted each frame is in warpCanvas.ts. The picture has two
@@ -7143,10 +7144,12 @@ button.marketing-cta {
   /* The stage, and the one ink the mark and the stars are drawn in. */
   --ws-stage: #0b0c0e;
   --ws-ink: #f4f4f2;
-  /* The words on it: the names, then the commands, the meta line and the Pause button. Contrast on the stage is 13.6:1 and 7.9:1; AA asks 4.5:1. */
+  /* The words on it: the names, then the meta line and the Pause button. Contrast on the stage is 13.6:1 and 7.9:1; AA asks 4.5:1. */
   --ws-text: #d6d7da;
   --ws-muted: #a3a5ab;
   --ws-focus: var(--ws-ink);
+  /* The one accent: ember, for the two commands under the blocks and nothing else. 5.5:1 on the stage; AA asks 4.5:1. */
+  --ws-accent: #d46a3e;
 
   container-type: inline-size;
   position: relative;
@@ -7161,7 +7164,7 @@ button.marketing-cta {
 .ws-stage {
   --ws-mark: calc(100cqw - 48px);
   --ws-name: 15px;
-  --ws-cmd: 11px;
+  --ws-cmd: 10px;
   --ws-note: 10px;
   position: relative;
   display: grid;
@@ -7173,8 +7176,8 @@ button.marketing-cta {
   .ws-stage {
     --ws-mark: 72cqw;
     --ws-name: 16px;
-    --ws-cmd: 12px;
-    --ws-note: 11px;
+    --ws-cmd: 11px;
+    --ws-note: 10px;
     aspect-ratio: 4 / 3;
   }
 }
@@ -7194,7 +7197,7 @@ button.marketing-cta {
   font-family: var(--font-mono);
   font-size: var(--ws-note);
   line-height: 1.2;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--ws-muted);
 }
@@ -7312,22 +7315,31 @@ button.marketing-cta {
   font-family: var(--font-mono);
   font-size: var(--ws-cmd);
   line-height: 1.4;
-  color: var(--ws-muted);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ws-accent);
 }
 
 /* ── The button ─────────────────────────────────────────────────────────────────────────────────
- * The picture moves for longer than five seconds, so it can be stopped (WCAG 2.2.2): Pause and Play. Without script, or with
- * reduced motion, nothing moves and there is nothing to stop, and the stage shows its end frame. */
+ * The picture moves for longer than five seconds, so it can be stopped (WCAG 2.2.2): Pause and Play. It is not on the
+ * stage for the eye: it is in the page, clipped to nothing, and appears (like a skip link) only when it has keyboard
+ * focus, in the stage's bottom-right corner, as a 44px target with the focus ring. A mouse or a finger never sees it,
+ * and clipped to a pixel it is not a target for them either. Without script, or with reduced motion, nothing moves and
+ * there is nothing to stop, and the stage shows its end frame and has no button. */
 .ws-pause {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
+  right: 12px;
+  bottom: 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 16px;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -7337,7 +7349,20 @@ button.marketing-cta {
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
-  transition: color 200ms ease;
+}
+
+.ws-pause:focus-visible {
+  width: auto;
+  height: auto;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  overflow: visible;
+  clip-path: none;
+  color: var(--ws-text);
+  outline: 2px solid var(--ws-focus);
+  outline-offset: 2px;
 }
 
 @container (min-width: 640px) {
@@ -7345,15 +7370,6 @@ button.marketing-cta {
     right: 20px;
     bottom: 18px;
   }
-}
-
-.ws-pause:hover {
-  color: var(--ws-ink);
-}
-
-.ws-pause:focus-visible {
-  outline: 2px solid var(--ws-focus);
-  outline-offset: 2px;
 }
 
 @media (scripting: none), (prefers-reduced-motion: reduce) {
@@ -7640,7 +7656,11 @@ button.marketing-cta {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 32px;
   }
+}
 
+/* Four doors across need about 290px each for a mark, a name and a status pill on one line ("Any other agent" is the longest;
+ * at 284px it wraps); below a 1280px window they stay two across. */
+@media (min-width: 1280px) {
   .marketing-doors {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -7660,12 +7680,15 @@ button.marketing-cta {
     radial-gradient(ellipse 50% 32% at 50% -6%, rgba(var(--t-indigo), 0.1), transparent 64%);
 }
 
-/* Eyebrows read like Vercel labels */
+/* Eyebrows read like Vercel labels: crisp mono, all caps, tight tracking. This is the one place they are set (it wins over
+ * the earlier .marketing-eyebrow); every section eyebrow and the pricing page's share it. Longer mono sentences, like the
+ * demo's caption, stay in sentence case. */
 .marketing-eyebrow {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 400;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   color: var(--m-faint);
 }
 
@@ -9282,16 +9305,26 @@ section.marketing-hero {
   }
 }
 
-/* Doors: the agent marks, in ink */
+/* Doors: the agent marks, in ink, with the agent's name beside each */
 .marketing-door__mark {
   display: block;
+  flex-shrink: 0;
   width: 30px;
   height: 30px;
   color: var(--m-ink);
 }
 
 .marketing-door h3 {
-  line-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--m-ink);
 }
 
 .capture-home {

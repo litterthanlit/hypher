@@ -25,7 +25,8 @@ import { FIELD, GLOW_NAMES, GLOWS, glowRegion, HALO, PAINT, type GlowName } from
 // whether anything moves and nothing else: the one frame loop is in the canvas module, and it runs only when the stage is on
 // screen, the tab is visible, the visitor has not paused it and motion is allowed. Otherwise the loop is stopped completely,
 // and the stage costs nothing. The story starts the first time the stage is mostly on screen, pauses where it is when the
-// stage leaves it, and goes on from there; the button pauses and plays it.
+// stage leaves it, and goes on from there; the button pauses and plays it. The button is in the page but not on the stage
+// for the eye: it is clipped to nothing until it has keyboard focus, like a skip link (WCAG 2.2.2 asks for a way to pause).
 //
 // Each block also glows: a tight glow of its own and a wider, softer bloom behind it (see Glow). They are more small layers
 // in the same box, and the story's clock moves their opacity and nothing else, from the same frame loop as the stars.
@@ -40,7 +41,7 @@ const META = `Handoff · ${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`;
 /** The story starts when this much of the stage is on screen. */
 const ON_SCREEN = 0.4;
 
-/** The button: it pauses and plays the story. */
+/** The button: it pauses and plays the story. Visually hidden until it has keyboard focus (see .ws-pause). */
 const BUTTON = {
   pause: { text: "Pause", label: "Pause animation" },
   play: { text: "Play", label: "Play animation" },

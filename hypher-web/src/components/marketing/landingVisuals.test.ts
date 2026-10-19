@@ -203,7 +203,7 @@ function contrast(a: string, b: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
-describe("hero demo: Warp stars, in one colour", () => {
+describe("hero demo: Warp stars, in one colour and one accent", () => {
   const stage = read("./MarketingHeroStage.tsx");
   const canvas = read("./warpCanvas.ts");
   const stars = read("./warpStars.ts");
@@ -227,11 +227,9 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(landingPage).toContain("<MarketingHeroStage />");
     expect(stage.match(/export function MarketingHeroStage/g)).toHaveLength(1);
     expect(html.match(/class="ws"/g)).toHaveLength(1);
-    // Nothing in the stylesheet is animated: the story's clock sets the opacity of the glows from the one frame loop. The
-    // only transition left is the button's colour.
-    expect(plainCss).not.toMatch(/@keyframes|animation|infinite/);
-    expect(plainCss.match(/transition:/g)).toHaveLength(1);
-    expect(plainCss).toMatch(/\.ws-pause \{[^}]*transition: color 200ms ease;/);
+    // Nothing in the stylesheet is animated or transitioned: the story's clock sets the opacity of the glows from the one
+    // frame loop, and the button (which only appears on keyboard focus) fades in and out of nothing.
+    expect(plainCss).not.toMatch(/@keyframes|animation|infinite|transition/);
   });
 
   it("is a calm dark stage that scales with its frame: up to 760px of mark where there is room, and taller on a phone", () => {
@@ -244,9 +242,9 @@ describe("hero demo: Warp stars, in one colour", () => {
     // The picture's box is the mark's own: its viewBox is 397 by 84.
     expect(HYPHER_MARK_VIEWBOX).toBe("0 0 397 84");
     expect(stageCss).toMatch(/\.ws-mark \{[^}]*position: relative;[^}]*width: 100%;[^}]*aspect-ratio: 397 \/ 84;/);
-    // The type steps down a size on a narrow stage.
-    expect(stageCss).toMatch(/\.ws-stage \{[^}]*--ws-name: 15px;[^}]*--ws-cmd: 11px;[^}]*--ws-note: 10px;/);
-    expect(stageCss).toMatch(/@container \(min-width: 480px\) \{\s*\.ws-stage \{[^}]*--ws-name: 16px;[^}]*--ws-cmd: 12px;[^}]*--ws-note: 11px;/);
+    // The type steps down a size on a narrow stage. The mono is all caps, so it is set a size smaller than lower case would be.
+    expect(stageCss).toMatch(/\.ws-stage \{[^}]*--ws-name: 15px;[^}]*--ws-cmd: 10px;[^}]*--ws-note: 10px;/);
+    expect(stageCss).toMatch(/@container \(min-width: 480px\) \{\s*\.ws-stage \{[^}]*--ws-name: 16px;[^}]*--ws-cmd: 11px;[^}]*--ws-note: 10px;/);
     // The hairline frame and its rounded clip are the page's (.marketing-aperture); the stage adds none of its own.
     const frameStart = css.indexOf("/* The demo sits in a calm hairline frame");
     const aperture = css.slice(frameStart, css.indexOf(".marketing-hero__caption {", frameStart));
@@ -285,8 +283,11 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(stage).toContain("const META = `Handoff · ${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`;");
     expect(stage).toContain("const FROM = AGENTS[DIRECTION.from];");
     expect(stage).toContain("const TO = AGENTS[DIRECTION.to];");
-    // Upper case is the stylesheet's, so the sample data stays as it is written.
-    expect(stageCss).toMatch(/\.ws-meta \{[^}]*font-family: var\(--font-mono\);[^}]*letter-spacing: 0\.14em;[^}]*text-transform: uppercase;/);
+    // Upper case is the stylesheet's, so the sample data stays as it is written. The stage's mono (the meta line and the two
+    // commands) is crisp label type: all caps, tracked tight.
+    expect(stageCss).toMatch(/\.ws-meta \{[^}]*font-family: var\(--font-mono\);[^}]*letter-spacing: 0\.05em;[^}]*text-transform: uppercase;/);
+    expect(stageCss).toMatch(/\.ws-label__cmd \{[^}]*font-family: var\(--font-mono\);[^}]*letter-spacing: 0\.05em;[^}]*text-transform: uppercase;/);
+    expect(stageCss).not.toMatch(/letter-spacing: 0\.14em/);
     // The only other words are the button's. No claim in any string: no figures, no results, no recordings.
     for (const source of [stage, canvas]) for (const literal of source.match(/"[^"\n]{3,}"/g) ?? []) expect(literal).not.toMatch(/\d+ ?%|benchmark|faster|recorded|recording|users?\b|teams?\b/i);
     // What a visitor can read in the server's markup is those words and nothing else.
@@ -411,13 +412,14 @@ describe("hero demo: Warp stars, in one colour", () => {
   });
 
   it("draws the stars in one light ink, and keeps every colour in a token on the stage", () => {
-    // Colours written once, in the stage's token rule: the stage, the ink, and two light greys for the words.
+    // Colours written once, in the stage's token rule: the stage, the ink, two light greys for the words, and the one accent.
     expect(token("stage")).toBe("#0b0c0e");
     expect(token("ink")).toBe("#f4f4f2");
     expect(token("text")).toBe("#d6d7da");
     expect(token("muted")).toBe("#a3a5ab");
     expect(token("focus")).toBe("var(--ws-ink)");
-    expect([...tokenRule.matchAll(/--ws-[a-z]+:/g)].map((m) => m[0])).toEqual(["--ws-stage:", "--ws-ink:", "--ws-text:", "--ws-muted:", "--ws-focus:"]);
+    expect(token("accent")).toBe("#d46a3e");
+    expect([...tokenRule.matchAll(/--ws-[a-z]+:/g)].map((m) => m[0])).toEqual(["--ws-stage:", "--ws-ink:", "--ws-text:", "--ws-muted:", "--ws-focus:", "--ws-accent:"]);
     // Everything else reads a token: no colour literal anywhere else in the stage's CSS, none of the page's light tokens.
     const rest = stageCss.replace(tokenRule, "").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(rest).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(|(?<![\w-])(?:white|black)(?![\w-])|--m-/i);
@@ -426,8 +428,11 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(rest).toMatch(/\.ws-live \{[^}]*color: var\(--ws-ink\);/);
     // No base fill: between the stars the bridge is the stage itself, always.
     expect(stageCss).not.toMatch(/ws-fill|fill-opacity/);
-    // One colour: no ember, no accent, no blue, no second stroke or fill.
-    expect(rest).not.toMatch(/ember|accent|stroke/i);
+    // The drawing is one colour: the accent is read once, by the two command labels, and by nothing that draws (no mark, star, glow
+    // or canvas), and there is no blue, no second stroke or fill.
+    expect(rest.match(/--ws-accent/g)).toHaveLength(1);
+    expect(/\.ws-label__cmd \{[^}]*color: var\(--ws-accent\);/.test(rest)).toBe(true);
+    expect(rest.replace(/var\(--ws-accent\)/, "")).not.toMatch(/ember|accent|stroke/i);
     expect(stage).not.toMatch(/ember|tone|accent/i);
     expect(code(stars)).not.toMatch(/ember|tone|accent|#[0-9a-f]{3,6}\b|rgb/i);
     // The canvas has no colour of its own either: it reads the ink from the page, and the mask's black is the only literal.
@@ -448,16 +453,17 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(contrast(token("muted")!, stageColour)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(token("ink")!, stageColour)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(token("muted")!, stageColour)).toBeGreaterThanOrEqual(7);
+    // The accent is the commands' colour, and it passes AA for small text too (about 5.5 to 1).
+    expect(contrast(token("accent")!, stageColour)).toBeGreaterThanOrEqual(4.5);
     // The words are lighter greys than the mark, so the mark stays the brightest thing on the stage.
     expect(luminance(token("text")!)).toBeLessThan(luminance(token("ink")!));
     expect(luminance(token("muted")!)).toBeLessThan(luminance(token("text")!));
-    // The meta line, the commands and the button are the muted grey; the names are the lighter one.
+    // The meta line and the button are the muted grey, the names are the lighter one, and the commands are the accent.
     expect(stageCss).toMatch(/\.ws-meta \{[^}]*color: var\(--ws-muted\);/);
-    expect(stageCss).toMatch(/\.ws-label__cmd \{[^}]*color: var\(--ws-muted\);/);
+    expect(stageCss).toMatch(/\.ws-label__cmd \{[^}]*color: var\(--ws-accent\);/);
     expect(stageCss).toMatch(/\.ws-label__name \{[^}]*color: var\(--ws-text\);/);
     expect(stageCss).toMatch(/\.ws-pause \{[^}]*color: var\(--ws-muted\);/);
-    expect(stageCss).toMatch(/\.ws-pause:hover \{\s*color: var\(--ws-ink\);/);
-    expect(stageCss).toMatch(/\.ws-pause:focus-visible \{\s*outline: 2px solid var\(--ws-focus\);/);
+    expect(plainCss).toMatch(/\.ws-pause:focus-visible \{[^}]*color: var\(--ws-text\);[^}]*outline: 2px solid var\(--ws-focus\);/);
     expect(contrast(token("ink")!, stageColour)).toBeGreaterThanOrEqual(3);
   });
 
@@ -546,10 +552,10 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(canvas).toContain("if (ready || disposed || !canvas || canvas.width < 2) return;");
     expect(canvas).toContain('host.setAttribute("data-ready", "true");');
     expect(canvas).toContain('host.removeAttribute("data-ready");');
-    // There is no still to cross-fade from, so nothing fades: the canvas is empty in the calm, and the stage has one transition (the button's).
+    // There is no still to cross-fade from, so nothing fades: the canvas is empty in the calm, and the stage has no transition at all.
     expect(plainCss).not.toMatch(/\.ws-canvas \{[^}]*(opacity|transition)/);
     expect(plainCss).not.toMatch(/data-ready/);
-    expect(plainCss.match(/transition:/g)).toHaveLength(1);
+    expect(plainCss).not.toMatch(/transition/);
     // Dispose gives the server's stage back: the glows at nothing. A canvas that cannot make its second canvas gives up the same way.
     expect(canvas).toContain('for (const name of GLOW_NAMES) parts.glows[name]?.style.removeProperty("opacity");');
     expect(canvas).toContain("abandon(); // a second canvas could not be made: no story, and the stage shows the whole mark");
@@ -613,7 +619,7 @@ describe("hero demo: Warp stars, in one colour", () => {
     // (How many frames it draws is proved by running the loop, in warpCanvas.test.ts.)
   });
 
-  it("has a button that is Pause and Play, and none where nothing moves", () => {
+  it("has a button that is Pause and Play, hidden until keyboard focus, and none where nothing moves", () => {
     // The two states, with the words and the labels a visitor and a screen reader get.
     expect(heroButton({ paused: false })).toEqual({ text: "Pause", label: "Pause animation" });
     expect(heroButton({ paused: true })).toEqual({ text: "Play", label: "Play animation" });
@@ -625,11 +631,21 @@ describe("hero demo: Warp stars, in one colour", () => {
     expect(html.match(/<button/g)).toHaveLength(1);
     // Pause and Play toggle.
     expect(stage).toContain("setPaused((value) => !value)");
-    // It is a 44px target with a visible focus ring, and is hidden where nothing moves.
-    expect(stageCss).toMatch(/@media \(scripting: none\), \(prefers-reduced-motion: reduce\) \{\s*\.ws-pause \{\s*display: none;/);
-    expect(stageCss).toMatch(/\.ws-pause \{[^}]*position: absolute;[^}]*min-width: 44px;[^}]*min-height: 44px;/);
-    expect(stageCss).toMatch(/@container \(min-width: 640px\) \{\s*\.ws-pause \{\s*right: 20px;\s*bottom: 18px;/);
-    expect(stageCss).toMatch(/\.ws-pause:focus-visible \{\s*outline: 2px solid var\(--ws-focus\);\s*outline-offset: 2px;/);
+    // It is in the DOM (so a keyboard and a screen reader reach it) but, by default, clipped to nothing: no one else sees it or can hit it.
+    const hidden = rule(".ws-pause")!;
+    expect(hidden).toMatch(/position: absolute;/);
+    expect(hidden).toMatch(/width: 1px;[^}]*height: 1px;[^}]*margin: -1px;[^}]*padding: 0;[^}]*overflow: hidden;[^}]*clip-path: inset\(50%\);[^}]*white-space: nowrap;/);
+    expect(hidden).not.toMatch(/display: none|visibility|opacity|min-width|min-height|pointer-events/);
+    // On keyboard focus it appears in the stage's bottom-right, like a skip link: a 44px target with the focus ring.
+    const shown = rule(".ws-pause:focus-visible")!;
+    expect(shown).toMatch(/width: auto;[^}]*height: auto;[^}]*min-width: 44px;[^}]*min-height: 44px;/);
+    expect(shown).toMatch(/overflow: visible;[^}]*clip-path: none;/);
+    expect(shown).toMatch(/outline: 2px solid var\(--ws-focus\);[^}]*outline-offset: 2px;/);
+    expect(hidden).toMatch(/right: 12px;[^}]*bottom: 12px;/);
+    expect(plainCss).toMatch(/@container \(min-width: 640px\) \{\s*\.ws-pause \{\s*right: 20px;\s*bottom: 18px;/);
+    // Not on hover and not on plain focus: a mouse and a finger never see it. And it is gone where nothing moves.
+    expect(plainCss).not.toMatch(/\.ws-pause:(hover|focus|active)\b(?!-visible)/);
+    expect(plainCss).toMatch(/@media \(scripting: none\), \(prefers-reduced-motion: reduce\) \{\s*\.ws-pause \{\s*display: none;/);
   });
 
   it("puts each agent's name and command under its block, and nothing under the bridge: the blocks' centres are 15.4% and 81.1% of the mark", () => {
@@ -793,14 +809,60 @@ describe("hero demo: Warp stars, in one colour", () => {
   });
 });
 
+describe("section eyebrows", () => {
+  it("are crisp mono labels, all caps and tracked tight, set by the one class they share", () => {
+    // The class has an earlier, plainer rule; the last one is what wins, and it is where the labels are set.
+    const rules = [...css.matchAll(/(?:^|\n)\.marketing-eyebrow \{([^}]*)\}/g)].map((m) => m[1]);
+    expect(rules.length).toBeGreaterThan(0);
+    const last = rules[rules.length - 1];
+    expect(last).toMatch(/font-family: var\(--font-mono\);/);
+    expect(last).toMatch(/font-size: 11px;/);
+    expect(last).toMatch(/letter-spacing: 0\.05em;/);
+    expect(last).toMatch(/text-transform: uppercase;/);
+    // Every section intro, and the closing card, use that class and no eyebrow class of their own.
+    expect(landingPage.match(/className="marketing-eyebrow"/g)).toHaveLength(2);
+    expect(landingPage.match(/eyebrow"/g)).toHaveLength(2);
+    // The longer mono sentence under the demo stays in sentence case.
+    expect(css).not.toMatch(/\.marketing-hero__caption \{[^}]*text-transform/);
+  });
+});
+
 describe("door marks", () => {
-  it("has a mark for every door, drawn in ink and hidden from assistive tech, with the name kept as text", () => {
+  it("has a mark for every door, drawn in ink and hidden from assistive tech, with the name shown as text beside it", () => {
     for (const door of LANDING_DOORS.items) expect(AGENT_MARK_NAMES).toContain(door.name);
-    expect(landingPage).toContain('<span className="sr-only">{door.name}</span>');
+    expect(LANDING_DOORS.items.map((door) => door.name)).toEqual(["Cursor", "Claude Code", "Codex CLI", "Any other agent"]);
     expect(landingPage).toContain('<AgentMark name={door.name} className="marketing-door__mark" />');
+    // The name is visible, once: no visually hidden copy for a screen reader to read a second time.
+    expect(landingPage).toContain('<span className="marketing-door__name">{door.name}</span>');
+    expect(landingPage).not.toContain('<span className="sr-only">{door.name}</span>');
+    const doorsStart = landingPage.indexOf('<div className="marketing-doors">');
+    const doorsEnd = landingPage.indexOf("</section>", doorsStart);
+    expect(landingPage.slice(doorsStart, doorsEnd)).not.toContain("sr-only");
     expect(read("./agentLogos.tsx")).toContain('aria-hidden="true"');
     expect(read("./agentLogos.tsx")).toContain('fill="currentColor"');
     expect(css).toMatch(/\.marketing-door__mark \{[^}]*width: 30px;[^}]*height: 30px;[^}]*color: var\(--m-ink\);/);
+    // The name is a short sans label in ink: 15px, weight 500. The status pill stays on the right of the head.
+    expect(css).toMatch(/\.marketing-door h3 \{[^}]*display: flex;[^}]*align-items: center;[^}]*font-family: var\(--font-sans\);[^}]*font-size: 15px;[^}]*font-weight: 500;[^}]*color: var\(--m-ink\);/);
+    expect(css).toMatch(/\.marketing-door__head \{[^}]*justify-content: space-between;/);
+  });
+
+  it("has a plug for any other agent, in whole units on the 24 grid, in ink, and no cloud", () => {
+    const logos = read("./agentLogos.tsx");
+    expect(AGENT_MARK_NAMES).toEqual(["Cursor", "Claude Code", "Codex CLI", "Any other agent"]);
+    expect(logos).toContain('"Any other agent": PlugGlyph,');
+    expect(logos).toContain("export function PlugGlyph");
+    expect(logos).toContain('shapeRendering="crispEdges"');
+    expect(logos).not.toMatch(/cloud/i);
+    const rects = [...logos.matchAll(/^ {2}\[(\d+), (\d+), (\d+), (\d+)\],$/gm)].map((m) => m.slice(1).map(Number));
+    // Two prongs, a body of scan-line bars and a cord: all whole units, all inside the 24 grid, all centred on x 12.
+    expect(rects).toHaveLength(7);
+    const [leftProng, rightProng, ...centred] = rects;
+    for (const [x, y, w, h] of rects) {
+      expect(x + w).toBeLessThanOrEqual(24);
+      expect(y + h).toBeLessThanOrEqual(24);
+    }
+    for (const [x, , w] of centred) expect(x + w / 2).toBe(12);
+    expect(leftProng[0] + leftProng[2] / 2 + (rightProng[0] + rightProng[2] / 2)).toBe(24);
   });
 
   it("no longer says the marks are unmounted", () => {
