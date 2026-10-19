@@ -1234,8 +1234,9 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     // The card has no side padding of its own: its padding is the copy's top (clearing the header) and, stacked, 200px of open water.
     expect(decl(card, "padding")).toBe("var(--lx-top) 0 200px");
     expect(wideBlock).toMatch(/\.marketing-hero__card \{\s*height: var\(--lx-h\);\s*min-height: 0;\s*padding-bottom: 0;\s*\}/);
-    // The card is the section's only child, directly: there is no page-width wrap around it any more.
-    expect(hero).toMatch(/^<section className="marketing-hero" aria-labelledby="hero-heading" data-header-overlay>\s*<div className="marketing-hero__card">/);
+    // The card is the section's only child, directly: there is no page-width wrap around it any more. The header's tone watches the card
+    // (data-header-overlay), not the section, which goes on past it into the band.
+    expect(hero).toMatch(/^<section className="marketing-hero" aria-labelledby="hero-heading">\s*<div className="marketing-hero__card" data-header-overlay>/);
   });
 
   it("starts at the very top, behind the header, and is the whole first screen: 100svh, never under 560px, with no cap", () => {
@@ -1286,7 +1287,7 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
 
   it("sets the copy on the site's grid, so the logo, the headline and the buttons share one left edge", () => {
     // The copy is in a .marketing-wrap in the card: the same class, with the same width and gutters, as the header's row.
-    expect(hero).toMatch(/<div className="marketing-hero__card">\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__copy">/);
+    expect(hero).toMatch(/<div className="marketing-hero__card" data-header-overlay>\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__copy">/);
     expect(read("./MarketingChrome.tsx")).toContain('<div className="marketing-wrap marketing-header__row">');
     // Nothing in the hero changes that wrap's width, margins or padding, or insets the copy from it.
     expect(plain).not.toMatch(/\.marketing-hero[^{}]*\.marketing-wrap/);
@@ -1368,7 +1369,7 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
   it("holds the water and the copy, and nothing else: the headline, the lede and the two buttons, with no label pill and no hint", () => {
     // The water is a direct child of the card (LongExposureField measures its parent), and the copy, on the site's wrap, follows it.
     expect(hero).toMatch(
-      /<div className="marketing-hero__card">\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__copy">\s*<h1 id="hero-heading"[^>]*>[\s\S]*?<\/h1>\s*<p className="marketing-hero__lede[^"]*"[^>]*>[\s\S]*?<\/p>\s*<div className="marketing-hero__actions[^"]*"[^>]*>[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<\/div>\s*<\/section>$/,
+      /<div className="marketing-hero__card" data-header-overlay>\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__copy">\s*<h1 id="hero-heading"[^>]*>[\s\S]*?<\/h1>\s*<p className="marketing-hero__lede[^"]*"[^>]*>[\s\S]*?<\/p>\s*<div className="marketing-hero__actions[^"]*"[^>]*>[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<\/div>\s*<\/section>$/,
     );
     expect(hero.match(/<h1/g)).toHaveLength(1);
     expect(hero.match(/<p /g)).toHaveLength(1);
@@ -1483,6 +1484,390 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
   });
 });
 
+/** The smoothstep every eased gradient on the hero is cut from: 0 at 0, 1 at 1, and no slope at either end. */
+const smoothstep = (t: number) => t * t * (3 - 2 * t);
+
+describe("the hero's vignette: near-black at the sides and most of all at the bottom, in gradients only", () => {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|>]/g, "\\$&")} \\{([^}]*)\\}`).exec(plain)?.[1];
+  const decl = (text: string | undefined, property: string) => new RegExp(`(?:^|[;\\s])${property}: ([^;]+);`).exec(text ?? "")?.[1];
+  const wideStart = plain.indexOf("@media (min-width: 768px) {\n  .marketing-hero__card {\n    height:");
+  const wide = plain.slice(wideStart, plain.indexOf("\n}\n", wideStart));
+  const card = rule(".marketing-hero__card")!;
+  /** The alpha and position of every stop of a vignette layer, in order. */
+  const stops = (gradient: string) => [...gradient.matchAll(/rgba\(5, 5, 5, ([\d.]+)\) ([\d.]+)%/g)].map((m) => ({ alpha: Number(m[1]), at: Number(m[2]) }));
+  const layer = (where: string, name: string) => decl(where, `--lx-vignette-${name}`)!;
+
+  it("is four layers on the card, as custom properties like the veil: a left side, a right side, a bottom and a soft ellipse for the corners", () => {
+    for (const name of ["left", "right", "bottom", "corners"]) expect(decl(card, `--lx-vignette-${name}`), name).toBeTruthy();
+    expect(layer(card, "left")).toMatch(/^linear-gradient\(90deg, /);
+    expect(layer(card, "right")).toMatch(/^linear-gradient\(270deg, /);
+    expect(layer(card, "bottom")).toMatch(/^linear-gradient\(180deg, /);
+    expect(layer(card, "corners")).toMatch(/^radial-gradient\(ellipse /);
+    expect(decl(card, "--lx-vignette")).toBe("var(--lx-vignette-left), var(--lx-vignette-right), var(--lx-vignette-bottom), var(--lx-vignette-corners)");
+  });
+
+  it("is added to the scrim's own list, after the layers it had, stacked and wide: the veil, the copy's scrim, then the vignette", () => {
+    const after = rule(".marketing-hero__card::after")!;
+    expect(after).toMatch(/background:\s*var\(--lx-top-scrim\),\s*linear-gradient\(\s*180deg,\s*rgba\(10, 10, 10, 0\.8\) 0%[^;]*\),\s*var\(--lx-vignette\);/);
+    expect(wide).toMatch(/\.marketing-hero__card::after \{\s*background:\s*var\(--lx-top-scrim\),\s*radial-gradient\(\s*ellipse 58% 78% at 0% 0%,[^;]*\),\s*var\(--lx-vignette\);/);
+    // The scrim is still the card's ::after, over the water and under the copy, and nothing new is an image: no url() anywhere in the card's rules.
+    expect(after).toMatch(/z-index: 1;/);
+    expect(after).not.toMatch(/url\(/);
+    expect(card.replace(/background-image: url\("\/marketing\/long-exposure-hero\.webp"\);/, "")).not.toMatch(/url\(/);
+  });
+
+  it("is one near-black, #050505, in every layer, which is the colour the band under the card starts from", () => {
+    for (const name of ["left", "right", "bottom", "corners"]) {
+      const all = [...(layer(card, name) + layer(wide, name)).matchAll(/rgba\((\d+), (\d+), (\d+), /g)];
+      expect(all.length, name).toBeGreaterThan(10);
+      expect(all.every((m) => m[1] === "5" && m[2] === "5" && m[3] === "5"), name).toBe(true);
+    }
+    expect(decl(rule("section.marketing-hero"), "--lx-band")).toMatch(/^linear-gradient\(\s*180deg,\s*#050505 0%/);
+  });
+
+  it("darkens the sides from 0.9 at the edge to nothing by 28% of the width on a wide card, on a smoothstep, the same on both sides", () => {
+    const left = stops(layer(wide, "left"));
+    expect(left[0]).toEqual({ alpha: 0.9, at: 0 });
+    expect(left.at(-1)).toEqual({ alpha: 0, at: 28 });
+    expect(left.at(-1)!.at).toBeGreaterThanOrEqual(22);
+    expect(left.at(-1)!.at).toBeLessThanOrEqual(28);
+    for (const stop of left) expect(stop.alpha).toBeCloseTo(0.9 * (1 - smoothstep(stop.at / 28)), 2);
+    for (let i = 1; i < left.length; i++) expect(left[i].alpha).toBeLessThan(left[i - 1].alpha);
+    // The right is the left mirrored: the same stops from the other edge.
+    expect(stops(layer(wide, "right"))).toEqual(left);
+    expect(layer(wide, "right").replace("270deg", "90deg")).toBe(layer(wide, "left"));
+  });
+
+  it("is gentler on the sides when stacked: 0.66 at the edge, gone by 18%, so a phone keeps its middle", () => {
+    const wideLeft = stops(layer(wide, "left"));
+    const stacked = stops(layer(card, "left"));
+    expect(stacked[0].alpha).toBeLessThan(wideLeft[0].alpha);
+    expect(stacked[0]).toEqual({ alpha: 0.66, at: 0 });
+    expect(stacked.at(-1)).toEqual({ alpha: 0, at: 18 });
+    for (const stop of stacked) expect(stop.alpha).toBeCloseTo(0.66 * (1 - smoothstep(stop.at / 18)), 2);
+    expect(stops(layer(card, "right"))).toEqual(stacked);
+    // On a 390px phone the two sides leave the middle 249px (64%) untouched, and a quarter of the way in they are already under 0.5.
+    expect(390 - 2 * 0.18 * 390).toBeCloseTo(249.6, 1);
+    // A wide card keeps 44% of its width clear (28% each side), and is darker at the edge.
+    expect(1 - 2 * 0.28).toBeCloseTo(0.44, 2);
+  });
+
+  it("darkens the bottom from nothing at 55% of the height to 0.97 at 96% and 1 at the edge, so the card ends in black", () => {
+    const bottom = stops(layer(wide, "bottom"));
+    expect(bottom[0]).toEqual({ alpha: 0, at: 55 });
+    expect(bottom.at(-1)).toEqual({ alpha: 1, at: 100 });
+    const near = bottom.find((stop) => stop.at === 96)!;
+    expect(near.alpha).toBeGreaterThanOrEqual(0.97);
+    for (const stop of bottom.filter((s) => s.at < 96)) expect(stop.alpha).toBeCloseTo(smoothstep((stop.at - 55) / 45), 1);
+    for (let i = 1; i < bottom.length; i++) expect(bottom[i].alpha).toBeGreaterThan(bottom[i - 1].alpha);
+    // The water still glows in the middle: nothing is added above 55%, and at 70% (the middle of the lower half) a quarter is dark.
+    expect(bottom.find((stop) => stop.at === 70)!.alpha).toBeLessThan(0.3);
+    // Stacked, the water's glow is lower and the copy's scrim takes the top, so it starts later: at 64%.
+    const stacked = stops(layer(card, "bottom"));
+    expect(stacked[0]).toEqual({ alpha: 0, at: 64 });
+    expect(stacked.at(-1)).toEqual({ alpha: 1, at: 100 });
+    expect(stacked.find((stop) => stop.at === 96)!.alpha).toBeGreaterThanOrEqual(0.97);
+  });
+
+  it("shapes the corners with a soft ellipse, clear in the middle and no darker than 0.62 at the far edge", () => {
+    const corners = stops(layer(wide, "corners"));
+    expect(layer(wide, "corners")).toMatch(/^radial-gradient\(ellipse 78% 70% at 50% 42%, /);
+    expect(corners[0]).toEqual({ alpha: 0, at: 50 });
+    expect(corners.at(-1)).toEqual({ alpha: 0.62, at: 100 });
+    for (const stop of corners) expect(stop.alpha).toBeCloseTo(0.62 * smoothstep((stop.at - 50) / 50), 2);
+    // Stacked it is gentler again.
+    expect(stops(layer(card, "corners")).at(-1)!.alpha).toBeLessThan(0.62);
+  });
+
+  it("puts the full vignette from 768px up, in a rule of its own that leaves the card's height rule exactly as it was", () => {
+    expect(wide).toMatch(/\.marketing-hero__card \{\s*height: var\(--lx-h\);\s*min-height: 0;\s*padding-bottom: 0;\s*\}/);
+    expect(wide).toMatch(/\.marketing-hero__card \{\s*--lx-vignette-left: [^;]+;\s*--lx-vignette-right: [^;]+;\s*--lx-vignette-bottom: [^;]+;\s*--lx-vignette-corners: [^;]+;\s*\}/);
+    // The combined property is set once, on the card, and reads whichever four apply.
+    expect(plain.match(/--lx-vignette: /g)).toHaveLength(1);
+  });
+
+  it("costs nothing at runtime: gradients on a layer that is painted once, never animated, filtered or blended", () => {
+    const after = rule(".marketing-hero__card::after")!;
+    expect(after).not.toMatch(/animation|transition|filter|mix-blend-mode|will-change|backdrop/);
+    expect([card, after, wide].join("\n")).not.toMatch(/--lx-vignette[^;]*(?:filter|blur|blend)/);
+  });
+});
+
+describe("the band under the hero: the card's black, eased up to the page's own colour, so there is no hard edge", () => {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|>]/g, "\\$&")} \\{([^}]*)\\}`).exec(plain)?.[1];
+  const decl = (text: string | undefined, property: string) => new RegExp(`(?:^|[;\\s])${property}: ([^;]+);`).exec(text ?? "")?.[1];
+  const section = rule("section.marketing-hero")!;
+  const band = decl(section, "--lx-band")!;
+  /** Every stop of the band: its colour (as three channels, or the page token) and where it is, in percent. */
+  const stops = [...band.matchAll(/(#050505|rgb\((\d+), (\d+), (\d+)\)|var\(--m-bg\)) ([\d.]+)%/g)].map((m) => ({
+    token: m[1],
+    rgb: m[1] === "#050505" ? [5, 5, 5] : m[1].startsWith("rgb") ? [Number(m[2]), Number(m[3]), Number(m[4])] : null,
+    at: Number(m[5]),
+  }));
+  /** The page's own colour, from the token the marketing page paints its body with. */
+  const pageBg = /body:has\(\.marketing-root\) \{[^}]*--m-bg: (#[0-9a-f]{6});/.exec(plain)![1];
+  const paper = [parseInt(pageBg.slice(1, 3), 16), parseInt(pageBg.slice(3, 5), 16), parseInt(pageBg.slice(5, 7), 16)];
+  const black = [5, 5, 5];
+
+  it("is a block after the card's own, a pseudo-element of the hero section, as tall as clamp(180px, 30svh, 360px)", () => {
+    expect(decl(section, "--lx-band-h")).toBe("clamp(180px, 30svh, 360px)");
+    const after = rule("section.marketing-hero::after")!;
+    expect(after).toMatch(/content: "";/);
+    expect(decl(after, "display")).toBe("block");
+    expect(decl(after, "height")).toBe("var(--lx-band-h)");
+    expect(decl(after, "background")).toBe("var(--lx-band)");
+    // It is in the flow after the card (not positioned over it), one pixel under the card's last row so a fractional height leaves no light hairline.
+    expect(decl(after, "margin-top")).toBe("-1px");
+    expect(after).not.toMatch(/position:/);
+    // It belongs to the section, not the card: the card's markup does not hold it, and the card's rules do not draw it.
+    expect(landingPage).not.toMatch(/marketing-hero__(?:band|fade)/);
+    expect(plain).not.toMatch(/\.marketing-hero__card[^{}]*--lx-band/);
+    // The height by the screen, in the browser's own sums: 180px on a short window, 30svh in the middle, 360px on a tall one.
+    const tall = (screen: number) => Math.min(360, Math.max(180, 0.3 * screen));
+    expect([tall(500), tall(844), tall(900), tall(1080), tall(1600)]).toEqual([180, 253.2, 270, 324, 360]);
+  });
+
+  it("is eased, with many stops: 13 of them, each on a smoothstep between the black and the paper, and not a straight line between two", () => {
+    expect(stops.length).toBeGreaterThanOrEqual(10);
+    expect(stops.length).toBeLessThanOrEqual(14);
+    expect(stops).toHaveLength(13);
+    expect(band).toMatch(/^linear-gradient\(\s*180deg,/);
+    expect(stops[0]).toMatchObject({ token: "#050505", at: 0 });
+    expect(stops.at(-1)).toMatchObject({ token: "var(--m-bg)", at: 100 });
+    for (let i = 1; i < stops.length; i++) expect(stops[i].at).toBeGreaterThan(stops[i - 1].at);
+    for (const stop of stops.slice(1, -1)) {
+      const e = smoothstep(stop.at / 100);
+      stop.rgb!.forEach((channel, i) => expect(Math.abs(channel - Math.round(black[i] + (paper[i] - black[i]) * e)), `${stop.at}% channel ${i}`).toBeLessThanOrEqual(1));
+    }
+  });
+
+  it("leaves the black and arrives at the paper without a step: the ends are flat and the middle is steepest", () => {
+    const channels = stops.map((stop) => (stop.rgb ? stop.rgb[0] : paper[0]));
+    for (let i = 1; i < channels.length; i++) expect(channels[i]).toBeGreaterThan(channels[i - 1]);
+    const steps = channels.slice(1).map((value, i) => value - channels[i]);
+    // 5 levels at each end, 31 in the middle: a straight line would be 21 everywhere, and its ends would be hard edges.
+    expect(steps[0]).toBeLessThanOrEqual(6);
+    expect(steps.at(-1)).toBeLessThanOrEqual(6);
+    expect([5, 6]).toContain(steps.indexOf(Math.max(...steps))); // the middle two of twelve
+    expect(Math.max(...steps)).toBeGreaterThanOrEqual(28);
+    expect(Math.max(...steps)).toBeLessThanOrEqual(34);
+    // The two ends are one rule: the same slow start and the same slow finish.
+    expect(Math.abs(steps[0] - steps.at(-1)!)).toBeLessThanOrEqual(1);
+  });
+
+  it("ends exactly on the page's own colour: the last stop is the --m-bg token, which is what the body paints, so there is no seam", () => {
+    expect(pageBg).toBe("#fdfcfc");
+    expect(paper).toEqual([253, 252, 252]);
+    // The token is the page's: the body is painted with it, the marketing root adds no fill of its own, and the header's fallback is the same.
+    expect(plain).toMatch(/body:has\(\.marketing-root\) \{[^}]*background: var\(--m-bg\);/);
+    expect(decl(rule(".marketing-root"), "background")).toBe("transparent");
+    expect(decl(rule(".marketing-header[data-overlay]::before"), "background")).toBe(pageBg);
+    // The last literal stop is within 5 levels of it, so the one stop that is not computed is the token itself.
+    expect(stops.at(-2)!.rgb![0]).toBeGreaterThanOrEqual(paper[0] - 6);
+    // And what follows the band, #handoff, has no fill of its own that would show an edge.
+    expect(plain).not.toMatch(/#handoff[^{]*\{[^}]*background/);
+    expect(plain).not.toMatch(/(?:^|\n)\.marketing-section \{[^}]*background/);
+  });
+
+  it("is dithered by the photographs' own film grain, over the band only, faded in and out so it leaves no seam", () => {
+    const grain = rule("section.marketing-hero::before")!;
+    const tile = decl(section, "--lx-grain")!;
+    // The same noise as .marketing-photo::after: fractal noise at 0.85, three octaves, in grey, in a 200px tile, painted once.
+    const photo = /\.marketing-photo::after \{[^}]*background-image: (url\("data:image\/svg\+xml,[^"]+"\));/.exec(plain)![1];
+    expect(tile).toBe(photo);
+    expect(tile).toContain("feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'");
+    // Over the band: bottom-aligned, as tall as it, and it takes no clicks.
+    expect(grain).toMatch(/position: absolute;\s*inset: auto 0 0 0;\s*height: var\(--lx-band-h\);/);
+    expect(decl(grain, "pointer-events")).toBe("none");
+    expect(decl(grain, "background-image")).toBe("var(--lx-grain)");
+    expect(decl(grain, "background-size")).toBe("200px 200px");
+    // Very faint: 8% of the tile's grey, about one level of 255 of variation on the band, with no blend mode and no animation.
+    expect(Number(decl(grain, "opacity"))).toBeLessThanOrEqual(0.1);
+    expect(Number(decl(grain, "opacity"))).toBeGreaterThanOrEqual(0.04);
+    expect(grain).not.toMatch(/mix-blend-mode|animation|filter|transition/);
+    // Nothing at the top, where the card above is flat black, and nothing at the paper, where the section below has no grain.
+    const mask = decl(grain, "mask-image")!;
+    expect(mask).toMatch(/^linear-gradient\(180deg, transparent 0%, #000 \d+%, #000 \d+%, transparent 100%\)$/);
+    expect(decl(grain, "-webkit-mask-image")).toBe(mask);
+  });
+
+  it("brings the next section's intro up soon after the band: #handoff has a short top, 40px and 56px from 768px, not the 96 and 112px of the others", () => {
+    expect(decl(rule("#handoff.marketing-section"), "padding-top")).toBe("40px");
+    expect(plain).toMatch(/@media \(min-width: 768px\) \{\s*#handoff\.marketing-section \{\s*padding-top: 56px;\s*\}\s*\}/);
+    // The other sections keep theirs.
+    const lastSection = [...plain.matchAll(/(?:^|\n)\.marketing-section \{([^}]*)\}/g)].map((m) => m[1]).at(-1);
+    expect(decl(lastSection, "padding")).toBe("96px 0 24px");
+    expect(plain).toMatch(/@media \(min-width: 768px\) \{\s*\.marketing-section \{\s*padding-top: 112px;\s*\}\s*\}/);
+    // The id rule is the more specific one, so it wins at both widths wherever it is in the sheet.
+    expect(landingPage).toContain('<section id="handoff" className="marketing-section"');
+    // The eyebrow's top: the band's last 20% is already within 6 levels of the paper, and the section's padding follows it.
+    const lastFifth = stops.find((stop) => stop.at > 79)!;
+    expect(paper[0] - lastFifth.rgb![0]).toBeLessThanOrEqual(40);
+  });
+});
+
+describe("the hero lets go as it scrolls away: scroll-driven, progressive, compositor-only", () => {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const guardStart = plain.indexOf("@media (prefers-reduced-motion: no-preference) {\n  @supports (animation-timeline: scroll()) {");
+  const guard = plain.slice(guardStart, plain.indexOf("\n}\n", guardStart) + 3);
+  const keyframes = (name: string) => new RegExp(`@keyframes ${name} \\{\\n([\\s\\S]*?)\\n\\}\\n`).exec(plain)?.[1] ?? "";
+  const props = (body: string) => [...body.matchAll(/^\s+([a-z-]+):/gm)].map((m) => m[1]);
+  const heroFiles = [landingPage, read("./LongExposureField.tsx"), read("./MarketingHeaderTone.tsx"), motion];
+
+  it("is only where the browser has scroll timelines and the visitor allows motion: inside @supports and the no-preference query", () => {
+    expect(guardStart).toBeGreaterThan(0);
+    expect(guard).toMatch(/^@media \(prefers-reduced-motion: no-preference\) \{\n  @supports \(animation-timeline: scroll\(\)\) \{/);
+    // Nothing scroll-linked is written anywhere else: not a timeline, not a range, not the sink layer.
+    const outside = plain.replace(guard, "");
+    expect(outside).not.toMatch(/animation-timeline|animation-range|view-timeline|scroll-timeline/);
+    expect(outside).not.toMatch(/\.marketing-hero__card::before/);
+    expect(outside).not.toMatch(/animation: lx-/);
+    // Reduced motion needs no rule of its own to turn it off: the default is the static hero, and the guard says "no-preference".
+    expect(guard).not.toMatch(/reduce\b/);
+  });
+
+  it("ties two things to the page's scroll: the copy fades and drifts up over the first (--lx-top - 40px), and a dark layer over the water deepens over 90% of the card", () => {
+    expect(guard).toMatch(/\.marketing-hero__card \.marketing-hero__copy \{\s*animation: lx-copy-out linear both;\s*animation-timeline: scroll\(root block\);\s*animation-range: 0px calc\(var\(--lx-top\) - 40px\);\s*\}/);
+    expect(guard).toMatch(/\.marketing-hero__card::before \{[^}]*animation: lx-sink linear both;\s*animation-timeline: scroll\(root block\);\s*animation-range: 0px calc\(var\(--lx-h\) \* 0\.9\);\s*\}/);
+    // The timeline comes after the shorthand that would reset it, in both rules, and both are linear: the page's own scroll sets the pace.
+    for (const body of guard.match(/animation: lx-[^}]*\}/g)!) expect(body.indexOf("animation: ")).toBeLessThan(body.indexOf("animation-timeline"));
+    // The card is at the very top of the page (pulled up under the header), so the scroll position is how far it has gone.
+    expect(plain).toMatch(/section\.marketing-hero \{[^}]*margin-top: calc\(var\(--m-header-h\) \* -1\);/);
+    // Both lengths are the card's own, and both are declared on it: --lx-top is the copy's top (header, then 48 to 96px) and --lx-h its height.
+    const cardRule = /(?:^|\n)\.marketing-hero__card \{([^}]*)\}/.exec(plain)![1];
+    expect(cardRule).toContain("--lx-top: calc(var(--m-header-h) + clamp(48px, 9svh, 96px));");
+    expect(cardRule).toContain("--lx-h: max(560px, 100svh);");
+  });
+
+  it("fades the copy out by the time its first line, scrolling up, reaches the logo: never laid over the clear header's logo or links", () => {
+    // The sums, as the browser does them, for the screens it is checked at. The copy's top is --lx-top down; the fade ends after
+    // (--lx-top - 40px) of scroll, when that top is 40px down, just under the logo (26 to 37px). The headline overlaps the logo only once its
+    // top is above 37px, so by then it is at nothing.
+    const lxTop = (screen: number) => 65 + Math.min(96, Math.max(48, 0.09 * screen));
+    for (const screen of [390, 560, 768, 844, 900, 1080, 1440]) {
+      const fadeEnds = lxTop(screen) - 40;
+      const overlapsLogoFrom = lxTop(screen) - 37;
+      expect(fadeEnds, `${screen}`).toBeLessThan(overlapsLogoFrom);
+      // At the point the headline first touches the logo the copy is at nothing (the fade is linear).
+      expect(Math.max(0, 1 - overlapsLogoFrom / fadeEnds), `${screen}`).toBe(0);
+    }
+    expect(Math.round(lxTop(900) - 40)).toBe(106);
+    // At the top of the page nothing has changed: no scroll, so the copy is at full strength, with the entrance it had.
+    expect(1 - 0 / (lxTop(900) - 40)).toBe(1);
+  });
+
+  it("animates the copy through its wrapper: the three of them keep their entrance, and no element has two animations on one property", () => {
+    // The wrapper is .marketing-hero__copy, the div that holds the headline, the lede and the buttons; each of those has the entrance.
+    expect(landingPage).toMatch(/<div className="marketing-hero__copy">\s*<h1 id="hero-heading" className="tw-text-balance marketing-intro"/);
+    expect(plain).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*\.marketing-intro \{\s*animation: marketing-rise 900ms var\(--m-ease\) both;/);
+    expect(guard).not.toMatch(/marketing-intro|marketing-rise|\bh1\b|__lede|__actions|\.marketing-cta/);
+    // The wrapper's own rules outside the guard set no animation, opacity or transform for the scroll to fight with.
+    const copy = [...plain.matchAll(/(?:^|\n)(?:\.marketing-hero__card )?\.marketing-hero__copy \{([^}]*)\}/g)].map((m) => m[1]).join("\n");
+    expect(copy).not.toMatch(/animation|opacity|transform|translate/);
+    // So: the wrapper has one animation (opacity and transform, by the scroll) and each child has one (the entrance, also opacity and transform,
+    // on the child itself): two different elements, each animating a property once.
+    expect(guard.match(/animation: lx-copy-out/g)).toHaveLength(1);
+  });
+
+  it("moves only opacity and transform: the copy's keyframes fade to 0 and drift 32px up, and the sink's change the opacity and nothing else", () => {
+    const copyFrames = keyframes("lx-copy-out");
+    expect(props(copyFrames).sort()).toEqual(["opacity", "transform"]);
+    expect(copyFrames).toMatch(/to \{\s*opacity: 0;\s*transform: translateY\(-32px\);\s*\}/);
+    const drift = Number(/translateY\(-(\d+)px\)/.exec(copyFrames)![1]);
+    expect(drift).toBeGreaterThanOrEqual(24);
+    expect(drift).toBeLessThanOrEqual(40);
+    const sinkFrames = keyframes("lx-sink");
+    expect(props(sinkFrames)).toEqual(["opacity", "opacity"]);
+    expect(sinkFrames).toMatch(/from \{\s*opacity: 0;\s*\}\s*to \{\s*opacity: 1;\s*\}/);
+    // No gradient, filter or layout property is animated: neither set of keyframes mentions one, and the sink's gradient is a static background.
+    for (const frames of [copyFrames, sinkFrames]) expect(frames).not.toMatch(/gradient|filter|blur|width|height|margin|padding|top|left|inset|background|clip-path/);
+    // Only these two keyframe sets are scroll-linked.
+    expect(guard.match(/animation: (lx-[a-z-]+)/g)).toEqual(["animation: lx-sink", "animation: lx-copy-out"]);
+  });
+
+  it("puts the darkening on a layer of its own: the card's ::before, over the water and under the copy, a static radial veil with a deepening opacity", () => {
+    const sink = /\.marketing-hero__card::before \{([^}]*)\}/.exec(guard)![1];
+    expect(sink).toMatch(/content: "";\s*position: absolute;\s*inset: 0;\s*z-index: 1;\s*pointer-events: none;\s*background: var\(--lx-sink\);/);
+    // The copy is z-index 2, the water 0, the scrim (::after) 1: the sink is over the water and under the copy.
+    expect(plain).toMatch(/\.marketing-hero__card \.marketing-hero__copy \{\s*position: relative;\s*z-index: 2;/);
+    expect(plain).toMatch(/\.marketing-lx \{\s*position: absolute;\s*inset: 0;\s*z-index: 0;/);
+    // The veil is the vignette's black, radial, darkest at the edges, and is declared inside the guard: a card with no scroll timeline has no layer.
+    const veil = /--lx-sink: (radial-gradient\([^;]+\));/.exec(guard)![1];
+    const alphas = [...veil.matchAll(/rgba\(5, 5, 5, ([\d.]+)\)/g)].map((m) => Number(m[1]));
+    expect(alphas.length).toBeGreaterThanOrEqual(3);
+    expect(alphas).toEqual([...alphas].sort((a, b) => a - b));
+    expect(alphas.at(-1)).toBeGreaterThanOrEqual(0.9);
+    expect(alphas[0]).toBeGreaterThanOrEqual(0.4);
+    expect(plain.replace(guard, "")).not.toContain("--lx-sink");
+    // Only its opacity moves: it has no transition, no will-change and no filter.
+    expect(sink).not.toMatch(/transition|will-change|filter|backdrop|mix-blend/);
+  });
+
+  it("keeps the buttons links the whole time: nothing in it takes away pointer events, visibility or display, or moves anything in the layout", () => {
+    const copyRule = /\.marketing-hero__copy \{([^}]*)\}/.exec(guard)![1];
+    expect(copyRule).not.toMatch(/pointer-events|visibility|display|position|margin|padding|height/);
+    expect(guard.match(/pointer-events/g)).toHaveLength(1); // the sink layer's own, which has to let clicks through to the card
+    expect(guard).not.toMatch(/visibility|display:|inert|tabindex|aria-/);
+    // The headline, the lede and the buttons stay real, readable markup: the copy is in the DOM as ever, hidden from nothing.
+    expect(landingPage).not.toMatch(/aria-hidden[^>]*marketing-hero__copy|marketing-hero__copy[^>]*aria-hidden|inert/);
+  });
+
+  it("runs no scroll listener: the browser ties it to the scroll position itself", () => {
+    for (const source of heroFiles) {
+      expect(source).not.toMatch(/addEventListener\(\s*["'](?:scroll|wheel|touchmove|resize)/);
+      expect(source).not.toMatch(/\bonscroll\b|onScroll|scrollY|pageYOffset|useScroll/);
+    }
+    // The tone's observer and the water's are the only scroll-related code, and both are IntersectionObservers.
+    expect(read("./MarketingHeaderTone.tsx")).toContain("new IntersectionObserver(");
+  });
+});
+
+describe("the header's tone still follows the dark card, not the band", () => {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const tone = read("./MarketingHeaderTone.tsx");
+
+  it("watches the card: the one element with data-header-overlay is the dark card, and the band (a pseudo-element of the section) is outside it", () => {
+    expect(tone).toContain('"[data-header-overlay]"');
+    expect(landingPage.match(/<[A-Za-z]+ [^>]*data-header-overlay/g)).toEqual(['<div className="marketing-hero__card" data-header-overlay']);
+    const heroStart = landingPage.indexOf('<section className="marketing-hero"');
+    const heroEnd = landingPage.indexOf("</section>", heroStart);
+    const hero = landingPage.slice(heroStart, heroEnd);
+    // The section is not what is watched, and the band's pseudo-elements are the section's, so they are not inside the card.
+    expect(hero.startsWith('<section className="marketing-hero" aria-labelledby="hero-heading">')).toBe(true);
+    expect(plain).toMatch(/(?:^|\n)section\.marketing-hero::after \{/);
+    expect(plain).not.toMatch(/\.marketing-hero__card::after \{[^}]*--lx-band/);
+    // The rule is unchanged: the window's top moved down by the header's own height, so it is solid once the card's bottom reaches the header's.
+    expect(tone).toContain("rootMargin: `-${headerHeight}px 0px 0px 0px`");
+  });
+
+  it("flips to solid when the card's bottom edge reaches the header's bottom edge, with the dark card, and the top of the band only, under it", () => {
+    const HEADER = 65;
+    const SCREEN = 900;
+    // The card is pulled up to the top and is one screen tall, so its bottom edge is at SCREEN - scroll. The observer stops seeing it when that is HEADER.
+    const flips = SCREEN - HEADER;
+    expect(flips).toBe(835);
+    // At that scroll the band starts at the header's bottom edge, 65px down; the header is over the card's last 65px, and what scrolls under it
+    // next is the top of the band: black at the card's edge, and no lighter than a quarter of the way up to the paper by the header's own bottom edge.
+    const bandHeight = (screen: number) => Math.min(360, Math.max(180, 0.3 * screen));
+    for (const screen of [500, 768, 900, 1080, 1440]) {
+      const reached = smoothstep(HEADER / bandHeight(screen));
+      expect(reached).toBeLessThan(0.5); // 0.5 is the mid grey, #818181
+    }
+    // White header text is only ever on the card: before the flip the header covers the card (black at its bottom, 0.97 of #050505), and after it
+    // the header is the solid tone (dark text on a 98% paper fill). In between the fill fades in over 280ms.
+    const whiteOver = (under: number) => {
+      const eff = 0.8 * 255 + 0.2 * under;
+      const lin = (c: number) => (c / 255 <= 0.03928 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+      return (lin(eff) + 0.05) / (lin(under) + 0.05);
+    };
+    expect(whiteOver(5)).toBeGreaterThanOrEqual(12);
+    // The model of the 0.98 fill over the band's black: the header is a paper bar, 248, from the first pixel of scroll after the flip.
+    expect(Math.round(0.98 * 253 + 0.02 * 5)).toBe(248);
+  });
+});
+
 describe("the header: clear over the hero, solid after it, and the same everywhere else", () => {
   const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const escape = (selector: string) => selector.replace(/[.[\]()*+?^$|>"=:]/g, "\\$&");
@@ -1513,9 +1898,10 @@ describe("the header: clear over the hero, solid after it, and the same everywhe
     walk("../../app");
     walk("..");
     expect(users).toEqual(["LandingPage.tsx"]);
-    // The hero it floats on is marked for it, and nothing else is.
-    expect(landingPage).toContain('<section className="marketing-hero" aria-labelledby="hero-heading" data-header-overlay>');
-    expect(landingPage.match(/data-header-overlay/g)).toHaveLength(1);
+    // The dark card it floats on is marked for it, and nothing else is: not the section, which goes on past the card into the band.
+    expect(landingPage).toContain('<div className="marketing-hero__card" data-header-overlay>');
+    expect(landingPage).toContain('<section className="marketing-hero" aria-labelledby="hero-heading">');
+    expect(landingPage.match(/<[A-Za-z]+ [^>]*data-header-overlay/g)).toEqual(['<div className="marketing-hero__card" data-header-overlay']);
   });
 
   it("renders clear on the server for the landing page, with the marker the tone and the styles key on, and solid with none for every other page", () => {
@@ -1591,15 +1977,23 @@ describe("the header: clear over the hero, solid after it, and the same everywhe
     // And the server's "clear" does nothing without it: the base header is the solid one.
     expect(rule(".marketing-header::before")).not.toMatch(/opacity/);
     // Without scripting the landing header's fill is opaque: the hero is under it at the top, and the translucent fill over the dark water is
-    // a grey the muted links do not read on. With scripting the fill is the translucent one again (the solid tone's own, over the light page).
+    // a grey the muted links do not read on. With scripting the fill is the solid tone's own, over the light page, and nearly opaque (below).
     const opaque = decl(rule(".marketing-header[data-overlay]::before"), "background")!;
     expect(opaque).toBe("#fdfcfc");
-    expect(contrast(/--m-muted: (#[0-9a-f]{6});/.exec(plain.slice(plain.indexOf("body:has(.marketing-root)")))![1], opaque)).toBeGreaterThanOrEqual(4.5);
-    expect(scripting).toMatch(/\.marketing-header\[data-overlay\]::before \{\s*background: rgba\(253, 252, 252, 0\.78\);\s*\}/);
-    // The same fill, over the dark water, is what the muted links could not be read on.
-    const over = (alpha: number) => Math.round(alpha * 253 + (1 - alpha) * 10);
+    const muted = /--m-muted: (#[0-9a-f]{6});/.exec(plain.slice(plain.indexOf("body:has(.marketing-root)")))![1];
+    expect(contrast(muted, opaque)).toBeGreaterThanOrEqual(4.5);
+    expect(scripting).toMatch(/\.marketing-header\[data-overlay\]::before \{\s*background: rgba\(253, 252, 252, 0\.98\);\s*\}/);
+    // The same fill at 78% (the other pages' header), over the dark water or the dark top of the band, is what the muted links could not be read on.
+    const over = (alpha: number, under = 10) => Math.round(alpha * 253 + (1 - alpha) * under);
     const hex = (n: number) => `#${n.toString(16).padStart(2, "0").repeat(3)}`;
     expect(contrast("#777169", hex(over(0.78)))).toBeLessThan(3);
+    expect(contrast("#777169", hex(over(0.78, 5)))).toBeLessThan(3);
+    // At 98% it passes AA over the band's black (#050505) and over the card's (#0a0a0a): the header turns solid the moment the dark card has
+    // passed under it, and the band under the card is still dark for a few hundred pixels of scroll after that.
+    expect(contrast("#777169", hex(over(0.98, 5)))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast("#777169", hex(over(0.98, 10)))).toBeGreaterThanOrEqual(4.5);
+    // The layer is the landing header's only: the base rule, and so the pricing page's header, keeps its 78%.
+    expect(decl(rule(".marketing-header::before"), "background")).toBe("rgba(253, 252, 252, 0.78)");
   });
 
   it("fades by one compositor-only layer: the ::before's opacity, over 280ms on one curve, and no blur or fill is ever transitioned", () => {

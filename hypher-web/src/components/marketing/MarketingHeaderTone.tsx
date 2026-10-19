@@ -61,8 +61,10 @@ export function watchHeaderTone(header: HTMLElement, hero: HTMLElement | null): 
 
 /**
  * Renders nothing: it gives the landing page's header (`.marketing-header[data-overlay]`) its tone, set on it as `data-tone`, as the
- * hero (`[data-header-overlay]`) scrolls away. The server renders "clear", since the page opens at the top; the CSS applies the clear
- * tone only when scripting is on, so without it the header stays solid. See `watchHeaderTone`.
+ * hero's dark card (`[data-header-overlay]`) scrolls away. It is the card that is watched, not the whole hero section: the section goes
+ * on past it into a gradient band that carries the card's black into the light page, and the header turns solid as the dark card has
+ * passed under it, not after the band, so its white ink is never over the band's light end. The server renders "clear", since the page
+ * opens at the top; the CSS applies the clear tone only when scripting is on, so without it the header stays solid. See `watchHeaderTone`.
  */
 export function MarketingHeaderTone() {
   useEffect(() => {

@@ -6695,6 +6695,10 @@ html:has(.marketing-root) {
   display: inline-flex;
   align-items: center;
   gap: 0.4em;
+  /* The lockup is under 24px tall, so the link around it is made a target of at least 24 by 24px (WCAG 2.2, 2.5.8 Target Size), with the
+     lockup centred in it. In the header's row, which centres it and is 64px tall, that changes nothing (see .marketing-brand--sm for the footer). */
+  min-width: 24px;
+  min-height: 24px;
   color: var(--m-ink);
   line-height: 1;
   text-decoration: none;
@@ -6710,18 +6714,17 @@ html:has(.marketing-root) {
 /* The lockup (the mark and the word, one drawing: 1077 by 118) is sized by its height, in two inks the page can change: the mark's is
  * --lockup-mark and the word's is --lockup-word, here the owner's own (a dark grey mark, a black word), and each falls back to the
  * link's colour. The landing header re-inks them white while it floats on the hero (.marketing-header[data-tone="clear"]).
- * It is set small, near the size the header's logo was before the lockup: a mark 13.5px tall and 64px wide, then the word "hypher"
- * in 16px type, 117px in all. The header's is 16px tall from a 460px window up, 146px wide, and its mark is 12.7px tall and 60px
- * wide, close to the old mark's. The word is wider than the old type was, because the owner drew it so. Under 460px it steps down
- * with the window, to 14px at 360px (128px wide), which keeps "Join the pilot" on one line. The footer's is 13px, 119px wide; its
- * mark and word were 12px and 13px type before. */
+ * It is set small, 30% under where it was (0.7 of 16px, 13px and 14px): the header's is 11.2px tall from a 460px window up, 102px wide,
+ * and its mark is 8.9px tall and 42px wide. The word is wider than the old type was, because the owner drew it so. Under 460px it steps
+ * down with the window, to 9.8px at 360px (89px wide), and stops at 9.1px from a 310px window down. The footer's is 9.1px, 83px wide.
+ * Its link is still a 24px target (WCAG 2.2, 2.5.8): see .marketing-brand. */
 .hypher-lockup {
   --lockup-mark: #3c3c3c;
   --lockup-word: #000;
   display: block;
   flex-shrink: 0;
   width: auto;
-  height: clamp(13px, calc(2vw + 6.8px), 16px);
+  height: clamp(9.1px, calc(1.4vw + 4.76px), 11.2px);
 }
 
 .hypher-lockup__mark {
@@ -6733,7 +6736,13 @@ html:has(.marketing-root) {
 }
 
 .marketing-brand--sm .hypher-lockup {
-  height: 13px;
+  height: 9.1px;
+}
+
+/* In the footer the 24px target would make the row taller, so the small brand takes the extra back from its margin: (24px - 9.1px) / 2
+ * above and below. Its box is still 24px tall, so the target is, and only the footer's layout stays as it was. */
+.marketing-brand--sm {
+  margin-block: -7.45px;
 }
 
 .hypher-signal-mark--marketing,
@@ -6920,9 +6929,12 @@ button.marketing-cta {
 }
 
 @media (scripting: enabled) {
-  /* With scripting the fill is the solid tone's own, and the clear tone takes it away. */
+  /* With scripting the fill is the solid tone's own, and the clear tone takes it away. On this header it is nearly opaque (98%), not the
+     78% of the other pages': the header turns solid as the dark card passes under it, and the gradient band under the card is still dark for
+     the next few hundred pixels of scroll. A 78% fill over that is a mid grey (#c6c6c6 over black) the muted links read on at 2.8:1; at 98%
+     it is #f8f8f8 and they read at 4.5:1, and it still frosts a little. */
   .marketing-header[data-overlay]::before {
-    background: rgba(253, 252, 252, 0.78);
+    background: rgba(253, 252, 252, 0.98);
   }
 
   .marketing-header[data-overlay][data-tone="clear"]::before {
@@ -7861,6 +7873,58 @@ section.marketing-hero {
   /* The header is sticky and in the flow, --m-header-h tall. Pulling the hero up by that much puts its top at the top of the page,
      behind the header, and leaves the header's own place in the flow empty, so the hero is exactly one screen from the top. */
   margin-top: calc(var(--m-header-h) * -1);
+  /* The band under the dark card: the card's black, #050505, eased up to the page's own paper, --m-bg (#fdfcfc), so the hero has no
+     hard edge against the light page. It is part of the section but not of the card, which is what the header's tone watches: the
+     header turns solid as the dark card passes under it, not after the band. */
+  --lx-band-h: clamp(180px, 30svh, 360px);
+  /* 13 stops on a smoothstep (3t^2 - 2t^3), so it leaves the black and arrives at the paper with no slope: a straight line between
+     the two ends reads as a hard edge at each end, and bands. Every channel is the black plus (paper minus black) times the curve at
+     that stop, rounded, and the last stop is the page's own token, so there is no seam where the band meets the page. */
+  --lx-band: linear-gradient(
+    180deg,
+    #050505 0%,
+    rgb(10, 10, 10) 8.3%,
+    rgb(23, 23, 23) 16.7%,
+    rgb(44, 44, 44) 25%,
+    rgb(69, 69, 69) 33.3%,
+    rgb(98, 98, 98) 41.7%,
+    rgb(129, 129, 129) 50%,
+    rgb(160, 159, 159) 58.3%,
+    rgb(189, 188, 188) 66.7%,
+    rgb(214, 213, 213) 75%,
+    rgb(235, 234, 234) 83.3%,
+    rgb(248, 247, 247) 91.7%,
+    var(--m-bg) 100%
+  );
+  /* The same film grain as the photographs (the .marketing-photo tile: fractal noise, 0.85, three octaves, in grey), as a dither: 8 bits
+     leave only a few levels between two greys, and a smooth gradient between them steps. */
+  --lx-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+section.marketing-hero::after {
+  content: "";
+  display: block;
+  height: var(--lx-band-h);
+  /* One pixel under the card's bottom edge, which is painted over it: if a fractional height ever leaves a hairline between the two, it
+     shows the band's black, not the light page. */
+  margin-top: -1px;
+  background: var(--lx-band);
+}
+
+/* The dither: the grain over the band, painted once. It fades in from nothing at the top (the card above is flat black, so grain that
+   began there would show as a seam) and out to nothing at the paper (the section below has none), and is full through the greys in
+   between, where an 8-bit step is easiest to see. */
+section.marketing-hero::before {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: var(--lx-band-h);
+  pointer-events: none;
+  background-image: var(--lx-grain);
+  background-size: 200px 200px;
+  opacity: 0.08;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 24%, #000 58%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 24%, #000 58%, transparent 100%);
 }
 
 .marketing-hero__card {
@@ -7875,6 +7939,16 @@ section.marketing-hero {
      about half strength across the header's own height (the 56px stop) and fades out below it. The moving water at the top right was
      measured (nav text over its brightest pixel) at 4.2:1 under a plain 0.55 fade, short of AA; this keeps it above 4.5:1. */
   --lx-top-scrim: linear-gradient(180deg, rgba(10, 10, 10, 0.64) 0, rgba(10, 10, 10, 0.5) 56px, rgba(10, 10, 10, 0) 160px);
+  /* The vignette: near-black (#050505, the colour the gradient band under the card starts from) at the sides and, most of all, at the
+     bottom, so the water glows in the middle and the card ends in black. Four layers, all CSS gradients: no image. Each one falls off
+     on a smoothstep, not a straight line, so there is no visible edge where it starts. These are the stacked (phone) values, gentler on
+     the sides so a narrow card keeps its middle: 66% at the edge, gone by 18% of the width, and the bottom starts at 64% of the height.
+     From 768px they are the full ones (see the media block below). The bottom reaches 0.97 at 96% and 1 at the edge. */
+  --lx-vignette-left: linear-gradient(90deg, rgba(5, 5, 5, 0.66) 0%, rgba(5, 5, 5, 0.611) 3%, rgba(5, 5, 5, 0.489) 6%, rgba(5, 5, 5, 0.33) 9%, rgba(5, 5, 5, 0.171) 12%, rgba(5, 5, 5, 0.049) 15%, rgba(5, 5, 5, 0) 18%);
+  --lx-vignette-right: linear-gradient(270deg, rgba(5, 5, 5, 0.66) 0%, rgba(5, 5, 5, 0.611) 3%, rgba(5, 5, 5, 0.489) 6%, rgba(5, 5, 5, 0.33) 9%, rgba(5, 5, 5, 0.171) 12%, rgba(5, 5, 5, 0.049) 15%, rgba(5, 5, 5, 0) 18%);
+  --lx-vignette-bottom: linear-gradient(180deg, rgba(5, 5, 5, 0) 64%, rgba(5, 5, 5, 0.034) 68%, rgba(5, 5, 5, 0.126) 72%, rgba(5, 5, 5, 0.259) 76%, rgba(5, 5, 5, 0.417) 80%, rgba(5, 5, 5, 0.583) 84%, rgba(5, 5, 5, 0.741) 88%, rgba(5, 5, 5, 0.874) 92%, rgba(5, 5, 5, 0.97) 96%, rgba(5, 5, 5, 1) 100%);
+  --lx-vignette-corners: radial-gradient(ellipse 78% 70% at 50% 42%, rgba(5, 5, 5, 0) 56%, rgba(5, 5, 5, 0.042) 64.8%, rgba(5, 5, 5, 0.141) 73.6%, rgba(5, 5, 5, 0.259) 82.4%, rgba(5, 5, 5, 0.358) 91.2%, rgba(5, 5, 5, 0.4) 100%);
+  --lx-vignette: var(--lx-vignette-left), var(--lx-vignette-right), var(--lx-vignette-bottom), var(--lx-vignette-corners);
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
@@ -7904,7 +7978,8 @@ section.marketing-hero {
       rgba(10, 10, 10, 0.72) 42%,
       rgba(10, 10, 10, 0.34) 66%,
       rgba(10, 10, 10, 0) 86%
-    );
+    ),
+    var(--lx-vignette);
 }
 
 .marketing-hero__card .marketing-hero__copy {
@@ -7997,6 +8072,14 @@ section.marketing-hero {
     padding-bottom: 0;
   }
 
+  /* The full vignette: 90% at the sides' edges, gone by 28% of the width; the bottom starts at 55% of the height; the corners go to 62%. */
+  .marketing-hero__card {
+    --lx-vignette-left: linear-gradient(90deg, rgba(5, 5, 5, 0.9) 0%, rgba(5, 5, 5, 0.85) 4%, rgba(5, 5, 5, 0.722) 8%, rgba(5, 5, 5, 0.546) 12%, rgba(5, 5, 5, 0.354) 16%, rgba(5, 5, 5, 0.178) 20%, rgba(5, 5, 5, 0.05) 24%, rgba(5, 5, 5, 0) 28%);
+    --lx-vignette-right: linear-gradient(270deg, rgba(5, 5, 5, 0.9) 0%, rgba(5, 5, 5, 0.85) 4%, rgba(5, 5, 5, 0.722) 8%, rgba(5, 5, 5, 0.546) 12%, rgba(5, 5, 5, 0.354) 16%, rgba(5, 5, 5, 0.178) 20%, rgba(5, 5, 5, 0.05) 24%, rgba(5, 5, 5, 0) 28%);
+    --lx-vignette-bottom: linear-gradient(180deg, rgba(5, 5, 5, 0) 55%, rgba(5, 5, 5, 0.034) 60%, rgba(5, 5, 5, 0.126) 65%, rgba(5, 5, 5, 0.259) 70%, rgba(5, 5, 5, 0.417) 75%, rgba(5, 5, 5, 0.583) 80%, rgba(5, 5, 5, 0.741) 85%, rgba(5, 5, 5, 0.874) 90%, rgba(5, 5, 5, 0.97) 96%, rgba(5, 5, 5, 1) 100%);
+    --lx-vignette-corners: radial-gradient(ellipse 78% 70% at 50% 42%, rgba(5, 5, 5, 0) 50%, rgba(5, 5, 5, 0.064) 60%, rgba(5, 5, 5, 0.218) 70%, rgba(5, 5, 5, 0.402) 80%, rgba(5, 5, 5, 0.556) 90%, rgba(5, 5, 5, 0.62) 100%);
+  }
+
   /* On a wide card the copy stops short of the middle, over the darkest water. */
   .marketing-hero__card::after {
     background:
@@ -8007,7 +8090,8 @@ section.marketing-hero {
         rgba(10, 10, 10, 0.76) 30%,
         rgba(10, 10, 10, 0.46) 62%,
         rgba(10, 10, 10, 0) 100%
-      );
+      ),
+      var(--lx-vignette);
   }
 
   .marketing-hero__card h1 {
@@ -8016,6 +8100,73 @@ section.marketing-hero {
 
   .marketing-hero__card .marketing-hero__lede {
     font-size: 18px;
+  }
+}
+
+/* The hero lets go as it scrolls away (progressive: only where the browser has scroll-driven animations and the visitor allows motion;
+ * everywhere else the hero is the static vignette and band above, and nothing scroll-linked runs). No scroll listener: the browser ties
+ * these to the page's scroll position itself, and only opacity and transform move, which the compositor does. The hero starts at the very
+ * top of the page, so the scroll position is how far it has gone.
+ *   - The copy (the headline, the lede and the buttons, in .marketing-hero__copy, which is a wrapper: the three of them keep their own
+ *     entrance animation, marketing-rise, on the load) fades out and drifts 32px up, linearly, over the first (--lx-top - 40px) of scroll:
+ *     106px on a 900px screen. That is the point where the headline's first line, scrolling up from --lx-top, reaches the logo in the clear
+ *     header (the logo is 26 to 37px down), and the copy is gone by then, so it is never laid over the logo or the links. Nothing has
+ *     changed at the top of the page: the first frame is the copy at full strength, where it always was.
+ *   - The sink is the card's ::before, a layer of its own over the water and under the copy: a dark radial veil, static, whose opacity
+ *     goes from 0 to 1 over the first 90% of the card's height, so the water sinks into the vignette, toward the black the band under
+ *     it starts from, as the card goes.
+ * The buttons stay links the whole time: opacity changes nothing about being clickable or focusable. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    .marketing-hero__card {
+      --lx-sink: radial-gradient(ellipse 90% 78% at 50% 44%, rgba(5, 5, 5, 0.5) 0%, rgba(5, 5, 5, 0.82) 60%, rgba(5, 5, 5, 0.96) 100%);
+    }
+
+    .marketing-hero__card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: var(--lx-sink);
+      animation: lx-sink linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px calc(var(--lx-h) * 0.9);
+    }
+
+    .marketing-hero__card .marketing-hero__copy {
+      animation: lx-copy-out linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px calc(var(--lx-top) - 40px);
+    }
+  }
+}
+
+@keyframes lx-copy-out {
+  to {
+    opacity: 0;
+    transform: translateY(-32px);
+  }
+}
+
+@keyframes lx-sink {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* "The handoff" follows the band, which is already the page's own colour by its last stops, so the intro comes soon after it: not a
+ * section's whole 96 or 112px of space under a hero that used to end on a hard edge. */
+#handoff.marketing-section {
+  padding-top: 40px;
+}
+
+@media (min-width: 768px) {
+  #handoff.marketing-section {
+    padding-top: 56px;
   }
 }
 

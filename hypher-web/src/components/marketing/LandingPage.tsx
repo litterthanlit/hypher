@@ -94,8 +94,11 @@ export function LandingPage() {
       <MarketingHeader overlay />
 
       <main>
-        <section className="marketing-hero" aria-labelledby="hero-heading" data-header-overlay>
-          <div className="marketing-hero__card">
+        {/* The dark card is what the header's tone watches (data-header-overlay), not the section: the section goes on past it, into
+            the gradient band that carries the black into the page (section.marketing-hero::after), and the header must turn solid
+            as the dark part passes under it, not after the band. */}
+        <section className="marketing-hero" aria-labelledby="hero-heading">
+          <div className="marketing-hero__card" data-header-overlay>
             <LongExposureField />
             <div className="marketing-wrap">
               <div className="marketing-hero__copy">

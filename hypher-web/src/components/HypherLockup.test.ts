@@ -70,29 +70,54 @@ describe("the lockup", () => {
     expect(rule(".hypher-lockup")).toMatch(/--lockup-word: #000;/);
   });
 
-  it("is sized small, by its height: 16px in the header from a 460px window up, stepping down to 14px at 360px, and 13px in the footer", () => {
+  it("is sized small, by its height: 11.2px in the header from a 460px window up (30% under the 16px it was), stepping down to 9.8px at 360px, and 9.1px in the footer (13px)", () => {
     const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
     const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|>]/g, "\\$&")} \\{([^}]*)\\}`).exec(plain)?.[1] ?? "";
-    const height = /height: clamp\((\d+)px, calc\(([\d.]+)vw \+ ([\d.]+)px\), (\d+)px\);/.exec(rule(".hypher-lockup"))!;
+    const height = /height: clamp\(([\d.]+)px, calc\(([\d.]+)vw \+ ([\d.]+)px\), ([\d.]+)px\);/.exec(rule(".hypher-lockup"))!;
+    expect(height[0]).toBe("height: clamp(9.1px, calc(1.4vw + 4.76px), 11.2px);");
     const [min, slope, offset, max] = height.slice(1).map(Number);
     const at = (viewport: number) => Math.min(max, Math.max(min, (slope / 100) * viewport + offset));
-    expect(at(1440)).toBe(16);
-    expect(at(460)).toBeCloseTo(16, 6);
-    expect(at(461)).toBe(16);
-    expect(at(390)).toBeCloseTo(14.6, 6);
-    expect(at(360)).toBeCloseTo(14, 6);
-    expect(at(320)).toBeCloseTo(13.2, 6);
-    expect(at(280)).toBe(13);
-    expect(rule(".marketing-brand--sm .hypher-lockup")).toMatch(/height: 13px;/);
-    // The width follows from the box (1077 by 118): 146px at 16px tall, against the 117px of the mark and word it replaced; 119px at 13px.
+    expect(at(1440)).toBeCloseTo(11.2, 6);
+    expect(at(460)).toBeCloseTo(11.2, 6);
+    expect(at(461)).toBeCloseTo(11.2, 6);
+    expect(at(390)).toBeCloseTo(10.22, 6);
+    expect(at(360)).toBeCloseTo(9.8, 6);
+    expect(at(320)).toBeCloseTo(9.24, 6);
+    expect(at(280)).toBeCloseTo(9.1, 6);
+    // Every size is the old one times 0.7: the clamp's two ends, the slope and the offset, and the footer's, which is the one value.
+    const was = { min: 13, slope: 2, offset: 6.8, max: 16, footer: 13 };
+    expect([min, slope, offset, max]).toEqual([was.min * 0.7, was.slope * 0.7, was.offset * 0.7, was.max * 0.7].map((n) => +n.toFixed(2)));
+    expect(rule(".marketing-brand--sm .hypher-lockup")).toMatch(/height: 9\.1px;/);
+    expect(+(was.footer * 0.7).toFixed(2)).toBe(9.1);
+    // The width follows from the box (1077 by 118): 102px at 11.2px tall, against the 146px it was at 16px; 83px at 9.1px.
     const [, , boxW, boxH] = HYPHER_LOCKUP_VIEWBOX.split(" ").map(Number);
-    expect((16 * boxW) / boxH).toBeCloseTo(146.03, 2);
-    expect((14 * boxW) / boxH).toBeCloseTo(127.8, 1);
-    expect((13 * boxW) / boxH).toBeCloseTo(118.65, 1);
-    // The mark alone, in the lockup, is about 12.7px tall and 60px wide at 16px: near the 13.5 by 64 of the mark it had before.
+    expect((11.2 * boxW) / boxH).toBeCloseTo(102.2, 1);
+    expect((9.8 * boxW) / boxH).toBeCloseTo(89.4, 1);
+    expect((9.1 * boxW) / boxH).toBeCloseTo(83.05, 1);
+    // The mark alone, in the lockup, is about 8.9px tall and 42px wide at 11.2px: 0.7 of the 12.7 by 60 it was at 16px.
     const mark = bounds(HYPHER_LOCKUP_MARK_PATH);
-    expect(((mark.maxY - mark.minY) * 16) / boxH).toBeCloseTo(12.75, 2);
-    expect(((mark.maxX - mark.minX) * 16) / boxH).toBeCloseTo(60.4, 1);
+    expect(((mark.maxY - mark.minY) * 11.2) / boxH).toBeCloseTo(8.92, 2);
+    expect(((mark.maxX - mark.minX) * 11.2) / boxH).toBeCloseTo(42.3, 1);
+  });
+
+  it("keeps the brand link a target of at least 24 by 24px (WCAG 2.2, 2.5.8) though the lockup is under 12px tall, and the layouts as they were", () => {
+    const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|>]/g, "\\$&")} \\{([^}]*)\\}`).exec(plain)?.[1] ?? "";
+    const link = rule(".marketing-brand");
+    // The link is a flex box that centres the lockup, and it is never smaller than 24px either way.
+    expect(link).toMatch(/display: inline-flex;\s*align-items: center;/);
+    expect(link).toMatch(/min-width: 24px;\s*min-height: 24px;/);
+    // So the header's row, which centres its children, keeps the logo on its middle: the link is 24px in a row at least 64px tall, so the
+    // header's own 65px (--m-header-h) does not move.
+    expect(/min-height: calc\(var\(--m-header-h\) - 1px\);/.test(rule(".marketing-header__row"))).toBe(true);
+    expect(rule(".marketing-header__row")).toMatch(/display: flex;\s*align-items: center;/);
+    expect(/--m-header-h: 65px;/.test(plain)).toBe(true);
+    // The footer: the small brand's box is 24px tall too, and it gives the extra back as margin, (24 - 9.1) / 2 above and below, so the footer is the height it was.
+    expect(rule(".marketing-brand--sm")).toMatch(/margin-block: -7\.45px;/);
+    expect((24 - 9.1) / 2).toBeCloseTo(7.45, 2);
+    // The lockup in the link is smaller than the target at every size, so the target comes from the link's minimum, not from the lockup.
+    expect(11.2).toBeLessThan(24);
+    expect((11.2 * 1077) / 118).toBeGreaterThan(24);
   });
 
   it("is the header's and the footer's brand, named \"Hypher home\", and its mark alone when asked for it", () => {
