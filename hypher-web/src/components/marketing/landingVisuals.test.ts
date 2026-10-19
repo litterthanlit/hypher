@@ -1487,7 +1487,7 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
 /** The smoothstep every eased gradient on the hero is cut from: 0 at 0, 1 at 1, and no slope at either end. */
 const smoothstep = (t: number) => t * t * (3 - 2 * t);
 
-describe("the hero's vignette: near-black at the sides and most of all at the bottom, in gradients only", () => {
+describe("the hero's vignette: near-black at the page's margins and most of all at the bottom, in gradients only", () => {
   const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|>]/g, "\\$&")} \\{([^}]*)\\}`).exec(plain)?.[1];
   const decl = (text: string | undefined, property: string) => new RegExp(`(?:^|[;\\s])${property}: ([^;]+);`).exec(text ?? "")?.[1];
@@ -1497,6 +1497,21 @@ describe("the hero's vignette: near-black at the sides and most of all at the bo
   /** The alpha and position of every stop of a vignette layer, in order. */
   const stops = (gradient: string) => [...gradient.matchAll(/rgba\(5, 5, 5, ([\d.]+)\) ([\d.]+)%/g)].map((m) => ({ alpha: Number(m[1]), at: Number(m[2]) }));
   const layer = (where: string, name: string) => decl(where, `--lx-vignette-${name}`)!;
+  /** The alpha and place of every stop of a side layer: at the window's edge (0%), at the content edge (var(--m-gutter)), or that much plus a percentage of the width. */
+  const sideStops = (gradient: string) =>
+    [...gradient.matchAll(/rgba\(5, 5, 5, ([\d.]+)\) (0%|var\(--m-gutter\)|calc\(var\(--m-gutter\) \+ ([\d.]+)%\))/g)].map((m) => ({
+      alpha: Number(m[1]),
+      from: m[2] === "0%" ? ("edge" as const) : ("gutter" as const),
+      past: m[3] ? Number(m[3]) : 0,
+    }));
+  /** The margin in pixels at a window width, from the `--m-gutter` rule that applies there (its `min` cap in rem, and the wrap's own side gutters, doubled). */
+  const gutterAt = (viewport: number) => {
+    const formula = /--m-gutter: calc\(\(100% - min\(([\d.]+)rem, calc\(100% - (\d+)px\)\)\) \/ 2\);/;
+    const base = formula.exec(plain)!;
+    const wideRule = formula.exec(plain.slice(plain.indexOf("@media (min-width: 1024px) {\n  :root {")))!;
+    const [, cap, sides] = viewport >= 1024 ? wideRule : base;
+    return (viewport - Math.min(Number(cap) * 16, viewport - Number(sides))) / 2;
+  };
 
   it("is four layers on the card, as custom properties like the veil: a left side, a right side, a bottom and a soft ellipse for the corners", () => {
     for (const name of ["left", "right", "bottom", "corners"]) expect(decl(card, `--lx-vignette-${name}`), name).toBeTruthy();
@@ -1526,31 +1541,98 @@ describe("the hero's vignette: near-black at the sides and most of all at the bo
     expect(decl(rule("section.marketing-hero"), "--lx-band")).toMatch(/^linear-gradient\(\s*180deg,\s*#050505 0%/);
   });
 
-  it("darkens the sides from 0.9 at the edge to nothing by 28% of the width on a wide card, on a smoothstep, the same on both sides", () => {
-    const left = stops(layer(wide, "left"));
-    expect(left[0]).toEqual({ alpha: 0.9, at: 0 });
-    expect(left.at(-1)).toEqual({ alpha: 0, at: 28 });
-    expect(left.at(-1)!.at).toBeGreaterThanOrEqual(22);
-    expect(left.at(-1)!.at).toBeLessThanOrEqual(28);
-    for (const stop of left) expect(stop.alpha).toBeCloseTo(0.9 * (1 - smoothstep(stop.at / 28)), 2);
-    for (let i = 1; i < left.length; i++) expect(left[i].alpha).toBeLessThan(left[i - 1].alpha);
+  it("keeps the sides essentially black, 0.98, from the window's edge to the content edge, then fades out over the next 20% of the width on a smoothstep, the same on both sides", () => {
+    const left = sideStops(layer(wide, "left"));
+    // Every stop is placed by the edge or the gutter, nothing else: no fixed percentage, no px.
+    expect(left).toHaveLength([...layer(wide, "left").matchAll(/rgba\(/g)].length);
+    // The plateau: 0.98 at the window's edge and still 0.98 at the content edge (--m-gutter), which is essentially black (0.97 to 1).
+    expect(left[0]).toEqual({ alpha: 0.98, from: "edge", past: 0 });
+    expect(left[1]).toEqual({ alpha: 0.98, from: "gutter", past: 0 });
+    expect(left[0].alpha).toBeGreaterThanOrEqual(0.97);
+    expect(left[0].alpha).toBeLessThanOrEqual(1);
+    // The fade: from the content edge, 20% of the width (18 to 22) to nothing, on a smoothstep of the peak.
+    const fade = left.slice(1);
+    expect(fade.every((stop) => stop.from === "gutter")).toBe(true);
+    expect(fade.at(-1)).toEqual({ alpha: 0, from: "gutter", past: 20 });
+    expect(fade.at(-1)!.past).toBeGreaterThanOrEqual(18);
+    expect(fade.at(-1)!.past).toBeLessThanOrEqual(22);
+    for (const stop of fade) expect(stop.alpha).toBeCloseTo(0.98 * (1 - smoothstep(stop.past / 20)), 2);
+    for (let i = 1; i < fade.length; i++) {
+      expect(fade[i].alpha).toBeLessThan(fade[i - 1].alpha);
+      expect(fade[i].past).toBeGreaterThan(fade[i - 1].past);
+      // No step is a visible edge: the biggest the curve takes is 0.15 of the peak between two stops, 2% of the width apart.
+      expect(fade[i - 1].alpha - fade[i].alpha).toBeLessThan(0.16);
+    }
+    // It starts and ends with no slope: the first and last steps are small (a straight line would take 0.1 of the peak in each of them).
+    expect(fade[0].alpha - fade[1].alpha).toBeLessThan(0.03);
+    expect(fade.at(-2)!.alpha - fade.at(-1)!.alpha).toBeLessThan(0.03);
     // The right is the left mirrored: the same stops from the other edge.
-    expect(stops(layer(wide, "right"))).toEqual(left);
+    expect(sideStops(layer(wide, "right"))).toEqual(left);
     expect(layer(wide, "right").replace("270deg", "90deg")).toBe(layer(wide, "left"));
+    // So it reaches to where the page's margin ends, at every width, and the water is clear from there on: dark to 68px at 1440 (4.7% of
+    // the window) and clear from 356px (24.7%); dark to 308px at 1920 (16%) and clear from 692px (36%).
+    expect(gutterAt(1440)).toBe(68);
+    expect(gutterAt(1440) + 0.2 * 1440).toBeCloseTo(356, 6);
+    expect(gutterAt(1920)).toBe(308);
+    expect(gutterAt(1920) + 0.2 * 1920).toBeCloseTo(692, 6);
+    expect(gutterAt(768)).toBe(16);
+    expect(1 - 2 * ((gutterAt(1440) + 0.2 * 1440) / 1440)).toBeCloseTo(0.506, 3);
   });
 
-  it("is gentler on the sides when stacked: 0.66 at the edge, gone by 18%, so a phone keeps its middle", () => {
-    const wideLeft = stops(layer(wide, "left"));
-    const stacked = stops(layer(card, "left"));
-    expect(stacked[0].alpha).toBeLessThan(wideLeft[0].alpha);
-    expect(stacked[0]).toEqual({ alpha: 0.66, at: 0 });
-    expect(stacked.at(-1)).toEqual({ alpha: 0, at: 18 });
-    for (const stop of stacked) expect(stop.alpha).toBeCloseTo(0.66 * (1 - smoothstep(stop.at / 18)), 2);
-    expect(stops(layer(card, "right"))).toEqual(stacked);
-    // On a 390px phone the two sides leave the middle 249px (64%) untouched, and a quarter of the way in they are already under 0.5.
-    expect(390 - 2 * 0.18 * 390).toBeCloseTo(249.6, 1);
-    // A wide card keeps 44% of its width clear (28% each side), and is darker at the edge.
-    expect(1 - 2 * 0.28).toBeCloseTo(0.44, 2);
+  it("is gentler on the sides when stacked, so a phone keeps its middle: the gutter is as dark (0.98) but the fade is 14% of the width, not 20%", () => {
+    const wideLeft = sideStops(layer(wide, "left"));
+    const stacked = sideStops(layer(card, "left"));
+    expect(stacked).toHaveLength([...layer(card, "left").matchAll(/rgba\(/g)].length);
+    // The gutter itself, a phone's 16px, is dark all the way, like the wide card's.
+    expect(stacked[0]).toEqual({ alpha: 0.98, from: "edge", past: 0 });
+    expect(stacked[1]).toEqual({ alpha: 0.98, from: "gutter", past: 0 });
+    expect(gutterAt(390)).toBe(16);
+    expect(gutterAt(767)).toBe(16);
+    // The fade is the shorter one, on the same smoothstep.
+    const fade = stacked.slice(1);
+    expect(fade.at(-1)).toEqual({ alpha: 0, from: "gutter", past: 14 });
+    expect(fade.at(-1)!.past).toBeLessThan(wideLeft.at(-1)!.past);
+    for (const stop of fade) expect(stop.alpha).toBeCloseTo(0.98 * (1 - smoothstep(stop.past / 14)), 2);
+    for (let i = 1; i < fade.length; i++) expect(fade[i].alpha).toBeLessThan(fade[i - 1].alpha);
+    expect(sideStops(layer(card, "right"))).toEqual(stacked);
+    expect(layer(card, "right").replace("270deg", "90deg")).toBe(layer(card, "left"));
+    // On a 390px phone the two sides take 16px and 14% (55px) each: the dark is gone by 71px (18%, what the old stacked fade reached), and the
+    // middle 249px (64%) is untouched, as it was.
+    const reach = gutterAt(390) + 0.14 * 390;
+    expect(reach).toBeCloseTo(70.6, 1);
+    expect(390 - 2 * reach).toBeCloseTo(248.8, 1);
+    expect(390 - 2 * reach).toBeGreaterThan(0.6 * 390);
+    // A wide card keeps half of its width clear at 1440 (the margins and their fade take 24.7% each side).
+    expect(1 - 2 * ((gutterAt(1440) + 0.2 * 1440) / 1440)).toBeGreaterThan(0.5);
+  });
+
+  it("reads the page's margin from one value, --m-gutter, which mirrors .marketing-wrap's width, so the dark reaches its content edge at every width", () => {
+    // The side layers are placed by it, stacked and wide; the bottom and the corners are not (they were not changed).
+    for (const where of [card, wide]) {
+      for (const name of ["left", "right"]) expect(layer(where, name), name).toContain("var(--m-gutter)");
+    }
+    for (const name of ["bottom", "corners"]) expect(layer(card, name) + layer(wide, name), name).not.toContain("--m-gutter");
+    // It is defined once, on :root, and once more from 1024px, where the wrap's formula changes (32px of gutter on a side, not 16px).
+    expect(plain.match(/--m-gutter: /g)).toHaveLength(2);
+    expect(plain).toMatch(/:root \{\s*--m-gutter: calc\(\(100% - min\(81\.5rem, calc\(100% - 32px\)\)\) \/ 2\);\s*\}/);
+    expect(plain).toMatch(/@media \(min-width: 1024px\) \{\s*:root \{\s*--m-gutter: calc\(\(100% - min\(81\.5rem, calc\(100% - 64px\)\)\) \/ 2\);\s*\}\s*\}/);
+    // The wrap's width is the one in the sections above; the margin is what it leaves either side of it, at every width.
+    const wrapBase = /\.marketing-wrap \{\s*width: min\(([\d.]+)rem, calc\(100% - (\d+)px\)\);/.exec(plain)!;
+    const wrapWide = /@media \(min-width: 1024px\) \{\s*\.marketing-wrap \{\s*width: min\(([\d.]+)rem, calc\(100% - (\d+)px\)\);/.exec(plain)!;
+    const wrapWidth = (viewport: number) => {
+      const [, cap, sides] = viewport >= 1024 ? wrapWide : wrapBase;
+      return Math.min(Number(cap) * 16, viewport - Number(sides));
+    };
+    for (const viewport of [320, 360, 390, 600, 767, 768, 1023, 1024, 1280, 1366, 1368, 1369, 1440, 1536, 1920, 2560, 3840]) {
+      expect(gutterAt(viewport), `${viewport}`).toBeCloseTo((viewport - wrapWidth(viewport)) / 2, 6);
+    }
+    // The cases the owner measures: the content edge is 68px in at 1440, 308px at 1920, 16px at a phone and 32px at 1024.
+    expect([390, 1024, 1440, 1920].map(gutterAt)).toEqual([16, 32, 68, 308]);
+    // In a gradient a % is the gradient's own length, which for the side layers (90deg and 270deg) is the card's width, and the card is full
+    // bleed, as the wrap's 100% is: the one measure.
+    expect(card).toMatch(/--lx-vignette-left: linear-gradient\(90deg, /);
+    expect(decl(rule(".marketing-hero__card"), "box-sizing")).toBe("border-box");
+    expect(decl(rule(".marketing-hero__card"), "padding")).toMatch(/ 0 200px$/);
   });
 
   it("darkens the bottom from nothing at 55% of the height to 0.97 at 96% and 1 at the edge, so the card ends in black", () => {
@@ -1950,7 +2032,12 @@ describe("the header: clear over the hero, solid after it, and the same everywhe
     expect(rule(".hypher-lockup")).toMatch(/--lockup-mark: #3c3c3c;\s*--lockup-word: #000;/);
     // Clear: the layer is off, and the lockup, the links and the button take the clear inks.
     expect(rule(`${TONE}::before`) ?? scripting).toContain(`${TONE}::before {\n    opacity: 0;\n  }`);
-    expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.hypher-lockup \\{\\s*--lockup-mark: rgba\\(255, 255, 255, 0\\.78\\);\\s*--lockup-word: #ffffff;\\s*\\}`));
+    // The mark is as full as the word: both #ffffff, no alpha (it was 0.78 white), so the logo is one white.
+    expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.hypher-lockup \\{\\s*--lockup-mark: #ffffff;\\s*--lockup-word: #ffffff;\\s*\\}`));
+    expect(scripting).not.toMatch(/--lockup-mark: rgba/);
+    // And solid, over the light page, and the footer, are the file's own inks, not touched: a #3C3C3C mark and a black word.
+    expect(plain.match(/--lockup-mark: /g)).toHaveLength(2);
+    expect(plain.match(/--lockup-word: /g)).toHaveLength(2);
     expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.marketing-nav-link \\{\\s*color: rgba\\(255, 255, 255, 0\\.8\\);\\s*\\}`));
     expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.marketing-nav-link:hover \\{\\s*color: #ffffff;\\s*\\}`));
     expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.marketing-cta--header \\{\\s*background: #ffffff;\\s*color: #0a0a0a;\\s*\\}`));
@@ -2002,12 +2089,14 @@ describe("the header: clear over the hero, solid after it, and the same everywhe
     expect(rule(`${READY}::before`)).toBe("\n  transition: opacity var(--tone-ms) var(--tone-ease);\n");
     expect(decl(rule(".marketing-header[data-overlay]::before"), "will-change")).toBe("opacity");
     // The rest of the tone change is colour: the lockup's two inks (their fill), the links, and the button's fill and text.
-    expect(rule(`${READY} .hypher-lockup__mark,\n${READY} .hypher-lockup__word`)).toBe("\n  transition: fill var(--tone-ms) var(--tone-ease);\n");
+    // The word's stroke is in its ink too, so it is transitioned with its fill, on the same curve; the mark, which is not stroked, fades its fill alone.
+    expect(rule(`${READY} .hypher-lockup__mark`)).toBe("\n  transition: fill var(--tone-ms) var(--tone-ease);\n");
+    expect(rule(`${READY} .hypher-lockup__word`)).toBe("\n  transition: fill var(--tone-ms) var(--tone-ease), stroke var(--tone-ms) var(--tone-ease);\n");
     expect(rule(`${READY} .marketing-nav-link`)).toBe("\n  transition: color var(--tone-ms) var(--tone-ease);\n");
     expect(rule(`${READY} .marketing-cta--header`)).toMatch(/transition: background-color var\(--tone-ms\) var\(--tone-ease\), color var\(--tone-ms\) var\(--tone-ease\), transform 120ms ease;/);
     // Not the header's own box, and never the blur or the fill (those would repaint the backdrop every frame).
     const tones = css.slice(css.indexOf(`${READY}::before`), css.indexOf("/* With reduced motion"));
-    expect(tones.match(/transition:/g)).toHaveLength(4);
+    expect(tones.match(/transition:/g)).toHaveLength(5);
     expect(plain).not.toMatch(/\.marketing-header(?:::before)? \{[^}]*transition/);
     expect(plain).not.toMatch(/transition:[^;]*backdrop-filter/);
     expect(tones).not.toMatch(/transition:[^;]*(?:background(?!-color)|filter|height|padding|border)/);
@@ -2026,9 +2115,17 @@ describe("the header: clear over the hero, solid after it, and the same everywhe
     expect(css.indexOf("/* With reduced motion")).toBeGreaterThan(css.indexOf(`${READY} .marketing-cta--header {`));
   });
 
-  it("keeps the lockup's mark breathing in both tones", () => {
-    expect(css).toMatch(/\.marketing-header \.hypher-lockup__mark \{\s*animation: hypher-mark-breathe 5\.2s ease-in-out infinite;\s*\}/);
-    // No tone rule touches the animation, and reduced motion still stops it.
+  it("keeps the lockup's mark breathing in both tones, softly: from 1 to 0.9 and back in the same 5.2s, never under 0.9", () => {
+    expect(css).toMatch(/\.marketing-header \.hypher-lockup__mark \{\s*animation: hypher-lockup-breathe 5\.2s ease-in-out infinite;\s*\}/);
+    // The keyframes: 1 at both ends, 0.9 in the middle, and nothing else.
+    const keyframes = /@keyframes hypher-lockup-breathe \{([\s\S]*?)\n\}/.exec(plain)![1];
+    expect([...keyframes.matchAll(/opacity: ([\d.]+);/g)].map((m) => Number(m[1]))).toEqual([1, 0.9]);
+    expect(keyframes).toMatch(/0%,\s*100% \{\s*opacity: 1;\s*\}\s*50% \{\s*opacity: 0.9;\s*\}/);
+    // The standalone mark's own breathing (the mark alone, 1 to 0.78) is not the lockup's, and is as it was.
+    expect(plain).toMatch(/@keyframes hypher-mark-breathe \{\s*0%,\s*100% \{\s*opacity: 1;\s*\}\s*50% \{\s*opacity: 0.78;\s*\}\s*\}/);
+    expect(plain).toMatch(/\.marketing-header \.hypher-signal-mark--marketing \{\s*animation: hypher-mark-breathe 5\.2s ease-in-out infinite;\s*\}/);
+    // The word does not breathe, and no tone rule touches the animation, and reduced motion still stops it.
+    expect(plain).not.toMatch(/\.hypher-lockup__word[^{]*\{[^}]*animation/);
     expect(plain).not.toMatch(/data-tone[^{]*\{[^}]*animation/);
     expect(plain).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.marketing-header \.hypher-lockup__mark \{\s*animation: none;/);
   });

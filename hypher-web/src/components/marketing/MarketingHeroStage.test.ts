@@ -244,8 +244,9 @@ describe("public landing copy", () => {
     expect(css).toMatch(
       /\.marketing-header \.hypher-signal-mark--marketing \{\s*animation: hypher-mark-breathe/,
     );
-    // In the lockup the mark breathes and the word does not.
-    expect(css).toMatch(/\.marketing-header \.hypher-lockup__mark \{\s*animation: hypher-mark-breathe/);
+    // In the lockup the mark breathes, softly (its own keyframes, 1 to 0.9), and the word does not.
+    expect(css).toContain("@keyframes hypher-lockup-breathe");
+    expect(css).toMatch(/\.marketing-header \.hypher-lockup__mark \{\s*animation: hypher-lockup-breathe/);
     expect(css).not.toMatch(/\.hypher-lockup__word[^{]*\{[^}]*animation/);
     // The lockup is two inks, the mark's and the word's, which the landing header turns white while it floats on the hero.
     expect(css).toMatch(/\.hypher-lockup__mark \{\s*fill: var\(--lockup-mark, currentColor\);/);

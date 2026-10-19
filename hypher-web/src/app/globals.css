@@ -6691,6 +6691,22 @@ html:has(.marketing-root) {
   }
 }
 
+/* The page's side margin, as one value: the gap between the window's edge and the content edge of .marketing-wrap, which is half of what
+ * the wrap leaves over, (100% - the wrap's width) / 2. It MIRRORS the wrap's width above, so change the two together (a test holds
+ * them in step): 16px of the wrap's 32px on a phone; 32px of its 64px from 1024px; and past the wrap's 81.5rem cap (a window wider than
+ * 1368px) the room either side of it, 68px at 1440 and 308px at 1920. The hero's side vignette reads it (--lx-vignette-left and
+ * -right), so the dark reaches in to the content edge at every width. In a gradient's stop a % is the gradient's own length, which for
+ * those two is the card's width, and the card is full bleed: so the % here is the width of the window, as it is for the wrap. */
+:root {
+  --m-gutter: calc((100% - min(81.5rem, calc(100% - 32px))) / 2);
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --m-gutter: calc((100% - min(81.5rem, calc(100% - 64px))) / 2);
+  }
+}
+
 .marketing-brand {
   display: inline-flex;
   align-items: center;
@@ -6713,36 +6729,53 @@ html:has(.marketing-root) {
 
 /* The lockup (the mark and the word, one drawing: 1077 by 118) is sized by its height, in two inks the page can change: the mark's is
  * --lockup-mark and the word's is --lockup-word, here the owner's own (a dark grey mark, a black word), and each falls back to the
- * link's colour. The landing header re-inks them white while it floats on the hero (.marketing-header[data-tone="clear"]).
- * It is set small, 30% under where it was (0.7 of 16px, 13px and 14px): the header's is 11.2px tall from a 460px window up, 102px wide,
- * and its mark is 8.9px tall and 42px wide. The word is wider than the old type was, because the owner drew it so. Under 460px it steps
- * down with the window, to 9.8px at 360px (89px wide), and stops at 9.1px from a 310px window down. The footer's is 9.1px, 83px wide.
- * Its link is still a 24px target (WCAG 2.2, 2.5.8): see .marketing-brand. */
+ * link's colour. The landing header re-inks them white, the mark as full as the word, while it floats on the hero
+ * (.marketing-header[data-tone="clear"]).
+ * It is sized by its height, 20% over where it was (1.2 of the 11.2px, 9.1px and 9.8px before, which were 0.7 of 16px, 13px and 14px, so
+ * 0.84 of the first size): the header's is 13.44px tall from a 460px window up, 123px wide, and its mark is 10.7px tall and 51px wide.
+ * The word is wider than the old type was, because the owner drew it so. Under 460px it steps down with the window, to 11.76px at 360px
+ * (107px wide), and stops at 10.92px from a 310px window down. The footer's is 10.92px, 100px wide.
+ * Its link is still a 24px target (WCAG 2.2, 2.5.8): see .marketing-brand.
+ * overflow is visible because the word is thickened with a stroke (below), which reaches half its width past the drawing's outline, and
+ * the drawing's box is as tight as its letters: the h's top is at y = 0, the y's and p's feet at 117.2 of 118, the r's right edge at 1076.2 of 1077. */
 .hypher-lockup {
   --lockup-mark: #3c3c3c;
   --lockup-word: #000;
   display: block;
   flex-shrink: 0;
   width: auto;
-  height: clamp(9.1px, calc(1.4vw + 4.76px), 11.2px);
+  height: clamp(10.92px, calc(1.68vw + 5.712px), 13.44px);
+  overflow: visible;
 }
 
 .hypher-lockup__mark {
   fill: var(--lockup-mark, currentColor);
 }
 
+/* The word is outlines, not text, and Michroma, which it was drawn in, comes only in Regular, so its weight is bumped with a stroke in the
+ * word's own ink (the mark is not stroked). --lockup-weight is the stroke's width in the drawing's units (1077 by 118; no vector-effect, so
+ * it scales with the lockup), and the number after its comma is the weight: the one place to tune it (or set --lockup-weight on
+ * .hypher-lockup, or any ancestor, to change it for one place). A stroke is centred on the outline, so w adds w to every stem and takes w
+ * from every counter. The h's stem is 11.7 units wide, so 3 is +26%, about a Medium; 0 is the file as drawn. The e is what limits it: the
+ * aperture under its crossbar is 11 units as drawn (1.3px at the header's size), and 3 leaves 8 (0.9px: a light line on a 1x screen, 1.8
+ * device pixels on a 2x one), 4 leaves 7 (0.8px) and 5 begins to close it. Round joins, so the corners of the h, the r and the e do not
+ * grow spikes. Stroke under fill, so that if an ink were ever translucent the fill is not doubled up inside the stroke's inner half. */
 .hypher-lockup__word {
   fill: var(--lockup-word, currentColor);
+  stroke: var(--lockup-word, currentColor);
+  stroke-width: var(--lockup-weight, 3);
+  stroke-linejoin: round;
+  paint-order: stroke fill;
 }
 
 .marketing-brand--sm .hypher-lockup {
-  height: 9.1px;
+  height: 10.92px;
 }
 
-/* In the footer the 24px target would make the row taller, so the small brand takes the extra back from its margin: (24px - 9.1px) / 2
+/* In the footer the 24px target would make the row taller, so the small brand takes the extra back from its margin: (24px - 10.92px) / 2
  * above and below. Its box is still 24px tall, so the target is, and only the footer's layout stays as it was. */
 .marketing-brand--sm {
-  margin-block: -7.45px;
+  margin-block: -6.54px;
 }
 
 .hypher-signal-mark--marketing,
@@ -6764,13 +6797,24 @@ html:has(.marketing-root) {
   }
 }
 
+/* The lockup's mark breathes less: from full to 0.9 and back, in the same 5.2s, so it never dips under 0.9. */
+@keyframes hypher-lockup-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
 .marketing-header .hypher-signal-mark--marketing {
   animation: hypher-mark-breathe 5.2s ease-in-out infinite;
 }
 
-/* In the lockup the mark breathes as it did, and the word stays as it is: the mark is the lockup's first path. */
+/* In the lockup the mark breathes, softly (hypher-lockup-breathe: 1 to 0.9), and the word stays as it is: the mark is the lockup's first path. */
 .marketing-header .hypher-lockup__mark {
-  animation: hypher-mark-breathe 5.2s ease-in-out infinite;
+  animation: hypher-lockup-breathe 5.2s ease-in-out infinite;
 }
 
 .marketing-brand--sm .hypher-signal-mark--marketing-sm {
@@ -6810,6 +6854,15 @@ html:has(.marketing-root) {
   gap: 24px;
   min-height: calc(var(--m-header-h) - 1px);
   padding-block: 14px;
+}
+
+/* On the narrowest phones the lockup (101px at 320, 20% bigger than it was) and "Log in" and the button need 295px of the row's 288, and
+ * the button's label would wrap to two lines: the row's gap gives 12px of it back, which fits it again from a 316px window up, as it did
+ * before the logo grew (from about 310px). */
+@media (max-width: 359px) {
+  .marketing-header__row {
+    gap: 12px;
+  }
 }
 
 .marketing-header__right {
@@ -6942,7 +6995,7 @@ button.marketing-cta {
   }
 
   .marketing-header[data-overlay][data-tone="clear"] .hypher-lockup {
-    --lockup-mark: rgba(255, 255, 255, 0.78);
+    --lockup-mark: #ffffff;
     --lockup-word: #ffffff;
   }
 
@@ -6977,9 +7030,13 @@ button.marketing-cta {
   transition: opacity var(--tone-ms) var(--tone-ease);
 }
 
-.marketing-header[data-overlay][data-tone-ready] .hypher-lockup__mark,
-.marketing-header[data-overlay][data-tone-ready] .hypher-lockup__word {
+.marketing-header[data-overlay][data-tone-ready] .hypher-lockup__mark {
   transition: fill var(--tone-ms) var(--tone-ease);
+}
+
+/* The word's stroke is in its ink too, so it changes colour with the fill, on the same curve. */
+.marketing-header[data-overlay][data-tone-ready] .hypher-lockup__word {
+  transition: fill var(--tone-ms) var(--tone-ease), stroke var(--tone-ms) var(--tone-ease);
 }
 
 .marketing-header[data-overlay][data-tone-ready] .marketing-nav-link {
@@ -7941,11 +7998,15 @@ section.marketing-hero::before {
   --lx-top-scrim: linear-gradient(180deg, rgba(10, 10, 10, 0.64) 0, rgba(10, 10, 10, 0.5) 56px, rgba(10, 10, 10, 0) 160px);
   /* The vignette: near-black (#050505, the colour the gradient band under the card starts from) at the sides and, most of all, at the
      bottom, so the water glows in the middle and the card ends in black. Four layers, all CSS gradients: no image. Each one falls off
-     on a smoothstep, not a straight line, so there is no visible edge where it starts. These are the stacked (phone) values, gentler on
-     the sides so a narrow card keeps its middle: 66% at the edge, gone by 18% of the width, and the bottom starts at 64% of the height.
-     From 768px they are the full ones (see the media block below). The bottom reaches 0.97 at 96% and 1 at the edge. */
-  --lx-vignette-left: linear-gradient(90deg, rgba(5, 5, 5, 0.66) 0%, rgba(5, 5, 5, 0.611) 3%, rgba(5, 5, 5, 0.489) 6%, rgba(5, 5, 5, 0.33) 9%, rgba(5, 5, 5, 0.171) 12%, rgba(5, 5, 5, 0.049) 15%, rgba(5, 5, 5, 0) 18%);
-  --lx-vignette-right: linear-gradient(270deg, rgba(5, 5, 5, 0.66) 0%, rgba(5, 5, 5, 0.611) 3%, rgba(5, 5, 5, 0.489) 6%, rgba(5, 5, 5, 0.33) 9%, rgba(5, 5, 5, 0.171) 12%, rgba(5, 5, 5, 0.049) 15%, rgba(5, 5, 5, 0) 18%);
+     on a smoothstep, not a straight line, so there is no visible edge where it starts.
+     The sides are the page's margins: 0.98 (essentially black, a trace of water left in it) from the window's edge to the content edge
+     of .marketing-wrap, which is --m-gutter in (see the :root rule by .marketing-wrap), and from there a smoothstep out to nothing. These
+     are the stacked (phone) values, whose fade is the gentler one so a narrow card keeps its middle: 14% of the width, so on a 390px
+     phone the gutter is 16px and the dark is gone by 71px (18%), and the middle 249px (64%) is clear. The gutter itself is as dark as
+     ever. From 768px they are the full ones (see the media block below). The bottom starts at 64% of the height, reaches 0.97 at 96% and
+     1 at the edge. */
+  --lx-vignette-left: linear-gradient(90deg, rgba(5, 5, 5, 0.98) 0%, rgba(5, 5, 5, 0.98) var(--m-gutter), rgba(5, 5, 5, 0.926) calc(var(--m-gutter) + 2%), rgba(5, 5, 5, 0.786) calc(var(--m-gutter) + 4%), rgba(5, 5, 5, 0.594) calc(var(--m-gutter) + 6%), rgba(5, 5, 5, 0.386) calc(var(--m-gutter) + 8%), rgba(5, 5, 5, 0.194) calc(var(--m-gutter) + 10%), rgba(5, 5, 5, 0.054) calc(var(--m-gutter) + 12%), rgba(5, 5, 5, 0) calc(var(--m-gutter) + 14%));
+  --lx-vignette-right: linear-gradient(270deg, rgba(5, 5, 5, 0.98) 0%, rgba(5, 5, 5, 0.98) var(--m-gutter), rgba(5, 5, 5, 0.926) calc(var(--m-gutter) + 2%), rgba(5, 5, 5, 0.786) calc(var(--m-gutter) + 4%), rgba(5, 5, 5, 0.594) calc(var(--m-gutter) + 6%), rgba(5, 5, 5, 0.386) calc(var(--m-gutter) + 8%), rgba(5, 5, 5, 0.194) calc(var(--m-gutter) + 10%), rgba(5, 5, 5, 0.054) calc(var(--m-gutter) + 12%), rgba(5, 5, 5, 0) calc(var(--m-gutter) + 14%));
   --lx-vignette-bottom: linear-gradient(180deg, rgba(5, 5, 5, 0) 64%, rgba(5, 5, 5, 0.034) 68%, rgba(5, 5, 5, 0.126) 72%, rgba(5, 5, 5, 0.259) 76%, rgba(5, 5, 5, 0.417) 80%, rgba(5, 5, 5, 0.583) 84%, rgba(5, 5, 5, 0.741) 88%, rgba(5, 5, 5, 0.874) 92%, rgba(5, 5, 5, 0.97) 96%, rgba(5, 5, 5, 1) 100%);
   --lx-vignette-corners: radial-gradient(ellipse 78% 70% at 50% 42%, rgba(5, 5, 5, 0) 56%, rgba(5, 5, 5, 0.042) 64.8%, rgba(5, 5, 5, 0.141) 73.6%, rgba(5, 5, 5, 0.259) 82.4%, rgba(5, 5, 5, 0.358) 91.2%, rgba(5, 5, 5, 0.4) 100%);
   --lx-vignette: var(--lx-vignette-left), var(--lx-vignette-right), var(--lx-vignette-bottom), var(--lx-vignette-corners);
@@ -8072,10 +8133,11 @@ section.marketing-hero::before {
     padding-bottom: 0;
   }
 
-  /* The full vignette: 90% at the sides' edges, gone by 28% of the width; the bottom starts at 55% of the height; the corners go to 62%. */
+  /* The full vignette: the sides are 0.98 out to the content edge (--m-gutter: 68px at 1440, 308px at 1920) and fade out over the next 20%
+     of the width, so at 1440 the water is clear from 356px in, at 1920 from 692px; the bottom starts at 55% of the height; the corners go to 62%. */
   .marketing-hero__card {
-    --lx-vignette-left: linear-gradient(90deg, rgba(5, 5, 5, 0.9) 0%, rgba(5, 5, 5, 0.85) 4%, rgba(5, 5, 5, 0.722) 8%, rgba(5, 5, 5, 0.546) 12%, rgba(5, 5, 5, 0.354) 16%, rgba(5, 5, 5, 0.178) 20%, rgba(5, 5, 5, 0.05) 24%, rgba(5, 5, 5, 0) 28%);
-    --lx-vignette-right: linear-gradient(270deg, rgba(5, 5, 5, 0.9) 0%, rgba(5, 5, 5, 0.85) 4%, rgba(5, 5, 5, 0.722) 8%, rgba(5, 5, 5, 0.546) 12%, rgba(5, 5, 5, 0.354) 16%, rgba(5, 5, 5, 0.178) 20%, rgba(5, 5, 5, 0.05) 24%, rgba(5, 5, 5, 0) 28%);
+    --lx-vignette-left: linear-gradient(90deg, rgba(5, 5, 5, 0.98) 0%, rgba(5, 5, 5, 0.98) var(--m-gutter), rgba(5, 5, 5, 0.953) calc(var(--m-gutter) + 2%), rgba(5, 5, 5, 0.878) calc(var(--m-gutter) + 4%), rgba(5, 5, 5, 0.768) calc(var(--m-gutter) + 6%), rgba(5, 5, 5, 0.635) calc(var(--m-gutter) + 8%), rgba(5, 5, 5, 0.49) calc(var(--m-gutter) + 10%), rgba(5, 5, 5, 0.345) calc(var(--m-gutter) + 12%), rgba(5, 5, 5, 0.212) calc(var(--m-gutter) + 14%), rgba(5, 5, 5, 0.102) calc(var(--m-gutter) + 16%), rgba(5, 5, 5, 0.027) calc(var(--m-gutter) + 18%), rgba(5, 5, 5, 0) calc(var(--m-gutter) + 20%));
+    --lx-vignette-right: linear-gradient(270deg, rgba(5, 5, 5, 0.98) 0%, rgba(5, 5, 5, 0.98) var(--m-gutter), rgba(5, 5, 5, 0.953) calc(var(--m-gutter) + 2%), rgba(5, 5, 5, 0.878) calc(var(--m-gutter) + 4%), rgba(5, 5, 5, 0.768) calc(var(--m-gutter) + 6%), rgba(5, 5, 5, 0.635) calc(var(--m-gutter) + 8%), rgba(5, 5, 5, 0.49) calc(var(--m-gutter) + 10%), rgba(5, 5, 5, 0.345) calc(var(--m-gutter) + 12%), rgba(5, 5, 5, 0.212) calc(var(--m-gutter) + 14%), rgba(5, 5, 5, 0.102) calc(var(--m-gutter) + 16%), rgba(5, 5, 5, 0.027) calc(var(--m-gutter) + 18%), rgba(5, 5, 5, 0) calc(var(--m-gutter) + 20%));
     --lx-vignette-bottom: linear-gradient(180deg, rgba(5, 5, 5, 0) 55%, rgba(5, 5, 5, 0.034) 60%, rgba(5, 5, 5, 0.126) 65%, rgba(5, 5, 5, 0.259) 70%, rgba(5, 5, 5, 0.417) 75%, rgba(5, 5, 5, 0.583) 80%, rgba(5, 5, 5, 0.741) 85%, rgba(5, 5, 5, 0.874) 90%, rgba(5, 5, 5, 0.97) 96%, rgba(5, 5, 5, 1) 100%);
     --lx-vignette-corners: radial-gradient(ellipse 78% 70% at 50% 42%, rgba(5, 5, 5, 0) 50%, rgba(5, 5, 5, 0.064) 60%, rgba(5, 5, 5, 0.218) 70%, rgba(5, 5, 5, 0.402) 80%, rgba(5, 5, 5, 0.556) 90%, rgba(5, 5, 5, 0.62) 100%);
   }
