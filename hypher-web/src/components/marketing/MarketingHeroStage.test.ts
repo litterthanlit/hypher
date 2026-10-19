@@ -136,7 +136,11 @@ describe("public landing copy", () => {
       "Hypher carries decisions and next steps between Claude Code and Codex. Join the pilot.",
     );
     expect(LANDING_HERO.primaryCta).toBe("Join the pilot");
-    expect(LANDING_HERO.hint.toLowerCase()).toContain("not recorded");
+    // The Codex ↔ Claude Code switch is recorded, and claimed only on the versions it was recorded on (docs/PRODUCT.md).
+    expect(LANDING_HERO.hint).toBe("Pilot. The Codex ↔ Claude Code switch is recorded on Codex CLI 0.161.0 and Claude Code 2.1.294, and on nothing else yet.");
+    const faq = LANDING_FAQ.items.find((item) => item.q === "Does it work today?");
+    expect(faq?.a).toContain("recorded on Codex CLI 0.161.0 and Claude Code 2.1.294");
+    expect(faq?.a).toContain("only on those versions");
     expect(LANDING_HERO.demoCaption.toLowerCase()).toContain("not a recording");
     expect(publicBlob).not.toMatch(/pull the plug/i);
   });

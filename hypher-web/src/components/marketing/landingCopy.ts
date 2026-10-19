@@ -6,7 +6,7 @@ export const LANDING_HERO = {
   eyebrow: "Pilot · Claude Code, Codex CLI, Cursor",
   headline: "Stop re-explaining your project to every agent.",
   lede: "Hypher carries decisions and next steps between Claude Code and Codex. Join the pilot.",
-  hint: "Pilot. The live Codex ↔ Claude Code switch is not recorded yet. We say so until it is.",
+  hint: "Pilot. The Codex ↔ Claude Code switch is recorded on Codex CLI 0.161.0 and Claude Code 2.1.294, and on nothing else yet.",
   primaryCta: "Join the pilot",
   secondaryCta: "Open Hypher",
   demoCaption: "Illustration of an explicit handoff. Not a recording. No code leaves the machine.",
@@ -171,7 +171,7 @@ export const LANDING_FAQ = {
     },
     {
       q: "Does it work today?",
-      a: "Cursor works through its plugin and MCP. Claude Code and Codex CLI have an explicit save and resume path in the pilot. The live switch between them has not been recorded, so we do not claim it yet.",
+      a: "Cursor works through its plugin and MCP. Claude Code and Codex CLI have an explicit save and resume path in the pilot. The switch between them is recorded on Codex CLI 0.161.0 and Claude Code 2.1.294, and we claim it only on those versions.",
     },
     {
       q: "Do you upload my repository?",

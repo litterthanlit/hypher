@@ -242,9 +242,9 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     // The picture's box is the mark's own: its viewBox is 397 by 84.
     expect(HYPHER_MARK_VIEWBOX).toBe("0 0 397 84");
     expect(stageCss).toMatch(/\.ws-mark \{[^}]*position: relative;[^}]*width: 100%;[^}]*aspect-ratio: 397 \/ 84;/);
-    // The type steps down a size on a narrow stage. The mono is all caps, so it is set a size smaller than lower case would be.
-    expect(stageCss).toMatch(/\.ws-stage \{[^}]*--ws-name: 15px;[^}]*--ws-cmd: 10px;[^}]*--ws-note: 10px;/);
-    expect(stageCss).toMatch(/@container \(min-width: 480px\) \{\s*\.ws-stage \{[^}]*--ws-name: 16px;[^}]*--ws-cmd: 11px;[^}]*--ws-note: 10px;/);
+    // The type steps down a size on a narrow stage. The meta line is all caps, so it sits a size under the commands, which stay in lower case.
+    expect(stageCss).toMatch(/\.ws-stage \{[^}]*--ws-name: 15px;[^}]*--ws-cmd: 11px;[^}]*--ws-note: 10px;/);
+    expect(stageCss).toMatch(/@container \(min-width: 480px\) \{\s*\.ws-stage \{[^}]*--ws-name: 16px;[^}]*--ws-cmd: 12px;[^}]*--ws-note: 10px;/);
     // The hairline frame and its rounded clip are the page's (.marketing-aperture); the stage adds none of its own.
     const frameStart = css.indexOf("/* The demo sits in a calm hairline frame");
     const aperture = css.slice(frameStart, css.indexOf(".marketing-hero__caption {", frameStart));
@@ -283,10 +283,11 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     expect(stage).toContain("const META = `Handoff · ${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`;");
     expect(stage).toContain("const FROM = AGENTS[DIRECTION.from];");
     expect(stage).toContain("const TO = AGENTS[DIRECTION.to];");
-    // Upper case is the stylesheet's, so the sample data stays as it is written. The stage's mono (the meta line and the two
-    // commands) is crisp label type: all caps, tracked tight.
+    // Upper case is the stylesheet's, so the sample data stays as it is written. The meta line is crisp label type: all
+    // caps, tracked tight. The commands stay in lower case, as they are typed.
     expect(stageCss).toMatch(/\.ws-meta \{[^}]*font-family: var\(--font-mono\);[^}]*letter-spacing: 0\.05em;[^}]*text-transform: uppercase;/);
-    expect(stageCss).toMatch(/\.ws-label__cmd \{[^}]*font-family: var\(--font-mono\);[^}]*letter-spacing: 0\.05em;[^}]*text-transform: uppercase;/);
+    expect(stageCss).toMatch(/\.ws-label__cmd \{[^}]*font-family: var\(--font-mono\);[^}]*letter-spacing: 0;/);
+    expect(stageCss).not.toMatch(/\.ws-label__cmd \{[^}]*text-transform/);
     expect(stageCss).not.toMatch(/letter-spacing: 0\.14em/);
     // The only other words are the button's. No claim in any string: no figures, no results, no recordings.
     for (const source of [stage, canvas]) for (const literal of source.match(/"[^"\n]{3,}"/g) ?? []) expect(literal).not.toMatch(/\d+ ?%|benchmark|faster|recorded|recording|users?\b|teams?\b/i);
@@ -819,6 +820,8 @@ describe("section eyebrows", () => {
     expect(last).toMatch(/font-size: 11px;/);
     expect(last).toMatch(/letter-spacing: 0\.05em;/);
     expect(last).toMatch(/text-transform: uppercase;/);
+    // Small text: its colour passes AA on the page (--m-muted, 4.7:1), not the fainter grey it had.
+    expect(last).toMatch(/color: var\(--m-muted\);/);
     // Every section intro, and the closing card, use that class and no eyebrow class of their own.
     expect(landingPage.match(/className="marketing-eyebrow"/g)).toHaveLength(2);
     expect(landingPage.match(/eyebrow"/g)).toHaveLength(2);

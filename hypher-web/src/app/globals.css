@@ -7164,7 +7164,7 @@ button.marketing-cta {
 .ws-stage {
   --ws-mark: calc(100cqw - 48px);
   --ws-name: 15px;
-  --ws-cmd: 10px;
+  --ws-cmd: 11px;
   --ws-note: 10px;
   position: relative;
   display: grid;
@@ -7176,7 +7176,7 @@ button.marketing-cta {
   .ws-stage {
     --ws-mark: 72cqw;
     --ws-name: 16px;
-    --ws-cmd: 11px;
+    --ws-cmd: 12px;
     --ws-note: 10px;
     aspect-ratio: 4 / 3;
   }
@@ -7311,12 +7311,12 @@ button.marketing-cta {
   color: var(--ws-text);
 }
 
+/* The commands stay as they are typed, in lower case: they are what a visitor will type. */
 .ws-label__cmd {
   font-family: var(--font-mono);
   font-size: var(--ws-cmd);
   line-height: 1.4;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  letter-spacing: 0;
   color: var(--ws-accent);
 }
 
@@ -7689,7 +7689,8 @@ button.marketing-cta {
   font-weight: 400;
   letter-spacing: 0.05em;
   text-transform: uppercase;
-  color: var(--m-faint);
+  /* --m-muted is 4.7:1 on the page (AA for small text); --m-faint was 2.6:1. */
+  color: var(--m-muted);
 }
 
 .marketing-section {
