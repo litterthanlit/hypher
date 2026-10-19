@@ -6784,7 +6784,8 @@ body:has(.capture-root) {
   justify-content: center;
   height: 44px;
   padding: 0 20px;
-  border-radius: 9999px;
+  /* Crisp, not pill: controls are sharp (6px) against the softer cards and stage (20–26px). */
+  border-radius: 6px;
   border: 0;
   background: #000;
   color: #fff;

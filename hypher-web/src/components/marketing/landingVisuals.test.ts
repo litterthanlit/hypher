@@ -1250,3 +1250,11 @@ describe("the top of the page: the hero card and the demo's frame are one compos
     expect(lastRule(".marketing-hero__caption")).toMatch(/margin-top: 20px;/);
   });
 });
+
+describe("buttons", () => {
+  it("are crisp, not pills: every marketing call to action has a 6px corner", () => {
+    expect(css).toMatch(/\.marketing-cta \{[^}]*border-radius: 6px;/);
+    // No later rule rounds them back into pills.
+    expect(css).not.toMatch(/\.marketing-cta[^{]*\{[^}]*border-radius: 9{3,4}px;/);
+  });
+});
