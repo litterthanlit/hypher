@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Draws every app icon from one geometry: the compact Hypher mark in
- * tools/brand/mark-geometry.mjs, on an ink tile.
+ * Draws every app icon from one geometry: the step glyph in
+ * tools/brand/mark-geometry.mjs, on an ink tile. The full Hypher mark stays
+ * the logo; the icons draw only the glyph.
  *
  *   node tools/brand/build-app-icons.mjs                write every output
  *   node tools/brand/build-app-icons.mjs --check        regenerate in memory, fail if any output differs
@@ -19,16 +20,18 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import sharp from "sharp";
-import { COMPACT_WIDTHS, bounds, inkBounds, markPolygon, roundedPath } from "./mark-geometry.mjs";
+import { GLYPH_LARGE, GLYPH_SMALL, glyphBounds, glyphInkBounds, roundedPath, stepGlyph } from "./mark-geometry.mjs";
 
 // ─── Colours and rules ──────────────────────────────────────────────────
 
 /** Tile ink and glyph paper: --text-primary and --bg-primary in docs/design-tokens.md. */
 export const INK = "#111111";
 export const PAPER = "#F4F4F1";
-/** The fill of public/brand/hypher-mark.svg, kept for the standalone compact mark. */
+/** The fill of public/brand/hypher-mark.svg, kept for the standalone glyph. */
 const MARK_FILL = "#171717";
 
+/** Largest tile that gets the SMALL drawing and the favicon rules. Above this: the LARGE drawing. */
+export const SMALL_MAX = 32;
 /** Largest tile that is pixel-snapped. Above this the tile is drawn at its exact fractions. */
 export const SNAP_MAX = 48;
 /** Glyph width in a maskable icon: inside Android's safe zone (a circle of 80% of the icon). */
@@ -37,43 +40,62 @@ export const PIXEL_TOLERANCE = 2;
 
 /**
  * Glyph width and tile corner radius, as fractions of the tile, by tile size
- * in px. Favicon sizes fill more of the tile so the mark stays readable.
+ * in px. Favicon sizes fill more of the tile so the glyph stays readable.
  *
  * @param {number} tile
  */
 export function tileRules(tile) {
-  return tile <= 32 ? { widthFraction: 0.76, radiusFraction: 0.2 } : { widthFraction: 0.62, radiusFraction: 0.225 };
+  return tile <= SMALL_MAX ? { widthFraction: 0.76, radiusFraction: 0.2 } : { widthFraction: 0.62, radiusFraction: 0.225 };
 }
 
 // ─── Glyph placement ────────────────────────────────────────────────────
 
-const GLYPH = markPolygon(COMPACT_WIDTHS);
-/** The sharp polygon's box: the basis for "glyph width". The drawn ink box is smaller where a corner is rounded. */
-const GLYPH_BOX = bounds(GLYPH);
-const GLYPH_INK = inkBounds(GLYPH);
+const GLYPH_LARGE_POLYGONS = stepGlyph(GLYPH_LARGE);
+const GLYPH_SMALL_POLYGONS = stepGlyph(GLYPH_SMALL);
+
+/**
+ * The step's drawing for a tile: SMALL up to 32px, LARGE from 48px. Both are
+ * [band, block] polygons in glyph units.
+ *
+ * @param {number} tile
+ */
+export function glyphFor(tile) {
+  return tile <= SMALL_MAX ? GLYPH_SMALL_POLYGONS : GLYPH_LARGE_POLYGONS;
+}
 
 const round3 = (n) => Math.round(n * 1000) / 1000;
 const fmt = (n) => String(round3(n));
 /** Rounds halves down, so a glyph that cannot be centred exactly sits half a pixel high. */
 const snapToPixel = (n) => Math.ceil(n - 0.5);
 
+/** One path's data for a glyph: a subpath per polygon. */
+const glyphPath = (polygons) => polygons.map(roundedPath).join("");
+
 /**
- * The compact glyph's corners, scaled and moved into a tile.
+ * The glyph's polygons, scaled and moved into a tile.
  *
- * The width is `widthFraction` of the tile, measured on the glyph's box. The
- * glyph is centred on its drawn ink, so rounded corners do not pull it off
- * centre. With `snap`, the scale makes the glyph's height (y 2 to 82) a whole
- * number of pixels and its top-left lands on whole pixels, which keeps the
- * edges of small icons crisp.
+ * The width is `widthFraction` of the tile, measured on the glyph's box (both
+ * parts together). The glyph is centred on its drawn ink, so rounded corners
+ * do not pull it off centre. With `snap`, the scale makes each slab (half the
+ * ink box's height, `unit`) a whole number of pixels and the top-left lands on
+ * whole pixels. That keeps the outer edges of small icons crisp, and puts the
+ * ledge between the slabs, where the band and the block's gap meet, on a pixel
+ * edge instead of the middle of a pixel row.
+ * The drawing is chosen by the tile's size; see glyphFor.
  *
  * @param {{ x?: number, y?: number, size: number, widthFraction: number, snap?: boolean }} tile x, y: the tile's top-left on its canvas
  */
 export function placeGlyph({ x = 0, y = 0, size, widthFraction, snap = false }) {
-  const inkHeight = GLYPH_INK.maxY - GLYPH_INK.minY;
-  let scale = (size * widthFraction) / (GLYPH_BOX.maxX - GLYPH_BOX.minX);
-  if (snap) scale = Math.max(1, Math.round(scale * inkHeight)) / inkHeight;
+  const glyph = glyphFor(size);
+  const box = glyphBounds(glyph);
+  const ink = glyphInkBounds(glyph);
+  const inkHeight = ink.maxY - ink.minY;
+  // The step's two slabs share the height equally, so each is half the ink's.
+  const slab = inkHeight / 2;
+  let scale = (size * widthFraction) / (box.maxX - box.minX);
+  if (snap) scale = Math.max(1, Math.round(scale * slab)) / slab;
 
-  const inkWidthPx = (GLYPH_INK.maxX - GLYPH_INK.minX) * scale;
+  const inkWidthPx = (ink.maxX - ink.minX) * scale;
   const inkHeightPx = inkHeight * scale;
   let left = (size - inkWidthPx) / 2;
   let top = (size - inkHeightPx) / 2;
@@ -81,11 +103,11 @@ export function placeGlyph({ x = 0, y = 0, size, widthFraction, snap = false }) 
     left = snapToPixel(left);
     top = snapToPixel(top);
   }
-  const tx = x + left - GLYPH_INK.minX * scale;
-  const ty = y + top - GLYPH_INK.minY * scale;
+  const tx = x + left - ink.minX * scale;
+  const ty = y + top - ink.minY * scale;
   return {
     scale,
-    corners: GLYPH.map(([cx, cy, r]) => [cx * scale + tx, cy * scale + ty, r * scale]),
+    polygons: glyph.map((polygon) => polygon.map(([cx, cy, r]) => [cx * scale + tx, cy * scale + ty, r * scale])),
   };
 }
 
@@ -105,17 +127,23 @@ function svgFile(width, height, children, { namespaceFirst = false, extra = "" }
   return `${[open, ...children, "</svg>"].join("\n")}\n`;
 }
 
+/** The mark's SVG is 84 high with its drawing between y 2 and 82. */
+const MARK_BOX_HEIGHT = 84;
+
 /**
- * The compact mark alone, in mark units: the box is 0 to the polygon's right
- * edge by 0 to 84, like public/brand/hypher-mark.svg.
+ * The LARGE glyph alone, in mark units, with no tile: 84 high with the ink
+ * between y 2 and 82 like public/brand/hypher-mark.svg, so the two line up when
+ * set at the same height. The box is as wide as the glyph's right edge, rounded up.
  */
-export function compactMarkSvg() {
-  const width = Math.ceil(round3(GLYPH_BOX.maxX));
-  return svgFile(width, 84, [`<path d="${roundedPath(GLYPH)}" fill="${MARK_FILL}"/>`]);
+export function glyphSvg() {
+  const box = glyphBounds(GLYPH_LARGE_POLYGONS);
+  const top = (MARK_BOX_HEIGHT - (box.maxY - box.minY)) / 2;
+  const moved = GLYPH_LARGE_POLYGONS.map((polygon) => polygon.map(([x, y, r]) => [x, y + top, r]));
+  return svgFile(Math.ceil(round3(box.maxX)), MARK_BOX_HEIGHT, [`<path d="${glyphPath(moved)}" fill="${MARK_FILL}"/>`]);
 }
 
 /**
- * An ink tile with the compact glyph in paper.
+ * An ink tile with the glyph in paper.
  *
  * @param {object} spec
  * @param {number} spec.canvas SVG width and height
@@ -127,7 +155,7 @@ export function compactMarkSvg() {
  */
 export function tileSvg({ canvas, tile = canvas, radius = 0, widthFraction, snap = false, cursor = false }) {
   const offset = (canvas - tile) / 2;
-  const { corners } = placeGlyph({ x: offset, y: offset, size: tile, widthFraction, snap });
+  const { polygons } = placeGlyph({ x: offset, y: offset, size: tile, widthFraction, snap });
   const position = offset ? ` x="${fmt(offset)}" y="${fmt(offset)}"` : "";
   const rounding = radius ? ` rx="${fmt(radius)}"` : "";
   const indent = cursor ? "  " : "";
@@ -136,7 +164,7 @@ export function tileSvg({ canvas, tile = canvas, radius = 0, widthFraction, snap
     canvas,
     [
       `${indent}<rect${position} width="${fmt(tile)}" height="${fmt(tile)}"${rounding} fill="${INK}"/>`,
-      `${indent}<path d="${roundedPath(corners)}" fill="${PAPER}"/>`,
+      `${indent}<path d="${glyphPath(polygons)}" fill="${PAPER}"/>`,
     ],
     cursor ? { namespaceFirst: true, extra: ' role="img" aria-label="Hypher"' } : {},
   );
@@ -260,7 +288,7 @@ const FAVICON_SIZES = [16, 32, 48];
  * @type {{ path: string, kind: "svg" | "png" | "ico", render: () => string | Buffer | Promise<Buffer> }[]}
  */
 export const OUTPUTS = [
-  { path: "hypher-web/public/brand/hypher-mark-compact.svg", kind: "svg", render: () => compactMarkSvg() },
+  { path: "hypher-web/public/brand/hypher-glyph.svg", kind: "svg", render: () => glyphSvg() },
   {
     // The master: full bleed, no rounding. Platforms mask it.
     path: "hypher-web/public/brand/hypher-app-icon.svg",

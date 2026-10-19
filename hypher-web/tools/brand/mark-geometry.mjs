@@ -1,6 +1,6 @@
 /**
- * The Hypher mark rebuilt from its sharp polygon and corner radii, so a variant
- * with other widths keeps the mark's own heights, radii, lean, and chamfer.
+ * The Hypher mark rebuilt from its sharp polygon and corner radii, and the app
+ * icons' glyph ("the step") built from the mark's own measures.
  *
  * The mark (src/components/hypherMarkPath.ts, viewBox 0 0 397 84) is a left
  * block, a bridge, and a right block that leans about 20° and has a chamfered
@@ -8,8 +8,20 @@
  * and the right block's top edge.
  *
  *   ORIGINAL_WIDTHS  the mark as drawn. roundedPath(markPolygon(ORIGINAL_WIDTHS))
- *                    is HYPHER_MARK_PATH, which the tests check.
- *   COMPACT_WIDTHS   all three set to the bridge's height, 40 (24 → 64). About 1.86:1.
+ *                    is HYPHER_MARK_PATH, which the tests check. That is what
+ *                    proves LEAN and CHAMFER_RUN below are the mark's own.
+ *   LEAN             the right block's lean, read from the mark's right edge.
+ *   CHAMFER_RUN      the chamfer's slope, read from the mark's chamfer.
+ *   stepGlyph        the app-icon glyph: a band that steps down along the
+ *                    chamfer slope, and a block lifted above its ledge that
+ *                    leans like the right block. Every measure is the mark's
+ *                    bridge height, 40.
+ *   GLYPH_LARGE      the step's drawing for outputs of 48px and up.
+ *   GLYPH_SMALL      the step's drawing for outputs of 32px and below: a wider
+ *                    gap, so the cut between the parts survives at favicon size.
+ *
+ * The full mark stays the logo (hypher-logo.svg, hypher-mark.svg). Only the
+ * app icons draw the glyph.
  *
  * No dependencies.
  */
@@ -19,12 +31,20 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
 /** @typedef {[number, number, number]} Corner x, y, corner radius */
 
 export const ORIGINAL_WIDTHS = Object.freeze({ left: 122, gap: 125, top: 121 });
-export const COMPACT_WIDTHS = Object.freeze({ left: 40, gap: 40, top: 40 });
+
+/** The mark's corner radii: outer corners 4, the bridge's two concave corners 2. */
+const OUTER = 4;
+const INNER = 2;
 
 // The original mark's lines, read from its path.
 const RIGHT_EDGE = [[368.97, 4.61], [395.03, 74.7]];
 const BOTTOM_EDGE = [[391.35, 80.09], [275.25, 81.98]];
 const CHAMFER = [[272.96, 81.31], [247.5, 64.34]];
+
+/** The right block's lean: run per unit of height along its right edge. About 0.372, 20.4° from vertical. */
+export const LEAN = (RIGHT_EDGE[1][0] - RIGHT_EDGE[0][0]) / (RIGHT_EDGE[1][1] - RIGHT_EDGE[0][1]);
+/** The chamfer's slope: run per unit of height along it. About 1.5, 33.7° below horizontal. */
+export const CHAMFER_RUN = (CHAMFER[0][0] - CHAMFER[1][0]) / (CHAMFER[0][1] - CHAMFER[1][1]);
 
 /** Where the right block's left edge sits in the original: the left block plus the bridge. */
 const ORIGINAL_RIGHT_BLOCK_X = ORIGINAL_WIDTHS.left + ORIGINAL_WIDTHS.gap;
@@ -58,19 +78,86 @@ export function markPolygon({ left, gap, top }) {
   const dl = x0 - ORIGINAL_RIGHT_BLOCK_X;
   const dr = x0 + top - TOP_RIGHT[0];
   return [
-    [0, 2, 4],
-    [left, 2, 4],
-    [left, 24, 2],
-    [x0, 24, 2],
-    [x0, 2, 4],
-    [TOP_RIGHT[0] + dr, 2, 4],
-    [BOTTOM_RIGHT[0] + dr, BOTTOM_RIGHT[1], 4],
-    [CHAMFER_FOOT[0] + dl, CHAMFER_FOOT[1], 4],
-    [CHAMFER_TOP[0] + dl, 64, 2],
-    [left, 64, 2],
-    [left, 82, 4],
-    [0, 82, 4],
+    [0, 2, OUTER],
+    [left, 2, OUTER],
+    [left, 24, INNER],
+    [x0, 24, INNER],
+    [x0, 2, OUTER],
+    [TOP_RIGHT[0] + dr, 2, OUTER],
+    [BOTTOM_RIGHT[0] + dr, BOTTOM_RIGHT[1], OUTER],
+    [CHAMFER_FOOT[0] + dl, CHAMFER_FOOT[1], OUTER],
+    [CHAMFER_TOP[0] + dl, 64, INNER],
+    [left, 64, INNER],
+    [left, 82, OUTER],
+    [0, 82, OUTER],
   ];
+}
+
+/** The step's measure: the mark's bridge height (y 24 to 64). Slab height, band thickness, and top width. */
+const UNIT = 64 - 24;
+
+/**
+ * The two drawings of the step. Same measures, different gap and block:
+ * LARGE for outputs of 48px and up; SMALL for 32px and below, where a gap of 8
+ * would be under a pixel wide.
+ */
+export const GLYPH_LARGE = Object.freeze({ unit: UNIT, gap: 8, chipTop: 28 });
+export const GLYPH_SMALL = Object.freeze({ unit: UNIT, gap: 14, chipTop: 32 });
+
+/**
+ * The step glyph, clockwise on screen: [band, block]. Both are built from the
+ * mark's own lines (LEAN, CHAMFER_RUN), radii, and bridge height.
+ *
+ * The band: a top slab (y 0 to unit) on the left steps down along the
+ * chamfer's slope into a lower slab (y unit to 2·unit) on the right. Its
+ * slab height, its thickness measured across the slope, and its top edge's
+ * width are all `unit`.
+ *
+ * The block (the "chip") sits lifted above the lower slab's ledge. Its right
+ * edge leans like the mark's right block and its bottom-right corner is flush
+ * over the band's right edge. Its gap to the ramp (measured across it) and its
+ * gap to the ledge (measured straight down) are both `gap`.
+ *
+ * Corners: outer 4, the two concave ones 2, as in the mark.
+ *
+ * @param {{ unit: number, gap: number, chipTop: number }} measures
+ *   unit: slab height, band thickness, and top width (the mark's bridge height, 40).
+ *   gap: the cut between the block and the band.
+ *   chipTop: the block's top width.
+ * @returns {Corner[][]}
+ */
+export function stepGlyph({ unit, gap, chipTop }) {
+  const height = 2 * unit;
+  // A width of `w` measured across the ramp is `w * across` measured along a row.
+  const across = Math.hypot(1, CHAMFER_RUN);
+
+  // The band. Its top edge is `unit` wide; the ramp leaves its right end.
+  const rampFoot = unit + CHAMFER_RUN * unit; // the ramp reaches the ledge (y = unit)
+  const lowerFoot = unit + CHAMFER_RUN * height - unit * across; // the lower ramp, `unit` thick across, at y = 2·unit
+  const lowerHead = lowerFoot - CHAMFER_RUN * unit; // the lower ramp at y = unit
+
+  // The block. Its bottom is `gap` above the ledge, its left `gap` across from the ramp.
+  const chipHeight = unit - gap;
+  const chipLeft = unit + CHAMFER_RUN * chipHeight + gap * across;
+  const right = chipLeft + chipTop + chipHeight * LEAN; // flush: the block's bottom-right is over the band's right edge
+
+  const band = [
+    [0, 0, OUTER],
+    [unit, 0, OUTER],
+    [rampFoot, unit, INNER],
+    [right, unit, OUTER],
+    [right, height, OUTER],
+    [lowerFoot, height, OUTER],
+    [lowerHead, unit, INNER],
+    [0, unit, OUTER],
+  ];
+  const chip = [
+    [chipLeft, 0, OUTER],
+    [chipLeft + chipTop, 0, OUTER],
+    [right, chipHeight, OUTER],
+    [chipLeft, chipHeight, OUTER],
+  ];
+  return [band, chip];
 }
 
 /**
@@ -124,7 +211,7 @@ export function roundedPath(corners) {
 
 /**
  * The box of the sharp polygon. For the original mark this is the viewBox
- * (0 to 397); for the compact mark, 0 to 149 by 2 to 82.
+ * (0 to 397).
  *
  * @param {Corner[]} corners
  */
@@ -158,4 +245,32 @@ export function inkBounds(corners) {
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
   return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+}
+
+/** The smallest box holding all the boxes. */
+function union(boxes) {
+  return {
+    minX: Math.min(...boxes.map((b) => b.minX)),
+    maxX: Math.max(...boxes.map((b) => b.maxX)),
+    minY: Math.min(...boxes.map((b) => b.minY)),
+    maxY: Math.max(...boxes.map((b) => b.maxY)),
+  };
+}
+
+/**
+ * The box of a glyph's sharp polygons together.
+ *
+ * @param {Corner[][]} polygons
+ */
+export function glyphBounds(polygons) {
+  return union(polygons.map(bounds));
+}
+
+/**
+ * The box of a glyph's drawn shapes together, every corner rounded.
+ *
+ * @param {Corner[][]} polygons
+ */
+export function glyphInkBounds(polygons) {
+  return union(polygons.map(inkBounds));
 }

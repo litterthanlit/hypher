@@ -12,11 +12,13 @@ import {
   OUTPUTS,
   PAPER,
   PIXEL_TOLERANCE,
+  SMALL_MAX,
   SNAP_MAX,
   checkOutputs,
-  compactMarkSvg,
   diffImages,
   generateOutputs,
+  glyphFor,
+  glyphSvg,
   main,
   packIco,
   parseIco,
@@ -26,12 +28,18 @@ import {
   writeOutputs,
 } from "./build-app-icons.mjs";
 import {
-  COMPACT_WIDTHS,
+  CHAMFER_RUN,
+  GLYPH_LARGE,
+  GLYPH_SMALL,
+  LEAN,
   ORIGINAL_WIDTHS,
   bounds,
+  glyphBounds,
+  glyphInkBounds,
   inkBounds,
   markPolygon,
   roundedPath,
+  stepGlyph,
 } from "./mark-geometry.mjs";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -114,28 +122,21 @@ describe("mark geometry", () => {
     });
   });
 
-  it("sets the compact widths to the bridge's height: left = gap = top = 40", () => {
-    const polygon = markPolygon(COMPACT_WIDTHS);
-    const bridgeHeight = polygon[9][1] - polygon[2][1]; // the bridge's bottom edge (y 64) minus its top edge (y 24)
-    const markHeight = bounds(polygon).maxY - bounds(polygon).minY;
-    expect(bridgeHeight).toBe(64 - 24);
-    expect(COMPACT_WIDTHS).toEqual({ left: bridgeHeight, gap: bridgeHeight, top: bridgeHeight });
-    expect(bridgeHeight).toBeCloseTo(markHeight / 2, 2);
-    const box = bounds(polygon);
-    expect((box.maxX - box.minX) / (box.maxY - box.minY)).toBeCloseTo(1.86, 2);
-  });
-
-  it("keeps the original's heights, radii, and lean", () => {
-    const original = markPolygon(ORIGINAL_WIDTHS);
-    const compact = markPolygon(COMPACT_WIDTHS);
-    expect(compact.map((c) => c[1])).toEqual(original.map((c) => c[1]));
-    expect(compact.map((c) => c[2])).toEqual(original.map((c) => c[2]));
-    // The right block's right edge: top-right corner (index 5) to bottom-right corner (index 6).
-    const lean = (p) => (p[6][0] - p[5][0]) / (p[6][1] - p[5][1]);
-    expect(lean(compact)).toBeCloseTo(lean(original), 9);
-    // The chamfer: foot (7) to top (8).
-    const chamfer = (p) => (p[7][0] - p[8][0]) / (p[7][1] - p[8][1]);
-    expect(chamfer(compact)).toBeCloseTo(chamfer(original), 9);
+  it("reads LEAN and CHAMFER_RUN from the shipped mark's own lines", () => {
+    const ring = ringFrom(parseSegments(HYPHER_MARK_PATH), [0, 6]);
+    const at = ([x, y]) => ring.find((s) => s.point[0] === x && s.point[1] === y).point;
+    // The right block's right edge runs between two of the path's own points, and so does the chamfer.
+    const [rightTop, rightBottom] = [at([368.97, 4.61]), at([395.03, 74.7])];
+    const [chamferFoot, chamferTop] = [at([272.96, 81.31]), at([247.5, 64.34])];
+    expect(LEAN).toBeCloseTo((rightBottom[0] - rightTop[0]) / (rightBottom[1] - rightTop[1]), 9);
+    expect(CHAMFER_RUN).toBeCloseTo((chamferFoot[0] - chamferTop[0]) / (chamferFoot[1] - chamferTop[1]), 9);
+    // The rebuilt polygon (which the first test pins to the path) has the same lines: right edge 5 → 6, chamfer 8 → 7.
+    const p = markPolygon(ORIGINAL_WIDTHS);
+    expect(LEAN).toBeCloseTo((p[6][0] - p[5][0]) / (p[6][1] - p[5][1]), 9);
+    expect(CHAMFER_RUN).toBeCloseTo((p[7][0] - p[8][0]) / (p[7][1] - p[8][1]), 9);
+    // About 20.4° of lean, and a chamfer 33.7° below horizontal.
+    expect((Math.atan(LEAN) * 180) / Math.PI).toBeCloseTo(20.4, 1);
+    expect((Math.atan(1 / CHAMFER_RUN) * 180) / Math.PI).toBeCloseTo(33.7, 1);
   });
 
   it("measures the drawn ink inside the polygon's box", () => {
@@ -148,34 +149,157 @@ describe("mark geometry", () => {
   });
 });
 
+/** Distance from a point to the infinite line through a and b. */
+function distanceToLine([px, py], [ax, ay], [bx, by]) {
+  return Math.abs((bx - ax) * (ay - py) - (ax - px) * (by - ay)) / Math.hypot(bx - ax, by - ay);
+}
+
+/** Twice the signed area: above 0 is clockwise on screen (y down). */
+const shoelace = (polygon) => polygon.reduce((sum, [x, y], i) => {
+  const [nx, ny] = polygon[(i + 1) % polygon.length];
+  return sum + (x * ny - nx * y);
+}, 0);
+
+describe("the step glyph", () => {
+  const bridgeHeight = markPolygon(ORIGINAL_WIDTHS)[9][1] - markPolygon(ORIGINAL_WIDTHS)[2][1]; // the bridge's bottom edge (64) minus its top edge (24)
+
+  it("pins the two drawings", () => {
+    expect(bridgeHeight).toBe(40);
+    expect(GLYPH_LARGE).toEqual({ unit: 40, gap: 8, chipTop: 28 });
+    expect(GLYPH_SMALL).toEqual({ unit: 40, gap: 14, chipTop: 32 });
+  });
+
+  describe.each([["LARGE", GLYPH_LARGE], ["SMALL", GLYPH_SMALL]])("%s", (_name, measures) => {
+    const { unit, gap } = measures;
+    const [band, block] = stepGlyph(measures);
+    // band: 0 top-left, 1 top slab's top-right, 2 ramp foot (on the ledge), 3 ledge's right end, 4 bottom-right, 5 bottom-left of the lower slab, 6 lower ramp's head, 7 top slab's bottom-left.
+    // block: 0 top-left, 1 top-right, 2 bottom-right, 3 bottom-left.
+
+    it("sets slab height, top width, and band thickness to the mark's bridge height", () => {
+      expect(unit).toBe(bridgeHeight);
+      expect(band[7][1] - band[0][1], "top slab height").toBe(bridgeHeight);
+      expect(band[4][1] - band[3][1], "lower slab height").toBe(bridgeHeight);
+      expect(band[1][0] - band[0][0], "top edge width").toBe(bridgeHeight);
+      // Thickness across the slope: from the lower ramp's bottom-left corner to the line of the upper ramp.
+      expect(distanceToLine(band[5], band[1], band[2])).toBeCloseTo(bridgeHeight, 2);
+      expect(distanceToLine(band[6], band[1], band[2])).toBeCloseTo(bridgeHeight, 2);
+    });
+
+    it("steps down along the mark's chamfer slope", () => {
+      expect((band[2][0] - band[1][0]) / (band[2][1] - band[1][1]), "upper ramp").toBeCloseTo(CHAMFER_RUN, 9);
+      expect((band[5][0] - band[6][0]) / (band[5][1] - band[6][1]), "lower ramp").toBeCloseTo(CHAMFER_RUN, 9);
+    });
+
+    it("leans the block's right edge like the mark's right block", () => {
+      expect((block[2][0] - block[1][0]) / (block[2][1] - block[1][1])).toBeCloseTo(LEAN, 9);
+    });
+
+    it("sets the block's gap to the ramp (across it) and to the ledge (straight down) to the gap", () => {
+      expect(distanceToLine(block[3], band[1], band[2]), "to the ramp").toBeCloseTo(gap, 2);
+      expect(band[2][1] - block[3][1], "to the ledge").toBeCloseTo(gap, 2);
+      expect(band[3][1] - block[2][1], "bottom-right to the ledge").toBeCloseTo(gap, 2);
+    });
+
+    it("sets the block's bottom-right flush over the band's right edge", () => {
+      expect(block[2][0]).toBeCloseTo(band[3][0], 9);
+      expect(block[2][0]).toBeCloseTo(band[4][0], 9);
+    });
+
+    it("rounds outer corners to 4 and the two concave corners to 2, as the mark does", () => {
+      expect(new Set(markPolygon(ORIGINAL_WIDTHS).map((c) => c[2]))).toEqual(new Set([4, 2]));
+      expect(band.map((c) => c[2])).toEqual([4, 4, 2, 4, 4, 4, 2, 4]);
+      expect(block.map((c) => c[2])).toEqual([4, 4, 4, 4]);
+      // The 2s are the corners that turn against the clockwise winding: concave.
+      const turn = (polygon, i) => {
+        const [a, p, b] = [polygon[(i + polygon.length - 1) % polygon.length], polygon[i], polygon[(i + 1) % polygon.length]];
+        return (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]);
+      };
+      band.forEach((corner, i) => expect(turn(band, i) < 0, `band corner ${i}`).toBe(corner[2] === 2));
+    });
+
+    it("draws both parts clockwise, the block clear of the band, inside a box that starts at 0", () => {
+      expect(shoelace(band)).toBeGreaterThan(0);
+      expect(shoelace(block)).toBeGreaterThan(0);
+      const box = glyphBounds([band, block]);
+      expect([box.minX, box.minY, box.maxY]).toEqual([0, 0, 2 * bridgeHeight]);
+      expect(box.maxX).toBeCloseTo(band[3][0], 9);
+    });
+  });
+
+  it("shares the band's left half between the drawings and moves only the block and the right edge", () => {
+    const [largeBand] = stepGlyph(GLYPH_LARGE);
+    const [smallBand] = stepGlyph(GLYPH_SMALL);
+    for (const i of [0, 1, 2, 5, 6, 7]) expect(smallBand[i], `band corner ${i}`).toEqual(largeBand[i]);
+    expect(smallBand[3][0]).toBeGreaterThan(largeBand[3][0]);
+  });
+
+  it("measures the box and the drawn ink: both parts, the ink inside the box where a corner is rounded", () => {
+    for (const [measures, ratio] of [[GLYPH_LARGE, 1.78], [GLYPH_SMALL, 1.82]]) {
+      const polygons = stepGlyph(measures);
+      const box = glyphBounds(polygons);
+      const ink = glyphInkBounds(polygons);
+      expect((ink.maxX - ink.minX) / (ink.maxY - ink.minY)).toBeCloseTo(ratio, 2);
+      expect(ink.maxX).toBeLessThanOrEqual(box.maxX + 1e-9);
+      expect(ink.minX).toBeCloseTo(box.minX, 6);
+      expect(ink.minY).toBeCloseTo(box.minY, 6);
+      expect(ink.maxY).toBeCloseTo(box.maxY, 6);
+    }
+  });
+});
+
 describe("glyph placement", () => {
   const sizes = [16, 32, 48, 96, 180, 192, 512, 1024];
+
+  it("draws SMALL up to 32px and LARGE from 48px", () => {
+    expect(SMALL_MAX).toBe(32);
+    for (const size of [16, 24, 32]) expect(glyphFor(size), `${size}px`).toEqual(stepGlyph(GLYPH_SMALL));
+    for (const size of [48, 96, 180, 512, 1024]) expect(glyphFor(size), `${size}px`).toEqual(stepGlyph(GLYPH_LARGE));
+    // placeGlyph draws what glyphFor names: the same gap, scaled.
+    for (const size of [16, 32, 48, 512]) {
+      const { scale, polygons } = placeGlyph({ size, widthFraction: tileRules(size).widthFraction });
+      const [band, block] = polygons;
+      const { gap } = size <= SMALL_MAX ? GLYPH_SMALL : GLYPH_LARGE;
+      expect(band[2][1] - block[3][1], `${size}px`).toBeCloseTo(gap * scale, 6);
+    }
+  });
 
   it.each(sizes)("centres the drawn glyph in a %ipx tile", (size) => {
     const { widthFraction } = tileRules(size);
     const snap = size <= SNAP_MAX;
-    const { corners } = placeGlyph({ size, widthFraction, snap });
-    const ink = inkBounds(corners);
+    const { polygons } = placeGlyph({ size, widthFraction, snap });
+    const ink = glyphInkBounds(polygons);
     // Snapped glyphs sit on whole pixels, so their centre may be up to half a pixel off; the rest are exact.
     const limit = snap ? 0.5 : 1e-6;
     expect(Math.abs((ink.minX + ink.maxX) / 2 - size / 2)).toBeLessThanOrEqual(limit + 1e-9);
     expect(Math.abs((ink.minY + ink.maxY) / 2 - size / 2)).toBeLessThanOrEqual(limit + 1e-9);
   });
 
-  it.each([16, 32, 48])("snaps the %ipx glyph: whole height, whole top-left", (size) => {
+  it.each([16, 32, 48])("snaps the %ipx glyph: whole slabs, whole top-left", (size) => {
     const { widthFraction } = tileRules(size);
-    const { corners } = placeGlyph({ size, widthFraction, snap: true });
-    const ink = inkBounds(corners);
-    for (const value of [ink.maxY - ink.minY, ink.minX, ink.minY]) {
+    const { polygons } = placeGlyph({ size, widthFraction, snap: true });
+    const ink = glyphInkBounds(polygons);
+    // The height is two slabs, so the ledge between them lands on a pixel edge too.
+    for (const value of [(ink.maxY - ink.minY) / 2, ink.minX, ink.minY]) {
       expect(Math.abs(value - Math.round(value)), `${value}`).toBeLessThan(1e-3);
     }
+    const [band] = polygons;
+    expect(Math.abs(band[7][1] - Math.round(band[7][1])), "the ledge").toBeLessThan(1e-3);
   });
 
   it.each([48, 96, 180, 192, 512, 1024])("sets the glyph box to the width fraction of a %ipx tile", (size) => {
     const { widthFraction } = tileRules(size);
-    const { corners } = placeGlyph({ size, widthFraction });
-    const box = bounds(corners);
+    const { polygons } = placeGlyph({ size, widthFraction });
+    const box = glyphBounds(polygons);
     expect((box.maxX - box.minX) / size).toBeCloseTo(widthFraction, 3);
+  });
+
+  it("keeps SMALL's gap at least a pixel wide at 16px, which LARGE's would not be", () => {
+    const { widthFraction } = tileRules(16);
+    for (const snap of [false, true]) {
+      const { scale } = placeGlyph({ size: 16, widthFraction, snap });
+      expect(GLYPH_SMALL.gap * scale, `SMALL gap, snap ${snap}`).toBeGreaterThanOrEqual(1);
+      expect(GLYPH_LARGE.gap * scale, `LARGE gap, snap ${snap}`).toBeLessThan(1);
+    }
   });
 
   it("uses the favicon fraction up to 32px and the standard one from 48px", () => {
@@ -187,11 +311,21 @@ describe("glyph placement", () => {
 });
 
 describe("SVG outputs", () => {
-  it("draws the compact mark alone in a 149 × 84 box with the brand mark's fill", () => {
-    const svg = compactMarkSvg();
-    expect(svg).toContain('width="149" height="84" viewBox="0 0 149 84" fill="none"');
-    expect(svg).toContain(`d="${roundedPath(markPolygon(COMPACT_WIDTHS))}" fill="#171717"`);
-    expect(read("hypher-web/public/brand/hypher-mark.svg").toString().match(/fill="#171717"/)).not.toBeNull();
+  it("draws the LARGE glyph alone in a 143 × 84 box, ink between y 2 and 82 like the mark's, with the brand mark's fill", () => {
+    const svg = glyphSvg();
+    expect(svg).toContain('width="143" height="84" viewBox="0 0 143 84" fill="none"');
+    // Both parts in one path, the LARGE drawing, moved down 2 so its 80 of height sits at the mark's y 2 to 82.
+    const moved = stepGlyph(GLYPH_LARGE).map((polygon) => polygon.map(([x, y, r]) => [x, y + 2, r]));
+    expect(svg).toContain(`d="${moved.map(roundedPath).join("")}" fill="#171717"`);
+    const markBox = bounds(markPolygon(ORIGINAL_WIDTHS));
+    const glyphBox = glyphBounds(moved);
+    expect(glyphBox.minY).toBeCloseTo(markBox.minY, 2);
+    expect(glyphBox.maxY).toBeCloseTo(markBox.maxY, 2); // the mark's sharp lower-right corner sits 0.0004 below 82
+    const mark = read("hypher-web/public/brand/hypher-mark.svg").toString();
+    expect(mark).toContain('height="84"');
+    expect(mark).toContain('fill="#171717"');
+    // Same attribute style as the mark: width, height, viewBox, fill, then the namespace.
+    expect(svg.split("\n")[0].replace(/"[^"]*"/g, '""')).toBe(mark.split("\n")[0].replace(/"[^"]*"/g, '""'));
   });
 
   it("draws the master full bleed, with no rounding", () => {
@@ -259,7 +393,7 @@ describe("outputs on disk", () => {
         "hypher-web/public/brand/app-icon-512.png",
         "hypher-web/public/brand/app-icon-maskable-512.png",
         "hypher-web/public/brand/hypher-app-icon.svg",
-        "hypher-web/public/brand/hypher-mark-compact.svg",
+        "hypher-web/public/brand/hypher-glyph.svg",
         "hypher-web/src/app/apple-icon.png",
         "hypher-web/src/app/favicon.ico",
         "hypher-web/src/app/icon.svg",
@@ -376,10 +510,41 @@ describe("outputs on disk", () => {
     for (const size of [16, 32, 48]) {
       const image = await decode(read(`extensions/chrome/icons/${size}.png`));
       const box = glyphBox(image);
-      // The top row of the left block is fully paper-coloured where it is not rounded.
-      const x = Math.round(box.minX + (box.maxX - box.minX) * 0.15); // inside the left block
+      // The top row of the top slab is fully paper-coloured where it is not rounded.
+      const x = Math.round(box.minX + (box.maxX - box.minX) * 0.15); // inside the top slab
       expect(image.pixel(x, box.minY)[0], `${size}px top row at x ${x}`).toBeGreaterThan(0xee);
       expect(image.pixel(x, box.minY - 1)[0], `${size}px row above`).toBeLessThan(0x20);
+    }
+  });
+
+  it("puts the ledge on a pixel edge at 16, 32, and 48: the top slab ends in a hard underside", async () => {
+    for (const size of [16, 32, 48]) {
+      const image = await decode(read(`extensions/chrome/icons/${size}.png`));
+      const box = glyphBox(image);
+      const ledge = box.minY + (box.maxY - box.minY) / 2;
+      expect(Number.isInteger(ledge), `${size}px ledge row`).toBe(true);
+      // One pixel in from the left edge, under the top slab: paper above the ledge, ink below it.
+      const x = box.minX + 1;
+      expect(image.pixel(x, ledge - 1)[0], `${size}px above the ledge`).toBeGreaterThan(0xee);
+      expect(image.pixel(x, ledge)[0], `${size}px below the ledge`).toBeLessThan(0x20);
+    }
+  });
+
+  it("keeps the gap between the block and the band open at 16 and 32: a row of ink with paper on both sides", async () => {
+    for (const size of [16, 32]) {
+      const image = await decode(read(`extensions/chrome/icons/${size}.png`));
+      const box = glyphBox(image);
+      const { polygons } = placeGlyph({ size, widthFraction: tileRules(size).widthFraction, snap: true });
+      const x = Math.floor(polygons[1].reduce((sum, c) => sum + c[0], 0) / 4); // the column through the block's middle
+      const column = Array.from({ length: box.maxY - box.minY }, (_, i) => image.pixel(x, box.minY + i)[0]);
+      const paper = (v) => v > 0xaa;
+      const ink = (v) => v < 0x40;
+      // Down the column: paper (the block), then a pixel row of ink (the gap), then paper again (the band).
+      expect(paper(column[0]), `${size}px: the block's top row`).toBe(true);
+      const gapRow = column.findIndex((v, i) => i > 0 && ink(v));
+      expect(gapRow, `${size}px: a row of ink inside the glyph`).toBeGreaterThan(0);
+      expect(column.findIndex((v, i) => i > gapRow && paper(v)), `${size}px: paper below the gap`).toBeGreaterThan(gapRow);
+      expect(paper(column[column.length - 1]), `${size}px: the band's bottom row`).toBe(true);
     }
   });
 });
