@@ -6921,19 +6921,6 @@ button.marketing-cta {
   max-width: 42ch;
 }
 
-.marketing-hero__hint {
-  margin: 16px 0 0;
-  font-size: 13px;
-  color: var(--m-faint);
-}
-
-.marketing-hero__caption {
-  margin: 14px 0 0;
-  text-align: center;
-  font-size: 13px;
-  color: var(--m-faint);
-}
-
 .marketing-hero__actions {
   display: flex;
   flex-wrap: wrap;
@@ -7737,17 +7724,19 @@ button.marketing-cta {
   padding-top: 88px;
 }
 
-/* Hero: ONE dark card, a poster over a stage, with no seam between them. The card is the only surface: it owns the corner, the
- * clip and the one black (--lx-bg, #0a0a0a). In it, the poster (top) holds the copy on a WebGL port of the brand playground's
- * "Long Exposure" water (LongExposureField), and the water dissolves into the card's own black toward the poster's bottom edge.
- * Below the poster, in that black, the demo plays (.marketing-aperture > .ws), and paints no colour of its own.
- * The poster's own background is a still frame of the same shader, so the hero is good before WebGL starts, with no WebGL and
- * after a lost context; the canvas fades in over it. The still is cropped like `cover`, 30% in from the left: keep that in step
- * with `anchorX` in longExposureShader.ts. The copy sits top-left on a scrim, in the tool's "tl" type layout: a label chip, heavy
- * type, an inset of 6.5% of the short side. */
+/* Hero card: a dark card inset in the light page, and the whole first screen. A WebGL port of the brand
+ * playground's "Long Exposure" water (LongExposureField) fills it. The card's own
+ * background is a still frame of the same shader, so the hero is good before
+ * WebGL starts, with no WebGL and after a lost context; the canvas fades in over
+ * it. The still is cropped like `cover`, 30% in from the left: keep that in step
+ * with `anchorX` in longExposureShader.ts. The copy sits top-left on a scrim, in the
+ * tool's "tl" type layout: heavy type, margin 6.5% of the short side.
+ * The demo is not in it: it is the next section ("The handoff"), on the light page. */
 section.marketing-hero {
+  /* The card has 16px of page above and below it, so with the header the three add up to the first screen (see --lx-h). */
   padding-top: 16px;
-  /* The card's corner, read by the card alone. It steps up at 768px. */
+  padding-bottom: 16px;
+  /* The card's corner. It steps up at 768px. */
   --m-hero-radius: 20px;
 }
 
@@ -7758,65 +7747,41 @@ section.marketing-hero {
 }
 
 .marketing-hero__card {
+  /* The card is the first screen: the sticky header (64px and its 1px rule) and 16px of page above and below it are 97px, so the
+     four together are exactly 100svh, at any size (no cap on a tall screen). Under 560px of screen it stops shrinking, so the copy
+     is never crushed. svh, not vh: the phone's URL bar does not make it jump. */
+  --lx-h: max(560px, calc(100svh - 97px));
   --lx-ink: #ededed;
   --lx-bg: #0a0a0a;
-  /* The label above the headline: 12.7:1 on the card's own #0a0a0a, and 7.2:1 on the lightest water the scrim can leave behind it. */
-  --lx-label: #cfcfcf;
-  /* The poster is shorter than a full screen, so the copy and the demo start on the first one: the first screen less the header,
-     but never under 440px (the copy) nor over 600px. */
-  --lx-poster-h: clamp(440px, 58svh, 600px);
-  /* The inset of the copy, and of the demo's meta line, so both share one left edge. Stacked, it is 6.5% of the card's width
-     (the short side); wide, about a tenth of the poster's height, never under 40px nor over 64px. */
-  --lx-pad: 6.5%;
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
-  /* The one clip and the one corner for the poster and the stage. No height and no padding of its own. */
   overflow: hidden;
+  min-height: var(--lx-h);
+  /* Stacked, the short side is the width, and the bottom padding leaves open water under the copy. */
+  padding: 6.5% 6.5% 200px;
   border-radius: var(--m-hero-radius);
   background-color: var(--lx-bg);
+  background-image: url("/marketing/long-exposure-hero.webp");
+  background-position: 30% 50%;
+  background-size: cover;
   color: var(--lx-ink);
 }
 
-/* The poster: what the card used to be. The still frame, the water, the scrim and the copy.
- * The ::after holds two layers in one box, the top one first (set here as tokens, so the wide poster only swaps the second). The
- * dissolve takes the water to the card's own black in an eased ramp (no visible start of it), and is exactly --lx-bg at the poster's
- * bottom edge, so the poster flows into the stage with no line. Under it is the legibility scrim: a dark corner behind the copy (the
- * shader also darkens it). */
-.marketing-hero__poster {
-  --lx-dissolve: linear-gradient(
-    180deg,
-    rgba(10, 10, 10, 0) 56%,
-    rgba(10, 10, 10, 0.16) 67%,
-    rgba(10, 10, 10, 0.5) 78%,
-    rgba(10, 10, 10, 0.84) 89%,
-    var(--lx-bg) 100%
-  );
-  --lx-scrim: linear-gradient(
+/* Legibility: a dark corner behind the copy (the shader also darkens it). */
+.marketing-hero__card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
     180deg,
     rgba(10, 10, 10, 0.8) 0%,
     rgba(10, 10, 10, 0.72) 42%,
     rgba(10, 10, 10, 0.34) 66%,
     rgba(10, 10, 10, 0) 86%
   );
-  position: relative;
-  isolation: isolate;
-  box-sizing: border-box;
-  overflow: hidden;
-  /* Stacked, the bottom padding leaves open water under the copy, for the water to dissolve in. */
-  padding: var(--lx-pad) var(--lx-pad) 108px;
-  background-image: url("/marketing/long-exposure-hero.webp");
-  background-position: 30% 50%;
-  background-size: cover;
-}
-
-.marketing-hero__poster::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  background: var(--lx-dissolve), var(--lx-scrim);
 }
 
 .marketing-hero__card .marketing-hero__copy {
@@ -7851,25 +7816,6 @@ section.marketing-hero {
   }
 }
 
-/* The label above the headline is the section eyebrows' type (mono, 11px, all caps, tracked tight), in a light grey, on a hairline
- * chip with no fill: the card's own water shows through it. Upper case is the stylesheet's, so the words stay as written. */
-.marketing-hero__card .marketing-pill {
-  display: inline-block;
-  max-width: 100%;
-  margin: 0 0 26px;
-  padding: 5px 9px;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--lx-label);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0.05em;
-  line-height: 1.25;
-  text-transform: uppercase;
-}
-
 .marketing-hero__card h1 {
   max-width: 14em;
   /* 30% smaller and lighter than the first cut (2.25rem / 9.6vw / 3rem, weight 600). Variable
@@ -7890,12 +7836,6 @@ section.marketing-hero {
 
 .marketing-hero__card .marketing-hero__actions {
   justify-content: flex-start;
-}
-
-.marketing-hero__card .marketing-hero__hint {
-  margin-top: 18px;
-  max-width: 44ch;
-  color: rgba(237, 237, 237, 0.54);
 }
 
 /* The dark variants of the CTAs belong to the card; the rest of the site keeps its own. */
@@ -7929,21 +7869,20 @@ section.marketing-hero {
 
 @media (min-width: 768px) {
   .marketing-hero__card {
-    --lx-pad: clamp(40px, calc(var(--lx-poster-h) * 0.1), 64px);
+    height: var(--lx-h);
+    min-height: 0;
+    padding: calc(var(--lx-h) * 0.065);
   }
 
-  /* The poster is at least as tall as its height token, and taller if the copy needs it (it is never clipped). On a wide poster
-     the copy stops short of the middle, over the darkest water. */
-  .marketing-hero__poster {
-    --lx-scrim: radial-gradient(
+  /* On a wide card the copy stops short of the middle, over the darkest water. */
+  .marketing-hero__card::after {
+    background: radial-gradient(
       ellipse 58% 78% at 0% 0%,
       rgba(10, 10, 10, 0.8) 0%,
       rgba(10, 10, 10, 0.76) 30%,
       rgba(10, 10, 10, 0.46) 62%,
       rgba(10, 10, 10, 0) 100%
     );
-    min-height: var(--lx-poster-h);
-    padding: var(--lx-pad);
   }
 
   .marketing-hero__card h1 {
@@ -7955,37 +7894,30 @@ section.marketing-hero {
   }
 }
 
-/* The demo, in the card's black, under the poster. The wrapper is only a box: the card gives the corner and the clip, the stage
- * paints nothing, so there is no margin, radius, border or fill here, and no line where the poster ends. The glows may spill past
- * the stage's box; the card clips them. */
+/* "The handoff": the demo in a section of its own, straight after the hero, on the light page. The card is a plain visual card:
+ * it takes the same 16px corner as the tiles, the support table and the doors, and the same space under the section intro as the
+ * tiles and the table (40px, and 56px from 1024px, where the split intro turns into two columns). It clips the stage, which paints
+ * the whole of it in its own near-black (--ws-stage), so the card has no border or fill of its own. */
 .marketing-aperture {
   position: relative;
+  overflow: hidden;
+  margin-top: 40px;
+  border-radius: 16px;
 }
 
-/* The stage paints no colour of its own in the card: it sits on the card's #0a0a0a, so there is no step between the two.
- * The stage's words were measured on its own #0b0c0e (13.6:1 for the names, 7.9:1 for the meta line and the button, 7.6:1 for the
- * commands). #0a0a0a is darker, so each ratio only goes up (13.8, 8.0 and 7.7:1) and still passes AA (4.5:1). */
-.marketing-hero__card .ws {
-  background: transparent;
-}
-
-/* The meta line starts on the copy's left edge, not on the stage's own 16px and 28px. */
-.marketing-hero__card .ws-meta {
-  left: var(--lx-pad);
-}
-
-/* In the card the stage is a little shorter than on its own (1104 / 500): it is the poster's second half, not a panel, and the
- * mark keeps the calm below it. Phone and 480px keep their own ratios. */
-@container (min-width: 640px) {
-  .marketing-hero__card .ws-stage {
-    aspect-ratio: 1104 / 420;
+@media (min-width: 1024px) {
+  .marketing-aperture {
+    margin-top: 56px;
   }
 }
 
-.marketing-hero__caption {
-  margin-top: 20px;
+/* The caption under the card, like the notes under the other sections' illustrations. */
+.marketing-switch__caption {
+  margin: 20px 0 0;
+  text-align: center;
   font-family: var(--font-mono);
   font-size: 12px;
+  color: var(--vc-muted);
 }
 
 /* Cursor light on cards */

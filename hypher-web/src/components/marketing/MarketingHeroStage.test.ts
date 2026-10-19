@@ -10,6 +10,7 @@ import {
   LANDING_HERO,
   LANDING_LOOP,
   LANDING_SUPPORT,
+  LANDING_SWITCH,
   LANDING_TRUST,
 } from "./landingCopy";
 import {
@@ -29,6 +30,7 @@ import {
 
 const publicBlob = JSON.stringify({
   LANDING_HERO,
+  LANDING_SWITCH,
   LANDING_SUPPORT,
   LANDING_LOOP,
   LANDING_HANDOFF,
@@ -136,13 +138,30 @@ describe("public landing copy", () => {
       "Hypher carries decisions and next steps between Claude Code and Codex. Join the pilot.",
     );
     expect(LANDING_HERO.primaryCta).toBe("Join the pilot");
-    // The Codex ↔ Claude Code switch is recorded, and claimed only on the versions it was recorded on (docs/PRODUCT.md).
-    expect(LANDING_HERO.hint).toBe("Pilot. The Codex ↔ Claude Code switch is recorded on Codex CLI 0.161.0 and Claude Code 2.1.294, and on nothing else yet.");
+    // The hero is the headline, the lede and the two buttons: the label and the hint it had are gone.
+    expect(Object.keys(LANDING_HERO)).toEqual(["headline", "lede", "primaryCta", "secondaryCta"]);
+    // The Codex ↔ Claude Code switch is recorded, and claimed only on the versions it was recorded on (docs/PRODUCT.md). That sentence is
+    // now the lede of the demo's section, next to the picture, and the FAQ still carries the versions.
+    expect(LANDING_SWITCH.lede).toContain("The switch is recorded on Claude Code 2.1.294 and Codex CLI 0.161.0, and on nothing else yet.");
     const faq = LANDING_FAQ.items.find((item) => item.q === "Does it work today?");
     expect(faq?.a).toContain("recorded on Codex CLI 0.161.0 and Claude Code 2.1.294");
     expect(faq?.a).toContain("only on those versions");
-    expect(LANDING_HERO.demoCaption.toLowerCase()).toContain("not a recording");
+    expect(LANDING_SWITCH.caption.toLowerCase()).toContain("not a recording");
     expect(publicBlob).not.toMatch(/pull the plug/i);
+  });
+
+  it("words the demo's section exactly: The handoff, with the recorded versions in its lede", () => {
+    expect(LANDING_SWITCH).toEqual({
+      eyebrow: "The handoff",
+      heading: "Save in Claude Code. Resume in Codex.",
+      lede: "One command to save, one to resume. The switch is recorded on Claude Code 2.1.294 and Codex CLI 0.161.0, and on nothing else yet.",
+      caption: "Illustration of an explicit handoff. Not a recording. No code leaves the machine.",
+    });
+    // The words it is made of are in the public blob, so every guard above reads them too.
+    expect(publicBlob).toContain(LANDING_SWITCH.lede);
+    // The brief is named for what it is, and keeps its words.
+    expect(LANDING_HANDOFF.eyebrow).toBe("The brief");
+    expect(LANDING_HANDOFF.heading).toBe("What the next agent reads.");
   });
 
   it("never says what the recordings do not show", () => {

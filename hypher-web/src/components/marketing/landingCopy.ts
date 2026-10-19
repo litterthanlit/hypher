@@ -3,13 +3,19 @@
 // until the Baton proof is recorded. Every claim here must hold today.
 
 export const LANDING_HERO = {
-  eyebrow: "Pilot · Claude Code, Codex CLI, Cursor",
   headline: "Stop re-explaining your project to every agent.",
   lede: "Hypher carries decisions and next steps between Claude Code and Codex. Join the pilot.",
-  hint: "Pilot. The Codex ↔ Claude Code switch is recorded on Codex CLI 0.161.0 and Claude Code 2.1.294, and on nothing else yet.",
   primaryCta: "Join the pilot",
   secondaryCta: "Open Hypher",
-  demoCaption: "Illustration of an explicit handoff. Not a recording. No code leaves the machine.",
+} as const;
+
+// The demo's own section, straight after the hero. The lede keeps the recorded versions next to the picture: the
+// Codex ↔ Claude Code switch may be claimed only on them (docs/PRODUCT.md).
+export const LANDING_SWITCH = {
+  eyebrow: "The handoff",
+  heading: "Save in Claude Code. Resume in Codex.",
+  lede: "One command to save, one to resume. The switch is recorded on Claude Code 2.1.294 and Codex CLI 0.161.0, and on nothing else yet.",
+  caption: "Illustration of an explicit handoff. Not a recording. No code leaves the machine.",
 } as const;
 
 export type SupportCell = {
@@ -100,7 +106,7 @@ export const LANDING_LOOP = {
 } as const;
 
 export const LANDING_HANDOFF = {
-  eyebrow: "The handoff",
+  eyebrow: "The brief",
   heading: "What the next agent reads.",
   lede: "Not the transcript. A bounded brief: constraints first, next action last.",
   items: [

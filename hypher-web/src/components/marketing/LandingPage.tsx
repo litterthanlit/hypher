@@ -16,6 +16,7 @@ import {
   LANDING_HERO,
   LANDING_LOOP,
   LANDING_SUPPORT,
+  LANDING_SWITCH,
   LANDING_TRUST,
   type SupportCell,
 } from "./landingCopy";
@@ -96,35 +97,40 @@ export function LandingPage() {
         <section className="marketing-hero" aria-labelledby="hero-heading">
           <div className="marketing-wrap">
             <div className="marketing-hero__card">
-              <div className="marketing-hero__poster">
-                <LongExposureField />
-                <div className="marketing-hero__copy">
-                  <p className="marketing-pill marketing-intro" style={delay(0)}>
-                    {LANDING_HERO.eyebrow}
-                  </p>
-                  <h1 id="hero-heading" className="tw-text-balance marketing-intro" style={delay(1)}>
-                    {LANDING_HERO.headline}
-                  </h1>
-                  <p className="marketing-hero__lede tw-text-pretty marketing-intro" style={delay(2)}>
-                    {LANDING_HERO.lede}
-                  </p>
-                  <div className="marketing-hero__actions marketing-intro" style={delay(3)}>
-                    <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
-                    <MarketingCta href="/app" variant="ghost">
-                      {LANDING_HERO.secondaryCta}
-                    </MarketingCta>
-                  </div>
-                  <p className="marketing-hero__hint tw-text-pretty marketing-intro" style={delay(4)}>
-                    {LANDING_HERO.hint}
-                  </p>
+              <LongExposureField />
+              <div className="marketing-hero__copy">
+                <h1 id="hero-heading" className="tw-text-balance marketing-intro" style={delay(0)}>
+                  {LANDING_HERO.headline}
+                </h1>
+                <p className="marketing-hero__lede tw-text-pretty marketing-intro" style={delay(1)}>
+                  {LANDING_HERO.lede}
+                </p>
+                <div className="marketing-hero__actions marketing-intro" style={delay(2)}>
+                  <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
+                  <MarketingCta href="/app" variant="ghost">
+                    {LANDING_HERO.secondaryCta}
+                  </MarketingCta>
                 </div>
               </div>
-              <div className="marketing-aperture marketing-intro" style={delay(5)}>
-                <MarketingHeroStage />
-              </div>
             </div>
-            <p className="marketing-hero__caption marketing-intro" style={delay(5)}>
-              {LANDING_HERO.demoCaption}
+          </div>
+        </section>
+
+        <section id="handoff" className="marketing-section" aria-labelledby="switch-heading">
+          <div className="marketing-wrap">
+            <SectionIntro
+              id="switch-heading"
+              eyebrow={LANDING_SWITCH.eyebrow}
+              heading={LANDING_SWITCH.heading}
+              lede={LANDING_SWITCH.lede}
+              split
+              softFrom="Resume in Codex."
+            />
+            <div className="marketing-aperture" data-reveal>
+              <MarketingHeroStage />
+            </div>
+            <p className="marketing-switch__caption" data-reveal>
+              {LANDING_SWITCH.caption}
             </p>
           </div>
         </section>
@@ -204,10 +210,10 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section id="handoff" className="marketing-section marketing-section--visual" aria-labelledby="handoff-heading">
+        <section id="brief" className="marketing-section marketing-section--visual" aria-labelledby="brief-heading">
           <div className="marketing-wrap">
             <SectionIntro
-              id="handoff-heading"
+              id="brief-heading"
               eyebrow={LANDING_HANDOFF.eyebrow}
               heading={LANDING_HANDOFF.heading}
               lede={LANDING_HANDOFF.lede}
