@@ -129,29 +129,30 @@ Look at the preview sheet at 100% on a normal screen and on a phone, away from t
 
 ## App icons
 
-Everything the browser, the phone, Chrome, and Cursor show for Hypher comes from one geometry: the step. It is a glyph, not the mark. The full mark stays the logo (`HypherMark`, `hypher-logo.svg`, `hypher-mark.svg`). The full mark is about 5:1 and does not hold up at 16px, so the icons draw something that does.
+Everything the browser, the phone, Chrome, and Cursor show for Hypher comes from one geometry: the lean split. It is a glyph, not the mark. The full mark stays the logo (`HypherMark`, `hypher-logo.svg`, `hypher-mark.svg`). The full mark is about 5:1 and does not hold up at 16px, so the icons draw something that does.
 
-The step has two parts, both built from the mark's own lines, radii, and heights:
+The lean split is the mark without its bridge: its left block and its right block, split by a gap that leans like the mark (20.4°). It is built from the mark's own lean, radius, and heights:
 
-- A band. A top slab on the left steps down along the mark's chamfer slope (33.7° below horizontal) into a lower slab on the right. It is the mark's bridge and its chamfered corner, stepped.
-- A block, lifted above the lower slab's ledge. Its right edge leans like the mark's right block (20.4°). Its bottom-right corner sits flush over the band's right edge. It is the mark's right block, lifted off.
+- Both blocks are 80 tall, the height of the mark's drawing.
+- Every top width is 40, the mark's bridge height (24 to 64).
+- The left block's left edge is vertical. Its right edge, the right block's left edge, and the right block's right edge all lean at 20.4°, the lean of the mark's right block. The edges are parallel, so the gap is the same from top to bottom, measured across the lean.
+- Corners are the mark's outer radius, 4. No corner is concave.
+- It is about 1.5:1 (120 × 80 or 127 × 80).
 
-Every measure is 40, the mark's bridge height (24 to 64): each slab's height, the band's thickness across the slope, and the top edge's width. The glyph is two of them tall, 80, the same height as the mark's drawing. It is about 1.8:1 (142 × 80 or 146 × 80). Corners are the mark's: 4 outside, 2 on the two concave corners. The block is the same distance from the ramp (across it) and from the ledge (straight down).
+There are two drawings, one per optical size. They share the blocks and every measure above. They differ in the gap.
 
-There are two drawings, one per optical size. They share the band's left half and every measure above. They differ in the gap and the block.
+- LARGE, for outputs of 48px and up: gap 10.
+- SMALL, for outputs of 32px and below: gap 16.
 
-- LARGE, for outputs of 48px and up: gap 8. The block is 28 wide at the top and 32 high.
-- SMALL, for outputs of 32px and below: gap 14. The block is 32 wide at the top and 26 high.
-
-At 16px a gap of 8 is under a pixel (0.7px), so it would not show. A gap of 14 is a pixel or more. The wider gap takes height from the block, so SMALL widens the block's top to keep it a block. The geometry lives in `stepGlyph` (`tools/brand/mark-geometry.mjs`), with `GLYPH_LARGE` and `GLYPH_SMALL` as its two sets of numbers.
+At 16px the glyph is 8 pixels tall, so a gap of 10 is 1.0px across. The diagonal edges anti-alias into it, and on some rows it fills in. A gap of 16 is 1.6px, and every row has a pixel of ink between the blocks. The right block moves right to make room. Nothing else changes. The geometry lives in `leanSplit` (`tools/brand/mark-geometry.mjs`), with `GLYPH_LARGE` and `GLYPH_SMALL` as its two sets of numbers.
 
 The glyph is paper (`#F4F4F1`) on an ink (`#111111`) tile. Monochrome, no accent. The standalone glyph keeps `hypher-mark.svg`'s fill, `#171717`.
 
-Paths are from `hypher-web/`. "Glyph" is the share of the tile that the glyph's box takes (the box is 142 units wide for LARGE, 146 for SMALL).
+Paths are from `hypher-web/`. "Glyph" is the share of the tile that the glyph's box takes (the box is 120 units wide for LARGE, 127 for SMALL).
 
 | File | Size | Where it shows | Drawing | Glyph |
 |---|---|---|---|---|
-| `public/brand/hypher-glyph.svg` | box 143 × 84, no tile | The glyph alone, where something else draws the tile. Ink at y 2 to 82, like `hypher-mark.svg` | LARGE | n/a |
+| `public/brand/hypher-glyph.svg` | box 121 × 84, no tile | The glyph alone, where something else draws the tile. Ink at y 2 to 82, like `hypher-mark.svg` | LARGE | n/a |
 | `public/brand/hypher-app-icon.svg` | 1024, full bleed | Master for stores and handoff. Platforms mask it | LARGE | 0.62 |
 | `src/app/icon.svg` | viewBox 32, radius 0.2 | Browser tabs that take SVG | SMALL | 0.76 |
 | `src/app/favicon.ico` | 16, 32, 48 (PNG inside) | Tabs, bookmarks, the fallback | SMALL at 16 and 32, LARGE at 48 | 0.76 at 16 and 32, 0.62 at 48 |
@@ -164,7 +165,7 @@ Paths are from `hypher-web/`. "Glyph" is the share of the tile that the glyph's 
 
 Tile radius is 0.2 of the tile up to 32px and 0.225 from 48px. The drawing follows the tile's size, not the file's: the 128 icon is a 96 tile, so it takes LARGE. `src/app/manifest.ts` is written by hand and points at the three PNGs in `public/brand/`. Next serves `icon.svg`, `favicon.ico`, `apple-icon.png`, and `manifest.ts` from `src/app/` on its own, so the layout names no icons.
 
-PNGs at 48px and below are pixel-snapped. Each slab is a whole number of pixels tall, so the glyph is two whole slabs and the ledge between them lands on a pixel edge. The top-left sits on whole pixels too. That keeps the outer edges, the top slab's underside, and the gap crisp. The glyph is centred on its drawn ink, within half a pixel. Rounding the slab to whole pixels moves the drawn width off the fraction a little: 0.68 at 16 (slabs of 3px), 0.80 at 32 (7px), 0.59 at 48 (8px). The gap is 1.05px at 16, 2.45px at 32, and 1.6px at 48. At 16 and 32 it is a row of ink between two rows of paper.
+PNGs at 48px and below are pixel-snapped. The glyph's ink is a whole number of pixels tall, and the ink box's top-left sits on whole pixels. That keeps the top, bottom, and left edges crisp. The gap is diagonal, so it cannot be snapped. SMALL's wider gap keeps it open instead. The glyph is centred on its drawn ink, within half a pixel. Rounding the height to whole pixels moves the drawn width off the fraction a little: 0.79 at 16 (8px tall), 0.74 at 32 (15px), 0.63 at 48 (20px). The gap, across the lean, is 1.6px at 16, 3.0px at 32, and 2.5px at 48. Along a row it is 7% more. At all three sizes every row of the glyph has a pixel of ink between the blocks.
 
 Commands, from `hypher-web/`:
 

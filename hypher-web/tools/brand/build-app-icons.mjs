@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Draws every app icon from one geometry: the step glyph in
+ * Draws every app icon from one geometry: the lean-split glyph in
  * tools/brand/mark-geometry.mjs, on an ink tile. The full Hypher mark stays
  * the logo; the icons draw only the glyph.
  *
@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import sharp from "sharp";
-import { GLYPH_LARGE, GLYPH_SMALL, glyphBounds, glyphInkBounds, roundedPath, stepGlyph } from "./mark-geometry.mjs";
+import { GLYPH_LARGE, GLYPH_SMALL, glyphBounds, glyphInkBounds, leanSplit, roundedPath } from "./mark-geometry.mjs";
 
 // ─── Colours and rules ──────────────────────────────────────────────────
 
@@ -50,12 +50,12 @@ export function tileRules(tile) {
 
 // ─── Glyph placement ────────────────────────────────────────────────────
 
-const GLYPH_LARGE_POLYGONS = stepGlyph(GLYPH_LARGE);
-const GLYPH_SMALL_POLYGONS = stepGlyph(GLYPH_SMALL);
+const GLYPH_LARGE_POLYGONS = leanSplit(GLYPH_LARGE);
+const GLYPH_SMALL_POLYGONS = leanSplit(GLYPH_SMALL);
 
 /**
- * The step's drawing for a tile: SMALL up to 32px, LARGE from 48px. Both are
- * [band, block] polygons in glyph units.
+ * The glyph's drawing for a tile: SMALL up to 32px, LARGE from 48px. Both are
+ * [left, right] polygons in glyph units.
  *
  * @param {number} tile
  */
@@ -75,25 +75,24 @@ const glyphPath = (polygons) => polygons.map(roundedPath).join("");
  * The glyph's polygons, scaled and moved into a tile.
  *
  * The width is `widthFraction` of the tile, measured on the glyph's box (both
- * parts together). The glyph is centred on its drawn ink, so rounded corners
- * do not pull it off centre. With `snap`, the scale makes each slab (half the
- * ink box's height, `unit`) a whole number of pixels and the top-left lands on
- * whole pixels. That keeps the outer edges of small icons crisp, and puts the
- * ledge between the slabs, where the band and the block's gap meet, on a pixel
- * edge instead of the middle of a pixel row.
- * The drawing is chosen by the tile's size; see glyphFor.
+ * blocks together). The glyph is centred on its drawn ink, so rounded corners
+ * do not pull it off centre. With `snap`, the scale makes the ink's height a
+ * whole number of pixels and the ink box's top-left lands on whole pixels.
+ * That keeps the top, bottom, and left edges of small icons crisp. The gap is
+ * diagonal, so it cannot be snapped; SMALL's wider gap keeps it open instead.
+ * The drawing is chosen by the tile's size; see glyphFor. The build never
+ * overrides it; `drawing` is for tests that show what the other drawing would
+ * look like at a size.
  *
- * @param {{ x?: number, y?: number, size: number, widthFraction: number, snap?: boolean }} tile x, y: the tile's top-left on its canvas
+ * @param {{ x?: number, y?: number, size: number, widthFraction: number, snap?: boolean, drawing?: ReturnType<typeof glyphFor> }} tile x, y: the tile's top-left on its canvas
  */
-export function placeGlyph({ x = 0, y = 0, size, widthFraction, snap = false }) {
-  const glyph = glyphFor(size);
+export function placeGlyph({ x = 0, y = 0, size, widthFraction, snap = false, drawing }) {
+  const glyph = drawing ?? glyphFor(size);
   const box = glyphBounds(glyph);
   const ink = glyphInkBounds(glyph);
   const inkHeight = ink.maxY - ink.minY;
-  // The step's two slabs share the height equally, so each is half the ink's.
-  const slab = inkHeight / 2;
   let scale = (size * widthFraction) / (box.maxX - box.minX);
-  if (snap) scale = Math.max(1, Math.round(scale * slab)) / slab;
+  if (snap) scale = Math.max(1, Math.round(scale * inkHeight)) / inkHeight;
 
   const inkWidthPx = (ink.maxX - ink.minX) * scale;
   const inkHeightPx = inkHeight * scale;
@@ -133,7 +132,7 @@ const MARK_BOX_HEIGHT = 84;
 /**
  * The LARGE glyph alone, in mark units, with no tile: 84 high with the ink
  * between y 2 and 82 like public/brand/hypher-mark.svg, so the two line up when
- * set at the same height. The box is as wide as the glyph's right edge, rounded up.
+ * set at the same height. The box is as wide as the glyph's box, rounded up.
  */
 export function glyphSvg() {
   const box = glyphBounds(GLYPH_LARGE_POLYGONS);
@@ -151,11 +150,12 @@ export function glyphSvg() {
  * @param {number} [spec.radius] corner radius in px, 0 for full bleed
  * @param {number} spec.widthFraction glyph width as a fraction of the tile
  * @param {boolean} [spec.snap] pixel-snap the glyph; see placeGlyph
+ * @param {ReturnType<typeof glyphFor>} [spec.drawing] see placeGlyph
  * @param {boolean} [spec.cursor] the Cursor logo's markup: role, label, indented children
  */
-export function tileSvg({ canvas, tile = canvas, radius = 0, widthFraction, snap = false, cursor = false }) {
+export function tileSvg({ canvas, tile = canvas, radius = 0, widthFraction, snap = false, drawing, cursor = false }) {
   const offset = (canvas - tile) / 2;
-  const { polygons } = placeGlyph({ x: offset, y: offset, size: tile, widthFraction, snap });
+  const { polygons } = placeGlyph({ x: offset, y: offset, size: tile, widthFraction, snap, drawing });
   const position = offset ? ` x="${fmt(offset)}" y="${fmt(offset)}"` : "";
   const rounding = radius ? ` rx="${fmt(radius)}"` : "";
   const indent = cursor ? "  " : "";

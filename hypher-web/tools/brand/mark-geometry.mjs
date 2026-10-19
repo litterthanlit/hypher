@@ -1,6 +1,6 @@
 /**
  * The Hypher mark rebuilt from its sharp polygon and corner radii, and the app
- * icons' glyph ("the step") built from the mark's own measures.
+ * icons' glyph ("lean split") built from the mark's own measures.
  *
  * The mark (src/components/hypherMarkPath.ts, viewBox 0 0 397 84) is a left
  * block, a bridge, and a right block that leans about 20° and has a chamfered
@@ -9,16 +9,15 @@
  *
  *   ORIGINAL_WIDTHS  the mark as drawn. roundedPath(markPolygon(ORIGINAL_WIDTHS))
  *                    is HYPHER_MARK_PATH, which the tests check. That is what
- *                    proves LEAN and CHAMFER_RUN below are the mark's own.
+ *                    proves LEAN below is the mark's own.
  *   LEAN             the right block's lean, read from the mark's right edge.
- *   CHAMFER_RUN      the chamfer's slope, read from the mark's chamfer.
- *   stepGlyph        the app-icon glyph: a band that steps down along the
- *                    chamfer slope, and a block lifted above its ledge that
- *                    leans like the right block. Every measure is the mark's
- *                    bridge height, 40.
- *   GLYPH_LARGE      the step's drawing for outputs of 48px and up.
- *   GLYPH_SMALL      the step's drawing for outputs of 32px and below: a wider
- *                    gap, so the cut between the parts survives at favicon size.
+ *   leanSplit        the app-icon glyph: the mark without its bridge. A left
+ *                    block and a right block, split by a gap that leans like
+ *                    the mark. Both blocks are as tall as the mark (2·unit)
+ *                    and as wide at the top as its bridge is high (unit).
+ *   GLYPH_LARGE      the glyph's drawing for outputs of 48px and up: gap 10.
+ *   GLYPH_SMALL      the glyph's drawing for outputs of 32px and below: gap 16,
+ *                    so the diagonal gap stays open at favicon size.
  *
  * The full mark stays the logo (hypher-logo.svg, hypher-mark.svg). Only the
  * app icons draw the glyph.
@@ -43,8 +42,6 @@ const CHAMFER = [[272.96, 81.31], [247.5, 64.34]];
 
 /** The right block's lean: run per unit of height along its right edge. About 0.372, 20.4° from vertical. */
 export const LEAN = (RIGHT_EDGE[1][0] - RIGHT_EDGE[0][0]) / (RIGHT_EDGE[1][1] - RIGHT_EDGE[0][1]);
-/** The chamfer's slope: run per unit of height along it. About 1.5, 33.7° below horizontal. */
-export const CHAMFER_RUN = (CHAMFER[0][0] - CHAMFER[1][0]) / (CHAMFER[0][1] - CHAMFER[1][1]);
 
 /** Where the right block's left edge sits in the original: the left block plus the bridge. */
 const ORIGINAL_RIGHT_BLOCK_X = ORIGINAL_WIDTHS.left + ORIGINAL_WIDTHS.gap;
@@ -93,71 +90,56 @@ export function markPolygon({ left, gap, top }) {
   ];
 }
 
-/** The step's measure: the mark's bridge height (y 24 to 64). Slab height, band thickness, and top width. */
+/** The glyph's measure: the mark's bridge height (y 24 to 64). Each block's top width, and half the glyph's height. */
 const UNIT = 64 - 24;
 
 /**
- * The two drawings of the step. Same measures, different gap and block:
- * LARGE for outputs of 48px and up; SMALL for 32px and below, where a gap of 8
- * would be under a pixel wide.
+ * The two drawings of the glyph. Same blocks, different gap: LARGE for outputs
+ * of 48px and up; SMALL for 32px and below, where a gap of 10 would be about a
+ * pixel wide at 16px and close up.
  */
-export const GLYPH_LARGE = Object.freeze({ unit: UNIT, gap: 8, chipTop: 28 });
-export const GLYPH_SMALL = Object.freeze({ unit: UNIT, gap: 14, chipTop: 32 });
+export const GLYPH_LARGE = Object.freeze({ unit: UNIT, gap: 10 });
+export const GLYPH_SMALL = Object.freeze({ unit: UNIT, gap: 16 });
 
 /**
- * The step glyph, clockwise on screen: [band, block]. Both are built from the
- * mark's own lines (LEAN, CHAMFER_RUN), radii, and bridge height.
+ * The lean-split glyph, clockwise on screen: [left, right]. It is the mark
+ * without its bridge.
  *
- * The band: a top slab (y 0 to unit) on the left steps down along the
- * chamfer's slope into a lower slab (y unit to 2·unit) on the right. Its
- * slab height, its thickness measured across the slope, and its top edge's
- * width are all `unit`.
+ * Both blocks are 2·unit high, the mark's height. The left block has a
+ * vertical left edge, a top edge `unit` wide, and a right edge that leans like
+ * the mark's right block (LEAN). The right block is a parallelogram: its top
+ * edge is `unit` wide, its left edge runs parallel to the left block's right
+ * edge, and its right edge leans by LEAN too. The two blocks are `gap` apart
+ * measured across the lean, so the gap is the same from top to bottom.
  *
- * The block (the "chip") sits lifted above the lower slab's ledge. Its right
- * edge leans like the mark's right block and its bottom-right corner is flush
- * over the band's right edge. Its gap to the ramp (measured across it) and its
- * gap to the ledge (measured straight down) are both `gap`.
+ * Every corner is rounded to 4, the mark's outer radius. There are no concave
+ * corners.
  *
- * Corners: outer 4, the two concave ones 2, as in the mark.
- *
- * @param {{ unit: number, gap: number, chipTop: number }} measures
- *   unit: slab height, band thickness, and top width (the mark's bridge height, 40).
- *   gap: the cut between the block and the band.
- *   chipTop: the block's top width.
+ * @param {{ unit: number, gap: number }} measures
+ *   unit: each block's top width (the mark's bridge height, 40); half the height.
+ *   gap: the cut between the blocks, measured perpendicular to the lean.
  * @returns {Corner[][]}
  */
-export function stepGlyph({ unit, gap, chipTop }) {
+export function leanSplit({ unit, gap }) {
   const height = 2 * unit;
-  // A width of `w` measured across the ramp is `w * across` measured along a row.
-  const across = Math.hypot(1, CHAMFER_RUN);
+  const run = height * LEAN; // how far a lean edge moves right over the full height
+  // Two parallel lines `gap` apart across are `gap * hypot(1, LEAN)` apart along a row.
+  const rowGap = gap * Math.hypot(1, LEAN);
+  const x0 = unit + rowGap; // the right block's top-left
 
-  // The band. Its top edge is `unit` wide; the ramp leaves its right end.
-  const rampFoot = unit + CHAMFER_RUN * unit; // the ramp reaches the ledge (y = unit)
-  const lowerFoot = unit + CHAMFER_RUN * height - unit * across; // the lower ramp, `unit` thick across, at y = 2·unit
-  const lowerHead = lowerFoot - CHAMFER_RUN * unit; // the lower ramp at y = unit
-
-  // The block. Its bottom is `gap` above the ledge, its left `gap` across from the ramp.
-  const chipHeight = unit - gap;
-  const chipLeft = unit + CHAMFER_RUN * chipHeight + gap * across;
-  const right = chipLeft + chipTop + chipHeight * LEAN; // flush: the block's bottom-right is over the band's right edge
-
-  const band = [
+  const left = [
     [0, 0, OUTER],
     [unit, 0, OUTER],
-    [rampFoot, unit, INNER],
-    [right, unit, OUTER],
-    [right, height, OUTER],
-    [lowerFoot, height, OUTER],
-    [lowerHead, unit, INNER],
-    [0, unit, OUTER],
+    [unit + run, height, OUTER],
+    [0, height, OUTER],
   ];
-  const chip = [
-    [chipLeft, 0, OUTER],
-    [chipLeft + chipTop, 0, OUTER],
-    [right, chipHeight, OUTER],
-    [chipLeft, chipHeight, OUTER],
+  const right = [
+    [x0, 0, OUTER],
+    [x0 + unit, 0, OUTER],
+    [x0 + unit + run, height, OUTER],
+    [x0 + run, height, OUTER],
   ];
-  return [band, chip];
+  return [left, right];
 }
 
 /**
