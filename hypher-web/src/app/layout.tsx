@@ -53,9 +53,6 @@ export const metadata: Metadata = {
   },
   description:
     "Project memory under your coding agents. Capture the project, they read one note, they write back.",
-  icons: {
-    icon: "/hypher-logo.svg",
-  },
   openGraph: {
     images: [{ url: "/hypher-logo.svg", width: 397, height: 84, alt: "hypher" }],
   },

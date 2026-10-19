@@ -10,7 +10,9 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "icons": "node tools/icons/build-icons.mjs",
-    "icons:check": "node tools/icons/build-icons.mjs --check"
+    "icons:check": "node tools/icons/build-icons.mjs --check",
+    "app-icons": "node tools/brand/build-app-icons.mjs",
+    "app-icons:check": "node tools/brand/build-app-icons.mjs --check"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.98.0",
@@ -45,6 +47,7 @@
     "autoprefixer": "^10.5.0",
     "postcss": "8.5.15",
     "remotion": "^4.0.379",
+    "sharp": "^0.35.4",
     "tailwindcss": "^3.4.19",
     "typescript": "^5.9.3",
     "vitest": "^4.1.4"

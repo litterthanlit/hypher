@@ -126,3 +126,35 @@ Explorations (not in the UI): `dump`, `brief`, `writeback`, `handoff`, `decision
 ## Review
 
 Look at the preview sheet at 100% on a normal screen and on a phone, away from the 8× view. Check each icon beside its label at 13px. Most fixes are 0.25px.
+
+## App icons
+
+Everything the browser, the phone, Chrome, and Cursor show for Hypher comes from one geometry. The compact mark is the mark with all three widths (left block, bridge, right block's top) set to 40, the bridge's height and half the mark's height. Heights, corner radii, lean, and chamfer stay the original's. It is about 1.86:1 (149 × 80), against about 5:1 for the full mark (397 × 80), so it holds up at 16px where the full mark does not.
+
+The glyph is paper (`#F4F4F1`) on an ink (`#111111`) tile. Monochrome, no accent. The standalone compact mark keeps `hypher-mark.svg`'s fill, `#171717`.
+
+Paths are from `hypher-web/`. "Glyph" is the share of the tile that the glyph's box takes (the box is 149 units wide).
+
+| File | Size | Where it shows | Glyph |
+|---|---|---|---|
+| `public/brand/hypher-mark-compact.svg` | box 149 × 84, no tile | The glyph alone, where something else draws the tile | n/a |
+| `public/brand/hypher-app-icon.svg` | 1024, full bleed | Master for stores and handoff. Platforms mask it | 0.62 |
+| `src/app/icon.svg` | viewBox 32, radius 0.2 | Browser tabs that take SVG | 0.76 |
+| `src/app/favicon.ico` | 16, 32, 48 (PNG inside) | Tabs, bookmarks, the fallback | 0.76 at 16 and 32, 0.62 at 48 |
+| `src/app/apple-icon.png` | 180, full bleed, opaque | iOS home screen. iOS rounds the corners | 0.62 |
+| `public/brand/app-icon-192.png`, `app-icon-512.png` | 192, 512, radius 0.225, transparent corners | Web app manifest: install prompts, Android home screen | 0.62 |
+| `public/brand/app-icon-maskable-512.png` | 512, full bleed | Android adaptive icons. Inside the safe zone | 0.56 |
+| `../extensions/chrome/icons/16.png`, `32.png`, `48.png` | 16, 32, 48 | Chrome toolbar and extensions page | 0.76, 0.76, 0.62 |
+| `../extensions/chrome/icons/128.png` | 128: a 96 tile, 16px transparent margin | Chrome Web Store and install dialog | 0.62 of the tile |
+| `../extensions/cursor/assets/logo.svg` | viewBox 128, radius 28 | Cursor plugin listing | 0.62 |
+
+Tile radius is 0.2 of the tile up to 32px and 0.225 from 48px. `src/app/manifest.ts` is written by hand and points at the three PNGs in `public/brand/`. Next serves `icon.svg`, `favicon.ico`, `apple-icon.png`, and `manifest.ts` from `src/app/` on its own, so the layout names no icons.
+
+PNGs at 48px and below are pixel-snapped: the glyph's height is a whole number of pixels and its top-left sits on whole pixels, so the outer edges stay crisp. The glyph is centred on its drawn ink, within half a pixel. Rounding the height to whole pixels moves the drawn width off the fraction a little: 0.81 at 16, 0.76 at 32, 0.62 at 48. The bridge is 3.5px tall at 16, so its inner edges stay soft.
+
+Commands, from `hypher-web/`:
+
+- `npm run app-icons` writes every output.
+- `npm run app-icons:check` regenerates in memory and fails, listing the files, if any output differs. SVG is compared as text. PNG and ICO are compared by decoded pixels (same size, every channel within 2), so a new `sharp` release does not fail it. The unit tests run the same check.
+
+Edit the geometry (`tools/brand/mark-geometry.mjs`) or the size rules (`tools/brand/build-app-icons.mjs`), then run `npm run app-icons`. Never edit the outputs.
