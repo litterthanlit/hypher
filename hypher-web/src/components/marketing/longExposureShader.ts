@@ -91,7 +91,11 @@ export interface LongExposureTuning {
   readonly streakReach: number;
   /** Canvas pixel ratio cap for pass C. */
   readonly maxDpr: number;
-  /** Drawing-buffer pixel budget for pass C. */
+  /**
+   * Drawing-buffer pixel budget for pass C. The hero is the whole window now, so this is what bounds the cost on a big or dense
+   * screen (4K, or a retina laptop): 2.4 million is about what the inset card drew at 1440 by 900 on a retina screen (2.5 million), so
+   * the full-window canvas costs no more than that card did. The water is a soft smear under film grain.
+   */
   readonly pixelBudget: number;
   /** Frame cap. The drift is slow, so 30 is plenty. */
   readonly maxFps: number;
@@ -132,7 +136,7 @@ export const LONG_EXPOSURE_TUNING: LongExposureTuning = {
   licSteps: 12,
   streakReach: 0.16,
   maxDpr: 1.5,
-  pixelBudget: 2_800_000,
+  pixelBudget: 2_400_000,
   maxFps: 30,
 };
 

@@ -19,18 +19,21 @@ describe("canonical Hypher mark", () => {
     }
   });
 
-  it("is the supplied mark moved up by 9.5 in y and nothing else: the same commands, the same x, every y 9.5 less", () => {
+  it("is the supplied lockup's mark moved up by 5.25 in y and nothing else: the same commands, the same x, every y 5.25 less (to within 0.0005)", () => {
     const supplied = parsePath(suppliedLockup().paths[0]);
     const canonical = parsePath(HYPHER_MARK_PATH);
     expect(canonical.map((segment) => segment.command)).toEqual(supplied.map((segment) => segment.command));
-    const expected = numbersShiftedInY(supplied, -9.5);
+    const expected = numbersShiftedInY(supplied, -5.25);
     expect(canonical).toHaveLength(expected.length);
     canonical.forEach((segment, index) => {
       expect(segment.numbers, `${segment.command} #${index}`).toHaveLength(expected[index].length);
-      segment.numbers.forEach((n, i) => expect(n, `${segment.command} #${index}.${i}`).toBeCloseTo(expected[index][i], 9));
+      // The standalone mark was cut from an earlier lockup that held the same mark 9.5 lower, and its numbers were rounded then: the
+      // supplied file writes some control points to five decimals where the mark has three or four, so a y can differ by 0.0004.
+      segment.numbers.forEach((n, i) => expect(Math.abs(n - expected[index][i]), `${segment.command} #${index}.${i}`).toBeLessThan(0.0005));
     });
     // Moved up so that the right block's top is the box's top: it is the highest part of the mark.
     expect(bounds(HYPHER_MARK_PATH).minY).toBe(0);
+    expect(bounds(suppliedLockup().paths[0]).minY).toBeCloseTo(5.25, 3);
   });
 
   it("draws the same path in public/hypher-logo.svg and public/brand/hypher-mark.svg, once, in the owner's ink", () => {

@@ -246,5 +246,12 @@ describe("public landing copy", () => {
     );
     // In the lockup the mark breathes and the word does not.
     expect(css).toMatch(/\.marketing-header \.hypher-lockup__mark \{\s*animation: hypher-mark-breathe/);
+    expect(css).not.toMatch(/\.hypher-lockup__word[^{]*\{[^}]*animation/);
+    // The lockup is two inks, the mark's and the word's, which the landing header turns white while it floats on the hero.
+    expect(css).toMatch(/\.hypher-lockup__mark \{\s*fill: var\(--lockup-mark, currentColor\);/);
+    expect(css).toMatch(/\.hypher-lockup__word \{\s*fill: var\(--lockup-word, currentColor\);/);
+    // The header takes its tone from the hero only when the page asks for it (`overlay`, the landing page's alone).
+    expect(header).toContain("overlay = false");
+    expect(header).toContain("{overlay ? <MarketingHeaderTone /> : null}");
   });
 });

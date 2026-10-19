@@ -91,13 +91,13 @@ const LOOP_TILES = [CaptureMock, NoteMock, WritebackMock] as const;
 export function LandingPage() {
   return (
     <div className="marketing-root">
-      <MarketingHeader />
+      <MarketingHeader overlay />
 
       <main>
-        <section className="marketing-hero" aria-labelledby="hero-heading">
-          <div className="marketing-wrap">
-            <div className="marketing-hero__card">
-              <LongExposureField />
+        <section className="marketing-hero" aria-labelledby="hero-heading" data-header-overlay>
+          <div className="marketing-hero__card">
+            <LongExposureField />
+            <div className="marketing-wrap">
               <div className="marketing-hero__copy">
                 <h1 id="hero-heading" className="tw-text-balance marketing-intro" style={delay(0)}>
                   {LANDING_HERO.headline}

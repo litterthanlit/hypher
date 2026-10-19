@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { MarketingBrand } from "./MarketingBrand";
+import { MarketingHeaderTone } from "./MarketingHeaderTone";
 import { LANDING_FOOTER_NOTE } from "./landingCopy";
 
 export function MarketingCta({
@@ -43,13 +44,20 @@ function PrimaryNavLinks() {
   );
 }
 
+/**
+ * The sticky header. With `overlay` it floats on the hero under it: clear (no fill, white ink) until the hero has scrolled away,
+ * then solid (see MarketingHeaderTone). Without it, the default, it is always solid. Only the landing page asks for the overlay.
+ */
 export function MarketingHeader({
   active,
+  overlay = false,
 }: {
   active?: "home" | "pricing";
+  overlay?: boolean;
 }) {
   return (
-    <header className="marketing-header">
+    <header className="marketing-header" data-tone={overlay ? "clear" : "solid"} data-overlay={overlay ? "" : undefined}>
+      {overlay ? <MarketingHeaderTone /> : null}
       <div className="marketing-wrap marketing-header__row">
         <MarketingBrand />
         <div className="marketing-header__right">

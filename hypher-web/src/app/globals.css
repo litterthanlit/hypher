@@ -6634,6 +6634,25 @@ body:has(.capture-root) {
   background: transparent;
 }
 
+/* The sticky marketing header's height, set once: its 64px row and the 1px rule under it, at every width. The landing hero is pulled up
+ * under the header by this much (see section.marketing-hero), and an anchor link lands this far below the top of the window, so a
+ * section's intro is never under the header. Smooth scrolling is only for visitors who have not asked for less motion; the html
+ * element carries data-scroll-behavior="smooth" (layout.tsx) so Next switches it off during a route change and a new page opens at
+ * its top, not by scrolling there. */
+:root {
+  --m-header-h: 65px;
+}
+
+html:has(.marketing-root) {
+  scroll-padding-top: var(--m-header-h);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.marketing-root) {
+    scroll-behavior: smooth;
+  }
+}
+
 /* Public marketing — light paper. App stays the navy field. */
 .marketing-root {
   position: relative;
@@ -6688,20 +6707,33 @@ body:has(.capture-root) {
   color: var(--m-ink);
 }
 
-/* The lockup (the mark and the word, one drawing: 1141 by 132) is sized by its height, and its ink is the link's (`currentColor`).
- * From a 460px window up the header's is 19px: its mark is the old header mark's size (13.5px tall, 64px wide) and its word's
- * strokes are the thickness the old 16px word had (about 1.9px). It is wider than the old mark and word were (164px against 117px),
- * so on a phone it steps down with the window, to 15px at 360px (130px wide), which keeps "Join the pilot" on one line. The footer's
- * is 16px, the step down the footer's mark and word made before. */
+/* The lockup (the mark and the word, one drawing: 1077 by 118) is sized by its height, in two inks the page can change: the mark's is
+ * --lockup-mark and the word's is --lockup-word, here the owner's own (a dark grey mark, a black word), and each falls back to the
+ * link's colour. The landing header re-inks them white while it floats on the hero (.marketing-header[data-tone="clear"]).
+ * It is set small, near the size the header's logo was before the lockup: a mark 13.5px tall and 64px wide, then the word "hypher"
+ * in 16px type, 117px in all. The header's is 16px tall from a 460px window up, 146px wide, and its mark is 12.7px tall and 60px
+ * wide, close to the old mark's. The word is wider than the old type was, because the owner drew it so. Under 460px it steps down
+ * with the window, to 14px at 360px (128px wide), which keeps "Join the pilot" on one line. The footer's is 13px, 119px wide; its
+ * mark and word were 12px and 13px type before. */
 .hypher-lockup {
+  --lockup-mark: #3c3c3c;
+  --lockup-word: #000;
   display: block;
   flex-shrink: 0;
   width: auto;
-  height: clamp(15px, calc(4vw + 0.6px), 19px);
+  height: clamp(13px, calc(2vw + 6.8px), 16px);
+}
+
+.hypher-lockup__mark {
+  fill: var(--lockup-mark, currentColor);
+}
+
+.hypher-lockup__word {
+  fill: var(--lockup-word, currentColor);
 }
 
 .marketing-brand--sm .hypher-lockup {
-  height: 16px;
+  height: 13px;
 }
 
 .hypher-signal-mark--marketing,
@@ -6736,21 +6768,38 @@ body:has(.capture-root) {
   height: 12px;
 }
 
+/* The header is --m-header-h tall (its 64px row and 1px under it) in both tones, so nothing moves when the tone changes. What makes it
+ * "solid", the light translucent fill, the blur and the rule under it, is not the header's own: it is its ::before, behind the row.
+ * That layer is all that fades between the tones (opacity alone, which the compositor does), so the blur never has to be animated.
+ * Without a tone it is simply solid: the pricing page's header, and any page without scripting (see the clear tone below). */
 .marketing-header {
   position: sticky;
   top: 0;
   z-index: 50;
+  box-sizing: border-box;
+  height: var(--m-header-h);
+  padding-bottom: 1px;
+  --tone-ms: 280ms;
+  --tone-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.marketing-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background: rgba(253, 252, 252, 0.78);
   border-bottom: 1px solid var(--m-line);
-  backdrop-filter: blur(16px) saturate(140%);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
 }
 
 .marketing-header__row {
   display: flex;
   align-items: center;
   gap: 24px;
-  min-height: 64px;
+  min-height: calc(var(--m-header-h) - 1px);
   padding-block: 14px;
 }
 
@@ -6855,8 +6904,89 @@ button.marketing-cta {
   font-size: 14px;
 }
 
-.marketing-hero {
-  padding: 72px 0 8px;
+/* The landing header has two tones, set on it as data-tone by MarketingHeaderTone. "solid" is the header above, which is also what the
+ * pricing page's always is. "clear" is for while it floats on the dark hero: no fill, no blur, no rule, a white logo and white links,
+ * and the call to action inverted (a white fill, black text). It is only applied when scripting is on, the way the reveals are, so
+ * without scripting the header stays solid and is never white text on the light page.
+ * Between the tones only these change, over one duration and one curve: the ::before layer's opacity (the compositor's work, so the
+ * blur is never animated), and the colours of the links, of the lockup's two inks (their fill) and of the button. Nothing that has a
+ * size changes, so nothing moves. The transitions only start once the page has settled (data-tone-ready), so a page that loads
+ * part-way down opens in the right tone and does not fade into it. */
+.marketing-header[data-overlay]::before {
+  will-change: opacity;
+  /* Without scripting the hero is under this header at the top of the page, and the translucent fill over dark water is a mid grey that
+     the dark links do not read on (under 3:1). So here the fill is opaque: the same paper colour, no longer see-through. */
+  background: #fdfcfc;
+}
+
+@media (scripting: enabled) {
+  /* With scripting the fill is the solid tone's own, and the clear tone takes it away. */
+  .marketing-header[data-overlay]::before {
+    background: rgba(253, 252, 252, 0.78);
+  }
+
+  .marketing-header[data-overlay][data-tone="clear"]::before {
+    opacity: 0;
+  }
+
+  .marketing-header[data-overlay][data-tone="clear"] .hypher-lockup {
+    --lockup-mark: rgba(255, 255, 255, 0.78);
+    --lockup-word: #ffffff;
+  }
+
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-nav-link {
+    color: rgba(255, 255, 255, 0.8);
+  }
+
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-nav-link:hover {
+    color: #ffffff;
+  }
+
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-cta--header {
+    background: #ffffff;
+    color: #0a0a0a;
+  }
+
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-cta--header:hover {
+    background: #ececec;
+    color: #0a0a0a;
+  }
+
+  /* The focus ring is white on the dark hero. */
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-brand:focus-visible,
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-nav-link:focus-visible,
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-cta:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 3px;
+  }
+}
+
+.marketing-header[data-overlay][data-tone-ready]::before {
+  transition: opacity var(--tone-ms) var(--tone-ease);
+}
+
+.marketing-header[data-overlay][data-tone-ready] .hypher-lockup__mark,
+.marketing-header[data-overlay][data-tone-ready] .hypher-lockup__word {
+  transition: fill var(--tone-ms) var(--tone-ease);
+}
+
+.marketing-header[data-overlay][data-tone-ready] .marketing-nav-link {
+  transition: color var(--tone-ms) var(--tone-ease);
+}
+
+.marketing-header[data-overlay][data-tone-ready] .marketing-cta--header {
+  transition: background-color var(--tone-ms) var(--tone-ease), color var(--tone-ms) var(--tone-ease), transform 120ms ease;
+}
+
+/* With reduced motion the tone changes at once. */
+@media (prefers-reduced-motion: reduce) {
+  .marketing-header[data-overlay][data-tone-ready]::before,
+  .marketing-header[data-overlay][data-tone-ready] .hypher-lockup__mark,
+  .marketing-header[data-overlay][data-tone-ready] .hypher-lockup__word,
+  .marketing-header[data-overlay][data-tone-ready] .marketing-nav-link,
+  .marketing-header[data-overlay][data-tone-ready] .marketing-cta--header {
+    transition: none;
+  }
 }
 
 .marketing-hero__copy {
@@ -6935,7 +7065,6 @@ button.marketing-cta {
 
 .marketing-section {
   padding: 72px 0 24px;
-  scroll-margin-top: 80px;
 }
 
 .marketing-section__intro {
@@ -7612,10 +7741,6 @@ button.marketing-cta {
     display: flex;
   }
 
-  .marketing-hero {
-    padding-top: 96px;
-  }
-
   .marketing-loop {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
@@ -7721,46 +7846,42 @@ button.marketing-cta {
 .marketing-hero {
   position: relative;
   isolation: isolate;
-  padding-top: 88px;
 }
 
-/* Hero card: a dark card inset in the light page, and the whole first screen. A WebGL port of the brand
- * playground's "Long Exposure" water (LongExposureField) fills it. The card's own
+/* Hero card: dark, full bleed (edge to edge, no corner, no gap) and the whole first screen, with the header floating on it. A WebGL port
+ * of the brand playground's "Long Exposure" water (LongExposureField) fills it. The card's own
  * background is a still frame of the same shader, so the hero is good before
  * WebGL starts, with no WebGL and after a lost context; the canvas fades in over
  * it. The still is cropped like `cover`, 30% in from the left: keep that in step
  * with `anchorX` in longExposureShader.ts. The copy sits top-left on a scrim, in the
- * tool's "tl" type layout: heavy type, margin 6.5% of the short side.
+ * tool's "tl" type layout: heavy type, set on the site's grid (a .marketing-wrap inside the card) so that the logo above it, the
+ * headline and the buttons share one left edge.
  * The demo is not in it: it is the next section ("The handoff"), on the light page. */
 section.marketing-hero {
-  /* The card has 16px of page above and below it, so with the header the three add up to the first screen (see --lx-h). */
-  padding-top: 16px;
-  padding-bottom: 16px;
-  /* The card's corner. It steps up at 768px. */
-  --m-hero-radius: 20px;
-}
-
-@media (min-width: 768px) {
-  section.marketing-hero {
-    --m-hero-radius: 26px;
-  }
+  /* The header is sticky and in the flow, --m-header-h tall. Pulling the hero up by that much puts its top at the top of the page,
+     behind the header, and leaves the header's own place in the flow empty, so the hero is exactly one screen from the top. */
+  margin-top: calc(var(--m-header-h) * -1);
 }
 
 .marketing-hero__card {
-  /* The card is the first screen: the sticky header (64px and its 1px rule) and 16px of page above and below it are 97px, so the
-     four together are exactly 100svh, at any size (no cap on a tall screen). Under 560px of screen it stops shrinking, so the copy
-     is never crushed. svh, not vh: the phone's URL bar does not make it jump. */
-  --lx-h: max(560px, calc(100svh - 97px));
+  /* The card is the first screen: the full width of the window and 100svh tall, never under 560px so the copy is not crushed. svh,
+     not vh: the phone's URL bar does not make it jump. */
+  --lx-h: max(560px, 100svh);
   --lx-ink: #ededed;
   --lx-bg: #0a0a0a;
+  /* The copy starts below the header: its height, then 48 to 96px of water (9% of the screen). At 1440 by 900 the headline's top is 146px down. */
+  --lx-top: calc(var(--m-header-h) + clamp(48px, 9svh, 96px));
+  /* A dark veil over the top 160px, behind the header: the water there can be bright, and the clear header's links are white. It holds
+     about half strength across the header's own height (the 56px stop) and fades out below it. The moving water at the top right was
+     measured (nav text over its brightest pixel) at 4.2:1 under a plain 0.55 fade, short of AA; this keeps it above 4.5:1. */
+  --lx-top-scrim: linear-gradient(180deg, rgba(10, 10, 10, 0.64) 0, rgba(10, 10, 10, 0.5) 56px, rgba(10, 10, 10, 0) 160px);
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
   overflow: hidden;
   min-height: var(--lx-h);
-  /* Stacked, the short side is the width, and the bottom padding leaves open water under the copy. */
-  padding: 6.5% 6.5% 200px;
-  border-radius: var(--m-hero-radius);
+  /* Stacked, the bottom padding leaves open water under the copy. The sides are the copy's .marketing-wrap's, not the card's. */
+  padding: var(--lx-top) 0 200px;
   background-color: var(--lx-bg);
   background-image: url("/marketing/long-exposure-hero.webp");
   background-position: 30% 50%;
@@ -7768,20 +7889,22 @@ section.marketing-hero {
   color: var(--lx-ink);
 }
 
-/* Legibility: a dark corner behind the copy (the shader also darkens it). */
+/* Legibility: the top veil, then a dark corner behind the copy (the shader also darkens it). */
 .marketing-hero__card::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    rgba(10, 10, 10, 0.8) 0%,
-    rgba(10, 10, 10, 0.72) 42%,
-    rgba(10, 10, 10, 0.34) 66%,
-    rgba(10, 10, 10, 0) 86%
-  );
+  background:
+    var(--lx-top-scrim),
+    linear-gradient(
+      180deg,
+      rgba(10, 10, 10, 0.8) 0%,
+      rgba(10, 10, 10, 0.72) 42%,
+      rgba(10, 10, 10, 0.34) 66%,
+      rgba(10, 10, 10, 0) 86%
+    );
 }
 
 .marketing-hero__card .marketing-hero__copy {
@@ -7871,18 +7994,20 @@ section.marketing-hero {
   .marketing-hero__card {
     height: var(--lx-h);
     min-height: 0;
-    padding: calc(var(--lx-h) * 0.065);
+    padding-bottom: 0;
   }
 
   /* On a wide card the copy stops short of the middle, over the darkest water. */
   .marketing-hero__card::after {
-    background: radial-gradient(
-      ellipse 58% 78% at 0% 0%,
-      rgba(10, 10, 10, 0.8) 0%,
-      rgba(10, 10, 10, 0.76) 30%,
-      rgba(10, 10, 10, 0.46) 62%,
-      rgba(10, 10, 10, 0) 100%
-    );
+    background:
+      var(--lx-top-scrim),
+      radial-gradient(
+        ellipse 58% 78% at 0% 0%,
+        rgba(10, 10, 10, 0.8) 0%,
+        rgba(10, 10, 10, 0.76) 30%,
+        rgba(10, 10, 10, 0.46) 62%,
+        rgba(10, 10, 10, 0) 100%
+      );
   }
 
   .marketing-hero__card h1 {
@@ -8268,11 +8393,6 @@ section.marketing-hero {
   .marketing-section {
     padding-top: 112px;
   }
-
-  .marketing-hero {
-    padding-top: 112px;
-  }
-
 }
 
 /* Motion (only when the visitor allows it) */

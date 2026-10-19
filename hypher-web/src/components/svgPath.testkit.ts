@@ -63,6 +63,12 @@ export function bounds(d: string): { minX: number; minY: number; maxX: number; m
   const ys: number[] = [];
   for (const { command, from, to, controls } of parsePath(d)) {
     if (command === "Z") continue;
+    // A move starts a shape where it says, not at the origin it comes from.
+    if (command === "M") {
+      xs.push(to[0]);
+      ys.push(to[1]);
+      continue;
+    }
     xs.push(from[0], to[0]);
     ys.push(from[1], to[1]);
     if (!controls) continue;

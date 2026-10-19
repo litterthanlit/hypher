@@ -17,6 +17,7 @@ import {
   LANDING_TRUST,
 } from "./landingCopy";
 import { BriefMock } from "./LandingVisuals";
+import { MarketingHeader } from "./MarketingChrome";
 import { heroButton, MarketingHeroStage } from "./MarketingHeroStage";
 import { compileDemoNote, DEMO_DIRECTIONS, DEMO_TREE, heroIllustrationDescription } from "./marketingHeroDemo";
 import { BRIDGE, createStarField, CYCLE, EDGE, FIELD, FILLET, GLOW_NAMES, glowAt, glowRegion, GLOWS, HALO, isShown, LIVE, MARK_BOX, speedAt, TIMES } from "./warpStars";
@@ -1198,14 +1199,14 @@ describe("the trust section's colours: neutral on the dark panel", () => {
   });
 });
 
-describe("the top of the page: a full-screen dark hero card, then the demo in a light section of its own", () => {
+describe("the top of the page: a full-bleed, full-screen dark hero under the floating header, then the demo in a light section of its own", () => {
   const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|>]/g, "\\$&")} \\{([^}]*)\\}`).exec(plain)?.[1];
   /** The last rule for a selector: the one that wins. */
   const lastRule = (selector: string) =>
     [...plain.matchAll(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|>]/g, "\\$&")} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).at(-1);
   const decl = (text: string | undefined, property: string) => new RegExp(`(?:^|[;\\s])${property}: ([^;]+);`).exec(text ?? "")?.[1];
-  /** The card's own 768px block: its height, inset and scrim. */
+  /** The card's own 768px block: its height and its scrim. */
   const wideStart = plain.indexOf("@media (min-width: 768px) {\n  .marketing-hero__card {\n    height:");
   const wideBlock = plain.slice(wideStart, plain.indexOf("\n}\n", wideStart));
   /** The hero's markup, and the demo section's, cut out of the page. */
@@ -1214,79 +1215,160 @@ describe("the top of the page: a full-screen dark hero card, then the demo in a 
   const hero = landingPage.slice(heroStart, heroEnd);
   const switchStart = landingPage.indexOf('<section id="handoff"');
   const switchSection = landingPage.slice(switchStart, landingPage.indexOf("</section>", switchStart) + "</section>".length);
+  /** The header's height, once: a 64px row and the 1px under it. */
+  const HEADER = 65;
 
-  it("has one corner, set once on the section (20px, and 26px from 768px), and no gap token: there is one dark panel and nothing stacked on it", () => {
-    expect(rule("section.marketing-hero")).toMatch(/--m-hero-radius: 20px;/);
-    expect(plain).toMatch(/@media \(min-width: 768px\) \{\s*section\.marketing-hero \{\s*--m-hero-radius: 26px;\s*\}\s*\}/);
+  it("is full bleed: no corner, no side inset, no gap around the card, and none of the tokens or padding that made the inset card", () => {
+    // The corner token and every rule that read it are gone, with the gap token before it.
+    expect(css).not.toContain("--m-hero-radius");
     expect(css).not.toContain("--m-hero-gap");
     expect(landingPage).not.toContain("--m-hero-gap");
-    // The card owns the corner and the clip; no one writes a px for it, and the wide card does not change it. The demo's card is not
-    // the hero's: it has its own corner, so the hero's token is read once.
     const card = rule(".marketing-hero__card")!;
-    expect(card).toMatch(/border-radius: var\(--m-hero-radius\);/);
-    expect(card).toMatch(/overflow: hidden;/);
-    expect(plain).not.toMatch(/\.marketing-hero__card \{[^}]*border-radius: \d/);
-    expect(plain.match(/border-radius: var\(--m-hero-radius\);/g)).toHaveLength(1);
-    const wide = /@media \(min-width: 768px\) \{\s*\.marketing-hero__card \{([^}]*)\}/.exec(plain)![1];
-    expect(wide).not.toMatch(/border-radius/);
+    expect(card).not.toMatch(/border-radius|margin/);
+    expect(plain).not.toMatch(/\.marketing-hero__card \{[^}]*border-radius/);
+    // Nothing pads the section any more: not the 72, 88, 96 or 112px it had at the top, nor the 16px above and below the card.
+    expect(plain).not.toMatch(/\.marketing-hero \{[^}]*padding/);
+    expect(plain).not.toMatch(/section\.marketing-hero \{[^}]*padding/);
+    expect(plain).not.toMatch(/@media[^{]*\{\s*(?:section)?\.marketing-hero \{/);
+    expect(rule("section.marketing-hero")).not.toMatch(/padding|border-radius|margin-inline|margin-block|margin-bottom/);
+    // The card has no side padding of its own: its padding is the copy's top (clearing the header) and, stacked, 200px of open water.
+    expect(decl(card, "padding")).toBe("var(--lx-top) 0 200px");
+    expect(wideBlock).toMatch(/\.marketing-hero__card \{\s*height: var\(--lx-h\);\s*min-height: 0;\s*padding-bottom: 0;\s*\}/);
+    // The card is the section's only child, directly: there is no page-width wrap around it any more.
+    expect(hero).toMatch(/^<section className="marketing-hero" aria-labelledby="hero-heading" data-header-overlay>\s*<div className="marketing-hero__card">/);
   });
 
-  it("is the whole first screen: the card, 16px of page above and below it and the sticky header make exactly 100svh, with no cap", () => {
-    const section = rule("section.marketing-hero")!;
-    const header = Number(/min-height: (\d+)px;/.exec(rule(".marketing-header__row")!)![1]) + Number(/border-bottom: (\d+)px solid/.exec(rule(".marketing-header")!)![1]);
-    const above = Number(decl(section, "padding-top")!.replace("px", ""));
-    const below = Number(decl(section, "padding-bottom")!.replace("px", ""));
-    // 64px of header and its 1px rule, then 16px above the card and 16px below it.
-    expect([header, above, below]).toEqual([65, 16, 16]);
-    const chrome = header + above + below;
-    expect(chrome).toBe(97);
-    // The card's height is the screen less all of that, and never under 560px, so a very short window does not crush the copy.
+  it("starts at the very top, behind the header, and is the whole first screen: 100svh, never under 560px, with no cap", () => {
+    // The header's height is one custom property, and the header and its row are built from it: 64px of row and 1px under it.
+    expect(css.match(/--m-header-h: /g)).toHaveLength(1);
+    expect(/:root \{\s*--m-header-h: (\d+)px;\s*\}/.exec(plain)?.[1]).toBe(String(HEADER));
+    const header = rule(".marketing-header")!;
+    expect(decl(header, "height")).toBe("var(--m-header-h)");
+    expect(decl(header, "padding-bottom")).toBe("1px");
+    expect(decl(rule(".marketing-header__row"), "min-height")).toBe("calc(var(--m-header-h) - 1px)");
+    expect(HEADER).toBe(64 + 1);
+    // The hero is pulled up under the sticky header by exactly that much, and it is the only thing that is.
+    expect(decl(rule("section.marketing-hero"), "margin-top")).toBe("calc(var(--m-header-h) * -1)");
+    expect(plain.match(/margin-top: calc\(var\(--m-header-h\) \* -1\);/g)).toHaveLength(1);
+    expect(decl(header, "position")).toBe("sticky");
+    // The card is one screen tall, at least 560px, and svh, not vh: the phone's URL bar does not make it jump.
     const card = rule(".marketing-hero__card")!;
-    expect(decl(card, "--lx-h")).toBe(`max(560px, calc(100svh - ${chrome}px))`);
-    // svh, not vh: the phone's URL bar does not make it jump.
-    expect(decl(card, "--lx-h")).not.toMatch(/\dvh/);
+    expect(decl(card, "--lx-h")).toBe("max(560px, 100svh)");
+    expect(decl(card, "--lx-h")).not.toMatch(/\dvh|calc/);
     // Wide, the card is exactly that tall. Stacked, it is at least that tall and the water fills what the copy leaves.
-    expect(wideBlock).toMatch(/\.marketing-hero__card \{\s*height: var\(--lx-h\);\s*min-height: 0;\s*padding: calc\(var\(--lx-h\) \* 0\.065\);\s*\}/);
     expect(decl(card, "min-height")).toBe("var(--lx-h)");
-    expect(decl(card, "padding")).toBe("6.5% 6.5% 200px");
-    // No cap: the 860px it had is gone, with its clamp, and nothing else bounds the card's height from above.
+    expect(decl(card, "box-sizing")).toBe("border-box");
+    // No cap: nothing bounds the card's height from above but the screen's.
     const heroCss = plain.slice(plain.indexOf("section.marketing-hero {"), plain.indexOf(".marketing-aperture {"));
     expect(heroCss).not.toMatch(/860px|clamp\(620px|max-height/);
-    // The sums, as the browser does them: at 1440 by 900 the card is 803px and its bottom edge is 16px above the bottom of the window.
-    const cardAt = (screen: number) => Math.max(560, screen - chrome);
-    expect(cardAt(900)).toBe(803);
-    expect(header + above + cardAt(900) + below).toBe(900);
-    expect(cardAt(1080)).toBe(983);
-    expect(header + above + cardAt(1080) + below).toBe(1080);
-    expect(cardAt(1440)).toBe(1343);
+    // The sums, as the browser does them: the hero is pulled up to the top and is one screen tall, so the next section starts at the bottom of the window.
+    const heroTop = HEADER - HEADER;
+    const cardAt = (screen: number) => Math.max(560, screen);
+    expect([heroTop, heroTop + cardAt(900)]).toEqual([0, 900]);
+    expect(cardAt(1080)).toBe(1080);
+    expect(cardAt(2160)).toBe(2160);
     expect(cardAt(500)).toBe(560);
+    // The pricing page and the other pages have no hero: nothing there is pulled up.
+    expect(read("../../app/pricing/page.tsx")).not.toMatch(/className="marketing-hero"|data-header-overlay/);
   });
 
-  it("is one dark card with the still frame of the water and its scrim, and no second panel, poster or dissolve", () => {
+  it("starts the copy below the header and keeps the headline where it was, about 135 to 160px from the top on a laptop", () => {
+    const card = rule(".marketing-hero__card")!;
+    expect(decl(card, "--lx-top")).toBe("calc(var(--m-header-h) + clamp(48px, 9svh, 96px))");
+    expect(decl(card, "padding")).toMatch(/^var\(--lx-top\) /);
+    const top = (screen: number) => HEADER + Math.min(96, Math.max(48, 0.09 * screen));
+    expect(top(900)).toBeCloseTo(146, 0); // 1440 by 900
+    expect(top(844)).toBeCloseTo(141, 0); // a phone
+    expect(top(800)).toBeGreaterThanOrEqual(135);
+    expect(top(1080)).toBeLessThanOrEqual(161);
+    expect(top(500)).toBe(HEADER + 48);
+  });
+
+  it("sets the copy on the site's grid, so the logo, the headline and the buttons share one left edge", () => {
+    // The copy is in a .marketing-wrap in the card: the same class, with the same width and gutters, as the header's row.
+    expect(hero).toMatch(/<div className="marketing-hero__card">\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__copy">/);
+    expect(read("./MarketingChrome.tsx")).toContain('<div className="marketing-wrap marketing-header__row">');
+    // Nothing in the hero changes that wrap's width, margins or padding, or insets the copy from it.
+    expect(plain).not.toMatch(/\.marketing-hero[^{}]*\.marketing-wrap/);
+    const copy = lastRule(".marketing-hero__copy")!;
+    const insets = /(?:^|[\s;])(?:margin[a-z-]*|padding[a-z-]*|left|inset[a-z-]*|translate|transform):/;
+    expect(copy).not.toMatch(insets);
+    expect(rule(".marketing-hero__card .marketing-hero__copy")).not.toMatch(insets);
+    expect(rule(".marketing-wrap")).toMatch(/width: min\(81\.5rem, calc\(100% - 32px\)\);\s*margin-inline: auto;/);
+    expect(plain).toMatch(/@media \(min-width: 1024px\) \{\s*\.marketing-wrap \{\s*width: min\(81\.5rem, calc\(100% - 64px\)\);\s*\}\s*\}/);
+  });
+
+  it("keeps the water a direct child of the card, which measures the copy through the wrap by layout offsets", () => {
+    const field = read("./LongExposureField.tsx");
+    // The field takes its parent as the card, finds the copy anywhere inside it, and sums offsets up the offsetParent chain to the card.
+    expect(field).toContain("const card = wrap.parentElement ?? wrap;");
+    expect(field).toContain("card.querySelector<HTMLElement>(copySelector)");
+    expect(field).toContain("node = node.offsetParent as HTMLElement | null;");
+    // So the card is positioned (it is the root of that chain) and the copy is positioned (a static .marketing-wrap in between is skipped).
+    expect(decl(rule(".marketing-hero__card"), "position")).toBe("relative");
+    expect(decl(rule(".marketing-hero__card .marketing-hero__copy"), "position")).toBe("relative");
+    expect(decl(rule(".marketing-wrap"), "position")).toBeUndefined();
+    // The canvas fills the card, which is the whole screen, and was drawn at a ratio and a pixel count that are capped.
+    expect(rule(".marketing-lx")).toMatch(/position: absolute;\s*inset: 0;/);
+    expect(read("./longExposureShader.ts")).toMatch(/maxDpr: 1\.5,\s*pixelBudget: 2_400_000,\s*maxFps: 30,/);
+  });
+
+  it("is one dark card with the still frame of the water, a veil over the top and a scrim behind the copy, and no second panel, poster or dissolve", () => {
     const card = rule(".marketing-hero__card")!;
     expect(decl(card, "--lx-bg")).toBe("#0a0a0a");
     expect(card).toMatch(/position: relative;/);
     expect(card).toMatch(/isolation: isolate;/);
+    expect(card).toMatch(/overflow: hidden;/);
     expect(card).toMatch(/background-color: var\(--lx-bg\);/);
     expect(card).toMatch(/background-image: url\("\/marketing\/long-exposure-hero\.webp"\);/);
     expect(card).toMatch(/background-position: 30% 50%;/);
     expect(card).toMatch(/background-size: cover;/);
-    // The scrim is the card's ::after: a linear one stacked, a radial one from the corner on a wide card.
-    expect(rule(".marketing-hero__card::after")).toMatch(/position: absolute;[^}]*inset: 0;[^}]*pointer-events: none;[^}]*background: linear-gradient\(\s*180deg,\s*rgba\(10, 10, 10, 0\.8\) 0%/);
-    expect(wideBlock).toMatch(/\.marketing-hero__card::after \{\s*background: radial-gradient\(\s*ellipse 58% 78% at 0% 0%,\s*rgba\(10, 10, 10, 0\.8\) 0%/);
-    // One black: the scrim and the CTAs' text read the card's own #0a0a0a.
-    expect([...rule(".marketing-hero__card::after")!.matchAll(/rgba\((\d+), (\d+), (\d+),/g)].every((m) => m[1] === "10" && m[2] === "10" && m[3] === "10")).toBe(true);
+    // The scrim is the card's ::after, over the water: first the veil behind the header (var(--lx-top-scrim)), then the copy's own.
+    const after = rule(".marketing-hero__card::after")!;
+    expect(after).toMatch(/position: absolute;[^}]*inset: 0;[^}]*pointer-events: none;[^}]*background:\s*var\(--lx-top-scrim\),\s*linear-gradient\(\s*180deg,\s*rgba\(10, 10, 10, 0\.8\) 0%/);
+    expect(wideBlock).toMatch(/\.marketing-hero__card::after \{\s*background:\s*var\(--lx-top-scrim\),\s*radial-gradient\(\s*ellipse 58% 78% at 0% 0%,\s*rgba\(10, 10, 10, 0\.8\) 0%/);
+    // One black: the veil, the scrim and the CTAs' text read the card's own #0a0a0a.
+    const veil = decl(card, "--lx-top-scrim")!;
+    expect([...(veil + after).matchAll(/rgba\((\d+), (\d+), (\d+),/g)].every((m) => m[1] === "10" && m[2] === "10" && m[3] === "10")).toBe(true);
     // What the earlier compositions had is gone: the poster and its dissolve, the demo's overrides in the card, the shorter stage.
-    for (const gone of ["marketing-hero__poster", "--lx-dissolve", "--lx-scrim", "--lx-poster-h", "--lx-pad", ".marketing-hero__card .ws", "1104 / 420"]) {
+    for (const gone of ["marketing-hero__poster", "--lx-dissolve", "--lx-scrim:", "--lx-poster-h", "--lx-pad", ".marketing-hero__card .ws", "1104 / 420"]) {
       expect(css, gone).not.toContain(gone);
     }
     expect(landingPage).not.toContain("marketing-hero__poster");
   });
 
+  it("veils the top 160px, strongly enough that the clear header's white links pass AA over the brightest water", () => {
+    const veil = decl(rule(".marketing-hero__card"), "--lx-top-scrim")!;
+    const stops = [...veil.matchAll(/rgba\(10, 10, 10, ([\d.]+)\) (\d+)(?:px)?/g)].map((m) => ({ alpha: Number(m[1]), at: Number(m[2]) }));
+    // From about half strength at the top, held across the header's own height, to nothing at 160px.
+    expect(veil).toMatch(/^linear-gradient\(180deg, /);
+    expect(stops[0]).toEqual({ alpha: stops[0].alpha, at: 0 });
+    expect(stops[0].alpha).toBeGreaterThanOrEqual(0.55);
+    expect(stops[0].alpha).toBeLessThanOrEqual(0.7);
+    expect(stops.at(-1)).toEqual({ alpha: 0, at: 160 });
+    const alphaAt = (y: number) => {
+      const next = stops.findIndex((s) => s.at >= y);
+      if (next <= 0) return stops[Math.max(0, next)].alpha;
+      const [from, to] = [stops[next - 1], stops[next]];
+      return from.alpha + ((to.alpha - from.alpha) * (y - from.at)) / (to.at - from.at);
+    };
+    // The nav text sits between 23 and 39px down. Measured on the still frame and on the moving water, the brightest pixel behind a
+    // link was a raw water value of 180 before the veil; taken at the veil's weakest point behind the text (39px) and at 190, the
+    // links' 80% white over it is still above 4.5:1, which a plain 0.55 fade to nothing at 160px was not on the live water.
+    const water = 190;
+    const behind = water * (1 - alphaAt(39)) + 10 * alphaAt(39);
+    const ink = 0.8 * 255 + 0.2 * behind;
+    const lin = (c: number) => ((c / 255 <= 0.03928) ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4);
+    const lum = (c: number) => lin(c);
+    expect((lum(ink) + 0.05) / (lum(behind) + 0.05)).toBeGreaterThanOrEqual(4.5);
+    const plainFade = 190 * (1 - 0.55 * (1 - 39 / 160)) + 10 * 0.55 * (1 - 39 / 160);
+    expect((lum(0.8 * 255 + 0.2 * plainFade) + 0.05) / (lum(plainFade) + 0.05)).toBeLessThan(4.5);
+  });
+
   it("holds the water and the copy, and nothing else: the headline, the lede and the two buttons, with no label pill and no hint", () => {
-    // The water is a direct child of the card (LongExposureField measures its parent), and the copy follows it.
+    // The water is a direct child of the card (LongExposureField measures its parent), and the copy, on the site's wrap, follows it.
     expect(hero).toMatch(
-      /<div className="marketing-wrap">\s*<div className="marketing-hero__card">\s*<LongExposureField \/>\s*<div className="marketing-hero__copy">\s*<h1 id="hero-heading"[^>]*>[\s\S]*?<\/h1>\s*<p className="marketing-hero__lede[^"]*"[^>]*>[\s\S]*?<\/p>\s*<div className="marketing-hero__actions[^"]*"[^>]*>[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<\/div>\s*<\/section>$/,
+      /<div className="marketing-hero__card">\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__copy">\s*<h1 id="hero-heading"[^>]*>[\s\S]*?<\/h1>\s*<p className="marketing-hero__lede[^"]*"[^>]*>[\s\S]*?<\/p>\s*<div className="marketing-hero__actions[^"]*"[^>]*>[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<\/div>\s*<\/section>$/,
     );
     expect(hero.match(/<h1/g)).toHaveLength(1);
     expect(hero.match(/<p /g)).toHaveLength(1);
@@ -1398,6 +1480,179 @@ describe("the top of the page: a full-screen dark hero card, then the demo in a 
     expect(landingPage.indexOf("marketing-switch__caption")).toBeGreaterThan(landingPage.indexOf("<MarketingHeroStage />"));
     // The water is the card's: nothing in the demo's section reads the hero's classes.
     expect(switchSection).not.toMatch(/marketing-hero/);
+  });
+});
+
+describe("the header: clear over the hero, solid after it, and the same everywhere else", () => {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const escape = (selector: string) => selector.replace(/[.[\]()*+?^$|>"=:]/g, "\\$&");
+  const rule = (selector: string) => new RegExp(`(?:^|\\n)${escape(selector)} \\{([^}]*)\\}`).exec(plain)?.[1];
+  const decl = (text: string | undefined, property: string) => new RegExp(`(?:^|[;\\s])${property}: ([^;]+);`).exec(text ?? "")?.[1];
+  const chrome = read("./MarketingChrome.tsx");
+  /** The block of `@media (scripting: enabled)` that holds the clear tone, and the rest of the header's rules after it. */
+  const scriptingStart = plain.search(/@media \(scripting: enabled\) \{\s*\.marketing-header\[data-overlay\]/);
+  const scripting = plain.slice(scriptingStart, plain.indexOf("\n}\n", scriptingStart));
+  const TONE = '.marketing-header[data-overlay][data-tone="clear"]';
+  const READY = ".marketing-header[data-overlay][data-tone-ready]";
+  const markup = (props: { active?: "home" | "pricing"; overlay?: boolean }) => renderToStaticMarkup(createElement(MarketingHeader, props));
+
+  it("is asked to float only by the landing page: `overlay` is a prop, off by default, and only LandingPage passes it", () => {
+    expect(chrome).toMatch(/overlay = false,/);
+    expect(chrome).toMatch(/overlay\?: boolean;/);
+    expect(landingPage).toContain("<MarketingHeader overlay />");
+    expect(read("../../app/pricing/page.tsx")).toContain('<MarketingHeader active="pricing" />');
+    // Nowhere else in the app asks for it.
+    const users: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(path.resolve(__dirname, dir), { withFileTypes: true })) {
+        const relative = `${dir}/${entry.name}`;
+        if (entry.isDirectory()) walk(relative);
+        else if (/\.tsx?$/.test(entry.name) && !/\.test\./.test(entry.name) && /<MarketingHeader\b[^>]*\boverlay\b/.test(read(relative))) users.push(entry.name);
+      }
+    };
+    walk("../../app");
+    walk("..");
+    expect(users).toEqual(["LandingPage.tsx"]);
+    // The hero it floats on is marked for it, and nothing else is.
+    expect(landingPage).toContain('<section className="marketing-hero" aria-labelledby="hero-heading" data-header-overlay>');
+    expect(landingPage.match(/data-header-overlay/g)).toHaveLength(1);
+  });
+
+  it("renders clear on the server for the landing page, with the marker the tone and the styles key on, and solid with none for every other page", () => {
+    const floating = markup({ overlay: true });
+    expect(floating).toMatch(/^<header class="marketing-header" data-tone="clear" data-overlay="">/);
+    expect(markup({ active: "home", overlay: true })).toMatch(/data-tone="clear" data-overlay=""/);
+    for (const other of [markup({}), markup({ active: "pricing" }), markup({ active: "home" })]) {
+      expect(other).toMatch(/^<header class="marketing-header" data-tone="solid">/);
+      expect(other).not.toContain("data-overlay");
+    }
+    // The same links, the same brand and the same button in every case: only the header's own attributes differ.
+    const strip = (html: string) => html.replace(/^<header [^>]*>/, "<header>");
+    expect(strip(markup({ overlay: true }))).toBe(strip(markup({})));
+    expect(strip(markup({ overlay: true }))).toContain("Join the pilot");
+    // The row keeps the site's grid, so the logo sits on the same left edge as the hero's copy.
+    expect(chrome).toContain('<div className="marketing-wrap marketing-header__row">');
+    // The tone component is only mounted for the landing page, and nothing on the pricing page loads it.
+    expect(chrome).toContain("{overlay ? <MarketingHeaderTone /> : null}");
+    expect(read("../../app/pricing/page.tsx")).not.toContain("MarketingHeaderTone");
+  });
+
+  it("keeps the header the same height in both tones, with the fill, the blur and the rule on a layer behind it", () => {
+    const header = rule(".marketing-header")!;
+    // The header's own box paints nothing: no fill, no rule, no blur. They are the ::before's.
+    expect(header).not.toMatch(/(?:^|[\s;])(?:background|border[a-z-]*|(?:-webkit-)?backdrop-filter|box-shadow|filter|opacity|transition):/);
+    const before = rule(".marketing-header::before")!;
+    expect(before).toMatch(/content: "";/);
+    expect(before).toMatch(/position: absolute;\s*inset: 0;\s*z-index: -1;\s*pointer-events: none;/);
+    expect(decl(before, "background")).toBe("rgba(253, 252, 252, 0.78)");
+    expect(decl(before, "border-bottom")).toBe("1px solid var(--m-line)");
+    // The blur, with its prefixed twin written first (written the other way round, the build keeps only the prefixed one, which Chrome ignores).
+    expect(before).toMatch(/-webkit-backdrop-filter: blur\(16px\) saturate\(140%\);\s*backdrop-filter: blur\(16px\) saturate\(140%\);/);
+    // The clear tone changes colours and the layer's opacity, and nothing with a size: no height, padding, margin, border width, font, display or position.
+    const clear = [...scripting.matchAll(/\{([^}]*)\}/g)].flatMap((m) => [...m[1].matchAll(/(?:^|[;\s])([a-z-]+):/g)].map((p) => p[1]));
+    expect(new Set(clear)).toEqual(new Set(["opacity", "--lockup-mark", "--lockup-word", "color", "background", "outline", "outline-offset"]));
+    // Both tones use the one button, at one size: the clear tone only recolours it.
+    expect(plain.match(/(?:^|\n)\.marketing-cta--header \{/g)).toHaveLength(1);
+    expect(rule(".marketing-cta--header")).toMatch(/height: 36px;\s*padding: 0 16px;\s*font-size: 14px;/);
+  });
+
+  it("is clear while it floats: no fill, a white logo and links, and the button inverted; and solid is exactly the header as it was", () => {
+    // Solid, the default: the same light translucent fill, the same rule, the same dark text and black button (the rules above this one).
+    expect(rule(".marketing-nav-link")).toMatch(/color: var\(--m-muted\);/);
+    expect(rule(".marketing-nav-link:hover")).toMatch(/color: var\(--m-ink\);/);
+    expect(rule(".marketing-cta")).toMatch(/background: #000;\s*color: #fff;/);
+    expect(rule(".hypher-lockup")).toMatch(/--lockup-mark: #3c3c3c;\s*--lockup-word: #000;/);
+    // Clear: the layer is off, and the lockup, the links and the button take the clear inks.
+    expect(rule(`${TONE}::before`) ?? scripting).toContain(`${TONE}::before {\n    opacity: 0;\n  }`);
+    expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.hypher-lockup \\{\\s*--lockup-mark: rgba\\(255, 255, 255, 0\\.78\\);\\s*--lockup-word: #ffffff;\\s*\\}`));
+    expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.marketing-nav-link \\{\\s*color: rgba\\(255, 255, 255, 0\\.8\\);\\s*\\}`));
+    expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.marketing-nav-link:hover \\{\\s*color: #ffffff;\\s*\\}`));
+    expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.marketing-cta--header \\{\\s*background: #ffffff;\\s*color: #0a0a0a;\\s*\\}`));
+    // The hover is a little dimmer than white, and its text is still black on it.
+    const hover = /\.marketing-cta--header:hover \{\s*background: (#[0-9a-f]{6});\s*color: (#[0-9a-f]{6});/.exec(scripting)!;
+    expect(luminance(hover[1])).toBeLessThan(luminance("#ffffff"));
+    expect(luminance(hover[1])).toBeGreaterThan(0.75);
+    expect(contrast(hover[2], hover[1])).toBeGreaterThanOrEqual(7);
+    expect(contrast("#0a0a0a", "#ffffff")).toBeGreaterThanOrEqual(7);
+    // The focus ring is white on the dark hero, for the logo link, the nav links and the button.
+    expect(scripting).toMatch(/:focus-visible,[^{]*:focus-visible,[^{]*:focus-visible \{\s*outline: 2px solid #ffffff;/);
+    // Higher specificity than the hover and focus rules of the solid tone, so the clear one wins while it applies.
+    expect(TONE.match(/\[/g)).toHaveLength(2);
+  });
+
+  it("applies the clear tone only when scripting is on, as the reveals do, so without scripting the header is solid and never white on the light page", () => {
+    expect(scriptingStart).toBeGreaterThan(0);
+    expect(scripting.startsWith("@media (scripting: enabled) {")).toBe(true);
+    // Every clear-tone rule is inside that block: outside it there is no rule for the clear tone at all.
+    expect(plain.replace(scripting, "")).not.toContain('[data-tone="clear"]');
+    // The same pattern the page already uses for [data-reveal]: hidden only when scripting is on (MarketingMotion adds the class).
+    expect(plain).toMatch(/@media \(scripting: enabled\) \{\s*\[data-reveal\]:not\(\.is-revealed\) \{/);
+    expect(motion).toContain("is-revealed");
+    // And the server's "clear" does nothing without it: the base header is the solid one.
+    expect(rule(".marketing-header::before")).not.toMatch(/opacity/);
+    // Without scripting the landing header's fill is opaque: the hero is under it at the top, and the translucent fill over the dark water is
+    // a grey the muted links do not read on. With scripting the fill is the translucent one again (the solid tone's own, over the light page).
+    const opaque = decl(rule(".marketing-header[data-overlay]::before"), "background")!;
+    expect(opaque).toBe("#fdfcfc");
+    expect(contrast(/--m-muted: (#[0-9a-f]{6});/.exec(plain.slice(plain.indexOf("body:has(.marketing-root)")))![1], opaque)).toBeGreaterThanOrEqual(4.5);
+    expect(scripting).toMatch(/\.marketing-header\[data-overlay\]::before \{\s*background: rgba\(253, 252, 252, 0\.78\);\s*\}/);
+    // The same fill, over the dark water, is what the muted links could not be read on.
+    const over = (alpha: number) => Math.round(alpha * 253 + (1 - alpha) * 10);
+    const hex = (n: number) => `#${n.toString(16).padStart(2, "0").repeat(3)}`;
+    expect(contrast("#777169", hex(over(0.78)))).toBeLessThan(3);
+  });
+
+  it("fades by one compositor-only layer: the ::before's opacity, over 280ms on one curve, and no blur or fill is ever transitioned", () => {
+    expect(decl(rule(".marketing-header"), "--tone-ms")).toBe("280ms");
+    expect(decl(rule(".marketing-header"), "--tone-ease")).toBe("cubic-bezier(0.2, 0.7, 0.2, 1)");
+    expect(rule(`${READY}::before`)).toBe("\n  transition: opacity var(--tone-ms) var(--tone-ease);\n");
+    expect(decl(rule(".marketing-header[data-overlay]::before"), "will-change")).toBe("opacity");
+    // The rest of the tone change is colour: the lockup's two inks (their fill), the links, and the button's fill and text.
+    expect(rule(`${READY} .hypher-lockup__mark,\n${READY} .hypher-lockup__word`)).toBe("\n  transition: fill var(--tone-ms) var(--tone-ease);\n");
+    expect(rule(`${READY} .marketing-nav-link`)).toBe("\n  transition: color var(--tone-ms) var(--tone-ease);\n");
+    expect(rule(`${READY} .marketing-cta--header`)).toMatch(/transition: background-color var\(--tone-ms\) var\(--tone-ease\), color var\(--tone-ms\) var\(--tone-ease\), transform 120ms ease;/);
+    // Not the header's own box, and never the blur or the fill (those would repaint the backdrop every frame).
+    const tones = css.slice(css.indexOf(`${READY}::before`), css.indexOf("/* With reduced motion"));
+    expect(tones.match(/transition:/g)).toHaveLength(4);
+    expect(plain).not.toMatch(/\.marketing-header(?:::before)? \{[^}]*transition/);
+    expect(plain).not.toMatch(/transition:[^;]*backdrop-filter/);
+    expect(tones).not.toMatch(/transition:[^;]*(?:background(?!-color)|filter|height|padding|border)/);
+    // The transitions start only once the page has settled, so a page that opens part-way down does not fade into its tone.
+    expect(plain).not.toMatch(/\.marketing-header\[data-overlay\]\[data-tone="solid"\][^{]*\{[^}]*transition/);
+  });
+
+  it("is instant under reduced motion", () => {
+    const reduce = css.slice(css.indexOf("/* With reduced motion"), css.indexOf("/* With reduced motion") + 900);
+    expect(reduce).toMatch(/@media \(prefers-reduced-motion: reduce\) \{/);
+    for (const target of [`${READY}::before`, `${READY} .hypher-lockup__mark`, `${READY} .hypher-lockup__word`, `${READY} .marketing-nav-link`, `${READY} .marketing-cta--header`]) {
+      expect(reduce, target).toContain(target);
+    }
+    expect(reduce).toMatch(/\{\s*transition: none;\s*\}/);
+    // It comes after the transitions it turns off, at the same specificity.
+    expect(css.indexOf("/* With reduced motion")).toBeGreaterThan(css.indexOf(`${READY} .marketing-cta--header {`));
+  });
+
+  it("keeps the lockup's mark breathing in both tones", () => {
+    expect(css).toMatch(/\.marketing-header \.hypher-lockup__mark \{\s*animation: hypher-mark-breathe 5\.2s ease-in-out infinite;\s*\}/);
+    // No tone rule touches the animation, and reduced motion still stops it.
+    expect(plain).not.toMatch(/data-tone[^{]*\{[^}]*animation/);
+    expect(plain).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[^@]*\.marketing-header \.hypher-lockup__mark \{\s*animation: none;/);
+  });
+
+  it("puts anchored sections below the header: scroll-padding of its height on marketing pages, and smooth scrolling only for those who allow motion", () => {
+    expect(plain).toMatch(/html:has\(\.marketing-root\) \{\s*scroll-padding-top: var\(--m-header-h\);\s*\}/);
+    expect(plain).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*html:has\(\.marketing-root\) \{\s*scroll-behavior: smooth;\s*\}\s*\}/);
+    expect(plain.match(/scroll-behavior/g)).toHaveLength(1);
+    expect(plain.match(/scroll-padding/g)).toHaveLength(1);
+    // The section's own 80px scroll margin is gone: with the padding as well, an anchor would land twice as far down.
+    expect(plain).not.toContain("scroll-margin-top");
+    // Next turns smooth scrolling off during a route change when the html element says it has it, so a new page opens at its top.
+    expect(read("../../app/layout.tsx")).toMatch(/<html\s+lang="en"\s+data-scroll-behavior="smooth"/);
+    // The links that need it: each lands on a section that has the id.
+    for (const id of ["the-loop", "handoff", "trust"]) {
+      expect(chrome).toContain(`href="/#${id}"`);
+      expect(landingPage).toContain(`id="${id}"`);
+    }
   });
 });
 

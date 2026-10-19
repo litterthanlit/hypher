@@ -35,6 +35,8 @@ describe("owner's settings", () => {
     expect(T.loopSeconds).toBeLessThanOrEqual(30);
     expect(T.maxWorkingSide).toBeLessThanOrEqual(640);
     expect(T.maxDpr).toBeLessThanOrEqual(1.5);
+    // The canvas is the whole window now: this budget, not the card's size, bounds what a 4K or a retina screen draws.
+    expect(T.pixelBudget).toBeLessThanOrEqual(2_400_000);
     expect(T.maxFps).toBeLessThanOrEqual(30);
     expect(T.licSteps).toBe(12);
     expect(T.fieldScale).toBeGreaterThan(0);
