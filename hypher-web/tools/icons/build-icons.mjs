@@ -38,18 +38,19 @@ const PLAIN_NUMBER = /^-?\d+(?:\.\d+)?$/;
 const EPS = 1e-9;
 const MAX_PATH_DECIMALS = 3;
 
-/** Allowed child elements and their geometry attributes. */
+/** Allowed child elements and their geometry attributes. The set is solid: no lines, no strokes. */
 const ELEMENTS = {
   path: { required: ["d"], optional: [] },
   circle: { required: ["cx", "cy", "r"], optional: [] },
   rect: { required: ["x", "y", "width", "height"], optional: ["rx"] },
-  line: { required: ["x1", "y1", "x2", "y2"], optional: [] },
-  polyline: { required: ["points"], optional: [] },
 };
-/** The dot pair (fill="currentColor" stroke="none") is allowed on these only. Docs: "Dots are filled circles." */
-const DOT_ELEMENTS = new Set(["circle"]);
+const elementSpec = (tag) => (Object.hasOwn(ELEMENTS, tag) ? ELEMENTS[tag] : undefined);
+/** circle and rect numbers sit on this grid (docs/icons.md, "Source file format"). */
+const SHAPE_GRID = 0.125;
+/** Paint attributes. The root sets fill and fill-rule for every shape, so no child may carry them. */
+const PAINT_ATTRIBUTE = /^(?:fill|stroke)(?:-|$)/;
 /** Stable attribute order in the generated module. */
-const ATTR_ORDER = ["cx", "cy", "r", "x", "y", "width", "height", "rx", "x1", "y1", "x2", "y2", "d", "points", "fill", "stroke"];
+const ATTR_ORDER = ["cx", "cy", "r", "x", "y", "width", "height", "rx", "d"];
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const GENERATED_PATH = "src/components/icons/generated.tsx";
@@ -61,7 +62,7 @@ function fileLabel(file) {
   return file.split(/[\\/]/).pop() ?? file;
 }
 
-// ─── Number scanning (shared by path data and polyline points) ──────────
+// ─── Number scanning ────────────────────────────────────────────────────
 
 const NUMBER_TOKEN = /[+-]?(?:\d+\.?\d*|\.\d+)/y;
 
@@ -320,7 +321,7 @@ function scanElements(body) {
       continue;
     }
     if (!selfClosing) {
-      if (ELEMENTS[tag]) problems.push(`<${tag}> must be self-closing (<${tag} …/>), with no children`);
+      if (elementSpec(tag)) problems.push(`<${tag}> must be self-closing (<${tag} …/>), with no children`);
       else skippedClosers.add(tag);
     }
     elements.push({ tag, attrText });
@@ -401,11 +402,8 @@ function validateRoot(attrs, g, grid, fail) {
     width: String(g.size),
     height: String(g.size),
     viewBox: g.viewBox,
-    fill: "none",
-    stroke: "currentColor",
-    "stroke-width": g.strokeText,
-    "stroke-linecap": "round",
-    "stroke-linejoin": "round",
+    fill: "currentColor",
+    "fill-rule": "evenodd",
   };
   const seen = new Map();
   for (const [name, value] of attrs) {
@@ -419,7 +417,9 @@ function validateRoot(attrs, g, grid, fail) {
     }
   }
   for (const name of seen.keys()) {
-    if (!(name in expected)) fail(`<svg> has unexpected attribute "${name}"; the root takes exactly: ${Object.keys(expected).join(", ")}`);
+    if (Object.hasOwn(expected, name)) continue;
+    if (/^stroke(?:-|$)/.test(name)) fail(`<svg> has "${name}": the set is solid, so stroke attributes are not allowed anywhere`);
+    else fail(`<svg> has unexpected attribute "${name}"; the root takes exactly: ${Object.keys(expected).join(", ")}`);
   }
 }
 
@@ -427,9 +427,9 @@ function validateRoot(attrs, g, grid, fail) {
 function validateElement({ tag, attrText }, index, g, report) {
   const where = `<${tag}> #${index}`;
   const fail = (message) => report(`${where}: ${message}`);
-  const spec = ELEMENTS[tag];
+  const spec = elementSpec(tag);
   if (!spec) {
-    fail(`<${tag}> is not allowed; children are ${Object.keys(ELEMENTS).map((t) => `<${t}>`).join(", ")} only (no groups, defs, text, or masks)`);
+    fail(`<${tag}> is not allowed; children are ${Object.keys(ELEMENTS).map((t) => `<${t}>`).join(", ")} only (the set is solid: no lines, groups, defs, text, or masks)`);
     return null;
   }
 
@@ -446,47 +446,34 @@ function validateElement({ tag, attrText }, index, g, report) {
 
   const geometry = [...spec.required, ...spec.optional];
   for (const name of seen.keys()) {
-    if (name === "fill" || name === "stroke") continue;
-    if (!geometry.includes(name)) {
-      fail(`attribute "${name}" is not allowed on <${tag}> (geometry only: ${geometry.join(", ")}; plus fill="currentColor" stroke="none" together for a dot)`);
+    if (geometry.includes(name)) continue;
+    if (PAINT_ATTRIBUTE.test(name)) {
+      fail(`attribute "${name}" is not allowed on <${tag}>: the root sets fill="currentColor" fill-rule="evenodd" for every shape, and nothing is stroked`);
+    } else {
+      fail(`attribute "${name}" is not allowed on <${tag}> (geometry only: ${geometry.join(", ")})`);
     }
   }
   for (const name of spec.required) {
     if (!seen.has(name)) fail(`missing attribute "${name}"`);
   }
 
-  // A dot is fill="currentColor" stroke="none", together and only together.
-  let dot = false;
-  const hasFill = seen.has("fill");
-  const hasStroke = seen.has("stroke");
-  if (hasFill && !hasStroke) fail('fill without stroke="none": a dot is fill="currentColor" stroke="none", both together');
-  else if (hasStroke && !hasFill) fail('stroke without fill="currentColor": a dot is fill="currentColor" stroke="none", both together');
-  else if (hasFill && hasStroke) {
-    if (seen.get("fill") !== "currentColor" || seen.get("stroke") !== "none") {
-      fail(`a dot is exactly fill="currentColor" stroke="none" (found fill="${seen.get("fill")}" stroke="${seen.get("stroke")}")`);
-    } else if (!DOT_ELEMENTS.has(tag)) {
-      fail(`only a <circle> can be a dot (fill="currentColor" stroke="none"); found it on <${tag}>`);
-    } else dot = true;
-  }
-
-  // Centerline range for stroked shapes; the ink range itself for dots (no stroke).
-  const lo = dot ? g.inkMin : g.inkMin + g.stroke / 2;
-  const hi = dot ? g.inkMax : g.inkMax - g.stroke / 2;
-  const rangeNote = dot
-    ? `dots have no stroke, so the circle itself must stay inside ${g.inkMin}–${g.inkMax}`
-    : `the centerline range that keeps ink inside ${g.inkMin}–${g.inkMax} with a ${g.strokeText} stroke`;
+  // These are ink edges: nothing is stroked, so the ink range is the range of every coordinate.
+  const { inkMin: lo, inkMax: hi } = g;
+  const rangeNote = `ink must stay inside the ${lo}–${hi} padding`;
   const inRange = (what, value) => {
     if (value < lo - EPS || value > hi + EPS) fail(`${what} = ${fmt(value)} is outside ${lo}–${hi} (${rangeNote})`);
   };
 
-  /** A plain decimal on the given grid, or null (error recorded). */
-  const gridNumber = (name, step = 0.25) => {
+  /** A plain decimal of at most 3 places on the given grid, or null (error recorded). */
+  const gridNumber = (name, step = SHAPE_GRID) => {
     const raw = seen.get(name);
     if (raw === undefined) return null;
     if (!PLAIN_NUMBER.test(raw)) {
       fail(`${name}="${raw}" is not a plain number`);
       return null;
     }
+    const decimals = raw.split(".")[1];
+    if (decimals && decimals.length > MAX_PATH_DECIMALS) fail(`${name}="${raw}" has more than ${MAX_PATH_DECIMALS} decimals`);
     const value = Number(raw);
     if (!onGrid(value, step)) fail(`${name}="${raw}" is off the ${step} grid`);
     return value;
@@ -495,9 +482,8 @@ function validateElement({ tag, attrText }, index, g, report) {
   if (tag === "circle") {
     const cx = gridNumber("cx");
     const cy = gridNumber("cy");
-    // Dot radii (0.875, 1, 1.125, 1.25) sit on an eighth grid; every other number is on the quarter grid.
-    const r = gridNumber("r", dot ? 0.125 : 0.25);
-    if (r !== null && r <= 0) fail('r must be greater than 0');
+    const r = gridNumber("r");
+    if (r !== null && r <= 0) fail("r must be greater than 0");
     if (cx !== null && r !== null) {
       inRange("cx - r", cx - r);
       inRange("cx + r", cx + r);
@@ -519,32 +505,6 @@ function validateElement({ tag, attrText }, index, g, report) {
     if (y !== null) inRange("y", y);
     if (x !== null && width !== null) inRange("x + width", x + width);
     if (y !== null && height !== null) inRange("y + height", y + height);
-  } else if (tag === "line") {
-    for (const name of ["x1", "y1", "x2", "y2"]) {
-      const value = gridNumber(name);
-      if (value !== null) inRange(name, value);
-    }
-  } else if (tag === "polyline") {
-    const raw = seen.get("points");
-    if (raw !== undefined) {
-      const scan = makeScanner(raw);
-      const numbers = [];
-      while (!scan.atEnd()) {
-        const value = scan.number();
-        if (value === null) break;
-        numbers.push(value);
-      }
-      scan.errors.forEach((message) => fail(`points: ${message}`));
-      if (!scan.errors.length && (numbers.length % 2 !== 0 || numbers.length < 4)) {
-        fail("points needs at least two x y pairs");
-      }
-      const outside = [];
-      for (let k = 0; k + 1 < numbers.length; k += 2) {
-        const [px, py] = [numbers[k], numbers[k + 1]];
-        if (px < lo - EPS || px > hi + EPS || py < lo - EPS || py > hi + EPS) outside.push(`(${fmt(px)}, ${fmt(py)})`);
-      }
-      if (outside.length) fail(`points ${outside.join(", ")} outside ${lo}–${hi} (${rangeNote})`);
-    }
   } else if (tag === "path") {
     const raw = seen.get("d");
     if (raw !== undefined) {
@@ -557,12 +517,12 @@ function validateElement({ tag, attrText }, index, g, report) {
     }
   }
 
-  // Canonical node: stable key order, numbers as numbers, d/points/fill/stroke as strings.
+  // Canonical node: stable key order, numbers as numbers, d as a single-spaced string.
   const out = {};
   for (const name of ATTR_ORDER) {
     if (!seen.has(name)) continue;
     const raw = seen.get(name);
-    out[name] = name === "d" || name === "points" ? raw.trim().replace(/\s+/g, " ") : name === "fill" || name === "stroke" ? raw : Number(raw);
+    out[name] = name === "d" ? raw.trim().replace(/\s+/g, " ") : Number(raw);
   }
   return [tag, out];
 }

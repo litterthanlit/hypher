@@ -41,11 +41,8 @@ function iconSvg(icon, size, extra = {}) {
     width: size,
     height: size,
     viewBox: g.viewBox,
-    fill: "none",
-    stroke: "currentColor",
-    "stroke-width": g.strokeText,
-    "stroke-linecap": "round",
-    "stroke-linejoin": "round",
+    fill: "currentColor",
+    "fill-rule": "evenodd",
     "aria-hidden": "true",
     focusable: "false",
     ...extra,
@@ -339,14 +336,14 @@ const keylineToggle = () =>
 function headerSection({ icons, explorations }) {
   const facts = [
     `${icons.length} ${icons.length === 1 ? "icon" : "icons"}`,
-    `16 grid · ${GRIDS[16].strokeText} stroke`,
-    `24 grid · ${GRIDS[24].strokeText} stroke`,
+    `16 grid · cut ${GRIDS[16].cut} · bar ${GRIDS[16].bar}`,
+    `24 grid · cut ${GRIDS[24].cut} · bar ${GRIDS[24].bar}`,
     `${explorations.length} ${explorations.length === 1 ? "exploration" : "explorations"}`,
   ];
   return `
 <header>
   <h1>Hypher Icons</h1>
-  <p class="lede">A hand-drawn, one-stroke icon set for the signed-in app. It sits beside Inter at 13 to 15px, takes the text&rsquo;s ink, and recedes.</p>
+  <p class="lede">A solid icon set for the signed-in app, drawn from the Hypher mark&rsquo;s blocks, lean, chamfer, and cuts. It sits beside Inter at 13 to 15px and takes the text&rsquo;s ink.</p>
   <ul class="facts">${facts.map((fact) => `<li>${esc(fact)}</li>`).join("")}</ul>
 </header>`;
 }
@@ -424,7 +421,7 @@ function mobileMock({ ic }) {
 function selectMock({ icons, ic }) {
   const chevron = icons.find((icon) => icon.name === "chevron-down");
   if (!chevron) return "";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${GRIDS[16].viewBox}" fill="none" stroke="#000" stroke-width="${GRIDS[16].strokeText}" stroke-linecap="round" stroke-linejoin="round">${nodesMarkup(chevron[16])}</svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${GRIDS[16].viewBox}" fill="#000" fill-rule="evenodd">${nodesMarkup(chevron[16])}</svg>`;
   const url = `url('data:image/svg+xml,${encodeURIComponent(svg)}')`;
   return mock(
     "Select · 14px",
@@ -502,7 +499,7 @@ function constructionSvg(name, grid, nodes) {
   return `<svg class="construct" width="${px}" height="${px}" viewBox="${g.viewBox}" role="img" aria-label="${esc(name)} on the ${grid} grid at 8 times">`
     + gridPaths(g.size)
     + `<rect class="g-edge" x="0" y="0" width="${g.size}" height="${g.size}"/>`
-    + `<g fill="none" stroke="currentColor" stroke-width="${g.strokeText}" stroke-linecap="round" stroke-linejoin="round">${nodesMarkup(nodes)}</g>`
+    + `<g fill="currentColor" fill-rule="evenodd">${nodesMarkup(nodes)}</g>`
     + `<g class="keylines">${keylineShapes(grid)}</g>`
     + "</svg>";
 }
@@ -531,7 +528,7 @@ ${large ? `<h3 class="label group-title">24 grid · ${withLarge} ${withLarge ===
   return section(
     "construction",
     "Construction",
-    "Each drawing at 8× over a 1-unit grid, in ink, with the keylines from the spec drawn faintly above it. Explorations are in the last section.",
+    "Each drawing at 8× over a 1-unit grid, in solid ink, with the keyline ink boxes from the spec drawn faintly above it. Explorations are in the last section.",
     body,
     keylineToggle(),
   );

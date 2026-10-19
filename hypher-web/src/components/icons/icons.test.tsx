@@ -14,9 +14,9 @@ import { LARGE_GRID_MIN, createIcon, type IconProps } from "./index";
 const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
 const ROOT_16 =
-  'xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"';
+  'xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" fill-rule="evenodd"';
 const ROOT_24 =
-  'xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
+  'xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"';
 
 const svg = (body: string, root = ROOT_16) => `<svg ${root}>\n${body}\n</svg>\n`;
 const check16 = (body: string, root = ROOT_16, file = "icons/16/test.svg") =>
@@ -42,9 +42,11 @@ function tempRoot(files: Record<string, string>) {
   return root;
 }
 
-const SEARCH = svg('<circle cx="7" cy="7" r="5"/>\n<path d="M10.75 10.75 14 14"/>');
-const PLUS = svg('<path d="M8 3V13M3 8H13"/>');
-const UPLOAD_24 = svg('<path d="M12 18V4M6 10L12 4L18 10"/>', ROOT_24);
+/** A lens (circle) and a cut handle (path), solid. */
+const SEARCH = svg('<circle cx="7" cy="7" r="5.5"/>\n<path d="M10.5 12.25L12.25 10.5L14.5 12.75L12.75 14.5Z"/>');
+const PLUS = svg('<path d="M7 2H9V7H14V9H9V14H7V9H2V7H7Z"/>');
+const PLUS_24 = svg('<path d="M10.5 3H13.5V10.5H21V13.5H13.5V21H10.5V13.5H3V10.5H10.5Z"/>', ROOT_24);
+const UPLOAD_24 = svg('<path d="M10.5 3H13.5V13.5H10.5Z"/>', ROOT_24);
 
 function captureIo() {
   const logs: string[] = [];
@@ -88,133 +90,162 @@ describe("validateIconSource", () => {
     const doc = readFileSync(path.join(webRoot, "docs/icons.md"), "utf8");
     const example = /```svg\n([\s\S]*?)```/.exec(doc)?.[1];
     expect(example, "docs/icons.md has an svg example").toBeTruthy();
-    const result = validateIconSource(example as string, { grid: 16, file: "icons/16/search.svg" });
+    const result = validateIconSource(example as string, { grid: 16, file: "icons/16/folder.svg" });
     expect(result.errors).toEqual([]);
-    expect(result.nodes).toEqual([
-      ["circle", { cx: 7, cy: 7, r: 5 }],
-      ["path", { d: "M10.75 10.75 14 14" }],
-    ]);
+    const d = /\sd="([^"]*)"/.exec(example as string)?.[1];
+    expect(d, "the example has a path").toBeTruthy();
+    expect(result.nodes).toEqual([["path", { d }]]);
   });
 
-  it("accepts a 24 grid drawing, dots, rect, line, and polyline", () => {
-    expect(check24('<path d="M12 18V4M6 10L12 4L18 10"/>').errors).toEqual([]);
+  it("accepts a 24 grid drawing, a rect with rx, a circle, and a path with arcs and a hole", () => {
+    expect(check24('<path d="M10.5 3H13.5V13.5H10.5Z"/>').errors).toEqual([]);
     const result = check16(
       [
-        '<rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/>',
-        '<line x1="4" y1="8" x2="12" y2="8"/>',
-        '<polyline points="5.5 3.5 10 8 5.5 12.5"/>',
-        '<circle cx="8" cy="8" r="0.875" fill="currentColor" stroke="none"/>',
+        '<rect x="2" y="3.5" width="12" height="9" rx="0.75"/>',
+        '<circle cx="8" cy="8" r="1.125"/>',
+        '<path d="M1 6.75A0.75 0.75 0 0 1 1.75 6H14.25A0.75 0.75 0 0 1 15 6.75V13A0.75 0.75 0 0 1 14.25 13.75H1.75A0.75 0.75 0 0 1 1 13ZM4 8H12V10H4Z"/>',
       ].join("\n"),
     );
     expect(result.errors).toEqual([]);
-    expect(result.nodes).toHaveLength(4);
-    expect(result.nodes[3]).toEqual(["circle", { cx: 8, cy: 8, r: 0.875, fill: "currentColor", stroke: "none" }]);
+    expect(result.nodes).toHaveLength(3);
+    expect(result.nodes[0]).toEqual(["rect", { x: 2, y: 3.5, width: 12, height: 9, rx: 0.75 }]);
+    expect(result.nodes[1]).toEqual(["circle", { cx: 8, cy: 8, r: 1.125 }]);
   });
 
-  it("rejects the wrong stroke-width for the grid", () => {
-    const result = check16('<path d="M3 8H13"/>', ROOT_16.replace('stroke-width="1.25"', 'stroke-width="1.5"'));
-    expect(messages(result)).toContain('icons/16/test.svg: <svg> stroke-width must be "1.25" on the 16 grid (found "1.5")');
-    expect(check24('<path d="M3 12H21"/>', ROOT_24.replace('stroke-width="1.5"', 'stroke-width="1.25"')).errors.join()).toContain(
-      'stroke-width must be "1.5" on the 24 grid',
-    );
+  it("lets ink reach the padding line itself, and no further", () => {
+    expect(check16('<path d="M1 1H15V15H1Z"/>').errors).toEqual([]);
+    expect(check16('<rect x="1" y="1" width="14" height="14"/>').errors).toEqual([]);
+    expect(check16('<circle cx="8" cy="8" r="7"/>').errors).toEqual([]);
+    expect(check24('<rect x="1.5" y="1.5" width="21" height="21"/>').errors).toEqual([]);
   });
 
-  it("rejects missing and extra root attributes", () => {
-    const missing = check16('<path d="M3 8H13"/>', ROOT_16.replace(' stroke-linecap="round"', ""));
-    expect(messages(missing)).toContain('<svg> is missing stroke-linecap="round"');
-    const extra = check16('<path d="M3 8H13"/>', `${ROOT_16} class="icon"`);
+  it("rejects a root that is not solid: the wrong fill, the wrong fill-rule, the wrong viewBox, extra attributes", () => {
+    const outline = check16('<path d="M3 3H13V13H3Z"/>', ROOT_16.replace('fill="currentColor"', 'fill="none"'));
+    expect(messages(outline)).toContain('<svg> fill must be "currentColor" on the 16 grid (found "none")');
+    const nonzero = check16('<path d="M3 3H13V13H3Z"/>', ROOT_16.replace("evenodd", "nonzero"));
+    expect(messages(nonzero)).toContain('<svg> fill-rule must be "evenodd"');
+    const extra = check16('<path d="M3 3H13V13H3Z"/>', `${ROOT_16} class="icon"`);
     expect(messages(extra)).toContain('<svg> has unexpected attribute "class"');
-    const wrongViewBox = check16('<path d="M3 8H13"/>', ROOT_16.replace('viewBox="0 0 16 16"', 'viewBox="0 0 24 24"'));
+    const wrongViewBox = check16('<path d="M3 3H13V13H3Z"/>', ROOT_16.replace('viewBox="0 0 16 16"', 'viewBox="0 0 24 24"'));
     expect(messages(wrongViewBox)).toContain('viewBox must be "0 0 16 16"');
+    expect(messages(check24('<path d="M3 3H21V21H3Z"/>', ROOT_16))).toContain('width must be "24" on the 24 grid');
+  });
+
+  it("rejects a stroke attribute on the root", () => {
+    for (const stroke of ['stroke="currentColor"', 'stroke-width="1.25"', 'stroke-linecap="round"']) {
+      const result = check16('<path d="M3 3H13V13H3Z"/>', `${ROOT_16} ${stroke}`);
+      const name = stroke.split("=")[0];
+      expect(messages(result), stroke).toContain(`<svg> has "${name}": the set is solid, so stroke attributes are not allowed anywhere`);
+    }
+  });
+
+  it("rejects a missing fill-rule", () => {
+    const result = check16('<path d="M3 3H13V13H3Z"/>', ROOT_16.replace(' fill-rule="evenodd"', ""));
+    expect(messages(result)).toContain('<svg> is missing fill-rule="evenodd"');
+  });
+
+  it("rejects fill, fill-rule, and stroke on a child", () => {
+    const fill = check16('<path d="M3 3H13V13H3Z" fill="currentColor"/>');
+    expect(messages(fill)).toContain('<path> #1: attribute "fill" is not allowed on <path>');
+    const rule = check16('<path d="M3 3H13V13H3Z" fill-rule="nonzero"/>');
+    expect(messages(rule)).toContain('attribute "fill-rule" is not allowed on <path>');
+    const stroke = check16('<circle cx="8" cy="8" r="3" stroke="none"/>');
+    expect(messages(stroke)).toContain('attribute "stroke" is not allowed on <circle>');
+    const width = check16('<rect x="3" y="3" width="10" height="10" stroke-width="1"/>');
+    expect(messages(width)).toContain('attribute "stroke-width" is not allowed on <rect>');
+    // The old dot pair is gone with the outline set.
+    expect(check16('<circle cx="8" cy="8" r="1" fill="currentColor" stroke="none"/>').errors).toHaveLength(2);
+  });
+
+  it("rejects a line or polyline, since nothing is stroked", () => {
+    const line = check16('<line x1="3" y1="8" x2="13" y2="8"/>');
+    expect(messages(line)).toContain("<line> #1: <line> is not allowed; children are <path>, <circle>, <rect> only");
+    expect(messages(check16('<polyline points="3 3 8 8 13 3"/>'))).toContain("<polyline> is not allowed");
   });
 
   it("rejects a transform", () => {
-    const result = check16('<path d="M3 8H13" transform="rotate(10)"/>');
+    const result = check16('<path d="M3 3H13V13H3Z" transform="rotate(10)"/>');
     expect(messages(result)).toContain('<path> #1: attribute "transform" is not allowed on <path>');
   });
 
   it("rejects a <g> group, and still checks what is inside it", () => {
-    const result = check16('<g>\n<path d="M3 8H13"/>\n</g>');
+    const result = check16('<g>\n<path d="M3 3H13V13H3Z"/>\n</g>');
     expect(messages(result)).toContain("<g> #1: <g> is not allowed");
     expect(messages(result)).not.toContain("unexpected closing tag </g>");
-    const inner = check16('<g><path d="M0 8H13"/></g>');
+    const inner = check16('<g><path d="M0 8H13V13H0Z"/></g>');
     expect(messages(inner)).toContain("<g> is not allowed");
-    expect(messages(inner)).toContain("outside 1.625–14.375");
+    expect(messages(inner)).toContain("outside 1–15");
   });
 
-  it("rejects an off-grid circle", () => {
-    const result = check16('<circle cx="7.1" cy="7" r="5"/>');
-    expect(messages(result)).toContain('<circle> #1: cx="7.1" is off the 0.25 grid');
-    expect(messages(check16('<rect x="2.5" y="3.3" width="11" height="9"/>'))).toContain('y="3.3" is off the 0.25 grid');
-    expect(messages(check16('<line x1="3" y1="8" x2="12.9" y2="8"/>'))).toContain('x2="12.9" is off the 0.25 grid');
+  it("rejects circle and rect numbers off the 0.125 grid", () => {
+    expect(messages(check16('<rect x="2.1" y="3" width="10" height="9"/>'))).toContain('<rect> #1: x="2.1" is off the 0.125 grid');
+    expect(messages(check16('<circle cx="7.1" cy="7" r="5"/>'))).toContain('<circle> #1: cx="7.1" is off the 0.125 grid');
+    expect(messages(check16('<rect x="2" y="3" width="10" height="9" rx="0.3"/>'))).toContain('rx="0.3" is off the 0.125 grid');
+    expect(messages(check16('<circle cx="8" cy="8" r="2.0625"/>'))).toContain('r="2.0625" has more than 3 decimals');
+    // An eighth is on the grid; a quarter is a multiple of it.
+    expect(check16('<rect x="2.125" y="3.25" width="10.375" height="9" rx="0.375"/>').errors).toEqual([]);
   });
 
   it("rejects a path point outside the padding and names it", () => {
-    const result = check16('<path d="M0.5 8H14"/>');
-    expect(messages(result)).toContain("d: point outside 1.625–14.375: (0.5, 8) from M");
+    const result = check16('<path d="M0.5 8H14V13Z"/>');
+    expect(messages(result)).toContain("d: point outside 1–15: (0.5, 8) from M");
+    expect(messages(check16('<path d="M3 8L15.25 8L8 13Z"/>'))).toContain("d: point outside 1–15: (15.25, 8) from L");
     // A control point counts, an arc is checked at its endpoint only.
-    expect(messages(check16('<path d="M3 8C3 2 20 2 13 8"/>'))).toContain("(20, 2) from C control 2");
-    expect(check16('<path d="M3 8A5 5 0 0 1 13 8"/>').errors).toEqual([]);
-    // 24 grid: centerline range is 2.25–21.75.
-    expect(messages(check24('<path d="M2 12H20"/>'))).toContain("outside 2.25–21.75");
-    expect(check24('<path d="M2.25 12H21.75"/>').errors).toEqual([]);
+    expect(messages(check16('<path d="M3 8C3 2 20 2 13 8Z"/>'))).toContain("(20, 2) from C control 2");
+    expect(check16('<path d="M3 8A5 5 0 0 1 13 8Z"/>').errors).toEqual([]);
+    // 24 grid: the padding is 1.5–22.5.
+    expect(messages(check24('<path d="M1 12H20V18Z"/>'))).toContain("outside 1.5–22.5");
+    expect(check24('<path d="M1.5 12H22.5V18Z"/>').errors).toEqual([]);
   });
 
   it("rejects circles and rects whose ink would cross the padding", () => {
-    expect(messages(check16('<circle cx="8" cy="8" r="6.5"/>'))).toContain("cx - r = 1.5 is outside 1.625–14.375");
-    expect(check16('<circle cx="8" cy="8" r="6"/>').errors).toEqual([]);
-    expect(messages(check16('<rect x="2.5" y="2.5" width="12" height="9"/>'))).toContain("x + width = 14.5 is outside");
-    // A dot has no stroke, so it may reach the 1–15 ink box itself.
-    expect(check16('<circle cx="2" cy="8" r="1" fill="currentColor" stroke="none"/>').errors).toEqual([]);
-    expect(messages(check16('<circle cx="1.5" cy="8" r="1" fill="currentColor" stroke="none"/>'))).toContain("cx - r = 0.5 is outside 1–15");
-  });
-
-  it("rejects fill without stroke=\"none\", and the reverse", () => {
-    const fillOnly = check16('<circle cx="8" cy="8" r="1" fill="currentColor"/>');
-    expect(messages(fillOnly)).toContain('fill without stroke="none"');
-    const strokeOnly = check16('<circle cx="8" cy="8" r="1" stroke="none"/>');
-    expect(messages(strokeOnly)).toContain('stroke without fill="currentColor"');
-    const wrongValue = check16('<circle cx="8" cy="8" r="1" fill="#000" stroke="none"/>');
-    expect(messages(wrongValue)).toContain('a dot is exactly fill="currentColor" stroke="none"');
-    const onPath = check16('<path d="M3 8H13" fill="currentColor" stroke="none"/>');
-    expect(messages(onPath)).toContain("only a <circle> can be a dot");
+    expect(messages(check16('<circle cx="8" cy="8" r="7.5"/>'))).toContain("cx - r = 0.5 is outside 1–15");
+    expect(messages(check16('<circle cx="14" cy="8" r="2"/>'))).toContain("cx + r = 16 is outside 1–15");
+    expect(check16('<circle cx="8" cy="8" r="6.5"/>').errors).toEqual([]);
+    expect(messages(check16('<rect x="2" y="2" width="13.5" height="9"/>'))).toContain("x + width = 15.5 is outside 1–15");
+    expect(messages(check16('<rect x="0.875" y="2" width="9" height="9"/>'))).toContain("x = 0.875 is outside 1–15");
+    expect(messages(check16('<rect x="2" y="2" width="9" height="13.25"/>'))).toContain("y + height = 15.25 is outside 1–15");
+    expect(messages(check24('<circle cx="12" cy="12" r="11"/>'))).toContain("cx - r = 1 is outside 1.5–22.5");
   });
 
   it("rejects an unknown attribute", () => {
     const result = check16('<circle cx="8" cy="8" r="3" id="lens" class="a" style="fill:red"/>');
     for (const name of ["id", "class", "style"]) expect(messages(result)).toContain(`attribute "${name}" is not allowed on <circle>`);
-    expect(messages(check16('<path d="M3 8H13" stroke-width="2"/>'))).toContain('attribute "stroke-width" is not allowed');
+    expect(messages(check16('<rect x="3" y="3" width="10" height="10" x1="2"/>'))).toContain('attribute "x1" is not allowed on <rect>');
   });
 
   it("rejects unknown elements, comments, text, and non-self-closing shapes", () => {
     expect(messages(check16('<text>hi</text>'))).toContain("<text> #1: <text> is not allowed");
-    expect(messages(check16('<!-- lens -->\n<path d="M3 8H13"/>'))).toContain("comments are not allowed");
-    expect(messages(check16('<path d="M3 8H13"/>\nhello'))).toContain('text content is not allowed (found "hello")');
-    expect(messages(check16('<path d="M3 8H13"></path>'))).toContain("<path> must be self-closing");
+    expect(messages(check16('<!-- lens -->\n<path d="M3 3H13V13H3Z"/>'))).toContain("comments are not allowed");
+    expect(messages(check16('<path d="M3 3H13V13H3Z"/>\nhello'))).toContain('text content is not allowed (found "hello")');
+    expect(messages(check16('<path d="M3 3H13V13H3Z"></path>'))).toContain("<path> must be self-closing");
     expect(messages(check16(""))).toContain("the icon has no shapes");
-    expect(messages(validateIconSource('<?xml version="1.0"?>' + svg('<path d="M3 8H13"/>'), { grid: 16, file: "a.svg" }))).toContain(
+    expect(messages(validateIconSource('<?xml version="1.0"?>' + svg('<path d="M3 3H13V13H3Z"/>'), { grid: 16, file: "a.svg" }))).toContain(
       "XML declarations",
     );
+    // Names that exist on every object are still unknown elements.
+    expect(messages(check16('<constructor/>'))).toContain("<constructor> is not allowed");
   });
 
   it("rejects missing geometry and non-numeric values", () => {
     expect(messages(check16('<circle cx="8" cy="8"/>'))).toContain('missing attribute "r"');
     expect(messages(check16('<circle cx="8px" cy="8" r="3"/>'))).toContain('cx="8px" is not a plain number');
     expect(messages(check16('<path/>'))).toContain('missing attribute "d"');
+    expect(messages(check16('<rect x="3" y="3" width="0" height="4"/>'))).toContain("width must be greater than 0");
   });
 
   it("limits path numbers to 3 decimals", () => {
-    expect(messages(check16('<path d="M3 8H12.3456"/>'))).toContain('"12.3456" has more than 3 decimals');
-    expect(check16('<path d="M3 8H12.345"/>').errors).toEqual([]);
+    expect(messages(check16('<path d="M3 8H12.3456V13Z"/>'))).toContain('"12.3456" has more than 3 decimals');
+    expect(check16('<path d="M3 8H12.345V13Z"/>').errors).toEqual([]);
   });
 
   it("rejects file names that are not kebab-case", () => {
     for (const file of ["icons/16/SearchLens.svg", "icons/16/search_lens.svg", "icons/16/search lens.svg", "icons/16/3d.svg"]) {
-      const result = check16('<path d="M3 8H13"/>', ROOT_16, file);
+      const result = check16('<path d="M3 3H13V13H3Z"/>', ROOT_16, file);
       expect(messages(result), file).toContain("must be kebab-case");
       expect(messages(result), file).toContain(file);
     }
-    expect(check16('<path d="M3 8H13"/>', ROOT_16, "icons/16/chevron-left.svg").errors).toEqual([]);
+    expect(check16('<path d="M3 3H13V13H3Z"/>', ROOT_16, "icons/16/chevron-left.svg").errors).toEqual([]);
   });
 
   it("collects every error, each with the file name", () => {
@@ -224,7 +255,7 @@ describe("validateIconSource", () => {
         '<path d="M0.5 8H14" transform="scale(2)"/>',
         '<circle cx="8" cy="8" r="1" fill="currentColor"/>',
       ].join("\n"),
-      ROOT_16.replace("1.25", "1"),
+      ROOT_16.replace("evenodd", "nonzero"),
     );
     expect(result.nodes).toEqual([]);
     expect(result.errors.length).toBeGreaterThanOrEqual(7);
@@ -245,7 +276,7 @@ describe("loadIconSources", () => {
     const root = tempRoot({
       "icons/16/search.svg": SEARCH,
       "icons/16/plus.svg": PLUS,
-      "icons/24/plus.svg": svg('<path d="M12 4V20M4 12H20"/>', ROOT_24),
+      "icons/24/plus.svg": PLUS_24,
       "icons/explorations/16/dump.svg": PLUS,
     });
     const sources = loadIconSources(root);
@@ -259,7 +290,7 @@ describe("loadIconSources", () => {
   it("validates explorations by the same rules", () => {
     const root = tempRoot({
       "icons/16/plus.svg": PLUS,
-      "icons/explorations/16/dump.svg": svg('<path d="M0 8H13"/>'),
+      "icons/explorations/16/dump.svg": svg('<path d="M0 8H13V13Z"/>'),
     });
     expect(loadIconSources(root).errors.join("\n")).toContain("icons/explorations/16/dump.svg: <path> #1: d: point outside");
   });
@@ -271,7 +302,7 @@ describe("loadIconSources", () => {
   });
 
   it("reports errors from every file, not just the first", () => {
-    const bad = svg('<path d="M0.5 8H13"/>');
+    const bad = svg('<path d="M0.5 8H13V13Z"/>');
     const root = tempRoot({ "icons/16/a-one.svg": bad, "icons/16/b-two.svg": bad, "icons/16/plus.svg": PLUS });
     const { errors } = loadIconSources(root);
     expect(errors).toHaveLength(2);
@@ -361,14 +392,14 @@ describe("renderModule", () => {
 
   it("is deterministic, whatever order the icons arrive in", () => {
     const a = { name: "a-icon", 16: [["path", { d: "M3 8H13" }]] } as const;
-    const b = { name: "b-icon", 16: [["circle", { cx: 8, cy: 8, r: 3, fill: "currentColor", stroke: "none" }]] } as const;
+    const b = { name: "b-icon", 16: [["circle", { cx: 8, cy: 8, r: 3 }]] } as const;
     expect(renderModule([a, b])).toBe(renderModule([b, a]));
-    expect(renderModule([a, b])).toContain('{ cx: 8, cy: 8, r: 3, fill: "currentColor", stroke: "none" }');
+    expect(renderModule([a, b])).toContain('["circle", { cx: 8, cy: 8, r: 3 }]');
   });
 });
 
 describe("build-icons CLI", () => {
-  const sources = { "icons/16/search.svg": SEARCH, "icons/16/plus.svg": PLUS, "icons/24/plus.svg": svg('<path d="M12 4V20M4 12H20"/>', ROOT_24) };
+  const sources = { "icons/16/search.svg": SEARCH, "icons/16/plus.svg": PLUS, "icons/24/plus.svg": PLUS_24 };
   const generated = (root: string) => path.join(root, "src/components/icons/generated.tsx");
 
   it("writes generated.tsx, then --check passes until a source changes", () => {
@@ -383,7 +414,7 @@ describe("build-icons CLI", () => {
     expect(main(["--check", "--root", root], ok.io)).toBe(0);
     expect(ok.logs[0]).toContain("is up to date");
 
-    writeFileSync(path.join(root, "icons/16/plus.svg"), svg('<path d="M8 2.5V13.5M2.5 8H13.5"/>'));
+    writeFileSync(path.join(root, "icons/16/plus.svg"), svg('<path d="M7.25 2H8.75V7.25H14V8.75H8.75V14H7.25V8.75H2V7.25H7.25Z"/>'));
     const stale = captureIo();
     expect(main(["--check", "--root", root], stale.io)).toBe(1);
     expect(stale.errors.join("\n")).toContain("is out of date. Run `npm run icons`.");
@@ -397,7 +428,7 @@ describe("build-icons CLI", () => {
 
   it("lists every error, exits 1, and writes nothing", () => {
     const root = tempRoot({
-      "icons/16/a-one.svg": svg('<path d="M0.5 8H13"/>'),
+      "icons/16/a-one.svg": svg('<path d="M0.5 8H13V13Z"/>'),
       "icons/16/b-two.svg": svg('<circle cx="7.1" cy="7" r="5"/>'),
       "icons/24/c-three.svg": UPLOAD_24,
     });
@@ -431,15 +462,15 @@ describe("build-icons CLI", () => {
 });
 
 describe("renderPreview", () => {
-  const chevron = [["path", { d: "M3.5 5.75L8 10.25L12.5 5.75" }]] as const;
+  const chevron = [["path", { d: "M2.5 5.5L4 4L8 8L12 4L13.5 5.5L8 11Z" }]] as const;
   const html = renderPreview({
     icons: [
-      { name: "upload", 16: [["path", { d: "M3 10V13H13V10M8 11V3" }]], 24: [["path", { d: "M12 18V4M6 10L12 4L18 10" }]] },
+      { name: "upload", 16: [["path", { d: "M7 2H9V9H7Z" }]], 24: [["path", { d: "M10.5 3H13.5V13.5H10.5Z" }]] },
       { name: "chevron-down", 16: chevron },
-      { name: "folder", 16: [["path", { d: "M2 4H14V12H2Z" }]] },
-      { name: "search", 16: [["circle", { cx: 7, cy: 7, r: 5 }], ["path", { d: "M10.75 10.75 14 14" }]] },
+      { name: "folder", 16: [["path", { d: "M1 4H15V13H1Z" }]] },
+      { name: "search", 16: [["circle", { cx: 7, cy: 7, r: 5.5 }], ["path", { d: "M10.5 12.25L12.25 10.5L14.5 12.75L12.75 14.5Z" }]] },
     ],
-    explorations: [{ name: "handoff", 16: [["path", { d: "M3 8H13M9 4L13 8L9 12" }]] }],
+    explorations: [{ name: "handoff", 16: [["path", { d: "M3 7H9V4L13 8L9 12V9H3Z" }]] }],
   });
 
   it("is a fragment the host can wrap: title, viewport meta, fonts, style first; no document tags", () => {
@@ -478,8 +509,9 @@ describe("renderPreview", () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(html).toContain(">Hypher Icons</h1>");
     expect(html).toContain("<li>4 icons</li>");
-    expect(html).toContain("<li>16 grid · 1.25 stroke</li>");
-    expect(html).toContain("<li>24 grid · 1.5 stroke</li>");
+    expect(html).toContain("<li>16 grid · cut 1.25 · bar 2</li>");
+    expect(html).toContain("<li>24 grid · cut 1.75 · bar 3</li>");
+    expect(html).toContain("A solid icon set");
     expect(html).toContain("<li>1 exploration</li>");
     expect(html).toContain("UploadIcon");
     expect(html).toContain("ChevronDownIcon");
@@ -496,10 +528,33 @@ describe("renderPreview", () => {
     expect(html).toContain('width="32" height="32" viewBox="0 0 24 24"');
   });
 
-  it("gives the keyline toggle a real button with aria-pressed, and draws every keyline", () => {
+  it("gives the keyline toggle a real button with aria-pressed, and draws every keyline as an ink box", () => {
     expect(html).toMatch(/<button type="button" class="toggle" data-keylines-toggle aria-pressed="true">/);
     for (const name of ["padding", "square", "circle", "horizontal", "vertical"]) expect(html).toContain(`k k-${name}`);
+    // 16 grid, from docs/icons.md "Keylines".
+    expect(html).toContain('<rect class="k k-padding" x="1" y="1" width="14" height="14"/>');
+    expect(html).toContain('<rect class="k k-square" x="2" y="2" width="12" height="12"/>');
+    expect(html).toContain('<circle class="k k-circle" cx="8" cy="8" r="6.5"/>');
+    expect(html).toContain('<rect class="k k-horizontal" x="1" y="2.25" width="14" height="11.5"/>');
+    expect(html).toContain('<rect class="k k-vertical" x="3" y="1" width="10" height="14"/>');
+    // 24 grid: the same boxes times 1.5.
     expect(html).toContain('<rect class="k k-padding" x="1.5" y="1.5" width="21" height="21"/>');
+    expect(html).toContain('<rect class="k k-square" x="3" y="3" width="18" height="18"/>');
+    expect(html).toContain('<circle class="k k-circle" cx="12" cy="12" r="9.75"/>');
+    expect(html).toContain('<rect class="k k-horizontal" x="1.5" y="3.375" width="21" height="17.25"/>');
+    expect(html).toContain('<rect class="k k-vertical" x="4.5" y="1.5" width="15" height="21"/>');
+  });
+
+  it("draws every icon solid: fill and evenodd, never a stroke", () => {
+    expect(html).toContain('fill="currentColor" fill-rule="evenodd" aria-hidden="true" focusable="false"');
+    expect(html).toContain('<g fill="currentColor" fill-rule="evenodd">');
+    for (const attribute of ['stroke="currentColor"', 'stroke="#000"', "stroke-width=", "stroke-linecap", "stroke-linejoin", 'fill="none"']) {
+      // The grid and keylines are CSS-stroked outlines; no icon markup is.
+      const inMarkup = html.replace(/<style>[\s\S]*?<\/style>/, "");
+      expect(inMarkup, attribute).not.toContain(attribute);
+    }
+    // The select mock's chevron data URI is the solid chevron-down drawing.
+    expect(html).toContain(encodeURIComponent('fill="#000" fill-rule="evenodd"'));
   });
 
   it("skips mocks whose icons are missing instead of failing", () => {
@@ -515,27 +570,25 @@ describe("renderPreview", () => {
 
 describe("createIcon", () => {
   const Test = createIcon("test-shape", {
-    16: [["circle", { cx: 8, cy: 8, r: 5 }], ["path", { d: "M3 8H13" }]],
+    16: [["circle", { cx: 8, cy: 8, r: 5 }], ["path", { d: "M3 7H13V9H3Z" }]],
     24: [["circle", { cx: 12, cy: 12, r: 8 }]],
   });
-  const SmallOnly = createIcon("small-only", { 16: [["path", { d: "M3 8H13" }]] });
+  const SmallOnly = createIcon("small-only", { 16: [["path", { d: "M3 7H13V9H3Z" }]] });
 
-  it("uses the 16 grid and 1.25 stroke below 22px", () => {
+  it("uses the 16 grid below 22px, solid", () => {
     const html = renderToStaticMarkup(<Test size={14} />);
     expect(html).toContain('width="14"');
     expect(html).toContain('height="14"');
     expect(html).toContain('viewBox="0 0 16 16"');
-    expect(html).toContain('stroke-width="1.25"');
     expect(html).toContain('<circle cx="8" cy="8" r="5"></circle>');
   });
 
-  it("uses the 24 grid and 1.5 stroke from 22px up when a 24 drawing exists", () => {
+  it("uses the 24 grid from 22px up when a 24 drawing exists", () => {
     const html = renderToStaticMarkup(<Test size={32} />);
     expect(html).toContain('width="32"');
     expect(html).toContain('viewBox="0 0 24 24"');
-    expect(html).toContain('stroke-width="1.5"');
     expect(html).toContain('r="8"');
-    expect(html).not.toContain("M3 8H13");
+    expect(html).not.toContain("M3 7H13V9H3Z");
     expect(renderToStaticMarkup(<Test size={LARGE_GRID_MIN} />)).toContain('viewBox="0 0 24 24"');
     expect(renderToStaticMarkup(<Test size={LARGE_GRID_MIN - 1} />)).toContain('viewBox="0 0 16 16"');
   });
@@ -544,17 +597,16 @@ describe("createIcon", () => {
     const html = renderToStaticMarkup(<SmallOnly size={32} />);
     expect(html).toContain('width="32"');
     expect(html).toContain('viewBox="0 0 16 16"');
-    expect(html).toContain('stroke-width="1.25"');
   });
 
-  it("defaults to 16px and draws with the text color", () => {
-    const html = renderToStaticMarkup(<Test />);
-    expect(html).toContain('width="16"');
-    expect(html).toContain('fill="none"');
-    expect(html).toContain('stroke="currentColor"');
-    expect(html).toContain('stroke-linecap="round"');
-    expect(html).toContain('stroke-linejoin="round"');
-    expect(html).toContain('data-icon="test-shape"');
+  it("defaults to 16px and fills with the text color, evenodd, with no stroke at either size", () => {
+    for (const html of [renderToStaticMarkup(<Test />), renderToStaticMarkup(<Test size={32} />)]) {
+      expect(html).toContain('fill="currentColor"');
+      expect(html).toContain('fill-rule="evenodd"');
+      expect(html).not.toContain("stroke");
+      expect(html).toContain('data-icon="test-shape"');
+    }
+    expect(renderToStaticMarkup(<Test />)).toContain('width="16"');
   });
 
   it("is decorative without a label", () => {
@@ -572,17 +624,23 @@ describe("createIcon", () => {
     expect(html).not.toContain("aria-hidden");
   });
 
-  it("passes other props through but cannot change the stroke or the label contract", () => {
+  it("passes other props through but cannot change the fill or the label contract", () => {
     const html = renderToStaticMarkup(<Test className="kind-icon" style={{ color: "red" }} data-testid="x" />);
     expect(html).toContain('class="kind-icon"');
     expect(html).toContain("color:red");
     expect(html).toContain('data-testid="x"');
-    // @ts-expect-error strokeWidth is not a prop: one stroke per grid.
-    expect(renderToStaticMarkup(<Test strokeWidth={3} />)).toContain('stroke-width="1.25"');
+    const overridden = renderToStaticMarkup(<Test fill="red" fillRule="nonzero" aria-hidden={false} data-icon="other" />);
+    expect(overridden).toContain('fill="currentColor"');
+    expect(overridden).toContain('fill-rule="evenodd"');
+    expect(overridden).toContain('aria-hidden="true"');
+    expect(overridden).toContain('data-icon="test-shape"');
+    expect(overridden).not.toContain("red");
+    // @ts-expect-error strokeWidth is not a prop: the icons are solid.
+    expect(renderToStaticMarkup(<Test strokeWidth={3} />)).toContain('fill="currentColor"');
   });
 
   it("names the component from the file name", () => {
     expect(Test.displayName).toBe("TestShapeIcon");
-    expect(createIcon("chevron-left", { 16: [["path", { d: "M10 3L5 8L10 13" }]] }).displayName).toBe("ChevronLeftIcon");
+    expect(createIcon("chevron-left", { 16: [["path", { d: "M10 3L5 8L10 13Z" }]] }).displayName).toBe("ChevronLeftIcon");
   });
 });

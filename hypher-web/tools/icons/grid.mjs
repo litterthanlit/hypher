@@ -15,27 +15,34 @@
 /** Same value as LARGE_GRID_MIN in src/components/icons/createIcon.tsx; a unit test keeps them equal. */
 export const LARGE_GRID_MIN = 22;
 
-/** Grid rules from docs/icons.md. `stroke` is both the number and its text form. */
+/**
+ * Grid rules from docs/icons.md. `cut` and `bar` are the grid's gap between parts
+ * and its bar thickness (drawing guidance, shown in the preview; the validator
+ * checks the padding, `inkMin`–`inkMax`).
+ */
 export const GRIDS = {
-  16: { size: 16, viewBox: "0 0 16 16", stroke: 1.25, strokeText: "1.25", inkMin: 1, inkMax: 15 },
-  24: { size: 24, viewBox: "0 0 24 24", stroke: 1.5, strokeText: "1.5", inkMin: 1.5, inkMax: 22.5 },
+  16: { size: 16, viewBox: "0 0 16 16", cut: 1.25, bar: 2, inkMin: 1, inkMax: 15 },
+  24: { size: 24, viewBox: "0 0 24 24", cut: 1.75, bar: 3, inkMin: 1.5, inkMax: 22.5 },
 };
 
-/** Keyline boxes (centerline coordinates) from docs/icons.md. [x, y, width, height] except the circle. */
+/**
+ * Keyline boxes from docs/icons.md. They are ink edges (the set has no strokes).
+ * [x, y, width, height] except the circle, which is [cx, cy, r]. The 24 grid is the 16 grid times 1.5.
+ */
 export const KEYLINES = {
   16: {
     padding: [1, 1, 14, 14],
-    square: [2.5, 2.5, 11, 11],
-    circle: [8, 8, 6],
-    horizontal: [1.75, 3.5, 12.5, 9],
-    vertical: [3.5, 1.75, 9, 12.5],
+    square: [2, 2, 12, 12],
+    circle: [8, 8, 6.5],
+    horizontal: [1, 2.25, 14, 11.5],
+    vertical: [3, 1, 10, 14],
   },
   24: {
     padding: [1.5, 1.5, 21, 21],
-    square: [3.5, 3.5, 17, 17],
-    circle: [12, 12, 9],
-    horizontal: [2.5, 5.5, 19, 13],
-    vertical: [5.5, 2.5, 13, 19],
+    square: [3, 3, 18, 18],
+    circle: [12, 12, 9.75],
+    horizontal: [1.5, 3.375, 21, 17.25],
+    vertical: [4.5, 1.5, 15, 21],
   },
 };
 

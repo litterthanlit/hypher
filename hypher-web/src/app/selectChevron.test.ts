@@ -5,7 +5,9 @@ import { describe, expect, it } from "vitest";
 /**
  * Native selects draw their chevron as a CSS data URI, which cannot import a
  * component. This keeps every one of them on the same path as the chevron-down
- * source drawing (docs/icons.md, concept table: "Select menu").
+ * source drawing (docs/icons.md, concept table: "Select menu"). The icons are
+ * solid, so each chevron is a filled path: a fill colour, fill-rule evenodd,
+ * and no stroke.
  */
 
 const css = readFileSync(path.resolve(__dirname, "globals.css"), "utf8");
@@ -45,17 +47,17 @@ describe("select chevrons in globals.css", () => {
     }
   });
 
-  it("draws every one on the 16 grid at the 16 grid stroke, round and unfilled", () => {
+  it("draws every one on the 16 grid, solid: a fill colour, evenodd, no stroke", () => {
     for (const svg of chevrons) {
       expect(attr(svg, "viewBox"), svg).toBe("0 0 16 16");
-      expect(attr(svg, "stroke-width"), svg).toBe("1.25");
-      expect(attr(svg, "stroke-linecap"), svg).toBe("round");
-      expect(attr(svg, "stroke-linejoin"), svg).toBe("round");
-      expect(attr(svg, "fill"), svg).toBe("none");
+      expect(attr(svg, "fill"), svg).toMatch(/^#[0-9a-f]{3,8}$/i);
+      expect(attr(svg, "fill-rule"), svg).toBe("evenodd");
+      expect(svg, svg).not.toMatch(/stroke/);
     }
   });
 
-  it("keeps no Heroicons chevron", () => {
+  it("keeps no outline-era or Heroicons chevron", () => {
+    expect(css).not.toContain("M3.5 5.75L8 10.25L12.5 5.75");
     expect(css).not.toContain("m6 9 6 6 6-6");
     for (const svg of chevrons) {
       expect(svg, svg).not.toContain("0 0 24 24");

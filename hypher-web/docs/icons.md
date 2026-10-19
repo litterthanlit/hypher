@@ -1,8 +1,8 @@
 # Hypher icons
 
-One hand-drawn set for the signed-in app, `/connect`, and OAuth pages. It replaces the copied Heroicons and one-off drawings that were inlined across components. Tokens and the field are in [`docs/design-tokens.md`](../../docs/design-tokens.md).
+One set for the signed-in app, `/connect`, and OAuth pages, drawn in the language of the Hypher mark: solid blocks, the mark's small corners, its lean, its chamfer, and clean cuts between parts. Tokens and the field are in [`docs/design-tokens.md`](../../docs/design-tokens.md).
 
-Icons are utilitarian. They sit beside Inter at 13–15px, take the text's ink (`currentColor`), and recede. They never carry a second accent: status is still the `--signal` dot beside a word.
+The icons are abstract but never cryptic. A person who has never seen Hypher reads search as search and settings as settings at 13px. The mark shows in one detail per icon, not in the meaning. They take the text's ink (`currentColor`) and never carry a second accent: status is still the `--signal` dot beside a word.
 
 ## Where things live
 
@@ -21,69 +21,70 @@ Commands, from `hypher-web/`:
 
 - `npm run icons` validates and regenerates `generated.tsx`.
 - `npm run icons:check` validates and fails if `generated.tsx` is stale. The unit tests run the same check.
-- `node tools/icons/build-icons.mjs --preview <file.html>` writes a review sheet: every icon at real sizes, in a button beside text, on the ink panel, and at 8× over the grid and keylines.
+- `node tools/icons/build-icons.mjs --preview <file.html>` writes a review sheet: the set in mock app surfaces, every icon at real sizes, at 8× over the grid with the keyline ink boxes (toggle them off to see the bare drawing), on the ink panel, and the explorations.
 
 Adding an icon: draw `icons/16/<name>.svg` to the rules below, add a row to the concept table, run `npm run icons`, use `<NameIcon size={14} />`.
 
 ## Two grids
 
-| Grid | viewBox | Stroke | Used at |
-|---|---|---|---|
-| 16 | `0 0 16 16` | 1.25 | 12–20px. Every current use: 13, 14, 15, 16, 18. |
-| 24 | `0 0 24 24` | 1.5 | 22px and up. Today only the drop overlay (32px). |
-
-1.25 at 16 matches the stem of Inter 500 at 13px, the control size, when the icon renders at 14px. 1px reads thin beside text. 1.5 reads heavy.
+| Grid | viewBox | Cut | Bar | Used at |
+|---|---|---|---|---|
+| 16 | `0 0 16 16` | 1.25 | 2 | 12–20px. Every current use: 13, 14, 15, 16, 18. |
+| 24 | `0 0 24 24` | 1.75 | 3 | 22px and up. Today only the drop overlay (32px). |
 
 `createIcon` picks the 24 drawing when `size >= 22` and one exists, otherwise it scales the 16 drawing. Icons render at many sizes, so they are not pixel-snapped. Treat them like type.
 
+## The mark's vocabulary
+
+The Hypher mark is two blocks, a bridge, and a right block that leans forward with a chamfered heel. Every icon is built from the same parts, scaled to the grid.
+
+| Part | In the mark | In an icon (16 grid) | 24 grid |
+|---|---|---|---|
+| Block | The left and right blocks | A solid shape. No outlines, no strokes | |
+| Corner | Radius 4 on an 80-tall block | 0.75 outside, 0.375 on a concave corner, 0.5 on parts under 3 wide | 1.125, 0.5, 0.75 |
+| Lean | The right block's right edge, 20.4° from vertical (0.3718 across per 1 down) | An edge that leans forward: the end of a bar, the side of a block | same angle |
+| Chamfer | Under the right block, 33.7° from horizontal (1.5 across per 1 down) | A cut corner: a folder tab, a page's fold, a tag's tip | same angle |
+| Cut | The gap that splits the lean-split glyph | 1.25 between parts that are separate things: a lens and its handle, a tab and its folder, the faces of a cube, an arrow and its tray | 1.75 |
+| Bar | The bridge | 2 thick: menu lines, plus and x arms, chevrons, arrow shafts | 3 |
+
+Rules:
+
+- One mark detail per icon. A folder gets a chamfered tab, a menu gets leaning bar ends, search gets a cut handle. Do not stack details; meaning comes first.
+- Lines run at 0° or 90°, lean at 20.4°, or chamfer at 33.7°. 45° only where the meaning needs a true diagonal: `x`, chevrons, arrowheads, the search handle.
+- Holes (the lens of search, the hub of a gear, the lines on a page, the hole in a tag) are at least 1.25 wide.
+- Parts never overlap. A hole is a subpath inside its part, cut with `fill-rule="evenodd"`.
+- Keep natural proportions. A page is tall, a folder is wide.
+- Direction follows the loop, dump → note → writeback: forward points right, back points left.
+
 ## Keylines (16 grid)
 
-Coordinates are on path centerlines, on a 0.25 grid. Ink stays inside 1–15 on both axes (1px padding), so no centerline sits nearer an edge than 1.625.
+Coordinates are ink edges (there are no strokes), on a 0.25 grid where possible. Ink stays inside 1–15 on both axes (1px padding).
 
-| Shape | Centerline box | For |
+| Shape | Ink box | For |
 |---|---|---|
-| Square | 2.5–13.5 × 2.5–13.5 | Square objects: a cube, a key |
-| Circle | centre 8,8, r 6 | Round objects: search lens, gear, person head + shoulders together. Drawn larger than the square so they look the same size. |
-| Horizontal | 1.75–14.25 × 3.5–12.5 | Wide objects: folder, tray |
-| Vertical | 3.5–12.5 × 1.75–14.25 | Tall objects: a page |
+| Square | 2–14 × 2–14 | Square objects: a cube |
+| Circle | centre 8,8, r 6.5 | Round objects: search, gear, person. Drawn larger than the square so they look the same size. |
+| Horizontal | 1–15 × 2.25–13.75 | Wide objects: folder, tray, menu |
+| Vertical | 3–13 × 1–15 | Tall objects: a page |
 
-24 grid: Square 3.5–20.5, Circle r 9 at 12,12, Horizontal 2.5–21.5 × 5.5–18.5, Vertical 5.5–18.5 × 2.5–21.5. Ink stays inside 1.5–22.5.
+24 grid: everything × 1.5, ink inside 1.5–22.5.
 
-Keep natural proportions. A page is tall, a folder is wide. Forcing everything square makes the set look like toys.
-
-## Strokes and shapes
-
-- One stroke width per grid. `stroke-linecap="round"`, `stroke-linejoin="round"`, `fill="none"`.
-- Lines run at 0°, 90°, or 45°. Another angle only when the concept needs it.
-- Corner radius on the centerline: 1.5 for containers (folder, page, tray), 0.75 for small parts under 4px. On the 24 grid: 2.25 and 1.
-- Close open forms where you can. Closed shapes stay legible at 13px.
-- Extend a line to the keyline rather than stopping it just short. A tendency, not a rule.
-- Arrowheads are 45° arms. Chevrons are the same arms without a shaft.
-- Direction follows the loop, dump → note → writeback: forward points right, back points left.
-- The Hypher mark's lean (about 20° from vertical, falling to the right) belongs to Hypher's own concepts only, such as handoff. Generic UI icons stay at 0/45/90.
-
-## Gaps, cuts, and dots
-
-- Minimum gap between two inks is one stroke: 1.25 on the 16 grid, so centerlines at least 2.5 apart. 1.5 on the 24 grid, centerlines at least 3 apart. Closer than that and the shapes merge at 13px.
-- A cut (a slash through an icon, the space around a badge) is flat and keeps the same gap. No shadows.
-- Dots are filled circles, `fill="currentColor" stroke="none"`. Terminal and "more" dots r 0.875; a standalone dot (the hole in a tag) r 1. On the 24 grid: 1.125 and 1.25.
-- Badges (plus, minus, x, check on another icon) sit in the bottom-right 6×6 (x 9–15, y 9–15) with a one-stroke cut around them.
+Solid icons carry more ink than outline icons, so they read darker at the same size. Keep large solid areas to the shapes that need them (a folder's body, a page) and let bars and cuts lighten the rest.
 
 ## Source file format
 
 The build script rejects anything outside this.
 
 ```svg
-<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="7" cy="7" r="5"/>
-  <path d="M10.75 10.75 14 14"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor" fill-rule="evenodd">
+  <path d="M1 6.75A0.75 0.75 0 0 1 1.75 6H14.25A0.75 0.75 0 0 1 15 6.75V13A0.75 0.75 0 0 1 14.25 13.75H1.75A0.75 0.75 0 0 1 1 13Z"/>
 </svg>
 ```
 
-- Root attributes exactly as above (`24`, `0 0 24 24`, `1.5` on the 24 grid).
-- Children: `path`, `circle`, `rect`, `line`, `polyline` only. No groups, transforms, ids, classes, styles, masks, or clip paths.
-- Child attributes: geometry only (`d`, `cx`, `cy`, `r`, `x`, `y`, `width`, `height`, `rx`, `x1`, `y1`, `x2`, `y2`, `points`), plus `fill="currentColor" stroke="none"` together for a dot.
-- `circle`, `rect`, and `line` numbers sit on the 0.25 grid, except a dot's `r`, which may sit on the 0.125 grid (0.875, 1.125). Path and polyline numbers have at most 3 decimals.
+- Root attributes exactly as above (`24` and `0 0 24 24` on the 24 grid). No stroke attributes anywhere.
+- Children: `path`, `circle`, `rect` only. No groups, transforms, ids, classes, styles, masks, or clip paths.
+- Child attributes: geometry only (`d`, `cx`, `cy`, `r`, `x`, `y`, `width`, `height`, `rx`). No `fill` or `stroke` on children.
+- Numbers have at most 3 decimals. `circle` and `rect` numbers sit on the 0.125 grid.
 - Every coordinate point stays inside the padding (1–15, or 1.5–22.5). Arcs are checked at their endpoints, so keep an arc's bulge inside by eye.
 - File names are kebab-case and name the picture (`gear`, `folder`). The concept table maps product words to pictures. The export is the PascalCase name plus `Icon` (`gear` → `GearIcon`).
 
@@ -99,7 +100,7 @@ import { SearchIcon } from "@/components/icons";
 - Pass `size` as the size it renders at. It picks the grid. CSS may still set width and height.
 - An icon inside a button that has visible text, or an `aria-label`, is decorative. Leave `label` off.
 - An icon-only control needs an accessible name on the control (`aria-label`), not on the icon.
-- There is no `strokeWidth` prop. One stroke per grid is the point.
+- There is no `strokeWidth` prop. The icons are solid.
 - Hit area is the control's job. Icon-only buttons keep at least 24×24 (WCAG 2.2 target size) even when the icon is 14.
 
 ## Concept table

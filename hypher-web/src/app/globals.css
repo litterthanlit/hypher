@@ -1284,7 +1284,7 @@ body:has(.capture-root) {
 
 .modal select {
   cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='none' stroke='%23666' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 5.75L8 10.25L12.5 5.75'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16' fill='%23666' fill-rule='evenodd'%3E%3Cpath d='M7.646 11.211L2.646 6.211A0.5 0.5 0 0 1 2.646 5.504L3.354 4.796A0.5 0.5 0 0 1 4.061 4.796L7.735 8.471A0.375 0.375 0 0 0 8.265 8.471L11.939 4.796A0.5 0.5 0 0 1 12.646 4.796L13.354 5.504A0.5 0.5 0 0 1 13.354 6.211L8.354 11.211A0.5 0.5 0 0 1 7.646 11.211Z'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 10px center;
   padding-right: 28px;
@@ -3317,7 +3317,7 @@ body:has(.capture-root) {
   font-size: 12px;
   font-family: var(--font-sans);
   cursor: pointer;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 16 16' fill='none' stroke='%23666' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 5.75L8 10.25L12.5 5.75'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 16 16' fill='%23666' fill-rule='evenodd'%3E%3Cpath d='M7.646 11.211L2.646 6.211A0.5 0.5 0 0 1 2.646 5.504L3.354 4.796A0.5 0.5 0 0 1 4.061 4.796L7.735 8.471A0.375 0.375 0 0 0 8.265 8.471L11.939 4.796A0.5 0.5 0 0 1 12.646 4.796L13.354 5.504A0.5 0.5 0 0 1 13.354 6.211L8.354 11.211A0.5 0.5 0 0 1 7.646 11.211Z'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 8px center;
   transition: border-color var(--transition);
@@ -5484,7 +5484,7 @@ body:has(.capture-root) {
   cursor: pointer;
   width: fit-content;
   text-transform: capitalize;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 16 16' fill='none' stroke='%23999' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 5.75L8 10.25L12.5 5.75'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 16 16' fill='%23999' fill-rule='evenodd'%3E%3Cpath d='M7.646 11.211L2.646 6.211A0.5 0.5 0 0 1 2.646 5.504L3.354 4.796A0.5 0.5 0 0 1 4.061 4.796L7.735 8.471A0.375 0.375 0 0 0 8.265 8.471L11.939 4.796A0.5 0.5 0 0 1 12.646 4.796L13.354 5.504A0.5 0.5 0 0 1 13.354 6.211L8.354 11.211A0.5 0.5 0 0 1 7.646 11.211Z'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 6px center;
 }
