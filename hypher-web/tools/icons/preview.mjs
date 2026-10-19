@@ -364,13 +364,13 @@ const mock = (label, body, frame = "card stage") =>
 
 function sidebarMock({ ic }) {
   const projects = ["hypher-demo", "hypher", "marketing-site"].map((name, i) => mockRow(ic("folder", 16), name, { active: i === 0 }));
-  const projectRows = [...projects, mockRow(ic("plus", 16), "New project")].join("");
-  const accountRows = [mockRow(ic("gear", 16), "Settings"), mockRow(ic("person", 16), "Beta")].join("");
+  const projectRows = [...projects, mockRow(ic("plus", 14), "New project")].join("");
+  const accountRows = [mockRow(ic("gear", 14), "Settings"), mockRow(ic("person", 14), "Beta")].join("");
   const groups = [
     projectRows && `<div class="m-group"><span class="label">Projects</span>${projectRows}</div>`,
     accountRows && `<div class="m-group">${accountRows}</div>`,
   ].filter(Boolean);
-  return mock("Sidebar · 16px", groups.join(""));
+  return mock("Sidebar · 14 and 16px", groups.join(""));
 }
 
 function toolbarMock({ ic }) {
@@ -428,7 +428,7 @@ function selectMock({ icons, ic }) {
   const url = `url('data:image/svg+xml,${encodeURIComponent(svg)}')`;
   return mock(
     "Select · 14px",
-    `<label class="m-field"><span class="label">Destination</span><span class="select" style="--chevron: ${esc(url)}"><select><option>Claude Code</option><option>Codex</option><option>Cursor</option></select></span></label>`,
+    `<label class="m-field"><span class="label">Destination</span><span class="select" style="--chevron: ${esc(url)}"><select id="preview-destination"><option>Claude Code</option><option>Codex</option><option>Cursor</option></select></span></label>`,
   );
 }
 
