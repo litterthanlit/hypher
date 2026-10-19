@@ -6983,9 +6983,9 @@ button.marketing-cta {
 
 @media (scripting: enabled) {
   /* With scripting the fill is the solid tone's own, and the clear tone takes it away. On this header it is nearly opaque (98%), not the
-     78% of the other pages': the header turns solid as the dark card passes under it, and the gradient band under the card is still dark for
-     the next few hundred pixels of scroll. A 78% fill over that is a mid grey (#c6c6c6 over black) the muted links read on at 2.8:1; at 98%
-     it is #f8f8f8 and they read at 4.5:1, and it still frosts a little. */
+     78% of the other pages': the header turns solid as the dark card passes under it, and the horizon under the card is still dark at its
+     top for the next few hundred pixels of scroll. A 78% fill over that is a mid grey (#c6c6c6 over black) the muted links read on at 2.8:1;
+     at 98% it is #f8f8f8 and they read at 4.5:1, and it still frosts a little. */
   .marketing-header[data-overlay]::before {
     background: rgba(253, 252, 252, 0.98);
   }
@@ -7930,58 +7930,114 @@ section.marketing-hero {
   /* The header is sticky and in the flow, --m-header-h tall. Pulling the hero up by that much puts its top at the top of the page,
      behind the header, and leaves the header's own place in the flow empty, so the hero is exactly one screen from the top. */
   margin-top: calc(var(--m-header-h) * -1);
-  /* The band under the dark card: the card's black, #050505, eased up to the page's own paper, --m-bg (#fdfcfc), so the hero has no
-     hard edge against the light page. It is part of the section but not of the card, which is what the header's tone watches: the
-     header turns solid as the dark card passes under it, not after the band. */
-  --lx-band-h: clamp(180px, 30svh, 360px);
-  /* 13 stops on a smoothstep (3t^2 - 2t^3), so it leaves the black and arrives at the paper with no slope: a straight line between
-     the two ends reads as a hard edge at each end, and bands. Every channel is the black plus (paper minus black) times the curve at
-     that stop, rounded, and the last stop is the page's own token, so there is no seam where the band meets the page. */
-  --lx-band: linear-gradient(
-    180deg,
-    #050505 0%,
-    rgb(10, 10, 10) 8.3%,
-    rgb(23, 23, 23) 16.7%,
-    rgb(44, 44, 44) 25%,
-    rgb(69, 69, 69) 33.3%,
-    rgb(98, 98, 98) 41.7%,
-    rgb(129, 129, 129) 50%,
-    rgb(160, 159, 159) 58.3%,
-    rgb(189, 188, 188) 66.7%,
-    rgb(214, 213, 213) 75%,
-    rgb(235, 234, 234) 83.3%,
-    rgb(248, 247, 247) 91.7%,
-    var(--m-bg) 100%
-  );
+  /* The horizon under the dark card (.marketing-horizon, below): the black the card ends in, #050505, and the page's own paper, --m-bg
+     (#fdfcfc), with a curved front of light between them, so the hero has no hard edge against the light page. It is part of the section
+     but not of the card, which is what the header's tone watches: the header turns solid as the dark card passes under it, not after the
+     horizon, so the horizon is never under a clear header. */
+  --lx-band-h: clamp(260px, 42svh, 480px);
   /* The same film grain as the photographs (the .marketing-photo tile: fractal noise, 0.85, three octaves, in grey), as a dither: 8 bits
      leave only a few levels between two greys, and a smooth gradient between them steps. */
   --lx-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
 }
 
-section.marketing-hero::after {
-  content: "";
-  display: block;
+/* The horizon: a curved front of light rising out of the dark, between the card and the next section. The dark wraps the rising light
+ * like a U: the page comes up in the middle first, as a soft, wide arch, and the black stays longer down the sides (where the card's
+ * margins already are). It is a real element, not a pseudo-element, so that it can carry a view timeline and a child (the dome).
+ * It is decorative only (aria-hidden), and clips the dome, which is wider than the window.
+ * Its base is the card's black, #050505, the one near-black of the card's vignette. The seam guard (::before, below) is over the dome.
+ * One pixel under the card's bottom edge (margin-top), which is painted over it: if a fractional height ever leaves a hairline between the
+ * two, it shows the horizon's black, not the light page. */
+.marketing-horizon {
+  position: relative;
+  /* Its own stacking context, so the grain's blend (below) has the horizon for a backdrop and nothing else. */
+  isolation: isolate;
+  overflow: hidden;
   height: var(--lx-band-h);
-  /* One pixel under the card's bottom edge, which is painted over it: if a fractional height ever leaves a hairline between the two, it
-     shows the band's black, not the light page. */
   margin-top: -1px;
-  background: var(--lx-band);
+  background: #050505;
 }
 
-/* The dither: the grain over the band, painted once. It fades in from nothing at the top (the card above is flat black, so grain that
-   began there would show as a seam) and out to nothing at the paper (the section below has none), and is full through the greys in
-   between, where an 8-bit step is easiest to see. */
-section.marketing-hero::before {
+/* The seam guard: a linear gradient from the page's own paper at the very bottom (--m-bg, solid for the last 7%) eased to nothing by 40%
+ * of the height, so the bottom row of the horizon is exactly --m-bg across the whole width at every scroll position, whatever shape the
+ * dome has, and meets #handoff with no seam. It is over the dome, not under it: a translucent dome over the same paper comes out a level
+ * off in places (the browser dithers a gradient's alpha, and the bottom row was measured at 252 to 254), where a flat opaque colour
+ * painted last is exact. Both of its ends are on a smoothstep (3t^2 - 2t^3: no slope at either), which is what the stops are cut from:
+ * the solid ones are the token and the others are its channels (253, 252, 252). */
+.marketing-horizon::before {
   content: "";
   position: absolute;
-  inset: auto 0 0 0;
-  height: var(--lx-band-h);
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    0deg,
+    var(--m-bg) 0%,
+    var(--m-bg) 7%,
+    rgba(253, 252, 252, 0.957) 11.1%,
+    rgba(253, 252, 252, 0.844) 15.3%,
+    rgba(253, 252, 252, 0.684) 19.4%,
+    rgba(253, 252, 252, 0.5) 23.5%,
+    rgba(253, 252, 252, 0.316) 27.6%,
+    rgba(253, 252, 252, 0.156) 31.8%,
+    rgba(253, 252, 252, 0.043) 35.9%,
+    rgba(253, 252, 252, 0) 40%
+  );
+}
+
+/* The dome: the rising light. A large ellipse, 160vw wide and 2.2 horizons tall, centred on the horizon's bottom edge (the bottom: 0
+ * and the translate of +50% of its own height put the middle of the ellipse on that line), so what shows is its upper half: an arch.
+ * It is the page's paper in the middle, solid out to 34% of the way to the rim, and from there 12 stops on a smoothstep down to nothing
+ * at the rim, so the front is soft but clearly curved: the arch is the shape of the ellipse, not a line. The rim stays below the top of
+ * the horizon in every state (the top row is the card's black, always), so there is never an edge against the card.
+ * Its static state is the shape it has about halfway through the warp (scale 0.85 by 0.88, the middle of the ellipse 0.21 horizons below the
+ * line): a rounded arch, high in the middle and dark down the sides, which is what reduced motion and a browser with no scroll timeline see.
+ * The scale and the translate are the individual transform properties, so the warp below can move them and nothing else. */
+.marketing-horizon__dome {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 160vw;
+  height: calc(var(--lx-band-h) * 2.2);
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  translate: -50% 59.5%;
+  scale: 0.85 0.88;
+  background: radial-gradient(
+    closest-side,
+    var(--m-bg) 0%,
+    var(--m-bg) 34%,
+    rgba(253, 252, 252, 0.98) 39.5%,
+    rgba(253, 252, 252, 0.926) 45%,
+    rgba(253, 252, 252, 0.844) 50.5%,
+    rgba(253, 252, 252, 0.741) 56%,
+    rgba(253, 252, 252, 0.624) 61.5%,
+    rgba(253, 252, 252, 0.5) 67%,
+    rgba(253, 252, 252, 0.376) 72.5%,
+    rgba(253, 252, 252, 0.259) 78%,
+    rgba(253, 252, 252, 0.156) 83.5%,
+    rgba(253, 252, 252, 0.074) 89%,
+    rgba(253, 252, 252, 0.02) 94.5%,
+    rgba(253, 252, 252, 0) 100%
+  );
+}
+
+/* The dither: the grain over the horizon, painted once, over the dome and the seam guard. It fades in from nothing at the top and out to
+   nothing at the paper (the section below has none), and is full through the greys in between, where an 8-bit step is easiest to see.
+   It is blended with overlay, as the photographs' grain is: overlay leaves black and white alone and works on the greys, where a plain 8%
+   of the tile's mid-grey lifted the black by about 9 levels (5 to 14) all down the dark sides, which are meant to be as dark as the card's
+   margins above them, and dirtied the paper by as much. */
+.marketing-horizon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
   pointer-events: none;
   background-image: var(--lx-grain);
   background-size: 200px 200px;
   opacity: 0.08;
-  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 24%, #000 58%, transparent 100%);
-  mask-image: linear-gradient(180deg, transparent 0%, #000 24%, #000 58%, transparent 100%);
+  mix-blend-mode: overlay;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 22%, #000 48%, transparent 88%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 22%, #000 48%, transparent 88%);
 }
 
 .marketing-hero__card {
@@ -7996,7 +8052,7 @@ section.marketing-hero::before {
      about half strength across the header's own height (the 56px stop) and fades out below it. The moving water at the top right was
      measured (nav text over its brightest pixel) at 4.2:1 under a plain 0.55 fade, short of AA; this keeps it above 4.5:1. */
   --lx-top-scrim: linear-gradient(180deg, rgba(10, 10, 10, 0.64) 0, rgba(10, 10, 10, 0.5) 56px, rgba(10, 10, 10, 0) 160px);
-  /* The vignette: near-black (#050505, the colour the gradient band under the card starts from) at the sides and, most of all, at the
+  /* The vignette: near-black (#050505, the colour the horizon under the card starts from) at the sides and, most of all, at the
      bottom, so the water glows in the middle and the card ends in black. Four layers, all CSS gradients: no image. Each one falls off
      on a smoothstep, not a straight line, so there is no visible edge where it starts.
      The sides are the page's margins: 0.98 (essentially black, a trace of water left in it) from the window's edge to the content edge
@@ -8166,7 +8222,7 @@ section.marketing-hero::before {
 }
 
 /* The hero lets go as it scrolls away (progressive: only where the browser has scroll-driven animations and the visitor allows motion;
- * everywhere else the hero is the static vignette and band above, and nothing scroll-linked runs). No scroll listener: the browser ties
+ * everywhere else the hero is the static vignette and horizon, and nothing scroll-linked runs but the horizon's own warp, below). No scroll listener: the browser ties
  * these to the page's scroll position itself, and only opacity and transform move, which the compositor does. The hero starts at the very
  * top of the page, so the scroll position is how far it has gone.
  *   - The copy (the headline, the lede and the buttons, in .marketing-hero__copy, which is a wrapper: the three of them keep their own
@@ -8175,7 +8231,7 @@ section.marketing-hero::before {
  *     header (the logo is 26 to 37px down), and the copy is gone by then, so it is never laid over the logo or the links. Nothing has
  *     changed at the top of the page: the first frame is the copy at full strength, where it always was.
  *   - The sink is the card's ::before, a layer of its own over the water and under the copy: a dark radial veil, static, whose opacity
- *     goes from 0 to 1 over the first 90% of the card's height, so the water sinks into the vignette, toward the black the band under
+ *     goes from 0 to 1 over the first 90% of the card's height, so the water sinks into the vignette, toward the black the horizon under
  *     it starts from, as the card goes.
  * The buttons stay links the whole time: opacity changes nothing about being clickable or focusable. */
 @media (prefers-reduced-motion: no-preference) {
@@ -8220,15 +8276,75 @@ section.marketing-hero::before {
   }
 }
 
-/* "The handoff" follows the band, which is already the page's own colour by its last stops, so the intro comes soon after it: not a
- * section's whole 96 or 112px of space under a hero that used to end on a hard edge. */
+/* The horizon warps as it crosses the screen. It is progressive, on the hero's own terms: only where the browser has scroll-driven
+ * animations and the visitor allows motion; anywhere else the dome keeps its static, mid-warp shape (above) and nothing is scroll-linked.
+ * No scroll listener: the browser ties it to the scroll itself, and only transform and opacity move, which the compositor does, so the
+ * gradient is painted once and never again.
+ *   - The timeline is a view timeline of the horizon's own, --lx-horizon (block axis), and the dome, its child, is tied to it. It is a
+ *     view timeline, not the page's scroll: the warp follows where the horizon is on the screen, whatever the height of the window and
+ *     of the horizon (42svh, 260 to 480px), and not a scroll distance that would be wrong on a tall window or a short one.
+ *   - The range is entry 0% to cover 65%. Entry 0% is the first pixel of the horizon's top edge at the bottom of the window (the very
+ *     top of the page: the horizon starts one screen down). Cover 65% is the horizon's top edge reaching the header (the card's bottom
+ *     edge is there too, which is the moment the header turns solid), at every window height. So the warp plays from the horizon first
+ *     appearing, through the whole of its crossing of the middle of the screen, and is done as it meets the header; after that it is
+ *     still, and the page is light across.
+ *   - The arch starts low, flat and narrow (a faint light at the bottom edge, dark all down the sides), rises and bulges (it grows
+ *     faster up than out, so the U deepens: the dark wraps it most here), then widens and flattens until its light spans the whole width.
+ *     Four keyframes with a gentle ease between each (a cubic-bezier with soft ends), so the curvature changes rather than the arch
+ *     sliding. The rim of the dome stays below the top of the horizon in all four.
+ *   - The dome is its own layer while it plays (will-change: transform): the one layer of the horizon, the only one that moves. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) and (view-timeline-name: --lx-horizon) {
+    .marketing-horizon {
+      view-timeline-name: --lx-horizon;
+      view-timeline-axis: block;
+    }
+
+    .marketing-horizon__dome {
+      will-change: transform;
+      animation: lx-horizon-warp linear both;
+      animation-timeline: --lx-horizon;
+      animation-range: entry 0% cover 65%;
+    }
+  }
+}
+
+@keyframes lx-horizon-warp {
+  0% {
+    translate: -50% 56.6%;
+    scale: 0.55 0.4;
+    opacity: 0.8;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
+  }
+  33% {
+    translate: -50% 59.5%;
+    scale: 0.72 0.8;
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
+  }
+  66% {
+    translate: -50% 59.1%;
+    scale: 0.95 0.95;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
+  }
+  100% {
+    translate: -50% 52.7%;
+    scale: 1.35 0.95;
+    opacity: 1;
+  }
+}
+
+/* "The handoff" follows the horizon, which is the page's own colour across its whole width for its last 30% or more (the seam guard, and the
+ * dome's solid middle), so the intro comes soon after it: not a section's whole 96 or 112px of space under a hero that used to end on a hard
+ * edge. The horizon is taller than the band it replaced (up to 480px, not 360), and the light is a plateau for the lower third of it, so the
+ * padding is short: 8px, and 16px from 768px. */
 #handoff.marketing-section {
-  padding-top: 40px;
+  padding-top: 8px;
 }
 
 @media (min-width: 768px) {
   #handoff.marketing-section {
-    padding-top: 56px;
+    padding-top: 16px;
   }
 }
 
