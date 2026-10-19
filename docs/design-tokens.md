@@ -18,6 +18,7 @@ The signed-in app, settings, and the `/connect` and OAuth consent pages sit on a
   - Anything people see many times a day (project rows, nav links) and anything keyboard-driven (focus) changes instantly, with no animation.
   - Hover styles apply only under `@media (hover: hover) and (pointer: fine)`, so touch screens never keep a stuck hover.
   - UI motion stays under 300ms, and `prefers-reduced-motion` turns the press scale off.
+- **Icons:** one hand-drawn set on a 16 grid at 1.25 stroke (24 grid at 1.5 for 22px and up), in `currentColor`, never a second accent. Rules and the concept table: [`hypher-web/docs/icons.md`](../hypher-web/docs/icons.md).
 - **Contrast:** primary (15.8:1), secondary (7.4:1), and tertiary (4.8:1) text pass WCAG AA on `--bg-root` and do better on `--bg-primary`. On the recessed `--bg-tertiary`, use secondary text or darker. `--text-quaternary` is for placeholders and decoration only.
 
 **Type scale**
