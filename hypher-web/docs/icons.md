@@ -81,8 +81,8 @@ The build script rejects anything outside this.
 - Root attributes exactly as above (`24`, `0 0 24 24`, `1.5` on the 24 grid).
 - Children: `path`, `circle`, `rect`, `line`, `polyline` only. No groups, transforms, ids, classes, styles, masks, or clip paths.
 - Child attributes: geometry only (`d`, `cx`, `cy`, `r`, `x`, `y`, `width`, `height`, `rx`, `x1`, `y1`, `x2`, `y2`, `points`), plus `fill="currentColor" stroke="none"` together for a dot.
-- `circle`, `rect`, and `line` numbers sit on the 0.25 grid. Path numbers have at most 3 decimals.
-- Every coordinate point stays inside the padding (1–15, or 1.5–22.5).
+- `circle`, `rect`, and `line` numbers sit on the 0.25 grid, except a dot's `r`, which may sit on the 0.125 grid (0.875, 1.125). Path and polyline numbers have at most 3 decimals.
+- Every coordinate point stays inside the padding (1–15, or 1.5–22.5). Arcs are checked at their endpoints, so keep an arc's bulge inside by eye.
 - File names are kebab-case and name the picture (`gear`, `folder`). The concept table maps product words to pictures. The export is the PascalCase name plus `Icon` (`gear` → `GearIcon`).
 
 ## Using an icon
