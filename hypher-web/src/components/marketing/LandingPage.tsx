@@ -16,6 +16,7 @@ import {
   LANDING_HERO,
   LANDING_LOOP,
   LANDING_SUPPORT,
+  LANDING_SWITCH,
   LANDING_TRUST,
   type SupportCell,
 } from "./landingCopy";
@@ -90,40 +91,53 @@ const LOOP_TILES = [CaptureMock, NoteMock, WritebackMock] as const;
 export function LandingPage() {
   return (
     <div className="marketing-root">
-      <MarketingHeader />
+      <MarketingHeader overlay />
 
       <main>
+        {/* The dark card is what the header's tone watches (data-header-overlay), not the section: the section goes on past it, into
+            the horizon (.marketing-horizon, decorative) that carries the black into the page as a curved front of light, and the
+            header must turn solid as the dark part passes under it, not after the horizon. */}
         <section className="marketing-hero" aria-labelledby="hero-heading">
-          <div className="marketing-wrap">
-            <div className="marketing-hero__card">
-              <LongExposureField />
+          <div className="marketing-hero__card" data-header-overlay>
+            <LongExposureField />
+            <div className="marketing-wrap">
               <div className="marketing-hero__copy">
-                <p className="marketing-pill marketing-intro" style={delay(0)}>
-                  {LANDING_HERO.eyebrow}
-                </p>
-                <h1 id="hero-heading" className="tw-text-balance marketing-intro" style={delay(1)}>
+                <h1 id="hero-heading" className="tw-text-balance marketing-intro" style={delay(0)}>
                   {LANDING_HERO.headline}
                 </h1>
-                <p className="marketing-hero__lede tw-text-pretty marketing-intro" style={delay(2)}>
+                <p className="marketing-hero__lede tw-text-pretty marketing-intro" style={delay(1)}>
                   {LANDING_HERO.lede}
                 </p>
-                <div className="marketing-hero__actions marketing-intro" style={delay(3)}>
+                <div className="marketing-hero__actions marketing-intro" style={delay(2)}>
                   <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
                   <MarketingCta href="/app" variant="ghost">
                     {LANDING_HERO.secondaryCta}
                   </MarketingCta>
                 </div>
-                <p className="marketing-hero__hint tw-text-pretty marketing-intro" style={delay(4)}>
-                  {LANDING_HERO.hint}
-                </p>
               </div>
             </div>
           </div>
-          <div className="marketing-wrap marketing-intro" style={delay(5)}>
-            <div className="marketing-aperture">
+          <div className="marketing-horizon" aria-hidden="true">
+            <div className="marketing-horizon__dome" />
+          </div>
+        </section>
+
+        <section id="handoff" className="marketing-section" aria-labelledby="switch-heading">
+          <div className="marketing-wrap">
+            <SectionIntro
+              id="switch-heading"
+              eyebrow={LANDING_SWITCH.eyebrow}
+              heading={LANDING_SWITCH.heading}
+              lede={LANDING_SWITCH.lede}
+              split
+              softFrom="Resume in Codex."
+            />
+            <div className="marketing-aperture" data-reveal>
               <MarketingHeroStage />
             </div>
-            <p className="marketing-hero__caption">{LANDING_HERO.demoCaption}</p>
+            <p className="marketing-switch__caption" data-reveal>
+              {LANDING_SWITCH.caption}
+            </p>
           </div>
         </section>
 
@@ -202,10 +216,10 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section id="handoff" className="marketing-section marketing-section--visual" aria-labelledby="handoff-heading">
+        <section id="brief" className="marketing-section marketing-section--visual" aria-labelledby="brief-heading">
           <div className="marketing-wrap">
             <SectionIntro
-              id="handoff-heading"
+              id="brief-heading"
               eyebrow={LANDING_HANDOFF.eyebrow}
               heading={LANDING_HANDOFF.heading}
               lede={LANDING_HANDOFF.lede}
@@ -261,12 +275,7 @@ export function LandingPage() {
                 </div>
                 <div className="marketing-trust__cols">
                   {[LANDING_TRUST.leaves, LANDING_TRUST.stays].map((column, index) => (
-                    <div
-                      key={column.title}
-                      className={`marketing-trust__col${index === 1 ? " marketing-trust__col--stays" : ""}`}
-                      data-reveal
-                      style={delay(index + 1)}
-                    >
+                    <div key={column.title} className="marketing-trust__col" data-reveal style={delay(index + 1)}>
                       <h3>{column.title}</h3>
                       <ul>
                         {column.items.map((item) => (
@@ -294,8 +303,8 @@ export function LandingPage() {
                 <article key={door.name} className="marketing-door" data-reveal data-spot style={delay(index)}>
                   <div className="marketing-door__head">
                     <h3>
-                      <span className="sr-only">{door.name}</span>
                       <AgentMark name={door.name} className="marketing-door__mark" />
+                      <span className="marketing-door__name">{door.name}</span>
                     </h3>
                     <span className={`marketing-status marketing-status--${door.tone}`}>{door.status}</span>
                   </div>

@@ -7,7 +7,7 @@
 // together on one accelerating curve until the bridge is so full of racing light that, from a distance, it almost reads
 // as the mark itself, though it is still made of streaks. Then the stream is cut, its tail rushes on into the right
 // block, the right block flares as the last light enters, and everything fades, to start again from the trickle.
-// Nothing closes and nothing stops. Everything here is in the mark's own units (its viewBox, 397 by 84), and times are
+// Nothing closes and nothing stops. Everything here is in the mark's own units (its viewBox, 446 by 94), and times are
 // seconds from the start of a turn.
 //
 //   intensity  one curve I(t), 0 to 1, drives the whole picture: calm (a trickle), a long ease-in build, a plateau at 1
@@ -56,14 +56,45 @@ export const MARK_BOX = { width: MARK_WIDTH, height: MARK_HEIGHT } as const;
  */
 export const PAINT = { x: -1, y: -1, width: MARK_BOX.width + 2, height: MARK_BOX.height + 2 } as const;
 
+// The numbers below are read off the mark's path (HYPHER_MARK_PATH, hypherMarkPath.ts), each from the segment it quotes, and
+// the rest of this file is worked out from them. warpStars.test.ts parses the path and holds every one of them to it, so a
+// change to the mark that moves its bridge fails there, and not on the stage.
+
+/** The left block's right wall, where the bridge begins: `…H133.02C135.229 4.0598 137.02 5.8507 137.02 8.0598V21.608…`. */
+const LEFT_WALL = 137.02;
+/** The right block's left wall, where the bridge ends: `…H274.158C276.367 25.608 278.158 23.8171 278.158 21.608V4…`. */
+const RIGHT_WALL = 278.158;
+/** The bridge's top edge: `…V21.608C137.02 23.8171 138.811 25.608 141.02 25.608H274.158…`. */
+const BRIDGE_TOP = 25.608;
+/** The bridge's bottom edge: `…C277.499 74.0355 274.912 73.3887 272.285 73.3887H141.02…`. */
+const BRIDGE_BOTTOM = 73.3887;
+/** A number to a ten-thousandth of a unit (under a thousandth of a pixel on the stage), so a sum of the path's decimals carries none of the noise of floating point. */
+const units = (n: number) => Math.round(n * 1e4) / 1e4;
+
 /** The inside of the bridge, where the mark is open and the stars run. */
-export const BRIDGE = { x: 122, y: 24, width: 125, height: 40 } as const;
-/** The bridge's four concave corner fillets are 2 units: part of the mark, and part of the field the stars are cut to. */
-export const FILLET = 2;
+export const BRIDGE = { x: LEFT_WALL, y: BRIDGE_TOP, width: units(RIGHT_WALL - LEFT_WALL), height: units(BRIDGE_BOTTOM - BRIDGE_TOP) } as const;
+/**
+ * Where the bridge meets a block it has a concave fillet of 4 units, part of the mark and part of the field the stars are cut to: the
+ * path's corner from `137.02 21.608` to `141.02 25.608` is a quarter circle of 4, and so are the other two that meet a wall. The fourth
+ * corner, at the bottom right, has no fillet: the chamfer under the right block begins there, at x 272.285 (a little to the left of the
+ * wall), and the stars are cut to its curve by the path itself.
+ */
+export const FILLET = 4;
 /** The box the field fills: the bridge and its fillets. The mark is cut open exactly here. */
-export const FIELD = { x: BRIDGE.x, y: BRIDGE.y - FILLET, width: BRIDGE.width, height: BRIDGE.height + 2 * FILLET } as const;
+export const FIELD = { x: BRIDGE.x, y: BRIDGE.y - FILLET, width: BRIDGE.width, height: units(BRIDGE.height + 2 * FILLET) } as const;
 /** Where the bridge meets the left block and the right block. */
-export const EDGE = { left: BRIDGE.x, right: BRIDGE.x + BRIDGE.width } as const;
+export const EDGE = { left: LEFT_WALL, right: RIGHT_WALL } as const;
+/** How far a star travels from the left edge to the right one, head to head. */
+export const TRAVEL = units(EDGE.right - EDGE.left);
+
+/**
+ * The stars' speeds were tuned on the mark before this one, whose bridge was 125 units long, and a star should cross the bridge in
+ * the time it did. So each speed is written for that bridge (in `paced`) and scaled by how much longer this one is.
+ */
+const TUNED_TRAVEL = 125;
+export const PACE = TRAVEL / TUNED_TRAVEL;
+/** A range of speeds written for a bridge of TUNED_TRAVEL units, for this one. */
+const paced = (from: number, to: number): Range => [from * PACE, to * PACE];
 
 /** How far past the bridge's sides, and past the mark's top and bottom, the live canvas reaches: room for the bloom to spill. */
 export const LIVE_MARGIN = 6;
@@ -75,7 +106,7 @@ export const LIVE_MARGIN = 6;
 export const LIVE = {
   x: EDGE.left - LIVE_MARGIN,
   y: -LIVE_MARGIN,
-  width: EDGE.right - EDGE.left + 2 * LIVE_MARGIN,
+  width: units(TRAVEL + 2 * LIVE_MARGIN),
   height: MARK_BOX.height + 2 * LIVE_MARGIN,
 } as const;
 
@@ -137,6 +168,18 @@ export const TIMES = {
 export const CYCLE = 8.4;
 /** The rest at the end of the turn: nothing but the two blocks, until the trickle begins. */
 export const REST = CYCLE - TIMES.dark;
+
+/**
+ * Where the first turn of a visit begins, in seconds into the turn. The turn's own start is a calm (two blocks and a sparse
+ * trickle), and a visitor who scrolls to the stage should not open on that: their first turn starts partway into the build,
+ * with stars already in flight, and goes on from there to the peak, the cut and the delivery as every turn does. Every later turn
+ * begins at 0 and tells the whole story, from the calm. Nothing else changes: the picture is a function of the time alone
+ * (the stars, the glows and the bloom are all read at this time), so a turn that begins here shows exactly the moment of the
+ * full turn that is here, and the way in is as smooth as the story is. Between 2.5 and 3 seconds is the build with a stream
+ * already running (at 3 seconds about a sixth of the pool is let out, at about a third of the peak's speed, and a hundred and
+ * forty or so streaks are on the bridge) and a long way to climb still.
+ */
+export const START_OFFSET = 3.0;
 
 /** The five phases, in the order they are told. */
 export const PHASES = [
@@ -355,7 +398,7 @@ export const HANDOVER = TIMES.flare + 0.3;
 export const HALO = {
   /** The left block is everything up to the bridge, the right block everything from it on: each is a box to cut the mark with. */
   from: { x: PAINT.x, y: PAINT.y, width: EDGE.left - PAINT.x, height: PAINT.height },
-  to: { x: EDGE.right, y: PAINT.y, width: PAINT.x + PAINT.width - EDGE.right, height: PAINT.height },
+  to: { x: EDGE.right, y: PAINT.y, width: units(PAINT.x + PAINT.width - EDGE.right), height: PAINT.height },
 } as const;
 
 /**
@@ -410,17 +453,17 @@ export interface LayerSpec {
 }
 
 export const LAYERS: readonly LayerSpec[] = [
-  { name: "far", count: 880, speed: [150, 250], width: [0.3, 0.4], alpha: [0.35, 0.55], glow: false },
-  { name: "mid", count: 560, speed: [250, 430], width: [0.4, 0.55], alpha: [0.55, 0.8], glow: false },
-  { name: "near", count: 160, speed: [430, 700], width: [0.55, 0.7], alpha: [0.85, 1], glow: true },
+  { name: "far", count: 880, speed: paced(150, 250), width: [0.3, 0.4], alpha: [0.35, 0.55], glow: false },
+  { name: "mid", count: 560, speed: paced(250, 430), width: [0.4, 0.55], alpha: [0.55, 0.8], glow: false },
+  { name: "near", count: 160, speed: paced(430, 700), width: [0.55, 0.7], alpha: [0.85, 1], glow: true },
 ];
 
 export const STAR_COUNT = LAYERS.reduce((sum, layer) => sum + layer.count, 0);
 
 /** The exposure: a streak is as long as the star travels in this many seconds, at a speed factor of 1. */
 export const SHUTTER = 1 / 30;
-/** The longest a streak gets at a speed factor of 1, in mark units: it is stretched with the speed on top of this. */
-export const STREAK = { max: 20 } as const;
+/** The longest a streak gets at a speed factor of 1, in mark units (20 on the bridge the speeds were tuned on): it is stretched with the speed on top of this. */
+export const STREAK = { max: 20 * PACE } as const;
 export const streakLength = (speed: number) => clamp(speed * SHUTTER, 0, STREAK.max);
 /** What a star is when it is slow: a point this long, in mark units. A slow star is a streak and a point at once, and as it speeds up the streak is more and the point less. */
 export const POINT = 1.2;
@@ -439,9 +482,6 @@ export const TAIL_STOPS: readonly (readonly [number, number])[] = [
 
 /** The glow behind a near streak: how much thicker, and how much of its brightness. */
 export const GLOW = { scale: 3.5, alpha: 0.16 } as const;
-
-/** How far a star travels from the left edge to the right one, head to head. */
-export const TRAVEL = EDGE.right - EDGE.left;
 
 /** One star at one moment. `x` is the head, `tail` is `length` behind it. */
 export interface Star {

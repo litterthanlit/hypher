@@ -65,6 +65,21 @@ describe("canvasSize", () => {
   it("never returns an empty buffer", () => {
     expect(canvasSize(0, 0, 0, 1.5, 1e6).width).toBeGreaterThanOrEqual(1);
   });
+
+  it("keeps a full-window hero inside the tuned budget on a big or a dense screen", () => {
+    const { maxDpr, pixelBudget } = LONG_EXPOSURE_TUNING;
+    // [window, pixel ratio]: a 1080p monitor, a retina laptop, a 1440p monitor, a 4K screen at 1x and at 2x, an ultra-wide, a phone.
+    const screens: [number, number, number][] = [[1920, 1080, 1], [1440, 900, 2], [2560, 1440, 1], [3840, 2160, 1], [3840, 2160, 2], [3440, 1440, 2], [390, 844, 3]];
+    for (const [w, h, ratio] of screens) {
+      const s = canvasSize(w, h, ratio, maxDpr, pixelBudget);
+      expect(s.dpr, `${w}x${h}@${ratio}`).toBeLessThanOrEqual(maxDpr);
+      expect(s.width * s.height, `${w}x${h}@${ratio}`).toBeLessThanOrEqual(pixelBudget * 1.001);
+    }
+    // The retina laptop draws no more than the inset card it replaced did (1376 by 803 at 1.5).
+    expect(canvasSize(1440, 900, 2, maxDpr, pixelBudget).width * canvasSize(1440, 900, 2, maxDpr, pixelBudget).height).toBeLessThanOrEqual(1376 * 803 * 1.5 * 1.5);
+    // A phone, small as it is, keeps its full ratio up to the cap.
+    expect(canvasSize(390, 844, 3, maxDpr, pixelBudget).dpr).toBe(1.5);
+  });
 });
 
 describe("workingSize", () => {

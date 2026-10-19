@@ -120,6 +120,7 @@ describe("a photo on the page", () => {
     const after = css.slice(css.indexOf("/* Public marketing"));
     expect(after).not.toMatch(/--t-(violet|rose|amber|sky)/);
     expect(landingPage).not.toContain("marketing-atmosphere");
-    expect(landingPage).not.toContain("marketing-horizon");
+    // (The hero's horizon is neutral light, the page's own paper over the card's black, with no hue: no purple, rose or any other glow.)
+    expect(css.slice(css.indexOf(".marketing-horizon {"), css.indexOf(".marketing-hero__card {"))).not.toMatch(/--t-|#f7823f|247, 130, 63|hsl|oklch/);
   });
 });

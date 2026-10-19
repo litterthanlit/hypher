@@ -45,7 +45,8 @@ export function PricingCards({ variant }: { variant: Variant }) {
   const cardBase =
     "marketing-tile tw-flex tw-flex-col";
   const desc = variant === "expanded" ? "tw-mt-3 tw-text-[15px] tw-leading-relaxed tw-text-[var(--text-secondary)]" : "tw-mt-2 tw-text-sm tw-leading-relaxed tw-text-[var(--text-secondary)]";
-  const listClass = `tw-mt-6 tw-space-y-2 tw-text-sm tw-text-[var(--text-secondary)] ${variant === "expanded" ? "tw-min-h-[120px]" : ""}`;
+  // One marker per line: the list's own disc, set inside so it sits in the text column. The items carry no typed bullet.
+  const listClass = `tw-mt-6 tw-list-inside tw-list-disc tw-pl-0 tw-space-y-2 tw-text-sm tw-text-[var(--text-secondary)] ${variant === "expanded" ? "tw-min-h-[120px]" : ""}`;
   const lockedBtn =
     "tw-w-full tw-rounded-full tw-border tw-border-[var(--border-default)] tw-bg-transparent tw-px-5 tw-py-2.5 tw-text-sm tw-font-normal tw-text-[var(--text-tertiary)] tw-cursor-default";
 
@@ -61,9 +62,9 @@ export function PricingCards({ variant }: { variant: Variant }) {
           </p>
         )}
         <ul className={listClass}>
-          <li>• Context in, one brief out</li>
-          <li>• Agent writeback</li>
-          <li>• Cursor, MCP, copy-paste</li>
+          <li>Context in, one brief out</li>
+          <li>Agent writeback</li>
+          <li>Cursor, MCP, copy-paste</li>
         </ul>
         <div className="tw-mt-8">
           {BETA_INVITE_ONLY ? (
@@ -96,9 +97,9 @@ export function PricingCards({ variant }: { variant: Variant }) {
           </p>
         )}
         <ul className={listClass}>
-          <li>• Everything in Free</li>
-          <li>• Larger briefs and agent context</li>
-          <li>• API, MCP, and GitHub signals</li>
+          <li>Everything in Free</li>
+          <li>Larger briefs and agent context</li>
+          <li>API, MCP, and GitHub signals</li>
         </ul>
         <div className="tw-mt-8 tw-space-y-2">
           {BETA_INVITE_ONLY ? (
@@ -134,9 +135,9 @@ export function PricingCards({ variant }: { variant: Variant }) {
           </p>
         )}
         <ul className={listClass}>
-          <li>• All Pro features</li>
-          <li>• No recurring fees</li>
-          <li>• Early supporter pricing</li>
+          <li>All Pro features</li>
+          <li>No recurring fees</li>
+          <li>Early supporter pricing</li>
         </ul>
         <div className="tw-mt-8 tw-space-y-2">
           {BETA_INVITE_ONLY ? (

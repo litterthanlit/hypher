@@ -10,6 +10,7 @@ import {
   LANDING_HERO,
   LANDING_LOOP,
   LANDING_SUPPORT,
+  LANDING_SWITCH,
   LANDING_TRUST,
 } from "./landingCopy";
 import {
@@ -29,6 +30,7 @@ import {
 
 const publicBlob = JSON.stringify({
   LANDING_HERO,
+  LANDING_SWITCH,
   LANDING_SUPPORT,
   LANDING_LOOP,
   LANDING_HANDOFF,
@@ -136,9 +138,30 @@ describe("public landing copy", () => {
       "Hypher carries decisions and next steps between Claude Code and Codex. Join the pilot.",
     );
     expect(LANDING_HERO.primaryCta).toBe("Join the pilot");
-    expect(LANDING_HERO.hint.toLowerCase()).toContain("not recorded");
-    expect(LANDING_HERO.demoCaption.toLowerCase()).toContain("not a recording");
+    // The hero is the headline, the lede and the two buttons: the label and the hint it had are gone.
+    expect(Object.keys(LANDING_HERO)).toEqual(["headline", "lede", "primaryCta", "secondaryCta"]);
+    // The Codex ↔ Claude Code switch is recorded, and claimed only on the versions it was recorded on (docs/PRODUCT.md). That sentence is
+    // now the lede of the demo's section, next to the picture, and the FAQ still carries the versions.
+    expect(LANDING_SWITCH.lede).toContain("The switch is recorded on Claude Code 2.1.294 and Codex CLI 0.161.0, and on nothing else yet.");
+    const faq = LANDING_FAQ.items.find((item) => item.q === "Does it work today?");
+    expect(faq?.a).toContain("recorded on Codex CLI 0.161.0 and Claude Code 2.1.294");
+    expect(faq?.a).toContain("only on those versions");
+    expect(LANDING_SWITCH.caption.toLowerCase()).toContain("not a recording");
     expect(publicBlob).not.toMatch(/pull the plug/i);
+  });
+
+  it("words the demo's section exactly: The handoff, with the recorded versions in its lede", () => {
+    expect(LANDING_SWITCH).toEqual({
+      eyebrow: "The handoff",
+      heading: "Save in Claude Code. Resume in Codex.",
+      lede: "One command to save, one to resume. The switch is recorded on Claude Code 2.1.294 and Codex CLI 0.161.0, and on nothing else yet.",
+      caption: "Illustration of an explicit handoff. Not a recording. No code leaves the machine.",
+    });
+    // The words it is made of are in the public blob, so every guard above reads them too.
+    expect(publicBlob).toContain(LANDING_SWITCH.lede);
+    // The brief is named for what it is, and keeps its words.
+    expect(LANDING_HANDOFF.eyebrow).toBe("The brief");
+    expect(LANDING_HANDOFF.heading).toBe("What the next agent reads.");
   });
 
   it("never says what the recordings do not show", () => {
@@ -171,12 +194,31 @@ describe("public landing copy", () => {
     expect(byName["Codex CLI"].status).toBe("Pilot");
   });
 
+  it("words the doors exactly: the recorded switch on its two versions, and an untested door for any other agent", () => {
+    const byName = Object.fromEntries(LANDING_DOORS.items.map((door) => [door.name, door]));
+    expect(LANDING_DOORS.items.map((door) => door.name)).toEqual(["Cursor", "Claude Code", "Codex CLI", "Any other agent"]);
+    expect(byName["Claude Code"].body).toBe(
+      "Project MCP with /hypher-save and /hypher-resume. Explicit save and resume. Switch with Codex CLI 0.161.0 recorded on Claude Code 2.1.294.",
+    );
+    expect(byName["Codex CLI"].body).toBe(
+      "Project MCP with $hypher-save and $hypher-resume. Writes ask for approval. Switch with Claude Code 2.1.294 recorded on Codex CLI 0.161.0.",
+    );
+    expect(byName["Any other agent"]).toMatchObject({ status: "MCP or CLI", tone: "pilot" });
+    expect(byName["Any other agent"].body).toBe(
+      "Any agent that can reach the hypher MCP server or run the hypher CLI loads the note at session start and writes one handoff at the end. Not yet tested.",
+    );
+    // The recording is named on its versions only; no door claims a run or a session, or a cloud.
+    const doorsBlob = JSON.stringify(LANDING_DOORS);
+    expect(doorsBlob).not.toMatch(/recorded (run|session)|pull the plug|cloud/i);
+    expect(byName.Cursor.tone).toBe("live");
+  });
+
   it("locks the capture verb and the three-beat loop", () => {
     expect(PUBLIC_CAPTURE_LABEL).toBe("Capture");
     expect([...DEMO_BEATS]).toEqual(["Capture", "The note", "Writeback"]);
   });
 
-  it("keeps the room lock: Nick mark + word left, no Introducing chrome", () => {
+  it("keeps the room lock: Nick lockup (mark + word) left, no Introducing chrome", () => {
     const header = readFileSync(
       path.resolve(__dirname, "./MarketingChrome.tsx"),
       "utf8",
@@ -192,13 +234,25 @@ describe("public landing copy", () => {
 
     expect(header).toContain("<MarketingBrand />");
     expect(header).toContain("marketing-header__right");
+    // The brand is the lockup (the mark and the word, one drawing); the mark alone is for `markOnly`.
+    expect(brand).toContain("<HypherLockup");
     expect(brand).toContain("<HypherMark");
-    expect(brand).toContain("hypher");
+    expect(brand).toContain('aria-label="Hypher home"');
     expect(publicBlob).not.toMatch(/Introducing/i);
     expect(publicBlob).not.toMatch(/Speech Engine/i);
     expect(css).toContain("@keyframes hypher-mark-breathe");
     expect(css).toMatch(
       /\.marketing-header \.hypher-signal-mark--marketing \{\s*animation: hypher-mark-breathe/,
     );
+    // In the lockup the mark breathes, softly (its own keyframes, 1 to 0.9), and the word does not.
+    expect(css).toContain("@keyframes hypher-lockup-breathe");
+    expect(css).toMatch(/\.marketing-header \.hypher-lockup__mark \{\s*animation: hypher-lockup-breathe/);
+    expect(css).not.toMatch(/\.hypher-lockup__word[^{]*\{[^}]*animation/);
+    // The lockup is two inks, the mark's and the word's, which the landing header turns white while it floats on the hero.
+    expect(css).toMatch(/\.hypher-lockup__mark \{\s*fill: var\(--lockup-mark, currentColor\);/);
+    expect(css).toMatch(/\.hypher-lockup__word \{\s*fill: var\(--lockup-word, currentColor\);/);
+    // The header takes its tone from the hero only when the page asks for it (`overlay`, the landing page's alone).
+    expect(header).toContain("overlay = false");
+    expect(header).toContain("{overlay ? <MarketingHeaderTone /> : null}");
   });
 });

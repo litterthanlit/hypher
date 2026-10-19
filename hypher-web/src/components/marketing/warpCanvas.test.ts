@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { startWarpCanvas, SEEK_EVENT, type WarpCanvas, type WarpParts } from "./warpCanvas";
-import { BLOOM, bloomAt, CYCLE, glowAt, glowOpacity, GLOW_NAMES, GLOWS, TIMES, type GlowName } from "./warpStars";
+import { BLOOM, bloomAt, CYCLE, glowAt, glowOpacity, GLOW_NAMES, GLOWS, phaseAt, START_OFFSET, TIMES, type GlowName } from "./warpStars";
 
 // The story's frame loop, run for real against a stand-in for the browser: canvases that count what is drawn on them, a
 // clock and an animation-frame queue that the test drives by hand. It is what proves "the story loops for ever and paints
@@ -251,12 +251,12 @@ describe("the story's frame loop", () => {
     browser.idle();
     expect(browser.main().className).toBe("ws-canvas");
     expect(browser.main().attributes["aria-hidden"]).toBe("true");
-    // Sized to the host at the capped pixel ratio, and one frame drawn: the first, the calm.
+    // Sized to the host at the capped pixel ratio, and one frame drawn: the first, which is the first turn's start (START_OFFSET).
     expect(browser.main().width).toBe(1000);
     expect(browser.main().height).toBe(352);
     expect(browser.frames()).toBe(1);
     expect(browser.pending()).toBe(0);
-    for (const name of GLOW_NAMES) expect(parts.opacity(name)).toBe("0.000");
+    for (const name of GLOW_NAMES) expect(parts.opacity(name)).toBe(glowAtFixed(name, START_OFFSET));
     expect(browser.attributes["data-ready"]).toBe("true");
     // Nothing runs on its own, however long the page waits.
     browser.frame();
@@ -264,12 +264,81 @@ describe("the story's frame loop", () => {
     expect(browser.frames()).toBe(1);
   });
 
+  describe("the first turn", () => {
+    it("opens partway into the build and not on the calm: the first frame already has stars in flight, a glow and a bloom", () => {
+      expect(phaseAt(START_OFFSET)).toBe("build");
+      start();
+      const [layer] = browser.offscreen();
+      // The first frame is the moment START_OFFSET: the stars are many (each is a rectangle on the star layer), the left block glows
+      // and the bloom is laid over them at the strength that moment has.
+      const stars = layer.context!.fillRects;
+      expect(stars).toBeGreaterThan(100);
+      for (const name of GLOW_NAMES) expect(parts.opacity(name)).toBe(glowAtFixed(name, START_OFFSET));
+      expect(Number(parts.opacity("from"))).toBeGreaterThan(0.1);
+      expect(browser.main().context!.draws.at(-1)!.alpha).toBeCloseTo(bloomAt(START_OFFSET), 12);
+      // The turn's own start is nothing like it: a frame of the calm paints one rectangle (the ink pass) and no star.
+      browser.seek(0);
+      expect(layer.context!.fillRects - stars).toBeLessThanOrEqual(2);
+    });
+
+    it("is the same however long the stage waits: it stays on that frame off screen, and the story goes on from that very moment when it is seen", () => {
+      start();
+      for (let i = 0; i < 30; i++) browser.frame();
+      expect(browser.frames()).toBe(1);
+      for (const name of GLOW_NAMES) expect(parts.opacity(name)).toBe(glowAtFixed(name, START_OFFSET));
+      // Seen: the first frame of the loop adds no time (the clock moves only from the frame after), so the way in is continuous.
+      warp.setRunning(true);
+      browser.frame();
+      for (const name of GLOW_NAMES) expect(parts.opacity(name)).toBe(glowAtFixed(name, START_OFFSET));
+      browser.play(0.5);
+      expect(Number(parts.opacity("from"))).toBeGreaterThan(glowAt("from", START_OFFSET));
+      expect(Number(parts.opacity("from"))).toBeLessThanOrEqual(glowAt("from", START_OFFSET + 0.52) + 0.01);
+    });
+
+    it("goes round to 0 at its end and not back to the offset, and every turn after it is whole", () => {
+      start().setRunning(true);
+      // The first turn has CYCLE - START_OFFSET seconds to go. Just before the wrap every glow is out (the rest at the turn's end)...
+      browser.play(CYCLE - START_OFFSET - 0.2);
+      for (const name of GLOW_NAMES) expect(Number(parts.opacity(name)), `${name} before the wrap`).toBe(0);
+      // ...and a third of a second after it the story is at the start of the calm, as it is at the start of every turn: its
+      // glow is a few hundredths, and nowhere near what it is at the offset.
+      browser.play(0.5);
+      expect(Number(parts.opacity("from"))).toBeGreaterThan(glowAt("from", 0.1));
+      expect(Number(parts.opacity("from"))).toBeLessThan(glowAt("from", 0.6));
+      expect(Number(parts.opacity("from"))).toBeLessThan(0.5 * glowAt("from", START_OFFSET));
+      // The second turn is the whole story: it reaches the flare TIMES.flare after its start, which a turn that started at the
+      // offset would have passed START_OFFSET ago.
+      browser.play(TIMES.flare - 0.3);
+      expect(Number(parts.opacity("to"))).toBeGreaterThan(0.9 * GLOWS.to.peak);
+      // And so is the third: the wrap sends it to 0 every time.
+      browser.play(CYCLE - TIMES.flare - 0.2);
+      for (const name of GLOW_NAMES) expect(Number(parts.opacity(name)), `${name} before the second wrap`).toBe(0);
+      browser.play(0.5);
+      expect(Number(parts.opacity("from"))).toBeLessThan(glowAt("from", 0.6));
+      expect(Number(parts.opacity("from"))).toBeLessThan(0.5 * glowAt("from", START_OFFSET));
+      browser.play(TIMES.flare - 0.3);
+      expect(Number(parts.opacity("to"))).toBeGreaterThan(0.9 * GLOWS.to.peak);
+    });
+
+    it("is for the first turn of a mount only: a stage that is taken down and built again opens there again", () => {
+      start().setRunning(true);
+      browser.play(CYCLE + 1);
+      warp.dispose();
+      vi.unstubAllGlobals();
+      browser = fakeBrowser();
+      parts = fakeParts();
+      start();
+      for (const name of GLOW_NAMES) expect(parts.opacity(name)).toBe(glowAtFixed(name, START_OFFSET));
+    });
+  });
+
   it("loops for ever: the clock goes round the turn and starts again, with every glow at nothing on both sides of the wrap", () => {
     start().setRunning(true);
     expect(browser.pending()).toBe(1);
-    // Three turns, and still going. At each wrap every glow is at nothing: there is nothing to jump to.
+    // Three turns, and still going. At each wrap every glow is at nothing: there is nothing to jump to. The first turn began
+    // START_OFFSET in, so it is that much shorter; every turn after it is whole.
     for (let turn = 1; turn <= 3; turn++) {
-      browser.play(CYCLE - 0.3);
+      browser.play((turn === 1 ? CYCLE - START_OFFSET : CYCLE) - 0.3);
       expect(browser.pending()).toBe(1);
       for (const name of GLOW_NAMES) expect(Number(parts.opacity(name)), `${turn} ${name} before the wrap`).toBe(0);
       browser.play(0.4);
@@ -302,6 +371,7 @@ describe("the story's frame loop", () => {
 
   it("stops completely when paused and picks up where it left off: it neither skips ahead nor starts over", () => {
     start().setRunning(true);
+    browser.seek(0); // from the start of a turn, as every turn after the first is
     browser.play(2.5);
     const before = browser.frames();
     const at = Number(parts.opacity("from"));
@@ -325,7 +395,9 @@ describe("the story's frame loop", () => {
     start().setRunning(true);
     browser.frame(); // the first frame
     browser.frame(10_000); // a stall of ten seconds
-    expect(Number(parts.opacity("from"))).toBeLessThanOrEqual(glowAt("from", 0.11) + 0.01); // still the start of the calm
+    // A tenth of a second past where the first turn began, and not ten seconds: neither skipped ahead nor sent back.
+    expect(Number(parts.opacity("from"))).toBeLessThanOrEqual(glowAt("from", START_OFFSET + 0.11) + 0.01);
+    expect(Number(parts.opacity("from"))).toBeGreaterThanOrEqual(glowAt("from", START_OFFSET) - 0.01);
     expect(browser.pending()).toBe(1);
     browser.seek(0);
     const frames = browser.play(CYCLE);
@@ -361,12 +433,16 @@ describe("the story's frame loop", () => {
 
   it("writes only what changed: a glow is set when its value moves, and not again while it holds", () => {
     start().setRunning(true);
-    // The first frame set every glow once. The right block's glows follow the stream half a second behind, so they hold at 0.
+    // The first frame set every glow once.
     for (const name of GLOW_NAMES) expect(parts.writes(name)).toBe(1);
+    // From the start of a turn (as every turn after the first is) the right block's glows follow the stream half a second
+    // behind, so for the first 0.4 seconds they hold at 0 and are not written again.
+    browser.seek(0);
+    const [to, toBloom, from] = [parts.writes("to"), parts.writes("toBloom"), parts.writes("from")];
     browser.play(0.4);
-    expect(parts.writes("to")).toBe(1);
-    expect(parts.writes("toBloom")).toBe(1);
-    expect(parts.writes("from")).toBeGreaterThan(3);
+    expect(parts.writes("to")).toBe(to);
+    expect(parts.writes("toBloom")).toBe(toBloom);
+    expect(parts.writes("from") - from).toBeGreaterThan(3);
     // A frame that does not move a glow does not write it: never more than one write for each frame painted, and a slow glow
     // is written in steps of a hundredth, so in a second of the build's top it is written a handful of times and not 60.
     browser.seek(5);
@@ -448,10 +524,13 @@ describe("the story's frame loop", () => {
       start();
       const soft = browser.offscreen().at(-1)!;
       const bloomDraws = () => soft.context!.draws.length;
+      // The first frame is the first turn's start, which is into the build: there is a bloom already.
+      expect(bloomDraws()).toBeGreaterThan(0);
+      const first = bloomDraws();
       browser.seek(0);
-      expect(bloomDraws()).toBe(0);
+      expect(bloomDraws()).toBe(first);
       browser.seek(TIMES.dark + 0.1);
-      expect(bloomDraws()).toBe(0);
+      expect(bloomDraws()).toBe(first);
       // From the calm on there is some, and it is stronger as the build goes on, to the peak.
       const strength = (t: number) => {
         browser.seek(t);
@@ -462,7 +541,7 @@ describe("the story's frame loop", () => {
       expect(a).toBeLessThan(b);
       expect(b).toBeLessThan(c);
       expect(c).toBeLessThan(d);
-      expect(bloomDraws()).toBeGreaterThan(0);
+      expect(bloomDraws()).toBeGreaterThan(first);
     });
 
     it("never calls the 2D context's filter, or a shadow blur: the soft copies are plain draws of smaller canvases", () => {

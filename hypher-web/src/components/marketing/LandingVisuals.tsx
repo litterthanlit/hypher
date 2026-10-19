@@ -235,7 +235,7 @@ export function BriefMock() {
             <p className="vm-section__title">{section.title}</p>
             {section.lines.map((line) => (
               <p key={line.text} className="vm-section__text">
-                {line.tag ? <span className="vm-section__tag">{line.tag}</span> : null}
+                {line.tag ? <span className={`vm-section__tag${line.pinned ? " vm-section__tag--pinned" : ""}`}>{line.tag}</span> : null}
                 {line.text}
               </p>
             ))}

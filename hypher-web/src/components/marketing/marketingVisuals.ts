@@ -79,15 +79,16 @@ export const TRUST_MOCK = {
 } as const;
 
 // A mock brief that assembles beside the "What the next agent reads" list, one section per list item.
-// Where the list says an agent report is labeled as a report, the mock labels it too.
-export type BriefLine = { tag?: string; text: string };
+// Where the list says an agent report is labeled as a report, the mock labels it too. A pinned line is the one that was changed
+// and approved: it is the only tag that is not a plain label, so it is the only one the page sets in the accent.
+export type BriefLine = { tag?: string; pinned?: true; text: string };
 
 export const BRIEF_MOCK = (() => {
   const note = compileDemoNote(PASTED_LINE);
   const lines: Record<string, BriefLine[]> = {
     "Current goal": [{ text: note.goal }],
     Constraints: [{ text: note.constraints[0] }],
-    "Decisions and why": [{ tag: "Pinned", text: `${note.decision.now} Replaces ${quoted(note.decision.replaces)}` }],
+    "Decisions and why": [{ tag: "Pinned", pinned: true, text: `${note.decision.now} Replaces ${quoted(note.decision.replaces)}` }],
     "Done versus claimed": [
       { tag: "Agent report", text: note.done },
       { tag: "Unverified", text: note.unverified },

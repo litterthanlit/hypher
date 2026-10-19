@@ -1,6 +1,6 @@
 import { HYPHER_MARK_PATH } from "../hypherMarkPath";
 import { frameDue } from "./longExposureLayout";
-import { BLOOM, bloomAt, createStarField, CYCLE, FIELD, GLOW, GLOW_NAMES, glowOpacity, isShown, LIVE, pointThickness, TAIL_STOPS, TIMES, type GlowName, type Star } from "./warpStars";
+import { BLOOM, bloomAt, createStarField, CYCLE, FIELD, GLOW, GLOW_NAMES, glowOpacity, isShown, LIVE, pointThickness, START_OFFSET, TAIL_STOPS, TIMES, turnTime, type GlowName, type Star } from "./warpStars";
 
 // The live half of the hero "Warp stars": one <canvas>, drawn with Canvas 2D, over the bridge and a margin all round it
 // (the box LIVE in warpStars.ts: the mark's whole height and the bridge's width, and a little more), and the one frame loop
@@ -30,7 +30,9 @@ import { BLOOM, bloomAt, createStarField, CYCLE, FIELD, GLOW, GLOW_NAMES, glowOp
 // is transparent where there is no star and no bloom. The colour is the stage's ink token, read from the page once.
 //
 // The story loops: the clock goes round one turn (CYCLE) and starts again, with nothing in the picture that can jump at the
-// wrap. In the rest at the end of the turn there is only the two blocks, and nothing changes, so no frame is painted then.
+// wrap. The first turn of a mount begins START_OFFSET seconds in (warpStars.ts says why), so the first frame drawn already has
+// stars in flight; the clock wraps to 0 at the end of that turn, as it does at the end of every one, and every later turn is
+// whole. In the rest at the end of the turn there is only the two blocks, and nothing changes, so no frame is painted then.
 // The canvas is created after the page has painted (the server renders an empty wrapper and the stage's first frame), and
 // is fresh on every mount. With no 2D context there is no story, and the stage shows its whole mark (`onUnavailable`). The loop
 // runs only while the stage says it may, and it picks up where it left off: pausing never skips ahead or starts over.
@@ -117,8 +119,8 @@ export function startWarpCanvas(host: HTMLElement, parts: WarpParts, hooks: Warp
   let wanted = false;
   let raf = 0;
   let lastFrame = 0;
-  /** Where the story stands, in seconds from the start of the turn. */
-  let clock = 0;
+  /** Where the story stands, in seconds from the start of the turn: the first turn of a mount begins partway in, and the wrap sends it to 0. */
+  let clock = turnTime(START_OFFSET);
   /** Device pixels per mark unit, across and down. */
   let scaleX = 1;
   let scaleY = 1;
@@ -311,7 +313,7 @@ export function startWarpCanvas(host: HTMLElement, parts: WarpParts, hooks: Warp
     return changed;
   }
 
-  /** The first frame, the start of the turn, as soon as there is a size to draw at. */
+  /** The first frame, at the first turn's start (START_OFFSET), as soon as there is a size to draw at. */
   function begin() {
     if (ready || disposed || !canvas || canvas.width < 2) return;
     ready = true;

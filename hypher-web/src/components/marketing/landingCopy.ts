@@ -3,13 +3,19 @@
 // until the Baton proof is recorded. Every claim here must hold today.
 
 export const LANDING_HERO = {
-  eyebrow: "Pilot · Claude Code, Codex CLI, Cursor",
   headline: "Stop re-explaining your project to every agent.",
   lede: "Hypher carries decisions and next steps between Claude Code and Codex. Join the pilot.",
-  hint: "Pilot. The live Codex ↔ Claude Code switch is not recorded yet. We say so until it is.",
   primaryCta: "Join the pilot",
   secondaryCta: "Open Hypher",
-  demoCaption: "Illustration of an explicit handoff. Not a recording. No code leaves the machine.",
+} as const;
+
+// The demo's own section, straight after the hero. The lede keeps the recorded versions next to the picture: the
+// Codex ↔ Claude Code switch may be claimed only on them (docs/PRODUCT.md).
+export const LANDING_SWITCH = {
+  eyebrow: "The handoff",
+  heading: "Save in Claude Code. Resume in Codex.",
+  lede: "One command to save, one to resume. The switch is recorded on Claude Code 2.1.294 and Codex CLI 0.161.0, and on nothing else yet.",
+  caption: "Illustration of an explicit handoff. Not a recording. No code leaves the machine.",
 } as const;
 
 export type SupportCell = {
@@ -100,7 +106,7 @@ export const LANDING_LOOP = {
 } as const;
 
 export const LANDING_HANDOFF = {
-  eyebrow: "The handoff",
+  eyebrow: "The brief",
   heading: "What the next agent reads.",
   lede: "Not the transcript. A bounded brief: constraints first, next action last.",
   items: [
@@ -144,19 +150,19 @@ export const LANDING_DOORS = {
       name: "Claude Code",
       status: "Pilot",
       tone: "pilot",
-      body: "Project MCP with /hypher-save and /hypher-resume. Explicit save and resume. Not yet recorded.",
+      body: "Project MCP with /hypher-save and /hypher-resume. Explicit save and resume. Switch with Codex CLI 0.161.0 recorded on Claude Code 2.1.294.",
     },
     {
       name: "Codex CLI",
       status: "Pilot",
       tone: "pilot",
-      body: "Project MCP with $hypher-save and $hypher-resume. Writes ask for approval. Not yet recorded.",
+      body: "Project MCP with $hypher-save and $hypher-resume. Writes ask for approval. Switch with Claude Code 2.1.294 recorded on Codex CLI 0.161.0.",
     },
     {
-      name: "Cloud agents",
-      status: "MCP only",
+      name: "Any other agent",
+      status: "MCP or CLI",
       tone: "pilot",
-      body: "Load the note once at session start and write one handoff at the end. The container needs network access to Hypher.",
+      body: "Any agent that can reach the hypher MCP server or run the hypher CLI loads the note at session start and writes one handoff at the end. Not yet tested.",
     },
   ],
 } as const;
@@ -171,7 +177,7 @@ export const LANDING_FAQ = {
     },
     {
       q: "Does it work today?",
-      a: "Cursor works through its plugin and MCP. Claude Code and Codex CLI have an explicit save and resume path in the pilot. The live switch between them has not been recorded, so we do not claim it yet.",
+      a: "Cursor works through its plugin and MCP. Claude Code and Codex CLI have an explicit save and resume path in the pilot. The switch between them is recorded on Codex CLI 0.161.0 and Claude Code 2.1.294, and we claim it only on those versions.",
     },
     {
       q: "Do you upload my repository?",

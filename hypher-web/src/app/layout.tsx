@@ -57,7 +57,7 @@ export const metadata: Metadata = {
     icon: "/hypher-logo.svg",
   },
   openGraph: {
-    images: [{ url: "/hypher-logo.svg", width: 397, height: 84, alt: "hypher" }],
+    images: [{ url: "/hypher-logo.svg", width: 446, height: 94, alt: "hypher" }],
   },
 };
 
@@ -73,6 +73,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html
       lang="en"
+      data-scroll-behavior="smooth"
       className={`${geist.variable} ${geistMono.variable} ${inter.variable} ${hypherWordmark.variable} ${hypherDisplay.variable}`}
     >
       <body>

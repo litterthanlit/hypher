@@ -361,8 +361,10 @@ body:has(.marketing-root) {
   --text-tertiary: #a59f97;
   --border-default: rgba(0, 0, 0, 0.08);
   --border-hover: rgba(0, 0, 0, 0.14);
-  --accent: #5d79df;
-  --accent-hover: #4056ce;
+  /* The shared accent, as the marketing pages' own components see it: the new orange, in its text-safe ink (a form button's white
+     label, a focus ring, a link), never the bright orange (--m-accent), which is for fills. The app keeps its own. */
+  --accent: #b34809;
+  --accent-hover: #963c08;
   --text-on-accent: #ffffff;
   --glass-fill: #ffffff;
   --glass-fill-strong: #ffffff;
@@ -377,8 +379,16 @@ body:has(.marketing-root) {
   --m-line: rgba(0, 0, 0, 0.05);
   --m-wash: #f5f3f1;
   --m-mark: #000000;
-  --m-accent: #5d79df;
-  --m-accent-deep: #4056ce;
+  /* One accent, a bright orange, for what is current, changed or needs the human: fills, dots, borders and carets. It is 2.5:1 on
+     white, so it is never small text on a light field (on a dark one it can be: 7.6:1 on the demo's stage). Text takes the ink. */
+  --m-accent: #f7823f;
+  /* The same hue, darker, for orange text on light: 5.5:1 on #fff and 5.3:1 on the page (#fdfcfc), and 4.7:1 on --m-accent-soft. AA asks 4.5:1. */
+  --m-accent-ink: #b34809;
+  /* A chip's fill behind that text. */
+  --m-accent-soft: rgba(247, 130, 63, 0.14);
+  /* Plain status and labels are neutral: ink on a light grey. Green stays for "supported" and "automatic". */
+  --m-chip-fill: #efedeb;
+  --m-chip-ink: #34312d;
   --m-surface: #ffffff;
   --m-shadow: 0 0 1px rgba(0, 0, 0, 0.4), 0 1px 1px rgba(0, 0, 0, 0.04), 0 2px 4px rgba(0, 0, 0, 0.04);
   --m-shadow-cta: 0 0 1px rgba(0, 0, 0, 0.4), 0 2px 4px rgba(0, 0, 0, 0.04), 0 6px 16px rgba(0, 0, 0, 0.04);
@@ -6624,6 +6634,25 @@ body:has(.capture-root) {
   background: transparent;
 }
 
+/* The sticky marketing header's height, set once: its 64px row and the 1px rule under it, at every width. The landing hero is pulled up
+ * under the header by this much (see section.marketing-hero), and an anchor link lands this far below the top of the window, so a
+ * section's intro is never under the header. Smooth scrolling is only for visitors who have not asked for less motion; the html
+ * element carries data-scroll-behavior="smooth" (layout.tsx) so Next switches it off during a route change and a new page opens at
+ * its top, not by scrolling there. */
+:root {
+  --m-header-h: 65px;
+}
+
+html:has(.marketing-root) {
+  scroll-padding-top: var(--m-header-h);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.marketing-root) {
+    scroll-behavior: smooth;
+  }
+}
+
 /* Public marketing — light paper. App stays the navy field. */
 .marketing-root {
   position: relative;
@@ -6641,9 +6670,9 @@ body:has(.capture-root) {
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(ellipse 58% 42% at 50% -8%, rgba(93, 121, 223, 0.14), transparent 62%),
-    radial-gradient(ellipse 36% 28% at 100% 12%, rgba(93, 121, 223, 0.07), transparent 70%),
-    radial-gradient(ellipse 40% 24% at 0% 18%, rgba(93, 121, 223, 0.05), transparent 68%);
+    radial-gradient(ellipse 58% 42% at 50% -8%, rgba(119, 113, 105, 0.14), transparent 62%),
+    radial-gradient(ellipse 36% 28% at 100% 12%, rgba(119, 113, 105, 0.07), transparent 70%),
+    radial-gradient(ellipse 40% 24% at 0% 18%, rgba(119, 113, 105, 0.05), transparent 68%);
 }
 
 .marketing-root a,
@@ -6662,10 +6691,30 @@ body:has(.capture-root) {
   }
 }
 
+/* The page's side margin, as one value: the gap between the window's edge and the content edge of .marketing-wrap, which is half of what
+ * the wrap leaves over, (100% - the wrap's width) / 2. It MIRRORS the wrap's width above, so change the two together (a test holds
+ * them in step): 16px of the wrap's 32px on a phone; 32px of its 64px from 1024px; and past the wrap's 81.5rem cap (a window wider than
+ * 1368px) the room either side of it, 68px at 1440 and 308px at 1920. The hero's side vignette reads it (--lx-vignette-left and
+ * -right), so the dark reaches in to the content edge at every width. In a gradient's stop a % is the gradient's own length, which for
+ * those two is the card's width, and the card is full bleed: so the % here is the width of the window, as it is for the wrap. */
+:root {
+  --m-gutter: calc((100% - min(81.5rem, calc(100% - 32px))) / 2);
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --m-gutter: calc((100% - min(81.5rem, calc(100% - 64px))) / 2);
+  }
+}
+
 .marketing-brand {
   display: inline-flex;
   align-items: center;
   gap: 0.4em;
+  /* The lockup is under 24px tall, so the link around it is made a target of at least 24 by 24px (WCAG 2.2, 2.5.8 Target Size), with the
+     lockup centred in it. In the header's row, which centres it and is 64px tall, that changes nothing (see .marketing-brand--sm for the footer). */
+  min-width: 24px;
+  min-height: 24px;
   color: var(--m-ink);
   line-height: 1;
   text-decoration: none;
@@ -6678,17 +6727,55 @@ body:has(.capture-root) {
   color: var(--m-ink);
 }
 
-.marketing-brand__word {
-  font-family: var(--font-sans);
-  font-size: 16px;
-  font-weight: 500;
-  letter-spacing: -0.04em;
-  text-transform: lowercase;
-  color: var(--m-ink);
+/* The lockup (the mark and the word, one drawing: 1077 by 118) is sized by its height, in two inks the page can change: the mark's is
+ * --lockup-mark and the word's is --lockup-word, here the owner's own (a dark grey mark, a black word), and each falls back to the
+ * link's colour. The landing header re-inks them white, the mark as full as the word, while it floats on the hero
+ * (.marketing-header[data-tone="clear"]).
+ * It is sized by its height, 20% over where it was (1.2 of the 11.2px, 9.1px and 9.8px before, which were 0.7 of 16px, 13px and 14px, so
+ * 0.84 of the first size): the header's is 13.44px tall from a 460px window up, 123px wide, and its mark is 10.7px tall and 51px wide.
+ * The word is wider than the old type was, because the owner drew it so. Under 460px it steps down with the window, to 11.76px at 360px
+ * (107px wide), and stops at 10.92px from a 310px window down. The footer's is 10.92px, 100px wide.
+ * Its link is still a 24px target (WCAG 2.2, 2.5.8): see .marketing-brand.
+ * overflow is visible because the word is thickened with a stroke (below), which reaches half its width past the drawing's outline, and
+ * the drawing's box is as tight as its letters: the h's top is at y = 0, the y's and p's feet at 117.2 of 118, the r's right edge at 1076.2 of 1077. */
+.hypher-lockup {
+  --lockup-mark: #3c3c3c;
+  --lockup-word: #000;
+  display: block;
+  flex-shrink: 0;
+  width: auto;
+  height: clamp(10.92px, calc(1.68vw + 5.712px), 13.44px);
+  overflow: visible;
 }
 
-.marketing-brand--sm .marketing-brand__word {
-  font-size: 13px;
+.hypher-lockup__mark {
+  fill: var(--lockup-mark, currentColor);
+}
+
+/* The word is outlines, not text, and Michroma, which it was drawn in, comes only in Regular, so its weight is bumped with a stroke in the
+ * word's own ink (the mark is not stroked). --lockup-weight is the stroke's width in the drawing's units (1077 by 118; no vector-effect, so
+ * it scales with the lockup), and the number after its comma is the weight: the one place to tune it (or set --lockup-weight on
+ * .hypher-lockup, or any ancestor, to change it for one place). A stroke is centred on the outline, so w adds w to every stem and takes w
+ * from every counter. The h's stem is 11.7 units wide, so 3 is +26%, about a Medium; 0 is the file as drawn. The e is what limits it: the
+ * aperture under its crossbar is 11 units as drawn (1.3px at the header's size), and 3 leaves 8 (0.9px: a light line on a 1x screen, 1.8
+ * device pixels on a 2x one), 4 leaves 7 (0.8px) and 5 begins to close it. Round joins, so the corners of the h, the r and the e do not
+ * grow spikes. Stroke under fill, so that if an ink were ever translucent the fill is not doubled up inside the stroke's inner half. */
+.hypher-lockup__word {
+  fill: var(--lockup-word, currentColor);
+  stroke: var(--lockup-word, currentColor);
+  stroke-width: var(--lockup-weight, 3);
+  stroke-linejoin: round;
+  paint-order: stroke fill;
+}
+
+.marketing-brand--sm .hypher-lockup {
+  height: 10.92px;
+}
+
+/* In the footer the 24px target would make the row taller, so the small brand takes the extra back from its margin: (24px - 10.92px) / 2
+ * above and below. Its box is still 24px tall, so the target is, and only the footer's layout stays as it was. */
+.marketing-brand--sm {
+  margin-block: -6.54px;
 }
 
 .hypher-signal-mark--marketing,
@@ -6710,30 +6797,72 @@ body:has(.capture-root) {
   }
 }
 
+/* The lockup's mark breathes less: from full to 0.9 and back, in the same 5.2s, so it never dips under 0.9. */
+@keyframes hypher-lockup-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
 .marketing-header .hypher-signal-mark--marketing {
   animation: hypher-mark-breathe 5.2s ease-in-out infinite;
+}
+
+/* In the lockup the mark breathes, softly (hypher-lockup-breathe: 1 to 0.9), and the word stays as it is: the mark is the lockup's first path. */
+.marketing-header .hypher-lockup__mark {
+  animation: hypher-lockup-breathe 5.2s ease-in-out infinite;
 }
 
 .marketing-brand--sm .hypher-signal-mark--marketing-sm {
   height: 12px;
 }
 
+/* The header is --m-header-h tall (its 64px row and 1px under it) in both tones, so nothing moves when the tone changes. What makes it
+ * "solid", the light translucent fill, the blur and the rule under it, is not the header's own: it is its ::before, behind the row.
+ * That layer is all that fades between the tones (opacity alone, which the compositor does), so the blur never has to be animated.
+ * Without a tone it is simply solid: the pricing page's header, and any page without scripting (see the clear tone below). */
 .marketing-header {
   position: sticky;
   top: 0;
   z-index: 50;
+  box-sizing: border-box;
+  height: var(--m-header-h);
+  padding-bottom: 1px;
+  --tone-ms: 280ms;
+  --tone-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+.marketing-header::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background: rgba(253, 252, 252, 0.78);
   border-bottom: 1px solid var(--m-line);
-  backdrop-filter: blur(16px) saturate(140%);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
+  backdrop-filter: blur(16px) saturate(140%);
 }
 
 .marketing-header__row {
   display: flex;
   align-items: center;
   gap: 24px;
-  min-height: 64px;
+  min-height: calc(var(--m-header-h) - 1px);
   padding-block: 14px;
+}
+
+/* On the narrowest phones the lockup (101px at 320, 20% bigger than it was) and "Log in" and the button need 295px of the row's 288, and
+ * the button's label would wrap to two lines: the row's gap gives 12px of it back, which fits it again from a 316px window up, as it did
+ * before the logo grew (from about 310px). */
+@media (max-width: 359px) {
+  .marketing-header__row {
+    gap: 12px;
+  }
 }
 
 .marketing-header__right {
@@ -6774,7 +6903,8 @@ body:has(.capture-root) {
   justify-content: center;
   height: 44px;
   padding: 0 20px;
-  border-radius: 9999px;
+  /* Crisp, not pill: controls are sharp (6px) against the softer cards and stage (20–26px). */
+  border-radius: 6px;
   border: 0;
   background: #000;
   color: #fff;
@@ -6815,7 +6945,7 @@ button.marketing-cta {
 .marketing-cta:focus-visible,
 .marketing-nav-link:focus-visible,
 .marketing-door:focus-within {
-  outline: 2px solid var(--m-accent);
+  outline: 2px solid var(--m-accent-ink);
   outline-offset: 3px;
 }
 
@@ -6836,8 +6966,96 @@ button.marketing-cta {
   font-size: 14px;
 }
 
-.marketing-hero {
-  padding: 72px 0 8px;
+/* The landing header has two tones, set on it as data-tone by MarketingHeaderTone. "solid" is the header above, which is also what the
+ * pricing page's always is. "clear" is for while it floats on the dark hero: no fill, no blur, no rule, a white logo and white links,
+ * and the call to action inverted (a white fill, black text). It is only applied when scripting is on, the way the reveals are, so
+ * without scripting the header stays solid and is never white text on the light page.
+ * Between the tones only these change, over one duration and one curve: the ::before layer's opacity (the compositor's work, so the
+ * blur is never animated), and the colours of the links, of the lockup's two inks (their fill) and of the button. Nothing that has a
+ * size changes, so nothing moves. The transitions only start once the page has settled (data-tone-ready), so a page that loads
+ * part-way down opens in the right tone and does not fade into it. */
+.marketing-header[data-overlay]::before {
+  will-change: opacity;
+  /* Without scripting the hero is under this header at the top of the page, and the translucent fill over dark water is a mid grey that
+     the dark links do not read on (under 3:1). So here the fill is opaque: the same paper colour, no longer see-through. */
+  background: #fdfcfc;
+}
+
+@media (scripting: enabled) {
+  /* With scripting the fill is the solid tone's own, and the clear tone takes it away. On this header it is nearly opaque (98%), not the
+     78% of the other pages': the header turns solid as the dark card passes under it, and the horizon under the card is still dark at its
+     top for the next few hundred pixels of scroll. A 78% fill over that is a mid grey (#c6c6c6 over black) the muted links read on at 2.8:1;
+     at 98% it is #f8f8f8 and they read at 4.5:1, and it still frosts a little. */
+  .marketing-header[data-overlay]::before {
+    background: rgba(253, 252, 252, 0.98);
+  }
+
+  .marketing-header[data-overlay][data-tone="clear"]::before {
+    opacity: 0;
+  }
+
+  .marketing-header[data-overlay][data-tone="clear"] .hypher-lockup {
+    --lockup-mark: #ffffff;
+    --lockup-word: #ffffff;
+  }
+
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-nav-link {
+    color: rgba(255, 255, 255, 0.8);
+  }
+
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-nav-link:hover {
+    color: #ffffff;
+  }
+
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-cta--header {
+    background: #ffffff;
+    color: #0a0a0a;
+  }
+
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-cta--header:hover {
+    background: #ececec;
+    color: #0a0a0a;
+  }
+
+  /* The focus ring is white on the dark hero. */
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-brand:focus-visible,
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-nav-link:focus-visible,
+  .marketing-header[data-overlay][data-tone="clear"] .marketing-cta:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 3px;
+  }
+}
+
+.marketing-header[data-overlay][data-tone-ready]::before {
+  transition: opacity var(--tone-ms) var(--tone-ease);
+}
+
+.marketing-header[data-overlay][data-tone-ready] .hypher-lockup__mark {
+  transition: fill var(--tone-ms) var(--tone-ease);
+}
+
+/* The word's stroke is in its ink too, so it changes colour with the fill, on the same curve. */
+.marketing-header[data-overlay][data-tone-ready] .hypher-lockup__word {
+  transition: fill var(--tone-ms) var(--tone-ease), stroke var(--tone-ms) var(--tone-ease);
+}
+
+.marketing-header[data-overlay][data-tone-ready] .marketing-nav-link {
+  transition: color var(--tone-ms) var(--tone-ease);
+}
+
+.marketing-header[data-overlay][data-tone-ready] .marketing-cta--header {
+  transition: background-color var(--tone-ms) var(--tone-ease), color var(--tone-ms) var(--tone-ease), transform 120ms ease;
+}
+
+/* With reduced motion the tone changes at once. */
+@media (prefers-reduced-motion: reduce) {
+  .marketing-header[data-overlay][data-tone-ready]::before,
+  .marketing-header[data-overlay][data-tone-ready] .hypher-lockup__mark,
+  .marketing-header[data-overlay][data-tone-ready] .hypher-lockup__word,
+  .marketing-header[data-overlay][data-tone-ready] .marketing-nav-link,
+  .marketing-header[data-overlay][data-tone-ready] .marketing-cta--header {
+    transition: none;
+  }
 }
 
 .marketing-hero__copy {
@@ -6902,19 +7120,6 @@ button.marketing-cta {
   max-width: 42ch;
 }
 
-.marketing-hero__hint {
-  margin: 16px 0 0;
-  font-size: 13px;
-  color: var(--m-faint);
-}
-
-.marketing-hero__caption {
-  margin: 14px 0 0;
-  text-align: center;
-  font-size: 13px;
-  color: var(--m-faint);
-}
-
 .marketing-hero__actions {
   display: flex;
   flex-wrap: wrap;
@@ -6929,7 +7134,6 @@ button.marketing-cta {
 
 .marketing-section {
   padding: 72px 0 24px;
-  scroll-margin-top: 80px;
 }
 
 .marketing-section__intro {
@@ -6970,8 +7174,8 @@ button.marketing-cta {
 }
 
 .marketing-tile--featured {
-  border-color: rgba(93, 121, 223, 0.28);
-  background: linear-gradient(180deg, #fff 0%, #f4f6ff 100%);
+  border-color: rgba(17, 17, 17, 0.22);
+  background: linear-gradient(180deg, #fff 0%, #f7f6f5 100%);
 }
 
 .marketing-tile,
@@ -7126,7 +7330,8 @@ button.marketing-cta {
  * the bridge is so full of racing light that it almost reads as the mark itself, though it is still made of streaks;
  * then the stream is cut, its tail rushes on into the right block, which flares as the last light enters, and everything
  * fades. Nothing closes and nothing stops: the context travelling from one agent to the other is light.
- * The whole picture is one light colour on a near-black stage: white mark, white stars, dark everywhere else.
+ * The drawing is one light colour on a near-black stage: white mark, white stars, white glows, dark everywhere else.
+ * The only other colour is one bright orange accent (--ws-accent), and only the two commands under the blocks wear it.
  *
  * What looks how is here, and every colour is a token on .ws (a colour version is a change of tokens, not of code).
  * What happens, and when, is in warpStars.ts and what is painted each frame is in warpCanvas.ts. The picture has two
@@ -7143,10 +7348,12 @@ button.marketing-cta {
   /* The stage, and the one ink the mark and the stars are drawn in. */
   --ws-stage: #0b0c0e;
   --ws-ink: #f4f4f2;
-  /* The words on it: the names, then the commands, the meta line and the Pause button. Contrast on the stage is 13.6:1 and 7.9:1; AA asks 4.5:1. */
+  /* The words on it: the names, then the meta line and the Pause button. Contrast on the stage is 13.6:1 and 7.9:1; AA asks 4.5:1. */
   --ws-text: #d6d7da;
   --ws-muted: #a3a5ab;
   --ws-focus: var(--ws-ink);
+  /* The one accent: a bright orange, for the two commands under the blocks and nothing else. 7.6:1 on the stage; AA asks 4.5:1. */
+  --ws-accent: #f7823f;
 
   container-type: inline-size;
   position: relative;
@@ -7174,7 +7381,7 @@ button.marketing-cta {
     --ws-mark: 72cqw;
     --ws-name: 16px;
     --ws-cmd: 12px;
-    --ws-note: 11px;
+    --ws-note: 10px;
     aspect-ratio: 4 / 3;
   }
 }
@@ -7194,7 +7401,7 @@ button.marketing-cta {
   font-family: var(--font-mono);
   font-size: var(--ws-note);
   line-height: 1.2;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--ws-muted);
 }
@@ -7211,11 +7418,11 @@ button.marketing-cta {
 }
 
 /* ── The picture ────────────────────────────────────────────────────────────────────────────────
- * The box is the mark's own (its viewBox is 397 by 84). The SVG fills it, and the live canvas sits over the bridge. */
+ * The box is the mark's own (its viewBox is 446 by 94). The SVG fills it, and the live canvas sits over the bridge. */
 .ws-mark {
   position: relative;
   width: 100%;
-  aspect-ratio: 397 / 84;
+  aspect-ratio: 446 / 94;
 }
 
 .ws-svg {
@@ -7255,15 +7462,15 @@ button.marketing-cta {
   mask: none;
 }
 
-/* The canvas is the bridge's width and the mark's whole height, and a margin of 6 units all round, for the bloom to spill
- * into: x 116 to 253 and y -6 to 90 of the mark's 397 by 84. It is empty in the calm and in the rest. Its colour is the
- * ink, which the canvas reads from here once. */
+/* The canvas is the bridge's width (x 137.02 to 278.158) and the mark's whole height, and a margin of 6 units all round, for the
+ * bloom to spill into: x 131.02 to 284.158 and y -6 to 100 of the mark's 446 by 94. It is empty in the calm and in the rest. Its
+ * colour is the ink, which the canvas reads from here once. */
 .ws-live {
   position: absolute;
-  left: calc(116 / 397 * 100%);
-  top: calc(-6 / 84 * 100%);
-  width: calc(137 / 397 * 100%);
-  height: calc(96 / 84 * 100%);
+  left: calc(131.02 / 446 * 100%);
+  top: calc(-6 / 94 * 100%);
+  width: calc(153.138 / 446 * 100%);
+  height: calc(106 / 94 * 100%);
   z-index: 1;
   pointer-events: none;
   color: var(--ws-ink);
@@ -7276,7 +7483,8 @@ button.marketing-cta {
 }
 
 /* ── The labels ─────────────────────────────────────────────────────────────────────────────────
- * Each is centred under its block: the blocks' centres are 15.4% and 81.1% of the mark's width. */
+ * Each is centred under its block: the blocks' centres are 15.4% and 81.2% of the mark's width (the left block is x 0 to 137.02 of
+ * the mark's 446, and the right one x 278.158 to 446). */
 .ws-labels {
   display: grid;
   margin-top: max(16px, calc(var(--ws-mark) * 0.042));
@@ -7297,7 +7505,7 @@ button.marketing-cta {
 }
 
 .ws-label--to {
-  left: 81.1%;
+  left: 81.2%;
 }
 
 .ws-label__name {
@@ -7308,26 +7516,35 @@ button.marketing-cta {
   color: var(--ws-text);
 }
 
+/* The commands stay as they are typed, in lower case: they are what a visitor will type. */
 .ws-label__cmd {
   font-family: var(--font-mono);
   font-size: var(--ws-cmd);
   line-height: 1.4;
-  color: var(--ws-muted);
+  letter-spacing: 0;
+  color: var(--ws-accent);
 }
 
 /* ── The button ─────────────────────────────────────────────────────────────────────────────────
- * The picture moves for longer than five seconds, so it can be stopped (WCAG 2.2.2): Pause and Play. Without script, or with
- * reduced motion, nothing moves and there is nothing to stop, and the stage shows its end frame. */
+ * The picture moves for longer than five seconds, so it can be stopped (WCAG 2.2.2): Pause and Play. It is not on the
+ * stage for the eye: it is in the page, clipped to nothing, and appears (like a skip link) only when it has keyboard
+ * focus, in the stage's bottom-right corner, as a 44px target with the focus ring. A mouse or a finger never sees it,
+ * and clipped to a pixel it is not a target for them either. Without script, or with reduced motion, nothing moves and
+ * there is nothing to stop, and the stage shows its end frame and has no button. */
 .ws-pause {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
+  right: 12px;
+  bottom: 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 16px;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
   border: 0;
   border-radius: 4px;
   background: transparent;
@@ -7337,7 +7554,20 @@ button.marketing-cta {
   font-weight: 500;
   line-height: 1;
   cursor: pointer;
-  transition: color 200ms ease;
+}
+
+.ws-pause:focus-visible {
+  width: auto;
+  height: auto;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  overflow: visible;
+  clip-path: none;
+  color: var(--ws-text);
+  outline: 2px solid var(--ws-focus);
+  outline-offset: 2px;
 }
 
 @container (min-width: 640px) {
@@ -7345,15 +7575,6 @@ button.marketing-cta {
     right: 20px;
     bottom: 18px;
   }
-}
-
-.ws-pause:hover {
-  color: var(--ws-ink);
-}
-
-.ws-pause:focus-visible {
-  outline: 2px solid var(--ws-focus);
-  outline-offset: 2px;
 }
 
 @media (scripting: none), (prefers-reduced-motion: reduce) {
@@ -7407,9 +7628,9 @@ button.marketing-cta {
 }
 
 .marketing-support thead th {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
-  color: var(--m-faint);
+  color: var(--m-muted);
   background: var(--m-warm);
 }
 
@@ -7565,8 +7786,8 @@ button.marketing-cta {
 }
 
 .marketing-status--pilot {
-  background: rgba(93, 121, 223, 0.12);
-  color: var(--m-accent-deep);
+  background: var(--m-chip-fill);
+  color: var(--m-chip-ink);
 }
 
 .beta-request-card {
@@ -7587,10 +7808,6 @@ button.marketing-cta {
 @media (min-width: 768px) {
   .marketing-header__nav {
     display: flex;
-  }
-
-  .marketing-hero {
-    padding-top: 96px;
   }
 
   .marketing-loop {
@@ -7626,7 +7843,8 @@ button.marketing-cta {
     transition: none;
   }
 
-  .marketing-header .hypher-signal-mark--marketing {
+  .marketing-header .hypher-signal-mark--marketing,
+  .marketing-header .hypher-lockup__mark {
     animation: none;
   }
 
@@ -7640,7 +7858,11 @@ button.marketing-cta {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 32px;
   }
+}
 
+/* Four doors across need about 290px each for a mark, a name and a status pill on one line ("Any other agent" is the longest;
+ * at 284px it wraps); below a 1280px window they stay two across. */
+@media (min-width: 1280px) {
   .marketing-doors {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -7650,23 +7872,26 @@ button.marketing-cta {
  * Motion rules: animate opacity and transform only; big glows are static
  * gradients that crossfade. Everything stops under reduced motion. */
 .marketing-root {
-  --t-indigo: 93, 121, 223;
   --m-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --m-line-strong: rgba(0, 0, 0, 0.09);
 }
 
 .marketing-atmosphere {
   background:
-    radial-gradient(ellipse 50% 32% at 50% -6%, rgba(var(--t-indigo), 0.1), transparent 64%);
+    radial-gradient(ellipse 50% 32% at 50% -6%, rgba(119, 113, 105, 0.1), transparent 64%);
 }
 
-/* Eyebrows read like Vercel labels */
+/* Eyebrows read like Vercel labels: crisp mono, all caps, tight tracking. This is the one place they are set (it wins over
+ * the earlier .marketing-eyebrow); every section eyebrow and the pricing page's share it. Longer mono sentences, like the
+ * demo's caption, stay in sentence case. */
 .marketing-eyebrow {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 400;
-  letter-spacing: 0.02em;
-  color: var(--m-faint);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  /* --m-muted is 4.7:1 on the page (AA for small text); --m-faint was 2.6:1. */
+  color: var(--m-muted);
 }
 
 .marketing-section {
@@ -7690,33 +7915,164 @@ button.marketing-cta {
 .marketing-hero {
   position: relative;
   isolation: isolate;
-  padding-top: 88px;
 }
 
-/* Hero card: a dark poster inset in the light page. A WebGL port of the brand
- * playground's "Long Exposure" water (LongExposureField) fills it. The card's own
+/* Hero card: dark, full bleed (edge to edge, no corner, no gap) and the whole first screen, with the header floating on it. A WebGL port
+ * of the brand playground's "Long Exposure" water (LongExposureField) fills it. The card's own
  * background is a still frame of the same shader, so the hero is good before
  * WebGL starts, with no WebGL and after a lost context; the canvas fades in over
  * it. The still is cropped like `cover`, 30% in from the left: keep that in step
  * with `anchorX` in longExposureShader.ts. The copy sits top-left on a scrim, in the
- * tool's "tl" type layout: a label chip, heavy type, margin 6.5% of the short side. */
+ * tool's "tl" type layout: heavy type, set on the site's grid (a .marketing-wrap inside the card) so that the logo above it, the
+ * headline and the buttons share one left edge.
+ * The demo is not in it: it is the next section ("The handoff"), on the light page. */
 section.marketing-hero {
-  padding-top: 16px;
+  /* The header is sticky and in the flow, --m-header-h tall. Pulling the hero up by that much puts its top at the top of the page,
+     behind the header, and leaves the header's own place in the flow empty, so the hero is exactly one screen from the top. */
+  margin-top: calc(var(--m-header-h) * -1);
+  /* The horizon under the dark card (.marketing-horizon, below): the black the card ends in, #050505, and the page's own paper, --m-bg
+     (#fdfcfc), with a curved front of light between them, so the hero has no hard edge against the light page. It is part of the section
+     but not of the card, which is what the header's tone watches: the header turns solid as the dark card passes under it, not after the
+     horizon, so the horizon is never under a clear header. */
+  --lx-band-h: clamp(260px, 42svh, 480px);
+  /* The same film grain as the photographs (the .marketing-photo tile: fractal noise, 0.85, three octaves, in grey), as a dither: 8 bits
+     leave only a few levels between two greys, and a smooth gradient between them steps. */
+  --lx-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
+}
+
+/* The horizon: a curved front of light rising out of the dark, between the card and the next section. The dark wraps the rising light
+ * like a U: the page comes up in the middle first, as a soft, wide arch, and the black stays longer down the sides (where the card's
+ * margins already are). It is a real element, not a pseudo-element, so that it can carry a view timeline and a child (the dome).
+ * It is decorative only (aria-hidden), and clips the dome, which is wider than the window.
+ * Its base is the card's black, #050505, the one near-black of the card's vignette. The seam guard (::before, below) is over the dome.
+ * One pixel under the card's bottom edge (margin-top), which is painted over it: if a fractional height ever leaves a hairline between the
+ * two, it shows the horizon's black, not the light page. */
+.marketing-horizon {
+  position: relative;
+  /* Its own stacking context, so the grain's blend (below) has the horizon for a backdrop and nothing else. */
+  isolation: isolate;
+  overflow: hidden;
+  height: var(--lx-band-h);
+  margin-top: -1px;
+  background: #050505;
+}
+
+/* The seam guard: a linear gradient from the page's own paper at the very bottom (--m-bg, solid for the last 7%) eased to nothing by 40%
+ * of the height, so the bottom row of the horizon is exactly --m-bg across the whole width at every scroll position, whatever shape the
+ * dome has, and meets #handoff with no seam. It is over the dome, not under it: a translucent dome over the same paper comes out a level
+ * off in places (the browser dithers a gradient's alpha, and the bottom row was measured at 252 to 254), where a flat opaque colour
+ * painted last is exact. Both of its ends are on a smoothstep (3t^2 - 2t^3: no slope at either), which is what the stops are cut from:
+ * the solid ones are the token and the others are its channels (253, 252, 252). */
+.marketing-horizon::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(
+    0deg,
+    var(--m-bg) 0%,
+    var(--m-bg) 7%,
+    rgba(253, 252, 252, 0.957) 11.1%,
+    rgba(253, 252, 252, 0.844) 15.3%,
+    rgba(253, 252, 252, 0.684) 19.4%,
+    rgba(253, 252, 252, 0.5) 23.5%,
+    rgba(253, 252, 252, 0.316) 27.6%,
+    rgba(253, 252, 252, 0.156) 31.8%,
+    rgba(253, 252, 252, 0.043) 35.9%,
+    rgba(253, 252, 252, 0) 40%
+  );
+}
+
+/* The dome: the rising light. A large ellipse, 160vw wide and 2.2 horizons tall, centred on the horizon's bottom edge (the bottom: 0
+ * and the translate of +50% of its own height put the middle of the ellipse on that line), so what shows is its upper half: an arch.
+ * It is the page's paper in the middle, solid out to 34% of the way to the rim, and from there 12 stops on a smoothstep down to nothing
+ * at the rim, so the front is soft but clearly curved: the arch is the shape of the ellipse, not a line. The rim stays below the top of
+ * the horizon in every state (the top row is the card's black, always), so there is never an edge against the card.
+ * Its static state is the shape it has about halfway through the warp (scale 0.85 by 0.88, the middle of the ellipse 0.21 horizons below the
+ * line): a rounded arch, high in the middle and dark down the sides, which is what reduced motion and a browser with no scroll timeline see.
+ * The scale and the translate are the individual transform properties, so the warp below can move them and nothing else. */
+.marketing-horizon__dome {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 160vw;
+  height: calc(var(--lx-band-h) * 2.2);
+  pointer-events: none;
+  transform-origin: 50% 50%;
+  translate: -50% 59.5%;
+  scale: 0.85 0.88;
+  background: radial-gradient(
+    closest-side,
+    var(--m-bg) 0%,
+    var(--m-bg) 34%,
+    rgba(253, 252, 252, 0.98) 39.5%,
+    rgba(253, 252, 252, 0.926) 45%,
+    rgba(253, 252, 252, 0.844) 50.5%,
+    rgba(253, 252, 252, 0.741) 56%,
+    rgba(253, 252, 252, 0.624) 61.5%,
+    rgba(253, 252, 252, 0.5) 67%,
+    rgba(253, 252, 252, 0.376) 72.5%,
+    rgba(253, 252, 252, 0.259) 78%,
+    rgba(253, 252, 252, 0.156) 83.5%,
+    rgba(253, 252, 252, 0.074) 89%,
+    rgba(253, 252, 252, 0.02) 94.5%,
+    rgba(253, 252, 252, 0) 100%
+  );
+}
+
+/* The dither: the grain over the horizon, painted once, over the dome and the seam guard. It fades in from nothing at the top and out to
+   nothing at the paper (the section below has none), and is full through the greys in between, where an 8-bit step is easiest to see.
+   It is blended with overlay, as the photographs' grain is: overlay leaves black and white alone and works on the greys, where a plain 8%
+   of the tile's mid-grey lifted the black by about 9 levels (5 to 14) all down the dark sides, which are meant to be as dark as the card's
+   margins above them, and dirtied the paper by as much. */
+.marketing-horizon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background-image: var(--lx-grain);
+  background-size: 200px 200px;
+  opacity: 0.08;
+  mix-blend-mode: overlay;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0%, #000 22%, #000 48%, transparent 88%);
+  mask-image: linear-gradient(180deg, transparent 0%, #000 22%, #000 48%, transparent 88%);
 }
 
 .marketing-hero__card {
-  /* Desktop height: the first screen less the sticky header (64px + 1px rule) and 16px above and below. */
-  --lx-h: clamp(620px, calc(100svh - 97px), 860px);
+  /* The card is the first screen: the full width of the window and 100svh tall, never under 560px so the copy is not crushed. svh,
+     not vh: the phone's URL bar does not make it jump. */
+  --lx-h: max(560px, 100svh);
   --lx-ink: #ededed;
   --lx-bg: #0a0a0a;
+  /* The copy starts below the header: its height, then 48 to 96px of water (9% of the screen). At 1440 by 900 the headline's top is 146px down. */
+  --lx-top: calc(var(--m-header-h) + clamp(48px, 9svh, 96px));
+  /* A dark veil over the top 160px, behind the header: the water there can be bright, and the clear header's links are white. It holds
+     about half strength across the header's own height (the 56px stop) and fades out below it. The moving water at the top right was
+     measured (nav text over its brightest pixel) at 4.2:1 under a plain 0.55 fade, short of AA; this keeps it above 4.5:1. */
+  --lx-top-scrim: linear-gradient(180deg, rgba(10, 10, 10, 0.64) 0, rgba(10, 10, 10, 0.5) 56px, rgba(10, 10, 10, 0) 160px);
+  /* The vignette: near-black (#050505, the colour the horizon under the card starts from) at the sides and, most of all, at the
+     bottom, so the water glows in the middle and the card ends in black. Four layers, all CSS gradients: no image. Each one falls off
+     on a smoothstep, not a straight line, so there is no visible edge where it starts.
+     The sides are the page's margins: 0.98 (essentially black, a trace of water left in it) from the window's edge to the content edge
+     of .marketing-wrap, which is --m-gutter in (see the :root rule by .marketing-wrap), and from there a smoothstep out to nothing. These
+     are the stacked (phone) values, whose fade is the gentler one so a narrow card keeps its middle: 14% of the width, so on a 390px
+     phone the gutter is 16px and the dark is gone by 71px (18%), and the middle 249px (64%) is clear. The gutter itself is as dark as
+     ever. From 768px they are the full ones (see the media block below). The bottom starts at 64% of the height, reaches 0.97 at 96% and
+     1 at the edge. */
+  --lx-vignette-left: linear-gradient(90deg, rgba(5, 5, 5, 0.98) 0%, rgba(5, 5, 5, 0.98) var(--m-gutter), rgba(5, 5, 5, 0.926) calc(var(--m-gutter) + 2%), rgba(5, 5, 5, 0.786) calc(var(--m-gutter) + 4%), rgba(5, 5, 5, 0.594) calc(var(--m-gutter) + 6%), rgba(5, 5, 5, 0.386) calc(var(--m-gutter) + 8%), rgba(5, 5, 5, 0.194) calc(var(--m-gutter) + 10%), rgba(5, 5, 5, 0.054) calc(var(--m-gutter) + 12%), rgba(5, 5, 5, 0) calc(var(--m-gutter) + 14%));
+  --lx-vignette-right: linear-gradient(270deg, rgba(5, 5, 5, 0.98) 0%, rgba(5, 5, 5, 0.98) var(--m-gutter), rgba(5, 5, 5, 0.926) calc(var(--m-gutter) + 2%), rgba(5, 5, 5, 0.786) calc(var(--m-gutter) + 4%), rgba(5, 5, 5, 0.594) calc(var(--m-gutter) + 6%), rgba(5, 5, 5, 0.386) calc(var(--m-gutter) + 8%), rgba(5, 5, 5, 0.194) calc(var(--m-gutter) + 10%), rgba(5, 5, 5, 0.054) calc(var(--m-gutter) + 12%), rgba(5, 5, 5, 0) calc(var(--m-gutter) + 14%));
+  --lx-vignette-bottom: linear-gradient(180deg, rgba(5, 5, 5, 0) 64%, rgba(5, 5, 5, 0.034) 68%, rgba(5, 5, 5, 0.126) 72%, rgba(5, 5, 5, 0.259) 76%, rgba(5, 5, 5, 0.417) 80%, rgba(5, 5, 5, 0.583) 84%, rgba(5, 5, 5, 0.741) 88%, rgba(5, 5, 5, 0.874) 92%, rgba(5, 5, 5, 0.97) 96%, rgba(5, 5, 5, 1) 100%);
+  --lx-vignette-corners: radial-gradient(ellipse 78% 70% at 50% 42%, rgba(5, 5, 5, 0) 56%, rgba(5, 5, 5, 0.042) 64.8%, rgba(5, 5, 5, 0.141) 73.6%, rgba(5, 5, 5, 0.259) 82.4%, rgba(5, 5, 5, 0.358) 91.2%, rgba(5, 5, 5, 0.4) 100%);
+  --lx-vignette: var(--lx-vignette-left), var(--lx-vignette-right), var(--lx-vignette-bottom), var(--lx-vignette-corners);
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
   overflow: hidden;
   min-height: var(--lx-h);
-  /* Stacked, the short side is the width, and the bottom padding leaves open water under the copy. */
-  padding: 6.5% 6.5% 200px;
-  border-radius: 20px;
+  /* Stacked, the bottom padding leaves open water under the copy. The sides are the copy's .marketing-wrap's, not the card's. */
+  padding: var(--lx-top) 0 200px;
   background-color: var(--lx-bg);
   background-image: url("/marketing/long-exposure-hero.webp");
   background-position: 30% 50%;
@@ -7724,20 +8080,23 @@ section.marketing-hero {
   color: var(--lx-ink);
 }
 
-/* Legibility: a dark corner behind the copy (the shader also darkens it). */
+/* Legibility: the top veil, then a dark corner behind the copy (the shader also darkens it). */
 .marketing-hero__card::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background: linear-gradient(
-    180deg,
-    rgba(10, 10, 10, 0.8) 0%,
-    rgba(10, 10, 10, 0.72) 42%,
-    rgba(10, 10, 10, 0.34) 66%,
-    rgba(10, 10, 10, 0) 86%
-  );
+  background:
+    var(--lx-top-scrim),
+    linear-gradient(
+      180deg,
+      rgba(10, 10, 10, 0.8) 0%,
+      rgba(10, 10, 10, 0.72) 42%,
+      rgba(10, 10, 10, 0.34) 66%,
+      rgba(10, 10, 10, 0) 86%
+    ),
+    var(--lx-vignette);
 }
 
 .marketing-hero__card .marketing-hero__copy {
@@ -7772,19 +8131,6 @@ section.marketing-hero {
   }
 }
 
-/* The eyebrow is a label chip, like the tool's highlighted label. */
-.marketing-hero__card .marketing-pill {
-  display: inline-block;
-  margin: 0 0 26px;
-  padding: 4px 8px;
-  border-radius: 3px;
-  background: var(--lx-ink);
-  color: var(--lx-bg);
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.25;
-}
-
 .marketing-hero__card h1 {
   max-width: 14em;
   /* 30% smaller and lighter than the first cut (2.25rem / 9.6vw / 3rem, weight 600). Variable
@@ -7805,12 +8151,6 @@ section.marketing-hero {
 
 .marketing-hero__card .marketing-hero__actions {
   justify-content: flex-start;
-}
-
-.marketing-hero__card .marketing-hero__hint {
-  margin-top: 18px;
-  max-width: 44ch;
-  color: rgba(237, 237, 237, 0.54);
 }
 
 /* The dark variants of the CTAs belong to the card; the rest of the site keeps its own. */
@@ -7846,19 +8186,30 @@ section.marketing-hero {
   .marketing-hero__card {
     height: var(--lx-h);
     min-height: 0;
-    padding: calc(var(--lx-h) * 0.065);
-    border-radius: 26px;
+    padding-bottom: 0;
+  }
+
+  /* The full vignette: the sides are 0.98 out to the content edge (--m-gutter: 68px at 1440, 308px at 1920) and fade out over the next 20%
+     of the width, so at 1440 the water is clear from 356px in, at 1920 from 692px; the bottom starts at 55% of the height; the corners go to 62%. */
+  .marketing-hero__card {
+    --lx-vignette-left: linear-gradient(90deg, rgba(5, 5, 5, 0.98) 0%, rgba(5, 5, 5, 0.98) var(--m-gutter), rgba(5, 5, 5, 0.953) calc(var(--m-gutter) + 2%), rgba(5, 5, 5, 0.878) calc(var(--m-gutter) + 4%), rgba(5, 5, 5, 0.768) calc(var(--m-gutter) + 6%), rgba(5, 5, 5, 0.635) calc(var(--m-gutter) + 8%), rgba(5, 5, 5, 0.49) calc(var(--m-gutter) + 10%), rgba(5, 5, 5, 0.345) calc(var(--m-gutter) + 12%), rgba(5, 5, 5, 0.212) calc(var(--m-gutter) + 14%), rgba(5, 5, 5, 0.102) calc(var(--m-gutter) + 16%), rgba(5, 5, 5, 0.027) calc(var(--m-gutter) + 18%), rgba(5, 5, 5, 0) calc(var(--m-gutter) + 20%));
+    --lx-vignette-right: linear-gradient(270deg, rgba(5, 5, 5, 0.98) 0%, rgba(5, 5, 5, 0.98) var(--m-gutter), rgba(5, 5, 5, 0.953) calc(var(--m-gutter) + 2%), rgba(5, 5, 5, 0.878) calc(var(--m-gutter) + 4%), rgba(5, 5, 5, 0.768) calc(var(--m-gutter) + 6%), rgba(5, 5, 5, 0.635) calc(var(--m-gutter) + 8%), rgba(5, 5, 5, 0.49) calc(var(--m-gutter) + 10%), rgba(5, 5, 5, 0.345) calc(var(--m-gutter) + 12%), rgba(5, 5, 5, 0.212) calc(var(--m-gutter) + 14%), rgba(5, 5, 5, 0.102) calc(var(--m-gutter) + 16%), rgba(5, 5, 5, 0.027) calc(var(--m-gutter) + 18%), rgba(5, 5, 5, 0) calc(var(--m-gutter) + 20%));
+    --lx-vignette-bottom: linear-gradient(180deg, rgba(5, 5, 5, 0) 55%, rgba(5, 5, 5, 0.034) 60%, rgba(5, 5, 5, 0.126) 65%, rgba(5, 5, 5, 0.259) 70%, rgba(5, 5, 5, 0.417) 75%, rgba(5, 5, 5, 0.583) 80%, rgba(5, 5, 5, 0.741) 85%, rgba(5, 5, 5, 0.874) 90%, rgba(5, 5, 5, 0.97) 96%, rgba(5, 5, 5, 1) 100%);
+    --lx-vignette-corners: radial-gradient(ellipse 78% 70% at 50% 42%, rgba(5, 5, 5, 0) 50%, rgba(5, 5, 5, 0.064) 60%, rgba(5, 5, 5, 0.218) 70%, rgba(5, 5, 5, 0.402) 80%, rgba(5, 5, 5, 0.556) 90%, rgba(5, 5, 5, 0.62) 100%);
   }
 
   /* On a wide card the copy stops short of the middle, over the darkest water. */
   .marketing-hero__card::after {
-    background: radial-gradient(
-      ellipse 58% 78% at 0% 0%,
-      rgba(10, 10, 10, 0.8) 0%,
-      rgba(10, 10, 10, 0.76) 30%,
-      rgba(10, 10, 10, 0.46) 62%,
-      rgba(10, 10, 10, 0) 100%
-    );
+    background:
+      var(--lx-top-scrim),
+      radial-gradient(
+        ellipse 58% 78% at 0% 0%,
+        rgba(10, 10, 10, 0.8) 0%,
+        rgba(10, 10, 10, 0.76) 30%,
+        rgba(10, 10, 10, 0.46) 62%,
+        rgba(10, 10, 10, 0) 100%
+      ),
+      var(--lx-vignette);
   }
 
   .marketing-hero__card h1 {
@@ -7870,20 +8221,157 @@ section.marketing-hero {
   }
 }
 
-/* The demo sits in a calm hairline frame; the stage paints its own pale air inside. */
+/* The hero lets go as it scrolls away (progressive: only where the browser has scroll-driven animations and the visitor allows motion;
+ * everywhere else the hero is the static vignette and horizon, and nothing scroll-linked runs but the horizon's own warp, below). No scroll listener: the browser ties
+ * these to the page's scroll position itself, and only opacity and transform move, which the compositor does. The hero starts at the very
+ * top of the page, so the scroll position is how far it has gone.
+ *   - The copy (the headline, the lede and the buttons, in .marketing-hero__copy, which is a wrapper: the three of them keep their own
+ *     entrance animation, marketing-rise, on the load) fades out and drifts 32px up, linearly, over the first (--lx-top - 40px) of scroll:
+ *     106px on a 900px screen. That is the point where the headline's first line, scrolling up from --lx-top, reaches the logo in the clear
+ *     header (the logo is 26 to 37px down), and the copy is gone by then, so it is never laid over the logo or the links. Nothing has
+ *     changed at the top of the page: the first frame is the copy at full strength, where it always was.
+ *   - The sink is the card's ::before, a layer of its own over the water and under the copy: a dark radial veil, static, whose opacity
+ *     goes from 0 to 1 over the first 90% of the card's height, so the water sinks into the vignette, toward the black the horizon under
+ *     it starts from, as the card goes.
+ * The buttons stay links the whole time: opacity changes nothing about being clickable or focusable. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    .marketing-hero__card {
+      --lx-sink: radial-gradient(ellipse 90% 78% at 50% 44%, rgba(5, 5, 5, 0.5) 0%, rgba(5, 5, 5, 0.82) 60%, rgba(5, 5, 5, 0.96) 100%);
+    }
+
+    .marketing-hero__card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background: var(--lx-sink);
+      animation: lx-sink linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px calc(var(--lx-h) * 0.9);
+    }
+
+    .marketing-hero__card .marketing-hero__copy {
+      animation: lx-copy-out linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px calc(var(--lx-top) - 40px);
+    }
+  }
+}
+
+@keyframes lx-copy-out {
+  to {
+    opacity: 0;
+    transform: translateY(-32px);
+  }
+}
+
+@keyframes lx-sink {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* The horizon warps as it crosses the screen. It is progressive, on the hero's own terms: only where the browser has scroll-driven
+ * animations and the visitor allows motion; anywhere else the dome keeps its static, mid-warp shape (above) and nothing is scroll-linked.
+ * No scroll listener: the browser ties it to the scroll itself, and only transform and opacity move, which the compositor does, so the
+ * gradient is painted once and never again.
+ *   - The timeline is a view timeline of the horizon's own, --lx-horizon (block axis), and the dome, its child, is tied to it. It is a
+ *     view timeline, not the page's scroll: the warp follows where the horizon is on the screen, whatever the height of the window and
+ *     of the horizon (42svh, 260 to 480px), and not a scroll distance that would be wrong on a tall window or a short one.
+ *   - The range is entry 0% to cover 65%. Entry 0% is the first pixel of the horizon's top edge at the bottom of the window (the very
+ *     top of the page: the horizon starts one screen down). Cover 65% is the horizon's top edge reaching the header (the card's bottom
+ *     edge is there too, which is the moment the header turns solid), at every window height. So the warp plays from the horizon first
+ *     appearing, through the whole of its crossing of the middle of the screen, and is done as it meets the header; after that it is
+ *     still, and the page is light across.
+ *   - The arch starts low, flat and narrow (a faint light at the bottom edge, dark all down the sides), rises and bulges (it grows
+ *     faster up than out, so the U deepens: the dark wraps it most here), then widens and flattens until its light spans the whole width.
+ *     Four keyframes with a gentle ease between each (a cubic-bezier with soft ends), so the curvature changes rather than the arch
+ *     sliding. The rim of the dome stays below the top of the horizon in all four.
+ *   - The dome is its own layer while it plays (will-change: transform): the one layer of the horizon, the only one that moves. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) and (view-timeline-name: --lx-horizon) {
+    .marketing-horizon {
+      view-timeline-name: --lx-horizon;
+      view-timeline-axis: block;
+    }
+
+    .marketing-horizon__dome {
+      will-change: transform;
+      animation: lx-horizon-warp linear both;
+      animation-timeline: --lx-horizon;
+      animation-range: entry 0% cover 65%;
+    }
+  }
+}
+
+@keyframes lx-horizon-warp {
+  0% {
+    translate: -50% 56.6%;
+    scale: 0.55 0.4;
+    opacity: 0.8;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
+  }
+  33% {
+    translate: -50% 59.5%;
+    scale: 0.72 0.8;
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
+  }
+  66% {
+    translate: -50% 59.1%;
+    scale: 0.95 0.95;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
+  }
+  100% {
+    translate: -50% 52.7%;
+    scale: 1.35 0.95;
+    opacity: 1;
+  }
+}
+
+/* "The handoff" follows the horizon, which is the page's own colour across its whole width for its last 30% or more (the seam guard, and the
+ * dome's solid middle), so the intro comes soon after it: not a section's whole 96 or 112px of space under a hero that used to end on a hard
+ * edge. The horizon is taller than the band it replaced (up to 480px, not 360), and the light is a plateau for the lower third of it, so the
+ * padding is short: 8px, and 16px from 768px. */
+#handoff.marketing-section {
+  padding-top: 8px;
+}
+
+@media (min-width: 768px) {
+  #handoff.marketing-section {
+    padding-top: 16px;
+  }
+}
+
+/* "The handoff": the demo in a section of its own, straight after the hero, on the light page. The card is a plain visual card:
+ * it takes the same 16px corner as the tiles, the support table and the doors, and the same space under the section intro as the
+ * tiles and the table (40px, and 56px from 1024px, where the split intro turns into two columns). It clips the stage, which paints
+ * the whole of it in its own near-black (--ws-stage), so the card has no border or fill of its own. */
 .marketing-aperture {
   position: relative;
   overflow: hidden;
-  margin-top: 64px;
-  border: 1px solid var(--m-line-strong);
-  border-radius: 26px;
-  background: #fff;
+  margin-top: 40px;
+  border-radius: 16px;
 }
 
-.marketing-hero__caption {
-  margin-top: 20px;
+@media (min-width: 1024px) {
+  .marketing-aperture {
+    margin-top: 56px;
+  }
+}
+
+/* The caption under the card, like the notes under the other sections' illustrations. */
+.marketing-switch__caption {
+  margin: 20px 0 0;
+  text-align: center;
   font-family: var(--font-mono);
   font-size: 12px;
+  color: var(--vc-muted);
 }
 
 /* Cursor light on cards */
@@ -7921,9 +8409,14 @@ section.marketing-hero {
   -webkit-backdrop-filter: blur(12px);
 }
 
+/* The column heads are labels, so they are set like the section eyebrows: mono, 11px, all caps, tracked tight, in --m-muted (4.7:1). */
 .marketing-support thead th {
   font-family: var(--font-mono);
+  font-size: 11px;
   font-weight: 400;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--m-muted);
   background: transparent;
 }
 
@@ -8054,13 +8547,13 @@ section.marketing-hero {
 
 .marketing-trust__col h3 {
   margin: 0 0 12px;
-  font-size: 13px;
-  font-weight: 500;
-  color: #c4cdff;
-}
-
-.marketing-trust__col--stays h3 {
-  color: #9bf0c8;
+  /* The eyebrow's label type, in the panel's light grey: 9.4:1 on the column (AA asks 4.5:1). Both columns alike. */
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.7);
 }
 
 .marketing-trust__col ul {
@@ -8229,11 +8722,6 @@ section.marketing-hero {
   .marketing-section {
     padding-top: 112px;
   }
-
-  .marketing-hero {
-    padding-top: 112px;
-  }
-
 }
 
 /* Motion (only when the visitor allows it) */
@@ -8277,7 +8765,6 @@ section.marketing-hero {
   --vc-line: rgba(17, 17, 17, 0.08);
   --vc-muted: #66625b;
   --vc-body: #34312d;
-  --vc-accent: #3447b8;
   --vc-soft: #8a857e;
 }
 
@@ -8525,7 +9012,7 @@ section.marketing-hero {
   width: 1.5px;
   height: 16px;
   margin-top: -8px;
-  background: var(--vc-accent);
+  background: var(--m-accent);
   translate: calc(var(--n) * 1ch) 0;
 }
 
@@ -8598,8 +9085,8 @@ section.marketing-hero {
   gap: 4px;
   padding: 2px 8px 2px 6px;
   border-radius: 999px;
-  background: rgba(64, 86, 206, 0.1);
-  color: var(--vc-accent);
+  background: var(--m-accent-soft);
+  color: var(--m-accent-ink);
   font-size: 11px;
   font-weight: 500;
 }
@@ -8642,8 +9129,8 @@ section.marketing-hero {
   justify-self: start;
   padding: 2px 7px;
   border-radius: 6px;
-  background: rgba(64, 86, 206, 0.1);
-  color: var(--vc-accent);
+  background: var(--m-accent-soft);
+  color: var(--m-accent-ink);
   font-size: 12px;
   font-weight: 500;
 }
@@ -8651,7 +9138,7 @@ section.marketing-hero {
 .vm-arrow {
   display: block;
   margin: 2px 0;
-  color: var(--vc-accent);
+  color: var(--vc-body);
 }
 
 .vm-arrow__line,
@@ -8812,7 +9299,7 @@ section.marketing-hero {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 2px rgba(17, 17, 17, 0.06);
-  color: var(--vc-accent);
+  color: var(--vc-body);
 }
 
 .vm-gate__line {
@@ -8827,7 +9314,7 @@ section.marketing-hero {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  border-color: rgba(64, 86, 206, 0.22);
+  border-color: rgba(17, 17, 17, 0.14);
   background: #fff;
   box-shadow: 0 1px 2px rgba(17, 17, 17, 0.05);
   font-size: 12.5px;
@@ -8839,7 +9326,7 @@ section.marketing-hero {
   font-size: 10px;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: var(--vc-accent);
+  color: var(--vc-muted);
 }
 
 .vm-badge {
@@ -8852,14 +9339,11 @@ section.marketing-hero {
   font-weight: 500;
 }
 
-.vm-badge--stays {
-  background: rgba(47, 158, 110, 0.12);
-  color: #1c704c;
-}
-
+/* Both ends of the line are plain labels, so both are neutral: ink on a light grey. */
+.vm-badge--stays,
 .vm-badge--leaves {
-  background: rgba(64, 86, 206, 0.1);
-  color: var(--vc-accent);
+  background: var(--m-chip-fill);
+  color: var(--m-chip-ink);
 }
 
 @container (max-width: 470px) {
@@ -8932,7 +9416,7 @@ section.marketing-hero {
       inset: 2px -8px;
       z-index: -1;
       border-radius: 8px;
-      background: rgba(64, 86, 206, 0.06);
+      background: rgba(247, 130, 63, 0.07);
       animation: vm-fade-in 600ms ease calc(450ms + 2 * 520ms + 520ms) both;
     }
 
@@ -9113,7 +9597,7 @@ section.marketing-hero {
 
 @keyframes vm-lit {
   30% {
-    color: var(--vc-accent);
+    color: var(--m-accent-ink);
   }
 }
 
@@ -9234,7 +9718,7 @@ section.marketing-hero {
   bottom: 12px;
   width: 2px;
   border-radius: 2px;
-  background: rgba(64, 86, 206, 0.28);
+  background: rgba(17, 17, 17, 0.16);
   transform-origin: top;
 }
 
@@ -9257,11 +9741,17 @@ section.marketing-hero {
   margin-right: 7px;
   padding: 0 6px;
   border-radius: 6px;
-  background: rgba(64, 86, 206, 0.1);
-  color: var(--vc-accent);
+  background: var(--m-chip-fill);
+  color: var(--m-chip-ink);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.55;
+}
+
+/* A pinned decision is the one thing in the brief that was changed and approved. */
+.vm-section__tag--pinned {
+  background: var(--m-accent-soft);
+  color: var(--m-accent-ink);
 }
 
 @media (min-width: 1024px) {
@@ -9282,16 +9772,26 @@ section.marketing-hero {
   }
 }
 
-/* Doors: the agent marks, in ink */
+/* Doors: the agent marks, each in its brand's own colours (Cursor's and our plug are ink), with the agent's name beside each */
 .marketing-door__mark {
   display: block;
+  flex-shrink: 0;
   width: 30px;
   height: 30px;
   color: var(--m-ink);
 }
 
 .marketing-door h3 {
-  line-height: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--m-ink);
 }
 
 .capture-home {
