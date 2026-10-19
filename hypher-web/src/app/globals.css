@@ -7127,7 +7127,7 @@ button.marketing-cta {
  * then the stream is cut, its tail rushes on into the right block, which flares as the last light enters, and everything
  * fades. Nothing closes and nothing stops: the context travelling from one agent to the other is light.
  * The drawing is one light colour on a near-black stage: white mark, white stars, white glows, dark everywhere else.
- * The only other colour is one ember accent (--ws-accent), and only the two commands under the blocks wear it.
+ * The only other colour is one bright orange accent (--ws-accent), and only the two commands under the blocks wear it.
  *
  * What looks how is here, and every colour is a token on .ws (a colour version is a change of tokens, not of code).
  * What happens, and when, is in warpStars.ts and what is painted each frame is in warpCanvas.ts. The picture has two
@@ -7148,8 +7148,8 @@ button.marketing-cta {
   --ws-text: #d6d7da;
   --ws-muted: #a3a5ab;
   --ws-focus: var(--ws-ink);
-  /* The one accent: ember, for the two commands under the blocks and nothing else. 5.5:1 on the stage; AA asks 4.5:1. */
-  --ws-accent: #d46a3e;
+  /* The one accent: a bright orange, for the two commands under the blocks and nothing else. 7.6:1 on the stage; AA asks 4.5:1. */
+  --ws-accent: #f7823f;
 
   container-type: inline-size;
   position: relative;
@@ -9306,7 +9306,7 @@ section.marketing-hero {
   }
 }
 
-/* Doors: the agent marks, in ink, with the agent's name beside each */
+/* Doors: the agent marks, each in its brand's own colours (Cursor's and our plug are ink), with the agent's name beside each */
 .marketing-door__mark {
   display: block;
   flex-shrink: 0;

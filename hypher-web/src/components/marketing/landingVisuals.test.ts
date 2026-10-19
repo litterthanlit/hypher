@@ -419,7 +419,7 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     expect(token("text")).toBe("#d6d7da");
     expect(token("muted")).toBe("#a3a5ab");
     expect(token("focus")).toBe("var(--ws-ink)");
-    expect(token("accent")).toBe("#d46a3e");
+    expect(token("accent")).toBe("#f7823f");
     expect([...tokenRule.matchAll(/--ws-[a-z]+:/g)].map((m) => m[0])).toEqual(["--ws-stage:", "--ws-ink:", "--ws-text:", "--ws-muted:", "--ws-focus:", "--ws-accent:"]);
     // Everything else reads a token: no colour literal anywhere else in the stage's CSS, none of the page's light tokens.
     const rest = stageCss.replace(tokenRule, "").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -454,7 +454,7 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     expect(contrast(token("muted")!, stageColour)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(token("ink")!, stageColour)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(token("muted")!, stageColour)).toBeGreaterThanOrEqual(7);
-    // The accent is the commands' colour, and it passes AA for small text too (about 5.5 to 1).
+    // The accent is the commands' colour, and it passes AA for small text too (about 7.6 to 1).
     expect(contrast(token("accent")!, stageColour)).toBeGreaterThanOrEqual(4.5);
     // The words are lighter greys than the mark, so the mark stays the brightest thing on the stage.
     expect(luminance(token("text")!)).toBeLessThan(luminance(token("ink")!));
