@@ -1,6 +1,8 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireBetaAccess } from "./lib/auth";
+import { ledgerBriefFor } from "./lib/ledgerBrief";
+import { withLedgerBrief } from "./lib/ledgerBriefRows";
 
 const targetTool = v.union(
   v.literal("ChatGPT"),
@@ -41,8 +43,17 @@ async function requireProject(ctx: any, projectId: any, userId: string) {
 }
 
 export const listForProject = query({
-  args: { projectId: v.id("objects"), limit: v.optional(v.number()) },
-  handler: async (ctx, { projectId, limit }) => {
+  args: {
+    projectId: v.id("objects"),
+    limit: v.optional(v.number()),
+    /**
+     * The Builder Brief's callers (the MCP session path and the agent-context route) ask for the ledger
+     * note: for a project in ledger mode `on`, the latest structured row carries it (see lib/ledgerBrief.ts).
+     * The Pulse page does not ask, so its subscription never reads the ledger.
+     */
+    withLedgerNote: v.optional(v.boolean()),
+  },
+  handler: async (ctx, { projectId, limit, withLedgerNote }) => {
     const userId = await requireBetaAccess(ctx);
     await requireProject(ctx, projectId, userId);
     const rows = await ctx.db
@@ -61,7 +72,9 @@ export const listForProject = query({
     for (const row of latestStructured) {
       if (!selected.some((item) => item._id === row._id)) selected.push(row);
     }
-    return selected.map(toClientHandoff);
+    const handoffs = selected.map(toClientHandoff);
+    if (!withLedgerNote || !latestStructured[0]) return handoffs;
+    return withLedgerBrief(handoffs, String(latestStructured[0]._id), await ledgerBriefFor(ctx, userId, projectId, Date.now()));
   },
 });
 

@@ -2,7 +2,6 @@ import { action, internalMutation, type MutationCtx } from "./_generated/server"
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { normalizeGitHubRepo } from "../shared/githubRepo";
 import {
   runAsApiKeyUser,
   runAsOAuthUser,
@@ -17,7 +16,8 @@ import {
 } from "./lib/structuredHandoffValidators";
 import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
 import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView } from "./lib/ledgerEngine";
-import { storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
+import { sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
+import { captureStandsInProject } from "./lib/captureChecks";
 import { ledgerModeOf } from "../shared/ledgerStore";
 import {
   baseRevisionForSave,
@@ -65,17 +65,12 @@ type Wire = {
   receiptId?: string;
   savedAt?: number;
   sourceAgent?: string;
+  ledgerNote?: string;
 };
 
 function withoutEmpty(value: Wire): Wire {
   const entries = Object.entries(value).filter(([, item]) => item !== undefined);
   return Object.fromEntries(entries) as Wire;
-}
-
-function sameLinkedRepo(linked: string | undefined, supplied: string | undefined): boolean {
-  const expected = linked && normalizeGitHubRepo(linked);
-  const actual = supplied && normalizeGitHubRepo(supplied);
-  return Boolean(expected && actual && expected.toLowerCase() === actual.toLowerCase());
 }
 
 function requestFingerprint(args: {
@@ -100,9 +95,7 @@ async function validateProposalSources(
     if (source.kind === "capture") {
       let capture;
       try { capture = await ctx.db.get(source.sourceId as Id<"objects">); } catch { capture = null; }
-      if (!capture || capture.userId !== userId || capture.kind === "project"
-        || (capture.projectId !== String(projectId) && capture.confirmedProjectId !== String(projectId))
-        || capture.captureStatus === "archived" || capture.stale || capture.excludeFromPackets) {
+      if (!captureStandsInProject(capture, userId, projectId)) {
         return { error: `Capture source is unavailable in this project: ${source.ref}`, approvedSourceRefs };
       }
       if (capture.pinnedAsDecision) approvedSourceRefs.add(source.ref);
@@ -517,6 +510,7 @@ export const deliverForUser = internalMutation({
     // nothing new and does not read the ledger. If the ledger cannot be read the answer says so, with
     // no receipt, and the stored row is not served in its place.
     let head = loaded?.head ?? null;
+    let ledgerNote: string | undefined;
     if (loaded && args.result === "prepared") {
       const ledger = await readLedgerRow(ctx, args.userId, args.projectId);
       if (ledger?.row && ledgerModeOf(ledger.row) === "on") {
@@ -526,11 +520,13 @@ export const deliverForUser = internalMutation({
           ledger: ledger.row,
           head: loaded.head,
           branch: args.currentRepo.branch,
+          now: args.now,
         });
         if (served.kind === "refused") {
           return { ok: false, status: served.status, code: served.code, error: served.error, headRevision: served.headRevision };
         }
         head = { ...loaded.head, proposal: served.window };
+        ledgerNote = served.note;
       }
     }
     const planned = planHandoffDelivery({
@@ -582,6 +578,8 @@ export const deliverForUser = internalMutation({
       receiptId: String(receiptId),
       savedAt: loaded.head.savedAt,
       sourceAgent: loaded.head.source,
+      // Only a project in mode `on` has one; the key is dropped when it is undefined, so every other answer is as it was.
+      ledgerNote: planned.ok ? ledgerNote : undefined,
     });
   },
 });

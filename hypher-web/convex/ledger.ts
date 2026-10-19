@@ -1,8 +1,9 @@
 /**
- * The decision ledger's functions (M2 slices 3 to 4b). All of them are internal: no public query,
- * mutation, route, or MCP tool reads or writes the ledger directly, and a person runs them with
- * `npx convex run` (see the paragraph in docs/agent-handoff.md). Storage is in lib/ledgerEngine.ts;
- * this file decides what runs, catches what may fail, and schedules.
+ * The decision ledger's functions (M2 slices 3 to 4b). All of them are internal, and a person runs
+ * them with `npx convex run` (see the paragraph in docs/agent-handoff.md). What an agent calls is
+ * `record_ops` and the read route, which are the public actions of convex/ledgerApi.ts (slice 5); they
+ * reach the same storage. Storage is in lib/ledgerEngine.ts; this file decides what runs, catches what
+ * may fail, and schedules.
  *
  * `mode` is `off`, `shadow`, or `on`. A missing row is `off`. In `shadow` a v1 save is also folded and
  * compared after it commits. In `on` (slice 4b) the ledger is the truth: `commitForUser` folds the save
@@ -17,17 +18,16 @@ import { LEDGER_FOLD_VERSION } from "../shared/ledgerFold";
 import { ledgerModeOf, LEDGER_MAX_LOG_ENTRIES, LEDGER_SHADOW_CHECKS_KEPT } from "../shared/ledgerStore";
 import { ledgerActorValidator } from "./lib/ledgerValidators";
 import {
+  appendAndStore,
   applyPlan,
   loadLedgerRow,
   ownedProject,
-  planAppend,
   planSync,
   reasonsNotToSwitchOn,
   recordFailure,
   type AppendResult,
   type SyncResult,
 } from "./lib/ledgerEngine";
-import { windowRowDoc } from "./lib/handoffRows";
 
 const modeValidator = v.union(v.literal("off"), v.literal("shadow"), v.literal("on"));
 
@@ -101,31 +101,15 @@ export const appendCall = internalMutation({
     now: v.optional(v.number()),
   },
   handler: async (ctx, args): Promise<AppendResult> => {
-    const now = args.now ?? Date.now();
-    const planned = await planAppend(ctx, {
+    // The v2 call's whole write is `appendAndStore`, shared with `record_ops` (convex/ledgerApi.ts), which adds the checks a caller needs.
+    const stored = await appendAndStore(ctx, {
       userId: args.userId,
       projectId: args.projectId,
       call: args.call,
       actor: args.actor,
-      now,
+      now: args.now ?? Date.now(),
     });
-    if (planned.kind === "write") {
-      // In mode `on` every accepted call also writes the row v1 readers read: the window of the call's branch.
-      if (planned.window && planned.result.ok) {
-        await ctx.db.insert("handoffs", windowRowDoc({
-          userId: args.userId,
-          projectId: args.projectId,
-          now,
-          window: planned.window,
-          source: args.actor?.agent ?? "ledger",
-          revision: planned.result.revision,
-          idempotencyKey: planned.result.idempotencyKey,
-          requestFingerprint: planned.contentHash,
-        }));
-      }
-      await applyPlan(ctx, planned.plan);
-    }
-    return planned.result;
+    return stored.result;
   },
 });
 

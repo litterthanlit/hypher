@@ -348,7 +348,8 @@ export default defineSchema({
    * `ledgerDisputes` are a cache that `foldLedger` rebuilds from it. Every row is scoped by user and
    * project, the way `handoffs` is. Op types, statuses, origins, and the mode are strings checked in
    * shared/ledger*.ts, never closed literals (design, section I). Only internal functions touch
-   * these tables; there is no public read or write yet.
+   * these tables; the public ones (`record_ops` and the read route, slice 5) are actions in
+   * convex/ledgerApi.ts that call them.
    *
    * One row per project. Every ledger write reads and patches it, which serializes writes per
    * project. A missing row means `off`.

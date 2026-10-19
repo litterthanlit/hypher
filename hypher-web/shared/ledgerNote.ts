@@ -2,7 +2,7 @@
  * The note for the decision ledger (M2 slice 2): constraints, open disputes, approved decisions, then
  * active reported decisions, newest first, until the note budget is used; what does not fit is counted
  * in one "N more" line. Retired items appear only as "Replaces d-7". Pure TypeScript with no database,
- * network, or Node. Nothing calls this yet.
+ * network, or Node. The hosted server renders it (slice 5) for a project whose ledger mode is `on`.
  *
  * Agent-written text goes through the existing note's `noteText`, inside the same frame, so no value can
  * close the frame or pass as a user or system message.
@@ -49,8 +49,14 @@ export type LedgerNoteInput = {
   checkpoint?: NoteCheckpoint | null;
   /** How to acknowledge, for example "call the `acknowledge` tool". */
   acknowledge?: string | null;
-  /** How to read everything that did not fit. The real route arrives in slice 6, so the caller names it. */
+  /** How to read everything that did not fit: the server names its read route (`LEDGER_READ_HINT` in ledgerApi.ts). */
   readHint?: string | null;
+  /**
+   * One line of Hypher's own that tells a reader this project's ledger is on and which tools use it. The
+   * hosted server sets it, so an agent learns from the note itself that `record_ops` applies here; a note
+   * rendered without it (the CLI's, today) is as it was.
+   */
+  ledgerTools?: string | null;
 };
 
 type Piece = { id: string; text: string };
@@ -171,6 +177,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
       NOTE_PREAMBLE,
       input.verdict ? describeVerdict(input.verdict)
         : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
+      ...(input.ledgerTools ? [noteText(input.ledgerTools, 320)] : []),
       ...(!exact && ws ? [`Workstream: branch ${branchLabel}, the most recently active; ${noteText(input.branch, 200)} has no workstream yet.`] : []),
       `Constraints: ${all.constraints.slice(0, take.constraints).map((piece) => piece.text).join(" ") || "none recorded."}`,
       ...(left.constraints.length ? [moreLine(left.constraints, "active constraint", hint)] : []),

@@ -199,6 +199,13 @@ export interface Handoff {
   idempotencyKey?: string;
   sourceAgent?: string;
   proposal?: HandoffProposalV1;
+  /**
+   * Only on the latest structured row of a project in ledger mode `on`, and only in a Builder Brief's
+   * handoffs (M2 slice 5): the budgeted ledger note, which the Brief shows in place of this row's window.
+   */
+  ledgerNote?: string;
+  /** The ledger is on and cannot be read now: why. The Brief says so and keeps this row's window, labeled. */
+  ledgerProblem?: string;
 }
 
 export interface AgentEvent {

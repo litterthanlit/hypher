@@ -1,6 +1,7 @@
 import { type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { handoffProposalValidator } from "./structuredHandoffValidators";
+import { normalizeGitHubRepo } from "../../shared/githubRepo";
 import { renderHandoffPacket, type HandoffProposalV1 } from "../../shared/structuredHandoff";
 
 /**
@@ -17,6 +18,13 @@ function isStorable(proposal: HandoffProposalV1): proposal is StoredProposal {
 export function storable(proposal: HandoffProposalV1): StoredProposal {
   if (!isStorable(proposal)) throw new Error("evidence.capturedBy must be agent");
   return proposal;
+}
+
+/** Whether a repository a caller names is the one a human linked to the project. Case-insensitive; a missing side never matches. */
+export function sameLinkedRepo(linked: string | undefined, supplied: string | undefined): boolean {
+  const expected = linked && normalizeGitHubRepo(linked);
+  const actual = supplied && normalizeGitHubRepo(supplied);
+  return Boolean(expected && actual && expected.toLowerCase() === actual.toLowerCase());
 }
 
 export function targetToolForSource(source: string) {

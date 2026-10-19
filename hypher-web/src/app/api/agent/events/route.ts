@@ -1,6 +1,7 @@
 import { fetchAction } from "convex/nextjs";
 import { api } from "../../../../../convex/_generated/api";
 import { isRequestBodyTooLarge, readJsonWithLimit } from "@/lib/requestBody";
+import { readRecordOpsPayload } from "../../../../../shared/ledgerApi";
 
 export const runtime = "nodejs";
 
@@ -45,6 +46,23 @@ export async function POST(req: Request) {
       return Response.json({ ok: false, error: "Payload too large" }, { status: 413, headers: CORS_HEADERS });
     }
     return Response.json({ ok: false, error: "Invalid JSON" }, { status: 400, headers: CORS_HEADERS });
+  }
+
+  // `record_ops` (M2 slice 5): a call to the decision ledger, as the same API-key caller. Everything else is an event, as it always was.
+  const recordOps = readRecordOpsPayload(payload);
+  if (recordOps) {
+    if (!recordOps.ok) return Response.json({ ok: false, status: 400, code: "invalid", error: recordOps.error }, { status: 400, headers: CORS_HEADERS });
+    try {
+      const answer = await fetchAction(
+        api.ledgerApi.recordOpsFromApiRequest,
+        { apiKey, request: recordOps.request, ...(req.headers.get("user-agent") ? { userAgent: req.headers.get("user-agent") as string } : {}) },
+        { url: CONVEX_URL }
+      );
+      return Response.json(answer, { status: answer.status ?? (answer.ok ? 200 : 400), headers: CORS_HEADERS });
+    } catch (error) {
+      console.error("[agent/events record_ops]", error instanceof Error ? error.message : "request failed");
+      return Response.json({ ok: false, error: "Agent event request failed" }, { status: 500, headers: CORS_HEADERS });
+    }
   }
 
   let result: { ok: boolean; status?: number; error?: string };

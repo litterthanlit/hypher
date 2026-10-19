@@ -136,16 +136,20 @@ describe("Hypher MCP tool descriptors", () => {
       "get_synthesis_input",
       "write_project_memory",
       "post_agent_event",
+      "record_ops",
+      "read_ledger",
     ]);
     expect(
       getHypherMcpToolDescriptors()
-        .filter((tool) => tool.name !== "post_agent_event" && tool.name !== "write_project_memory" && tool.name !== "prepare_handoff" && tool.name !== "acknowledge_handoff")
+        .filter((tool) => tool.name !== "post_agent_event" && tool.name !== "write_project_memory" && tool.name !== "prepare_handoff" && tool.name !== "acknowledge_handoff" && tool.name !== "record_ops")
         .every((tool) => tool.annotations.readOnlyHint)
     ).toBe(true);
     expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "prepare_handoff")?.annotations.readOnlyHint).toBe(false);
     expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "acknowledge_handoff")?.annotations.readOnlyHint).toBe(false);
     expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "post_agent_event")?.annotations.readOnlyHint).toBe(false);
     expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "write_project_memory")?.annotations.readOnlyHint).toBe(false);
+    expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "record_ops")?.annotations.readOnlyHint).toBe(false);
+    expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "read_ledger")?.annotations.readOnlyHint).toBe(true);
   });
 });
 

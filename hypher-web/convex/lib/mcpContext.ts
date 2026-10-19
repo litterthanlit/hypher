@@ -3,6 +3,8 @@ import {
   PACKET_AGENT_EVENT_FETCH_LIMIT,
   prioritizeAgentEventsForPacket,
 } from "../../shared/projectMemoryGenerate";
+import { ledgerBriefFor } from "./ledgerBrief";
+import { withLedgerBrief } from "./ledgerBriefRows";
 
 /**
  * Shared builder for the read-side MCP context (projects + one optional project
@@ -131,6 +133,11 @@ export async function buildMcpContextForUser(
     .withIndex("by_user", (q) => q.eq("userId", userId))
     .first();
 
+  // A project in ledger mode `on` has its ledger note on the latest structured row; every other project gets exactly the rows it always did.
+  const briefHandoffs = latestStructured
+    ? withLedgerBrief(selectedHandoffs.map(mapHandoff), String(latestStructured._id), await ledgerBriefFor(ctx, userId, project._id, Date.now()))
+    : selectedHandoffs.map(mapHandoff);
+
   return {
     projects,
     projectContext: {
@@ -140,7 +147,7 @@ export async function buildMcpContextForUser(
       activity: selectActivityForOAuthContext(activities, userId, 24),
       actions: actions.sort((a, b) => b.updatedAt - a.updatedAt).map(mapAction),
       agentEvents: prioritizeAgentEventsForPacket(agentEvents, PACKET_AGENT_EVENT_FETCH_LIMIT).map(mapEvent),
-      handoffs: selectedHandoffs.map(mapHandoff),
+      handoffs: briefHandoffs,
       subscription: subscription
         ? { status: subscription.status, plan: subscription.plan }
         : null,

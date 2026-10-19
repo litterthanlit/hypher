@@ -15,6 +15,7 @@ import {
 import { acknowledgeFromApiRequest, acknowledgeFromOAuthRequest, acknowledgeFromSession, resumeFromApiRequest, resumeFromOAuthRequest, resumeFromSession } from "../structuredHandoffs";
 import { createFromApiRequest, createFromOAuthRequest, createFromSession } from "../agentEvents";
 import { writeCompiledFromApiRequest, writeCompiledFromOAuthRequest, writeCompiledFromSession } from "../projectMemoryMcp";
+import { readFromApiRequest, readFromOAuthRequest, readFromSession, recordOpsFromApiRequest, recordOpsFromOAuthRequest, recordOpsFromSession } from "../ledgerApi";
 
 type TestHandler = (ctx: any, args: any) => Promise<any>;
 const handlerOf = (fn: unknown) => (fn as { _handler: TestHandler })._handler;
@@ -166,6 +167,8 @@ describe("write actions keep their buckets, limits, and touch rules", () => {
   const ack = { projectId: "p1", receiptId: "r1", revision: 2, destination: "claude-code" };
   const memory = { projectId: "p1", compiledJson: "{}" };
   const event = { payload: { source: "cursor", kind: "build_log", title: "t", body: "b" } };
+  const ops = { request: { source: "codex", baseRevision: 1, repo: { branch: "main", commit: "abc", dirty: false }, ops: [] } };
+  const read = { query: { repository: "owner/repo" } };
 
   const cases = [
     { name: "resumeFromApiRequest", fn: resumeFromApiRequest, args: { apiKey: KEY, ...resume }, bucket: "structured-handoff", requests: 60 },
@@ -180,6 +183,13 @@ describe("write actions keep their buckets, limits, and touch rules", () => {
     { name: "writeCompiledFromApiRequest", fn: writeCompiledFromApiRequest, args: { apiKey: KEY, ...memory }, bucket: "project-memory-agent-write", requests: 40 },
     { name: "writeCompiledFromOAuthRequest", fn: writeCompiledFromOAuthRequest, args: { ...oauthArgs, ...memory }, bucket: "project-memory-agent-write-oauth", requests: 40 },
     { name: "writeCompiledFromSession", fn: writeCompiledFromSession, args: memory, bucket: "project-memory-agent-write", requests: 40 },
+    // record_ops is a write like a save (a revision per accepted call), so it is limited like one; the read route is limited as a read.
+    { name: "recordOpsFromApiRequest", fn: recordOpsFromApiRequest, args: { apiKey: KEY, ...ops }, bucket: "ledger-record-ops", requests: 60 },
+    { name: "recordOpsFromOAuthRequest", fn: recordOpsFromOAuthRequest, args: { ...oauthArgs, ...ops }, bucket: "ledger-record-ops-oauth", requests: 60 },
+    { name: "recordOpsFromSession", fn: recordOpsFromSession, args: ops, bucket: "ledger-record-ops", requests: 60 },
+    { name: "readFromApiRequest", fn: readFromApiRequest, args: { apiKey: KEY, ...read }, bucket: "ledger-read", requests: 120 },
+    { name: "readFromOAuthRequest", fn: readFromOAuthRequest, args: { ...oauthArgs, ...read }, bucket: "ledger-read-oauth", requests: 120 },
+    { name: "readFromSession", fn: readFromSession, args: read, bucket: "ledger-read", requests: 120 },
   ];
 
   for (const item of cases) {

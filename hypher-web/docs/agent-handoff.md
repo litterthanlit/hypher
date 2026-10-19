@@ -65,3 +65,77 @@ npx convex run --prod ledger:status '{"userId":"user_…","projectId":"…"}'   
 To go back, run `setMode` to `shadow` (the ledger keeps following saves) or `off` (it stops). Both always work, and the answer's `note` says what a v1 reader now sees: the rows saved in `on` are windows of the writer's branch, so a v1 reader, and `hypher resume` while the mode is not `on`, sees the last writer's window (at most 8 decisions and 8 constraints, that branch's workstream only), which parses as any handoff does. Everything else stays in the ledger and in no row. Do not clear a ledger that was in `on` and fold its rows again: they are windows, not snapshots, and the backfill refuses a project in `on`. To go to `on` again after saves made in `off`, set `shadow` or run `backfillProject` first.
 
 A refused save or resume in `on` carries a `code`: `ledger-out-of-step` (the ledger and the saved rows are at different revisions), `corrupt-log`, `ledger-full` (a replay of more than 4,000 ops), `too-large`, `ops-refused`, `fold-failed`, or `window-invalid`. Read the error, then `status`, and set `shadow` if the project must keep saving while it is looked at.
+
+## Decision ledger: `record_ops` and `read_ledger` (M2 slice 5)
+
+Built and unit-tested through the real route handlers and the real Convex handlers on the strict in-memory database; not deployed, not run on `hypher-demo`, not recorded. Both work only for a project whose ledger mode is `on` (see the section above). Everything an agent does today is unchanged: it still resumes with `prepare_handoff` and saves with `post_agent_event` (a proposal) or `hypher seal`. The CLI moves to `record_ops` in slice 6.
+
+**Who may use them.** The same callers as every agent write: an API key (`Authorization: Bearer hyp_…`), an OAuth token, or a signed-in session, on the project the caller owns and the repository a person linked to it. Both are rate limited (`record_ops` 60 an hour, like a save; `read_ledger` 120 an hour). An agent learns they apply from the note: a project whose ledger is on has the line `Ledger: on for this project.` in its handoff note and Builder Brief, and the tool descriptions and the MCP instructions say to ignore the two tools otherwise. Called on a project in `off` or `shadow`, `record_ops` writes nothing and answers `ledger-not-on` with a plain message, and `read_ledger` answers `ledgerOn: false`.
+
+### `record_ops`
+
+One call, up to 50 ops, applied together in one transaction. On the hosted MCP server it is the tool `record_ops`; over HTTP it is `POST /api/agent/events` with the call nested under `recordOps` (the event's own `repo` is a string, which is why):
+
+```sh
+curl -sS https://www.hypher.app/api/agent/events \
+  -H "Authorization: Bearer $HYPHER_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "source": "claude-code",
+    "recordOps": {
+      "baseRevision": 16,
+      "repo": { "repository": "litterthanlit/hypher-demo", "branch": "main", "commit": "<git rev-parse HEAD>", "dirty": false },
+      "ops": [
+        { "type": "decision.add", "text": "Use the hosted ledger for saves", "reason": "Two agents can write at once" },
+        { "type": "seal", "nextAction": "Read the ledger back" }
+      ]
+    }
+  }'
+```
+
+- Input (the tool takes these at the top level): `source` (the writing agent, required), `baseRevision` (the revision you last read; it may be behind the head, never ahead), `repo` (a fresh `currentRepo` of your branch), `ops`, and optionally `projectId` (by default the project linked to `repo.repository`) and `idempotencyKey` (by default a hash of the base, the branch, and the ops). Ops are the section E list of the design: `decision.add`, `decision.supersede`, `decision.retire`, `decision.amend`, `decision.approve`, `constraint.add`, `constraint.retire`, `task.upsert`, `task.drop`, `blocker.add`, `blocker.resolve`, `evidence.record`, `seal`. Text is at most 280 characters; a secret or a `FILL:` placeholder refuses the call; a malformed known op refuses the whole call; an op type the server does not know is kept in the log and not applied.
+- Answer: `{ ok, code: "recorded" | "already-recorded", replay, revision, headRevision, idempotencyKey, matchedProjectId, matchedProjectName, branch, handoffId, eventId, results, counts, ask }`. `revision` is the base for your next call. `results` has one entry per op, in order: `{ index, type, status, id?, subject?, note?, reason?, ask? }` with `status` one of `applied`, `merged` (the same text was already there; `id` names it), `noop`, `disputed` (`subject` is the item in dispute and `ask` is what to ask the user), `refused` (`reason`), or `unsupported`. `counts` totals the six; `ask` lists each question once. A refusal is `{ ok: false, code, error }` with `invalid`, `key-reuse`, `wrong-project`, `unmatched`, `ledger-not-on`, `ledger-out-of-step`, `ledger-full`, `too-large`, `corrupt-log`, `fold-failed`, or `window-invalid`, and nothing was written.
+- Each accepted call is one revision: a log row per op, the folded rows, the checkpoint, the ledger row, the `handoffs` row of that revision (the window of the call's branch, which an installed CLI reads and a v1 save is based on), and one writeback in Pulse. An identical retry (same key, same body) returns the original answer and writes nothing; the same key with another body is refused.
+- **Origin and approval are the server's.** Every op is an agent report: a request that names `origin`, `status`, `approved`, `approvedBy`, `approval`, `human`, `standing`, or `verifiedCaptureRef` is refused with the reason, and so is any other field the request or an op does not define (`actor` included: the log records the agent from `source` and the client from the user agent). `decision.approve` is applied only when the capture it cites is the user's, filed into this project, not archived, stale, or kept out of packets, and pinned as a decision by a person in the web app (the rule a v1 save uses for an approved decision). Otherwise the op is `refused` and says why. No tool and no route lets an agent pin a capture.
+- Size: the MCP route takes bodies up to 25,000 bytes and `/api/agent/events` up to 50,000; keep a call under that (fifty ops of full-length text will not fit the MCP route).
+
+### `read_ledger` and `GET /api/cli/ledger`
+
+The same answer on the MCP server (all three callers) and over HTTP for the CLI (an API key):
+
+```sh
+curl -sS "https://www.hypher.app/api/cli/ledger?repository=litterthanlit/hypher-demo&branch=main" -H "Authorization: Bearer $HYPHER_API_KEY"
+curl -sS "https://www.hypher.app/api/cli/ledger?repository=litterthanlit/hypher-demo&section=items&limit=50&cursor=s:17" -H "Authorization: Bearer $HYPHER_API_KEY"
+```
+
+- Query: `repository` (owner/repo) or `projectId`; `branch` (your branch: its workstream is listed first and the note is written for it; by default the most recently active workstream); `section` (`all`, `items`, `disputes`, `workstreams`); `kind` (`decision`, `constraint`, items only); `includeRetired` (items only); `cursor` and `limit` (a page of one list; `limit` is at most 100, 25 for workstreams).
+- Answer for a project in mode `on`: `{ ok, ledgerOn: true, mode: "on", revision, branch, counts, note?, items?, disputes?, workstreams? }`. `section: all` (the default) returns the budgeted note (`note`: constraints first, open disputes, approved decisions, then reported decisions newest first, with `N more` lines that name this route) and the first page of each list. Each list is `{ total, returned, next, list }`; a `next` value continues that list with `section` and `cursor`. Items are newest first by position in the log, so a cursor (`s:<seq>`) keeps its place when new items arrive; disputes and workstreams use an offset cursor (`o:<n>`). Retired items are left out unless asked for; nothing is dropped to make room, only paged.
+- Answer for any other project: `{ ok: true, ledgerOn: false, mode, message }` and no lists. If the ledger and the saved rows are apart, or the ledger cannot be folded, the answer is a refusal (`ledger-out-of-step`, `corrupt-log`, …) and says so: it never answers from the last window.
+
+### What changes in the note and the Brief (mode `on` only)
+
+`get_project_context`, `prepare_handoff` without a destination, and `GET /api/projects/<id>/agent-context` show the ledger's budgeted note in place of the last window's packet, for the most recently active workstream, and leave out the revision diff (consecutive rows may be different branches' windows). `prepare_handoff` with a destination (a resume) shows the same note for the caller's branch; the structured result is still the v1 window an installed CLI parses. If the ledger is on and cannot be read, the Brief says so, keeps the window, and labels it as a window. Every other project's Brief, note, and tool text is byte-identical to before (`src/lib/ledgerBriefParity.test.ts` against `shared/fixtures/mcp-text-modes.golden.json`, recorded before this slice).
+
+### Owner steps after the merge
+
+Vercel's production build deploys Convex and then the site from the merge commit; do not deploy by hand. `hypher-demo` is already in mode `on`. With `$HYPHER_API_KEY` set to a key for the project's owner (a placeholder here; never paste it into a chat or a commit):
+
+```sh
+# 1. The read route: ledgerOn true, the revision equal to headRevision, a note that says "Ledger: on for this project."
+curl -sS "https://www.hypher.app/api/cli/ledger?repository=litterthanlit/hypher-demo&branch=main" -H "Authorization: Bearer $HYPHER_API_KEY"
+# 2. One record_ops call (the curl above, with baseRevision set to the revision step 1 gave): expect code "recorded", revision + 1, each result "applied".
+# 3. The Brief: the same note, with the new item in it. Through an agent, get_project_context; or as a signed-in user, GET /api/projects/<projectId>/agent-context.
+# 4. Section F row 14: two simultaneous calls on one project lose no op (see below).
+```
+
+### Section F row 14: two simultaneous HTTP calls (owner script)
+
+`script/ledger-concurrency-check.mjs` reads the ledger, refuses to go on unless the project's mode is `on`, fires two `record_ops` calls at the same moment (each adds one open task to your branch's workstream, both based on the revision it read), reads the ledger back, and checks that both tasks are there and that the two calls got two new, different revisions. Then it drops the two tasks (`--keep` leaves them). It is a dry run unless you pass `--execute`: the dry run makes one read and prints the two calls. The key comes from an environment variable and is never printed. Run it from a checkout of the project's repository, on a Convex dev deployment or on `hypher-demo`; not from a cloud agent.
+
+```sh
+export HYPHER_API_KEY=hyp_…   # a key for the project's owner
+node script/ledger-concurrency-check.mjs --repo litterthanlit/hypher-demo                      # dry run: reads, prints the two calls
+node script/ledger-concurrency-check.mjs --repo litterthanlit/hypher-demo --execute            # fires them
+node script/ledger-concurrency-check.mjs --repo litterthanlit/hypher-demo --base-url https://<dev-site> --execute
+```
+
+It exits 0 with `PASS: both ops landed, as revisions N and N+1`, 1 with `FAIL` naming the op that did not land, and 2 when it refused to run (mode not on, no key, bad arguments, no answer). Its unit tests run it against a local fake server and against the real route handlers on the in-memory database; neither is the row 14 proof, which needs a real deployment.
