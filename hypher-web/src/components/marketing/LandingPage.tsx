@@ -96,34 +96,36 @@ export function LandingPage() {
         <section className="marketing-hero" aria-labelledby="hero-heading">
           <div className="marketing-wrap">
             <div className="marketing-hero__card">
-              <LongExposureField />
-              <div className="marketing-hero__copy">
-                <p className="marketing-pill marketing-intro" style={delay(0)}>
-                  {LANDING_HERO.eyebrow}
-                </p>
-                <h1 id="hero-heading" className="tw-text-balance marketing-intro" style={delay(1)}>
-                  {LANDING_HERO.headline}
-                </h1>
-                <p className="marketing-hero__lede tw-text-pretty marketing-intro" style={delay(2)}>
-                  {LANDING_HERO.lede}
-                </p>
-                <div className="marketing-hero__actions marketing-intro" style={delay(3)}>
-                  <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
-                  <MarketingCta href="/app" variant="ghost">
-                    {LANDING_HERO.secondaryCta}
-                  </MarketingCta>
+              <div className="marketing-hero__poster">
+                <LongExposureField />
+                <div className="marketing-hero__copy">
+                  <p className="marketing-pill marketing-intro" style={delay(0)}>
+                    {LANDING_HERO.eyebrow}
+                  </p>
+                  <h1 id="hero-heading" className="tw-text-balance marketing-intro" style={delay(1)}>
+                    {LANDING_HERO.headline}
+                  </h1>
+                  <p className="marketing-hero__lede tw-text-pretty marketing-intro" style={delay(2)}>
+                    {LANDING_HERO.lede}
+                  </p>
+                  <div className="marketing-hero__actions marketing-intro" style={delay(3)}>
+                    <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
+                    <MarketingCta href="/app" variant="ghost">
+                      {LANDING_HERO.secondaryCta}
+                    </MarketingCta>
+                  </div>
+                  <p className="marketing-hero__hint tw-text-pretty marketing-intro" style={delay(4)}>
+                    {LANDING_HERO.hint}
+                  </p>
                 </div>
-                <p className="marketing-hero__hint tw-text-pretty marketing-intro" style={delay(4)}>
-                  {LANDING_HERO.hint}
-                </p>
+              </div>
+              <div className="marketing-aperture marketing-intro" style={delay(5)}>
+                <MarketingHeroStage />
               </div>
             </div>
-          </div>
-          <div className="marketing-wrap marketing-intro" style={delay(5)}>
-            <div className="marketing-aperture">
-              <MarketingHeroStage />
-            </div>
-            <p className="marketing-hero__caption">{LANDING_HERO.demoCaption}</p>
+            <p className="marketing-hero__caption marketing-intro" style={delay(5)}>
+              {LANDING_HERO.demoCaption}
+            </p>
           </div>
         </section>
 

@@ -247,14 +247,16 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     // The type steps down a size on a narrow stage. The meta line is all caps, so it sits a size under the commands, which stay in lower case.
     expect(stageCss).toMatch(/\.ws-stage \{[^}]*--ws-name: 15px;[^}]*--ws-cmd: 11px;[^}]*--ws-note: 10px;/);
     expect(stageCss).toMatch(/@container \(min-width: 480px\) \{\s*\.ws-stage \{[^}]*--ws-name: 16px;[^}]*--ws-cmd: 12px;[^}]*--ws-note: 10px;/);
-    // The rounded clip is the page's (.marketing-aperture); the stage adds none of its own. The frame has no line or fill of its own, so
-    // the stage is the whole of it (the hero card's second panel: the composition's own test is below).
-    const frameStart = css.indexOf("/* The demo's frame is the hero card's second panel");
-    const aperture = css.slice(frameStart, css.indexOf(".marketing-hero__caption {", frameStart));
-    expect(frameStart).toBeGreaterThan(0);
-    expect(aperture).toMatch(/overflow: hidden;/);
-    expect(aperture).toMatch(/border-radius: var\(--m-hero-radius\);/);
-    expect(aperture).not.toMatch(/border:|background|gradient|filter: blur|::before/);
+    // The rounded clip is the hero card's (.marketing-hero__card); the stage and the wrapper round it sit in add none of their own,
+    // and the stage's own CSS has no radius or overflow (the composition's own test is below).
+    for (const selector of [".ws", ".ws-stage", ".ws-figure", ".ws-mark"]) {
+      expect(new RegExp(`(?:^|\\n)\\${selector} \\{([^}]*)\\}`).exec(plainCss)?.[1], selector).not.toMatch(/border-radius|overflow/);
+    }
+    const apertureStart = css.indexOf("/* The demo, in the card's black, under the poster.");
+    const aperture = css.slice(apertureStart, css.indexOf(".marketing-hero__card .ws {", apertureStart)).replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(apertureStart).toBeGreaterThan(0);
+    expect(aperture).toMatch(/\.marketing-aperture \{\s*position: relative;\s*\}/);
+    expect(aperture).not.toMatch(/overflow|border|background|gradient|margin|filter: blur|::before/);
     expect(stageCss).not.toMatch(/gradient|box-shadow|border: [1-9]|filter:|backdrop-filter|mix-blend-mode|will-change/);
   });
 
@@ -471,6 +473,18 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     expect(stageCss).toMatch(/\.ws-pause \{[^}]*color: var\(--ws-muted\);/);
     expect(plainCss).toMatch(/\.ws-pause:focus-visible \{[^}]*color: var\(--ws-text\);[^}]*outline: 2px solid var\(--ws-focus\);/);
     expect(contrast(token("ink")!, stageColour)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("keeps its words readable on the hero card's own black, which is what it sits on there: #0a0a0a is darker, so every ratio goes up", () => {
+    const cardColour = /\n\.marketing-hero__card \{[^}]*--lx-bg: (#[0-9a-f]{6});/.exec(css)![1];
+    expect(cardColour).toBe("#0a0a0a");
+    expect(luminance(cardColour)).toBeLessThan(luminance(token("stage")!));
+    for (const name of ["ink", "text", "muted", "accent"]) {
+      expect(contrast(token(name)!, cardColour), name).toBeGreaterThanOrEqual(contrast(token(name)!, token("stage")!));
+      expect(contrast(token(name)!, cardColour), name).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(token("muted")!, cardColour)).toBeGreaterThanOrEqual(7);
+    expect(contrast(token("ink")!, cardColour)).toBeGreaterThanOrEqual(3);
   });
 
   it("puts one canvas over the bridge and a margin round it: the bridge's width and the mark's whole height and 6 units more all round, as shares of the mark's own", () => {
@@ -1218,54 +1232,160 @@ describe("the trust section's colours: neutral on the dark panel", () => {
   });
 });
 
-describe("the top of the page: the hero card and the demo's frame are one composition", () => {
+describe("the top of the page: the hero is ONE dark card, a poster over the demo, with no seam", () => {
   const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|>]/g, "\\$&")} \\{([^}]*)\\}`).exec(plain)?.[1];
   /** The last rule for a selector: the one that wins. */
   const lastRule = (selector: string) =>
     [...plain.matchAll(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|>]/g, "\\$&")} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).at(-1);
+  const decl = (text: string | undefined, property: string) => new RegExp(`(?:^|[;\\s])${property}: ([^;]+);`).exec(text ?? "")?.[1];
+  /** The card's own 768px block: its inset, and the poster's height, inset and scrim. */
+  const wideStart = plain.indexOf("@media (min-width: 768px) {\n  .marketing-hero__card {\n    --lx-pad");
+  const wideBlock = plain.slice(wideStart, plain.indexOf("\n}\n", wideStart));
 
-  it("shares one radius and one gap, set once on the section: 20px and 12px, and 26px and 16px from 768px", () => {
-    expect(rule("section.marketing-hero")).toMatch(/--m-hero-radius: 20px;[^}]*--m-hero-gap: 12px;/);
-    expect(plain).toMatch(/@media \(min-width: 768px\) \{\s*section\.marketing-hero \{\s*--m-hero-radius: 26px;\s*--m-hero-gap: 16px;\s*\}\s*\}/);
-    // The gap is "about 12 to 16px" at every width, and always less than the radius, so the two corners nest.
-    for (const [radius, gap] of [[20, 12], [26, 16]]) {
-      expect(gap).toBeGreaterThanOrEqual(12);
-      expect(gap).toBeLessThanOrEqual(16);
-      expect(gap).toBeLessThan(radius);
-    }
-    // The 64px it had is gone, and no one else writes a px for either panel's corner or the space between them.
-    expect(rule(".marketing-aperture")).not.toMatch(/margin-top: 64px/);
-    expect(rule(".marketing-aperture")).toMatch(/margin-top: var\(--m-hero-gap\);/);
-    expect(rule(".marketing-aperture")).toMatch(/border-radius: var\(--m-hero-radius\);/);
-    expect(rule(".marketing-hero__card")).toMatch(/border-radius: var\(--m-hero-radius\);/);
+  it("has one corner, set once on the section (20px, and 26px from 768px), and no gap between panels, because there is one panel", () => {
+    expect(rule("section.marketing-hero")).toMatch(/--m-hero-radius: 20px;/);
+    expect(plain).toMatch(/@media \(min-width: 768px\) \{\s*section\.marketing-hero \{\s*--m-hero-radius: 26px;\s*\}\s*\}/);
+    // The gap between two panels is gone with the second panel: nothing in the stylesheet or the page names it.
+    expect(css).not.toContain("--m-hero-gap");
+    expect(landingPage).not.toContain("--m-hero-gap");
+    // The card owns the corner and the clip; no one writes a px for it, and the wide card does not change it.
+    const card = rule(".marketing-hero__card")!;
+    expect(card).toMatch(/border-radius: var\(--m-hero-radius\);/);
+    expect(card).toMatch(/overflow: hidden;/);
     expect(plain).not.toMatch(/\.marketing-hero__card \{[^}]*border-radius: \d/);
+    expect(plain.match(/border-radius: var\(--m-hero-radius\);/g)).toHaveLength(1);
     const wide = /@media \(min-width: 768px\) \{\s*\.marketing-hero__card \{([^}]*)\}/.exec(plain)![1];
     expect(wide).not.toMatch(/border-radius/);
   });
 
-  it("makes the two panels the same width: both in the page's wrap, and the frame has no border or padding of its own to narrow it", () => {
-    const aperture = rule(".marketing-aperture")!;
-    expect(aperture).not.toMatch(/border:|border-width|padding|margin-inline|margin: [^;]*auto|width:|max-width/);
-    const cardAt = landingPage.indexOf('<div className="marketing-hero__card">');
-    const frameAt = landingPage.indexOf('<div className="marketing-aperture">');
-    expect(cardAt).toBeGreaterThan(0);
-    expect(frameAt).toBeGreaterThan(cardAt);
-    // Each sits in its own `marketing-wrap`, the same class, one after the other with nothing between them.
-    const between = landingPage.slice(landingPage.lastIndexOf('<div className="marketing-wrap', frameAt) - 80, frameAt);
-    expect(between).toContain('<div className="marketing-wrap marketing-intro" style={delay(5)}>');
-    expect(landingPage.slice(landingPage.lastIndexOf('<div className="marketing-wrap', cardAt), cardAt)).toBe('<div className="marketing-wrap">\n            ');
-    expect(rule(".marketing-wrap")).toMatch(/width: min\(81\.5rem, calc\(100% - 32px\)\);/);
+  it("paints the card in one black (the water's own, #0a0a0a), with no height and no padding of its own", () => {
+    const card = rule(".marketing-hero__card")!;
+    expect(decl(card, "--lx-bg")).toBe("#0a0a0a");
+    expect(card).toMatch(/background-color: var\(--lx-bg\);/);
+    expect(card).not.toMatch(/(?<![-\w])(?:min-|max-)?height:|(?<![-\w])padding|background-image|background-size/);
+    // The only fixed heights are the poster's. The wide card has no rule that sets one on the card.
+    expect(plain).not.toMatch(/\.marketing-hero__card \{[^}]*(?<![-\w])(?:min-|max-)?height: var\(--lx-h\)/);
+    expect(css).not.toContain("--lx-h:");
+    // One black in the whole composition: the scrim, the dissolve and the CTAs' text all read the same #0a0a0a.
+    const poster = css.slice(css.indexOf(".marketing-hero__poster {"), css.indexOf(".marketing-hero__card .marketing-hero__copy {"));
+    expect([...poster.matchAll(/rgba\((\d+), (\d+), (\d+),/g)].every((m) => m[1] === "10" && m[2] === "10" && m[3] === "10")).toBe(true);
+    expect(css).not.toMatch(/\.marketing-hero__card[^{]*\{[^}]*#0b0c0e/);
   });
 
-  it("keeps the two components apart and the caption under the stage", () => {
-    expect(landingPage).toContain("<LongExposureField />");
-    expect(landingPage).toContain("<MarketingHeroStage />");
-    expect(landingPage).toMatch(/<div className="marketing-aperture">\s*<MarketingHeroStage \/>\s*<\/div>\s*<p className="marketing-hero__caption">\{LANDING_HERO\.demoCaption\}<\/p>/);
+  it("puts the still frame, the water and the scrim in the poster, not in the card", () => {
+    const poster = rule(".marketing-hero__poster")!;
+    expect(poster).toBeTruthy();
+    expect(poster).toMatch(/position: relative;/);
+    expect(poster).toMatch(/isolation: isolate;/);
+    expect(poster).toMatch(/overflow: hidden;/);
+    expect(poster).toMatch(/background-image: url\("\/marketing\/long-exposure-hero\.webp"\);/);
+    expect(poster).toMatch(/background-position: 30% 50%;/);
+    expect(poster).toMatch(/background-size: cover;/);
+    // The card has none of those, and the scrim is the poster's ::after (there is no ::after on the card).
+    expect(rule(".marketing-hero__card")).not.toMatch(/background-image|background-position|background-size/);
+    expect(plain).not.toMatch(/\.marketing-hero__card::after/);
+    expect(rule(".marketing-hero__poster::after")).toMatch(/position: absolute;[^}]*inset: 0;[^}]*pointer-events: none;[^}]*background: var\(--lx-dissolve\), var\(--lx-scrim\);/);
+    // The scrim is what it was: a linear one stacked, a radial one from the corner on a wide poster.
+    expect(decl(poster, "--lx-scrim")).toMatch(/^linear-gradient\(\s*180deg,\s*rgba\(10, 10, 10, 0\.8\) 0%/);
+    expect(wideBlock).toMatch(/\.marketing-hero__poster \{\s*--lx-scrim: radial-gradient\(\s*ellipse 58% 78% at 0% 0%,\s*rgba\(10, 10, 10, 0\.8\) 0%/);
+  });
+
+  it("dissolves the water into the card's black: a bottom gradient that is exactly --lx-bg at the poster's edge, from about 56% down", () => {
+    const poster = rule(".marketing-hero__poster")!;
+    const dissolve = decl(poster, "--lx-dissolve")!.replace(/\s+/g, " ");
+    expect(dissolve).toMatch(/^linear-gradient\( 180deg, rgba\(10, 10, 10, 0\) 56%,/);
+    expect(dissolve).toMatch(/ var\(--lx-bg\) 100% \)$/);
+    // Eased: the alpha only ever goes up, and each stop is further down.
+    const stops = [...dissolve.matchAll(/rgba\(10, 10, 10, ([\d.]+)\) (\d+)%/g)].map((m) => [Number(m[1]), Number(m[2])]);
+    expect(stops.length).toBeGreaterThanOrEqual(4);
+    for (let i = 1; i < stops.length; i++) {
+      expect(stops[i][0]).toBeGreaterThan(stops[i - 1][0]);
+      expect(stops[i][1]).toBeGreaterThan(stops[i - 1][1]);
+    }
+    expect(stops[0][1]).toBeGreaterThanOrEqual(55);
+    expect(stops[0][1]).toBeLessThanOrEqual(60);
+    expect(stops[0][0]).toBe(0);
+    // The dissolve is the top layer, so the copy's legibility scrim sits under it.
+    expect(rule(".marketing-hero__poster::after")).toMatch(/background: var\(--lx-dissolve\), var\(--lx-scrim\);/);
+  });
+
+  it("makes the poster shorter than a screen on a wide card, and leaves 96 to 120px of water under the copy on a narrow one", () => {
+    const card = rule(".marketing-hero__card")!;
+    expect(decl(card, "--lx-poster-h")).toBe("clamp(440px, 58svh, 600px)");
+    expect(decl(card, "--lx-pad")).toBe("6.5%");
+    // Stacked: the inset on three sides, and a fixed run of open water under the copy.
+    const bottom = /padding: var\(--lx-pad\) var\(--lx-pad\) (\d+)px;/.exec(rule(".marketing-hero__poster")!)![1];
+    expect(Number(bottom)).toBeGreaterThanOrEqual(96);
+    expect(Number(bottom)).toBeLessThanOrEqual(120);
+    expect(css).not.toMatch(/padding: 6\.5% 6\.5% 200px/);
+    // Wide: at least the height token (never less than the copy needs, so nothing is clipped), and an inset that is a tenth of it, clamped.
+    expect(wideBlock).toMatch(/\.marketing-hero__card \{\s*--lx-pad: clamp\(40px, calc\(var\(--lx-poster-h\) \* 0\.1\), 64px\);\s*\}/);
+    expect(wideBlock).toMatch(/min-height: var\(--lx-poster-h\);\s*padding: var\(--lx-pad\);\s*\}/);
+    expect(wideBlock).not.toMatch(/(?<![-\w])height:/);
+    // At 1440 by 900 the clamp gives 522px of poster and 52px of inset, as the old card's 6.5% of 803px did.
+    const poster = Math.min(600, Math.max(440, 0.58 * 900));
+    expect(Math.round(poster)).toBe(522);
+    expect(Math.round(Math.min(64, Math.max(40, poster * 0.1)))).toBe(52);
+  });
+
+  it("sets the demo inside the card, after the poster, on the card's own black, with nothing of its own round it", () => {
+    const aperture = rule(".marketing-aperture")!;
+    expect(aperture).toMatch(/position: relative;/);
+    expect(aperture).not.toMatch(/margin|border|padding|background|overflow|width:|filter|box-shadow/);
+    // No gap and no second radius: the card is the only rounded thing.
+    expect(css).not.toMatch(/\.marketing-aperture \{[^}]*(margin-top|border-radius)/);
+    // The stage paints no colour of its own in the card (its own black is #0b0c0e; the card's is #0a0a0a), so there is no step.
+    expect(rule(".marketing-hero__card .ws")!.trim()).toBe("background: transparent;");
+    expect(rule(".ws")).toMatch(/background: var\(--ws-stage\);/);
+    // Its meta line starts on the copy's left edge, and its ratio is a little shorter than its own, from 640px of stage.
+    expect(rule(".marketing-hero__card .ws-meta")!.trim()).toBe("left: var(--lx-pad);");
+    expect(plain).toMatch(/@container \(min-width: 640px\) \{\s*\.marketing-hero__card \.ws-stage \{\s*aspect-ratio: 1104 \/ 420;\s*\}\s*\}/);
+    // Phone and 480px ratios are the stage's own.
+    expect(plain).toMatch(/\.ws-stage \{[^}]*aspect-ratio: 1;/);
+    expect(plain).toMatch(/@container \(min-width: 480px\) \{\s*\.ws-stage \{[^}]*aspect-ratio: 4 \/ 3;/);
+    // The mark's own stack is: a 760px mark and its labels in the stage's height, with calm above and below.
+    const markH = (760 * 94) / 446;
+    const labels = 16 * 1.3 + 6 + 12 * 1.4 + Math.max(16, 760 * 0.042);
+    const stageH = (1304 * 420) / 1104;
+    expect(stageH - (markH + labels)).toBeGreaterThan(2 * 100);
+  });
+
+  it("puts the poster and the demo in one card, in one wrap, with the caption after the card on the light page", () => {
+    const cardAt = landingPage.indexOf('<div className="marketing-hero__card">');
+    const posterAt = landingPage.indexOf('<div className="marketing-hero__poster">');
+    const fieldAt = landingPage.indexOf("<LongExposureField />");
+    const copyAt = landingPage.indexOf('<div className="marketing-hero__copy">');
+    const apertureAt = landingPage.indexOf('<div className="marketing-aperture marketing-intro" style={delay(5)}>');
+    const stageAt = landingPage.indexOf("<MarketingHeroStage />");
+    const captionAt = landingPage.indexOf('<p className="marketing-hero__caption');
+    expect(cardAt).toBeGreaterThan(0);
+    // card > poster > (water, copy), then card > aperture > stage, then the caption.
+    expect([cardAt, posterAt, fieldAt, copyAt, apertureAt, stageAt, captionAt].every((at) => at > 0)).toBe(true);
+    expect([cardAt, posterAt, fieldAt, copyAt, apertureAt, stageAt, captionAt]).toEqual([cardAt, posterAt, fieldAt, copyAt, apertureAt, stageAt, captionAt].toSorted((a, b) => a - b));
+    // The water is mounted in the poster, which also holds the copy it measures (LongExposureField reads its parent), not the card.
+    const poster = landingPage.slice(posterAt, apertureAt);
+    expect(poster).toContain("<LongExposureField />");
+    expect(poster).toContain('<div className="marketing-hero__copy">');
+    expect(poster).not.toContain("<MarketingHeroStage />");
+    // The demo's wrapper is inside the card (before the card closes), and the caption is after it: one wrap holds both.
+    expect(landingPage).toMatch(
+      /<div className="marketing-aperture marketing-intro" style=\{delay\(5\)\}>\s*<MarketingHeroStage \/>\s*<\/div>\s*<\/div>\s*<p className="marketing-hero__caption marketing-intro" style=\{delay\(5\)\}>\s*\{LANDING_HERO\.demoCaption\}\s*<\/p>/,
+    );
+    expect(landingPage.slice(landingPage.lastIndexOf('<div className="marketing-wrap', cardAt), cardAt)).toBe('<div className="marketing-wrap">\n            ');
+    expect(landingPage.slice(cardAt, captionAt).match(/marketing-wrap/g)).toBeNull();
+    expect(rule(".marketing-wrap")).toMatch(/width: min\(81\.5rem, calc\(100% - 32px\)\);/);
+    // The demo and the caption still come in with the page's entrance animation, as the demo's wrap did.
+    expect(landingPage.match(/marketing-intro" style=\{delay\(5\)\}/g)).toHaveLength(2);
+    // The caption keeps its own space under the card, on the light page.
+    expect(lastRule(".marketing-hero__caption")).toMatch(/margin-top: 20px;/);
+  });
+
+  it("keeps the two components apart", () => {
+    expect(landingPage.match(/<LongExposureField \/>/g)).toHaveLength(1);
+    expect(landingPage.match(/<MarketingHeroStage \/>/g)).toHaveLength(1);
     expect(landingPage.indexOf("<MarketingHeroStage />")).toBeGreaterThan(landingPage.indexOf("<LongExposureField />"));
     expect(landingPage.indexOf("marketing-hero__caption")).toBeGreaterThan(landingPage.indexOf("<MarketingHeroStage />"));
-    // The caption keeps its own space under the frame.
-    expect(lastRule(".marketing-hero__caption")).toMatch(/margin-top: 20px;/);
   });
 });
 
