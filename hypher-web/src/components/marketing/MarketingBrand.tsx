@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { HypherLockup } from "@/components/HypherLockup";
 import { HypherMark } from "@/components/HypherMark";
 
 type MarketingBrandSize = "default" | "sm";
@@ -23,8 +24,7 @@ export function MarketingBrand({
       className={`marketing-brand${size === "sm" ? " marketing-brand--sm" : ""}${className ? ` ${className}` : ""}`}
       aria-label="Hypher home"
     >
-      <HypherMark className={markClass} size={size} />
-      {markOnly ? null : <span className="marketing-brand__word">hypher</span>}
+      {markOnly ? <HypherMark className={markClass} size={size} /> : <HypherLockup />}
     </Link>
   );
 }

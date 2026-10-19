@@ -199,7 +199,7 @@ describe("public landing copy", () => {
     expect([...DEMO_BEATS]).toEqual(["Capture", "The note", "Writeback"]);
   });
 
-  it("keeps the room lock: Nick mark + word left, no Introducing chrome", () => {
+  it("keeps the room lock: Nick lockup (mark + word) left, no Introducing chrome", () => {
     const header = readFileSync(
       path.resolve(__dirname, "./MarketingChrome.tsx"),
       "utf8",
@@ -215,13 +215,17 @@ describe("public landing copy", () => {
 
     expect(header).toContain("<MarketingBrand />");
     expect(header).toContain("marketing-header__right");
+    // The brand is the lockup (the mark and the word, one drawing); the mark alone is for `markOnly`.
+    expect(brand).toContain("<HypherLockup");
     expect(brand).toContain("<HypherMark");
-    expect(brand).toContain("hypher");
+    expect(brand).toContain('aria-label="Hypher home"');
     expect(publicBlob).not.toMatch(/Introducing/i);
     expect(publicBlob).not.toMatch(/Speech Engine/i);
     expect(css).toContain("@keyframes hypher-mark-breathe");
     expect(css).toMatch(
       /\.marketing-header \.hypher-signal-mark--marketing \{\s*animation: hypher-mark-breathe/,
     );
+    // In the lockup the mark breathes and the word does not.
+    expect(css).toMatch(/\.marketing-header \.hypher-lockup__mark \{\s*animation: hypher-mark-breathe/);
   });
 });

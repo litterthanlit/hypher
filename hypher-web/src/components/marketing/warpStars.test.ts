@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { HYPHER_MARK_PATH } from "../hypherMarkPath";
+import { bounds, parsePath, type Point } from "../svgPath.testkit";
 import {
   ARRIVAL,
   BLOOM,
@@ -34,6 +36,7 @@ import {
   LIVE_MARGIN,
   MARK_BOX,
   mix,
+  PACE,
   PAINT,
   PHASES,
   phaseAt,
@@ -95,21 +98,71 @@ const slope = (f: (t: number) => number, t: number, h = 1e-4) => (f(t + h) - f(t
 /** The area of a filter region that held the whole paint box and four spreads more (what it was before it was cut to a block). */
 const glowRegionAll = (blur: number) => (PAINT.width + 8 * blur) * (PAINT.height + 8 * blur);
 
+/** The mark's path, read: each segment with the points it runs between. */
+const markSegments = parsePath(HYPHER_MARK_PATH);
+const markPoints = markSegments.flatMap((segment): Point[] => (segment.command === "M" ? [segment.to] : [segment.from, segment.to]));
+const near = (a: Point, b: Point) => Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
+/** The segment of the mark's path that runs from one point to another (found by where it runs, not by its place in the path). */
+const runs = (command: string, from: Point, to: Point) => markSegments.find((segment) => segment.command === command && near(segment.from, from) && near(segment.to, to));
+
 describe("the bridge's geometry", () => {
-  it("is the mark's own bridge: x 122 to 247, y 24 to 64, with the mark's 2-unit fillets", () => {
-    expect(BRIDGE).toEqual({ x: 122, y: 24, width: 125, height: 40 });
-    expect(EDGE).toEqual({ left: 122, right: 247 });
-    expect(TRAVEL).toBe(125);
-    expect(FILLET).toBe(2);
-    expect(FIELD).toEqual({ x: 122, y: 22, width: 125, height: 44 });
-    expect(MARK_BOX).toEqual({ width: 397, height: 84 });
+  it("is the mark's own bridge: x 137.02 to 278.158, y 25.608 to 73.3887, with the mark's 4-unit fillets", () => {
+    expect(BRIDGE).toEqual({ x: 137.02, y: 25.608, width: 141.138, height: 47.7807 });
+    expect(EDGE).toEqual({ left: 137.02, right: 278.158 });
+    expect(TRAVEL).toBe(141.138);
+    expect(FILLET).toBe(4);
+    expect(FIELD).toEqual({ x: 137.02, y: 21.608, width: 141.138, height: 55.7807 });
+    expect(MARK_BOX).toEqual({ width: 446, height: 94 });
     // The mask is painted a unit past the mark's box on every side, so the outline's own edge is the only one.
-    expect(PAINT).toEqual({ x: -1, y: -1, width: 399, height: 86 });
+    expect(PAINT).toEqual({ x: -1, y: -1, width: 448, height: 96 });
+  });
+
+  it("is where the mark's path says: its walls, its edges, its fillets and its chamfer", () => {
+    const { left, right } = EDGE;
+    const top = BRIDGE.y;
+    const bottom = BRIDGE.y + BRIDGE.height;
+    // The left block's right wall comes down to the top-left fillet, which is a quarter circle of FILLET into the bridge's top edge.
+    expect(markSegments.some((s) => s.command === "V" && near(s.to, [left, top - FILLET]))).toBe(true);
+    expect(runs("C", [left, top - FILLET], [left + FILLET, top])).toBeDefined();
+    // The top edge runs straight between the fillets; the top-right fillet takes it up the right block's wall.
+    expect(runs("H", [left + FILLET, top], [right - FILLET, top])).toBeDefined();
+    expect(runs("C", [right - FILLET, top], [right, top - FILLET])).toBeDefined();
+    expect(markSegments.some((s) => s.command === "V" && near(s.from, [right, top - FILLET]))).toBe(true);
+    // The bottom edge is the path's own, and its left end is the bottom-left fillet, down the left block's wall.
+    const chamfer = markSegments.find((s) => s.command === "C" && Math.abs(s.to[1] - bottom) < 1e-9 && s.to[0] > left + FILLET);
+    expect(chamfer).toBeDefined();
+    expect(runs("H", chamfer!.to, [left + FILLET, bottom])).toBeDefined();
+    expect(runs("C", [left + FILLET, bottom], [left, bottom + FILLET])).toBeDefined();
+    // The field is the bridge and its fillets: its top and bottom are where the walls' fillets begin.
+    expect(FIELD.y).toBeCloseTo(top - FILLET, 9);
+    expect(FIELD.y + FIELD.height).toBeCloseTo(bottom + FILLET, 9);
+    // The chamfer under the right block begins a little to the left of the right block's wall, so the field's right end cuts across it.
+    expect(chamfer!.to[0]).toBeCloseTo(272.285, 9);
+    expect(chamfer!.to[0]).toBeLessThan(right);
+    expect(chamfer!.from[0]).toBeGreaterThan(right);
+    // The mark's own box is the box of the path.
+    const box = bounds(HYPHER_MARK_PATH);
+    expect([MARK_BOX.width, MARK_BOX.height]).toEqual([Math.ceil(box.maxX), Math.ceil(box.maxY)]);
+    expect([box.minX, box.minY]).toEqual([0, 0]);
+  });
+
+  it("has a right block that sits higher than the left one, as the path has it", () => {
+    const leftBlock = markPoints.filter(([x]) => x <= EDGE.left);
+    const rightBlock = markPoints.filter(([x]) => x >= EDGE.right);
+    expect(Math.min(...rightBlock.map(([, y]) => y))).toBeCloseTo(0, 9);
+    expect(Math.min(...leftBlock.map(([, y]) => y))).toBeCloseTo(4.0598, 9);
+    expect(Math.max(...leftBlock.map(([, y]) => y))).toBeCloseTo(94, 9);
+    expect(Math.max(...rightBlock.map(([, y]) => y))).toBeCloseTo(90.565, 9);
+    // Between the walls there is the bridge and nothing else: every point of the path there is inside the field.
+    for (const [x, y] of markPoints.filter(([x]) => x > EDGE.left && x < EDGE.right)) {
+      expect(y, `${x} ${y}`).toBeGreaterThanOrEqual(FIELD.y);
+      expect(y, `${x} ${y}`).toBeLessThanOrEqual(FIELD.y + FIELD.height);
+    }
   });
 
   it("gives the live canvas the mark's whole height and the bridge's width, and a margin all round for the bloom", () => {
     expect(LIVE_MARGIN).toBe(6);
-    expect(LIVE).toEqual({ x: 116, y: -6, width: 137, height: 96 });
+    expect(LIVE).toEqual({ x: 131.02, y: -6, width: 153.138, height: 106 });
     // It holds the bridge and its fillets, and the mark's box from top to bottom.
     expect(LIVE.x).toBeLessThan(FIELD.x);
     expect(LIVE.x + LIVE.width).toBeGreaterThan(FIELD.x + FIELD.width);
@@ -244,17 +297,32 @@ describe("the layers", () => {
     // A pool deep enough for the peak to saturate the bridge: 1,200 to 1,600 stars (it was 750).
     expect(STAR_COUNT).toBeGreaterThanOrEqual(1200);
     expect(STAR_COUNT).toBeLessThanOrEqual(1600);
-    // Thin (0.3 to 0.7 units before the intensity thickens them), fast (about 150 to 700 units a second), dim far stars (0.3 to 0.5).
+    // Thin (0.3 to 0.7 units before the intensity thickens them), fast (about 150 to 700 units a second on the bridge the speeds were tuned on, 125
+    // units long, so PACE times that on this one), dim far stars (0.3 to 0.5).
     expect(Math.min(...LAYERS.map((l) => l.width[0]))).toBeGreaterThanOrEqual(0.3);
     expect(Math.max(...LAYERS.map((l) => l.width[1]))).toBeLessThanOrEqual(0.7);
-    expect(Math.min(...LAYERS.map((l) => l.speed[0]))).toBeGreaterThanOrEqual(150);
-    expect(Math.max(...LAYERS.map((l) => l.speed[1]))).toBeLessThanOrEqual(700);
+    expect(Math.min(...LAYERS.map((l) => l.speed[0]))).toBeGreaterThanOrEqual(150 * PACE);
+    expect(Math.max(...LAYERS.map((l) => l.speed[1]))).toBeLessThanOrEqual(700 * PACE);
     expect(far.alpha[0]).toBeGreaterThanOrEqual(0.3);
     expect(far.alpha[1]).toBeLessThanOrEqual(0.55);
     // Only the nearest stars have a glow, and it is faint.
     expect(LAYERS.map((layer) => layer.glow)).toEqual([false, false, true]);
     expect(GLOW.alpha).toBeLessThan(0.2);
     expect(GLOW.scale).toBeGreaterThan(1);
+  });
+
+  it("cross this bridge in the time they crossed the one they were tuned on: PACE is how much longer it is, and every speed and the longest streak are scaled by it", () => {
+    expect(PACE).toBeCloseTo(TRAVEL / 125, 12);
+    expect(PACE).toBeCloseTo(1.1291, 4);
+    // The ranges, as they were written for a bridge of 125 units, and the seconds a star at each end of them takes to cross it.
+    const tuned = { far: [150, 250], mid: [250, 430], near: [430, 700] };
+    for (const [name, [slow, fast]] of Object.entries(tuned)) {
+      const { speed } = layerOf(name);
+      expect(TRAVEL / speed[0], `${name} slow end`).toBeCloseTo(125 / slow, 9);
+      expect(TRAVEL / speed[1], `${name} fast end`).toBeCloseTo(125 / fast, 9);
+    }
+    // A streak is as long as the star travels in a shutter, and the longest is scaled with the speeds, so the same share of the bridge.
+    expect(STREAK.max / TRAVEL).toBeCloseTo(20 / 125, 12);
   });
 
   it("cross the bridge in about 0.2 seconds when near and about 0.8 when far, at a speed factor of 1", () => {
@@ -981,7 +1049,7 @@ describe("the story's stars", () => {
         const [star, before] = [now[index], previous[index]];
         if (star.trip === before.trip) {
           if (Math.abs(star.x - before.x) > star.speed * SPEED.max * dt + 1e-9) wrong.push(`x ${star.id}@${t.toFixed(3)}`);
-          if (Math.abs(star.length - before.length) > 0.5) wrong.push(`length ${star.id}@${t.toFixed(3)}`);
+          if (Math.abs(star.length - before.length) > 0.5 * PACE) wrong.push(`length ${star.id}@${t.toFixed(3)}`);
           if (Math.abs(star.point - before.point) > 0.1) wrong.push(`point ${star.id}@${t.toFixed(3)}`);
           if (Math.abs(star.alpha - before.alpha) > 0.005) wrong.push(`alpha ${star.id}@${t.toFixed(3)}`);
           if (Math.abs(star.width - before.width) > 0.01) wrong.push(`width ${star.id}@${t.toFixed(3)}`);
@@ -1039,7 +1107,9 @@ describe("the glows behind the blocks", () => {
     expect(Object.keys(HALO)).toEqual(["from", "to"]);
   });
 
-  it("are cut from the mark at the bridge's edges: the left block up to x 122, the right block from x 247", () => {
+  it("are cut from the mark at the bridge's edges: the left block up to x 137.02, the right block from x 278.158", () => {
+    expect(HALO.from).toEqual({ x: -1, y: -1, width: 138.02, height: 96 });
+    expect(HALO.to).toEqual({ x: 278.158, y: -1, width: 168.842, height: 96 });
     expect(HALO.from.x + HALO.from.width).toBe(EDGE.left);
     expect(HALO.to.x).toBe(EDGE.right);
     // Both boxes reach to the paint box's far sides, so nothing of a block is cut but at the bridge.
@@ -1051,10 +1121,31 @@ describe("the glows behind the blocks", () => {
     }
     // They do not overlap: the bridge between them has no glow of its own.
     expect(HALO.from.x + HALO.from.width).toBeLessThan(HALO.to.x);
+    // Each holds its block whole, as the path draws it, though the right block sits higher than the left one (it reaches y 0, the
+    // left one only y 4.06): the boxes are the paint box's whole height, so both blocks are inside, and so is the blur's spread.
+    const leftBlock = markPoints.filter(([x]) => x <= EDGE.left);
+    const rightBlock = markPoints.filter(([x]) => x >= EDGE.right);
+    for (const [box, block] of [[HALO.from, leftBlock], [HALO.to, rightBlock]] as const) {
+      expect(box.y).toBeLessThanOrEqual(Math.min(...block.map(([, y]) => y)));
+      expect(box.y + box.height).toBeGreaterThanOrEqual(Math.max(...block.map(([, y]) => y)));
+    }
+    expect(Math.min(...rightBlock.map(([, y]) => y))).toBeLessThan(Math.min(...leftBlock.map(([, y]) => y)));
+    for (const name of GLOW_NAMES) {
+      const { blur, side } = GLOWS[name];
+      const block = side === "from" ? leftBlock : rightBlock;
+      // The filter's region reaches 3 spreads past the highest point of its block, whichever block that is.
+      expect(glowRegion(name).y, name).toBeLessThanOrEqual(Math.min(...block.map(([, y]) => y)) - 3 * blur);
+    }
   });
 
   it("are soft: the tight glow is seen about a tenth of a block's height (8 to 14 per cent) past the edge, the bloom about three times that, and the blur has room to spread", () => {
-    const BLOCK_HEIGHT = 80; // the blocks run from y 2 to y 82
+    // The blocks' height, from the path: the left block runs from y 4.06 to y 94, the right one from y 0 to y 90.565 (about 90 each).
+    const heights = [markPoints.filter(([x]) => x <= EDGE.left), markPoints.filter(([x]) => x >= EDGE.right)].map(
+      (block) => Math.max(...block.map(([, y]) => y)) - Math.min(...block.map(([, y]) => y)),
+    );
+    const BLOCK_HEIGHT = Math.min(...heights);
+    expect(BLOCK_HEIGHT).toBeGreaterThan(89);
+    expect(BLOCK_HEIGHT).toBeLessThan(91);
     const seen = 1.5 * GLOWS.from.blur;
     expect(seen / BLOCK_HEIGHT).toBeGreaterThanOrEqual(0.08);
     expect(seen / BLOCK_HEIGHT).toBeLessThanOrEqual(0.14);
@@ -1191,8 +1282,9 @@ describe("how bright the bridge is", () => {
    * thickness covers. The bloom is not in it, and the blocks are 1.
    */
   function coverage(stars: Star[]): number[] {
-    const cols = TRAVEL;
-    const rows = BRIDGE.height;
+    // The bridge is not a whole number of units across or high: the last column and row are partly outside it, and count as whole cells.
+    const cols = Math.ceil(TRAVEL);
+    const rows = Math.ceil(BRIDGE.height);
     const cells = new Array<number>(cols * rows).fill(0);
     const tailAt = (u: number) => {
       for (let i = 1; i < TAIL_STOPS.length; i++) {

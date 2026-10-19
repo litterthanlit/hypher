@@ -6688,17 +6688,20 @@ body:has(.capture-root) {
   color: var(--m-ink);
 }
 
-.marketing-brand__word {
-  font-family: var(--font-sans);
-  font-size: 16px;
-  font-weight: 500;
-  letter-spacing: -0.04em;
-  text-transform: lowercase;
-  color: var(--m-ink);
+/* The lockup (the mark and the word, one drawing: 1141 by 132) is sized by its height, and its ink is the link's (`currentColor`).
+ * From a 460px window up the header's is 19px: its mark is the old header mark's size (13.5px tall, 64px wide) and its word's
+ * strokes are the thickness the old 16px word had (about 1.9px). It is wider than the old mark and word were (164px against 117px),
+ * so on a phone it steps down with the window, to 15px at 360px (130px wide), which keeps "Join the pilot" on one line. The footer's
+ * is 16px, the step down the footer's mark and word made before. */
+.hypher-lockup {
+  display: block;
+  flex-shrink: 0;
+  width: auto;
+  height: clamp(15px, calc(4vw + 0.6px), 19px);
 }
 
-.marketing-brand--sm .marketing-brand__word {
-  font-size: 13px;
+.marketing-brand--sm .hypher-lockup {
+  height: 16px;
 }
 
 .hypher-signal-mark--marketing,
@@ -6721,6 +6724,11 @@ body:has(.capture-root) {
 }
 
 .marketing-header .hypher-signal-mark--marketing {
+  animation: hypher-mark-breathe 5.2s ease-in-out infinite;
+}
+
+/* In the lockup the mark breathes as it did, and the word stays as it is: the mark is the lockup's first path. */
+.marketing-header .hypher-lockup__mark {
   animation: hypher-mark-breathe 5.2s ease-in-out infinite;
 }
 
@@ -7225,11 +7233,11 @@ button.marketing-cta {
 }
 
 /* ── The picture ────────────────────────────────────────────────────────────────────────────────
- * The box is the mark's own (its viewBox is 397 by 84). The SVG fills it, and the live canvas sits over the bridge. */
+ * The box is the mark's own (its viewBox is 446 by 94). The SVG fills it, and the live canvas sits over the bridge. */
 .ws-mark {
   position: relative;
   width: 100%;
-  aspect-ratio: 397 / 84;
+  aspect-ratio: 446 / 94;
 }
 
 .ws-svg {
@@ -7269,15 +7277,15 @@ button.marketing-cta {
   mask: none;
 }
 
-/* The canvas is the bridge's width and the mark's whole height, and a margin of 6 units all round, for the bloom to spill
- * into: x 116 to 253 and y -6 to 90 of the mark's 397 by 84. It is empty in the calm and in the rest. Its colour is the
- * ink, which the canvas reads from here once. */
+/* The canvas is the bridge's width (x 137.02 to 278.158) and the mark's whole height, and a margin of 6 units all round, for the
+ * bloom to spill into: x 131.02 to 284.158 and y -6 to 100 of the mark's 446 by 94. It is empty in the calm and in the rest. Its
+ * colour is the ink, which the canvas reads from here once. */
 .ws-live {
   position: absolute;
-  left: calc(116 / 397 * 100%);
-  top: calc(-6 / 84 * 100%);
-  width: calc(137 / 397 * 100%);
-  height: calc(96 / 84 * 100%);
+  left: calc(131.02 / 446 * 100%);
+  top: calc(-6 / 94 * 100%);
+  width: calc(153.138 / 446 * 100%);
+  height: calc(106 / 94 * 100%);
   z-index: 1;
   pointer-events: none;
   color: var(--ws-ink);
@@ -7290,7 +7298,8 @@ button.marketing-cta {
 }
 
 /* ── The labels ─────────────────────────────────────────────────────────────────────────────────
- * Each is centred under its block: the blocks' centres are 15.4% and 81.1% of the mark's width. */
+ * Each is centred under its block: the blocks' centres are 15.4% and 81.2% of the mark's width (the left block is x 0 to 137.02 of
+ * the mark's 446, and the right one x 278.158 to 446). */
 .ws-labels {
   display: grid;
   margin-top: max(16px, calc(var(--ws-mark) * 0.042));
@@ -7311,7 +7320,7 @@ button.marketing-cta {
 }
 
 .ws-label--to {
-  left: 81.1%;
+  left: 81.2%;
 }
 
 .ws-label__name {
@@ -7653,7 +7662,8 @@ button.marketing-cta {
     transition: none;
   }
 
-  .marketing-header .hypher-signal-mark--marketing {
+  .marketing-header .hypher-signal-mark--marketing,
+  .marketing-header .hypher-lockup__mark {
     animation: none;
   }
 

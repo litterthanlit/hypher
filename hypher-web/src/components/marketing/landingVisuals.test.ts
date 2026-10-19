@@ -26,8 +26,8 @@ const read = (file: string) => readFileSync(path.resolve(__dirname, file), "utf8
 const css = read("../../app/globals.css");
 const landingPage = read("./LandingPage.tsx");
 const motion = read("./MarketingMotion.tsx");
-/** The most the stage's server markup may weigh, in bytes: the blocks, four glows, the mask, two labels, the button and the words. It is about 3.5 KB; the 750-star still it had made it 37.9 KB. */
-const BUDGET = 4_000;
+/** The most the stage's server markup may weigh, in bytes: the blocks, four glows, the mask, two labels, the button and the words. It is about 3.9 KB (the supplied mark's path is the largest part of it, and is 340 bytes longer than the mark before it); the 750-star still it had made it 37.9 KB. */
+const BUDGET = 4_300;
 
 /** Every string a visitor can read in the mock-ups. */
 function mockStrings(): string[] {
@@ -240,9 +240,10 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     expect(stageCss).toMatch(/@container \(min-width: 480px\) \{\s*\.ws-stage \{[^}]*--ws-mark: 72cqw;[^}]*aspect-ratio: 4 \/ 3;/);
     expect(stageCss).toMatch(/@container \(min-width: 640px\) \{\s*\.ws-stage \{[^}]*--ws-mark: min\(760px, 58cqw\);[^}]*aspect-ratio: 1104 \/ 500;/);
     expect(stageCss).toMatch(/\.ws-figure \{\s*width: var\(--ws-mark\);/);
-    // The picture's box is the mark's own: its viewBox is 397 by 84.
-    expect(HYPHER_MARK_VIEWBOX).toBe("0 0 397 84");
-    expect(stageCss).toMatch(/\.ws-mark \{[^}]*position: relative;[^}]*width: 100%;[^}]*aspect-ratio: 397 \/ 84;/);
+    // The picture's box is the mark's own: its viewBox is 446 by 94.
+    expect(HYPHER_MARK_VIEWBOX).toBe("0 0 446 94");
+    expect(stageCss).toMatch(/\.ws-mark \{[^}]*position: relative;[^}]*width: 100%;[^}]*aspect-ratio: 446 \/ 94;/);
+    expect(stageCss).toContain(`aspect-ratio: ${MARK_BOX.width} / ${MARK_BOX.height};`);
     // The type steps down a size on a narrow stage. The meta line is all caps, so it sits a size under the commands, which stay in lower case.
     expect(stageCss).toMatch(/\.ws-stage \{[^}]*--ws-name: 15px;[^}]*--ws-cmd: 11px;[^}]*--ws-note: 10px;/);
     expect(stageCss).toMatch(/@container \(min-width: 480px\) \{\s*\.ws-stage \{[^}]*--ws-name: 16px;[^}]*--ws-cmd: 12px;[^}]*--ws-note: 10px;/);
@@ -307,7 +308,7 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
   });
 
   it("sends the calm frame with the markup: the two blocks, an empty dark bridge and no glow, and nothing of the 1,600 stars", () => {
-    expect(svg).toContain('viewBox="0 0 397 84"');
+    expect(svg).toContain('viewBox="0 0 446 94"');
     // The supplied mark, once: the picture is cut from it, and the glows use it by reference, so nothing but its path draws an edge.
     expect(svg.split(HYPHER_MARK_PATH)).toHaveLength(2);
     expect(html.split(HYPHER_MARK_PATH)).toHaveLength(2);
@@ -339,7 +340,7 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     expect(stage.match(/d=\{HYPHER_MARK_PATH\}/g)).toHaveLength(1);
     for (const source of [stage, canvas, stars]) expect(source).not.toMatch(/\bd="[MmLl]|new Path2D\("/);
     // White over the whole box, then the bridge's box in black over it: what the mask hides is transparent, at every moment.
-    // The box is the bridge and its four 2-unit fillets, which is exactly where the stars run.
+    // The box is the bridge and its 4-unit fillets, which is exactly where the stars run.
     const mask = /<mask id="ws-cut"[^>]*>([\s\S]*?)<\/mask>/.exec(stage)![1];
     expect(mask.indexOf("PAINT")).toBeLessThan(mask.indexOf("FIELD"));
     expect(mask).toContain('<rect {...PAINT} fill="#fff" />');
@@ -347,9 +348,12 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     expect(code(stage)).not.toMatch(/sealRef|ws-seal|fillAt|\block\b/i);
     expect(stage).toContain('<use className="ws-body" href="#ws-outline" mask="url(#ws-cut)" />');
     expect(stage).toContain('<mask id="ws-cut" maskUnits="userSpaceOnUse" {...PAINT}>');
-    expect(svg).toContain('<mask id="ws-cut" maskUnits="userSpaceOnUse" x="-1" y="-1" width="399" height="86">');
-    expect(svg).toContain('<rect x="-1" y="-1" width="399" height="86" fill="#fff"></rect>');
-    expect(FIELD).toEqual({ x: BRIDGE.x, y: BRIDGE.y - FILLET, width: BRIDGE.width, height: BRIDGE.height + 2 * FILLET });
+    expect(svg).toContain('<mask id="ws-cut" maskUnits="userSpaceOnUse" x="-1" y="-1" width="448" height="96">');
+    expect(svg).toContain('<rect x="-1" y="-1" width="448" height="96" fill="#fff"></rect>');
+    expect(FIELD.y).toBe(BRIDGE.y - FILLET);
+    expect(FIELD.width).toBe(BRIDGE.width);
+    expect(FIELD.height).toBeCloseTo(BRIDGE.height + 2 * FILLET, 9);
+    expect(FIELD.x).toBe(BRIDGE.x);
     // Nothing is painted in the stage's colour to look like a cut-out: the only colours in the markup are the mask's.
     expect([...stage.matchAll(/#[0-9a-f]{3,6}\b/gi)].map((m) => m[0])).toEqual(["#fff", "#000"]);
     expect(stage).not.toMatch(/--ws-stage|backgroundColor|stopColor|stroke/);
@@ -470,13 +474,23 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
   });
 
   it("puts one canvas over the bridge and a margin round it: the bridge's width and the mark's whole height and 6 units more all round, as shares of the mark's own", () => {
-    // x 116 to 253 and y -6 to 90 of the mark's 397 by 84, written as the fractions they are: the bloom spills onto the stage here.
+    // x 131.02 to 284.158 and y -6 to 100 of the mark's 446 by 94, written as the fractions they are: the bloom spills onto the stage here.
     expect(stageCss).toMatch(
-      /\.ws-live \{[^}]*position: absolute;[^}]*left: calc\(116 \/ 397 \* 100%\);[^}]*top: calc\(-6 \/ 84 \* 100%\);[^}]*width: calc\(137 \/ 397 \* 100%\);[^}]*height: calc\(96 \/ 84 \* 100%\);[^}]*pointer-events: none;/,
+      /\.ws-live \{[^}]*position: absolute;[^}]*left: calc\(131\.02 \/ 446 \* 100%\);[^}]*top: calc\(-6 \/ 94 \* 100%\);[^}]*width: calc\(153\.138 \/ 446 \* 100%\);[^}]*height: calc\(106 \/ 94 \* 100%\);[^}]*pointer-events: none;/,
     );
-    expect(LIVE).toEqual({ x: 116, y: -6, width: 137, height: 96 });
+    expect(LIVE).toEqual({ x: 131.02, y: -6, width: 153.138, height: 106 });
+    // The same numbers, from the constants and not from the page: the stylesheet is held to them.
+    const fraction = (n: number, of: number) => `calc(${n} / ${of} * 100%)`;
+    for (const declaration of [
+      `left: ${fraction(LIVE.x, MARK_BOX.width)};`,
+      `top: ${fraction(LIVE.y, MARK_BOX.height)};`,
+      `width: ${fraction(LIVE.width, MARK_BOX.width)};`,
+      `height: ${fraction(LIVE.height, MARK_BOX.height)};`,
+    ]) {
+      expect(stageCss).toContain(declaration);
+    }
     // It holds the bridge and its fillets whole (which the mark is cut open at), and the mark's box from top to bottom.
-    expect(FIELD).toEqual({ x: 122, y: 22, width: 125, height: 44 });
+    expect(FIELD).toEqual({ x: 137.02, y: 21.608, width: 141.138, height: 55.7807 });
     expect(LIVE.x).toBeLessThan(FIELD.x);
     expect(LIVE.x + LIVE.width).toBeGreaterThan(FIELD.x + FIELD.width);
     expect(LIVE.y).toBeLessThan(0);
@@ -654,17 +668,21 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     expect(plainCss).toMatch(/@media \(scripting: none\), \(prefers-reduced-motion: reduce\) \{\s*\.ws-pause \{\s*display: none;/);
   });
 
-  it("puts each agent's name and command under its block, and nothing under the bridge: the blocks' centres are 15.4% and 81.1% of the mark", () => {
+  it("puts each agent's name and command under its block, and nothing under the bridge: the blocks' centres are 15.4% and 81.2% of the mark", () => {
     expect(stage).toContain('<Label side="from" name={FROM.name} command={FROM.save} />');
     expect(stage).toContain('<Label side="to" name={TO.name} command={TO.resume} />');
     expect(stage.match(/<Label /g)).toHaveLength(2);
     expect(stageCss).toMatch(/\.ws-label \{[^}]*grid-area: 1 \/ 1;[^}]*position: relative;[^}]*left: 15\.4%;[^}]*translate: -50% 0;/);
-    expect(stageCss).toMatch(/\.ws-label--to \{\s*left: 81\.1%;/);
+    expect(stageCss).toMatch(/\.ws-label--to \{\s*left: 81\.2%;/);
     expect(stageCss.match(/\.ws-label--[a-z]+ \{/g)).toEqual([".ws-label--to {"]);
     expect(stageCss).toMatch(/\.ws-labels \{[^}]*margin-top: max\(16px, calc\(var\(--ws-mark\) \* 0\.042\)\);/);
-    // The blocks' own centres, in the mark's units: the left block is x 0 to 122, the right one runs 247 to about 395.
-    expect(Math.abs(61 / MARK_BOX.width - 0.154)).toBeLessThan(0.001);
-    expect(Math.abs(322 / MARK_BOX.width - 0.811)).toBeLessThan(0.002);
+    // The blocks' own centres, in the mark's units: the left block is x 0 to 137.02, the right one runs 278.158 to the box's edge, 446.
+    const centres = { from: EDGE.left / 2 / MARK_BOX.width, to: (EDGE.right + MARK_BOX.width) / 2 / MARK_BOX.width };
+    expect(Math.abs(68.51 / MARK_BOX.width - 0.154)).toBeLessThan(0.001);
+    expect(Math.abs(362.079 / MARK_BOX.width - 0.812)).toBeLessThan(0.001);
+    // And the stylesheet's percentages are those centres, to a tenth of a per cent.
+    expect(stageCss).toContain(`left: ${(centres.from * 100).toFixed(1)}%;`);
+    expect(stageCss).toMatch(new RegExp(`\\.ws-label--to \\{\\s*left: ${(centres.to * 100).toFixed(1).replace(".", "\\.")}%;`));
   });
 
   it("says everything in the site's own fonts: Geist in sans for the name, mono for the commands and the meta line", () => {
@@ -689,14 +707,14 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     expect(stage).toContain("<Glow key={name} name={name} glowRef={(node) => void (glowRefs.current[name] = node)} />");
     for (const [markup, name] of glowSvgs as unknown as [string, (typeof GLOW_NAMES)[number]][]) {
       const { side, blur } = GLOWS[name];
-      expect(markup).toContain('viewBox="0 0 397 84"');
+      expect(markup).toContain('viewBox="0 0 446 94"');
       expect(markup).toContain('aria-hidden="true"');
       expect(markup).toContain('focusable="false"');
       // The supplied mark by reference, never copied: its path is in the markup once, in the mark's own svg.
       expect(markup).not.toContain(HYPHER_MARK_PATH);
       expect(markup).not.toContain("<path");
       expect(markup).toContain(`<use href="#ws-outline" clip-path="url(#ws-block-${side})"></use>`);
-      // Cut at the bridge's edge: the left block is the mark up to x 122, the right block from x 247. The tight glow makes the
+      // Cut at the bridge's edge: the left block is the mark up to x 137.02, the right block from x 278.158. The tight glow makes the
       // cut and the bloom of the same block uses it, so the cut is written twice, once for each block, and not four times.
       const box = HALO[side];
       const clip = `<clipPath id="ws-block-${side}"><rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}"></rect></clipPath>`;
@@ -785,8 +803,8 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     expect(bytes).toBeLessThanOrEqual(BUDGET);
     // What it was: a path of about 40 bytes for each of 750 stars made it 37.9 KB. Now it is the mark's path once, four
     // glows that use it by reference (a bloom shares its block's cut), a mask, two labels, the button and the words.
-    expect(Buffer.byteLength(svg)).toBeLessThan(1_000);
-    expect(bytes).toBeLessThan(3_800);
+    expect(Buffer.byteLength(svg)).toBeLessThan(1_300);
+    expect(bytes).toBeLessThan(4_100);
     expect(html.match(/<path /g)).toHaveLength(1);
     expect(html.match(/<rect /g)!.length).toBeLessThanOrEqual(8);
     // And it is the same markup every time the server writes it.
