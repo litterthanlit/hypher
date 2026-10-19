@@ -3,7 +3,8 @@
 import { useState, useRef, useEffect, useMemo, useDeferredValue } from "react";
 import type { AnyObject, Project } from "@/types";
 import { getDisplayName } from "@/types";
-import { KindIcon } from "./Icons";
+import { SearchIcon, TagIcon } from "@/components/icons";
+import { KindIcon } from "./KindIcon";
 
 interface TagInfo {
   name: string;
@@ -98,9 +99,7 @@ export function SearchDialog({ search, onSelect, onClose, tags = [], onSelectTag
     <div className="search-overlay" onClick={onClose}>
       <div className="search-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="search-input-wrap">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className="search-icon">
-            <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
-          </svg>
+          <SearchIcon size={16} className="search-icon" />
           <input
             ref={inputRef}
             className="search-input"
@@ -146,10 +145,7 @@ export function SearchDialog({ search, onSelect, onClose, tags = [], onSelectTag
                         onClick={() => { onSelectTag?.(r.item.name); onClose(); }}
                         onMouseEnter={() => setHighlightIndex(idx)}
                       >
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" width={14} height={14} className="kind-icon">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M9.568 3H5.25A2.25 2.25 0 0 0 3 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 0 0 5.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 0 0 9.568 3Z" />
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M6 6h.008v.008H6V6Z" />
-                        </svg>
+                        <TagIcon size={16} className="kind-icon" />
                         <span className="search-result-name">{r.item.name}</span>
                         <span className="search-result-kind">{r.item.count} items</span>
                       </li>
@@ -174,7 +170,7 @@ export function SearchDialog({ search, onSelect, onClose, tags = [], onSelectTag
                         onClick={() => { onSelect(obj.id); onClose(); }}
                         onMouseEnter={() => setHighlightIndex(idx)}
                       >
-                        <KindIcon kind={obj.kind} className="kind-icon" />
+                        <KindIcon kind={obj.kind} size={16} className="kind-icon" />
                         <span className="search-result-name">{getDisplayName(obj)}</span>
                         {obj.tags && obj.tags.length > 0 && (
                           <span className="search-result-tags">

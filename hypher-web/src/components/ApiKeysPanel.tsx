@@ -6,6 +6,7 @@ import { useQuery, useMutation, useConvexAuth } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { getSettingsAccessState } from "@/lib/settingsAccess";
+import { XIcon } from "@/components/icons";
 
 type Variant = "modal" | "page";
 
@@ -89,9 +90,7 @@ export function ApiKeysPanel({ onClose, variant = "modal" }: Props) {
         <h3>API Keys</h3>
         {variant === "modal" && onClose && (
           <button className="project-settings-close" onClick={onClose} aria-label="Close">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" width={18} height={18}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-            </svg>
+            <XIcon size={18} />
           </button>
         )}
         {variant === "page" && (

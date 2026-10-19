@@ -14,6 +14,8 @@ Icons are utilitarian. They sit beside Inter at 13–15px, take the text's ink (
 | `tools/icons/build-icons.mjs` | Validates every source and writes the generated module. |
 | `src/components/icons/generated.tsx` | Generated. Do not edit. |
 | `src/components/icons/createIcon.tsx` | The component every icon is made from: size, grid choice, accessibility. |
+| `src/components/KindIcon.tsx` | Maps an object kind (project, note, artifact) to its icon. |
+| `src/app/selectChevron.test.ts` | Keeps the CSS select chevrons on the same path as `chevron-down`. |
 
 Commands, from `hypher-web/`:
 

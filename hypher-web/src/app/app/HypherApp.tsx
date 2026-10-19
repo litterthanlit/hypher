@@ -14,6 +14,7 @@ import { SearchDialog } from "@/components/SearchDialog";
 import { AppChromeNav } from "@/components/AppChromeNav";
 import { CreateForm } from "@/components/CreateForm";
 import { toast } from "sonner";
+import { ChevronLeftIcon, MenuIcon, UploadIcon, XIcon } from "@/components/icons";
 import type { AgentEvent, AnyObject, ArtifactType } from "@/types";
 import type { BetaGateState } from "@/lib/beta";
 
@@ -252,9 +253,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
   const dropOverlay = dragOver ? (
     <div className="drop-overlay">
       <div className="drop-content">
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" width={32} height={32}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5" />
-        </svg>
+        <UploadIcon size={32} />
         <p>Drop files to create artifacts</p>
       </div>
     </div>
@@ -340,13 +339,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
               aria-expanded={mobileSidebarOpen}
               onClick={() => setMobileSidebarOpen((o) => !o)}
             >
-              <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" width={18} height={18} aria-hidden>
-                {mobileSidebarOpen ? (
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M6 18 18 6M6 6l12 12" />
-                ) : (
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />
-                )}
-              </svg>
+              {mobileSidebarOpen ? <XIcon size={18} /> : <MenuIcon size={18} />}
             </button>
             <button
               type="button"
@@ -358,9 +351,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
                 setAppMode("capture");
               }}
             >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M10 3 5 8l5 5" />
-              </svg>
+              <ChevronLeftIcon size={14} />
             </button>
             <nav className="workspace-breadcrumb" aria-label="Breadcrumb">
               <span className="workspace-breadcrumb__brand">hypher</span>
