@@ -261,12 +261,7 @@ export function LandingPage() {
                 </div>
                 <div className="marketing-trust__cols">
                   {[LANDING_TRUST.leaves, LANDING_TRUST.stays].map((column, index) => (
-                    <div
-                      key={column.title}
-                      className={`marketing-trust__col${index === 1 ? " marketing-trust__col--stays" : ""}`}
-                      data-reveal
-                      style={delay(index + 1)}
-                    >
+                    <div key={column.title} className="marketing-trust__col" data-reveal style={delay(index + 1)}>
                       <h3>{column.title}</h3>
                       <ul>
                         {column.items.map((item) => (

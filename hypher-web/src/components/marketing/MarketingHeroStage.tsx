@@ -19,11 +19,13 @@ import { FIELD, GLOW_NAMES, GLOWS, glowRegion, HALO, PAINT, type GlowName } from
 //
 // Two layers share one box: the SVG (below), which is what the server sends and holds the blocks and, in a mask, the
 // bridge's cut; and a canvas (warpCanvas.ts) over the bridge and a margin round it, built after the page has painted, which
-// paints the stars and their bloom (warpStars.ts is what happens in them). The server's frame, and the one a visitor sees
-// until the story starts, is the calm one: the blocks, an empty bridge, no glow. With no script, and with reduced motion, it is
-// the whole mark instead: nothing else (the stylesheet does that, so there is no flash of the other). This component decides
-// whether anything moves and nothing else: the one frame loop is in the canvas module, and it runs only when the stage is on
-// screen, the tab is visible, the visitor has not paused it and motion is allowed. Otherwise the loop is stopped completely,
+// paints the stars and their bloom (warpStars.ts is what happens in them). The server's frame is the calm one: the blocks, an
+// empty bridge, no glow. The first frame the canvas draws, and the one a visitor sees until the story starts, is already into the
+// build (START_OFFSET), with stars in flight, so the stage never opens on two blocks and nothing between them; the story then goes
+// on from there, and every turn after that one is whole. With no script, and with reduced motion, it is the whole mark instead:
+// nothing else (the stylesheet does that, so there is no flash of the other). This component decides whether anything moves
+// and nothing else: the one frame loop is in the canvas module, and it runs only when the stage is on screen, the tab is
+// visible, the visitor has not paused it and motion is allowed. Otherwise the loop is stopped completely,
 // and the stage costs nothing. The story starts the first time the stage is mostly on screen, pauses where it is when the
 // stage leaves it, and goes on from there; the button pauses and plays it. The button is in the page but not on the stage
 // for the eye: it is clipped to nothing until it has keyboard focus, like a skip link (WCAG 2.2.2 asks for a way to pause).

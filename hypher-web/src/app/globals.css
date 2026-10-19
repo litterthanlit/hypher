@@ -361,8 +361,10 @@ body:has(.marketing-root) {
   --text-tertiary: #a59f97;
   --border-default: rgba(0, 0, 0, 0.08);
   --border-hover: rgba(0, 0, 0, 0.14);
-  --accent: #5d79df;
-  --accent-hover: #4056ce;
+  /* The shared accent, as the marketing pages' own components see it: the new orange, in its text-safe ink (a form button's white
+     label, a focus ring, a link), never the bright orange (--m-accent), which is for fills. The app keeps its own. */
+  --accent: #b34809;
+  --accent-hover: #963c08;
   --text-on-accent: #ffffff;
   --glass-fill: #ffffff;
   --glass-fill-strong: #ffffff;
@@ -377,8 +379,16 @@ body:has(.marketing-root) {
   --m-line: rgba(0, 0, 0, 0.05);
   --m-wash: #f5f3f1;
   --m-mark: #000000;
-  --m-accent: #5d79df;
-  --m-accent-deep: #4056ce;
+  /* One accent, a bright orange, for what is current, changed or needs the human: fills, dots, borders and carets. It is 2.5:1 on
+     white, so it is never small text on a light field (on a dark one it can be: 7.6:1 on the demo's stage). Text takes the ink. */
+  --m-accent: #f7823f;
+  /* The same hue, darker, for orange text on light: 5.5:1 on #fff and 5.3:1 on the page (#fdfcfc), and 4.7:1 on --m-accent-soft. AA asks 4.5:1. */
+  --m-accent-ink: #b34809;
+  /* A chip's fill behind that text. */
+  --m-accent-soft: rgba(247, 130, 63, 0.14);
+  /* Plain status and labels are neutral: ink on a light grey. Green stays for "supported" and "automatic". */
+  --m-chip-fill: #efedeb;
+  --m-chip-ink: #34312d;
   --m-surface: #ffffff;
   --m-shadow: 0 0 1px rgba(0, 0, 0, 0.4), 0 1px 1px rgba(0, 0, 0, 0.04), 0 2px 4px rgba(0, 0, 0, 0.04);
   --m-shadow-cta: 0 0 1px rgba(0, 0, 0, 0.4), 0 2px 4px rgba(0, 0, 0, 0.04), 0 6px 16px rgba(0, 0, 0, 0.04);
@@ -6641,9 +6651,9 @@ body:has(.capture-root) {
   inset: 0;
   z-index: -1;
   background:
-    radial-gradient(ellipse 58% 42% at 50% -8%, rgba(93, 121, 223, 0.14), transparent 62%),
-    radial-gradient(ellipse 36% 28% at 100% 12%, rgba(93, 121, 223, 0.07), transparent 70%),
-    radial-gradient(ellipse 40% 24% at 0% 18%, rgba(93, 121, 223, 0.05), transparent 68%);
+    radial-gradient(ellipse 58% 42% at 50% -8%, rgba(119, 113, 105, 0.14), transparent 62%),
+    radial-gradient(ellipse 36% 28% at 100% 12%, rgba(119, 113, 105, 0.07), transparent 70%),
+    radial-gradient(ellipse 40% 24% at 0% 18%, rgba(119, 113, 105, 0.05), transparent 68%);
 }
 
 .marketing-root a,
@@ -6815,7 +6825,7 @@ button.marketing-cta {
 .marketing-cta:focus-visible,
 .marketing-nav-link:focus-visible,
 .marketing-door:focus-within {
-  outline: 2px solid var(--m-accent);
+  outline: 2px solid var(--m-accent-ink);
   outline-offset: 3px;
 }
 
@@ -6970,8 +6980,8 @@ button.marketing-cta {
 }
 
 .marketing-tile--featured {
-  border-color: rgba(93, 121, 223, 0.28);
-  background: linear-gradient(180deg, #fff 0%, #f4f6ff 100%);
+  border-color: rgba(17, 17, 17, 0.22);
+  background: linear-gradient(180deg, #fff 0%, #f7f6f5 100%);
 }
 
 .marketing-tile,
@@ -7423,9 +7433,9 @@ button.marketing-cta {
 }
 
 .marketing-support thead th {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
-  color: var(--m-faint);
+  color: var(--m-muted);
   background: var(--m-warm);
 }
 
@@ -7581,8 +7591,8 @@ button.marketing-cta {
 }
 
 .marketing-status--pilot {
-  background: rgba(93, 121, 223, 0.12);
-  color: var(--m-accent-deep);
+  background: var(--m-chip-fill);
+  color: var(--m-chip-ink);
 }
 
 .beta-request-card {
@@ -7670,14 +7680,13 @@ button.marketing-cta {
  * Motion rules: animate opacity and transform only; big glows are static
  * gradients that crossfade. Everything stops under reduced motion. */
 .marketing-root {
-  --t-indigo: 93, 121, 223;
   --m-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --m-line-strong: rgba(0, 0, 0, 0.09);
 }
 
 .marketing-atmosphere {
   background:
-    radial-gradient(ellipse 50% 32% at 50% -6%, rgba(var(--t-indigo), 0.1), transparent 64%);
+    radial-gradient(ellipse 50% 32% at 50% -6%, rgba(119, 113, 105, 0.1), transparent 64%);
 }
 
 /* Eyebrows read like Vercel labels: crisp mono, all caps, tight tracking. This is the one place they are set (it wins over
@@ -7726,6 +7735,17 @@ button.marketing-cta {
  * tool's "tl" type layout: a label chip, heavy type, margin 6.5% of the short side. */
 section.marketing-hero {
   padding-top: 16px;
+  /* The hero card and the demo's frame are one composition: two dark panels of the same width, with the same corners, a hand's width
+     apart. Both read these two, so a change is made once. The radius steps up with the card at 768px; the gap is always less than it. */
+  --m-hero-radius: 20px;
+  --m-hero-gap: 12px;
+}
+
+@media (min-width: 768px) {
+  section.marketing-hero {
+    --m-hero-radius: 26px;
+    --m-hero-gap: 16px;
+  }
 }
 
 .marketing-hero__card {
@@ -7733,6 +7753,8 @@ section.marketing-hero {
   --lx-h: clamp(620px, calc(100svh - 97px), 860px);
   --lx-ink: #ededed;
   --lx-bg: #0a0a0a;
+  /* The label above the headline: 12.7:1 on the card's own #0a0a0a, and 7.2:1 on the lightest water the scrim can leave behind it. */
+  --lx-label: #cfcfcf;
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
@@ -7740,7 +7762,7 @@ section.marketing-hero {
   min-height: var(--lx-h);
   /* Stacked, the short side is the width, and the bottom padding leaves open water under the copy. */
   padding: 6.5% 6.5% 200px;
-  border-radius: 20px;
+  border-radius: var(--m-hero-radius);
   background-color: var(--lx-bg);
   background-image: url("/marketing/long-exposure-hero.webp");
   background-position: 30% 50%;
@@ -7796,17 +7818,23 @@ section.marketing-hero {
   }
 }
 
-/* The eyebrow is a label chip, like the tool's highlighted label. */
+/* The label above the headline is the section eyebrows' type (mono, 11px, all caps, tracked tight), in a light grey, on a hairline
+ * chip with no fill: the card's own water shows through it. Upper case is the stylesheet's, so the words stay as written. */
 .marketing-hero__card .marketing-pill {
   display: inline-block;
+  max-width: 100%;
   margin: 0 0 26px;
-  padding: 4px 8px;
-  border-radius: 3px;
-  background: var(--lx-ink);
-  color: var(--lx-bg);
-  font-size: 13px;
-  font-weight: 500;
+  padding: 5px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--lx-label);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
   line-height: 1.25;
+  text-transform: uppercase;
 }
 
 .marketing-hero__card h1 {
@@ -7871,7 +7899,6 @@ section.marketing-hero {
     height: var(--lx-h);
     min-height: 0;
     padding: calc(var(--lx-h) * 0.065);
-    border-radius: 26px;
   }
 
   /* On a wide card the copy stops short of the middle, over the darkest water. */
@@ -7894,14 +7921,13 @@ section.marketing-hero {
   }
 }
 
-/* The demo sits in a calm hairline frame; the stage paints its own pale air inside. */
+/* The demo's frame is the hero card's second panel: the same width and corners, a hand's width under it (see section.marketing-hero).
+ * It adds no line or fill of its own: the stage paints the whole of it, so it is exactly as wide as the card. */
 .marketing-aperture {
   position: relative;
   overflow: hidden;
-  margin-top: 64px;
-  border: 1px solid var(--m-line-strong);
-  border-radius: 26px;
-  background: #fff;
+  margin-top: var(--m-hero-gap);
+  border-radius: var(--m-hero-radius);
 }
 
 .marketing-hero__caption {
@@ -7945,9 +7971,14 @@ section.marketing-hero {
   -webkit-backdrop-filter: blur(12px);
 }
 
+/* The column heads are labels, so they are set like the section eyebrows: mono, 11px, all caps, tracked tight, in --m-muted (4.7:1). */
 .marketing-support thead th {
   font-family: var(--font-mono);
+  font-size: 11px;
   font-weight: 400;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--m-muted);
   background: transparent;
 }
 
@@ -8078,13 +8109,13 @@ section.marketing-hero {
 
 .marketing-trust__col h3 {
   margin: 0 0 12px;
-  font-size: 13px;
-  font-weight: 500;
-  color: #c4cdff;
-}
-
-.marketing-trust__col--stays h3 {
-  color: #9bf0c8;
+  /* The eyebrow's label type, in the panel's light grey: 9.4:1 on the column (AA asks 4.5:1). Both columns alike. */
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.7);
 }
 
 .marketing-trust__col ul {
@@ -8301,7 +8332,6 @@ section.marketing-hero {
   --vc-line: rgba(17, 17, 17, 0.08);
   --vc-muted: #66625b;
   --vc-body: #34312d;
-  --vc-accent: #3447b8;
   --vc-soft: #8a857e;
 }
 
@@ -8549,7 +8579,7 @@ section.marketing-hero {
   width: 1.5px;
   height: 16px;
   margin-top: -8px;
-  background: var(--vc-accent);
+  background: var(--m-accent);
   translate: calc(var(--n) * 1ch) 0;
 }
 
@@ -8622,8 +8652,8 @@ section.marketing-hero {
   gap: 4px;
   padding: 2px 8px 2px 6px;
   border-radius: 999px;
-  background: rgba(64, 86, 206, 0.1);
-  color: var(--vc-accent);
+  background: var(--m-accent-soft);
+  color: var(--m-accent-ink);
   font-size: 11px;
   font-weight: 500;
 }
@@ -8666,8 +8696,8 @@ section.marketing-hero {
   justify-self: start;
   padding: 2px 7px;
   border-radius: 6px;
-  background: rgba(64, 86, 206, 0.1);
-  color: var(--vc-accent);
+  background: var(--m-accent-soft);
+  color: var(--m-accent-ink);
   font-size: 12px;
   font-weight: 500;
 }
@@ -8675,7 +8705,7 @@ section.marketing-hero {
 .vm-arrow {
   display: block;
   margin: 2px 0;
-  color: var(--vc-accent);
+  color: var(--vc-body);
 }
 
 .vm-arrow__line,
@@ -8836,7 +8866,7 @@ section.marketing-hero {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 2px rgba(17, 17, 17, 0.06);
-  color: var(--vc-accent);
+  color: var(--vc-body);
 }
 
 .vm-gate__line {
@@ -8851,7 +8881,7 @@ section.marketing-hero {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  border-color: rgba(64, 86, 206, 0.22);
+  border-color: rgba(17, 17, 17, 0.14);
   background: #fff;
   box-shadow: 0 1px 2px rgba(17, 17, 17, 0.05);
   font-size: 12.5px;
@@ -8863,7 +8893,7 @@ section.marketing-hero {
   font-size: 10px;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: var(--vc-accent);
+  color: var(--vc-muted);
 }
 
 .vm-badge {
@@ -8876,14 +8906,11 @@ section.marketing-hero {
   font-weight: 500;
 }
 
-.vm-badge--stays {
-  background: rgba(47, 158, 110, 0.12);
-  color: #1c704c;
-}
-
+/* Both ends of the line are plain labels, so both are neutral: ink on a light grey. */
+.vm-badge--stays,
 .vm-badge--leaves {
-  background: rgba(64, 86, 206, 0.1);
-  color: var(--vc-accent);
+  background: var(--m-chip-fill);
+  color: var(--m-chip-ink);
 }
 
 @container (max-width: 470px) {
@@ -8956,7 +8983,7 @@ section.marketing-hero {
       inset: 2px -8px;
       z-index: -1;
       border-radius: 8px;
-      background: rgba(64, 86, 206, 0.06);
+      background: rgba(247, 130, 63, 0.07);
       animation: vm-fade-in 600ms ease calc(450ms + 2 * 520ms + 520ms) both;
     }
 
@@ -9137,7 +9164,7 @@ section.marketing-hero {
 
 @keyframes vm-lit {
   30% {
-    color: var(--vc-accent);
+    color: var(--m-accent-ink);
   }
 }
 
@@ -9258,7 +9285,7 @@ section.marketing-hero {
   bottom: 12px;
   width: 2px;
   border-radius: 2px;
-  background: rgba(64, 86, 206, 0.28);
+  background: rgba(17, 17, 17, 0.16);
   transform-origin: top;
 }
 
@@ -9281,11 +9308,17 @@ section.marketing-hero {
   margin-right: 7px;
   padding: 0 6px;
   border-radius: 6px;
-  background: rgba(64, 86, 206, 0.1);
-  color: var(--vc-accent);
+  background: var(--m-chip-fill);
+  color: var(--m-chip-ink);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.55;
+}
+
+/* A pinned decision is the one thing in the brief that was changed and approved. */
+.vm-section__tag--pinned {
+  background: var(--m-accent-soft);
+  color: var(--m-accent-ink);
 }
 
 @media (min-width: 1024px) {

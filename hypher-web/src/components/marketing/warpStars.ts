@@ -138,6 +138,18 @@ export const CYCLE = 8.4;
 /** The rest at the end of the turn: nothing but the two blocks, until the trickle begins. */
 export const REST = CYCLE - TIMES.dark;
 
+/**
+ * Where the first turn of a visit begins, in seconds into the turn. The turn's own start is a calm (two blocks and a sparse
+ * trickle), and a visitor who scrolls to the stage should not open on that: their first turn starts partway into the build,
+ * with stars already in flight, and goes on from there to the peak, the cut and the delivery as every turn does. Every later turn
+ * begins at 0 and tells the whole story, from the calm. Nothing else changes: the picture is a function of the time alone
+ * (the stars, the glows and the bloom are all read at this time), so a turn that begins here shows exactly the moment of the
+ * full turn that is here, and the way in is as smooth as the story is. Between 2.5 and 3 seconds is the build with a stream
+ * already running (at 3 seconds about a sixth of the pool is let out, at about a third of the peak's speed, and a hundred and
+ * forty or so streaks are on the bridge) and a long way to climb still.
+ */
+export const START_OFFSET = 3.0;
+
 /** The five phases, in the order they are told. */
 export const PHASES = [
   { name: "calm", from: 0, to: TIMES.build },

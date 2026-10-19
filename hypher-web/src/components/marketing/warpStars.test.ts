@@ -57,6 +57,7 @@ import {
   TRAVEL,
   turnTime,
   speedAt,
+  START_OFFSET,
   warpClock,
   type GlowName,
   type Star,
@@ -578,6 +579,51 @@ describe("the turn's timeline", () => {
     expect(phaseAt(-4)).toBe("calm");
     expect(turnTime(CYCLE + 1)).toBeCloseTo(1, 9);
     expect(turnTime(Number.POSITIVE_INFINITY)).toBe(0);
+  });
+});
+
+describe("where the first turn starts", () => {
+  const field = createStarField();
+
+  it("is 2.5 to 3 seconds in, which is the build with a stream already running: not the calm, and a long way short of the peak", () => {
+    expect(START_OFFSET).toBeGreaterThanOrEqual(2.5);
+    expect(START_OFFSET).toBeLessThanOrEqual(3);
+    expect(phaseAt(START_OFFSET)).toBe("build");
+    expect(START_OFFSET).toBeGreaterThan(TIMES.build);
+    expect(START_OFFSET).toBeLessThan(TIMES.peak - 2);
+    // It is inside a turn, so the loop's wrap is a time and not a place: the first turn's wrap is the same wrap as every turn's.
+    expect(turnTime(START_OFFSET)).toBe(START_OFFSET);
+    expect(turnTime(START_OFFSET + (CYCLE - START_OFFSET))).toBe(0);
+  });
+
+  it("opens on stars already in flight: a stream of streaks across the bridge, where the calm has a handful of dots", () => {
+    const calm = shown(field.frame(0.4)).length;
+    const first = shown(field.frame(START_OFFSET));
+    expect(first.length).toBeGreaterThan(100);
+    expect(first.length).toBeGreaterThan(10 * calm);
+    // They are spread along the bridge and not all at the mouth, a good share of them are streaks and not dots, and the left block
+    // is already glowing.
+    const xs = first.map((star) => star.x - EDGE.left);
+    expect(Math.max(...xs)).toBeGreaterThan(0.7 * TRAVEL);
+    expect(xs.filter((x) => x > 0.5 * TRAVEL).length).toBeGreaterThan(20);
+    expect(first.filter((star) => star.length > 5).length).toBeGreaterThan(0.25 * first.length);
+    expect(glowAt("from", START_OFFSET)).toBeGreaterThan(0.1);
+    expect(intensityAt(START_OFFSET)).toBeGreaterThan(0.2);
+  });
+
+  it("is a moment of the story and not a state of its own: the way in is as smooth as the story, and the frame is the same one the full turn shows", () => {
+    // The picture is a function of the time alone, so starting there shows exactly the full turn's frame there, whatever came before.
+    expect(fingerprint(createStarField().frame(START_OFFSET))).toBe(fingerprint(field.frame(START_OFFSET + CYCLE)));
+    expect(fingerprint(createStarField().frame(START_OFFSET))).toBe(fingerprint(field.frame(START_OFFSET)));
+    // No star, and no glow, jumps going on from it: at 120 frames a second every star moves smoothly, and the intensity has no step.
+    const step = 1 / 120;
+    const [a, b] = [field.frame(START_OFFSET), field.frame(START_OFFSET + step)];
+    for (let i = 0; i < a.length; i++) {
+      if (a[i].trip !== b[i].trip) continue;
+      expect(Math.abs(b[i].x - a[i].x), `${i}`).toBeLessThan(a[i].speed * speedAt(START_OFFSET + step) * step * 1.05 + 1e-9);
+      expect(Math.abs(b[i].alpha - a[i].alpha)).toBeLessThan(0.01);
+    }
+    expect(Math.abs(intensityAt(START_OFFSET + step) - intensityAt(START_OFFSET))).toBeLessThan(0.01);
   });
 });
 
