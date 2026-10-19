@@ -13,8 +13,8 @@ import { GITHUB_LOOP_SOURCE, planGithubLoopWrites } from "./lib/githubAgentEvent
 import { normalizeGitHubRepo } from "../shared/githubRepo";
 import { isProductWorkReceipt, PACKET_AGENT_EVENT_FETCH_LIMIT, prioritizeAgentEventsForPacket, summarizeEvent } from "../shared/projectMemoryGenerate";
 import { applyReceiptForEvent } from "./lib/projectMemoryWrite";
-import { handoffProposalValidator, handoffResumeValidator } from "./lib/structuredHandoffValidators";
-import { readHandoffCommand } from "../shared/structuredHandoff";
+import { handoffProposalValidator, handoffResumeValidator, repoSnapshotValidator } from "./lib/structuredHandoffValidators";
+import { readHandoffCommand, type RepoSnapshot } from "../shared/structuredHandoff";
 import { projectForRepository } from "../shared/githubRepo";
 
 const eventKind = v.union(
@@ -229,13 +229,11 @@ const writeResultValidator = v.object({
   transfersCode: v.optional(v.boolean()),
   checksOut: v.optional(v.boolean()),
   proposal: v.optional(handoffProposalValidator),
-  repoSnapshot: v.optional(v.object({
-    branch: v.string(),
-    commit: v.string(),
-    dirty: v.boolean(),
-  })),
+  repoSnapshot: v.optional(repoSnapshotValidator),
   destination: v.optional(v.string()),
   receiptId: v.optional(v.string()),
+  savedAt: v.optional(v.number()),
+  sourceAgent: v.optional(v.string()),
   ledgerNote: v.optional(v.string()),
 });
 
@@ -268,9 +266,11 @@ type WriteResult = {
     sources: Array<{ ref: string; label?: string }>;
     repo: { branch: string; commit: string; dirty: boolean };
   };
-  repoSnapshot?: { branch: string; commit: string; dirty: boolean };
+  repoSnapshot?: RepoSnapshot;
   destination?: string;
   receiptId?: string;
+  savedAt?: number;
+  sourceAgent?: string;
   ledgerNote?: string;
 };
 

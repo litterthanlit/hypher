@@ -951,6 +951,35 @@ describe("record_ops over /api/agent/events and over OAuth", () => {
   });
 });
 
+describe("a resume over /api/agent/events (the resume object), in every ledger mode", () => {
+  /** A project whose revision 1 was saved by codex, in the mode asked for. */
+  async function savedIn(mode: "off" | "shadow" | "on") {
+    if (mode === "on") return await onProject();
+    const r = await routeWorld();
+    holder.current = r;
+    if (mode === "shadow") await r.w.setMode("shadow");
+    expect(await r.w.save(proposal(), { source: "codex", base: 0, key: "k-1" })).toMatchObject({ ok: true, revision: 1 });
+    if (mode === "shadow") await r.w.drain();
+    return r;
+  }
+  /** What the route logged when the action threw, so a failure names the validator and not only the 500. */
+  const logged = () => vi.mocked(console.error).mock.calls.map((call) => call.join(" ")).join("\n");
+
+  it("answers ok with the saved revision, when it was saved, and who saved it, through the action's return validator", async () => {
+    for (const mode of ["off", "shadow", "on"] as const) {
+      const r = await savedIn(mode);
+      const saved = r.w.handoffs().at(-1)!;
+      expect(saved.generatedAt, `mode ${mode}`).toEqual(expect.any(Number));
+
+      const resumed = await events({ source: "claude-code", resume: { destination: "claude-code", currentRepo: repoAt("main") } });
+      expect(resumed.status, `mode ${mode}: ${logged()}`).toBe(200);
+      expect(resumed.body, `mode ${mode}`).toMatchObject({ ok: true, status: 200, revision: 1, sourceAgent: "codex" });
+      expect(resumed.body.savedAt, `mode ${mode}`).toBe(saved.generatedAt);
+      expect(r.called, `mode ${mode}`).toContain("structuredHandoffs:deliverForUser");
+    }
+  });
+});
+
 describe("how an agent learns about the ledger", () => {
   it("lists record_ops and read_ledger, says to use them only when the ledger is on, and leaves the default save path as it was", async () => {
     await onProject();
