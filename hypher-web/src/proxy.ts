@@ -3,33 +3,9 @@ import {
   createHypherClerkMiddleware,
   resolveClerkMiddlewareKeys,
 } from "@/lib/hypherClerkMiddleware";
+import { PUBLIC_ROUTES } from "@/lib/publicRoutes";
 
-const isPublicRoute = createRouteMatcher([
-  "/",
-  "/pricing",
-  "/beta/request",
-  "/capture",
-  "/app(.*)",
-  "/app/p/(.*)",
-  "/share/s/(.*)",
-  "/sign-in(.*)",
-  "/sign-up(.*)",
-  "/.well-known(.*)",
-  "/oauth(.*)",
-  "/api/capture(.*)",
-  "/api/agent/events(.*)",
-  "/mcp(.*)",
-  "/api/mcp(.*)",
-  // The Hypher CLI authenticates these with its own key or device code.
-  "/api/cli/device",
-  "/api/cli/device/token",
-  "/api/cli/key",
-  "/api/cli/checkpoints",
-  "/api/projects(.*)",
-  "/api/stripe/checkout(.*)",
-  "/api/stripe/webhook(.*)",
-  "/api/clerk-webhook(.*)",
-]);
+const isPublicRoute = createRouteMatcher(PUBLIC_ROUTES);
 
 // Read env names as static property access so the bundler inlines them.
 // @clerk/nextjs 7 only falls back to NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY.
