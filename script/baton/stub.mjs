@@ -2,7 +2,10 @@
  * Stub of the Hypher HTTP API for the rehearsal. It reuses the validators and
  * the note renderer in hypher-web/shared, so the contract cannot drift from
  * the server, and serves the server's own tool definitions and instructions
- * (src/lib/mcpTools.ts). What it fakes: Convex storage (one JSON file), Clerk sign-in
+ * (src/lib/mcpTools.ts). A project can also have a decision ledger (`POST /__stub/setMode`): its log is a JSON
+ * array and every call folds it with the server's own pure code, so `record_ops`, `read_ledger`,
+ * `GET /api/cli/ledger`, and the ledger note of `prepare_handoff` answer as the server does (M2 slice 6).
+ * What it fakes: Convex storage (one JSON file), Clerk sign-in
  * (one user, "u1"), the browser approval (POST /__stub/approve), rate limits
  * (in-memory counters), and, for one repository only after POST /__stub/seedFuture, a
  * newer server that keeps fields this code does not know. It logs every request it receives, raw,
@@ -27,7 +30,32 @@ import {
   validateDecisionTransition,
 } from "../../hypher-web/shared/structuredHandoff.ts";
 import { renderHandoffNote } from "../../hypher-web/shared/handoffNote.ts";
-import { getHypherMcpToolDescriptors, HYPHER_MCP_INSTRUCTIONS } from "../../hypher-web/src/lib/mcpTools.ts";
+import {
+  formatHandoffResumeResult,
+  formatLedgerReadResult,
+  formatRecordOpsResult,
+  getHypherMcpToolDescriptors,
+  HYPHER_MCP_INSTRUCTIONS,
+} from "../../hypher-web/src/lib/mcpTools.ts";
+// The decision ledger (M2 slice 6): the same pure code the server runs, so the stub cannot drift from it.
+// What it fakes is Convex: the log is a JSON array in the stub's state file, and the fold runs on every call.
+import {
+  actorFor,
+  buildLedgerRead,
+  describeResults,
+  LEDGER_READ_HINT,
+  LEDGER_TOOLS_LINE,
+  ledgerNotOnMessage,
+  readLedgerQuery,
+  readRecordOpsRequest,
+} from "../../hypher-web/shared/ledgerApi.ts";
+import { planLedgerCall } from "../../hypher-web/shared/ledgerCall.ts";
+import { foldLedger, latestWorkstream, workstreamOf } from "../../hypher-web/shared/ledgerFold.ts";
+import { ledgerCallKey, parseLedgerCall } from "../../hypher-web/shared/ledgerOps.ts";
+import { renderLedgerNote } from "../../hypher-web/shared/ledgerNote.ts";
+import { stepV1Save } from "../../hypher-web/shared/ledgerSync.ts";
+import { agentContext, outcomeRow } from "../../hypher-web/shared/ledgerStore.ts";
+import { buildV1Window } from "../../hypher-web/shared/ledgerV1.ts";
 import { isNewerCheckpoint, parseCheckpoint } from "../../hypher-web/shared/handoffCheckpoint.ts";
 import {
   DEVICE_CODE_TTL_MS,
@@ -111,6 +139,41 @@ function headFor(projectId) {
   return state.handoffs.filter((row) => row.projectId === projectId).sort((a, b) => b.revision - a.revision)[0] ?? null;
 }
 
+// ---------------------------------------------------------------- the decision ledger
+
+/** A project's ledger: its mode and its log. A project the rehearsal never switched has none, which is mode off. */
+function ledgerOf(project) {
+  project.ledger ??= { mode: "off", log: [], keys: {} };
+  return project.ledger;
+}
+
+const modeOf = (project) => project.ledger?.mode ?? "off";
+
+const foldedOf = (project) => foldLedger(ledgerOf(project).log);
+
+/** The ledger as `GET /api/cli/ledger` and `read_ledger` answer it (convex/ledgerApi.ts `readForUser`). */
+function readLedger(query, key) {
+  const parsed = readLedgerQuery(query);
+  if (!parsed.ok) return { ok: false, status: 400, code: "invalid", error: parsed.error };
+  const wanted = parsed.value;
+  const project = wanted.projectId ? projectById(wanted.projectId, key.userId) : projectForRepo(wanted.repository);
+  if (!project || project.userId !== key.userId) {
+    return { ok: false, status: 400, code: "unmatched", error: "No Hypher project is linked to that repository." };
+  }
+  const matched = { matchedProjectId: project.id, matchedProjectName: project.name };
+  const mode = modeOf(project);
+  if (mode !== "on") {
+    return { ok: true, status: 200, code: "ledger-not-on", ledgerOn: false, mode, message: ledgerNotOnMessage(mode, "read_ledger"), ...matched, transfersCode: false, checksOut: false };
+  }
+  const head = headFor(project.id);
+  const read = buildLedgerRead(
+    foldedOf(project),
+    { revision: head?.revision ?? 0, now: Date.now(), from: head?.source, savedAt: head?.savedAt, fallbackBranch: head?.proposal.repo.branch ?? "main" },
+    wanted
+  );
+  return { ok: true, status: 200, code: "ledger", ledgerOn: true, mode: "on", ...matched, ...read, transfersCode: false, checksOut: false };
+}
+
 /** Zero-argument calls: the project comes from the repository (stage 4 on the server). */
 function resolveProjectId(args, repository) {
   if (typeof args.projectId === "string" && args.projectId.trim()) return args.projectId.trim();
@@ -179,6 +242,26 @@ const TOOLS = {
     for (const item of save.proposal.sources) {
       if (item.kind === "capture" || item.kind === "agent_event") return fail("invalid", `Capture source is unavailable in this project: ${item.ref}`);
     }
+    if (modeOf(project) === "on") {
+      // A v1 save in a project whose ledger is on goes through the v1 diff and the ledger, as in convex/ledger.ts:
+      // a stale save that merges cleanly succeeds, a real conflict is the 409 it always was.
+      const ledger = ledgerOf(project);
+      const revision = (head?.revision ?? 0) + 1;
+      const baseRow = base.value > 0 ? state.handoffs.find((row) => row.projectId === project.id && row.revision === base.value) : null;
+      const step = stepV1Save({
+        log: ledger.log,
+        state: foldedOf(project),
+        prev: baseRow?.proposal ?? null,
+        row: { revision, source, savedAt: Date.now(), proposal: save.proposal },
+        verifiedCaptures: new Set(),
+        baseRevision: base.value,
+      });
+      if (!step.ok) return fail(step.code ?? "invalid", step.error, { headRevision: head?.revision ?? 0 });
+      ledger.log.push(...step.entries);
+      state.handoffs.push({ projectId: project.id, revision, idempotencyKey, proposal: step.window.proposal, source, savedAt: Date.now(), fingerprint });
+      return toolResult({ ok: true, code: "saved", revision, headRevision: revision, matchedProjectId: project.id, matchedProjectName: project.name, transfersCode: false, checksOut: false },
+        `Stored structured handoff revision ${revision}. Memory did not transfer code.`);
+    }
     const transition = validateDecisionTransition(head?.proposal ?? null, save.proposal, new Set());
     if (transition) return fail("invalid", transition);
     const planned = commitStructuredHandoff({
@@ -210,9 +293,25 @@ const TOOLS = {
     if (!project) return fail("wrong-project", "project-not-found");
     if (!sameLinkedRepo(project.githubRepo, parsed.value.currentRepo.repository)) return fail("wrong-project", "Destination repository does not match the linked project.");
     const head = headFor(project.id);
+    // In a project whose ledger is on, what a resume serves is the window of the caller's branch (a branch with no
+    // workstream gets the most recently active one, labeled by its branch), and the note is the ledger's
+    // (convex/lib/ledgerEngine.ts `planV1Resume`).
+    let served = head;
+    let ledgerNote;
+    if (head && modeOf(project) === "on") {
+      const folded = foldedOf(project);
+      const own = workstreamOf(folded, parsed.value.currentRepo.branch);
+      const shown = own ?? latestWorkstream(folded);
+      const repo = shown ? { ...(shown.repo ?? head.proposal.repo), branch: shown.branch } : head.proposal.repo;
+      served = { ...head, proposal: buildV1Window({ state: folded, repo }).proposal };
+      ledgerNote = renderLedgerNote({
+        state: folded, branch: parsed.value.currentRepo.branch, revision: head.revision, now: Date.now(), from: head.source, savedAt: head.savedAt,
+        readHint: LEDGER_READ_HINT, ledgerTools: LEDGER_TOOLS_LINE,
+      });
+    }
     const planned = planHandoffDelivery({
       handoffProjectId: project.id,
-      head: head ? { projectId: head.projectId, revision: head.revision, idempotencyKey: head.idempotencyKey, proposal: head.proposal, source: head.source, savedAt: head.savedAt } : null,
+      head: served ? { projectId: served.projectId, revision: served.revision, idempotencyKey: served.idempotencyKey, proposal: served.proposal, source: served.source, savedAt: served.savedAt } : null,
       destinationProjectId: parsed.value.destinationProjectId,
       destination: parsed.value.destination,
       currentRepo: parsed.value.currentRepo,
@@ -223,6 +322,14 @@ const TOOLS = {
     if (!planned.receipt || !head) return fail(planned.ok ? "invalid" : planned.code, planned.ok ? "Handoff delivery failed." : planned.error);
     const receiptId = `r_${randomBytes(6).toString("hex")}`;
     state.receipts.push({ id: receiptId, projectId: project.id, revision: head.revision, destination: planned.receipt.destination, result: planned.receipt.result, createdAt: Date.now() });
+    if (ledgerNote !== undefined) {
+      // The server's own formatter, so the structured answer carries `ledgerNote` exactly as the route sends it.
+      return formatHandoffResumeResult({
+        ok: planned.ok, code: planned.code, revision: head.revision, proposal: served.proposal, repoSnapshot: served.proposal.repo,
+        repoMatch: planned.repoMatch, warning: planned.warning, destination: planned.receipt.destination, receiptId,
+        savedAt: head.savedAt, sourceAgent: head.source, ledgerNote,
+      });
+    }
     const note = renderHandoffNote({ proposal: head.proposal, revision: head.revision, now: Date.now(), from: head.source, savedAt: head.savedAt,
       acknowledge: `acknowledge_handoff with receiptId ${receiptId}` });
     return toolResult({ ok: planned.ok, code: planned.code, revision: head.revision, proposal: head.proposal, repoSnapshot: head.proposal.repo,
@@ -243,9 +350,59 @@ const TOOLS = {
     return toolResult({ ok: true, code: "acknowledged", revision: receipt.revision, receiptId: receipt.id, destination: receipt.destination },
       `Acknowledged handoff revision ${receipt.revision}.`);
   },
+  // Mirrors convex/ledgerApi.ts `recordOpsForUser`: the user's project, the mode, the call, the repository, then the append.
+  record_ops(args, key, req) {
+    const fail = (code, error, extra = {}) => formatRecordOpsResult({ ok: false, code, error, ...extra });
+    const request = readRecordOpsRequest(args);
+    if (!request.ok) return fail("invalid", request.error);
+    const projectId = request.value.projectId ?? projectForRepo(request.value.call.repo?.repository)?.id;
+    const project = projectId ? projectById(projectId, key.userId) : null;
+    if (!project) return fail("unmatched", `No Hypher project is linked to ${request.value.call.repo?.repository ?? "that repository"}.`);
+    const mode = modeOf(project);
+    if (mode !== "on") return fail("ledger-not-on", ledgerNotOnMessage(mode, "record_ops"));
+    const parsed = parseLedgerCall(request.value.call);
+    if (!parsed.ok) return fail("invalid", parsed.error);
+    const call = parsed.value;
+    if (!sameLinkedRepo(project.githubRepo, call.repo.repository)) return fail("wrong-project", "That repository does not match the linked project.");
+    const ledger = ledgerOf(project);
+    const head = headFor(project.id);
+    const headRevision = head?.revision ?? 0;
+    const planned = planLedgerCall({
+      headRevision,
+      lastSeq: ledger.log.length,
+      existingKey: ledger.keys[ledgerCallKey(call)] ?? null,
+      call,
+      context: agentContext(new Set()),
+      actor: actorFor(request.value.source, req?.headers?.["user-agent"]),
+      at: Date.now(),
+    });
+    if (!planned.ok) return fail(planned.code, planned.error, { headRevision });
+    const revision = planned.revision;
+    if (!planned.replay) {
+      ledger.log.push(...planned.entries);
+      ledger.keys[planned.idempotencyKey] = { revision, contentHash: planned.contentHash };
+      // One saved row per accepted call: the window of the writer's branch, which is what a v1 reader sees.
+      state.handoffs.push({
+        projectId: project.id, revision, idempotencyKey: `ops-${revision}`, proposal: buildV1Window({ state: foldLedger(ledger.log), repo: call.repo }).proposal,
+        source: request.value.source, savedAt: Date.now(), fingerprint: `ops-${revision}`,
+      });
+    }
+    const folded = foldLedger(ledger.log);
+    const outcomes = folded.outcomes.filter((record) => record.revision === revision).sort((a, b) => a.index - b.index);
+    const disputes = new Map(folded.disputes.map((dispute) => [dispute.subject, dispute]));
+    const { results, counts, ask } = describeResults(call.ops, outcomes.map((record) => outcomeRow(record.outcome)), disputes);
+    return formatRecordOpsResult({
+      ok: true, code: planned.replay ? "already-recorded" : "recorded", replay: planned.replay, revision, headRevision: planned.replay ? headRevision : revision,
+      idempotencyKey: planned.idempotencyKey, matchedProjectId: project.id, matchedProjectName: project.name, branch: call.repo.branch, results, counts, ask,
+    });
+  },
+  read_ledger(args, key) {
+    return formatLedgerReadResult(readLedger(args, key));
+  },
 };
 
 async function mcp(req, res, body) {
+  // (`req` reaches the tools too: record_ops logs the client version from the user-agent, as the server does.)
   const key = keyFor(req);
   if (!key) return send(res, 401, { jsonrpc: "2.0", id: body?.id ?? null, error: { code: -32001, message: "unauth" } },
     { "www-authenticate": 'Bearer resource_metadata="stub"' });
@@ -261,7 +418,7 @@ async function mcp(req, res, body) {
   const tool = TOOLS[body.params?.name];
   if (!tool) return send(res, 200, { jsonrpc: "2.0", id: body.id, error: { code: -32000, message: "unknown-tool" } });
   try {
-    const result = await tool(body.params.arguments ?? {}, key);
+    const result = await tool(body.params.arguments ?? {}, key, req);
     save();
     return send(res, 200, { jsonrpc: "2.0", id: body.id, result });
   } catch (error) {
@@ -361,6 +518,14 @@ function latestCheckpoint(req, res, url) {
   return send(res, 200, { ok: true, checkpoint: row ? checkpoint : null });
 }
 
+// Mirrors src/app/api/cli/ledger/route.ts: the same answer as the read_ledger tool, as JSON.
+function cliLedger(req, res, url) {
+  const key = keyFor(req);
+  if (!key) return send(res, 401, { ok: false, error: "unauthorized" });
+  const { status, ...answer } = readLedger(Object.fromEntries(url.searchParams.entries()), key);
+  return send(res, status ?? (answer.ok ? 200 : 400), answer);
+}
+
 function revokeKey(req, res) {
   const key = keyFor(req);
   if (!key) return send(res, 401, { error: "unauthorized" });
@@ -389,6 +554,38 @@ const ADMIN = {
     const project = state.projects.find((item) => item.id === body.projectId);
     project.githubRepo = body.githubRepo;
     return { ok: true };
+  },
+  /**
+   * Set a project's ledger mode (the owner's `setMode`). Switching to `on` folds every saved revision into the
+   * ledger first, in order, the way the backfill does; a revision that cannot be folded refuses the switch.
+   */
+  setMode(body) {
+    const project = state.projects.find((item) => item.id === body.projectId);
+    if (!project) return { ok: false, error: "no such project" };
+    const ledger = ledgerOf(project);
+    if (body.mode === "on") {
+      let log = [];
+      let folded = foldLedger([]);
+      let prev = null;
+      const rows = state.handoffs.filter((row) => row.projectId === project.id).sort((a, b) => a.revision - b.revision);
+      for (const row of rows) {
+        const step = stepV1Save({ log, state: folded, prev, row: { revision: row.revision, source: row.source, savedAt: row.savedAt, proposal: row.proposal }, verifiedCaptures: new Set() });
+        if (!step.ok) return { ok: false, error: `revision ${row.revision} could not be folded: ${step.error}` };
+        log = [...log, ...step.entries];
+        folded = step.state;
+        prev = row.proposal;
+      }
+      ledger.log = log;
+      ledger.keys = {};
+    }
+    ledger.mode = body.mode;
+    return { ok: true, mode: ledger.mode, ops: ledger.log.length };
+  },
+  /** A project's ledger as the log folds it, for a check to read. */
+  ledger(body) {
+    const project = state.projects.find((item) => item.id === body.projectId);
+    if (!project) return { ok: false, error: "no such project" };
+    return { ok: true, mode: modeOf(project), ops: ledgerOf(project).log.length, state: foldedOf(project) };
   },
   /** The simulated browser click: the signed-in builder approves the code on /connect. */
   approve(body) {
@@ -435,6 +632,7 @@ const server = createServer((req, res) => {
       if (url.pathname === "/api/cli/key" && req.method === "DELETE") return revokeKey(req, res);
       if (url.pathname === "/api/cli/checkpoints" && req.method === "POST") return recordCheckpoint(req, res, body);
       if (url.pathname === "/api/cli/checkpoints" && req.method === "GET") return latestCheckpoint(req, res, url);
+      if (url.pathname === "/api/cli/ledger" && req.method === "GET") return cliLedger(req, res, url);
       return send(res, 404, { error: "not found" });
     } catch (error) {
       return send(res, 500, { error: error instanceof Error ? error.message : String(error) });

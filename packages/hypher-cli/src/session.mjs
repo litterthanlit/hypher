@@ -3,6 +3,7 @@
  * `hypher seal`, and (later) the MCP tools all come through here.
  */
 import { createClient, HypherRejected, HypherUnavailable } from "./api.mjs";
+import { readActiveDecisions, readWholeLedger } from "./ledger.mjs";
 import { linkFor } from "./config.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
@@ -19,9 +20,19 @@ import {
 } from "../vendor/handoffNote.mjs";
 import { buildSealProposal, CLI_UPDATE_COMMAND, readOnlyHandoffMessage } from "../vendor/handoffSeal.mjs";
 import { parseHandoffProposalLenient } from "../vendor/structuredHandoff.mjs";
+import { composeLedgerNote } from "../vendor/ledgerNoteLocal.mjs";
+import {
+  checkLedgerCall,
+  describeLedgerSave,
+  isUnknownToolError,
+  LEDGER_NOT_ON_CODE,
+  planLedgerSeal,
+} from "../vendor/ledgerSeal.mjs";
 
 // The MCP tool first: in an agent's shell `hypher` may be off PATH or inside Codex's sandbox.
 export const ACK_HINT = "call the `acknowledge` tool of the `hypher` MCP server, or run `hypher ack`";
+/** What a cut list in the note says to do: `--full` prints the rest (mismatch 8 of the M2 design). */
+export const MORE_HINT = "run `hypher resume --full`";
 const NOT_CONNECTED_LINE = "Hypher is not connected on this computer; starting without it. Run `hypher init` in a terminal.";
 
 /** Said at the top of the note when the handoff is newer than this copy of Hypher can save over. */
@@ -54,9 +65,10 @@ function checkpointFrom(body) {
  * Load the handoff for the repository at cwd, check it against the working
  * tree, record a prepared receipt, and render the note. Never throws for a
  * missing link, credential, or network; returns a status and one line instead.
- * @param {{ env: NodeJS.ProcessEnv, cwd: string, destination: string, sessionId?: string, now?: number, timeoutMs?: number }} options
+ * `full` prints every item, uncut; for a project whose decision ledger is on it also reads the ledger's lists.
+ * @param {{ env: NodeJS.ProcessEnv, cwd: string, destination: string, sessionId?: string, now?: number, timeoutMs?: number, full?: boolean }} options
  */
-export async function resumeHere({ env, cwd, destination, sessionId, now = Date.now(), timeoutMs = 2_500 }) {
+export async function resumeHere({ env, cwd, destination, sessionId, now = Date.now(), timeoutMs = 2_500, full = false }) {
   const snapshot = takeSnapshot(cwd);
   if (!snapshot) return { status: "not-git", note: "" };
   if (!snapshot.repository) {
@@ -102,8 +114,12 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   if (prepared?.ok !== true) {
     if (prepared?.code === "no-handoff") {
       const shown = checkpoint && checkpoint.branch === snapshot.branch ? checkpoint : null;
-      updateWorktreeState(env, snapshot.root, (state) => withBranchState({ ...state, ...base, baseRevision: 0, proposal: null, receiptId: null, receiptRevision: null },
-        snapshot.branch, { sealTree: snapshot.tree }));
+      updateWorktreeState(env, snapshot.root, (state) => {
+        // A project with no handoff saves its first one the v1 way, in every mode: no ledger flag.
+        const { ledger: _ledger, ...rest } = state;
+        return withBranchState({ ...rest, ...base, baseRevision: 0, proposal: null, receiptId: null, receiptRevision: null },
+          snapshot.branch, { sealTree: snapshot.tree });
+      });
       return { status: "no-handoff", note: renderNoHandoffNote({ repository: snapshot.repository, projectName: link.projectName, now, checkpoint: shown }), snapshot, checkpoint: shown };
     }
     return { status: "rejected", note: `Hypher: ${prepared?.error ?? "could not load the handoff"}. Run \`hypher doctor\`.`, snapshot };
@@ -116,28 +132,49 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   const verdict = truthCheck(snapshot.root, proposal.repo);
   const savedAt = typeof prepared.savedAt === "number" ? prepared.savedAt : undefined;
   const shownCheckpoint = checkpoint && (!savedAt || checkpoint.capturedAt > savedAt) ? checkpoint : null;
-  const note = renderHandoffNote({
-    proposal,
-    revision: prepared.revision,
-    now,
-    from: prepared.sourceAgent,
-    savedAt,
-    verdict,
-    // Each reported check says whether its tree is the tree now.
-    currentTree: verdict?.current?.tree ?? snapshot.tree,
-    checkpoint: shownCheckpoint,
-    acknowledge: ACK_HINT,
-    notice: parsed.readOnly ? readOnlyNotice(proposal.schemaVersion) : null,
+  // The server says a project's ledger is on by sending its note as a field. The signal is that field and
+  // never the words of the text: an installed CLI keeps what it was built to read.
+  const ledgerNote = typeof prepared.ledgerNote === "string" && prepared.ledgerNote !== "" ? prepared.ledgerNote : null;
+  const notice = parsed.readOnly ? readOnlyNotice(proposal.schemaVersion) : null;
+  const note = ledgerNote
+    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ACK_HINT, notice })
+    : renderHandoffNote({
+      proposal,
+      revision: prepared.revision,
+      now,
+      from: prepared.sourceAgent,
+      savedAt,
+      verdict,
+      // Each reported check says whether its tree is the tree now.
+      currentTree: verdict?.current?.tree ?? snapshot.tree,
+      checkpoint: shownCheckpoint,
+      acknowledge: ACK_HINT,
+      notice,
+      moreHint: MORE_HINT,
+      full,
+    });
+  // A resume of a branch with no workstream yet is shown the most recently active one, labeled by its branch
+  // (the window's `repo.branch`). The seal then carries that goal onto the new branch.
+  const ledger = ledgerNote
+    ? { on: true, labeledBranch: proposal.repo.branch !== snapshot.branch ? proposal.repo.branch : null, branch: snapshot.branch }
+    : null;
+  updateWorktreeState(env, snapshot.root, (state) => {
+    // Every resume decides the mode afresh: a flag from an earlier resume never outlives it.
+    const { ledger: _ledger, ...rest } = state;
+    return withBranchState({
+      ...rest,
+      ...base,
+      baseRevision: prepared.revision,
+      proposal,
+      receiptId: prepared.receiptId ?? null,
+      // A later save moves baseRevision; the receipt stays tied to the revision that was read.
+      receiptRevision: prepared.revision,
+      ...(ledger ? { ledger } : {}),
+    }, snapshot.branch, { sealTree: snapshot.tree });
   });
-  updateWorktreeState(env, snapshot.root, (state) => withBranchState({
-    ...state,
-    ...base,
-    baseRevision: prepared.revision,
-    proposal,
-    receiptId: prepared.receiptId ?? null,
-    // A later save moves baseRevision; the receipt stays tied to the revision that was read.
-    receiptRevision: prepared.revision,
-  }, snapshot.branch, { sealTree: snapshot.tree }));
+  const wholeLedger = full && ledgerNote
+    ? await readWholeLedger(client, { projectId: link.projectId, branch: snapshot.branch })
+    : null;
   return {
     status: "ready",
     note,
@@ -147,6 +184,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     projectId: link.projectId,
     checkpoint: shownCheckpoint,
     snapshot,
+    ...(wholeLedger ? { ledger: wholeLedger } : {}),
   };
 }
 
@@ -185,6 +223,22 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   // A newer format than this copy can write: refused before anything is built or sent.
   if (prior?.ok && prior.readOnly) return { ok: false, code: "read-only", message: readOnlyHandoffMessage(prior.value.schemaVersion) };
   const iso = new Date(now).toISOString().slice(0, 16).replace("T", " ");
+  const sessionRef = `${agent} session on ${snapshot.branch}, ${iso} UTC`;
+
+  // A project whose ledger the last resume found on saves through it. Only a project on the old path ever
+  // reaches the v1 save below, so what it sends and prints is what it was.
+  if (state.ledger?.on === true) {
+    const outcome = await sealWithOps({ env, snapshot, link, state, prior, seal, agent, now, sessionRef });
+    if (outcome.result) return outcome.result;
+    // The server says the ledger is not on (or has no such tool): this seal is a v1 save. It cannot be one
+    // when an ops save already moved this session on, because the window kept here is then out of date.
+    if (state.ledger.windowStale) {
+      return { ok: false, code: "resume-first", message: "Hypher's decision ledger is not on for this project any more, and this session already saved through it, so the handoff kept here is out of date. Nothing was sent. Run `hypher resume`, then seal again." };
+    }
+  }
+  const ledgerOnly = ledgerOnlyInputMessage(seal);
+  if (ledgerOnly) return { ok: false, code: "not-ledger", message: ledgerOnly };
+
   // Checks are bound to the working-tree hash at this save. Without one, the handoff still
   // saves; the checks are left out and the agent is told.
   const lines = [];
@@ -197,7 +251,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     prior: prior?.ok ? prior.value : null,
     seal: toSeal,
     repo: snapshot.currentRepo,
-    sessionRef: `${agent} session on ${snapshot.branch}, ${iso} UTC`,
+    sessionRef,
     tree: snapshot.tree,
     now,
   });
@@ -252,18 +306,141 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   }
   const tree = snapshot.tree;
   if (tree) keepHandoffTree(snapshot.root, { branch: snapshot.branch, tree, commit: snapshot.commit });
-  updateWorktreeState(env, snapshot.root, (current) => withBranchState({
-    ...current,
-    baseRevision: result.revision,
-    proposal: saved,
-    agent,
-  }, snapshot.branch, { sealTree: tree }));
+  updateWorktreeState(env, snapshot.root, (current) => {
+    // This was a v1 save, so the ledger flag (if the server turned out not to have one) goes.
+    const { ledger: _ledger, ...rest } = current;
+    return withBranchState({
+      ...rest,
+      baseRevision: result.revision,
+      proposal: saved,
+      agent,
+    }, snapshot.branch, { sealTree: tree });
+  });
   return {
     ok: true,
     code: result.code,
     revision: result.revision,
     projectName: link.projectName,
     message: [`Saved handoff revision ${result.revision} for "${link.projectName}". Memory did not transfer code.`, ...lines].join("\n"),
+  };
+}
+
+/** The refusal for a seal that sends `open` or `ops` to a project the ledger is not on for. Nothing was sent. */
+export function ledgerOnlyInputMessage(seal) {
+  // A client that fills every optional list with [] (or null) has sent nothing.
+  const given = (value) => value !== undefined && value !== null && !(Array.isArray(value) && value.length === 0);
+  const named = [given(seal.ops) ? "ops" : null, given(seal.open) ? "open" : null].filter(Boolean);
+  if (!named.length) return null;
+  const how = [
+    named.includes("open") ? "Put work that is still open under unverified." : null,
+    named.includes("ops") ? "To replace a decision, give the new one with --replaces." : null,
+  ].filter(Boolean).join(" ");
+  return `Refused: ${named.join(" and ")} apply only when the note says "Ledger: on", and this project saves handoffs the old way. Nothing was sent. ${how}`;
+}
+
+/**
+ * A save of a project whose ledger is on: one `record_ops` call built from the seal (the mapping and every check
+ * are `vendor/ledgerSeal.mjs`), based on the revision this session read. Returns `{ result }`, which is final
+ * (saved or refused), or `{ result: null }` when the server says the ledger is not on or has no such tool; the
+ * seal is then a v1 save. Hypher unavailable and a refusal by the ledger are final: nothing was saved, and
+ * Hypher never writes around the ledger.
+ */
+async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now, sessionRef }) {
+  const refused = (code, message) => ({ result: { ok: false, code, message } });
+  const unavailable = () => (inCodexSandbox(env)
+    ? refused("sandboxed", SANDBOX_LINE)
+    : refused("unavailable", "Hypher unavailable; nothing was saved. Run `hypher doctor`, then seal again."));
+  const notConnected = () => (inCodexSandbox(env)
+    ? refused("sandboxed", SANDBOX_LINE)
+    : refused("not-connected", "This computer is not connected. Run `hypher init`."));
+
+  // Checks are bound to the working-tree hash at this save. Without one, the save still goes; the checks are left out and the agent is told.
+  const lines = [];
+  let toSeal = seal;
+  if (Array.isArray(seal.evidence) && seal.evidence.length && !snapshot.tree) {
+    toSeal = { ...seal, evidence: undefined };
+    lines.push("The checks were not recorded: Hypher could not read the working tree hash.");
+  }
+  // The branch this session resumed on had no workstream, so it was shown another one's; the goal is carried onto it.
+  const labeled = Boolean(state.ledger.labeledBranch) && (state.ledger.branch ?? snapshot.branch) === snapshot.branch;
+  const input = { seal: toSeal, prior: prior?.ok ? prior.value : null, labeled, sessionRef, tree: snapshot.tree, now };
+  const client = createClient({ env, timeoutMs: 10_000 });
+
+  let planned = planLedgerSeal(input);
+  if (!planned.ok && planned.needsDecisions) {
+    // A decision is replaced by its words: its ID is read once from the ledger.
+    if (!client.apiKey) return notConnected();
+    let decisions;
+    try {
+      decisions = await readActiveDecisions(client, { projectId: link.projectId, branch: snapshot.branch });
+    } catch (error) {
+      if (error instanceof HypherUnavailable) return unavailable();
+      throw error;
+    }
+    if (!decisions.ok) {
+      return refused("rejected", `Hypher could not list the decisions to find the one to replace (${decisions.error}). Nothing was sent. Name it by its ID (d-3) and seal again.`);
+    }
+    planned = planLedgerSeal({ ...input, decisions: decisions.items, decisionsComplete: decisions.complete });
+  }
+  if (!planned.ok) return refused("invalid", planned.error);
+  const checked = checkLedgerCall({
+    source: agent,
+    projectId: link.projectId,
+    baseRevision: state.baseRevision,
+    repo: snapshot.currentRepo,
+    ops: planned.ops,
+    labels: planned.labels,
+  });
+  if (!checked.ok) return refused("invalid", checked.error);
+  if (!client.apiKey) return notConnected();
+
+  // No idempotency key: the server makes one from the base, the branch, and the ops, and the checks and the session
+  // label are stamped to the minute, so a retry within the minute is the same call and replays.
+  let answer;
+  try {
+    answer = (await client.tool("record_ops", checked.args)).structured;
+  } catch (error) {
+    if (error instanceof HypherUnavailable) return unavailable();
+    if (error instanceof HypherRejected) {
+      if (isUnknownToolError(error.message, error.body?.rpcCode)) return { result: null };
+      return refused("rejected", error.message);
+    }
+    throw error;
+  }
+  if (answer?.code === LEDGER_NOT_ON_CODE) return { result: null };
+  if (answer?.ok !== true || typeof answer.revision !== "number") {
+    const error = String(answer?.error ?? "unknown error");
+    const behind = typeof answer?.headRevision === "number" && answer.headRevision < state.baseRevision
+      ? " Run `hypher resume`, then seal again."
+      : "";
+    return refused(answer?.code ?? "rejected", `Hypher refused the ledger update: ${error}${/nothing was (?:saved|recorded|written)/i.test(error) ? "" : " Nothing was saved."}${behind}`);
+  }
+
+  const tree = snapshot.tree;
+  if (tree) keepHandoffTree(snapshot.root, { branch: snapshot.branch, tree, commit: snapshot.commit });
+  // The window kept here is the one this session read; this save changed the ledger past it, so it is stale
+  // until the next resume. The branch now has its own workstream, so nothing is carried onto it again.
+  updateWorktreeState(env, snapshot.root, (current) => withBranchState({
+    ...current,
+    baseRevision: answer.revision,
+    agent,
+    ledger: { on: true, labeledBranch: null, branch: snapshot.branch, windowStale: true },
+  }, snapshot.branch, { sealTree: tree }));
+  return {
+    result: {
+      ok: true,
+      code: answer.code,
+      revision: answer.revision,
+      projectName: link.projectName,
+      message: describeLedgerSave({
+        answer,
+        labels: planned.labels,
+        base: state.baseRevision,
+        projectName: link.projectName ?? "this project",
+        branch: snapshot.branch,
+        extraLines: lines,
+      }),
+    },
   };
 }
 

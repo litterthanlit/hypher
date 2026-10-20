@@ -448,6 +448,27 @@ function amendFirst(a: AmendRec, b: AmendRec): boolean {
   return a.reason !== b.reason ? a.reason < b.reason : (a.by ?? "") < (b.by ?? "");
 }
 
+/**
+ * True when `claim` is one of several top claims on `subject` that disagree with each other (two of the same
+ * standing, at least one of them a replacement). Read after the claim is in and the subject is settled.
+ */
+function claimContested(b: Builder, subject: ItemRec, claim: Claim): boolean {
+  const { winners, contested } = classify(b, subject);
+  return contested && winners.includes(claim);
+}
+
+/**
+ * What a retirement or a replacement answers once it is in. `applied` when it stands and nothing now disagrees
+ * with it. `disputed` when it is held back by a claim of higher standing, and also when it stands but another
+ * claim of the same standing disagrees: the second of two writers who replace the same decision, or retire
+ * what the other replaced, is told, so it can ask the user. The first of them stood alone when it wrote and
+ * is still `applied`. This reads the answer off the state only; no claim, status, or dispute depends on it.
+ */
+function claimOutcome(b: Builder, subject: ItemRec, claim: Claim, id: string): OpOutcome {
+  if (claimStands(b, subject, claim) && !claimContested(b, subject, claim)) return { status: "applied", id };
+  return claim.kind === "supersede" ? { status: "disputed", subject: subject.id, id } : { status: "disputed", subject: subject.id };
+}
+
 function addRetireClaim(b: Builder, subject: ItemRec, entry: LedgerLogEntry, origin: LedgerOrigin, reason: string): OpOutcome {
   const standing = originStanding(origin);
   if (subject.claims.some((claim) => claim.kind === "retire" && claim.opStanding === standing)) {
@@ -456,7 +477,7 @@ function addRetireClaim(b: Builder, subject: ItemRec, entry: LedgerLogEntry, ori
   const claim: Claim = { kind: "retire", seq: entry.seq, revision: entry.revision, origin, opStanding: standing, reason, replacementId: null, by: entry.actor?.agent };
   subject.claims.push(claim);
   settleUp(b, subject.id);
-  return claimStands(b, subject, claim) ? { status: "applied", id: subject.id } : { status: "disputed", subject: subject.id };
+  return claimOutcome(b, subject, claim, subject.id);
 }
 
 function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op: LedgerOp): OpOutcome {
@@ -491,8 +512,12 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
         mergeInto(b, match, origin, op.sourceRefs);
         rememberRef(b, entry, match.id);
         // Someone already recorded the replacement. If it was proposed for this item the claim exists;
-        // otherwise the item is retired in its favour.
-        if (match.claimOn !== subject.id) addRetireClaim(b, subject, entry, origin, op.reason);
+        // otherwise the item is retired in its favour. That retirement is this op's own claim: when it is
+        // held back, or now disagrees with a replacement someone else proposed, the writer is told.
+        if (match.claimOn !== subject.id) {
+          const retirement = addRetireClaim(b, subject, entry, origin, op.reason);
+          if (retirement.status === "disputed") return { status: "disputed", subject: subject.id, id: match.id };
+        }
         return { status: "merged", id: match.id };
       }
       const replacement = newItem(b, "decision", entry, origin, op.text, op.reason, op.sourceRefs, subject.id);
@@ -503,9 +528,7 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
       };
       subject.claims.push(claim);
       settleUp(b, subject.id);
-      return claimStands(b, subject, claim)
-        ? { status: "applied", id: replacement.id }
-        : { status: "disputed", subject: subject.id, id: replacement.id };
+      return claimOutcome(b, subject, claim, replacement.id);
     }
     case "decision.retire":
     case "constraint.retire": {

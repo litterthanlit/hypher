@@ -325,3 +325,73 @@ describe("resolving a contested retirement (a human act; M2 has no button)", () 
     expect(state.disputes).toEqual([]);
   });
 });
+
+/**
+ * M2 slice 6: what each writer is told. The rows above compare the state of two racing writers. The writer
+ * that lands second must also be told, in the answer to its own call, that its claim is in dispute, so that
+ * it asks the user; the one that landed first stood alone when it wrote and is `applied`. The answer is read
+ * off the state after the op, so none of this changes a state.
+ */
+describe("what the writer of a contested op is told", () => {
+  const seeded = () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Ship under GPL")]);
+    return sim;
+  };
+
+  it("row 3: two replacements of one decision: the first is applied, the second disputed on d-1, in either order", () => {
+    for (const [first, second] of [["Use MIT", "Use Apache-2.0"], ["Use Apache-2.0", "Use MIT"]]) {
+      const sim = seeded();
+      expect(sim.accept([decisionSupersede("d-1", first)], { base: 1 })).toEqual([{ status: "applied", id: "d-2" }]);
+      expect(sim.accept([decisionSupersede("d-1", second)], { base: 1 })).toEqual([{ status: "disputed", subject: "d-1", id: "d-3" }]);
+    }
+  });
+
+  it("row 4: a retirement against a replacement: the second to land is disputed on d-1, in either order", () => {
+    const retireFirst = seeded();
+    expect(retireFirst.accept([decisionRetire("d-1")], { base: 1 })).toEqual([{ status: "applied", id: "d-1" }]);
+    expect(retireFirst.accept([decisionSupersede("d-1", "Use MIT")], { base: 1 })).toEqual([{ status: "disputed", subject: "d-1", id: "d-2" }]);
+    const supersedeFirst = seeded();
+    expect(supersedeFirst.accept([decisionSupersede("d-1", "Use MIT")], { base: 1 })).toEqual([{ status: "applied", id: "d-2" }]);
+    expect(supersedeFirst.accept([decisionRetire("d-1")], { base: 1 })).toEqual([{ status: "disputed", subject: "d-1" }]);
+    expect(normalize(retireFirst.state())).toEqual(normalize(supersedeFirst.state()));
+  });
+
+  it("a second replacement based on the revision that holds the first is still a second claim of the same standing, so it is disputed", () => {
+    const sim = seeded();
+    sim.accept([decisionSupersede("d-1", "Use MIT")], { base: 1 });
+    expect(sim.accept([decisionSupersede("d-1", "Use Apache-2.0")], { base: 2 })).toEqual([{ status: "disputed", subject: "d-1", id: "d-3" }]);
+  });
+
+  it("a replacement whose words were already recorded is merged, and the writer is told when its retirement of the old decision is contested", () => {
+    const sim = seeded();
+    sim.accept([decisionSupersede("d-1", "Use MIT")], { base: 1 });
+    sim.accept([decisionAdd("Use Postgres")], { base: 1 });
+    expect(sim.accept([decisionSupersede("d-1", "use postgres")], { base: 1 })).toEqual([{ status: "disputed", subject: "d-1", id: "d-3" }]);
+    // Alone, the same op is merged as it always was.
+    const alone = seeded();
+    alone.accept([decisionAdd("Use Postgres")], { base: 1 });
+    expect(alone.accept([decisionSupersede("d-1", "use postgres")], { base: 1 })).toEqual([{ status: "merged", id: "d-2" }]);
+  });
+
+  it("a replacement of a decision nobody else touched is applied, and so is a retirement", () => {
+    const sim = seeded();
+    sim.accept([decisionAdd("Use Redis")], { base: 1 });
+    expect(sim.accept([decisionSupersede("d-1", "Use MIT")], { base: 2 })).toEqual([{ status: "applied", id: "d-3" }]);
+    expect(sim.accept([decisionRetire("d-2")], { base: 3 })).toEqual([{ status: "applied", id: "d-2" }]);
+  });
+
+  it("a claim held back by a higher standing is still disputed, as before", () => {
+    const sim = seeded();
+    sim.accept([decisionApprove("d-1", "cap_1")], verified("cap_1"));
+    expect(sim.accept([decisionRetire("d-1")], { base: 1 })).toEqual([{ status: "disputed", subject: "d-1" }]);
+    expect(sim.accept([decisionSupersede("d-1", "Use MIT")], { base: 1 })).toEqual([{ status: "disputed", subject: "d-1", id: "d-2" }]);
+  });
+
+  it("constraints are never replaced, so a second retirement of one is a no-op and nothing is contested", () => {
+    const sim = new LedgerSim();
+    sim.accept([constraintAdd("Keep the CLI offline")]);
+    expect(sim.accept([constraintRetire("c-1")], { base: 1 })).toEqual([{ status: "applied", id: "c-1" }]);
+    expect(sim.accept([constraintRetire("c-1")], { base: 2 })).toEqual([{ status: "noop", id: "c-1", note: "c-1 already has this retirement on record." }]);
+  });
+});

@@ -91,7 +91,8 @@ export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = 
   /** Call one MCP tool; returns structuredContent plus the text. */
   async function tool(name, args, options) {
     const json = await mcpRaw({ jsonrpc: "2.0", id: ++rpcId, method: "tools/call", params: { name, arguments: args } }, options);
-    if (json?.error) throw new HypherRejected(400, { error: json.error.message ?? "tool call failed" });
+    // `rpcCode` lets a caller tell "this server has no such tool" from a refusal; the message is what it always was.
+    if (json?.error) throw new HypherRejected(400, { error: json.error.message ?? "tool call failed", rpcCode: json.error.code });
     const result = json?.result ?? {};
     return {
       structured: result.structuredContent ?? {},

@@ -934,7 +934,7 @@ async function lenientReadCheck(ctx, sabotage) {
   for (const label of ["Constraints:", "Goal:", "Decisions:", "Completed (agent-reported, not verified):", "Unverified:", "Blockers:", "Evidence:", "Sources:", "Next:"]) {
     expect(note.split("\n").some((line) => line.startsWith(label)), `the note has no ${label} line`);
   }
-  expect(note.includes("Guest checkout only (agent report)") && note.includes("(1 more: run `hypher resume`)"), `the note does not show the decisions: ${note.slice(0, 400)}`);
+  expect(note.includes("Guest checkout only (agent report)") && note.includes("(1 more: run `hypher resume --full`)"), `the note does not show the decisions: ${note.slice(0, 400)}`);
   for (const unknown of ["ledger", "ledgerId", "disputes", "durationMs", "remoteUrl", "café"]) {
     expect(!note.includes(unknown), `the note shows the unknown field ${unknown}`);
   }
@@ -981,6 +981,165 @@ async function lenientReadCheck(ctx, sabotage) {
   return `fixture: 9 decisions, a ${fixture.goal.length}-character goal, unknown fields on the handoff, a decision, a source, an evidence item, and inside repo · resume: note with every known line, none of the unknown fields · seal over 9 decisions refused, 0 requests sent · seal over 8: top-level field re-sent byte-equal, carried decision/source/evidence fields kept, the replaced decision's field gone, repo extra not carried, stored as revision 3`;
 }
 
+/** The record_ops and post_agent_event calls the stub received for one repository, parsed, in the order they arrived. */
+function callsFor(ctx, repository, name) {
+  return ctx.stub.requests()
+    .map((entry) => {
+      try {
+        return JSON.parse(entry.body)?.params;
+      } catch {
+        return null;
+      }
+    })
+    .filter((params) => params?.name === name
+      && (params.arguments?.repo?.repository ?? params.arguments?.proposal?.repo?.repository) === repository);
+}
+
+/**
+ * Two parallel sessions of one tool, on two branches, in two git worktrees of one repository, in a project whose
+ * decision ledger is on (M2 slice 6; the design's section F row 15, played on the stub, so it is not a recording).
+ * A seals its next action, two decisions, and a replacement of d-1 ("X"). B, seconds later and from the same
+ * revision, seals one of A's decisions, a replacement of d-1 ("Y"), and its own next action. Nothing may be lost
+ * and nothing may be overwritten: each branch keeps its next action, the shared decision is one item, d-1 is
+ * retired, X and Y are disputed, B is told to ask the user (in the answer to its own save: it reads nothing
+ * from the ledger route), and the next resume shows the dispute. The sabotage
+ * leaves the project in shadow, so the CLI saves the old way and B gets the 409.
+ */
+async function parallelCheck(ctx, sabotage) {
+  const canaries = { tracked: "CANARY-PARALLEL-TRACKED-4e2a17", untracked: "CANARY-PARALLEL-UNTRACKED-91c7b3", transcript: "CANARY-PARALLEL-TRANSCRIPT-b608d2" };
+  const repository = "acme/parallel-fixture";
+  const projectId = "p_parallel-fixture";
+  const text = {
+    goal: "Ship guest checkout",
+    first: "Accounts required in v1",
+    second: "Receipts are emailed",
+    shared: "Tax is computed on the server",
+    own: "Round at the cart total",
+    x: "Guest checkout only",
+    y: "Accounts later",
+    nextA: "A: wire the tax table in src/cart/tax.ts",
+    nextB: "B: write the receipt email in src/receipt/email.ts",
+  };
+  const repo = await linkedRepo(ctx, "parallel-fixture");
+  const shell = { ...ctx.world.env, HYPHER_AGENT: "claude-code" };
+  const run = (cwd, args) => runHypher(ctx.world, args, { cwd, env: shell });
+
+  // The project starts the way every project does: two v1 saves by sessions of one tool.
+  for (const [label, args] of [
+    ["first", ["--goal", text.goal, "--constraint", "No new payment provider in v1", "--decision", text.first, "--why", "Simpler fraud checks", "--unverified", "Totals rounding", "--next", "Decide on accounts"]],
+    ["second", ["--decision", text.second, "--why", "Fewer support requests", "--next", "Wire the tax table"]],
+  ]) {
+    const opened = run(repo, ["resume"]);
+    expect(opened.status === 0, `seed resume (${label}) failed: ${opened.stdout}${opened.stderr}`);
+    const sealed = run(repo, ["seal", ...args]);
+    expect(sealed.status === 0, `seed seal (${label}) failed: ${sealed.stdout}${sealed.stderr}`);
+  }
+  write(path.join(repo, "src/secret-logic.ts"), `export const flag = "${canaries.tracked}";\n`);
+  commitAll(ctx.world, repo, "tracked canary");
+  const mode = await ctx.stub.admin("setMode", { projectId, mode: sabotage ? "shadow" : "on" });
+  expect(mode.ok, `could not switch the project: ${mode.error}`);
+
+  // Two worktrees on two branches. Each is its own session: its own state, its own branch.
+  const dirs = { a: path.join(ctx.world.root, "work", "parallel-a"), b: path.join(ctx.world.root, "work", "parallel-b") };
+  git(repo, ["worktree", "add", "-q", "-b", "feat-a", dirs.a], ctx.world.env);
+  git(repo, ["worktree", "add", "-q", "-b", "feat-b", dirs.b], ctx.world.env);
+  try {
+    write(path.join(dirs.a, "src/secret-logic.ts"), `export const flag = "${canaries.tracked}-edited";\n`);
+    write(path.join(dirs.a, "notes/scratch.txt"), `${canaries.untracked}\n`);
+    const sessions = { a: newSession("parallel-a"), b: newSession("parallel-b") };
+    ctx.transcripts[sessions.a] = writeTranscript(ctx.world, sessions.a, canaries.transcript);
+    const mark = ctx.stub.requests().length;
+
+    // Both sessions start from the same revision.
+    const startA = sessionStart(ctx, dirs.a, sessions.a);
+    const startB = sessionStart(ctx, dirs.b, sessions.b);
+    for (const [label, start] of [["A", startA], ["B", startB]]) {
+      expect(start.hypher[0]?.status === 0, `${label}: SessionStart failed`);
+      const note = contextOf(start);
+      expect(note.includes("Ledger: on for this project.") && note.includes("`hypher seal`"), `${label}: the note does not say the ledger is on, so the CLI would save the old way: ${note.split("\n").filter((line) => /^(Tree|Ledger|Constraints):/.test(line)).join(" | ").slice(0, 300)}`);
+      expect(!note.includes("Send small changes with the record_ops tool"), `${label}: the note still sends the agent to record_ops`);
+      expect(note.includes(`Workstream: branch main, the most recently active; feat-${label.toLowerCase()} has no workstream yet.`), `${label}: a new branch was not shown the most recent workstream, labeled`);
+    }
+
+    // A saves; B, seconds later, from the same base.
+    const a = run(dirs.a, ["seal", "--next", text.nextA,
+      "--decision", text.shared, "--why", "Rates change by region",
+      "--decision", text.own, "--why", "No drift across line items",
+      "--decision", text.x, "--why", "Accounts block the pilot (A)", "--replaces", "d-1"]);
+    expect(a.status === 0 && /^Saved ledger revision \d+ for "Fixture parallel-fixture" \(branch feat-a\)/.test(a.stdout), `A's seal: exit ${a.status}: ${a.stdout}${a.stderr}`);
+    await sleep(1_200);
+    const beforeB = ctx.stub.requests().length;
+    const b = run(dirs.b, ["seal", "--next", text.nextB,
+      "--decision", text.shared, "--why", "Same, from B",
+      "--decision", text.y, "--why", "Accounts block the pilot (B)", "--replaces", "d-1"]);
+    expect(b.status === 0 && /^Saved ledger revision \d+ for "Fixture parallel-fixture" \(branch feat-b\)/.test(b.stdout), `B's seal (the old way would get the 409): exit ${b.status}: ${b.stdout}${b.stderr}`);
+    // The question is in the answer to the save: B reads nothing from the ledger route before or after it.
+    const readsByB = ctx.stub.requests().slice(beforeB).filter((entry) => entry.method === "GET" && String(entry.url).startsWith("/api/cli/ledger"));
+    expect(readsByB.length === 0, `B's seal read the ledger route: ${readsByB.map((entry) => entry.url).join(", ")}`);
+
+    // Both saves are record_ops at the same base; the CLI saved nothing the old way after the seeds.
+    const ops = callsFor(ctx, repository, "record_ops");
+    expect(ops.length === 2, `expected 2 record_ops calls, got ${ops.length}`);
+    expect(callsFor(ctx, repository, "post_agent_event").length === 2, "a save went the old way after the project was switched");
+    expect(ops[0].arguments.baseRevision === ops[1].arguments.baseRevision, `the two saves are not at the same base: ${ops.map((call) => call.arguments.baseRevision).join(" and ")}`);
+    expect(ops[0].arguments.repo.branch === "feat-a" && ops[1].arguments.repo.branch === "feat-b", "the saves are not from two branches");
+    expect(ops.every((call) => !("idempotencyKey" in call.arguments)), "a save sent its own idempotency key");
+
+    // What the ledger holds.
+    const held = await ctx.stub.admin("ledger", { projectId });
+    const items = held.state.items;
+    const item = (words) => items.find((entry) => entry.text === words);
+    const workstream = (branch) => held.state.workstreams.find((entry) => entry.branch === branch);
+    expect(items.filter((entry) => entry.text === text.shared).length === 1, `the shared decision is ${items.filter((entry) => entry.text === text.shared).length} items`);
+    expect(/merged into d-\d+/.test(b.stdout), `B was not told its decision merged: ${b.stdout}`);
+    expect(item(text.first)?.status === "retired", `d-1 is ${item(text.first)?.status}`);
+    expect(item(text.x)?.status === "disputed" && item(text.y)?.status === "disputed", `X is ${item(text.x)?.status} and Y is ${item(text.y)?.status}`);
+    expect(workstream("feat-a")?.nextActions.map((claim) => claim.text).join("|") === text.nextA, `feat-a next actions: ${JSON.stringify(workstream("feat-a")?.nextActions)}`);
+    expect(workstream("feat-b")?.nextActions.map((claim) => claim.text).join("|") === text.nextB, `feat-b next actions: ${JSON.stringify(workstream("feat-b")?.nextActions)}`);
+    expect(workstream("main")?.nextActions.map((claim) => claim.text).join("|") === "Wire the tax table", "main's next action was overwritten");
+    expect(workstream("feat-a")?.goal === text.goal && workstream("feat-b")?.goal === text.goal, "a new branch did not carry the goal it was shown");
+
+    // What each agent is told.
+    expect(/Ask the user: Claims on d-1 disagree/.test(b.stdout), `B was not told to ask the user: ${b.stdout}`);
+    expect(!/Ask the user/.test(a.stdout), `A, whose replacement stood alone, was told to ask: ${a.stdout}`);
+    expect(/Other changes landed since this session read the ledger/.test(b.stdout), `B was not told other changes landed: ${b.stdout}`);
+
+    // The next resume of each session: its own next action, and the dispute.
+    const nextA = contextOf(sessionStart(ctx, dirs.a, newSession("parallel-a-next")));
+    const nextB = contextOf(sessionStart(ctx, dirs.b, newSession("parallel-b-next")));
+    expect(nextA.includes(`Next: ${text.nextA}`) && !nextA.includes(text.nextB), "A's next resume does not show only A's next action");
+    expect(nextB.includes(`Next: ${text.nextB}`) && !nextB.includes(text.nextA), "B's next resume does not show only B's next action");
+    expect(nextA.includes("Disputes (ask the user before acting on a disputed item)") && nextA.includes(text.x) && nextA.includes(text.y), "A's next resume does not show the dispute");
+
+    // The start costs what it cost: the same requests as a project that is off, and under a second.
+    sessionStart(ctx, dirs.a, newSession("parallel-warm-on"));
+    sessionStart(ctx, ctx.repo, newSession("parallel-warm-off"));
+    const before = ctx.stub.requests().length;
+    const onStart = sessionStart(ctx, dirs.a, newSession("parallel-on"));
+    const onRequests = ctx.stub.requests().length - before;
+    const middle = ctx.stub.requests().length;
+    const offStart = sessionStart(ctx, ctx.repo, newSession("parallel-off"));
+    const offRequests = ctx.stub.requests().length - middle;
+    expect(onRequests === offRequests, `SessionStart sent ${onRequests} requests with the ledger on and ${offRequests} with it off`);
+    expect(onStart.hypher[0].ms < 1_000 && offStart.hypher[0].ms < 1_000, `SessionStart took ${onStart.hypher[0].ms} ms (on) and ${offStart.hypher[0].ms} ms (off)`);
+
+    // Nothing private left the machine.
+    const sent = JSON.stringify(ctx.stub.requests().slice(mark));
+    const leaked = Object.entries(canaries).filter(([, value]) => sent.includes(value)).map(([key]) => key);
+    expect(leaked.length === 0, `canaries left the machine: ${leaked.join(", ")}`);
+    return `project switched to on after 2 v1 saves · 2 worktrees (feat-a, feat-b) resumed at revision ${ops[0].arguments.baseRevision} · both saves record_ops at that base, no key · feat-a and feat-b each keep only their own next action, main's untouched · "${text.shared}" 1 item, B told merged · d-1 retired, X and Y disputed, B told to ask the user by its own save's answer, with no read after it, A's next resume shows it · SessionStart ${onRequests} requests on and ${offRequests} off, ${onStart.hypher[0].ms} ms · 3 canaries, 0 leaks`;
+  } finally {
+    // The worktrees are copies of a checkout that holds Hypher's AGENTS.md block; uninstall, which runs last, cleans the checkouts it knows.
+    for (const dir of Object.values(dirs)) {
+      try {
+        git(repo, ["worktree", "remove", "--force", dir], ctx.world.env);
+      } catch {
+        // Already gone.
+      }
+    }
+  }
+}
+
 async function notBuilt(stage) {
   throw new CheckFailed(`not built yet (part 2, ${stage})`);
 }
@@ -999,6 +1158,7 @@ export const CHECKS = [
   { name: "install", part: 2, run: installCheck },
   { name: "evidence", part: 2, run: evidenceCheck },
   { name: "lenient-read", part: 2, run: lenientReadCheck },
+  { name: "parallel", part: 2, run: parallelCheck },
   { name: "uninstall", part: 1, run: uninstallCheck },
 ];
 

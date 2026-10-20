@@ -219,6 +219,40 @@ describe("replaying the cache from the log", () => {
     expect(w.fake.rows("handoffOps")[0].outcome).toEqual(good.handoffOps[0].outcome);
   });
 
+  it("answers a retry with the outcomes it stored, and rewrites an outcome an older fold stored only on a replay, with the cache rows exactly as they were", async () => {
+    const w = await world();
+    await w.append(call([decisionAdd("Accounts required in v1")]));
+    const supersede = (text: string) => ({ type: "decision.supersede", id: "d-1", text, reason: `Because ${text}` });
+    const first = await w.append(call([supersede("Guest checkout only")], { baseRevision: 1, idempotencyKey: "k-a" }));
+    const second = await w.append(call([supersede("Accounts later")], { baseRevision: 1, idempotencyKey: "k-b" }));
+    expect(first.outcomes[0]).toMatchObject({ status: "applied", id: "d-2" });
+    // The second writer is told the claim is contested: this fold answers disputed. A project that saved
+    // under the earlier fold holds `applied` here, and no production row is required to match the new answer.
+    expect(second.outcomes[0]).toMatchObject({ status: "disputed", subject: "d-1", id: "d-3" });
+    const oldAnswer = { status: "applied", id: "d-3" };
+    const secondRow = () => w.fake.rows("handoffOps").find((row) => row.revision === 3)!;
+    w.fake.edit(secondRow()._id, { outcome: oldAnswer });
+
+    // An identical retry returns what was stored, as it was told then, and writes nothing.
+    const before = w.fake.dump();
+    const retry = await w.append(call([supersede("Accounts later")], { baseRevision: 1, idempotencyKey: "k-b" }));
+    expect(retry).toMatchObject({ ok: true, replay: true, revision: 3 });
+    expect(retry.outcomes[0]).toEqual(oldAnswer);
+    expect(w.fake.dump()).toEqual(before);
+
+    // A replay of the cache (here: the fold version differs) recomputes every outcome from the log and rewrites
+    // the one that differs. The items, the dispute, and the workstreams come out exactly as they were.
+    const cache = () => ({ items: w.fake.rows("ledgerItems"), disputes: w.fake.rows("ledgerDisputes"), workstreams: w.fake.rows("workstreams") });
+    const cacheBefore = JSON.parse(JSON.stringify(cache()));
+    expect(cacheBefore.disputes).toHaveLength(1);
+    w.fake.edit(w.ledgerRow()._id, { foldVersion: 0 });
+    const replayed = await w.backfill();
+    expect(replayed).toMatchObject({ ok: true, replayed: true });
+    expect(w.ledgerRow()).toMatchObject({ foldVersion: LEDGER_FOLD_VERSION, revision: 3 });
+    expect(secondRow().outcome).toMatchObject({ status: "disputed", subject: "d-1", id: "d-3" });
+    expect(JSON.parse(JSON.stringify(cache()))).toEqual(cacheBefore);
+  });
+
   it("repairs a cache that is behind the log, when a backfill finds nothing new to fold", async () => {
     const w = await world();
     await w.append(call([decisionAdd("Use Postgres")]));
