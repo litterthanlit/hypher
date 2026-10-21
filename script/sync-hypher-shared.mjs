@@ -12,7 +12,17 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(path.join(root, "hypher-web", "package.json"));
 const ts = require("typescript");
 
-export const SHARED_FOR_CLI = ["structuredHandoff", "handoffNote", "handoffSeal", "secretScan"];
+export const SHARED_FOR_CLI = [
+  "structuredHandoff",
+  "handoffNote",
+  "handoffSeal",
+  "secretScan",
+  // The decision ledger (M2 slice 6): the op shapes and their checks, what `seal` means there, and the note as the CLI shows it.
+  // Not vendored on purpose: ledgerApi, ledgerFold, ledgerNote, ledgerStore. The server owns the fold and the note; the CLI keeps its own words.
+  "ledgerOps",
+  "ledgerSeal",
+  "ledgerNoteLocal",
+];
 
 export function transpileShared(name) {
   const source = readFileSync(path.join(root, "hypher-web/shared", `${name}.ts`), "utf8");

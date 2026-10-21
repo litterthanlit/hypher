@@ -47,7 +47,7 @@ Expected gaps until later milestones: nobody can approve a decision yet (one-tap
 - Claude Code → Claude Code after quitting, and after `/clear`.
 - A Claude Code session across its own compaction (`/compact`).
 - Codex → Codex after quitting.
-- Two parallel Claude Code sessions in two worktrees of the same repository: neither overwrites the other's handoff. Known limit: they share the zero-argument save base until M2; write down what happens.
+- Two parallel Claude Code sessions in two worktrees of the same repository: neither overwrites the other's handoff. In a project whose decision ledger is on (CLI 0.2.0), each branch keeps its own next action, a decision both save is one item, and a real conflict shows as disputed and the second session is told to ask you; this is the design's section F row 15, and `npm run baton:rehearse` plays it only on a stub. In a project that is not on, they still share the zero-argument save base; write down what happens.
 
 ## 5. One more tool
 

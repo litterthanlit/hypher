@@ -73,8 +73,9 @@ const TREE_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /**
  * The checks this save reports, bound to the tree at the save, as agent
  * reports. The order given is kept; a command listed twice keeps its last entry.
+ * (Exported so the ledger seal checks them the same way.)
  */
-function evidenceFromSeal(raw, tree, now) {
+export function evidenceFromSeal(raw, tree, now) {
     if (raw === undefined || raw === null)
         return { ok: true, items: [] };
     if (!Array.isArray(raw))

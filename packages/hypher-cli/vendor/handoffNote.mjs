@@ -51,13 +51,16 @@ function plural(count, word) {
     return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 const STOP = "Stop: tell the user what differs and do not continue until they say so.";
-/** The truth-check line. Only behind, diverged, and wrong repository say Stop. */
-export function describeVerdict(verdict) {
+/**
+ * The truth-check line. Only behind, diverged, and wrong repository say Stop. `maxFiles` is how many
+ * changed file names it lists before "and N more" (the CLI's ledger note shortens it to fit the budget).
+ */
+export function describeVerdict(verdict, maxFiles = MAX_FILES_SHOWN) {
     const branch = verdict.branchNote ? ` (${noteText(verdict.branchNote, 200)})` : "";
     const since = verdict.filesUnavailable
         ? " (file names unavailable: the handoff tree is not on this machine)"
         : verdict.files?.length
-            ? `; files changed since: ${fileList(verdict.files)}`
+            ? `; files changed since: ${fileList(verdict.files, maxFiles)}`
             : "";
     switch (verdict.kind) {
         case "identical":
@@ -69,7 +72,7 @@ export function describeVerdict(verdict) {
         case "edited-since":
             if (verdict.filesUnavailable)
                 return `Tree: same commit, edited since the handoff${since}${branch}.`;
-            return `Tree: matches the handoff except files edited since: ${fileList(verdict.files) || "none named"}${branch}.`;
+            return `Tree: matches the handoff except files edited since: ${fileList(verdict.files, maxFiles) || "none named"}${branch}.`;
         case "rewritten":
             return `Tree: the history changed since the handoff (an amend, rebase, squash, or reset), but every edit it made is still here${since || "; nothing else changed"}${branch}.`;
         case "behind":
@@ -85,8 +88,8 @@ export function describeVerdict(verdict) {
             return `Tree: this checkout is ${noteText(verdict.current?.repository ?? "unknown", 200)}, not the repository the handoff recorded. ${STOP}`;
     }
 }
-export function describeCheckpoint(checkpoint, now) {
-    const files = checkpoint.changedFiles.length ? `changed: ${fileList(checkpoint.changedFiles)}` : "no uncommitted changes";
+export function describeCheckpoint(checkpoint, now, maxFiles = MAX_FILES_SHOWN) {
+    const files = checkpoint.changedFiles.length ? `changed: ${fileList(checkpoint.changedFiles, maxFiles)}` : "no uncommitted changes";
     return `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago from ${noteText(checkpoint.source, 40)} (${noteText(checkpoint.event, 40)}), not sealed · branch ${noteText(checkpoint.branch, 200)} · ${files}.`;
 }
 /** A code span that survives backticks inside the text. */
@@ -119,10 +122,12 @@ function describeDecision(item, max) {
     const replaces = item.supersedes ? ` Replaces "${noteText(item.supersedes, max)}".` : "";
     return `${noteText(item.decision, max)} (${status}), because ${noteText(item.reason, max)}.${replaces}`;
 }
+export const DEFAULT_MORE_HINT = "run `hypher resume`";
 function sections(input, max, listLimit) {
     const { proposal } = input;
     const limit = (items) => items.slice(0, listLimit);
-    const more = (items) => (items.length > listLimit ? ` (${items.length - listLimit} more: run \`hypher resume\`)` : "");
+    const moreHint = input.moreHint ? noteText(input.moreHint, 120) : DEFAULT_MORE_HINT;
+    const more = (items) => (items.length > listLimit ? ` (${items.length - listLimit} more: ${moreHint})` : "");
     const header = [
         "Hypher handoff",
         input.from ? `from ${noteText(input.from, 40)}` : null,
@@ -161,6 +166,8 @@ function frame(lines) {
 }
 /** The note for a stored handoff, always under Claude Code's 10,000-character cap. */
 export function renderHandoffNote(input) {
+    if (input.full)
+        return frame(sections(input, 600, Number.MAX_SAFE_INTEGER));
     for (const [max, listLimit] of [[600, 8], [200, 8], [120, 4], [80, 2]]) {
         const note = frame(sections(input, max, listLimit));
         if (note.length <= NOTE_BUDGET)

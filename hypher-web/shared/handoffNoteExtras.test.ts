@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { NOTE_CHAR_LIMIT, NOTE_PREAMBLE, renderHandoffNote } from "./handoffNote";
+import { describeCheckpoint, describeVerdict, NOTE_CHAR_LIMIT, NOTE_PREAMBLE, renderHandoffNote } from "./handoffNote";
 import { parseHandoffProposalLenient } from "./structuredHandoff";
 
 /** M2 slice 1: the renderer reads named fields from an already parsed handoff, so extras never reach the note. */
@@ -41,6 +41,49 @@ describe("the note for a handoff with fields this code does not know", () => {
     expect(lines(plain)).toHaveLength(body.length - 1);
     expect(plain).not.toContain("read-only");
     expect(plain).toContain("Goal: ");
+  });
+});
+
+/** M2 slice 6: what a cut list says to do, an uncut note for `hypher resume --full`, and shorter file lists for the ledger note. */
+describe("the 'N more' hint, the uncut note, and the file lists", () => {
+  const read = parseHandoffProposalLenient(FUTURE);
+  if (!read.ok) throw new Error(read.error);
+  const input = { proposal: read.value, revision: 7, now: 1_760_000_100_000, savedAt: 1_760_000_000_000, from: "codex", currentTree: "b".repeat(40) };
+
+  it("says `hypher resume` by default, which is what the server's text has always said, and whatever the caller gives", () => {
+    expect(renderHandoffNote(input)).toContain("(1 more: run `hypher resume`)");
+    expect(renderHandoffNote({ ...input, moreHint: "run `hypher resume --full`" })).toContain("(1 more: run `hypher resume --full`)");
+    expect(renderHandoffNote({ ...input, moreHint: "run `hypher resume --full`" })).not.toContain("(1 more: run `hypher resume`)");
+    // The same note otherwise: only that suffix differs.
+    expect(renderHandoffNote({ ...input, moreHint: "run `hypher resume --full`" }).split("run `hypher resume --full`").join("run `hypher resume`")).toBe(renderHandoffNote(input));
+    // It is one line of text, not markup.
+    expect(renderHandoffNote({ ...input, moreHint: "run <b>x</b>\nnow" })).toContain("(1 more: run ‹b›x‹/b› now)");
+  });
+
+  it("prints every item with `full`, with no 'more' suffix and no budget", () => {
+    const many = (word: string, count: number) => Array.from({ length: count }, (_, index) => `${word} ${index + 1}`);
+    const proposal = { ...read.value, constraints: many("Constraint", 12), completed: many("Done", 30) };
+    const cut = renderHandoffNote({ ...input, proposal });
+    expect(cut).toContain("(4 more: run `hypher resume`)");
+    expect(cut).not.toContain("Constraint 12");
+    const full = renderHandoffNote({ ...input, proposal, full: true });
+    expect(full).toContain("Constraint 12.");
+    expect(full).toContain("Done 30.");
+    expect(full).not.toContain("more: run");
+    expect(lines(full).find((line) => line.startsWith("Decisions:"))).toContain("No coupon stacking in v1");
+    expect(lines(full).find((line) => line.startsWith("Decisions:"))).not.toContain("more");
+  });
+
+  it("lists at most the number of changed files it is asked to before 'and N more', and 20 when it is not asked", () => {
+    const files = Array.from({ length: 30 }, (_, index) => `src/file-${index}.ts`);
+    const verdict = { kind: "edited-since", stop: false, files } as const;
+    expect(describeVerdict(verdict)).toContain("src/file-19.ts, and 10 more");
+    expect(describeVerdict(verdict)).not.toContain("src/file-20.ts");
+    expect(describeVerdict(verdict, 3)).toBe("Tree: matches the handoff except files edited since: src/file-0.ts, src/file-1.ts, src/file-2.ts, and 27 more.");
+    expect(describeVerdict({ kind: "ahead", stop: false, ahead: 1, files }, 2)).toBe("Tree: ahead of the handoff by 1 commit; files changed since: src/file-0.ts, src/file-1.ts, and 28 more.");
+    const checkpoint = { capturedAt: 0, source: "claude-code", event: "Stop", branch: "main", commit: "abc", changedFiles: files };
+    expect(describeCheckpoint(checkpoint, 60_000)).toContain("src/file-19.ts, and 10 more");
+    expect(describeCheckpoint(checkpoint, 60_000, 1)).toContain("changed: src/file-0.ts, and 29 more.");
   });
 });
 

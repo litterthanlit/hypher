@@ -109,8 +109,9 @@ const TREE_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 /**
  * The checks this save reports, bound to the tree at the save, as agent
  * reports. The order given is kept; a command listed twice keeps its last entry.
+ * (Exported so the ledger seal checks them the same way.)
  */
-function evidenceFromSeal(
+export function evidenceFromSeal(
   raw: unknown,
   tree: string | null | undefined,
   now: number

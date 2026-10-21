@@ -48,14 +48,21 @@ export function recordCheckpoint(env, snapshot, event, now = Date.now(), agent =
   }, { env, now });
 }
 
-function sealRequest(firstHandoff) {
+/**
+ * What the Stop hook asks for. The words are the same for every project, except that when the last resume found
+ * the decision ledger on, IDs are named: a decision is replaced by its ID, and the lists are said to be added to.
+ */
+function sealRequest(firstHandoff, ledgerOn = false) {
   const goal = firstHandoff ? ' --goal "<the goal>"' : "";
+  const pairs = ledgerOn
+    ? "Add one --decision/--why pair per changed decision (--replaces d-3 names the earlier decision it replaces, by the ID in the note), or none if no decision changed; --next is always needed. What you list is added to the ledger, never replaced: close finished work by listing it under completed (--completed \"…\"). Report only checks you ran (evidence, or --evidence \"<command>=<exit code>\")."
+    : "Add one --decision/--why pair per changed decision (--replaces D1 names one it replaces), or none if no decision changed; --next is always needed. Report only checks you ran (evidence, or --evidence \"<command>=<exit code>\").";
   return [
     "Hypher: the working tree changed since the last handoff, and no one saved why.",
     "Before you stop, record the decisions that changed, the next action for the next agent, and the checks you ran with their exit codes:",
     `call the \`seal\` tool of the hypher MCP server, or, only if that tool is not available, run \`hypher seal${goal} --decision "<a decision that changed>" --why "<why>" --next "<the next action>"\` in the terminal.`,
     firstHandoff ? "This is the first handoff here, so give the goal too." : "If the work moved on from the note's goal, give the new goal too (goal, or --goal \"…\").",
-    "Add one --decision/--why pair per changed decision (--replaces D1 names one it replaces), or none if no decision changed; --next is always needed. Report only checks you ran (evidence, or --evidence \"<command>=<exit code>\").",
+    pairs,
     "It sends only your text, file names, and commit identity. Hypher asks once; if you cannot save now, say so and stop.",
   ].join(" ");
 }
@@ -96,7 +103,7 @@ async function stop(agent, env, input, now = Date.now()) {
   updateWorktreeState(env, snapshot.root, (current) => withBranchState(current, snapshot.branch, {
     askedAt: now, askedTree: snapshot.tree, blockedLast: true,
   }));
-  return { decision: "block", reason: sealRequest(!state.proposal) };
+  return { decision: "block", reason: sealRequest(!state.proposal, state.ledger?.on === true) };
 }
 
 async function checkpointAndUpload(agent, env, input, event, now = Date.now()) {

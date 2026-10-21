@@ -162,7 +162,8 @@ test("proof 1: the CLI parses a handoff from the future and the note renders eve
       assert.ok(lines.some((line) => line.startsWith(label)), `the note has a ${label} line`);
     }
     assert.match(opened.note, /Guest checkout only \(agent report\), because Accounts block the pilot\./);
-    assert.match(opened.note, /\(1 more: run `hypher resume`\)/);
+    // The one declared change since 0.1.8: `--full` prints the rest, so the note says to run it (mismatch 8 of the M2 design).
+    assert.match(opened.note, /\(1 more: run `hypher resume --full`\)/);
     assert.match(opened.note, /`npm test` exit 0, agent report/);
     assert.match(opened.note, /Next: Fix rounding in src\/cart\/totals\.ts\./);
     assert.doesNotMatch(opened.note, /read-only|cannot read/);
@@ -315,7 +316,8 @@ test("proof 4: writers stay strict; a typo in the seal input is refused and noth
 
     // Only the named input fields are read: an extra one is not copied into the save.
     const parsed = sealFromJson({ nextAction: "Polish", ledger: { revision: 99 }, decisions: [{ decision: "New", why: "Because", ledgerId: "d-99" }] });
-    assert.deepEqual(Object.keys(parsed.seal).sort(), ["blockers", "completed", "constraints", "decisions", "evidence", "goal", "nextAction", "unverified"]);
+    // `open` and `ops` are the ledger inputs (slice 6); nothing the agent invents is among the named fields.
+    assert.deepEqual(Object.keys(parsed.seal).sort(), ["blockers", "completed", "constraints", "decisions", "evidence", "goal", "nextAction", "open", "ops", "unverified"]);
     assert.deepEqual(Object.keys(parsed.seal.decisions[0]).sort(), ["decision", "replaces", "why"]);
     const sealed = await seal({ ...parsed.seal, decisions: [{ decision: "A new one", why: "Because", replaces: "D1", ledgerId: "d-99" }], ledger: { revision: 99 }, extra: 1 });
     assert.equal(sealed.ok, true, sealed.message);

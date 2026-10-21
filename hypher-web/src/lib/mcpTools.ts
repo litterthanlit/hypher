@@ -846,6 +846,10 @@ export function formatHandoffResumeResult(result: {
     handoffId: result.handoffId,
     savedAt: result.savedAt,
     sourceAgent: result.sourceAgent,
+    // Present only when this project's decision ledger is on (M2 slice 6). It is how a client learns
+    // that, without reading prose: an installed CLI never updates itself, so what it keys on has to be
+    // a field, not a sentence. Undefined for every other project, so the key is not in the answer.
+    ledgerNote: result.ledgerNote,
     transfersCode: false as const,
     checksOut: false as const,
   };

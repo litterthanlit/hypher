@@ -258,6 +258,48 @@ describe("section F through record_ops: two agents, either order", () => {
     }
   });
 
+  it("row 3, the answers: the first writer, who stood alone, is applied; the second is told its replacement is disputed, with a question that names both claims", async () => {
+    const [ab, ba] = await bothOrders(
+      (r) => record("codex", [{ type: "decision.supersede", id: "d-1", text: "Require accounts", reason: "Codex changed the plan" }]),
+      (r) => record("claude-code", [{ type: "decision.supersede", id: "d-1", text: "Allow guests and accounts", reason: "Claude changed the plan" }])
+    );
+    for (const run of [ab, ba]) {
+      const [first, second] = run.answers;
+      expect(first.structured.results[0]).toMatchObject({ type: "decision.supersede", status: "applied" });
+      expect(first.structured.ask).toEqual([]);
+      expect(first.structured.counts).toMatchObject({ applied: 1, disputed: 0 });
+      // The second writer's replacement is in the ledger, and is disputed with the first's.
+      expect(second.structured.results[0]).toMatchObject({ type: "decision.supersede", status: "disputed", subject: "d-1" });
+      expect(second.structured.counts).toMatchObject({ applied: 0, disputed: 1 });
+      expect(second.structured.results[0].id).toBe(findItem(run.r.w.state(), second.structured.results[0].id)?.id);
+      expect(findItem(run.r.w.state(), second.structured.results[0].id)).toMatchObject({ status: "disputed", supersedes: "d-1" });
+      // The question comes from the open dispute and names both claims.
+      expect(second.structured.ask).toHaveLength(1);
+      expect(second.structured.results[0].ask).toBe(second.structured.ask[0]);
+      expect(second.structured.ask[0]).toContain("Claims on d-1 disagree");
+      expect(second.structured.ask[0]).toContain('"Require accounts"');
+      expect(second.structured.ask[0]).toContain('"Allow guests and accounts"');
+      expect(second.structured.ask[0]).toContain("Ask the user which one stands");
+      expect(second.text).toContain("disputed on d-1");
+      expect(second.text).toContain("Claims on d-1 disagree");
+    }
+  });
+
+  it("row 3, a third writer who adds to the same dispute is told too, and one who replaces something else is not", async () => {
+    const r = await onProject();
+    await record("codex", [{ type: "decision.supersede", id: "d-1", text: "Require accounts", reason: "One" }]);
+    await record("claude-code", [{ type: "decision.supersede", id: "d-1", text: "Allow guests and accounts", reason: "Two" }]);
+    const third = await record("codex", [{ type: "decision.supersede", id: "d-1", text: "Offer a trial", reason: "Three" }], { baseRevision: 1 });
+    expect(third.structured.results[0]).toMatchObject({ status: "disputed", subject: "d-1" });
+    expect(third.structured.ask[0]).toContain('"Offer a trial"');
+    // A decision nobody else touched is replaced alone: applied, nothing to ask.
+    await record("codex", [decisionAdd("Use Postgres")], { baseRevision: 1 });
+    const alone = await record("codex", [{ type: "decision.supersede", id: "d-5", text: "Use MySQL", reason: "Hosting" }], { baseRevision: 5 });
+    expect(alone.structured.results[0]).toMatchObject({ status: "applied" });
+    expect(alone.structured.ask).toEqual([]);
+    expect(r.w.state().disputes.map((dispute) => dispute.subject)).toEqual(["d-1"]);
+  });
+
   it("row 4: a retire against a supersede leaves d-1 inactive and the replacement active but disputed, in either order", async () => {
     const [ab, ba] = await bothOrders(
       (r) => record("codex", [{ type: "decision.retire", id: "d-1", reason: "No longer wanted" }]),
@@ -268,6 +310,40 @@ describe("section F through record_ops: two agents, either order", () => {
     expect(findItem(state, "d-1")?.status).toBe("retired");
     expect(findItem(state, "d-2")).toMatchObject({ status: "disputed" });
     expect(state.disputes.map((dispute) => [dispute.subject, dispute.cause])).toEqual([["d-1", "contested"]]);
+  });
+
+  it("row 4, the answers: whichever of the retire and the supersede lands second is told d-1 is in dispute, with a question that names both claims; the first is applied", async () => {
+    const retire = (r: RouteWorld) => record("codex", [{ type: "decision.retire", id: "d-1", reason: "No longer wanted" }]);
+    const supersede = (r: RouteWorld) => record("claude-code", [{ type: "decision.supersede", id: "d-1", text: "Require accounts", reason: "Changed plan" }]);
+    const [retireFirst, supersedeFirst] = await bothOrders(retire, supersede);
+    for (const [run, second] of [[retireFirst, "decision.supersede"], [supersedeFirst, "decision.retire"]] as const) {
+      const [first, late] = run.answers;
+      expect(first.structured.results[0].status).toBe("applied");
+      expect(first.structured.ask).toEqual([]);
+      expect(late.structured.results[0]).toMatchObject({ type: second, status: "disputed", subject: "d-1" });
+      expect(late.structured.counts).toMatchObject({ applied: 0, disputed: 1 });
+      expect(late.structured.ask).toHaveLength(1);
+      const question: string = late.structured.ask[0];
+      expect(question).toContain("Claims on d-1 disagree");
+      expect(question).toContain("a retirement (No longer wanted)");
+      expect(question).toContain('"Require accounts"');
+      expect(question).toContain("Ask the user which one stands");
+      expect(late.text).toContain("disputed on d-1");
+    }
+    // The state is the same in either order, as the row above says.
+    expect(retireFirst.view).toEqual(supersedeFirst.view);
+  });
+
+  it("row 4, a replacement that is merged because its words were already recorded, but whose retirement of d-1 is contested, is told as well", async () => {
+    const r = await onProject();
+    await record("codex", [{ type: "decision.supersede", id: "d-1", text: "Require accounts", reason: "Codex changed the plan" }]);
+    await record("claude-code", [decisionAdd("Use Postgres")], { baseRevision: 1 });
+    // The words of an existing, unrelated decision as a replacement: it is merged into it, and d-1 is retired in its favour,
+    // against the replacement the first writer proposed.
+    const late = await record("codex", [{ type: "decision.supersede", id: "d-1", text: "use postgres", reason: "Same thing" }], { baseRevision: 1 });
+    expect(late.structured.results[0]).toMatchObject({ status: "disputed", subject: "d-1", id: "d-3" });
+    expect(late.structured.ask[0]).toContain("Claims on d-1 disagree");
+    expect(findItem(r.w.state(), "d-1")?.status).toBe("retired");
   });
 
   it("row 5: an agent cannot relax a constraint a person set, by retiring it, by a v1 snapshot without it, or by rewording it", async () => {
@@ -883,9 +959,33 @@ describe("the note in the Builder Brief and in prepare_handoff (mode on)", () =>
     expect(resumed.text).toContain("Ledger: on for this project.");
     expect(resumed.text).toContain("Next: Write the migration.");
     expect(resumed.text).not.toContain("Agent-reported: ");
-    // The structured result is the v1 window, which every installed CLI reads; the note is the text.
+    // The structured result is still the v1 window, which every installed CLI reads. Since slice 6 it also
+    // carries the note itself as a field: a client must not learn that the ledger is on by reading prose,
+    // because an installed CLI never updates itself. It is the same string the text shows.
     expect(resumed.structured.proposal.nextAction).toBe("Write the migration");
-    expect(resumed.structured.ledgerNote).toBeUndefined();
+    expect(typeof resumed.structured.ledgerNote).toBe("string");
+    expect(resumed.structured.ledgerNote).toContain("Ledger: on for this project.");
+    expect(resumed.text).toContain(resumed.structured.ledgerNote);
+  });
+
+  it("leaves ledgerNote out of the structured answer for a project in off or shadow, and for a resume that was refused", async () => {
+    for (const mode of ["off", "shadow"] as const) {
+      const r = await routeWorld();
+      holder.current = r;
+      if (mode === "shadow") await r.w.setMode("shadow");
+      expect(await r.w.save(proposal(), { source: "codex", base: 0, key: "k-1" })).toMatchObject({ ok: true, revision: 1 });
+      if (mode === "shadow") await r.w.drain();
+      const resumed = await mcp("prepare_handoff", { destination: "claude-code", currentRepo: repoAt("main") });
+      expect(resumed.structured, `mode ${mode}`).toMatchObject({ ok: true, code: "prepared", revision: 1 });
+      expect(Object.keys(resumed.structured), `mode ${mode}`).not.toContain("ledgerNote");
+      expect(resumed.text, `mode ${mode}`).not.toContain("Ledger: on");
+    }
+    // In mode on, a resume the ledger could not serve has no note either.
+    const r = await onProject();
+    r.w.fake.edit(r.w.ledgerRow()._id, { revision: 0 });
+    const refused = await mcp("prepare_handoff", { destination: "claude-code", currentRepo: repoAt("main") });
+    expect(refused.structured).toMatchObject({ ok: false, code: "ledger-out-of-step" });
+    expect(Object.keys(refused.structured)).not.toContain("ledgerNote");
   });
 
   it("says so, and keeps the window labeled as a window, when the ledger is on and cannot be read", async () => {

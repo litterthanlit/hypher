@@ -12,6 +12,12 @@
  * [{ decision, why, replaces }], constraints, completed, unverified, blockers,
  * evidence [{ command, exitCode }]: the checks the agent ran. Hypher records each
  * against the current tree as an agent report; it never runs the command.
+ *
+ * In a project whose note says "Ledger: on" the save is a set of ledger ops, and the lists are added to
+ * what the ledger holds, never replaced: `replaces` takes a decision's ID (d-3) or its words, a task is
+ * closed by listing it under `completed`, `open` (--open) lists tasks that are open, and `ops` is a list of
+ * raw ledger ops for everything else (retire a decision, resolve a blocker, drop a task). `open` and `ops`
+ * are refused in any other project.
  */
 import { detectAgent, sealHere } from "../session.mjs";
 import { readWorktreeState } from "../state.mjs";
@@ -39,7 +45,7 @@ export function evidenceInput(value) {
 /** Pair each --why and --replaces with the --decision before it. */
 export function sealFromTokens(tokens) {
   const seal = { decisions: [] };
-  const lists = { constraint: "constraints", completed: "completed", unverified: "unverified", blocker: "blockers" };
+  const lists = { constraint: "constraints", completed: "completed", unverified: "unverified", blocker: "blockers", open: "open" };
   for (const token of tokens ?? []) {
     if (token.kind !== "option") continue;
     const value = token.value ?? "";
@@ -82,6 +88,9 @@ export function sealFromJson(parsed) {
       unverified: list(parsed.unverified),
       blockers: list(parsed.blockers),
       evidence: evidenceInput(parsed.evidence),
+      // For a project whose ledger is on. Passed through as given: a wrong shape is refused by name, never dropped.
+      open: list(parsed.open),
+      ops: parsed.ops,
     },
   };
 }
