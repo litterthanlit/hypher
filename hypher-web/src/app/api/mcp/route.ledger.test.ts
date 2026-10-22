@@ -1075,6 +1075,16 @@ describe("a resume over /api/agent/events (the resume object), in every ledger m
       expect(resumed.status, `mode ${mode}: ${logged()}`).toBe(200);
       expect(resumed.body, `mode ${mode}`).toMatchObject({ ok: true, status: 200, revision: 1, sourceAgent: "codex" });
       expect(resumed.body.savedAt, `mode ${mode}`).toBe(saved.generatedAt);
+      expect(resumed.body.repoSnapshot, `mode ${mode}`).toMatchObject({
+        repository: "litterthanlit/hypher",
+        branch: "main",
+        commit: "abc123",
+        dirty: false,
+      });
+      expect(resumed.body.proposal?.repo, `mode ${mode}`).toMatchObject({
+        repository: "litterthanlit/hypher",
+        branch: "main",
+      });
       expect(r.called, `mode ${mode}`).toContain("structuredHandoffs:deliverForUser");
     }
   });
