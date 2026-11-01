@@ -3,17 +3,31 @@
  * merges them into ~/.claude/settings.json without touching the builder's
  * own entries, and `uninstall` takes out only these.
  */
-import { hookCommand as taggedCommand, installedEvents, isTaggedCommand, mergeHooks, removeHooks, renderJson } from "./hookConfig.mjs";
+import { hookCommand as taggedCommand, installedEvents, installedSpecs, isTaggedCommand, mergeHooks, removeHooks, renderJson } from "./hookConfig.mjs";
 
 /** Every Hypher hook command carries this, so it can be found again. */
 export const HOOK_TAG = "hook claude-code";
 
+/**
+ * PostToolUse is two entries, one per tool matcher: a file edit (a checkpoint at most every 10 seconds) and a
+ * command (at most every 60). The handler tells them apart by the payload's `tool_name`. The 5-second timeout is
+ * a ceiling; a throttled call answers in well under a quarter of a second. Codex has no PostToolUse hook (M4).
+ */
+export const EDIT_TOOLS_MATCHER = "Edit|Write|MultiEdit|NotebookEdit";
 export const CLAUDE_HOOKS = [
   { event: "SessionStart", matcher: "startup|resume|clear|compact", timeout: 10 },
   { event: "Stop", timeout: 10 },
   { event: "PreCompact", timeout: 15 },
   { event: "SessionEnd", timeout: 15 },
+  { event: "PostToolUse", matcher: EDIT_TOOLS_MATCHER, timeout: 5 },
+  { event: "PostToolUse", matcher: "Bash", timeout: 5 },
 ];
+
+/** A spec's name for a person: its event, and for an event with several entries, its matcher too. */
+export function hookLabel(spec) {
+  const shared = CLAUDE_HOOKS.filter((other) => other.event === spec.event).length > 1;
+  return shared ? `${spec.event} (${spec.matcher})` : spec.event;
+}
 
 export function hookCommand(shim, event) {
   return taggedCommand(shim, HOOK_TAG, event);
@@ -35,8 +49,15 @@ export function removeClaudeHooks(settings) {
   return removeHooks(settings, HOOK_TAG);
 }
 
+/** The events Hypher has a hook for, each once. */
 export function installedHookEvents(settings) {
   return installedEvents(settings, CLAUDE_HOOKS, HOOK_TAG);
+}
+
+/** The hooks `init` would add that are not in these settings, by name. Empty when everything is there. */
+export function missingHooks(settings) {
+  const present = new Set(installedSpecs(settings, CLAUDE_HOOKS, HOOK_TAG));
+  return CLAUDE_HOOKS.filter((spec) => !present.has(spec)).map(hookLabel);
 }
 
 export const renderSettings = renderJson;

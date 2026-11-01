@@ -5,11 +5,17 @@
  * once for a seal when the tree changed. Hooks never acknowledge, never block
  * twice in a row, and never block on Hypher being down. In a repository no
  * human linked they record and upload nothing.
+ *
+ * Claude Code alone (Codex parity is M4) also records a checkpoint after the note is read at SessionStart, and
+ * after a tool ran (PostToolUse: a file edit at most every 10 seconds, a command at most every 60), so a session
+ * killed in the middle of a turn still leaves one. PostToolUse reads only `cwd` and `tool_name` from its payload:
+ * the rest is the tool's input, which can be file contents, and is never looked at.
  */
 import { createClient } from "../api.mjs";
 import { linkFor } from "../config.mjs";
 import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
 import { resumeHere } from "../session.mjs";
+import { claimCheckpoint, toolKind } from "../throttle.mjs";
 import { takeSnapshot } from "../snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "../state.mjs";
 import { findSecret } from "../secrets.mjs";
@@ -70,6 +76,16 @@ function sealRequest(firstHandoff, ledgerOn = false) {
 /** The resume statuses whose one line is also shown to the person (`systemMessage`), not only given to the model. */
 const PERSON_SEES = new Set(["unavailable", "not-connected", "unlinked"]);
 
+/** The SessionStart checkpoint, from the snapshot the read already took. It never fails a session start. */
+function recordStartCheckpoint(env, snapshot, agent) {
+  try {
+    if (!snapshot?.repository || !snapshot.tree || !linkFor(snapshot.repository, env)) return;
+    recordCheckpoint(env, snapshot, "SessionStart", Date.now(), agent);
+  } catch {
+    // The note is already read; a checkpoint that could not be written is not worth a failed start.
+  }
+}
+
 async function sessionStart(agent, env, input) {
   const result = await resumeHere({
     env,
@@ -79,6 +95,9 @@ async function sessionStart(agent, env, input) {
     timeoutMs: HOOK_TIMEOUT_MS,
   });
   if (result.status === "not-git" || !result.note) return null;
+  // After the note is read and rendered, so the note never names its own checkpoint. Queued, not uploaded:
+  // the next session on this computer sends it.
+  if (agent === "claude-code") recordStartCheckpoint(env, result.snapshot, agent);
   const output = { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: result.note } };
   // The person sees these three too: the model alone may never mention that Hypher is not there.
   return PERSON_SEES.has(result.status) ? { systemMessage: result.note, ...output } : output;
@@ -111,6 +130,22 @@ async function stop(agent, env, input, now = Date.now()) {
   return { decision: "block", reason: sealRequest(!state.proposal, state.ledger?.on === true) };
 }
 
+/**
+ * A tool just ran. Only Claude Code has this hook. The payload carries the tool's input, which can be file
+ * contents, so nothing but `cwd` and `tool_name` is read from it. A call inside its window answers from one
+ * small file, with no git call. Queued, not uploaded: a laptop's next session sends it.
+ */
+async function postToolUse(agent, env, input, now = Date.now()) {
+  if (agent !== "claude-code") return null;
+  const kind = toolKind(input.tool_name);
+  if (!kind) return null;
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+  if (!claimCheckpoint(env, cwd, kind, now)) return null;
+  const found = linkedSnapshot(env, cwd);
+  if (found) recordCheckpoint(env, found.snapshot, "PostToolUse", now, agent);
+  return null;
+}
+
 async function checkpointAndUpload(agent, env, input, event, now = Date.now()) {
   const found = linkedSnapshot(env, input.cwd || process.cwd());
   if (!found) return null;
@@ -134,6 +169,8 @@ export async function handleAgentHook(agent, event, input, env) {
       return await sessionStart(agent, env, input);
     case "Stop":
       return await stop(agent, env, input);
+    case "PostToolUse":
+      return await postToolUse(agent, env, input);
     case "PreCompact":
     case "SessionEnd":
       return await checkpointAndUpload(agent, env, input, event);

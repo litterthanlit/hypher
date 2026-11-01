@@ -244,6 +244,117 @@ async function kill9Check(ctx, sabotage) {
 }
 
 /**
+ * M3 slice 3, the flight recorder. A session starts, edits files through PostToolUse hooks run from settings.json
+ * with the tool's real payload shape (tool name, tool input with file contents), and is killed with no Stop and no
+ * SessionEnd. The next session's note names the edited files from a checkpoint under 5 minutes old. Also measured:
+ * the hook budgets (under 250 ms when throttled, under 1 s when recording), the tool matchers, the throttle, and a
+ * privacy canary in the tool input that must appear in no outbox file, no log, and no request. The sabotage takes the
+ * PostToolUse hooks out of settings.json, so nothing records the edits and the note cannot name them.
+ */
+async function flightRecorderCheck(ctx, sabotage) {
+  const repo = await linkedRepo(ctx, "flight-fixture");
+  const canary = "CANARY-FLIGHT-7c2e91";
+  const secret = `ghp_${"Qm7".repeat(12)}`;
+  const queued = () => outboxItems(ctx).filter((item) => item.body?.repository === "acme/flight-fixture");
+  const restore = sabotage ? removeHook(ctx, "PostToolUse") : () => {};
+  try {
+    const source = newSession("flight-source");
+    const start = sessionStart(ctx, repo, source);
+    expect(start.hypher[0]?.status === 0, "SessionStart failed");
+    expect(queued().length === 1 && queued()[0].body.event === "SessionStart", `the session start left no SessionStart checkpoint: ${JSON.stringify(queued().map((item) => item.body.event))}`);
+    expect(!contextOf(start).includes("Last checkpoint"), "the start's note named a checkpoint of its own");
+
+    /** A PostToolUse hook run the way Claude Code runs it: the tool's name, input (with contents), and response. */
+    const tool = (name, input) => runClaudeHooks(ctx.world, "PostToolUse", {
+      session_id: source,
+      transcript_path: ctx.transcript(source),
+      tool_name: name,
+      tool_input: input,
+      tool_response: { success: true, output: `done ${canary}` },
+      tool_use_id: `toolu_${canary}`,
+    }, { cwd: repo });
+    const edit = (name, file) => {
+      write(path.join(repo, file), `export const secret = "${secret}";\n// ${canary}\n`);
+      return tool(name, { file_path: path.join(repo, file), content: `// ${canary}\n${secret}\n`, old_string: canary, new_string: secret });
+    };
+    const budgets = { recording: [], throttled: [] };
+    const hookOf = (result, label) => {
+      expect(result.hypher.length === 1, `${label}: ${result.hypher.length} Hypher hooks ran for this tool`);
+      expect(result.hypher[0].status === 0 && !result.hypher[0].timedOut, `${label}: hook exited ${result.hypher[0].status}${result.hypher[0].timedOut ? ", timed out" : ""}`);
+      expect(result.hypher[0].stdout.trim() === "", `${label}: a PostToolUse hook printed ${result.hypher[0].stdout.slice(0, 100)}`);
+      return result.hypher[0].ms;
+    };
+    const stamp = () => queued()[0]?.body.capturedAt;
+    const names = () => queued()[0]?.body.changedFiles ?? [];
+
+    // The first edit records, in under a second.
+    const first = hookOf(edit("Write", "src/cart/flight-one.ts"), "first edit");
+    budgets.recording.push(first);
+    expect(queued().length === 1 && queued()[0].body.event === "PostToolUse", `the first edit left no PostToolUse checkpoint: ${JSON.stringify(queued().map((item) => item.body.event))}`);
+    expect(names().includes("src/cart/flight-one.ts"), `the checkpoint does not name the edited file: ${JSON.stringify(names())}`);
+    const recordedAt = stamp();
+
+    // A second edit inside 10 seconds is throttled: the checkpoint is as it was, and the hook answers fast.
+    await sleep(5);
+    const second = hookOf(edit("Edit", "src/cart/flight-two.ts"), "second edit");
+    budgets.throttled.push(second);
+    expect(stamp() === recordedAt && !names().includes("src/cart/flight-two.ts"), "a second edit within 10 s recorded another checkpoint");
+
+    // A command is on its own clock, so it records now, and the checkpoint names both files.
+    const bash = hookOf(tool("Bash", { command: `echo ${canary} | sed 's/x/${secret}/'` }), "first command");
+    budgets.recording.push(bash);
+    expect(stamp() > recordedAt && names().includes("src/cart/flight-one.ts") && names().includes("src/cart/flight-two.ts"), `the command did not record a fresh checkpoint naming both edits: ${JSON.stringify(names())}`);
+    const bashAt = stamp();
+    budgets.throttled.push(hookOf(tool("Bash", { command: "ls" }), "second command"));
+    expect(stamp() === bashAt, "a second command within 60 s recorded another checkpoint");
+
+    // Tools that are neither an edit nor a command run no Hypher hook at all.
+    const read = tool("Read", { file_path: path.join(repo, "README.md") });
+    expect(read.hypher.length === 0, "a Read ran a Hypher hook");
+
+    // Ten seconds on, the next edit records again.
+    await sleep(10_300);
+    budgets.recording.push(hookOf(edit("MultiEdit", "src/cart/flight-three.ts"), "edit after the window"));
+    expect(stamp() > bashAt && names().includes("src/cart/flight-three.ts"), `an edit after 10 s did not record: ${JSON.stringify(names())}`);
+
+    // The session is killed here: no Stop, no SessionEnd.
+    await sleep(1_200);
+    const next = sessionStart(ctx, repo, newSession("flight-next"));
+    const line = contextOf(next).split("\n").find((item) => item.startsWith("Last checkpoint:")) ?? "";
+    expect(line, `the next session did not name a checkpoint: ${contextOf(next).slice(0, 300)}`);
+    const age = line.match(/(\d+) (s|min|h) ago/);
+    expect(age && (age[2] === "s" || (age[2] === "min" && Number(age[1]) < 5)), `checkpoint is not under 5 minutes old: ${line}`);
+    expect(line.includes("(PostToolUse)") && /not sealed/.test(line), `not a PostToolUse checkpoint, or not marked unsealed: ${line}`);
+    for (const file of ["flight-one.ts", "flight-two.ts", "flight-three.ts"]) {
+      expect(line.includes(`src/cart/${file}`), `the checkpoint line does not name ${file}: ${line}`);
+    }
+
+    // Budgets, from the hooks as Claude Code runs them.
+    const slowRecording = budgets.recording.filter((ms) => ms >= 1_000);
+    const slowThrottled = budgets.throttled.filter((ms) => ms >= 250);
+    expect(slowRecording.length === 0, `recording took ${budgets.recording.join(", ")} ms (budget: under 1000)`);
+    expect(slowThrottled.length === 0, `throttled calls took ${budgets.throttled.join(", ")} ms (budget: under 250)`);
+    const installed = JSON.parse(readFileSync(settingsFile(ctx), "utf8")).hooks.PostToolUse ?? [];
+    const timeouts = installed.flatMap((group) => group.hooks ?? []).filter((hook) => hook.command.includes("hook claude-code PostToolUse")).map((hook) => hook.timeout);
+    expect(timeouts.length === 2 && timeouts.every((timeout) => timeout === 5), `the installed PostToolUse hooks do not both have a 5 s timeout: ${JSON.stringify(timeouts)}`);
+
+    // Privacy: the canary and the secret-looking string, in the tool input and response, are nowhere Hypher wrote or sent.
+    const hypherDir = path.join(ctx.world.home, ".hypher");
+    const files = Object.entries(snapshotFiles(hypherDir)).filter(([name]) => !name.startsWith("lib/"));
+    const holders = files.filter(([, bytes]) => bytes.includes(canary) || bytes.includes(secret) || bytes.includes("toolu_")).map(([name]) => name);
+    expect(holders.length === 0, `the tool input reached ${holders.join(", ")}`);
+    const sent = JSON.stringify(ctx.stub.requests());
+    expect(!sent.includes(canary) && !sent.includes(secret), "the tool input reached a request");
+    const stored = ((await ctx.stub.admin("state")).checkpoints ?? []).find((row) => row.repository === "acme/flight-fixture");
+    expect(stored?.event === "PostToolUse" && stored.changedFiles.includes("src/cart/flight-three.ts"), `the later start did not upload the PostToolUse checkpoint: ${JSON.stringify(stored)}`);
+    const logLines = ["sent.jsonl", "hook-errors.log"].map((name) => path.join(hypherDir, "state", name)).filter((file) => existsSync(file));
+    return `session start left a SessionStart checkpoint · edits recorded through PostToolUse (${budgets.recording.length} recordings max ${Math.max(...budgets.recording)} ms, ${budgets.throttled.length} throttled max ${Math.max(...budgets.throttled)} ms) · edit and command clocks independent · Read ran no hook · killed with no Stop: the next note names 3 edited files from a PostToolUse checkpoint ${age[1]} ${age[2]} old · 5 s timeout on both hooks · canary in ${files.length} files and ${JSON.parse(sent).length} requests: 0 leaks (${logLines.length} logs read)`;
+  } finally {
+    restore();
+  }
+}
+
+/**
  * Stand in for a network that blocks Hypher: a process on the stub's port that answers every request the way an
  * egress proxy does. It is a child process because the hooks run synchronously and nothing here could answer.
  * `json` makes it answer with a JSON refusal instead, which is what Hypher itself would say.
@@ -318,9 +429,13 @@ async function networkBlockedCheck(ctx, sabotage) {
   const note = contextOf(backStart);
   expect(note.includes("<hypher-memory>") && !note.includes("unavailable"), `the start with the network back did not give the note: ${note.slice(0, 200)}`);
   expect(!("systemMessage" in (backStart.json ?? {})), "a start with Hypher working showed the person a message");
-  expect(queuedHere().length === 0, "the checkpoint is still queued after the network came back");
-  expect((await storedHere()).length === storedBefore + 1, "the queued checkpoint did not reach Hypher at the later start");
-  return `blocked start: "${unavailable}" to the model and the person, exit 0, ${hook.ms} ms · checkpoint stays queued · later start uploads it`;
+  const stored = await storedHere();
+  expect(stored.length === storedBefore + 1, "the queued checkpoint did not reach Hypher at the later start");
+  // What is queued now is the later start's own SessionStart checkpoint, written after it read the note: newer than the one it uploaded.
+  const left = queuedHere();
+  expect(left.length === 1 && left[0].body.event === "SessionStart" && left[0].body.capturedAt >= stored[stored.length - 1].capturedAt,
+    `after the later start the queue should hold only that start's own SessionStart checkpoint: ${JSON.stringify(left.map((item) => item.body.event))}`);
+  return `blocked start: "${unavailable}" to the model and the person, exit 0, ${hook.ms} ms · checkpoint stays queued · later start uploads it, then queues its own`;
 }
 
 async function handEditCheck(ctx, sabotage) {
@@ -532,6 +647,8 @@ async function uninstallCheck(ctx, sabotage) {
   expect(kept.permissions.allow.includes("Bash(npm run lint)"), "the later permission edit was lost");
   expect(kept.hooks.PreToolUse?.[0]?.hooks?.[0]?.command === "echo later-edit", "the later hook edit was lost");
   expect(kept.hooks.Stop?.some((group) => group.hooks.some((hook) => hook.command === "echo builder-stop-hook")), "the builder's own Stop hook was lost");
+  expect(JSON.stringify(kept.hooks.PostToolUse) === JSON.stringify([{ matcher: "Bash", hooks: [{ type: "command", command: "echo builder-post-tool-hook", timeout: 5 }] }]),
+    `the builder's own PostToolUse hook was lost or Hypher's stayed: ${JSON.stringify(kept.hooks.PostToolUse)}`);
   expect(!JSON.stringify(kept).includes("hook claude-code"), "Hypher hooks survived uninstall");
   const codexKept = readFileSync(codexConfig, "utf8");
   expect(codexKept.includes("[mcp_servers.later]") && codexKept.includes("[mcp_servers.notes]"), "the builder's Codex MCP servers were lost");
@@ -541,7 +658,7 @@ async function uninstallCheck(ctx, sabotage) {
   const others = compareSnapshots(pre, snapshotFiles(world.home), [path.relative(world.home, settingsPath), path.relative(world.home, codexConfig), path.relative(world.home, startup)]);
   expect(others.length === 0, `second world not restored: ${others.join("; ")}`);
   const leftovers = [...new Set(ignored.map((file) => (file.startsWith(".codex/") ? `.codex/${file.split("/")[1]}` : path.basename(file).replace(/\.backup\.\d+$/, ".backup"))))];
-  return `${Object.keys(ctx.preInstall).length} pre-install files byte-identical (.claude.json by MCP servers) · ~/.hypher removed · credential deleted · key revoked · later settings edits kept, only Hypher hooks removed · PATH line out of ${path.basename(startup)}, the builder's later line kept · Codex: later MCP server kept, bridge and ${trusted.length} trust records removed · ${removedBlocks} AGENTS.md blocks removed · ignored ${ignored.length} files Claude Code or Codex wrote for themselves (${leftovers.join(", ") || "none"})`;
+  return `${Object.keys(ctx.preInstall).length} pre-install files byte-identical (.claude.json by MCP servers) · ~/.hypher removed · credential deleted · key revoked · later settings edits kept, only Hypher hooks removed (the builder's PostToolUse hook stays) · PATH line out of ${path.basename(startup)}, the builder's later line kept · Codex: later MCP server kept, bridge and ${trusted.length} trust records removed · ${removedBlocks} AGENTS.md blocks removed · ignored ${ignored.length} files Claude Code or Codex wrote for themselves (${leftovers.join(", ") || "none"})`;
 }
 
 /**
@@ -849,6 +966,18 @@ async function installCheck(ctx, sabotage) {
   const settings = JSON.parse(readFileSync(path.join(world.env.CLAUDE_CONFIG_DIR, "settings.json"), "utf8"));
   expect(JSON.stringify(settings.permissions) === JSON.stringify({ allow: ["Bash(npm test)"] }), "the builder's permissions changed");
   expect(JSON.stringify(settings.hooks.Stop[0]) === JSON.stringify({ hooks: [{ type: "command", command: "echo builder-stop-hook", timeout: 5 }] }), "the builder's Stop hook changed or moved");
+  // PostToolUse (M3): the builder's own hook stays first, and Hypher's two follow it: file edits, then commands, 5 s each.
+  const post = settings.hooks.PostToolUse ?? [];
+  expect(JSON.stringify(post[0]) === JSON.stringify({ matcher: "Bash", hooks: [{ type: "command", command: "echo builder-post-tool-hook", timeout: 5 }] }), "the builder's PostToolUse hook changed or moved");
+  const shimPath = path.join(world.home, ".hypher", "bin", "hypher");
+  const wantPost = [
+    { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ type: "command", command: `"${shimPath}" hook claude-code PostToolUse`, timeout: 5 }] },
+    { matcher: "Bash", hooks: [{ type: "command", command: `"${shimPath}" hook claude-code PostToolUse`, timeout: 5 }] },
+  ];
+  expect(post.length === 3 && JSON.stringify(post.slice(1)) === JSON.stringify(wantPost), `init did not write Hypher's two PostToolUse hooks after the builder's: ${JSON.stringify(post.slice(1))}`);
+  expect(!(settings.hooks.PostToolUse ?? []).some((group) => JSON.stringify(group).includes("hook codex")), "a Codex hook went into Claude Code's PostToolUse");
+  const codexHooksText = readFileSync(path.join(world.env.CODEX_HOME, "hooks.json"), "utf8");
+  expect(!codexHooksText.includes("PostToolUse"), "init put a PostToolUse hook into Codex's hooks (Codex parity is M4)");
   const claudeJson = JSON.parse(readFileSync(path.join(world.env.CLAUDE_CONFIG_DIR, ".claude.json"), "utf8"));
   expect(claudeJson.mcpServers.notes?.command === "notes-mcp", "the builder's Claude Code MCP server changed");
   const codexConfig = readFileSync(path.join(world.env.CODEX_HOME, "config.toml"), "utf8");
@@ -870,6 +999,20 @@ async function installCheck(ctx, sabotage) {
   const drift = changedPaths(settled, withoutState(snapshotFiles(world.home)), world.home, { ownAlways: true }).concat(changedPaths(repoSettled, snapshotFiles(repo), repo));
   expect(drift.length === 0, `second run changed ${drift.join(", ")}`);
   expect((await ctx.stub.admin("state")).keys.length === keysBefore + 1, "the second run minted another key");
+
+  // A 0.2.0 install has the four hooks and no PostToolUse: doctor names it, and `init` adds it and nothing else.
+  const settingsPath = path.join(world.env.CLAUDE_CONFIG_DIR, "settings.json");
+  const complete = readFileSync(settingsPath, "utf8");
+  const older = JSON.parse(complete);
+  older.hooks.PostToolUse = older.hooks.PostToolUse.filter((group) => !JSON.stringify(group).includes("hook claude-code"));
+  writeFileSync(settingsPath, JSON.stringify(older, null, 2));
+  const missing = runHypher(world, ["doctor"], { cwd: repo });
+  expect(missing.status !== 0 && /✗ Claude Code[^\n]*hooks missing: PostToolUse/.test(missing.stdout), `doctor did not name the missing PostToolUse hooks: ${missing.stdout.split("\n").find((line) => line.includes("Claude Code"))}`);
+  const upgraded = await initWithApproval(world, ctx.pack.bin, { cwd: repo, stub: ctx.stub, projectId: "p_checkout" });
+  expect(upgraded.status === 0 && upgraded.approvals === 0 && !/Already set up/i.test(upgraded.stdout) && /settings\.json[^\n]*PostToolUse/.test(upgraded.stdout), `init on a 0.2.0 install did not add the hook: ${upgraded.stdout.slice(-400)}`);
+  expect(readFileSync(settingsPath, "utf8") === complete, "the upgrade did not restore exactly the hooks init wrote");
+  const healed = runHypher(world, ["doctor"], { cwd: repo });
+  expect(/✓ Claude Code[^\n]*hooks[^\n]*PostToolUse/.test(healed.stdout), `doctor does not list PostToolUse once installed: ${healed.stdout.split("\n").find((line) => line.includes("Claude Code"))}`);
 
   // World 2: M0a's sign-in in both tools, and their stored OAuth tokens. --json this time.
   const signIn = makeWorld("signin");
@@ -909,7 +1052,7 @@ async function installCheck(ctx, sabotage) {
   }
   expect(JSON.stringify(JSON.parse(restored[".claude/.claude.json"].toString("utf8")).mcpServers) === JSON.stringify({ hypher: m0a }), "uninstall removed M0a's Claude Code entry");
   runHypher(world, ["uninstall", "--yes"], { cwd: repo });
-  return `one command + 1 simulated approval · ${timing[2]} s without the approval · ${listed.length} changed paths, all listed (${listed.map((file) => displayName(file, world.home, repo)).join(", ")}) · MCP entry printed · builder's hooks, permissions, and MCP servers untouched · second run "Already set up", 0 bytes changed, no new key · M0a sign-in world (--json): both entries and tokens byte-identical, gained ${gained.length} (hooks, AGENTS.md blocks, and the PATH line), and uninstall there keeps them · \`hypher\` found by name in a shell that reads ${path.basename(startup)}`;
+  return `one command + 1 simulated approval · ${timing[2]} s without the approval · ${listed.length} changed paths, all listed (${listed.map((file) => displayName(file, world.home, repo)).join(", ")}) · MCP entry printed · builder's hooks (a PostToolUse hook of their own included), permissions, and MCP servers untouched · Hypher's two PostToolUse hooks (edits, commands; 5 s) after the builder's, none in Codex · second run "Already set up", 0 bytes changed, no new key · a 0.2.0 install (no PostToolUse): doctor names it, init adds it and nothing else · M0a sign-in world (--json): both entries and tokens byte-identical, gained ${gained.length} (hooks, AGENTS.md blocks, and the PATH line), and uninstall there keeps them · \`hypher\` found by name in a shell that reads ${path.basename(startup)}`;
 }
 
 function displayName(file, home, repo) {
@@ -1230,6 +1373,7 @@ export const CHECKS = [
   { name: "claude-start", part: 1, run: claudeStartCheck },
   { name: "claude-stop", part: 1, run: claudeStopCheck },
   { name: "kill-9", part: 1, run: kill9Check },
+  { name: "flight-recorder", part: 1, run: flightRecorderCheck },
   { name: "network-blocked", part: 1, run: networkBlockedCheck },
   { name: "hand-edit", part: 1, run: handEditCheck },
   { name: "verdicts", part: 1, run: verdictsCheck },

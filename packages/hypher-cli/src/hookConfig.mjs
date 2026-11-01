@@ -3,7 +3,8 @@
  * { hooks: { <Event>: [{ matcher?, hooks: [{ type: "command", command, timeout }] }] } }.
  * Hypher's entries carry a tag in their command, so they can be found again,
  * and are appended after the builder's own, so removing them never shifts
- * the position of anything the builder added.
+ * the position of anything the builder added. An event can have several specs
+ * (Claude Code's PostToolUse has one per tool matcher); each is one group.
  */
 
 /** @param {string} tag e.g. "hook claude-code" */
@@ -37,13 +38,15 @@ function withoutTagged(groups, tag) {
  */
 export function mergeHooks(config, specs, shim, tag) {
   const next = { ...config, hooks: { ...(config.hooks ?? {}) } };
+  // Hypher's old groups for an event all go first, so two specs of one event never remove each other.
+  for (const event of new Set(specs.map((spec) => spec.event))) {
+    next.hooks[event] = withoutTagged(next.hooks[event], tag);
+  }
   for (const spec of specs) {
-    const groups = withoutTagged(next.hooks[spec.event], tag);
-    groups.push({
+    next.hooks[spec.event].push({
       ...(spec.matcher ? { matcher: spec.matcher } : {}),
       hooks: [{ type: "command", command: hookCommand(shim, tag, spec.event), timeout: spec.timeout }],
     });
-    next.hooks[spec.event] = groups;
   }
   return next;
 }
@@ -61,11 +64,17 @@ export function removeHooks(config, tag) {
   return next;
 }
 
-export function installedEvents(config, specs, tag) {
+/** The specs whose hook is in the file: a tagged command in a group of the spec's event (with the spec's matcher, when it has one). */
+export function installedSpecs(config, specs, tag) {
   return specs.filter((spec) =>
     (config?.hooks?.[spec.event] ?? []).some((group) =>
-      (group?.hooks ?? []).some((hook) => isTaggedCommand(hook?.command, tag))))
-    .map((spec) => spec.event);
+      (!spec.matcher || group?.matcher === spec.matcher)
+      && (group?.hooks ?? []).some((hook) => isTaggedCommand(hook?.command, tag))));
+}
+
+/** The events with at least one spec installed, each once, in the specs' order. */
+export function installedEvents(config, specs, tag) {
+  return [...new Set(installedSpecs(config, specs, tag).map((spec) => spec.event))];
 }
 
 /** Where each tagged hook sits: [event, groupIndex, hookIndex]. Codex keys its trust by this position. */

@@ -30,6 +30,7 @@ import { createClient } from "../src/api.mjs";
 import { saveCredential } from "../src/credentials.mjs";
 import { saveLink } from "../src/config.mjs";
 import { handleMessage } from "../src/commands/mcp.mjs";
+import { listOutbox } from "../src/outbox.mjs";
 
 export const PINNED_NOW = 1_760_000_000_000;
 const KEY = `hyp_${"0123456789abcdef".repeat(4)}`;
@@ -330,6 +331,9 @@ export async function recordV1Parity() {
       Object.assign(process.env, GIT_IDENTITY);
       options?.setup?.(world, hypher);
       const steps = [];
+      // What the outbox held after each step. 0.1.8's golden has no outbox, so this is not compared with it:
+      // the test reads it to check the one kind of entry that is new (a SessionStart checkpoint).
+      const queueTrail = [];
       let lastState = null;
       const record = async (label, run) => {
         hypher.take();
@@ -364,9 +368,10 @@ export async function recordV1Parity() {
           })),
           state,
         });
+        queueTrail.push({ step: label, queued: listOutbox(world.env).map((entry) => entry.item.body) });
       };
       await body({ world, hypher, record, cli: (argv, o) => cli(world, argv, o), hook: (agent, event, payload) => hook(world, agent, event, payload), bridge: (tool, args) => bridge(world, hypher, tool, args) });
-      scenarios.push({ scenario: name, steps });
+      scenarios.push({ scenario: name, steps, queueTrail });
     }
 
     const resumeSteps = async ({ record, cli: run, hook: runHook, bridge: runBridge }) => {

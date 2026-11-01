@@ -13,6 +13,14 @@
  * but only for the three statuses where Hypher is not there, and it is exactly the line already given to the model as
  * `additionalContext`. The check below removes that key only from such an output, so any other `systemMessage`, any
  * `systemMessage` that differs from its context, and any other change still fails the comparison with the golden.
+ *
+ * A THIRD difference is declared (M3 slice 3): a Claude Code SessionStart hook queues a checkpoint (event `SessionStart`)
+ * after it reads the note, and the next resume's forced flush uploads it, so a step gains one `POST /api/cli/checkpoints`
+ * whose body is a checkpoint the server's own `parseCheckpoint` accepts, with event `SessionStart` (or `PostToolUse`, which
+ * no scenario here sends). The check removes only such a request. Its one consequence is declared with it: in the scenario
+ * where Hypher is down, that upload fails first, and resume stops there, so the step's two reads (the handoff and the
+ * latest checkpoint) are not sent; what the step prints is unchanged. Codex's SessionStart queues nothing. The queue
+ * itself is not in the golden; the trail kept beside each scenario is read for the new entries only.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -20,6 +28,12 @@ import { readFileSync } from "node:fs";
 import { recordV1Parity } from "./v1Parity.mjs";
 import { SANDBOX_LINE } from "../src/env.mjs";
 import { HYPHER_UNAVAILABLE_LINE } from "../vendor/handoffNote.mjs";
+import { register } from "node:module";
+import { PINNED_NOW } from "./v1Parity.mjs";
+
+// The server's own check of a checkpoint body: the same file the server runs.
+register("../../../script/baton/ts-hooks.mjs", import.meta.url);
+const { parseCheckpoint } = await import("../../../hypher-web/shared/handoffCheckpoint.ts");
 
 const GOLDEN = JSON.parse(readFileSync(new URL("./fixtures/cli-0.1.8-v1.golden.json", import.meta.url), "utf8"));
 const OLD_HINT = "run `hypher resume`";
@@ -52,6 +66,13 @@ function stripDeclaredSystemMessage(line) {
   return { line: JSON.stringify(rest), removed: 1 };
 }
 
+const DECLARED_EVENTS = new Set(["SessionStart", "PostToolUse"]);
+/** A request that is only a checkpoint upload of a declared event, with a body the server accepts. */
+const isDeclaredCheckpointPost = (request) => request.method === "POST" && request.route === "/api/cli/checkpoints"
+  && DECLARED_EVENTS.has(request.body?.event) && parseCheckpoint(request.body, PINNED_NOW).ok === true;
+/** The steps where a failing upload of that checkpoint is the first thing a resume does, so its reads are not sent. */
+const READS_NOT_SENT = new Map([["resume-unavailable / bridge resume", 2]]);
+
 test("off and shadow: every request, every printed line, and the state file are as in 0.1.8, except the --full hint", async () => {
   const now = await recordV1Parity();
   const text = JSON.stringify(now.scenarios);
@@ -65,8 +86,28 @@ test("off and shadow: every request, every printed line, and the state file are 
 
   const replayed = JSON.parse(text.split(NEW_HINT).join(OLD_HINT));
   let systemMessages = 0;
-  for (const scenario of replayed) {
-    for (const step of scenario.steps) {
+  const allowed = { checkpointPosts: 0, readsNotSent: 0, steps: [], queueEntries: 0 };
+  for (const [index, scenario] of replayed.entries()) {
+    for (const [at, step] of scenario.steps.entries()) {
+      const declared = step.requests.filter(isDeclaredCheckpointPost);
+      if (declared.length) {
+        assert.equal(declared.length, 1, `${scenario.scenario} / ${step.step}: more than one declared checkpoint upload`);
+        assert.equal(declared[0].body.source, "claude-code", "only Claude Code's SessionStart uploads a checkpoint of its own here");
+        assert.equal(declared[0].body.event, "SessionStart");
+        step.requests = step.requests.filter((request) => !isDeclaredCheckpointPost(request));
+        allowed.checkpointPosts += 1;
+        const label = `${scenario.scenario} / ${step.step}`;
+        allowed.steps.push(label);
+        if (READS_NOT_SENT.has(label)) {
+          // Declared with it: the failed upload ended the resume, so the golden's reads are absent. Nothing else may be.
+          assert.equal(step.requests.length, 0, `${label}: other requests besides the declared upload`);
+          const reads = GOLDEN.scenarios[index].steps[at].requests;
+          assert.equal(reads.length, READS_NOT_SENT.get(label));
+          assert.deepEqual(reads.map((request) => `${request.method} ${request.route.split("?")[0]}`).sort(), ["GET /api/cli/checkpoints", "POST /api/mcp"]);
+          step.requests = reads;
+          allowed.readsNotSent += reads.length;
+        }
+      }
       if (!Array.isArray(step.stdout)) continue;
       step.stdout = step.stdout.map((line) => {
         const stripped = stripDeclaredSystemMessage(line);
@@ -77,6 +118,32 @@ test("off and shadow: every request, every printed line, and the state file are 
   }
   // Exactly the three recorded SessionStart hooks where Hypher is not there: it answers 503, nothing listens, the repository is not linked.
   assert.equal(systemMessages, 3, "the declared systemMessage appeared in a different number of places");
+
+  // The queue is not in the golden, so only what is new is read: a SessionStart (or PostToolUse) entry must be Claude Code's
+  // and a body the server accepts; Codex queues none. Count the steps after which such an entry newly sits in the queue.
+  for (const scenario of now.scenarios) {
+    let before = false;
+    for (const { step, queued } of scenario.queueTrail) {
+      const fresh = queued.filter((body) => DECLARED_EVENTS.has(body.event));
+      for (const body of fresh) {
+        assert.equal(body.source, "claude-code", `${scenario.scenario} / ${step}: a ${body.event} entry that is not Claude Code's`);
+        assert.equal(parseCheckpoint(body, PINNED_NOW).ok, true, `${scenario.scenario} / ${step}: the server would refuse the queued checkpoint`);
+      }
+      assert.equal(fresh.every((body) => body.event === "SessionStart"), true, "no scenario sends PostToolUse");
+      if (fresh.length && !before) allowed.queueEntries += 1;
+      before = fresh.length > 0;
+    }
+  }
+  // Every difference allowed, with its count. Nothing else is: the rest is compared with the golden below, exactly.
+  assert.deepEqual({ ...allowed, steps: undefined }, { checkpointPosts: 6, readsNotSent: 2, steps: undefined, queueEntries: 9 });
+  assert.deepEqual(allowed.steps, [
+    "resume-none / bridge resume",
+    "resume-ready / bridge resume",
+    "resume-rejected / bridge resume",
+    "resume-unavailable / bridge resume",
+    "resume-read-only / bridge resume",
+    "resume-cut / bridge resume",
+  ]);
   assert.deepEqual(replayed.map((item) => item.scenario), GOLDEN.scenarios.map((item) => item.scenario));
   for (const [index, scenario] of GOLDEN.scenarios.entries()) {
     assert.equal(replayed[index].steps.length, scenario.steps.length, `${scenario.scenario}: number of steps`);

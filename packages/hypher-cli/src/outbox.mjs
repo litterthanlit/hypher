@@ -8,7 +8,7 @@ import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { paths } from "./env.mjs";
-import { readJson, removeFile, writeJson } from "./fsutil.mjs";
+import { readJson, removeFile, sha256, writeJson } from "./fsutil.mjs";
 import { HypherUnavailable } from "./api.mjs";
 
 export const FLUSH_AGE_MS = 5 * 60_000;
@@ -51,6 +51,41 @@ export function enqueue(input, { env = process.env, now = Date.now() } = {}) {
   return item;
 }
 
+function uploadedFile(env, key) {
+  return path.join(paths(env).stateDir, "uploaded", `${sha256(String(key)).slice(0, 20)}.json`);
+}
+
+/** The newest checkpoint Hypher accepted for a key, kept so `hypher status` can say it was uploaded. Never throws. */
+function rememberUploaded(env, item, now) {
+  try {
+    const file = uploadedFile(env, item.key);
+    const before = readJson(file, null);
+    if (typeof before?.body?.capturedAt === "number" && before.body.capturedAt > item.body?.capturedAt) return;
+    writeJson(file, { key: item.key, uploadedAt: now, body: item.body }, { mode: 0o600 });
+  } catch {
+    // Only a convenience for `hypher status`.
+  }
+}
+
+/**
+ * The newest checkpoint on this computer for a repository and branch: waiting in the outbox, or the last one
+ * Hypher accepted. `null` when there is none.
+ * @returns {{ state: "queued" | "uploaded", body: any, queuedAt?: number, uploadedAt?: number } | null}
+ */
+export function newestCheckpoint(env, repository, branch) {
+  const key = `${String(repository).toLowerCase()}#${branch}`;
+  const queued = listOutbox(env)
+    .filter((entry) => entry.item.kind === "checkpoint" && entry.item.key === key)
+    .map((entry) => ({ state: "queued", body: entry.item.body, queuedAt: entry.item.queuedAt }))
+    .sort((a, b) => (b.body?.capturedAt ?? 0) - (a.body?.capturedAt ?? 0))[0];
+  const saved = readJson(uploadedFile(env, key), null);
+  const uploaded = typeof saved?.body?.capturedAt === "number"
+    ? { state: "uploaded", body: saved.body, uploadedAt: saved.uploadedAt }
+    : null;
+  if (queued && (!uploaded || (queued.body?.capturedAt ?? 0) >= uploaded.body.capturedAt)) return queued;
+  return uploaded ?? queued ?? null;
+}
+
 export function oldestAgeMs(env = process.env, now = Date.now()) {
   const [oldest] = listOutbox(env);
   return oldest ? now - oldest.item.queuedAt : 0;
@@ -75,6 +110,7 @@ export async function flushOutbox(client, { env = process.env, now = Date.now(),
     try {
       const response = await client.send("POST", "/api/cli/checkpoints", { body: item.body });
       if (response.ok) {
+        rememberUploaded(env, item, now);
         removeFile(file);
         sent += 1;
         continue;

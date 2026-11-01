@@ -7,7 +7,7 @@ import { CLI_VERSION, INTEGRATIONS_URL, inCodexSandbox, paths } from "../env.mjs
 import { linkFor, readConfig } from "../config.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
-import { installedHookEvents, CLAUDE_HOOKS } from "../claude.mjs";
+import { installedHookEvents, missingHooks } from "../claude.mjs";
 import { claudeHypherServer, detectTools, isSignInEntry, projectLevelHypherEntry } from "../tools.mjs";
 import { listOutbox } from "../outbox.mjs";
 import { readBytes, readJson } from "../fsutil.mjs";
@@ -65,11 +65,13 @@ export async function run({ io }) {
 
   const tools = detectTools(env);
   if (tools.claude.found) {
-    const events = installedHookEvents(readJson(p.claudeSettings, {}) ?? {});
+    const settings = readJson(p.claudeSettings, {}) ?? {};
+    const events = installedHookEvents(settings);
+    const missing = missingHooks(settings);
     const entry = claudeHypherServer(env);
     const mcp = entry ? (isSignInEntry(entry) ? "MCP hypher (sign-in)" : "MCP hypher (bridge)") : "no hypher MCP entry";
-    if (events.length === CLAUDE_HOOKS.length) add("✓", `Claude Code ${tools.claude.version}`, `hooks ${events.join(", ")} · ${mcp}`);
-    else add("✗", `Claude Code ${tools.claude.version}`, `hooks missing: ${CLAUDE_HOOKS.map((hook) => hook.event).filter((event) => !events.includes(event)).join(", ")}`, "run `hypher init`.");
+    if (missing.length === 0) add("✓", `Claude Code ${tools.claude.version}`, `hooks ${events.join(", ")} · ${mcp}`);
+    else add("✗", `Claude Code ${tools.claude.version}`, `hooks missing: ${missing.join(", ")}`, "run `hypher init`.");
   } else {
     add("–", "Claude Code", "not found");
   }
