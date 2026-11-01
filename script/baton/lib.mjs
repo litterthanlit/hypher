@@ -66,7 +66,11 @@ export function seedBuilderConfig(world) {
   write(shellStartup(world), "alias ll='ls -l'\n");
   write(path.join(env.CLAUDE_CONFIG_DIR, "settings.json"), `${JSON.stringify({
     permissions: { allow: ["Bash(npm test)"] },
-    hooks: { Stop: [{ hooks: [{ type: "command", command: "echo builder-stop-hook", timeout: 5 }] }] },
+    hooks: {
+      Stop: [{ hooks: [{ type: "command", command: "echo builder-stop-hook", timeout: 5 }] }],
+      // The builder's own PostToolUse hook: Hypher's two go after it, and uninstall leaves it alone.
+      PostToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo builder-post-tool-hook", timeout: 5 }] }],
+    },
   }, null, 2)}\n`);
   write(path.join(env.CLAUDE_CONFIG_DIR, ".claude.json"), `${JSON.stringify({
     mcpServers: { notes: { type: "stdio", command: "notes-mcp", args: [], env: {} } },
@@ -254,9 +258,12 @@ export function commitAll(world, dir, message) {
   return git(dir, ["rev-parse", "HEAD"], world.env);
 }
 
+const TOOL_EVENTS = new Set(["PreToolUse", "PostToolUse"]);
+
 /**
  * Run every hook configured for `event` in settings.json, as Claude Code does:
- * matchers against the SessionStart source, `sh -c`, JSON on stdin, the
+ * matchers against the SessionStart source or, for PreToolUse and PostToolUse,
+ * the tool's name (`payload.tool_name`); `sh -c`, JSON on stdin, the
  * configured timeout. Returns the combined result.
  */
 export function runClaudeHooks(world, event, payload, { cwd }) {
@@ -270,8 +277,14 @@ export function runClaudeHooks(world, event, payload, { cwd }) {
   const groups = settings.hooks?.[event] ?? [];
   const input = JSON.stringify({ hook_event_name: event, cwd, ...payload });
   const results = [];
+  // What a matcher is tested against: the tool's name for a tool event, the source for SessionStart. A group
+  // with a matcher does not run for an event that has nothing to test it against, as in Claude Code.
+  const subject = TOOL_EVENTS.has(event) ? payload.tool_name : payload.source;
   for (const group of groups) {
-    if (group.matcher && payload.source && !new RegExp(`^(?:${group.matcher})$`).test(payload.source)) continue;
+    if (group.matcher) {
+      const skipped = subject === undefined ? TOOL_EVENTS.has(event) : !new RegExp(`^(?:${group.matcher})$`).test(String(subject));
+      if (skipped) continue;
+    }
     for (const hook of group.hooks ?? []) {
       if (hook.type !== "command") continue;
       const started = Date.now();

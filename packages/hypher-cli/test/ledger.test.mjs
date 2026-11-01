@@ -262,7 +262,7 @@ test("a seal sends record_ops with the repository and the revision it read, no k
     assert.deepEqual(call.args.ops.map((op) => op.type), ["decision.add", "constraint.add", "seal", "task.upsert", "task.upsert", "blocker.add", "evidence.record"]);
     assert.deepEqual(call.args.ops[0].sourceRefs, ["codex session on main, 2026-10-20 09:30 UTC"]);
     assert.equal(call.args.ops[6].capturedAt, Date.parse("2026-10-20T09:30:00Z"), "stamped to the minute");
-    assert.equal(call.userAgent, "hypher-cli/0.2.0");
+    assert.equal(call.userAgent, "hypher-cli/0.2.1");
     // What is kept for the next seal.
     const kept = state(w);
     assert.equal(kept.baseRevision, 3);

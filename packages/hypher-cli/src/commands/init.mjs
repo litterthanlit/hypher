@@ -14,7 +14,7 @@ import { credentialPromptLine, credentialStore, loadCredential, saveCredential }
 import { createClient, HypherUnavailable } from "../api.mjs";
 import { runDeviceFlow } from "../device.mjs";
 import { readManifest, recordEntry, writeManifest, writeTrackedFile } from "../manifest.mjs";
-import { mergeClaudeHooks, renderSettings, CLAUDE_HOOKS } from "../claude.mjs";
+import { mergeClaudeHooks, renderSettings, installedHookEvents } from "../claude.mjs";
 import { claudeHypherServer, claudeMcpAdd, detectTools, isSignInEntry } from "../tools.mjs";
 import { readBytes, readJson } from "../fsutil.mjs";
 import { CODEX_HOOKS, CODEX_TRUST_LINE, addBridge, codexHookTrust, codexHypherEntry, codexSupportsHooks, mergeCodexHooks, readCodexHooks } from "../codex.mjs";
@@ -194,7 +194,7 @@ export async function run({ flags, io }) {
     const settings = readJson(p.claudeSettings, {}) ?? {};
     const merged = mergeClaudeHooks(settings && typeof settings === "object" ? settings : {}, p.shim);
     const change = writeTrackedFile(manifest, p.claudeSettings, renderSettings(merged), "claude-settings");
-    if (change !== "unchanged") changed.push([p.claudeSettings, `+ hooks ${CLAUDE_HOOKS.map((hook) => hook.event).join(", ")}`]);
+    if (change !== "unchanged") changed.push([p.claudeSettings, `+ hooks ${installedHookEvents(merged).join(", ")}`]);
     writeManifest(manifest, env);
     if (!claudeEntry) {
       const added = claudeMcpAdd(env, p.shim);
