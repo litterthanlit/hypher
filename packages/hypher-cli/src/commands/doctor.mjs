@@ -19,6 +19,25 @@ function pad(text, width = 22) {
   return text.length >= width ? `${text} ` : text + " ".repeat(width - text.length);
 }
 
+function hostOf(base) {
+  try {
+    return new URL(base).host;
+  } catch {
+    return base;
+  }
+}
+
+/** What was tried and what came back: status and content type, never a body. */
+function unavailableDetail(base, error) {
+  const host = hostOf(base);
+  const answer = error.answer;
+  if (!answer) return `${base} (${error.causeText || "no answer"})`;
+  const type = answer.contentType || "no content type";
+  return answer.status >= 500
+    ? `${host} answered HTTP ${answer.status} (${type})`
+    : `${host} answered HTTP ${answer.status} (${type}), which is not Hypher's answer`;
+}
+
 export async function run({ io }) {
   const env = io.env;
   const p = paths(env);
@@ -115,8 +134,8 @@ export async function run({ io }) {
       if (error instanceof HypherUnavailable && sandboxed) {
         add("!", "Hypher reachable", `not reachable inside Codex's sandbox (${client.base})`);
       } else if (error instanceof HypherUnavailable) {
-        add("✗", "Hypher unavailable", `${client.base} (${error.causeText || "no answer"})`,
-          "check your network, VPN, or proxy, then run `hypher doctor` again. Sessions start without Hypher until then.");
+        add("✗", "Hypher unavailable", unavailableDetail(client.base, error),
+          `${error.answer && error.answer.status < 500 ? `something between this computer and ${hostOf(client.base)} (a proxy, VPN, or firewall) is answering for Hypher: allow ${hostOf(client.base)}, then` : "check your network, VPN, or proxy, then"} run \`hypher doctor\` again. Sessions start without Hypher until then, and queued checkpoints are kept.`);
       } else if (error instanceof HypherRejected) {
         add("✗", "Hypher reachable", error.message, "run `hypher init` to connect this computer again.");
       } else {
