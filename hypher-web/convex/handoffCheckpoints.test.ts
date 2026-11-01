@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { latestForUser, recordForUser } from "./handoffCheckpoints";
+import { parseCheckpoint } from "../shared/handoffCheckpoint";
 
 type Handler = (ctx: any, args: any) => Promise<any>;
 const run = (fn: unknown) => (fn as { _handler: Handler })._handler;
@@ -26,9 +27,9 @@ function fakeDb() {
   };
 }
 
-const checkpoint = (capturedAt: number, branch = "main") => ({
+const checkpoint = (capturedAt: number, branch = "main", event = "Stop") => ({
   repository: "acme/checkout", branch, commit: "a".repeat(40), treeHash: "b".repeat(40), dirty: true,
-  changedFiles: ["README.md"], source: "claude-code", event: "Stop", capturedAt,
+  changedFiles: ["README.md"], source: "claude-code", event, capturedAt,
 });
 
 describe("handoffCheckpoints", () => {
@@ -42,5 +43,39 @@ describe("handoffCheckpoints", () => {
     expect(db.rows.size).toBe(2);
     expect(await run(latestForUser)({ db }, { userId: "u1", projectId: "p1", branch: "main" })).toMatchObject({ capturedAt: 300 });
     expect(await run(latestForUser)({ db }, { userId: "u2", projectId: "p1", branch: "main" })).toBeNull();
+  });
+
+  it("stores a PostToolUse checkpoint that parseCheckpoint accepted", async () => {
+    const db = fakeDb();
+    const now = Date.now();
+    const parsed = parseCheckpoint(checkpoint(now - 1_000, "main", "PostToolUse"), now);
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(await run(recordForUser)({ db }, { userId: "u1", projectId: "p1", checkpoint: parsed.value, now })).toEqual({ stored: true });
+    expect(await run(latestForUser)({ db }, { userId: "u1", projectId: "p1", branch: "main" })).toMatchObject({ event: "PostToolUse", capturedAt: now - 1_000 });
+  });
+
+  it("refuses an unknown event before anything reaches the table", () => {
+    const now = Date.now();
+    for (const event of ["PostToolUseFailure", "Notification"]) {
+      expect(parseCheckpoint(checkpoint(now - 1_000, "main", event), now)).toMatchObject({ ok: false, error: "event is invalid" });
+    }
+  });
+
+  it("a late PostToolUse retry never replaces a newer checkpoint", async () => {
+    const db = fakeDb();
+    // Each checkpoint goes through the parser first, as it does on the server.
+    const base = Date.now() - 10_000;
+    const record = (offset: number, event: string) => {
+      const parsed = parseCheckpoint(checkpoint(base + offset, "main", event), Date.now());
+      if (!parsed.ok) throw new Error(parsed.error);
+      return run(recordForUser)({ db }, { userId: "u1", projectId: "p1", checkpoint: parsed.value, now: base + offset });
+    };
+    expect(await record(300, "Stop")).toEqual({ stored: true });
+    expect(await record(200, "PostToolUse")).toEqual({ stored: false });
+    expect(await run(latestForUser)({ db }, { userId: "u1", projectId: "p1", branch: "main" })).toMatchObject({ event: "Stop", capturedAt: base + 300 });
+    expect(await record(400, "PostToolUse")).toEqual({ stored: true });
+    expect(await record(350, "PostToolUse")).toEqual({ stored: false });
+    expect(await run(latestForUser)({ db }, { userId: "u1", projectId: "p1", branch: "main" })).toMatchObject({ event: "PostToolUse", capturedAt: base + 400 });
+    expect(db.rows.size).toBe(1);
   });
 });

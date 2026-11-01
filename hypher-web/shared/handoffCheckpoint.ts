@@ -9,7 +9,7 @@ import { findSecret } from "./secretScan";
 
 export const CHECKPOINT_MAX_FILES = 200;
 const MAX_NAME = 300;
-const EVENTS = new Set(["Stop", "PreCompact", "SessionEnd", "SessionStart", "manual"]);
+const EVENTS = new Set(["Stop", "PreCompact", "SessionEnd", "SessionStart", "PostToolUse", "manual"]);
 
 export type HandoffCheckpoint = {
   repository: string;
