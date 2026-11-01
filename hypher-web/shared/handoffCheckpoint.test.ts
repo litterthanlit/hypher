@@ -21,6 +21,19 @@ describe("parseCheckpoint", () => {
     expect(parseCheckpoint({ ...good, capturedAt: now + 3_600_000 }, now).ok).toBe(false);
   });
 
+  it("accepts a PostToolUse checkpoint", () => {
+    expect(parseCheckpoint({ ...good, event: "PostToolUse" }, now)).toEqual({
+      ok: true, value: { ...good, repository: "Acme/Checkout", event: "PostToolUse" },
+    });
+  });
+
+  it("still refuses an event it does not know", () => {
+    for (const event of ["PostToolUseFailure", "Notification", "posttooluse", ""]) {
+      expect(parseCheckpoint({ ...good, event }, now)).toMatchObject({ ok: false, error: "event is invalid" });
+    }
+    expect(parseCheckpoint({ ...good, event: undefined }, now)).toMatchObject({ ok: false, error: "event is invalid" });
+  });
+
   it("keeps the newer of two checkpoints", () => {
     expect(isNewerCheckpoint({ capturedAt: 2 }, { capturedAt: 1 })).toBe(true);
     expect(isNewerCheckpoint({ capturedAt: 1 }, { capturedAt: 2 })).toBe(false);

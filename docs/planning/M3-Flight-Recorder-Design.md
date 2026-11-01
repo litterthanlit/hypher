@@ -1,6 +1,6 @@
 # M3 design: the flight recorder on Claude Code
 
-November 1, 2026 · **Draft, waiting for the owner's answers in section I.** · [Baton plan](Baton-Implementation-Plan.md) · [Just-works brief](Baton-Just-Works-Goal.md) · [M2 design](M2-Decision-Ledger-Design.md) · [Mac proof script](../doors/mac-proof-script.md)
+November 1, 2026 · **Approved by the owner, November 1, 2026: all five answers as recommended.** · [Baton plan](Baton-Implementation-Plan.md) · [Just-works brief](Baton-Just-Works-Goal.md) · [M2 design](M2-Decision-Ledger-Design.md) · [Mac proof script](../doors/mac-proof-script.md)
 
 [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md) win. Nothing here is built, deployed, recorded, or proven. No product code was written for this page. Code was read at `4684683`. One probe (section C) used a scratch script that is not committed. I did not run Claude Code, so what I say about its hook events comes from its documented behavior and must be confirmed on the recorded version.
 
@@ -99,6 +99,8 @@ One PR and one commit each, in order. Do not start a slice before the previous o
 | 5 | Cloud kit (E): `init --repo`, auto-link, immediate upload, shell-first seal wording, uninstall removes it | No | No | Yes, 0.3.0 | Rehearsal `cloud-kit`: empty home, env key, `CLAUDE_CODE_REMOTE=true`, no double firing beside user hooks. Live, owner: one cloud session on `hypher-demo` |
 | 6 | Docs, then the recording (H replaces §3 of the Mac proof script) | No | No | No | Pull the plug recorded on named versions, with one honest failure shown |
 
+Slice 1: built; merging deploys it.
+
 Slices 2 and 3 need slice 1 deployed first; release the CLI only after the production deployment is Ready (`RELEASING.md`). Installed CLIs never update themselves: someone on 0.2.0 gets none of this until they run `npx @litterthanlit/hypher-cli@latest init`.
 
 ## H. The recording script (owner, copy-paste only)
@@ -178,7 +180,7 @@ rm -f ~/.hypher-demo-path ~/.hypher-kill-tty
 
 If you stashed in step 1: `git stash pop`. Write down the versions, the kill time, and the checkpoint time, and keep one honest failure on the recording if there was one.
 
-## I. Questions for the owner
+## I. Questions for the owner (answered November 1, 2026: all as recommended)
 
 1. **May a whole-account API key sit in the cloud environment for `hypher-demo`, named for it and revoked after the test?** Recommend yes: your own repository, a pilot; scoped keys are M5. Changes nothing installed CLIs send.
 2. **Release shape.** Recommend 0.2.1 after slice 3 (the recording needs it) and 0.3.0 after slice 5. Installed CLIs send the same body as now. Only a re-run of `init` adds the `PostToolUse` hook, and only new CLIs send the `SessionStart` and `PostToolUse` events.
