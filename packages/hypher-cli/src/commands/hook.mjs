@@ -47,7 +47,7 @@ export async function run({ args, io }) {
   } catch (error) {
     logError(io.env, event, error);
     if (event === "SessionStart") {
-      io.stdout.write(`${JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: HYPHER_UNAVAILABLE_LINE } })}\n`);
+      io.stdout.write(`${JSON.stringify({ systemMessage: HYPHER_UNAVAILABLE_LINE, hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: HYPHER_UNAVAILABLE_LINE } })}\n`);
     }
   } finally {
     // A client that keeps stdin open must not keep this hook alive.

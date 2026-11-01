@@ -4,7 +4,7 @@
  * has a sabotage that breaks exactly what it measures; under --sabotage every
  * check must FAIL. A check never passes because a step was skipped.
  */
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { worktreeTreeHash } from "../../packages/hypher-git/index.mjs";
@@ -241,6 +241,86 @@ async function kill9Check(ctx, sabotage) {
   expect(/not sealed/.test(line), `checkpoint not marked unsealed: ${line}`);
   expect(line.includes("src/cart/tax.ts") && line.includes("README.md"), `checkpoint files missing: ${line}`);
   return `next session names the checkpoint · ${age[1]} old · 2 changed files named · not sealed`;
+}
+
+/**
+ * Stand in for a network that blocks Hypher: a process on the stub's port that answers every request the way an
+ * egress proxy does. It is a child process because the hooks run synchronously and nothing here could answer.
+ * `json` makes it answer with a JSON refusal instead, which is what Hypher itself would say.
+ */
+async function blockNetwork(port, { json = false } = {}) {
+  const script = `
+    const { createServer } = require("node:http");
+    const json = process.argv[2] === "json";
+    createServer((req, res) => {
+      req.resume();
+      req.on("end", () => {
+        if (json) { res.writeHead(403, { "content-type": "application/json" }); res.end(JSON.stringify({ ok: false, error: "refused" })); }
+        else { res.writeHead(403, { "content-type": "text/plain" }); res.end("Host not in allowlist"); }
+      });
+    }).listen(Number(process.argv[1]), "127.0.0.1", () => console.log("blocking"));`;
+  const child = spawn(process.execPath, ["-e", script, String(port), json ? "json" : "text"], { stdio: ["ignore", "pipe", "inherit"] });
+  await new Promise((resolve, reject) => {
+    child.stdout.on("data", (chunk) => { if (String(chunk).includes("blocking")) resolve(); });
+    child.on("exit", (code) => reject(new Error(`blocker exited ${code}`)));
+  });
+  child.removeAllListeners("exit");
+  return async () => {
+    const exited = new Promise((resolve) => child.once("exit", resolve));
+    child.kill("SIGTERM");
+    await exited;
+  };
+}
+
+/**
+ * M3 slice 2: a network that answers for Hypher is "unavailable", never "Hypher said no". The first start says so
+ * to the model and to the person, the queued checkpoint stays, and a later start with the network back uploads it.
+ * The sabotage answers with Hypher's own JSON refusal instead, which drops the checkpoint and cannot say unavailable.
+ */
+async function networkBlockedCheck(ctx, sabotage) {
+  const repo = await linkedRepo(ctx, "net-fixture");
+  const unavailable = "Hypher unavailable; starting without it. Run `hypher doctor`.";
+  const queuedHere = () => outboxItems(ctx).filter((item) => item.body?.repository === "acme/net-fixture");
+  const storedHere = async () => ((await ctx.stub.admin("state")).checkpoints ?? []).filter((row) => JSON.stringify(row).includes("acme/net-fixture") || JSON.stringify(row).includes("net-fixture"));
+
+  // A session works and a turn ends: one checkpoint is queued, not yet uploaded.
+  const first = newSession("net-first");
+  sessionStart(ctx, repo, first);
+  write(path.join(repo, "src/cart/net.ts"), "export const blocked = true;\n");
+  stop(ctx, repo, first);
+  expect(queuedHere().length === 1, "no checkpoint was queued before the network went away");
+  const storedBefore = (await storedHere()).length;
+
+  // The network now answers for Hypher with a proxy's 403 in plain text.
+  await ctx.stub.stop();
+  const unblock = await blockNetwork(ctx.stub.port, { json: sabotage });
+  let blockedStart;
+  try {
+    blockedStart = sessionStart(ctx, repo, newSession("net-blocked"));
+  } finally {
+    await unblock();
+  }
+  const hook = blockedStart.hypher[0];
+  let failure = null;
+  try {
+    expect(hook && hook.status === 0 && !hook.timedOut, "SessionStart failed or timed out with the network blocked");
+    expect(contextOf(blockedStart) === unavailable, `blocked start did not say unavailable to the model: ${contextOf(blockedStart).slice(0, 200)}`);
+    expect(blockedStart.json?.systemMessage === unavailable, `blocked start did not show the person the line: ${JSON.stringify(blockedStart.json?.systemMessage)}`);
+    expect(queuedHere().length === 1, "the blocked network threw the queued checkpoint away");
+  } catch (error) {
+    failure = error;
+  }
+  // The network is back, whatever happened above.
+  await ctx.restartStub();
+  if (failure) throw failure;
+
+  const backStart = sessionStart(ctx, repo, newSession("net-back"));
+  const note = contextOf(backStart);
+  expect(note.includes("<hypher-memory>") && !note.includes("unavailable"), `the start with the network back did not give the note: ${note.slice(0, 200)}`);
+  expect(!("systemMessage" in (backStart.json ?? {})), "a start with Hypher working showed the person a message");
+  expect(queuedHere().length === 0, "the checkpoint is still queued after the network came back");
+  expect((await storedHere()).length === storedBefore + 1, "the queued checkpoint did not reach Hypher at the later start");
+  return `blocked start: "${unavailable}" to the model and the person, exit 0, ${hook.ms} ms · checkpoint stays queued · later start uploads it`;
 }
 
 async function handEditCheck(ctx, sabotage) {
@@ -1150,6 +1230,7 @@ export const CHECKS = [
   { name: "claude-start", part: 1, run: claudeStartCheck },
   { name: "claude-stop", part: 1, run: claudeStopCheck },
   { name: "kill-9", part: 1, run: kill9Check },
+  { name: "network-blocked", part: 1, run: networkBlockedCheck },
   { name: "hand-edit", part: 1, run: handEditCheck },
   { name: "verdicts", part: 1, run: verdictsCheck },
   { name: "privacy", part: 1, run: privacyCheck },

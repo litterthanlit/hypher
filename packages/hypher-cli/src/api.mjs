@@ -9,12 +9,21 @@ import { apiBase, CLI_VERSION, paths } from "./env.mjs";
 import { readConfig } from "./config.mjs";
 import { loadCredential } from "./credentials.mjs";
 
+/**
+ * Hypher could not be reached, or what answered is not Hypher: a timeout, a 5xx, or any answer that is not
+ * Hypher's own JSON (a proxy's 403 in plain text, an HTML page, an empty body). `answer` says what came back,
+ * as a status and a content type, never a body, so `hypher doctor` can name it.
+ * @param {string} base
+ * @param {unknown} cause
+ * @param {{ status: number, contentType: string } | null} [answer]
+ */
 export class HypherUnavailable extends Error {
-  constructor(base, cause) {
+  constructor(base, cause, answer = null) {
     super(`Hypher unavailable at ${base}`);
     this.name = "HypherUnavailable";
     this.base = base;
     this.causeText = cause instanceof Error ? cause.message : String(cause ?? "");
+    this.answer = answer;
   }
 }
 
@@ -28,6 +37,16 @@ export class HypherRejected extends Error {
 }
 
 const MAX_LOG_BYTES = 20_000;
+
+/** The parsed body when it is a JSON object (Hypher's shape for every answer), else null. */
+function ownJson(text) {
+  try {
+    const value = JSON.parse(text);
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
 
 function logSent(env, entry) {
   try {
@@ -70,13 +89,19 @@ export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = 
     } catch (error) {
       throw new HypherUnavailable(base, error);
     }
-    let json = null;
+    const contentType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    const answer = { status: response.status, contentType };
+    let text;
     try {
-      json = await response.json();
-    } catch {
-      json = null;
+      text = await response.text();
+    } catch (error) {
+      throw new HypherUnavailable(base, error, answer);
     }
-    if (response.status >= 500) throw new HypherUnavailable(base, `HTTP ${response.status}`);
+    if (response.status >= 500) throw new HypherUnavailable(base, `HTTP ${response.status}`, answer);
+    const json = ownJson(text);
+    // The one rule: Hypher answers in JSON, every time, refusals included. Anything else came from something
+    // between this computer and Hypher (a proxy, a captive portal), so Hypher is unavailable, not saying no.
+    if (json === null) throw new HypherUnavailable(base, `HTTP ${response.status} that is not Hypher's answer`, answer);
     return { status: response.status, ok: response.ok, json };
   }
 

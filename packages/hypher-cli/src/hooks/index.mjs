@@ -67,6 +67,9 @@ function sealRequest(firstHandoff, ledgerOn = false) {
   ].join(" ");
 }
 
+/** The resume statuses whose one line is also shown to the person (`systemMessage`), not only given to the model. */
+const PERSON_SEES = new Set(["unavailable", "not-connected", "unlinked"]);
+
 async function sessionStart(agent, env, input) {
   const result = await resumeHere({
     env,
@@ -76,7 +79,9 @@ async function sessionStart(agent, env, input) {
     timeoutMs: HOOK_TIMEOUT_MS,
   });
   if (result.status === "not-git" || !result.note) return null;
-  return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: result.note } };
+  const output = { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: result.note } };
+  // The person sees these three too: the model alone may never mention that Hypher is not there.
+  return PERSON_SEES.has(result.status) ? { systemMessage: result.note, ...output } : output;
 }
 
 async function stop(agent, env, input, now = Date.now()) {
