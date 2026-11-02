@@ -1,7 +1,8 @@
 /**
  * Agent hooks, for Claude Code and Codex alike (both send the same payload
  * shape). SessionStart injects the note (after startup, resume, clear, and
- * compact); Stop, PreCompact, and SessionEnd record a checkpoint; Stop asks
+ * compact; startup and resume move the seal baseline to the tree now, compact and clear keep it, so edits made
+ * before a compaction still make the next Stop ask for a seal); Stop, PreCompact, and SessionEnd record a checkpoint; Stop asks
  * once for a seal when the tree changed. Hooks never acknowledge, never block
  * twice in a row, and never block on Hypher being down. In a repository no
  * human linked they record and upload nothing.
@@ -92,6 +93,8 @@ async function sessionStart(agent, env, input) {
     cwd: input.cwd || process.cwd(),
     destination: agent,
     sessionId: typeof input.session_id === "string" ? input.session_id : undefined,
+    // Claude Code and Codex send the same names. After `compact` or `clear` the work goes on, so the seal baseline stays.
+    source: typeof input.source === "string" ? input.source : undefined,
     timeoutMs: HOOK_TIMEOUT_MS,
   });
   if (result.status === "not-git" || !result.note) return null;

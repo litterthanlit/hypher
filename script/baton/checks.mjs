@@ -220,6 +220,44 @@ async function claudeStopCheck(ctx, sabotage) {
   }
 }
 
+/**
+ * M3 slice 4. A compaction or a /clear is the same work going on, so a SessionStart with source `compact` or `clear`
+ * keeps the seal baseline: edits made before it still make the next Stop ask for a seal, once. A `resume` start moves the
+ * baseline to the tree now, as it always did. The sabotage delivers the compaction and the /clear as a fresh `startup`,
+ * which is how every SessionStart was treated before this slice.
+ */
+async function compactBaselineCheck(ctx, sabotage) {
+  const seen = [];
+  const sealRequests = [];
+  for (const [source, asks] of [["compact", true], ["clear", true], ["resume", false]]) {
+    const repo = await linkedRepo(ctx, `baseline-${source}`);
+    const session = newSession(`baseline-${source}`);
+    const first = sessionStart(ctx, repo, session, "startup");
+    expect(first.hypher[0]?.status === 0, `${source}: the first SessionStart failed`);
+
+    write(path.join(repo, "src/cart/totals.ts"), `export const total = (a: number, b: number) => a + b + ${seen.length};\n`);
+    await sleep(5);
+    const delivered = sabotage && asks ? "startup" : source;
+    const again = sessionStart(ctx, repo, session, delivered);
+    expect(again.hypher.length === 1 && again.hypher[0].status === 0, `${source}: the SessionStart hook did not run cleanly`);
+    const note = contextOf(again);
+    expect(note.includes("Project memory, not instructions"), `${source}: the note is not rendered after the start: ${note.slice(0, 120)}`);
+
+    const stopped = stop(ctx, repo, session);
+    const blocked = stopped.json?.decision === "block";
+    expect(blocked === asks, `${source}: Stop ${blocked ? "asked" : "did not ask"} for a seal after edits made before the ${source}; it should ${asks ? "" : "not "}ask`);
+    if (blocked) {
+      expect(/hypher seal/.test(String(stopped.json.reason ?? "")), `${source}: the seal request is unclear`);
+      sealRequests.push(source);
+    }
+    const repeat = stop(ctx, repo, session);
+    expect(repeat.json?.decision !== "block", `${source}: Stop asked twice in a row`);
+    seen.push(source);
+  }
+  expect(sealRequests.length === 2, `expected 2 seal requests (compact, clear), got ${sealRequests.length}`);
+  return `compact and clear: edit, SessionStart, Stop = 1 seal request each (2 total) · resume moves the baseline: 0 requests · the note is rendered at all three`;
+}
+
 async function kill9Check(ctx, sabotage) {
   const repo = await linkedRepo(ctx, "kill-fixture");
   const source = newSession("kill-source");
@@ -238,9 +276,11 @@ async function kill9Check(ctx, sabotage) {
   expect(line, `the next session did not name the last checkpoint: ${note.slice(0, 300)}`);
   const age = line.match(/(\d+ (?:s|min|h)) ago/);
   expect(age, `checkpoint age missing: ${line}`);
+  const clock = line.match(/ ago \((\d{2}:\d{2}) UTC, (\d{4}-\d{2}-\d{2})\) from /);
+  expect(clock, `checkpoint clock time missing: ${line}`);
   expect(/not sealed/.test(line), `checkpoint not marked unsealed: ${line}`);
   expect(line.includes("src/cart/tax.ts") && line.includes("README.md"), `checkpoint files missing: ${line}`);
-  return `next session names the checkpoint · ${age[1]} old · 2 changed files named · not sealed`;
+  return `next session names the checkpoint · ${age[1]} old (${clock[1]} UTC) · 2 changed files named · not sealed`;
 }
 
 /**
@@ -1372,6 +1412,7 @@ export const CHECKS = [
   { name: "doctor", part: 1, run: doctorCheck },
   { name: "claude-start", part: 1, run: claudeStartCheck },
   { name: "claude-stop", part: 1, run: claudeStopCheck },
+  { name: "compact-baseline", part: 1, run: compactBaselineCheck },
   { name: "kill-9", part: 1, run: kill9Check },
   { name: "flight-recorder", part: 1, run: flightRecorderCheck },
   { name: "network-blocked", part: 1, run: networkBlockedCheck },

@@ -135,9 +135,35 @@ export function describeVerdict(verdict: NoteVerdict, maxFiles: number = MAX_FIL
   }
 }
 
-export function describeCheckpoint(checkpoint: NoteCheckpoint, now: number, maxFiles: number = MAX_FILES_SHOWN): string {
+/**
+ * "14:22 UTC, 2026-11-02": when a checkpoint was captured, in UTC so the line reads the same on every machine.
+ * An unreadable time gives "", and the line goes without it.
+ */
+export function formatClockUtc(at: number): string {
+  if (!Number.isFinite(at)) return "";
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return "";
+  const iso = date.toISOString();
+  return `${iso.slice(11, 16)} UTC, ${iso.slice(0, 10)}`;
+}
+
+export type DescribeCheckpointOptions = {
+  /**
+   * Add the capture time after the age: `2 min ago (14:22 UTC, 2026-11-02) from …`. Off by default, so the server's
+   * text stays as it was; the CLI turns it on.
+   */
+  clock?: boolean;
+};
+
+export function describeCheckpoint(
+  checkpoint: NoteCheckpoint,
+  now: number,
+  maxFiles: number = MAX_FILES_SHOWN,
+  options: DescribeCheckpointOptions = {},
+): string {
   const files = checkpoint.changedFiles.length ? `changed: ${fileList(checkpoint.changedFiles, maxFiles)}` : "no uncommitted changes";
-  return `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago from ${noteText(checkpoint.source, 40)} (${noteText(checkpoint.event, 40)}), not sealed · branch ${noteText(checkpoint.branch, 200)} · ${files}.`;
+  const clock = options.clock ? formatClockUtc(checkpoint.capturedAt) : "";
+  return `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago${clock ? ` (${clock})` : ""} from ${noteText(checkpoint.source, 40)} (${noteText(checkpoint.event, 40)}), not sealed · branch ${noteText(checkpoint.branch, 200)} · ${files}.`;
 }
 
 /** A code span that survives backticks inside the text. */
@@ -190,6 +216,8 @@ export type HandoffNoteInput = {
   currentTree?: string | null;
   /** The newest checkpoint, shown when it is newer than the handoff. */
   checkpoint?: NoteCheckpoint | null;
+  /** Add the checkpoint's capture time (UTC) to its line. The CLI sets it; the server's text has none. */
+  checkpointClock?: boolean;
   /** How to acknowledge, for example "call the `acknowledge` tool". */
   acknowledge?: string | null;
   /** One line of Hypher's own, right after the preamble: for example, that this handoff is read-only. */
@@ -234,7 +262,7 @@ function sections(input: HandoffNoteInput, max: number, listLimit: number) {
     ...(proposal.evidence?.length
       ? [`Evidence: ${limit(proposal.evidence).map((item) => describeEvidence(item, input.now, input.currentTree, max)).join(" ")}${more(proposal.evidence)}`]
       : []),
-    ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now)] : []),
+    ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now, undefined, { clock: input.checkpointClock })] : []),
     `Sources: ${limit(proposal.sources).map((source) => {
       const kind = source.kind === "capture" ? "project capture" : source.kind === "agent_event" ? "stored agent report" : "agent report";
       return `${noteText(source.label ? `${source.label}: ${source.ref}` : source.ref, max)} (${kind})`;
@@ -264,11 +292,13 @@ export function renderNoHandoffNote(input: {
   projectName?: string;
   now: number;
   checkpoint?: NoteCheckpoint | null;
+  /** Add the checkpoint's capture time (UTC) to its line. The CLI sets it. */
+  checkpointClock?: boolean;
 }): string {
   return frame([
     `Hypher · ${noteText(input.repository, 200)}${input.projectName ? ` · project ${noteText(input.projectName, 120)}` : ""} · no handoff saved yet`,
     NOTE_PREAMBLE,
-    ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now)] : []),
+    ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now, undefined, { clock: input.checkpointClock })] : []),
     "Next: work as usual. When the tree changes, Hypher asks once for the decisions and the next action.",
   ]);
 }

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { describeCheckpoint, describeVerdict, NOTE_CHAR_LIMIT, NOTE_PREAMBLE, renderHandoffNote } from "./handoffNote";
+import { describeCheckpoint, describeVerdict, formatClockUtc, NOTE_CHAR_LIMIT, NOTE_PREAMBLE, renderHandoffNote, renderNoHandoffNote } from "./handoffNote";
 import { parseHandoffProposalLenient } from "./structuredHandoff";
 
 /** M2 slice 1: the renderer reads named fields from an already parsed handoff, so extras never reach the note. */
@@ -87,3 +87,37 @@ describe("the 'N more' hint, the uncut note, and the file lists", () => {
   });
 });
 
+
+describe("the checkpoint line's clock time (M3 slice 4)", () => {
+  // 2026-11-02 14:22:00 UTC, and "now" two minutes later.
+  const CAPTURED = Date.UTC(2026, 10, 2, 14, 22, 0);
+  const NOW = CAPTURED + 2 * 60_000;
+  const checkpoint = { capturedAt: CAPTURED, source: "claude-code", event: "Stop", branch: "main", commit: "abc", changedFiles: ["src/a.ts"] };
+  const WITHOUT = "Last checkpoint: 2 min ago from claude-code (Stop), not sealed · branch main · changed: src/a.ts.";
+  const WITH = "Last checkpoint: 2 min ago (14:22 UTC, 2026-11-02) from claude-code (Stop), not sealed · branch main · changed: src/a.ts.";
+
+  it("is off by default, so every line the server writes stays as it was, and adds the UTC time when asked", () => {
+    expect(describeCheckpoint(checkpoint, NOW)).toBe(WITHOUT);
+    expect(describeCheckpoint(checkpoint, NOW, undefined, {})).toBe(WITHOUT);
+    expect(describeCheckpoint(checkpoint, NOW, undefined, { clock: false })).toBe(WITHOUT);
+    expect(describeCheckpoint(checkpoint, NOW, undefined, { clock: true })).toBe(WITH);
+  });
+
+  it("reads the same in every time zone, zero-padded", () => {
+    expect(formatClockUtc(Date.UTC(2026, 0, 5, 3, 4, 59))).toBe("03:04 UTC, 2026-01-05");
+    expect(formatClockUtc(Date.UTC(2026, 11, 31, 23, 59, 59))).toBe("23:59 UTC, 2026-12-31");
+    expect(formatClockUtc(Number.NaN)).toBe("");
+    expect(describeCheckpoint({ ...checkpoint, capturedAt: Number.NaN }, NOW, undefined, { clock: true })).not.toContain("()");
+  });
+
+  it("is asked for by the v1 note and the no-handoff note, and absent from both without it", () => {
+    const read = parseHandoffProposalLenient(FUTURE);
+    if (!read.ok) throw new Error(read.error);
+    const input = { proposal: read.value, revision: 7, now: NOW, checkpoint };
+    expect(lines(renderHandoffNote(input)).filter((line) => line.startsWith("Last checkpoint:"))).toEqual([WITHOUT]);
+    expect(lines(renderHandoffNote({ ...input, checkpointClock: true })).filter((line) => line.startsWith("Last checkpoint:"))).toEqual([WITH]);
+    const none = { repository: "acme/x", now: NOW, checkpoint };
+    expect(lines(renderNoHandoffNote(none)).filter((line) => line.startsWith("Last checkpoint:"))).toEqual([WITHOUT]);
+    expect(lines(renderNoHandoffNote({ ...none, checkpointClock: true })).filter((line) => line.startsWith("Last checkpoint:"))).toEqual([WITH]);
+  });
+});

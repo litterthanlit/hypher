@@ -21,6 +21,13 @@
  * where Hypher is down, that upload fails first, and resume stops there, so the step's two reads (the handoff and the
  * latest checkpoint) are not sent; what the step prints is unchanged. Codex's SessionStart queues nothing. The queue
  * itself is not in the golden; the trail kept beside each scenario is read for the new entries only.
+ *
+ * A FOURTH difference is declared (M3 slice 4): the note's "Last checkpoint:" line gains the capture time in UTC,
+ * `(HH:MM UTC, YYYY-MM-DD)`, right after the age. The check below takes out only that inserted text, only from a line that
+ * starts "Last checkpoint:", and lists where it found it: exactly one place in the recorded scenarios (the golden has one
+ * such line), at the pinned time minus 4 minutes. The same slice makes a SessionStart with source `compact` or `clear` keep the
+ * seal baseline instead of moving it. No recorded scenario sends either source (the check below reads the scenario file for
+ * it), so no scenario's seal requests change; the new behaviour is tested in sealBaseline.test.mjs.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -73,9 +80,27 @@ const isDeclaredCheckpointPost = (request) => request.method === "POST" && reque
 /** The steps where a failing upload of that checkpoint is the first thing a resume does, so its reads are not sent. */
 const READS_NOT_SENT = new Map([["resume-unavailable / bridge resume", 2]]);
 
+/** The inserted clock time, in a line that starts "Last checkpoint:" and nowhere else. */
+const CHECKPOINT_CLOCK = /(Last checkpoint: [^"\\]*? ago) \((\d{2}:\d{2} UTC, \d{4}-\d{2}-\d{2})\)( from )/g;
+
+test("no recorded scenario sends a SessionStart source of compact or clear", () => {
+  const scenarios = readFileSync(new URL("./v1Parity.mjs", import.meta.url), "utf8");
+  assert.equal(/source:\s*["'](?:compact|clear)["']/.test(scenarios), false);
+});
+
 test("off and shadow: every request, every printed line, and the state file are as in 0.1.8, except the --full hint", async () => {
   const now = await recordV1Parity();
-  const text = JSON.stringify(now.scenarios);
+
+  // The fourth declared difference: the clock time. Listed with its place, then taken out of the text before the comparison.
+  const clocks = [];
+  for (const scenario of now.scenarios) {
+    for (const step of scenario.steps) {
+      for (const match of JSON.stringify(step).matchAll(CHECKPOINT_CLOCK)) clocks.push(`${scenario.scenario} / ${step.step}: ${match[2]}`);
+    }
+  }
+  assert.deepEqual(clocks, ["resume-ready / hypher resume with a newer checkpoint: 08:49 UTC, 2025-10-09"]);
+  const text = JSON.stringify(now.scenarios).replace(CHECKPOINT_CLOCK, "$1$3");
+  assert.equal(new Date(PINNED_NOW - 4 * 60_000).toISOString().slice(0, 16), "2025-10-09T08:49", "the one inserted time is the pinned time minus 4 minutes");
 
   // The declared difference, and only it: every "--full" is the hint inside a cut list's "(N more: …)".
   const hints = text.match(/--full/g) ?? [];

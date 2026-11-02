@@ -88,9 +88,23 @@ export function describeVerdict(verdict, maxFiles = MAX_FILES_SHOWN) {
             return `Tree: this checkout is ${noteText(verdict.current?.repository ?? "unknown", 200)}, not the repository the handoff recorded. ${STOP}`;
     }
 }
-export function describeCheckpoint(checkpoint, now, maxFiles = MAX_FILES_SHOWN) {
+/**
+ * "14:22 UTC, 2026-11-02": when a checkpoint was captured, in UTC so the line reads the same on every machine.
+ * An unreadable time gives "", and the line goes without it.
+ */
+export function formatClockUtc(at) {
+    if (!Number.isFinite(at))
+        return "";
+    const date = new Date(at);
+    if (Number.isNaN(date.getTime()))
+        return "";
+    const iso = date.toISOString();
+    return `${iso.slice(11, 16)} UTC, ${iso.slice(0, 10)}`;
+}
+export function describeCheckpoint(checkpoint, now, maxFiles = MAX_FILES_SHOWN, options = {}) {
     const files = checkpoint.changedFiles.length ? `changed: ${fileList(checkpoint.changedFiles, maxFiles)}` : "no uncommitted changes";
-    return `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago from ${noteText(checkpoint.source, 40)} (${noteText(checkpoint.event, 40)}), not sealed · branch ${noteText(checkpoint.branch, 200)} · ${files}.`;
+    const clock = options.clock ? formatClockUtc(checkpoint.capturedAt) : "";
+    return `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago${clock ? ` (${clock})` : ""} from ${noteText(checkpoint.source, 40)} (${noteText(checkpoint.event, 40)}), not sealed · branch ${noteText(checkpoint.branch, 200)} · ${files}.`;
 }
 /** A code span that survives backticks inside the text. */
 function codeSpan(text) {
@@ -152,7 +166,7 @@ function sections(input, max, listLimit) {
         ...(proposal.evidence?.length
             ? [`Evidence: ${limit(proposal.evidence).map((item) => describeEvidence(item, input.now, input.currentTree, max)).join(" ")}${more(proposal.evidence)}`]
             : []),
-        ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now)] : []),
+        ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now, undefined, { clock: input.checkpointClock })] : []),
         `Sources: ${limit(proposal.sources).map((source) => {
             const kind = source.kind === "capture" ? "project capture" : source.kind === "agent_event" ? "stored agent report" : "agent report";
             return `${noteText(source.label ? `${source.label}: ${source.ref}` : source.ref, max)} (${kind})`;
@@ -180,7 +194,7 @@ export function renderNoHandoffNote(input) {
     return frame([
         `Hypher · ${noteText(input.repository, 200)}${input.projectName ? ` · project ${noteText(input.projectName, 120)}` : ""} · no handoff saved yet`,
         NOTE_PREAMBLE,
-        ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now)] : []),
+        ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now, undefined, { clock: input.checkpointClock })] : []),
         "Next: work as usual. When the tree changes, Hypher asks once for the decisions and the next action.",
     ]);
 }
