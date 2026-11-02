@@ -6,7 +6,7 @@
  * - `.claude/settings.json`: Hypher's hooks (the same events as the laptop's), each running `hypher.sh <Event>`,
  *   merged into whatever is there. They are found again by the script's path in their command.
  * - `.claude/hooks/hypher.sh`: does nothing outside a cloud session, installs the exact CLI version that wrote it when
- *   `hypher` is missing, says which variable to add when the key is missing, else runs `hypher hook claude-code`.
+ *   `hypher` is missing or reports any other version (`hypher --version`, compared exactly), says which variable to add when the key is missing, else runs `hypher hook claude-code`.
  * - `AGENTS.md`: the marked block `init` writes today.
  *
  * `init --repo` never commits or pushes, and never writes `.mcp.json`: a project-level `hypher` entry overrides the
@@ -56,10 +56,11 @@ export function kitScript(version) {
     '  [ "$1" = "SessionStart" ] && echo "Hypher: add HYPHER_API_KEY (a Hypher API key) to this cloud environment to turn on project memory. Nothing is sent without it."',
     "  exit 0",
     "fi",
-    "if ! command -v hypher >/dev/null 2>&1; then",
-    "  # The exact version that wrote this file: a floating tag would run new code on every clone.",
+    `want="${version}"`,
+    'if [ "$(hypher --version 2>/dev/null </dev/null)" != "$want" ]; then',
+    "  # Missing, or an older install in a reused container. The exact version that wrote this file: a floating tag would run new code on every clone.",
     `  npm install -g --silent --no-audit --no-fund ${pinned} </dev/null >/dev/null 2>&1`,
-    "  if ! command -v hypher >/dev/null 2>&1; then",
+    '  if [ "$(hypher --version 2>/dev/null </dev/null)" != "$want" ]; then',
     `    [ "$1" = "SessionStart" ] && echo "Hypher: could not install ${pinned} (npm install failed); starting without Hypher."`,
     "    exit 0",
     "  fi",
