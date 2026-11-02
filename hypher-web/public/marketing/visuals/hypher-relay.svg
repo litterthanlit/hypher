@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800" role="img" aria-labelledby="t d">
+<title id="t">The relay</title>
+<desc id="d">A running track drawn in thin lines. At the exchange zone the Hypher mark carries the work from one lane to the next: claimed before the handoff, checked after it.</desc>
+<rect width="800" height="800" fill="#EDEDED"/>
+<g fill="none" stroke="#8A8A8A" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+<path d="M60 70H80M70 60V80M60 730H80M70 720V740M720 70H740M730 60V80M720 730H740M730 720V740" stroke="#8A8A8A" stroke-width="0.8"/>
+<path d="M290 290H510A110 110 0 0 1 510 510H290A110 110 0 0 1 290 290Z"/>
+<path d="M290 272H510A128 128 0 0 1 510 528H290A128 128 0 0 1 290 272Z"/>
+<path d="M290 254H510A146 146 0 0 1 510 546H290A146 146 0 0 1 290 254Z"/>
+<path d="M290 236H510A164 164 0 0 1 510 564H290A164 164 0 0 1 290 236Z"/>
+<path d="M290 218H510A182 182 0 0 1 510 582H290A182 182 0 0 1 290 218Z"/>
+<path d="M290 200H510A200 200 0 0 1 510 600H290A200 200 0 0 1 290 200Z"/>
+<rect x="250" y="330" width="300" height="140" stroke="#B4B4B4"/>
+<path d="M400 330V470" stroke="#B4B4B4"/>
+<circle cx="400" cy="400" r="30" stroke="#B4B4B4"/>
+<path d="M250 370H280V430H250M550 370H520V430H550" stroke="#B4B4B4"/>
+<path d="M318 186V304" stroke-dasharray="3 4"/>
+<path d="M313 176L318 184L323 176Z" fill="#8A8A8A"/>
+<path d="M482 186V304" stroke-dasharray="3 4"/>
+<path d="M477 176L482 184L487 176Z" fill="#8A8A8A"/>
+<rect x="292" y="270" width="16" height="4" fill="#E0A526"/>
+<circle cx="500" cy="272" r="4.5" fill="#1FA37A"/>
+<path d="M360 510V600" stroke="#B4B4B4"/>
+<path d="M440 510V600" stroke="#B4B4B4"/>
+<g class="mark" transform=""><path transform="translate(310.8 235.2) scale(0.4)" d="M0 8.0598C0 5.8507 1.79086 4.0598 4 4.0598H133.02C135.229 4.0598 137.02 5.8507 137.02 8.0598V21.608C137.02 23.8171 138.811 25.608 141.02 25.608H274.158C276.367 25.608 278.158 23.8171 278.158 21.608V4C278.158 1.7909 279.949 0 282.158 0H409.158C412.543 0 415.561 2.1307 416.695 5.3203L445.102 85.2249C446.027 87.8289 444.096 90.565 441.333 90.565H312.483C309.857 90.565 307.27 89.918 304.952 88.6815L279.817 75.2719C277.499 74.0355 274.912 73.3887 272.285 73.3887H141.02C138.811 73.3887 137.02 75.1796 137.02 77.3887V90C137.02 92.209 135.229 94 133.02 94H2C0.895431 94 0 93.105 0 92V8.0598Z" fill="#1C1C1C"/></g>
+</g>
+</svg>

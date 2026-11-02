@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800" role="img" aria-labelledby="t d">
+<title id="t">Dump to one note</title>
+<desc id="d">Scattered chat bubbles, a screenshot, a sticky note, a document and a scribble run through the Hypher mark and come out as one ruled note, which writes back to the start.</desc>
+<rect width="800" height="800" fill="#EDEDED"/>
+<g fill="none" stroke="#8A8A8A" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+<g transform="translate(140 175) rotate(-9)"><path d="M-52.0 -29.0H52.0Q62.0 -29.0 62.0 -19.0V19.0Q62.0 29.0 52.0 29.0H-34.0L-48.0 41.0L-44.0 29.0H-52.0Q-62.0 29.0 -62.0 19.0V-19.0Q-62.0 -29.0 -52.0 -29.0Z"/><path d="M-48.0 -13.0H48.0" stroke="#B4B4B4"/><path d="M-48.0 -1.0H26.0" stroke="#B4B4B4"/><path d="M-48.0 11.0H4.0" stroke="#B4B4B4"/></g>
+<path d="M201.2 165.3H300V388H264.8"/>
+<circle cx="201.2" cy="165.3" r="3.2" fill="#EDEDED" stroke="#8A8A8A"/>
+<g transform="translate(205 290) rotate(6)"><rect x="-52.0" y="-39.0" width="104" height="78" rx="3"/><path d="M-52.0 -25.0H52.0"/><circle cx="-43.0" cy="-32.0" r="2"/><circle cx="-35.0" cy="-32.0" r="2"/><circle cx="-27.0" cy="-32.0" r="2"/><path d="M-42.0 29.0L-18.0 3.0L-2.0 19.0L10.0 9.0L42.0 29.0Z" stroke="#B4B4B4"/><circle cx="30.0" cy="-9.0" r="6" stroke="#B4B4B4"/></g>
+<path d="M256.7 295.4H286V393H264.8"/>
+<circle cx="256.7" cy="295.4" r="3.2" fill="#EDEDED" stroke="#8A8A8A"/>
+<g transform="translate(112 395) rotate(11)"><path d="M-33.0 -33.0H33.0V19.0L19.0 33.0H-33.0Z"/><path d="M33.0 19.0H19.0V33.0"/><path d="M-23.0 -17.0C-13.0 -25.0 -3.0 -9.0 9.0 -19.0S19.0 -13.0 23.0 -21.0M-23.0 -1.0C-11.0 -7.0 -3.0 7.0 17.0 -3.0" stroke="#B4B4B4"/></g>
+<path d="M144.4 401.3H272V398H264.8"/>
+<circle cx="144.4" cy="401.3" r="3.2" fill="#EDEDED" stroke="#8A8A8A"/>
+<g transform="translate(196 500) rotate(-5)"><rect x="-43.0" y="-52.0" width="86" height="104" rx="2"/><path d="M-31.0 -34.0H31.0" stroke="#B4B4B4"/><path d="M-31.0 -23.0H31.0" stroke="#B4B4B4"/><path d="M-31.0 -12.0H13.0" stroke="#B4B4B4"/><path d="M-31.0 -1.0H31.0" stroke="#B4B4B4"/><path d="M-31.0 10.0H31.0" stroke="#B4B4B4"/><path d="M-31.0 21.0H13.0" stroke="#B4B4B4"/><path d="M-31.0 32.0H31.0" stroke="#B4B4B4"/></g>
+<path d="M238.8 496.3H272V403H264.8"/>
+<circle cx="238.8" cy="496.3" r="3.2" fill="#EDEDED" stroke="#8A8A8A"/>
+<g transform="translate(108 612) rotate(0)"><path d="M-46 7L-39.6 8.5L-34.8 8.1L-32.5 6.7L-33 5.3L-35.6 5L-39.1 6.6L-41.9 9.8L-42.6 14.2L-40.5 18.6L-35.9 21.7L-29.6 22.6L-23.2 21L-18.1 17.1L-15.6 11.8L-15.8 6.5L-18.3 2.3L-21.8 -0L-24.7 -0.3L-25.6 1L-23.8 2.9L-19.4 4.1L-13.2 3.7L-6.7 1.4L-1.5 -2.6L1.3 -7.5L1.3 -12L-1 -15L-4.5 -15.7L-7.5 -14L-8.7 -10.4L-7.1 -5.9L-2.8 -1.9L3.3 0.6L9.8 1L15.2 -0.5L18.2 -3.2L18.4 -6L16.2 -7.8L12.8 -7.8L9.7 -5.7L8.3 -2.1L9.7 2L13.7 5.5L19.7 7.1L26.2 6.5L31.8 3.7L35 -0.6L35.5 -5L33.5 -8.5L30.1 -10L26.9 -9.3L25.4 -6.7L26.4 -3.1L30.2 0.2L36.1 2.2L42.7 2.3L48.4 0.5L51.9 -2.3L52.6 -5.3L50.8 -7"/></g>
+<path d="M154 612H286V408H264.8"/>
+<circle cx="154" cy="612" r="3.2" fill="#EDEDED" stroke="#8A8A8A"/>
+<g transform="translate(222 640) rotate(7)"><path d="M-32.0 -20.0H32.0Q42.0 -20.0 42.0 -10.0V10.0Q42.0 20.0 32.0 20.0H-14.0L-28.0 32.0L-24.0 20.0H-32.0Q-42.0 20.0 -42.0 10.0V-10.0Q-42.0 -20.0 -32.0 -20.0Z"/><path d="M-28.0 -4.0H28.0" stroke="#B4B4B4"/></g>
+<path d="M263.7 645.1H300V413H264.8"/>
+<circle cx="263.7" cy="645.1" r="3.2" fill="#EDEDED" stroke="#8A8A8A"/>
+<rect x="560" y="230" width="170" height="340" rx="3"/>
+<rect x="568" y="238" width="154" height="324" rx="1" stroke="#B4B4B4"/>
+<path d="M582 260H670" stroke-width="2.4"/>
+<path d="M594 282H708" stroke="#8A8A8A"/>
+<path d="M594 294.5H708" stroke="#B4B4B4"/>
+<path d="M594 307H708" stroke="#B4B4B4"/>
+<path d="M594 319.5H708" stroke="#B4B4B4"/>
+<circle cx="582" cy="319.5" r="4.5" fill="#1FA37A"/>
+<path d="M594 332H668" stroke="#B4B4B4"/>
+<path d="M594 344.5H708" stroke="#B4B4B4"/>
+<path d="M594 357H708" stroke="#B4B4B4"/>
+<circle cx="582" cy="357" r="4.5" fill="#1FA37A"/>
+<path d="M594 369.5H708" stroke="#8A8A8A"/>
+<path d="M594 382H708" stroke="#B4B4B4"/>
+<path d="M594 394.5H708" stroke="#B4B4B4"/>
+<rect x="574" y="392.5" width="16" height="4" fill="#E0A526"/>
+<path d="M594 407H668" stroke="#B4B4B4"/>
+<path d="M594 419.5H708" stroke="#B4B4B4"/>
+<path d="M594 432H708" stroke="#B4B4B4"/>
+<path d="M594 444.5H708" stroke="#B4B4B4"/>
+<path d="M576.5 439L587.5 450M587.5 439L576.5 450" stroke="#E5508A" stroke-width="2.4" stroke-linecap="square"/>
+<path d="M594 457H708" stroke="#8A8A8A"/>
+<path d="M594 469.5H668" stroke="#B4B4B4"/>
+<path d="M594 482H708" stroke="#B4B4B4"/>
+<path d="M594 494.5H708" stroke="#B4B4B4"/>
+<rect x="574" y="492.5" width="16" height="4" fill="#E0A526"/>
+<path d="M594 507H708" stroke="#B4B4B4"/>
+<path d="M594 519.5H708" stroke="#B4B4B4"/>
+<path d="M594 532H708" stroke="#B4B4B4"/>
+<path d="M594 544.5H668" stroke="#8A8A8A"/>
+<path d="M437.2 400H560"/>
+<circle cx="560" cy="400" r="3.2" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="455.2" cy="400" r="2.4" fill="#8A8A8A" stroke="#8A8A8A"/>
+<path d="M645.0 570V700H108V654" stroke-dasharray="4 5"/><path d="M102 660L108 648L114 660" />
+<circle cx="645" cy="570" r="3.2" fill="#EDEDED" stroke="#8A8A8A"/>
+<g class="mark" transform=""><path transform="translate(262.8 381.2) scale(0.4)" d="M0 8.0598C0 5.8507 1.79086 4.0598 4 4.0598H133.02C135.229 4.0598 137.02 5.8507 137.02 8.0598V21.608C137.02 23.8171 138.811 25.608 141.02 25.608H274.158C276.367 25.608 278.158 23.8171 278.158 21.608V4C278.158 1.7909 279.949 0 282.158 0H409.158C412.543 0 415.561 2.1307 416.695 5.3203L445.102 85.2249C446.027 87.8289 444.096 90.565 441.333 90.565H312.483C309.857 90.565 307.27 89.918 304.952 88.6815L279.817 75.2719C277.499 74.0355 274.912 73.3887 272.285 73.3887H141.02C138.811 73.3887 137.02 75.1796 137.02 77.3887V90C137.02 92.209 135.229 94 133.02 94H2C0.895431 94 0 93.105 0 92V8.0598Z" fill="#1C1C1C"/></g>
+</g>
+</svg>

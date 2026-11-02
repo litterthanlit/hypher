@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800" role="img" aria-labelledby="t d">
+<title id="t">The truth check</title>
+<desc id="d">A caliper drawn in thin lines measures a git branch between the handoff commit and the current one. The Hypher mark is the caliper's slider; above it, a fingerprint stands for the hash that leaves the machine instead of the code.</desc>
+<rect width="800" height="800" fill="#EDEDED"/>
+<g fill="none" stroke="#8A8A8A" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+<path d="M80 520H720"/>
+<circle cx="110" cy="520" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="180" cy="520" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="250" cy="520" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="320" cy="520" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="390" cy="520" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="460" cy="520" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="530" cy="520" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="600" cy="520" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="670" cy="520" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<path d="M180 520C230 520 230 380 280 380H690"/>
+<path d="M500 520C550 520 550 640 600 640H690"/>
+<circle cx="620" cy="640" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="680" cy="640" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<rect x="150" y="210" width="580" height="30" rx="2"/>
+<path d="M160 210V222M170 210V216M180 210V216M190 210V216M200 210V216M210 210V222M220 210V216M230 210V216M240 210V216M250 210V216M260 210V222M270 210V216M280 210V216M290 210V216M300 210V216M310 210V222M320 210V216M330 210V216M340 210V216M350 210V216M360 210V222M370 210V216M380 210V216M390 210V216M400 210V216M410 210V222M420 210V216M430 210V216M440 210V216M450 210V216M460 210V222M470 210V216M480 210V216M490 210V216M500 210V216M510 210V222M520 210V216M530 210V216M540 210V216M550 210V216M560 210V222M570 210V216M580 210V216M590 210V216M600 210V216M610 210V222M620 210V216M630 210V216M640 210V216M650 210V216M660 210V222M670 210V216M680 210V216M690 210V216M700 210V216M710 210V222M720 210V216" stroke="#B4B4B4"/>
+<path d="M266 240V280L294 370V404L314 420V240"/>
+<path d="M614 240V280L586 370V404L566 420V240"/>
+<path d="M614 240V280L586 370V404L566 420V240Z" fill="#1C1C1C" stroke="none" opacity="0.06"/>
+<circle cx="320" cy="380" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="400" cy="380" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="480" cy="380" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="560" cy="380" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="640" cy="380" r="5" fill="#EDEDED" stroke="#8A8A8A"/>
+<circle cx="320" cy="360" r="4.5" fill="#1FA37A"/>
+<rect x="392" y="358" width="16" height="4" fill="#E0A526"/>
+<path d="M474.5 354.5L485.5 365.5M485.5 354.5L474.5 365.5" stroke="#E5508A" stroke-width="2.4" stroke-linecap="square"/>
+<path d="M314 426V452M566 426V452" stroke="#B4B4B4"/>
+<path d="M316 444H564M324 440L316 444L324 448M556 440L564 444L556 448"/>
+<path d="M646 207V136" stroke-dasharray="3 4"/>
+<g stroke="#8A8A8A"><path d="M643 120Q643 94 643 86A3 5 0 0 1 649 86Q649 94 649 120"/><path d="M638 121.2Q638.8 94 638.8 86A7.2 9.6 0 0 1 653.2 86Q653.2 94 654 121.2"/><path d="M633 122.4Q634.6 94 634.6 86A11.4 14.2 0 0 1 657.4 86Q657.4 94 659 122.4"/><path d="M628 123.6Q630.4 94 630.4 86A15.6 18.8 0 0 1 661.6 86Q661.6 94 664 123.6" stroke-dasharray="46 6 400"/><path d="M623 124.8Q626.2 94 626.2 86A19.8 23.4 0 0 1 665.8 86Q665.8 94 669 124.8"/><path d="M618 126Q622 94 622 86A24 28 0 0 1 670 86Q670 94 674 126"/><path d="M613 127.2Q617.8 94 617.8 86A28.2 32.6 0 0 1 674.2 86Q674.2 94 679 127.2" stroke-dasharray="46 6 400"/><path d="M608 128.4Q613.6 94 613.6 86A32.4 37.2 0 0 1 678.4 86Q678.4 94 684 128.4"/><path d="M603 129.6Q609.4 94 609.4 86A36.6 41.8 0 0 1 682.6 86Q682.6 94 689 129.6"/></g>
+<g class="mark" transform=""><path transform="translate(562 207) scale(0.3829787234042553)" d="M0 8.0598C0 5.8507 1.79086 4.0598 4 4.0598H133.02C135.229 4.0598 137.02 5.8507 137.02 8.0598V21.608C137.02 23.8171 138.811 25.608 141.02 25.608H274.158C276.367 25.608 278.158 23.8171 278.158 21.608V4C278.158 1.7909 279.949 0 282.158 0H409.158C412.543 0 415.561 2.1307 416.695 5.3203L445.102 85.2249C446.027 87.8289 444.096 90.565 441.333 90.565H312.483C309.857 90.565 307.27 89.918 304.952 88.6815L279.817 75.2719C277.499 74.0355 274.912 73.3887 272.285 73.3887H141.02C138.811 73.3887 137.02 75.1796 137.02 77.3887V90C137.02 92.209 135.229 94 133.02 94H2C0.895431 94 0 93.105 0 92V8.0598Z" fill="#1C1C1C"/></g>
+</g>
+</svg>
