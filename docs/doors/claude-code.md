@@ -71,6 +71,8 @@ It does not write `.mcp.json`: a project-level `hypher` entry overrides the user
 
 **CLI 0.3.1 (built and rehearsed, not recorded).** A cloud session start waits up to 10 seconds a request and asks the whole start once more after about a second if Hypher is unavailable (a laptop: 2.5 seconds, no retry), because the owner's first live cloud check (November 2, 2026) got "Hypher unavailable" on a fresh container's first start; the cause is not proven. Every start records its outcome on the computer, and `hypher status` prints it as `Last session start: …`. In the cloud with the kit present, `hypher doctor` shows the user-level install and hooks as `–` (not needed), and `hypher status` names the kit as the install. Requires re-running `init --repo` to move the pin.
 
+**CLI 0.3.2 (built and rehearsed, not recorded).** The kit's script checks `hypher --version` and installs its exact pin when the installed CLI is missing or any other version (seen live: a reused cloud container kept 0.3.0 after the pin moved to 0.3.1). In the cloud, `hypher doctor` fails the Repo kit line when the running CLI differs from the pin. Requires re-running `init --repo` to get the new script.
+
 Not recorded: no live cloud session has run the kit. The rehearsal (`cloud-kit`) runs the script, the hooks as the repository configures them, and the CLI from `npm pack` against the stub, with the npm install faked.
 
 ## Check and undo

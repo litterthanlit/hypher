@@ -570,7 +570,7 @@ test("doctor reports whether the repo kit is present, and with which pinned vers
   writeFileSync(script, kitScript("0.2.9"));
   chmodSync(script, 0o755);
   const older = (await run(["doctor"], env, w.repo)).text;
-  assert.match(older, /! Repo kit\s+present · pinned @litterthanlit\/hypher-cli@0\.2\.9; this copy is 0\.3\.1/);
+  assert.match(older, /! Repo kit\s+present · pinned @litterthanlit\/hypher-cli@0\.2\.9; this copy is 0\.3\.2/);
   assert.match(older, /init --repo/);
 
   chmodSync(script, 0o644);
@@ -592,7 +592,7 @@ function scriptBin(root, { hypher = false, npm = null } = {}) {
   const bin = path.join(root, "fake-bin");
   mkdirSync(bin, { recursive: true });
   if (hypher) {
-    writeFileSync(path.join(bin, "hypher"), '#!/bin/sh\necho "hypher-ran: $*"\necho "stdin: $(cat)"\n');
+    writeFileSync(path.join(bin, "hypher"), `#!/bin/sh\n[ "$1" = "--version" ] && { echo "${CLI_VERSION}"; exit 0; }\necho "hypher-ran: $*"\necho "stdin: $(cat)"\n`);
     chmodSync(path.join(bin, "hypher"), 0o755);
   }
   if (npm) {
@@ -682,7 +682,7 @@ echo "$@" > "$dir/npm-args"
 cat > /dev/null
 env
 echo "noisy npm output, key included: $HYPHER_API_KEY" >&2
-printf '#!/bin/sh\\necho "installed-hypher-ran: $*"\\necho "stdin: $(cat)"\\n' > "$dir/hypher"
+printf '#!/bin/sh\\n[ "$1" = "--version" ] && { echo "${CLI_VERSION}"; exit 0; }\\necho "installed-hypher-ran: $*"\\necho "stdin: $(cat)"\\n' > "$dir/hypher"
 chmod +x "$dir/hypher"
 `,
   });
@@ -708,4 +708,105 @@ test("the script, when the install fails: one line at session start, then silenc
   assert.equal(start.stderr, "");
   for (const event of ["Stop", "PostToolUse", "SessionEnd"]) assert.deepEqual(runScript(w, event, env, "{}"), { status: 0, stdout: "", stderr: "" }, event);
   assert.ok(!start.stdout.includes(KEY));
+});
+
+// ---------------------------------------------------------------- slice 5c: the pin wins over an installed CLI
+
+/**
+ * A fake `hypher` that reports `installed` for `--version` and otherwise echoes its arguments and stdin, and a fake
+ * `npm` that records its arguments and, when `npmBecomes` is given, replaces the fake `hypher` with one reporting that version.
+ */
+function versionedBin(root, { installed, npmBecomes = null }) {
+  const bin = path.join(root, "fake-bin");
+  mkdirSync(bin, { recursive: true });
+  const fakeHypher = (version, label) => `#!/bin/sh
+if [ "$1" = "--version" ]; then echo "${version}"; exit 0; fi
+echo "${label}: $*"
+echo "stdin: $(cat)"
+`;
+  writeFileSync(path.join(bin, "hypher"), fakeHypher(installed, "old-hypher-ran"));
+  chmodSync(path.join(bin, "hypher"), 0o755);
+  const install = npmBecomes
+    ? `cat > "$dir/hypher" <<'FAKE'\n${fakeHypher(npmBecomes, "pinned-hypher-ran")}FAKE\nchmod +x "$dir/hypher"\n`
+    : "";
+  writeFileSync(path.join(bin, "npm"), `#!/bin/sh\ndir="$(dirname "$0")"\necho "$@" >> "$dir/npm-args"\n${install}`);
+  chmodSync(path.join(bin, "npm"), 0o755);
+  return bin;
+}
+
+const npmArgs = (bin) => {
+  try {
+    return readFileSync(path.join(bin, "npm-args"), "utf8").trim().split("\n");
+  } catch {
+    return [];
+  }
+};
+
+test("the script installs the pinned version over an older hypher already on PATH, and runs the pinned one", async () => {
+  const w = await kitRepo();
+  const bin = versionedBin(w.root, { installed: "0.3.0", npmBecomes: CLI_VERSION });
+  const env = { PATH: `${bin}:/usr/bin:/bin`, CLAUDE_CODE_REMOTE: "true", HYPHER_API_KEY: KEY };
+  const result = runScript(w, "SessionStart", env, '{"cwd":"/work","source":"startup"}');
+  assert.equal(result.status, 0);
+  assert.deepEqual(npmArgs(bin), [`install -g --silent --no-audit --no-fund @litterthanlit/hypher-cli@${CLI_VERSION}`], "the exact pinned version, once");
+  assert.equal(result.stdout, 'pinned-hypher-ran: hook claude-code SessionStart\nstdin: {"cwd":"/work","source":"startup"}\n', "quiet, and the pinned CLI got the payload");
+  assert.equal(result.stderr, "");
+  // The next event finds the pinned version and does not install again.
+  assert.equal(runScript(w, "Stop", env, "{}").stdout, "pinned-hypher-ran: hook claude-code Stop\nstdin: {}\n");
+  assert.equal(npmArgs(bin).length, 1);
+});
+
+test("the script, with the pinned version already installed, never calls npm", async () => {
+  const w = await kitRepo();
+  const bin = versionedBin(w.root, { installed: CLI_VERSION });
+  const env = { PATH: `${bin}:/usr/bin:/bin`, CLAUDE_CODE_REMOTE: "true", HYPHER_API_KEY: KEY };
+  for (const event of ["SessionStart", "PostToolUse", "Stop"]) {
+    const result = runScript(w, event, env, '{"cwd":"/work"}');
+    assert.equal(result.status, 0);
+    assert.equal(result.stdout, `old-hypher-ran: hook claude-code ${event}\nstdin: {"cwd":"/work"}\n`, event);
+  }
+  assert.deepEqual(npmArgs(bin), [], "npm was not called");
+});
+
+test("the script compares the version exactly: a longer or prefixed version is not the pin", async () => {
+  for (const installed of [`${CLI_VERSION}0`, `v${CLI_VERSION}`, `${CLI_VERSION}-rc.1`, `${CLI_VERSION}.1`, "", "garbage"]) {
+    const w = await kitRepo();
+    const bin = versionedBin(w.root, { installed });
+    runScript(w, "Stop", { PATH: `${bin}:/usr/bin:/bin`, CLAUDE_CODE_REMOTE: "true", HYPHER_API_KEY: KEY }, "{}");
+    assert.equal(npmArgs(bin).length, 1, `installed ${JSON.stringify(installed)}: npm was called`);
+  }
+});
+
+test("the script, when the install leaves the wrong version: one line at session start, then silence; never the key", async () => {
+  const w = await kitRepo();
+  // npm "succeeds" but the older hypher is still first on PATH.
+  const bin = versionedBin(w.root, { installed: "0.3.0" });
+  const env = { PATH: `${bin}:/usr/bin:/bin`, CLAUDE_CODE_REMOTE: "true", HYPHER_API_KEY: KEY };
+  const start = runScript(w, "SessionStart", env, "{}");
+  assert.equal(start.status, 0);
+  assert.equal(start.stdout, `Hypher: could not install @litterthanlit/hypher-cli@${CLI_VERSION} (npm install failed); starting without Hypher.\n`);
+  assert.equal(start.stderr, "");
+  assert.ok(!start.stdout.includes(KEY));
+  for (const event of ["Stop", "PostToolUse", "SessionEnd"]) assert.deepEqual(runScript(w, event, env, "{}"), { status: 0, stdout: "", stderr: "" }, event);
+  assert.ok(npmArgs(bin).length >= 1, "it did try to install");
+});
+
+test("doctor in a cloud session says whether the running CLI matches the kit's pin, and fails with the fix when it does not", async () => {
+  const w = await kitRepo();
+  const env = cloudEnv(w, "http://127.0.0.1:9");
+  const same = await run(["doctor"], env, w.repo);
+  assert.match(same.text, new RegExp(`✓ Repo kit\\s+present · pinned @litterthanlit/hypher-cli@${CLI_VERSION.replaceAll(".", "\\.")} · running CLI matches · hooks `));
+
+  const script = path.join(w.repo, KIT_SCRIPT);
+  writeFileSync(script, kitScript("0.3.1"));
+  chmodSync(script, 0o755);
+  const stale = await run(["doctor"], env, w.repo);
+  assert.match(stale.text, new RegExp(`✗ Repo kit\\s+present · pinned @litterthanlit/hypher-cli@0\\.3\\.1; the running CLI is ${CLI_VERSION.replaceAll(".", "\\.")}`));
+  assert.match(stale.text, /Fix: start a new session; the kit installs the pinned version\./);
+  assert.equal(stale.code, 1);
+
+  // A laptop keeps the existing advice: a different pin is a note, not a failure.
+  const laptop = await run(["doctor"], { HOME: w.home, PATH: process.env.PATH, HYPHER_API_URL: "http://127.0.0.1:9" }, w.repo);
+  assert.match(laptop.text, /! Repo kit\s+present · pinned @litterthanlit\/hypher-cli@0\.3\.1; this copy is /);
+  assert.doesNotMatch(laptop.text, /start a new session/);
 });

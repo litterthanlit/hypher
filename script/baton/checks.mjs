@@ -1422,7 +1422,9 @@ async function parallelCheck(ctx, sabotage) {
  * (one note, one receipt). It waits out one real minute, as the throttle is a minute.
  * The first answer of the first SessionStart is held back 3.5 seconds (the stub's `delayNext`), past a laptop's 2.5 seconds
  * (CLI 0.3.1): the cloud start still shows the note, with no retry, and records "ok" for `hypher status`.
- * The sabotage runs the same session without CLAUDE_CODE_REMOTE, so the script exits at once and nothing happens.
+ * A second container has an older `hypher` already on PATH (CLI 0.3.2, seen live: a reused container kept 0.3.0 after the pin moved): the kit
+ * installs the pinned version over it, and the start runs the pinned one.
+ * The sabotage runs the same sessions without CLAUDE_CODE_REMOTE, so the script exits at once and nothing happens.
  */
 async function cloudKitCheck(ctx, sabotage) {
   const text = { goal: "Make cloud sessions remember", decision: "Upload each checkpoint as it is made", why: "A container's disk dies with it", next: "Run the cloud kit rehearsal" };
@@ -1462,7 +1464,7 @@ async function cloudKitCheck(ctx, sabotage) {
   expect(!existsSync(path.join(cw.home, ".hypher")), "the container's HOME is not empty");
 
   const bin = path.join(cw.root, "cloud-bin");
-  write(path.join(bin, "npm"), [
+  const npmStub = [
     "#!/bin/sh",
     '# Stands in for the registry: "installs" the CLI this rehearsal packed, and only the exact pinned version.',
     'dir="$(dirname "$0")"',
@@ -1472,7 +1474,8 @@ async function cloudKitCheck(ctx, sabotage) {
     `printf '#!/bin/sh\\nexec "%s" "%s" "$@"\\n' "${process.execPath}" "${ctx.pack.bin}" > "$dir/hypher"`,
     'chmod +x "$dir/hypher"',
     "",
-  ].join("\n"));
+  ].join("\n");
+  write(path.join(bin, "npm"), npmStub);
   chmodSync(path.join(bin, "npm"), 0o755);
   const key = JSON.parse(readFileSync(path.join(ctx.world.home, ".hypher", "credentials"), "utf8")).apiKey;
   const cloud = { ...cw.env, PATH: `${bin}:${cw.env.PATH}`, CLAUDE_CODE_REMOTE: "true", HYPHER_API_KEY: key, HYPHER_API_URL: ctx.stub.url };
@@ -1599,7 +1602,42 @@ async function cloudKitCheck(ctx, sabotage) {
   const receiptsAfter = (await ctx.stub.admin("state")).receipts.length;
   expect(receiptsAfter === receiptsBefore + 1, `a laptop SessionStart with both hooks prepared ${receiptsAfter - receiptsBefore} receipts, not 1`);
 
-  return `init --repo on the laptop wrote ${kitEvents.split(",").length} hook events + hypher.sh pinned @${version} and committed nothing (npm FAKED: a stand-in npm installed the rehearsal's own npm-pack copy, and refused anything but the exact version) · container with an empty HOME and CLAUDE_CODE_REMOTE=true: SessionStart installed it, waited ${start.hypher[0].ms} ms for a first answer held back ${HELD_MS} ms (a laptop gives up at 2500; no retry was needed), linked ${repository} → p_cloudkit without a click, showed the note, uploaded its checkpoint, and recorded "${/Last session start: (.*)/.exec(statusText.stdout)?.[1]}" for \`hypher status\` · an edit inside the minute was held (queued), the edit a minute later uploaded at once (${Math.max(...budgets)} ms max) naming both files · Stop asked to seal with \`hypher seal\` first and uploaded inside the minute · canary in ${hypherFiles.length} files and ${requests(mark).length} requests: 0 leaks · no key: one line naming HYPHER_API_KEY, 0 requests · laptop with both hooks: repo hooks silent (5 events), 1 receipt for 1 SessionStart`;
+  // 8. A reused container: an older hypher is already installed (0.3.0 in the owner's live case, November 2, 2026). The
+  // kit must replace it with the pinned version, so the start runs the pinned CLI and the older one never sees a hook.
+  const ow = makeWorld("cloudkit-old");
+  const oldRepo = path.join(ow.root, "work", "cloudkit");
+  mkdirSync(path.dirname(oldRepo), { recursive: true });
+  git(ow.root, ["clone", "-q", laptopRepo, oldRepo], ow.env);
+  git(oldRepo, ["remote", "set-url", "origin", `git@github.com:${repository}.git`], ow.env);
+  const oldBin = path.join(ow.root, "cloud-bin");
+  const oldVersion = "0.0.1-older";
+  write(path.join(oldBin, "hypher"), [
+    "#!/bin/sh",
+    `[ "$1" = "--version" ] && { echo "${oldVersion}"; exit 0; }`,
+    'echo "the older hypher ran: $*" >> "$(dirname "$0")/older-ran"',
+    "",
+  ].join("\n"));
+  chmodSync(path.join(oldBin, "hypher"), 0o755);
+  write(path.join(oldBin, "npm"), npmStub);
+  chmodSync(path.join(oldBin, "npm"), 0o755);
+  const reused = { ...ow.env, PATH: `${oldBin}:${ow.env.PATH}`, CLAUDE_CODE_REMOTE: "true", HYPHER_API_KEY: key, HYPHER_API_URL: ctx.stub.url };
+  if (sabotage) delete reused.CLAUDE_CODE_REMOTE;
+  const olderMark = ctx.stub.requests().length;
+  const olderSession = newSession("cloud-older");
+  const olderStart = runClaudeHooks(ow, "SessionStart", { session_id: olderSession, transcript_path: ctx.transcript(olderSession), source: "startup" }, { cwd: oldRepo, projectDir: oldRepo, env: reused });
+  expect(olderStart.hypher.length === 1 && olderStart.hypher[0].status === 0, `reused container: the repo hook did not run cleanly (${JSON.stringify(olderStart.hypher.map((item) => [item.status, item.stderr.slice(0, 200)]))})`);
+  const olderNote = contextOf(olderStart);
+  expect(olderNote.includes("<hypher-memory>") && olderNote.includes(text.decision), `reused container: SessionStart did not show the note: ${olderNote.slice(0, 200) || JSON.stringify(olderStart.hypher[0].stdout.slice(0, 200))}`);
+  const olderCalls = readFileSync(path.join(oldBin, "npm-calls"), "utf8").trim().split("\n");
+  expect(olderCalls.length === 1 && olderCalls[0].endsWith(`@litterthanlit/hypher-cli@${version}`) && !olderCalls[0].includes("latest"), `reused container: npm was called as ${olderCalls.join(" | ")}`);
+  expect(!existsSync(path.join(oldBin, "older-ran")), "reused container: the older hypher ran a hook");
+  const running = spawnSync(path.join(oldBin, "hypher"), ["--version"], { env: reused, cwd: oldRepo, encoding: "utf8" });
+  expect(running.stdout.trim() === version, `reused container: hypher on PATH reports ${running.stdout.trim()}, not ${version}`);
+  expect(tools(olderMark).includes("prepare_handoff"), "reused container: the pinned CLI did not ask Hypher for the note");
+  const olderAgain = runClaudeHooks(ow, "Stop", { session_id: olderSession, stop_hook_active: true }, { cwd: oldRepo, projectDir: oldRepo, env: reused });
+  expect(readFileSync(path.join(oldBin, "npm-calls"), "utf8").trim().split("\n").length === 1 && olderAgain.hypher[0]?.status === 0, "reused container: a second hook installed again");
+
+  return `init --repo on the laptop wrote ${kitEvents.split(",").length} hook events + hypher.sh pinned @${version} and committed nothing (npm FAKED: a stand-in npm installed the rehearsal's own npm-pack copy, and refused anything but the exact version) · container with an empty HOME and CLAUDE_CODE_REMOTE=true: SessionStart installed it, waited ${start.hypher[0].ms} ms for a first answer held back ${HELD_MS} ms (a laptop gives up at 2500; no retry was needed), linked ${repository} → p_cloudkit without a click, showed the note, uploaded its checkpoint, and recorded "${/Last session start: (.*)/.exec(statusText.stdout)?.[1]}" for \`hypher status\` · an edit inside the minute was held (queued), the edit a minute later uploaded at once (${Math.max(...budgets)} ms max) naming both files · Stop asked to seal with \`hypher seal\` first and uploaded inside the minute · canary in ${hypherFiles.length} files and ${requests(mark).length} requests: 0 leaks · no key: one line naming HYPHER_API_KEY, 0 requests · laptop with both hooks: repo hooks silent (5 events), 1 receipt for 1 SessionStart · a reused container with hypher ${oldVersion} already on PATH: the kit installed the pinned ${version} once, ran it for the start, and the older one never saw a hook`;
 }
 
 async function notBuilt(stage) {

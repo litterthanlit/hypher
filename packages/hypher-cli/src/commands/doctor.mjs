@@ -139,7 +139,11 @@ export async function run({ io }) {
     } else if (kit.state === "partial") {
       add("✗", "Repo kit", kit.problems.join("; "), "run `hypher init --repo` here and commit the result.");
     } else if (kit.version === CLI_VERSION) {
-      add("✓", "Repo kit", `present · pinned @litterthanlit/hypher-cli@${kit.version} · hooks ${kit.events.join(", ")}`);
+      add("✓", "Repo kit", `present · pinned @litterthanlit/hypher-cli@${kit.version}${cloudMode(env) ? " · running CLI matches" : ""} · hooks ${kit.events.join(", ")}`);
+    } else if (cloudMode(env)) {
+      // The script installs the pinned version at the next hook, so a session that started on an older install is stale.
+      add("✗", "Repo kit", `present · pinned @litterthanlit/hypher-cli@${kit.version ?? "unknown"}; the running CLI is ${CLI_VERSION} · hooks ${kit.events.join(", ")}`,
+        "start a new session; the kit installs the pinned version.");
     } else {
       add("!", "Repo kit", `present · pinned @litterthanlit/hypher-cli@${kit.version ?? "unknown"}; this copy is ${CLI_VERSION} · hooks ${kit.events.join(", ")}`,
         "to move the pin, run `npx @litterthanlit/hypher-cli@latest init --repo` here and commit the result.");

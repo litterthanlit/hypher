@@ -31,6 +31,8 @@ Merging to `main` deploys Convex and the web app together. Vercel's production b
 
 **0.3.1 needs no server change:** it sends what 0.3.0 sends, a cloud session start only waits longer (10 seconds a request) and may ask the same two questions once more, and the new outcome record stays on the computer. A repo kit pins an exact version, so after the release the owner reruns `hypher init --repo` in `hypher-demo` (`npx @litterthanlit/hypher-cli@latest init --repo`) and commits the new pin; until then a cloud session installs 0.3.0.
 
+**0.3.2 needs no server change:** it sends what 0.3.1 sends; only the repo kit's script changes (it replaces an installed CLI whose `hypher --version` is not exactly its pin) and `hypher doctor` in a cloud session fails when the running CLI differs from the pin. After the release, rerun `npx @litterthanlit/hypher-cli@latest init --repo` in `hypher-demo` and commit the new pin: the script that does the replacing is part of the kit, so a repository still on the 0.3.0 or 0.3.1 script keeps whatever CLI its container already has.
+
 Updating an installed CLI: `npx @litterthanlit/hypher-cli@latest init`. Running `hypher init` from an installed copy finds itself already at its own path and keeps the same version, so it does not update. Once a save carries evidence, a CLI older than 0.1.7 cannot read that handoff, and its error line wrongly says to run `hypher init`; CLIs at 0.1.6 and older cannot be fixed from the server. From 0.1.8 the CLI reads a handoff with fields it does not know, and its own error line names the `npx` command.
 
 1. On a branch, bump `version` in `packages/hypher-cli/package.json`, and merge to `main`.
