@@ -11,9 +11,15 @@
  * after a tool ran (PostToolUse: a file edit at most every 10 seconds, a command at most every 60), so a session
  * killed in the middle of a turn still leaves one. PostToolUse reads only `cwd` and `tool_name` from its payload:
  * the rest is the tool's input, which can be file contents, and is never looked at.
+ *
+ * In a Claude Code cloud session (cloud.mjs: `CLAUDE_CODE_REMOTE=true`, key from `HYPHER_API_KEY`) the container's
+ * disk dies with it, so every checkpoint also uploads at once (at most one a minute per repository and branch; `Stop`,
+ * `PreCompact`, and `SessionEnd` always try), a repository a human linked in Hypher is linked without a click, and the
+ * seal request names the shell command first. On a laptop none of that applies.
  */
 import { createClient } from "../api.mjs";
 import { linkFor } from "../config.mjs";
+import { cloudMode, findLink, uploadNow } from "../cloud.mjs";
 import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
 import { resumeHere } from "../session.mjs";
 import { claimCheckpoint, toolKind } from "../throttle.mjs";
@@ -25,11 +31,14 @@ export const ASK_AGAIN_AFTER_MS = 15 * 60_000;
 const HOOK_TIMEOUT_MS = 2_500;
 const MAX_FILES = 200;
 
-/** The linked snapshot at cwd, or null: not git, no remote, or not linked. */
-function linkedSnapshot(env, cwd) {
+/**
+ * The linked snapshot at cwd, or null: not git, no remote, or not linked. In a cloud session with no link file yet,
+ * a repository a human linked in Hypher is linked here first (see cloud.mjs).
+ */
+async function linkedSnapshot(env, cwd) {
   const snapshot = takeSnapshot(cwd);
   if (!snapshot?.repository || !snapshot.tree) return null;
-  const link = linkFor(snapshot.repository, env);
+  const { link } = await findLink(env, snapshot.repository);
   return link ? { snapshot, link } : null;
 }
 
@@ -59,7 +68,7 @@ export function recordCheckpoint(env, snapshot, event, now = Date.now(), agent =
  * What the Stop hook asks for. The words are the same for every project, except that when the last resume found
  * the decision ledger on, IDs are named: a decision is replaced by its ID, and the lists are said to be added to.
  */
-function sealRequest(firstHandoff, ledgerOn = false) {
+function sealRequest(firstHandoff, ledgerOn = false, cloud = false) {
   const goal = firstHandoff ? ' --goal "<the goal>"' : "";
   const pairs = ledgerOn
     ? "Add one --decision/--why pair per changed decision (--replaces d-3 names the earlier decision it replaces, by the ID in the note), or none if no decision changed; --next is always needed. What you list is added to the ledger, never replaced: close finished work by listing it under completed (--completed \"…\"). Report only checks you ran (evidence, or --evidence \"<command>=<exit code>\")."
@@ -67,7 +76,10 @@ function sealRequest(firstHandoff, ledgerOn = false) {
   return [
     "Hypher: the working tree changed since the last handoff, and no one saved why.",
     "Before you stop, record the decisions that changed, the next action for the next agent, and the checks you ran with their exit codes:",
-    `call the \`seal\` tool of the hypher MCP server, or, only if that tool is not available, run \`hypher seal${goal} --decision "<a decision that changed>" --why "<why>" --next "<the next action>"\` in the terminal.`,
+    cloud
+      // A cloud session has no signed-in hypher MCP server, so the shell command comes first.
+      ? `run \`hypher seal${goal} --decision "<a decision that changed>" --why "<why>" --next "<the next action>"\` in the shell (a cloud session has no signed-in Hypher MCP server), or, only if that command is not available, call the \`seal\` tool of the hypher MCP server.`
+      : `call the \`seal\` tool of the hypher MCP server, or, only if that tool is not available, run \`hypher seal${goal} --decision "<a decision that changed>" --why "<why>" --next "<the next action>"\` in the terminal.`,
     firstHandoff ? "This is the first handoff here, so give the goal too." : "If the work moved on from the note's goal, give the new goal too (goal, or --goal \"…\").",
     pairs,
     "It sends only your text, file names, and commit identity. Hypher asks once; if you cannot save now, say so and stop.",
@@ -78,10 +90,12 @@ function sealRequest(firstHandoff, ledgerOn = false) {
 const PERSON_SEES = new Set(["unavailable", "not-connected", "unlinked"]);
 
 /** The SessionStart checkpoint, from the snapshot the read already took. It never fails a session start. */
-function recordStartCheckpoint(env, snapshot, agent) {
+async function recordStartCheckpoint(env, snapshot, agent) {
   try {
     if (!snapshot?.repository || !snapshot.tree || !linkFor(snapshot.repository, env)) return;
     recordCheckpoint(env, snapshot, "SessionStart", Date.now(), agent);
+    // A container's disk dies with it, so the checkpoint leaves at once (at most once a minute).
+    if (cloudMode(env)) await uploadNow(env, snapshot);
   } catch {
     // The note is already read; a checkpoint that could not be written is not worth a failed start.
   }
@@ -100,18 +114,21 @@ async function sessionStart(agent, env, input) {
   if (result.status === "not-git" || !result.note) return null;
   // After the note is read and rendered, so the note never names its own checkpoint. Queued, not uploaded:
   // the next session on this computer sends it.
-  if (agent === "claude-code") recordStartCheckpoint(env, result.snapshot, agent);
+  if (agent === "claude-code") await recordStartCheckpoint(env, result.snapshot, agent);
   const output = { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: result.note } };
   // The person sees these three too: the model alone may never mention that Hypher is not there.
   return PERSON_SEES.has(result.status) ? { systemMessage: result.note, ...output } : output;
 }
 
 async function stop(agent, env, input, now = Date.now()) {
-  const found = linkedSnapshot(env, input.cwd || process.cwd());
+  const found = await linkedSnapshot(env, input.cwd || process.cwd());
   if (!found) return null;
   const { snapshot } = found;
   recordCheckpoint(env, snapshot, "Stop", now, agent);
-  if (shouldFlush(env, now)) {
+  const cloud = cloudMode(env);
+  if (cloud) {
+    await uploadNow(env, snapshot, { always: true, now });
+  } else if (shouldFlush(env, now)) {
     await flushOutbox(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now }).catch(() => null);
   }
 
@@ -130,7 +147,7 @@ async function stop(agent, env, input, now = Date.now()) {
   updateWorktreeState(env, snapshot.root, (current) => withBranchState(current, snapshot.branch, {
     askedAt: now, askedTree: snapshot.tree, blockedLast: true,
   }));
-  return { decision: "block", reason: sealRequest(!state.proposal, state.ledger?.on === true) };
+  return { decision: "block", reason: sealRequest(!state.proposal, state.ledger?.on === true, cloud) };
 }
 
 /**
@@ -144,16 +161,20 @@ async function postToolUse(agent, env, input, now = Date.now()) {
   if (!kind) return null;
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
   if (!claimCheckpoint(env, cwd, kind, now)) return null;
-  const found = linkedSnapshot(env, cwd);
-  if (found) recordCheckpoint(env, found.snapshot, "PostToolUse", now, agent);
+  const found = await linkedSnapshot(env, cwd);
+  if (!found) return null;
+  recordCheckpoint(env, found.snapshot, "PostToolUse", now, agent);
+  // In a cloud session the checkpoint leaves at once, at most once a minute; on a laptop the next session sends it.
+  if (cloudMode(env)) await uploadNow(env, found.snapshot, { now });
   return null;
 }
 
 async function checkpointAndUpload(agent, env, input, event, now = Date.now()) {
-  const found = linkedSnapshot(env, input.cwd || process.cwd());
+  const found = await linkedSnapshot(env, input.cwd || process.cwd());
   if (!found) return null;
   recordCheckpoint(env, found.snapshot, event, now, agent);
-  await flushOutbox(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now }).catch(() => null);
+  if (cloudMode(env)) await uploadNow(env, found.snapshot, { always: true, now });
+  else await flushOutbox(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now }).catch(() => null);
   return null;
 }
 

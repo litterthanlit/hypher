@@ -4,7 +4,7 @@
  */
 import { createClient, HypherRejected, HypherUnavailable } from "./api.mjs";
 import { readActiveDecisions, readWholeLedger } from "./ledger.mjs";
-import { linkFor } from "./config.mjs";
+import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
 import { handoffTreeOf, takeSnapshot } from "./snapshot.mjs";
@@ -80,9 +80,16 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   if (!snapshot.repository) {
     return { status: "no-remote", note: "Hypher: this repository has no GitHub remote, so Hypher has no note for it." };
   }
-  const link = linkFor(snapshot.repository, env);
+  // In a cloud session a repository a human linked in Hypher is linked here without a click (cloud.mjs).
+  const found = await findLink(env, snapshot.repository, { force: true, now, timeoutMs });
+  const link = found.link;
   // A repository no human linked uploads nothing at all.
-  if (!link) return { status: "unlinked", note: renderUnlinkedLine(snapshot.repository), snapshot };
+  if (!link) {
+    if (found.status === "not-connected") return { status: "not-connected", note: CLOUD_NOT_CONNECTED_LINE, snapshot };
+    if (found.status === "unavailable") return { status: "unavailable", note: HYPHER_UNAVAILABLE_LINE, snapshot };
+    if (found.status === "rejected") return { status: "rejected", note: `Hypher: ${found.error}`, snapshot };
+    return { status: "unlinked", note: inCloud(env) ? cloudUnlinkedLine(snapshot.repository) : renderUnlinkedLine(snapshot.repository), snapshot };
+  }
   const client = createClient({ env, timeoutMs });
   if (!client.apiKey) {
     return inCodexSandbox(env)
@@ -217,8 +224,8 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   const snapshot = takeSnapshot(cwd);
   if (!snapshot) return { ok: false, code: "not-git", message: "Run this inside a git repository." };
   if (!snapshot.repository) return { ok: false, code: "no-remote", message: "This repository has no GitHub remote, so Hypher cannot save for it." };
-  const link = linkFor(snapshot.repository, env);
-  if (!link) return { ok: false, code: "unlinked", message: renderUnlinkedLine(snapshot.repository) };
+  const { link } = await findLink(env, snapshot.repository, { now, timeoutMs: 10_000 });
+  if (!link) return { ok: false, code: "unlinked", message: inCloud(env) ? cloudUnlinkedLine(snapshot.repository) : renderUnlinkedLine(snapshot.repository) };
 
   // Agent text is scanned before anything is built or sent.
   const secret = findSecretInValue(seal);

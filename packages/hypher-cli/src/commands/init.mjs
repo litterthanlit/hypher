@@ -22,7 +22,8 @@ import { renderJson } from "../hookConfig.mjs";
 import { addBlock, agentsBlock, alreadyUsesHypher } from "../agentsBlock.mjs";
 import { addRepositoryBlock, displayPath } from "../repoBlock.mjs";
 import { addPathBlock, manualPathLine, pathBlock, shellStartupFile } from "../shellPath.mjs";
-import { repoIdentity } from "../../vendor/hypher-git.mjs";
+import { installRepoKit } from "../repoKit.mjs";
+import { git, repoIdentity } from "../../vendor/hypher-git.mjs";
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -53,11 +54,61 @@ export function installPinnedCopy(env, manifest) {
 }
 
 /**
+ * `hypher init --repo`: write the repo kit (repoKit.mjs) into the repository you are in, so Claude Code cloud sessions
+ * run Hypher's hooks. Needs no sign-in and touches nothing outside the repository. Never commits and never pushes:
+ * it prints what to commit.
+ */
+async function runRepo({ flags, io }) {
+  const identity = repoIdentity(io.cwd);
+  if (!identity.root) {
+    io.err("hypher init --repo: run this inside a git repository.");
+    return 2;
+  }
+  const done = installRepoKit(identity.root, CLI_VERSION);
+  if (!done.ok) {
+    io.err(`hypher init --repo: ${done.error}`);
+    return 1;
+  }
+  // Only files git sees as new or modified need committing; a rerun on a committed kit says so.
+  const dirty = (git(identity.root, ["status", "--porcelain", "--untracked-files=all", "--", ...done.files]) ?? "").split("\n").filter(Boolean);
+  const toCommit = done.files.filter((file) => dirty.some((line) => line.slice(3) === file));
+  const say = flags.json ? (line = "") => io.err(line) : (line = "") => io.out(line);
+  say(`Hypher · cloud kit  (hypher-cli ${CLI_VERSION}, pinned in the script)`);
+  say("");
+  if (done.changes.length) {
+    say("  Changed");
+    for (const [file, what] of done.changes) say(`    ${pad(file, 28)}${what}`);
+  } else {
+    say("  Already set up. Nothing changed.");
+  }
+  say("");
+  if (toCommit.length) {
+    say("  Hypher did not commit or push anything. To turn it on for cloud sessions, commit these files:");
+    say(`    git add ${toCommit.join(" ")}`);
+    say('    git commit -m "Add Hypher project memory for Claude Code cloud sessions"');
+    say("  hypher.sh must stay executable; git add records that. A committed hook runs a script at session start for anyone who clones, so Claude Code asks them to trust it.");
+  } else {
+    say("  These files are already committed.");
+  }
+  say("");
+  say("  In the Claude Code cloud environment for this repository, add a variable:");
+  say("    HYPHER_API_KEY = a Hypher API key (Settings → API keys, named for that environment, revoked when you are done)");
+  say(`  ${API_KEYS_URL}`);
+  say(`  Hypher uploads nothing until a person has linked ${identity.repository ?? "this repository"} to a project in Settings → Integrations.${identity.repository ? "" : " (This repository has no GitHub remote, so it cannot be linked.)"}`);
+  say("  Undo: hypher uninstall --repo");
+  if (flags.json) {
+    io.out(JSON.stringify({ ok: true, version: CLI_VERSION, alreadySetUp: done.changes.length === 0, changed: done.changes.map(([file, what]) => ({ file, what })), commit: toCommit, env: ["HYPHER_API_KEY"] }));
+  }
+  return 0;
+}
+
+/**
  * `--yes` never asks in the terminal (today init asks nothing there; the one
  * approval is in the browser). `--json` prints one JSON summary on stdout.
  * @param {{ args: string[], flags: Record<string, any>, io: any }} input
  */
 export async function run({ flags, io }) {
+  if (flags.repo) return runRepo({ flags, io });
   const env = io.env;
   const started = Date.now();
   let approvalMs = 0;

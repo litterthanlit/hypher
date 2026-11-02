@@ -5,7 +5,7 @@
  * check must FAIL. A check never passes because a step was skipped.
  */
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { worktreeTreeHash } from "../../packages/hypher-git/index.mjs";
 import {
@@ -19,6 +19,7 @@ import {
   runClaudeHooks,
   runCodexHooks,
   REPO_ROOT,
+  runCli,
   runHypher,
   seedBuilderConfig,
   shellStartup,
@@ -1403,6 +1404,192 @@ async function parallelCheck(ctx, sabotage) {
   }
 }
 
+/**
+ * M3 slice 5, the cloud kit. A person runs `hypher init --repo` on a laptop (the packed CLI) and commits the result;
+ * a Claude Code cloud session then clones the repository into a container with an EMPTY HOME, a key only in
+ * HYPHER_API_KEY, and CLAUDE_CODE_REMOTE=true. The hooks run from the repository's own `.claude/settings.json`, the
+ * way a cloud session runs them (the user's settings are not there).
+ *
+ * What is faked, and how: the npm registry. A stand-in `npm` first on PATH "installs" the CLI this rehearsal
+ * packed (`npm pack` of this checkout), and fails for any last argument that is not the exact pinned version, so a
+ * floating tag could not pass. Nothing else is faked: the script, the hooks, the CLI, the stub API, git.
+ *
+ * Measured: the kit is written and nothing is committed; SessionStart installs the pinned CLI, links the repository
+ * without a click, shows the note, and uploads its checkpoint; an edit inside that minute is held back and an edit
+ * after it uploads at once with the older edit's file in it; Stop asks to seal with the shell command first and
+ * uploads regardless of the minute; a privacy canary in the tool input reaches no file and no request; with no key
+ * one line names the variable; and on a laptop that has the user-level hooks as well, the repo's hooks do nothing
+ * (one note, one receipt). It waits out one real minute, as the throttle is a minute.
+ * The sabotage runs the same session without CLAUDE_CODE_REMOTE, so the script exits at once and nothing happens.
+ */
+async function cloudKitCheck(ctx, sabotage) {
+  const text = { goal: "Make cloud sessions remember", decision: "Upload each checkpoint as it is made", why: "A container's disk dies with it", next: "Run the cloud kit rehearsal" };
+  const canary = "CANARY-CLOUD-KIT-5d19e3";
+  const secret = `ghp_${"Rt2".repeat(12)}`;
+  const repository = "acme/cloudkit";
+
+  // The laptop: a repository a human linked in Hypher, with a handoff, and the kit written by `init --repo`.
+  const laptopRepo = await linkedRepo(ctx, "cloudkit");
+  const codexShell = { ...ctx.world.env, HYPHER_AGENT: "codex" };
+  const opened = runHypher(ctx.world, ["resume"], { cwd: laptopRepo, env: codexShell });
+  expect(opened.status === 0, `seed resume failed: ${opened.stdout}${opened.stderr}`);
+  const sealed = runHypher(ctx.world, ["seal", "--goal", text.goal, "--decision", text.decision, "--why", text.why, "--next", text.next], { cwd: laptopRepo, env: codexShell });
+  expect(sealed.status === 0, `seed seal failed: ${sealed.stdout}${sealed.stderr}`);
+  const version = JSON.parse(readFileSync(path.join(path.dirname(ctx.pack.bin), "..", "package.json"), "utf8")).version;
+  const headBefore = git(laptopRepo, ["rev-parse", "HEAD"], ctx.world.env);
+  const kit = runCli(ctx.pack.bin, ["init", "--repo"], { env: ctx.world.env, cwd: laptopRepo });
+  expect(kit.status === 0, `init --repo exited ${kit.status}: ${kit.stdout}${kit.stderr}`);
+  expect(git(laptopRepo, ["rev-parse", "HEAD"], ctx.world.env) === headBefore, "init --repo committed something");
+  expect(/did not commit or push/.test(kit.stdout) && /git add .*\.claude\/hooks\/hypher\.sh/.test(kit.stdout) && kit.stdout.includes("HYPHER_API_KEY"), `init --repo did not say what to commit and which variable to add: ${kit.stdout}`);
+  expect(!existsSync(path.join(laptopRepo, ".mcp.json")), "init --repo wrote .mcp.json");
+  const settings = JSON.parse(readFileSync(path.join(laptopRepo, ".claude/settings.json"), "utf8"));
+  const kitEvents = Object.keys(settings.hooks).sort().join(",");
+  expect(kitEvents === "PostToolUse,PreCompact,SessionEnd,SessionStart,Stop", `the kit's hook events: ${kitEvents}`);
+  expect(settings.hooks.SessionStart[0].hooks[0].timeout === 120, "SessionStart does not have room for a first-run install");
+  const script = readFileSync(path.join(laptopRepo, ".claude/hooks/hypher.sh"), "utf8");
+  expect(script.includes(`@litterthanlit/hypher-cli@${version} `) && !/latest/.test(script), "the script does not pin the packed version exactly");
+  commitAll(ctx.world, laptopRepo, "Add the Hypher cloud kit");
+
+  // The container: a clone with an empty HOME. The key is only in the environment.
+  const cw = makeWorld("cloudkit");
+  const cloudRepo = path.join(cw.root, "work", "cloudkit");
+  mkdirSync(path.dirname(cloudRepo), { recursive: true });
+  git(cw.root, ["clone", "-q", laptopRepo, cloudRepo], cw.env);
+  git(cloudRepo, ["remote", "set-url", "origin", `git@github.com:${repository}.git`], cw.env);
+  expect((statSync(path.join(cloudRepo, ".claude/hooks/hypher.sh")).mode & 0o111) === 0o111, "the committed script lost its executable bit in the clone");
+  expect(!existsSync(path.join(cw.home, ".hypher")), "the container's HOME is not empty");
+
+  const bin = path.join(cw.root, "cloud-bin");
+  write(path.join(bin, "npm"), [
+    "#!/bin/sh",
+    '# Stands in for the registry: "installs" the CLI this rehearsal packed, and only the exact pinned version.',
+    'dir="$(dirname "$0")"',
+    'echo "$@" >> "$dir/npm-calls"',
+    "for last; do :; done",
+    `[ "$last" = "@litterthanlit/hypher-cli@${version}" ] || exit 1`,
+    `printf '#!/bin/sh\\nexec "%s" "%s" "$@"\\n' "${process.execPath}" "${ctx.pack.bin}" > "$dir/hypher"`,
+    'chmod +x "$dir/hypher"',
+    "",
+  ].join("\n"));
+  chmodSync(path.join(bin, "npm"), 0o755);
+  const key = JSON.parse(readFileSync(path.join(ctx.world.home, ".hypher", "credentials"), "utf8")).apiKey;
+  const cloud = { ...cw.env, PATH: `${bin}:${cw.env.PATH}`, CLAUDE_CODE_REMOTE: "true", HYPHER_API_KEY: key, HYPHER_API_URL: ctx.stub.url };
+  if (sabotage) delete cloud.CLAUDE_CODE_REMOTE;
+  const session = newSession("cloud");
+  const hook = (event, payload, env = cloud) => runClaudeHooks(cw, event, { session_id: session, transcript_path: ctx.transcript(session), ...payload }, { cwd: cloudRepo, projectDir: cloudRepo, env });
+  const requests = (since) => ctx.stub.requests().slice(since);
+  const posts = (since) => requests(since).filter((request) => request.method === "POST" && request.url.startsWith("/api/cli/checkpoints")).map((request) => ({ ...JSON.parse(request.body), at: request.at }));
+  const tools = (since) => requests(since).filter((request) => request.url.startsWith("/api/mcp")).map((request) => JSON.parse(request.body).params?.name).filter(Boolean);
+  const quiet = (result, label) => {
+    expect(result.hypher.length === 1, `${label}: ${result.hypher.length} Hypher hooks ran`);
+    expect(result.hypher[0].status === 0 && !result.hypher[0].timedOut, `${label}: exited ${result.hypher[0].status}${result.hypher[0].timedOut ? ", timed out" : ""}`);
+    expect(result.hypher[0].stdout.trim() === "" && result.hypher[0].stderr === "", `${label}: printed ${result.hypher[0].stdout.slice(0, 120)}${result.hypher[0].stderr.slice(0, 120)}`);
+    return result.hypher[0].ms;
+  };
+  const queued = () => {
+    const dir = path.join(cw.home, ".hypher", "state", "outbox");
+    try {
+      return readdirSync(dir).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(path.join(dir, name), "utf8")));
+    } catch {
+      return [];
+    }
+  };
+  const mark = ctx.stub.requests().length;
+
+  // 1. The session starts: install, auto-link, the note, and the start's own checkpoint, already uploaded.
+  const start = hook("SessionStart", { source: "startup" });
+  expect(start.hypher.length === 1 && start.hypher[0].status === 0, `SessionStart: the repo hook did not run cleanly (${JSON.stringify(start.hypher.map((item) => [item.status, item.stderr.slice(0, 200)]))})`);
+  const note = contextOf(start);
+  expect(note.includes("<hypher-memory>") && note.includes(text.decision) && note.includes(text.next), `SessionStart did not show the note: ${note.slice(0, 200) || JSON.stringify(start.hypher[0].stdout.slice(0, 200))}`);
+  const calls = readFileSync(path.join(bin, "npm-calls"), "utf8").trim().split("\n");
+  expect(calls.length === 1 && calls[0].endsWith(`@litterthanlit/hypher-cli@${version}`) && !calls[0].includes("latest"), `npm was called as: ${calls.join(" | ")}`);
+  const links = JSON.parse(readFileSync(path.join(cw.home, ".hypher", "links.json"), "utf8"));
+  expect(links[repository]?.projectId === "p_cloudkit", `no link kept in the container: ${JSON.stringify(links)}`);
+  expect(tools(mark).filter((name) => name === "resolve_project_for_repo").length === 1 && tools(mark).every((name) => ["resolve_project_for_repo", "prepare_handoff"].includes(name)),
+    `tools called: ${tools(mark).join(", ")}`);
+  expect(requests(mark).filter((request) => request.url.startsWith("/api/")).every((request) => request.headers.authorization === `Bearer ${key}`), "a request was not signed with HYPHER_API_KEY");
+  const startedAt = Date.now();
+  const startPosts = posts(mark);
+  expect(startPosts.length === 1 && startPosts[0].event === "SessionStart" && startPosts[0].repository === repository, `the start's checkpoint did not leave the container: ${JSON.stringify(startPosts.map((item) => item.event))}`);
+  expect(!start.hypher[0].stdout.includes(key) && !start.hypher[0].stderr.includes(key), "the key was printed");
+
+  // 2. An edit inside that minute is held back, queued.
+  write(path.join(cloudRepo, "src/cart/cloud-one.ts"), `export const secret = "${secret}"; // ${canary}\n`);
+  const tool = (name, input) => hook("PostToolUse", { tool_name: name, tool_input: input, tool_response: { success: true, output: `done ${canary}` }, tool_use_id: `toolu_${canary}` });
+  const budgets = [quiet(tool("Write", { file_path: path.join(cloudRepo, "src/cart/cloud-one.ts"), content: `${canary}\n${secret}\n` }), "first edit")];
+  expect(posts(mark).length === 1, "an edit inside the minute uploaded another checkpoint");
+  expect(queued().length === 1 && queued()[0].body.event === "PostToolUse" && queued()[0].body.changedFiles.includes("src/cart/cloud-one.ts"), `the held-back edit is not queued: ${JSON.stringify(queued().map((item) => item.body.event))}`);
+
+  // 3. A minute after the last upload, the next edit uploads at once, with the older edit in it.
+  await sleep(Math.max(0, 61_500 - (Date.now() - startedAt)));
+  write(path.join(cloudRepo, "src/cart/cloud-two.ts"), `export const two = 2; // ${canary}\n`);
+  const before = Date.now();
+  budgets.push(quiet(tool("Edit", { file_path: path.join(cloudRepo, "src/cart/cloud-two.ts"), old_string: canary, new_string: secret }), "edit after the minute"));
+  const after = Date.now();
+  const edited = posts(mark);
+  expect(edited.length === 2, `the edit after the minute did not upload (${edited.length} uploads)`);
+  expect(edited[1].event === "PostToolUse" && edited[1].at >= before && edited[1].at <= after, "the checkpoint did not reach Hypher while the hook ran");
+  expect(["src/cart/cloud-one.ts", "src/cart/cloud-two.ts"].every((name) => edited[1].changedFiles.includes(name)), `the checkpoint does not name both edits: ${JSON.stringify(edited[1].changedFiles)}`);
+  expect(queued().length === 0, "something is still queued after the upload");
+  expect(budgets.every((ms) => ms < 5_000), `a PostToolUse hook took ${budgets.join(", ")} ms (its timeout is 5000)`);
+
+  // 4. Stop asks for a seal with the shell command first, and uploads at once, inside the minute too.
+  write(path.join(cloudRepo, "src/cart/cloud-three.ts"), "export const three = 3;\n");
+  const stopped = hook("Stop", { stop_hook_active: false });
+  expect(stopped.json?.decision === "block", "Stop did not ask for a seal after the tree changed");
+  const reason = String(stopped.json.reason ?? "");
+  const shellAt = reason.indexOf("run `hypher seal");
+  const toolAt = reason.indexOf("call the `seal` tool");
+  expect(shellAt >= 0 && toolAt > shellAt && reason.includes("in the shell"), `the seal request does not name the shell command first: ${reason}`);
+  const stopPosts = posts(mark);
+  expect(stopPosts.length === 3 && stopPosts[2].event === "Stop", `Stop did not upload inside the minute: ${JSON.stringify(stopPosts.map((item) => item.event))}`);
+
+  // 5. Privacy: the canary and the secret-looking string are in no file the container holds and in no request.
+  const sent = JSON.stringify(requests(mark).map((request) => request.body));
+  expect(!sent.includes(canary) && !sent.includes(secret), "the tool input reached a request");
+  const hypherFiles = Object.entries(snapshotFiles(path.join(cw.home, ".hypher")));
+  const holders = hypherFiles.filter(([, bytes]) => bytes.includes(canary) || bytes.includes(secret) || bytes.includes(key) || bytes.includes("toolu_")).map(([name]) => name);
+  expect(holders.length === 0, `the canary, a secret, or the key reached ${holders.join(", ")}`);
+
+  // 6. No key in the environment: SessionStart names the variable in one line, nothing else prints, nothing is sent.
+  const keyless = { ...cloud };
+  delete keyless.HYPHER_API_KEY;
+  const countBefore = ctx.stub.requests().length;
+  const noKey = hook("SessionStart", { source: "startup" }, keyless);
+  expect(noKey.hypher[0]?.status === 0, "SessionStart without the key did not exit 0");
+  const line = noKey.hypher[0].stdout.trim();
+  expect(line.split("\n").length === 1 && line.includes("HYPHER_API_KEY"), `without the key the hook should print one line naming HYPHER_API_KEY: ${JSON.stringify(line)}`);
+  for (const event of ["Stop", "PreCompact", "SessionEnd"]) quiet(hook(event, { stop_hook_active: true }, keyless), `${event} without the key`);
+  quiet(hook("PostToolUse", { tool_name: "Write", tool_input: {} }, keyless), "PostToolUse without the key");
+  expect(ctx.stub.requests().length === countBefore, "something was sent without a key");
+
+  // 7. A laptop that has the user-level hooks too: the repo's hooks do nothing, so nothing fires twice.
+  const laptopState = path.join(ctx.world.home, ".hypher", "state");
+  const stateBefore = snapshotFiles(laptopState);
+  const repoOnly = { env: { CLAUDE_CONFIG_DIR: path.join(cw.root, "no-user-settings") } };
+  const countLaptop = ctx.stub.requests().length;
+  const events = ["SessionStart", "PostToolUse", "Stop", "PreCompact", "SessionEnd"];
+  const alone = events.map((event) =>
+    runClaudeHooks(repoOnly, event, { session_id: newSession("laptop-alone"), source: "startup", tool_name: "Write", tool_input: { content: canary } }, { cwd: laptopRepo, projectDir: laptopRepo, env: ctx.world.env }));
+  for (const [index, result] of alone.entries()) {
+    expect(result.hypher.length >= 1 && result.hypher.every((item) => item.status === 0 && item.stdout === "" && item.stderr === ""), `${events[index]}: the repo hook was not silent on a laptop`);
+  }
+  expect(ctx.stub.requests().length === countLaptop, "the repo hook alone sent a request on a laptop");
+  const stateAfter = snapshotFiles(laptopState);
+  const changedFiles = Object.keys({ ...stateBefore, ...stateAfter }).filter((name) => !stateBefore[name] || !stateAfter[name] || !stateBefore[name].equals(stateAfter[name]));
+  expect(changedFiles.length === 0, `the repo hook alone changed the laptop's Hypher state: ${changedFiles.join(", ")}`);
+  const receiptsBefore = (await ctx.stub.admin("state")).receipts.length;
+  const both = runClaudeHooks(ctx.world, "SessionStart", { session_id: newSession("laptop-both"), source: "startup", transcript_path: ctx.transcript("laptop-both") }, { cwd: laptopRepo, projectDir: laptopRepo });
+  const kitHooks = both.results.filter((item) => item.command.includes(".claude/hooks/hypher.sh"));
+  const userHooks = both.results.filter((item) => item.command.includes("hook claude-code"));
+  expect(kitHooks.length === 1 && userHooks.length === 1, `expected one repo hook and one user hook, got ${kitHooks.length} and ${userHooks.length}`);
+  expect(kitHooks[0].stdout === "" && contextOf({ json: JSON.parse(userHooks[0].stdout) }).includes(text.decision), "the note did not come from the user-level hook alone");
+  const receiptsAfter = (await ctx.stub.admin("state")).receipts.length;
+  expect(receiptsAfter === receiptsBefore + 1, `a laptop SessionStart with both hooks prepared ${receiptsAfter - receiptsBefore} receipts, not 1`);
+
+  return `init --repo on the laptop wrote ${kitEvents.split(",").length} hook events + hypher.sh pinned @${version} and committed nothing (npm FAKED: a stand-in npm installed the rehearsal's own npm-pack copy, and refused anything but the exact version) · container with an empty HOME and CLAUDE_CODE_REMOTE=true: SessionStart installed it, linked ${repository} → p_cloudkit without a click, showed the note, uploaded its checkpoint · an edit inside the minute was held (queued), the edit a minute later uploaded at once (${Math.max(...budgets)} ms max) naming both files · Stop asked to seal with \`hypher seal\` first and uploaded inside the minute · canary in ${hypherFiles.length} files and ${requests(mark).length} requests: 0 leaks · no key: one line naming HYPHER_API_KEY, 0 requests · laptop with both hooks: repo hooks silent (5 events), 1 receipt for 1 SessionStart`;
+}
+
 async function notBuilt(stage) {
   throw new CheckFailed(`not built yet (part 2, ${stage})`);
 }
@@ -1425,6 +1612,7 @@ export const CHECKS = [
   { name: "evidence", part: 2, run: evidenceCheck },
   { name: "lenient-read", part: 2, run: lenientReadCheck },
   { name: "parallel", part: 2, run: parallelCheck },
+  { name: "cloud-kit", part: 1, run: cloudKitCheck },
   { name: "uninstall", part: 1, run: uninstallCheck },
 ];
 

@@ -25,6 +25,7 @@ const OPTIONS = {
   full: { type: "boolean" },
   "no-browser": { type: "boolean" },
   "no-path": { type: "boolean" },
+  repo: { type: "boolean" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "v" },
   goal: { type: "string" },
@@ -51,7 +52,8 @@ Usage: hypher <command>
   init        Connect this computer (one browser approval); add Claude Code and Codex hooks
               [--yes: never ask in the terminal] [--json: one JSON summary] [--no-browser]
               [--no-path: leave your shell's PATH alone]
-  link        Bind this repository to a Hypher project (one browser approval)
+              [--repo: write the cloud kit into this repository for Claude Code cloud sessions; commit it yourself]
+  link       Bind this repository to a Hypher project (one browser approval)
   doctor      Check every piece and print the fix for anything red
   status      What is installed; --last shows exactly what was last sent
   resume      Print the handoff note for this repository and its truth check
@@ -62,6 +64,7 @@ Usage: hypher <command>
   ack         Acknowledge the handoff this session read
   mcp         Run the stdio MCP bridge: resume, seal, acknowledge (for any MCP client)
   uninstall   Remove exactly what init added and revoke the key
+              [--repo: remove only the cloud kit from this repository]
 
 Only hashes, file names, repository and commit identity, and agent-written
 handoff text leave this machine. Never code, diffs, or transcripts.`;

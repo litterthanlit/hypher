@@ -13,6 +13,7 @@ import { listOutbox } from "../outbox.mjs";
 import { readBytes, readJson } from "../fsutil.mjs";
 import { CODEX_HOOKS, codexHookTrust, codexHypherEntry, codexSupportsHooks, installedCodexHookEvents, readCodexHooks } from "../codex.mjs";
 import { hasBlock } from "../agentsBlock.mjs";
+import { inspectRepoKit } from "../repoKit.mjs";
 import { remotesExposingHypherRefs, repoIdentity } from "../../vendor/hypher-git.mjs";
 
 function pad(text, width = 22) {
@@ -122,6 +123,19 @@ export async function run({ io }) {
         "drop the mirror setting or narrow the push refspec to refs/heads/*.");
     } else {
       add("✓", "refs/hypher", "stay local (no remote pushes them)");
+    }
+  }
+  if (identity.root) {
+    const kit = inspectRepoKit(identity.root);
+    if (kit.state === "none") {
+      add("–", "Repo kit", "not in this repository (`hypher init --repo` adds it for Claude Code cloud sessions)");
+    } else if (kit.state === "partial") {
+      add("✗", "Repo kit", kit.problems.join("; "), "run `hypher init --repo` here and commit the result.");
+    } else if (kit.version === CLI_VERSION) {
+      add("✓", "Repo kit", `present · pinned @litterthanlit/hypher-cli@${kit.version} · hooks ${kit.events.join(", ")}`);
+    } else {
+      add("!", "Repo kit", `present · pinned @litterthanlit/hypher-cli@${kit.version ?? "unknown"}; this copy is ${CLI_VERSION} · hooks ${kit.events.join(", ")}`,
+        "to move the pin, run `npx @litterthanlit/hypher-cli@latest init --repo` here and commit the result.");
     }
   }
 
