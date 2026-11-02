@@ -8,7 +8,7 @@ import { linkFor } from "./config.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
 import { handoffTreeOf, takeSnapshot } from "./snapshot.mjs";
-import { readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
+import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
 import { keepHandoffTree, truthCheck } from "../vendor/hypher-git.mjs";
@@ -61,14 +61,20 @@ function checkpointFrom(body) {
   };
 }
 
+/** SessionStart sources after which the same work goes on: `compact` and `clear` do not move the seal baseline. */
+export const KEEPS_SEAL_BASELINE = new Set(["compact", "clear"]);
+
 /**
  * Load the handoff for the repository at cwd, check it against the working
  * tree, record a prepared receipt, and render the note. Never throws for a
  * missing link, credential, or network; returns a status and one line instead.
  * `full` prints every item, uncut; for a project whose decision ledger is on it also reads the ledger's lists.
- * @param {{ env: NodeJS.ProcessEnv, cwd: string, destination: string, sessionId?: string, now?: number, timeoutMs?: number, full?: boolean }} options
+ * `source` is the SessionStart hook's: for `compact` and `clear` the session goes on with the same work, so the
+ * seal baseline stays where it was and edits made before it still count at the next Stop. Anything else (or no
+ * source, as for `hypher resume` and the MCP tool) moves the baseline to the tree now.
+ * @param {{ env: NodeJS.ProcessEnv, cwd: string, destination: string, sessionId?: string, now?: number, timeoutMs?: number, full?: boolean, source?: string }} options
  */
-export async function resumeHere({ env, cwd, destination, sessionId, now = Date.now(), timeoutMs = 2_500, full = false }) {
+export async function resumeHere({ env, cwd, destination, sessionId, now = Date.now(), timeoutMs = 2_500, full = false, source }) {
   const snapshot = takeSnapshot(cwd);
   if (!snapshot) return { status: "not-git", note: "" };
   if (!snapshot.repository) {
@@ -84,6 +90,9 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       : { status: "not-connected", note: NOT_CONNECTED_LINE, snapshot };
   }
   const unavailableLine = inCodexSandbox(env) ? SANDBOX_LINE : HYPHER_UNAVAILABLE_LINE;
+  // The tree the next Stop compares against: the one already recorded for this branch after a compaction or a
+  // /clear (unsealed edits stay unsealed), the tree now at a start or a resume, or when none was recorded.
+  const sealBaseline = (state) => (KEEPS_SEAL_BASELINE.has(source) ? branchState(state, snapshot.branch).sealTree : undefined) ?? snapshot.tree;
 
   let prepared;
   let checkpoint = null;
@@ -118,9 +127,9 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
         // A project with no handoff saves its first one the v1 way, in every mode: no ledger flag.
         const { ledger: _ledger, ...rest } = state;
         return withBranchState({ ...rest, ...base, baseRevision: 0, proposal: null, receiptId: null, receiptRevision: null },
-          snapshot.branch, { sealTree: snapshot.tree });
+          snapshot.branch, { sealTree: sealBaseline(state) });
       });
-      return { status: "no-handoff", note: renderNoHandoffNote({ repository: snapshot.repository, projectName: link.projectName, now, checkpoint: shown }), snapshot, checkpoint: shown };
+      return { status: "no-handoff", note: renderNoHandoffNote({ repository: snapshot.repository, projectName: link.projectName, now, checkpoint: shown, checkpointClock: true }), snapshot, checkpoint: shown };
     }
     return { status: "rejected", note: `Hypher: ${prepared?.error ?? "could not load the handoff"}. Run \`hypher doctor\`.`, snapshot };
   }
@@ -148,6 +157,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       // Each reported check says whether its tree is the tree now.
       currentTree: verdict?.current?.tree ?? snapshot.tree,
       checkpoint: shownCheckpoint,
+      checkpointClock: true,
       acknowledge: ACK_HINT,
       notice,
       moreHint: MORE_HINT,
@@ -170,7 +180,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       // A later save moves baseRevision; the receipt stays tied to the revision that was read.
       receiptRevision: prepared.revision,
       ...(ledger ? { ledger } : {}),
-    }, snapshot.branch, { sealTree: snapshot.tree });
+    }, snapshot.branch, { sealTree: sealBaseline(state) });
   });
   const wholeLedger = full && ledgerNote
     ? await readWholeLedger(client, { projectId: link.projectId, branch: snapshot.branch })

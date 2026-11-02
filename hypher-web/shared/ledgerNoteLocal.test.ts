@@ -23,6 +23,7 @@ import { renderLedgerNote } from "./ledgerNote";
 import { constraintAdd, decisionAdd, LedgerSim, seal } from "./ledgerTestKit";
 
 const NOW = 20 * 60_000;
+const CLOCK = { clock: true } as const;
 const ACK = "call the `acknowledge` tool of the `hypher` MCP server, or run `hypher ack`";
 
 /** A ledger with constraints, a dispute, decisions, and a workstream: every kind of line the note has. */
@@ -123,7 +124,7 @@ describe("the four changes", () => {
     const expected = before.flatMap((line) => {
       if (line.startsWith(LEDGER_NOTE_ANCHORS.tree)) return [describeVerdict(verdict)];
       if (line === LEDGER_TOOLS_LINE) return [CLI_LEDGER_TOOLS_LINE];
-      if (line.startsWith(LEDGER_NOTE_ANCHORS.next)) return [describeCheckpoint(checkpoint, NOW), `${line} Then acknowledge this handoff: ${ACK}.`];
+      if (line.startsWith(LEDGER_NOTE_ANCHORS.next)) return [describeCheckpoint(checkpoint, NOW, undefined, CLOCK), `${line} Then acknowledge this handoff: ${ACK}.`];
       return [line];
     });
     expect(after).toEqual(expected);
@@ -132,7 +133,7 @@ describe("the four changes", () => {
     const gone = before.filter((line) => !after.some((item) => item === line || item.startsWith(line)));
     expect(gone.map((line) => line.slice(0, 12))).toEqual(["Tree: not ch", "Ledger: on f"]);
     // The checkpoint is the line right before Next, and Next is last.
-    expect(after[after.length - 2]).toBe(describeCheckpoint(checkpoint, NOW));
+    expect(after[after.length - 2]).toBe(describeCheckpoint(checkpoint, NOW, undefined, CLOCK));
     expect(after[after.length - 1]).toMatch(/^Next: Fix rounding in src\/cart\.ts\. Then acknowledge this handoff: call the `acknowledge` tool/);
   });
 
@@ -176,7 +177,7 @@ describe("when the server's note is not as expected", () => {
     expect(lines[0]).toBe("Hypher handoff · main · revision 4");
     expect(lines[1]).toBe(describeVerdict(verdict));
     expect(lines[2]).toBe(CLI_LEDGER_TOOLS_LINE);
-    expect(lines.slice(-2)).toEqual([describeCheckpoint(checkpoint, NOW), `Hypher: then acknowledge this handoff: ${ACK}.`]);
+    expect(lines.slice(-2)).toEqual([describeCheckpoint(checkpoint, NOW, undefined, CLOCK), `Hypher: then acknowledge this handoff: ${ACK}.`]);
     expect(composed.endsWith(`\n${NOTE_FRAME_CLOSE}`)).toBe(true);
   });
 

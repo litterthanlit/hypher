@@ -111,7 +111,7 @@ function place(input: LedgerNoteLocalInput, body: string[], tier: (typeof TIERS)
     out.splice(preamble >= 0 ? preamble + 1 : edge, 0, noteText(input.notice, 500));
   }
 
-  const checkpoint = withCheckpoint && input.checkpoint ? describeCheckpoint(input.checkpoint, input.now, tier.files) : null;
+  const checkpoint = withCheckpoint && input.checkpoint ? describeCheckpoint(input.checkpoint, input.now, tier.files, { clock: true }) : null;
   const acknowledge = input.acknowledge ? ` Then acknowledge this handoff: ${input.acknowledge}.` : "";
   let nextAt = -1;
   for (let index = out.length - 1; index >= 0; index -= 1) {
