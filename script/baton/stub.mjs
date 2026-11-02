@@ -401,6 +401,12 @@ const TOOLS = {
   },
 };
 
+/**
+ * Answers the stub holds back (`POST /__stub/delayNext`): `count` tool calls (of `tool`, or of any) wait `ms` before they
+ * are served, as a cold connection or a cold server would make the first answer late. Each is used once.
+ */
+const delays = [];
+
 async function mcp(req, res, body) {
   // (`req` reaches the tools too: record_ops logs the client version from the user-agent, as the server does.)
   const key = keyFor(req);
@@ -417,6 +423,11 @@ async function mcp(req, res, body) {
   if (body.method !== "tools/call") return send(res, 200, { jsonrpc: "2.0", id: body.id, error: { code: -32601, message: "Method not found" } });
   const tool = TOOLS[body.params?.name];
   if (!tool) return send(res, 200, { jsonrpc: "2.0", id: body.id, error: { code: -32000, message: "unknown-tool" } });
+  const held = delays.find((item) => item.remaining > 0 && (!item.tool || item.tool === body.params?.name));
+  if (held) {
+    held.remaining -= 1;
+    await new Promise((resolve) => setTimeout(resolve, held.ms));
+  }
   try {
     const result = await tool(body.params.arguments ?? {}, key, req);
     save();
@@ -541,6 +552,11 @@ const ADMIN = {
     return { ok: true };
   },
   /** A handoff from a newer Hypher: stored as given, and later saves for that repository may carry the fields named in `fields`. */
+  /** Hold back the next `count` (default 1) tool calls, of `tool` if named, by `ms`. */
+  delayNext(body) {
+    delays.push({ ms: Number(body.ms), tool: typeof body.tool === "string" ? body.tool : null, remaining: Number(body.count ?? 1) });
+    return { ok: true };
+  },
   seedFuture(body) {
     const repository = body.proposal.repo.repository;
     state.futureFields = { ...state.futureFields, [repository]: body.fields };

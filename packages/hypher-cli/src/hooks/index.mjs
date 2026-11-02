@@ -23,12 +23,15 @@ import { cloudMode, findLink, uploadNow } from "../cloud.mjs";
 import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
 import { resumeHere } from "../session.mjs";
 import { claimCheckpoint, toolKind } from "../throttle.mjs";
+import { recordStartOutcome } from "../startOutcome.mjs";
 import { takeSnapshot } from "../snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "../state.mjs";
 import { findSecret } from "../secrets.mjs";
 
 export const ASK_AGAIN_AFTER_MS = 15 * 60_000;
 const HOOK_TIMEOUT_MS = 2_500;
+/** A cloud session start waits this long for each request (a laptop: HOOK_TIMEOUT_MS). */
+export const CLOUD_START_TIMEOUT_MS = 10_000;
 const MAX_FILES = 200;
 
 /**
@@ -101,17 +104,46 @@ async function recordStartCheckpoint(env, snapshot, agent) {
   }
 }
 
+/** The pause before the one retry of a cloud session start: long enough for a cold connection to settle. */
+export const CLOUD_RETRY_PAUSE_MS = 1_000;
+/** A cloud start whose first try already took this long is not tried again: the whole hook has 120 seconds. */
+export const CLOUD_RETRY_ONLY_BEFORE_MS = 20_000;
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The session start. On a laptop it is what it always was: 2.5 seconds a request, no retry. In a cloud session
+ * (cloud.mjs) the first start in a fresh container meets a cold connection through the egress proxy and a cold
+ * server, so it waits up to 10 seconds a request, and when Hypher is unavailable it asks the whole start once more
+ * after a second. The retry adds no side effect the first try did not already have: the SessionStart checkpoint is
+ * recorded once, after the final answer; a handoff the server prepared for a try whose answer was lost is prepared
+ * again, and only the receipt of the try that answered is kept and acknowledged (the other one is never
+ * acknowledged, which is harmless); a queued checkpoint that went up before its answer was lost is sent again, and
+ * the server keeps the newest. The outcome is recorded for `hypher status` either way.
+ */
 async function sessionStart(agent, env, input) {
-  const result = await resumeHere({
+  const cloud = cloudMode(env);
+  const began = Date.now();
+  const attempt = () => resumeHere({
     env,
     cwd: input.cwd || process.cwd(),
     destination: agent,
     sessionId: typeof input.session_id === "string" ? input.session_id : undefined,
     // Claude Code and Codex send the same names. After `compact` or `clear` the work goes on, so the seal baseline stays.
     source: typeof input.source === "string" ? input.source : undefined,
-    timeoutMs: HOOK_TIMEOUT_MS,
+    timeoutMs: cloud ? CLOUD_START_TIMEOUT_MS : HOOK_TIMEOUT_MS,
   });
+  let result = await attempt();
+  let retried = false;
+  let firstCause;
+  if (cloud && result.status === "unavailable" && Date.now() - began < CLOUD_RETRY_ONLY_BEFORE_MS) {
+    firstCause = result.unavailable;
+    retried = true;
+    await sleep(CLOUD_RETRY_PAUSE_MS);
+    result = await attempt();
+  }
   if (result.status === "not-git" || !result.note) return null;
+  recordStartOutcome(env, { at: began, status: result.status, elapsedMs: Date.now() - began, retried, cause: result.unavailable, firstCause });
   // After the note is read and rendered, so the note never names its own checkpoint. Queued, not uploaded:
   // the next session on this computer sends it.
   if (agent === "claude-code") await recordStartCheckpoint(env, result.snapshot, agent);
