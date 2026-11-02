@@ -2,7 +2,7 @@
  * Resume and seal: the two things every door does. Hooks, `hypher resume`,
  * `hypher seal`, and (later) the MCP tools all come through here.
  */
-import { createClient, HypherRejected, HypherUnavailable } from "./api.mjs";
+import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } from "./api.mjs";
 import { readActiveDecisions, readWholeLedger } from "./ledger.mjs";
 import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
@@ -86,7 +86,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   // A repository no human linked uploads nothing at all.
   if (!link) {
     if (found.status === "not-connected") return { status: "not-connected", note: CLOUD_NOT_CONNECTED_LINE, snapshot };
-    if (found.status === "unavailable") return { status: "unavailable", note: HYPHER_UNAVAILABLE_LINE, snapshot };
+    if (found.status === "unavailable") return { status: "unavailable", note: HYPHER_UNAVAILABLE_LINE, snapshot, unavailable: found.unavailable };
     if (found.status === "rejected") return { status: "rejected", note: `Hypher: ${found.error}`, snapshot };
     return { status: "unlinked", note: inCloud(env) ? cloudUnlinkedLine(snapshot.repository) : renderUnlinkedLine(snapshot.repository), snapshot };
   }
@@ -106,7 +106,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   try {
     // A killed session's last checkpoint goes up first, so this note can name it.
     const flushed = await flushOutbox(client, { env, now, force: true });
-    if (flushed.unavailable) return { status: "unavailable", note: unavailableLine, snapshot };
+    if (flushed.unavailable) return { status: "unavailable", note: unavailableLine, snapshot, unavailable: client.lastUnavailable };
     const [resume, latest] = await Promise.all([
       client.tool("prepare_handoff", { projectId: link.projectId, destination, currentRepo: snapshot.currentRepo }),
       client.send("GET", `/api/cli/checkpoints?repository=${encodeURIComponent(snapshot.repository)}&branch=${encodeURIComponent(snapshot.branch)}`)
@@ -115,7 +115,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     prepared = resume.structured;
     checkpoint = checkpointFrom(latest);
   } catch (error) {
-    if (error instanceof HypherUnavailable) return { status: "unavailable", note: unavailableLine, snapshot };
+    if (error instanceof HypherUnavailable) return { status: "unavailable", note: unavailableLine, snapshot, unavailable: describeUnavailable(error) };
     if (error instanceof HypherRejected) return { status: "rejected", note: `Hypher: ${error.message}`, snapshot };
     throw error;
   }

@@ -13,7 +13,7 @@
  * - The seal request names `hypher seal` in the shell first (see hooks/index.mjs): no signed-in MCP entry exists.
  */
 import path from "node:path";
-import { createClient, HypherRejected, HypherUnavailable } from "./api.mjs";
+import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } from "./api.mjs";
 import { linkFor, saveLink } from "./config.mjs";
 import { loadCredential } from "./credentials.mjs";
 import { paths } from "./env.mjs";
@@ -59,7 +59,7 @@ function readMap(file) {
  * @param {NodeJS.ProcessEnv} env
  * @param {string} repository owner/repo
  * @param {{ force?: boolean, now?: number, timeoutMs?: number }} [options]
- * @returns {Promise<{ link: object | null, status: "linked" | "unlinked" | "unmatched" | "not-connected" | "unavailable" | "rejected", error?: string }>}
+ * @returns {Promise<{ link: object | null, status: "linked" | "unlinked" | "unmatched" | "not-connected" | "unavailable" | "rejected", error?: string, unavailable?: object }>}
  */
 export async function findLink(env, repository, { force = false, now = Date.now(), timeoutMs = 2_500 } = {}) {
   const known = linkFor(repository, env);
@@ -94,7 +94,7 @@ export async function findLink(env, repository, { force = false, now = Date.now(
   } catch (error) {
     if (error instanceof HypherUnavailable) {
       remember("unavailable");
-      return { link: null, status: "unavailable" };
+      return { link: null, status: "unavailable", unavailable: describeUnavailable(error) };
     }
     if (error instanceof HypherRejected) {
       remember("rejected");

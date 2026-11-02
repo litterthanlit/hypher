@@ -18,13 +18,32 @@ import { loadCredential } from "./credentials.mjs";
  * @param {{ status: number, contentType: string } | null} [answer]
  */
 export class HypherUnavailable extends Error {
-  constructor(base, cause, answer = null) {
+  constructor(base, cause, answer = null, timeoutMs = null) {
     super(`Hypher unavailable at ${base}`);
     this.name = "HypherUnavailable";
     this.base = base;
     this.causeText = cause instanceof Error ? cause.message : String(cause ?? "");
     this.answer = answer;
+    // What `describeUnavailable` needs: the kind of failure and the limit that was hit, never a message or a body.
+    this.causeName = cause instanceof Error ? cause.name : "";
+    const code = cause?.cause?.code ?? cause?.code;
+    this.causeCode = typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code) ? code : "";
+    this.timeoutMs = typeof timeoutMs === "number" ? timeoutMs : null;
   }
+}
+
+/**
+ * Why Hypher was unavailable, as data a local record can keep: a timeout and the limit it hit, a connection error and
+ * its code, or an answer that was not Hypher's, as a status and a content type. Never a body, never a message.
+ * @param {HypherUnavailable} error
+ * @returns {{ kind: "timeout", timeoutMs?: number } | { kind: "connection", code?: string } | { kind: "answer", status: number, contentType: string }}
+ */
+export function describeUnavailable(error) {
+  if (error.causeName === "TimeoutError" || error.causeName === "AbortError") {
+    return { kind: "timeout", ...(error.timeoutMs ? { timeoutMs: error.timeoutMs } : {}) };
+  }
+  if (error.answer) return { kind: "answer", status: error.answer.status, contentType: error.answer.contentType };
+  return { kind: "connection", ...(error.causeCode ? { code: error.causeCode } : {}) };
 }
 
 export class HypherRejected extends Error {
@@ -65,6 +84,12 @@ export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = 
   const config = readConfig(env);
   const base = apiBase(env, config);
   const key = apiKey === undefined ? loadCredential(env).apiKey : apiKey;
+  // Why the last request found Hypher unavailable, for a caller that only learns "unavailable" from a helper (the outbox).
+  let lastUnavailable = null;
+  const unavailable = (error) => {
+    lastUnavailable = describeUnavailable(error);
+    return error;
+  };
 
   /**
    * @param {string} method
@@ -78,16 +103,17 @@ export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = 
     if (auth && key) headers.authorization = `Bearer ${key}`;
     const payload = body === undefined ? undefined : JSON.stringify(body);
     logSent(env, { at: Date.now(), method, route, body: body ?? null });
+    const limit = perCall ?? timeoutMs;
     let response;
     try {
       response = await fetch(url, {
         method,
         headers,
         body: payload,
-        signal: AbortSignal.timeout(perCall ?? timeoutMs),
+        signal: AbortSignal.timeout(limit),
       });
     } catch (error) {
-      throw new HypherUnavailable(base, error);
+      throw unavailable(new HypherUnavailable(base, error, null, limit));
     }
     const contentType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     const answer = { status: response.status, contentType };
@@ -95,13 +121,13 @@ export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = 
     try {
       text = await response.text();
     } catch (error) {
-      throw new HypherUnavailable(base, error, answer);
+      throw unavailable(new HypherUnavailable(base, error, answer, limit));
     }
-    if (response.status >= 500) throw new HypherUnavailable(base, `HTTP ${response.status}`, answer);
+    if (response.status >= 500) throw unavailable(new HypherUnavailable(base, `HTTP ${response.status}`, answer, limit));
     const json = ownJson(text);
     // The one rule: Hypher answers in JSON, every time, refusals included. Anything else came from something
     // between this computer and Hypher (a proxy, a captive portal), so Hypher is unavailable, not saying no.
-    if (json === null) throw new HypherUnavailable(base, `HTTP ${response.status} that is not Hypher's answer`, answer);
+    if (json === null) throw unavailable(new HypherUnavailable(base, `HTTP ${response.status} that is not Hypher's answer`, answer, limit));
     return { status: response.status, ok: response.ok, json };
   }
 
@@ -125,5 +151,5 @@ export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = 
     };
   }
 
-  return { base, apiKey: key, send, mcpRaw, tool };
+  return { base, apiKey: key, send, mcpRaw, tool, get lastUnavailable() { return lastUnavailable; } };
 }

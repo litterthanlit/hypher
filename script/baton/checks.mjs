@@ -1420,6 +1420,8 @@ async function parallelCheck(ctx, sabotage) {
  * uploads regardless of the minute; a privacy canary in the tool input reaches no file and no request; with no key
  * one line names the variable; and on a laptop that has the user-level hooks as well, the repo's hooks do nothing
  * (one note, one receipt). It waits out one real minute, as the throttle is a minute.
+ * The first answer of the first SessionStart is held back 3.5 seconds (the stub's `delayNext`), past a laptop's 2.5 seconds
+ * (CLI 0.3.1): the cloud start still shows the note, with no retry, and records "ok" for `hypher status`.
  * The sabotage runs the same session without CLAUDE_CODE_REMOTE, so the script exits at once and nothing happens.
  */
 async function cloudKitCheck(ctx, sabotage) {
@@ -1496,11 +1498,21 @@ async function cloudKitCheck(ctx, sabotage) {
   };
   const mark = ctx.stub.requests().length;
 
-  // 1. The session starts: install, auto-link, the note, and the start's own checkpoint, already uploaded.
+  // 1. The session starts: install, auto-link, the note, and the start's own checkpoint, already uploaded. The first
+  // answer is held back 3.5 seconds, as a cold connection and a cold server held back the owner's first cloud start
+  // (a laptop gives up after 2.5; a cloud start waits up to 10).
+  const HELD_MS = 3_500;
+  await ctx.stub.admin("delayNext", { ms: HELD_MS, count: 1, tool: "resolve_project_for_repo" });
   const start = hook("SessionStart", { source: "startup" });
   expect(start.hypher.length === 1 && start.hypher[0].status === 0, `SessionStart: the repo hook did not run cleanly (${JSON.stringify(start.hypher.map((item) => [item.status, item.stderr.slice(0, 200)]))})`);
   const note = contextOf(start);
   expect(note.includes("<hypher-memory>") && note.includes(text.decision) && note.includes(text.next), `SessionStart did not show the note: ${note.slice(0, 200) || JSON.stringify(start.hypher[0].stdout.slice(0, 200))}`);
+  expect(start.hypher[0].ms >= HELD_MS - 200, `SessionStart took ${start.hypher[0].ms} ms: it did not wait for the answer held back ${HELD_MS} ms`);
+  expect(!/Hypher unavailable/.test(note), "the start gave up on a slow first answer and said Hypher was unavailable");
+  const recorded = JSON.parse(readFileSync(path.join(cw.home, ".hypher", "state", "last-start.json"), "utf8"));
+  expect(recorded.result === "ok" && recorded.retried === false && recorded.elapsedMs >= HELD_MS - 200, `the recorded start outcome: ${JSON.stringify(recorded)}`);
+  const statusText = runCli(ctx.pack.bin, ["status"], { env: cloud, cwd: cloudRepo });
+  expect(/Last session start: ok · \d\d:\d\d UTC · \d+(\.\d)? s\n/.test(statusText.stdout) && /Installed: {2}repo kit \(/.test(statusText.stdout), `hypher status in the container:\n${statusText.stdout}`);
   const calls = readFileSync(path.join(bin, "npm-calls"), "utf8").trim().split("\n");
   expect(calls.length === 1 && calls[0].endsWith(`@litterthanlit/hypher-cli@${version}`) && !calls[0].includes("latest"), `npm was called as: ${calls.join(" | ")}`);
   const links = JSON.parse(readFileSync(path.join(cw.home, ".hypher", "links.json"), "utf8"));
@@ -1587,7 +1599,7 @@ async function cloudKitCheck(ctx, sabotage) {
   const receiptsAfter = (await ctx.stub.admin("state")).receipts.length;
   expect(receiptsAfter === receiptsBefore + 1, `a laptop SessionStart with both hooks prepared ${receiptsAfter - receiptsBefore} receipts, not 1`);
 
-  return `init --repo on the laptop wrote ${kitEvents.split(",").length} hook events + hypher.sh pinned @${version} and committed nothing (npm FAKED: a stand-in npm installed the rehearsal's own npm-pack copy, and refused anything but the exact version) · container with an empty HOME and CLAUDE_CODE_REMOTE=true: SessionStart installed it, linked ${repository} → p_cloudkit without a click, showed the note, uploaded its checkpoint · an edit inside the minute was held (queued), the edit a minute later uploaded at once (${Math.max(...budgets)} ms max) naming both files · Stop asked to seal with \`hypher seal\` first and uploaded inside the minute · canary in ${hypherFiles.length} files and ${requests(mark).length} requests: 0 leaks · no key: one line naming HYPHER_API_KEY, 0 requests · laptop with both hooks: repo hooks silent (5 events), 1 receipt for 1 SessionStart`;
+  return `init --repo on the laptop wrote ${kitEvents.split(",").length} hook events + hypher.sh pinned @${version} and committed nothing (npm FAKED: a stand-in npm installed the rehearsal's own npm-pack copy, and refused anything but the exact version) · container with an empty HOME and CLAUDE_CODE_REMOTE=true: SessionStart installed it, waited ${start.hypher[0].ms} ms for a first answer held back ${HELD_MS} ms (a laptop gives up at 2500; no retry was needed), linked ${repository} → p_cloudkit without a click, showed the note, uploaded its checkpoint, and recorded "${/Last session start: (.*)/.exec(statusText.stdout)?.[1]}" for \`hypher status\` · an edit inside the minute was held (queued), the edit a minute later uploaded at once (${Math.max(...budgets)} ms max) naming both files · Stop asked to seal with \`hypher seal\` first and uploaded inside the minute · canary in ${hypherFiles.length} files and ${requests(mark).length} requests: 0 leaks · no key: one line naming HYPHER_API_KEY, 0 requests · laptop with both hooks: repo hooks silent (5 events), 1 receipt for 1 SessionStart`;
 }
 
 async function notBuilt(stage) {

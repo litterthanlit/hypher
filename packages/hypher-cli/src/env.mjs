@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 
 // Keep equal to package.json; a test checks it.
-export const CLI_VERSION = "0.3.0";
+export const CLI_VERSION = "0.3.1";
 export const DEFAULT_API_BASE = "https://www.hypher.app";
 export const INTEGRATIONS_URL = "https://hypher.app/app/settings/integrations";
 export const API_KEYS_URL = "https://hypher.app/app/settings/api-keys";
@@ -33,6 +33,7 @@ export function paths(env = process.env) {
     sessionsDir: path.join(hypherHome, "state", "sessions"),
     repoStateDir: path.join(hypherHome, "state", "repos"),
     sentLog: path.join(hypherHome, "state", "sent.jsonl"),
+    lastStart: path.join(hypherHome, "state", "last-start.json"),
     claudeDir,
     claudeSettings: path.join(claudeDir, "settings.json"),
     // Claude Code keeps user-scope MCP servers in ~/.claude.json, or inside CLAUDE_CONFIG_DIR when set.

@@ -3,10 +3,14 @@
  * sent to Hypher (the local copy of the request body, never the key).
  */
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { CLI_VERSION, paths } from "../env.mjs";
+import { cloudMode } from "../cloud.mjs";
 import { readConfig, linkFor } from "../config.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { listOutbox, newestCheckpoint } from "../outbox.mjs";
+import { inspectRepoKit } from "../repoKit.mjs";
+import { readStartOutcome, startOutcomeLine } from "../startOutcome.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 
 export function lastSent(env) {
@@ -51,6 +55,27 @@ export function checkpointLines(found, now) {
   ];
 }
 
+/** How this copy of the CLI got here, from the file it runs from: an npm global install, a one-off `npx`, or a checkout. */
+export function installRoute(file) {
+  const where = String(file).replaceAll("\\", "/");
+  if (!where.includes("/node_modules/@litterthanlit/hypher-cli/")) return "this checkout";
+  return where.includes("/_npx/") ? "npx" : "npm global";
+}
+
+/** The "Installed:" text. In a cloud session with the repo kit the kit installed the CLI, not `hypher init`. */
+function installedText(env, config, repoRoot) {
+  if (cloudMode(env) && repoRoot && inspectRepoKit(repoRoot).state === "present") {
+    return `repo kit (${installRoute(fileURLToPath(import.meta.url))}) · ${CLI_VERSION}`;
+  }
+  return config?.installedVersion ? `${config.installedVersion} at ${paths(env).shim}` : "no (run hypher init)";
+}
+
+/** The "Last session start:" text: the outcome the last session start recorded, or that none has. */
+function lastStartText(env, now) {
+  const outcome = readStartOutcome(env);
+  return outcome ? startOutcomeLine(outcome, now) : "none recorded yet";
+}
+
 export async function run({ flags, io }) {
   const env = io.env;
   if (flags.last) {
@@ -63,10 +88,11 @@ export async function run({ flags, io }) {
   const identity = repoIdentity(io.cwd);
   const link = linkFor(identity.repository, env);
   io.out(`hypher ${CLI_VERSION} · Pilot · not yet recorded`);
-  io.out(`  Installed:  ${config?.installedVersion ? `${config.installedVersion} at ${paths(env).shim}` : "no (run hypher init)"}`);
+  io.out(`  Installed:  ${installedText(env, config, identity.root)}`);
   io.out(`  Connected:  ${credential.apiKey ? `yes · key "${config?.keyName ?? "Hypher CLI"}" (${credential.source})` : "no"}`);
   io.out(`  Repository: ${identity.repository ?? "none"}${identity.repository ? (link ? ` → "${link.projectName}"` : " (not linked; run hypher link)") : ""}`);
   io.out(`  Outbox:     ${listOutbox(env).length} checkpoint(s) waiting`);
+  io.out(`  Last session start: ${lastStartText(env, Date.now())}`);
   if (identity.repository && identity.branch) {
     for (const line of checkpointLines(newestCheckpoint(env, identity.repository, identity.branch), Date.now())) io.out(line);
   }

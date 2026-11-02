@@ -13,6 +13,7 @@ import { listOutbox } from "../outbox.mjs";
 import { readBytes, readJson } from "../fsutil.mjs";
 import { CODEX_HOOKS, codexHookTrust, codexHypherEntry, codexSupportsHooks, installedCodexHookEvents, readCodexHooks } from "../codex.mjs";
 import { hasBlock } from "../agentsBlock.mjs";
+import { cloudMode } from "../cloud.mjs";
 import { inspectRepoKit } from "../repoKit.mjs";
 import { remotesExposingHypherRefs, repoIdentity } from "../../vendor/hypher-git.mjs";
 
@@ -55,8 +56,15 @@ export async function run({ io }) {
       `run \`${p.shim} doctor\` in a normal terminal, or approve running it outside the sandbox. Do not run \`hypher init\` again for this.`);
   }
 
+  // In a cloud session the repo kit installs the CLI and carries the hooks, so the user-level install and the
+  // user-level Claude Code hooks are not needed there: shown with –, never counted as a problem.
+  const identity = repoIdentity(io.cwd);
+  const kit = identity.root ? inspectRepoKit(identity.root) : null;
+  const kitCovers = cloudMode(env) && kit?.state === "present";
+
   const config = readConfig(env);
   if (config?.installedVersion && existsSync(p.shim)) add("✓", `Hypher CLI ${config.installedVersion}`, p.shim);
+  else if (kitCovers) add("–", `Hypher CLI ${CLI_VERSION}`, "not needed here (repo kit)");
   else add("✗", `Hypher CLI ${CLI_VERSION}`, "not installed on this computer", "run `npx @litterthanlit/hypher-cli init` in a git repository.");
 
   const credential = loadCredential(env);
@@ -72,6 +80,7 @@ export async function run({ io }) {
     const entry = claudeHypherServer(env);
     const mcp = entry ? (isSignInEntry(entry) ? "MCP hypher (sign-in)" : "MCP hypher (bridge)") : "no hypher MCP entry";
     if (missing.length === 0) add("✓", `Claude Code ${tools.claude.version}`, `hooks ${events.join(", ")} · ${mcp}`);
+    else if (kitCovers) add("–", `Claude Code ${tools.claude.version}`, "user-level hooks not needed (repo kit)");
     else add("✗", `Claude Code ${tools.claude.version}`, `hooks missing: ${missing.join(", ")}`, "run `hypher init`.");
   } else {
     add("–", "Claude Code", "not found");
@@ -103,7 +112,6 @@ export async function run({ io }) {
     add("–", "Codex", "not found");
   }
 
-  const identity = repoIdentity(io.cwd);
   if (!identity.root) {
     add("–", "Repository", "not in a git repository");
   } else if (!identity.repository) {
@@ -126,7 +134,6 @@ export async function run({ io }) {
     }
   }
   if (identity.root) {
-    const kit = inspectRepoKit(identity.root);
     if (kit.state === "none") {
       add("–", "Repo kit", "not in this repository (`hypher init --repo` adds it for Claude Code cloud sessions)");
     } else if (kit.state === "partial") {
