@@ -35,8 +35,9 @@ function withoutTagged(groups, tag) {
  * @param {{ event: string, matcher?: string, timeout: number }[]} specs
  * @param {string} shim absolute path of the `hypher` shim
  * @param {string} tag
+ * @param {(shim: string, tag: string, event: string) => string} [build] how a spec becomes a command; the repo kit's differs
  */
-export function mergeHooks(config, specs, shim, tag) {
+export function mergeHooks(config, specs, shim, tag, build = hookCommand) {
   const next = { ...config, hooks: { ...(config.hooks ?? {}) } };
   // Hypher's old groups for an event all go first, so two specs of one event never remove each other.
   for (const event of new Set(specs.map((spec) => spec.event))) {
@@ -45,7 +46,7 @@ export function mergeHooks(config, specs, shim, tag) {
   for (const spec of specs) {
     next.hooks[spec.event].push({
       ...(spec.matcher ? { matcher: spec.matcher } : {}),
-      hooks: [{ type: "command", command: hookCommand(shim, tag, spec.event), timeout: spec.timeout }],
+      hooks: [{ type: "command", command: build(shim, tag, spec.event), timeout: spec.timeout }],
     });
   }
   return next;

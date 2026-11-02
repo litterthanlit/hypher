@@ -16,6 +16,8 @@ import { removeBlock } from "../agentsBlock.mjs";
 import { removePathBlock } from "../shellPath.mjs";
 import { claudeHypherServer, claudeMcpRemove, detectTools } from "../tools.mjs";
 import { readJson, writeAtomic } from "../fsutil.mjs";
+import { uninstallRepoKit } from "../repoKit.mjs";
+import { repoIdentity } from "../../vendor/hypher-git.mjs";
 
 /**
  * How to take only Hypher's entries out of a file edited since install.
@@ -43,7 +45,29 @@ function readLine(stdin) {
   });
 }
 
+/**
+ * `hypher uninstall --repo`: take the cloud kit out of this repository and nothing else. It needs no manifest in
+ * ~/.hypher and does not touch the key, the credential, or the hooks on this computer. Plain `uninstall` is unchanged.
+ */
+function runRepo({ io }) {
+  const identity = repoIdentity(io.cwd);
+  if (!identity.root) {
+    io.err("hypher uninstall --repo: run this inside a git repository.");
+    return 2;
+  }
+  const undone = uninstallRepoKit(identity.root);
+  if (undone.length === 0) {
+    io.out("The Hypher cloud kit is not in this repository. Nothing to undo.");
+    return 0;
+  }
+  io.out("Hypher cloud kit removed from this repository.");
+  for (const line of undone) io.out(`  ✓ ${line}`);
+  io.out("  Nothing was committed. Review with `git status`, then commit the removal.");
+  return 0;
+}
+
 export async function run({ flags, io }) {
+  if (flags.repo) return runRepo({ io });
   const env = io.env;
   const p = paths(env);
   const manifest = readManifest(env);

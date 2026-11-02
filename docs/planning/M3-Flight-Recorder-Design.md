@@ -99,7 +99,7 @@ One PR and one commit each, in order. Do not start a slice before the previous o
 | 5 | Cloud kit (E): `init --repo`, auto-link, immediate upload, shell-first seal wording, uninstall removes it | No | No | Yes, 0.3.0 | Rehearsal `cloud-kit`: empty home, env key, `CLAUDE_CODE_REMOTE=true`, no double firing beside user hooks. Live, owner: one cloud session on `hypher-demo` |
 | 6 | Docs, then the recording (H replaces §3 of the Mac proof script) | No | No | No | Pull the plug recorded on named versions, with one honest failure shown |
 
-Slice 1: built; merging deploys it. Slice 2: built (CLI, released with slice 3 as 0.2.1). Slice 3: built (CLI 0.2.1, with slice 2). Slice 4: built (CLI, released with slice 5 as 0.3.0).
+Slice 1: built; merging deploys it. Slice 2: built (CLI, released with slice 3 as 0.2.1). Slice 3: built (CLI 0.2.1, with slice 2). Slice 4: built (CLI, released with slice 5 as 0.3.0). Slice 5: built (CLI 0.3.0).
 
 Slices 2 and 3 need slice 1 deployed first; release the CLI only after the production deployment is Ready (`RELEASING.md`). Installed CLIs never update themselves: someone on 0.2.0 gets none of this until they run `npx @litterthanlit/hypher-cli@latest init`.
 

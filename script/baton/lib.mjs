@@ -260,21 +260,30 @@ export function commitAll(world, dir, message) {
 
 const TOOL_EVENTS = new Set(["PreToolUse", "PostToolUse"]);
 
+/** Hypher's hooks: the user-level ones (`hook claude-code`) and the repo kit's (`.claude/hooks/hypher.sh`). */
+const HYPHER_HOOK = /hook claude-code|\.claude\/hooks\/hypher\.sh/;
+
 /**
  * Run every hook configured for `event` in settings.json, as Claude Code does:
  * matchers against the SessionStart source or, for PreToolUse and PostToolUse,
  * the tool's name (`payload.tool_name`); `sh -c`, JSON on stdin, the
  * configured timeout. Returns the combined result.
+ * With `projectDir`, the repository's own `.claude/settings.json` runs too, after the user's, with
+ * CLAUDE_PROJECT_DIR set to it (a cloud session runs only that file; a laptop runs both). `env` replaces the
+ * world's environment for the hooks (a cloud session's variables).
  */
-export function runClaudeHooks(world, event, payload, { cwd }) {
-  const settingsFile = path.join(world.env.CLAUDE_CONFIG_DIR, "settings.json");
-  let settings = {};
-  try {
-    settings = JSON.parse(readFileSync(settingsFile, "utf8"));
-  } catch {
-    settings = {};
-  }
-  const groups = settings.hooks?.[event] ?? [];
+export function runClaudeHooks(world, event, payload, { cwd, projectDir, env }) {
+  const readSettings = (file) => {
+    try {
+      return JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      return {};
+    }
+  };
+  const userSettings = readSettings(path.join(world.env.CLAUDE_CONFIG_DIR, "settings.json"));
+  const files = projectDir ? [userSettings, readSettings(path.join(projectDir, ".claude", "settings.json"))] : [userSettings];
+  const groups = files.flatMap((settings) => settings.hooks?.[event] ?? []);
+  const hookEnv = { ...(env ?? world.env), ...(projectDir ? { CLAUDE_PROJECT_DIR: projectDir } : {}) };
   const input = JSON.stringify({ hook_event_name: event, cwd, ...payload });
   const results = [];
   // What a matcher is tested against: the tool's name for a tool event, the source for SessionStart. A group
@@ -289,13 +298,13 @@ export function runClaudeHooks(world, event, payload, { cwd }) {
       if (hook.type !== "command") continue;
       const started = Date.now();
       const result = spawnSync("sh", ["-c", hook.command], {
-        cwd, env: world.env, input, encoding: "utf8", timeout: (hook.timeout ?? 60) * 1000,
+        cwd, env: hookEnv, input, encoding: "utf8", timeout: (hook.timeout ?? 60) * 1000,
       });
       results.push({ command: hook.command, status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? "",
         ms: Date.now() - started, timedOut: result.error?.code === "ETIMEDOUT" });
     }
   }
-  const hypher = results.filter((result) => result.command.includes("hook claude-code"));
+  const hypher = results.filter((result) => HYPHER_HOOK.test(result.command));
   let json = null;
   for (const result of hypher) {
     try {
