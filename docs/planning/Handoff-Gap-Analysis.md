@@ -2,6 +2,8 @@
 
 September 22, 2026 · Gap review · [Implementation plan](Hypher-Implementation-Plan.md) · [Business plan](Hypher-Business-Plan.md) · [Astra strategy](Astra-Plan.md)
 
+**Status, November 6, 2026: history.** Gaps 1 to 17 were closed by M0, M0a, M1, and M2 (see `PLAN.md`); the line numbers cited below are stale. The "best long-term solution" section became the Baton plan. The newer gap list is in [`docs/PLAN.md`](../PLAN.md), "Gaps found November 6, 2026".
+
 [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md) still win. This reviews the three planning documents against the code and asks one question: what stands between today's explicit save and resume and a switch that feels like magic, where the next agent simply continues with no command, no recap, and claims it can check. Nothing here is shipped. Where a recommendation would change `PRODUCT.md`, the scope check near the end says so.
 
 ## Verdict

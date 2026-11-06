@@ -2,6 +2,8 @@
 
 September 21, 2026 · Proposed operating plan · [Technical plan](Hypher-Implementation-Plan.md) · [Astra strategy](Astra-Plan.md)
 
+**Status, November 6, 2026: history, except the two-week decision gate and the "before charging" list.** The $79 local Core here competes with the subscription in the [launch plan](Launch-Plan.md), which is the live pricing hypothesis because Baton needs the hosted core. `PLAN.md` lists that as a proposed cut for the owner. Prices stay untouched per `PRODUCT.md`.
+
 ## The business in one sentence
 
 Sell reliable continuation between coding agents: **switch agents without starting over.**

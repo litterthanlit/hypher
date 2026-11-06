@@ -3,6 +3,8 @@
 **Hypher: switch agents without starting over**  
 Prepared September 18, 2026 · Focus revised September 20, 2026: reliable agent-to-agent continuation
 
+**Status, November 6, 2026: history.** The strategy here became [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md). The backlog in section 6 and the pricing options in section 3 are superseded by `PLAN.md` and the [launch plan](Launch-Plan.md). Do not build from this file.
+
 ## Execution plans — September 21 update
 
 The [business plan](Hypher-Business-Plan.md) and [implementation plan](Hypher-Implementation-Plan.md) turn this strategy into the current launch proposal. Start by validating Codex CLI ↔ Claude Code in one local workspace, using the active agent for extraction and the existing cloud app for a bounded pilot. Local Core at a proposed $79 is the preferred paid direction if repeat use and purchase intent justify it. The newer plans take precedence for execution sequencing and model candidates; older options below remain background, not parallel commitments.

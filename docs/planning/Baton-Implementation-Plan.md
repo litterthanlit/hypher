@@ -2,6 +2,8 @@
 
 September 23, 2026 · Implementation proposal · [Handoff gap analysis](Handoff-Gap-Analysis.md) · [Implementation plan](Hypher-Implementation-Plan.md) · [Business plan](Hypher-Business-Plan.md)
 
+**Status, November 6, 2026: live design, order superseded by `PLAN.md`.** The scope decisions at the end were taken on September 30, 2026. M0, M0a, M1, and M2 are done as `PLAN.md` records them; M3 is built through slice 5c and not recorded. `PLAN.md` now carries the order, including M3b, M3c, and the gaps found on November 6, 2026, and this file is the design behind it. Where the milestone table below disagrees with `PLAN.md`, `PLAN.md` wins.
+
 [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md) still win. This is a proposal for the feature that makes the switch the product: it is not shipped, and several parts need an explicit `PRODUCT.md` change before they are built (see "Scope decisions"). The explicit Codex → Claude Code → Codex recording in `PLAN.md` stays first.
 
 ## The feature in one line
@@ -152,7 +154,7 @@ One core, thin kits, no per-tool extension. The hosted MCP server and web API ar
 | Claude Code, local | `npx @litterthanlit/hypher-cli init` installs the plugin: MCP entry, hooks, commands | OS keychain, shared with hooks through the bridge | Yes (M3) |
 | Codex CLI, local | `npx @litterthanlit/hypher-cli init` writes user-level MCP config, skills, and the `notify` script | Same | Load instructed by `AGENTS.md`; checkpoints via `notify` (M4) |
 | Cursor, local | Existing plugin | Existing | Yes, where its hooks run |
-| Claude Code on the web | `hypher init --repo` commits `.mcp.json`, `.claude/settings.json` hooks, and `AGENTS.md`/`CLAUDE.md` | `HYPHER_API_KEY` as an environment secret | Yes: repository hooks run in cloud sessions |
+| Claude Code on the web | `hypher init --repo` writes `.claude/settings.json` hooks, `.claude/hooks/hypher.sh`, and the `AGENTS.md` block, and never commits or writes `.mcp.json` (M3 design, section E) | `HYPHER_API_KEY` as an environment secret | Yes: repository hooks run in cloud sessions |
 | Codex cloud | Same repo kit: `.codex/config.toml`, `AGENTS.md` | Environment secret | Verify MCP support in cloud tasks on the tested version; otherwise the CLI over the web API |
 | Cursor cloud agents | `AGENTS.md` plus MCP (works today) | MCP OAuth | Instructed; cloud agents skip start/end hooks |
 | Anything with a shell | `npx @litterthanlit/hypher-cli resume` / `seal` over the web API | Environment secret | Instructed |
@@ -206,7 +208,7 @@ Keep the current `handoffs` rows for history and rollback. Shadow-build the new 
 | MCP | `hypher-web/src/lib/mcpTools.ts`, `hypher-web/src/app/api/mcp/route.ts` | `record_ops`, `seal`, `resume`, `approve`; server `instructions`; prompts; text results; current protocol version |
 | Brief | `hypher-web/src/lib/projectContext.ts` | Ledger plus workstream is the spine; human captures newer than the seal lead |
 | Bridge and CLI | `packages/hypher-cli/` (new) | init/uninstall, bridge, status, verify, switch, approve, outbox |
-| Claude Code plugin | `packages/hypher-cli/plugins/claude-code/` | Hooks, commands, MCP entry |
+| Claude Code hooks | `packages/hypher-cli/src/hookConfig.mjs`, `src/hooks/index.mjs` | User-level hooks written by `init`; no plugin exists |
 | Codex kit | `packages/hypher-cli/kits/codex/` | Skills, `notify` script, config fragment |
 | Cursor | `extensions/cursor/` | Point hooks at the same op API; keep existing behavior until migrated |
 | Pulse card | `hypher-web/src/components/ProjectPulse.tsx` | Handoff card in the existing writeback row |
@@ -226,7 +228,9 @@ Each milestone ends in a proof, not a feature list. Estimates assume one builder
 | M5 | Install and approve (week 6) | Sign-in and one-command connect for Claude Code and Codex moved to M0a (see `PLAN.md`). `npx @litterthanlit/hypher-cli init`, uninstall, keychain, elicitation, Pulse approve button, handoff card; project-scoped API keys for cloud environments | A pilot installs on their own repository in under 2 minutes and approves a decision without leaving the terminal |
 | M6 | Harness and launch proof (week 7) | `eval/baton/` with `claude -p` and `codex exec`, five scenarios, three conditions, seeded-fact probes | Published sample size, failures, and metrics against the maintained-file baseline |
 
-`hypher switch` ships after M5 only if the scope decision below approves it.
+`hypher switch` ships after M5 only if the scope decision below approves it. `PLAN.md` lists it as a proposed cut (November 6, 2026).
+
+**Where each milestone stands, November 6, 2026.** M0 recorded (October 8). M0a done and extended. M1 closed on test scenarios (October 13). M2 recorded (November 1). M3 built through slice 5c, the recording open. M3b (intent and evidence capture) and M3c (thin harness) are new rows in `PLAN.md`; this table predates them. M4's row gains a design pass on distillation before code, and M5 gains the ledger view, `search_ledger`, and the merge-closes-workstream signal. Read `PLAN.md` for the current order.
 
 ## Metrics that define "cannot go back"
 

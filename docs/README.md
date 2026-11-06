@@ -10,16 +10,21 @@ Everything else here is how, not what:
 - [product/cursor-plugin-v1-spec.md](./product/cursor-plugin-v1-spec.md) — Cursor plugin contract
 - [design-tokens.md](./design-tokens.md) — UI tokens
 
-## September 2026 planning proposals
+## Planning docs and their status
 
-Business and implementation proposals for reliable agent-to-agent handoffs:
+Status as of November 6, 2026. Each file carries the same line at its top. "Live" means build from it after `PLAN.md`. "History" means read it for why, never for what to build.
 
-- [Astra Plan](./planning/Astra-Plan.md) — strategy and decision history
-- [Business plan](./planning/Hypher-Business-Plan.md) — positioning, pricing, costs, and pilot targets
-- [Implementation plan](./planning/Hypher-Implementation-Plan.md) — architecture, models, evaluation, and milestones
-- [Handoff gap analysis](./planning/Handoff-Gap-Analysis.md) — gaps between these plans, the code, and a zero-recap switch
-- [Baton implementation plan](./planning/Baton-Implementation-Plan.md) — the zero-recap switch: flight recorder, decision ledger, auto-resume, git truth check
-- [Launch plan](./planning/Launch-Plan.md) — launch gates, messaging, pricing hypothesis, checklist, channels
-- [Baton, just works: goal brief](./planning/Baton-Just-Works-Goal.md) — two `/goal` prompts and their brief: Claude Code resuming on its own first, then Codex, any agentic tool, and a one-command install
+| File | Status | Read it for |
+|---|---|---|
+| [Baton implementation plan](./planning/Baton-Implementation-Plan.md) | Live design; order in `PLAN.md` | The flight recorder, ledger, auto-resume, truth check, doors, data model |
+| [M3 design](./planning/M3-Flight-Recorder-Design.md) | Live; slices 1 to 5c built, recording open | Checkpoint cadence, the cloud kit, the recording script |
+| [M2 design](./planning/M2-Decision-Ledger-Design.md) | Done, recorded November 1, 2026 | Ops, fold, disputes, the v1 compatibility view |
+| [Truth-check corpus](./planning/Truth-Check-Corpus.md) | Live | The false-alarm gate `npm run test:cli` enforces |
+| [Launch plan](./planning/Launch-Plan.md) | Live | Gates, messaging, the pricing hypothesis, the checklist |
+| [Baton, just works: goal brief](./planning/Baton-Just-Works-Goal.md) | Done; the record | The five Mac runs and what each showed |
+| [Handoff gap analysis](./planning/Handoff-Gap-Analysis.md) | History | Why M0 to M2 were shaped as they were |
+| [Implementation plan](./planning/Hypher-Implementation-Plan.md) | History | The September 2026 spike plan |
+| [Business plan](./planning/Hypher-Business-Plan.md) | History, except the decision gate and the before-charging list | Pilot targets |
+| [Astra Plan](./planning/Astra-Plan.md) | History | Strategy and the decision history |
 
-Direction is locked in [PRODUCT.md](./PRODUCT.md) and [PLAN.md](./PLAN.md). These files stay the detailed proposal. They are not shipped adapters and not a second product document.
+Direction is locked in [PRODUCT.md](./PRODUCT.md) and [PLAN.md](./PLAN.md). The gaps found on November 6, 2026 and the proposed cuts are in `PLAN.md`. None of these files is a shipped adapter or a second product document.

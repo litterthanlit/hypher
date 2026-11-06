@@ -2,6 +2,8 @@
 
 September 21, 2026 · Proposed build sequence · [Business plan](Hypher-Business-Plan.md) · [Astra strategy](Astra-Plan.md)
 
+**Status, November 6, 2026: history.** The P0 rows in section 4 shipped under M0 to M2 and this table was never marked done, which once led an agent to rebuild shipped work (`.audit/fix-agent-context`). Section 2 (extraction models and their prices) and the 45-trial benchmark in section 6 are proposed cuts in `PLAN.md`. Build from [`docs/PLAN.md`](../PLAN.md) only.
+
 ## Outcome and evidence boundary
 
 Deliver one reliable workflow: a builder hands a project from Codex to Claude Code, or back, and the receiving agent continues without a manually written recap. Start with the same local working tree. Do not build a full replacement coding harness yet.
