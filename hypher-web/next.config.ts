@@ -12,6 +12,18 @@ const nextConfig: NextConfig = {
     return config;
   },
   serverExternalPackages: ["onnxruntime-node"],
+  // Vercel runs glibc Linux: sharp's musl and wasm builds are never loaded but were traced into
+  // the functions that import @huggingface/transformers (which loads sharp, so glibc stays).
+  outputFileTracingExcludes: {
+    "*": [
+      "../node_modules/@img/sharp-libvips-linuxmusl-*/**",
+      "../node_modules/@img/sharp-linuxmusl-*/**",
+      "../node_modules/@img/sharp-wasm32/**",
+      "node_modules/@img/sharp-libvips-linuxmusl-*/**",
+      "node_modules/@img/sharp-linuxmusl-*/**",
+      "node_modules/@img/sharp-wasm32/**",
+    ],
+  },
   async headers() {
     // The CLI connect page approves a key: it must never render inside another site (RFC 8628 §5.4).
     return [
