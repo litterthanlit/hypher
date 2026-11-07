@@ -133,9 +133,8 @@ These are in scope for Baton. They are sequenced in `docs/PLAN.md`. None of them
 - **Seal on stop.** When the tree changed since the last seal, the agent is asked once for the missing decision operations and next action.
 - **Auto-resume.** The note is delivered at session start, and again after compaction, in text the model reads, framed as memory and not as orders.
 - **Truth check.** Tree hash, ancestry, and “what changed since” verdicts, computed locally with git. Only a wrong repository, a behind tree, or a diverged tree stops the agent.
-- **One-tap approval** in the terminal or on a Pulse writeback row.
+- **One-tap approval** in the terminal (`hypher approve d-9`) or on a Pulse writeback row. Not through MCP elicitation (cut November 7, 2026).
 - **`hypher` CLI and local bridge.** One install per machine for Claude Code, Codex, and Cursor. The bridge is an adapter with an outbox and a keychain credential. It is not a store; canonical memory stays in the existing Convex app.
-- **`hypher switch <agent>`.** Seals the current workstream and starts the other supported CLI with a resume prompt. That is all it does. Hypher still does not orchestrate, host, or supervise agents.
 - **Any-tool door** (owner decision, September 30, 2026). A tool without a Hypher kit plugs in through open standards: the `hypher` MCP server, a marked `AGENTS.md` block, or `hypher resume` and `hypher seal` in a shell. It gets the same note and the same truth check. Only Claude Code, Codex, and Cursor get hooks, so only they are automatic. A tool is listed as supported only after it is tested. The refusal of plugins and installers for other tools stays.
 
 ---
@@ -149,7 +148,7 @@ Parked for this milestone. Older specs will ask. Say no.
 - Generate-memory buttons, activation checklists, Notion import
 - Auto-creating projects from unmatched repos
 - Generic assistant chat, suggestion popups, personal workflow learning
-- Agent orchestration inside Hypher: running, scheduling, supervising, or routing between agents. Starting one CLI with a resume prompt is not orchestration.
+- Agent orchestration inside Hypher: running, scheduling, supervising, or routing between agents. Hypher does not start an agent either; `hypher switch <agent>` was cut on November 7, 2026.
 - A replacement coding harness, or a UI that hosts two agents
 - Uploading code, diffs, or full transcripts
 - Full task manager, native workspace rewrite, MCP marketplace
@@ -164,7 +163,7 @@ Attn is a daily attention surface. Hypher is project memory across agent session
 
 A visual board is a later view of memory people already trust. It is not this milestone.
 
-Prices in `docs/planning/` are hypotheses. Leave billing alone. Honor existing paid commitments.
+Prices in `docs/planning/` are hypotheses. Leave billing alone. Honor existing paid commitments. The live hypothesis is the subscription in `docs/planning/Launch-Plan.md`, because Baton needs the hosted core. The $79 local Core is parked, not a competing plan (owner decision, November 7, 2026).
 
 ---
 
@@ -176,7 +175,7 @@ First gate: the Codex → Claude Code → Codex proof, with source references an
 
 Second gate: the Baton proof — a killed source, a hand edit, zero commands — in both directions.
 
-The with/without comparison — native context, a maintained handoff file, and Hypher — waits until those exist. No sample has been run. Publish the sample size and the failures when there is a run. Do not publish a percentage ahead of one.
+One comparison, Hypher against a maintained handoff file, waits until those exist, run by the harness in `docs/PLAN.md` (M3c, then M6). The three-condition benchmark was cut on November 7, 2026. No sample has been run. Publish the sample size and the failures when there is a run. Do not publish a percentage ahead of one.
 
 Baton targets to instrument, not advertise: zero recap words typed; zero human commands on supported paths; checkpoint age under five minutes when a source dies; every hand edit after a handoff named on resume; repository false alarms under five percent.
 

@@ -2,6 +2,8 @@
 
 November 1, 2026 · **Approved by the owner, November 1, 2026: all five answers as recommended.** · [Baton plan](Baton-Implementation-Plan.md) · [Just-works brief](Baton-Just-Works-Goal.md) · [M2 design](M2-Decision-Ledger-Design.md) · [Mac proof script](../doors/mac-proof-script.md)
 
+**Status, November 6, 2026: live, slices 1 to 5c built, slice 6 open.** The sentence below was true when the page was written; section G records what each slice reached. Intent capture and hook-captured evidence are not in this design and are M3b in `PLAN.md`.
+
 [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md) win. Nothing here is built, deployed, recorded, or proven. No product code was written for this page. Code was read at `4684683`. One probe (section C) used a scratch script that is not committed. I did not run Claude Code, so what I say about its hook events comes from its documented behavior and must be confirmed on the recorded version.
 
 ## A. In plain words

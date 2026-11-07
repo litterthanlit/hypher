@@ -2,6 +2,8 @@
 
 September 29, 2026, updated September 30 · Goal brief · [Baton plan](Baton-Implementation-Plan.md) · [Gap analysis](Handoff-Gap-Analysis.md) · [Launch plan](Launch-Plan.md)
 
+**Status, November 6, 2026: done, kept as the record.** Both goals ran; the reports and the five Mac runs below are the evidence `PLAN.md` cites for M0 and for Pull the plug's partial. Nothing here is the current order.
+
 [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md) still win. This file is the brief for two `/goal` sessions in Claude Code or Codex, run one after the other. Nothing here is shipped. M0a, one command and a browser sign-in for Claude Code and Codex (#93), is already approved ahead of the M0 Mac recording. Running the goals records two more owner decisions: extend M0a with a thin slice of Baton M1, M3, and M5, and serve any agentic developer tool through open standards instead of per-tool plugins. Stage 0 writes both into `PRODUCT.md`, `PLAN.md`, and `AGENTS.md`. Finished goals prove the code and a hermetic rehearsal. They do not prove the switch. The recording still decides what we can claim.
 
 ## The goals

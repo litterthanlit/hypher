@@ -32,3 +32,5 @@ From a checkout, the same command is `node packages/hypher-cli/bin/hypher.mjs in
 | Any agent with a shell | a plain shell in the rehearsal | Instructed: `AGENTS.md` block plus `hypher resume` and `hypher seal` | Same as above | no |
 
 A tool moves to "yes" only with its name, version, date, and what was tried. Copy that names another tool waits for that row.
+
+Not supported on any door (November 6, 2026): Windows, because the hook shim is POSIX `sh` and the credential store is the macOS Keychain or libsecret; and shared projects, because every table is scoped to one user, so a teammate's agent cannot read your note.

@@ -2,6 +2,8 @@
 
 September 24, 2026 · Proposal · [Baton plan](Baton-Implementation-Plan.md) · [Business plan](Hypher-Business-Plan.md) · [Gap analysis](Handoff-Gap-Analysis.md)
 
+**Status, November 6, 2026: live.** Gates 1 and 2 passed (Convex deploys from `main`; the M0 recording, October 8, 2026). Gate 3 (pilots) has not started. Gate 6 changed on November 7, 2026: the thin harness (M3c) and one comparison against a maintained handoff file replace the three-condition benchmark. Windows and shared projects belong in the compatibility matrix and the trust page as unsupported.
+
 [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md) still win. This is a proposal for how and when to launch. Nothing here is shipped, priced, or published. `PRODUCT.md` currently refuses pricing changes and launch theater; the pricing below is a hypothesis to decide after the pilot gate, and changing it needs a `PRODUCT.md` edit first.
 
 ## Launch gates
@@ -57,7 +59,7 @@ Three supporting points:
 
 ## Pricing hypothesis
 
-Baton depends on the hosted core — cloud agents must reach it — so its cost is recurring. That favors a subscription over the $79 one-time local Core in the business plan. Hypher does not run models; customers' agents do the reasoning. Cost is hosting, so margins stay wide.
+Baton depends on the hosted core — cloud agents must reach it — so its cost is recurring. That favors a subscription over the $79 one-time local Core in the business plan, which the owner parked on November 7, 2026. Hypher does not run models; customers' agents do the reasoning. Cost is hosting, so margins stay wide.
 
 | Plan | Price | Includes |
 |---|---|---|

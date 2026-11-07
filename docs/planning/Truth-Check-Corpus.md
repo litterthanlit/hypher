@@ -2,6 +2,8 @@
 
 October 8, 2026 · M1 measurement · [Baton plan](Baton-Implementation-Plan.md) · [`PLAN.md`](../PLAN.md)
 
+**Status, November 6, 2026: live.** `npm run test:cli` still runs the gate. Real resumes are still unmeasured.
+
 M1's exit proof asks for fixtures for every verdict and false alarms under 5%. Nobody has resumed outside the owner's two Mac runs, so there are no real resumes to count. This corpus is the stand-in: 57 things that happen to a working tree between a save and the next resume, each with the verdict a careful person would give. **The mix is chosen, not sampled, so the rate is a rate over this corpus, not over real resumes.** Pilot resumes are the real measurement.
 
 ## How it runs
