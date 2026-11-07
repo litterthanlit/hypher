@@ -232,13 +232,13 @@ Deliberately deferred from the Baton plan:
 
 | Deferred | To |
 |---|---|
-| One-tap approval, `hypher approve`, elicitation, the Pulse handoff card and dispute resolution UI | M5 |
+| One-tap approval, `hypher approve`, the Pulse handoff card and dispute resolution UI (elicitation was cut on November 7, 2026) | M5 |
 | Hook-captured evidence and checkpoints as ops | M3 |
 | Destination distillation of unsealed checkpoints | M4 |
 | A separate `evidence` table; evidence stays on the workstream and in the log | When hooks make volume |
 | `idea.defer` (PRODUCT.md lists deferred ideas in the ledger) | After M2 |
 | `handoffDeliveries` extras (`sessionId`, `client`, `verdict`) and `model` on ops | After M2 |
-| Cursor plugin moving to ops | After M3 |
+| Cursor plugin moving to ops | Cut on November 7, 2026; Cursor stays on v1 saves |
 | A hosted `seal` or `resume` tool (those exist only in the local bridge) | Not planned |
 | Git as the sync layer, publishing the format | After pilots, with local Core |
 

@@ -3,7 +3,7 @@
 **Hypher: switch agents without starting over**  
 Prepared September 18, 2026 · Focus revised September 20, 2026: reliable agent-to-agent continuation
 
-**Status, November 6, 2026: history.** The strategy here became [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md). The backlog in section 6 and the pricing options in section 3 are superseded by `PLAN.md` and the [launch plan](Launch-Plan.md). Do not build from this file.
+**Status, November 6, 2026: history.** The strategy here became [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md). The backlog in section 6 and the pricing options in section 3 are superseded by `PLAN.md` and the [launch plan](Launch-Plan.md); the local Core option and the extraction-model candidates were cut on November 7, 2026. Do not build from this file.
 
 ## Execution plans — September 21 update
 

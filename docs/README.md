@@ -27,4 +27,4 @@ Status as of November 6, 2026. Each file carries the same line at its top. "Live
 | [Business plan](./planning/Hypher-Business-Plan.md) | History, except the decision gate and the before-charging list | Pilot targets |
 | [Astra Plan](./planning/Astra-Plan.md) | History | Strategy and the decision history |
 
-Direction is locked in [PRODUCT.md](./PRODUCT.md) and [PLAN.md](./PLAN.md). The gaps found on November 6, 2026 and the proposed cuts are in `PLAN.md`. None of these files is a shipped adapter or a second product document.
+Direction is locked in [PRODUCT.md](./PRODUCT.md) and [PLAN.md](./PLAN.md). The gaps found on November 6, 2026 and the cuts applied on November 7, 2026 are in `PLAN.md`. None of these files is a shipped adapter or a second product document.

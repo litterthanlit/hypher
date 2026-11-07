@@ -80,8 +80,6 @@ Done when: Codex → Claude Code → Codex on one repo leaves a stored handoff w
 | M5. Install, approve, and correct | `npx @litterthanlit/hypher-cli init` and uninstall (hooks, bridge, and anything M0a's two commands do not cover), keychain credential, approval in the terminal (`hypher approve d-9`) and on the Pulse writeback row, a ledger view inside the existing note area (read, retire, approve, resolve a dispute), a `search_ledger` MCP tool so an old decision is findable after the note cuts it, API keys scoped to one project for cloud environments, a workstream closed by its branch's merge through the GitHub signal | A pilot installs on their own repository in under 2 minutes, retires one decision from Pulse without an agent, and an agent finds a decision the note did not show |
 | M6. Harness and numbers | `codex exec` scenarios added to M3c, maintained-file baseline, seeded-fact probes across five scenarios | Sample size and failures published |
 
-`hypher switch <agent>` comes after M5. It seals and starts the other CLI with a resume prompt. Nothing more.
-
 #### Same-tool switches
 
 A switch inside one tool is the same product and the most frequent case. Each check belongs to the milestone that makes it pass; that milestone is not done until its check is recorded too.
@@ -115,24 +113,24 @@ A review of every doc in `docs/` against the code at `41af1b4`. Each gap is assi
 | 10 | Cold start. A one-time import of the builder's own `CLAUDE.md` or `AGENTS.md` rules as human-sourced constraints would make session one warm. `PRODUCT.md` refuses reading the repository for status; this is a different thing | [`PRODUCT.md`](./PRODUCT.md), Cold start | Owner decision; not scheduled |
 | 11 | The planning docs did not say which of them are current. One agent already rebuilt shipped work from a stale table | `.audit/fix-agent-context`; [`README.md`](./README.md) | Fixed November 6, 2026: a status line at the top of each planning doc and a status table in `docs/README.md` |
 
-### Proposed cuts (owner decision pending, November 6, 2026)
+### Cuts (owner decision, November 7, 2026)
 
-Each line changes a plan, not the product. None is applied until the owner says so, and a cut that touches `PRODUCT.md` needs its line edited there first.
+Proposed on November 6, 2026 and applied on November 7, 2026 in `PRODUCT.md`, this file, and the planning docs each row names. Do not build any of them.
 
-| Cut | Why | Where it lives today |
+| Cut | Why | Where the cut is recorded |
 |---|---|---|
-| `hypher switch <agent>` | It is the only piece that starts an agent, the gap analysis scope check calls it borderline, and the same-tool loop matters more. Drop it from the plan instead of deciding it after M5 | `PRODUCT.md` "What Baton may add"; this file after M5; the Baton plan section 7 |
-| MCP elicitation as an approval channel | Client support varies and nothing tests it. Terminal `hypher approve` and the Pulse row cover approval | Baton plan sections 6 and 7; M5 above |
-| The 45-trial, three-condition benchmark as a launch gate | Hand-run, never started, and the real failures are caught by the thin harness in M3c. Keep the maintained-file baseline as M6's one comparison; publish failures, not a percentage | [`planning/Hypher-Implementation-Plan.md`](./planning/Hypher-Implementation-Plan.md) section 6; Launch plan gate 6 |
-| Independent extraction models and their cost tables | Hypher does not run models. The active agent writes the handoff. The table of candidate models and per-checkpoint prices is dead weight | Implementation plan section 2; Astra plan section 3 |
-| The $79 local Core as the preferred paid offer | Baton needs the hosted core, so the launch plan's subscription is the live hypothesis. Keep local Core as a parked idea, not a competing plan | [`planning/Hypher-Business-Plan.md`](./planning/Hypher-Business-Plan.md); Astra plan option A. Pricing itself stays untouched per `PRODUCT.md` |
-| The Cursor plugin's move to ops | Cursor stays supported through v1 saves, which the server diffs into ops. No pilot asked for more | M2 design, deferred list |
+| `hypher switch <agent>` | It is the only piece that starts an agent, the gap analysis scope check calls it borderline, and the same-tool loop matters more | `PRODUCT.md` "What we refuse"; the Baton plan section 7 and its scope table |
+| MCP elicitation as an approval channel | Client support varies and nothing tests it. Terminal `hypher approve` and the Pulse row cover approval | `PRODUCT.md` "What Baton may add"; the Baton plan section 6 |
+| The 45-trial, three-condition benchmark as a launch gate | Hand-run, never started, and the real failures are caught by the thin harness in M3c. The maintained-file baseline is M6's one comparison; publish failures, not a percentage | `PRODUCT.md` "How we know it works"; the Evaluation section below; the Baton plan M6 row |
+| Independent extraction models and their cost tables | Hypher does not run models. The active agent writes the handoff. The table of candidate models and per-checkpoint prices is dead weight | The status lines of the implementation plan and the Astra plan (history) |
+| The $79 local Core as the preferred paid offer | Baton needs the hosted core, so the launch plan's subscription is the live hypothesis. Local Core is parked, not a competing plan. Prices themselves are untouched | `PRODUCT.md` "What we refuse"; the business plan's status line |
+| The Cursor plugin's move to ops | Cursor stays supported through v1 saves, which the server diffs into ops. No pilot asked for more | The M2 design's deferred list; the Baton plan code map |
 
 ### After the round trip. Evaluation
 
-With/without stays secondary until that proof exists. M6 is where it runs.
+The comparison stays secondary until that proof exists. M3c runs the harness from now on; M6 adds the comparison.
 
-Compare native context, a maintained handoff file, and Hypher. Hold the task, the starting tree, the destination settings, and the tools fixed inside each comparison. Report the sample size and the failures. A schema-valid note can still be wrong. Do not treat an unrun benchmark as a launch.
+Compare Hypher against a maintained handoff file. The native-context condition was cut on November 7, 2026. Hold the task, the starting tree, the destination settings, and the tools fixed inside each comparison. Report the sample size and the failures. A schema-valid note can still be wrong. Do not treat an unrun benchmark as a launch.
 
 ---
 
@@ -148,7 +146,7 @@ Not this milestone:
 - Local SQLite Core, `packages/memory-core`, or a second canonical storage stack. The Baton bridge (`packages/hypher-cli`) is an outbox and adapter, not a store.
 - Plugins or installers beyond Cursor, Claude Code, and Codex CLI
 - Replacement coding harness or a host UI for two agents
-- Agent orchestration inside Hypher. `hypher switch` starting one CLI with a resume prompt is the only launch.
+- Agent orchestration inside Hypher, and starting any CLI from Hypher. `hypher switch` was cut on November 7, 2026.
 - Uploading code, diffs, or full transcripts
 - An always-on reasoning service
 - Native Mac or iOS rewrite
