@@ -12,8 +12,8 @@ conditions, and update your row when done.
 
 | Plan | Title | Priority | Effort | Depends on | Status |
 |------|-------|----------|--------|------------|--------|
-| [001](001-pr-ci-gate.md) | Every pull request and every push to `main` runs the tests, the typecheck, and the drift checks | P1 | S | — | DONE (reviewed and approved 2026-11-10: commit `8ef1071` on local branch `worktree-agent-ae2ab3bf9fe258b67`, not yet merged or pushed; both operator steps still open) |
-| [002](002-mcp-zero-argument-resume.md) | An MCP agent that resumes with only `currentRepo` gets the structured handoff and a receipt, and can then save | P1 | S | 001 (recommended) | TODO |
+| [001](001-pr-ci-gate.md) | Every pull request and every push to `main` runs the tests, the typecheck, and the drift checks | P1 | S | — | DONE (merged 2026-11-10 as pull request #145; its first run passed on Node 24. Still open for the owner: require the `checks` status check on `main`) |
+| [002](002-mcp-zero-argument-resume.md) | An MCP agent that resumes with only `currentRepo` gets the structured handoff and a receipt, and can then save | P1 | S | 001 (recommended) | DONE (reviewed and approved 2026-11-10: commits `7836833` and `a70ad7a` on local branch `advisor/002-mcp-zero-argument-resume`, not yet merged or pushed) |
 | [003](003-oauth-code-exchange-server-only.md) | Only Hypher's own server can redeem an OAuth authorization code | P1 | S | 001 (recommended) | TODO |
 | [004](004-cli-install-keeps-user-files.md) | `hypher init` and `hypher uninstall` never lose a builder's own settings | P1 | S | 001 (recommended) | TODO |
 | [005](005-authorize-redirect-and-get-capture.md) | `/oauth/authorize` never redirects to an unregistered address, and a link on another site cannot write a capture | P2 | S | 001 (recommended) | TODO |
