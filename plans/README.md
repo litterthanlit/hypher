@@ -12,7 +12,7 @@ conditions, and update your row when done.
 
 | Plan | Title | Priority | Effort | Depends on | Status |
 |------|-------|----------|--------|------------|--------|
-| [001](001-pr-ci-gate.md) | Every pull request and every push to `main` runs the tests, the typecheck, and the drift checks | P1 | S | — | TODO |
+| [001](001-pr-ci-gate.md) | Every pull request and every push to `main` runs the tests, the typecheck, and the drift checks | P1 | S | — | DONE (reviewed and approved 2026-11-10: commit `8ef1071` on local branch `worktree-agent-ae2ab3bf9fe258b67`, not yet merged or pushed; both operator steps still open) |
 | [002](002-mcp-zero-argument-resume.md) | An MCP agent that resumes with only `currentRepo` gets the structured handoff and a receipt, and can then save | P1 | S | 001 (recommended) | TODO |
 | [003](003-oauth-code-exchange-server-only.md) | Only Hypher's own server can redeem an OAuth authorization code | P1 | S | 001 (recommended) | TODO |
 | [004](004-cli-install-keeps-user-files.md) | `hypher init` and `hypher uninstall` never lose a builder's own settings | P1 | S | 001 (recommended) | TODO |
@@ -82,9 +82,11 @@ only a `by_tokenHash` index, so `listConnections` needs a new index as well.
 
 - The Swift app in `Hypher/`.
 - UI components and accessibility.
-- `npm audit`, the web test suite and the typecheck were not run during the
-  audit, because dependencies were not installed. Plan 001 Step 1 runs the
-  last two.
+- `npm audit` was not run.
+- The web test suite and the typecheck were not run during the audit. Plan
+  001's execution ran them at commit `48745fe` on Node 22 (2026-11-10): the
+  typecheck is clean, and the web suite passes 1488 tests in 112 files. They
+  have not yet run on Node 24, which is what the workflow uses.
 
 ## Findings considered and rejected
 
