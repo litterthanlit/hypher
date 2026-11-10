@@ -163,6 +163,33 @@ describe("MCP tools/call caller dispatch", () => {
     }
   }
 
+  it("prepare_handoff with currentRepo alone reaches the structured resume, not the read-only note", async () => {
+    await setCaller("apiKey");
+    const { fetchAction, fetchQuery } = await import("convex/nextjs");
+    vi.mocked(fetchQuery).mockImplementation((async (ref: unknown) => {
+      if (ref === "mcpApiKey.dataForApiKey") {
+        return { projects: [{ id: "p1", name: "Hypher", kind: "project", githubRepo: "acme/checkout" }], projectContext: null };
+      }
+      return [];
+    }) as never);
+    vi.mocked(fetchAction).mockResolvedValue(
+      { ok: true, status: 200, code: "prepared", revision: 2, receiptId: "r1", destination: "agent" } as never
+    );
+    const { POST } = await import("./route");
+
+    const response = await POST(toolCall("apiKey", "prepare_handoff", {
+      currentRepo: { repository: "acme/checkout", branch: "main", commit: "abc123", dirty: false },
+    }));
+
+    expect(response.status).toBe(200);
+    expect(fetchAction).toHaveBeenCalledTimes(1);
+    const [ref, actionArgs] = vi.mocked(fetchAction).mock.calls[0] as unknown as [string, Record<string, unknown>];
+    expect(ref).toBe("structuredHandoffs.resumeFromApiRequest");
+    expect(actionArgs).toMatchObject({ projectId: "p1", destination: "agent", result: "prepared" });
+    const body = await response.json() as { result?: { structuredContent?: { receiptId?: string } } };
+    expect(body.result?.structuredContent?.receiptId).toBe("r1");
+  });
+
   it("post_agent_event over an API key sends the payload only; OAuth and session also send projectId", async () => {
     const { fetchAction } = await import("convex/nextjs");
     const { POST } = await import("./route");
