@@ -13,6 +13,10 @@ conditions, and update your row when done.
 | Plan | Title | Priority | Effort | Depends on | Status |
 |------|-------|----------|--------|------------|--------|
 | [001](001-pr-ci-gate.md) | Every pull request and every push to `main` runs the tests, the typecheck, and the drift checks | P1 | S | — | TODO |
+| [002](002-mcp-zero-argument-resume.md) | An MCP agent that resumes with only `currentRepo` gets the structured handoff and a receipt, and can then save | P1 | S | 001 (recommended) | TODO |
+| [003](003-oauth-code-exchange-server-only.md) | Only Hypher's own server can redeem an OAuth authorization code | P1 | S | 001 (recommended) | TODO |
+| [004](004-cli-install-keeps-user-files.md) | `hypher init` and `hypher uninstall` never lose a builder's own settings | P1 | S | 001 (recommended) | TODO |
+| [005](005-authorize-redirect-and-get-capture.md) | `/oauth/authorize` never redirects to an unregistered address, and a link on another site cannot write a capture | P2 | S | 001 (recommended) | TODO |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale — finding fixed independently or approach abandoned)
 
@@ -21,6 +25,29 @@ Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJE
 - 001 comes first. Every later fix relies on its checks to show nothing else
   broke, and its Step 1 is the first full run of the web suite and the
   typecheck against this commit.
+- 002 to 005 do not depend on each other and touch different files, so they
+  can be done in any order or in parallel. None of them strictly needs 001,
+  but each plan's own verification runs the web suite or the CLI suite, and
+  001 Step 1 is where a failure that already exists at this commit would
+  first show up. Do 001 first so such a failure is not blamed on a fix.
+- 004 changes the published CLI. It reaches builders only after the owner
+  releases a new version (`packages/hypher-cli/RELEASING.md`).
+- 003 has a short sign-in gap during its deploy; see its Maintenance notes.
+
+## Which finding each plan covers
+
+| Plan | Findings (numbers from the table below and the audit) |
+|------|------|
+| 001 | 1 |
+| 002 | 2, 3 |
+| 003 | 4 |
+| 004 | 6, 7 |
+| 005 | 8, 9 |
+
+Three of the plans record a design decision the owner may want to overrule.
+Each is stated in the plan under "Decision taken": 002 (an unnamed resume
+stands in for a named save), 004 (an edited file is cleaned, never restored),
+005 (a GET capture still writes for a typed address or bookmark).
 
 ## Findings not yet planned
 
@@ -31,14 +58,7 @@ written.
 
 | # | Finding | Category | Evidence | Confidence |
 |---|---------|----------|----------|------------|
-| 2 | MCP `prepare_handoff` with only `currentRepo` falls through to the legacy read-only view and records no receipt | bug | `hypher-web/src/app/api/mcp/route.ts:495-518`, `hypher-web/src/lib/mcpTools.ts:163-168` | read |
-| 3 | Resume defaults `destination` to `agent`, save defaults `source` to `cursor`, so a save without a base revision finds no receipt | bug | `hypher-web/src/lib/mcpTools.ts:688,741`, `hypher-web/convex/structuredHandoffs.ts:180-194` | read |
-| 4 | `oauth.exchangeAuthorizationCode` is a public mutation that trusts the caller's PKCE challenge and clock | security | `hypher-web/convex/oauth.ts:177-224`, `hypher-web/src/app/oauth/token/route.ts:89-97` | read |
 | 5 | Public OAuth lookups accept a token hash and a caller-supplied `now` | security | `hypher-web/convex/oauth.ts:259-269`, `hypher-web/convex/oauthContext.ts:31-44` | read |
-| 6 | Re-running `hypher init` makes `hypher uninstall` restore pre-install bytes over later edits | bug | `packages/hypher-cli/src/manifest.mjs:57-67,108-115` | read |
-| 7 | `init` overwrites an unparseable settings file and replaces symlinked dotfiles with regular files | bug | `packages/hypher-cli/src/fsutil.mjs:31-47`, `packages/hypher-cli/src/commands/init.mjs:245-247` | read |
-| 8 | `/oauth/authorize` redirects errors to an unvalidated `redirect_uri` | security | `hypher-web/src/app/oauth/authorize/route.ts:69-92` | read |
-| 9 | `GET /capture` writes a note from the query string | security | `hypher-web/src/app/capture/route.ts:71-81,367-369` | read |
 | 10 | `git()` sets no `maxBuffer` and returns `null` on any failure, so large output reads as a clean tree | bug | `packages/hypher-git/index.mjs:24-37,112-113` | read |
 | 11 | Secret scan misses common token shapes; a save's own title and body may skip the scan | security | `hypher-web/shared/secretScan.ts:9-15`, `hypher-web/convex/agentEvents.ts:374-379` | read (patterns), reported (insert path) |
 | 12 | Unchecked capture `kind`; rate-limit bucket shared by key prefix; "recorded" for a dropped checkpoint; growing `+manual` suffix | bug | `hypher-web/convex/http.ts:261`, `convex/apiKeys.ts:22,173`, `convex/handoffCheckpoints.ts:81-84`, `convex/agentEvents.ts:792` | read |
