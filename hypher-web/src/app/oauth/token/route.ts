@@ -8,6 +8,7 @@ import {
   generateOpaqueToken,
   getRegisteredOAuthClient,
   isRedirectUriRegistered,
+  oauthConsentServerSecret,
   sha256Base64url,
 } from "@/lib/oauthBridge";
 import { canonicalizeOAuthResource } from "../../../../shared/oauthResources";
@@ -85,6 +86,12 @@ export async function POST(req: NextRequest) {
     return oauthError("slow_down", "Too many token exchange attempts.", 429);
   }
 
+  const serverSecret = oauthConsentServerSecret();
+  if (!serverSecret) {
+    console.error("[oauth/token] HYPHER_OAUTH_CONSENT_SECRET missing");
+    return oauthError("server_error", "OAuth token exchange is not configured.", 500);
+  }
+
   const accessToken = generateOpaqueToken("hya");
   const exchanged = await fetchMutation((api as any).oauth.exchangeAuthorizationCode, {
     codeHash: sha256Base64url(code),
@@ -94,6 +101,7 @@ export async function POST(req: NextRequest) {
     resource,
     accessTokenHash: sha256Base64url(accessToken),
     now: Date.now(),
+    serverSecret,
   });
 
   if (!exchanged) {

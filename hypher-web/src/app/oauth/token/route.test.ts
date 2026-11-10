@@ -55,6 +55,7 @@ describe("OAuth token route rate limit", () => {
     vi.clearAllMocks();
     fetchMutation.mockResolvedValue(null);
     mockLimit.mockResolvedValue({ success: true });
+    process.env.HYPHER_OAUTH_CONSENT_SECRET = "test-oauth-consent-secret-at-least-32-bytes";
   });
 
   it("allows production token exchange when Upstash env is missing (does not 429)", async () => {
@@ -115,6 +116,7 @@ describe("OAuth token route rate limit", () => {
       expect.objectContaining({
         clientId: "https://claude.ai/oauth/claude-code-client-metadata",
         redirectUri: "http://localhost:59720/callback",
+        serverSecret: "test-oauth-consent-secret-at-least-32-bytes",
       })
     );
   });
@@ -130,5 +132,21 @@ describe("OAuth token route rate limit", () => {
 
     expect(response.status).toBe(400);
     expect(fetchMutation).not.toHaveBeenCalled();
+  });
+
+  it("answers server_error and redeems nothing when the server secret is not configured", async () => {
+    delete process.env.HYPHER_OAUTH_CONSENT_SECRET;
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const { POST } = await import("./route");
+    const response = await POST(tokenRequest());
+
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({
+      error: "server_error",
+      error_description: "OAuth token exchange is not configured.",
+    });
+    expect(fetchMutation).not.toHaveBeenCalled();
+    errorSpy.mockRestore();
   });
 });
