@@ -1,0 +1,101 @@
+# Checks every pull request and every push to main: vendored copies, agent
+# docs, typecheck, and every test suite.
+# Merging to main deploys Convex and the web app together
+# (hypher-web/vercel.json), so this is the gate before that.
+#
+# This job holds no secrets and its token can only read the repository.
+# It does not build the web app: `next build` needs Clerk and Convex
+# environment variables, which do not belong here.
+#
+# A workflow cannot make itself required. To block a merge on a red run, the
+# owner adds the "checks" job as a required status check for main
+# (GitHub → Settings → Branches or Rulesets).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  # A newer push to a pull request replaces the older run. Runs on main all finish.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+
+      # Install scripts stay off, as in publish-hypher-cli.yml: no test needs one.
+      - name: Install workspace dependencies
+        id: install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # Every step below runs even when an earlier one failed, so one red
+      # suite does not hide another. Nothing runs when the install failed.
+      - name: Vendored copies are in sync
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          node script/sync-hypher-git.mjs --check
+          node script/sync-hypher-shared.mjs --check
+
+      - name: Agent-facing docs match the shipped loop
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bash .audit/fix-agent-context/check-docs.sh
+
+      - name: Typecheck
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run typecheck
+
+      - name: Web and Convex tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:web
+
+      - name: Chrome extension tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:extension
+
+      - name: Core package tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:core
+
+      - name: Git helper tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:git
+
+      - name: CLI tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:cli
+
+      - name: Cursor plugin tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:cursor
+
+      # Exits 1 when false alarms reach 5%, or any alarm or hand edit is missed.
+      - name: Truth-check corpus
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run baton:false-alarms
+
+      # The `npm pack` copy of the CLI against a stub of the Hypher API.
+      # It proves the code, not the switch.
+      - name: Baton rehearsal
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run baton:rehearse
