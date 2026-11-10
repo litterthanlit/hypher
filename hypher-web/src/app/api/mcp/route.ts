@@ -492,8 +492,11 @@ export async function POST(req: NextRequest) {
 
   try {
     const caller = await resolveMcpCaller(req);
+    // Decided once, here. Filling in the project id below makes the same
+    // arguments read as a request for the plain note (isStructuredHandoffResume).
+    const structuredResume = toolName === "prepare_handoff" && isStructuredHandoffResume(args);
     // Zero-argument resume: the repository names the project.
-    if (caller && toolName === "prepare_handoff" && isStructuredHandoffResume(args) && !args.projectId) {
+    if (caller && structuredResume && !args.projectId) {
       const listing = await loadMcpContext(caller);
       if (!listing) {
         return jsonRpcError(body.id, -32001, "unauth", 401, { "WWW-Authenticate": authChallenge(req) });
@@ -514,7 +517,7 @@ export async function POST(req: NextRequest) {
     }
 
     const tool = MCP_TOOL_HANDLERS.get(toolName);
-    if (tool && (!tool.when || tool.when(args))) {
+    if (tool && (structuredResume || !tool.when || tool.when(args))) {
       return jsonRpc(body.id, await tool.handle(args, caller, context, { userAgent: req.headers.get("user-agent") ?? undefined }));
     }
     if (isMcpWriteTool(toolName)) {
