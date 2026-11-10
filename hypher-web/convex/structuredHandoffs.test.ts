@@ -233,6 +233,43 @@ describe("zero-argument structured saves", () => {
       .toMatchObject({ ok: false, code: "stale-revision", error: expect.stringContaining("Resume first") });
   });
 
+  it("bases a named save on a resume made without a name", async () => {
+    const db = fakeDb();
+    await commit({ db } as any, zeroArgs(proposal(), "codex") as any);
+    // An MCP agent resumed with currentRepo alone: the receipt is for "agent".
+    await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1", destination: "agent",
+      currentRepo: repo, result: "prepared", now: 101 } as any);
+    expect(await commit({ db } as any, zeroArgs(proposal({ nextAction: "Named save" }), "claude-code") as any))
+      .toMatchObject({ ok: true, code: "saved", revision: 2 });
+  });
+
+  it("still rejects a named save when the unnamed resume is older than the newest handoff", async () => {
+    const db = fakeDb();
+    await commit({ db } as any, zeroArgs(proposal(), "codex") as any);
+    await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1", destination: "agent",
+      currentRepo: repo, result: "prepared", now: 101 } as any);
+    await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1", destination: "codex",
+      currentRepo: repo, result: "prepared", now: 102 } as any);
+    expect(await commit({ db } as any, zeroArgs(proposal({ nextAction: "Codex move" }), "codex") as any)).toMatchObject({ ok: true, revision: 2 });
+    expect(await commit({ db } as any, zeroArgs(proposal({ nextAction: "Late save" }), "claude-code") as any))
+      .toMatchObject({ ok: false, code: "stale-revision" });
+  });
+
+  it("prefers the agent's own receipt over a newer unnamed one", async () => {
+    const db = fakeDb();
+    await commit({ db } as any, zeroArgs(proposal(), "codex") as any);
+    await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1", destination: "claude-code",
+      currentRepo: repo, result: "prepared", now: 101 } as any);
+    await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1", destination: "codex",
+      currentRepo: repo, result: "prepared", now: 102 } as any);
+    expect(await commit({ db } as any, zeroArgs(proposal({ nextAction: "Codex move" }), "codex") as any)).toMatchObject({ ok: true, revision: 2 });
+    // Someone else resumed revision 2 without a name. Claude Code only ever read revision 1.
+    await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1", destination: "agent",
+      currentRepo: repo, result: "prepared", now: 104 } as any);
+    expect(await commit({ db } as any, zeroArgs(proposal({ nextAction: "Claude move" }), "claude-code") as any))
+      .toMatchObject({ ok: false, code: "stale-revision" });
+  });
+
   it("does not mistake a change back to earlier content for a duplicate", async () => {
     const db = fakeDb();
     const a = proposal({ nextAction: "A" });

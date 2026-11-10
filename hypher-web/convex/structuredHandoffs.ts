@@ -176,7 +176,18 @@ async function readLedgerRow(
   }
 }
 
-/** The revision last handed to this agent for this project: its newest receipt. */
+/**
+ * What the MCP layer records for an agent that resumed without naming itself
+ * (parseHandoffResumeArgs in src/lib/mcpTools.ts).
+ */
+const UNNAMED_DESTINATION = "agent";
+
+/**
+ * The revision last handed to this agent for this project: its newest
+ * receipt. An agent that resumed without a name has no receipt of its own, so
+ * the newest unnamed receipt stands in. A receipt in the agent's own name
+ * always wins, and a stale base is still refused by the caller.
+ */
 async function lastHandedRevision(
   ctx: MutationCtx,
   userId: string,
@@ -187,9 +198,10 @@ async function lastHandedRevision(
     .query("handoffDeliveries")
     .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
     .collect();
-  const mine = receipts
-    .filter((row) => row.destination === destination && (row.result === "prepared" || row.result === "acknowledged"))
-    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  const read = receipts.filter((row) => row.result === "prepared" || row.result === "acknowledged");
+  const newestFor = (name: string) =>
+    read.filter((row) => row.destination === name).sort((a, b) => b.createdAt - a.createdAt)[0];
+  const mine = newestFor(destination) ?? newestFor(UNNAMED_DESTINATION);
   return mine ? mine.revision : null;
 }
 
