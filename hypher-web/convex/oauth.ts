@@ -183,8 +183,12 @@ export const exchangeAuthorizationCode = mutation({
     resource: v.string(),
     accessTokenHash: v.string(),
     now: v.number(),
+    serverSecret: v.string(),
   },
   handler: async (ctx, args) => {
+    // Only Hypher's own server may redeem a code: it is what checks the PKCE
+    // verifier and supplies the clock. A direct caller could send both.
+    requireOAuthServerSecret(args.serverSecret);
     const code = await ctx.db
       .query("oauthAuthorizationCodes")
       .withIndex("by_codeHash", (q) => q.eq("codeHash", args.codeHash))
