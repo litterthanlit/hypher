@@ -17,8 +17,8 @@ conditions, and update your row when done.
 | [003](003-oauth-code-exchange-server-only.md) | Only Hypher's own server can redeem an OAuth authorization code | P1 | S | 001 (recommended) | DONE (merged as pull request #147) |
 | [004](004-cli-install-keeps-user-files.md) | `hypher init` and `hypher uninstall` never lose a builder's own settings | P1 | S | 001 (recommended) | DONE (merged as pull request #148. Reaches builders only after the owner releases a new CLI version) |
 | [005](005-authorize-redirect-and-get-capture.md) | `/oauth/authorize` never redirects to an unregistered address, and a link on another site cannot write a capture | P2 | S | 001 (recommended) | DONE (merged as pull request #149) |
-| [006](006-thin-harness.md) | One command runs a real agent against a seeded handoff and grades what it knows (M3c, the thin harness) | P1 | M | — | TODO |
-| [007](007-cli-reliability.md) | A large working tree, one bad MCP message, or a long request no longer makes the CLI report something false | P1 | S | — | TODO |
+| [006](006-thin-harness.md) | One command runs a real agent against a seeded handoff and grades what it knows (M3c, the thin harness) | P1 | M | — | DONE (reviewed and approved 2026-11-12; awaiting merge. The first real run needs the owner's API key and is not done) |
+| [007](007-cli-reliability.md) | A large working tree, one bad MCP message, or a long request no longer makes the CLI report something false | P1 | S | — | DONE (reviewed and approved 2026-11-12; awaiting merge. Reaches builders only after a CLI release) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale — finding fixed independently or approach abandoned)
 
@@ -97,6 +97,14 @@ have one yet. Each needs the advisor to read the code first.
 Dependency notes for 006 and 007: they touch different files and can run in
 parallel. 007 changes the published CLI and the Cursor plugin's vendored git
 helper, so it reaches builders only after a release.
+
+## Seen during execution, not yet a finding
+
+- One CLI test failed once and passed on every rerun (2026-11-12, during plan
+  007's baseline, while a second executor was running the rehearsal on the
+  same machine). The executor did not capture which test. Three later runs in
+  review passed 207 of 207. `packages/hypher-cli/test/coldStart.test.mjs` uses
+  real timers and is the first place to look if it recurs in CI.
 
 ## Not audited
 
