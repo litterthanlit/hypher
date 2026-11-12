@@ -17,7 +17,7 @@ Status as of November 6, 2026. Each file carries the same line at its top. "Live
 | File | Status | Read it for |
 |---|---|---|
 | [Baton implementation plan](./planning/Baton-Implementation-Plan.md) | Live design; order in `PLAN.md` | The flight recorder, ledger, auto-resume, truth check, doors, data model |
-| [M3 design](./planning/M3-Flight-Recorder-Design.md) | Live; slices 1 to 5c built, recording open | Checkpoint cadence, the cloud kit, the recording script |
+| [M3 design](./planning/M3-Flight-Recorder-Design.md) | Live; slices 1 to 5c built, recording open (since November 12, 2026 it waits for intent capture) | Checkpoint cadence, the cloud kit, the recording script |
 | [M2 design](./planning/M2-Decision-Ledger-Design.md) | Done, recorded November 1, 2026 | Ops, fold, disputes, the v1 compatibility view |
 | [Truth-check corpus](./planning/Truth-Check-Corpus.md) | Live | The false-alarm gate `npm run test:cli` enforces |
 | [Launch plan](./planning/Launch-Plan.md) | Live | Gates, messaging, the pricing hypothesis, the checklist |
@@ -27,4 +27,4 @@ Status as of November 6, 2026. Each file carries the same line at its top. "Live
 | [Business plan](./planning/Hypher-Business-Plan.md) | History, except the decision gate and the before-charging list | Pilot targets |
 | [Astra Plan](./planning/Astra-Plan.md) | History | Strategy and the decision history |
 
-Direction is locked in [PRODUCT.md](./PRODUCT.md) and [PLAN.md](./PLAN.md). The gaps found on November 6, 2026 and the cuts applied on November 7, 2026 are in `PLAN.md`. None of these files is a shipped adapter or a second product document.
+Direction is locked in [PRODUCT.md](./PRODUCT.md) and [PLAN.md](./PLAN.md). The gaps found on November 6, 2026 and the cuts applied on November 7, 2026 are in `PLAN.md`. So are the review of November 12, 2026, its decisions, and the order it changed. None of these files is a shipped adapter or a second product document.
