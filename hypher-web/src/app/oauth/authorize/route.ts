@@ -5,6 +5,8 @@ import {
   baseUrlFromRequest,
   buildOAuthConsentUrl,
   generateOpaqueToken,
+  getRegisteredOAuthClient,
+  isRedirectUriRegistered,
   oauthConsentServerSecret,
   sha256Base64url,
   validateOAuthAuthorizeParams,
@@ -76,6 +78,18 @@ function errorRedirect(
   return NextResponse.redirect(redirect);
 }
 
+/**
+ * The address an error may be sent to: the requested one, when it is
+ * registered for a registered client. Otherwise null, and the answer stays on
+ * this origin (RFC 6749 section 4.1.2.1), so /oauth/authorize cannot be used
+ * to forward a visitor anywhere.
+ */
+function registeredRedirectUri(clientId: string | null, redirectUri: string | null): string | null {
+  if (!clientId || !redirectUri) return null;
+  const client = getRegisteredOAuthClient(clientId);
+  return client && isRedirectUriRegistered(client, redirectUri) ? redirectUri : null;
+}
+
 export async function GET(req: NextRequest) {
   const baseUrl = baseUrlFromRequest(req.url);
   const requestedClientId = req.nextUrl.searchParams.get("client_id");
@@ -84,7 +98,7 @@ export async function GET(req: NextRequest) {
   const validation = validateOAuthAuthorizeParams(req.nextUrl.searchParams, baseUrl);
   if (!validation.ok) {
     return errorRedirect(
-      requestedRedirectUri,
+      registeredRedirectUri(requestedClientId, requestedRedirectUri),
       validation.error,
       validation.errorDescription,
       requestedState,

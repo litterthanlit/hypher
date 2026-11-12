@@ -263,10 +263,28 @@ async function enrichCapturedNote(params: {
   return enrichment;
 }
 
+/**
+ * Whether a GET may write. A browser sends the session cookie on any
+ * top-level GET, so without this a link or redirect on another site could
+ * plant a capture, and captures reach the note agents read. Sec-Fetch-Site
+ * says where a navigation started: "none" is a typed address, a bookmark, or
+ * a link opened from outside the browser; "same-origin" is Hypher's own page.
+ * Anything else, or no header, does not write.
+ */
+function getMayWrite(req: Request): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  return site === "none" || site === "same-origin";
+}
+
 async function handleCapture(req: Request): Promise<Response> {
   const url = new URL(req.url);
   const accept = req.headers.get("accept") ?? "";
   const wantsJson = accept.includes("application/json");
+
+  if (req.method.toUpperCase() === "GET" && url.search !== "" && !getMayWrite(req)) {
+    if (wantsJson) return errorResponse(true, "cross_site", 403);
+    return Response.redirect(new URL("/app", url.origin).toString(), 302);
+  }
 
   let session;
   try {
