@@ -15,6 +15,7 @@ import { exists, readBytes, readJson, removeFile, sha256, writeAtomic, writeJson
  * @property {string} role What the change is, for the printout and for the cleaner.
  * @property {string | null} originalBase64 Bytes before the first install, or null when the file did not exist.
  * @property {string} afterSha256 Hash right after the latest install.
+ * @property {boolean} [editedSinceInstall] Set when a later install found the file changed since the one before. The original is then older than those edits, so uninstall cleans and never restores.
  * @property {string[]} createdDirs Directories init created for this file, deepest first.
  */
 
@@ -43,7 +44,7 @@ export function missingDirs(dir) {
 
 /**
  * Write `next` to `file` and record it. The first install keeps the original
- * bytes; later installs only move the after-hash.
+ * bytes; later installs move the after-hash, and mark the file when it was edited in between.
  * @param {{ entries: any[] }} manifest
  * @param {string} file
  * @param {string | Buffer} next
@@ -54,6 +55,9 @@ export function writeTrackedFile(manifest, file, next, role) {
   const before = readBytes(file);
   const bytes = Buffer.isBuffer(next) ? next : Buffer.from(next, "utf8");
   const existing = manifest.entries.find((entry) => entry.kind === "file" && entry.path === file);
+  // Changed since the last install: the kept original predates those edits,
+  // so from here on uninstall may only clean this file, never restore it.
+  if (existing && before && sha256(before) !== existing.afterSha256) existing.editedSinceInstall = true;
   if (before && before.equals(bytes)) {
     if (existing) existing.afterSha256 = sha256(bytes);
     return "unchanged";
@@ -105,7 +109,7 @@ export function undoTrackedFile(entry, clean) {
     removeEmptyDirs(entry.createdDirs);
     return "missing";
   }
-  if (sha256(current) === entry.afterSha256) {
+  if (!entry.editedSinceInstall && sha256(current) === entry.afterSha256) {
     if (entry.originalBase64 === null) {
       removeFile(entry.path);
       removeEmptyDirs(entry.createdDirs);
