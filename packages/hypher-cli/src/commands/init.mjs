@@ -16,8 +16,8 @@ import { runDeviceFlow } from "../device.mjs";
 import { readManifest, recordEntry, writeManifest, writeTrackedFile } from "../manifest.mjs";
 import { mergeClaudeHooks, renderSettings, installedHookEvents } from "../claude.mjs";
 import { claudeHypherServer, claudeMcpAdd, detectTools, isSignInEntry } from "../tools.mjs";
-import { readBytes, readJson } from "../fsutil.mjs";
-import { CODEX_HOOKS, CODEX_TRUST_LINE, addBridge, codexHookTrust, codexHypherEntry, codexSupportsHooks, mergeCodexHooks, readCodexHooks } from "../codex.mjs";
+import { readBytes, readJsonObject } from "../fsutil.mjs";
+import { CODEX_HOOKS, CODEX_TRUST_LINE, addBridge, codexHookTrust, codexHypherEntry, codexSupportsHooks, mergeCodexHooks } from "../codex.mjs";
 import { renderJson } from "../hookConfig.mjs";
 import { addBlock, agentsBlock, alreadyUsesHypher } from "../agentsBlock.mjs";
 import { addRepositoryBlock, displayPath } from "../repoBlock.mjs";
@@ -242,10 +242,15 @@ export async function run({ flags, io }) {
 
   // 4. Claude Code: hooks, and the bridge only when M0a's sign-in is absent.
   if (tools.claude.found) {
-    const settings = readJson(p.claudeSettings, {}) ?? {};
-    const merged = mergeClaudeHooks(settings && typeof settings === "object" ? settings : {}, p.shim);
-    const change = writeTrackedFile(manifest, p.claudeSettings, renderSettings(merged), "claude-settings");
-    if (change !== "unchanged") changed.push([p.claudeSettings, `+ hooks ${installedHookEvents(merged).join(", ")}`]);
+    const settings = readJsonObject(p.claudeSettings);
+    if (!settings.ok) {
+      say(`  ✗ ${displayPath(p.claudeSettings, { cwd: io.cwd, home })} is not valid JSON, so Hypher left it alone. Fix it, then run \`hypher init\` again.`);
+      summary.ok = false;
+    } else {
+      const merged = mergeClaudeHooks(settings.value, p.shim);
+      const change = writeTrackedFile(manifest, p.claudeSettings, renderSettings(merged), "claude-settings");
+      if (change !== "unchanged") changed.push([p.claudeSettings, `+ hooks ${installedHookEvents(merged).join(", ")}`]);
+    }
     writeManifest(manifest, env);
     if (!claudeEntry) {
       const added = claudeMcpAdd(env, p.shim);
@@ -268,9 +273,15 @@ export async function run({ flags, io }) {
       if (change !== "unchanged") changed.push([p.codexConfig, "+ MCP server hypher (bridge; resume, seal, acknowledge never prompt)"]);
     }
     if (codexSupportsHooks(env)) {
-      codexHooks = true;
-      const change = writeTrackedFile(manifest, p.codexHooks, renderJson(mergeCodexHooks(readCodexHooks(env), p.shim)), "codex-hooks");
-      if (change !== "unchanged") changed.push([p.codexHooks, `+ hooks ${CODEX_HOOKS.map((hook) => hook.event).join(", ")}`]);
+      const hooks = readJsonObject(p.codexHooks);
+      if (!hooks.ok) {
+        say(`  ✗ ${p.codexHooks} is not valid JSON, so Hypher left it alone. Fix it, then run \`hypher init\` again.`);
+        summary.ok = false;
+      } else {
+        codexHooks = true;
+        const change = writeTrackedFile(manifest, p.codexHooks, renderJson(mergeCodexHooks(hooks.value, p.shim)), "codex-hooks");
+        if (change !== "unchanged") changed.push([p.codexHooks, `+ hooks ${CODEX_HOOKS.map((hook) => hook.event).join(", ")}`]);
+      }
     }
     const agentsText = readBytes(p.codexAgents)?.toString("utf8") ?? "";
     if (!alreadyUsesHypher(agentsText)) {

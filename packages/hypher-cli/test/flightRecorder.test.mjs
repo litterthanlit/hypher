@@ -421,6 +421,21 @@ test("init adds PostToolUse beside the builder's hooks, says Already set up the 
   assert.deepEqual(after, { permissions: { allow: ["Bash(npm test)"] }, hooks: builderHooks }, "the builder's file is back, their PostToolUse hook included");
 });
 
+test("init leaves a Claude Code settings file it cannot parse exactly as it is, and says so", async () => {
+  const w = world();
+  const env = withFakeClaude(w.env, w.root);
+  const settingsFile = path.join(w.home, ".claude", "settings.json");
+  mkdirSync(path.dirname(settingsFile), { recursive: true });
+  const broken = '{ "permissions": { "allow": ["Bash(npm test)"] }, }\n';
+  writeFileSync(settingsFile, broken);
+
+  const result = await run(["init", "--yes", "--no-path"], env, w.repo);
+
+  assert.equal(readFileSync(settingsFile, "utf8"), broken, "the file is byte for byte what the builder had");
+  assert.match(result.text, /settings\.json is not valid JSON, so Hypher left it alone/);
+  assert.equal(result.code, 1);
+});
+
 // ---------------------------------------------------------------- hypher status
 
 test("status names the newest checkpoint of this worktree: event, clock times, age, queued or uploaded", async () => {
