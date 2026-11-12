@@ -200,4 +200,54 @@ describe("OAuth authorize route", () => {
       })
     );
   });
+
+  it("answers 400 and does not redirect when the client is not registered", async () => {
+    const url = grokAuthorizeUrl();
+    url.searchParams.set("client_id", "not-a-client");
+    url.searchParams.set("redirect_uri", "https://attacker.example/landing");
+    const { GET } = await import("./route");
+    const response = await GET(new NextRequest(url));
+    expect(response.status).toBe(400);
+    expect(response.headers.get("location")).toBeNull();
+    await expect(response.json()).resolves.toMatchObject({ error: "unauthorized_client" });
+  });
+
+  it("answers 400 and does not redirect when the address is not registered for the client", async () => {
+    const url = grokAuthorizeUrl();
+    url.searchParams.set("redirect_uri", "https://attacker.example/landing");
+    const { GET } = await import("./route");
+    const response = await GET(new NextRequest(url));
+    expect(response.status).toBe(400);
+    expect(response.headers.get("location")).toBeNull();
+    await expect(response.json()).resolves.toMatchObject({ error: "invalid_request" });
+  });
+
+  it("does not redirect an unsupported response_type to an unregistered address", async () => {
+    const url = grokAuthorizeUrl();
+    url.searchParams.set("response_type", "token");
+    url.searchParams.set("redirect_uri", "https://attacker.example/landing");
+    const { GET } = await import("./route");
+    const response = await GET(new NextRequest(url));
+    expect(response.status).toBe(400);
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  it("answers 400, not 500, when redirect_uri is not a URL", async () => {
+    const url = grokAuthorizeUrl();
+    url.searchParams.set("redirect_uri", "not a url");
+    const { GET } = await import("./route");
+    const response = await GET(new NextRequest(url));
+    expect(response.status).toBe(400);
+  });
+
+  it("still sends an error to a registered address", async () => {
+    const url = grokAuthorizeUrl();
+    url.searchParams.delete("code_challenge");
+    const { GET } = await import("./route");
+    const response = await GET(new NextRequest(url));
+    const location = new URL(response.headers.get("location") ?? "");
+    expect(location.origin + location.pathname).toBe("https://www.cursor.com/agents/mcp/oauth/callback");
+    expect(location.searchParams.get("error")).toBe("invalid_request");
+    expect(location.searchParams.get("state")).toBe("state-1");
+  });
 });
