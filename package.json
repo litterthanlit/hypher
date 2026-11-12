@@ -18,7 +18,9 @@
     "test:cli": "npm --prefix packages/hypher-cli test",
     "test:cursor": "node --test extensions/cursor/scripts/hypher-session.test.mjs",
     "baton:rehearse": "node script/baton-rehearse.mjs",
-    "baton:false-alarms": "node script/baton-false-alarms.mjs"
+    "baton:false-alarms": "node script/baton-false-alarms.mjs",
+    "baton:harness": "node script/baton-harness.mjs",
+    "test:harness": "node --test script/baton/harness.test.mjs"
   },
   "workspaces": [
     "hypher-web",
