@@ -81,6 +81,22 @@ test("repoIdentity reads root, origin, branch, commit, and changed files", () =>
   }
 });
 
+test("a status longer than 1 MB is read in full, not as a clean tree", () => {
+  const repo = tempRepo();
+  try {
+    // 7,000 untracked files with long names: about 1.3 MB of `git status --porcelain`.
+    const count = 7000;
+    for (let i = 0; i < count; i += 1) {
+      writeFileSync(path.join(repo.dir, `untracked-${String(i).padStart(5, "0")}-${"x".repeat(165)}.txt`), "");
+    }
+    const identity = repoIdentity(repo.dir);
+    assert.equal(identity.dirty, true);
+    assert.equal(identity.changedFiles.length, count);
+  } finally {
+    repo.cleanup();
+  }
+});
+
 test("repoIdentity prefers origin, else the first remote, else null", () => {
   const repo = tempRepo({ remote: null });
   try {

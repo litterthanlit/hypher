@@ -12,6 +12,11 @@ import os from "node:os";
 import path from "node:path";
 
 export const GIT_TIMEOUT_MS = 10_000;
+/**
+ * How much output one git call may return. Node's default is 1 MiB, and past it the call
+ * throws, which read as "no output": a tree with a few thousand changed files looked clean.
+ */
+const GIT_MAX_BUFFER = 64 * 1024 * 1024;
 export const TREE_TIMEOUT_MS = 60_000;
 
 /**
@@ -26,6 +31,7 @@ export function git(cwd, args, { env, timeoutMs = GIT_TIMEOUT_MS, trim = true, i
     const out = execFileSync("git", args, {
       encoding: "utf8",
       timeout: timeoutMs,
+      maxBuffer: GIT_MAX_BUFFER,
       stdio: [input === undefined ? "ignore" : "pipe", "pipe", "ignore"],
       ...(input === undefined ? {} : { input }),
       ...(cwd ? { cwd } : {}),
