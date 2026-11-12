@@ -3,7 +3,7 @@
  * appends what it sent (never the key) to a local log, so `hypher status --last`
  * can show exactly what left the machine.
  */
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { apiBase, CLI_VERSION, paths } from "./env.mjs";
 import { readConfig } from "./config.mjs";
@@ -67,11 +67,45 @@ function ownJson(text) {
   }
 }
 
+/** Past this size the log is cut back to its newest lines, so it cannot grow without end. */
+const MAX_LOG_FILE_BYTES = 1_000_000;
+const KEPT_LOG_LINES = 200;
+
+/**
+ * One line of the sent log. A request too long to keep whole is not cut mid-string, which
+ * would leave a line `hypher status --last` cannot read: it becomes a shorter valid entry
+ * that keeps the route, how the body began, and how long the whole entry was.
+ */
+export function sentLogLine(entry) {
+  const whole = JSON.stringify(entry);
+  if (whole.length <= MAX_LOG_BYTES) return whole;
+  const head = { at: entry.at, method: entry.method, route: entry.route, truncated: whole.length };
+  const body = JSON.stringify(entry.body ?? null);
+  // JSON-escaping can lengthen the text, so shorten until the whole line fits.
+  let keep = MAX_LOG_BYTES - JSON.stringify({ ...head, bodyStart: "" }).length;
+  let line = JSON.stringify({ ...head, bodyStart: body.slice(0, keep) });
+  while (line.length > MAX_LOG_BYTES && keep > 0) {
+    keep -= line.length - MAX_LOG_BYTES;
+    line = JSON.stringify({ ...head, bodyStart: body.slice(0, Math.max(keep, 0)) });
+  }
+  return line;
+}
+
+/** Keep only the newest lines of a sent log that has passed its size limit. */
+export function trimSentLog(file) {
+  if (statSync(file).size <= MAX_LOG_FILE_BYTES) return;
+  const lines = readFileSync(file, "utf8").split("\n").filter(Boolean);
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${lines.slice(-KEPT_LOG_LINES).join("\n")}\n`, { mode: 0o600 });
+  renameSync(tmp, file);
+}
+
 function logSent(env, entry) {
   try {
     const file = paths(env).sentLog;
     mkdirSync(path.dirname(file), { recursive: true });
-    appendFileSync(file, `${JSON.stringify(entry).slice(0, MAX_LOG_BYTES)}\n`, { mode: 0o600 });
+    appendFileSync(file, `${sentLogLine(entry)}\n`, { mode: 0o600 });
+    trimSentLog(file);
   } catch {
     // The log is a convenience; never fail a request over it.
   }

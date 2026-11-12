@@ -99,3 +99,9 @@ jobs:
       - name: Baton rehearsal
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run baton:rehearse
+
+      # The harness's own tests: its grading, and its plumbing against a fake
+      # agent. No model runs here; a real run needs an API key and is done by hand.
+      - name: Harness tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:harness

@@ -13,13 +13,23 @@ import { inspectRepoKit } from "../repoKit.mjs";
 import { readStartOutcome, startOutcomeLine } from "../startOutcome.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 
+/** The newest line of the sent log that parses. A damaged line (a crash mid-write, an older CLI's cut line) is skipped. */
 export function lastSent(env) {
+  let lines;
   try {
-    const lines = readFileSync(paths(env).sentLog, "utf8").trim().split("\n");
-    return JSON.parse(lines[lines.length - 1]);
+    lines = readFileSync(paths(env).sentLog, "utf8").split("\n");
   } catch {
     return null;
   }
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    if (!lines[i].trim()) continue;
+    try {
+      return JSON.parse(lines[i]);
+    } catch {
+      // Not this one: try the line before it.
+    }
+  }
+  return null;
 }
 
 const pad2 = (n) => String(n).padStart(2, "0");

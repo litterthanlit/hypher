@@ -16,7 +16,9 @@ conditions, and update your row when done.
 | [002](002-mcp-zero-argument-resume.md) | An MCP agent that resumes with only `currentRepo` gets the structured handoff and a receipt, and can then save | P1 | S | 001 (recommended) | DONE (merged 2026-11-10 as pull request #146) |
 | [003](003-oauth-code-exchange-server-only.md) | Only Hypher's own server can redeem an OAuth authorization code | P1 | S | 001 (recommended) | DONE (merged as pull request #147) |
 | [004](004-cli-install-keeps-user-files.md) | `hypher init` and `hypher uninstall` never lose a builder's own settings | P1 | S | 001 (recommended) | DONE (merged as pull request #148. Reaches builders only after the owner releases a new CLI version) |
-| [005](005-authorize-redirect-and-get-capture.md) | `/oauth/authorize` never redirects to an unregistered address, and a link on another site cannot write a capture | P2 | S | 001 (recommended) | DONE (reviewed and approved 2026-11-12; awaiting merge) |
+| [005](005-authorize-redirect-and-get-capture.md) | `/oauth/authorize` never redirects to an unregistered address, and a link on another site cannot write a capture | P2 | S | 001 (recommended) | DONE (merged as pull request #149) |
+| [006](006-thin-harness.md) | One command runs a real agent against a seeded handoff and grades what it knows (M3c, the thin harness) | P1 | M | — | DONE (reviewed and approved 2026-11-12; awaiting merge. The first real run needs the owner's API key and is not done) |
+| [007](007-cli-reliability.md) | A large working tree, one bad MCP message, or a long request no longer makes the CLI report something false | P1 | S | — | DONE (reviewed and approved 2026-11-12; awaiting merge. Reaches builders only after a CLI release) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale — finding fixed independently or approach abandoned)
 
@@ -43,6 +45,8 @@ Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJE
 | 003 | 4 |
 | 004 | 6, 7 |
 | 005 | 8, 9 |
+| 006 | Decision 1 of the November 12, 2026 review in `docs/PLAN.md` (M3c) |
+| 007 | 10, 21, 23 |
 
 Three of the plans record a design decision the owner may want to overrule.
 Each is stated in the plan under "Decision taken": 002 (an unnamed resume
@@ -59,7 +63,6 @@ written.
 | # | Finding | Category | Evidence | Confidence |
 |---|---------|----------|----------|------------|
 | 5 | Public OAuth lookups accept a token hash and a caller-supplied `now` | security | `hypher-web/convex/oauth.ts:259-269`, `hypher-web/convex/oauthContext.ts:31-44` | read |
-| 10 | `git()` sets no `maxBuffer` and returns `null` on any failure, so large output reads as a clean tree | bug | `packages/hypher-git/index.mjs:24-37,112-113` | read |
 | 11 | Secret scan misses common token shapes; a save's own title and body may skip the scan | security | `hypher-web/shared/secretScan.ts:9-15`, `hypher-web/convex/agentEvents.ts:374-379` | read (patterns), reported (insert path) |
 | 12 | Unchecked capture `kind`; rate-limit bucket shared by key prefix; "recorded" for a dropped checkpoint; growing `+manual` suffix | bug | `hypher-web/convex/http.ts:261`, `convex/apiKeys.ts:22,173`, `convex/handoffCheckpoints.ts:81-84`, `convex/agentEvents.ts:792` | read |
 | 13 | Agent event and its memory receipt are written by two separate mutations | bug | `hypher-web/convex/agentEvents.ts:445-474` | read |
@@ -70,23 +73,46 @@ written.
 | 18 | Device-flow approval limit lives only in the Next route, not in Convex | security | `hypher-web/convex/cliDevice.ts:127-228` | reported |
 | 19 | `/api/capture-tokens` reflects any origin on the session path | security | `hypher-web/src/app/api/capture-tokens/route.ts:50-151` | reported |
 | 20 | Sentry scrubbing misses Hypher token prefixes, query strings and exception values | security | `hypher-web/sentry.shared.ts` | reported |
-| 21 | An unhandled rejection in the CLI's MCP bridge ends the process | bug | `packages/hypher-cli/src/commands/mcp.mjs:335-341` | read (no catch), reported (trigger) |
 | 22 | Outbox and worktree state are read-modify-write with no locking; dropped items are not reported | bug | `packages/hypher-cli/src/outbox.mjs`, `src/state.mjs:142-146` | reported |
-| 23 | `sent.jsonl` lines are cut after serialising, and the file never rotates | bug | `packages/hypher-cli/src/api.mjs:58-78`, `src/commands/status.mjs:16-23` | read |
 | 24 | Roughly 45% of `globals.css` appears to style refused features | tech-debt | `hypher-web/src/app/globals.css` | reported |
 
 Correction to carry into any plan for finding 15: `oauthAccessTokens` has
 only a `by_tokenHash` index, so `listConnections` needs a new index as well.
+
+## From the Baton design review (November 12, 2026)
+
+`docs/PLAN.md`, "Review of November 12, 2026", holds the findings and the
+owner's five decisions. These are the ones that need a plan here and do not
+have one yet. Each needs the advisor to read the code first.
+
+| Decision or finding | What a plan would cover | Notes |
+|---|---|---|
+| Decision 2 | The session-start hook shows the builder the handoff summary itself | Today `systemMessage` is used only for `unavailable`, `not-connected` and `unlinked` (`packages/hypher-cli/src/hooks/index.mjs`) |
+| Decision 4 | The decision ledger is on by default for new projects | A production behaviour change; needs the M2 design's slice sections read first |
+| Decision 5, first half | The shallow-clone false stop | The corpus doc's fix changes what a save sends, which is permanent for installed CLIs |
+| Decision 5, second half | SSH host-alias remotes read as GitHub | Small; `packages/hypher-git/index.mjs` and its mirror in `hypher-web/shared/githubRepo.ts` |
+| Finding 11 | The truth-check verdict is stored on the delivery receipt | Additive; gives pilots a false-alarm rate |
+| Decision 3 | M3b's intent capture | A milestone, not a fix: it needs a design in `docs/planning/` before a plan here |
+
+Dependency notes for 006 and 007: they touch different files and can run in
+parallel. 007 changes the published CLI and the Cursor plugin's vendored git
+helper, so it reaches builders only after a release.
+
+## Seen during execution, not yet a finding
+
+- One CLI test failed once and passed on every rerun (2026-11-12, during plan
+  007's baseline, while a second executor was running the rehearsal on the
+  same machine). The executor did not capture which test. Three later runs in
+  review passed 207 of 207. `packages/hypher-cli/test/coldStart.test.mjs` uses
+  real timers and is the first place to look if it recurs in CI.
 
 ## Not audited
 
 - The Swift app in `Hypher/`.
 - UI components and accessibility.
 - `npm audit` was not run.
-- The web test suite and the typecheck were not run during the audit. Plan
-  001's execution ran them at commit `48745fe` on Node 22 (2026-11-10): the
-  typecheck is clean, and the web suite passes 1488 tests in 112 files. They
-  have not yet run on Node 24, which is what the workflow uses.
+- The web test suite and the typecheck were not run during the audit. They
+  have run on every pull request since #145, on Node 24.
 
 ## Findings considered and rejected
 

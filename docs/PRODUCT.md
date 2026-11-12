@@ -24,7 +24,7 @@ Not an IDE. Not a second GitHub. Not a canvas. Not a notes app. Not a task manag
 | This session | The handoff into the next session or the next agent |
 | Uncommitted edits | A fingerprint proving which edits exist, and which changed since |
 
-Memory does not transfer code or uncommitted files. Only hashes, file names, and commit identity leave the machine. The destination verifies the working tree before it treats the note as ready. On a mismatch, say what differs.
+Memory does not transfer code or uncommitted files. Only hashes, file names, repository and commit identity, and the handoff text the agent writes leave the machine. The destination verifies the working tree before it treats the note as ready. On a mismatch, say what differs.
 
 Cursor already has the code. Hypher has what never landed in the files.
 

@@ -318,11 +318,32 @@ export async function handleMessage(client, message, session = { env: process.en
   }
 }
 
+/**
+ * One message's answer. When handling it throws, the client still gets an answer for that id
+ * and the bridge keeps running: an unhandled rejection would end the process and take the
+ * Hypher tools away for the rest of the session.
+ * @param {(message: any) => Promise<any>} handle
+ * @param {any} message
+ * @param {(line: string) => void} logError where the reason goes (stderr); never the client
+ */
+export async function answerMessage(handle, message, logError) {
+  try {
+    return await handle(message);
+  } catch (error) {
+    logError(`hypher mcp: ${message?.method ?? "message"} failed: ${error instanceof Error ? error.message : String(error)}`);
+    // A notification has no id and expects no answer.
+    if (message?.id === undefined || message?.id === null) return null;
+    return { jsonrpc: "2.0", id: message.id, error: { code: -32603, message: "Hypher bridge error. Run `hypher doctor`." } };
+  }
+}
+
 export async function run({ io }) {
   const client = createClient({ env: io.env, timeoutMs: 20_000 });
   const session = { env: io.env, cwd: io.cwd, clientName: null };
   const lines = createInterface({ input: io.stdin, crlfDelay: Infinity });
   const pending = [];
+  const handle = (message) => handleMessage(client, message, session);
+  const logError = (line) => { try { io.stderr?.write(`${line}\n`); } catch { /* stderr is closed: nothing to tell */ } };
   for await (const line of lines) {
     if (!line.trim()) continue;
     let message;
@@ -333,12 +354,12 @@ export async function run({ io }) {
       continue;
     }
     // initialize is answered before anything else runs, so tools know the client's name.
-    const answer = message?.method === "initialize" ? await handleMessage(client, message, session) : null;
+    const answer = message?.method === "initialize" ? await answerMessage(handle, message, logError) : null;
     if (answer) {
       io.stdout.write(`${JSON.stringify(answer)}\n`);
       continue;
     }
-    pending.push(handleMessage(client, message, session).then((result) => {
+    pending.push(answerMessage(handle, message, logError).then((result) => {
       if (result) io.stdout.write(`${JSON.stringify(result)}\n`);
     }));
   }

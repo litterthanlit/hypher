@@ -2,7 +2,7 @@
 
 September 23, 2026 · Implementation proposal · [Handoff gap analysis](Handoff-Gap-Analysis.md) · [Implementation plan](Hypher-Implementation-Plan.md) · [Business plan](Hypher-Business-Plan.md)
 
-**Status, November 6, 2026: live design, order superseded by `PLAN.md`.** The scope decisions at the end were taken on September 30, 2026. M0, M0a, M1, and M2 are done as `PLAN.md` records them; M3 is built through slice 5c and not recorded. `PLAN.md` now carries the order, including M3b, M3c, and the gaps found on November 6, 2026, and this file is the design behind it. Where the milestone table below disagrees with `PLAN.md`, `PLAN.md` wins.
+**Status, November 6, 2026: live design, order superseded by `PLAN.md`.** The scope decisions at the end were taken on September 30, 2026. M0, M0a, M1, and M2 are done as `PLAN.md` records them; M3 is built through slice 5c and not recorded. `PLAN.md` now carries the order, including M3b, M3c, and the gaps found on November 6, 2026, and this file is the design behind it. Where the milestone table below disagrees with `PLAN.md`, `PLAN.md` wins. **November 12, 2026:** `PLAN.md` records a review of this design, five owner decisions, and a changed order (the thin harness first; intent capture before the Pull the plug recording).
 
 [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md) still win. This is a proposal for the feature that makes the switch the product: it is not shipped, and several parts need an explicit `PRODUCT.md` change before they are built (see "Scope decisions"). The explicit Codex → Claude Code → Codex recording in `PLAN.md` stays first.
 
