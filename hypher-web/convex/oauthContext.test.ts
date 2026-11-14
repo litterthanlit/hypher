@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
-import { selectActivityForOAuthContext } from "./oauthContext";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { dataForToken, selectActivityForOAuthContext } from "./oauthContext";
+import { validateAccessToken } from "./oauth";
 import { PACKET_AGENT_EVENT_FETCH_LIMIT, prioritizeAgentEventsForPacket } from "../shared/projectMemoryGenerate";
 
 describe("OAuth MCP project context activity", () => {
@@ -41,5 +42,34 @@ describe("OAuth MCP project context activity", () => {
     expect(recencyWide.some((event) => event.title === wait.title)).toBe(true);
     const selected = prioritizeAgentEventsForPacket([...changelog, wait], PACKET_AGENT_EVENT_FETCH_LIMIT);
     expect(selected.some((event) => event.title === wait.title)).toBe(true);
+  });
+});
+
+type TestHandler = (ctx: any, args: any) => Promise<any>;
+const dataFor = (dataForToken as unknown as { _handler: TestHandler })._handler;
+const validate = (validateAccessToken as unknown as { _handler: TestHandler })._handler;
+
+describe("OAuth token lookups need the server secret", () => {
+  let saved: string | undefined;
+  beforeEach(() => {
+    saved = process.env.HYPHER_OAUTH_CONSENT_SECRET;
+    process.env.HYPHER_OAUTH_CONSENT_SECRET = "server-secret";
+  });
+  afterEach(() => {
+    if (saved === undefined) delete process.env.HYPHER_OAUTH_CONSENT_SECRET;
+    else process.env.HYPHER_OAUTH_CONSENT_SECRET = saved;
+  });
+
+  const args = { tokenHash: "th", resource: "https://www.hypher.app", scope: "hypher.projects.read", now: 1_000 };
+  const db = { query: () => { throw new Error("the database was read before the secret was checked"); } };
+
+  it("dataForToken answers null without the server secret, before reading anything", async () => {
+    expect(await dataFor({ db }, args)).toBeNull();
+    expect(await dataFor({ db }, { ...args, serverSecret: "guess" })).toBeNull();
+  });
+
+  it("validateAccessToken answers null without the server secret, before reading anything", async () => {
+    expect(await validate({ db }, args)).toBeNull();
+    expect(await validate({ db }, { ...args, serverSecret: "guess" })).toBeNull();
   });
 });

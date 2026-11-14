@@ -47,7 +47,7 @@ The false alarm left: a depth-1 clone of a later main, as cloud sessions make, c
 
 - Chosen scenarios on one machine (Linux, git 2.43.0), not real resumes. Weighting the history-rewrite group up or down moves the "before" rate; the "after" rate stays at the shallow clone alone.
 - A teammate's change to the same lines as the agent's (a real conflict) stops the agent even when the builder resolved it by keeping both: the check cannot tell a merged hunk from a lost one.
-- An SSH host alias (`git@github-work:acme/widgets.git`) is not read as GitHub, so Hypher sees no GitHub remote at all in such a checkout. That is a door limit, not a verdict, and is not in the corpus.
+- An SSH host alias (`git@github-work:acme/widgets.git`) was not read as GitHub. Since November 14, 2026 the git helper asks `ssh -G` what the alias stands for and reads it as GitHub when it does (`resolveSshAlias` in `packages/hypher-git/index.mjs`; unit-tested, not released, and not yet a corpus scenario). When `ssh` is missing or the alias is not in the builder's SSH configuration, the checkout still reads as having no GitHub remote.
 - Not covered: submodules, Git LFS, Windows line endings, worktrees, and repository renames.
 
 ## Every scenario

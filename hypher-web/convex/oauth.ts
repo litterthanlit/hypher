@@ -1,6 +1,7 @@
 import { internalQuery, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { hasBetaAccess, requireBetaAccess } from "./lib/auth";
+import { hasOAuthServerSecret } from "./lib/oauthServerSecret";
 import {
   getRegisteredOAuthClient,
   isRedirectUriRegistered,
@@ -266,8 +267,11 @@ export const validateAccessToken = mutation({
     resource: v.string(),
     scope: v.string(),
     now: v.number(),
+    serverSecret: v.string(),
   },
   handler: async (ctx, args) => {
+    // Only Hypher's own server may present a token hash. Anyone else gets the same answer as for an unknown token.
+    if (!hasOAuthServerSecret(args.serverSecret)) return null;
     return await lookupAccessToken(ctx, args, true);
   },
 });

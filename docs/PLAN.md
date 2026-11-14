@@ -140,7 +140,7 @@ A review of the Baton plan, the M3 design, the gap analysis, the five Mac runs, 
 | 2 | The session-start hook shows the builder the handoff summary itself, so the proof does not rest on the agent choosing to restate it | Finding 1. Today the hook shows the person a line only for `unavailable`, `not-connected`, and `unlinked` (`packages/hypher-cli/src/hooks/index.mjs`) | Before any pilot other than the owner |
 | 3 | M3b's intent capture (the agent's task list and the last user instruction, under M3b's rule that the user's words stay in the local outbox until a seal cites them) is built before the Pull the plug recording | Finding 2 | M3 slice 6 waits for it. The recording's pass bar gains one line: the new session names the open tasks from the checkpoint |
 | 4 | The decision ledger is on by default for new projects | Finding 4 | Before any pilot other than the owner |
-| 5 | Fix the shallow-clone false stop and SSH host-alias remotes | Findings 5 and 6 | Before the cloud door is offered to anyone but the owner, and before the cloud-session row is recorded |
+| 5 | Fix the shallow-clone false stop and SSH host-alias remotes | Findings 5 and 6 | Before the cloud door is offered to anyone but the owner, and before the cloud-session row is recorded. The alias half is built (November 14, 2026, `plans/009`; not released). The shallow-clone half is open |
 
 **Findings.**
 

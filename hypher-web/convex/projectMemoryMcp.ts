@@ -163,6 +163,7 @@ export const writeCompiledFromOAuthRequest = action({
     resource: v.string(),
     scope: v.string(),
     now: v.number(),
+    serverSecret: v.string(),
     projectId: v.string(),
     compiledJson: v.string(),
     source: v.optional(v.string()),
