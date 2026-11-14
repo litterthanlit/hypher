@@ -8,6 +8,7 @@ import {
   HYPHER_MCP_SCOPE,
   baseUrlFromRequest,
   mcpWwwAuthenticateChallenge,
+  oauthConsentServerSecret,
   sha256Base64url,
 } from "@/lib/oauthBridge";
 import { canonicalizeOAuthResource } from "../../../../shared/oauthResources";
@@ -202,8 +203,19 @@ async function getMcpContextForApiKey(apiKey: string, projectId?: string): Promi
   };
 }
 
+/**
+ * The secret that proves a Convex call comes from this server. Convex refuses a token hash without it.
+ * Missing configuration is logged once per request and reads as "not signed in", never as a crash.
+ */
+function oauthServerSecret(): string {
+  const secret = oauthConsentServerSecret();
+  if (!secret) console.error("[api/mcp] HYPHER_OAUTH_CONSENT_SECRET missing: OAuth callers cannot be verified");
+  return secret ?? "";
+}
+
 async function getMcpContextForTokenHash(tokenHash: string, resource: string, projectId?: string): Promise<HypherMcpContext | null> {
   const now = Date.now();
+  const serverSecret = oauthServerSecret();
 
   let validated: unknown;
   try {
@@ -212,6 +224,7 @@ async function getMcpContextForTokenHash(tokenHash: string, resource: string, pr
       resource,
       scope: HYPHER_MCP_SCOPE,
       now,
+      serverSecret,
     });
   } catch (err) {
     if (isMissingConvexFunctionError(err)) {
@@ -230,6 +243,7 @@ async function getMcpContextForTokenHash(tokenHash: string, resource: string, pr
       scope: HYPHER_MCP_SCOPE,
       projectId,
       now,
+      serverSecret,
     }) as { projects: Project[]; projectContext: HypherMcpProjectContext | null } | null;
   } catch (err) {
     if (isMissingConvexFunctionError(err)) {
@@ -293,7 +307,7 @@ class McpUnauthorizedError extends Error {
   }
 }
 
-type OAuthActionAuth = { tokenHash: string; resource: string; scope: string; now: number };
+type OAuthActionAuth = { tokenHash: string; resource: string; scope: string; now: number; serverSecret: string };
 
 /**
  * One call per caller kind. Each Convex write feature exposes `...FromApiRequest`,
@@ -319,6 +333,7 @@ async function callAuthed<Result extends { status?: number }>(
         resource: caller.resource,
         scope: HYPHER_MCP_SCOPE,
         now: Date.now(),
+        serverSecret: oauthServerSecret(),
       });
       break;
     case "session":

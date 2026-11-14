@@ -113,6 +113,7 @@ const suffix: Record<Kind, string> = { apiKey: "FromApiRequest", oauth: "FromOAu
 describe("MCP tools/call caller dispatch", () => {
   beforeEach(async () => {
     delete process.env.NEXT_PUBLIC_APP_URL;
+    process.env.HYPHER_OAUTH_CONSENT_SECRET = "test-oauth-consent-secret-at-least-32-bytes";
     vi.clearAllMocks();
     const { fetchMutation, fetchQuery } = await import("convex/nextjs");
     vi.mocked(fetchMutation).mockResolvedValue({ ok: true } as never);
@@ -148,6 +149,7 @@ describe("MCP tools/call caller dispatch", () => {
             tokenHash: sha256Base64url(OAUTH_TOKEN),
             resource: "https://www.hypher.app",
             scope: "hypher.projects.read",
+            serverSecret: "test-oauth-consent-secret-at-least-32-bytes",
           });
           expect(typeof actionArgs.now).toBe("number");
           expect(actionArgs.apiKey).toBeUndefined();
@@ -162,6 +164,18 @@ describe("MCP tools/call caller dispatch", () => {
       });
     }
   }
+
+  it("an OAuth request sends the server secret to both token lookups", async () => {
+    await setCaller("oauth");
+    const { fetchAction, fetchMutation, fetchQuery } = await import("convex/nextjs");
+    vi.mocked(fetchAction).mockResolvedValue(tools[0].result as never);
+    const { POST } = await import("./route");
+    await POST(toolCall("oauth", tools[0].name, tools[0].args));
+    const validate = vi.mocked(fetchMutation).mock.calls.find(([ref]) => (ref as unknown) === "oauth.validateAccessToken");
+    const data = vi.mocked(fetchQuery).mock.calls.find(([ref]) => (ref as unknown) === "oauthContext.dataForToken");
+    expect(validate?.[1]).toMatchObject({ serverSecret: "test-oauth-consent-secret-at-least-32-bytes" });
+    expect(data?.[1]).toMatchObject({ serverSecret: "test-oauth-consent-secret-at-least-32-bytes" });
+  });
 
   it("prepare_handoff with currentRepo alone reaches the structured resume, not the read-only note", async () => {
     await setCaller("apiKey");

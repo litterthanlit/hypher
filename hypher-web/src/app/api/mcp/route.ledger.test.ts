@@ -34,12 +34,17 @@ beforeAll(async () => {
   await Promise.all([import("./route"), import("../agent/events/route"), import("../cli/ledger/route")]);
 }, 60_000);
 
+let savedOAuthSecret: string | undefined;
 beforeEach(() => {
+  savedOAuthSecret = process.env.HYPHER_OAUTH_CONSENT_SECRET;
+  process.env.HYPHER_OAUTH_CONSENT_SECRET = "test-oauth-consent-secret-at-least-32-bytes";
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  if (savedOAuthSecret === undefined) delete process.env.HYPHER_OAUTH_CONSENT_SECRET;
+  else process.env.HYPHER_OAUTH_CONSENT_SECRET = savedOAuthSecret;
 });
 
 // ---- Callers ---------------------------------------------------------------------------------
