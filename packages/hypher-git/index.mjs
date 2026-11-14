@@ -75,20 +75,71 @@ export function normalizeGitHubRepo(input) {
   return value;
 }
 
+/** A host that is safe to hand to `ssh` as an argument: a plain name, never something that could be read as an option. */
+const SSH_HOST = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
 /**
- * URL of `origin`, else of the first remote, else null.
+ * The real host behind an SSH host alias, from the user's own SSH configuration. `ssh -G` prints the
+ * configuration it would use and connects to nothing. Null when ssh is missing, fails, or names no host.
+ * @param {string} host
+ * @param {{ env?: Record<string, string>, timeoutMs?: number }} [options]
+ * @returns {string | null}
+ */
+export function sshHostName(host, { env, timeoutMs = GIT_TIMEOUT_MS } = {}) {
+  if (typeof host !== "string" || !SSH_HOST.test(host)) return null;
+  try {
+    const out = execFileSync("ssh", ["-G", host], {
+      encoding: "utf8",
+      timeout: timeoutMs,
+      stdio: ["ignore", "pipe", "ignore"],
+      ...(env ? { env } : {}),
+    });
+    const line = out.split("\n").find((entry) => /^hostname\s+\S/i.test(entry));
+    return line ? line.replace(/^hostname\s+/i, "").trim().toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `user@host:path` or `host:path`, the scp-like form git accepts. A URL with a scheme (`https://`) is not one. */
+const SCP_LIKE_REMOTE = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/\/)(.+)$/;
+
+/**
+ * A remote through an SSH host alias (`git@github-work:acme/widgets.git`, how a builder with two GitHub
+ * accounts works), rewritten to GitHub's own form when the alias stands for GitHub. Every other remote,
+ * and an alias ssh cannot explain, is returned unchanged.
+ * @template T
+ * @param {T} remote
+ * @param {(host: string) => string | null} [resolve]
+ * @returns {T | string}
+ */
+export function resolveSshAlias(remote, resolve = sshHostName) {
+  if (typeof remote !== "string") return remote;
+  const match = remote.trim().match(SCP_LIKE_REMOTE);
+  if (!match) return remote;
+  const [, host, repoPath] = match;
+  // Already GitHub: nothing to resolve, and no process to start.
+  if (/^(?:[\w-]+\.)*github\.com$/i.test(host)) return remote;
+  if (!SSH_HOST.test(host)) return remote;
+  const real = resolve(host);
+  return real === "github.com" || real === "ssh.github.com" ? `git@github.com:${repoPath}` : remote;
+}
+
+/**
+ * URL of `origin`, else of the first remote, else null. An SSH host alias for GitHub reads as GitHub's own URL.
  * @param {string | undefined} cwd
  * @param {{ timeoutMs?: number }} [options]
  * @returns {string | null}
  */
 export function remoteUrl(cwd, { timeoutMs } = {}) {
   const origin = git(cwd, ["remote", "get-url", "origin"], { timeoutMs });
-  if (origin) return origin;
+  if (origin) return resolveSshAlias(origin);
   const names = (git(cwd, ["remote"], { timeoutMs }) ?? "")
     .split("\n").map((line) => line.trim()).filter(Boolean);
   if (names.length === 0) return null;
   const name = names.includes("origin") ? "origin" : names[0];
-  return git(cwd, ["remote", "get-url", name], { timeoutMs }) || null;
+  const url = git(cwd, ["remote", "get-url", name], { timeoutMs }) || null;
+  return url ? resolveSshAlias(url) : null;
 }
 
 /**
@@ -205,7 +256,7 @@ const HANDOFF_GITHUB_REMOTE = /(?:github\.com[:/])([^/]+\/[^/]+?)(?:\.git)?\/?$/
  * @returns {HandoffRepoSnapshot | null}
  */
 export function handoffRepoSnapshot(cwd) {
-  const remote = git(cwd, ["config", "--get", "remote.origin.url"]);
+  const remote = resolveSshAlias(git(cwd, ["config", "--get", "remote.origin.url"]));
   const repository = remote?.match(HANDOFF_GITHUB_REMOTE)?.[1] ?? null;
   const worktreePath = git(cwd, ["rev-parse", "--show-toplevel"]);
   const branch = git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]);

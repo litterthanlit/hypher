@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -11,6 +11,8 @@ import {
   isAncestor,
   normalizeGitHubRepo,
   repoIdentity,
+  resolveSshAlias,
+  sshHostName,
   worktreeTreeHash,
 } from "./index.mjs";
 
@@ -459,5 +461,81 @@ test("remotesExposingHypherRefs flags mirrors and wide push refspecs only", () =
     assert.deepEqual(remotesExposingHypherRefs(repo.dir).sort(), ["backup", "origin"]);
   } finally {
     repo.cleanup();
+  }
+});
+
+test("an SSH host alias that stands for GitHub is read as the GitHub remote", () => {
+  const github = () => "github.com";
+  assert.equal(resolveSshAlias("git@github-work:acme/widgets.git", github), "git@github.com:acme/widgets.git");
+  assert.equal(resolveSshAlias("github-work:acme/widgets", github), "git@github.com:acme/widgets");
+  assert.equal(resolveSshAlias("git@gh:acme/widgets.git", () => "ssh.github.com"), "git@github.com:acme/widgets.git");
+  assert.equal(normalizeGitHubRepo(resolveSshAlias("git@github-work:acme/widgets.git", github)), "acme/widgets");
+});
+
+test("a remote that is not an alias for GitHub is left exactly as it was", () => {
+  const never = () => { throw new Error("the lookup must not run"); };
+  // Already GitHub, or a URL with a scheme: no lookup at all.
+  for (const remote of ["git@github.com:acme/widgets.git", "https://github.com/acme/widgets.git", "ssh://git@github.com/acme/widgets.git",
+    "git@ssh.github.com:acme/widgets.git", "file:///srv/git/widgets.git", "/srv/git/widgets.git", "", null, undefined]) {
+    assert.equal(resolveSshAlias(remote, never), remote);
+  }
+  // Looked up, and it is another host, or the lookup cannot tell.
+  assert.equal(resolveSshAlias("git@gitlab-work:acme/widgets.git", () => "gitlab.com"), "git@gitlab-work:acme/widgets.git");
+  assert.equal(resolveSshAlias("git@github-work:acme/widgets.git", () => null), "git@github-work:acme/widgets.git");
+  assert.equal(resolveSshAlias("git@github-work:acme/widgets.git", () => "github.com.evil.example"), "git@github-work:acme/widgets.git");
+});
+
+test("a host that could be read as an option is never handed to ssh", () => {
+  const seen = [];
+  const record = (host) => { seen.push(host); return "github.com"; };
+  assert.equal(resolveSshAlias("git@-oProxyCommand=x:acme/widgets.git", record), "git@-oProxyCommand=x:acme/widgets.git");
+  assert.deepEqual(seen, []);
+  assert.equal(sshHostName("-G"), null);
+  assert.equal(sshHostName("bad host"), null);
+});
+
+test("sshHostName reads the hostname line of ssh -G, and says null when ssh is missing or silent", () => {
+  const dir = tempDir();
+  try {
+    const bin = path.join(dir, "bin");
+    mkdirSync(bin);
+    // A stand-in for ssh: answers `-G github-work` the way OpenSSH prints a resolved config.
+    writeFileSync(path.join(bin, "ssh"), [
+      "#!/bin/sh",
+      '[ "$1" = "-G" ] || exit 2',
+      'case "$2" in',
+      '  github-work) printf "user git\\nhostname github.com\\nport 22\\n" ;;',
+      '  silent) printf "user git\\n" ;;',
+      "  *) exit 255 ;;",
+      "esac",
+      "",
+    ].join("\n"));
+    chmodSync(path.join(bin, "ssh"), 0o755);
+    const env = { PATH: bin };
+    assert.equal(sshHostName("github-work", { env }), "github.com");
+    assert.equal(sshHostName("silent", { env }), null);
+    assert.equal(sshHostName("unknown", { env }), null);
+    assert.equal(sshHostName("github-work", { env: { PATH: path.join(dir, "empty") } }), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("repoIdentity and the handoff snapshot name the repository behind an alias", () => {
+  const repo = tempRepo({ remote: "git@github-work:acme/widgets.git" });
+  const dir = tempDir();
+  const saved = process.env.PATH;
+  try {
+    const bin = path.join(dir, "bin");
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, "ssh"), '#!/bin/sh\n[ "$1" = "-G" ] && [ "$2" = "github-work" ] && printf "hostname github.com\\n"\n');
+    chmodSync(path.join(bin, "ssh"), 0o755);
+    process.env.PATH = `${bin}:${saved}`;
+    assert.equal(repoIdentity(repo.dir).repository, "acme/widgets");
+    assert.equal(handoffRepoSnapshot(repo.dir).repository, "acme/widgets");
+  } finally {
+    process.env.PATH = saved;
+    repo.cleanup();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
