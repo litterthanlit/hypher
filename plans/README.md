@@ -19,10 +19,31 @@ conditions, and update your row when done.
 | [005](005-authorize-redirect-and-get-capture.md) | `/oauth/authorize` never redirects to an unregistered address, and a link on another site cannot write a capture | P2 | S | 001 (recommended) | DONE (merged as pull request #149) |
 | [006](006-thin-harness.md) | One command runs a real agent against a seeded handoff and grades what it knows (M3c, the thin harness) | P1 | M | — | DONE (merged as pull request #150. The first real run needs the owner's API key and is not done) |
 | [007](007-cli-reliability.md) | A large working tree, one bad MCP message, or a long request no longer makes the CLI report something false | P1 | S | — | DONE (merged as pull request #150. Reaches builders only after a CLI release) |
-| [008](008-oauth-token-lookups-server-only.md) | Only Hypher's own server can use an OAuth token hash | P1 | M | 003 (done) | DONE (reviewed and approved 2026-11-14; awaiting merge. Read its deploy-gap note before merging) |
-| [009](009-ssh-host-alias-remotes.md) | A checkout whose GitHub remote goes through an SSH host alias is recognised as that GitHub repository | P2 | S | — | DONE (reviewed and approved 2026-11-14; awaiting merge. Reaches builders only after a CLI release. Follow-up: an alias scenario in the truth-check corpus) |
+| [008](008-oauth-token-lookups-server-only.md) | Only Hypher's own server can use an OAuth token hash | P1 | M | 003 (done) | DONE (merged as pull request #151) |
+| [009](009-ssh-host-alias-remotes.md) | A checkout whose GitHub remote goes through an SSH host alias is recognised as that GitHub repository | P2 | S | — | DONE (merged as pull request #151. Reaches builders only after a CLI release. Follow-up: an alias scenario in the truth-check corpus) |
+| [010](010-hook-shows-handoff-summary.md) | At session start the builder sees a short summary of the handoff, shown by Hypher itself | P1 | S | — | TODO |
+| [011](011-new-projects-start-on-the-ledger.md) | A new project's first save starts it on the decision ledger, once the owner turns that on | P1 | M | — | TODO |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale — finding fixed independently or approach abandoned)
+
+## Running a plan in another session
+
+Every plan stands alone: it needs nothing from the session that wrote it.
+To have another agent carry one out, start a session on this repository and
+give it this, with the plan's file name filled in:
+
+> You are the executor for `plans/NNN-name.md`. Read the whole file first.
+> Follow it step by step, run every verification command, and confirm the
+> expected result before moving on. Touch only the files it lists as in
+> scope. If one of its STOP conditions happens, stop and report; do not
+> work around it. Commit on a new branch as the plan's git workflow says.
+> Do not push or open a pull request until I say so. Finish with a report:
+> what you did per step, the result of each verification, the files you
+> changed, and anything that differed from the plan.
+
+Then review before merging: re-run the plan's "Done criteria", check that
+only in-scope files changed, and read the new tests. Plans 010 and 011 do
+not touch the same files and can run at the same time.
 
 ## Dependency notes
 
@@ -51,6 +72,8 @@ Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJE
 | 007 | 10, 21, 23 |
 | 008 | 5 |
 | 009 | Decision 5 of the November 12, 2026 review, second half |
+| 010 | Decision 2 of the November 12, 2026 review |
+| 011 | Decision 4 of the November 12, 2026 review |
 
 Three of the plans record a design decision the owner may want to overrule.
 Each is stated in the plan under "Decision taken": 002 (an unnamed resume
@@ -90,8 +113,6 @@ have one yet. Each needs the advisor to read the code first.
 
 | Decision or finding | What a plan would cover | Notes |
 |---|---|---|
-| Decision 2 | The session-start hook shows the builder the handoff summary itself | Today `systemMessage` is used only for `unavailable`, `not-connected` and `unlinked` (`packages/hypher-cli/src/hooks/index.mjs`) |
-| Decision 4 | The decision ledger is on by default for new projects | A production behaviour change; needs the M2 design's slice sections read first |
 | Decision 5, first half | The shallow-clone false stop | The corpus doc's fix changes what a save sends, which is permanent for installed CLIs |
 | Finding 11 | The truth-check verdict is stored on the delivery receipt | Additive; gives pilots a false-alarm rate |
 | Decision 3 | M3b's intent capture | A milestone, not a fix: it needs a design in `docs/planning/` before a plan here |
@@ -107,6 +128,19 @@ helper, so it reaches builders only after a release.
   same machine). The executor did not capture which test. Three later runs in
   review passed 207 of 207. `packages/hypher-cli/test/coldStart.test.mjs` uses
   real timers and is the first place to look if it recurs in CI.
+
+## Still to plan for the pilot (November 14, 2026)
+
+- **The truth-check verdict stored on each resume** (finding 11 of the
+  design review). Open design point: the report must not depend on the
+  agent acknowledging, because a stop verdict is the case where it may not.
+- **A page that says what leaves the machine.** It has to be written from
+  the code: every field of every request the CLI sends.
+- **The shallow-clone false stop.** Needed before the cloud door goes to
+  anyone but the owner, not for a pilot on a Mac.
+- **An SSH-alias scenario in the truth-check corpus** (follow-up to 009).
+- **M3b's intent capture.** A milestone: it needs a design in
+  `docs/planning/` first.
 
 ## Not audited
 
