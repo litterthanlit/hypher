@@ -17,8 +17,10 @@ conditions, and update your row when done.
 | [003](003-oauth-code-exchange-server-only.md) | Only Hypher's own server can redeem an OAuth authorization code | P1 | S | 001 (recommended) | DONE (merged as pull request #147) |
 | [004](004-cli-install-keeps-user-files.md) | `hypher init` and `hypher uninstall` never lose a builder's own settings | P1 | S | 001 (recommended) | DONE (merged as pull request #148. Reaches builders only after the owner releases a new CLI version) |
 | [005](005-authorize-redirect-and-get-capture.md) | `/oauth/authorize` never redirects to an unregistered address, and a link on another site cannot write a capture | P2 | S | 001 (recommended) | DONE (merged as pull request #149) |
-| [006](006-thin-harness.md) | One command runs a real agent against a seeded handoff and grades what it knows (M3c, the thin harness) | P1 | M | — | DONE (reviewed and approved 2026-11-12; awaiting merge. The first real run needs the owner's API key and is not done) |
-| [007](007-cli-reliability.md) | A large working tree, one bad MCP message, or a long request no longer makes the CLI report something false | P1 | S | — | DONE (reviewed and approved 2026-11-12; awaiting merge. Reaches builders only after a CLI release) |
+| [006](006-thin-harness.md) | One command runs a real agent against a seeded handoff and grades what it knows (M3c, the thin harness) | P1 | M | — | DONE (merged as pull request #150. The first real run needs the owner's API key and is not done) |
+| [007](007-cli-reliability.md) | A large working tree, one bad MCP message, or a long request no longer makes the CLI report something false | P1 | S | — | DONE (merged as pull request #150. Reaches builders only after a CLI release) |
+| [008](008-oauth-token-lookups-server-only.md) | Only Hypher's own server can use an OAuth token hash | P1 | M | 003 (done) | TODO |
+| [009](009-ssh-host-alias-remotes.md) | A checkout whose GitHub remote goes through an SSH host alias is recognised as that GitHub repository | P2 | S | — | TODO |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale — finding fixed independently or approach abandoned)
 
@@ -47,6 +49,8 @@ Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJE
 | 005 | 8, 9 |
 | 006 | Decision 1 of the November 12, 2026 review in `docs/PLAN.md` (M3c) |
 | 007 | 10, 21, 23 |
+| 008 | 5 |
+| 009 | Decision 5 of the November 12, 2026 review, second half |
 
 Three of the plans record a design decision the owner may want to overrule.
 Each is stated in the plan under "Decision taken": 002 (an unnamed resume
@@ -62,7 +66,6 @@ written.
 
 | # | Finding | Category | Evidence | Confidence |
 |---|---------|----------|----------|------------|
-| 5 | Public OAuth lookups accept a token hash and a caller-supplied `now` | security | `hypher-web/convex/oauth.ts:259-269`, `hypher-web/convex/oauthContext.ts:31-44` | read |
 | 11 | Secret scan misses common token shapes; a save's own title and body may skip the scan | security | `hypher-web/shared/secretScan.ts:9-15`, `hypher-web/convex/agentEvents.ts:374-379` | read (patterns), reported (insert path) |
 | 12 | Unchecked capture `kind`; rate-limit bucket shared by key prefix; "recorded" for a dropped checkpoint; growing `+manual` suffix | bug | `hypher-web/convex/http.ts:261`, `convex/apiKeys.ts:22,173`, `convex/handoffCheckpoints.ts:81-84`, `convex/agentEvents.ts:792` | read |
 | 13 | Agent event and its memory receipt are written by two separate mutations | bug | `hypher-web/convex/agentEvents.ts:445-474` | read |
@@ -90,7 +93,6 @@ have one yet. Each needs the advisor to read the code first.
 | Decision 2 | The session-start hook shows the builder the handoff summary itself | Today `systemMessage` is used only for `unavailable`, `not-connected` and `unlinked` (`packages/hypher-cli/src/hooks/index.mjs`) |
 | Decision 4 | The decision ledger is on by default for new projects | A production behaviour change; needs the M2 design's slice sections read first |
 | Decision 5, first half | The shallow-clone false stop | The corpus doc's fix changes what a save sends, which is permanent for installed CLIs |
-| Decision 5, second half | SSH host-alias remotes read as GitHub | Small; `packages/hypher-git/index.mjs` and its mirror in `hypher-web/shared/githubRepo.ts` |
 | Finding 11 | The truth-check verdict is stored on the delivery receipt | Additive; gives pilots a false-alarm rate |
 | Decision 3 | M3b's intent capture | A milestone, not a fix: it needs a design in `docs/planning/` before a plan here |
 
