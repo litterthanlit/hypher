@@ -132,7 +132,7 @@ Proposed on November 6, 2026 and applied on November 7, 2026 in `PRODUCT.md`, th
 
 A review of the Baton plan, the M3 design, the gap analysis, the five Mac runs, the truth-check corpus, and the compatibility matrix against the code at `b820a2f`. The M2 design was read in part (its opening, boundaries, risks, and mismatches). The per-tool door pages were not read. Nothing in this section is built unless its row says so.
 
-**Decisions (owner, November 12, 2026).**
+**Decisions (owner, November 12, 2026; decision 6 on November 14, 2026).**
 
 | # | Decision | Why | Where it lands |
 |---|---|---|---|
@@ -141,6 +141,7 @@ A review of the Baton plan, the M3 design, the gap analysis, the five Mac runs, 
 | 3 | M3b's intent capture (the agent's task list and the last user instruction, under M3b's rule that the user's words stay in the local outbox until a seal cites them) is built before the Pull the plug recording | Finding 2 | M3 slice 6 waits for it. The recording's pass bar gains one line: the new session names the open tasks from the checkpoint |
 | 4 | The decision ledger is on by default for new projects | Finding 4 | Before any pilot other than the owner |
 | 5 | Fix the shallow-clone false stop and SSH host-alias remotes | Findings 5 and 6 | Before the cloud door is offered to anyone but the owner, and before the cloud-session row is recorded. The alias half is built (November 14, 2026, `plans/009`; not released). The shallow-clone half is open |
+| 6 | A video recording is needed only for something claimed in public: the switch (recorded), the same-tool checks, and Pull the plug. Between milestones the gate is a harness run, and where the harness cannot stand in for a real session (a `kill -9` on the Mac), a run by the owner whose evidence is the saved session transcript and the `hypher status` output. Decided November 14, 2026 | Finding 12: a transcript is exact and cheap for an agent to read, and frames pulled from a video are neither. Hand-made recordings between milestones were the slowest step in the loop | M3 closes on a harness run plus one owner run with a transcript. The video of Pull the plug is made once, for the Baton proof at M4. A transcript kept as evidence is the owner's own file about their own session; the product rule is unchanged, and Hypher still never uploads a transcript |
 
 **Findings.**
 
@@ -157,14 +158,14 @@ A review of the Baton plan, the M3 design, the gap analysis, the five Mac runs, 
 | 9 | The note asks for a restatement at every session start, while the just-works brief promises "silent when it works". For the daily same-tool case that is a paragraph of preamble every session | The first-reply line in `handoffNote.ts`; just-works brief, "The feel" | Open question 2 |
 | 10 | Installed CLIs never update themselves, and nothing tells a builder theirs is old. That is why each release note says what it sends is permanent | `packages/hypher-cli/RELEASING.md`; no update notice in `packages/hypher-cli/src` | Not scheduled. Decide with M5 |
 | 11 | Nothing measures real resumes. The truth-check verdict is not stored on the delivery receipt (deferred in the M2 design, section H), so pilots would produce no false-alarm rate | M2 design, section H, the deferred list | Before pilots. Additive: one field |
-| 12 | Recordings are read back from extracted video frames, which is slow and loses detail | Just-works brief, the header of each run | Open question 3 |
+| 12 | Recordings are read back from extracted video frames, which is slow and loses detail | Just-works brief, the header of each run | Decision 6 |
 | 13 | `AGENTS.md` carried about 600 words of dated status that every agent session loads, and stale status has already made one agent rebuild shipped work | `AGENTS.md` before this change; `.audit/fix-agent-context` | Fixed in this change: the record moved to "Status history" at the end of this file |
 
 **Open questions for the owner.** Not decided. Until each is, the existing rule stands.
 
 1. **The Baton proof and the order.** Recommend: keep the proof as `PRODUCT.md` words it, and move the terminal `hypher approve` and M3b's evidence half ahead of the M4 recording. The alternative is to reword the proof so "who approved it" and the captured test wait for M5.
 2. **When the agent restates the handoff.** Recommend: only when the previous session was another agent, the tree verdict is not `identical`, or a handoff was saved since this agent last resumed; otherwise one line. Decide after the harness can measure both wordings.
-3. **Recordings between milestones.** Recommend: keep a recording as the gate for each public claim (the switch, Pull the plug, the same-tool checks), and use a harness run as the gate between milestones, with a saved session transcript as the evidence. `AGENTS.md` still says not to start a step before the previous proof exists, with the two exceptions decided above.
+3. **Recordings between milestones.** Decided on November 14, 2026: see decision 6 above.
 4. **The page that says what leaves the machine.** Recommend: publish it before M3b uploads any of the user's own words, not at launch.
 
 ### After the round trip. Evaluation
@@ -208,7 +209,7 @@ Not this milestone:
 | [`planning/Astra-Plan.md`](./planning/Astra-Plan.md) | Strategy history |
 | [`bots/hypher-ceo.md`](./bots/hypher-ceo.md) | Ship-or-cut judgment after this file |
 
-Next, in this order (November 12, 2026, owner decision; it replaces the order in the paragraph below, whose facts still stand): record the same-tool checks on hypher-cli 0.3.2, which needs no new code; build the thin harness (M3c); before any pilot other than the owner, the session-start hook shows the builder the handoff summary, the ledger is on by default for new projects, and the shallow-clone false stop and SSH host-alias remotes are fixed; build M3b's intent capture, then record Pull the plug (M3 slice 6) with it; then M3b's evidence capture and `hypher verify`, M4, M5, M6. The engineering fixes in [`plans/`](../plans/README.md) run alongside and are not milestones.
+Next, in this order (November 12, 2026, owner decision; it replaces the order in the paragraph below, whose facts still stand): record the same-tool checks on hypher-cli 0.3.2, which needs no new code; build the thin harness (M3c); before any pilot other than the owner, the session-start hook shows the builder the handoff summary, the ledger is on by default for new projects, and the shallow-clone false stop and SSH host-alias remotes are fixed; build M3b's intent capture, then close M3 on a harness run and one owner run of the kill script with its transcript (decision 6, November 14, 2026: no video here); then M3b's evidence capture and `hypher verify`, M4 with the one video of Pull the plug, M5, M6. The engineering fixes in [`plans/`](../plans/README.md) run alongside and are not milestones.
 
 Next, in this order (November 6, 2026): record the same-tool checks on hypher-cli 0.3.2; record Pull the plug (M3 slice 6, script in the M3 design, section H); then M3b, M3c, M4, M5, M6 as the table reads. M3 is built through slice 5c and not recorded. M2 is recorded (November 1, 2026; design doc, row 15). Merging to `main` deploys Convex and the web app together; nobody deploys Convex by hand. M1 is closed on test scenarios (table above). The M0a extension's remaining recordings in [`doors/mac-proof-script.md`](./doors/mac-proof-script.md) (Pull the plug, same-tool switches, another tool, uninstall, pilot install time) can be recorded on the Mac at any time; each claims nothing until it is recorded. Pull the plug was tried once without a recording on October 9, 2026 (partial), then recorded once the same day as a partial (hypher-cli 0.1.5, not passed; [`planning/Baton-Just-Works-Goal.md`](./planning/Baton-Just-Works-Goal.md)), and 0.1.6 fixes what the recording showed. Do not deploy from a cloud agent.
 
