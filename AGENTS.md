@@ -16,7 +16,7 @@ What is recorded, and what may be claimed:
 
 Rules:
 
-- Build from `docs/PLAN.md`, in its order. Do not start a step before the previous proof exists, except where `docs/PLAN.md` records an owner decision that says otherwise. On November 12, 2026 the owner decided two: the thin harness (M3c) is built first, and M3b's intent capture is built before the Pull the plug recording.
+- Build from `docs/PLAN.md`, in its order. Do not start a step before the previous proof exists, except where `docs/PLAN.md` records an owner decision that says otherwise. On November 12, 2026 the owner decided two: the thin harness (M3c) is built first, and M3b's intent capture is built before the Pull the plug recording. On November 14, 2026 the owner decided what a proof is: a video recording only for something claimed in public (the switch, the same-tool checks, Pull the plug); between milestones, a harness run, plus an owner run with its saved session transcript where the harness cannot stand in for a real session. That transcript is the owner's own evidence file. Hypher still never uploads one.
 - Claude Code and Codex connect with one command and a browser sign-in. Any other agentic tool is served through open standards (the `hypher` MCP server, an `AGENTS.md` block, or the `hypher` CLI in a shell), never a per-tool plugin.
 - Do not implement canvas, pricing changes, local SQLite Core, plugins beyond Claude Code / Codex / Cursor, agent orchestration, `hypher switch` or any command that starts an agent, MCP elicitation for approvals, the Cursor plugin's move to ops, a three-condition benchmark, or a replacement coding harness (the last five cut on November 7, 2026).
 - Never upload code, diffs, or transcripts.
