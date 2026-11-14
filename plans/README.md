@@ -19,8 +19,8 @@ conditions, and update your row when done.
 | [005](005-authorize-redirect-and-get-capture.md) | `/oauth/authorize` never redirects to an unregistered address, and a link on another site cannot write a capture | P2 | S | 001 (recommended) | DONE (merged as pull request #149) |
 | [006](006-thin-harness.md) | One command runs a real agent against a seeded handoff and grades what it knows (M3c, the thin harness) | P1 | M | — | DONE (merged as pull request #150. The first real run needs the owner's API key and is not done) |
 | [007](007-cli-reliability.md) | A large working tree, one bad MCP message, or a long request no longer makes the CLI report something false | P1 | S | — | DONE (merged as pull request #150. Reaches builders only after a CLI release) |
-| [008](008-oauth-token-lookups-server-only.md) | Only Hypher's own server can use an OAuth token hash | P1 | M | 003 (done) | TODO |
-| [009](009-ssh-host-alias-remotes.md) | A checkout whose GitHub remote goes through an SSH host alias is recognised as that GitHub repository | P2 | S | — | TODO |
+| [008](008-oauth-token-lookups-server-only.md) | Only Hypher's own server can use an OAuth token hash | P1 | M | 003 (done) | DONE (reviewed and approved 2026-11-14; awaiting merge. Read its deploy-gap note before merging) |
+| [009](009-ssh-host-alias-remotes.md) | A checkout whose GitHub remote goes through an SSH host alias is recognised as that GitHub repository | P2 | S | — | DONE (reviewed and approved 2026-11-14; awaiting merge. Reaches builders only after a CLI release. Follow-up: an alias scenario in the truth-check corpus) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale — finding fixed independently or approach abandoned)
 
