@@ -665,7 +665,7 @@ export const acknowledgeFromApiRequest = action({
 });
 
 export const acknowledgeFromOAuthRequest = action({
-  args: { tokenHash: v.string(), resource: v.string(), scope: v.string(), now: v.number(), projectId: v.string(), receiptId: v.string(), revision: v.number(), destination: v.string() },
+  args: { tokenHash: v.string(), resource: v.string(), scope: v.string(), now: v.number(), serverSecret: v.string(), projectId: v.string(), receiptId: v.string(), revision: v.number(), destination: v.string() },
   returns: structuredHandoffWireValidator,
   handler: async (ctx, args): Promise<Wire> => await runAsOAuthUser(
     ctx,
@@ -738,6 +738,7 @@ export const resumeFromOAuthRequest = action({
     resource: v.string(),
     scope: v.string(),
     now: v.number(),
+    serverSecret: v.string(),
     projectId: v.string(),
     destinationProjectId: v.string(),
     destination: v.string(),

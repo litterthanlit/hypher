@@ -58,6 +58,7 @@ const rateLimitCalls = () => vi.mocked(ratelimitConvex).mock.calls.map(([key, bu
 beforeEach(() => {
   vi.mocked(ratelimitConvex).mockReset();
   vi.mocked(ratelimitConvex).mockResolvedValue(true);
+  process.env.HYPHER_OAUTH_CONSENT_SECRET = "server-secret";
 });
 
 describe("runAsApiKeyUser", () => {
@@ -110,7 +111,7 @@ describe("runAsApiKeyUser", () => {
 });
 
 describe("runAsOAuthUser", () => {
-  const oauth = { tokenHash: "th", resource: "https://www.hypher.app/api/mcp", scope: "hypher.projects.read", now: 123, rateLimit };
+  const oauth = { tokenHash: "th", resource: "https://www.hypher.app/api/mcp", scope: "hypher.projects.read", now: 123, serverSecret: "server-secret", rateLimit };
 
   it("rate limits on the token hash before looking up the token", async () => {
     vi.mocked(ratelimitConvex).mockResolvedValueOnce(false);
@@ -119,6 +120,30 @@ describe("runAsOAuthUser", () => {
     expect(result).toEqual({ ok: false, status: 429, error: "Rate limited" });
     expect(rateLimitCalls()).toEqual([{ key: "th", bucket: "test-bucket", requests: 7, window: "1h" }]);
     expect(queries).toEqual([]);
+  });
+
+  it("returns 401 without the server secret, before the rate limit and before any lookup", async () => {
+    const { ctx, queries } = fakeCtx();
+    const fn = vi.fn();
+    const { serverSecret: _omitted, ...withoutSecret } = oauth;
+    expect(await runAsOAuthUser(ctx, withoutSecret as any, fn)).toEqual({ ok: false, status: 401, error: "Unauthorized" });
+    expect(await runAsOAuthUser(ctx, { ...oauth, serverSecret: "guess" }, fn)).toEqual({ ok: false, status: 401, error: "Unauthorized" });
+    expect(rateLimitCalls()).toEqual([]);
+    expect(queries).toEqual([]);
+    expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 for every caller when the deployment has no server secret", async () => {
+    delete process.env.HYPHER_OAUTH_CONSENT_SECRET;
+    const { ctx, queries } = fakeCtx();
+    expect(await runAsOAuthUser(ctx, { ...oauth, serverSecret: "" }, vi.fn())).toEqual({ ok: false, status: 401, error: "Unauthorized" });
+    expect(queries).toEqual([]);
+  });
+
+  it("never forwards the server secret to the token lookup", async () => {
+    const { ctx, queries } = fakeCtx();
+    await runAsOAuthUser(ctx, oauth, async () => ({ ok: true }));
+    expect(JSON.stringify(queries)).not.toContain("server-secret");
   });
 
   it("returns 401 for an unknown token", async () => {
@@ -162,7 +187,7 @@ describe("runAsSessionUser", () => {
 });
 
 describe("write actions keep their buckets, limits, and touch rules", () => {
-  const oauthArgs = { tokenHash: "th", resource: "r", scope: "s", now: 1 };
+  const oauthArgs = { tokenHash: "th", resource: "r", scope: "s", now: 1, serverSecret: "server-secret" };
   const resume = { projectId: "p1", destinationProjectId: "p1", destination: "claude-code", currentRepo: { branch: "main", commit: "abc", dirty: false }, result: "prepared" };
   const ack = { projectId: "p1", receiptId: "r1", revision: 2, destination: "claude-code" };
   const memory = { projectId: "p1", compiledJson: "{}" };
@@ -207,6 +232,19 @@ describe("write actions keep their buckets, limits, and touch rules", () => {
       expect(mutations).toEqual([]);
     });
   }
+
+  it("every OAuth action refuses a caller without the server secret", async () => {
+    for (const item of cases.filter((c) => c.name.endsWith("FromOAuthRequest"))) {
+      const { serverSecret: _s, ...rest } = item.args as typeof item.args & { serverSecret?: string };
+      for (const args of [rest, { ...rest, serverSecret: "guess" }]) {
+        const { ctx, queries, mutations } = fakeCtx();
+        expect(await handlerOf(item.fn)(ctx, args), item.name).toEqual({ ok: false, status: 401, error: "Unauthorized" });
+        expect(queries.map((q) => q.name), item.name).not.toContain("oauth:userIdForAccessToken");
+        expect(mutations, item.name).toEqual([]);
+      }
+    }
+    expect(rateLimitCalls()).toEqual([]);
+  });
 
   it("resume touches the key on a recorded failed delivery; acknowledge does not", async () => {
     const failed = { ok: false, status: 409, code: "failed-delivery", error: "x" };

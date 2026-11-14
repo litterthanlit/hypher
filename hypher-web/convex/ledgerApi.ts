@@ -189,7 +189,7 @@ export const recordOpsFromApiRequest = action({
 });
 
 export const recordOpsFromOAuthRequest = action({
-  args: { tokenHash: v.string(), resource: v.string(), scope: v.string(), now: v.number(), request: v.any(), userAgent: v.optional(v.string()) },
+  args: { tokenHash: v.string(), resource: v.string(), scope: v.string(), now: v.number(), serverSecret: v.string(), request: v.any(), userAgent: v.optional(v.string()) },
   returns: recordOpsWireValidator,
   handler: async (ctx, args): Promise<Wire> => await runAsOAuthUser(
     ctx,
@@ -293,7 +293,7 @@ export const readFromApiRequest = action({
 });
 
 export const readFromOAuthRequest = action({
-  args: { tokenHash: v.string(), resource: v.string(), scope: v.string(), now: v.number(), query: v.any() },
+  args: { tokenHash: v.string(), resource: v.string(), scope: v.string(), now: v.number(), serverSecret: v.string(), query: v.any() },
   returns: ledgerReadWireValidator,
   handler: async (ctx, args): Promise<Wire> => await runAsOAuthUser(
     ctx,

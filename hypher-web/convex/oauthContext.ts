@@ -1,6 +1,7 @@
 import { query } from "./_generated/server";
 import { v } from "convex/values";
 import { hasBetaAccess } from "./lib/auth";
+import { hasOAuthServerSecret } from "./lib/oauthServerSecret";
 import {
   buildMcpContextForUser,
   selectActivityForOAuthContext,
@@ -35,8 +36,11 @@ export const dataForToken = query({
     scope: v.string(),
     projectId: v.optional(v.string()),
     now: v.number(),
+    serverSecret: v.string(),
   },
   handler: async (ctx, args) => {
+    // Only Hypher's own server may present a token hash. Anyone else gets the same answer as for an unknown token.
+    if (!hasOAuthServerSecret(args.serverSecret)) return null;
     const token = await validateToken(ctx, args);
     if (!token) return null;
     return await buildMcpContextForUser(ctx, token.userId, args.projectId);

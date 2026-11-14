@@ -2,7 +2,7 @@
  * One wrapper per caller kind for public write actions.
  *
  * Every write feature exposes three actions: `...FromApiRequest` (plaintext
- * `hyp_` key), `...FromOAuthRequest` (MCP bearer token hash), and
+ * `hyp_` key), `...FromOAuthRequest` (MCP bearer token hash, with the server secret), and
  * `...FromSession` (Clerk session through Convex auth). These helpers own the
  * rate limits, auth checks, and `apiKeys.touch` so a feature only supplies the
  * per-user body. The denial shapes are the wire contract the Next.js routes map
@@ -12,6 +12,7 @@ import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
 import { apiKeyProbeRateLimitKey } from "../apiKeys";
 import { requireActionBetaAccess } from "./actionAuth";
+import { hasOAuthServerSecret } from "./oauthServerSecret";
 import { ratelimitConvex } from "./rateLimit";
 
 export const RATE_LIMITED = { ok: false, status: 429, error: "Rate limited" } as const;
@@ -54,9 +55,12 @@ export async function runAsApiKeyUser<R extends TouchableResult>(
 
 export async function runAsOAuthUser<R>(
   ctx: AuthedActionCtx,
-  opts: { tokenHash: string; resource: string; scope: string; now: number; rateLimit: RateLimitRule },
+  opts: { tokenHash: string; resource: string; scope: string; now: number; serverSecret: string; rateLimit: RateLimitRule },
   fn: (userId: string) => Promise<R>
 ): Promise<R | AuthDenied> {
+  // First, and before the rate limit: only Hypher's own server may present a token hash,
+  // and a direct caller must not be able to spend a user's budget with one.
+  if (!hasOAuthServerSecret(opts.serverSecret)) return { ...UNAUTHORIZED };
   if (!await allowed(opts.tokenHash, opts.rateLimit)) return { ...RATE_LIMITED };
   const token = await ctx.runQuery(internal.oauth.userIdForAccessToken, {
     tokenHash: opts.tokenHash,

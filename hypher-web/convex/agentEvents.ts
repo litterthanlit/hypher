@@ -509,6 +509,7 @@ export const createFromOAuthRequest = action({
     resource: v.string(),
     scope: v.string(),
     now: v.number(),
+    serverSecret: v.string(),
     payload: mcpEventPayloadValidator,
     projectId: v.optional(v.string()),
   },
