@@ -19,6 +19,7 @@ Rules:
 - Build from `docs/PLAN.md`, in its order. Do not start a step before the previous proof exists, except where `docs/PLAN.md` records an owner decision that says otherwise. On November 12, 2026 the owner decided two: the thin harness (M3c) is built first, and M3b's intent capture is built before the Pull the plug recording. On November 14, 2026 the owner decided what a proof is: a video recording only for something claimed in public (the switch, the same-tool checks, Pull the plug); between milestones, a harness run, plus an owner run with its saved session transcript where the harness cannot stand in for a real session. That transcript is the owner's own evidence file. Hypher still never uploads one.
 - Claude Code and Codex connect with one command and a browser sign-in. Any other agentic tool is served through open standards (the `hypher` MCP server, an `AGENTS.md` block, or the `hypher` CLI in a shell), never a per-tool plugin.
 - Do not implement canvas, pricing changes, local SQLite Core, plugins beyond Claude Code / Codex / Cursor, agent orchestration, `hypher switch` or any command that starts an agent, MCP elicitation for approvals, the Cursor plugin's move to ops, a three-condition benchmark, or a replacement coding harness (the last five cut on November 7, 2026).
+- Before you say a change is done, run the checks [VERIFY.md](VERIFY.md) names for what you touched, and end the commit message with a `Verified:` line saying what you ran, or `Verified: none` and why.
 - Never upload code, diffs, or transcripts.
 - Do not rebuild Phase 1a or Phase 1b. Do not rebuild the canvas, daily digest, health rings, ambient ask, Notion import, or extra Pulse panels.
 
@@ -30,6 +31,7 @@ The Codex CLI ↔ Claude Code switch is recorded on Codex CLI 0.161.0 and Claude
 
 How, not what:
 
+- Checking your own work: `VERIFY.md`. What a reviewer looks for: `REVIEW.md`
 - Grok CEO bot: `docs/bots/hypher-ceo.md`
 - Cursor plugin: `extensions/cursor/README.md`
 - Handoff CLI: `hypher-web/docs/agent-handoff.md`

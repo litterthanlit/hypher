@@ -26,10 +26,12 @@ pnpm-debug.log*
 
 # Local caches
 .cache/
-# Local Claude Code and Codex state. Spike commands, the hook stub, and MCP config stay tracked.
+# Local Claude Code and Codex state. Spike commands, the verify skill, the hook stub, and MCP config stay tracked.
 .claude/*
 !.claude/commands/
 !.claude/commands/**
+!.claude/skills/
+!.claude/skills/**
 !.claude/settings.hooks.stub.json
 .codex/*
 !.codex/config.toml
