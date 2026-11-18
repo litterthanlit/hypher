@@ -21,13 +21,13 @@ conditions, and update your row when done.
 | [007](007-cli-reliability.md) | A large working tree, one bad MCP message, or a long request no longer makes the CLI report something false | P1 | S | — | DONE (merged as pull request #150. Reaches builders only after a CLI release) |
 | [008](008-oauth-token-lookups-server-only.md) | Only Hypher's own server can use an OAuth token hash | P1 | M | 003 (done) | DONE (merged as pull request #151) |
 | [009](009-ssh-host-alias-remotes.md) | A checkout whose GitHub remote goes through an SSH host alias is recognised as that GitHub repository | P2 | S | — | DONE (merged as pull request #151. Reaches builders only after a CLI release. Follow-up: an alias scenario in the truth-check corpus) |
-| [010](010-hook-shows-handoff-summary.md) | At session start the builder sees a short summary of the handoff, shown by Hypher itself | P1 | S | — | TODO |
-| [011](011-new-projects-start-on-the-ledger.md) | A new project's first save starts it on the decision ledger, once the owner turns that on | P1 | M | — | TODO |
-| [012](012-widen-the-secret-scan.md) | The secret scan knows the common token shapes, and a save's own title and body are scanned too | P1 | S | — | TODO |
+| [010](010-hook-shows-handoff-summary.md) | At session start the builder sees a short summary of the handoff, shown by Hypher itself | P1 | S | — | DONE (reviewed 2026-11-18. The 0.1.8 parity test now declares the summary as its fifth difference; the recording is unchanged. Not yet seen in a real session, and not seen in Codex. Reaches builders only after a CLI release) |
+| [011](011-new-projects-start-on-the-ledger.md) | A new project's first save starts it on the decision ledger, once the owner turns that on | P1 | M | — | DONE (reviewed 2026-11-18. Does nothing until the owner sets `HYPHER_NEW_PROJECT_LEDGER_MODE=on` in Convex) |
+| [012](012-widen-the-secret-scan.md) | The secret scan knows the common token shapes, and a save's own title and body are scanned too | P1 | S | — | DONE (reviewed 2026-11-18. The CLI's copy of the scan reaches builders only after a release; the server's applies at deploy) |
 | [013](013-evidence-capture-design.md) | A design for hook-captured evidence, so every handoff says how the work was verified | P1 | M | 012 before any build that follows | TODO |
 | [014](014-truth-check-verdict-on-the-receipt.md) | Every resume records what the truth check found, so pilots produce a real false-alarm rate | P2 | M | — | TODO |
 | [015](015-what-leaves-your-machine.md) | A page that says what leaves the builder's machine, field by field, and a test that keeps it true | P1 | M | — | TODO |
-| [016](016-ssh-alias-corpus-scenario.md) | The truth-check corpus has a scenario for a GitHub remote behind an SSH host alias | P3 | S | 009 (done) | TODO |
+| [016](016-ssh-alias-corpus-scenario.md) | The truth-check corpus has a scenario for a GitHub remote behind an SSH host alias | P3 | S | 009 (done) | DONE (reviewed 2026-11-18. The corpus is 58 scenarios with 1 false alarm) |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale — finding fixed independently or approach abandoned)
 
@@ -51,10 +51,12 @@ only in-scope files changed, and read the new tests.
 
 Which plans can run at the same time, and which cannot:
 
-- 010, 011, 012, 013, and 016 touch different files. Any of them can run
-  together.
-- 010 and 014 both add lines to `packages/hypher-cli/src/hooks/index.mjs`
-  and `src/session.mjs`. Run one, merge it, then the other.
+- 010, 011, 012, and 016 are done. 011 and 012 both changed
+  `hypher-web/convex/structuredHandoffs.ts`, in different places, and
+  combined without a conflict.
+- 013 writes one document and can run at any time.
+- 014 adds lines to `packages/hypher-cli/src/hooks/index.mjs` and
+  `src/session.mjs`, which 010 changed. Run it on a `main` that has 010.
 - 014 and 015 meet at one file: 015 writes the page that lists every
   request, and 014 adds a request. Either order works; the second one adds
   the new route to the page, and 015's test says so if it is forgotten.
@@ -143,6 +145,14 @@ parallel. 007 changes the published CLI and the Cursor plugin's vendored git
 helper, so it reaches builders only after a release.
 
 ## Seen during execution, not yet a finding
+
+- Plan 011: if a brand-new project's first save is refused after the ledger
+  row is created, the project keeps an empty row in mode `on`. Its next save
+  goes through the ledger, which is what was meant. Harmless, and worth
+  knowing when reading the `projectLedger` table.
+- Plan 010: the summary is also sent from the Codex `SessionStart` hook. The
+  recorded Codex hook schema allows the field; no real Codex session has
+  shown it. Check it in the next owner run.
 
 - One CLI test failed once and passed on every rerun (2026-11-12, during plan
   007's baseline, while a second executor was running the rehearsal on the
