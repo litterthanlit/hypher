@@ -145,6 +145,9 @@ const docsChange = (dir) => {
  * @property {string} story What happened between the save and the resume.
  * @property {(w: object) => void} [before] The state at the save (default: uncommitted work).
  * @property {(w: object) => void} [after] What happened before the resume.
+ * @property {Record<string, string>} [ssh] SSH host aliases and the real host each stands for, as the
+ *   builder's own SSH configuration would say. `ssh` reads the real configuration whatever HOME says,
+ *   so the scenario gets a fake `ssh` first on PATH that answers `ssh -G <alias>`.
  * @property {{ stop: boolean, kind: string, files?: string[] }} expect files: every path changed since the handoff.
  */
 
@@ -344,6 +347,9 @@ export const SCENARIOS = [
     after: (w) => sh(w.laptop, "remote", "set-url", "origin", "https://builder@github.com/acme/widgets.git"), expect: { stop: false, kind: "identical" } },
   { id: "url-renamed-remote", group: "remote-url", story: "The GitHub remote is named github, not origin",
     after: (w) => sh(w.laptop, "remote", "rename", "origin", "github"), expect: { stop: false, kind: "identical" } },
+  { id: "url-ssh-alias", group: "remote-url", story: "Remote through an SSH host alias for GitHub (two accounts)",
+    ssh: { "github-work": "github.com" },
+    after: (w) => sh(w.laptop, "remote", "set-url", "origin", "git@github-work:acme/widgets.git"), expect: { stop: false, kind: "identical" } },
 
   // Another computer or clone.
   { id: "second-clone", group: "second-clone", story: "Another computer cloned after the push and checked out the branch",
@@ -434,17 +440,32 @@ function grade(scenario, verdict) {
   };
 }
 
+/** A fake `ssh` in dir/bin that prints `hostname <real>` for `-G <alias>` and nothing otherwise; returns its folder. */
+function fakeSsh(dir, aliases) {
+  const bin = path.join(dir, "bin");
+  mkdirSync(bin, { recursive: true });
+  const quote = (value) => `'${String(value).replace(/'/g, "'\\''")}'`;
+  const cases = Object.entries(aliases).map(([alias, real]) => `  ${quote(alias)}) printf 'hostname %s\\n' ${quote(real)} ;;`);
+  writeFileSync(path.join(bin, "ssh"), ["#!/bin/sh", '[ "$1" = "-G" ] || exit 0', 'case "$2" in', ...cases, "esac", ""].join("\n"));
+  chmodSync(path.join(bin, "ssh"), 0o755);
+  return bin;
+}
+
 function runScenario(scenario) {
   const root = mkdtempSync(path.join(os.tmpdir(), "hypher-corpus-"));
+  const savedPath = process.env.PATH;
   try {
     const w = createWorld(root);
     (scenario.before ?? dirtyWork)(w);
+    if (scenario.ssh) process.env.PATH = `${fakeSsh(root, scenario.ssh)}${path.delimiter}${savedPath}`;
     const saved = save(w.laptop);
     scenario.after?.(w);
     return grade(scenario, resume(w.dest ?? w.laptop, saved));
   } catch (error) {
     throw new Error(`${scenario.id}: ${error.stderr?.toString().trim() || error.message}`);
   } finally {
+    if (savedPath === undefined) delete process.env.PATH;
+    else process.env.PATH = savedPath;
     rmSync(root, { recursive: true, force: true });
   }
 }
