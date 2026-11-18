@@ -140,6 +140,18 @@ describe("Convex structured handoff mutation handlers", () => {
       proposal: { decisions: [{ decision: "Require accounts", status: "reported", supersedes: "Keep guest checkout" }],
         unverified: ["Account flow remains unimplemented"] } });
   });
+
+  it("refuses a save whose own title or body holds a secret, and stores nothing", async () => {
+    const secret = `hya_${"a1b2c3d4".repeat(4)}`;
+    for (const extra of [{ title: `Deploy with ${secret}` }, { body: `The token is ${secret}` }]) {
+      const db = fakeDb();
+      const result = await commit({ db } as any, { ...saveArgs(proposal()), ...extra } as any);
+      expect(result).toMatchObject({ ok: false, status: 400, code: "invalid" });
+      expect(result.error).toMatch(/looks like a Hypher token/);
+      expect(result.error).not.toContain(secret);
+      expect([...db.rows.keys()].filter((id) => /^(handoffs|agentEvents|handoffDeliveries)-/.test(id))).toEqual([]);
+    }
+  });
 });
 
 describe("handoff evidence in storage", () => {
