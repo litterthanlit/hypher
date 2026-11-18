@@ -27,6 +27,7 @@ import { recordStartOutcome } from "../startOutcome.mjs";
 import { takeSnapshot } from "../snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "../state.mjs";
 import { findSecret } from "../secrets.mjs";
+import { handoffSummary } from "../handoffSummary.mjs";
 
 export const ASK_AGAIN_AFTER_MS = 15 * 60_000;
 const HOOK_TIMEOUT_MS = 2_500;
@@ -149,7 +150,10 @@ async function sessionStart(agent, env, input) {
   if (agent === "claude-code") await recordStartCheckpoint(env, result.snapshot, agent);
   const output = { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: result.note } };
   // The person sees these three too: the model alone may never mention that Hypher is not there.
-  return PERSON_SEES.has(result.status) ? { systemMessage: result.note, ...output } : output;
+  if (PERSON_SEES.has(result.status)) return { systemMessage: result.note, ...output };
+  // A handoff was loaded: the person is shown a few lines of it, by Hypher, whatever the agent then says.
+  if (result.status === "ready") return { systemMessage: handoffSummary({ note: result.note, revision: result.revision }), ...output };
+  return output;
 }
 
 async function stop(agent, env, input, now = Date.now()) {

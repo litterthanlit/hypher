@@ -28,6 +28,10 @@
  * such line), at the pinned time minus 4 minutes. The same slice makes a SessionStart with source `compact` or `clear` keep the
  * seal baseline instead of moving it. No recorded scenario sends either source (the check below reads the scenario file for
  * it), so no scenario's seal requests change; the new behaviour is tested in sealBaseline.test.mjs.
+ *
+ * A FIFTH difference is declared (plan 010): a SessionStart hook that loaded a handoff gains a `systemMessage` the person
+ * sees. It is exactly what `handoffSummary` builds from that same output's `additionalContext`, so the person is shown only
+ * lines the model was given. The check below removes that key only from such an output, and lists where it found it.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -35,6 +39,7 @@ import { readFileSync } from "node:fs";
 import { recordV1Parity } from "./v1Parity.mjs";
 import { SANDBOX_LINE } from "../src/env.mjs";
 import { HYPHER_UNAVAILABLE_LINE } from "../vendor/handoffNote.mjs";
+import { handoffSummary } from "../src/handoffSummary.mjs";
 import { register } from "node:module";
 import { PINNED_NOW } from "./v1Parity.mjs";
 
@@ -56,21 +61,44 @@ const NOT_CONNECTED = "Hypher is not connected on this computer; starting withou
 const UNLINKED = /^Hypher: [^\n]+ is not linked to a Hypher project, so nothing was shared\. To link it, run `hypher link` in a terminal\.$/;
 const allowedSystemMessage = (line) => line === HYPHER_UNAVAILABLE_LINE || line === SANDBOX_LINE || line === NOT_CONNECTED || UNLINKED.test(line);
 
-/** Remove the declared `systemMessage` from a hook output line; any other line comes back as it was. Returns the count removed. */
+const SUMMARY_HEADING = /^Hypher: handoff revision (\d+) loaded\.$/;
+/** The revision the note's own header names ("… · revision 2 · …"), or null when it names none. */
+const NOTE_REVISION = /^Hypher handoff · .*· revision (\d+) ·/m;
+
+/**
+ * The fifth declared difference: the summary of a loaded handoff, exactly as handoffSummary builds it from this same
+ * output's note, with the revision in its heading agreeing with the one the note names.
+ */
+function isDeclaredSummary(message, context) {
+  if (typeof message !== "string" || typeof context !== "string") return false;
+  const heading = SUMMARY_HEADING.exec(message.split("\n")[0]);
+  if (!heading) return false;
+  const revision = Number(heading[1]);
+  const named = NOTE_REVISION.exec(context);
+  if (named && Number(named[1]) !== revision) return false;
+  return message === handoffSummary({ note: context, revision });
+}
+
+/**
+ * Remove a declared `systemMessage` from a hook output line; any other line comes back as it was. Says which kind was
+ * removed: `failure` (the second difference) or `summary` (the fifth), or none.
+ */
 function stripDeclaredSystemMessage(line) {
   let output;
   try {
     output = JSON.parse(line);
   } catch {
-    return { line, removed: 0 };
+    return { line, removed: null };
   }
-  if (!output || typeof output !== "object" || !("systemMessage" in output)) return { line, removed: 0 };
+  if (!output || typeof output !== "object" || !("systemMessage" in output)) return { line, removed: null };
+  if (output.hookSpecificOutput?.hookEventName !== "SessionStart") return { line, removed: null };
   const context = output.hookSpecificOutput?.additionalContext;
-  const declared = output.hookSpecificOutput?.hookEventName === "SessionStart"
-    && typeof context === "string" && output.systemMessage === context && allowedSystemMessage(context);
-  if (!declared) return { line, removed: 0 };
+  let removed = null;
+  if (typeof context === "string" && output.systemMessage === context && allowedSystemMessage(context)) removed = "failure";
+  else if (isDeclaredSummary(output.systemMessage, context)) removed = "summary";
+  if (!removed) return { line, removed: null };
   const { systemMessage: _gone, ...rest } = output;
-  return { line: JSON.stringify(rest), removed: 1 };
+  return { line: JSON.stringify(rest), removed };
 }
 
 const DECLARED_EVENTS = new Set(["SessionStart", "PostToolUse"]);
@@ -111,6 +139,7 @@ test("off and shadow: every request, every printed line, and the state file are 
 
   const replayed = JSON.parse(text.split(NEW_HINT).join(OLD_HINT));
   let systemMessages = 0;
+  const summaries = [];
   const allowed = { checkpointPosts: 0, readsNotSent: 0, steps: [], queueEntries: 0 };
   for (const [index, scenario] of replayed.entries()) {
     for (const [at, step] of scenario.steps.entries()) {
@@ -136,13 +165,25 @@ test("off and shadow: every request, every printed line, and the state file are 
       if (!Array.isArray(step.stdout)) continue;
       step.stdout = step.stdout.map((line) => {
         const stripped = stripDeclaredSystemMessage(line);
-        systemMessages += stripped.removed;
+        if (stripped.removed === "failure") systemMessages += 1;
+        if (stripped.removed === "summary") summaries.push(`${scenario.scenario} / ${step.step}`);
         return stripped.line;
       });
     }
   }
   // Exactly the three recorded SessionStart hooks where Hypher is not there: it answers 503, nothing listens, the repository is not linked.
   assert.equal(systemMessages, 3, "the declared systemMessage appeared in a different number of places");
+  // The fifth declared difference, with its places: every recorded SessionStart hook that loaded a handoff (revision 2),
+  // the last one run with a payload that is not JSON.
+  assert.deepEqual(summaries, [
+    "resume-ready / SessionStart hook (claude-code)",
+    "resume-ready / SessionStart hook (codex) after a hand edit",
+    "resume-read-only / SessionStart hook (claude-code)",
+    "resume-cut / SessionStart hook (claude-code)",
+    "hooks-stop / SessionStart hook (codex)",
+    "hooks / SessionStart hook (a handoff)",
+    "hooks / hook with a payload that is not JSON",
+  ]);
 
   // The queue is not in the golden, so only what is new is read: a SessionStart (or PostToolUse) entry must be Claude Code's
   // and a body the server accepts; Codex queues none. Count the steps after which such an entry newly sits in the queue.
