@@ -25,6 +25,9 @@ conditions, and update your row when done.
 | [011](011-new-projects-start-on-the-ledger.md) | A new project's first save starts it on the decision ledger, once the owner turns that on | P1 | M | — | TODO |
 | [012](012-widen-the-secret-scan.md) | The secret scan knows the common token shapes, and a save's own title and body are scanned too | P1 | S | — | TODO |
 | [013](013-evidence-capture-design.md) | A design for hook-captured evidence, so every handoff says how the work was verified | P1 | M | 012 before any build that follows | TODO |
+| [014](014-truth-check-verdict-on-the-receipt.md) | Every resume records what the truth check found, so pilots produce a real false-alarm rate | P2 | M | — | TODO |
+| [015](015-what-leaves-your-machine.md) | A page that says what leaves the builder's machine, field by field, and a test that keeps it true | P1 | M | — | TODO |
+| [016](016-ssh-alias-corpus-scenario.md) | The truth-check corpus has a scenario for a GitHub remote behind an SSH host alias | P3 | S | 009 (done) | TODO |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale — finding fixed independently or approach abandoned)
 
@@ -44,8 +47,21 @@ give it this, with the plan's file name filled in:
 > changed, and anything that differed from the plan.
 
 Then review before merging: re-run the plan's "Done criteria", check that
-only in-scope files changed, and read the new tests. Plans 010 and 011 do
-not touch the same files and can run at the same time.
+only in-scope files changed, and read the new tests.
+
+Which plans can run at the same time, and which cannot:
+
+- 010, 011, 012, 013, and 016 touch different files. Any of them can run
+  together.
+- 010 and 014 both add lines to `packages/hypher-cli/src/hooks/index.mjs`
+  and `src/session.mjs`. Run one, merge it, then the other.
+- 014 and 015 meet at one file: 015 writes the page that lists every
+  request, and 014 adds a request. Either order works; the second one adds
+  the new route to the page, and 015's test says so if it is forgotten.
+- 015 describes the CLI as it is on the day it runs. Run it after 010, 012,
+  and 014 if you want one pass; otherwise each later plan updates the page.
+- 010, 014, and 015 change the published CLI. They reach builders only
+  after the owner releases a new version.
 
 ## Dependency notes
 
@@ -78,6 +94,9 @@ not touch the same files and can run at the same time.
 | 011 | Decision 4 of the November 12, 2026 review |
 | 012 | 11, and decision 7 of the review (November 18, 2026) |
 | 013 | Decision 7 of the review (November 18, 2026). A design, not a build |
+| 014 | Finding 11 of the November 12, 2026 review: the verdict is stored, so the false-alarm rate can be measured |
+| 015 | Open question 4 of that review: the page that says what leaves the machine |
+| 016 | Follow-up to 009: the corpus covers an SSH host alias |
 
 Three of the plans record a design decision the owner may want to overrule.
 Each is stated in the plan under "Decision taken": 002 (an unnamed resume
@@ -117,7 +136,6 @@ have one yet. Each needs the advisor to read the code first.
 | Decision or finding | What a plan would cover | Notes |
 |---|---|---|
 | Decision 5, first half | The shallow-clone false stop | The corpus doc's fix changes what a save sends, which is permanent for installed CLIs |
-| Finding 11 | The truth-check verdict is stored on the delivery receipt | Additive; gives pilots a false-alarm rate |
 | Decision 3 | M3b's intent capture | A milestone, not a fix: it needs a design in `docs/planning/` before a plan here |
 
 Dependency notes for 006 and 007: they touch different files and can run in
@@ -132,18 +150,24 @@ helper, so it reaches builders only after a release.
   review passed 207 of 207. `packages/hypher-cli/test/coldStart.test.mjs` uses
   real timers and is the first place to look if it recurs in CI.
 
-## Still to plan for the pilot (November 14, 2026)
+## Still to plan (updated November 18, 2026)
 
-- **The truth-check verdict stored on each resume** (finding 11 of the
-  design review). Open design point: the report must not depend on the
-  agent acknowledging, because a stop verdict is the case where it may not.
-- **A page that says what leaves the machine.** It has to be written from
-  the code: every field of every request the CLI sends.
+Plans 014 to 016 cover the rest of what the pilot needs. Two items remain,
+and neither is for a pilot on a Mac:
+
 - **The shallow-clone false stop.** Needed before the cloud door goes to
-  anyone but the owner, not for a pilot on a Mac.
-- **An SSH-alias scenario in the truth-check corpus** (follow-up to 009).
+  anyone but the owner. The corpus doc's fix changes what a save sends,
+  which is permanent for installed CLIs, so it needs care.
 - **M3b's intent capture.** A milestone: it needs a design in
-  `docs/planning/` first.
+  `docs/planning/` first, after the evidence design (013).
+
+Raised by plans 015 and 016 for the owner, not planned:
+
+- The CLI sends the computer's name when it connects, and the one-sentence
+  promise in `docs/PRODUCT.md` does not mention it. Either the sentence
+  gains a few words, or the CLI stops sending the name by default.
+- An SSH alias that `ssh` cannot explain still stops a resume with "no
+  remote". As a corpus scenario it would be a second known false alarm.
 
 ## Not audited
 
