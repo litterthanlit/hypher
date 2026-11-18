@@ -407,12 +407,72 @@ Commit.
 - [ ] Only the in-scope files are modified
 - [ ] `plans/README.md` status row updated
 
+## Amendment of November 18, 2026: the 0.1.8 parity test declares this difference
+
+The first execution stopped, correctly, at the STOP condition below: an
+existing test asserts that a successful session start has no
+`systemMessage`. The plan's "Tests that pin today's behaviour" missed it.
+
+The test is `packages/hypher-cli/test/v1Parity.test.mjs`. It replays recorded
+scenarios and compares everything the CLI sends and prints with
+`test/fixtures/cli-0.1.8-v1.golden.json`. Where a later change was meant, the
+test declares it: its header lists four declared differences, each removed
+from the output by a check that accepts that difference and nothing else.
+The second one is the `systemMessage` for the three failure statuses.
+
+The summary is a meant change (decision 2 of the review of November 12,
+2026). So it is declared as the fifth difference, in the same way. This
+changes a check, and the commit and the pull request must say so at the top
+(`REVIEW.md`, item 19).
+
+**Now in scope**: `packages/hypher-cli/test/v1Parity.test.mjs`. Still out of
+scope and must not change: `test/fixtures/cli-0.1.8-v1.golden.json` and
+`test/v1Parity.mjs`.
+
+**Step 3b: declare the fifth difference**
+
+1. In the header comment, after the fourth difference, add a paragraph: "A
+   FIFTH difference is declared (plan 010)". It says that a SessionStart
+   hook that loaded a handoff gains a `systemMessage` the person sees; that
+   it is exactly what `handoffSummary` builds from that same output's
+   `additionalContext`, so the person is shown only lines the model was
+   given; and that the check removes that key only from such an output.
+2. Import `handoffSummary` from `../src/handoffSummary.mjs`.
+3. Beside `stripDeclaredSystemMessage`, accept one more shape and report
+   which kind was removed. A `systemMessage` is the declared summary only
+   when all of these hold: the output's `hookEventName` is `SessionStart`;
+   `additionalContext` is a string; the message's first line matches
+   `/^Hypher: handoff revision (\d+) loaded\.$/`; and the whole message
+   equals `handoffSummary({ note: additionalContext, revision: <that number> })`.
+   If the note's own text names the revision, require the two numbers to
+   agree as well, and say in your report whether it does.
+4. Leave `assert.equal(systemMessages, 3, …)` counting only the three
+   failure statuses, as it does now. Collect the summaries separately as
+   `"<scenario> / <step>"` labels and compare the list with the exact labels
+   your run finds, the way `clocks` is compared on line 101. Check each
+   label against the golden: it must be a SessionStart hook step whose
+   recorded output carries a loaded handoff's note.
+5. Show the check still bites. Change the hook so the summary differs by one
+   character and run the test: it must fail. Put the hook back. Then make
+   the hook send a summary for one other status and run the test: it must
+   fail. Put the hook back.
+
+**Verify**:
+- `node --test packages/hypher-cli/test/v1Parity.test.mjs` → all pass.
+- `git diff --stat -- packages/hypher-cli/test/fixtures packages/hypher-cli/test/v1Parity.mjs` prints nothing.
+- `npm run test:cli` → exit 0. The rehearsal and the harness tests as before.
+
+Also corrected by the first execution: `packages/hypher-cli/vendor/ledgerNote.mjs`
+does not exist. The ledger renderer is `hypher-web/shared/ledgerNote.ts`,
+which writes `Goal: `, `Tree: `, and `Next: ` at line starts.
+
 ## STOP conditions
 
 - A prefix the summary looks for is not what the renderers write (Step 2's
   grep).
-- An existing test, or a rehearsal check, asserts that a successful session
-  start has no `systemMessage` and now fails. Report which; do not edit it.
+- An existing test other than `v1Parity.test.mjs` (see the amendment above),
+  or a rehearsal check, asserts that a successful session start has no
+  `systemMessage` and now fails. Report which; do not edit it.
 - The rehearsal or the harness tests fail after the change.
 - Showing the summary seems to need a change to `src/session.mjs` or to
   anything under `vendor/`.
