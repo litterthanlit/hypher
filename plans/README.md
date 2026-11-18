@@ -23,6 +23,8 @@ conditions, and update your row when done.
 | [009](009-ssh-host-alias-remotes.md) | A checkout whose GitHub remote goes through an SSH host alias is recognised as that GitHub repository | P2 | S | — | DONE (merged as pull request #151. Reaches builders only after a CLI release. Follow-up: an alias scenario in the truth-check corpus) |
 | [010](010-hook-shows-handoff-summary.md) | At session start the builder sees a short summary of the handoff, shown by Hypher itself | P1 | S | — | TODO |
 | [011](011-new-projects-start-on-the-ledger.md) | A new project's first save starts it on the decision ledger, once the owner turns that on | P1 | M | — | TODO |
+| [012](012-widen-the-secret-scan.md) | The secret scan knows the common token shapes, and a save's own title and body are scanned too | P1 | S | — | TODO |
+| [013](013-evidence-capture-design.md) | A design for hook-captured evidence, so every handoff says how the work was verified | P1 | M | 012 before any build that follows | TODO |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale — finding fixed independently or approach abandoned)
 
@@ -74,6 +76,8 @@ not touch the same files and can run at the same time.
 | 009 | Decision 5 of the November 12, 2026 review, second half |
 | 010 | Decision 2 of the November 12, 2026 review |
 | 011 | Decision 4 of the November 12, 2026 review |
+| 012 | 11, and decision 7 of the review (November 18, 2026) |
+| 013 | Decision 7 of the review (November 18, 2026). A design, not a build |
 
 Three of the plans record a design decision the owner may want to overrule.
 Each is stated in the plan under "Decision taken": 002 (an unnamed resume
@@ -89,7 +93,6 @@ written.
 
 | # | Finding | Category | Evidence | Confidence |
 |---|---------|----------|----------|------------|
-| 11 | Secret scan misses common token shapes; a save's own title and body may skip the scan | security | `hypher-web/shared/secretScan.ts:9-15`, `hypher-web/convex/agentEvents.ts:374-379` | read (patterns), reported (insert path) |
 | 12 | Unchecked capture `kind`; rate-limit bucket shared by key prefix; "recorded" for a dropped checkpoint; growing `+manual` suffix | bug | `hypher-web/convex/http.ts:261`, `convex/apiKeys.ts:22,173`, `convex/handoffCheckpoints.ts:81-84`, `convex/agentEvents.ts:792` | read |
 | 13 | Agent event and its memory receipt are written by two separate mutations | bug | `hypher-web/convex/agentEvents.ts:445-474` | read |
 | 14 | Memory synthesis reads, calls the model, then overwrites, losing edits made in between | bug | `hypher-web/convex/projectMemoryActions.ts:89-172` | reported |
