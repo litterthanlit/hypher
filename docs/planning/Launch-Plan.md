@@ -2,7 +2,7 @@
 
 September 24, 2026 · Proposal · [Baton plan](Baton-Implementation-Plan.md) · [Business plan](Hypher-Business-Plan.md) · [Gap analysis](Handoff-Gap-Analysis.md)
 
-**Status, November 6, 2026: live.** Gates 1 and 2 passed (Convex deploys from `main`; the M0 recording, October 8, 2026). Gate 3 (pilots) has not started. Gate 6 changed on November 7, 2026: the thin harness (M3c) and one comparison against a maintained handoff file replace the three-condition benchmark. Windows and shared projects belong in the compatibility matrix and the trust page as unsupported.
+**Status, November 6, 2026: live.** Gates 1 and 2 passed (Convex deploys from `main`; the M0 recording, October 8, 2026). Gate 3 (pilots) has not started. Gate 6 changed on November 7, 2026: the thin harness (M3c) and one comparison against a maintained handoff file replace the three-condition benchmark. Windows and shared projects belong in the compatibility matrix and the trust page as unsupported. **November 18, 2026:** Claude Code's Projects feature was announced (a coordinator that runs tasks in parallel threads and reports their status). The positioning below gains a section on it, and the risk row is updated. The owner agreed to both.
 
 [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md) still win. This is a proposal for how and when to launch. Nothing here is shipped, priced, or published. `PRODUCT.md` currently refuses pricing changes and launch theater; the pricing below is a hypothesis to decide after the pilot gate, and changing it needs a `PRODUCT.md` edit first.
 
@@ -30,6 +30,22 @@ Pricing is decided at gate 3. Public copy that claims Baton works waits for gate
 **Why us:** vendor-neutral, verified continuity. Decisions with owners, evidence tied to the exact files, and a truth check on every resume, across Claude Code, Codex, and Cursor, local or cloud. A single vendor's native memory, or an app that hosts agents, has little reason to build that across rivals.
 
 **First customer:** an independent builder or small studio switching between Claude Code and Codex on the same repository, who can show a recent costly handoff.
+
+### Next to a vendor's own coordinator (added November 18, 2026)
+
+Claude Code now has Projects: one coordinator that runs a builder's tasks in parallel threads, answers "where are we on everything?", and reports on each thread. This is read from the vendor's announcement only; nobody here has used it, and what follows is not a claim about what it can or cannot do.
+
+What it changes for Hypher:
+
+- **Remembering where you left off inside one tool is no longer a selling point.** A vendor will keep getting better at continuity inside its own product. Do not lead with the same-tool case in public copy. It stays a check Hypher must pass, because it is the case a builder meets every day.
+- **Lead with what one vendor has little reason to build:**
+  - *Across vendors.* The same decisions follow the builder into Codex and Cursor, not only between Claude threads.
+  - *Checked against the files.* A status update is the agent's word. Hypher's truth check, and the evidence capture decided on November 18, 2026, say what was run, on exactly which files, and whether that still holds.
+  - *Decisions with owners.* A ledger of decisions with reasons, disputes, and the builder's approval is not a status feed.
+- **A coordinator's thread is another door, not a rival.** Each thread is an agent session. It should start with the Hypher note and write back to the same ledger. Several threads on one repository is the parallel-sessions case the ledger was recorded handling (M2).
+- **Hypher builds no coordinator.** `PRODUCT.md` refuses agent orchestration, and this is why: it would compete with the tools Hypher sits under.
+
+Not known, and the first thing to find out: whether Hypher's session-start hook runs inside a project thread at all. The check is a row in [`doors/README.md`](../doors/README.md). Until it is run, say nothing in public about Projects.
 
 ## Messaging
 
@@ -137,7 +153,7 @@ No paid ads until people return without reminders. No launch-weekend theater. Ev
 
 | Risk | Response |
 |---|---|
-| A native vendor ships cross-session handoff | Lead with what they will not do: cross-vendor, verified, approvals, cloud and local |
+| A native vendor ships cross-session handoff. **This has happened in part:** Claude Code's Projects coordinates parallel threads and reports their status (announced by November 18, 2026) | Lead with what they will not do: cross-vendor, verified against the files, decisions with owners and approvals, cloud and local. Treat each thread as a door, and test it (see Positioning). Reach pilots while "nothing does this across tools" is still true |
 | Hook payloads change in a client release | Version fixtures, dated matrix, degrade to explicit resume |
 | Keys leak from cloud environments | Project-scoped keys before recommending cloud setup; revoke in one click |
 | Launch hype outruns the proof | Gates above; claims link to recordings |
