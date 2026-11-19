@@ -258,7 +258,7 @@ export function commitAll(world, dir, message) {
   return git(dir, ["rev-parse", "HEAD"], world.env);
 }
 
-const TOOL_EVENTS = new Set(["PreToolUse", "PostToolUse"]);
+const TOOL_EVENTS = new Set(["PreToolUse", "PostToolUse", "PostToolUseFailure"]);
 
 /** Hypher's hooks: the user-level ones (`hook claude-code`) and the repo kit's (`.claude/hooks/hypher.sh`). */
 const HYPHER_HOOK = /hook claude-code|\.claude\/hooks\/hypher\.sh/;

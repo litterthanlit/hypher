@@ -58,6 +58,7 @@ import {
   cacheRows,
   diffCache,
   entryOfRow,
+  humanContext,
   ledgerModeOf,
   LEDGER_MAX_LOG_ENTRIES,
   LEDGER_SHADOW_CHECKS_KEPT,
@@ -609,7 +610,15 @@ export type AppendPlan =
  */
 export async function planAppend(
   ctx: Reader,
-  input: { userId: string; projectId: Id<"objects">; call: unknown; actor?: LedgerActor; now: number }
+  input: {
+    userId: string;
+    projectId: Id<"objects">;
+    call: unknown;
+    actor?: LedgerActor;
+    origin?: "agent" | "human";
+    revokedApprovals?: Record<string, string>;
+    now: number;
+  }
 ): Promise<AppendPlan> {
   const { userId, projectId } = input;
   const refuse = (status: number, code: string, error: string, headRevision = 0): AppendPlan => ({
@@ -659,12 +668,13 @@ export async function planAppend(
   const { base } = loaded;
   const captureIds = call.ops.flatMap((op) => (op.type === "decision.approve" && typeof op.captureRef === "string" ? [op.captureRef] : []));
   const verified = await verifyPinnedCaptures(ctx, userId, projectId, captureIds);
+  const revoked = input.origin === "human" && input.revokedApprovals ? new Map(Object.entries(input.revokedApprovals)) : undefined;
   const planned = planLedgerCall({
     headRevision,
     lastSeq: base.lastSeq,
     existingKey: keyed.length ? { revision: keyed[0].revision, contentHash: keyed[0].contentHash } : null,
     call,
-    context: agentContext(verified),
+    context: input.origin === "human" ? humanContext(verified, revoked) : agentContext(verified),
     actor: input.actor,
     at: input.now,
   });
@@ -731,12 +741,22 @@ export async function appendAndStore(
     projectId: Id<"objects">;
     call: unknown;
     actor?: LedgerActor;
+    origin?: "agent" | "human";
+    revokedApprovals?: Record<string, string>;
     now: number;
     /** The writeback to leave, given what the call did; called only for an accepted call that stores a row. */
     event?: (done: { revision: number; outcomes: OpOutcome[]; branch: string }) => AppendEvent;
   }
 ): Promise<{ result: AppendResult; handoffId?: Id<"handoffs">; eventId?: Id<"agentEvents">; branch?: string }> {
-  const planned = await planAppend(ctx, { userId: input.userId, projectId: input.projectId, call: input.call, actor: input.actor, now: input.now });
+  const planned = await planAppend(ctx, {
+    userId: input.userId,
+    projectId: input.projectId,
+    call: input.call,
+    actor: input.actor,
+    origin: input.origin,
+    revokedApprovals: input.revokedApprovals,
+    now: input.now,
+  });
   if (planned.kind !== "write") return { result: planned.result };
   let handoffId: Id<"handoffs"> | undefined;
   let eventId: Id<"agentEvents"> | undefined;

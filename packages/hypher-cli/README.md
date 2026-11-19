@@ -1,6 +1,6 @@
 # @litterthanlit/hypher-cli
 
-Pilot · not yet recorded. The bridge between coding agents and Hypher project memory.
+Pilot · M0 Codex ↔ Claude Code switch (Oct 8, 2026) and M2 parallel decision ledger (Nov 1, 2026) recorded on named Mac versions; automatic Pull the plug not yet recorded. The bridge between coding agents and Hypher project memory.
 
 - `hypher init` connects this computer (one browser approval), installs a pinned copy under `~/.hypher/`, and adds Claude Code hooks and Codex hooks (Codex asks once to trust them: `/hooks`). It keeps M0a's `hypher` sign-in entry wherever it finds one.
 - `hypher doctor` checks each piece and prints the fix for anything red. When Hypher is unreachable, or something between this computer and it answers instead (a proxy's `403 Host not in allowlist`, an HTML page, an empty body), it names the host it tried and the status and content type that came back, never the body.
@@ -32,7 +32,7 @@ In a cloud session (`CLAUDE_CODE_REMOTE=true`, key from `HYPHER_API_KEY`) the CL
 
 **0.3.2 (built, rehearsed, not recorded; seen in a live cloud session, November 2, 2026).** A cloud session reported `hypher 0.3.0` after the kit's pin moved to 0.3.1, because the container already had 0.3.0 and the script installed only when `hypher` was missing. The script now runs `hypher --version` and installs its exact pin when the answer is anything else, and prints its "could not install" line when the version is still wrong afterwards. In a cloud session `hypher doctor` fails the Repo kit line when the running CLI differs from the pin ("start a new session; the kit installs the pinned version"). A laptop is unchanged. The new script is part of the kit, so run `init --repo` and commit it.
 
-Only hashes, file names, repository and commit identity, and agent-written handoff text leave the machine. Never code, diffs, or transcripts.
+Only hashes, file names, repository and commit identity, and agent-written handoff text leave the machine. Never code, diffs, or transcripts. Field-by-field list: [WHAT-LEAVES.md](./WHAT-LEAVES.md).
 
 Canonical git helpers are vendored from `packages/hypher-git` (`node script/sync-hypher-git.mjs`). The note renderer, validators, secret scan, and the ledger's op checks, seal mapping, and local note are vendored from `hypher-web/shared` (`node script/sync-hypher-shared.mjs`). Do not edit `vendor/` by hand.
 

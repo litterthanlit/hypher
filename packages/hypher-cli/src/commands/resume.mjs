@@ -10,7 +10,9 @@ import { detectAgent, resumeHere } from "../session.mjs";
 import { describeWholeLedger } from "../ledger.mjs";
 
 export async function run({ flags, io }) {
-  const destination = detectAgent(io.env, flags.agent ?? "agent");
+  const destination = typeof flags.agent === "string" && flags.agent.trim()
+    ? flags.agent.trim().slice(0, 40)
+    : detectAgent(io.env, "agent");
   const full = Boolean(flags.full);
   const result = await resumeHere({ env: io.env, cwd: io.cwd, destination, timeoutMs: 8_000, full });
   const ledger = result.ledger;

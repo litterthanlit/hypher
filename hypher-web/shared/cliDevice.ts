@@ -17,7 +17,7 @@ export const DEVICE_APPROVE_LIMIT = { requests: 10, windowMs: 10 * 60_000 };
 export const USER_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const USER_CODE_LENGTH = 6;
 
-export type DevicePurpose = "connect" | "link";
+export type DevicePurpose = "connect" | "link" | "approve" | "retire";
 export type DeviceGrantStatus = "pending" | "approved" | "denied" | "consumed";
 
 export type DeviceGrant = {
@@ -26,7 +26,7 @@ export type DeviceGrant = {
   purpose: DevicePurpose;
   machineName: string;
   repository?: string;
-  /** For `link`: the account whose key asked. Only that account may approve. */
+  /** For `link`/`approve`/`retire`: the account whose key asked. Only that account may approve. */
   requestedByUserId?: string;
   requestedAt: number;
   expiresAt: number;
@@ -37,6 +37,12 @@ export type DeviceGrant = {
   approvedAt?: number;
   projectId?: string;
   projectName?: string;
+  itemId?: string;
+  itemText?: string;
+  branch?: string;
+  reason?: string;
+  resultRevision?: number;
+  resultCode?: string;
   lastPolledAt?: number;
 };
 
@@ -71,14 +77,30 @@ export function keyNameFor(machineName: string): string {
 }
 
 const REPOSITORY = /^[\w.-]+\/[\w.-]+$/;
+const LEDGER_ITEM_ID = /^[dc]-\d+$/;
 
 export function parseDeviceStart(value: unknown):
-  | { ok: true; value: { purpose: DevicePurpose; machineName: string; repository?: string } }
+  | {
+      ok: true;
+      value: {
+        purpose: DevicePurpose;
+        machineName: string;
+        repository?: string;
+        projectId?: string;
+        itemId?: string;
+        branch?: string;
+        reason?: string;
+      };
+    }
   | { ok: false; error: string } {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ok: false, error: "Expected a JSON object." };
   const body = value as Record<string, unknown>;
-  const purpose = body.purpose === "link" ? "link" : body.purpose === undefined || body.purpose === "connect" ? "connect" : null;
-  if (!purpose) return { ok: false, error: "purpose must be connect or link" };
+  const rawPurpose = body.purpose === undefined ? "connect" : body.purpose;
+  const purpose: DevicePurpose | null =
+    rawPurpose === "connect" || rawPurpose === "link" || rawPurpose === "approve" || rawPurpose === "retire"
+      ? rawPurpose
+      : null;
+  if (!purpose) return { ok: false, error: "purpose must be connect, link, approve, or retire" };
   const machineName = String(body.machineName ?? "").replace(/[^\w .-]+/g, "").trim().slice(0, 60) || "this computer";
   let repository: string | undefined;
   if (body.repository !== undefined && body.repository !== null) {
@@ -87,7 +109,43 @@ export function parseDeviceStart(value: unknown):
     repository = repo;
   }
   if (purpose === "link" && !repository) return { ok: false, error: "link needs a repository" };
-  return { ok: true, value: { purpose, machineName, ...(repository ? { repository } : {}) } };
+
+  let projectId: string | undefined;
+  let itemId: string | undefined;
+  let branch: string | undefined;
+  let reason: string | undefined;
+  if (purpose === "approve" || purpose === "retire") {
+    const rawItem = typeof body.itemId === "string" ? body.itemId.trim() : "";
+    if (!LEDGER_ITEM_ID.test(rawItem)) {
+      return { ok: false, error: "itemId must be a decision (d-1) or constraint (c-1) ID" };
+    }
+    itemId = rawItem;
+    if (typeof body.projectId === "string" && body.projectId.trim()) {
+      projectId = body.projectId.trim().slice(0, 120);
+    }
+    if (!projectId && !repository) {
+      return { ok: false, error: `${purpose} needs a repository or projectId` };
+    }
+    if (typeof body.branch === "string" && body.branch.trim()) {
+      branch = body.branch.trim().slice(0, 200);
+    }
+    if (purpose === "retire" && typeof body.reason === "string" && body.reason.trim()) {
+      reason = body.reason.trim().slice(0, 300);
+    }
+  }
+
+  return {
+    ok: true,
+    value: {
+      purpose,
+      machineName,
+      ...(repository ? { repository } : {}),
+      ...(projectId ? { projectId } : {}),
+      ...(itemId ? { itemId } : {}),
+      ...(branch ? { branch } : {}),
+      ...(reason ? { reason } : {}),
+    },
+  };
 }
 
 export type PollOutcome =

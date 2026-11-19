@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  patchTags,
   selectInboxObjects,
   selectObjectsForProject,
   selectRecentObjects,
@@ -92,5 +93,31 @@ describe("object query selectors", () => {
       "n-archived",
       "n-project",
     ]);
+  });
+});
+
+describe("patchTags", () => {
+  it("updates only tags and preserves concurrent project assignment", async () => {
+    const store = new Map<string, any>([
+      ["n1", { _id: "n1", userId: "u1", kind: "note", content: "Don't widen OAuth", projectId: "p1", captureStatus: "sorted", tags: [] }],
+    ]);
+    const ctx = {
+      auth: { getUserIdentity: async () => ({ subject: "u1" }) },
+      db: {
+        get: async (id: string) => store.get(id) ?? null,
+        patch: async (id: string, patch: Record<string, unknown>) => {
+          store.set(id, { ...store.get(id), ...patch });
+        },
+        query: () => ({ withIndex: () => ({ first: async () => null, collect: async () => [] }) }),
+      },
+    };
+    const handler = (patchTags as unknown as { _handler: (c: any, a: any) => Promise<void> })._handler;
+    await handler(ctx, { id: "n1", tags: ["oauth", "security"], timestamp: 999 });
+    expect(store.get("n1")).toMatchObject({
+      projectId: "p1",
+      captureStatus: "sorted",
+      tags: ["oauth", "security"],
+      modifiedAt: 999,
+    });
   });
 });

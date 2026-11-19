@@ -4,19 +4,16 @@ import { handoffProposalValidator } from "./structuredHandoffValidators";
 import { normalizeGitHubRepo } from "../../shared/githubRepo";
 import { renderHandoffPacket, type HandoffProposalV1 } from "../../shared/structuredHandoff";
 
-/**
- * What storage and the wire validators hold. Narrower than HandoffProposalV1 until Baton M3: evidence
- * is labeled `agent` only, and the parser already refuses `hook`.
- */
+/** What storage and the wire validators hold. */
 export type StoredProposal = Infer<typeof handoffProposalValidator>;
 
 function isStorable(proposal: HandoffProposalV1): proposal is StoredProposal {
-  return !proposal.evidence?.some((item) => item.capturedBy !== "agent");
+  return !proposal.evidence?.some((item) => item.capturedBy !== "agent" && item.capturedBy !== "hook");
 }
 
-/** Narrows a parsed proposal to the stored type, and fails loudly if a `hook` label ever got past the parser. */
+/** Narrows a parsed proposal to the stored type, and fails loudly if an unknown capturedBy ever got past the parser. */
 export function storable(proposal: HandoffProposalV1): StoredProposal {
-  if (!isStorable(proposal)) throw new Error("evidence.capturedBy must be agent");
+  if (!isStorable(proposal)) throw new Error("evidence.capturedBy must be agent or hook");
   return proposal;
 }
 

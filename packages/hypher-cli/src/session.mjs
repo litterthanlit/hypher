@@ -5,9 +5,11 @@
 import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } from "./api.mjs";
 import { readActiveDecisions, readWholeLedger } from "./ledger.mjs";
 import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
+import { CHECKPOINT_MAX_EVIDENCE, readLocalEvidence } from "./evidence.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
-import { handoffTreeOf, takeSnapshot } from "./snapshot.mjs";
+import { queueVerdict } from "./verdictReports.mjs";
+import { handoffTreeOf, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
@@ -48,16 +50,40 @@ export function detectAgent(env, fallback) {
   return fallback ?? "agent";
 }
 
+function checkpointEvidenceFrom(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    if (typeof item.command !== "string" || !item.command.trim()) continue;
+    if (typeof item.exitCode !== "number" || !Number.isInteger(item.exitCode) || item.exitCode < 0 || item.exitCode > 255) continue;
+    if (typeof item.tree !== "string" || !item.tree) continue;
+    if (typeof item.capturedAt !== "number" || !Number.isInteger(item.capturedAt)) continue;
+    out.push({
+      command: item.command.trim(),
+      exitCode: item.exitCode,
+      tree: item.tree,
+      capturedBy: "hook",
+      capturedAt: item.capturedAt,
+    });
+    if (out.length >= CHECKPOINT_MAX_EVIDENCE) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 function checkpointFrom(body) {
   const checkpoint = body?.checkpoint;
   if (!checkpoint || typeof checkpoint.capturedAt !== "number") return null;
+  const evidence = checkpointEvidenceFrom(checkpoint.evidence);
   return {
     capturedAt: checkpoint.capturedAt,
+    ...(typeof checkpoint.receivedAt === "number" ? { receivedAt: checkpoint.receivedAt } : {}),
     source: String(checkpoint.source ?? "agent"),
     event: String(checkpoint.event ?? "checkpoint"),
     branch: String(checkpoint.branch ?? ""),
     commit: String(checkpoint.commit ?? ""),
     changedFiles: Array.isArray(checkpoint.changedFiles) ? checkpoint.changedFiles.map(String) : [],
+    ...(evidence ? { evidence } : {}),
   };
 }
 
@@ -75,21 +101,33 @@ export const KEEPS_SEAL_BASELINE = new Set(["compact", "clear"]);
  * @param {{ env: NodeJS.ProcessEnv, cwd: string, destination: string, sessionId?: string, now?: number, timeoutMs?: number, full?: boolean, source?: string }} options
  */
 export async function resumeHere({ env, cwd, destination, sessionId, now = Date.now(), timeoutMs = 2_500, full = false, source }) {
-  const snapshot = takeSnapshot(cwd);
-  if (!snapshot) return { status: "not-git", note: "" };
-  if (!snapshot.repository) {
+  const identity = readRepoIdentity(cwd);
+  if (!identity) return { status: "not-git", note: "" };
+  if (!identity.repository) {
     return { status: "no-remote", note: "Hypher: this repository has no GitHub remote, so Hypher has no note for it." };
   }
   // In a cloud session a repository a human linked in Hypher is linked here without a click (cloud.mjs).
-  const found = await findLink(env, snapshot.repository, { force: true, now, timeoutMs });
+  const found = await findLink(env, identity.repository, { force: true, now, timeoutMs });
   const link = found.link;
-  // A repository no human linked uploads nothing at all.
+  // A repository no human linked uploads nothing at all (and skips worktree tree hashing).
   if (!link) {
-    if (found.status === "not-connected") return { status: "not-connected", note: CLOUD_NOT_CONNECTED_LINE, snapshot };
-    if (found.status === "unavailable") return { status: "unavailable", note: HYPHER_UNAVAILABLE_LINE, snapshot, unavailable: found.unavailable };
-    if (found.status === "rejected") return { status: "rejected", note: `Hypher: ${found.error}`, snapshot };
-    return { status: "unlinked", note: inCloud(env) ? cloudUnlinkedLine(snapshot.repository) : renderUnlinkedLine(snapshot.repository), snapshot };
+    const lightSnapshot = {
+      root: identity.root,
+      repository: identity.repository,
+      branch: identity.branch,
+      commit: identity.commit,
+      dirty: identity.dirty,
+      tree: null,
+      changedFiles: [],
+      currentRepo: { repository: identity.repository, branch: identity.branch, commit: identity.commit, dirty: identity.dirty },
+    };
+    if (found.status === "not-connected") return { status: "not-connected", note: CLOUD_NOT_CONNECTED_LINE, snapshot: lightSnapshot };
+    if (found.status === "unavailable") return { status: "unavailable", note: HYPHER_UNAVAILABLE_LINE, snapshot: lightSnapshot, unavailable: found.unavailable };
+    if (found.status === "rejected") return { status: "rejected", note: `Hypher: ${found.error}`, snapshot: lightSnapshot };
+    return { status: "unlinked", note: inCloud(env) ? cloudUnlinkedLine(identity.repository) : renderUnlinkedLine(identity.repository), snapshot: lightSnapshot };
   }
+  const snapshot = takeSnapshot(cwd, identity);
+  if (!snapshot) return { status: "not-git", note: "" };
   const client = createClient({ env, timeoutMs });
   if (!client.apiKey) {
     return inCodexSandbox(env)
@@ -100,6 +138,10 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   // The tree the next Stop compares against: the one already recorded for this branch after a compaction or a
   // /clear (unsealed edits stay unsealed), the tree now at a start or a resume, or when none was recorded.
   const sealBaseline = (state) => (KEEPS_SEAL_BASELINE.has(source) ? branchState(state, snapshot.branch).sealTree : undefined) ?? snapshot.tree;
+  const branchPatch = (state) => ({
+    sealTree: sealBaseline(state),
+    ...(!KEEPS_SEAL_BASELINE.has(source) && branchState(state, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
+  });
 
   let prepared;
   let checkpoint = null;
@@ -110,7 +152,11 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     const [resume, latest] = await Promise.all([
       client.tool("prepare_handoff", { projectId: link.projectId, destination, currentRepo: snapshot.currentRepo }),
       client.send("GET", `/api/cli/checkpoints?repository=${encodeURIComponent(snapshot.repository)}&branch=${encodeURIComponent(snapshot.branch)}`)
-        .then((response) => (response.ok ? response.json : null)),
+        .then((response) => (response.ok ? response.json : null))
+        .catch((error) => {
+          if (error instanceof HypherUnavailable && error.answer) return null;
+          throw error;
+        }),
     ]);
     prepared = resume.structured;
     checkpoint = checkpointFrom(latest);
@@ -132,9 +178,16 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       const shown = checkpoint && checkpoint.branch === snapshot.branch ? checkpoint : null;
       updateWorktreeState(env, snapshot.root, (state) => {
         // A project with no handoff saves its first one the v1 way, in every mode: no ledger flag.
-        const { ledger: _ledger, ...rest } = state;
-        return withBranchState({ ...rest, ...base, baseRevision: 0, proposal: null, receiptId: null, receiptRevision: null },
-          snapshot.branch, { sealTree: sealBaseline(state) });
+        const { ledger: _ledger, checkpointEvidence: _ce, ...rest } = state;
+        return withBranchState({
+          ...rest,
+          ...base,
+          baseRevision: 0,
+          proposal: null,
+          receiptId: null,
+          receiptRevision: null,
+          ...(shown?.evidence?.length ? { checkpointEvidence: shown.evidence } : {}),
+        }, snapshot.branch, branchPatch(state));
       });
       return { status: "no-handoff", note: renderNoHandoffNote({ repository: snapshot.repository, projectName: link.projectName, now, checkpoint: shown, checkpointClock: true }), snapshot, checkpoint: shown };
     }
@@ -147,13 +200,20 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   const proposal = parsed.value;
   const verdict = truthCheck(snapshot.root, proposal.repo);
   const savedAt = typeof prepared.savedAt === "number" ? prepared.savedAt : undefined;
-  const shownCheckpoint = checkpoint && (!savedAt || checkpoint.capturedAt > savedAt) ? checkpoint : null;
+  const checkpointAt = typeof checkpoint?.receivedAt === "number" ? checkpoint.receivedAt : checkpoint?.capturedAt;
+  const shownCheckpoint = checkpoint && (!savedAt || checkpointAt > savedAt) ? checkpoint : null;
   // The server says a project's ledger is on by sending its note as a field. The signal is that field and
   // never the words of the text: an installed CLI keeps what it was built to read.
   const ledgerNote = typeof prepared.ledgerNote === "string" && prepared.ledgerNote !== "" ? prepared.ledgerNote : null;
   const notice = parsed.readOnly ? readOnlyNotice(proposal.schemaVersion) : null;
+  const quietSameTool = env.HYPHER_QUIET_SAME_TOOL === "1"
+    && Boolean(prepared.sourceAgent)
+    && prepared.sourceAgent === destination
+    && verdict?.kind === "identical"
+    && !shownCheckpoint
+    && !notice;
   const note = ledgerNote
-    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ACK_HINT, notice })
+    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ACK_HINT, notice, quietSameTool })
     : renderHandoffNote({
       proposal,
       revision: prepared.revision,
@@ -169,6 +229,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       notice,
       moreHint: MORE_HINT,
       full,
+      quietSameTool,
     });
   // A resume of a branch with no workstream yet is shown the most recently active one, labeled by its branch
   // (the window's `repo.branch`). The seal then carries that goal onto the new branch.
@@ -177,7 +238,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     : null;
   updateWorktreeState(env, snapshot.root, (state) => {
     // Every resume decides the mode afresh: a flag from an earlier resume never outlives it.
-    const { ledger: _ledger, ...rest } = state;
+    const { ledger: _ledger, checkpointEvidence: _ce, ...rest } = state;
     return withBranchState({
       ...rest,
       ...base,
@@ -187,11 +248,15 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       // A later save moves baseRevision; the receipt stays tied to the revision that was read.
       receiptRevision: prepared.revision,
       ...(ledger ? { ledger } : {}),
-    }, snapshot.branch, { sealTree: sealBaseline(state) });
+      ...(shownCheckpoint?.evidence?.length ? { checkpointEvidence: shownCheckpoint.evidence } : {}),
+    }, snapshot.branch, branchPatch(state));
   });
   const wholeLedger = full && ledgerNote
     ? await readWholeLedger(client, { projectId: link.projectId, branch: snapshot.branch })
     : null;
+  // What the truth check found goes to Hypher later, as counts, so the false-alarm rate can be measured.
+  // Queued here and sent when a turn ends: a resume is never slowed or failed by it.
+  queueVerdict(env, { receiptId: prepared.receiptId, verdict, now });
   return {
     status: "ready",
     note,
@@ -208,10 +273,19 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
 /** Said once when an older server refuses the `evidence` field and the handoff goes without it. */
 export const NO_EVIDENCE_LINE = "This Hypher server does not accept evidence yet; the handoff was saved without it.";
 
+/** Said once when an older server rejects `capturedBy: "hook"` and the checks are saved as agent reports. */
+export const HOOK_EVIDENCE_DOWNGRADE_LINE = "This Hypher server does not accept hook-captured evidence yet; saved checks as agent reports.";
+
 /** True when a refusal is the server rejecting the `evidence` field itself, not a bad entry. */
 export function refusesEvidenceField(text) {
   const message = String(text ?? "");
   return /\bevidence\b/i.test(message) && /not allowed|extra field|not in the validator|unknown (?:field|key)|unexpected/i.test(message);
+}
+
+/** True when a refusal is an older server rejecting `capturedBy: "hook"` specifically. */
+export function refusesHookCapturedBy(text) {
+  const message = String(text ?? "");
+  return /\bcapturedBy\b/i.test(message) || /capturedBy.*["']agent["']|expected.*"agent"/i.test(message);
 }
 
 /**
@@ -221,11 +295,13 @@ export function refusesEvidenceField(text) {
  * @param {{ env: NodeJS.ProcessEnv, cwd: string, seal: object, agent: string, now?: number }} options
  */
 export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
-  const snapshot = takeSnapshot(cwd);
+  const identity = readRepoIdentity(cwd);
+  if (!identity) return { ok: false, code: "not-git", message: "Run this inside a git repository." };
+  if (!identity.repository) return { ok: false, code: "no-remote", message: "This repository has no GitHub remote, so Hypher cannot save for it." };
+  const { link } = await findLink(env, identity.repository, { now, timeoutMs: 10_000 });
+  if (!link) return { ok: false, code: "unlinked", message: inCloud(env) ? cloudUnlinkedLine(identity.repository) : renderUnlinkedLine(identity.repository) };
+  const snapshot = takeSnapshot(cwd, identity);
   if (!snapshot) return { ok: false, code: "not-git", message: "Run this inside a git repository." };
-  if (!snapshot.repository) return { ok: false, code: "no-remote", message: "This repository has no GitHub remote, so Hypher cannot save for it." };
-  const { link } = await findLink(env, snapshot.repository, { now, timeoutMs: 10_000 });
-  if (!link) return { ok: false, code: "unlinked", message: inCloud(env) ? cloudUnlinkedLine(snapshot.repository) : renderUnlinkedLine(snapshot.repository) };
 
   // Agent text is scanned before anything is built or sent.
   const secret = findSecretInValue(seal);
@@ -264,6 +340,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     toSeal = { ...seal, evidence: undefined };
     lines.push("The checks were not recorded: Hypher could not read the working tree hash.");
   }
+  const hookEvidence = snapshot.tree ? readLocalEvidence(env, snapshot.root, snapshot.branch, { now, limit: 8 }) : [];
   const built = buildSealProposal({
     prior: prior?.ok ? prior.value : null,
     seal: toSeal,
@@ -271,6 +348,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     sessionRef,
     tree: snapshot.tree,
     now,
+    hookEvidence,
   });
   if (!built.ok) return { ok: false, code: "invalid", message: built.error };
 
@@ -305,9 +383,22 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     }
   }
   let saved = built.proposal;
+  if (hookEvidence.length > 0) {
+    await syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidence, now });
+  }
   let sent = await send(saved);
+  // A server that predates hook-captured evidence refuses `capturedBy: "hook"`. Downgrade once to `"agent"`.
+  const rejectText = () => sent.failure?.message ?? (sent.result?.ok === false ? sent.result.error : "");
+  if (saved.evidence?.some((item) => item.capturedBy === "hook") && refusesHookCapturedBy(rejectText())) {
+    saved = {
+      ...saved,
+      evidence: saved.evidence.map((item) => ({ ...item, capturedBy: "agent" })),
+    };
+    sent = await send(saved);
+    lines.push(HOOK_EVIDENCE_DOWNGRADE_LINE);
+  }
   // A server that predates evidence refuses the field itself. Once, without it.
-  if (saved.evidence && (refusesEvidenceField(sent.failure?.message) || (sent.result?.ok === false && refusesEvidenceField(sent.result.error)))) {
+  if (saved.evidence && refusesEvidenceField(rejectText())) {
     const { evidence: _evidence, ...withoutEvidence } = saved;
     saved = withoutEvidence;
     sent = await send(saved);
@@ -331,7 +422,10 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
       baseRevision: result.revision,
       proposal: saved,
       agent,
-    }, snapshot.branch, { sealTree: tree });
+    }, snapshot.branch, {
+      sealTree: tree,
+      ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
+    });
   });
   return {
     ok: true,
@@ -340,6 +434,32 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     projectName: link.projectName,
     message: [`Saved handoff revision ${result.revision} for "${link.projectName}". Memory did not transfer code.`, ...lines].join("\n"),
   };
+}
+
+/** Best-effort upload of hook-captured evidence to /api/cli/checkpoints so the server can verify capturedBy: "hook". */
+async function syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidence, now }) {
+  if (!hookEvidence.length || !snapshot?.tree) return;
+  const attached = hookEvidence.slice(0, CHECKPOINT_MAX_EVIDENCE);
+  try {
+    await client.send("POST", "/api/cli/checkpoints", {
+      body: {
+        repository: snapshot.repository,
+        branch: snapshot.branch,
+        commit: snapshot.commit,
+        treeHash: snapshot.tree,
+        dirty: snapshot.dirty,
+        changedFiles: snapshot.changedFiles
+          .slice(0, 200)
+          .map((name) => (findSecretInValue(name) ? "[file name withheld]" : name)),
+        source: agent,
+        event: "Stop",
+        capturedAt: now,
+        evidence: attached,
+      },
+    });
+  } catch {
+    // Best-effort: if the server predates checkpoint evidence or fails, seal still proceeds.
+  }
 }
 
 /** The refusal for a seal that sends `open` or `ops` to a project the ledger is not on for. Nothing was sent. */
@@ -378,9 +498,10 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
     toSeal = { ...seal, evidence: undefined };
     lines.push("The checks were not recorded: Hypher could not read the working tree hash.");
   }
+  const hookEvidence = snapshot.tree ? readLocalEvidence(env, snapshot.root, snapshot.branch, { now, limit: 8 }) : [];
   // The branch this session resumed on had no workstream, so it was shown another one's; the goal is carried onto it.
   const labeled = Boolean(state.ledger.labeledBranch) && (state.ledger.branch ?? snapshot.branch) === snapshot.branch;
-  const input = { seal: toSeal, prior: prior?.ok ? prior.value : null, labeled, sessionRef, tree: snapshot.tree, now };
+  const input = { seal: toSeal, prior: prior?.ok ? prior.value : null, labeled, sessionRef, tree: snapshot.tree, now, hookEvidence };
   const client = createClient({ env, timeoutMs: 10_000 });
 
   let planned = planLedgerSeal(input);
@@ -411,19 +532,43 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   if (!checked.ok) return refused("invalid", checked.error);
   if (!client.apiKey) return notConnected();
 
+  if (hookEvidence.length > 0) {
+    await syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidence, now });
+  }
+
   // No idempotency key: the server makes one from the base, the branch, and the ops, and the checks and the session
   // label are stamped to the minute, so a retry within the minute is the same call and replays.
-  let answer;
-  try {
-    answer = (await client.tool("record_ops", checked.args)).structured;
-  } catch (error) {
-    if (error instanceof HypherUnavailable) return unavailable();
-    if (error instanceof HypherRejected) {
-      if (isUnknownToolError(error.message, error.body?.rpcCode)) return { result: null };
-      return refused("rejected", error.message);
+  const sendOps = async (args) => {
+    try {
+      return { answer: (await client.tool("record_ops", args)).structured };
+    } catch (error) {
+      if (error instanceof HypherUnavailable) return { early: unavailable() };
+      if (error instanceof HypherRejected) {
+        if (isUnknownToolError(error.message, error.body?.rpcCode)) return { early: { result: null } };
+        return { rejected: error.message };
+      }
+      throw error;
     }
-    throw error;
+  };
+  let call = await sendOps(checked.args);
+  if (call.early) return call.early;
+  const hasHookOp = checked.args.ops.some((op) => op.type === "evidence.record" && op.capturedBy === "hook");
+  const ledgerRejectText = call.rejected ?? (call.answer?.ok === false ? String(call.answer.error ?? "") : "");
+  if (hasHookOp && refusesHookCapturedBy(ledgerRejectText)) {
+    const downgradedArgs = {
+      ...checked.args,
+      ops: checked.args.ops.map((op) => {
+        if (op.type !== "evidence.record" || op.capturedBy !== "hook") return op;
+        const { capturedBy: _cb, ...rest } = op;
+        return rest;
+      }),
+    };
+    call = await sendOps(downgradedArgs);
+    if (call.early) return call.early;
+    lines.push(HOOK_EVIDENCE_DOWNGRADE_LINE);
   }
+  if (call.rejected) return refused("rejected", call.rejected);
+  const answer = call.answer;
   if (answer?.code === LEDGER_NOT_ON_CODE) return { result: null };
   if (answer?.ok !== true || typeof answer.revision !== "number") {
     const error = String(answer?.error ?? "unknown error");
@@ -442,7 +587,10 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
     baseRevision: answer.revision,
     agent,
     ledger: { on: true, labeledBranch: null, branch: snapshot.branch, windowStale: true },
-  }, snapshot.branch, { sealTree: tree }));
+  }, snapshot.branch, {
+    sealTree: tree,
+    ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
+  }));
   return {
     result: {
       ok: true,

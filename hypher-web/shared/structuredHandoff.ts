@@ -283,8 +283,8 @@ export function parseEvidence(
     if (typeof item.tree !== "string" || !TREE_HASH.test(item.tree)) {
       return { ok: false, error: "evidence.tree must be a 40 or 64 character lowercase hex hash" };
     }
-    if (item.capturedBy !== "agent") {
-      return { ok: false, error: "evidence.capturedBy must be agent" };
+    if (item.capturedBy !== "agent" && item.capturedBy !== "hook") {
+      return { ok: false, error: "evidence.capturedBy must be agent or hook" };
     }
     if (typeof item.capturedAt !== "number" || !Number.isInteger(item.capturedAt) || item.capturedAt < 1) {
       return { ok: false, error: "evidence.capturedAt must be a positive whole number of milliseconds" };

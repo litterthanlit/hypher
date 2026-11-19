@@ -54,9 +54,24 @@ describe("handoffCheckpoints", () => {
     expect(await run(latestForUser)({ db }, { userId: "u1", projectId: "p1", branch: "main" })).toMatchObject({ event: "PostToolUse", capturedAt: now - 1_000 });
   });
 
+  it("stores a PostToolUseFailure checkpoint with hook-captured evidence", async () => {
+    const db = fakeDb();
+    const now = Date.now();
+    const parsed = parseCheckpoint({
+      ...checkpoint(now - 1_000, "main", "PostToolUseFailure"),
+      evidence: [{ command: "npm test", exitCode: 1, tree: "b".repeat(40), capturedBy: "hook", capturedAt: now - 1_000 }],
+    }, now);
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(await run(recordForUser)({ db }, { userId: "u1", projectId: "p1", checkpoint: parsed.value, now })).toEqual({ stored: true });
+    expect(await run(latestForUser)({ db }, { userId: "u1", projectId: "p1", branch: "main" })).toMatchObject({
+      event: "PostToolUseFailure",
+      evidence: [{ command: "npm test", exitCode: 1, capturedBy: "hook" }],
+    });
+  });
+
   it("refuses an unknown event before anything reaches the table", () => {
     const now = Date.now();
-    for (const event of ["PostToolUseFailure", "Notification"]) {
+    for (const event of ["Notification", "SubagentStart"]) {
       expect(parseCheckpoint(checkpoint(now - 1_000, "main", event), now)).toMatchObject({ ok: false, error: "event is invalid" });
     }
   });

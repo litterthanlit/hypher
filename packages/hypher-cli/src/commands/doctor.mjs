@@ -2,6 +2,7 @@
  * `hypher doctor`: one line per piece, each with the fix when it is red.
  * ✓ green, ✗ broken (exit 1), ! worth knowing, – not applicable.
  */
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { CLI_VERSION, INTEGRATIONS_URL, inCodexSandbox, paths } from "../env.mjs";
 import { linkFor, readConfig } from "../config.mjs";
@@ -13,8 +14,9 @@ import { listOutbox } from "../outbox.mjs";
 import { readBytes, readJson } from "../fsutil.mjs";
 import { CODEX_HOOKS, codexHookTrust, codexHypherEntry, codexSupportsHooks, installedCodexHookEvents, readCodexHooks } from "../codex.mjs";
 import { hasBlock } from "../agentsBlock.mjs";
-import { cloudMode } from "../cloud.mjs";
+import { cloudMode, findLink } from "../cloud.mjs";
 import { inspectRepoKit } from "../repoKit.mjs";
+import { staleCliNotice } from "../versionCheck.mjs";
 import { remotesExposingHypherRefs, repoIdentity } from "../../vendor/hypher-git.mjs";
 
 function pad(text, width = 22) {
@@ -63,8 +65,11 @@ export async function run({ io }) {
   const kitCovers = cloudMode(env) && kit?.state === "present";
 
   const config = readConfig(env);
-  if (config?.installedVersion && existsSync(p.shim)) add("✓", `Hypher CLI ${config.installedVersion}`, p.shim);
-  else if (kitCovers) add("–", `Hypher CLI ${CLI_VERSION}`, "not needed here (repo kit)");
+  if (config?.installedVersion && existsSync(p.shim)) {
+    const check = spawnSync(p.shim, ["--version"], { env, encoding: "utf8", timeout: 5_000 });
+    if (check.status === 0 && check.stdout.trim()) add("✓", `Hypher CLI ${config.installedVersion}`, p.shim);
+    else add("✗", `Hypher CLI ${config.installedVersion}`, `${p.shim} (shim failed to run)`, "run `hypher init` to reinstall the shim.");
+  } else if (kitCovers) add("–", `Hypher CLI ${CLI_VERSION}`, "not needed here (repo kit)");
   else add("✗", `Hypher CLI ${CLI_VERSION}`, "not installed on this computer", "run `npx @litterthanlit/hypher-cli init` in a git repository.");
 
   const credential = loadCredential(env);
@@ -79,8 +84,11 @@ export async function run({ io }) {
     const missing = missingHooks(settings);
     const entry = claudeHypherServer(env);
     const mcp = entry ? (isSignInEntry(entry) ? "MCP hypher (sign-in)" : "MCP hypher (bridge)") : "no hypher MCP entry";
-    if (missing.length === 0) add("✓", `Claude Code ${tools.claude.version}`, `hooks ${events.join(", ")} · ${mcp}`);
-    else if (kitCovers) add("–", `Claude Code ${tools.claude.version}`, "user-level hooks not needed (repo kit)");
+    if (missing.length === 0 && entry) add("✓", `Claude Code ${tools.claude.version}`, `hooks ${events.join(", ")} · ${mcp}`);
+    else if (missing.length === 0 && kitCovers) add("✓", `Claude Code ${tools.claude.version}`, `hooks ${events.join(", ")} · ${mcp}`);
+    else if (missing.length === 0) {
+      add("!", `Claude Code ${tools.claude.version}`, `hooks ${events.join(", ")} · ${mcp}`, "run `hypher init` to add the Hypher MCP server to Claude Code.");
+    } else if (kitCovers) add("–", `Claude Code ${tools.claude.version}`, "user-level hooks not needed (repo kit)");
     else add("✗", `Claude Code ${tools.claude.version}`, `hooks missing: ${missing.join(", ")}`, "run `hypher init`.");
   } else {
     add("–", "Claude Code", "not found");
@@ -117,7 +125,10 @@ export async function run({ io }) {
   } else if (!identity.repository) {
     add("–", "Repository", "no GitHub remote, so Hypher has no note for it");
   } else {
-    const link = linkFor(identity.repository, env);
+    let link = linkFor(identity.repository, env);
+    if (!link && cloudMode(env)) {
+      link = (await findLink(env, identity.repository, { force: true, timeoutMs: 5_000 })).link;
+    }
     if (link) add("✓", "Repository", `${identity.repository} → project "${link.projectName ?? link.projectId}"`);
     else add("✗", "Repository", `${identity.repository} is not linked; hooks send nothing here`, "run `hypher link` here, or link it in Settings → Integrations.");
     const projectLevel = projectLevelHypherEntry(identity.root);
@@ -181,7 +192,10 @@ export async function run({ io }) {
       "nothing to do: they upload when the next Claude Code or Codex session starts in a linked repository.");
   }
 
-  io.out(`Hypher doctor · ${CLI_VERSION} · Pilot · not yet recorded`);
+  const update = staleCliNotice(env, CLI_VERSION);
+  if (update) add("!", "CLI update", update.text, update.fix);
+
+  io.out(`Hypher doctor · ${CLI_VERSION} · Pilot · M0 switch & M2 ledger recorded; Pull the plug not yet recorded`);
   for (const line of lines) io.out(line.text);
   const broken = lines.filter((line) => line.mark === "✗").length;
   io.out(broken ? `${broken} problem${broken === 1 ? "" : "s"}. See the fix under each ✗.` : `All green. Integrations: ${INTEGRATIONS_URL}`);

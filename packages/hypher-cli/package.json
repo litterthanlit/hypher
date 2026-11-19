@@ -1,7 +1,7 @@
 {
   "name": "@litterthanlit/hypher-cli",
   "version": "0.3.2",
-  "description": "Hypher bridge for coding agents: hooks, a local outbox, and a truth check against the working tree. Pilot, not yet recorded.",
+  "description": "Hypher bridge for coding agents: hooks, a local outbox, and a truth check against the working tree. Pilot (M0 switch & M2 ledger recorded; Pull the plug not yet recorded).",
   "type": "module",
   "bin": {
     "hypher": "bin/hypher.mjs"
@@ -10,7 +10,8 @@
     "bin",
     "src",
     "vendor",
-    "README.md"
+    "README.md",
+    "WHAT-LEAVES.md"
   ],
   "engines": {
     "node": ">=20"

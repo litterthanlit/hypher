@@ -21,13 +21,24 @@ export function changedFileNames(root) {
 }
 
 /**
+ * Lightweight repository identity (no tree hashing or changed-file enumeration).
  * @param {string} cwd
+ */
+export function readRepoIdentity(cwd) {
+  const identity = repoIdentity(cwd);
+  if (!identity.root || !identity.commit || !identity.branch) return null;
+  return identity;
+}
+
+/**
+ * @param {string} cwd
+ * @param {ReturnType<typeof readRepoIdentity>} [existing]
  * @returns {null | { root: string, repository: string | null, branch: string, commit: string, dirty: boolean,
  *   tree: string | null, changedFiles: string[], currentRepo: object }}
  */
-export function takeSnapshot(cwd) {
-  const identity = repoIdentity(cwd);
-  if (!identity.root || !identity.commit || !identity.branch) return null;
+export function takeSnapshot(cwd, existing = undefined) {
+  const identity = existing === undefined ? readRepoIdentity(cwd) : existing;
+  if (!identity || !identity.root || !identity.commit || !identity.branch) return null;
   const tree = worktreeTreeHash(cwd);
   const changedFiles = identity.dirty ? changedFileNames(identity.root) : [];
   const currentRepo = {

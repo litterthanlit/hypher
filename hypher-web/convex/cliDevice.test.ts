@@ -149,4 +149,43 @@ describe("cliDevice", () => {
       .toEqual({ ok: false, error: "access_denied" });
     await expect(run(poll)(ctxFor(db, null), { serverSecret: "wrong", deviceCodeHash: "hash-1", now })).rejects.toThrow(/Unauthorized/);
   });
+
+  it("resolves a reused userCode to the newer grant after an earlier one expired", async () => {
+    const db = fakeDb();
+    await started(db, { userCode: "KQ7-M2P", deviceCodeHash: "hash-old", machineName: "old-mac", now });
+    const later = now + 11 * 60_000;
+    expect(await started(db, { userCode: "KQ7-M2P", deviceCodeHash: "hash-new", machineName: "new-mac", now: later }))
+      .toMatchObject({ ok: true });
+
+    const view = await run(getForApproval)(ctxFor(db), { userCode: "KQ7-M2P", now: later + 5_000 });
+    expect(view).toMatchObject({ found: true, machineName: "new-mac", expired: false, status: "pending" });
+    expect(await run(approve)(ctxFor(db), { userCode: "KQ7-M2P", now: later + 6_000 })).toEqual({ ok: true });
+  });
+
+  it("redacts machineName, requestIp, and repository when another account views a link grant", async () => {
+    const db = fakeDb();
+    await started(db, { repository: "acme/checkout" });
+    expect(await run(approve)(ctxFor(db, "u1"), { userCode: "KQ7-M2P", now: now + 1_000 })).toEqual({ ok: true });
+    const issued = await run(poll)(ctxFor(db, null), { serverSecret: SECRET, deviceCodeHash: "hash-1", now: now + 6_000 });
+    expect(await run(start)(ctxFor(db, null), {
+      serverSecret: SECRET,
+      userCode: "KQM-73P",
+      deviceCodeHash: "hash-link",
+      purpose: "link",
+      machineName: "u1-private-laptop",
+      repository: "acme/secret-repo",
+      apiKey: issued.apiKey,
+      requestIp: "198.51.100.9",
+      now: now + 10_000,
+    })).toMatchObject({ ok: true });
+
+    const otherView = await run(getForApproval)(ctxFor(db, "u2"), { userCode: "KQM-73P", now: now + 11_000 });
+    expect(otherView).toMatchObject({
+      found: true,
+      otherAccount: true,
+      machineName: "",
+      requestIp: null,
+      repository: null,
+    });
+  });
 });

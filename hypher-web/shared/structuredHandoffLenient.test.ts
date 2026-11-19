@@ -160,10 +160,10 @@ describe("lenient read of a handoff", () => {
     expect(parseHandoffProposalLenient([])).toEqual({ ok: false, error: "proposal must be an object" });
   });
 
-  it("reads a hook-labeled check that a later Hypher may write, which the strict parser still refuses", () => {
+  it("reads a hook-labeled check in both the lenient and strict parsers (M3b)", () => {
     const hooked = { ...proposal(), evidence: [{ ...evidence(), capturedBy: "hook" }] };
-    expect(parseHandoffProposalLenient(hooked)).toMatchObject({ ok: true });
-    expect(parseHandoffProposal(hooked)).toEqual({ ok: false, error: "evidence.capturedBy must be agent" });
+    expect(parseHandoffProposalLenient(hooked)).toMatchObject({ ok: true, value: { evidence: [{ capturedBy: "hook" }] } });
+    expect(parseHandoffProposal(hooked)).toMatchObject({ ok: true, value: { evidence: [{ capturedBy: "hook" }] } });
   });
 
   it("flags a schemaVersion above 1 as read-only and refuses a missing or malformed one", () => {

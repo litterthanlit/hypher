@@ -53,7 +53,7 @@ marked †. The CLI, git helper, and Cursor suites need no install.
 | `hypher-web/convex/`, `hypher-web/shared/`, `hypher-web/src/lib/`, an API route | † `cd hypher-web && npx vitest run <the test file>` | † `npm run test:web` (about 25 s) and † `npm run typecheck` (about 10 s) | None runs the deployed app. Say so |
 | The decision ledger (`convex/ledger*`, `convex/lib/ledgerEngine.ts`, `shared/ledger*`) | † `cd hypher-web && npx vitest run convex/ledgerOn.test.ts convex/ledgerModeParity.test.ts` | † `npm run test:web` | The parity test compares 26 calls with a recorded fixture. The fixture must not change unless that is the point of your change |
 | A file under `hypher-web/shared/` that the CLI carries a copy of | † `node script/sync-hypher-shared.mjs`, then the same with `--check` | `npm run test:cli` and † `npm run test:web` | † `npm run baton:rehearse` |
-| `packages/hypher-git/index.mjs` | `npm run test:git` (about 6 s) | `node script/sync-hypher-git.mjs`, then `--check`; `npm run test:cli`; `npm run test:cursor` | `npm run baton:false-alarms` (about 20 s): the truth check over 57 scenarios. One false alarm is known; a second, or any missed alarm, fails it |
+| `packages/hypher-git/index.mjs` | `npm run test:git` (about 6 s) | `node script/sync-hypher-git.mjs`, then `--check`; `npm run test:cli`; `npm run test:cursor` | `npm run baton:false-alarms` (about 20 s): the truth check over 58 scenarios. One false alarm is known; a second, or any missed alarm, fails it |
 | `packages/hypher-cli/` | `node --test packages/hypher-cli/test/<file>.test.mjs` | `npm run test:cli` (about 40 s) | † `npm run baton:rehearse` (about 2 min): packs the CLI as `init` installs it and runs it against a stub of Hypher |
 | The note's wording, the first-reply line, or what a hook prints | The unit test beside it | † `npm run test:harness` (about 20 s) | `npm run baton:harness` runs a real agent. It needs an Anthropic API key and is the owner's to run. Say it was not run |
 | `extensions/cursor/` | `npm run test:cursor` | The same | None |
@@ -73,7 +73,7 @@ All of it takes about four minutes.
   server logic. It does not prove an agent reads the note and acts on it.
   Only a harness run or a real session shows that.
 - **The truth-check corpus is chosen, not sampled.** Its rate is a rate over
-  57 scenarios, not over real resumes.
+  58 scenarios, not over real resumes.
 - **Nothing here is a recording.** `AGENTS.md` says what may be claimed in
   public. A green suite never widens that.
 - **No check runs the deployed site.** Merging to `main` deploys Convex and

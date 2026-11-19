@@ -317,9 +317,22 @@ export default defineSchema({
     acknowledgedAt: v.optional(v.number()),
     reason: v.optional(v.string()),
     repoWarning: v.optional(v.string()),
+    /** What the destination's truth check found, reported by the CLI. Counts and flags; never file names. Written once. */
+    verdict: v.optional(v.object({
+      kind: v.string(),
+      stop: v.boolean(),
+      ahead: v.optional(v.number()),
+      behind: v.optional(v.number()),
+      filesChanged: v.optional(v.number()),
+      filesUnavailable: v.optional(v.boolean()),
+      commitMissing: v.optional(v.boolean()),
+      shallow: v.optional(v.boolean()),
+      reportedAt: v.number(),
+    })),
     createdAt: v.number(),
   })
     .index("by_user_project", ["userId", "projectId"])
+    .index("by_user_createdAt", ["userId", "createdAt"])
     .index("by_handoff", ["handoffId"]),
 
   /**
@@ -340,8 +353,21 @@ export default defineSchema({
     source: v.string(),
     event: v.string(),
     capturedAt: v.number(),
+    evidence: v.optional(
+      v.array(
+        v.object({
+          command: v.string(),
+          exitCode: v.number(),
+          tree: v.string(),
+          capturedBy: v.union(v.literal("agent"), v.literal("hook")),
+          capturedAt: v.number(),
+        }),
+      ),
+    ),
     receivedAt: v.number(),
-  }).index("by_user_project_branch", ["userId", "projectId", "branch"]),
+  })
+    .index("by_user_project_branch", ["userId", "projectId", "branch"])
+    .index("by_user_project_receivedAt", ["userId", "projectId", "receivedAt"]),
 
   /**
    * The decision ledger (M2), additive. The log is truth; `ledgerItems`, `workstreams`, and
@@ -422,6 +448,7 @@ export default defineSchema({
     revision: v.number(),
   })
     .index("by_user_project", ["userId", "projectId"])
+    .index("by_user_project_seq", ["userId", "projectId", "seq"])
     .index("by_user_project_display", ["userId", "projectId", "displayId"]),
 
   /** Cache: one per project and branch. */
@@ -446,7 +473,9 @@ export default defineSchema({
     /** The workstream's revision: the revision of the last call that touched it. */
     lastRevision: v.number(),
     lastSealAt: v.optional(v.number()),
-  }).index("by_user_project_branch", ["userId", "projectId", "branch"]),
+  })
+    .index("by_user_project_branch", ["userId", "projectId", "branch"])
+    .index("by_user_project_lastRevision", ["userId", "projectId", "lastRevision"]),
 
   /** Cache: open disputes only. How one ended is in the log. */
   ledgerDisputes: defineTable({
@@ -591,6 +620,7 @@ export default defineSchema({
     legacyFullKeyHash: v.optional(v.string()),
     needsRotation: v.optional(v.boolean()),
   })
+    .index("by_user", ["userId"])
     .index("by_key", ["key"])
     .index("by_prefix", ["prefix"])
     .index("by_legacy_full", ["legacyFullKeyHash"]),
@@ -604,7 +634,7 @@ export default defineSchema({
   cliDeviceGrants: defineTable({
     userCode: v.string(),
     deviceCodeHash: v.string(),
-    purpose: v.union(v.literal("connect"), v.literal("link")),
+    purpose: v.union(v.literal("connect"), v.literal("link"), v.literal("approve"), v.literal("retire")),
     machineName: v.string(),
     repository: v.optional(v.string()),
     requestedByUserId: v.optional(v.string()),
@@ -617,11 +647,18 @@ export default defineSchema({
     approvedAt: v.optional(v.number()),
     projectId: v.optional(v.id("objects")),
     projectName: v.optional(v.string()),
+    itemId: v.optional(v.string()),
+    itemText: v.optional(v.string()),
+    branch: v.optional(v.string()),
+    reason: v.optional(v.string()),
+    resultRevision: v.optional(v.number()),
+    resultCode: v.optional(v.string()),
     lastPolledAt: v.optional(v.number()),
     apiKeyId: v.optional(v.id("apiKeys")),
   })
     .index("by_user_code", ["userCode"])
-    .index("by_device_code_hash", ["deviceCodeHash"]),
+    .index("by_device_code_hash", ["deviceCodeHash"])
+    .index("by_expiresAt", ["expiresAt"]),
 
   captureTokens: defineTable({
     userId: v.string(),
@@ -655,7 +692,9 @@ export default defineSchema({
     expiresAt: v.number(),
     approvedAt: v.optional(v.number()),
     codeIssuedAt: v.optional(v.number()),
-  }).index("by_user", ["userId"]),
+  })
+    .index("by_user", ["userId"])
+    .index("by_expiresAt", ["expiresAt"]),
 
   oauthAuthorizationCodes: defineTable({
     codeHash: v.string(),
@@ -669,7 +708,9 @@ export default defineSchema({
     createdAt: v.number(),
     expiresAt: v.number(),
     consumedAt: v.optional(v.number()),
-  }).index("by_codeHash", ["codeHash"]),
+  })
+    .index("by_codeHash", ["codeHash"])
+    .index("by_expiresAt", ["expiresAt"]),
 
   oauthAccessTokens: defineTable({
     tokenHash: v.string(),
@@ -681,7 +722,10 @@ export default defineSchema({
     expiresAt: v.number(),
     revokedAt: v.optional(v.number()),
     lastUsedAt: v.optional(v.number()),
-  }).index("by_tokenHash", ["tokenHash"]),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_user", ["userId"])
+    .index("by_expiresAt", ["expiresAt"]),
 
   tags: defineTable({
     userId: v.string(),

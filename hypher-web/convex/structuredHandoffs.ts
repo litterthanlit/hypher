@@ -15,10 +15,13 @@ import {
   structuredHandoffWireValidator,
 } from "./lib/structuredHandoffValidators";
 import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
+import { emptyLedgerRow, newProjectsStartOnLedger } from "./lib/ledgerDefaults";
 import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView } from "./lib/ledgerEngine";
 import { sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
 import { captureStandsInProject } from "./lib/captureChecks";
+import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { ledgerModeOf } from "../shared/ledgerStore";
+import { findSecretInValue } from "../shared/secretScan";
 import {
   baseRevisionForSave,
   commitStructuredHandoff,
@@ -350,6 +353,7 @@ export const commitForUser = internalMutation({
     title: v.string(),
     body: v.string(),
     repo: v.optional(v.string()),
+    allowHookEvidence: v.optional(v.boolean()),
     now: v.number(),
   },
   returns: structuredHandoffWireValidator,
@@ -362,10 +366,25 @@ export const commitForUser = internalMutation({
     if (!parsed.ok) {
       return { ok: false, status: 400, code: "invalid", error: parsed.error };
     }
+    // The title and body are stored beside the handoff and shown to later sessions too, so they get the same scan.
+    const loose = findSecretInValue({ title: args.title, body: args.body });
+    if (loose) {
+      return { ok: false, status: 400, code: "invalid", error: `${loose.field} looks like ${loose.shape}. Remove it; Hypher never stores secrets.` };
+    }
     if (!sameLinkedRepo(project.githubRepo, parsed.value.repo.repository)
       || (args.repo && !sameLinkedRepo(project.githubRepo, args.repo))) {
       return { ok: false, status: 400, code: "wrong-project", error: "Handoff repository does not match the linked project." };
     }
+    const verifiedEvidence = await verifyProposalHookEvidence(ctx, {
+      userId: args.userId,
+      projectId: args.projectId,
+      branch: parsed.value.repo.branch,
+      evidence: parsed.value.evidence,
+      allowHookEvidence: args.allowHookEvidence === true,
+    });
+    const verifiedProposal: HandoffProposalV1 = verifiedEvidence !== undefined
+      ? { ...parsed.value, evidence: verifiedEvidence }
+      : parsed.value;
     const found = await loadHead(ctx, args.userId, args.projectId);
     if (found.kind === "unreadable") {
       return unreadableHead(found, "Nothing was saved, so nothing is written over it. The builder needs to look at this project's stored handoff.");
@@ -382,7 +401,7 @@ export const commitForUser = internalMutation({
       return { ok: false, status: 409, code: "stale-revision", error: base.error, headRevision: loaded?.head.revision ?? 0 };
     }
     const expectedBaseRevision = base.value;
-    const request = { proposal: parsed.value, source: args.source, title: args.title, body: args.body, repo: args.repo };
+    const request = { proposal: verifiedProposal, source: args.source, title: args.title, body: args.body, repo: args.repo };
     const idempotencyKey = args.idempotencyKey?.trim() || defaultIdempotencyKey(expectedBaseRevision, request);
     const fingerprint = requestFingerprint({ ...request, expectedBaseRevision });
     const existing = await ctx.db
@@ -402,17 +421,24 @@ export const commitForUser = internalMutation({
     }
     // The project's mode decides how the rest of the save goes. `on`: the ledger takes it (below).
     // `off` and `shadow`: as it always was, and the row read here is handed to the follow-up scheduler.
-    const ledger = await readLedgerRow(ctx, args.userId, args.projectId);
+    let ledger = await readLedgerRow(ctx, args.userId, args.projectId);
+    // A project's first save, with no ledger row: it starts on the ledger when this deployment says new
+    // projects do. A project that already has a saved handoff is never switched here; its history would
+    // have to be folded and compared first, which is the owner's step (shadow, then setMode).
+    if (ledger && !ledger.row && !loaded && newProjectsStartOnLedger()) {
+      await ctx.db.insert("projectLedger", emptyLedgerRow({ userId: args.userId, projectId: args.projectId, mode: "on", now: args.now }));
+      ledger = await readLedgerRow(ctx, args.userId, args.projectId);
+    }
     if (ledger?.row && ledgerModeOf(ledger.row) === "on") {
       return await commitThroughLedger(ctx, {
-        args, project, proposal: parsed.value, ledger: ledger.row, loaded,
+        args, project, proposal: verifiedProposal, ledger: ledger.row, loaded,
         expectedBaseRevision, fingerprint,
         idempotencyKey, existingKeyRevision: typeof existing?.revision === "number" ? existing.revision : null,
       });
     }
-    const sources = await validateProposalSources(ctx, args.userId, args.projectId, parsed.value);
+    const sources = await validateProposalSources(ctx, args.userId, args.projectId, verifiedProposal);
     if (sources.error) return { ok: false, status: 400, code: "invalid", error: sources.error };
-    const transitionError = validateDecisionTransition(loaded?.head.proposal ?? null, parsed.value, sources.approvedSourceRefs);
+    const transitionError = validateDecisionTransition(loaded?.head.proposal ?? null, verifiedProposal, sources.approvedSourceRefs);
     if (transitionError) return { ok: false, status: 400, code: "invalid", error: transitionError };
     const planned = commitStructuredHandoff({
       projectId: String(args.projectId),
@@ -420,7 +446,7 @@ export const commitForUser = internalMutation({
       existingKeyRevision: typeof existing?.revision === "number" ? existing.revision : null,
       expectedBaseRevision,
       idempotencyKey,
-      proposal: parsed.value,
+      proposal: verifiedProposal,
       source: args.source,
       savedAt: args.now,
     });
@@ -442,8 +468,8 @@ export const commitForUser = internalMutation({
       projectId: args.projectId,
       generatedAt: args.now,
       targetTool: targetToolForSource(args.source),
-      packetContent: renderHandoffPacket(parsed.value),
-      sourceCaptures: parsed.value.sources.map((item) => item.label ? `${item.label}: ${item.ref}` : item.ref),
+      packetContent: renderHandoffPacket(verifiedProposal),
+      sourceCaptures: verifiedProposal.sources.map((item) => item.label ? `${item.label}: ${item.ref}` : item.ref),
       requestedTask: parsed.value.nextAction,
       status: "pending",
       schemaVersion: 1,
@@ -451,7 +477,7 @@ export const commitForUser = internalMutation({
       idempotencyKey: planned.head.idempotencyKey,
       requestFingerprint: fingerprint,
       sourceAgent: args.source,
-      proposal: storable(parsed.value),
+      proposal: storable(verifiedProposal),
     });
     const eventId = await ctx.db.insert("agentEvents", {
       userId: args.userId,

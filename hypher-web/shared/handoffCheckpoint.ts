@@ -8,8 +8,19 @@ import { normalizeGitHubRepo } from "./githubRepo";
 import { findSecret } from "./secretScan";
 
 export const CHECKPOINT_MAX_FILES = 200;
+export const CHECKPOINT_MAX_EVIDENCE = 3;
 const MAX_NAME = 300;
-const EVENTS = new Set(["Stop", "PreCompact", "SessionEnd", "SessionStart", "PostToolUse", "manual"]);
+const MAX_COMMAND = 300;
+const TREE_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+const EVENTS = new Set(["Stop", "PreCompact", "SessionEnd", "SessionStart", "PostToolUse", "PostToolUseFailure", "manual"]);
+
+export type CheckpointEvidence = {
+  command: string;
+  exitCode: number;
+  tree: string;
+  capturedBy: "agent" | "hook";
+  capturedAt: number;
+};
 
 export type HandoffCheckpoint = {
   repository: string;
@@ -21,9 +32,51 @@ export type HandoffCheckpoint = {
   source: string;
   event: string;
   capturedAt: number;
+  /** Optional newest allowlisted checks (at most 3), carried so a kill -9 crash still surfaces failing tests (M3b / D1). */
+  evidence?: CheckpointEvidence[];
 };
 
-const ALLOWED = new Set(["repository", "branch", "commit", "treeHash", "dirty", "changedFiles", "source", "event", "capturedAt"]);
+const ALLOWED = new Set(["repository", "branch", "commit", "treeHash", "dirty", "changedFiles", "source", "event", "capturedAt", "evidence"]);
+const EVIDENCE_ALLOWED = new Set(["command", "exitCode", "tree", "capturedBy", "capturedAt"]);
+
+function parseCheckpointEvidence(value: unknown):
+  | { ok: true; value: CheckpointEvidence[] }
+  | { ok: false; error: string } {
+  if (!Array.isArray(value) || value.length > CHECKPOINT_MAX_EVIDENCE) {
+    return { ok: false, error: `evidence must be a list of at most ${CHECKPOINT_MAX_EVIDENCE} items` };
+  }
+  const items: CheckpointEvidence[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return { ok: false, error: "evidence must hold objects" };
+    }
+    const item = raw as Record<string, unknown>;
+    for (const key of Object.keys(item)) {
+      if (!EVIDENCE_ALLOWED.has(key)) return { ok: false, error: `evidence.${key} is not allowed` };
+    }
+    const command = typeof item.command === "string" ? item.command.trim() : "";
+    if (!command || command.length > MAX_COMMAND || /[\r\n\u2028\u2029\0]/.test(command)) {
+      return { ok: false, error: "evidence.command must be one line" };
+    }
+    if (findSecret(command)) {
+      return { ok: false, error: "an evidence command looks like a secret; it was not stored" };
+    }
+    if (typeof item.exitCode !== "number" || !Number.isInteger(item.exitCode) || item.exitCode < 0 || item.exitCode > 255) {
+      return { ok: false, error: "evidence.exitCode must be a whole number from 0 to 255" };
+    }
+    if (typeof item.tree !== "string" || !TREE_HASH.test(item.tree)) {
+      return { ok: false, error: "evidence.tree must be a full hash" };
+    }
+    if (item.capturedBy !== "hook" && item.capturedBy !== "agent") {
+      return { ok: false, error: "evidence.capturedBy must be agent or hook" };
+    }
+    if (typeof item.capturedAt !== "number" || !Number.isInteger(item.capturedAt) || item.capturedAt < 1) {
+      return { ok: false, error: "evidence.capturedAt must be a positive whole number of milliseconds" };
+    }
+    items.push({ command, exitCode: item.exitCode, tree: item.tree, capturedBy: item.capturedBy, capturedAt: item.capturedAt });
+  }
+  return { ok: true, value: items };
+}
 
 export function parseCheckpoint(value: unknown, now: number):
   | { ok: true; value: HandoffCheckpoint }
@@ -58,7 +111,19 @@ export function parseCheckpoint(value: unknown, now: number):
   const capturedAt = typeof body.capturedAt === "number" && Number.isFinite(body.capturedAt) ? body.capturedAt : NaN;
   // A clock a little ahead is fine; far future or older than a month is not a checkpoint.
   if (!(capturedAt > now - 30 * 86_400_000 && capturedAt < now + 5 * 60_000)) return { ok: false, error: "capturedAt is out of range" };
-  return { ok: true, value: { repository, branch, commit, treeHash, dirty: body.dirty, changedFiles, source, event, capturedAt } };
+  let evidence: CheckpointEvidence[] | undefined;
+  if (body.evidence !== undefined) {
+    const parsedEvidence = parseCheckpointEvidence(body.evidence);
+    if (!parsedEvidence.ok) return parsedEvidence;
+    if (parsedEvidence.value.length > 0) evidence = parsedEvidence.value;
+  }
+  return {
+    ok: true,
+    value: {
+      repository, branch, commit, treeHash, dirty: body.dirty, changedFiles, source, event, capturedAt,
+      ...(evidence ? { evidence } : {}),
+    },
+  };
 }
 
 /** Keep the newer of two checkpoints for the same repository and branch. */

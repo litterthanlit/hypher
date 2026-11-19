@@ -86,7 +86,7 @@ export type LedgerDispute = {
 
 export type LedgerTask = { id: string; text: string; status: TaskStatus; seq: number };
 export type LedgerBlocker = { id: string; text: string; seq: number };
-export type LedgerEvidence = { command: string; exitCode: number; tree: string; capturedBy: "agent"; capturedAt: number; seq: number };
+export type LedgerEvidence = { command: string; exitCode: number; tree: string; capturedBy: "agent" | "hook"; capturedAt: number; seq: number };
 
 /** One writer's next action. Several claims on a branch mean writers disagreed and none has settled it. */
 export type NextActionClaim = { text: string; revision: number; seq: number; origin: LedgerOrigin; by?: string };
@@ -470,7 +470,16 @@ function claimOutcome(b: Builder, subject: ItemRec, claim: Claim, id: string): O
 }
 
 function addRetireClaim(b: Builder, subject: ItemRec, entry: LedgerLogEntry, origin: LedgerOrigin, reason: string): OpOutcome {
-  const standing = originStanding(origin);
+  // Standing 3 is only reached by a server-verified human retirement referencing the exact capture
+  // that approved the decision (e.g. archiving/unpinning/deleting that capture or retiring it from
+  // a signed-in human action). Plain human retire without verifiedCaptureRef remains standing 2.
+  const standing =
+    subject.kind === "decision" &&
+    origin === "human" &&
+    subject.approvedVia &&
+    entry.verifiedCaptureRef === subject.approvedVia
+      ? 3
+      : originStanding(origin);
   if (subject.claims.some((claim) => claim.kind === "retire" && claim.opStanding === standing)) {
     return { status: "noop", id: subject.id, note: `${subject.id} already has this retirement on record.` };
   }
@@ -708,7 +717,15 @@ function applyWorkstreamOp(b: Builder, entry: LedgerLogEntry, op: LedgerOp): OpO
     }
     case "evidence.record": {
       const ws = ensureWorkstream(b, entry);
-      const incoming: EvidenceRec = { command: op.command, exitCode: op.exitCode, tree: op.tree, capturedBy: "agent", capturedAt: op.capturedAt, seq: entry.seq, revision: entry.revision };
+      const incoming: EvidenceRec = {
+        command: op.command,
+        exitCode: op.exitCode,
+        tree: op.tree,
+        capturedBy: op.capturedBy === "hook" ? "hook" : "agent",
+        capturedAt: op.capturedAt,
+        seq: entry.seq,
+        revision: entry.revision,
+      };
       const current = ws.evidence.get(op.command);
       if (current && compareEvidence(incoming, current) <= 0) {
         return { status: "noop", note: "A newer or identical record for this command is already kept." };

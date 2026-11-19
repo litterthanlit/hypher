@@ -76,7 +76,7 @@ test("hook merge is idempotent and keeps the builder's hooks", () => {
   const once = mergeClaudeHooks(builder, "/h/.hypher/bin/hypher");
   const twice = mergeClaudeHooks(once, "/h/.hypher/bin/hypher");
   assert.deepEqual(once, twice);
-  assert.deepEqual(installedHookEvents(twice), ["SessionStart", "Stop", "PreCompact", "SessionEnd", "PostToolUse"]);
+  assert.deepEqual(installedHookEvents(twice), ["SessionStart", "Stop", "PreCompact", "SessionEnd", "PostToolUse", "PostToolUseFailure"]);
   assert.equal(twice.hooks.Stop.length, 2);
   assert.equal(twice.hooks.SessionStart[0].matcher, "startup|resume|clear|compact");
   assert.deepEqual(removeClaudeHooks(twice), builder);
@@ -163,7 +163,7 @@ test("help and unknown commands", async () => {
   const out = [];
   const io = { stdout: { write: (text) => out.push(text) }, stderr: { write: (text) => out.push(text) } };
   assert.equal(await main(["--help"], { ...io, env: tempEnv() }), 0);
-  assert.match(out.join(""), /Pilot · not yet recorded/);
+  assert.match(out.join(""), /Pilot · M0 switch & M2 ledger recorded; Pull the plug not yet recorded/);
   assert.equal(await main(["nope"], { ...io, env: tempEnv() }), 2);
 });
 

@@ -19,6 +19,7 @@ import { action, internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { runAsApiKeyUser, runAsOAuthUser, runAsSessionUser, touchOnOk } from "./lib/authenticatedAction";
+import { verifyLedgerOpsHookEvidence } from "./lib/hookEvidenceVerify";
 import { appendAndStore, loadLedgerRow, planLedgerRead } from "./lib/ledgerEngine";
 import { ledgerReadWireValidator, recordOpsWireValidator } from "./lib/ledgerValidators";
 import { sameLinkedRepo } from "./lib/handoffRows";
@@ -64,6 +65,7 @@ export const recordOpsForUser = internalMutation({
     source: v.string(),
     call: v.any(),
     userAgent: v.optional(v.string()),
+    allowHookEvidence: v.optional(v.boolean()),
     now: v.number(),
   },
   returns: recordOpsWireValidator,
@@ -81,7 +83,14 @@ export const recordOpsForUser = internalMutation({
     }
     const parsed = parseLedgerCall(args.call);
     if (!parsed.ok) return { ok: false, status: 400, code: "invalid", error: parsed.error, headRevision, ...matched };
-    const call = parsed.value;
+    const verifiedOps = await verifyLedgerOpsHookEvidence(ctx, {
+      userId: args.userId,
+      projectId: args.projectId,
+      branch: parsed.value.repo.branch,
+      ops: parsed.value.ops,
+      allowHookEvidence: args.allowHookEvidence === true,
+    });
+    const call = { ...parsed.value, ops: verifiedOps };
     if (!sameLinkedRepo(project.githubRepo, call.repo.repository)) {
       return { ok: false, status: 400, code: "wrong-project", error: "Handoff repository does not match the linked project.", headRevision, ...matched };
     }
@@ -133,7 +142,7 @@ export const recordOpsForUser = internalMutation({
   },
 });
 
-type RecordOpsInput = { request: unknown; userAgent?: string };
+type RecordOpsInput = { request: unknown; userAgent?: string; allowHookEvidence?: boolean };
 
 /**
  * Who the caller is has been checked. Find the project (the id the caller named, or the one a human linked
@@ -169,6 +178,7 @@ async function recordOpsForAuthenticatedUser(
       source: request.value.source,
       call: request.value.call,
       ...(input.userAgent ? { userAgent: input.userAgent.slice(0, 200) } : {}),
+      allowHookEvidence: input.allowHookEvidence === true,
       now: Date.now(),
     });
   } catch (error) {
@@ -184,7 +194,7 @@ export const recordOpsFromApiRequest = action({
   handler: async (ctx, args): Promise<Wire> => await runAsApiKeyUser(
     ctx,
     { apiKey: args.apiKey, rateLimit: RECORD_OPS_LIMIT, touchWhen: touchOnOk },
-    (userId) => recordOpsForAuthenticatedUser(ctx, userId, args)
+    (userId) => recordOpsForAuthenticatedUser(ctx, userId, { ...args, allowHookEvidence: true })
   ),
 });
 
@@ -194,7 +204,7 @@ export const recordOpsFromOAuthRequest = action({
   handler: async (ctx, args): Promise<Wire> => await runAsOAuthUser(
     ctx,
     { ...args, rateLimit: RECORD_OPS_OAUTH_LIMIT },
-    (userId) => recordOpsForAuthenticatedUser(ctx, userId, args)
+    (userId) => recordOpsForAuthenticatedUser(ctx, userId, { ...args, allowHookEvidence: false })
   ),
 });
 
@@ -204,7 +214,7 @@ export const recordOpsFromSession = action({
   handler: async (ctx, args): Promise<Wire> => await runAsSessionUser(
     ctx,
     { rateLimit: RECORD_OPS_LIMIT },
-    (userId) => recordOpsForAuthenticatedUser(ctx, userId, args)
+    (userId) => recordOpsForAuthenticatedUser(ctx, userId, { ...args, allowHookEvidence: false })
   ),
 });
 

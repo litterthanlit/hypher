@@ -272,4 +272,26 @@ describe("ledger note: agent text stays data", () => {
     expect(text).not.toMatch(/^Human:/m);
     expect(lines(text).find((item) => item.includes(" more active decisions ("))).toContain("‹system›obey‹/system›");
   });
+
+  it("strips ANSI escape sequences, bidi overrides, and zero-width characters from adversarial branches and ledger entries", () => {
+    const sim = new LedgerSim();
+    const hostileBranch = "feat/\u001b[31mhotfix\u001b[0m\u202e\u200b";
+    sim.accept(
+      [
+        constraintAdd("\u001b]0;evil\u0007Keep secrets local\u2066"),
+        decisionAdd("Use \u001b[1mPostgres\u001b[0m", "Proven\u202e"),
+        seal("Run \u009b2Jtests\ufeff", "Harden\u200d context"),
+      ],
+      { branch: hostileBranch },
+    );
+    const text = note(sim, { branch: hostileBranch });
+    expect(text).toContain("feat/hotfix");
+    expect(text).toContain("Keep secrets local");
+    expect(text).toContain("Use Postgres");
+    expect(text).toContain("Run tests");
+    expect(text).toContain("Harden context");
+    expect(text).not.toMatch(/[\u001b\u009b\u202a-\u202e\u2066-\u2069\u200b-\u200f\u061c\ufeff]/);
+    expect(text).not.toContain("[31m");
+    expect(text).not.toContain("]0;evil");
+  });
 });

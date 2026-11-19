@@ -308,7 +308,8 @@ async function persistIncomingAgentEvent(
   ctx: { runMutation: (...args: any[]) => Promise<WriteResult>; runQuery: (...args: any[]) => Promise<unknown> },
   userId: string,
   payload: unknown,
-  projectId?: string
+  projectId?: string,
+  allowHookEvidence = false
 ): Promise<WriteResult> {
   const command = readHandoffCommand(payload);
   if (!command.ok) {
@@ -403,6 +404,7 @@ async function persistIncomingAgentEvent(
         title: parsed.value.title,
         body: parsed.value.body,
         repo: parsed.value.repo,
+        allowHookEvidence,
         now: Date.now(),
       });
     } catch (error) {
@@ -499,7 +501,7 @@ export const createFromApiRequest = action({
   handler: async (ctx, { apiKey, payload }): Promise<WriteResult> => await runAsApiKeyUser(
     ctx,
     { apiKey, rateLimit: AGENT_EVENTS_LIMIT, touchWhen: touchOnOkOrFailedDelivery },
-    (userId) => persistIncomingAgentEvent(ctx, userId, payload)
+    (userId) => persistIncomingAgentEvent(ctx, userId, payload, undefined, true)
   ),
 });
 
@@ -517,7 +519,7 @@ export const createFromOAuthRequest = action({
   handler: async (ctx, args): Promise<WriteResult> => await runAsOAuthUser(
     ctx,
     { ...args, rateLimit: AGENT_EVENTS_OAUTH_LIMIT },
-    (userId) => persistIncomingAgentEvent(ctx, userId, args.payload, args.projectId)
+    (userId) => persistIncomingAgentEvent(ctx, userId, args.payload, args.projectId, false)
   ),
 });
 
@@ -790,7 +792,10 @@ export const accept = mutation({
       if (memory) {
         await ctx.db.patch(memory._id, {
           ...memoryPatch,
-          model: memory.model === "manual" ? "manual" : `${memory.model}+manual`,
+          model:
+            memory.model === "manual" || memory.model.endsWith("+manual")
+              ? memory.model
+              : `${memory.model}+manual`,
         });
       } else {
         await ctx.db.insert("projectMemories", {

@@ -99,18 +99,21 @@ function storedNextActions(
   now: number
 ) {
   const merged = mergeAcceptedNextActions(existing?.nextActions, generated, now);
-  return merged.map((action, index) => ({
-    id: action.id ?? `${projectId}:action:${index}:${now}`,
-    title: action.title,
-    rationale: action.rationale,
-    requiredContext: action.requiredContext,
-    suggestedTargetTool: asProjectMemoryTargetTool(action.suggestedTargetTool),
-    confidence: action.confidence,
-    sourceCaptureIds: action.sourceCaptureIds,
-    status: action.status ?? "suggested",
-    createdAt: action.createdAt ?? now,
-    updatedAt: action.updatedAt ?? now,
-  }));
+  return merged.map((action, index) => {
+    const suggestedTargetTool = asProjectMemoryTargetTool(action.suggestedTargetTool);
+    return {
+      id: action.id ?? `${projectId}:action:${index}:${now}`,
+      title: action.title,
+      rationale: action.rationale,
+      ...(action.requiredContext !== undefined ? { requiredContext: action.requiredContext } : {}),
+      ...(suggestedTargetTool !== undefined ? { suggestedTargetTool } : {}),
+      ...(action.confidence !== undefined ? { confidence: action.confidence } : {}),
+      ...(action.sourceCaptureIds !== undefined ? { sourceCaptureIds: action.sourceCaptureIds } : {}),
+      status: action.status ?? "suggested",
+      createdAt: action.createdAt ?? now,
+      updatedAt: action.updatedAt ?? now,
+    };
+  });
 }
 
 export async function persistSilentMemory(
@@ -132,7 +135,7 @@ export async function persistSilentMemory(
   const data = {
     projectId: args.projectId,
     summary: args.snapshot.summary,
-    currentGoal: args.snapshot.currentGoal,
+    ...(args.snapshot.currentGoal !== undefined ? { currentGoal: args.snapshot.currentGoal } : {}),
     currentDirection: args.snapshot.currentDirection,
     recentChanges: args.snapshot.recentChanges,
     importantDecisions: args.snapshot.importantDecisions,

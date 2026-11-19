@@ -229,6 +229,12 @@ export const upsertGenerated = mutation({
   },
 });
 
+/** Idempotently mark a memory model string as manually edited without stacking `+manual`. */
+export function appendManualModelSuffix(model: string): string {
+  if (model === "manual" || model.endsWith("+manual")) return model;
+  return `${model}+manual`;
+}
+
 export const updateManual = mutation({
   args: {
     projectId: v.id("objects"),
@@ -263,7 +269,7 @@ export const updateManual = mutation({
       ...patch,
       lastUpdatedAt: updatedAt,
       generatedAt: updatedAt,
-      model: memory.model === "manual" ? "manual" : `${memory.model}+manual`,
+      model: appendManualModelSuffix(memory.model),
     }));
     const updated = await ctx.db.get(memory._id);
     return updated ? mapMemory(updated) : null;

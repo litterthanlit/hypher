@@ -28,6 +28,19 @@
  * such line), at the pinned time minus 4 minutes. The same slice makes a SessionStart with source `compact` or `clear` keep the
  * seal baseline instead of moving it. No recorded scenario sends either source (the check below reads the scenario file for
  * it), so no scenario's seal requests change; the new behaviour is tested in sealBaseline.test.mjs.
+ *
+ * A FIFTH difference is declared (Plan 010): a SessionStart hook whose status is `"ready"` gains a `systemMessage` showing
+ * `handoffSummary({ note, revision })` derived directly from the `additionalContext` note. The check below removes `systemMessage`
+ * on `"ready"` outputs only when it matches `handoffSummary` byte-for-byte for the note's own revision, and asserts the exact
+ * recorded steps where it appears.
+ *
+ * A SIXTH difference is declared (Plan 014): a Stop, PreCompact, or SessionEnd hook flushes queued truth-check verdict reports
+ * via `POST /api/cli/verdicts`, whose body carries `{ receiptId, verdict }` validated by the server's own `parseVerdictReport`
+ * (counts and flags only, never file names). The check below removes only such requests and asserts the exact recorded steps.
+ *
+ * A SEVENTH difference is declared (Plan 013 / M3b): every handoff note without recorded evidence now emits the explicit line
+ * `Evidence: none recorded (nothing was run at this tree).` right after `Blockers:`. The check below removes only that exact
+ * line from notes that had no evidence and asserts its exact occurrence count, keeping `cli-0.1.8-v1.golden.json` untouched.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -35,12 +48,14 @@ import { readFileSync } from "node:fs";
 import { recordV1Parity } from "./v1Parity.mjs";
 import { SANDBOX_LINE } from "../src/env.mjs";
 import { HYPHER_UNAVAILABLE_LINE } from "../vendor/handoffNote.mjs";
+import { handoffSummary } from "../src/handoffSummary.mjs";
 import { register } from "node:module";
 import { PINNED_NOW } from "./v1Parity.mjs";
 
-// The server's own check of a checkpoint body: the same file the server runs.
+// The server's own check of a checkpoint body and a verdict report body: the same files the server runs.
 register("../../../script/baton/ts-hooks.mjs", import.meta.url);
 const { parseCheckpoint } = await import("../../../hypher-web/shared/handoffCheckpoint.ts");
+const { parseVerdictReport } = await import("../../../hypher-web/shared/handoffVerdict.ts");
 
 const GOLDEN = JSON.parse(readFileSync(new URL("./fixtures/cli-0.1.8-v1.golden.json", import.meta.url), "utf8"));
 const OLD_HINT = "run `hypher resume`";
@@ -55,28 +70,39 @@ test("the golden is a recording of 0.1.8 from a named commit", () => {
 const NOT_CONNECTED = "Hypher is not connected on this computer; starting without it. Run `hypher init` in a terminal.";
 const UNLINKED = /^Hypher: [^\n]+ is not linked to a Hypher project, so nothing was shared\. To link it, run `hypher link` in a terminal\.$/;
 const allowedSystemMessage = (line) => line === HYPHER_UNAVAILABLE_LINE || line === SANDBOX_LINE || line === NOT_CONNECTED || UNLINKED.test(line);
+const READY_HEADER = /^Hypher handoff [^\n]* · revision (\d+)/m;
 
-/** Remove the declared `systemMessage` from a hook output line; any other line comes back as it was. Returns the count removed. */
+/** Remove a declared `systemMessage` from a hook output line; any other line comes back as it was. */
 function stripDeclaredSystemMessage(line) {
   let output;
   try {
     output = JSON.parse(line);
   } catch {
-    return { line, removed: 0 };
+    return { line, kind: null };
   }
-  if (!output || typeof output !== "object" || !("systemMessage" in output)) return { line, removed: 0 };
+  if (!output || typeof output !== "object" || !("systemMessage" in output)) return { line, kind: null };
   const context = output.hookSpecificOutput?.additionalContext;
-  const declared = output.hookSpecificOutput?.hookEventName === "SessionStart"
-    && typeof context === "string" && output.systemMessage === context && allowedSystemMessage(context);
-  if (!declared) return { line, removed: 0 };
-  const { systemMessage: _gone, ...rest } = output;
-  return { line: JSON.stringify(rest), removed: 1 };
+  if (output.hookSpecificOutput?.hookEventName !== "SessionStart" || typeof context !== "string") return { line, kind: null };
+  if (output.systemMessage === context && allowedSystemMessage(context)) {
+    const { systemMessage: _gone, ...rest } = output;
+    return { line: JSON.stringify(rest), kind: "failure" };
+  }
+  const revisionMatch = context.match(READY_HEADER);
+  if (revisionMatch && output.systemMessage === handoffSummary({ note: context, revision: Number(revisionMatch[1]) })) {
+    const { systemMessage: _gone, ...rest } = output;
+    return { line: JSON.stringify(rest), kind: "ready" };
+  }
+  return { line, kind: null };
 }
 
 const DECLARED_EVENTS = new Set(["SessionStart", "PostToolUse"]);
 /** A request that is only a checkpoint upload of a declared event, with a body the server accepts. */
 const isDeclaredCheckpointPost = (request) => request.method === "POST" && request.route === "/api/cli/checkpoints"
   && DECLARED_EVENTS.has(request.body?.event) && parseCheckpoint(request.body, PINNED_NOW).ok === true;
+/** A request that is only a truth-check verdict upload, with a body the server's own parser accepts. */
+const isDeclaredVerdictPost = (request) => request.method === "POST" && request.route === "/api/cli/verdicts"
+  && typeof request.body?.receiptId === "string" && request.body.receiptId.length > 0
+  && parseVerdictReport(request.body?.verdict).ok === true;
 /** The steps where a failing upload of that checkpoint is the first thing a resume does, so its reads are not sent. */
 const READS_NOT_SENT = new Map([["resume-unavailable / bridge resume", 2]]);
 
@@ -110,10 +136,21 @@ test("off and shadow: every request, every printed line, and the state file are 
   assert.equal(inCutLists.length, wasCut.length, "the hint changed in a different number of places than the lists that were cut");
 
   const replayed = JSON.parse(text.split(NEW_HINT).join(OLD_HINT));
+  // Seventh declared difference (Plan 013 / M3b): explicit empty-evidence line right after Blockers: in handoff notes.
+  const EMPTY_EVIDENCE = "Evidence: none recorded (nothing was run at this tree).";
+  const EMPTY_EVIDENCE_EMBEDDED = /(\\nBlockers: [^\n"\\]+)\\nEvidence: none recorded \(nothing was run at this tree\)\.(?=\\n(?:Last checkpoint:|Sources:))/g;
+  let emptyEvidenceLines = 0;
   let systemMessages = 0;
+  const readySummarySteps = [];
+  const verdictPostSteps = [];
   const allowed = { checkpointPosts: 0, readsNotSent: 0, steps: [], queueEntries: 0 };
   for (const [index, scenario] of replayed.entries()) {
     for (const [at, step] of scenario.steps.entries()) {
+      const verdictPosts = step.requests.filter(isDeclaredVerdictPost);
+      if (verdictPosts.length) {
+        step.requests = step.requests.filter((request) => !isDeclaredVerdictPost(request));
+        for (const _ of verdictPosts) verdictPostSteps.push(`${scenario.scenario} / ${step.step}`);
+      }
       const declared = step.requests.filter(isDeclaredCheckpointPost);
       if (declared.length) {
         assert.equal(declared.length, 1, `${scenario.scenario} / ${step.step}: more than one declared checkpoint upload`);
@@ -133,16 +170,52 @@ test("off and shadow: every request, every printed line, and the state file are 
           allowed.readsNotSent += reads.length;
         }
       }
-      if (!Array.isArray(step.stdout)) continue;
-      step.stdout = step.stdout.map((line) => {
-        const stripped = stripDeclaredSystemMessage(line);
-        systemMessages += stripped.removed;
-        return stripped.line;
-      });
+      const stripLines = (lines) => {
+        const cleaned = [];
+        for (let i = 0; i < lines.length; i += 1) {
+          const line = lines[i];
+          if (
+            line === EMPTY_EVIDENCE
+            && i > 0
+            && typeof lines[i - 1] === "string"
+            && lines[i - 1].startsWith("Blockers: ")
+          ) {
+            emptyEvidenceLines += 1;
+            continue;
+          }
+          const stripped = stripDeclaredSystemMessage(line);
+          if (stripped.kind === "failure") systemMessages += 1;
+          if (stripped.kind === "ready") readySummarySteps.push(`${scenario.scenario} / ${step.step}`);
+          cleaned.push(
+            stripped.line.replace(EMPTY_EVIDENCE_EMBEDDED, (_match, blockers) => {
+              emptyEvidenceLines += 1;
+              return blockers;
+            }),
+          );
+        }
+        return cleaned;
+      };
+      if (Array.isArray(step.stdout)) step.stdout = stripLines(step.stdout);
+      if (Array.isArray(step.text)) step.text = stripLines(step.text);
     }
   }
+  assert.ok(emptyEvidenceLines > 0, "expected M3b empty-evidence line in notes without recorded checks");
   // Exactly the three recorded SessionStart hooks where Hypher is not there: it answers 503, nothing listens, the repository is not linked.
   assert.equal(systemMessages, 3, "the declared systemMessage appeared in a different number of places");
+  // Plan 010: ready SessionStart hooks carry handoffSummary(note, revision).
+  assert.deepEqual(readySummarySteps, [
+    "resume-ready / SessionStart hook (claude-code)",
+    "resume-ready / SessionStart hook (codex) after a hand edit",
+    "resume-read-only / SessionStart hook (claude-code)",
+    "resume-cut / SessionStart hook (claude-code)",
+    "hooks-stop / SessionStart hook (codex)",
+    "hooks / SessionStart hook (a handoff)",
+    "hooks / hook with a payload that is not JSON",
+  ]);
+  // Plan 014: Stop/PreCompact/SessionEnd flush queued verdict reports.
+  assert.deepEqual(verdictPostSteps, [
+    "hooks-stop / Stop hook (codex), tree changed, a handoff exists",
+  ]);
 
   // The queue is not in the golden, so only what is new is read: a SessionStart (or PostToolUse) entry must be Claude Code's
   // and a body the server accepts; Codex queues none. Count the steps after which such an entry newly sits in the queue.

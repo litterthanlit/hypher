@@ -344,6 +344,9 @@ export const SCENARIOS = [
     after: (w) => sh(w.laptop, "remote", "set-url", "origin", "https://builder@github.com/acme/widgets.git"), expect: { stop: false, kind: "identical" } },
   { id: "url-renamed-remote", group: "remote-url", story: "The GitHub remote is named github, not origin",
     after: (w) => sh(w.laptop, "remote", "rename", "origin", "github"), expect: { stop: false, kind: "identical" } },
+  { id: "url-ssh-alias", group: "remote-url", story: "Remote through an SSH host alias for GitHub (two accounts)",
+    ssh: { "github-work": "github.com" },
+    after: (w) => sh(w.laptop, "remote", "set-url", "origin", "git@github-work:acme/widgets.git"), expect: { stop: false, kind: "identical" } },
 
   // Another computer or clone.
   { id: "second-clone", group: "second-clone", story: "Another computer cloned after the push and checked out the branch",
@@ -434,9 +437,27 @@ function grade(scenario, verdict) {
   };
 }
 
+function installFakeSsh(root, aliases) {
+  const bin = path.join(root, "bin");
+  mkdirSync(bin, { recursive: true });
+  const cases = Object.entries(aliases)
+    .map(([host, target]) => `  ${JSON.stringify(host)}) printf 'hostname %s\\n' ${JSON.stringify(target)} ;;`)
+    .join("\n");
+  const script = `#!/bin/sh\nif [ "$1" = "-G" ]; then\ncase "$2" in\n${cases}\nesac\nfi\n`;
+  const sshPath = path.join(bin, "ssh");
+  writeFileSync(sshPath, script);
+  chmodSync(sshPath, 0o755);
+  return bin;
+}
+
 function runScenario(scenario) {
   const root = mkdtempSync(path.join(os.tmpdir(), "hypher-corpus-"));
+  const savedPath = process.env.PATH;
   try {
+    if (scenario.ssh) {
+      const bin = installFakeSsh(root, scenario.ssh);
+      process.env.PATH = `${bin}:${savedPath ?? ""}`;
+    }
     const w = createWorld(root);
     (scenario.before ?? dirtyWork)(w);
     const saved = save(w.laptop);
@@ -445,6 +466,8 @@ function runScenario(scenario) {
   } catch (error) {
     throw new Error(`${scenario.id}: ${error.stderr?.toString().trim() || error.message}`);
   } finally {
+    if (savedPath === undefined) delete process.env.PATH;
+    else process.env.PATH = savedPath;
     rmSync(root, { recursive: true, force: true });
   }
 }

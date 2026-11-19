@@ -9,6 +9,7 @@ Everything else here is how, not what:
 - [bots/hypher-ceo.md](./bots/hypher-ceo.md) — Grok CEO persona (judgment, not a second product)
 - [product/cursor-plugin-v1-spec.md](./product/cursor-plugin-v1-spec.md) — Cursor plugin contract
 - [design-tokens.md](./design-tokens.md) — UI tokens
+- [WHAT-LEAVES.md](../packages/hypher-cli/WHAT-LEAVES.md) — field-by-field list of what `@litterthanlit/hypher-cli` sends to Hypher
 
 ## Planning docs and their status
 
@@ -18,6 +19,10 @@ Status as of November 6, 2026. Each file carries the same line at its top. "Live
 |---|---|---|
 | [Baton implementation plan](./planning/Baton-Implementation-Plan.md) | Live design; order in `PLAN.md` | The flight recorder, ledger, auto-resume, truth check, doors, data model |
 | [M3 design](./planning/M3-Flight-Recorder-Design.md) | Live; slices 1 to 5c built, recording open (since November 12, 2026 it waits for intent capture) | Checkpoint cadence, the cloud kit, the recording script |
+| [M3b evidence design](./planning/M3b-Evidence-Design.md) | Live design (Plan 013 + D1) | Hook-captured Bash evidence, secret scan, explicit empty-evidence line, `hypher verify` |
+| [M3b intent design](./planning/M3b-Intent-Design.md) | Live design (pre-M3 slice 6) | Local-until-seal task list and prompt capture, privacy canary, subagent writeback |
+| [M4 distillation and Codex parity](./planning/M4-Distillation-Codex-Design.md) | Live design (pre-M4) | Unsealed-checkpoint distillation, ledger compaction, Codex parity, Pull the plug recording bar |
+| [Injected context security review](./planning/Injected-Context-Security-Review.md) | Live design (pre-M4) | Threat model and guards for cross-agent `additionalContext` and `systemMessage` |
 | [M2 design](./planning/M2-Decision-Ledger-Design.md) | Done, recorded November 1, 2026 | Ops, fold, disputes, the v1 compatibility view |
 | [Truth-check corpus](./planning/Truth-Check-Corpus.md) | Live | The false-alarm gate `npm run test:cli` enforces |
 | [Launch plan](./planning/Launch-Plan.md) | Live | Gates, messaging, the pricing hypothesis, the checklist |

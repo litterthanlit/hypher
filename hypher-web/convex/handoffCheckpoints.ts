@@ -21,6 +21,14 @@ type CheckpointWire = {
   checkpoint?: HandoffCheckpoint | null;
 };
 
+const checkpointEvidenceValidator = v.object({
+  command: v.string(),
+  exitCode: v.number(),
+  tree: v.string(),
+  capturedBy: v.union(v.literal("agent"), v.literal("hook")),
+  capturedAt: v.number(),
+});
+
 const checkpointValidator = v.object({
   repository: v.string(),
   branch: v.string(),
@@ -31,6 +39,7 @@ const checkpointValidator = v.object({
   source: v.string(),
   event: v.string(),
   capturedAt: v.number(),
+  evidence: v.optional(v.array(checkpointEvidenceValidator)),
 });
 
 export const recordForUser = internalMutation({
@@ -60,6 +69,7 @@ export const latestForUser = internalQuery({
     return {
       repository: row.repository, branch: row.branch, commit: row.commit, treeHash: row.treeHash, dirty: row.dirty,
       changedFiles: row.changedFiles, source: row.source, event: row.event, capturedAt: row.capturedAt,
+      ...(row.evidence?.length ? { evidence: row.evidence } : {}),
     };
   },
 });

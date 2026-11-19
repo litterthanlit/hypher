@@ -10,7 +10,9 @@ import { localAgentKindForClientId } from "../../shared/oauthClients";
 export const HYPHER_MCP_URL = "https://www.hypher.app/api/mcp";
 
 export const AGENT_CLI_PILOT_NOTE =
-  "Pilot · not yet recorded: the switch between Claude Code and Codex has not been recorded. Automatic checkpoints come only through the optional installer and claim nothing until a recording shows them working.";
+  "Pilot · Codex ↔ Claude Code switch (Oct 8, 2026) and parallel decision ledger (Nov 1, 2026) are recorded on named Mac versions. Automatic crash recovery (Pull the plug), same-tool checks, and other tools are not yet recorded.";
+
+export const HYPHER_LATEST_CLI_VERSION = "0.3.2";
 
 /**
  * The automatic path: one command in any git repository and one browser
@@ -120,6 +122,26 @@ export function agentConnectionStatus(
     .filter((value): value is number => typeof value === "number")
     .sort((a, b) => b - a)[0];
   return { connected: true, lastUsedAt };
+}
+
+export interface ApiKeyConnectionRow {
+  name: string;
+  createdAt: number;
+  lastUsed?: number;
+  revokedAt?: number;
+}
+
+export function cliInstallerStatus(
+  apiKeys: ApiKeyConnectionRow[] | undefined
+): { connected: boolean; count: number; lastUsedAt?: number } {
+  if (!apiKeys) return { connected: false, count: 0 };
+  const active = apiKeys.filter((key) => key.revokedAt === undefined);
+  if (active.length === 0) return { connected: false, count: 0 };
+  const lastUsedAt = active
+    .map((key) => key.lastUsed)
+    .filter((value): value is number => typeof value === "number")
+    .sort((a, b) => b - a)[0];
+  return { connected: true, count: active.length, lastUsedAt };
 }
 
 export function formatLastUsed(lastUsedAt: number | undefined, now: number): string {

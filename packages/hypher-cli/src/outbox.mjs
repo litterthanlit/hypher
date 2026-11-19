@@ -95,6 +95,27 @@ export function shouldFlush(env = process.env, now = Date.now()) {
   return oldestAgeMs(env, now) >= FLUSH_AGE_MS;
 }
 
+function metaFile(env) {
+  return path.join(paths(env).stateDir, "outbox-meta.json");
+}
+
+function recordDropped(env, now) {
+  try {
+    const file = metaFile(env);
+    const current = readJson(file, null);
+    const droppedTotal = (typeof current?.droppedTotal === "number" ? current.droppedTotal : 0) + 1;
+    writeJson(file, { droppedTotal, lastDroppedAt: now }, { mode: 0o600 });
+  } catch {
+    // Only a convenience for `hypher status`.
+  }
+}
+
+/** Total checkpoints dropped after permanent 4xx or max retries. */
+export function outboxDroppedCount(env = process.env) {
+  const current = readJson(metaFile(env), null);
+  return typeof current?.droppedTotal === "number" ? current.droppedTotal : 0;
+}
+
 /**
  * Upload what is due. Stops at the first network failure; retries back off.
  * @param {{ send: Function }} client
@@ -105,19 +126,34 @@ export async function flushOutbox(client, { env = process.env, now = Date.now(),
   let sent = 0;
   let dropped = 0;
   let unavailable = false;
+  const stillSameItem = (file, id) => readJson(file, null)?.id === id;
   for (const { file, item } of listOutbox(env)) {
     if (!force && item.nextAttemptAt > now) continue;
     try {
-      const response = await client.send("POST", "/api/cli/checkpoints", { body: item.body });
+      let response = await client.send("POST", "/api/cli/checkpoints", { body: item.body });
+      if (response.status === 400 && (item.body?.evidence || item.body?.event === "PostToolUseFailure")) {
+        const errText = String(response.json?.error ?? response.text ?? "");
+        const rejectsNewField = (item.body?.evidence && /\bevidence\b/i.test(errText))
+          || (item.body?.event === "PostToolUseFailure" && /\bevent\b/i.test(errText));
+        if (rejectsNewField) {
+          const { evidence: _evidence, ...rest } = item.body;
+          const downgraded = {
+            ...rest,
+            ...(rest.event === "PostToolUseFailure" ? { event: "PostToolUse" } : {}),
+          };
+          response = await client.send("POST", "/api/cli/checkpoints", { body: downgraded });
+        }
+      }
       if (response.ok) {
         rememberUploaded(env, item, now);
-        removeFile(file);
+        if (stillSameItem(file, item.id)) removeFile(file);
         sent += 1;
         continue;
       }
       if (response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 429) {
         // The server will never take this one; keep the queue moving.
-        removeFile(file);
+        if (stillSameItem(file, item.id)) removeFile(file);
+        recordDropped(env, now);
         dropped += 1;
         continue;
       }
@@ -125,12 +161,15 @@ export async function flushOutbox(client, { env = process.env, now = Date.now(),
     } catch (error) {
       if (!(error instanceof HypherUnavailable)) throw error;
       unavailable = true;
-      const attempts = item.attempts + 1;
-      if (attempts >= MAX_ATTEMPTS) {
-        removeFile(file);
-        dropped += 1;
-      } else {
-        writeJson(file, { ...item, attempts, nextAttemptAt: now + Math.min(30 * 60_000, 15_000 * 2 ** attempts) }, { mode: 0o600 });
+      if (stillSameItem(file, item.id)) {
+        const attempts = item.attempts + 1;
+        if (attempts >= MAX_ATTEMPTS) {
+          removeFile(file);
+          recordDropped(env, now);
+          dropped += 1;
+        } else {
+          writeJson(file, { ...item, attempts, nextAttemptAt: now + Math.min(30 * 60_000, 15_000 * 2 ** attempts) }, { mode: 0o600 });
+        }
       }
       break;
     }

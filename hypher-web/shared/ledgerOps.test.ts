@@ -85,9 +85,11 @@ describe("ledger op validation", () => {
     expect(callRefIndex("d-3")).toBeNull();
   });
 
-  it("refuses hook-captured evidence until Baton M3, and accepts an agent label", () => {
+  it("accepts hook-captured and agent-labeled evidence in M3b and refuses unknown labels", () => {
     const base = { type: "evidence.record", command: "npm test", exitCode: 0, tree: TREE, capturedAt: 1 };
-    expect(parseLedgerOp({ ...base, capturedBy: "hook" })).toEqual({ ok: false, error: "op.capturedBy must be agent" });
+    expect(parseLedgerOp({ ...base, capturedBy: "model" })).toEqual({ ok: false, error: "op.capturedBy must be agent or hook" });
+    const hooked = parseLedgerOp({ ...base, capturedBy: "hook" });
+    expect(hooked).toEqual({ ok: true, value: { kind: "known", op: { ...base, capturedBy: "hook" } } });
     const agent = parseLedgerOp({ ...base, capturedBy: "agent" });
     expect(agent).toMatchObject({ ok: true, value: { kind: "known", op: { type: "evidence.record" } } });
     expect(JSON.stringify(agent)).not.toContain("capturedBy");

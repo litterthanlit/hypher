@@ -20,7 +20,8 @@ describe("AgentCliSetupSection", () => {
     expect(html).toContain("The installer is not on npm yet; once it is, this card shows the MCP entry");
     expect(html).not.toContain("hypher init prints it");
     expect(html).toContain("Not yet tested with any tool other than Claude Code, Codex, and Cursor.");
-    expect(html.match(/Pilot · not yet recorded/g)?.length).toBe(1);
+    expect(html.match(/not yet recorded/g)?.length).toBe(1);
+    expect(html).toContain("Codex ↔ Claude Code switch (Oct 8, 2026)");
   });
 
   it("shows the installer on the page by default, since the CLI is on npm", () => {
@@ -36,5 +37,17 @@ describe("AgentCliSetupSection", () => {
     expect(html).toContain("hypher seal --decision");
     expect(html).not.toContain("not on npm yet");
     expect(html).toContain("hypher init prints it");
+  });
+
+  it("shows Connected on Automatic handoffs when active CLI API keys exist", () => {
+    const html = renderToStaticMarkup(
+      <AgentCliSetupSection
+        connections={[]}
+        apiKeys={[{ name: "Hypher CLI (builder-mac)", createdAt: Date.now() - 60_000, lastUsed: Date.now() - 30_000 }]}
+        published
+      />
+    );
+    expect(html).toContain('data-connected="true"');
+    expect(html).toContain("Connected · 1 key · last used");
   });
 });

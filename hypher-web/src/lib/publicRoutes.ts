@@ -23,6 +23,7 @@ export const PUBLIC_ROUTES = [
   "/api/cli/device/token",
   "/api/cli/key",
   "/api/cli/checkpoints",
+  "/api/cli/verdicts",
   "/api/cli/ledger",
   "/api/projects(.*)",
   "/api/stripe/checkout(.*)",

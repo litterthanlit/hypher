@@ -22,7 +22,7 @@
 import { noteText } from "./handoffNote";
 import { evidenceFromSeal, type SealInput } from "./handoffSeal";
 import { LEDGER_MAX_TEXT, parseLedgerCall, type LedgerRawOp } from "./ledgerOps";
-import type { HandoffProposalRead, RepoSnapshot } from "./structuredHandoff";
+import type { HandoffEvidence, HandoffProposalRead, RepoSnapshot } from "./structuredHandoff";
 
 /** A body larger than this does not fit `/api/mcp` (`MAX_BODY_BYTES` in the route). */
 export const LEDGER_CALL_MAX_BYTES = 25_000;
@@ -116,6 +116,8 @@ export function planLedgerSeal(input: {
   now: number;
   decisions?: DecisionItem[] | null;
   decisionsComplete?: boolean;
+  /** Hook-captured checks from the local evidence buffer (never from agent input). */
+  hookEvidence?: HandoffEvidence[];
 }): LedgerSealPlan {
   const { seal, prior } = input;
   const nextAction = clean(seal.nextAction);
@@ -208,11 +210,23 @@ export function planLedgerSeal(input: {
     push({ type: "blocker.add", text }, `blocker "${short(text)}"`);
   }
 
-  // Checks, bound to the tree at the save and stamped to the minute.
+  // Checks, bound to the tree at the save and stamped to the minute. Hook-captured checks take precedence over duplicate agent reports.
   const stamped = Math.floor(input.now / 60_000) * 60_000;
   const reported = evidenceFromSeal(seal.evidence, input.tree, stamped);
   if (!reported.ok) return fail(reported.error);
+  const hooked = (input.hookEvidence ?? []).filter((item) => item.capturedBy === "hook");
+  const seenEvidence = new Set<string>();
+  for (const item of hooked) {
+    if (seenEvidence.has(item.command)) continue;
+    seenEvidence.add(item.command);
+    push(
+      { type: "evidence.record", command: item.command, exitCode: item.exitCode, tree: item.tree, capturedAt: item.capturedAt, capturedBy: "hook" },
+      `check "${short(item.command)}" (exit ${item.exitCode})`,
+    );
+  }
   for (const item of reported.items) {
+    if (seenEvidence.has(item.command)) continue;
+    seenEvidence.add(item.command);
     push({ type: "evidence.record", command: item.command, exitCode: item.exitCode, tree: item.tree, capturedAt: item.capturedAt }, `check "${short(item.command)}" (exit ${item.exitCode})`);
   }
 

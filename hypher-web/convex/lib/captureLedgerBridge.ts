@@ -1,0 +1,365 @@
+/**
+ * Bridges human-created web captures (explicitly pinned decisions, decision captures, and
+ * human-prefixed constraints/decisions/blockers) into a project's decision ledger when the
+ * project is in ledger mode `on` (or starts on it via `HYPHER_NEW_PROJECT_LEDGER_MODE=on`).
+ *
+ * Trust & lifecycle invariants:
+ * - NEVER triggers on `tags` (AI auto-tagging writes tags via `patchTags` and must not mint
+ *   `origin: "human"` ledger items), and never bridges `agent_output` / `source: "agent"` captures.
+ * - Maintains a 1-to-1 link via `sourceRefs: [capture.id]`:
+ *   - Editing a decision capture supersedes its active ledger item (`decision.supersede`) instead
+ *     of adding a duplicate beside it.
+ *   - Editing a constraint capture retires the old constraint and adds the updated one.
+ *   - Archiving, excluding, unpinning, or deleting a capture retires its active ledger item.
+ */
+import type { MutationCtx } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
+import { LEDGER_MAX_TEXT, type LedgerOp } from "../../shared/ledgerOps";
+import { ledgerModeOf } from "../../shared/ledgerStore";
+import { findSecretInValue } from "../../shared/secretScan";
+import { sha256Hex, type RepoSnapshot } from "../../shared/structuredHandoff";
+import { emptyLedgerRow, newProjectsStartOnLedger } from "./ledgerDefaults";
+import { appendAndStore, loadLedgerRow } from "./ledgerEngine";
+
+export type BridgeableCapture = {
+  id: string;
+  kind?: string;
+  content?: string;
+  name?: string;
+  source?: string;
+  captureType?: string;
+  pinnedAsDecision?: boolean;
+  tags?: string[];
+  captureStatus?: string;
+  excludeFromPackets?: boolean;
+};
+
+type CaptureLedgerIntent =
+  | { kind: "constraint"; text: string }
+  | { kind: "decision"; text: string; pinned: boolean }
+  | { kind: "blocker"; text: string };
+
+function clipText(raw: string, max = LEDGER_MAX_TEXT): string {
+  const clean = raw.trim().replace(/\s+/g, " ");
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max - 1).trimEnd()}…`;
+}
+
+/**
+ * Determine the explicit human ledger intent of a capture, or `null` if it is not a
+ * human-marked decision/constraint/blocker (AI tags never trigger human ledger items).
+ */
+function extractCaptureLedgerIntent(capture: BridgeableCapture): CaptureLedgerIntent | null {
+  if (capture.kind === "project") return null;
+  if (capture.captureStatus === "archived" || capture.excludeFromPackets) return null;
+  if (capture.captureType === "agent_output" || capture.source === "agent") return null;
+
+  const raw = (capture.content ?? capture.name ?? "").trim();
+  if (!raw) return null;
+  if (findSecretInValue(raw)) return null;
+
+  const constraintPrefix = /^constraint:\s*/i;
+  const decisionPrefix = /^decision:\s*/i;
+  const blockerPrefix = /^blocker:\s*/i;
+
+  if (constraintPrefix.test(raw)) {
+    const text = clipText(raw.replace(constraintPrefix, ""));
+    return text ? { kind: "constraint", text } : null;
+  }
+
+  if (capture.pinnedAsDecision === true || capture.captureType === "decision" || decisionPrefix.test(raw)) {
+    const text = clipText(raw.replace(decisionPrefix, ""));
+    return text ? { kind: "decision", text, pinned: capture.pinnedAsDecision === true } : null;
+  }
+
+  if (blockerPrefix.test(raw)) {
+    const text = clipText(raw.replace(blockerPrefix, ""));
+    return text ? { kind: "blocker", text } : null;
+  }
+
+  return null;
+}
+
+/**
+ * Derive initial human-origin ledger ops from one project capture (when no existing linked
+ * ledger item is present). Returns `[]` when the capture has no explicit human ledger intent.
+ */
+export function extractLedgerOpsForCapture(capture: BridgeableCapture): LedgerOp[] {
+  const intent = extractCaptureLedgerIntent(capture);
+  if (!intent) return [];
+  if (intent.kind === "constraint") {
+    return [{ type: "constraint.add", text: intent.text, sourceRefs: [capture.id] }];
+  }
+  if (intent.kind === "decision") {
+    const ops: LedgerOp[] = [
+      {
+        type: "decision.add",
+        text: intent.text,
+        reason: "Recorded by builder in Hypher",
+        sourceRefs: [capture.id],
+      },
+    ];
+    if (intent.pinned) {
+      ops.push({ type: "decision.approve", id: "$0", captureRef: capture.id });
+    }
+    return ops;
+  }
+  return [{ type: "blocker.add", text: intent.text }];
+}
+
+/**
+ * The latest repository snapshot known for a project: from the newest saved structured handoff when
+ * one exists, or a clean placeholder snapshot anchored to the project's linked repository otherwise.
+ */
+export async function latestRepoForProject(
+  ctx: Pick<MutationCtx, "db">,
+  userId: string,
+  projectId: Id<"objects">,
+  project: Pick<Doc<"objects">, "githubRepo">,
+  preferredBranch?: string
+): Promise<RepoSnapshot> {
+  const newest = await ctx.db
+    .query("handoffs")
+    .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .order("desc")
+    .first();
+  const savedRepo = (newest?.proposal as { repo?: RepoSnapshot } | undefined)?.repo;
+  if (savedRepo && typeof savedRepo.branch === "string" && typeof savedRepo.commit === "string") {
+    return {
+      ...(savedRepo.repository ? { repository: savedRepo.repository } : project.githubRepo ? { repository: project.githubRepo } : {}),
+      branch: preferredBranch?.trim() || savedRepo.branch,
+      commit: savedRepo.commit,
+      dirty: Boolean(savedRepo.dirty),
+      ...(savedRepo.dirtyFingerprint ? { dirtyFingerprint: savedRepo.dirtyFingerprint } : {}),
+    };
+  }
+  return {
+    ...(project.githubRepo ? { repository: project.githubRepo } : {}),
+    branch: preferredBranch?.trim() || "main",
+    commit: "0000000",
+    dirty: false,
+  };
+}
+
+/**
+ * Returns the project's ledger row when the project is ready for human ledger writes (`mode === "on"`).
+ * When a brand-new project has no ledger row and no prior handoffs and `HYPHER_NEW_PROJECT_LEDGER_MODE=on`,
+ * initializes the empty mode-`on` ledger row so the first human dump or approval lands in the ledger.
+ */
+export async function ensureHumanLedgerOn(
+  ctx: MutationCtx,
+  userId: string,
+  projectId: Id<"objects">,
+  now: number
+): Promise<Doc<"projectLedger"> | null> {
+  let ledger = await loadLedgerRow(ctx, userId, projectId);
+  if (!ledger && newProjectsStartOnLedger()) {
+    const existingHandoff = await ctx.db
+      .query("handoffs")
+      .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .first();
+    if (!existingHandoff) {
+      const id = await ctx.db.insert("projectLedger", emptyLedgerRow({ userId, projectId, mode: "on", now }));
+      ledger = await ctx.db.get(id);
+    }
+  }
+  if (!ledger || ledgerModeOf(ledger) !== "on") return null;
+  return ledger;
+}
+
+/** Find the newest active (non-retired) ledger decision or constraint linked to `captureId`. */
+async function findActiveItemForCapture(
+  ctx: Pick<MutationCtx, "db">,
+  userId: string,
+  projectId: Id<"objects">,
+  captureId: string
+): Promise<Doc<"ledgerItems"> | null> {
+  const items = await ctx.db
+    .query("ledgerItems")
+    .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .order("desc")
+    .collect();
+  return (
+    items.find(
+      (item) =>
+        item.status !== "retired" &&
+        (item.kind === "decision" || item.kind === "constraint") &&
+        item.sourceRefs.includes(captureId)
+    ) ?? null
+  );
+}
+
+/**
+ * Bridge a project-assigned web capture into the project's decision ledger as `origin: "human"`.
+ * Maintains a 1-to-1 link: edits supersede/replace the existing item, and archiving/excluding/unpinning
+ * retires it. Safe to call on every capture save/assign/pin: idempotent and skips non-ledger captures.
+ */
+export async function bridgeCaptureToLedger(
+  ctx: MutationCtx,
+  input: {
+    userId: string;
+    projectId: string | null | undefined;
+    capture: BridgeableCapture;
+    now: number;
+  }
+): Promise<{ bridged: boolean; revision?: number }> {
+  if (!input.projectId) return { bridged: false };
+
+  let project: Doc<"objects"> | null = null;
+  try {
+    project = await ctx.db.get(input.projectId as Id<"objects">);
+  } catch {
+    return { bridged: false };
+  }
+  if (!project || project.userId !== input.userId || project.kind !== "project") {
+    return { bridged: false };
+  }
+
+  const projectId = project._id;
+  const intent = extractCaptureLedgerIntent(input.capture);
+
+  // If the capture has no ledger intent, only check an already-on ledger for a linked item to retire.
+  const ledger = intent
+    ? await ensureHumanLedgerOn(ctx, input.userId, projectId, input.now)
+    : await loadLedgerRow(ctx, input.userId, projectId);
+  if (!ledger || ledgerModeOf(ledger) !== "on") return { bridged: false };
+
+  const existingItem = await findActiveItemForCapture(ctx, input.userId, projectId, input.capture.id);
+  const ops: LedgerOp[] = [];
+
+  if (!intent) {
+    if (!existingItem) return { bridged: false };
+    const reason = input.capture.captureStatus === "archived"
+      ? "Archived by builder in Hypher"
+      : input.capture.excludeFromPackets
+        ? "Excluded from handoffs by builder"
+        : "Removed from ledger by builder";
+    ops.push(
+      existingItem.kind === "constraint"
+        ? { type: "constraint.retire", id: existingItem.displayId, reason }
+        : { type: "decision.retire", id: existingItem.displayId, reason }
+    );
+  } else if (existingItem) {
+    if (intent.kind === "decision" && existingItem.kind === "decision") {
+      if (existingItem.text === intent.text) {
+        if (intent.pinned && existingItem.status !== "approved") {
+          ops.push({ type: "decision.approve", id: existingItem.displayId, captureRef: input.capture.id });
+        } else {
+          return { bridged: true, revision: ledger.revision };
+        }
+      } else {
+        ops.push({
+          type: "decision.supersede",
+          id: existingItem.displayId,
+          text: intent.text,
+          reason: "Updated by builder in Hypher",
+          sourceRefs: [input.capture.id],
+        });
+        if (intent.pinned) {
+          ops.push({ type: "decision.approve", id: "$0", captureRef: input.capture.id });
+        }
+      }
+    } else if (intent.kind === "constraint" && existingItem.kind === "constraint") {
+      if (existingItem.text === intent.text) {
+        return { bridged: true, revision: ledger.revision };
+      }
+      ops.push({ type: "constraint.retire", id: existingItem.displayId, reason: "Updated by builder in Hypher" });
+      ops.push({ type: "constraint.add", text: intent.text, sourceRefs: [input.capture.id] });
+    } else {
+      // Capture changed kind (e.g. decision -> constraint, or decision -> blocker): retire old item first.
+      ops.push(
+        existingItem.kind === "constraint"
+          ? { type: "constraint.retire", id: existingItem.displayId, reason: "Changed by builder in Hypher" }
+          : { type: "decision.retire", id: existingItem.displayId, reason: "Changed by builder in Hypher" }
+      );
+      ops.push(...extractLedgerOpsForCapture(input.capture));
+    }
+  } else {
+    ops.push(...extractLedgerOpsForCapture(input.capture));
+  }
+
+  if (ops.length === 0) return { bridged: false };
+
+  const digest = sha256Hex(JSON.stringify({ ops, base: ledger.revision })).slice(0, 16);
+  const idempotencyKey = `web-capture:${input.capture.id}:${ledger.revision}:${digest}`;
+  const repo = await latestRepoForProject(ctx, input.userId, projectId, project);
+  const revokedApprovals =
+    existingItem?.kind === "decision" &&
+    existingItem.approvedVia &&
+    ops.some((op) => op.type === "decision.retire" && op.id === existingItem.displayId)
+      ? { [existingItem.displayId]: existingItem.approvedVia }
+      : undefined;
+  const stored = await appendAndStore(ctx, {
+    userId: input.userId,
+    projectId,
+    origin: "human",
+    revokedApprovals,
+    actor: { agent: "human", client: "hypher-web" },
+    call: {
+      baseRevision: ledger.revision,
+      idempotencyKey,
+      repo,
+      ops,
+    },
+    now: input.now,
+  });
+
+  if (!stored.result.ok) return { bridged: false };
+  return { bridged: true, revision: stored.result.revision };
+}
+
+/** Retire any active ledger decision or constraint linked to a capture that was just deleted. */
+export async function retireCaptureInLedger(
+  ctx: MutationCtx,
+  input: {
+    userId: string;
+    projectId: string | null | undefined;
+    captureId: string;
+    reason?: string;
+    now: number;
+  }
+): Promise<{ retired: boolean; revision?: number }> {
+  if (!input.projectId) return { retired: false };
+  let project: Doc<"objects"> | null = null;
+  try {
+    project = await ctx.db.get(input.projectId as Id<"objects">);
+  } catch {
+    return { retired: false };
+  }
+  if (!project || project.userId !== input.userId || project.kind !== "project") {
+    return { retired: false };
+  }
+  const ledger = await loadLedgerRow(ctx, input.userId, project._id);
+  if (!ledger || ledgerModeOf(ledger) !== "on") return { retired: false };
+  const existingItem = await findActiveItemForCapture(ctx, input.userId, project._id, input.captureId);
+  if (!existingItem) return { retired: false };
+
+  const reason = input.reason ?? "Deleted by builder in Hypher";
+  const ops: LedgerOp[] = [
+    existingItem.kind === "constraint"
+      ? { type: "constraint.retire", id: existingItem.displayId, reason }
+      : { type: "decision.retire", id: existingItem.displayId, reason },
+  ];
+  const repo = await latestRepoForProject(ctx, input.userId, project._id, project);
+  const digest = sha256Hex(JSON.stringify({ ops, base: ledger.revision })).slice(0, 16);
+  const revokedApprovals =
+    existingItem.kind === "decision" && existingItem.approvedVia
+      ? { [existingItem.displayId]: existingItem.approvedVia }
+      : undefined;
+  const stored = await appendAndStore(ctx, {
+    userId: input.userId,
+    projectId: project._id,
+    origin: "human",
+    revokedApprovals,
+    actor: { agent: "human", client: "hypher-web" },
+    call: {
+      baseRevision: ledger.revision,
+      idempotencyKey: `web-capture-delete:${input.captureId}:${ledger.revision}:${digest}`,
+      repo,
+      ops,
+    },
+    now: input.now,
+  });
+  if (!stored.result.ok) return { retired: false };
+  return { retired: true, revision: stored.result.revision };
+}

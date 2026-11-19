@@ -13,6 +13,9 @@ const COMMANDS = {
   status: () => import("./commands/status.mjs"),
   resume: () => import("./commands/resume.mjs"),
   seal: () => import("./commands/seal.mjs"),
+  verify: () => import("./commands/verify.mjs"),
+  approve: () => import("./commands/approve.mjs"),
+  retire: () => import("./commands/retire.mjs"),
   ack: () => import("./commands/ack.mjs"),
   mcp: () => import("./commands/mcp.mjs"),
   hook: () => import("./commands/hook.mjs"),
@@ -23,6 +26,7 @@ const OPTIONS = {
   json: { type: "boolean" },
   last: { type: "boolean" },
   full: { type: "boolean" },
+  "dry-run": { type: "boolean" },
   "no-browser": { type: "boolean" },
   "no-path": { type: "boolean" },
   repo: { type: "boolean" },
@@ -30,6 +34,8 @@ const OPTIONS = {
   version: { type: "boolean", short: "v" },
   goal: { type: "string" },
   next: { type: "string" },
+  run: { type: "string" },
+  reason: { type: "string" },
   decision: { type: "string", multiple: true },
   why: { type: "string", multiple: true },
   replaces: { type: "string", multiple: true },
@@ -45,7 +51,7 @@ const OPTIONS = {
   stdin: { type: "boolean" },
 };
 
-export const HELP = `hypher ${CLI_VERSION} · Pilot · not yet recorded
+export const HELP = `hypher ${CLI_VERSION} · Pilot · M0 switch & M2 ledger recorded; Pull the plug not yet recorded
 
 Usage: hypher <command>
 
@@ -61,6 +67,10 @@ Usage: hypher <command>
   seal        Save a handoff: --next "…" [--decision "…" --why "…" [--replaces "…"]]
               [--evidence "<command>=<exit code>": a check you ran] or JSON on stdin
               [--open "…": a task still open; with a decision ledger, --replaces takes an ID like d-3]
+  verify      Opt-in re-runner for checks recorded on the latest handoff or checkpoint
+              [--dry-run: list runnable checks without executing] [--yes: run without prompting] [--run <N>]
+  approve     Approve a ledger decision (d-N) or promote an agent constraint (c-N) to human standing
+  retire      Retire an active ledger decision (d-N) or constraint (c-N) [--reason "why"]
   ack         Acknowledge the handoff this session read
   mcp         Run the stdio MCP bridge: resume, seal, acknowledge (for any MCP client)
   uninstall   Remove exactly what init added and revoke the key

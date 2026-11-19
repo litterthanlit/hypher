@@ -1,9 +1,13 @@
 import { query, mutation, internalMutation, internalQuery } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { requireBetaAccess } from "./lib/auth";
+import { bridgeCaptureToLedger, retireCaptureInLedger } from "./lib/captureLedgerBridge";
 import { ingestDumpIntoMemory } from "./lib/projectMemoryWrite";
+
+const _internal = internal as any;
 
 const objectFields = {
   kind: v.union(v.literal("project"), v.literal("note"), v.literal("artifact")),
@@ -215,25 +219,64 @@ export const put = mutation({
         && data.projectId !== existing.projectId
       );
       await ctx.db.patch(id, data);
+      const now = data.modifiedAt ?? Date.now();
       if (assignedNow) {
         await ingestAssignedDump(ctx, {
           userId,
           projectId: data.projectId,
           content: data.content ?? existing.content,
           name: data.name ?? existing.name,
-          now: data.modifiedAt ?? Date.now(),
+          now,
+        });
+      }
+      const targetProjectId = data.projectId ?? existing.projectId;
+      if (data.kind !== "project" && targetProjectId) {
+        await bridgeCaptureToLedger(ctx, {
+          userId,
+          projectId: targetProjectId,
+          capture: {
+            id: String(id),
+            kind: data.kind,
+            content: data.content ?? existing.content,
+            name: data.name ?? existing.name,
+            source: data.source ?? existing.source,
+            captureType: data.captureType ?? existing.captureType,
+            pinnedAsDecision: data.pinnedAsDecision ?? existing.pinnedAsDecision,
+            tags: data.tags ?? existing.tags,
+            captureStatus: data.captureStatus ?? existing.captureStatus,
+            excludeFromPackets: data.excludeFromPackets ?? existing.excludeFromPackets,
+          },
+          now,
         });
       }
       return id;
     }
     const insertedId = await ctx.db.insert("objects", { ...data, userId });
     if (data.kind !== "project" && data.projectId) {
+      const now = data.modifiedAt ?? data.createdAt ?? Date.now();
       await ingestAssignedDump(ctx, {
         userId,
         projectId: data.projectId,
         content: data.content,
         name: data.name,
-        now: data.modifiedAt ?? data.createdAt ?? Date.now(),
+        now,
+      });
+      await bridgeCaptureToLedger(ctx, {
+        userId,
+        projectId: data.projectId,
+        capture: {
+          id: String(insertedId),
+          kind: data.kind,
+          content: data.content,
+          name: data.name,
+          source: data.source,
+          captureType: data.captureType,
+          pinnedAsDecision: data.pinnedAsDecision,
+          tags: data.tags,
+          captureStatus: data.captureStatus,
+          excludeFromPackets: data.excludeFromPackets,
+        },
+        now,
       });
     }
     return insertedId;
@@ -278,6 +321,23 @@ export const assignToProject = mutation({
       name: existing.name,
       now: timestamp,
     });
+    await bridgeCaptureToLedger(ctx, {
+      userId,
+      projectId: String(projectId),
+      capture: {
+        id: String(id),
+        kind: existing.kind,
+        content: existing.content,
+        name: existing.name,
+        source: existing.source,
+        captureType: existing.captureType,
+        pinnedAsDecision: existing.pinnedAsDecision,
+        tags: existing.tags,
+        captureStatus: "sorted",
+        excludeFromPackets: existing.excludeFromPackets,
+      },
+      now: timestamp,
+    });
   },
 });
 
@@ -292,6 +352,22 @@ export const markReviewed = mutation({
     await ctx.db.patch(id, {
       captureStatus: existing.captureStatus ?? "unsorted",
       reviewedAt: timestamp,
+      modifiedAt: timestamp,
+    });
+  },
+});
+
+export const patchTags = mutation({
+  args: { id: v.id("objects"), tags: v.array(v.string()), timestamp: v.number() },
+  handler: async (ctx, { id, tags, timestamp }) => {
+    const userId = await requireBetaAccess(ctx);
+    const existing = await ctx.db.get(id);
+    if (!existing || existing.userId !== userId) {
+      throw new Error("Unauthorized");
+    }
+    // Never bridge on tag patches: AI auto-tagging writes tags here and must not create human ledger items.
+    await ctx.db.patch(id, {
+      tags,
       modifiedAt: timestamp,
     });
   },
@@ -336,6 +412,219 @@ export const patchCaptureMetadata = mutation({
       ...patch,
       modifiedAt: timestamp,
     }));
+    const targetProjectId = existing.projectId;
+    if (targetProjectId) {
+      await bridgeCaptureToLedger(ctx, {
+        userId,
+        projectId: targetProjectId,
+        capture: {
+          id: String(id),
+          kind: existing.kind,
+          content: existing.content,
+          name: existing.name,
+          source: patch.source ?? existing.source,
+          captureType: patch.captureType ?? existing.captureType,
+          pinnedAsDecision: patch.pinnedAsDecision ?? existing.pinnedAsDecision,
+          tags: existing.tags,
+          captureStatus: patch.captureStatus ?? existing.captureStatus,
+          excludeFromPackets: patch.excludeFromPackets ?? existing.excludeFromPackets,
+        },
+        now: timestamp,
+      });
+    }
+  },
+});
+
+export const PROJECT_DELETE_BATCH_SIZE = 200;
+
+/**
+ * Delete at most `batchSize` user-scoped rows derived from a project in one transaction so large
+ * projects never hit Convex's per-transaction read/write limits. Child objects' connections are
+ * deleted before each child object is removed so no connection is orphaned across batch boundaries.
+ */
+export async function cascadeDeleteProjectStep(
+  ctx: MutationCtx,
+  userId: string,
+  projectId: Id<"objects">,
+  batchSize = PROJECT_DELETE_BATCH_SIZE
+): Promise<{ deleted: number; done: boolean }> {
+  const projectKey = String(projectId);
+  let remaining = Math.max(1, batchSize);
+  let deleted = 0;
+
+  const deleteConnectionsForKey = async (key: string): Promise<boolean> => {
+    const outgoing = await ctx.db
+      .query("connections")
+      .withIndex("by_source", (q) => q.eq("sourceId", key))
+      .take(remaining);
+    const seen = new Set<string>();
+    for (const conn of outgoing) {
+      if (remaining <= 0) return false;
+      if (conn.userId !== userId) continue;
+      seen.add(String(conn._id));
+      await ctx.db.delete(conn._id);
+      deleted += 1;
+      remaining -= 1;
+    }
+    if (remaining <= 0) return false;
+
+    const incoming = await ctx.db
+      .query("connections")
+      .withIndex("by_target", (q) => q.eq("targetId", key))
+      .take(remaining);
+    for (const conn of incoming) {
+      if (remaining <= 0) return false;
+      if (conn.userId !== userId || seen.has(String(conn._id))) continue;
+      await ctx.db.delete(conn._id);
+      deleted += 1;
+      remaining -= 1;
+    }
+    return remaining > 0;
+  };
+
+  const deleteFrom = async (queryFn: (limit: number) => Promise<Array<{ _id: any }>>): Promise<void> => {
+    if (remaining <= 0) return;
+    const rows = await queryFn(remaining);
+    for (const row of rows) {
+      if (remaining <= 0) break;
+      await ctx.db.delete(row._id);
+      deleted += 1;
+      remaining -= 1;
+    }
+  };
+
+  // 1. Connections referencing the project itself
+  await deleteConnectionsForKey(projectKey);
+
+  // 2. Child captures belonging to this user and project (delete their connections first)
+  if (remaining > 0) {
+    const children = (
+      await ctx.db
+        .query("objects")
+        .withIndex("by_projectId", (q) => q.eq("projectId", projectKey))
+        .take(remaining)
+    ).filter((row) => row.userId === userId && row._id !== projectId);
+
+    for (const child of children) {
+      if (remaining <= 0) break;
+      const finishedConns = await deleteConnectionsForKey(String(child._id));
+      if (!finishedConns || remaining <= 0) break;
+      await ctx.db.delete(child._id);
+      deleted += 1;
+      remaining -= 1;
+    }
+  }
+
+  // 3. Project-scoped tables (each bounded by the remaining transaction budget)
+  await deleteFrom((n) =>
+    ctx.db
+      .query("projectMemories")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("handoffs")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("handoffDeliveries")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("handoffCheckpoints")
+      .withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("agentEvents")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("actions")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("projectLedger")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("handoffOps")
+      .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("ledgerItems")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("workstreams")
+      .withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("ledgerDisputes")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("ledgerCheckpoints")
+      .withIndex("by_user_project_key", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("ledgerShadowChecks")
+      .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("canvasShares")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectKey))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("workspacePrefs")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectKey))
+      .take(n)
+  );
+
+  return { deleted, done: remaining > 0 };
+}
+
+/** Background worker that drains all derived rows for a deleted project in bounded batches. */
+export const cascadeDeleteProjectBatch = internalMutation({
+  args: {
+    userId: v.string(),
+    projectId: v.id("objects"),
+  },
+  handler: async (ctx, { userId, projectId }): Promise<{ deleted: number; done: boolean }> => {
+    const step = await cascadeDeleteProjectStep(ctx, userId, projectId, PROJECT_DELETE_BATCH_SIZE);
+    if (!step.done && ctx.scheduler) {
+      await ctx.scheduler.runAfter(0, _internal.objects.cascadeDeleteProjectBatch, {
+        userId,
+        projectId,
+      });
+    }
+    return step;
   },
 });
 
@@ -346,6 +635,26 @@ export const remove = mutation({
     const existing = await ctx.db.get(id);
     if (!existing || existing.userId !== userId) {
       throw new Error("Unauthorized");
+    }
+    if (existing.kind === "project") {
+      await ctx.db.delete(id);
+      if (ctx.scheduler) {
+        await ctx.scheduler.runAfter(0, _internal.objects.cascadeDeleteProjectBatch, {
+          userId,
+          projectId: id,
+        });
+      } else {
+        await cascadeDeleteProjectStep(ctx, userId, id);
+      }
+      return;
+    }
+    if (existing.projectId) {
+      await retireCaptureInLedger(ctx, {
+        userId,
+        projectId: existing.projectId,
+        captureId: String(id),
+        now: Date.now(),
+      });
     }
     await ctx.db.delete(id);
   },
@@ -361,12 +670,13 @@ export const putForApiUser = internalMutation({
     const { userId, ...data } = args;
     const insertedId = await ctx.db.insert("objects", { ...data, userId });
     if (data.kind !== "project" && data.projectId) {
+      const now = data.modifiedAt ?? data.createdAt ?? Date.now();
       await ingestAssignedDump(ctx, {
         userId,
         projectId: data.projectId,
         content: data.content,
         name: data.name,
-        now: data.modifiedAt ?? data.createdAt ?? Date.now(),
+        now,
       });
     }
     return insertedId;

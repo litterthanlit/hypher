@@ -106,4 +106,17 @@ describe("agent CLI setup", () => {
       expect(SETTINGS_INTEGRATIONS_SUMMARY).toContain(name);
     }
   });
+
+  it("reports CLI installer connected when active API keys exist and ignores revoked keys", async () => {
+    const { cliInstallerStatus } = await import("./agentCliSetup");
+    expect(cliInstallerStatus(undefined)).toEqual({ connected: false, count: 0 });
+    expect(cliInstallerStatus([{ name: "old", createdAt: NOW - 10_000, revokedAt: NOW - 5_000 }])).toEqual({ connected: false, count: 0 });
+    expect(
+      cliInstallerStatus([
+        { name: "mac-1", createdAt: NOW - 20_000, lastUsed: NOW - 5 * 60_000 },
+        { name: "mac-2", createdAt: NOW - 10_000, lastUsed: NOW - 60_000 },
+        { name: "revoked", createdAt: NOW - 30_000, lastUsed: NOW, revokedAt: NOW - 1_000 },
+      ])
+    ).toEqual({ connected: true, count: 2, lastUsedAt: NOW - 60_000 });
+  });
 });

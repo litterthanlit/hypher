@@ -412,8 +412,8 @@ describe("handoff evidence", () => {
       [[evidence({ tree: "A".repeat(40) })], "evidence.tree must be a 40 or 64 character lowercase hex hash"],
       [[evidence({ tree: "a".repeat(39) })], "evidence.tree must be a 40 or 64 character lowercase hex hash"],
       [[evidence({ tree: "a".repeat(41) })], "evidence.tree must be a 40 or 64 character lowercase hex hash"],
-      [[{ ...evidence(), capturedBy: "model" }], "evidence.capturedBy must be agent"],
-      [[{ ...evidence(), capturedBy: undefined }], "evidence.capturedBy must be agent"],
+      [[{ ...evidence(), capturedBy: "model" }], "evidence.capturedBy must be agent or hook"],
+      [[{ ...evidence(), capturedBy: undefined }], "evidence.capturedBy must be agent or hook"],
       [[evidence({ capturedAt: 0 })], "evidence.capturedAt must be a positive whole number of milliseconds"],
       [[evidence({ capturedAt: 1.5 })], "evidence.capturedAt must be a positive whole number of milliseconds"],
       [Array.from({ length: 9 }, (_, index) => evidence({ command: `check ${index}` })), "evidence has too many items"],
@@ -425,17 +425,15 @@ describe("handoff evidence", () => {
     }
   });
 
-  it("accepts only capturedBy agent until Baton M3: a caller cannot label its own report as captured by a hook", () => {
-    const hooked = { ...evidence(), capturedBy: "hook" };
+  it("accepts capturedBy agent and hook in M3b while keeping the published MCP JSON schema agent-only", () => {
+    const hooked = { ...evidence(), capturedBy: "hook" as const };
     expect(parseEvidence([evidence()])).toEqual({ ok: true, value: [evidence()] });
-    expect(parseEvidence([hooked])).toEqual({ ok: false, error: "evidence.capturedBy must be agent" });
-    // One hook item among valid ones refuses the whole list, whatever its position.
-    expect(parseEvidence([evidence(), hooked])).toEqual({ ok: false, error: "evidence.capturedBy must be agent" });
-    expect(parseHandoffProposal({ ...proposal(), evidence: [hooked] })).toEqual({ ok: false, error: "evidence.capturedBy must be agent" });
-    // A stored proposal is re-read with the same rule.
+    expect(parseEvidence([hooked])).toEqual({ ok: true, value: [hooked] });
+    expect(parseEvidence([evidence(), hooked])).toEqual({ ok: true, value: [evidence(), hooked] });
+    expect(parseHandoffProposal({ ...proposal(), evidence: [hooked] })).toMatchObject({ ok: true, value: { evidence: [hooked] } });
     expect(parseHandoffProposal({ ...proposal(), evidence: [hooked] }, { allowPlaceholders: true }))
-      .toEqual({ ok: false, error: "evidence.capturedBy must be agent" });
-    // The published JSON schema says the same, so a tool-calling model is not offered the value.
+      .toMatchObject({ ok: true, value: { evidence: [hooked] } });
+    // The published JSON schema still advertises only "agent" so direct tool-calling models are not offered "hook".
     expect(HANDOFF_PROPOSAL_JSON_SCHEMA.properties.evidence.items.properties.capturedBy.enum).toEqual(["agent"]);
   });
 

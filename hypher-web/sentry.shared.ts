@@ -8,22 +8,58 @@ const SENSITIVE_KEYS = new Set([
   "access_token",
   "refresh_token",
   "github_token",
+  "secret",
+  "apikey",
+  "api_key",
+  "cookie",
+  "set-cookie",
+  // User-authored project memory and capture fields must never leave in error telemetry.
+  "content",
+  "proposal",
+  "body",
+  "goal",
+  "nextaction",
+  "decisions",
+  "constraints",
+  "packetcontent",
+  "completed",
+  "unverified",
+  "blockers",
+  "reason",
+  "summary",
 ]);
+
+function scrubQuerySecrets(value: string): string {
+  return value.replace(
+    /([?&]|^)(token|code|secret|key|api_key|apikey|access_token|refresh_token)=([^&\s#]+)/gi,
+    "$1$2=[redacted]"
+  );
+}
 
 function scrubValue(value: unknown): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value === "string") {
-    return value
-      .replace(/Bearer\s+[\w.-]+/gi, "Bearer [redacted]")
-      .replace(/\bghp_[a-zA-Z0-9]+\b/g, "ghp_[redacted]")
-      .replace(/\bgithub_pat_[a-zA-Z0-9_]+\b/gi, "github_pat_[redacted]");
+    return scrubQuerySecrets(
+      value
+        .replace(/Bearer\s+[\w.-]+/gi, "Bearer [redacted]")
+        .replace(/\bhyp_[a-zA-Z0-9]+\b/g, "hyp_[redacted]")
+        .replace(/\bhct_[a-zA-Z0-9._-]+\b/g, "hct_[redacted]")
+        .replace(/\bhpk_[a-zA-Z0-9]+\b/g, "hpk_[redacted]")
+        .replace(/\bghp_[a-zA-Z0-9]+\b/g, "ghp_[redacted]")
+        .replace(/\bgithub_pat_[a-zA-Z0-9_]+\b/g, "github_pat_[redacted]")
+    );
   }
   if (Array.isArray(value)) return value.map(scrubValue);
   if (typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       const kl = k.toLowerCase();
-      if (SENSITIVE_KEYS.has(kl) || kl.includes("token") || kl === "pat") {
+      if (
+        SENSITIVE_KEYS.has(kl) ||
+        kl.includes("token") ||
+        kl.includes("secret") ||
+        kl === "pat"
+      ) {
         out[k] = "[redacted]";
       } else {
         out[k] = scrubValue(v);
@@ -38,7 +74,22 @@ export function sentryBeforeSend(
   event: ErrorEvent,
   _hint: EventHint
 ): ErrorEvent | null {
+  if (typeof event.message === "string") {
+    event.message = scrubValue(event.message) as string;
+  }
+  if (event.exception?.values) {
+    event.exception.values = event.exception.values.map((ex) => ({
+      ...ex,
+      value: typeof ex.value === "string" ? (scrubValue(ex.value) as string) : ex.value,
+    }));
+  }
   if (event.request) {
+    if (typeof event.request.url === "string") {
+      event.request.url = scrubValue(event.request.url) as string;
+    }
+    if (event.request.query_string !== undefined) {
+      event.request.query_string = scrubValue(event.request.query_string) as typeof event.request.query_string;
+    }
     if (event.request.data) event.request.data = scrubValue(event.request.data);
     if (event.request.headers) {
       event.request.headers = scrubValue(event.request.headers) as Record<
@@ -53,7 +104,7 @@ export function sentryBeforeSend(
     event.breadcrumbs = event.breadcrumbs.map((b) => ({
       ...b,
       data: b.data ? (scrubValue(b.data) as typeof b.data) : b.data,
-      message: typeof b.message === "string" ? scrubValue(b.message) as string : b.message,
+      message: typeof b.message === "string" ? (scrubValue(b.message) as string) : b.message,
     }));
   }
   return event;

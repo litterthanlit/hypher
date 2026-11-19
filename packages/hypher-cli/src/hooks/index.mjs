@@ -20,13 +20,17 @@
 import { createClient } from "../api.mjs";
 import { linkFor } from "../config.mjs";
 import { cloudMode, findLink, uploadNow } from "../cloud.mjs";
+import { CHECKPOINT_MAX_EVIDENCE, extractBashEvidence, readLocalEvidence, recordLocalEvidence } from "../evidence.mjs";
+import { handoffSummary } from "../handoffSummary.mjs";
 import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
+import { flushVerdicts } from "../verdictReports.mjs";
 import { resumeHere } from "../session.mjs";
 import { claimCheckpoint, toolKind } from "../throttle.mjs";
 import { recordStartOutcome } from "../startOutcome.mjs";
-import { takeSnapshot } from "../snapshot.mjs";
+import { readRepoIdentity, takeSnapshot } from "../snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "../state.mjs";
 import { findSecret } from "../secrets.mjs";
+import { git } from "../../vendor/hypher-git.mjs";
 
 export const ASK_AGAIN_AFTER_MS = 15 * 60_000;
 const HOOK_TIMEOUT_MS = 2_500;
@@ -39,17 +43,20 @@ const MAX_FILES = 200;
  * a repository a human linked in Hypher is linked here first (see cloud.mjs).
  */
 async function linkedSnapshot(env, cwd) {
-  const snapshot = takeSnapshot(cwd);
-  if (!snapshot?.repository || !snapshot.tree) return null;
-  const { link } = await findLink(env, snapshot.repository);
-  return link ? { snapshot, link } : null;
+  const identity = readRepoIdentity(cwd);
+  if (!identity?.repository) return null;
+  const { link } = await findLink(env, identity.repository);
+  if (!link) return null;
+  const snapshot = takeSnapshot(cwd, identity);
+  return snapshot?.tree ? { snapshot, link } : null;
 }
 
-/** Record a deterministic checkpoint in the outbox: identity, tree hash, file names. */
-export function recordCheckpoint(env, snapshot, event, now = Date.now(), agent = "claude-code") {
+/** Record a deterministic checkpoint in the outbox: identity, tree hash, file names, and optional hook-captured checks. */
+export function recordCheckpoint(env, snapshot, event, now = Date.now(), agent = "claude-code", evidence = undefined) {
   const changedFiles = snapshot.changedFiles
     .slice(0, MAX_FILES)
     .map((name) => (findSecret(name) ? "[file name withheld]" : name));
+  const attached = Array.isArray(evidence) && evidence.length > 0 ? evidence.slice(0, CHECKPOINT_MAX_EVIDENCE) : null;
   return enqueue({
     kind: "checkpoint",
     key: `${snapshot.repository.toLowerCase()}#${snapshot.branch}`,
@@ -63,6 +70,7 @@ export function recordCheckpoint(env, snapshot, event, now = Date.now(), agent =
       source: agent,
       event,
       capturedAt: now,
+      ...(attached ? { evidence: attached } : {}),
     },
   }, { env, now });
 }
@@ -149,20 +157,25 @@ async function sessionStart(agent, env, input) {
   if (agent === "claude-code") await recordStartCheckpoint(env, result.snapshot, agent);
   const output = { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: result.note } };
   // The person sees these three too: the model alone may never mention that Hypher is not there.
-  return PERSON_SEES.has(result.status) ? { systemMessage: result.note, ...output } : output;
+  if (PERSON_SEES.has(result.status)) return { systemMessage: result.note, ...output };
+  // A handoff was loaded: the person is shown a few lines of it, by Hypher, whatever the agent then says.
+  if (result.status === "ready") return { systemMessage: handoffSummary({ note: result.note, revision: result.revision }), ...output };
+  return output;
 }
 
 async function stop(agent, env, input, now = Date.now()) {
   const found = await linkedSnapshot(env, input.cwd || process.cwd());
   if (!found) return null;
   const { snapshot } = found;
-  recordCheckpoint(env, snapshot, "Stop", now, agent);
+  const recentEvidence = readLocalEvidence(env, snapshot.root, snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
+  recordCheckpoint(env, snapshot, "Stop", now, agent, recentEvidence);
   const cloud = cloudMode(env);
   if (cloud) {
     await uploadNow(env, snapshot, { always: true, now });
   } else if (shouldFlush(env, now)) {
     await flushOutbox(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now }).catch(() => null);
   }
+  await flushVerdicts(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now });
 
   const state = readWorktreeState(env, snapshot.root) ?? {};
   const branch = branchState(state, snapshot.branch);
@@ -172,30 +185,59 @@ async function stop(agent, env, input, now = Date.now()) {
   };
   // Never block twice in a row: the version's flag when it sends one, else local state.
   if (input.stop_hook_active === true || branch.blockedLast) return pass();
-  if (!branch.sealTree) return pass({ sealTree: snapshot.tree });
-  const changed = snapshot.tree !== branch.sealTree;
+  let sealTree = branch.sealTree;
+  if (!sealTree) {
+    // Mid-session branch switch (`git checkout -b ...`) followed by edits: compare against HEAD's tree instead of swallowing the dirty edits as baseline.
+    const switchedMidSession = Boolean(state.branches && Object.keys(state.branches).length > 0 && snapshot.dirty);
+    const headTree = switchedMidSession ? git(snapshot.root, ["rev-parse", "HEAD^{tree}"]) : null;
+    if (!headTree || headTree === snapshot.tree) return pass({ sealTree: snapshot.tree });
+    sealTree = headTree;
+  }
+  const changed = snapshot.tree !== sealTree;
   const askedRecently = typeof branch.askedAt === "number" && now - branch.askedAt < ASK_AGAIN_AFTER_MS;
   if (!changed || askedRecently) return pass();
   updateWorktreeState(env, snapshot.root, (current) => withBranchState(current, snapshot.branch, {
+    ...(branch.sealTree ? {} : { sealTree }),
     askedAt: now, askedTree: snapshot.tree, blockedLast: true,
   }));
   return { decision: "block", reason: sealRequest(!state.proposal, state.ledger?.on === true, cloud) };
 }
 
 /**
- * A tool just ran. Only Claude Code has this hook. The payload carries the tool's input, which can be file
- * contents, so nothing but `cwd` and `tool_name` is read from it. A call inside its window answers from one
- * small file, with no git call. Queued, not uploaded: a laptop's next session sends it.
+ * A tool just ran (or a Bash tool failed). Only Claude Code has these hooks.
+ * For file edit tools, nothing but `cwd` and `tool_name` is read (file contents are never touched).
+ * For `Bash`, `extractBashEvidence` reads only `tool_input.command` (strictly allowlisted check commands,
+ * secret-scanned) and the interrupt flag / numeric exit code — never `stdout`, `stderr`, or raw `error` text.
+ * Allowlisted check commands bypass the 60 s Bash throttle so pass/fail checks are recorded at their tree.
  */
-async function postToolUse(agent, env, input, now = Date.now()) {
+async function postToolUse(agent, env, input, now = Date.now(), event = "PostToolUse") {
   if (agent !== "claude-code") return null;
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+
+  if (input.tool_name === "Bash") {
+    const extracted = extractBashEvidence(event, input);
+    if (extracted) {
+      const found = await linkedSnapshot(env, cwd);
+      if (!found) return null;
+      recordLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { ...extracted, tree: found.snapshot.tree }, now);
+      const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
+      recordCheckpoint(env, found.snapshot, event, now, agent, recent);
+      if (cloudMode(env)) await uploadNow(env, found.snapshot, { now });
+      return null;
+    }
+    // Failed non-check commands (e.g. a typoed ls or curl) do not record a checkpoint.
+    if (event === "PostToolUseFailure") return null;
+  } else if (event === "PostToolUseFailure") {
+    return null;
+  }
+
   const kind = toolKind(input.tool_name);
   if (!kind) return null;
-  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
   if (!claimCheckpoint(env, cwd, kind, now)) return null;
   const found = await linkedSnapshot(env, cwd);
   if (!found) return null;
-  recordCheckpoint(env, found.snapshot, "PostToolUse", now, agent);
+  const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
+  recordCheckpoint(env, found.snapshot, "PostToolUse", now, agent, recent);
   // In a cloud session the checkpoint leaves at once, at most once a minute; on a laptop the next session sends it.
   if (cloudMode(env)) await uploadNow(env, found.snapshot, { now });
   return null;
@@ -204,9 +246,11 @@ async function postToolUse(agent, env, input, now = Date.now()) {
 async function checkpointAndUpload(agent, env, input, event, now = Date.now()) {
   const found = await linkedSnapshot(env, input.cwd || process.cwd());
   if (!found) return null;
-  recordCheckpoint(env, found.snapshot, event, now, agent);
+  const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
+  recordCheckpoint(env, found.snapshot, event, now, agent, recent);
   if (cloudMode(env)) await uploadNow(env, found.snapshot, { always: true, now });
   else await flushOutbox(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now }).catch(() => null);
+  await flushVerdicts(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now });
   return null;
 }
 
@@ -226,7 +270,9 @@ export async function handleAgentHook(agent, event, input, env) {
     case "Stop":
       return await stop(agent, env, input);
     case "PostToolUse":
-      return await postToolUse(agent, env, input);
+      return await postToolUse(agent, env, input, Date.now(), "PostToolUse");
+    case "PostToolUseFailure":
+      return await postToolUse(agent, env, input, Date.now(), "PostToolUseFailure");
     case "PreCompact":
     case "SessionEnd":
       return await checkpointAndUpload(agent, env, input, event);

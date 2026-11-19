@@ -1448,7 +1448,7 @@ async function cloudKitCheck(ctx, sabotage) {
   expect(!existsSync(path.join(laptopRepo, ".mcp.json")), "init --repo wrote .mcp.json");
   const settings = JSON.parse(readFileSync(path.join(laptopRepo, ".claude/settings.json"), "utf8"));
   const kitEvents = Object.keys(settings.hooks).sort().join(",");
-  expect(kitEvents === "PostToolUse,PreCompact,SessionEnd,SessionStart,Stop", `the kit's hook events: ${kitEvents}`);
+  expect(kitEvents === "PostToolUse,PostToolUseFailure,PreCompact,SessionEnd,SessionStart,Stop", `the kit's hook events: ${kitEvents}`);
   expect(settings.hooks.SessionStart[0].hooks[0].timeout === 120, "SessionStart does not have room for a first-run install");
   const script = readFileSync(path.join(laptopRepo, ".claude/hooks/hypher.sh"), "utf8");
   expect(script.includes(`@litterthanlit/hypher-cli@${version} `) && !/latest/.test(script), "the script does not pin the packed version exactly");

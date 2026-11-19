@@ -29,11 +29,17 @@ import { runHarness } from "./baton/harness.mjs";
 const { values } = parseArgs({
   options: {
     agent: { type: "string", default: "claude" },
+    mode: { type: "string", default: "cross-agent" },
     json: { type: "boolean" },
     out: { type: "string" },
     keep: { type: "boolean" },
   },
 });
+
+if (values.mode !== "cross-agent" && values.mode !== "same-tool-quiet") {
+  console.error(`Unknown --mode "${values.mode}". Use "cross-agent" or "same-tool-quiet".`);
+  process.exit(3);
+}
 
 if (values.agent === "claude" && !process.env.ANTHROPIC_API_KEY) {
   console.error("Set ANTHROPIC_API_KEY to an API key (not a subscription sign-in). Nothing was run.");
@@ -44,6 +50,7 @@ if (values.agent === "claude" && !process.env.ANTHROPIC_API_KEY) {
 const agent = values.agent.includes("/") ? path.resolve(values.agent) : values.agent;
 const report = await runHarness({
   agent,
+  mode: values.mode,
   keep: Boolean(values.keep),
   onWorld: (root) => { if (values.keep && !values.json) console.log(`world    ${root} (kept)`); },
 });
@@ -58,7 +65,7 @@ if (values.json) {
     console.log(`${grade.pass ? "PASS" : "FAIL"} ${grade.name}`);
     if (!grade.pass) console.log(`     ${String(reply).replace(/\s+/g, " ").slice(0, 200)}`);
   };
-  console.log(`agent    ${report.agent.command}${report.agent.version ? ` (${report.agent.version})` : ""} · hypher-cli ${report.hypherCli ?? "?"}`);
+  console.log(`agent    ${report.agent.command}${report.agent.version ? ` (${report.agent.version})` : ""} · hypher-cli ${report.hypherCli ?? "?"} · mode ${report.mode}`);
   for (const check of report.firstReply.checks) line(check, report.firstReply.text);
   for (const probe of report.probes) line(probe, probe.answer);
   if (report.void) console.log(`VOID     ${report.void}`);

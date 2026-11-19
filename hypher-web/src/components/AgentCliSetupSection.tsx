@@ -11,7 +11,9 @@ import {
   HYPHER_INSTALL_COMMAND,
   INSTALLER_DOOR,
   agentConnectionStatus,
+  cliInstallerStatus,
   formatLastUsed,
+  type ApiKeyConnectionRow,
   type OAuthConnectionRow,
 } from "@/lib/agentCliSetup";
 
@@ -59,9 +61,11 @@ function Snippet({
 
 export function AgentCliSetupSection({
   connections,
+  apiKeys,
   published = HYPHER_CLI_PUBLISHED,
 }: {
   connections: OAuthConnectionRow[] | undefined;
+  apiKeys?: ApiKeyConnectionRow[] | undefined;
   /** Whether `@litterthanlit/hypher-cli` is on npm. Until it is, nothing here offers a `hypher` command to run. */
   published?: boolean;
 }) {
@@ -89,6 +93,13 @@ export function AgentCliSetupSection({
     ) as Record<string, string | null>;
   }, [connections]);
 
+  const installerStatus = useMemo(() => {
+    const status = cliInstallerStatus(apiKeys);
+    if (!status.connected) return null;
+    const now = Date.now();
+    return `Connected · ${status.count} ${status.count === 1 ? "key" : "keys"} · ${formatLastUsed(status.lastUsedAt, now)}`;
+  }, [apiKeys]);
+
   return (
     <section className="integrations-section" aria-labelledby="agent-cli-heading">
       <h4 id="agent-cli-heading" className="integrations-section-title">
@@ -105,8 +116,8 @@ export function AgentCliSetupSection({
         <article className="integrations-cli-card" data-wide="true" aria-labelledby="cli-installer">
           <header className="integrations-cli-head">
             <h5 id="cli-installer">{INSTALLER_DOOR.title}</h5>
-            <span className="integrations-cli-status" data-connected="false">
-              {published ? "Optional · Pilot" : "Not on npm yet"}
+            <span className="integrations-cli-status" data-connected={published && installerStatus ? "true" : "false"}>
+              {published ? installerStatus ?? "Optional · Pilot" : "Not on npm yet"}
             </span>
           </header>
           <p className="integrations-cli-summary">{INSTALLER_DOOR.summary}</p>

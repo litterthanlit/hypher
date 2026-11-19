@@ -16,6 +16,7 @@ import type { Id } from "./_generated/dataModel";
 import { checkpointSummary, LEDGER_CHECKPOINT_MAX_BYTES } from "../shared/ledgerCheckpoint";
 import { LEDGER_FOLD_VERSION } from "../shared/ledgerFold";
 import { ledgerModeOf, LEDGER_MAX_LOG_ENTRIES, LEDGER_SHADOW_CHECKS_KEPT } from "../shared/ledgerStore";
+import { emptyLedgerRow } from "./lib/ledgerDefaults";
 import { ledgerActorValidator } from "./lib/ledgerValidators";
 import {
   appendAndStore,
@@ -66,16 +67,7 @@ export const setMode = internalMutation({
     if (ledger) {
       await ctx.db.patch(ledger._id, { mode: args.mode, updatedAt: now });
     } else {
-      await ctx.db.insert("projectLedger", {
-        userId: args.userId,
-        projectId: args.projectId,
-        mode: args.mode,
-        revision: 0,
-        opSeq: 0,
-        counters: { d: 1, c: 1, t: 1, b: 1 },
-        foldVersion: LEDGER_FOLD_VERSION,
-        updatedAt: now,
-      });
+      await ctx.db.insert("projectLedger", emptyLedgerRow({ userId: args.userId, projectId: args.projectId, mode: args.mode, now }));
     }
     const note = args.mode === "on" && previous !== "on" ? WENT_ON : previous === "on" && args.mode !== "on" ? LEFT_ON : undefined;
     return { ok: true, mode: args.mode, previous, ...(note ? { note } : {}) };

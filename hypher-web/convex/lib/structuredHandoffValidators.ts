@@ -14,8 +14,7 @@ export const handoffEvidenceValidator = v.object({
   command: v.string(),
   exitCode: v.number(),
   tree: v.string(),
-  // `hook` is reserved for Baton M3 and refused until then.
-  capturedBy: v.literal("agent"),
+  capturedBy: v.union(v.literal("agent"), v.literal("hook")),
   capturedAt: v.number(),
 });
 

@@ -27,6 +27,14 @@ export const NOTE_PREAMBLE =
  */
 export const NOTE_FIRST_REPLY =
   "Hypher: in your first reply, before other work, tell the user in a few lines what this handoff says: the goal, the decisions (name any that replaced an earlier one), what is unverified, the Tree line, the Last checkpoint line if there is one, and the next action. If the Tree line names files changed since the handoff, look at what changed in them first and say whether that contradicts a decision here. If the next action is to ask the user something, ask it and wait for the answer.";
+/**
+ * Quieter opening line for same-tool resumes when the tree matches the handoff exactly,
+ * there is no newer unsealed checkpoint, no open dispute, and no read-only notice.
+ * Cross-agent switches, non-identical trees, disputes, and crash checkpoints always keep
+ * `NOTE_FIRST_REPLY`.
+ */
+export const NOTE_FIRST_REPLY_QUIET =
+  "Hypher: same tool and identical tree; confirm the goal and next action in one line, then continue unless the next action says to ask the user first.";
 export const HYPHER_UNAVAILABLE_LINE = "Hypher unavailable; starting without it. Run `hypher doctor`.";
 
 export type NoteVerdictKind =
@@ -52,6 +60,8 @@ export type NoteVerdict = {
   current?: { repository?: string | null; branch?: string | null; commit?: string | null; tree?: string | null };
 };
 
+export const EMPTY_EVIDENCE_LINE = "Evidence: none recorded (nothing was run at this tree).";
+
 export type NoteCheckpoint = {
   capturedAt: number;
   source: string;
@@ -59,17 +69,22 @@ export type NoteCheckpoint = {
   branch: string;
   commit: string;
   changedFiles: string[];
+  evidence?: HandoffEvidence[];
 };
 
 const MAX_FILES_SHOWN = 20;
 
-/** One line of data: no newlines, no angle brackets, bounded. */
+/** One line of data: no newlines, no angle brackets, no terminal/bidi/zero-width control sequences, bounded. */
 export function noteText(value: unknown, max = 600): string {
   let text = String(value ?? "")
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\|$)/g, "")
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/\u009b[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/\u001b[@-Z\\-_]/g, "")
     .replace(/[\r\n\u2028\u2029\u0085]+/g, " ")
     .replace(/</g, "‹")
     .replace(/>/g, "›")
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "")
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u061c\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
     .replace(/\s+/g, " ")
     .trim();
   if (text.length > max) text = `${text.slice(0, max - 1)}…`;
@@ -163,7 +178,13 @@ export function describeCheckpoint(
 ): string {
   const files = checkpoint.changedFiles.length ? `changed: ${fileList(checkpoint.changedFiles, maxFiles)}` : "no uncommitted changes";
   const clock = options.clock ? formatClockUtc(checkpoint.capturedAt) : "";
-  return `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago${clock ? ` (${clock})` : ""} from ${noteText(checkpoint.source, 40)} (${noteText(checkpoint.event, 40)}), not sealed · branch ${noteText(checkpoint.branch, 200)} · ${files}.`;
+  const checks = checkpoint.evidence?.length
+    ? `; checks: ${checkpoint.evidence
+        .slice(0, 3)
+        .map((item) => `${codeSpan(noteText(item.command, 120))} exit ${item.exitCode} (${item.capturedBy === "hook" ? "captured by a hook" : "agent report"})`)
+        .join(", ")}`
+    : "";
+  return `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago${clock ? ` (${clock})` : ""} from ${noteText(checkpoint.source, 40)} (${noteText(checkpoint.event, 40)}), not sealed · branch ${noteText(checkpoint.branch, 200)} · ${files}${checks}.`;
 }
 
 /** A code span that survives backticks inside the text. */
@@ -179,7 +200,6 @@ function codeSpan(text: string): string {
  * against an older tree says to run it again.
  */
 export function describeEvidence(item: HandoffEvidence, now: number, currentTree?: string | null, max = 280): string {
-  // The validator refuses `hook` until Baton M3; the wording waits for it.
   const who = item.capturedBy === "hook" ? "captured by a hook" : "agent report";
   const tree = !currentTree
     ? "tree not checked here"
@@ -229,6 +249,11 @@ export type HandoffNoteInput = {
   moreHint?: string;
   /** Every item of every list, with no cut and no budget: what `hypher resume --full` prints. */
   full?: boolean;
+  /**
+   * Use the quieter one-line first-reply prompt for same-tool resumes when the tree matches
+   * the handoff exactly, there is no newer unsealed checkpoint, and no read-only notice.
+   */
+  quietSameTool?: boolean;
 };
 
 export const DEFAULT_MORE_HINT = "run `hypher resume`";
@@ -248,7 +273,7 @@ function sections(input: HandoffNoteInput, max: number, listLimit: number) {
   ].filter(Boolean).join(" · ");
   const lines = [
     header,
-    NOTE_FIRST_REPLY,
+    input.quietSameTool ? NOTE_FIRST_REPLY_QUIET : NOTE_FIRST_REPLY,
     NOTE_PREAMBLE,
     ...(input.notice ? [noteText(input.notice, 500)] : []),
     input.verdict ? describeVerdict(input.verdict)
@@ -259,9 +284,9 @@ function sections(input: HandoffNoteInput, max: number, listLimit: number) {
     `Completed (agent-reported, not verified): ${joinItems(limit(proposal.completed), "none.", max)}${more(proposal.completed)}`,
     `Unverified: ${joinItems(limit(proposal.unverified), "none.", max)}${more(proposal.unverified)}`,
     `Blockers: ${joinItems(limit(proposal.blockers), "none.", max)}${more(proposal.blockers)}`,
-    ...(proposal.evidence?.length
-      ? [`Evidence: ${limit(proposal.evidence).map((item) => describeEvidence(item, input.now, input.currentTree, max)).join(" ")}${more(proposal.evidence)}`]
-      : []),
+    proposal.evidence?.length
+      ? `Evidence: ${limit(proposal.evidence).map((item) => describeEvidence(item, input.now, input.currentTree, max)).join(" ")}${more(proposal.evidence)}`
+      : EMPTY_EVIDENCE_LINE,
     ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now, undefined, { clock: input.checkpointClock })] : []),
     `Sources: ${limit(proposal.sources).map((source) => {
       const kind = source.kind === "capture" ? "project capture" : source.kind === "agent_event" ? "stored agent report" : "agent report";

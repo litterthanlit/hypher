@@ -10,8 +10,10 @@ export const HOOK_TAG = "hook claude-code";
 
 /**
  * PostToolUse is two entries, one per tool matcher: a file edit (a checkpoint at most every 10 seconds) and a
- * command (at most every 60). The handler tells them apart by the payload's `tool_name`. The 5-second timeout is
- * a ceiling; a throttled call answers in well under a quarter of a second. Codex has no PostToolUse hook (M4).
+ * command (at most every 60, bypassed when an allowlisted check command ran so its exit code is recorded).
+ * PostToolUseFailure captures failed allowlisted Bash checks (exit code 1..255) without reading stdout, stderr,
+ * or raw error text. The 5-second timeout is a ceiling; a throttled call answers in well under a quarter of a
+ * second. Codex has no PostToolUse / PostToolUseFailure hook (M4).
  */
 export const EDIT_TOOLS_MATCHER = "Edit|Write|MultiEdit|NotebookEdit";
 export const CLAUDE_HOOKS = [
@@ -21,6 +23,7 @@ export const CLAUDE_HOOKS = [
   { event: "SessionEnd", timeout: 15 },
   { event: "PostToolUse", matcher: EDIT_TOOLS_MATCHER, timeout: 5 },
   { event: "PostToolUse", matcher: "Bash", timeout: 5 },
+  { event: "PostToolUseFailure", matcher: "Bash", timeout: 5 },
 ];
 
 /** A spec's name for a person: its event, and for an event with several entries, its matcher too. */

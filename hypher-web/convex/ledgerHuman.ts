@@ -1,0 +1,879 @@
+/**
+ * Server-verified human actions on the decision ledger (WS-3.2 / D2):
+ * - Web session query (`getForProject`) powering Pulse Panels 02 & 03 (items, disputes, workstreams,
+ *   latest truth-check verdict, and latest unsealed crash checkpoint).
+ * - Web session mutations (`approveItem`, `retireItem`, `resolveDispute`, `seedColdStart`).
+ * - Shared helper (`executeHumanItemAction`) invoked only from signed-in Clerk mutations
+ *   (Pulse UI and RFC 8628 browser confirmation in `cliDevice.approve`).
+ *
+ * Security boundary: agent routes (`recordOpsForUser`, `commitThroughLedger`) never call this module
+ * and never mint `origin: "human"`. Approvals always back themselves with a real, project-owned,
+ * pinned decision capture so v1 readers (`validateProposalSources`) stay 100% compatible.
+ */
+import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { requireBetaAccess } from "./lib/auth";
+import { runAsApiKeyUser, runAsOAuthUser, runAsSessionUser, touchOnOk } from "./lib/authenticatedAction";
+import { captureStandsInProject } from "./lib/captureChecks";
+import { ensureHumanLedgerOn, latestRepoForProject } from "./lib/captureLedgerBridge";
+import { appendAndStore, loadLedgerRow } from "./lib/ledgerEngine";
+import { ingestDumpIntoMemory } from "./lib/projectMemoryWrite";
+import { projectForRepository } from "../shared/githubRepo";
+import { LEDGER_MAX_GOAL, LEDGER_MAX_TEXT, type LedgerOp } from "../shared/ledgerOps";
+import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
+import { findSecretInValue } from "../shared/secretScan";
+import { sha256Hex } from "../shared/structuredHandoff";
+
+type HumanWire = {
+  ok: boolean;
+  status: number;
+  code?: string;
+  error?: string;
+  revision?: number;
+  itemId?: string;
+  action?: string;
+  matchedProjectId?: string;
+  matchedProjectName?: string;
+  outcomes?: Array<{ status: string; id?: string; note?: string; subject?: string; reason?: string }>;
+};
+
+const HUMAN_CLI_LIMIT = { bucket: "ledger-human-cli", requests: 60, window: "1h" };
+
+function clip(value: string, max = LEDGER_MAX_TEXT): string {
+  const clean = value.trim().replace(/\s+/g, " ");
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max - 1).trimEnd()}…`;
+}
+
+async function ensurePinnedCaptureForDecision(
+  ctx: MutationCtx,
+  userId: string,
+  projectId: Id<"objects">,
+  item: { displayId: string; text: string; sourceRefs: string[] },
+  now: number
+): Promise<string> {
+  for (const ref of item.sourceRefs) {
+    let existing: Doc<"objects"> | null = null;
+    try {
+      existing = await ctx.db.get(ref as Id<"objects">);
+    } catch {
+      existing = null;
+    }
+    if (captureStandsInProject(existing, userId, projectId)) {
+      if (!existing.pinnedAsDecision || existing.captureType !== "decision") {
+        await ctx.db.patch(existing._id, {
+          pinnedAsDecision: true,
+          captureType: "decision",
+          modifiedAt: now,
+        });
+      }
+      return String(existing._id);
+    }
+  }
+  const created = await ctx.db.insert("objects", {
+    userId,
+    kind: "note",
+    projectId: String(projectId),
+    content: item.text,
+    captureType: "decision",
+    pinnedAsDecision: true,
+    captureStatus: "sorted",
+    excludeFromPackets: false,
+    tags: ["decision", "approved"],
+    source: "hypher-approval",
+    createdAt: now,
+    modifiedAt: now,
+  });
+  return String(created);
+}
+
+export async function executeHumanItemAction(
+  ctx: MutationCtx,
+  input: {
+    userId: string;
+    projectId: Id<"objects">;
+    action: "approve" | "retire";
+    itemId: string;
+    reason?: string;
+    branch?: string;
+    client: "hypher-web" | "hypher-cli";
+    now: number;
+  }
+): Promise<HumanWire> {
+  const project = await ctx.db.get(input.projectId);
+  if (!project || project.userId !== input.userId || project.kind !== "project") {
+    return { ok: false, status: 400, code: "wrong-project", error: "Project not found." };
+  }
+  const matched = { matchedProjectId: String(input.projectId), matchedProjectName: project.name ?? "Project" };
+  const ledger = await loadLedgerRow(ctx, input.userId, input.projectId);
+  const mode = ledgerModeOf(ledger);
+  if (!ledger || mode !== "on") {
+    return { ok: false, status: 409, code: "ledger-not-on", error: `Decision ledger is ${mode} for this project.`, ...matched };
+  }
+
+  const itemId = input.itemId.trim();
+  if (!/^[dc]-\d+$/.test(itemId)) {
+    return { ok: false, status: 400, code: "invalid", error: `Invalid item ID "${itemId}". Expected a decision (d-1) or constraint (c-1) ID.`, ...matched };
+  }
+  if (input.reason && findSecretInValue(input.reason)) {
+    return { ok: false, status: 400, code: "secret", error: "Reason looks like a secret. Remove it; Hypher never stores secrets.", ...matched };
+  }
+
+  const item = await ctx.db
+    .query("ledgerItems")
+    .withIndex("by_user_project_display", (q) =>
+      q.eq("userId", input.userId).eq("projectId", input.projectId).eq("displayId", itemId)
+    )
+    .first();
+  if (!item) {
+    return { ok: false, status: 404, code: "not-found", error: `Item ${itemId} was not found in this project's ledger.`, ...matched };
+  }
+
+  const ops: LedgerOp[] = [];
+  if (input.action === "approve") {
+    if (item.status === "retired") {
+      return { ok: false, status: 409, code: "retired", error: `${itemId} is retired and cannot be approved.`, ...matched };
+    }
+    if (item.kind === "decision") {
+      if (item.status === "approved") {
+        return { ok: true, status: 200, code: "already-approved", revision: ledger.revision, itemId, action: "approve", ...matched };
+      }
+      const captureRef = await ensurePinnedCaptureForDecision(ctx, input.userId, input.projectId, item, input.now);
+      ops.push({ type: "decision.approve", id: itemId, captureRef });
+    } else if (item.kind === "constraint") {
+      if (item.origin === "human") {
+        return { ok: true, status: 200, code: "already-human", revision: ledger.revision, itemId, action: "approve", ...matched };
+      }
+      ops.push({
+        type: "constraint.add",
+        text: item.text,
+        ...(item.sourceRefs.length ? { sourceRefs: item.sourceRefs } : {}),
+      });
+    } else {
+      return { ok: false, status: 400, code: "invalid", error: `Cannot approve item of kind ${item.kind}.`, ...matched };
+    }
+  } else {
+    if (item.status === "retired") {
+      return { ok: true, status: 200, code: "already-retired", revision: ledger.revision, itemId, action: "retire", ...matched };
+    }
+    const reason = clip(input.reason?.trim() || "Retired by builder");
+    if (item.kind === "decision") {
+      ops.push({ type: "decision.retire", id: itemId, reason });
+    } else if (item.kind === "constraint") {
+      ops.push({ type: "constraint.retire", id: itemId, reason });
+    } else {
+      return { ok: false, status: 400, code: "invalid", error: `Cannot retire item of kind ${item.kind}.`, ...matched };
+    }
+  }
+
+  const repo = await latestRepoForProject(ctx, input.userId, input.projectId, project, input.branch || item.branch);
+  const digest = sha256Hex(JSON.stringify({ ops, rev: ledger.revision, now: input.now })).slice(0, 16);
+  const idempotencyKey = `human-${input.action}:${itemId}:${ledger.revision}:${digest}`;
+  const revokedApprovals =
+    input.action === "retire" && item.kind === "decision" && item.approvedVia
+      ? { [itemId]: item.approvedVia }
+      : undefined;
+
+  const stored = await appendAndStore(ctx, {
+    userId: input.userId,
+    projectId: input.projectId,
+    origin: "human",
+    revokedApprovals,
+    actor: { agent: "human", client: input.client },
+    call: { baseRevision: ledger.revision, idempotencyKey, repo, ops },
+    now: input.now,
+  });
+
+  if (!stored.result.ok) {
+    return {
+      ok: false,
+      status: stored.result.status,
+      code: stored.result.code,
+      error: stored.result.error,
+      ...matched,
+    };
+  }
+
+  // If a human retired an approved decision, unpin its backing capture so Builder Briefs stay in sync.
+  if (revokedApprovals && item.approvedVia) {
+    try {
+      const cap = await ctx.db.get(item.approvedVia as Id<"objects">);
+      if (cap && cap.userId === input.userId && cap.pinnedAsDecision) {
+        await ctx.db.patch(cap._id, { pinnedAsDecision: false, modifiedAt: input.now });
+      }
+    } catch {
+      // Backing capture already deleted or non-object ref.
+    }
+  }
+
+  return {
+    ok: true,
+    status: 200,
+    code: input.action === "approve" ? "approved" : "retired",
+    revision: stored.result.revision,
+    itemId,
+    action: input.action,
+    outcomes: stored.result.outcomes.map(outcomeRow),
+    ...matched,
+  };
+}
+
+// ---- Web session query & mutations -----------------------------------------------------------
+
+export const getForProject = query({
+  args: { projectId: v.id("objects") },
+  handler: async (ctx, { projectId }) => {
+    const userId = await requireBetaAccess(ctx);
+    const project = await ctx.db.get(projectId);
+    if (!project || project.userId !== userId || project.kind !== "project") return null;
+
+    const ledger = await loadLedgerRow(ctx, userId, projectId);
+    const mode = ledgerModeOf(ledger);
+
+    const deliveryRows = await ctx.db
+      .query("handoffDeliveries")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .order("desc")
+      .take(10);
+    const latestDeliveryRow = deliveryRows.sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
+
+    let latestCheckpoint: {
+      branch: string;
+      commit: string;
+      dirty: boolean;
+      changedFilesCount: number;
+      evidence: Array<{ command: string; exitCode: number; tree: string; capturedBy: string; capturedAt: number }>;
+      capturedAt: number;
+      receivedAt: number;
+      event: string;
+      source: string;
+    } | null = null;
+    const newest = await ctx.db
+      .query("handoffCheckpoints")
+      .withIndex("by_user_project_receivedAt", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .order("desc")
+      .first();
+    if (newest) {
+      latestCheckpoint = {
+        branch: newest.branch,
+        commit: newest.commit,
+        dirty: newest.dirty,
+        changedFilesCount: newest.changedFiles.length,
+        evidence: newest.evidence ?? [],
+        capturedAt: newest.capturedAt,
+        receivedAt: newest.receivedAt,
+        event: newest.event,
+        source: newest.source,
+      };
+    }
+
+    const latestDelivery = latestDeliveryRow
+      ? {
+          revision: latestDeliveryRow.revision,
+          destination: latestDeliveryRow.destination,
+          result: latestDeliveryRow.result,
+          verdict: latestDeliveryRow.verdict ?? null,
+          createdAt: latestDeliveryRow.createdAt,
+          acknowledgedAt: latestDeliveryRow.acknowledgedAt ?? null,
+        }
+      : null;
+
+    if (!ledger || mode !== "on") {
+      return {
+        mode,
+        revision: ledger?.revision ?? 0,
+        items: [],
+        workstreams: [],
+        disputes: [],
+        latestDelivery,
+        latestCheckpoint,
+      };
+    }
+
+    const [items, workstreams, disputes] = await Promise.all([
+      ctx.db
+        .query("ledgerItems")
+        .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId))
+        .order("desc")
+        .take(200),
+      ctx.db
+        .query("workstreams")
+        .withIndex("by_user_project_lastRevision", (q) => q.eq("userId", userId).eq("projectId", projectId))
+        .order("desc")
+        .take(50),
+      ctx.db
+        .query("ledgerDisputes")
+        .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+        .take(50),
+    ]);
+
+    return {
+      mode: "on" as const,
+      revision: ledger.revision,
+      items: items
+        .sort((a, b) => b.seq - a.seq)
+        .map((row) => ({
+          id: row.displayId,
+          kind: row.kind,
+          text: row.text,
+          reason: row.reason ?? null,
+          status: row.status,
+          origin: row.origin,
+          sourceRefs: row.sourceRefs,
+          supersedes: row.supersedes ?? null,
+          supersededBy: row.supersededBy,
+          retiredReason: row.retiredReason ?? null,
+          approvedVia: row.approvedVia ?? null,
+          disputedWith: row.disputedWith,
+          branch: row.branch,
+          revision: row.revision,
+        })),
+      workstreams: workstreams
+        .sort((a, b) => b.lastRevision - a.lastRevision)
+        .map((ws) => ({
+          branch: ws.branch,
+          goal: ws.goal ?? null,
+          goals: ws.goals,
+          nextActions: ws.nextActions,
+          tasks: ws.tasks,
+          blockers: ws.blockers,
+          evidence: ws.evidence,
+          repo: ws.repo ?? null,
+          lastRevision: ws.lastRevision,
+          lastSealAt: ws.lastSealAt ?? null,
+        })),
+      disputes: (() => {
+        const retiredIds = new Set(items.filter((row) => row.status === "retired").map((row) => row.displayId));
+        return disputes
+          .map((d) => ({
+            id: d.disputeId,
+            subject: d.subject,
+            cause: d.cause,
+            claims: d.claims.filter((c) => !c.itemId || !retiredIds.has(c.itemId)),
+          }))
+          .filter((d) => d.claims.length > 0);
+      })(),
+      latestDelivery,
+      latestCheckpoint,
+    };
+  },
+});
+
+export const approveItem = mutation({
+  args: { projectId: v.id("objects"), itemId: v.string() },
+  handler: async (ctx, { projectId, itemId }): Promise<HumanWire> => {
+    const userId = await requireBetaAccess(ctx);
+    return await executeHumanItemAction(ctx, {
+      userId,
+      projectId,
+      action: "approve",
+      itemId,
+      client: "hypher-web",
+      now: Date.now(),
+    });
+  },
+});
+
+export const retireItem = mutation({
+  args: { projectId: v.id("objects"), itemId: v.string(), reason: v.optional(v.string()) },
+  handler: async (ctx, { projectId, itemId, reason }): Promise<HumanWire> => {
+    const userId = await requireBetaAccess(ctx);
+    return await executeHumanItemAction(ctx, {
+      userId,
+      projectId,
+      action: "retire",
+      itemId,
+      reason,
+      client: "hypher-web",
+      now: Date.now(),
+    });
+  },
+});
+
+export const resolveDispute = mutation({
+  args: {
+    projectId: v.id("objects"),
+    subject: v.string(),
+    action: v.union(
+      v.literal("approve_candidate"),
+      v.literal("retire_subject"),
+      v.literal("retire_candidates")
+    ),
+    candidateId: v.optional(v.string()),
+    reason: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<HumanWire> => {
+    const userId = await requireBetaAccess(ctx);
+    const now = Date.now();
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.userId !== userId || project.kind !== "project") {
+      return { ok: false, status: 400, code: "wrong-project", error: "Project not found." };
+    }
+    const ledger = await loadLedgerRow(ctx, userId, args.projectId);
+    if (!ledger || ledgerModeOf(ledger) !== "on") {
+      return { ok: false, status: 409, code: "ledger-not-on", error: "Decision ledger is not on for this project." };
+    }
+    if (args.reason && findSecretInValue(args.reason)) {
+      return { ok: false, status: 400, code: "secret", error: "Reason looks like a secret." };
+    }
+    const dispute = await ctx.db
+      .query("ledgerDisputes")
+      .withIndex("by_user_project_dispute", (q) =>
+        q.eq("userId", userId).eq("projectId", args.projectId).eq("disputeId", `x:${args.subject}`)
+      )
+      .first();
+    if (!dispute) {
+      return { ok: false, status: 404, code: "not-found", error: `No open dispute on ${args.subject}.` };
+    }
+
+    if (args.action === "approve_candidate") {
+      const winnerId = args.candidateId?.trim();
+      if (!winnerId) return { ok: false, status: 400, code: "invalid", error: "Select a replacement decision to approve." };
+      return await executeHumanItemAction(ctx, {
+        userId,
+        projectId: args.projectId,
+        action: "approve",
+        itemId: winnerId,
+        client: "hypher-web",
+        now,
+      });
+    }
+
+    if (args.action === "retire_subject") {
+      return await executeHumanItemAction(ctx, {
+        userId,
+        projectId: args.projectId,
+        action: "retire",
+        itemId: args.subject,
+        reason: args.reason || "Retired by builder to resolve dispute",
+        client: "hypher-web",
+        now,
+      });
+    }
+
+    // retire_candidates: retire every competing replacement item named in the dispute
+    const candidateIds = Array.from(new Set(dispute.claims.map((c) => c.itemId).filter((id): id is string => Boolean(id))));
+    if (candidateIds.length === 0) {
+      return { ok: false, status: 400, code: "invalid", error: "No competing candidates to retire." };
+    }
+    const reason = clip(args.reason?.trim() || `Rejected by builder in dispute on ${args.subject}`);
+    const ops: LedgerOp[] = candidateIds.map((id) => ({ type: "decision.retire", id, reason }));
+    const repo = await latestRepoForProject(ctx, userId, args.projectId, project);
+    const digest = sha256Hex(JSON.stringify({ ops, rev: ledger.revision, now })).slice(0, 16);
+    const stored = await appendAndStore(ctx, {
+      userId,
+      projectId: args.projectId,
+      origin: "human",
+      actor: { agent: "human", client: "hypher-web" },
+      call: {
+        baseRevision: ledger.revision,
+        idempotencyKey: `human-resolve:${args.subject}:${ledger.revision}:${digest}`,
+        repo,
+        ops,
+      },
+      now,
+    });
+    if (!stored.result.ok) {
+      return { ok: false, status: stored.result.status, code: stored.result.code, error: stored.result.error };
+    }
+    return {
+      ok: true,
+      status: 200,
+      code: "resolved",
+      revision: stored.result.revision,
+      itemId: args.subject,
+      action: args.action,
+      outcomes: stored.result.outcomes.map(outcomeRow),
+    };
+  },
+});
+
+export const seedColdStart = mutation({
+  args: {
+    projectId: v.id("objects"),
+    goal: v.optional(v.string()),
+    constraint: v.optional(v.string()),
+    decision: v.optional(v.string()),
+    nextAction: v.optional(v.string()),
+  },
+  handler: async (ctx, args): Promise<HumanWire> => {
+    const userId = await requireBetaAccess(ctx);
+    const now = Date.now();
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.userId !== userId || project.kind !== "project") {
+      return { ok: false, status: 400, code: "wrong-project", error: "Project not found." };
+    }
+    const goal = args.goal?.trim() ? clip(args.goal, LEDGER_MAX_GOAL) : "";
+    const constraint = args.constraint?.trim() ? clip(args.constraint, LEDGER_MAX_TEXT) : "";
+    const decision = args.decision?.trim() ? clip(args.decision, LEDGER_MAX_TEXT) : "";
+    const nextAction = args.nextAction?.trim() ? clip(args.nextAction, LEDGER_MAX_TEXT) : "";
+    if (!goal && !constraint && !decision && !nextAction) {
+      return { ok: false, status: 400, code: "invalid", error: "Fill in at least one field to seed the brief." };
+    }
+    const secret = findSecretInValue({ goal, constraint, decision, nextAction });
+    if (secret) {
+      return { ok: false, status: 400, code: "secret", error: `${secret.field} looks like ${secret.shape}. Remove it; Hypher never stores secrets.` };
+    }
+
+    const summaryLines = [
+      goal ? `Goal: ${goal}` : "",
+      constraint ? `Constraint: ${constraint}` : "",
+      decision ? `Decision: ${decision}` : "",
+      nextAction ? `Next: ${nextAction}` : "",
+    ].filter(Boolean);
+
+    // Always persist human captures + memory dump so projects in any mode get warm immediately.
+    let decisionCaptureId: string | null = null;
+    if (decision) {
+      const id = await ctx.db.insert("objects", {
+        userId,
+        kind: "note",
+        projectId: String(args.projectId),
+        content: decision,
+        captureType: "decision",
+        pinnedAsDecision: true,
+        captureStatus: "sorted",
+        tags: ["decision", "approved"],
+        source: "hypher-cold-start",
+        createdAt: now,
+        modifiedAt: now,
+      });
+      decisionCaptureId = String(id);
+    }
+    if (constraint) {
+      await ctx.db.insert("objects", {
+        userId,
+        kind: "note",
+        projectId: String(args.projectId),
+        content: constraint,
+        captureType: "thought",
+        captureStatus: "sorted",
+        tags: ["constraint"],
+        source: "hypher-cold-start",
+        createdAt: now,
+        modifiedAt: now,
+      });
+    }
+    await ingestDumpIntoMemory(ctx, {
+      userId,
+      projectId: args.projectId,
+      content: summaryLines.join("\n"),
+      now,
+    });
+
+    const ledger = await ensureHumanLedgerOn(ctx, userId, args.projectId, now);
+    if (!ledger) {
+      return { ok: true, status: 200, code: "seeded-memory", action: "seed_cold_start" };
+    }
+
+    const ops: LedgerOp[] = [];
+    if (constraint) ops.push({ type: "constraint.add", text: constraint });
+    if (decision) {
+      const idx = ops.length;
+      ops.push({
+        type: "decision.add",
+        text: decision,
+        reason: "Initial decision set by builder",
+        ...(decisionCaptureId ? { sourceRefs: [decisionCaptureId] } : {}),
+      });
+      if (decisionCaptureId) {
+        ops.push({ type: "decision.approve", id: `$${idx}`, captureRef: decisionCaptureId });
+      }
+    }
+    if (goal || nextAction) {
+      ops.push({
+        type: "seal",
+        ...(goal ? { goal } : {}),
+        nextAction: nextAction || "Inspect the working tree and continue from the current goal.",
+      });
+    }
+
+    const repo = await latestRepoForProject(ctx, userId, args.projectId, project);
+    const digest = sha256Hex(JSON.stringify({ ops, rev: ledger.revision, now })).slice(0, 16);
+    const stored = await appendAndStore(ctx, {
+      userId,
+      projectId: args.projectId,
+      origin: "human",
+      actor: { agent: "human", client: "hypher-web" },
+      call: {
+        baseRevision: ledger.revision,
+        idempotencyKey: `human-cold-start:${ledger.revision}:${digest}`,
+        repo,
+        ops,
+      },
+      now,
+    });
+
+    if (!stored.result.ok) {
+      return { ok: false, status: stored.result.status, code: stored.result.code, error: stored.result.error };
+    }
+    return {
+      ok: true,
+      status: 200,
+      code: "seeded",
+      revision: stored.result.revision,
+      action: "seed_cold_start",
+      outcomes: stored.result.outcomes.map(outcomeRow),
+    };
+  },
+});
+
+// ---- Ledger search (WS-3.4: ⌘K web search + search_ledger MCP tool) --------------------------
+
+export type LedgerSearchMatch = {
+  projectId: string;
+  projectName: string;
+  kind: "decision" | "constraint" | "goal" | "task" | "blocker";
+  id: string;
+  text: string;
+  reason?: string;
+  status: string;
+  origin: string;
+  branch: string;
+};
+
+type SearchWire = {
+  ok: boolean;
+  status: number;
+  code?: string;
+  error?: string;
+  query?: string;
+  matches?: LedgerSearchMatch[];
+  transfersCode?: boolean;
+  checksOut?: boolean;
+};
+
+const SEARCH_LIMIT = { bucket: "ledger-search", requests: 120, window: "1h" };
+const SEARCH_OAUTH_LIMIT = { bucket: "ledger-search-oauth", requests: 120, window: "1h" };
+
+async function runLedgerSearch(
+  ctx: QueryCtx,
+  input: { userId: string; query: string; projectId?: Id<"objects">; limit?: number }
+): Promise<LedgerSearchMatch[]> {
+  const needle = input.query.trim().toLowerCase();
+  if (!needle) return [];
+  const cap = Math.max(1, Math.min(input.limit ?? 20, 50));
+
+  let projects: Doc<"objects">[] = [];
+  if (input.projectId) {
+    const single = await ctx.db.get(input.projectId);
+    if (single && single.userId === input.userId && single.kind === "project") {
+      projects = [single];
+    }
+  } else {
+    const all = await ctx.db
+      .query("objects")
+      .withIndex("by_user", (q) => q.eq("userId", input.userId))
+      .collect();
+    projects = all.filter((o) => o.kind === "project");
+  }
+
+  const matches: LedgerSearchMatch[] = [];
+  for (const project of projects) {
+    if (matches.length >= cap) break;
+    const projectName = project.name ?? "Untitled project";
+    const projectId = String(project._id);
+
+    const items = await ctx.db
+      .query("ledgerItems")
+      .withIndex("by_user_project_seq", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
+      .order("desc")
+      .take(500);
+    for (const item of items) {
+      if (matches.length >= cap) break;
+      if (item.status === "retired") continue;
+      if (item.kind !== "decision" && item.kind !== "constraint") continue;
+      const hay = `${item.displayId} ${item.text} ${item.reason ?? ""}`.toLowerCase();
+      if (!hay.includes(needle)) continue;
+      matches.push({
+        projectId,
+        projectName,
+        kind: item.kind,
+        id: item.displayId,
+        text: item.text,
+        ...(item.reason ? { reason: item.reason } : {}),
+        status: item.status,
+        origin: item.origin,
+        branch: item.branch,
+      });
+    }
+
+    if (matches.length >= cap) break;
+    const workstreams = await ctx.db
+      .query("workstreams")
+      .withIndex("by_user_project_lastRevision", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
+      .order("desc")
+      .take(50);
+    for (const ws of workstreams) {
+      if (matches.length >= cap) break;
+      if (ws.goal && ws.goal.toLowerCase().includes(needle)) {
+        matches.push({
+          projectId,
+          projectName,
+          kind: "goal",
+          id: `goal:${ws.branch}`,
+          text: ws.goal,
+          status: "active",
+          origin: "agent",
+          branch: ws.branch,
+        });
+      }
+      for (const task of ws.tasks) {
+        if (matches.length >= cap) break;
+        if (!`${task.id} ${task.text}`.toLowerCase().includes(needle)) continue;
+        matches.push({
+          projectId,
+          projectName,
+          kind: "task",
+          id: task.id,
+          text: task.text,
+          status: task.status,
+          origin: "agent",
+          branch: ws.branch,
+        });
+      }
+      for (const blocker of ws.blockers) {
+        if (matches.length >= cap) break;
+        if (!`${blocker.id} ${blocker.text}`.toLowerCase().includes(needle)) continue;
+        matches.push({
+          projectId,
+          projectName,
+          kind: "blocker",
+          id: blocker.id,
+          text: blocker.text,
+          status: "open",
+          origin: "agent",
+          branch: ws.branch,
+        });
+      }
+    }
+  }
+  return matches.slice(0, cap);
+}
+
+export const searchLedger = query({
+  args: {
+    query: v.string(),
+    projectId: v.optional(v.id("objects")),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<LedgerSearchMatch[]> => {
+    const userId = await requireBetaAccess(ctx);
+    return await runLedgerSearch(ctx, { userId, ...args });
+  },
+});
+
+export const searchLedgerForUser = internalQuery({
+  args: {
+    userId: v.string(),
+    query: v.string(),
+    projectId: v.optional(v.id("objects")),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<LedgerSearchMatch[]> => {
+    return await runLedgerSearch(ctx, args);
+  },
+});
+
+async function searchForAuthenticatedUser(
+  ctx: { runQuery: (...args: any[]) => Promise<any> },
+  userId: string,
+  input: { query?: unknown; projectId?: unknown; repository?: unknown; limit?: unknown }
+): Promise<SearchWire> {
+  const q = typeof input.query === "string" ? input.query.trim() : "";
+  if (!q) {
+    return { ok: false, status: 400, code: "invalid", error: "query is required." };
+  }
+  let projectId: string | undefined = typeof input.projectId === "string" && input.projectId.trim()
+    ? input.projectId.trim()
+    : undefined;
+  const repository = typeof input.repository === "string" && input.repository.trim()
+    ? input.repository.trim()
+    : undefined;
+  if (!projectId && repository) {
+    const projects = await ctx.runQuery(internal.agentEvents.listProjectsForApiUser, { userId }) as Array<{
+      id: string;
+      name?: string;
+      githubRepo?: string;
+    }>;
+    const found = projectForRepository(projects, repository);
+    if (!found) {
+      return {
+        ok: false,
+        status: 400,
+        code: "unmatched",
+        error: `No Hypher project is linked to ${repository}. Link it in Settings → Integrations or run \`hypher link\`.`,
+      };
+    }
+    projectId = found.id;
+  }
+  const limit = typeof input.limit === "number" && Number.isFinite(input.limit) ? input.limit : 20;
+  try {
+    const matches = await ctx.runQuery(internal.ledgerHuman.searchLedgerForUser, {
+      userId,
+      query: q,
+      ...(projectId ? { projectId: projectId as Id<"objects"> } : {}),
+      limit,
+    }) as LedgerSearchMatch[];
+    return { ok: true, status: 200, code: "ok", query: q, matches, transfersCode: false, checksOut: false };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("Expected ID") || message.includes("ArgumentValidationError")) {
+      return { ok: false, status: 400, code: "invalid", error: "Invalid project id" };
+    }
+    throw error;
+  }
+}
+
+export const searchLedgerFromApiRequest = action({
+  args: {
+    apiKey: v.string(),
+    query: v.optional(v.string()),
+    projectId: v.optional(v.string()),
+    repository: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<SearchWire> =>
+    await runAsApiKeyUser(
+      ctx,
+      { apiKey: args.apiKey, rateLimit: SEARCH_LIMIT, touchWhen: touchOnOk },
+      (userId) => searchForAuthenticatedUser(ctx, userId, args)
+    ),
+});
+
+export const searchLedgerFromOAuthRequest = action({
+  args: {
+    tokenHash: v.string(),
+    resource: v.string(),
+    scope: v.string(),
+    now: v.number(),
+    serverSecret: v.string(),
+    query: v.optional(v.string()),
+    projectId: v.optional(v.string()),
+    repository: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<SearchWire> =>
+    await runAsOAuthUser(
+      ctx,
+      { ...args, rateLimit: SEARCH_OAUTH_LIMIT },
+      (userId) => searchForAuthenticatedUser(ctx, userId, args)
+    ),
+});
+
+export const searchLedgerFromSession = action({
+  args: {
+    query: v.optional(v.string()),
+    projectId: v.optional(v.string()),
+    repository: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<SearchWire> =>
+    await runAsSessionUser(
+      ctx,
+      { rateLimit: SEARCH_LIMIT },
+      (userId) => searchForAuthenticatedUser(ctx, userId, args)
+    ),
+});

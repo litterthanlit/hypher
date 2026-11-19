@@ -78,6 +78,10 @@ export function normalizeGitHubRepo(input) {
 /** A host that is safe to hand to `ssh` as an argument: a plain name, never something that could be read as an option. */
 const SSH_HOST = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
+/** Bounded per-process cache of `ssh -G` host lookups keyed by (host, PATH). */
+const SSH_HOST_CACHE = new Map();
+const MAX_SSH_HOST_CACHE = 64;
+
 /**
  * The real host behind an SSH host alias, from the user's own SSH configuration. `ssh -G` prints the
  * configuration it would use and connects to nothing. Null when ssh is missing, fails, or names no host.
@@ -87,6 +91,10 @@ const SSH_HOST = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
  */
 export function sshHostName(host, { env, timeoutMs = GIT_TIMEOUT_MS } = {}) {
   if (typeof host !== "string" || !SSH_HOST.test(host)) return null;
+  const pathKey = env && "PATH" in env ? String(env.PATH ?? "") : String(process.env.PATH ?? "");
+  const cacheKey = `${host}\0${pathKey}`;
+  if (SSH_HOST_CACHE.has(cacheKey)) return SSH_HOST_CACHE.get(cacheKey);
+  let resolved = null;
   try {
     const out = execFileSync("ssh", ["-G", host], {
       encoding: "utf8",
@@ -95,19 +103,24 @@ export function sshHostName(host, { env, timeoutMs = GIT_TIMEOUT_MS } = {}) {
       ...(env ? { env } : {}),
     });
     const line = out.split("\n").find((entry) => /^hostname\s+\S/i.test(entry));
-    return line ? line.replace(/^hostname\s+/i, "").trim().toLowerCase() : null;
+    resolved = line ? line.replace(/^hostname\s+/i, "").trim().toLowerCase() : null;
   } catch {
-    return null;
+    resolved = null;
   }
+  if (SSH_HOST_CACHE.size >= MAX_SSH_HOST_CACHE) SSH_HOST_CACHE.clear();
+  SSH_HOST_CACHE.set(cacheKey, resolved);
+  return resolved;
 }
 
 /** `user@host:path` or `host:path`, the scp-like form git accepts. A URL with a scheme (`https://`) is not one. */
 const SCP_LIKE_REMOTE = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/\/)(.+)$/;
+/** `ssh://[user@]host[:port]/path`, the explicit SSH URL form git also accepts for host aliases. */
+const SSH_SCHEME_REMOTE = /^ssh:\/\/(?:[^@/\s]+@)?([^:/\s]+)(?::\d+)?\/(.+)$/i;
 
 /**
- * A remote through an SSH host alias (`git@github-work:acme/widgets.git`, how a builder with two GitHub
- * accounts works), rewritten to GitHub's own form when the alias stands for GitHub. Every other remote,
- * and an alias ssh cannot explain, is returned unchanged.
+ * A remote through an SSH host alias (`git@github-work:acme/widgets.git` or `ssh://git@github-work/acme/widgets.git`,
+ * how a builder with two GitHub accounts works), rewritten to GitHub's own form when the alias stands for GitHub.
+ * Every other remote, and an alias ssh cannot explain, is returned unchanged.
  * @template T
  * @param {T} remote
  * @param {(host: string) => string | null} [resolve]
@@ -115,7 +128,8 @@ const SCP_LIKE_REMOTE = /^(?:[^@/\s]+@)?([^:/\s]+):(?!\/\/)(.+)$/;
  */
 export function resolveSshAlias(remote, resolve = sshHostName) {
   if (typeof remote !== "string") return remote;
-  const match = remote.trim().match(SCP_LIKE_REMOTE);
+  const trimmed = remote.trim();
+  const match = trimmed.match(SCP_LIKE_REMOTE) ?? trimmed.match(SSH_SCHEME_REMOTE);
   if (!match) return remote;
   const [, host, repoPath] = match;
   // Already GitHub: nothing to resolve, and no process to start.
@@ -209,7 +223,8 @@ function treeHashInThrowawayIndex(cwd, { seed }) {
     const index = path.join(dir, "index");
     const opts = { env: { GIT_INDEX_FILE: index }, timeoutMs: TREE_TIMEOUT_MS };
     let seeded = false;
-    if (seed) {
+    const hasHead = Boolean(commitSha(root, "HEAD"));
+    if (seed && hasHead) {
       const real = git(root, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
       try {
         if (real) {
@@ -226,7 +241,7 @@ function treeHashInThrowawayIndex(cwd, { seed }) {
       }
       if (!seeded) rmSync(index, { force: true });
     }
-    if (!seeded && git(root, ["read-tree", "HEAD"], opts) === null) return null;
+    if (hasHead && !seeded && git(root, ["read-tree", "HEAD"], opts) === null) return null;
     if (git(root, ["add", "-A"], opts) === null) return null;
     const tree = git(root, ["write-tree"], opts);
     return tree && /^[0-9a-f]{40,64}$/.test(tree) ? tree : null;
@@ -508,6 +523,9 @@ export function truthCheck(cwd, saved) {
   const savedTree = fingerprint ?? (saved.dirty ? null : commitTree(cwd, saved.commit));
   const relation = commitRelation(cwd, saved.commit, commit ?? "");
   if (relation.relation === "unknown") {
+    if (savedTree && tree && savedTree === tree) {
+      return { kind: "rewritten", stop: false, ahead: 0, behind: 0, files: [], ...base };
+    }
     const shallow = git(cwd, ["rev-parse", "--is-shallow-repository"]) === "true";
     return { kind: "behind", stop: true, behind: 0, commitMissing: true, ...(shallow ? { shallow } : {}), ...base };
   }

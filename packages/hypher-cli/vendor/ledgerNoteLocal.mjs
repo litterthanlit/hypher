@@ -21,7 +21,7 @@
  *
  * Pure TypeScript with no database, network, Node, Convex, or Next.js; vendored into the CLI.
  */
-import { describeCheckpoint, describeVerdict, NOTE_CHAR_LIMIT, NOTE_FRAME_CLOSE, NOTE_FRAME_OPEN, NOTE_PREAMBLE, noteText, } from "./handoffNote.mjs";
+import { describeCheckpoint, describeVerdict, NOTE_CHAR_LIMIT, NOTE_FIRST_REPLY, NOTE_FIRST_REPLY_QUIET, NOTE_FRAME_CLOSE, NOTE_FRAME_OPEN, NOTE_PREAMBLE, noteText, } from "./handoffNote.mjs";
 /** How the CLI finds the server's lines: the start of each. Held to `renderLedgerNote` by a test. */
 export const LEDGER_NOTE_ANCHORS = {
     tree: "Tree: ",
@@ -59,6 +59,12 @@ function place(input, body, tier, withCheckpoint) {
         return at >= 0 ? at : out.length;
     };
     const find = (prefix) => out.slice(0, above()).findIndex((line) => line.startsWith(prefix));
+    const hasDisputes = out.some((line) => line.startsWith("Disputes ("));
+    if (input.quietSameTool && !hasDisputes && !input.notice && !input.checkpoint) {
+        const firstReplyAt = out.slice(0, above()).indexOf(NOTE_FIRST_REPLY);
+        if (firstReplyAt >= 0)
+            out[firstReplyAt] = NOTE_FIRST_REPLY_QUIET;
+    }
     let treeAt = find(LEDGER_NOTE_ANCHORS.tree);
     if (input.verdict) {
         const verdict = describeVerdict(input.verdict, tier.files);

@@ -32,6 +32,7 @@ export default function IntegrationsPage() {
 
   const connectRepo = useAction(api.githubIntegrations.connectRepoToProject);
   const oauthConnections = useQuery(api.oauth.listConnections, canQuery ? {} : "skip");
+  const apiKeys = useQuery(api.apiKeys.list, canQuery ? {} : "skip");
 
   const cursorStatus = useMemo(
     () => cursorConnectionStatus(oauthConnections ?? [], Date.now()),
@@ -124,7 +125,7 @@ export default function IntegrationsPage() {
               </div>
             </section>
 
-            <AgentCliSetupSection connections={oauthConnections} />
+            <AgentCliSetupSection connections={oauthConnections} apiKeys={apiKeys} />
 
             <section className="integrations-section">
               <h4 className="integrations-section-title">Bind repositories</h4>

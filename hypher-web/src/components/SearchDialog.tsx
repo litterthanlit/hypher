@@ -10,24 +10,53 @@ interface TagInfo {
   count: number;
 }
 
+export interface SearchLedgerMatch {
+  projectId: string;
+  projectName: string;
+  kind: "decision" | "constraint" | "goal" | "task" | "blocker";
+  id: string;
+  text: string;
+  reason?: string;
+  status: string;
+  origin: string;
+  branch: string;
+}
+
 interface Props {
   search: (query: string) => AnyObject[];
   onSelect: (id: string) => void;
   onClose: () => void;
   tags?: TagInfo[];
   onSelectTag?: (tag: string) => void;
+  ledgerResults?: SearchLedgerMatch[];
+  onSelectLedgerMatch?: (match: SearchLedgerMatch) => void;
+  onQueryChange?: (query: string) => void;
 }
 
 type ResultItem =
+  | { type: "ledger"; item: SearchLedgerMatch }
   | { type: "object"; item: AnyObject }
   | { type: "tag"; item: TagInfo };
 
-export function SearchDialog({ search, onSelect, onClose, tags = [], onSelectTag }: Props) {
+export function SearchDialog({
+  search,
+  onSelect,
+  onClose,
+  tags = [],
+  onSelectTag,
+  ledgerResults = [],
+  onSelectLedgerMatch,
+  onQueryChange,
+}: Props) {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const isFiltering = query.trim() !== "" && query !== deferredQuery;
   const [highlightIndex, setHighlightIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    onQueryChange?.(deferredQuery);
+  }, [deferredQuery, onQueryChange]);
 
   const objectResults = search(deferredQuery);
 
@@ -41,7 +70,10 @@ export function SearchDialog({ search, onSelect, onClose, tags = [], onSelectTag
   // Flatten for keyboard nav
   const flat = useMemo<ResultItem[]>(() => {
     const items: ResultItem[] = [];
-    // Tags first when searching
+    if (deferredQuery.trim() && ledgerResults.length > 0) {
+      for (const m of ledgerResults.slice(0, 8)) items.push({ type: "ledger", item: m });
+    }
+    // Tags when searching
     if (deferredQuery.trim() && tagResults.length > 0) {
       for (const t of tagResults) items.push({ type: "tag", item: t });
     }
@@ -51,7 +83,7 @@ export function SearchDialog({ search, onSelect, onClose, tags = [], onSelectTag
       for (const t of tagResults) items.push({ type: "tag", item: t });
     }
     return items;
-  }, [deferredQuery, objectResults, tagResults]);
+  }, [deferredQuery, ledgerResults, objectResults, tagResults]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -74,7 +106,9 @@ export function SearchDialog({ search, onSelect, onClose, tags = [], onSelectTag
       e.preventDefault();
       const selected = flat[highlightIndex];
       if (selected) {
-        if (selected.type === "object") {
+        if (selected.type === "ledger") {
+          onSelectLedgerMatch?.(selected.item);
+        } else if (selected.type === "object") {
           onSelect(selected.item.id);
         } else if (selected.type === "tag" && onSelectTag) {
           onSelectTag(selected.item.name);
@@ -91,6 +125,7 @@ export function SearchDialog({ search, onSelect, onClose, tags = [], onSelectTag
   };
 
   // Split flat results for rendering sections
+  const ledgerSection = flat.filter((r): r is { type: "ledger"; item: SearchLedgerMatch } => r.type === "ledger");
   const tagSection = flat.filter((r): r is { type: "tag"; item: TagInfo } => r.type === "tag");
   const objectSection = flat.filter((r): r is { type: "object"; item: AnyObject } => r.type === "object");
 
@@ -107,7 +142,7 @@ export function SearchDialog({ search, onSelect, onClose, tags = [], onSelectTag
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Search projects, notes, tags..."
+            placeholder="Search projects, decisions, constraints, notes..."
           />
           <kbd className="search-kbd">esc</kbd>
         </div>
@@ -132,6 +167,32 @@ export function SearchDialog({ search, onSelect, onClose, tags = [], onSelectTag
 
         {!isFiltering && flat.length > 0 && (
           <div className="search-results-grouped">
+            {/* Ledger section */}
+            {ledgerSection.length > 0 && (
+              <div className="search-section">
+                <div className="search-section-label">Ledger</div>
+                <ul className="search-results">
+                  {ledgerSection.map((r) => {
+                    const idx = flat.indexOf(r);
+                    const m = r.item;
+                    return (
+                      <li
+                        key={`ledger-${m.projectId}-${m.id}`}
+                        className={`search-result ${idx === highlightIndex ? "highlighted" : ""}`}
+                        onClick={() => { onSelectLedgerMatch?.(m); onClose(); }}
+                        onMouseEnter={() => setHighlightIndex(idx)}
+                      >
+                        <code className="pulse-ledger-id">{m.id}</code>
+                        <span className="search-result-name">{m.text}</span>
+                        <span className="search-tag-pill">{m.projectName}</span>
+                        <span className="search-result-kind">{m.kind}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
+
             {/* Tags section */}
             {tagSection.length > 0 && (
               <div className="search-section">
@@ -162,7 +223,7 @@ export function SearchDialog({ search, onSelect, onClose, tags = [], onSelectTag
             {/* Objects section */}
             {objectSection.length > 0 && (
               <div className="search-section">
-                {tagSection.length > 0 && <div className="search-section-label">Items</div>}
+                {(tagSection.length > 0 || ledgerSection.length > 0) && <div className="search-section-label">Items</div>}
                 <ul className="search-results">
                   {objectSection.map((r) => {
                     const idx = flat.indexOf(r);
@@ -195,7 +256,7 @@ export function SearchDialog({ search, onSelect, onClose, tags = [], onSelectTag
 
         {!deferredQuery && flat.length === 0 && (
           <div className="search-hints">
-            <span>Type to search across all projects, notes, and tags</span>
+            <span>Type to search across projects, ledger decisions, notes, and tags</span>
           </div>
         )}
 
