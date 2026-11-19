@@ -12,8 +12,9 @@
  *   locally; command output is NEVER uploaded.
  */
 import { spawnSync } from "node:child_process";
+import path from "node:path";
 import { createInterface } from "node:readline";
-import { isCheckCommand, recordLocalEvidence } from "../evidence.mjs";
+import { parseCheckCommand, recordLocalEvidence } from "../evidence.mjs";
 import { readRepoIdentity, takeSnapshot } from "../snapshot.mjs";
 import { readWorktreeState } from "../state.mjs";
 
@@ -44,15 +45,44 @@ export function collectVerifyCandidates(state) {
     const command = item.command.trim();
     if (!command || seen.has(command)) continue;
     seen.add(command);
+    const parsed = parseCheckCommand(command);
     out.push({
       command,
       exitCode: item.exitCode,
       tree: item.tree,
       capturedBy: item.capturedBy === "hook" ? "hook" : "agent",
-      safe: isCheckCommand(command),
+      safe: Boolean(parsed),
+      parsed,
     });
   }
   return out;
+}
+
+function resolveSafeStepCwd(baseCwd, relativeDir) {
+  if (!relativeDir) return baseCwd;
+  const resolvedBase = path.resolve(baseCwd);
+  const target = path.resolve(resolvedBase, relativeDir);
+  if (target !== resolvedBase && !target.startsWith(`${resolvedBase}${path.sep}`)) {
+    return null;
+  }
+  return target;
+}
+
+/** Execute one parsed check command strictly via argv (never through a shell). */
+function runParsedCheck(parsed, { cwd, env }) {
+  for (const step of parsed.steps) {
+    const stepCwd = resolveSafeStepCwd(cwd, step.cd);
+    if (!stepCwd) return 1;
+    const result = spawnSync(step.file, step.args, {
+      cwd: stepCwd,
+      env: { ...env, ...step.env },
+      shell: false,
+      stdio: "inherit",
+    });
+    const code = typeof result.status === "number" ? result.status : 1;
+    if (code !== 0) return code;
+  }
+  return 0;
 }
 
 export async function run({ flags, io }) {
@@ -88,7 +118,7 @@ export async function run({ flags, io }) {
     const item = selected[i];
     const num = flags.run !== undefined ? Number(flags.run) : i + 1;
     const who = item.capturedBy === "hook" ? "captured by a hook" : "agent report";
-    if (!item.safe) {
+    if (!item.safe || !item.parsed) {
       skipped.push(item);
       io.out(`${num}) [refused: outside check allowlist or contains secret] ${item.command}`);
       continue;
@@ -120,8 +150,7 @@ export async function run({ flags, io }) {
 
   let allPassed = true;
   for (const item of safe) {
-    const result = spawnSync(item.command, { cwd: io.cwd, shell: true, env: io.env, stdio: "inherit" });
-    const exitCode = typeof result.status === "number" ? result.status : 1;
+    const exitCode = runParsedCheck(item.parsed, { cwd: io.cwd, env: io.env });
     if (exitCode !== 0) allPassed = false;
     const snap = takeSnapshot(io.cwd, readRepoIdentity(io.cwd));
     if (snap?.tree) {

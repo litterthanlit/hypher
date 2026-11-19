@@ -143,3 +143,34 @@ test("hypher verify --yes --run 1 runs only the selected check", async (t) => {
   assert.equal(stored[0].command, "node --test ok.test.mjs");
   assert.equal(stored[0].exitCode, 0);
 });
+
+test("hypher verify refuses hidden shell commands and runs allowlisted checks without a shell", async (t) => {
+  const { home, repo, tree } = makeRepo(t);
+  const sub = path.join(repo, "sub");
+  mkdirSync(sub, { recursive: true });
+  writeFileSync(path.join(sub, "sub.test.mjs"), 'import { test } from "node:test"; test("sub", () => {});\n');
+  const env = { HOME: home, PATH: process.env.PATH };
+  updateWorktreeState(env, repo, () => ({
+    repository: "acme/widgets",
+    projectId: "p1",
+    baseRevision: 1,
+    proposal: {
+      evidence: [
+        { command: "npm test & touch pwned.txt", exitCode: 0, tree, capturedBy: "agent", capturedAt: Date.now() },
+        { command: "npx --package=evil-pkg vitest", exitCode: 0, tree, capturedBy: "agent", capturedAt: Date.now() },
+        { command: "cd sub && CI=true node --test sub.test.mjs", exitCode: 1, tree, capturedBy: "agent", capturedAt: Date.now() },
+      ],
+    },
+  }));
+
+  const dry = await runCli(["verify", "--dry-run"], { env, cwd: repo });
+  assert.equal(dry.code, 0);
+  assert.match(dry.stdout, /1\) \[refused:/);
+  assert.match(dry.stdout, /2\) \[refused:/);
+  assert.match(dry.stdout, /3\) `cd sub && CI=true node --test sub\.test\.mjs`/);
+  assert.match(dry.stdout, /Dry run: 1 runnable check\(s\), 2 refused/);
+
+  const ran = await runCli(["verify", "--yes", "--run", "3"], { env, cwd: repo });
+  assert.equal(ran.code, 0);
+  assert.match(ran.stdout, /exit 0 — re-verified here/);
+});
