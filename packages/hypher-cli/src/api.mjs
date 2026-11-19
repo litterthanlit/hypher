@@ -8,6 +8,7 @@ import path from "node:path";
 import { apiBase, CLI_VERSION, paths } from "./env.mjs";
 import { readConfig } from "./config.mjs";
 import { loadCredential } from "./credentials.mjs";
+import { recordLatestVersionHeader } from "./versionCheck.mjs";
 
 /**
  * Hypher could not be reached, or what answered is not Hypher: a timeout, a 5xx, or any answer that is not
@@ -151,6 +152,8 @@ export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = 
       logSent(env, { at, method, route, body: body ?? null, status: null, error: describeUnavailable(err) });
       throw err;
     }
+    const latestCli = response.headers.get("x-hypher-latest-cli");
+    if (latestCli) recordLatestVersionHeader(latestCli, env, at);
     const contentType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     const answer = { status: response.status, contentType };
     let text;

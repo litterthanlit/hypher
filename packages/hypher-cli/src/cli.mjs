@@ -48,7 +48,7 @@ const OPTIONS = {
   stdin: { type: "boolean" },
 };
 
-export const HELP = `hypher ${CLI_VERSION} · Pilot · not yet recorded
+export const HELP = `hypher ${CLI_VERSION} · Pilot · M0 switch & M2 ledger recorded; Pull the plug not yet recorded
 
 Usage: hypher <command>
 

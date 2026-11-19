@@ -11,6 +11,7 @@ import { loadCredential } from "../credentials.mjs";
 import { listOutbox, newestCheckpoint, outboxDroppedCount } from "../outbox.mjs";
 import { inspectRepoKit } from "../repoKit.mjs";
 import { readStartOutcome, startOutcomeLine } from "../startOutcome.mjs";
+import { staleCliNotice } from "../versionCheck.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 
 /** The newest line of the sent log that parses. A damaged line (a crash mid-write, an older CLI's cut line) is skipped. */
@@ -98,7 +99,9 @@ export async function run({ flags, io }) {
   const identity = repoIdentity(io.cwd);
   const link = linkFor(identity.repository, env);
   const dropped = outboxDroppedCount(env);
-  io.out(`hypher ${CLI_VERSION} · Pilot · not yet recorded`);
+  const update = staleCliNotice(env, CLI_VERSION);
+  io.out(`hypher ${CLI_VERSION} · Pilot · M0 switch & M2 ledger recorded; Pull the plug not yet recorded`);
+  if (update) io.out(`  Update:     ${update.text}; ${update.fix}`);
   io.out(`  Installed:  ${installedText(env, config, identity.root)}`);
   io.out(`  Connected:  ${credential.apiKey ? `yes · key "${config?.keyName ?? "Hypher CLI"}" (${credential.source})` : "no"}`);
   io.out(`  Repository: ${identity.repository ?? "none"}${identity.repository ? (link ? ` → "${link.projectName}"` : " (not linked; run hypher link)") : ""}`);

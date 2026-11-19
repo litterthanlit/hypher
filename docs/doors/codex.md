@@ -1,6 +1,6 @@
 # Codex door
 
-Pilot · not yet recorded. See the [matrix](README.md#compatibility-matrix).
+Pilot · M0 switch recorded (October 8, 2026, Codex CLI 0.161.0 with hypher-cli 0.1.2); automatic Pull the plug and same-tool checks not yet recorded. See the [matrix](README.md#compatibility-matrix).
 
 ## Two ways in
 

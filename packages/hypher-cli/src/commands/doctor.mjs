@@ -16,6 +16,7 @@ import { CODEX_HOOKS, codexHookTrust, codexHypherEntry, codexSupportsHooks, inst
 import { hasBlock } from "../agentsBlock.mjs";
 import { cloudMode, findLink } from "../cloud.mjs";
 import { inspectRepoKit } from "../repoKit.mjs";
+import { staleCliNotice } from "../versionCheck.mjs";
 import { remotesExposingHypherRefs, repoIdentity } from "../../vendor/hypher-git.mjs";
 
 function pad(text, width = 22) {
@@ -191,7 +192,10 @@ export async function run({ io }) {
       "nothing to do: they upload when the next Claude Code or Codex session starts in a linked repository.");
   }
 
-  io.out(`Hypher doctor · ${CLI_VERSION} · Pilot · not yet recorded`);
+  const update = staleCliNotice(env, CLI_VERSION);
+  if (update) add("!", "CLI update", update.text, update.fix);
+
+  io.out(`Hypher doctor · ${CLI_VERSION} · Pilot · M0 switch & M2 ledger recorded; Pull the plug not yet recorded`);
   for (const line of lines) io.out(line.text);
   const broken = lines.filter((line) => line.mark === "✗").length;
   io.out(broken ? `${broken} problem${broken === 1 ? "" : "s"}. See the fix under each ✗.` : `All green. Integrations: ${INTEGRATIONS_URL}`);

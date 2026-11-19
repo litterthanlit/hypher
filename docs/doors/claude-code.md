@@ -1,6 +1,6 @@
 # Claude Code door
 
-Pilot · not yet recorded. See the [matrix](README.md#compatibility-matrix).
+Pilot · M0 switch (October 8, 2026, Claude Code 2.1.294) and M2 parallel ledger (November 1, 2026, 2.1.316) recorded; automatic Pull the plug, same-tool checks, and cloud sessions not yet recorded. See the [matrix](README.md#compatibility-matrix).
 
 ## Two ways in
 

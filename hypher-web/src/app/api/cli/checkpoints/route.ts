@@ -3,12 +3,13 @@ import { fetchAction } from "convex/nextjs";
 import { api } from "../../../../../convex/_generated/api";
 import { isRequestBodyTooLarge, readJsonWithLimit } from "@/lib/requestBody";
 import { bearerApiKey, NO_STORE } from "@/lib/cliRoutes";
+import { HYPHER_LATEST_CLI_VERSION } from "@/lib/agentCliSetup";
 
 export const runtime = "nodejs";
 
 function reply(result: { ok: boolean; status: number; error?: string; code?: string; checkpoint?: unknown }) {
   const { status, ...body } = result;
-  return NextResponse.json(body, { status, headers: NO_STORE });
+  return NextResponse.json(body, { status, headers: { ...NO_STORE, "x-hypher-latest-cli": HYPHER_LATEST_CLI_VERSION } });
 }
 
 /** The CLI outbox uploads a checkpoint: commit, tree hash, changed file names. */

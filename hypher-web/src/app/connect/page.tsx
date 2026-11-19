@@ -162,7 +162,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
             <button type="submit" name="action" value="cancel" className="btn-secondary" formNoValidate>Cancel</button>
           </div>
         </form>
-        <p className="connect-note">Pilot · not yet recorded. Revoke this computer any time in Settings → API keys.</p>
+        <p className="connect-note">Pilot · M0 switch &amp; M2 ledger recorded; Pull the plug not yet recorded. Revoke this computer any time in Settings → API keys.</p>
       </section>
     </main>
   );

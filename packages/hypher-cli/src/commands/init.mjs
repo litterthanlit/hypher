@@ -127,7 +127,7 @@ export async function run({ flags, io }) {
   const changed = [];
   const summary = { ok: true, tools: {}, changed, link: null, key: null };
 
-  say("Hypher · Baton  (Pilot · not yet recorded)");
+  say("Hypher · Baton  (Pilot · M0 switch & M2 ledger recorded; Pull the plug not yet recorded)");
   say("");
 
   const tools = detectTools(env);

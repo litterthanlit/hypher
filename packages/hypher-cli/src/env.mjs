@@ -34,6 +34,7 @@ export function paths(env = process.env) {
     repoStateDir: path.join(hypherHome, "state", "repos"),
     sentLog: path.join(hypherHome, "state", "sent.jsonl"),
     lastStart: path.join(hypherHome, "state", "last-start.json"),
+    versionCheck: path.join(hypherHome, "state", "version-check.json"),
     claudeDir,
     claudeSettings: path.join(claudeDir, "settings.json"),
     // Claude Code keeps user-scope MCP servers in ~/.claude.json, or inside CLAUDE_CONFIG_DIR when set.

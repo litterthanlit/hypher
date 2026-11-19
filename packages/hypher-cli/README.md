@@ -1,6 +1,6 @@
 # @litterthanlit/hypher-cli
 
-Pilot · not yet recorded. The bridge between coding agents and Hypher project memory.
+Pilot · M0 Codex ↔ Claude Code switch (Oct 8, 2026) and M2 parallel decision ledger (Nov 1, 2026) recorded on named Mac versions; automatic Pull the plug not yet recorded. The bridge between coding agents and Hypher project memory.
 
 - `hypher init` connects this computer (one browser approval), installs a pinned copy under `~/.hypher/`, and adds Claude Code hooks and Codex hooks (Codex asks once to trust them: `/hooks`). It keeps M0a's `hypher` sign-in entry wherever it finds one.
 - `hypher doctor` checks each piece and prints the fix for anything red. When Hypher is unreachable, or something between this computer and it answers instead (a proxy's `403 Host not in allowlist`, an HTML page, an empty body), it names the host it tried and the status and content type that came back, never the body.

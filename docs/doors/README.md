@@ -1,6 +1,6 @@
 # Doors into Hypher
 
-Pilot · not yet recorded. [`docs/PRODUCT.md`](../PRODUCT.md) wins over this page. Nothing here says Baton works: the Mac recording decides that.
+Pilot · M0 Codex ↔ Claude Code switch (October 8, 2026) and M2 parallel decision ledger (November 1, 2026) are recorded on named Mac versions; automatic crash recovery ("Pull the plug"), same-tool checks, and other tools are not yet recorded. [`docs/PRODUCT.md`](../PRODUCT.md) wins over this page.
 
 A door is a way into the note, not a sync of the repository. Every door gets the same note and the same truth check against the working tree. Only hashes, file names, repository and commit identity, and agent-written handoff text leave the machine ([what leaves your machine](../../packages/hypher-cli/WHAT-LEAVES.md)).
 
