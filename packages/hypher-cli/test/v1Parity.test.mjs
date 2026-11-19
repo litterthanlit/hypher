@@ -28,6 +28,11 @@
  * such line), at the pinned time minus 4 minutes. The same slice makes a SessionStart with source `compact` or `clear` keep the
  * seal baseline instead of moving it. No recorded scenario sends either source (the check below reads the scenario file for
  * it), so no scenario's seal requests change; the new behaviour is tested in sealBaseline.test.mjs.
+ *
+ * A FIFTH difference is declared (Plan 010): a SessionStart hook whose status is `"ready"` gains a `systemMessage` showing
+ * `handoffSummary({ note, revision })` derived directly from the `additionalContext` note. The check below removes `systemMessage`
+ * on `"ready"` outputs only when it matches `handoffSummary` byte-for-byte for the note's own revision, and asserts the exact
+ * recorded steps where it appears.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -35,6 +40,7 @@ import { readFileSync } from "node:fs";
 import { recordV1Parity } from "./v1Parity.mjs";
 import { SANDBOX_LINE } from "../src/env.mjs";
 import { HYPHER_UNAVAILABLE_LINE } from "../vendor/handoffNote.mjs";
+import { handoffSummary } from "../src/handoffSummary.mjs";
 import { register } from "node:module";
 import { PINNED_NOW } from "./v1Parity.mjs";
 
@@ -55,22 +61,29 @@ test("the golden is a recording of 0.1.8 from a named commit", () => {
 const NOT_CONNECTED = "Hypher is not connected on this computer; starting without it. Run `hypher init` in a terminal.";
 const UNLINKED = /^Hypher: [^\n]+ is not linked to a Hypher project, so nothing was shared\. To link it, run `hypher link` in a terminal\.$/;
 const allowedSystemMessage = (line) => line === HYPHER_UNAVAILABLE_LINE || line === SANDBOX_LINE || line === NOT_CONNECTED || UNLINKED.test(line);
+const READY_HEADER = /^Hypher handoff [^\n]* · revision (\d+)/m;
 
-/** Remove the declared `systemMessage` from a hook output line; any other line comes back as it was. Returns the count removed. */
+/** Remove a declared `systemMessage` from a hook output line; any other line comes back as it was. */
 function stripDeclaredSystemMessage(line) {
   let output;
   try {
     output = JSON.parse(line);
   } catch {
-    return { line, removed: 0 };
+    return { line, kind: null };
   }
-  if (!output || typeof output !== "object" || !("systemMessage" in output)) return { line, removed: 0 };
+  if (!output || typeof output !== "object" || !("systemMessage" in output)) return { line, kind: null };
   const context = output.hookSpecificOutput?.additionalContext;
-  const declared = output.hookSpecificOutput?.hookEventName === "SessionStart"
-    && typeof context === "string" && output.systemMessage === context && allowedSystemMessage(context);
-  if (!declared) return { line, removed: 0 };
-  const { systemMessage: _gone, ...rest } = output;
-  return { line: JSON.stringify(rest), removed: 1 };
+  if (output.hookSpecificOutput?.hookEventName !== "SessionStart" || typeof context !== "string") return { line, kind: null };
+  if (output.systemMessage === context && allowedSystemMessage(context)) {
+    const { systemMessage: _gone, ...rest } = output;
+    return { line: JSON.stringify(rest), kind: "failure" };
+  }
+  const revisionMatch = context.match(READY_HEADER);
+  if (revisionMatch && output.systemMessage === handoffSummary({ note: context, revision: Number(revisionMatch[1]) })) {
+    const { systemMessage: _gone, ...rest } = output;
+    return { line: JSON.stringify(rest), kind: "ready" };
+  }
+  return { line, kind: null };
 }
 
 const DECLARED_EVENTS = new Set(["SessionStart", "PostToolUse"]);
@@ -111,6 +124,7 @@ test("off and shadow: every request, every printed line, and the state file are 
 
   const replayed = JSON.parse(text.split(NEW_HINT).join(OLD_HINT));
   let systemMessages = 0;
+  const readySummarySteps = [];
   const allowed = { checkpointPosts: 0, readsNotSent: 0, steps: [], queueEntries: 0 };
   for (const [index, scenario] of replayed.entries()) {
     for (const [at, step] of scenario.steps.entries()) {
@@ -136,13 +150,24 @@ test("off and shadow: every request, every printed line, and the state file are 
       if (!Array.isArray(step.stdout)) continue;
       step.stdout = step.stdout.map((line) => {
         const stripped = stripDeclaredSystemMessage(line);
-        systemMessages += stripped.removed;
+        if (stripped.kind === "failure") systemMessages += 1;
+        if (stripped.kind === "ready") readySummarySteps.push(`${scenario.scenario} / ${step.step}`);
         return stripped.line;
       });
     }
   }
   // Exactly the three recorded SessionStart hooks where Hypher is not there: it answers 503, nothing listens, the repository is not linked.
   assert.equal(systemMessages, 3, "the declared systemMessage appeared in a different number of places");
+  // Plan 010: ready SessionStart hooks carry handoffSummary(note, revision).
+  assert.deepEqual(readySummarySteps, [
+    "resume-ready / SessionStart hook (claude-code)",
+    "resume-ready / SessionStart hook (codex) after a hand edit",
+    "resume-read-only / SessionStart hook (claude-code)",
+    "resume-cut / SessionStart hook (claude-code)",
+    "hooks-stop / SessionStart hook (codex)",
+    "hooks / SessionStart hook (a handoff)",
+    "hooks / hook with a payload that is not JSON",
+  ]);
 
   // The queue is not in the golden, so only what is new is read: a SessionStart (or PostToolUse) entry must be Claude Code's
   // and a body the server accepts; Codex queues none. Count the steps after which such an entry newly sits in the queue.

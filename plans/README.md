@@ -21,7 +21,7 @@ conditions, and update your row when done.
 | [007](007-cli-reliability.md) | A large working tree, one bad MCP message, or a long request no longer makes the CLI report something false | P1 | S | — | DONE (merged as pull request #150. Reaches builders only after a CLI release) |
 | [008](008-oauth-token-lookups-server-only.md) | Only Hypher's own server can use an OAuth token hash | P1 | M | 003 (done) | DONE (merged as pull request #151) |
 | [009](009-ssh-host-alias-remotes.md) | A checkout whose GitHub remote goes through an SSH host alias is recognised as that GitHub repository | P2 | S | — | DONE (merged as pull request #151. Reaches builders only after a CLI release. Follow-up: an alias scenario in the truth-check corpus) |
-| [010](010-hook-shows-handoff-summary.md) | At session start the builder sees a short summary of the handoff, shown by Hypher itself | P1 | S | — | TODO |
+| [010](010-hook-shows-handoff-summary.md) | At session start the builder sees a short summary of the handoff, shown by Hypher itself | P1 | S | — | DONE (reaches builders after a CLI release) |
 | [011](011-new-projects-start-on-the-ledger.md) | A new project's first save starts it on the decision ledger, once the owner turns that on | P1 | M | — | DONE (ships switched off; owner turns on via `HYPHER_NEW_PROJECT_LEDGER_MODE=on` in Convex) |
 | [012](012-widen-the-secret-scan.md) | The secret scan knows the common token shapes, and a save's own title and body are scanned too | P1 | S | — | DONE |
 | [013](013-evidence-capture-design.md) | A design for hook-captured evidence, so every handoff says how the work was verified | P1 | M | 012 before any build that follows | TODO |

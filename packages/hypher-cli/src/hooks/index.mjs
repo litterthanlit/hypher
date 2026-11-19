@@ -20,6 +20,7 @@
 import { createClient } from "../api.mjs";
 import { linkFor } from "../config.mjs";
 import { cloudMode, findLink, uploadNow } from "../cloud.mjs";
+import { handoffSummary } from "../handoffSummary.mjs";
 import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
 import { resumeHere } from "../session.mjs";
 import { claimCheckpoint, toolKind } from "../throttle.mjs";
@@ -152,7 +153,10 @@ async function sessionStart(agent, env, input) {
   if (agent === "claude-code") await recordStartCheckpoint(env, result.snapshot, agent);
   const output = { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: result.note } };
   // The person sees these three too: the model alone may never mention that Hypher is not there.
-  return PERSON_SEES.has(result.status) ? { systemMessage: result.note, ...output } : output;
+  if (PERSON_SEES.has(result.status)) return { systemMessage: result.note, ...output };
+  // A handoff was loaded: the person is shown a few lines of it, by Hypher, whatever the agent then says.
+  if (result.status === "ready") return { systemMessage: handoffSummary({ note: result.note, revision: result.revision }), ...output };
+  return output;
 }
 
 async function stop(agent, env, input, now = Date.now()) {
