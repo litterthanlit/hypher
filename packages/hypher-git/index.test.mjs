@@ -539,3 +539,46 @@ test("repoIdentity and the handoff snapshot name the repository behind an alias"
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("resolveSshAlias also resolves ssh:// scheme URLs behind a host alias", () => {
+  const seen = [];
+  const github = (host) => { seen.push(host); return "github.com"; };
+  assert.equal(resolveSshAlias("ssh://git@github-work/acme/widgets.git", github), "git@github.com:acme/widgets.git");
+  assert.equal(resolveSshAlias("ssh://git@github-work:22/acme/widgets.git", github), "git@github.com:acme/widgets.git");
+  assert.equal(resolveSshAlias("ssh://github-work/acme/widgets", github), "git@github.com:acme/widgets");
+  assert.deepEqual(seen, ["github-work", "github-work", "github-work"]);
+  assert.equal(resolveSshAlias("ssh://git@gitlab-work/acme/widgets.git", () => "gitlab.com"), "ssh://git@gitlab-work/acme/widgets.git");
+});
+
+test("worktreeTreeHash computes a tree hash in an unborn repository before its first commit", () => {
+  const dir = tempDir();
+  try {
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
+    writeFileSync(path.join(dir, "README.md"), "# unborn\n");
+    const tree = worktreeTreeHash(dir);
+    assert.match(tree ?? "", /^[0-9a-f]{40,64}$/);
+    assert.equal(tree, worktreeTreeHashCold(dir));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("truthCheck returns rewritten instead of stopping when saved.commit is missing but savedTree matches current tree", () => {
+  const repo = tempRepo({ remote: "git@github.com:acme/widgets.git" });
+  try {
+    const tree = worktreeTreeHash(repo.dir);
+    const verdict = truthCheck(repo.dir, {
+      repository: "acme/widgets",
+      branch: "main",
+      commit: "1111111111111111111111111111111111111111",
+      dirty: true,
+      dirtyFingerprint: `tree:${tree}`,
+    });
+    assert.equal(verdict.kind, "rewritten");
+    assert.equal(verdict.stop, false);
+    assert.deepEqual(verdict.files, []);
+  } finally {
+    repo.cleanup();
+  }
+});
+
