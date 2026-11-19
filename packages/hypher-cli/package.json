@@ -10,7 +10,8 @@
     "bin",
     "src",
     "vendor",
-    "README.md"
+    "README.md",
+    "WHAT-LEAVES.md"
   ],
   "engines": {
     "node": ">=20"

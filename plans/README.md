@@ -26,7 +26,7 @@ conditions, and update your row when done.
 | [012](012-widen-the-secret-scan.md) | The secret scan knows the common token shapes, and a save's own title and body are scanned too | P1 | S | — | DONE |
 | [013](013-evidence-capture-design.md) | A design for hook-captured evidence, so every handoff says how the work was verified | P1 | M | 012 before any build that follows | TODO |
 | [014](014-truth-check-verdict-on-the-receipt.md) | Every resume records what the truth check found, so pilots produce a real false-alarm rate | P2 | M | — | DONE (reaches builders after deploy and CLI release) |
-| [015](015-what-leaves-your-machine.md) | A page that says what leaves the builder's machine, field by field, and a test that keeps it true | P1 | M | — | TODO |
+| [015](015-what-leaves-your-machine.md) | A page that says what leaves the builder's machine, field by field, and a test that keeps it true | P1 | M | — | DONE |
 | [016](016-ssh-alias-corpus-scenario.md) | The truth-check corpus has a scenario for a GitHub remote behind an SSH host alias | P3 | S | 009 (done) | DONE |
 
 Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJECTED (with one-line rationale — finding fixed independently or approach abandoned)

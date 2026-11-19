@@ -9,6 +9,7 @@ Everything else here is how, not what:
 - [bots/hypher-ceo.md](./bots/hypher-ceo.md) — Grok CEO persona (judgment, not a second product)
 - [product/cursor-plugin-v1-spec.md](./product/cursor-plugin-v1-spec.md) — Cursor plugin contract
 - [design-tokens.md](./design-tokens.md) — UI tokens
+- [WHAT-LEAVES.md](../packages/hypher-cli/WHAT-LEAVES.md) — field-by-field list of what `@litterthanlit/hypher-cli` sends to Hypher
 
 ## Planning docs and their status
 

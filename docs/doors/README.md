@@ -2,7 +2,7 @@
 
 Pilot · not yet recorded. [`docs/PRODUCT.md`](../PRODUCT.md) wins over this page. Nothing here says Baton works: the Mac recording decides that.
 
-A door is a way into the note, not a sync of the repository. Every door gets the same note and the same truth check against the working tree. Only hashes, file names, repository and commit identity, and agent-written handoff text leave the machine.
+A door is a way into the note, not a sync of the repository. Every door gets the same note and the same truth check against the working tree. Only hashes, file names, repository and commit identity, and agent-written handoff text leave the machine ([what leaves your machine](../../packages/hypher-cli/WHAT-LEAVES.md)).
 
 | Door | Page | How it resumes and saves |
 |---|---|---|
