@@ -6,7 +6,7 @@
  * - Secret scanning: drops secret task titles and secret prompts (and clears stale prompts on secret match).
  * - Privacy canary: raw user prompts and non-task tool_input/stdout never appear in outbox, HTTP requests, or sent.jsonl.
  * - End-to-end crash recovery: Last checkpoint shows openTasks + same-machine localPrompt inside <hypher-memory>;
- *   normal sealed handoff ignores localPrompt; successful seal clears branch intent.
+ *   normal sealed handoff ignores localPrompt; a successful seal clears the local prompt and keeps open tasks.
  * - SubagentStop: records passive checkpoint with subagent evidence + openTasks and NEVER returns decision: "block".
  * - Backward compatibility: older server HTTP 400 rejecting openTasks or SubagentStop retries cleanly.
  */
@@ -31,11 +31,30 @@ import {
 } from "../src/intent.mjs";
 import { handleClaudeHook } from "../src/hooks/index.mjs";
 import { flushOutbox, listOutbox } from "../src/outbox.mjs";
+import { queueVerdict } from "../src/verdictReports.mjs";
 import { resumeHere, sealHere } from "../src/session.mjs";
 import { createClient } from "../src/api.mjs";
 import { paths } from "../src/env.mjs";
 
 const KEY = `hyp_${"0123456789abcdef".repeat(4)}`;
+
+/**
+ * Hook payloads in the shapes Claude Code's task tools use (from the tool definitions in the Claude Code binary):
+ * TaskCreate takes { subject, description } and answers { task: { id, subject, description } }, so the id exists
+ * only in the response. TaskUpdate takes { taskId, status? } and answers { success, taskId, updatedFields, statusChange }.
+ */
+const TASK_CREATE_A = {
+  tool_input: { subject: "Step A", description: "TASK_DESCRIPTION_NEVER_READ" },
+  tool_response: { task: { id: "1", subject: "Step A", description: "TASK_DESCRIPTION_NEVER_READ" } },
+};
+const TASK_CREATE_B = {
+  tool_input: { subject: "Step B", description: "TASK_DESCRIPTION_NEVER_READ" },
+  tool_response: { task: { id: "2", subject: "Step B", description: "TASK_DESCRIPTION_NEVER_READ" } },
+};
+const TASK_COMPLETE_A = {
+  tool_input: { taskId: "1", status: "completed" },
+  tool_response: { success: true, taskId: "1", updatedFields: ["status"], statusChange: { from: "in_progress", to: "completed" } },
+};
 
 function git(cwd, args) {
   return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -138,14 +157,63 @@ test("extractUserPrompt sanitizes snippets, rejects secrets, and recordLocalProm
   assert.equal(recordLocalPrompt(env, "/repo", "main", secretExtracted, now + 5000), false);
   assert.equal(readLocalPrompt(env, "/repo", "main", { now: now + 6000 }), null);
 
-  // TaskCreate / TaskUpdate / TodoWrite lifecycle + clearBranchIntent
-  recordTaskUpdate(env, "/repo", "main", extractTaskIntent("TaskCreate", { id: "1", subject: "Step A" }), now);
-  recordTaskUpdate(env, "/repo", "main", extractTaskIntent("TaskCreate", { id: "2", subject: "Step B" }), now);
+  // TaskCreate / TaskUpdate lifecycle in Claude Code's real shapes: the id exists only in the TaskCreate response.
+  recordTaskUpdate(env, "/repo", "main", extractTaskIntent("TaskCreate", TASK_CREATE_A.tool_input, TASK_CREATE_A.tool_response), now);
+  recordTaskUpdate(env, "/repo", "main", extractTaskIntent("TaskCreate", TASK_CREATE_B.tool_input, TASK_CREATE_B.tool_response), now);
   assert.deepEqual(readOpenTasks(env, "/repo", "main", { now }), ["Step A", "Step B"]);
-  recordTaskUpdate(env, "/repo", "main", extractTaskIntent("TaskUpdate", { taskId: "1", status: "completed" }), now + 100);
+  recordTaskUpdate(env, "/repo", "main", extractTaskIntent("TaskUpdate", TASK_COMPLETE_A.tool_input, TASK_COMPLETE_A.tool_response), now + 100);
   assert.deepEqual(readOpenTasks(env, "/repo", "main", { now: now + 100 }), ["Step B"]);
+
+  // A seal clears the local prompt but keeps work still open (finished tasks already left on their update).
+  recordLocalPrompt(env, "/repo", "main", { secret: false, text: "Ship step B" }, now + 150);
   clearBranchIntent(env, "/repo", "main", now + 200);
-  assert.deepEqual(readOpenTasks(env, "/repo", "main", { now: now + 200 }), []);
+  assert.equal(readLocalPrompt(env, "/repo", "main", { now: now + 200 }), null);
+  assert.deepEqual(readOpenTasks(env, "/repo", "main", { now: now + 200 }), ["Step B"]);
+});
+
+test("a task created through Claude Code's hooks closes when TaskUpdate marks its id completed", async () => {
+  const repo = makeRepo();
+  const stub = await startStub(() => ({ status: 200, json: { ok: true, code: "recorded" } }));
+  try {
+    const env = makeEnv(stub.url);
+    await handleClaudeHook("PostToolUse", { cwd: repo, tool_name: "TaskCreate", ...TASK_CREATE_A }, env);
+    await handleClaudeHook("PostToolUse", { cwd: repo, tool_name: "TaskCreate", ...TASK_CREATE_B }, env);
+    assert.deepEqual(listOutbox(env)[0].item.body.openTasks, ["Step A", "Step B"]);
+
+    await handleClaudeHook("PostToolUse", { cwd: repo, tool_name: "TaskUpdate", ...TASK_COMPLETE_A }, env);
+    const items = listOutbox(env);
+    assert.equal(items.length, 1);
+    assert.deepEqual(items[0].item.body.openTasks, ["Step B"]);
+  } finally {
+    await stub.close();
+  }
+});
+
+test("a task-tool call queues a checkpoint only when the open task titles change", async () => {
+  const repo = makeRepo();
+  const stub = await startStub(() => ({ status: 200, json: { ok: true, code: "recorded" } }));
+  try {
+    const env = makeEnv(stub.url);
+    await handleClaudeHook("PostToolUse", { cwd: repo, tool_name: "TaskCreate", ...TASK_CREATE_A }, env);
+    const first = listOutbox(env)[0].item.id;
+
+    // pending -> in_progress keeps the same titles: no new snapshot, no new checkpoint.
+    await handleClaudeHook("PostToolUse", {
+      cwd: repo,
+      tool_name: "TaskUpdate",
+      tool_input: { taskId: "1", status: "in_progress" },
+      tool_response: { success: true, taskId: "1", updatedFields: ["status"], statusChange: { from: "pending", to: "in_progress" } },
+    }, env);
+    assert.equal(listOutbox(env)[0].item.id, first);
+
+    // The last change before a crash is never held back: closing the task queues one at once.
+    await handleClaudeHook("PostToolUse", { cwd: repo, tool_name: "TaskUpdate", ...TASK_COMPLETE_A }, env);
+    const after = listOutbox(env);
+    assert.notEqual(after[0].item.id, first);
+    assert.equal("openTasks" in after[0].item.body, false);
+  } finally {
+    await stub.close();
+  }
 });
 
 test("privacy canary: UserPromptSubmit and non-task payloads never enter outbox, HTTP requests, or sent.jsonl", async () => {
@@ -282,7 +350,7 @@ test("privacy canary: UserPromptSubmit and non-task payloads never enter outbox,
       assert.equal(sentLog.includes(canary), false, `canary leaked into sent.jsonl: ${canary}`);
     }
 
-    // 5. After a successful seal, local branch intent is cleared.
+    // 5. After a successful seal the local prompt is cleared; tasks the agent never closed stay open.
     const sealed = await sealHere({
       env,
       cwd: repo,
@@ -291,7 +359,7 @@ test("privacy canary: UserPromptSubmit and non-task payloads never enter outbox,
     });
     assert.equal(sealed.ok, true, sealed.message);
     assert.equal(readLocalPrompt(env, repo, "main"), null);
-    assert.deepEqual(readOpenTasks(env, repo, "main"), []);
+    assert.deepEqual(readOpenTasks(env, repo, "main"), ["Fix cart rounding edge case", "Write regression test"]);
   } finally {
     await stub.close();
   }
@@ -326,34 +394,77 @@ test("SubagentStop records a passive checkpoint with evidence and openTasks and 
   }
 });
 
-test("flushOutbox retries without openTasks and downgrades SubagentStop on an older server returning HTTP 400", async () => {
+/**
+ * A stub of the checkpoint parser as deployed before this change (hypher-web/shared/handoffCheckpoint.ts on main):
+ * unknown keys are refused first, by name, then an unknown event. It accepts `evidence`.
+ */
+const OLD_SERVER_KEYS = new Set(["repository", "branch", "commit", "treeHash", "dirty", "changedFiles", "source", "event", "capturedAt", "evidence"]);
+const OLD_SERVER_EVENTS = new Set(["Stop", "PreCompact", "SessionEnd", "SessionStart", "PostToolUse", "PostToolUseFailure", "manual"]);
+function oldServerCheckpoint(body) {
+  for (const key of Object.keys(body)) {
+    if (!OLD_SERVER_KEYS.has(key)) return { status: 400, json: { ok: false, error: `${key} is not allowed` } };
+  }
+  if (!OLD_SERVER_EVENTS.has(body.event)) return { status: 400, json: { ok: false, error: "event is invalid" } };
+  return { status: 200, json: { ok: true, code: "recorded" } };
+}
+
+test("flushOutbox drops only what an older server refuses: openTasks, then SubagentStop, keeping evidence", async () => {
   const repo = makeRepo();
   const seen = [];
   const stub = await startStub((method, url, body) => {
     if (method === "POST" && url === "/api/cli/checkpoints") {
       seen.push(body);
-      if (body.openTasks || body.event === "SubagentStop") {
-        return { status: 400, json: { ok: false, error: "openTasks is not allowed" } };
-      }
-      return { status: 200, json: { ok: true, code: "recorded" } };
+      return oldServerCheckpoint(body);
     }
     return { status: 404, json: { ok: false } };
   });
   try {
     const env = makeEnv(stub.url);
-    await handleClaudeHook("PostToolUse", {
-      cwd: repo,
-      tool_name: "TaskCreate",
-      tool_input: { subject: "Pending task" },
-    }, env);
+    await handleClaudeHook("PostToolUse", { cwd: repo, tool_name: "TaskCreate", ...TASK_CREATE_A }, env);
+    await handleClaudeHook("PostToolUse", { cwd: repo, tool_name: "Bash", tool_input: { command: "npm test" } }, env);
     await handleClaudeHook("SubagentStop", { cwd: repo }, env);
     const flushed = await flushOutbox(createClient({ env }), { env, force: true });
     assert.equal(flushed.sent, 1);
-    assert.equal(seen.length, 2);
+    assert.equal(seen.length, 3);
     assert.equal(seen[0].event, "SubagentStop");
-    assert.deepEqual(seen[0].openTasks, ["Pending task"]);
-    assert.equal(seen[1].event, "Stop");
+    assert.deepEqual(seen[0].openTasks, ["Step A"]);
+    // First retry: only openTasks gone; the event is still SubagentStop and the evidence is still there.
     assert.equal("openTasks" in seen[1], false);
+    assert.equal(seen[1].event, "SubagentStop");
+    // Second retry: the event is downgraded; the hook-captured check still travels.
+    assert.equal(seen[2].event, "Stop");
+    assert.equal(seen[2].evidence[0].command, "npm test");
+  } finally {
+    await stub.close();
+  }
+});
+
+test("flushOutbox keeps evidence when an older server refuses only openTasks", async () => {
+  const repo = makeRepo();
+  const seen = [];
+  const stub = await startStub((method, url, body) => {
+    if (method === "POST" && url === "/api/cli/checkpoints") {
+      seen.push(body);
+      return oldServerCheckpoint(body);
+    }
+    return { status: 404, json: { ok: false } };
+  });
+  try {
+    const env = makeEnv(stub.url);
+    await handleClaudeHook("PostToolUse", { cwd: repo, tool_name: "TaskCreate", ...TASK_CREATE_A }, env);
+    await handleClaudeHook("PostToolUseFailure", {
+      cwd: repo,
+      tool_name: "Bash",
+      tool_input: { command: "npm test" },
+      error: "Command exited with exit code 1",
+      is_interrupt: false,
+    }, env);
+    const flushed = await flushOutbox(createClient({ env }), { env, force: true });
+    assert.equal(flushed.sent, 1);
+    assert.equal(seen.length, 2);
+    assert.equal("openTasks" in seen[1], false);
+    assert.equal(seen[1].event, "PostToolUseFailure");
+    assert.deepEqual(seen[1].evidence.map((item) => [item.command, item.exitCode]), [["npm test", 1]]);
   } finally {
     await stub.close();
   }
@@ -366,4 +477,25 @@ test("intent state file is written with 0600 permissions", () => {
   const intentDir = path.join(paths(env).stateDir, "intent");
   const mode = statSync(path.join(intentDir, `${createHash("sha256").update("/repo-perms").digest("hex").slice(0, 20)}.json`)).mode & 0o777;
   assert.equal(mode, 0o600);
+});
+
+test("in a cloud session, subagents finishing together upload once and send no verdicts", async () => {
+  const repo = makeRepo();
+  const stub = await startStub(() => ({ status: 200, json: { ok: true, code: "recorded" } }));
+  try {
+    // A cloud container: the key only in HYPHER_API_KEY (no credential file), CLAUDE_CODE_REMOTE=true.
+    const home = mkdtempSync(path.join(os.tmpdir(), "hypher-intent-cloud-"));
+    const env = { HOME: home, PATH: process.env.PATH, HYPHER_API_URL: stub.url, HYPHER_CREDENTIAL_STORE: "file", HYPHER_API_KEY: KEY, CLAUDE_CODE_REMOTE: "true" };
+    saveLink("acme/intent-app", { projectId: "p1", projectName: "Intent App" }, env);
+    queueVerdict(env, { receiptId: "r1", verdict: { kind: "identical", stop: false } });
+    for (let index = 0; index < 4; index += 1) {
+      writeFileSync(path.join(repo, `sub-${index}.ts`), `export const n = ${index};\n`);
+      assert.equal(await handleClaudeHook("SubagentStop", { cwd: repo }, env), null);
+    }
+    const posts = stub.requests.filter((r) => r.method === "POST");
+    assert.equal(posts.filter((r) => r.url === "/api/cli/checkpoints").length, 1, "subagents kept the once-a-minute upload limit");
+    assert.equal(posts.filter((r) => r.url === "/api/cli/verdicts").length, 0, "SubagentStop sent no verdicts");
+  } finally {
+    await stub.close();
+  }
 });

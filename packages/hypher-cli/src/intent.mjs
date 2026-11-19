@@ -56,10 +56,13 @@ function cleanTaskTitle(raw) {
 
 /**
  * Pure extractor for Claude Code task tools (`TodoWrite`, `TaskCreate`, `TaskUpdate`).
- * Reads ONLY structured title + status (and optional task id); ignores descriptions, notes,
+ * Reads ONLY structured title + status and the task id; ignores descriptions, notes,
  * file paths, stdout, or any other fields.
+ *
+ * Claude Code assigns a TaskCreate's id itself: it is in `tool_response.task.id`, never in the input. Without it a
+ * later `TaskUpdate({ taskId, status: "completed" })` matches nothing and the finished task stays "open".
  */
-export function extractTaskIntent(toolName, toolInput) {
+export function extractTaskIntent(toolName, toolInput, toolResponse = undefined) {
   if (!TASK_TOOLS.has(toolName) || !toolInput || typeof toolInput !== "object" || Array.isArray(toolInput)) {
     return null;
   }
@@ -89,7 +92,8 @@ export function extractTaskIntent(toolName, toolInput) {
     if (isClosedStatus(status)) return null;
     const title = cleanTaskTitle(toolInput.subject ?? toolInput.title ?? toolInput.content);
     if (!title) return null;
-    const id = normalizeId(toolInput.id ?? toolInput.taskId);
+    const created = toolResponse && typeof toolResponse === "object" ? toolResponse.task : null;
+    const id = normalizeId(created && typeof created === "object" ? created.id : null) ?? normalizeId(toolInput.id ?? toolInput.taskId);
     return {
       mode: "upsert",
       task: { ...(id ? { id } : {}), title, status: status === "in_progress" ? "in_progress" : "pending" },
@@ -97,7 +101,8 @@ export function extractTaskIntent(toolName, toolInput) {
   }
 
   if (toolName === "TaskUpdate") {
-    const id = normalizeId(toolInput.taskId ?? toolInput.id);
+    const id = normalizeId(toolInput.taskId ?? toolInput.id)
+      ?? normalizeId(toolResponse && typeof toolResponse === "object" ? toolResponse.taskId : null);
     const status = normalizeStatus(toolInput.status);
     const title = cleanTaskTitle(toolInput.subject ?? toolInput.title ?? toolInput.content);
     if (!id && !title) return null;
@@ -290,11 +295,16 @@ export function readLocalPrompt(env, root, branch, { now = Date.now(), after = 0
   return { text, capturedAt: prompt.capturedAt };
 }
 
-/** Clear local prompt and tracked tasks for `(root, branch)` once a new seal succeeds. */
+/**
+ * Once a seal succeeds on `(root, branch)`: clear the local prompt (the seal now carries the goal and next action)
+ * and keep the tasks still open. Finished tasks already left the store on the update that closed them.
+ */
 export function clearBranchIntent(env, root, branch, now = Date.now()) {
   if (!root || !branch) return;
   const branches = readStore(env, root, now);
-  if (!(branch in branches)) return;
-  delete branches[branch];
+  const current = branches[branch];
+  if (!current) return;
+  if (current.tasks?.length) branches[branch] = { tasks: current.tasks };
+  else delete branches[branch];
   writeStore(env, root, branches);
 }

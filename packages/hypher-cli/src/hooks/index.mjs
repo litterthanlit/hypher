@@ -223,6 +223,10 @@ async function stop(agent, env, input, now = Date.now()) {
   return { decision: "block", reason: sealRequest(!state.proposal, state.ledger?.on === true, cloud) };
 }
 
+function sameTitles(a, b) {
+  return a.length === b.length && a.every((title, index) => title === b[index]);
+}
+
 /**
  * Local-only prompt capture (`UserPromptSubmit`).
  * Reads only `cwd` and `prompt`, stores a single-line secret-scanned snippet (<= 280 chars) in
@@ -254,14 +258,24 @@ async function postToolUse(agent, env, input, now = Date.now(), event = "PostToo
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
 
   if (event === "PostToolUse" && TASK_TOOLS.has(input.tool_name)) {
-    const update = extractTaskIntent(input.tool_name, input.tool_input);
+    const update = extractTaskIntent(input.tool_name, input.tool_input, input.tool_response);
     if (!update) return null;
-    const found = await linkedSnapshot(env, cwd);
-    if (!found) return null;
-    const openTasks = recordTaskUpdate(env, found.snapshot.root, found.snapshot.branch, update, now);
-    const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
-    recordCheckpoint(env, found.snapshot, "PostToolUse", now, agent, recent, openTasks);
-    if (cloudMode(env)) await uploadNow(env, found.snapshot, { now });
+    const identity = readRepoIdentity(cwd);
+    if (!identity?.repository || !identity.root || !identity.branch) return null;
+    const { link } = await findLink(env, identity.repository);
+    if (!link) return null;
+    // The local store always takes the update. A snapshot (and its tree hash) is taken only when the open task
+    // titles changed, so a burst of status flips costs no git work, and the last real change before a crash is
+    // never held back by a timer.
+    const before = readOpenTasks(env, identity.root, identity.branch, { now, limit: CHECKPOINT_MAX_OPEN_TASKS });
+    recordTaskUpdate(env, identity.root, identity.branch, update, now);
+    const openTasks = readOpenTasks(env, identity.root, identity.branch, { now, limit: CHECKPOINT_MAX_OPEN_TASKS });
+    if (sameTitles(before, openTasks)) return null;
+    const snapshot = takeSnapshot(cwd, identity);
+    if (!snapshot?.tree) return null;
+    const recent = readLocalEvidence(env, snapshot.root, snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
+    recordCheckpoint(env, snapshot, "PostToolUse", now, agent, recent, openTasks);
+    if (cloudMode(env)) await uploadNow(env, snapshot, { now });
     return null;
   }
 
@@ -302,11 +316,13 @@ async function checkpointAndUpload(agent, env, input, event, now = Date.now()) {
   const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
   const openTasks = readOpenTasks(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_OPEN_TASKS });
   recordCheckpoint(env, found.snapshot, event, now, agent, recent, openTasks);
-  if (cloudMode(env)) await uploadNow(env, found.snapshot, { always: true, now });
-  else if (event !== "SubagentStop" || shouldFlush(env, now)) {
+  // Subagents can finish many at a time: they keep the once-a-minute upload limit and send no verdicts.
+  const subagent = event === "SubagentStop";
+  if (cloudMode(env)) await uploadNow(env, found.snapshot, { always: !subagent, now });
+  else if (!subagent || shouldFlush(env, now)) {
     await flushOutbox(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now }).catch(() => null);
   }
-  await flushVerdicts(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now });
+  if (!subagent) await flushVerdicts(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now });
   return null;
 }
 

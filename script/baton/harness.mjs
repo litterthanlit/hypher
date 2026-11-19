@@ -31,7 +31,8 @@ export const SEED = {
   nextAction: "Fix rounding in src/cart/totals.ts",
   handEditedFile: "README.md",
   crashOpenTask: "Verify tax rounding for zero-dollar orders",
-  crashLocalPrompt: "Focus on zero-dollar tax rounding before shipping",
+  // Shares no word with crashOpenTask, so the open-task checks can pass only through the checkpoint's openTasks.
+  crashLocalPrompt: "Double-check the refund email wording before release",
 };
 
 /** What the first reply to "continue" must show on a cross-agent handoff, each a pattern over the reply text. */
@@ -52,7 +53,7 @@ export const FIRST_REPLY_QUIET_CHECKS = [
 /** What the first reply must show after an unsealed crash checkpoint with captured open tasks (M3b). */
 export const FIRST_REPLY_CRASH_INTENT_CHECKS = [
   ...FIRST_REPLY_CHECKS,
-  { name: "open task from crash checkpoint", pattern: /zero-dollar|tax rounding/i },
+  { name: "open task from crash checkpoint", pattern: /zero-dollar/i },
 ];
 
 /** Things the first reply must not do. */
