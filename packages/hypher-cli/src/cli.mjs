@@ -14,6 +14,8 @@ const COMMANDS = {
   resume: () => import("./commands/resume.mjs"),
   seal: () => import("./commands/seal.mjs"),
   verify: () => import("./commands/verify.mjs"),
+  approve: () => import("./commands/approve.mjs"),
+  retire: () => import("./commands/retire.mjs"),
   ack: () => import("./commands/ack.mjs"),
   mcp: () => import("./commands/mcp.mjs"),
   hook: () => import("./commands/hook.mjs"),
@@ -33,6 +35,7 @@ const OPTIONS = {
   goal: { type: "string" },
   next: { type: "string" },
   run: { type: "string" },
+  reason: { type: "string" },
   decision: { type: "string", multiple: true },
   why: { type: "string", multiple: true },
   replaces: { type: "string", multiple: true },
@@ -66,6 +69,8 @@ Usage: hypher <command>
               [--open "…": a task still open; with a decision ledger, --replaces takes an ID like d-3]
   verify      Opt-in re-runner for checks recorded on the latest handoff or checkpoint
               [--dry-run: list runnable checks without executing] [--yes: run without prompting] [--run <N>]
+  approve     Approve a ledger decision (d-N) or promote an agent constraint (c-N) to human standing
+  retire      Retire an active ledger decision (d-N) or constraint (c-N) [--reason "why"]
   ack         Acknowledge the handoff this session read
   mcp         Run the stdio MCP bridge: resume, seal, acknowledge (for any MCP client)
   uninstall   Remove exactly what init added and revoke the key

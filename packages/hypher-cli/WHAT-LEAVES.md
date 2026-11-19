@@ -83,6 +83,19 @@ Sent when you run `hypher resume --full` on a project with the decision ledger e
 | `projectId` | Linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
 | `branch` | Current git branch name | `"main"` | `git rev-parse --abbrev-ref HEAD` |
 
+### `POST /api/cli/ledger/human`
+
+Sent only when you explicitly run `hypher approve <id>` or `hypher retire <id> [--reason "..."]` on a project with the decision ledger enabled. Never called by hooks or agents. Any `--reason` text is scanned locally with the shared secret scanner before sending.
+
+| Field | What it is | Example | Source |
+|---|---|---|---|
+| `action` | Human ledger action (`"approve"` or `"retire"`) | `"approve"` | CLI command (`src/commands/humanAction.mjs`) |
+| `itemId` | Ledger display ID (`d-N` or `c-N`) | `"d-1"` | CLI positional argument |
+| `projectId` | Linked Hypher project ID (when linked locally) | `"proj_0001"` | `~/.hypher/links.json` |
+| `repository` | GitHub `owner/repo` | `"acme/widgets"` | `git remote get-url origin` |
+| `branch` | Current git branch name | `"main"` | `git rev-parse --abbrev-ref HEAD` |
+| `reason` | Optional retirement reason (secret-scanned locally before sending) | `"Superseded"` | `--reason` flag on `hypher retire` |
+
 ### `POST /api/cli/verdicts`
 
 Sent best-effort at `Stop`, `PreCompact`, and `SessionEnd` (up to 5 queued reports per flush) to record the truth-check verdict from a prior resume receipt. Never includes file names, repository names, or handoff text.

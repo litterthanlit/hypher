@@ -1,0 +1,302 @@
+import { describe, expect, it } from "vitest";
+import { FakeConvex } from "../shared/ledgerFakeConvex";
+import { setMode } from "./ledger";
+import { recordOpsForUser } from "./ledgerApi";
+import {
+  approveItem,
+  getForProject,
+  humanActionForUser,
+  resolveDispute,
+  retireItem,
+  seedColdStart,
+} from "./ledgerHuman";
+import { commitForUser, deliverForUser } from "./structuredHandoffs";
+
+type Handler = (ctx: any, args: any) => Promise<any>;
+const handlerOf = (fn: unknown) => (fn as { _handler: Handler })._handler;
+const setLedgerMode = handlerOf(setMode);
+const recordOps = handlerOf(recordOpsForUser);
+const getLedgerForProject = handlerOf(getForProject);
+const approve = handlerOf(approveItem);
+const retire = handlerOf(retireItem);
+const resolve = handlerOf(resolveDispute);
+const seed = handlerOf(seedColdStart);
+const cliHumanAction = handlerOf(humanActionForUser);
+const saveV1 = handlerOf(commitForUser);
+const deliver = handlerOf(deliverForUser);
+
+const REPO = { repository: "litterthanlit/hypher", branch: "main", commit: "abc1234", dirty: false };
+
+function asUser(fake: FakeConvex, userId: string, fn: Handler, args: Record<string, unknown>) {
+  return fake.run(
+    (ctx) =>
+      fn(
+        {
+          ...ctx,
+          auth: { getUserIdentity: async () => ({ subject: userId }) },
+        },
+        args
+      ),
+    {}
+  );
+}
+
+async function seedProject(fake: FakeConvex, mode: "off" | "on" = "on") {
+  const projectId = await fake.seed("objects", {
+    userId: "u1",
+    kind: "project",
+    name: "Hypher",
+    githubRepo: "litterthanlit/hypher",
+    createdAt: 1,
+    modifiedAt: 1,
+  });
+  if (mode === "on") {
+    await fake.run(setLedgerMode, { userId: "u1", projectId, mode: "on", now: 10 });
+  }
+  return projectId;
+}
+
+describe("ledgerHuman (WS-3.2 / D2)", () => {
+  it("approves an agent-reported decision, backs it with a real pinned capture compatible with v1 validation, and promotes constraints to human", async () => {
+    const fake = new FakeConvex();
+    const projectId = await seedProject(fake, "on");
+
+    // Agent records a reported decision + agent-sourced constraint.
+    const recorded = await fake.run(recordOps, {
+      userId: "u1",
+      projectId,
+      source: "claude-code",
+      now: 20,
+      call: {
+        baseRevision: 0,
+        idempotencyKey: "agent-init-1",
+        repo: REPO,
+        ops: [
+          { type: "constraint.add", text: "Keep Pulse to three panels" },
+          { type: "decision.add", text: "Use Postgres for queue", reason: "Fewer moving parts" },
+          { type: "seal", goal: "Ship queue", nextAction: "Write worker tests" },
+        ],
+      },
+    });
+    expect(recorded.ok).toBe(true);
+
+    // Human approves d-1 via Pulse mutation.
+    const approvedDecision = await asUser(fake, "u1", approve, { projectId, itemId: "d-1" });
+    expect(approvedDecision.ok).toBe(true);
+    expect(approvedDecision.code).toBe("approved");
+    expect(approvedDecision.revision).toBe(2);
+
+    // Human approves c-1 via CLI humanActionForUser (promotes origin -> human).
+    const promotedConstraint = await fake.run(cliHumanAction, {
+      userId: "u1",
+      projectId,
+      action: "approve",
+      itemId: "c-1",
+      now: 30,
+    });
+    expect(promotedConstraint.ok).toBe(true);
+    expect(promotedConstraint.code).toBe("approved");
+    expect(promotedConstraint.revision).toBe(3);
+
+    // Verify backing capture is a real project-owned pinned decision capture.
+    const view = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(view.mode).toBe("on");
+    const d1 = view.items.find((i: any) => i.id === "d-1");
+    const c1 = view.items.find((i: any) => i.id === "c-1");
+    expect(d1?.status).toBe("approved");
+    expect(d1?.approvedVia).toBeTruthy();
+    expect(c1?.origin).toBe("human");
+
+    const backingCapture = fake.rows("objects").find((row) => row._id === d1.approvedVia);
+    expect(backingCapture).toBeTruthy();
+    expect(backingCapture?.pinnedAsDecision).toBe(true);
+    expect(backingCapture?.captureType).toBe("decision");
+    expect(backingCapture?.projectId).toBe(projectId);
+
+    // Subsequent v1 handoff carrying the approved decision passes validateProposalSources!
+    const v1Save = await fake.run(saveV1, {
+      userId: "u1",
+      projectId,
+      source: "codex",
+      title: "Handoff from codex",
+      body: "Carried forward approved decision",
+      expectedBaseRevision: 3,
+      idempotencyKey: "v1-carry-forward-1",
+      now: 40,
+      proposal: {
+        schemaVersion: 1,
+        goal: "Ship queue",
+        constraints: ["Keep Pulse to three panels"],
+        decisions: [
+          {
+            decision: "Use Postgres for queue",
+            reason: "Fewer moving parts",
+            status: "approved",
+            sourceRefs: [d1.approvedVia],
+          },
+        ],
+        completed: ["Approved queue decision"],
+        unverified: ["Load test"],
+        blockers: [],
+        nextAction: "Write worker tests",
+        sources: [{ ref: d1.approvedVia, kind: "capture", sourceId: d1.approvedVia }],
+        repo: REPO,
+      },
+    });
+    expect(v1Save.ok).toBe(true);
+    expect(v1Save.revision).toBe(4);
+  });
+
+  it("retires items with origin human, blocks secrets in reason, and resolves disputes cleanly", async () => {
+    const fake = new FakeConvex();
+    const projectId = await seedProject(fake, "on");
+
+    // Seed an approved human decision d-1 via seedColdStart.
+    const seeded = await asUser(fake, "u1", seed, {
+      projectId,
+      goal: "Ship auth",
+      constraint: "Never widen OAuth scopes",
+      decision: "Use opaque session tokens",
+      nextAction: "Verify refresh flow",
+    });
+    expect(seeded.ok).toBe(true);
+    expect(seeded.code).toBe("seeded");
+
+    // Agent tries to replace approved d-1 -> creates a dispute with candidate d-2.
+    const disputed = await fake.run(recordOps, {
+      userId: "u1",
+      projectId,
+      source: "claude-code",
+      now: 50,
+      call: {
+        baseRevision: seeded.revision,
+        idempotencyKey: "agent-replace-1",
+        repo: REPO,
+        ops: [{ type: "decision.supersede", id: "d-1", text: "Use short-lived JWTs", reason: "Stateless edge check" }],
+      },
+    });
+    expect(disputed.ok).toBe(true);
+    expect(disputed.results[0].status).toBe("disputed");
+
+    const beforeResolve = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(beforeResolve.disputes).toHaveLength(1);
+    expect(beforeResolve.disputes[0].subject).toBe("d-1");
+    const candidateId = beforeResolve.disputes[0].claims[0].itemId;
+    expect(candidateId).toBe("d-2");
+
+    // Secret in retire reason is rejected before touching the ledger.
+    const fakeSecret = ["ghp", "_", "B".repeat(36)].join("");
+    const rejectedSecret = await asUser(fake, "u1", retire, {
+      projectId,
+      itemId: "c-1",
+      reason: `Leak ${fakeSecret}`,
+    });
+    expect(rejectedSecret.ok).toBe(false);
+    expect(rejectedSecret.code).toBe("secret");
+
+    // Resolving the dispute by approving the candidate clears the dispute and supersedes d-1.
+    const resolved = await asUser(fake, "u1", resolve, {
+      projectId,
+      subject: "d-1",
+      action: "approve_candidate",
+      candidateId,
+    });
+    expect(resolved.ok).toBe(true);
+
+    const afterResolve = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(afterResolve.disputes).toHaveLength(0);
+    expect(afterResolve.items.find((i: any) => i.id === "d-2")?.status).toBe("approved");
+
+    // Human can also retire c-1 with an explicit reason.
+    const retired = await asUser(fake, "u1", retire, {
+      projectId,
+      itemId: "c-1",
+      reason: "Superseded by OAuth2 PKCE spec",
+    });
+    expect(retired.ok).toBe(true);
+    expect(retired.code).toBe("retired");
+
+    const afterRetire = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    const c1 = afterRetire.items.find((i: any) => i.id === "c-1");
+    expect(c1?.status).toBe("retired");
+    expect(c1?.retiredReason).toBe("Superseded by OAuth2 PKCE spec");
+  });
+
+  it("resolves a dispute via retire_candidates without retiring the approved subject", async () => {
+    const fake = new FakeConvex();
+    const projectId = await seedProject(fake, "on");
+
+    const seeded = await asUser(fake, "u1", seed, {
+      projectId,
+      decision: "Use SQLite in CI",
+    });
+    expect(seeded.ok).toBe(true);
+
+    await fake.run(recordOps, {
+      userId: "u1",
+      projectId,
+      source: "codex",
+      now: 50,
+      call: {
+        baseRevision: seeded.revision,
+        idempotencyKey: "agent-contest-1",
+        repo: REPO,
+        ops: [{ type: "decision.supersede", id: "d-1", text: "Use Postgres in CI", reason: "Parity" }],
+      },
+    });
+
+    const resolved = await asUser(fake, "u1", resolve, {
+      projectId,
+      subject: "d-1",
+      action: "retire_candidates",
+      reason: "Keep SQLite for speed",
+    });
+    expect(resolved.ok).toBe(true);
+
+    const view = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(view.disputes).toHaveLength(0);
+    expect(view.items.find((i: any) => i.id === "d-1")?.status).toBe("approved");
+    expect(view.items.find((i: any) => i.id === "d-2")?.status).toBe("retired");
+  });
+
+  it("returns latestDelivery verdict and latestCheckpoint in getForProject", async () => {
+    const fake = new FakeConvex();
+    const projectId = await seedProject(fake, "on");
+
+    await asUser(fake, "u1", seed, { projectId, goal: "Ship Pulse", nextAction: "Wire UI" });
+    await fake.run(deliver, {
+      userId: "u1",
+      projectId,
+      destinationProjectId: projectId,
+      destination: "claude-code",
+      currentRepo: REPO,
+      result: "prepared",
+      now: 60,
+    });
+    await fake.seed("handoffCheckpoints", {
+      userId: "u1",
+      projectId,
+      repository: "litterthanlit/hypher",
+      branch: "main",
+      commit: "abc1234",
+      treeHash: "t1",
+      dirty: true,
+      changedFiles: ["src/app.tsx"],
+      evidence: [{ command: "npm test", exitCode: 0, tree: "t1", capturedBy: "hook", capturedAt: 70 }],
+      capturedAt: 70,
+      receivedAt: 75,
+      event: "PostToolUse",
+      source: "claude-code",
+    });
+
+    const view = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(view.latestDelivery).toMatchObject({ destination: "claude-code", result: "prepared" });
+    expect(view.latestCheckpoint).toMatchObject({
+      branch: "main",
+      dirty: true,
+      changedFilesCount: 1,
+      event: "PostToolUse",
+    });
+    expect(view.latestCheckpoint.evidence).toHaveLength(1);
+  });
+});
