@@ -3,6 +3,7 @@ import type { MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { requireBetaAccess } from "./lib/auth";
+import { bridgeCaptureToLedger } from "./lib/captureLedgerBridge";
 import { ingestDumpIntoMemory } from "./lib/projectMemoryWrite";
 
 const objectFields = {
@@ -215,25 +216,62 @@ export const put = mutation({
         && data.projectId !== existing.projectId
       );
       await ctx.db.patch(id, data);
+      const now = data.modifiedAt ?? Date.now();
       if (assignedNow) {
         await ingestAssignedDump(ctx, {
           userId,
           projectId: data.projectId,
           content: data.content ?? existing.content,
           name: data.name ?? existing.name,
-          now: data.modifiedAt ?? Date.now(),
+          now,
+        });
+      }
+      const targetProjectId = data.projectId ?? existing.projectId;
+      if (data.kind !== "project" && targetProjectId) {
+        await bridgeCaptureToLedger(ctx, {
+          userId,
+          projectId: targetProjectId,
+          capture: {
+            id: String(id),
+            kind: data.kind,
+            content: data.content ?? existing.content,
+            name: data.name ?? existing.name,
+            captureType: data.captureType ?? existing.captureType,
+            pinnedAsDecision: data.pinnedAsDecision ?? existing.pinnedAsDecision,
+            tags: data.tags ?? existing.tags,
+            captureStatus: data.captureStatus ?? existing.captureStatus,
+            excludeFromPackets: data.excludeFromPackets ?? existing.excludeFromPackets,
+          },
+          now,
         });
       }
       return id;
     }
     const insertedId = await ctx.db.insert("objects", { ...data, userId });
     if (data.kind !== "project" && data.projectId) {
+      const now = data.modifiedAt ?? data.createdAt ?? Date.now();
       await ingestAssignedDump(ctx, {
         userId,
         projectId: data.projectId,
         content: data.content,
         name: data.name,
-        now: data.modifiedAt ?? data.createdAt ?? Date.now(),
+        now,
+      });
+      await bridgeCaptureToLedger(ctx, {
+        userId,
+        projectId: data.projectId,
+        capture: {
+          id: String(insertedId),
+          kind: data.kind,
+          content: data.content,
+          name: data.name,
+          captureType: data.captureType,
+          pinnedAsDecision: data.pinnedAsDecision,
+          tags: data.tags,
+          captureStatus: data.captureStatus,
+          excludeFromPackets: data.excludeFromPackets,
+        },
+        now,
       });
     }
     return insertedId;
@@ -278,6 +316,22 @@ export const assignToProject = mutation({
       name: existing.name,
       now: timestamp,
     });
+    await bridgeCaptureToLedger(ctx, {
+      userId,
+      projectId: String(projectId),
+      capture: {
+        id: String(id),
+        kind: existing.kind,
+        content: existing.content,
+        name: existing.name,
+        captureType: existing.captureType,
+        pinnedAsDecision: existing.pinnedAsDecision,
+        tags: existing.tags,
+        captureStatus: "sorted",
+        excludeFromPackets: existing.excludeFromPackets,
+      },
+      now: timestamp,
+    });
   },
 });
 
@@ -309,6 +363,24 @@ export const patchTags = mutation({
       tags,
       modifiedAt: timestamp,
     });
+    if (existing.kind !== "project" && existing.projectId) {
+      await bridgeCaptureToLedger(ctx, {
+        userId,
+        projectId: existing.projectId,
+        capture: {
+          id: String(id),
+          kind: existing.kind,
+          content: existing.content,
+          name: existing.name,
+          captureType: existing.captureType,
+          pinnedAsDecision: existing.pinnedAsDecision,
+          tags,
+          captureStatus: existing.captureStatus,
+          excludeFromPackets: existing.excludeFromPackets,
+        },
+        now: timestamp,
+      });
+    }
   },
 });
 
@@ -351,6 +423,25 @@ export const patchCaptureMetadata = mutation({
       ...patch,
       modifiedAt: timestamp,
     }));
+    const targetProjectId = existing.projectId;
+    if (targetProjectId) {
+      await bridgeCaptureToLedger(ctx, {
+        userId,
+        projectId: targetProjectId,
+        capture: {
+          id: String(id),
+          kind: existing.kind,
+          content: existing.content,
+          name: existing.name,
+          captureType: patch.captureType ?? existing.captureType,
+          pinnedAsDecision: patch.pinnedAsDecision ?? existing.pinnedAsDecision,
+          tags: existing.tags,
+          captureStatus: patch.captureStatus ?? existing.captureStatus,
+          excludeFromPackets: patch.excludeFromPackets ?? existing.excludeFromPackets,
+        },
+        now: timestamp,
+      });
+    }
   },
 });
 
@@ -376,12 +467,29 @@ export const putForApiUser = internalMutation({
     const { userId, ...data } = args;
     const insertedId = await ctx.db.insert("objects", { ...data, userId });
     if (data.kind !== "project" && data.projectId) {
+      const now = data.modifiedAt ?? data.createdAt ?? Date.now();
       await ingestAssignedDump(ctx, {
         userId,
         projectId: data.projectId,
         content: data.content,
         name: data.name,
-        now: data.modifiedAt ?? data.createdAt ?? Date.now(),
+        now,
+      });
+      await bridgeCaptureToLedger(ctx, {
+        userId,
+        projectId: data.projectId,
+        capture: {
+          id: String(insertedId),
+          kind: data.kind,
+          content: data.content,
+          name: data.name,
+          captureType: data.captureType,
+          pinnedAsDecision: data.pinnedAsDecision,
+          tags: data.tags,
+          captureStatus: data.captureStatus,
+          excludeFromPackets: data.excludeFromPackets,
+        },
+        now,
       });
     }
     return insertedId;

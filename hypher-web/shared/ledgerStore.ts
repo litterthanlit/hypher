@@ -183,12 +183,20 @@ export function entryOfRow(row: OpRow): { ok: true; entry: LedgerLogEntry } | { 
   };
 }
 
-/** Slice 3 mints no `human` op: the server sets that origin only from a checked pin or a signed-in session, and neither writes yet. */
+/** Agent routes always use agentContext: an agent can carry `decision.approve`, never human origin. */
 export function agentContext(verifiedCaptures: ReadonlySet<string>): (op: LedgerRawOp) => LedgerOpContext {
   return (op) =>
     op.type === "decision.approve" && typeof op.captureRef === "string" && verifiedCaptures.has(op.captureRef)
       ? { origin: "agent", verifiedCaptureRef: op.captureRef }
       : { origin: "agent" };
+}
+
+/** Server-verified human actions (signed-in web UI or explicit human CLI approval) mint `human` ops. */
+export function humanContext(verifiedCaptures: ReadonlySet<string>): (op: LedgerRawOp) => LedgerOpContext {
+  return (op) =>
+    op.type === "decision.approve" && typeof op.captureRef === "string" && verifiedCaptures.has(op.captureRef)
+      ? { origin: "human", verifiedCaptureRef: op.captureRef }
+      : { origin: "human" };
 }
 
 // ---- The folded cache ------------------------------------------------------------------------
