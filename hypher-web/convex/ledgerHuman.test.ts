@@ -8,6 +8,7 @@ import {
   humanActionForUser,
   resolveDispute,
   retireItem,
+  searchLedger,
   seedColdStart,
 } from "./ledgerHuman";
 import { commitForUser, deliverForUser } from "./structuredHandoffs";
@@ -20,6 +21,7 @@ const getLedgerForProject = handlerOf(getForProject);
 const approve = handlerOf(approveItem);
 const retire = handlerOf(retireItem);
 const resolve = handlerOf(resolveDispute);
+const search = handlerOf(searchLedger);
 const seed = handlerOf(seedColdStart);
 const cliHumanAction = handlerOf(humanActionForUser);
 const saveV1 = handlerOf(commitForUser);
@@ -298,5 +300,31 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
       event: "PostToolUse",
     });
     expect(view.latestCheckpoint.evidence).toHaveLength(1);
+  });
+
+  it("searchLedger matches active decisions, constraints, and goals while skipping retired items and other users", async () => {
+    const fake = new FakeConvex();
+    const projectId = await seedProject(fake, "on");
+
+    await asUser(fake, "u1", seed, {
+      projectId,
+      goal: "Ship OAuth PKCE hardening",
+      constraint: "Never widen OAuth scopes",
+      decision: "Use Postgres queue workers",
+      nextAction: "Verify PKCE refresh",
+    });
+
+    // Retire the constraint so it should no longer appear in active search.
+    await asUser(fake, "u1", retire, { projectId, itemId: "c-1", reason: "Moved to spec" });
+
+    const queueMatches = await asUser(fake, "u1", search, { query: "postgres" });
+    expect(queueMatches).toHaveLength(1);
+    expect(queueMatches[0]).toMatchObject({ projectId, kind: "decision", id: "d-1" });
+
+    const oauthMatches = await asUser(fake, "u1", search, { query: "oauth" });
+    expect(oauthMatches.map((m: any) => m.kind)).toEqual(["goal"]);
+
+    const otherUserMatches = await asUser(fake, "u2", search, { query: "postgres" });
+    expect(otherUserMatches).toHaveLength(0);
   });
 });

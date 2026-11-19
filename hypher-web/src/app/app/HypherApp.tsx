@@ -10,7 +10,7 @@ import { ProjectDashboard } from "@/components/ProjectDashboard";
 import { ProjectPulse } from "@/components/ProjectPulse";
 import { AgentInboxPanel } from "@/components/AgentInboxPanel";
 import { AppErrorBoundary } from "@/components/AppErrorBoundary";
-import { SearchDialog } from "@/components/SearchDialog";
+import { SearchDialog, type SearchLedgerMatch } from "@/components/SearchDialog";
 import { AppChromeNav } from "@/components/AppChromeNav";
 import { CreateForm } from "@/components/CreateForm";
 import { toast } from "sonner";
@@ -36,6 +36,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
   const [contentMode, setContentMode] = useState<ContentMode>("pulse");
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [showSearch, setShowSearch] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [showCreateProject, setShowCreateProject] = useState(false);
@@ -50,6 +51,11 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
   const tagsList = useQuery(api.tags.listWithCounts, skipTags ? "skip" : {});
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const agentInbox = useQuery((api as any).agentEvents.listInbox, skipTags ? "skip" : {}) as AgentEvent[] | undefined;
+  const ledgerSearchResults = useQuery(
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (api as any).ledgerHuman.searchLedger,
+    skipTags || !showSearch || !searchQuery.trim() ? "skip" : { query: searchQuery.trim(), limit: 8 }
+  ) as SearchLedgerMatch[] | undefined;
   const tags = useMemo(() => tagsList ?? [], [tagsList]);
 
   // Server /capture route redirects here with ?project=…&toast=captured (or /app/p/:id → /app?project=…)
@@ -238,15 +244,35 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
     <SearchDialog
       search={store.search}
       onSelect={(id) => {
-        store.setSelectedId(id);
+        const match = store.objects.find((o) => o.id === id) ?? store.projects.find((p) => p.id === id);
+        if (match?.kind === "project") {
+          openProject(match.id);
+        } else if (match?.projectId) {
+          openProject(match.projectId);
+        } else {
+          store.setSelectedId(id);
+          setAppMode("capture");
+        }
+        setSearchQuery("");
         setShowSearch(false);
       }}
-      onClose={() => setShowSearch(false)}
+      onClose={() => {
+        setSearchQuery("");
+        setShowSearch(false);
+      }}
       tags={tags}
       onSelectTag={() => {
         store.setSelectedId(null);
+        setSearchQuery("");
         setShowSearch(false);
       }}
+      ledgerResults={ledgerSearchResults ?? []}
+      onSelectLedgerMatch={(match) => {
+        openProject(match.projectId);
+        setSearchQuery("");
+        setShowSearch(false);
+      }}
+      onQueryChange={setSearchQuery}
     />
   ) : null;
   const dropOverlay = dragOver ? (

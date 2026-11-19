@@ -10,12 +10,12 @@
  * and never mint `origin: "human"`. Approvals always back themselves with a real, project-owned,
  * pinned decision capture so v1 readers (`validateProposalSources`) stay 100% compatible.
  */
-import { action, internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireBetaAccess } from "./lib/auth";
-import { runAsApiKeyUser, touchOnOk } from "./lib/authenticatedAction";
+import { runAsApiKeyUser, runAsOAuthUser, runAsSessionUser, touchOnOk } from "./lib/authenticatedAction";
 import { captureStandsInProject } from "./lib/captureChecks";
 import { ensureHumanLedgerOn, latestRepoForProject } from "./lib/captureLedgerBridge";
 import { appendAndStore, loadLedgerRow } from "./lib/ledgerEngine";
@@ -683,4 +683,260 @@ export const humanActionFromApiRequest = action({
       }
     );
   },
+});
+
+// ---- Ledger search (WS-3.4: ⌘K web search + search_ledger MCP tool) --------------------------
+
+export type LedgerSearchMatch = {
+  projectId: string;
+  projectName: string;
+  kind: "decision" | "constraint" | "goal" | "task" | "blocker";
+  id: string;
+  text: string;
+  reason?: string;
+  status: string;
+  origin: string;
+  branch: string;
+};
+
+type SearchWire = {
+  ok: boolean;
+  status: number;
+  code?: string;
+  error?: string;
+  query?: string;
+  matches?: LedgerSearchMatch[];
+  transfersCode?: boolean;
+  checksOut?: boolean;
+};
+
+const SEARCH_LIMIT = { bucket: "ledger-search", requests: 120, window: "1h" };
+const SEARCH_OAUTH_LIMIT = { bucket: "ledger-search-oauth", requests: 120, window: "1h" };
+
+async function runLedgerSearch(
+  ctx: QueryCtx,
+  input: { userId: string; query: string; projectId?: Id<"objects">; limit?: number }
+): Promise<LedgerSearchMatch[]> {
+  const needle = input.query.trim().toLowerCase();
+  if (!needle) return [];
+  const cap = Math.max(1, Math.min(input.limit ?? 20, 50));
+
+  let projects: Doc<"objects">[] = [];
+  if (input.projectId) {
+    const single = await ctx.db.get(input.projectId);
+    if (single && single.userId === input.userId && single.kind === "project") {
+      projects = [single];
+    }
+  } else {
+    const all = await ctx.db
+      .query("objects")
+      .withIndex("by_user", (q) => q.eq("userId", input.userId))
+      .collect();
+    projects = all.filter((o) => o.kind === "project");
+  }
+
+  const matches: LedgerSearchMatch[] = [];
+  for (const project of projects) {
+    if (matches.length >= cap) break;
+    const projectName = project.name ?? "Untitled project";
+    const projectId = String(project._id);
+
+    const items = await ctx.db
+      .query("ledgerItems")
+      .withIndex("by_user_project", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
+      .take(200);
+    for (const item of items) {
+      if (matches.length >= cap) break;
+      if (item.status === "retired") continue;
+      if (item.kind !== "decision" && item.kind !== "constraint") continue;
+      const hay = `${item.displayId} ${item.text} ${item.reason ?? ""}`.toLowerCase();
+      if (!hay.includes(needle)) continue;
+      matches.push({
+        projectId,
+        projectName,
+        kind: item.kind,
+        id: item.displayId,
+        text: item.text,
+        ...(item.reason ? { reason: item.reason } : {}),
+        status: item.status,
+        origin: item.origin,
+        branch: item.branch,
+      });
+    }
+
+    if (matches.length >= cap) break;
+    const workstreams = await ctx.db
+      .query("workstreams")
+      .withIndex("by_user_project_branch", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
+      .take(30);
+    for (const ws of workstreams) {
+      if (matches.length >= cap) break;
+      if (ws.goal && ws.goal.toLowerCase().includes(needle)) {
+        matches.push({
+          projectId,
+          projectName,
+          kind: "goal",
+          id: `goal:${ws.branch}`,
+          text: ws.goal,
+          status: "active",
+          origin: "agent",
+          branch: ws.branch,
+        });
+      }
+      for (const task of ws.tasks) {
+        if (matches.length >= cap) break;
+        if (!`${task.id} ${task.text}`.toLowerCase().includes(needle)) continue;
+        matches.push({
+          projectId,
+          projectName,
+          kind: "task",
+          id: task.id,
+          text: task.text,
+          status: task.status,
+          origin: "agent",
+          branch: ws.branch,
+        });
+      }
+      for (const blocker of ws.blockers) {
+        if (matches.length >= cap) break;
+        if (!`${blocker.id} ${blocker.text}`.toLowerCase().includes(needle)) continue;
+        matches.push({
+          projectId,
+          projectName,
+          kind: "blocker",
+          id: blocker.id,
+          text: blocker.text,
+          status: "open",
+          origin: "agent",
+          branch: ws.branch,
+        });
+      }
+    }
+  }
+  return matches.slice(0, cap);
+}
+
+export const searchLedger = query({
+  args: {
+    query: v.string(),
+    projectId: v.optional(v.id("objects")),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<LedgerSearchMatch[]> => {
+    const userId = await requireBetaAccess(ctx);
+    return await runLedgerSearch(ctx, { userId, ...args });
+  },
+});
+
+export const searchLedgerForUser = internalQuery({
+  args: {
+    userId: v.string(),
+    query: v.string(),
+    projectId: v.optional(v.id("objects")),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<LedgerSearchMatch[]> => {
+    return await runLedgerSearch(ctx, args);
+  },
+});
+
+async function searchForAuthenticatedUser(
+  ctx: { runQuery: (...args: any[]) => Promise<any> },
+  userId: string,
+  input: { query?: unknown; projectId?: unknown; repository?: unknown; limit?: unknown }
+): Promise<SearchWire> {
+  const q = typeof input.query === "string" ? input.query.trim() : "";
+  if (!q) {
+    return { ok: false, status: 400, code: "invalid", error: "query is required." };
+  }
+  let projectId: string | undefined = typeof input.projectId === "string" && input.projectId.trim()
+    ? input.projectId.trim()
+    : undefined;
+  const repository = typeof input.repository === "string" && input.repository.trim()
+    ? input.repository.trim()
+    : undefined;
+  if (!projectId && repository) {
+    const projects = await ctx.runQuery(internal.agentEvents.listProjectsForApiUser, { userId }) as Array<{
+      id: string;
+      name?: string;
+      githubRepo?: string;
+    }>;
+    const found = projectForRepository(projects, repository);
+    if (!found) {
+      return {
+        ok: false,
+        status: 400,
+        code: "unmatched",
+        error: `No Hypher project is linked to ${repository}. Link it in Settings → Integrations or run \`hypher link\`.`,
+      };
+    }
+    projectId = found.id;
+  }
+  const limit = typeof input.limit === "number" && Number.isFinite(input.limit) ? input.limit : 20;
+  try {
+    const matches = await ctx.runQuery(internal.ledgerHuman.searchLedgerForUser, {
+      userId,
+      query: q,
+      ...(projectId ? { projectId: projectId as Id<"objects"> } : {}),
+      limit,
+    }) as LedgerSearchMatch[];
+    return { ok: true, status: 200, code: "ok", query: q, matches, transfersCode: false, checksOut: false };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.includes("Expected ID") || message.includes("ArgumentValidationError")) {
+      return { ok: false, status: 400, code: "invalid", error: "Invalid project id" };
+    }
+    throw error;
+  }
+}
+
+export const searchLedgerFromApiRequest = action({
+  args: {
+    apiKey: v.string(),
+    query: v.optional(v.string()),
+    projectId: v.optional(v.string()),
+    repository: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<SearchWire> =>
+    await runAsApiKeyUser(
+      ctx,
+      { apiKey: args.apiKey, rateLimit: SEARCH_LIMIT, touchWhen: touchOnOk },
+      (userId) => searchForAuthenticatedUser(ctx, userId, args)
+    ),
+});
+
+export const searchLedgerFromOAuthRequest = action({
+  args: {
+    tokenHash: v.string(),
+    resource: v.string(),
+    scope: v.string(),
+    now: v.number(),
+    serverSecret: v.string(),
+    query: v.optional(v.string()),
+    projectId: v.optional(v.string()),
+    repository: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<SearchWire> =>
+    await runAsOAuthUser(
+      ctx,
+      { ...args, rateLimit: SEARCH_OAUTH_LIMIT },
+      (userId) => searchForAuthenticatedUser(ctx, userId, args)
+    ),
+});
+
+export const searchLedgerFromSession = action({
+  args: {
+    query: v.optional(v.string()),
+    projectId: v.optional(v.string()),
+    repository: v.optional(v.string()),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args): Promise<SearchWire> =>
+    await runAsSessionUser(
+      ctx,
+      { rateLimit: SEARCH_LIMIT },
+      (userId) => searchForAuthenticatedUser(ctx, userId, args)
+    ),
 });

@@ -495,6 +495,24 @@ export function getHypherMcpToolDescriptors(): HypherMcpToolDescriptor[] {
       },
       annotations: READ_ONLY,
     },
+    {
+      name: "search_ledger",
+      title: "Search the decision ledger",
+      description:
+        "Search active decisions, constraints, goals, tasks, and blockers across your Hypher projects (or narrowed to one projectId or repository). Read-only.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "Substring to search for across active ledger items and workstreams." },
+          projectId: { type: "string", description: "Optional. Narrow search to one Hypher project id." },
+          repository: { type: "string", description: "Optional. GitHub owner/repo; Hypher narrows to the project linked to it." },
+          limit: { type: "integer", minimum: 1, maximum: 50, description: "Maximum number of matches to return (default 20, max 50)." },
+        },
+        required: ["query"],
+        additionalProperties: false,
+      },
+      annotations: READ_ONLY,
+    },
   ];
 }
 
@@ -1020,6 +1038,38 @@ export function formatHandoffAcknowledgeResult(result: {
       ? `Acknowledged handoff revision ${result.revision} for ${result.destination}. This confirms the agent reported reading it; correct continuation still needs observation.`
       : result.error ?? "Could not acknowledge the handoff."
   );
+}
+
+export function formatSearchLedgerResult(result: {
+  ok: boolean;
+  code?: string;
+  error?: string;
+  query?: string;
+  matches?: Array<{
+    projectId: string;
+    projectName: string;
+    kind: string;
+    id: string;
+    text: string;
+    reason?: string;
+    status: string;
+    origin: string;
+    branch: string;
+  }>;
+}): HypherMcpToolResult {
+  if (!result.ok) {
+    return textResult(
+      { ...result, transfersCode: false, checksOut: false },
+      result.error ?? "Could not search the decision ledger."
+    );
+  }
+  const matches = result.matches ?? [];
+  const text = matches.length === 0
+    ? `No active ledger matches for "${result.query ?? ""}".`
+    : matches
+        .map((m) => `[${m.projectName} · ${m.branch}] ${m.id} (${m.kind}, ${m.status}): ${m.text}${m.reason ? ` — ${m.reason}` : ""}`)
+        .join("\n");
+  return textResult({ ...result, matches, transfersCode: false, checksOut: false }, text);
 }
 
 function captureItemContent(item: AnyObject): string {

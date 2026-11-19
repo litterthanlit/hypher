@@ -4,6 +4,7 @@ import {
   buildMcpToolResult,
   formatAgentEventWriteResult,
   formatHandoffResumeResult,
+  formatSearchLedgerResult,
   formatWriteProjectMemoryResult,
   getHypherMcpToolDescriptors,
   parseHandoffResumeArgs,
@@ -138,6 +139,7 @@ describe("Hypher MCP tool descriptors", () => {
       "post_agent_event",
       "record_ops",
       "read_ledger",
+      "search_ledger",
     ]);
     expect(
       getHypherMcpToolDescriptors()
@@ -150,6 +152,32 @@ describe("Hypher MCP tool descriptors", () => {
     expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "write_project_memory")?.annotations.readOnlyHint).toBe(false);
     expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "record_ops")?.annotations.readOnlyHint).toBe(false);
     expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "read_ledger")?.annotations.readOnlyHint).toBe(true);
+    expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "search_ledger")?.annotations.readOnlyHint).toBe(true);
+  });
+
+  it("formats search_ledger matches and empty/error answers cleanly", () => {
+    const ok = formatSearchLedgerResult({
+      ok: true,
+      query: "postgres",
+      matches: [
+        {
+          projectId: "p1",
+          projectName: "Hypher",
+          kind: "decision",
+          id: "d-1",
+          text: "Use Postgres for queue",
+          reason: "Fewer moving parts",
+          status: "approved",
+          origin: "human",
+          branch: "main",
+        },
+      ],
+    });
+    expect(ok.content[0]?.text).toContain("[Hypher · main] d-1 (decision, approved): Use Postgres for queue — Fewer moving parts");
+    expect(ok.structuredContent.transfersCode).toBe(false);
+
+    const empty = formatSearchLedgerResult({ ok: true, query: "nonexistent", matches: [] });
+    expect(empty.content[0]?.text).toContain('No active ledger matches for "nonexistent".');
   });
 });
 

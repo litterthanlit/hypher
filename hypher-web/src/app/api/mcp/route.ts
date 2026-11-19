@@ -22,6 +22,7 @@ import {
   formatHandoffResumeResult,
   formatLedgerReadResult,
   formatRecordOpsResult,
+  formatSearchLedgerResult,
   formatUnmatchedRepositoryResult,
   formatWriteProjectMemoryResult,
   getHypherMcpToolDescriptors,
@@ -412,6 +413,22 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         session: (options) => fetchAction(api.ledgerApi.readFromSession, { query: args }, options),
       });
       return formatLedgerReadResult(result);
+    },
+  }],
+  ["search_ledger", {
+    handle: async (args, caller) => {
+      const searchArgs = {
+        ...(typeof args.query === "string" ? { query: args.query } : {}),
+        ...(typeof args.projectId === "string" ? { projectId: args.projectId } : {}),
+        ...(typeof args.repository === "string" ? { repository: args.repository } : {}),
+        ...(typeof args.limit === "number" ? { limit: args.limit } : {}),
+      };
+      const result = await callAuthed(caller, {
+        apiKey: (auth) => fetchAction(api.ledgerHuman.searchLedgerFromApiRequest, { ...auth, ...searchArgs }),
+        oauth: (auth) => fetchAction(api.ledgerHuman.searchLedgerFromOAuthRequest, { ...auth, ...searchArgs }),
+        session: (options) => fetchAction(api.ledgerHuman.searchLedgerFromSession, searchArgs, options),
+      });
+      return formatSearchLedgerResult(result);
     },
   }],
   ["write_project_memory", {
