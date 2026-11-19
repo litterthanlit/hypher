@@ -573,7 +573,7 @@ test("doctor reports whether the repo kit is present, and with which pinned vers
   writeFileSync(script, kitScript("0.2.9"));
   chmodSync(script, 0o755);
   const older = (await run(["doctor"], env, w.repo)).text;
-  assert.match(older, /! Repo kit\s+present · pinned @litterthanlit\/hypher-cli@0\.2\.9; this copy is 0\.3\.2/);
+  assert.match(older, new RegExp(`! Repo kit\\s+present · pinned @litterthanlit/hypher-cli@0\\.2\\.9; this copy is ${CLI_VERSION.replaceAll(".", "\\.")}`));
   assert.match(older, /init --repo/);
 
   chmodSync(script, 0o644);
