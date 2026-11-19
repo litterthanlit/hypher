@@ -13,6 +13,7 @@ const COMMANDS = {
   status: () => import("./commands/status.mjs"),
   resume: () => import("./commands/resume.mjs"),
   seal: () => import("./commands/seal.mjs"),
+  verify: () => import("./commands/verify.mjs"),
   ack: () => import("./commands/ack.mjs"),
   mcp: () => import("./commands/mcp.mjs"),
   hook: () => import("./commands/hook.mjs"),
@@ -23,6 +24,7 @@ const OPTIONS = {
   json: { type: "boolean" },
   last: { type: "boolean" },
   full: { type: "boolean" },
+  "dry-run": { type: "boolean" },
   "no-browser": { type: "boolean" },
   "no-path": { type: "boolean" },
   repo: { type: "boolean" },
@@ -30,6 +32,7 @@ const OPTIONS = {
   version: { type: "boolean", short: "v" },
   goal: { type: "string" },
   next: { type: "string" },
+  run: { type: "string" },
   decision: { type: "string", multiple: true },
   why: { type: "string", multiple: true },
   replaces: { type: "string", multiple: true },
@@ -61,6 +64,8 @@ Usage: hypher <command>
   seal        Save a handoff: --next "…" [--decision "…" --why "…" [--replaces "…"]]
               [--evidence "<command>=<exit code>": a check you ran] or JSON on stdin
               [--open "…": a task still open; with a decision ledger, --replaces takes an ID like d-3]
+  verify      Opt-in re-runner for checks recorded on the latest handoff or checkpoint
+              [--dry-run: list runnable checks without executing] [--yes: run without prompting] [--run <N>]
   ack         Acknowledge the handoff this session read
   mcp         Run the stdio MCP bridge: resume, seal, acknowledge (for any MCP client)
   uninstall   Remove exactly what init added and revoke the key

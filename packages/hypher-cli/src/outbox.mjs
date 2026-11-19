@@ -130,7 +130,20 @@ export async function flushOutbox(client, { env = process.env, now = Date.now(),
   for (const { file, item } of listOutbox(env)) {
     if (!force && item.nextAttemptAt > now) continue;
     try {
-      const response = await client.send("POST", "/api/cli/checkpoints", { body: item.body });
+      let response = await client.send("POST", "/api/cli/checkpoints", { body: item.body });
+      if (response.status === 400 && (item.body?.evidence || item.body?.event === "PostToolUseFailure")) {
+        const errText = String(response.json?.error ?? response.text ?? "");
+        const rejectsNewField = (item.body?.evidence && /\bevidence\b/i.test(errText))
+          || (item.body?.event === "PostToolUseFailure" && /\bevent\b/i.test(errText));
+        if (rejectsNewField) {
+          const { evidence: _evidence, ...rest } = item.body;
+          const downgraded = {
+            ...rest,
+            ...(rest.event === "PostToolUseFailure" ? { event: "PostToolUse" } : {}),
+          };
+          response = await client.send("POST", "/api/cli/checkpoints", { body: downgraded });
+        }
+      }
       if (response.ok) {
         rememberUploaded(env, item, now);
         if (stillSameItem(file, item.id)) removeFile(file);

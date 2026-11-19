@@ -229,9 +229,10 @@ test("3. every field sent in a real session lifecycle is documented in its secti
     // 1. SessionStart loads the handoff (prepare_handoff + GET /api/cli/checkpoints + queues verdict + SessionStart checkpoint)
     const started = await handleAgentHook("claude-code", "SessionStart", { cwd: repo, session_id: "s1", source: "startup" }, env);
     assert.ok(started?.hookSpecificOutput?.additionalContext?.includes("Ship widgets"), `SessionStart did not load handoff: ${JSON.stringify(started)}`);
-    // 2. Edit + PostToolUse queues a checkpoint
+    // 2. Edit + PostToolUse + PostToolUseFailure Bash check queues checkpoint with hook evidence[]
     writeFileSync(path.join(repo, "a.txt"), "two\n");
     await handleAgentHook("claude-code", "PostToolUse", { cwd: repo, tool_name: "Write", tool_input: { file_path: path.join(repo, "a.txt"), content: "two\n" } }, env);
+    await handleAgentHook("claude-code", "PostToolUseFailure", { cwd: repo, tool_name: "Bash", tool_input: { command: "npm test" }, error: "Command exited with exit code 1", is_interrupt: false }, env);
     // 3. Seal with one decision and one evidence entry (post_agent_event)
     const sealed = await sealHere({
       env,

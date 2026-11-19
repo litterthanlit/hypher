@@ -5,6 +5,7 @@
 import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } from "./api.mjs";
 import { readActiveDecisions, readWholeLedger } from "./ledger.mjs";
 import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
+import { CHECKPOINT_MAX_EVIDENCE, readLocalEvidence } from "./evidence.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
 import { queueVerdict } from "./verdictReports.mjs";
@@ -49,9 +50,31 @@ export function detectAgent(env, fallback) {
   return fallback ?? "agent";
 }
 
+function checkpointEvidenceFrom(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue;
+    if (typeof item.command !== "string" || !item.command.trim()) continue;
+    if (typeof item.exitCode !== "number" || !Number.isInteger(item.exitCode) || item.exitCode < 0 || item.exitCode > 255) continue;
+    if (typeof item.tree !== "string" || !item.tree) continue;
+    if (typeof item.capturedAt !== "number" || !Number.isInteger(item.capturedAt)) continue;
+    out.push({
+      command: item.command.trim(),
+      exitCode: item.exitCode,
+      tree: item.tree,
+      capturedBy: "hook",
+      capturedAt: item.capturedAt,
+    });
+    if (out.length >= CHECKPOINT_MAX_EVIDENCE) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 function checkpointFrom(body) {
   const checkpoint = body?.checkpoint;
   if (!checkpoint || typeof checkpoint.capturedAt !== "number") return null;
+  const evidence = checkpointEvidenceFrom(checkpoint.evidence);
   return {
     capturedAt: checkpoint.capturedAt,
     ...(typeof checkpoint.receivedAt === "number" ? { receivedAt: checkpoint.receivedAt } : {}),
@@ -60,6 +83,7 @@ function checkpointFrom(body) {
     branch: String(checkpoint.branch ?? ""),
     commit: String(checkpoint.commit ?? ""),
     changedFiles: Array.isArray(checkpoint.changedFiles) ? checkpoint.changedFiles.map(String) : [],
+    ...(evidence ? { evidence } : {}),
   };
 }
 
@@ -154,9 +178,16 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       const shown = checkpoint && checkpoint.branch === snapshot.branch ? checkpoint : null;
       updateWorktreeState(env, snapshot.root, (state) => {
         // A project with no handoff saves its first one the v1 way, in every mode: no ledger flag.
-        const { ledger: _ledger, ...rest } = state;
-        return withBranchState({ ...rest, ...base, baseRevision: 0, proposal: null, receiptId: null, receiptRevision: null },
-          snapshot.branch, branchPatch(state));
+        const { ledger: _ledger, checkpointEvidence: _ce, ...rest } = state;
+        return withBranchState({
+          ...rest,
+          ...base,
+          baseRevision: 0,
+          proposal: null,
+          receiptId: null,
+          receiptRevision: null,
+          ...(shown?.evidence?.length ? { checkpointEvidence: shown.evidence } : {}),
+        }, snapshot.branch, branchPatch(state));
       });
       return { status: "no-handoff", note: renderNoHandoffNote({ repository: snapshot.repository, projectName: link.projectName, now, checkpoint: shown, checkpointClock: true }), snapshot, checkpoint: shown };
     }
@@ -200,7 +231,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     : null;
   updateWorktreeState(env, snapshot.root, (state) => {
     // Every resume decides the mode afresh: a flag from an earlier resume never outlives it.
-    const { ledger: _ledger, ...rest } = state;
+    const { ledger: _ledger, checkpointEvidence: _ce, ...rest } = state;
     return withBranchState({
       ...rest,
       ...base,
@@ -210,6 +241,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       // A later save moves baseRevision; the receipt stays tied to the revision that was read.
       receiptRevision: prepared.revision,
       ...(ledger ? { ledger } : {}),
+      ...(shownCheckpoint?.evidence?.length ? { checkpointEvidence: shownCheckpoint.evidence } : {}),
     }, snapshot.branch, branchPatch(state));
   });
   const wholeLedger = full && ledgerNote
@@ -234,10 +266,19 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
 /** Said once when an older server refuses the `evidence` field and the handoff goes without it. */
 export const NO_EVIDENCE_LINE = "This Hypher server does not accept evidence yet; the handoff was saved without it.";
 
+/** Said once when an older server rejects `capturedBy: "hook"` and the checks are saved as agent reports. */
+export const HOOK_EVIDENCE_DOWNGRADE_LINE = "This Hypher server does not accept hook-captured evidence yet; saved checks as agent reports.";
+
 /** True when a refusal is the server rejecting the `evidence` field itself, not a bad entry. */
 export function refusesEvidenceField(text) {
   const message = String(text ?? "");
   return /\bevidence\b/i.test(message) && /not allowed|extra field|not in the validator|unknown (?:field|key)|unexpected/i.test(message);
+}
+
+/** True when a refusal is an older server rejecting `capturedBy: "hook"` specifically. */
+export function refusesHookCapturedBy(text) {
+  const message = String(text ?? "");
+  return /\bcapturedBy\b/i.test(message) || /capturedBy.*["']agent["']|expected.*"agent"/i.test(message);
 }
 
 /**
@@ -292,6 +333,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     toSeal = { ...seal, evidence: undefined };
     lines.push("The checks were not recorded: Hypher could not read the working tree hash.");
   }
+  const hookEvidence = snapshot.tree ? readLocalEvidence(env, snapshot.root, snapshot.branch, { now, limit: 8 }) : [];
   const built = buildSealProposal({
     prior: prior?.ok ? prior.value : null,
     seal: toSeal,
@@ -299,6 +341,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     sessionRef,
     tree: snapshot.tree,
     now,
+    hookEvidence,
   });
   if (!built.ok) return { ok: false, code: "invalid", message: built.error };
 
@@ -334,8 +377,18 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   }
   let saved = built.proposal;
   let sent = await send(saved);
+  // A server that predates hook-captured evidence refuses `capturedBy: "hook"`. Downgrade once to `"agent"`.
+  const rejectText = () => sent.failure?.message ?? (sent.result?.ok === false ? sent.result.error : "");
+  if (saved.evidence?.some((item) => item.capturedBy === "hook") && refusesHookCapturedBy(rejectText())) {
+    saved = {
+      ...saved,
+      evidence: saved.evidence.map((item) => ({ ...item, capturedBy: "agent" })),
+    };
+    sent = await send(saved);
+    lines.push(HOOK_EVIDENCE_DOWNGRADE_LINE);
+  }
   // A server that predates evidence refuses the field itself. Once, without it.
-  if (saved.evidence && (refusesEvidenceField(sent.failure?.message) || (sent.result?.ok === false && refusesEvidenceField(sent.result.error)))) {
+  if (saved.evidence && refusesEvidenceField(rejectText())) {
     const { evidence: _evidence, ...withoutEvidence } = saved;
     saved = withoutEvidence;
     sent = await send(saved);
@@ -409,9 +462,10 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
     toSeal = { ...seal, evidence: undefined };
     lines.push("The checks were not recorded: Hypher could not read the working tree hash.");
   }
+  const hookEvidence = snapshot.tree ? readLocalEvidence(env, snapshot.root, snapshot.branch, { now, limit: 8 }) : [];
   // The branch this session resumed on had no workstream, so it was shown another one's; the goal is carried onto it.
   const labeled = Boolean(state.ledger.labeledBranch) && (state.ledger.branch ?? snapshot.branch) === snapshot.branch;
-  const input = { seal: toSeal, prior: prior?.ok ? prior.value : null, labeled, sessionRef, tree: snapshot.tree, now };
+  const input = { seal: toSeal, prior: prior?.ok ? prior.value : null, labeled, sessionRef, tree: snapshot.tree, now, hookEvidence };
   const client = createClient({ env, timeoutMs: 10_000 });
 
   let planned = planLedgerSeal(input);
@@ -444,17 +498,37 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
 
   // No idempotency key: the server makes one from the base, the branch, and the ops, and the checks and the session
   // label are stamped to the minute, so a retry within the minute is the same call and replays.
-  let answer;
-  try {
-    answer = (await client.tool("record_ops", checked.args)).structured;
-  } catch (error) {
-    if (error instanceof HypherUnavailable) return unavailable();
-    if (error instanceof HypherRejected) {
-      if (isUnknownToolError(error.message, error.body?.rpcCode)) return { result: null };
-      return refused("rejected", error.message);
+  const sendOps = async (args) => {
+    try {
+      return { answer: (await client.tool("record_ops", args)).structured };
+    } catch (error) {
+      if (error instanceof HypherUnavailable) return { early: unavailable() };
+      if (error instanceof HypherRejected) {
+        if (isUnknownToolError(error.message, error.body?.rpcCode)) return { early: { result: null } };
+        return { rejected: error.message };
+      }
+      throw error;
     }
-    throw error;
+  };
+  let call = await sendOps(checked.args);
+  if (call.early) return call.early;
+  const hasHookOp = checked.args.ops.some((op) => op.type === "evidence.record" && op.capturedBy === "hook");
+  const ledgerRejectText = call.rejected ?? (call.answer?.ok === false ? String(call.answer.error ?? "") : "");
+  if (hasHookOp && refusesHookCapturedBy(ledgerRejectText)) {
+    const downgradedArgs = {
+      ...checked.args,
+      ops: checked.args.ops.map((op) => {
+        if (op.type !== "evidence.record" || op.capturedBy !== "hook") return op;
+        const { capturedBy: _cb, ...rest } = op;
+        return rest;
+      }),
+    };
+    call = await sendOps(downgradedArgs);
+    if (call.early) return call.early;
+    lines.push(HOOK_EVIDENCE_DOWNGRADE_LINE);
   }
+  if (call.rejected) return refused("rejected", call.rejected);
+  const answer = call.answer;
   if (answer?.code === LEDGER_NOT_ON_CODE) return { result: null };
   if (answer?.ok !== true || typeof answer.revision !== "number") {
     const error = String(answer?.error ?? "unknown error");

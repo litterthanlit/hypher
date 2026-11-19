@@ -40,9 +40,9 @@ Polled without an API key while waiting for you to click Approve in the browser 
 
 ### `POST /api/cli/checkpoints`
 
-Sent when the outbox flushes: at `SessionStart`, `PreCompact`, `SessionEnd`, throttled at `Stop`, and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for commands), `Stop`, `PreCompact`, and `SessionEnd`.
+Sent when the outbox flushes: at `SessionStart`, `PreCompact`, `SessionEnd`, throttled at `Stop`, and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands bypass the 60 s throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `PreCompact`, and `SessionEnd`.
 
-The server refuses any key outside this list (`hypher-web/shared/handoffCheckpoint.ts`) and keeps only the latest checkpoint per repository and branch. At most **200** file names (`MAX_FILES = 200` in `src/hooks/index.mjs`) are included; any file name that matches a secret shape is replaced with `[file name withheld]`.
+The server refuses any key outside this list (`hypher-web/shared/handoffCheckpoint.ts`) and keeps only the latest checkpoint per repository and branch. At most **200** file names (`MAX_FILES = 200` in `src/hooks/index.mjs`) are included; any file name that matches a secret shape is replaced with `[file name withheld]`. At most **3** recent allowlisted, secret-scanned check summaries (`evidence[]`) are attached when present; command output (`stdout`, `stderr`, raw `error` text) is never read or sent.
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -53,8 +53,13 @@ The server refuses any key outside this list (`hypher-web/shared/handoffCheckpoi
 | `dirty` | Whether uncommitted changes exist | `true` | `git status --porcelain` |
 | `changedFiles[]` | Deduplicated changed file paths, capped at 200, secret names replaced with `[file name withheld]` | `"src/index.ts"` | `git status --porcelain` |
 | `source` | Agent name | `"claude-code"` | Hook caller argument |
-| `event` | Hook event that captured the checkpoint | `"PostToolUse"` | Hook event name |
+| `event` | Hook event that captured the checkpoint (`SessionStart`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `PreCompact`, `SessionEnd`) | `"PostToolUse"` | Hook event name |
 | `capturedAt` | Capture timestamp in milliseconds since Unix epoch | `1760000000000` | Local clock (`Date.now()`) |
+| `evidence[].command` | Optional allowlisted, secret-scanned check command line (max 3, never output) | `"npm test"` | `PostToolUse` / `PostToolUseFailure` Bash hook (`src/evidence.mjs`) |
+| `evidence[].exitCode` | Integer exit code (`0`–`255`) | `0` | `0` on `PostToolUse`, parsed integer `1`–`255` on `PostToolUseFailure` |
+| `evidence[].tree` | Working-tree hash when the check finished | `"1111111111111111111111111111111111111111"` | Local git tree hash |
+| `evidence[].capturedBy` | Always `"hook"` for checkpoint evidence | `"hook"` | `src/evidence.mjs` |
+| `evidence[].capturedAt` | Check completion timestamp in milliseconds since Unix epoch | `1760000000000` | Local clock (`Date.now()`) |
 
 ### `GET /api/cli/checkpoints`
 
@@ -151,10 +156,10 @@ Sent on `hypher seal` (and the MCP bridge's `seal` tool) for projects not using 
 | `arguments.proposal.repo.commit` | Current `HEAD` commit SHA | `"0000000000000000000000000000000000000001"` | `git rev-parse HEAD` |
 | `arguments.proposal.repo.dirty` | Whether uncommitted changes exist | `true` | `git status --porcelain` |
 | `arguments.proposal.repo.dirtyFingerprint` | Present only when `dirty` is `true`: `"tree:<sha>"` | `"tree:1111111111111111111111111111111111111111"` | Temporary git index + `git write-tree` |
-| `arguments.proposal.evidence[].command` | Reported check command line (never output) | `"npm test"` | Seal `--evidence` / `evidence` |
-| `arguments.proposal.evidence[].exitCode` | Reported integer exit code (`0`–`255`) | `0` | Seal `--evidence` / `evidence` |
-| `arguments.proposal.evidence[].tree` | Working-tree hash when the save ran | `"1111111111111111111111111111111111111111"` | Local git tree hash |
-| `arguments.proposal.evidence[].capturedBy` | Who reported the check (`"agent"`) | `"agent"` | `vendor/structuredHandoff.mjs` |
+| `arguments.proposal.evidence[].command` | Reported or hook-captured check command line (never output) | `"npm test"` | Seal `--evidence` / `evidence` or local hook buffer |
+| `arguments.proposal.evidence[].exitCode` | Reported or hook-captured integer exit code (`0`–`255`) | `0` | Seal `--evidence` / `evidence` or local hook buffer |
+| `arguments.proposal.evidence[].tree` | Working-tree hash when the check or save ran | `"1111111111111111111111111111111111111111"` | Local git tree hash |
+| `arguments.proposal.evidence[].capturedBy` | Who captured the check (`"agent"` or `"hook"`) | `"hook"` | `vendor/structuredHandoff.mjs` / `src/evidence.mjs` |
 | `arguments.proposal.evidence[].capturedAt` | Timestamp in ms since Unix epoch | `1760000000000` | Local clock (`Date.now()`) |
 
 ### Tool `record_ops`
@@ -179,9 +184,10 @@ Sent on `hypher seal` (and the MCP bridge's `seal` tool) when the project's deci
 | `arguments.ops[].status` | Task status (`open`, `unverified`, `done`) for `task.upsert` | `"done"` | Seal input |
 | `arguments.ops[].sourceRef` | Session label (`"<agent> session on <branch>, <YYYY-MM-DD HH:MM> UTC"`) | `"claude-code session on main, 2026-10-08 14:22 UTC"` | `src/session.mjs` |
 | `arguments.ops[].captureRef` | Capture reference for `decision.approve` | `"cap_0001"` | Seal `ops` |
-| `arguments.ops[].command` | Command text for `evidence.record` (never output) | `"npm test"` | Seal `--evidence` / `evidence` |
-| `arguments.ops[].exitCode` | Exit code (`0`–`255`) for `evidence.record` | `0` | Seal `--evidence` / `evidence` |
+| `arguments.ops[].command` | Command text for `evidence.record` (never output) | `"npm test"` | Seal `--evidence` / `evidence` or local hook buffer |
+| `arguments.ops[].exitCode` | Exit code (`0`–`255`) for `evidence.record` | `0` | Seal `--evidence` / `evidence` or local hook buffer |
 | `arguments.ops[].tree` | Working-tree hash for `evidence.record` | `"1111111111111111111111111111111111111111"` | Local git tree hash |
+| `arguments.ops[].capturedBy` | Optional capture source (`"hook"` when captured by a Claude Code hook; omitted for `"agent"`) | `"hook"` | `src/evidence.mjs` / `vendor/ledgerSeal.mjs` |
 | `arguments.ops[].capturedAt` | Timestamp rounded to the minute (ms since epoch) for `evidence.record` | `1760000000000` | Local clock |
 
 ### Tool `acknowledge_handoff`
@@ -244,7 +250,7 @@ By default, `machineName` (`src/env.mjs`) takes `os.hostname()`, strips a traili
 ## 7. What is read and not sent
 
 - **File contents:** hashed locally with `git` into a temporary index file to compute `treeHash` / `dirtyFingerprint`. File contents never leave the machine.
-- **`PostToolUse` hook payloads:** Claude Code passes `tool_input` and `tool_response` (which can include file contents and command output). `postToolUse` in `src/hooks/index.mjs` reads only `cwd` and `tool_name`.
+- **`PostToolUse` and `PostToolUseFailure` hook payloads:** Claude Code passes `tool_input`, `tool_response`, and `error` (which can include file contents and command output). For edit tools, `postToolUse` in `src/hooks/index.mjs` reads only `cwd` and `tool_name`. For `Bash`, `extractBashEvidence` (`src/evidence.mjs`) reads only `tool_input.command` (kept only if it matches the single-line check-command allowlist and passes secret/credential scanning), `tool_response.interrupted` / `is_interrupt`, and the integer exit code parsed from `error` — never `stdout`, `stderr`, or raw `error` text.
 - **Session transcripts and command output:** never read or uploaded by this CLI.
 - **Checkout folder path (`worktreePath`):** omitted by this CLI (`src/snapshot.mjs`). Only the standalone helper script `hypher-web/tools/codex-claude-handoff.mjs` calls `handoffRepoSnapshot` (which includes `worktreePath`); this CLI does not call it.
 
@@ -262,6 +268,7 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `state/sent.jsonl` — local log of requests sent by this CLI (never the key).
 - `state/last-start.json` — timing and status of the newest session start (never a response body or key).
 - `state/outbox/`, `state/outbox-meta.json`, and `state/uploaded/` — queued checkpoints, flush timestamps, and last uploaded checkpoint per branch.
+- `state/evidence/` — mode `0600` per-worktree buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).
 - `state/worktrees/` — per-worktree revision, receipt ID, last handoff snapshot, and branch seal baseline.
 - `state/throttle/` — per-worktree timestamps for the `PostToolUse` 10 s / 60 s windows.
 - `state/verdicts/` — queued truth-check verdict reports waiting for the next `Stop`/`PreCompact`/`SessionEnd` flush.

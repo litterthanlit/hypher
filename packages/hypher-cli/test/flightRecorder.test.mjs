@@ -320,7 +320,7 @@ test("PostToolUse is two entries beside the builder's own, and removing Hypher's
     { matcher: "Bash", hooks: [{ type: "command", command: `"${SHIM}" hook claude-code PostToolUse`, timeout: 5 }] },
   ]);
   assert.deepEqual(merged, mergeClaudeHooks(merged, SHIM), "a second merge changes nothing");
-  assert.deepEqual(installedHookEvents(merged), ["SessionStart", "Stop", "PreCompact", "SessionEnd", "PostToolUse"]);
+  assert.deepEqual(installedHookEvents(merged), ["SessionStart", "Stop", "PreCompact", "SessionEnd", "PostToolUse", "PostToolUseFailure"]);
   assert.deepEqual(missingHooks(merged), []);
   assert.deepEqual(removeClaudeHooks(merged), builder, "uninstall leaves exactly the builder's file");
 
