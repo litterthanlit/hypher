@@ -124,6 +124,76 @@ test("isCheckCommand allows standard check verbs and refuses shells, pipes, and 
   }
 });
 
+test("isCheckCommand accepts only known-safe flags for each tool", () => {
+  const allowed = [
+    "npm test -- --run",
+    "npm run test:unit -- -t cart",
+    "pnpm test --run",
+    "npx vitest run --coverage --reporter=dot",
+    "npx jest --ci --runInBand",
+    "npx playwright test --project=chromium --grep checkout",
+    "pytest -q -x -k cart tests/unit",
+    "python -m pytest -k cart",
+    "python -m unittest discover -s tests",
+    "go test -run TestCart -count=1 -race ./...",
+    "cargo test --workspace -- --nocapture",
+    "cargo clippy --all-targets -- -D warnings",
+    "make test lint",
+    "gradle test --no-daemon",
+    "gradle :app:test --continue",
+    "mvn -B test -Dtest=CartTest",
+    "dotnet test --no-build --filter Cart",
+    "mix test --failed",
+    "bundle exec rspec --fail-fast spec/cart",
+    "eslint --max-warnings 0 src",
+    "ruff check --diff .",
+  ];
+  for (const cmd of allowed) {
+    assert.equal(isCheckCommand(cmd), true, `expected allowlisted: ${cmd}`);
+  }
+
+  const refused = [
+    // npm treats flags after the script name as npm config.
+    "npm test --script-shell=/tmp/x",
+    "npm run test --userconfig=/tmp/x",
+    "npm test -- --config=/tmp/evil.js",
+    "npx vitest --config vitest.evil.ts",
+    "npx playwright test -c /tmp/pw.config.ts",
+    "npx prettier --check --plugin=/tmp/p.js src",
+    "go test -exec /tmp/x ./...",
+    "go test -exec=/tmp/x ./...",
+    "go test -toolexec=/tmp/x ./...",
+    "go test -overlay=/tmp/o.json ./...",
+    "pytest -p evilplugin",
+    "pytest -c /tmp/pytest.ini",
+    "pytest -o addopts=-pevil",
+    "python -m pytest --rootdir=/tmp",
+    "pylint --load-plugins=evil src",
+    "mvn test -Dexec.executable=sh",
+    "mvn test -Dmaven.repo.local=/tmp/m2",
+    "gradle test --init-script /tmp/x",
+    "gradle :app:deploy",
+    "gradle test -Dorg.gradle.jvmargs=-javaagent:/tmp/a.jar",
+    "cargo test --config target.x.runner=sh",
+    "cargo test --manifest-path /tmp/Cargo.toml",
+    "eslint --rulesdir /tmp .",
+    "eslint -c /tmp/eslintrc.js .",
+    "eslint -f /tmp/formatter.js .",
+    "dotnet test /tmp/evil.csproj",
+    "dotnet test --logger custom",
+    "make test SHELL=/tmp/sh",
+    "make test deploy",
+    "bundle exec rspec -r /tmp/evil.rb",
+    "node --test --test-reporter=./evil.mjs",
+    "tsc -p /tmp/tsconfig.json",
+    "vitest ../outside",
+    "ruff check --fix .",
+  ];
+  for (const cmd of refused) {
+    assert.equal(isCheckCommand(cmd), false, `expected refused: ${cmd}`);
+  }
+});
+
 test("parseFailureExitCode extracts integer 1..255 and never returns error text", () => {
   assert.equal(parseFailureExitCode("Command exited with exit code 2"), 2);
   assert.equal(parseFailureExitCode("exit status 127: not found"), 127);
