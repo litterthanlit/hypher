@@ -215,14 +215,30 @@ export function getHypherMcpToolDescriptors(): HypherMcpToolDescriptor[] {
       name: "get_current_state",
       title: "Get current state",
       description: "Return the project's current direction, recent changes, and open questions.",
-      inputSchema: PROJECT_ID_SCHEMA,
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: { type: "string", description: "Hypher project id from list_projects." },
+          branch: { type: "string", description: "Optional git branch to filter structured handoffs." },
+        },
+        required: ["projectId"],
+        additionalProperties: false,
+      },
       annotations: READ_ONLY,
     },
     {
       name: "get_next_move",
       title: "Get next move",
       description: "Return the best next move Hypher knows for a project.",
-      inputSchema: PROJECT_ID_SCHEMA,
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: { type: "string", description: "Hypher project id from list_projects." },
+          branch: { type: "string", description: "Optional git branch to filter structured handoffs." },
+        },
+        required: ["projectId"],
+        additionalProperties: false,
+      },
       annotations: READ_ONLY,
     },
     {
@@ -396,7 +412,7 @@ export function getHypherMcpToolDescriptors(): HypherMcpToolDescriptor[] {
             description: "Record a delivery receipt instead of saving a new proposal. Prefer prepare_handoff for resume.",
           },
         },
-        required: ["kind", "title", "body"],
+        required: ["kind"],
         additionalProperties: false,
       },
       annotations: WRITE,
@@ -579,7 +595,8 @@ function recentChangeLeads(params: {
 
 function currentStateTool(args: JsonObject, context: HypherMcpContext): HypherMcpToolResult {
   const { project, memory, captures, agentEvents, handoffs } = requireProjectContext(args, context);
-  const structured = latestStructuredHandoff(handoffs);
+  const branch = typeof args.branch === "string" ? args.branch.trim() : "";
+  const structured = latestStructuredHandoff(handoffs, branch || undefined);
   if (structured?.proposal) {
     const newerWriteback = newerLegacyWriteback(structured, agentEvents);
     const warning = newerWriteback ? `Newer legacy agent writeback (${newerWriteback.title}) needs reconciliation into a structured revision.` : undefined;
@@ -611,7 +628,8 @@ function currentStateTool(args: JsonObject, context: HypherMcpContext): HypherMc
 
 function nextMoveTool(args: JsonObject, context: HypherMcpContext): HypherMcpToolResult {
   const { project, memory, actions, captures, agentEvents, handoffs } = requireProjectContext(args, context);
-  const structured = latestStructuredHandoff(handoffs);
+  const branch = typeof args.branch === "string" ? args.branch.trim() : "";
+  const structured = latestStructuredHandoff(handoffs, branch || undefined);
   if (structured?.proposal) {
     const newerWriteback = newerLegacyWriteback(structured, agentEvents);
     const warning = newerWriteback ? `Newer legacy agent writeback (${newerWriteback.title}) needs reconciliation into a structured revision.` : undefined;
@@ -825,16 +843,20 @@ export function formatHandoffResumeResult(result: {
   destination?: string;
   receiptId?: string;
   handoffId?: string;
+  /** Set when prepare_handoff resolved the project from currentRepo without an explicit projectId. */
+  resolvedProjectId?: string;
   transfersCode?: boolean;
   checksOut?: boolean;
   savedAt?: number;
   sourceAgent?: string;
   ledgerNote?: string;
 }): HypherMcpToolResult {
+  const projectId = result.resolvedProjectId ? String(result.resolvedProjectId) : undefined;
   const structured = {
     ok: result.ok,
     code: result.code,
     error: result.error,
+    ...(projectId ? { projectId } : {}),
     revision: result.revision ?? result.preservedRevision,
     preservedRevision: result.preservedRevision,
     proposal: result.proposal,
@@ -864,11 +886,12 @@ export function formatHandoffResumeResult(result: {
     );
   }
   const warning = result.warning ? ` ${result.warning}` : " Inspect the local working tree before continuing.";
+  const projectNote = projectId ? ` Project ${projectId}.` : "";
   // A project whose decision ledger is on gets the ledger's budgeted note (M2 slice 5); every other project gets the handoff note it always did.
   const packet = result.ledgerNote ? `\n\n${result.ledgerNote}` : handoffPacketText(result.proposal, result.revision, note);
   return textResult(
     structured,
-    `Prepared handoff revision ${result.revision ?? "unknown"} for ${result.destination ?? "the destination"}. Receipt ${result.receiptId ?? "unknown"}.${warning} Acknowledge only after reading it. Do not checkout or sync files from this note. Memory does not transfer code or uncommitted files.${packet}`
+    `Prepared handoff revision ${result.revision ?? "unknown"} for ${result.destination ?? "the destination"}.${projectNote} Receipt ${result.receiptId ?? "unknown"}.${warning} Acknowledge only after reading it. Do not checkout or sync files from this note. Memory does not transfer code or uncommitted files.${packet}`
   );
 }
 
@@ -1119,9 +1142,13 @@ export function formatWriteProjectMemoryResult(result: {
   );
 }
 
-function latestStructuredHandoff(handoffs: Handoff[] | undefined): Handoff | null {
+function latestStructuredHandoff(handoffs: Handoff[] | undefined, branch?: string): Handoff | null {
   const rows = (handoffs ?? []).filter((item) => item.proposal && typeof item.revision === "number");
   rows.sort((a, b) => (b.revision ?? 0) - (a.revision ?? 0));
+  if (branch) {
+    const matched = rows.find((item) => item.proposal?.repo?.branch === branch);
+    if (matched) return matched;
+  }
   return rows[0] ?? null;
 }
 
@@ -1152,21 +1179,6 @@ function handoffTool(args: JsonObject, context: HypherMcpContext): HypherMcpTool
     `Next move: ${next.nextMove || "No next move captured yet."}`,
     "Account linking wording: Connect your Hypher account to Cursor.",
   ];
-  let repoMatch: boolean | undefined;
-  let warning: string | undefined;
-  if (structured?.proposal) {
-    lines.push("", renderHandoffPacket(structured.proposal));
-    if (args.currentRepo !== undefined) {
-      const currentRepo = parseRepoSnapshot(args.currentRepo);
-      if (!currentRepo.ok) throw new Error(currentRepo.error);
-      const comparison = compareRepoSnapshot(structured.proposal.repo, currentRepo.value);
-      repoMatch = comparison.match;
-      warning = comparison.warning;
-      if (warning) lines.push("", warning);
-      else lines.push("", "Supplied repository metadata matches. Inspect the local working tree before continuing.");
-      lines.push("Memory does not transfer code or uncommitted files.");
-    }
-  }
 
   const handoff = lines.join("\n");
   return textResult(
@@ -1174,11 +1186,11 @@ function handoffTool(args: JsonObject, context: HypherMcpContext): HypherMcpTool
       projectId: projectContext.project.id,
       projectName: projectContext.project.name,
       handoff,
-      revision: structured?.revision,
-      proposal: structured?.proposal,
-      repoSnapshot: structured?.proposal?.repo,
-      repoMatch,
-      warning,
+      revision: undefined,
+      proposal: undefined,
+      repoSnapshot: undefined,
+      repoMatch: undefined,
+      warning: undefined,
       transfersCode: false,
       checksOut: false,
     },

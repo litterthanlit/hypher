@@ -26,9 +26,15 @@ export function credentialsFile(env = process.env) {
   return path.join(env.HYPHER_HOME || path.join(home, ".hypher"), "credentials");
 }
 
+const PATH_CACHE = new Map();
+
 function onPath(bin, env) {
+  const key = `${bin}\0${env?.PATH ?? ""}`;
+  if (PATH_CACHE.has(key)) return PATH_CACHE.get(key);
   const result = spawnSync("sh", ["-c", `command -v ${bin}`], { env, encoding: "utf8" });
-  return result.status === 0 && Boolean(result.stdout.trim());
+  const found = result.status === 0 && Boolean(result.stdout.trim());
+  PATH_CACHE.set(key, found);
+  return found;
 }
 
 /** @param {NodeJS.ProcessEnv} env @returns {"keychain" | "libsecret" | "file" | "none"} */

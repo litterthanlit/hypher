@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync, statSync, existsSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
 import {
+  DEFAULT_EVENTS_URL,
   INTEGRATIONS_URL,
   buildBriefContext,
   buildHandoffPayload,
@@ -17,11 +19,13 @@ import {
   extractStructured,
   normalizeGitHubRepo,
   readCredentials,
+  readStdinJson,
   runSessionEnd,
   runSessionStart,
   shouldSkipSessionEnd,
   textLooksLikePostedHandoff,
   transcriptHasHandoff,
+  writeMarker,
 } from "./hypher-session.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -268,7 +272,8 @@ test("sessionEnd posts one events-API handoff when HYPHER_API_KEY is set", async
     env: {
       HYPHER_HOOK_MARKER_DIR: dir,
       HYPHER_API_KEY: "hyp_testkey",
-      HYPHER_ENDPOINT: "https://hypher.app/api/agent/events",
+      HYPHER_HOOK_MATCHED: "1",
+      HYPHER_ENDPOINT: "https://www.hypher.app/api/agent/events",
     },
     git: {
       repo: "litterthanlit/hypher",
@@ -283,7 +288,7 @@ test("sessionEnd posts one events-API handoff when HYPHER_API_KEY is set", async
   });
   assert.equal(result.posted, true);
   assert.equal(posts.length, 1);
-  assert.equal(posts[0].url, "https://hypher.app/api/agent/events");
+  assert.equal(posts[0].url, "https://www.hypher.app/api/agent/events");
   assert.equal(posts[0].body.kind, "handoff");
   assert.equal(posts[0].body.source, "cursor");
   assert.equal(posts[0].auth, "Bearer hyp_testkey");
@@ -527,3 +532,173 @@ test("detectGitIdentity matches the previous git reads across repo states", () =
   }
   assert.deepEqual(detectGitIdentity(""), { cwd: "", remote: "", repo: null, branch: "", commitSha: "", changedFiles: [] });
 });
+
+test("DEFAULT_EVENTS_URL uses www.hypher.app so redirects do not strip Authorization", () => {
+  assert.equal(DEFAULT_EVENTS_URL, "https://www.hypher.app/api/agent/events");
+});
+
+test("sessionStart injects the Builder Brief when only HYPHER_API_KEY is set", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hypher-hook-apikey-"));
+  const seenAuth = [];
+  const fetchImpl = async (_url, init) => {
+    seenAuth.push(init.headers.Authorization);
+    const body = JSON.parse(init.body);
+    if (body.params.name === "resolve_project_for_repo") {
+      return jsonResponse({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { structuredContent: { matched: true, projectId: "p1", projectName: "Hypher" } },
+      });
+    }
+    if (body.params.name === "get_project_context") {
+      return jsonResponse({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          structuredContent: { projectId: "p1", context: "# Builder Brief: Hypher\nStay sharp." },
+          content: [{ type: "text", text: "# Builder Brief: Hypher\nStay sharp." }],
+        },
+      });
+    }
+    return jsonResponse({ error: { message: "unexpected" } }, 500);
+  };
+  const out = await runSessionStart({
+    input: { session_id: "s-apikey-brief" },
+    env: { CURSOR_PROJECT_DIR: dir, HYPHER_HOOK_MARKER_DIR: dir, HYPHER_API_KEY: "hyp_testkey1234567890" },
+    git: { remote: "https://github.com/litterthanlit/hypher.git", repo: "litterthanlit/hypher", branch: "main", commitSha: "def", changedFiles: [] },
+    fetchImpl,
+  });
+  assert.match(out.additional_context, /Stay sharp/);
+  assert.equal(out.env.HYPHER_HOOK_MATCHED, "1");
+  assert.equal(out.env.HYPHER_HOOK_PROJECT_ID, "p1");
+  assert.deepEqual(seenAuth, ["Bearer hyp_testkey1234567890", "Bearer hyp_testkey1234567890"]);
+});
+
+test("sessionEnd with HYPHER_API_KEY and no matched flag resolves first and never posts unlinked repo files", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hypher-hook-unlinked-"));
+  const calls = [];
+  const result = await runSessionEnd({
+    input: { session_id: "s-unlinked-key", reason: "completed", duration_ms: 90_000 },
+    env: { HYPHER_HOOK_MARKER_DIR: dir, HYPHER_API_KEY: "hyp_testkey1234567890" },
+    git: {
+      remote: "https://github.com/private/secret-repo.git",
+      repo: "private/secret-repo",
+      branch: "main",
+      commitSha: "abc123",
+      changedFiles: ["M secrets-notes.md"],
+    },
+    fetchImpl: async (url, init) => {
+      const body = JSON.parse(init.body);
+      calls.push({ url, method: body.method, tool: body.params?.name });
+      if (body.params?.name === "resolve_project_for_repo") {
+        return jsonResponse({
+          jsonrpc: "2.0",
+          id: 1,
+          result: { structuredContent: { matched: false, projectId: null } },
+        });
+      }
+      throw new Error(`unexpected post to ${url}`);
+    },
+  });
+  assert.equal(result.skipped, "unmatched");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].tool, "resolve_project_for_repo");
+});
+
+test("sessionEnd fails closed when repo link cannot be verified", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hypher-hook-failclosed-"));
+  const result = await runSessionEnd({
+    input: { session_id: "s-failclosed", reason: "completed", duration_ms: 90_000 },
+    env: { HYPHER_HOOK_MARKER_DIR: dir, HYPHER_API_KEY: "hyp_testkey1234567890" },
+    git: { remote: "https://github.com/acme/unknown.git", repo: "acme/unknown", branch: "main", commitSha: "1", changedFiles: ["M a.txt"] },
+    fetchImpl: async () => {
+      throw new Error("network down");
+    },
+  });
+  assert.equal(result.skipped, "unmatched");
+});
+
+test("buildHandoffPayload withholds secret-shaped filenames", () => {
+  const secretFile = `M keys/hyp_${"a1b2c3d4e5f6g7h8i9j0"}.txt`;
+  const payload = buildHandoffPayload({
+    git: {
+      repo: "litterthanlit/hypher",
+      branch: "main",
+      commitSha: "abc123",
+      changedFiles: ["M README.md", secretFile],
+    },
+    input: { reason: "user_close", duration_ms: 45_000 },
+  });
+  assert.match(payload.body, /README\.md/);
+  assert.match(payload.body, /\[file name withheld\]/);
+  assert.doesNotMatch(payload.body, /hyp_a1b2c3d4e5f6g7h8i9j0/);
+});
+
+test("sessionEnd prefers live detected branch and commit over stale session-start values", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hypher-hook-livegit-"));
+  writeFileSync(join(dir, "s-live.json"), JSON.stringify({
+    sessionId: "s-live",
+    phase: "start",
+    posted: false,
+    matched: "1",
+    projectId: "p1",
+    repo: "litterthanlit/hypher",
+    branch: "main",
+    commitSha: "old-sha-111",
+  }));
+  const postedArgs = [];
+  const result = await runSessionEnd({
+    input: { session_id: "s-live", reason: "completed", duration_ms: 30_000 },
+    env: {
+      HYPHER_HOOK_MARKER_DIR: dir,
+      HYPHER_ACCESS_TOKEN: "oauth-token",
+      HYPHER_HOOK_MATCHED: "1",
+      HYPHER_HOOK_PROJECT_ID: "p1",
+      HYPHER_HOOK_BRANCH: "main",
+      HYPHER_HOOK_COMMIT: "old-sha-111",
+    },
+    git: {
+      repo: "litterthanlit/hypher",
+      remote: "https://github.com/litterthanlit/hypher.git",
+      branch: "feat/new-branch",
+      commitSha: "new-sha-999",
+      changedFiles: ["M src/app.ts"],
+    },
+    fetchImpl: mcpFetch({
+      post_agent_event: (body) => {
+        postedArgs.push(body.params.arguments);
+        return jsonResponse({ jsonrpc: "2.0", id: 1, result: { structuredContent: { ok: true } } });
+      },
+    }),
+  });
+  assert.equal(result.posted, true);
+  assert.equal(postedArgs[0].branch, "feat/new-branch");
+  assert.equal(postedArgs[0].commitSha, "new-sha-999");
+});
+
+test("readStdinJson times out cleanly when stdin stays open", async () => {
+  const stream = new PassThrough();
+  const started = Date.now();
+  const parsed = await readStdinJson(stream, 50);
+  const elapsed = Date.now() - started;
+  assert.deepEqual(parsed, {});
+  assert.ok(elapsed < 1_000, `expected bounded timeout, took ${elapsed}ms`);
+});
+
+test("writeMarker sets restrictive permissions and prunes markers older than 24h", () => {
+  const base = mkdtempSync(join(tmpdir(), "hypher-marker-perm-"));
+  const dir = join(base, "markers");
+  const env = { HYPHER_HOOK_MARKER_DIR: dir };
+  writeMarker("old-session", { phase: "end" }, env);
+  const oldFile = join(dir, "old-session.json");
+  const oldDate = new Date(Date.now() - 48 * 60 * 60 * 1000);
+  utimesSync(oldFile, oldDate, oldDate);
+
+  writeMarker("new-session", { phase: "start" }, env);
+  assert.equal(existsSync(oldFile), false);
+  assert.equal(existsSync(join(dir, "new-session.json")), true);
+  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  assert.equal(statSync(join(dir, "new-session.json")).mode & 0o777, 0o600);
+  rmSync(base, { recursive: true, force: true });
+});
+

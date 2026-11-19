@@ -1,18 +1,21 @@
 #!/usr/bin/env node
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { normalizeGitHubRepo, repoIdentity } from "./vendor/hypher-git.mjs";
 import { loadCredential } from "./vendor/hypher-credentials.mjs";
+import { findSecret } from "./vendor/secretScan.mjs";
 
 export const INTEGRATIONS_URL = "https://hypher.app/app/settings/integrations";
 export const DEFAULT_MCP_URL = "https://www.hypher.app/api/mcp";
-export const DEFAULT_EVENTS_URL = "https://hypher.app/api/agent/events";
+export const DEFAULT_EVENTS_URL = "https://www.hypher.app/api/agent/events";
 export const SOURCE = "cursor";
 export const MIN_SESSION_MS = 5_000;
 export const MAX_BRIEF_CHARS = 48_000;
 export const FETCH_TIMEOUT_MS = 8_000;
+export const STDIN_TIMEOUT_MS = 3_000;
+const MARKER_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_STATUS_FILES = 30;
 
 export { normalizeGitHubRepo };
@@ -101,14 +104,29 @@ export function extractBrief(payload) {
   return "";
 }
 
-export async function readStdinJson(stream = process.stdin) {
-  const chunks = [];
-  try {
-    for await (const chunk of stream) chunks.push(chunk);
-  } catch {
-    return {};
-  }
-  const raw = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))).toString("utf8").trim();
+export async function readStdinJson(stream = process.stdin, timeoutMs = STDIN_TIMEOUT_MS) {
+  const raw = await new Promise((resolve) => {
+    const chunks = [];
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      stream.removeListener?.("data", onData);
+      stream.removeListener?.("end", onEnd);
+      stream.removeListener?.("error", onError);
+      stream.pause?.();
+      resolve(value);
+    };
+    const onData = (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const onEnd = () => finish(Buffer.concat(chunks).toString("utf8").trim());
+    const onError = () => finish("");
+    const timer = setTimeout(() => finish(""), timeoutMs);
+    timer.unref?.();
+    stream.on("data", onData);
+    stream.on("end", onEnd);
+    stream.on("error", onError);
+  });
   if (!raw) return {};
   try {
     const parsed = JSON.parse(raw);
@@ -137,10 +155,32 @@ export function readMarker(sessionId, env = process.env) {
   }
 }
 
+function pruneOldMarkers(dir, now = Date.now()) {
+  try {
+    for (const entry of readdirSync(dir)) {
+      if (!entry.endsWith(".json")) continue;
+      const full = join(dir, entry);
+      try {
+        const info = statSync(full);
+        if (now - info.mtimeMs > MARKER_TTL_MS) unlinkSync(full);
+      } catch {
+        // Ignore racing deletes.
+      }
+    }
+  } catch {
+    // Best-effort cleanup.
+  }
+}
+
 export function writeMarker(sessionId, data, env = process.env) {
   const dir = markerDir(env);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(markerPath(sessionId, env), `${JSON.stringify({ sessionId, ...data, updatedAt: Date.now() })}\n`);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  pruneOldMarkers(dir);
+  writeFileSync(
+    markerPath(sessionId, env),
+    `${JSON.stringify({ sessionId, ...data, updatedAt: Date.now() })}\n`,
+    { mode: 0o600 },
+  );
 }
 
 export function capBrief(brief) {
@@ -327,11 +367,12 @@ export async function runSessionStart({
     HYPHER_HOOK_SESSION_ID: sessionId,
   };
 
-  if (creds.accessToken && (identity.remote || identity.repo)) {
+  const mcpToken = creds.accessToken || creds.apiKey;
+  if (mcpToken && (identity.remote || identity.repo)) {
     try {
       const loaded = await loadBriefForRepo({
         mcpUrl: mcpUrl(env),
-        token: creds.accessToken,
+        token: mcpToken,
         git: identity,
         fetchImpl,
       });
@@ -373,6 +414,11 @@ export async function runSessionStart({
   };
 }
 
+function sanitizeFileEntry(entry) {
+  const text = String(entry ?? "");
+  return findSecret(text) ? "[file name withheld]" : text;
+}
+
 export function buildHandoffBody({ reason, durationMs, repo, branch, commitSha, changedFiles }) {
   const lines = [
     "Cursor session-end receipt. One handoff event. Not a compiled Builder Brief. No product status inferred.",
@@ -386,7 +432,7 @@ export function buildHandoffBody({ reason, durationMs, repo, branch, commitSha, 
     lines.push(`Duration_ms: ${Math.round(durationMs)}`);
   }
   lines.push("");
-  const files = Array.isArray(changedFiles) ? changedFiles.filter(Boolean) : [];
+  const files = Array.isArray(changedFiles) ? changedFiles.filter(Boolean).map(sanitizeFileEntry) : [];
   if (files.length > 0) {
     lines.push("Local git status (files only):");
     for (const file of files.slice(0, MAX_STATUS_FILES)) lines.push(`- ${file}`);
@@ -449,10 +495,10 @@ export function transcriptHasHandoff(transcriptPath) {
 function gitFromEnvAndMarker(env, marker, detected) {
   return {
     cwd: detected.cwd,
-    remote: env.HYPHER_HOOK_REMOTE || marker?.remote || detected.remote,
-    repo: env.HYPHER_HOOK_REPO || marker?.repo || detected.repo,
-    branch: env.HYPHER_HOOK_BRANCH || marker?.branch || detected.branch,
-    commitSha: env.HYPHER_HOOK_COMMIT || marker?.commitSha || detected.commitSha,
+    remote: detected.remote || env.HYPHER_HOOK_REMOTE || marker?.remote || "",
+    repo: detected.repo || env.HYPHER_HOOK_REPO || marker?.repo || null,
+    branch: detected.branch || env.HYPHER_HOOK_BRANCH || marker?.branch || "",
+    commitSha: detected.commitSha || env.HYPHER_HOOK_COMMIT || marker?.commitSha || "",
     changedFiles: detected.changedFiles,
   };
 }
@@ -489,15 +535,16 @@ export async function runSessionEnd({
     return { skipped: "no-repo" };
   }
 
-  let matchedFlag = env.HYPHER_HOOK_MATCHED ?? marker?.matched;
   let projectId = env.HYPHER_HOOK_PROJECT_ID || marker?.projectId || "";
   let projectName = env.HYPHER_HOOK_PROJECT_NAME || marker?.projectName || "";
+  let matchedFlag = env.HYPHER_HOOK_MATCHED ?? marker?.matched ?? (projectId ? "1" : undefined);
+  const mcpToken = creds.accessToken || creds.apiKey;
 
-  if ((matchedFlag === "0" || matchedFlag === false) && creds.accessToken) {
+  if (matchedFlag !== "1" && matchedFlag !== true && mcpToken) {
     try {
       const resolvedPayload = await callMcpTool({
         url: mcpUrl(env),
-        token: creds.accessToken,
+        token: mcpToken,
         name: "resolve_project_for_repo",
         args: identity.branch
           ? { repo: identity.remote || identity.repo, branch: identity.branch }
@@ -511,13 +558,16 @@ export async function runSessionEnd({
         if (typeof resolved.projectName === "string" && resolved.projectName.trim()) {
           projectName = resolved.projectName.trim();
         }
+      } else {
+        matchedFlag = "0";
       }
     } catch {
-      // Still unmatched. Skip rather than invent a project.
+      // Fail closed: never post local filenames for an unverified repo.
+      matchedFlag = "0";
     }
   }
 
-  if (matchedFlag === "0" || matchedFlag === false) {
+  if (matchedFlag !== "1" && matchedFlag !== true) {
     if (sessionId) writeMarker(sessionId, { ...(marker ?? {}), phase: "end", posted: false, skip: "unmatched" }, env);
     return { skipped: "unmatched" };
   }

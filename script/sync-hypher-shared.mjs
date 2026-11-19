@@ -24,6 +24,8 @@ export const SHARED_FOR_CLI = [
   "ledgerNoteLocal",
 ];
 
+export const SHARED_FOR_CURSOR = ["secretScan"];
+
 export function transpileShared(name) {
   const source = readFileSync(path.join(root, "hypher-web/shared", `${name}.ts`), "utf8");
   const { outputText } = ts.transpileModule(source, {
@@ -36,8 +38,11 @@ export function transpileShared(name) {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
   const check = process.argv.includes("--check");
-  for (const name of SHARED_FOR_CLI) {
-    const target = path.join(root, "packages/hypher-cli/vendor", `${name}.mjs`);
+  const targets = [
+    ...SHARED_FOR_CLI.map((name) => ({ name, target: path.join(root, "packages/hypher-cli/vendor", `${name}.mjs`) })),
+    ...SHARED_FOR_CURSOR.map((name) => ({ name, target: path.join(root, "extensions/cursor/scripts/vendor", `${name}.mjs`) })),
+  ];
+  for (const { name, target } of targets) {
     const next = transpileShared(name);
     let current = null;
     try {

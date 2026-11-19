@@ -345,7 +345,7 @@ async function callAuthed<Result extends { status?: number }>(
 }
 
 /** What the request says about itself, for the log: not who the caller is (that is `McpCaller`). */
-type McpRequestMeta = { userAgent?: string };
+type McpRequestMeta = { userAgent?: string; resolvedProjectId?: string };
 
 type McpToolHandler = {
   /** When set and false, the call falls through to the read tools. */
@@ -372,7 +372,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
   }],
   ["prepare_handoff", {
     when: isStructuredHandoffResume,
-    handle: async (args, caller) => {
+    handle: async (args, caller, _context, meta) => {
       const parsed = parseHandoffResumeArgs(args);
       const resumeArgs = {
         projectId: parsed.projectId,
@@ -387,7 +387,9 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         oauth: (auth) => fetchAction(api.structuredHandoffs.resumeFromOAuthRequest, { ...auth, ...resumeArgs }),
         session: (options) => fetchAction(api.structuredHandoffs.resumeFromSession, resumeArgs, options),
       });
-      return formatHandoffResumeResult(result);
+      return formatHandoffResumeResult(
+        meta.resolvedProjectId ? { ...result, resolvedProjectId: meta.resolvedProjectId } : result
+      );
     },
   }],
   ["record_ops", {
@@ -511,6 +513,8 @@ export async function POST(req: NextRequest) {
     // arguments read as a request for the plain note (isStructuredHandoffResume).
     const structuredResume = toolName === "prepare_handoff" && isStructuredHandoffResume(args);
     // Zero-argument resume: the repository names the project.
+    let resolvedProjectId: string | undefined;
+    let context: HypherMcpContext | null = null;
     if (caller && structuredResume && !args.projectId) {
       const listing = await loadMcpContext(caller);
       if (!listing) {
@@ -519,11 +523,13 @@ export async function POST(req: NextRequest) {
       const resolved = resolveZeroArgumentProject(args, listing.projects);
       if (!resolved.ok) return jsonRpc(body.id, formatUnmatchedRepositoryResult(resolved.repository));
       args = resolved.args;
+      resolvedProjectId = typeof args.projectId === "string" ? args.projectId : undefined;
+      context = listing;
     }
     const projectId = typeof args.projectId === "string" ? args.projectId : undefined;
-    const context = caller
-      ? await loadMcpContext(caller, mcpToolNeedsProjectContext(toolName) ? projectId : undefined)
-      : null;
+    if (caller && !context) {
+      context = await loadMcpContext(caller, mcpToolNeedsProjectContext(toolName) ? projectId : undefined);
+    }
 
     if (!caller || !context) {
       return jsonRpcError(body.id, -32001, "unauth", 401, {
@@ -533,7 +539,10 @@ export async function POST(req: NextRequest) {
 
     const tool = MCP_TOOL_HANDLERS.get(toolName);
     if (tool && (structuredResume || !tool.when || tool.when(args))) {
-      return jsonRpc(body.id, await tool.handle(args, caller, context, { userAgent: req.headers.get("user-agent") ?? undefined }));
+      return jsonRpc(body.id, await tool.handle(args, caller, context, {
+        userAgent: req.headers.get("user-agent") ?? undefined,
+        resolvedProjectId,
+      }));
     }
     if (isMcpWriteTool(toolName)) {
       throw new Error("unknown-tool");

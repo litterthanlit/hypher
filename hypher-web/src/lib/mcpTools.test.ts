@@ -977,4 +977,70 @@ describe("zero-argument resume", () => {
     expect(text).toContain("hypher link");
     expect(text).toContain("does not create projects");
   });
+
+  it("includes resolvedProjectId as projectId in formatHandoffResumeResult so acknowledge_handoff can use it", () => {
+    const formatted = formatHandoffResumeResult({
+      ok: true,
+      revision: 7,
+      resolvedProjectId: "p1",
+      destination: "claude-code",
+      receiptId: "r-7",
+      handoffId: "h-7",
+      ledgerNote: "Hypher handoff · r7",
+    });
+    expect(formatted.structuredContent.projectId).toBe("p1");
+    expect(formatted.content[0]?.text).toContain("Project p1.");
+  });
+
+  it("marks only kind as required in post_agent_event schema so structured handoffs can omit title and body", () => {
+    const tool = getHypherMcpToolDescriptors().find((t) => t.name === "post_agent_event");
+    expect(tool?.inputSchema.required).toEqual(["kind"]);
+  });
+
+  it("filters get_current_state and get_next_move by branch when requested", () => {
+    const makeHandoff = (id: string, revision: number, branch: string, goal: string, nextAction: string): Handoff => ({
+      id,
+      userId: "u1",
+      projectId: "p1",
+      generatedAt: revision * 100,
+      targetTool: "Cursor",
+      packetContent: "",
+      sourceCaptures: [],
+      requestedTask: goal,
+      status: "used",
+      revision,
+      proposal: {
+        schemaVersion: 1,
+        goal,
+        constraints: [],
+        decisions: [],
+        completed: [],
+        unverified: [],
+        blockers: [],
+        nextAction,
+        sources: [],
+        repo: { repository: "litterthanlit/hypher", branch, commit: `sha-${revision}`, dirty: false },
+      },
+    });
+    const branchContext: HypherMcpContext = {
+      projects: [project],
+      projectContexts: {
+        p1: {
+          project,
+          memory,
+          captures,
+          actions,
+          agentEvents: [],
+          handoffs: [
+            makeHandoff("h-main", 4, "main", "Main goal", "Main next"),
+            makeHandoff("h-feat", 5, "feat/auth", "Auth goal", "Auth next"),
+          ],
+        },
+      },
+    };
+    const stateMain = buildMcpToolResult("get_current_state", { projectId: "p1", branch: "main" }, branchContext);
+    const nextMain = buildMcpToolResult("get_next_move", { projectId: "p1", branch: "main" }, branchContext);
+    expect(stateMain.structuredContent.currentState).toBe("Main goal");
+    expect(nextMain.structuredContent.nextMove).toBe("Main next");
+  });
 });

@@ -36,7 +36,9 @@ function asGrant(row: Doc<"cliDeviceGrants">): DeviceGrant {
 }
 
 async function grantByUserCode(ctx: MutationCtx | Parameters<typeof validateApiKey>[0], userCode: string) {
-  return await ctx.db.query("cliDeviceGrants").withIndex("by_user_code", (q) => q.eq("userCode", userCode)).first();
+  const rows = await ctx.db.query("cliDeviceGrants").withIndex("by_user_code", (q) => q.eq("userCode", userCode)).collect();
+  if (rows.length === 0) return null;
+  return rows.reduce((latest, row) => (row.requestedAt >= latest.requestedAt ? row : latest));
 }
 
 /** The user's project already bound to this repository, if any. */
@@ -131,8 +133,11 @@ export const getForApproval = query({
     const code = normalizeUserCode(args.userCode);
     const row = code ? await grantByUserCode(ctx, code) : null;
     if (!row) return { found: false as const };
-    const linked = row.repository ? await linkedProject(ctx, userId, row.repository) : null;
-    const needsProject = Boolean(row.repository) && !linked;
+    const otherAccount = Boolean(row.requestedByUserId && row.requestedByUserId !== userId);
+    const expired = args.now >= row.expiresAt;
+    const unusable = expired || row.status !== "pending" || otherAccount;
+    const linked = !unusable && row.repository ? await linkedProject(ctx, userId, row.repository) : null;
+    const needsProject = !unusable && Boolean(row.repository) && !linked;
     const projects = needsProject
       ? (await ctx.db.query("objects").withIndex("by_user", (q) => q.eq("userId", userId)).collect())
         .filter((item) => item.kind === "project" && !item.githubRepo)
@@ -142,13 +147,13 @@ export const getForApproval = query({
       found: true as const,
       userCode: row.userCode,
       purpose: row.purpose,
-      machineName: row.machineName,
+      machineName: otherAccount ? "" : row.machineName,
       requestedAt: row.requestedAt,
-      requestIp: row.requestIp ?? null,
-      repository: row.repository ?? null,
+      requestIp: otherAccount ? null : (row.requestIp ?? null),
+      repository: otherAccount ? null : (row.repository ?? null),
       status: row.status,
-      expired: args.now >= row.expiresAt,
-      otherAccount: Boolean(row.requestedByUserId && row.requestedByUserId !== userId),
+      expired,
+      otherAccount,
       linkedProject: linked ? { id: String(linked._id), name: linked.name ?? "Project" } : null,
       needsProject,
       projects,

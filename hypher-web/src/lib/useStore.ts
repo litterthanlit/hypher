@@ -163,6 +163,8 @@ export function useStore(options: UseStoreOptions = {}) {
   const markReviewedMut = useMutation((api.objects as any).markReviewed);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const patchCaptureMetadataMut = useMutation((api.objects as any).patchCaptureMetadata);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const patchTagsMut = useMutation((api.objects as any).patchTags);
   const putConnectionMut = useMutation(api.connections.put);
   const removeConnectionMut = useMutation(api.connections.remove);
   const putActivityMut = useMutation(api.activity.put);
@@ -397,7 +399,7 @@ export function useStore(options: UseStoreOptions = {}) {
       if (tagContent && !obj.tags?.length) {
         generateTagsAction({ content: tagContent }).then((tags) => {
           if (tags.length > 0) {
-            putObjectMut({ id: convexId as Id<"objects">, ...convexInsertArgs({ ...embedded, tags } as AnyObject) } as any);
+            patchTagsMut({ id: convexId as Id<"objects">, tags, timestamp: Date.now() });
           }
         }).catch((e) => reportConvexActionFailed("ai.generateTags", e));
       }
@@ -473,7 +475,7 @@ export function useStore(options: UseStoreOptions = {}) {
       if (input.content.length >= 10) {
         generateTagsAction({ content: input.content }).then((tags) => {
           if (tags.length > 0) {
-            putObjectMut({ id: convexId as Id<"objects">, ...convexInsertArgs({ ...embedded, tags } as AnyObject) } as any);
+            patchTagsMut({ id: convexId as Id<"objects">, tags, timestamp: Date.now() });
           }
         }).catch((e) => reportConvexActionFailed("ai.generateTags", e));
       }

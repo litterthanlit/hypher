@@ -1,7 +1,7 @@
 import { fetchQuery } from "convex/nextjs";
 import { api } from "../../../convex/_generated/api";
 import { NEW_PROJECT_CHOICE, normalizeUserCode, suggestedProjectName } from "../../../shared/cliDevice";
-import { requireBetaAccess } from "@/lib/serverAuth";
+import { requireBetaAccess, ServerAuthError } from "@/lib/serverAuth";
 
 // One title for both requests the page approves: connecting a computer and linking a repository.
 export const metadata = { title: "Approve in Hypher" };
@@ -60,7 +60,24 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
     );
   }
 
-  const session = await requireBetaAccess();
+  let session: Awaited<ReturnType<typeof requireBetaAccess>>;
+  try {
+    session = await requireBetaAccess();
+  } catch (err) {
+    if (err instanceof ServerAuthError && err.status === 403) {
+      return (
+        <main className="oauth-consent-page">
+          <section className="oauth-consent-panel">
+            <h1>Private beta access required</h1>
+            <p role="alert">
+              Your account does not have Hypher beta access yet. Open <a href="/app">/app</a> to request access, then run the command again.
+            </p>
+          </section>
+        </main>
+      );
+    }
+    throw err;
+  }
   const now = Date.now();
   const request = await fetchQuery(api.cliDevice.getForApproval, { userCode: code, now }, { token: session.convexToken });
   const unusable = !request.found

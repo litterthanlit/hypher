@@ -136,7 +136,7 @@ export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = 
     if (body !== undefined) headers["content-type"] = "application/json";
     if (auth && key) headers.authorization = `Bearer ${key}`;
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    logSent(env, { at: Date.now(), method, route, body: body ?? null });
+    const at = Date.now();
     const limit = perCall ?? timeoutMs;
     let response;
     try {
@@ -147,7 +147,9 @@ export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = 
         signal: AbortSignal.timeout(limit),
       });
     } catch (error) {
-      throw unavailable(new HypherUnavailable(base, error, null, limit));
+      const err = unavailable(new HypherUnavailable(base, error, null, limit));
+      logSent(env, { at, method, route, body: body ?? null, status: null, error: describeUnavailable(err) });
+      throw err;
     }
     const contentType = (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     const answer = { status: response.status, contentType };
@@ -155,8 +157,11 @@ export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = 
     try {
       text = await response.text();
     } catch (error) {
-      throw unavailable(new HypherUnavailable(base, error, answer, limit));
+      const err = unavailable(new HypherUnavailable(base, error, answer, limit));
+      logSent(env, { at, method, route, body: body ?? null, status: response.status, error: describeUnavailable(err) });
+      throw err;
     }
+    logSent(env, { at, method, route, body: body ?? null, status: response.status });
     if (response.status >= 500) throw unavailable(new HypherUnavailable(base, `HTTP ${response.status}`, answer, limit));
     const json = ownJson(text);
     // The one rule: Hypher answers in JSON, every time, refusals included. Anything else came from something

@@ -297,6 +297,21 @@ export const markReviewed = mutation({
   },
 });
 
+export const patchTags = mutation({
+  args: { id: v.id("objects"), tags: v.array(v.string()), timestamp: v.number() },
+  handler: async (ctx, { id, tags, timestamp }) => {
+    const userId = await requireBetaAccess(ctx);
+    const existing = await ctx.db.get(id);
+    if (!existing || existing.userId !== userId) {
+      throw new Error("Unauthorized");
+    }
+    await ctx.db.patch(id, {
+      tags,
+      modifiedAt: timestamp,
+    });
+  },
+});
+
 export const patchCaptureMetadata = mutation({
   args: {
     id: v.id("objects"),

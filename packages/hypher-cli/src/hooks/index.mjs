@@ -24,9 +24,10 @@ import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
 import { resumeHere } from "../session.mjs";
 import { claimCheckpoint, toolKind } from "../throttle.mjs";
 import { recordStartOutcome } from "../startOutcome.mjs";
-import { takeSnapshot } from "../snapshot.mjs";
+import { readRepoIdentity, takeSnapshot } from "../snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "../state.mjs";
 import { findSecret } from "../secrets.mjs";
+import { git } from "../../vendor/hypher-git.mjs";
 
 export const ASK_AGAIN_AFTER_MS = 15 * 60_000;
 const HOOK_TIMEOUT_MS = 2_500;
@@ -39,10 +40,12 @@ const MAX_FILES = 200;
  * a repository a human linked in Hypher is linked here first (see cloud.mjs).
  */
 async function linkedSnapshot(env, cwd) {
-  const snapshot = takeSnapshot(cwd);
-  if (!snapshot?.repository || !snapshot.tree) return null;
-  const { link } = await findLink(env, snapshot.repository);
-  return link ? { snapshot, link } : null;
+  const identity = readRepoIdentity(cwd);
+  if (!identity?.repository) return null;
+  const { link } = await findLink(env, identity.repository);
+  if (!link) return null;
+  const snapshot = takeSnapshot(cwd, identity);
+  return snapshot?.tree ? { snapshot, link } : null;
 }
 
 /** Record a deterministic checkpoint in the outbox: identity, tree hash, file names. */
@@ -172,11 +175,19 @@ async function stop(agent, env, input, now = Date.now()) {
   };
   // Never block twice in a row: the version's flag when it sends one, else local state.
   if (input.stop_hook_active === true || branch.blockedLast) return pass();
-  if (!branch.sealTree) return pass({ sealTree: snapshot.tree });
-  const changed = snapshot.tree !== branch.sealTree;
+  let sealTree = branch.sealTree;
+  if (!sealTree) {
+    // Mid-session branch switch (`git checkout -b ...`) followed by edits: compare against HEAD's tree instead of swallowing the dirty edits as baseline.
+    const switchedMidSession = Boolean(state.branches && Object.keys(state.branches).length > 0 && snapshot.dirty);
+    const headTree = switchedMidSession ? git(snapshot.root, ["rev-parse", "HEAD^{tree}"]) : null;
+    if (!headTree || headTree === snapshot.tree) return pass({ sealTree: snapshot.tree });
+    sealTree = headTree;
+  }
+  const changed = snapshot.tree !== sealTree;
   const askedRecently = typeof branch.askedAt === "number" && now - branch.askedAt < ASK_AGAIN_AFTER_MS;
   if (!changed || askedRecently) return pass();
   updateWorktreeState(env, snapshot.root, (current) => withBranchState(current, snapshot.branch, {
+    ...(branch.sealTree ? {} : { sealTree }),
     askedAt: now, askedTree: snapshot.tree, blockedLast: true,
   }));
   return { decision: "block", reason: sealRequest(!state.proposal, state.ledger?.on === true, cloud) };

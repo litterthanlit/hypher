@@ -45,7 +45,9 @@ export function installPinnedCopy(env, manifest) {
   const shim = [
     "#!/bin/sh",
     "# Hypher CLI. Installed by `hypher init`; removed by `hypher uninstall`.",
-    `exec "${process.execPath}" "${path.join(target, "bin", "hypher.mjs")}" "$@"`,
+    `node_bin="${process.execPath}"`,
+    '[ -x "$node_bin" ] || node_bin="$(command -v node 2>/dev/null || echo node)"',
+    `exec "$node_bin" "${path.join(target, "bin", "hypher.mjs")}" "$@"`,
     "",
   ].join("\n");
   const change = writeTrackedFile(manifest, p.shim, shim, "shim");
@@ -260,6 +262,7 @@ export async function run({ flags, io }) {
         changed.push([p.claudeJson, "+ MCP server hypher (local bridge)"]);
       } else {
         say("  ✗ Could not add the Hypher MCP server to Claude Code. Run `hypher doctor`.");
+        summary.ok = false;
       }
     }
   }

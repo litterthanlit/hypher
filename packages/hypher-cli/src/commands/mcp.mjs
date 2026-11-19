@@ -11,7 +11,9 @@ import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
+import { loadCredential } from "../credentials.mjs";
 import { CLI_VERSION } from "../env.mjs";
+import { describeWholeLedger } from "../ledger.mjs";
 import { detectAgent, resumeHere, sealHere } from "../session.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 import { acknowledgeHere } from "./ack.mjs";
@@ -38,7 +40,14 @@ export const LOCAL_TOOLS = [
     name: "resume",
     title: "Resume from Hypher",
     description: "Call first in a session, unless a <hypher-memory> block is already in context. Returns the Hypher handoff note for this git repository as text: the goal, constraints, decisions and why, unverified work, and the next action, with a check of the working tree against the handoff. Needs no arguments.",
-    inputSchema: { type: "object", properties: { cwd: CWD_PROPERTY }, additionalProperties: false },
+    inputSchema: {
+      type: "object",
+      properties: {
+        cwd: CWD_PROPERTY,
+        full: { type: "boolean", description: "Optional. When true, prints every item uncut (and the full ledger when on)." },
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: "seal",
@@ -168,43 +177,73 @@ function asList(value) {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string") : undefined;
 }
 
+/** Serialize state-mutating local tool calls per working directory so concurrent bridge requests never race on worktreeState. */
+function serializeByCwd(session, cwd, fn) {
+  if (!session._cwdQueue) session._cwdQueue = new Map();
+  const key = path.resolve(cwd);
+  const prev = session._cwdQueue.get(key) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  const tail = next.then(() => {}, () => {});
+  session._cwdQueue.set(key, tail);
+  tail.finally(() => {
+    if (session._cwdQueue.get(key) === tail) session._cwdQueue.delete(key);
+  });
+  return next;
+}
+
 /** Run one local tool. Never throws for Hypher being down; says so in text. */
 export async function callLocalTool(name, args, session) {
   const cwd = workingDir(args, session.cwd);
   if (!cwd) return textResult("`cwd` must be an absolute path to an existing directory.", true);
-  const agent = session.agent();
-  if (name === "resume") {
-    const result = await resumeHere({ env: session.env, cwd, destination: agent, timeoutMs: 8_000 });
-    if (result.status === "not-git") {
-      return textResult("This server is not running inside a git repository. Pass `cwd` with the repository path.", true);
+  return await serializeByCwd(session, cwd, async () => {
+    const agent = session.agent();
+    if (name === "resume") {
+      const full = Boolean(args?.full);
+      const result = await resumeHere({ env: session.env, cwd, destination: agent, timeoutMs: 8_000, full });
+      if (result.status === "not-git") {
+        return textResult("This server is not running inside a git repository. Pass `cwd` with the repository path.", true);
+      }
+      const ok = ["ready", "no-handoff", "unlinked"].includes(result.status);
+      let text = result.note;
+      if (result.ledger?.ok) text = `${text}\n\n${describeWholeLedger(result.ledger)}`;
+      else if (result.ledger) text = `${text}\n\nHypher: the rest of the ledger could not be read just now (${result.ledger.error}).`;
+      return textResult(text, !ok || Boolean(result.ledger && !result.ledger.ok));
     }
-    const ok = ["ready", "no-handoff", "unlinked"].includes(result.status);
-    return textResult(result.note, !ok);
-  }
-  if (name === "seal") {
-    const seal = {
-      nextAction: args?.nextAction,
-      goal: args?.goal,
-      decisions: Array.isArray(args?.decisions)
-        ? args.decisions.map((item) => ({ decision: item?.decision, why: item?.why ?? item?.reason, replaces: item?.replaces }))
-        : [],
-      constraints: asList(args?.constraints),
-      completed: asList(args?.completed),
-      unverified: asList(args?.unverified),
-      blockers: asList(args?.blockers),
-      evidence: evidenceInput(args?.evidence),
-      // For a project whose ledger is on. `ops` goes through as given: a wrong shape is refused by name.
-      open: asList(args?.open),
-      ops: args?.ops,
-    };
-    const result = await sealHere({ env: session.env, cwd, seal, agent });
-    return textResult(result.message, !result.ok);
-  }
-  if (name === "acknowledge") {
-    const result = await acknowledgeHere({ env: session.env, cwd });
-    return textResult(result.message, !result.ok);
-  }
-  return textResult(`Unknown tool ${name}.`, true);
+    if (name === "seal") {
+      const seal = {
+        nextAction: args?.nextAction,
+        goal: args?.goal,
+        decisions: Array.isArray(args?.decisions)
+          ? args.decisions.map((item) => ({ decision: item?.decision, why: item?.why ?? item?.reason, replaces: item?.replaces }))
+          : [],
+        constraints: asList(args?.constraints),
+        completed: asList(args?.completed),
+        unverified: asList(args?.unverified),
+        blockers: asList(args?.blockers),
+        evidence: evidenceInput(args?.evidence),
+        // For a project whose ledger is on. `ops` goes through as given: a wrong shape is refused by name.
+        open: asList(args?.open),
+        ops: args?.ops,
+      };
+      const result = await sealHere({ env: session.env, cwd, seal, agent });
+      return textResult(result.message, !result.ok);
+    }
+    if (name === "acknowledge") {
+      const result = await acknowledgeHere({ env: session.env, cwd });
+      return textResult(result.message, !result.ok);
+    }
+    return textResult(`Unknown tool ${name}.`, true);
+  });
+}
+
+/** If the bridge started before `hypher init`, reload credentials on demand so the session recovers without restarting. */
+function activeClient(client, session) {
+  if (client?.apiKey) return client;
+  if (session._reloadedClient?.apiKey) return session._reloadedClient;
+  const fresh = loadCredential(session.env ?? process.env).apiKey;
+  if (!fresh) return client;
+  session._reloadedClient = createClient({ env: session.env ?? process.env, apiKey: fresh, timeoutMs: 20_000 });
+  return session._reloadedClient;
 }
 
 async function remoteTools(client) {
@@ -224,13 +263,20 @@ async function remoteTools(client) {
 
 /**
  * A `read_ledger` call that names no project and no repository gets the repository and branch of the directory
- * the bridge runs in, so an agent can read the ledger without knowing either. A call that names its own is left alone.
+ * the bridge runs in (or `arguments.cwd` if supplied), so an agent can read the ledger without knowing either.
+ * A call that names its own is left alone.
  */
 export function withLedgerScope(message, session) {
-  const args = message.params?.arguments ?? {};
-  if (args.projectId || args.repository) return message;
-  const where = repoIdentity(session.cwd);
-  if (!where.repository) return message;
+  const rawArgs = message.params?.arguments ?? {};
+  const { cwd: argCwd, ...args } = rawArgs;
+  if (args.projectId || args.repository) {
+    return argCwd === undefined ? message : { ...message, params: { ...message.params, arguments: args } };
+  }
+  const targetCwd = workingDir({ cwd: argCwd }, session.cwd) ?? session.cwd;
+  const where = repoIdentity(targetCwd);
+  if (!where.repository) {
+    return argCwd === undefined ? message : { ...message, params: { ...message.params, arguments: args } };
+  }
   return {
     ...message,
     params: { ...message.params, arguments: { ...args, repository: where.repository, ...(args.branch || !where.branch ? {} : { branch: where.branch }) } },
@@ -284,7 +330,7 @@ export async function handleMessage(client, message, session = { env: process.en
       });
     }
     case "tools/list":
-      return reply({ tools: [...LOCAL_TOOLS, ...(await remoteTools(client))] });
+      return reply({ tools: [...LOCAL_TOOLS, ...(await remoteTools(activeClient(client, session)))] });
     case "tools/call": {
       const name = message.params?.name;
       if (LOCAL_TOOLS.some((tool) => tool.name === name)) {
@@ -292,8 +338,9 @@ export async function handleMessage(client, message, session = { env: process.en
       }
       // The only call the bridge adds to: a bare read_ledger names the repository and branch it was started in.
       // record_ops and every other tool go to Hypher exactly as the client sent them.
-      if (name === "read_ledger") return await proxy(client, withLedgerScope(message, session));
-      return await proxy(client, message);
+      const resolved = activeClient(client, session);
+      if (name === "read_ledger") return await proxy(resolved, withLedgerScope(message, session));
+      return await proxy(resolved, message);
     }
     case "prompts/list":
       return reply({ prompts: PROMPTS });
@@ -314,7 +361,7 @@ export async function handleMessage(client, message, session = { env: process.en
       return reply({ contents: [{ uri: HANDOFF_URI, mimeType: "text/plain", text: result.content[0].text }] });
     }
     default:
-      return await proxy(client, message);
+      return await proxy(activeClient(client, session), message);
   }
 }
 
