@@ -4,6 +4,7 @@ import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
 import type { CaptureResult, Project, ProjectSuggestion, AnyObject } from "@/types";
+import { getDisplayName } from "@/types";
 import { HypherMark } from "./HypherMark";
 import { ProjectAssignPopup } from "./ProjectAssignPopup";
 
@@ -13,6 +14,7 @@ interface Props {
   onCapture: (text: string, projectId?: string | null) => Promise<CaptureResult>;
   onAssignCaptured: (noteId: string, projectId: string) => Promise<void>;
   onKeepInInbox: (noteId: string) => Promise<void>;
+  onArchiveCapture?: (noteId: string) => Promise<void>;
   onCreateProjectAndCapture: (projectName: string, noteId: string) => Promise<void>;
   onNavigateToWorkspace: () => void;
   onCreateProject?: () => void;
@@ -45,6 +47,7 @@ export function CaptureHome({
   onCapture,
   onAssignCaptured,
   onKeepInInbox,
+  onArchiveCapture,
   onCreateProjectAndCapture,
   onNavigateToWorkspace,
   onCreateProject,
@@ -65,6 +68,14 @@ export function CaptureHome({
   const sortedProjects = useMemo(
     () => [...projects].sort((a, b) => b.modifiedAt - a.modifiedAt),
     [projects]
+  );
+
+  const inboxItems = useMemo(
+    () =>
+      allObjects
+        .filter((o) => o.kind !== "project" && !o.projectId && o.captureStatus !== "archived")
+        .sort((a, b) => b.modifiedAt - a.modifiedAt),
+    [allObjects]
   );
 
   useEffect(() => {
@@ -301,6 +312,51 @@ export function CaptureHome({
             </ul>
           )}
         </section>
+
+        {inboxItems.length > 0 ? (
+          <details className="home-inbox-section">
+            <summary className="home-inbox-summary">
+              <span>Inbox</span>
+              <span className="home-inbox-count">{inboxItems.length}</span>
+            </summary>
+            <ul className="home-inbox-list">
+              {inboxItems.slice(0, 12).map((item) => (
+                <li key={item.id} className="home-inbox-row">
+                  <div className="home-inbox-text">
+                    <strong>{getDisplayName(item)}</strong>
+                    <small>{formatRelative(item.modifiedAt)}</small>
+                  </div>
+                  <div className="home-inbox-actions">
+                    {sortedProjects.length > 0 ? (
+                      <select
+                        aria-label={`Assign ${getDisplayName(item)} to project`}
+                        defaultValue=""
+                        onChange={(e) => {
+                          const target = e.target.value;
+                          if (target) void onAssignCaptured(item.id, target);
+                        }}
+                      >
+                        <option value="">Assign…</option>
+                        {sortedProjects.map((p) => (
+                          <option key={p.id} value={p.id}>{p.name}</option>
+                        ))}
+                      </select>
+                    ) : null}
+                    {onArchiveCapture ? (
+                      <button
+                        type="button"
+                        className="project-pulse-inline-btn"
+                        onClick={() => void onArchiveCapture(item.id)}
+                      >
+                        Archive
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </details>
+        ) : null}
       </main>
     </div>
   );

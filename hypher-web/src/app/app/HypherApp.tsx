@@ -270,6 +270,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
           onCapture={handleCapture}
           onAssignCaptured={handleAssignCaptured}
           onKeepInInbox={handleKeepInInbox}
+          onArchiveCapture={store.markCaptureArchived}
           onCreateProjectAndCapture={handleCreateProjectAndCapture}
           onNavigateToWorkspace={() => setAppMode("workspace")}
           onCreateProject={() => setShowCreateProject(true)}

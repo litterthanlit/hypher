@@ -1,7 +1,14 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import type { StructuredNoteView } from "@/lib/projectPulse";
-import { StructuredNote } from "./ProjectPulse";
+import {
+  ColdStartBriefForm,
+  LedgerBriefView,
+  PulseWritebackStatus,
+  StructuredNote,
+  type PulseLedgerData,
+} from "./ProjectPulse";
 
 const note: StructuredNoteView = {
   revision: 3,
@@ -60,5 +67,153 @@ describe("StructuredNote", () => {
     expect(stale).toContain("May be stale.");
     expect(stale).toContain("Pinned decision</span> Totals must round once");
     expect(stale).toContain("Writeback</span> Stopped mid fix");
+  });
+});
+
+describe("ProjectPulse WS-3.3 upgrades", () => {
+  it("keeps Pulse strictly to three panels and makes Copy brief read-only", () => {
+    const source = readFileSync(new URL("./ProjectPulse.tsx", import.meta.url), "utf8");
+    const panelMatches = source.match(/<section className="project-pulse-panel/g) ?? [];
+    expect(panelMatches).toHaveLength(3);
+    expect(source).not.toContain("handoffs.create");
+    expect(source).not.toContain("latestPacket");
+  });
+
+  it("renders LedgerBriefView with branch tabs, disputes, Approve/Promote/Retire controls, and hook evidence", () => {
+    const ledger: PulseLedgerData = {
+      mode: "on",
+      revision: 5,
+      items: [
+        {
+          id: "c-1",
+          kind: "constraint",
+          text: "Keep Pulse to three panels",
+          reason: null,
+          status: "active",
+          origin: "agent",
+          sourceRefs: [],
+          supersedes: null,
+          supersededBy: [],
+          retiredReason: null,
+          approvedVia: null,
+          disputedWith: [],
+          branch: "main",
+          revision: 1,
+        },
+        {
+          id: "d-1",
+          kind: "decision",
+          text: "Use Postgres for queue",
+          reason: "Fewer moving parts",
+          status: "reported",
+          origin: "agent",
+          sourceRefs: [],
+          supersedes: null,
+          supersededBy: [],
+          retiredReason: null,
+          approvedVia: null,
+          disputedWith: [],
+          branch: "main",
+          revision: 2,
+        },
+      ],
+      workstreams: [
+        {
+          branch: "main",
+          goal: "Ship queue",
+          nextActions: [{ text: "Run worker tests" }],
+          tasks: [{ id: "t-1", text: "Add retry loop", status: "open" }],
+          blockers: [],
+          evidence: [
+            { command: "npm test", exitCode: 0, tree: "t1", capturedBy: "hook", capturedAt: Date.now() - 30_000 },
+          ],
+          repo: { repository: "acme/app", branch: "main", commit: "abcdef1234", dirty: false },
+          lastRevision: 5,
+          lastSealAt: Date.now() - 60_000,
+        },
+        {
+          branch: "feat/auth",
+          goal: "Tighten PKCE",
+          nextActions: [{ text: "Verify refresh" }],
+          tasks: [],
+          blockers: [],
+          evidence: [],
+          repo: null,
+          lastRevision: 4,
+          lastSealAt: null,
+        },
+      ],
+      disputes: [
+        {
+          id: "x:d-1",
+          subject: "d-1",
+          cause: "precedence",
+          claims: [{ kind: "supersede", origin: "agent", reason: "Try Redis", itemId: "d-2", text: "Use Redis", by: "codex" }],
+        },
+      ],
+      latestDelivery: null,
+      latestCheckpoint: null,
+    };
+
+    const html = renderToStaticMarkup(
+      <LedgerBriefView
+        ledger={ledger}
+        selectedBranch={null}
+        onSelectBranch={vi.fn()}
+        busyId={null}
+        onApprove={vi.fn()}
+        onRetire={vi.fn()}
+        onResolveDispute={vi.fn()}
+      />
+    );
+    expect(html).toContain("Ledger revision 5");
+    expect(html).toContain("feat/auth");
+    expect(html).toContain("1 open dispute");
+    expect(html).toContain("Approve d-2");
+    expect(html).toContain("Reject proposal");
+    expect(html).toContain("Promote");
+    expect(html).toContain("Approve");
+    expect(html).toContain("Retire");
+    expect(html).toContain("npm test");
+    expect(html).toContain("exit 0");
+    expect(html).toContain(">hook</span>");
+  });
+
+  it("renders ColdStartBriefForm and PulseWritebackStatus for verdict and unsealed crash checkpoint", () => {
+    const coldHtml = renderToStaticMarkup(<ColdStartBriefForm busy={false} onSubmit={vi.fn(async () => true)} />);
+    expect(coldHtml).toContain("Seed brief");
+    expect(coldHtml).toContain("Key constraint");
+    expect(coldHtml).toContain("First decision");
+
+    const now = Date.now();
+    const statusHtml = renderToStaticMarkup(
+      <PulseWritebackStatus
+        latestDelivery={{
+          revision: 4,
+          destination: "claude-code",
+          result: "acknowledged",
+          verdict: "edited-since",
+          createdAt: now - 120_000,
+          acknowledgedAt: now - 110_000,
+        }}
+        latestCheckpoint={{
+          branch: "main",
+          commit: "abc1234",
+          dirty: true,
+          changedFilesCount: 2,
+          evidence: [{ command: "npm test", exitCode: 1, tree: "t2", capturedBy: "hook", capturedAt: now - 10_000 }],
+          capturedAt: now - 10_000,
+          receivedAt: now - 5_000,
+          event: "PostToolUseFailure",
+          source: "claude-code",
+        }}
+        latestHandoffAt={now - 60_000}
+      />
+    );
+    expect(statusHtml).toContain("Last resume: r4 (claude-code)");
+    expect(statusHtml).toContain("edited-since");
+    expect(statusHtml).toContain("Unsealed checkpoint");
+    expect(statusHtml).toContain("2 files");
+    expect(statusHtml).toContain("1 check");
   });
 });
