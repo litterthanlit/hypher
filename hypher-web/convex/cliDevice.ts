@@ -4,7 +4,7 @@
  * the per-address rate limit; approval runs as the signed-in builder. The key
  * is created on the first poll after approval and returned exactly once.
  */
-import { mutation, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { insertApiKey, validateApiKey } from "./apiKeys";
@@ -254,5 +254,23 @@ export const revokeSelf = mutation({
     if (!key) return { ok: false };
     await ctx.db.patch(key.keyId, { revokedAt: args.now });
     return { ok: true };
+  },
+});
+
+const GRANT_PRUNE_BATCH = 200;
+
+/** Scheduled cleanup of expired CLI device-flow grants. */
+export const pruneExpiredGrants = internalMutation({
+  args: { now: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const cutoff = args.now ?? Date.now();
+    const expired = await ctx.db
+      .query("cliDeviceGrants")
+      .withIndex("by_expiresAt", (q) => q.lt("expiresAt", cutoff))
+      .take(GRANT_PRUNE_BATCH);
+    for (const row of expired) {
+      await ctx.db.delete(row._id);
+    }
+    return { deleted: expired.length };
   },
 });

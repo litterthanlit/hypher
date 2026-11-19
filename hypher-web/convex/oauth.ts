@@ -1,4 +1,4 @@
-import { internalQuery, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { hasBetaAccess, requireBetaAccess } from "./lib/auth";
 import { hasOAuthServerSecret } from "./lib/oauthServerSecret";
@@ -292,10 +292,12 @@ export const userIdForAccessToken = internalQuery({
 export const listConnections = query({
   handler: async (ctx) => {
     const userId = await requireBetaAccess(ctx);
-    const rows = await ctx.db.query("oauthAccessTokens").collect();
+    const rows = await ctx.db
+      .query("oauthAccessTokens")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
 
     return rows
-      .filter((row) => row.userId === userId)
       .map((row) => ({
         id: row._id,
         clientId: row.clientId,
@@ -317,5 +319,47 @@ export const revokeConnection = mutation({
     if (!row || row.userId !== userId) throw new Error("Unauthorized");
     await ctx.db.patch(tokenId, { revokedAt: Date.now() });
     return { ok: true as const };
+  },
+});
+
+const OAUTH_PRUNE_BATCH = 200;
+
+/** Scheduled cleanup of expired OAuth consents, codes, and access tokens. */
+export const pruneExpiredOAuth = internalMutation({
+  args: { now: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const cutoff = args.now ?? Date.now();
+    let consentsDeleted = 0;
+    let codesDeleted = 0;
+    let tokensDeleted = 0;
+
+    const expiredConsents = await ctx.db
+      .query("oauthConsentTransactions")
+      .withIndex("by_expiresAt", (q) => q.lt("expiresAt", cutoff))
+      .take(OAUTH_PRUNE_BATCH);
+    for (const row of expiredConsents) {
+      await ctx.db.delete(row._id);
+      consentsDeleted += 1;
+    }
+
+    const expiredCodes = await ctx.db
+      .query("oauthAuthorizationCodes")
+      .withIndex("by_expiresAt", (q) => q.lt("expiresAt", cutoff))
+      .take(OAUTH_PRUNE_BATCH);
+    for (const row of expiredCodes) {
+      await ctx.db.delete(row._id);
+      codesDeleted += 1;
+    }
+
+    const expiredTokens = await ctx.db
+      .query("oauthAccessTokens")
+      .withIndex("by_expiresAt", (q) => q.lt("expiresAt", cutoff))
+      .take(OAUTH_PRUNE_BATCH);
+    for (const row of expiredTokens) {
+      await ctx.db.delete(row._id);
+      tokensDeleted += 1;
+    }
+
+    return { consentsDeleted, codesDeleted, tokensDeleted };
   },
 });

@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import type { ErrorEvent } from "@sentry/core";
+import { sentryBeforeSend } from "./sentry.shared";
+
+describe("sentryBeforeSend scrubbing", () => {
+  it("scrubs Hypher tokens, GitHub tokens, bearer headers, query secrets, and user memory fields", () => {
+    const hypKey = ["hyp", "_", "1234567890abcdef1234567890abcdef"].join("");
+    const hctTok = ["hct", "_", "abc123.def456_789"].join("");
+    const hpkKey = ["hpk", "_", "deadbeef12345678"].join("");
+    const ghpTok = ["ghp", "_", "secretgithubtoken12345"].join("");
+
+    const event: ErrorEvent = {
+      message: `Auth failed for ${hypKey} and ${hctTok} and ${hpkKey}`,
+      request: {
+        url: `https://hypher.app/api/capture?token=${hctTok}&code=oauth_code_123&safe=1`,
+        query_string: `token=${hctTok}&secret=shhh&view=pulse`,
+        headers: {
+          Authorization: `Bearer ${hypKey}`,
+          Cookie: "session=secret_cookie_val",
+          "X-Safe": "ok",
+        },
+        data: {
+          content: "Private user capture content",
+          goal: "Launch stealth product",
+          nextAction: "Deploy to prod",
+          decisions: [{ decision: "Keep private", reason: "NDA" }],
+          constraints: ["Do not leak"],
+          proposal: { body: "Sensitive handoff" },
+          packetContent: "Full rendered packet",
+          token: ghpTok,
+          safeId: "proj_1",
+        },
+      },
+      extra: {
+        summary: "Sensitive summary",
+        blockers: ["Customer outage"],
+        nested: { apiKey: hypKey, note: `token ${hctTok}` },
+      },
+      breadcrumbs: [
+        {
+          message: `Request to /api/mcp with Bearer ${hypKey}`,
+          data: { body: "secret body", url: `https://hypher.app/cb?code=xyz&state=ok` },
+        },
+      ],
+      exception: {
+        values: [{ value: `Failed using ${hypKey} / ${ghpTok}` }],
+      },
+    } as unknown as ErrorEvent;
+
+    const scrubbed = sentryBeforeSend(event, {})!;
+    const serialized = JSON.stringify(scrubbed);
+
+    expect(serialized).not.toContain(hypKey);
+    expect(serialized).not.toContain(hctTok);
+    expect(serialized).not.toContain(hpkKey);
+    expect(serialized).not.toContain(ghpTok);
+    expect(serialized).not.toContain("Private user capture content");
+    expect(serialized).not.toContain("Launch stealth product");
+    expect(serialized).not.toContain("Deploy to prod");
+    expect(serialized).not.toContain("Keep private");
+    expect(serialized).not.toContain("Do not leak");
+    expect(serialized).not.toContain("Sensitive handoff");
+    expect(serialized).not.toContain("Full rendered packet");
+    expect(serialized).not.toContain("Sensitive summary");
+    expect(serialized).not.toContain("Customer outage");
+    expect(serialized).not.toContain("secret_cookie_val");
+    expect(serialized).not.toContain("oauth_code_123");
+    expect(serialized).not.toContain("shhh");
+    expect(serialized).not.toContain("secret body");
+    expect(serialized).not.toContain("code=xyz");
+
+    // Non-sensitive metadata stays intact for debugging.
+    expect((scrubbed.request?.data as Record<string, unknown>)?.safeId).toBe("proj_1");
+    expect(scrubbed.request?.headers?.["X-Safe"]).toBe("ok");
+    expect(scrubbed.request?.url).toContain("safe=1");
+  });
+});

@@ -790,7 +790,10 @@ export const accept = mutation({
       if (memory) {
         await ctx.db.patch(memory._id, {
           ...memoryPatch,
-          model: memory.model === "manual" ? "manual" : `${memory.model}+manual`,
+          model:
+            memory.model === "manual" || memory.model.endsWith("+manual")
+              ? memory.model
+              : `${memory.model}+manual`,
         });
       } else {
         await ctx.db.insert("projectMemories", {

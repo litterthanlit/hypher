@@ -52,7 +52,7 @@ function splitKey(plain: string): { prefix: string; remainder: string } | null {
 export function apiKeyProbeRateLimitKey(key: string | undefined | null): string {
   const trimmed = typeof key === "string" ? key.trim() : "";
   if (!trimmed) return "missing";
-  if (trimmed.length < PREFIX_LEN || !trimmed.startsWith("hyp_")) return "malformed";
+  if (trimmed.length < PREFIX_LEN || (!trimmed.startsWith("hyp_") && !trimmed.startsWith("hct_"))) return "malformed";
   return `prefix:${trimmed.slice(0, PROBE_PREFIX_LEN)}`;
 }
 
@@ -109,9 +109,11 @@ export const list = query({
   args: { includeRevoked: v.optional(v.boolean()) },
   handler: async (ctx, { includeRevoked }) => {
     const userId = await requireBetaAccess(ctx);
-    const keys = await ctx.db.query("apiKeys").collect();
+    const keys = await ctx.db
+      .query("apiKeys")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
     return keys
-      .filter((k) => k.userId === userId)
       .filter((k) => includeRevoked || k.revokedAt === undefined)
       .map((k) => ({
         id: k._id,

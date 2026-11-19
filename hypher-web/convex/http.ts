@@ -117,10 +117,8 @@ async function validateCaptureAuth(
   | { ok: false; status: number; error: string; corsHeaders: Record<string, string> }
 > {
   const bearer = bearerToken(request);
-  if (!bearer || !bearer.startsWith("hct_")) {
-    const probeLimited = await enforceAuthProbeLimit(request, bearer);
-    if (probeLimited) return probeLimited;
-  }
+  const probeLimited = await enforceAuthProbeLimit(request, bearer);
+  if (probeLimited) return probeLimited;
 
   if (!bearer) {
     return { ok: false, status: 401, error: "Unauthorized", corsHeaders: withCors({}) };
@@ -170,6 +168,13 @@ async function validateCaptureAuth(
     rateLimitKey: validated.rateLimitKey,
     corsHeaders: withCors({ "Content-Type": "application/json" }),
   };
+}
+
+/** Allowed object kinds for /api/capture: projects are never minted through capture endpoints. */
+export function resolveCaptureKind(raw: unknown, fallback: "note" | "artifact" = "note"): "note" | "artifact" | null {
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  if (raw === "note" || raw === "artifact") return raw;
+  return null;
 }
 
 // CORS preflight
@@ -244,6 +249,16 @@ http.route({
         }
       );
     }
+    const captureKind = resolveCaptureKind(body.kind, "note");
+    if (!captureKind) {
+      return new Response(
+        JSON.stringify({ error: "Invalid kind" }),
+        {
+          status: 400,
+          headers: auth.corsHeaders,
+        }
+      );
+    }
     const projectId = auth.authType === "captureToken" && auth.scopedProjectId
       ? auth.scopedProjectId
       : input.projectId;
@@ -258,7 +273,7 @@ http.route({
     });
     const id = await ctx.runMutation(internal.objects.putForApiUser, {
       userId: auth.userId,
-      kind: body.kind || capture.kind,
+      kind: captureKind,
       content: capture.content,
       maturity: capture.maturity,
       createdAt: capture.createdAt,

@@ -614,6 +614,7 @@ export default defineSchema({
     legacyFullKeyHash: v.optional(v.string()),
     needsRotation: v.optional(v.boolean()),
   })
+    .index("by_user", ["userId"])
     .index("by_key", ["key"])
     .index("by_prefix", ["prefix"])
     .index("by_legacy_full", ["legacyFullKeyHash"]),
@@ -644,7 +645,8 @@ export default defineSchema({
     apiKeyId: v.optional(v.id("apiKeys")),
   })
     .index("by_user_code", ["userCode"])
-    .index("by_device_code_hash", ["deviceCodeHash"]),
+    .index("by_device_code_hash", ["deviceCodeHash"])
+    .index("by_expiresAt", ["expiresAt"]),
 
   captureTokens: defineTable({
     userId: v.string(),
@@ -678,7 +680,9 @@ export default defineSchema({
     expiresAt: v.number(),
     approvedAt: v.optional(v.number()),
     codeIssuedAt: v.optional(v.number()),
-  }).index("by_user", ["userId"]),
+  })
+    .index("by_user", ["userId"])
+    .index("by_expiresAt", ["expiresAt"]),
 
   oauthAuthorizationCodes: defineTable({
     codeHash: v.string(),
@@ -692,7 +696,9 @@ export default defineSchema({
     createdAt: v.number(),
     expiresAt: v.number(),
     consumedAt: v.optional(v.number()),
-  }).index("by_codeHash", ["codeHash"]),
+  })
+    .index("by_codeHash", ["codeHash"])
+    .index("by_expiresAt", ["expiresAt"]),
 
   oauthAccessTokens: defineTable({
     tokenHash: v.string(),
@@ -704,7 +710,10 @@ export default defineSchema({
     expiresAt: v.number(),
     revokedAt: v.optional(v.number()),
     lastUsedAt: v.optional(v.number()),
-  }).index("by_tokenHash", ["tokenHash"]),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_user", ["userId"])
+    .index("by_expiresAt", ["expiresAt"]),
 
   tags: defineTable({
     userId: v.string(),
