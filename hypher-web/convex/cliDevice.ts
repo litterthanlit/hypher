@@ -9,7 +9,11 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { insertApiKey, validateApiKey } from "./apiKeys";
 import { requireBetaAccess } from "./lib/auth";
+import { loadLedgerRow } from "./lib/ledgerEngine";
+import { executeHumanItemAction } from "./ledgerHuman";
 import { normalizeGitHubRepo } from "../shared/githubRepo";
+import { ledgerModeOf } from "../shared/ledgerStore";
+import { findSecretInValue } from "../shared/secretScan";
 import {
   DEVICE_CODE_TTL_MS,
   DEVICE_POLL_INTERVAL_S,
@@ -55,9 +59,13 @@ export const start = mutation({
     serverSecret: v.string(),
     userCode: v.string(),
     deviceCodeHash: v.string(),
-    purpose: v.union(v.literal("connect"), v.literal("link")),
+    purpose: v.union(v.literal("connect"), v.literal("link"), v.literal("approve"), v.literal("retire")),
     machineName: v.string(),
     repository: v.optional(v.string()),
+    projectId: v.optional(v.string()),
+    itemId: v.optional(v.string()),
+    branch: v.optional(v.string()),
+    reason: v.optional(v.string()),
     apiKey: v.optional(v.string()),
     requestIp: v.optional(v.string()),
     requestUserAgent: v.optional(v.string()),
@@ -68,11 +76,67 @@ export const start = mutation({
     const existing = await grantByUserCode(ctx, args.userCode);
     if (existing && existing.expiresAt > args.now) return { ok: false, error: "collision" };
     let requestedByUserId: string | undefined;
-    if (args.purpose === "link") {
+    let projectId: Id<"objects"> | undefined;
+    let projectName: string | undefined;
+    let itemId: string | undefined;
+    let itemText: string | undefined;
+    let reason: string | undefined;
+
+    if (args.purpose === "link" || args.purpose === "approve" || args.purpose === "retire") {
       const key = args.apiKey ? await validateApiKey(ctx, args.apiKey) : null;
       if (!key) return { ok: false, error: "unauthorized" };
       requestedByUserId = key.userId;
     }
+
+    if (args.purpose === "approve" || args.purpose === "retire") {
+      const cleanItemId = args.itemId?.trim() ?? "";
+      if (!/^[dc]-\d+$/.test(cleanItemId)) {
+        return { ok: false, error: `Invalid item ID "${cleanItemId}". Expected a decision (d-1) or constraint (c-1) ID.` };
+      }
+      if (args.reason && findSecretInValue(args.reason)) {
+        return { ok: false, error: "Reason looks like a secret. Remove it; Hypher never stores secrets." };
+      }
+      let project: Doc<"objects"> | null = null;
+      if (args.projectId) {
+        try {
+          project = await ctx.db.get(args.projectId as Id<"objects">);
+        } catch {
+          project = null;
+        }
+        if (project && (project.userId !== requestedByUserId || project.kind !== "project")) {
+          project = null;
+        }
+      }
+      if (!project && args.repository) {
+        project = await linkedProject(ctx, requestedByUserId!, args.repository);
+      }
+      if (!project) {
+        return { ok: false, error: `No Hypher project is linked to ${args.repository ?? "this repository"}. Run \`hypher link\`.` };
+      }
+      const ledger = await loadLedgerRow(ctx, requestedByUserId!, project._id);
+      const mode = ledgerModeOf(ledger);
+      if (!ledger || mode !== "on") {
+        return { ok: false, error: `Decision ledger is ${mode} for this project.` };
+      }
+      const item = await ctx.db
+        .query("ledgerItems")
+        .withIndex("by_user_project_display", (q) =>
+          q.eq("userId", requestedByUserId!).eq("projectId", project!._id).eq("displayId", cleanItemId)
+        )
+        .first();
+      if (!item) {
+        return { ok: false, error: `Item ${cleanItemId} was not found in this project's ledger.` };
+      }
+      if (args.purpose === "approve" && item.status === "retired") {
+        return { ok: false, error: `${cleanItemId} is retired and cannot be approved.` };
+      }
+      projectId = project._id;
+      projectName = project.name ?? "Project";
+      itemId = cleanItemId;
+      itemText = item.text;
+      reason = args.reason?.trim() ? args.reason.trim().slice(0, 300) : undefined;
+    }
+
     await ctx.db.insert("cliDeviceGrants", {
       userCode: args.userCode,
       deviceCodeHash: args.deviceCodeHash,
@@ -80,6 +144,12 @@ export const start = mutation({
       machineName: args.machineName,
       ...(args.repository ? { repository: args.repository } : {}),
       ...(requestedByUserId ? { requestedByUserId } : {}),
+      ...(projectId ? { projectId } : {}),
+      ...(projectName ? { projectName } : {}),
+      ...(itemId ? { itemId } : {}),
+      ...(itemText ? { itemText } : {}),
+      ...(args.branch ? { branch: args.branch.slice(0, 200) } : {}),
+      ...(reason ? { reason } : {}),
       requestedAt: args.now,
       expiresAt: args.now + DEVICE_CODE_TTL_MS,
       ...(args.requestIp ? { requestIp: args.requestIp } : {}),
@@ -99,6 +169,7 @@ type PollWire =
       keyId?: string;
       keyName?: string;
       link?: { repository?: string; projectId: string; projectName?: string };
+      ledgerResult?: { action: "approve" | "retire"; itemId: string; code?: string; revision?: number; projectName?: string };
     };
 
 export const poll = mutation({
@@ -118,6 +189,20 @@ export const poll = mutation({
       await ctx.db.patch(grant._id, { status: "consumed" });
       return { ok: true, status: "approved", link };
     }
+    if (grant.purpose === "approve" || grant.purpose === "retire") {
+      await ctx.db.patch(grant._id, { status: "consumed" });
+      return {
+        ok: true,
+        status: "approved",
+        ledgerResult: {
+          action: grant.purpose,
+          itemId: grant.itemId ?? "",
+          ...(grant.resultCode ? { code: grant.resultCode } : {}),
+          ...(grant.resultRevision !== undefined ? { revision: grant.resultRevision } : {}),
+          ...(grant.projectName ? { projectName: grant.projectName } : {}),
+        },
+      };
+    }
     const keyName = keyNameFor(grant.machineName);
     const { plainKey, keyId } = await insertApiKey(ctx, grant.userId!, keyName);
     await ctx.db.patch(grant._id, { status: "consumed", apiKeyId: keyId });
@@ -136,8 +221,9 @@ export const getForApproval = query({
     const otherAccount = Boolean(row.requestedByUserId && row.requestedByUserId !== userId);
     const expired = args.now >= row.expiresAt;
     const unusable = expired || row.status !== "pending" || otherAccount;
-    const linked = !unusable && row.repository ? await linkedProject(ctx, userId, row.repository) : null;
-    const needsProject = !unusable && Boolean(row.repository) && !linked;
+    const isLedgerAction = row.purpose === "approve" || row.purpose === "retire";
+    const linked = !unusable && !isLedgerAction && row.repository ? await linkedProject(ctx, userId, row.repository) : null;
+    const needsProject = !unusable && !isLedgerAction && Boolean(row.repository) && !linked;
     const projects = needsProject
       ? (await ctx.db.query("objects").withIndex("by_user", (q) => q.eq("userId", userId)).collect())
         .filter((item) => item.kind === "project" && !item.githubRepo)
@@ -151,6 +237,10 @@ export const getForApproval = query({
       requestedAt: row.requestedAt,
       requestIp: otherAccount ? null : (row.requestIp ?? null),
       repository: otherAccount ? null : (row.repository ?? null),
+      itemId: otherAccount ? null : (row.itemId ?? null),
+      itemText: otherAccount ? null : (row.itemText ?? null),
+      reason: otherAccount ? null : (row.reason ?? null),
+      projectName: otherAccount ? null : (row.projectName ?? null),
       status: row.status,
       expired,
       otherAccount,
@@ -173,6 +263,41 @@ export const approve = mutation({
     const userId = await requireBetaAccess(ctx);
     const code = normalizeUserCode(args.userCode);
     const row = code ? await grantByUserCode(ctx, code) : null;
+    const isLedgerAction = row?.purpose === "approve" || row?.purpose === "retire";
+    if (isLedgerAction && row) {
+      const decision = approvalDecision(asGrant(row), {
+        userId,
+        now: args.now,
+        project: null,
+        needsProject: false,
+      });
+      if (!decision.ok) return decision;
+      if (!row.projectId || !row.itemId) {
+        return { ok: false, error: "This confirmation request is incomplete." };
+      }
+      const applied = await executeHumanItemAction(ctx, {
+        userId,
+        projectId: row.projectId,
+        action: row.purpose as "approve" | "retire",
+        itemId: row.itemId,
+        reason: row.reason,
+        branch: row.branch,
+        client: "hypher-cli",
+        now: args.now,
+      });
+      if (!applied.ok) {
+        return { ok: false, error: applied.error ?? "Could not apply ledger action." };
+      }
+      await ctx.db.patch(row._id, {
+        status: "approved",
+        userId,
+        approvedAt: args.now,
+        ...(applied.revision !== undefined ? { resultRevision: applied.revision } : {}),
+        ...(applied.code ? { resultCode: applied.code } : {}),
+      });
+      return { ok: true };
+    }
+
     const linked = row?.repository ? await linkedProject(ctx, userId, row.repository) : null;
     let picked: Doc<"objects"> | null = null;
     if (!linked && args.projectId) {

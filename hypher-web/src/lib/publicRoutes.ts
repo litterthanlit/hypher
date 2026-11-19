@@ -25,7 +25,6 @@ export const PUBLIC_ROUTES = [
   "/api/cli/checkpoints",
   "/api/cli/verdicts",
   "/api/cli/ledger",
-  "/api/cli/ledger/human",
   "/api/projects(.*)",
   "/api/stripe/checkout(.*)",
   "/api/stripe/webhook(.*)",

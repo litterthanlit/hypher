@@ -102,24 +102,48 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
   }
 
   const linking = request.purpose === "link";
+  const approvingItem = request.purpose === "approve";
+  const retiringItem = request.purpose === "retire";
+  const isLedgerAction = approvingItem || retiringItem;
   // No free project to pick: creating one is the only choice, so there is no picker to show.
   const onlyNew = request.needsProject && request.projects.length === 0;
+  const heading = approvingItem
+    ? `Approve ${request.itemId ?? "item"}`
+    : retiringItem
+      ? `Retire ${request.itemId ?? "item"}`
+      : linking
+        ? "Link a repository"
+        : "Connect this computer";
+  const commandName = approvingItem
+    ? `hypher approve ${request.itemId ?? ""}`.trim()
+    : retiringItem
+      ? `hypher retire ${request.itemId ?? ""}`.trim()
+      : linking
+        ? "hypher link"
+        : "hypher init";
   return (
     <main className="oauth-consent-page">
       <section className="oauth-consent-panel">
-        <h1>{linking ? "Link a repository" : "Connect this computer"}</h1>
+        <h1>{heading}</h1>
         <p className="connect-machine">{request.machineName}</p>
         <p>
           {asked(request.requestedAt, now, request.requestIp)} Approve only if you just ran{" "}
-          <code>{linking ? "hypher link" : "hypher init"}</code> there.
-          {linking ? "" : " It gets its own API key, named for this computer, for its hooks. Hypher never reads your code."}
+          <code>{commandName}</code> there.
+          {isLedgerAction || linking ? "" : " It gets its own API key, named for this computer, for its hooks. Hypher never reads your code."}
         </p>
+        {isLedgerAction ? (
+          <div className="connect-ledger-preview">
+            {request.projectName ? <p>Project: <strong>{request.projectName}</strong></p> : null}
+            {request.itemText ? <p>{request.itemId}: {request.itemText}</p> : null}
+            {retiringItem && request.reason ? <p>Reason: {request.reason}</p> : null}
+          </div>
+        ) : null}
         <p>Check that this code matches your terminal:</p>
         <p className="connect-code" aria-label={`Code ${code.split("").join(" ")}`}>{code}</p>
         {error ? <p role="alert">{error}</p> : null}
         <form method="post" action="/api/cli/device/approve" className="connect-form">
           <input type="hidden" name="code" value={code} />
-          {request.repository && request.linkedProject ? (
+          {!isLedgerAction && request.repository && request.linkedProject ? (
             <p>
               {request.repository} → project “{request.linkedProject.name}”
             </p>

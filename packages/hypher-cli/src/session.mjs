@@ -383,6 +383,9 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     }
   }
   let saved = built.proposal;
+  if (hookEvidence.length > 0) {
+    await syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidence, now });
+  }
   let sent = await send(saved);
   // A server that predates hook-captured evidence refuses `capturedBy: "hook"`. Downgrade once to `"agent"`.
   const rejectText = () => sent.failure?.message ?? (sent.result?.ok === false ? sent.result.error : "");
@@ -431,6 +434,32 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     projectName: link.projectName,
     message: [`Saved handoff revision ${result.revision} for "${link.projectName}". Memory did not transfer code.`, ...lines].join("\n"),
   };
+}
+
+/** Best-effort upload of hook-captured evidence to /api/cli/checkpoints so the server can verify capturedBy: "hook". */
+async function syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidence, now }) {
+  if (!hookEvidence.length || !snapshot?.tree) return;
+  const attached = hookEvidence.slice(0, CHECKPOINT_MAX_EVIDENCE);
+  try {
+    await client.send("POST", "/api/cli/checkpoints", {
+      body: {
+        repository: snapshot.repository,
+        branch: snapshot.branch,
+        commit: snapshot.commit,
+        treeHash: snapshot.tree,
+        dirty: snapshot.dirty,
+        changedFiles: snapshot.changedFiles
+          .slice(0, 200)
+          .map((name) => (findSecretInValue(name) ? "[file name withheld]" : name)),
+        source: agent,
+        event: "Stop",
+        capturedAt: now,
+        evidence: attached,
+      },
+    });
+  } catch {
+    // Best-effort: if the server predates checkpoint evidence or fails, seal still proceeds.
+  }
 }
 
 /** The refusal for a seal that sends `open` or `ops` to a project the ledger is not on for. Nothing was sent. */
@@ -502,6 +531,10 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   });
   if (!checked.ok) return refused("invalid", checked.error);
   if (!client.apiKey) return notConnected();
+
+  if (hookEvidence.length > 0) {
+    await syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidence, now });
+  }
 
   // No idempotency key: the server makes one from the base, the branch, and the ops, and the checks and the session
   // label are stamped to the minute, so a retry within the minute is the same call and replays.

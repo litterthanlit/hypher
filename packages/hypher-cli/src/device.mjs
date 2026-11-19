@@ -25,20 +25,39 @@ export function openBrowser(url, env) {
 
 /**
  * @param {ReturnType<import("./api.mjs").createClient>} client
- * @param {{ purpose: "connect" | "link", repository?: string | null, io: any, noBrowser?: boolean }} options
+ * @param {{ purpose: "connect" | "link" | "approve" | "retire", repository?: string | null, projectId?: string | null, itemId?: string | null, branch?: string | null, reason?: string | null, io: any, noBrowser?: boolean }} options
  * @returns {Promise<{ ok: true, result: any } | { ok: false, error: string }>}
  */
-export async function runDeviceFlow(client, { purpose, repository, io, noBrowser }) {
+export async function runDeviceFlow(client, { purpose, repository, projectId, itemId, branch, reason, io, noBrowser }) {
+  const needsAuth = purpose === "link" || purpose === "approve" || purpose === "retire";
   const started = await client.send("POST", "/api/cli/device", {
-    body: { purpose, machineName: machineName(io.env), ...(repository ? { repository } : {}) },
-    auth: purpose === "link",
+    body: {
+      purpose,
+      machineName: machineName(io.env),
+      ...(repository ? { repository } : {}),
+      ...(projectId ? { projectId } : {}),
+      ...(itemId ? { itemId } : {}),
+      ...(branch ? { branch } : {}),
+      ...(reason ? { reason } : {}),
+    },
+    auth: needsAuth,
   });
   if (!started.ok || !started.json?.deviceCode) {
-    return { ok: false, error: started.json?.error ?? `Hypher could not start the connection (HTTP ${started.status}).` };
+    return {
+      ok: false,
+      error: started.json?.error_description ?? started.json?.error ?? `Hypher could not start the confirmation (HTTP ${started.status}).`,
+    };
   }
   const { deviceCode, userCode, verificationUri, verificationUriComplete, expiresIn = 600 } = started.json;
-  let interval = Math.max(1, Number(started.json.interval) || 5) * 1000;
-  const label = purpose === "link" ? `Link ${repository}` : "Connect this computer";
+  const rawInterval = Number(started.json.interval);
+  let interval = (Number.isFinite(rawInterval) && rawInterval > 0 ? rawInterval : 5) * 1000;
+  const label = purpose === "link"
+    ? `Link ${repository}`
+    : purpose === "approve"
+      ? `Approve ${itemId}`
+      : purpose === "retire"
+        ? `Retire ${itemId}`
+        : "Connect this computer";
   io.out(`  ${label} → ${verificationUri}   code ${userCode}`);
   io.out("  Open the link, check that the code matches, and click Approve.");
   if (io.isTTY && !noBrowser) openBrowser(verificationUriComplete ?? verificationUri, io.env);

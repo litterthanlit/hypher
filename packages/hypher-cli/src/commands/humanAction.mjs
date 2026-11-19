@@ -1,8 +1,12 @@
 /**
  * Shared implementation for explicit human ledger commands (`hypher approve <id>`, `hypher retire <id>`).
+ * Uses the RFC 8628 browser confirmation flow (`/api/cli/device` -> `/connect`) so a signed-in
+ * builder confirms in the browser before anything is recorded as `origin: "human"`. An agent
+ * with shell access can never self-approve or self-retire a decision.
  */
 import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { linkFor } from "../config.mjs";
+import { runDeviceFlow } from "../device.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "../env.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 import { findSecretInValue } from "../../vendor/secretScan.mjs";
@@ -10,10 +14,10 @@ import { findSecretInValue } from "../../vendor/secretScan.mjs";
 const ITEM_ID_RE = /^[dc]-\d+$/;
 
 /**
- * @param {{ env: NodeJS.ProcessEnv, cwd: string, action: "approve" | "retire", itemId: string, reason?: string }} input
+ * @param {{ env: NodeJS.ProcessEnv, cwd: string, action: "approve" | "retire", itemId: string, reason?: string, io?: any, noBrowser?: boolean }} input
  * @returns {Promise<{ ok: boolean, message: string, data?: any }>}
  */
-export async function runHumanLedgerAction({ env, cwd, action, itemId, reason }) {
+export async function runHumanLedgerAction({ env, cwd, action, itemId, reason, io, noBrowser = false }) {
   const id = String(itemId ?? "").trim();
   if (!ITEM_ID_RE.test(id)) {
     return { ok: false, message: `Invalid item ID "${id}". Expected a decision (d-1) or constraint (c-1) ID.` };
@@ -37,27 +41,28 @@ export async function runHumanLedgerAction({ env, cwd, action, itemId, reason })
     return { ok: false, message: inCodexSandbox(env) ? SANDBOX_LINE : "This computer is not connected. Run `hypher init`." };
   }
 
-  const body = {
-    action,
-    itemId: id,
-    ...(link?.projectId ? { projectId: link.projectId } : {}),
-    ...(identity.repository ? { repository: identity.repository } : {}),
-    ...(identity.branch ? { branch: identity.branch } : {}),
-    ...(cleanReason ? { reason: cleanReason } : {}),
-  };
-
+  const flowIo = io ?? { env, isTTY: false, out: () => {}, err: () => {} };
   try {
-    const { status, json: data } = await client.send("POST", "/api/cli/ledger/human", { body });
-    if (status === 401) {
-      return { ok: false, message: "Hypher did not accept this computer's key. Run `hypher init` again.", data };
+    const confirmed = await runDeviceFlow(client, {
+      purpose: action,
+      repository: identity.repository ?? undefined,
+      projectId: link?.projectId ?? undefined,
+      itemId: id,
+      branch: identity.branch ?? undefined,
+      reason: cleanReason || undefined,
+      io: flowIo,
+      noBrowser,
+    });
+    if (!confirmed.ok) {
+      return { ok: false, message: confirmed.error };
     }
-    if (!data?.ok) {
-      return { ok: false, message: data?.error ?? `Hypher refused ${action} for ${id}.`, data };
-    }
+    const ledgerResult = confirmed.result?.ledgerResult ?? {};
+    const code = ledgerResult.code;
     const verb = action === "approve"
-      ? (data.code === "already-approved" ? "already approved" : data.code === "already-human" ? "already human-sourced" : "approved")
-      : (data.code === "already-retired" ? "already retired" : "retired");
-    const rev = typeof data.revision === "number" ? ` (revision ${data.revision})` : "";
+      ? (code === "already-approved" ? "already approved" : code === "already-human" ? "already human-sourced" : "approved")
+      : (code === "already-retired" ? "already retired" : "retired");
+    const rev = typeof ledgerResult.revision === "number" ? ` (revision ${ledgerResult.revision})` : "";
+    const data = { ok: true, action, itemId: id, ...ledgerResult };
     return { ok: true, message: `${id} ${verb}${rev}.`, data };
   } catch (error) {
     if (error instanceof HypherUnavailable) {

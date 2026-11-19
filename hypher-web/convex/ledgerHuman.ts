@@ -89,7 +89,7 @@ async function ensurePinnedCaptureForDecision(
   return String(created);
 }
 
-async function executeHumanItemAction(
+export async function executeHumanItemAction(
   ctx: MutationCtx,
   input: {
     userId: string;
@@ -598,90 +598,6 @@ export const seedColdStart = mutation({
       action: "seed_cold_start",
       outcomes: stored.result.outcomes.map(outcomeRow),
     };
-  },
-});
-
-// ---- CLI human approval route (hypher approve / hypher retire) -------------------------------
-
-export const humanActionForUser = internalMutation({
-  args: {
-    userId: v.string(),
-    projectId: v.id("objects"),
-    action: v.union(v.literal("approve"), v.literal("retire")),
-    itemId: v.string(),
-    reason: v.optional(v.string()),
-    branch: v.optional(v.string()),
-    now: v.number(),
-  },
-  handler: async (ctx, args): Promise<HumanWire> => {
-    return await executeHumanItemAction(ctx, {
-      userId: args.userId,
-      projectId: args.projectId,
-      action: args.action,
-      itemId: args.itemId,
-      reason: args.reason,
-      branch: args.branch,
-      client: "hypher-cli",
-      now: args.now,
-    });
-  },
-});
-
-export const humanActionFromApiRequest = action({
-  args: {
-    apiKey: v.string(),
-    action: v.string(),
-    itemId: v.string(),
-    projectId: v.optional(v.string()),
-    repository: v.optional(v.string()),
-    branch: v.optional(v.string()),
-    reason: v.optional(v.string()),
-  },
-  handler: async (ctx, args): Promise<HumanWire> => {
-    return await runAsApiKeyUser(
-      ctx,
-      { apiKey: args.apiKey, rateLimit: HUMAN_CLI_LIMIT, touchWhen: touchOnOk },
-      async (userId) => {
-        if (args.action !== "approve" && args.action !== "retire") {
-          return { ok: false, status: 400, code: "invalid", error: 'action must be "approve" or "retire".' };
-        }
-        let projectId = args.projectId?.trim() || "";
-        if (!projectId) {
-          const projects = await ctx.runQuery(internal.agentEvents.listProjectsForApiUser, { userId }) as Array<{
-            id: string;
-            name?: string;
-            githubRepo?: string;
-          }>;
-          const found = projectForRepository(projects, args.repository);
-          if (!found) {
-            return {
-              ok: false,
-              status: 400,
-              code: "unmatched",
-              error: `No Hypher project is linked to ${args.repository ?? "this repository"}. Link it in Settings → Integrations or run \`hypher link\`.`,
-            };
-          }
-          projectId = found.id;
-        }
-        try {
-          return await ctx.runMutation(internal.ledgerHuman.humanActionForUser, {
-            userId,
-            projectId: projectId as Id<"objects">,
-            action: args.action,
-            itemId: args.itemId,
-            ...(args.reason ? { reason: args.reason } : {}),
-            ...(args.branch ? { branch: args.branch } : {}),
-            now: Date.now(),
-          });
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          if (message.includes("Expected ID") || message.includes("ArgumentValidationError")) {
-            return { ok: false, status: 400, code: "invalid", error: "Invalid project id" };
-          }
-          throw error;
-        }
-      }
-    );
   },
 });
 

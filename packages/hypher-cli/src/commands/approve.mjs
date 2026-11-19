@@ -10,7 +10,14 @@ export async function run({ args, flags, io }) {
     io.err("Usage: hypher approve <id>  (for example: hypher approve d-1)");
     return 2;
   }
-  const result = await runHumanLedgerAction({ env: io.env, cwd: io.cwd, action: "approve", itemId });
+  const result = await runHumanLedgerAction({
+    env: io.env,
+    cwd: io.cwd,
+    action: "approve",
+    itemId,
+    io: flags.json ? { ...io, out: (line) => io.err(line) } : io,
+    noBrowser: Boolean(flags["no-browser"]),
+  });
   if (flags.json) io.out(JSON.stringify(result.data ?? { ok: result.ok, message: result.message }));
   else if (result.ok) io.out(result.message);
   else io.err(result.message);

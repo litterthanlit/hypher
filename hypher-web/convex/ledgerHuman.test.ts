@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
+import { insertApiKey } from "./apiKeys";
+import { approve as approveDevice, poll as pollDevice, start as startDevice } from "./cliDevice";
 import { setMode } from "./ledger";
 import { recordOpsForUser } from "./ledgerApi";
 import {
   approveItem,
   getForProject,
-  humanActionForUser,
   resolveDispute,
   retireItem,
   searchLedger,
@@ -23,7 +24,9 @@ const retire = handlerOf(retireItem);
 const resolve = handlerOf(resolveDispute);
 const search = handlerOf(searchLedger);
 const seed = handlerOf(seedColdStart);
-const cliHumanAction = handlerOf(humanActionForUser);
+const deviceStart = handlerOf(startDevice);
+const deviceApprove = handlerOf(approveDevice);
+const devicePoll = handlerOf(pollDevice);
 const saveV1 = handlerOf(commitForUser);
 const deliver = handlerOf(deliverForUser);
 
@@ -44,6 +47,7 @@ function asUser(fake: FakeConvex, userId: string, fn: Handler, args: Record<stri
 }
 
 async function seedProject(fake: FakeConvex, mode: "off" | "on" = "on") {
+  await fake.seed("betaAccess", { userId: "u1", grantedAt: 1 });
   const projectId = await fake.seed("objects", {
     userId: "u1",
     kind: "project",
@@ -59,11 +63,13 @@ async function seedProject(fake: FakeConvex, mode: "off" | "on" = "on") {
 }
 
 describe("ledgerHuman (WS-3.2 / D2)", () => {
-  it("approves an agent-reported decision, backs it with a real pinned capture compatible with v1 validation, and promotes constraints to human", async () => {
+  it("approves an agent-reported decision, backs it with a real pinned capture compatible with v1 validation, and promotes constraints via browser-confirmed device flow", async () => {
     const fake = new FakeConvex();
     const projectId = await seedProject(fake, "on");
+    process.env.HYPHER_CLI_DEVICE_SECRET = "test-device-secret";
+    const { plainKey } = await fake.run((ctx) => insertApiKey(ctx as any, "u1", "mac"), {});
 
-    // Agent records a reported decision + agent-sourced constraint.
+    // Agent records a reported decision + agent-sourced constraint + unverified "hook" evidence.
     const recorded = await fake.run(recordOps, {
       userId: "u1",
       projectId,
@@ -76,11 +82,16 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
         ops: [
           { type: "constraint.add", text: "Keep Pulse to three panels" },
           { type: "decision.add", text: "Use Postgres for queue", reason: "Fewer moving parts" },
+          { type: "evidence.record", command: "npm test", exitCode: 0, tree: "a".repeat(40), capturedBy: "hook", capturedAt: 19 },
           { type: "seal", goal: "Ship queue", nextAction: "Write worker tests" },
         ],
       },
     });
     expect(recorded.ok).toBe(true);
+
+    // Unverified "hook" claim on record_ops (no matching hook checkpoint) is downgraded to "agent".
+    const afterAgent = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(afterAgent.workstreams[0].evidence[0].capturedBy).toBe("agent");
 
     // Human approves d-1 via Pulse mutation.
     const approvedDecision = await asUser(fake, "u1", approve, { projectId, itemId: "d-1" });
@@ -88,17 +99,31 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
     expect(approvedDecision.code).toBe("approved");
     expect(approvedDecision.revision).toBe(2);
 
-    // Human approves c-1 via CLI humanActionForUser (promotes origin -> human).
-    const promotedConstraint = await fake.run(cliHumanAction, {
-      userId: "u1",
+    // CLI starts a browser confirmation for c-1 — starting alone MUST NOT promote c-1!
+    const started = await fake.run(deviceStart, {
+      serverSecret: "test-device-secret",
+      userCode: "KQ7-M2P",
+      deviceCodeHash: "hash_c1",
+      purpose: "approve",
+      machineName: "mac",
       projectId,
-      action: "approve",
       itemId: "c-1",
-      now: 30,
+      apiKey: plainKey,
+      now: 25,
     });
-    expect(promotedConstraint.ok).toBe(true);
-    expect(promotedConstraint.code).toBe("approved");
-    expect(promotedConstraint.revision).toBe(3);
+    expect(started.ok).toBe(true);
+    const beforeBrowserClick = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(beforeBrowserClick.items.find((i: any) => i.id === "c-1")?.origin).toBe("agent");
+
+    // Only once the signed-in builder clicks Approve in the browser does c-1 become origin "human".
+    const browserApproved = await asUser(fake, "u1", deviceApprove, { userCode: "KQ7-M2P", now: 30 });
+    expect(browserApproved.ok).toBe(true);
+    const polled = await fake.run(devicePoll, { serverSecret: "test-device-secret", deviceCodeHash: "hash_c1", now: 35 });
+    expect(polled).toMatchObject({
+      ok: true,
+      status: "approved",
+      ledgerResult: { action: "approve", itemId: "c-1", code: "approved", revision: 3 },
+    });
 
     // Verify backing capture is a real project-owned pinned decision capture.
     const view = await asUser(fake, "u1", getLedgerForProject, { projectId });

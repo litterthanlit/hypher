@@ -16,6 +16,8 @@ export async function run({ args, flags, io }) {
     action: "retire",
     itemId,
     reason: typeof flags.reason === "string" ? flags.reason : undefined,
+    io: flags.json ? { ...io, out: (line) => io.err(line) } : io,
+    noBrowser: Boolean(flags["no-browser"]),
   });
   if (flags.json) io.out(JSON.stringify(result.data ?? { ok: result.ok, message: result.message }));
   else if (result.ok) io.out(result.message);

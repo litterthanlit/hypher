@@ -31,7 +31,8 @@ export async function POST(req: NextRequest) {
   const serverSecret = cliDeviceServerSecret();
   if (!serverSecret) return error("server_error", "CLI connect is not configured.", 500);
   const apiKey = bearerApiKey(req);
-  if (parsed.value.purpose === "link" && !apiKey) return error("invalid_client", "Linking needs this computer's key. Run hypher init.", 401);
+  const needsKey = parsed.value.purpose === "link" || parsed.value.purpose === "approve" || parsed.value.purpose === "retire";
+  if (needsKey && !apiKey) return error("invalid_client", "This action needs this computer's key. Run hypher init.", 401);
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const userCode = generateUserCode(randomBytesFor);
@@ -43,6 +44,10 @@ export async function POST(req: NextRequest) {
       purpose: parsed.value.purpose,
       machineName: parsed.value.machineName,
       ...(parsed.value.repository ? { repository: parsed.value.repository } : {}),
+      ...(parsed.value.projectId ? { projectId: parsed.value.projectId } : {}),
+      ...(parsed.value.itemId ? { itemId: parsed.value.itemId } : {}),
+      ...(parsed.value.branch ? { branch: parsed.value.branch } : {}),
+      ...(parsed.value.reason ? { reason: parsed.value.reason } : {}),
       ...(apiKey ? { apiKey } : {}),
       requestIp: ip,
       requestUserAgent: req.headers.get("user-agent") ?? undefined,
@@ -60,6 +65,7 @@ export async function POST(req: NextRequest) {
       }, { headers: NO_STORE });
     }
     if (started.error === "unauthorized") return error("invalid_client", "Hypher did not accept this computer's key. Run hypher init.", 401);
+    if (started.error !== "collision") return error("invalid_request", started.error, 400);
   }
   return error("server_error", "Could not issue a code. Try again.", 503);
 }

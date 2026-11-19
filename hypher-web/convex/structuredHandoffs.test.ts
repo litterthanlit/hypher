@@ -187,17 +187,42 @@ describe("handoff evidence in storage", () => {
     expect((structuredHandoffWireValidator as any).fields.proposal.fields.evidence.isOptional).toBe("optional");
   });
 
-  it("stores capturedBy hook in M3b and refuses unknown capturedBy labels", async () => {
+  it("downgrades unverified capturedBy hook to agent and preserves hook only when backed by a stored hook checkpoint", async () => {
     const db = fakeDb();
     const bad = proposal({ evidence: [{ ...evidence[0], capturedBy: "model" as any }] });
     expect(await commit({ db } as any, saveArgs(bad) as any))
       .toMatchObject({ ok: false, code: "invalid", error: "evidence.capturedBy must be agent or hook" });
     expect([...db.rows.keys()].filter((id) => id.startsWith("handoffs-"))).toEqual([]);
-    const hooked = proposal({ evidence: [{ ...evidence[0], capturedBy: "hook" as const }] });
-    expect(await commit({ db } as any, saveArgs(hooked) as any)).toMatchObject({ ok: true, revision: 1 });
-    const resumed = await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1",
+
+    // Hosted MCP / unverified caller claiming capturedBy "hook" without a matching checkpoint is downgraded to "agent".
+    const spoofed = proposal({ evidence: [{ ...evidence[0], capturedBy: "hook" as const }] });
+    expect(await commit({ db } as any, saveArgs(spoofed) as any)).toMatchObject({ ok: true, revision: 1 });
+    const resumed1 = await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1",
       destination: "codex", currentRepo: repo, result: "prepared", now: 101 } as any);
-    expect(resumed.proposal.evidence).toEqual([{ ...evidence[0], capturedBy: "hook" }]);
+    expect(resumed1.proposal.evidence).toEqual([{ ...evidence[0], capturedBy: "agent" }]);
+
+    // Once the CLI hook path recorded the exact (command, exitCode, tree) on handoffCheckpoints, allowHookEvidence preserves "hook".
+    await db.insert("handoffCheckpoints", {
+      userId: "u1",
+      projectId: "p1",
+      repository: repo.repository,
+      branch: repo.branch,
+      commit: repo.commit,
+      treeHash: evidence[0].tree,
+      dirty: true,
+      changedFiles: [],
+      source: "claude-code",
+      event: "PostToolUseFailure",
+      capturedAt: 95,
+      receivedAt: 96,
+      evidence: [{ ...evidence[0], capturedBy: "hook" }],
+    });
+    const hooked = proposal({ evidence: [{ ...evidence[0], capturedBy: "hook" as const }] });
+    expect(await commit({ db } as any, { ...saveArgs(hooked), expectedBaseRevision: 1, idempotencyKey: "k-hook-verified", allowHookEvidence: true } as any))
+      .toMatchObject({ ok: true, revision: 2 });
+    const resumed2 = await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1",
+      destination: "codex", currentRepo: repo, result: "prepared", now: 102 } as any);
+    expect(resumed2.proposal.evidence).toEqual([{ ...evidence[0], capturedBy: "hook" }]);
   });
 
   it("refuses an invalid entry and still stores a handoff saved before evidence existed", async () => {

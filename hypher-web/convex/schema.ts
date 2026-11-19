@@ -628,7 +628,7 @@ export default defineSchema({
   cliDeviceGrants: defineTable({
     userCode: v.string(),
     deviceCodeHash: v.string(),
-    purpose: v.union(v.literal("connect"), v.literal("link")),
+    purpose: v.union(v.literal("connect"), v.literal("link"), v.literal("approve"), v.literal("retire")),
     machineName: v.string(),
     repository: v.optional(v.string()),
     requestedByUserId: v.optional(v.string()),
@@ -641,6 +641,12 @@ export default defineSchema({
     approvedAt: v.optional(v.number()),
     projectId: v.optional(v.id("objects")),
     projectName: v.optional(v.string()),
+    itemId: v.optional(v.string()),
+    itemText: v.optional(v.string()),
+    branch: v.optional(v.string()),
+    reason: v.optional(v.string()),
+    resultRevision: v.optional(v.number()),
+    resultCode: v.optional(v.string()),
     lastPolledAt: v.optional(v.number()),
     apiKeyId: v.optional(v.id("apiKeys")),
   })

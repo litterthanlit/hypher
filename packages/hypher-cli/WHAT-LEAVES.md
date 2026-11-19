@@ -22,17 +22,21 @@ All requests go to `https://www.hypher.app` by default (or `HYPHER_API_URL`, whi
 
 ### `POST /api/cli/device`
 
-Sent once when you run `hypher init` (without a key) or `hypher link` (with a key) to start browser approval.
+Sent once when you run `hypher init` (without a key), `hypher link` (with a key), or `hypher approve` / `hypher retire` (with a key) to start browser confirmation on `/connect`.
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
-| `purpose` | Why approval was requested (`init` or `link`) | `"init"` | CLI command (`src/device.mjs`) |
+| `purpose` | Why confirmation was requested (`connect`, `link`, `approve`, or `retire`) | `"connect"` | CLI command (`src/device.mjs`) |
 | `machineName` | Short label for this computer | `"builder-mac"` | `HYPHER_MACHINE_NAME` or `os.hostname()` (`src/env.mjs`) |
-| `repository` | GitHub `owner/repo` (only when `purpose` is `"link"`) | `"acme/widgets"` | `git remote get-url origin` |
+| `repository` | GitHub `owner/repo` (for `link`, `approve`, or `retire`) | `"acme/widgets"` | `git remote get-url origin` |
+| `projectId` | Linked Hypher project ID (when linked locally, for `approve` / `retire`) | `"proj_0001"` | `~/.hypher/links.json` |
+| `itemId` | Ledger display ID (`d-N` or `c-N`, for `approve` / `retire`) | `"d-1"` | CLI positional argument |
+| `branch` | Current git branch name (for `approve` / `retire`) | `"main"` | `git rev-parse --abbrev-ref HEAD` |
+| `reason` | Optional retirement reason (secret-scanned locally before sending, for `retire`) | `"Superseded"` | `--reason` flag on `hypher retire` |
 
 ### `POST /api/cli/device/token`
 
-Polled without an API key while waiting for you to click Approve in the browser during `hypher init` or `hypher link`.
+Polled without an API key while waiting for you to click Approve in the browser during `hypher init`, `hypher link`, `hypher approve`, or `hypher retire`.
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -40,7 +44,7 @@ Polled without an API key while waiting for you to click Approve in the browser 
 
 ### `POST /api/cli/checkpoints`
 
-Sent when the outbox flushes: at `SessionStart`, `PreCompact`, `SessionEnd`, throttled at `Stop`, and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands bypass the 60 s throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `PreCompact`, and `SessionEnd`.
+Sent when the outbox flushes: at `SessionStart`, `PreCompact`, `SessionEnd`, throttled at `Stop`, before a `seal` that carries hook-captured evidence, and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands bypass the 60 s throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `PreCompact`, and `SessionEnd`.
 
 The server refuses any key outside this list (`hypher-web/shared/handoffCheckpoint.ts`) and keeps only the latest checkpoint per repository and branch. At most **200** file names (`MAX_FILES = 200` in `src/hooks/index.mjs`) are included; any file name that matches a secret shape is replaced with `[file name withheld]`. At most **3** recent allowlisted, secret-scanned check summaries (`evidence[]`) are attached when present; command output (`stdout`, `stderr`, raw `error` text) is never read or sent.
 
@@ -82,19 +86,6 @@ Sent when you run `hypher resume --full` on a project with the decision ledger e
 | `cursor` | Pagination cursor returned by the previous page | `"cursor-1"` | Previous server response |
 | `projectId` | Linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
 | `branch` | Current git branch name | `"main"` | `git rev-parse --abbrev-ref HEAD` |
-
-### `POST /api/cli/ledger/human`
-
-Sent only when you explicitly run `hypher approve <id>` or `hypher retire <id> [--reason "..."]` on a project with the decision ledger enabled. Never called by hooks or agents. Any `--reason` text is scanned locally with the shared secret scanner before sending.
-
-| Field | What it is | Example | Source |
-|---|---|---|---|
-| `action` | Human ledger action (`"approve"` or `"retire"`) | `"approve"` | CLI command (`src/commands/humanAction.mjs`) |
-| `itemId` | Ledger display ID (`d-N` or `c-N`) | `"d-1"` | CLI positional argument |
-| `projectId` | Linked Hypher project ID (when linked locally) | `"proj_0001"` | `~/.hypher/links.json` |
-| `repository` | GitHub `owner/repo` | `"acme/widgets"` | `git remote get-url origin` |
-| `branch` | Current git branch name | `"main"` | `git rev-parse --abbrev-ref HEAD` |
-| `reason` | Optional retirement reason (secret-scanned locally before sending) | `"Superseded"` | `--reason` flag on `hypher retire` |
 
 ### `POST /api/cli/verdicts`
 

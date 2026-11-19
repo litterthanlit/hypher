@@ -19,6 +19,7 @@ import { emptyLedgerRow, newProjectsStartOnLedger } from "./lib/ledgerDefaults";
 import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView } from "./lib/ledgerEngine";
 import { sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
 import { captureStandsInProject } from "./lib/captureChecks";
+import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { ledgerModeOf } from "../shared/ledgerStore";
 import { findSecretInValue } from "../shared/secretScan";
 import {
@@ -352,6 +353,7 @@ export const commitForUser = internalMutation({
     title: v.string(),
     body: v.string(),
     repo: v.optional(v.string()),
+    allowHookEvidence: v.optional(v.boolean()),
     now: v.number(),
   },
   returns: structuredHandoffWireValidator,
@@ -373,6 +375,16 @@ export const commitForUser = internalMutation({
       || (args.repo && !sameLinkedRepo(project.githubRepo, args.repo))) {
       return { ok: false, status: 400, code: "wrong-project", error: "Handoff repository does not match the linked project." };
     }
+    const verifiedEvidence = await verifyProposalHookEvidence(ctx, {
+      userId: args.userId,
+      projectId: args.projectId,
+      branch: parsed.value.repo.branch,
+      evidence: parsed.value.evidence,
+      allowHookEvidence: args.allowHookEvidence === true,
+    });
+    const verifiedProposal: HandoffProposalV1 = verifiedEvidence !== undefined
+      ? { ...parsed.value, evidence: verifiedEvidence }
+      : parsed.value;
     const found = await loadHead(ctx, args.userId, args.projectId);
     if (found.kind === "unreadable") {
       return unreadableHead(found, "Nothing was saved, so nothing is written over it. The builder needs to look at this project's stored handoff.");
@@ -389,7 +401,7 @@ export const commitForUser = internalMutation({
       return { ok: false, status: 409, code: "stale-revision", error: base.error, headRevision: loaded?.head.revision ?? 0 };
     }
     const expectedBaseRevision = base.value;
-    const request = { proposal: parsed.value, source: args.source, title: args.title, body: args.body, repo: args.repo };
+    const request = { proposal: verifiedProposal, source: args.source, title: args.title, body: args.body, repo: args.repo };
     const idempotencyKey = args.idempotencyKey?.trim() || defaultIdempotencyKey(expectedBaseRevision, request);
     const fingerprint = requestFingerprint({ ...request, expectedBaseRevision });
     const existing = await ctx.db
@@ -419,14 +431,14 @@ export const commitForUser = internalMutation({
     }
     if (ledger?.row && ledgerModeOf(ledger.row) === "on") {
       return await commitThroughLedger(ctx, {
-        args, project, proposal: parsed.value, ledger: ledger.row, loaded,
+        args, project, proposal: verifiedProposal, ledger: ledger.row, loaded,
         expectedBaseRevision, fingerprint,
         idempotencyKey, existingKeyRevision: typeof existing?.revision === "number" ? existing.revision : null,
       });
     }
-    const sources = await validateProposalSources(ctx, args.userId, args.projectId, parsed.value);
+    const sources = await validateProposalSources(ctx, args.userId, args.projectId, verifiedProposal);
     if (sources.error) return { ok: false, status: 400, code: "invalid", error: sources.error };
-    const transitionError = validateDecisionTransition(loaded?.head.proposal ?? null, parsed.value, sources.approvedSourceRefs);
+    const transitionError = validateDecisionTransition(loaded?.head.proposal ?? null, verifiedProposal, sources.approvedSourceRefs);
     if (transitionError) return { ok: false, status: 400, code: "invalid", error: transitionError };
     const planned = commitStructuredHandoff({
       projectId: String(args.projectId),
@@ -434,7 +446,7 @@ export const commitForUser = internalMutation({
       existingKeyRevision: typeof existing?.revision === "number" ? existing.revision : null,
       expectedBaseRevision,
       idempotencyKey,
-      proposal: parsed.value,
+      proposal: verifiedProposal,
       source: args.source,
       savedAt: args.now,
     });
@@ -456,8 +468,8 @@ export const commitForUser = internalMutation({
       projectId: args.projectId,
       generatedAt: args.now,
       targetTool: targetToolForSource(args.source),
-      packetContent: renderHandoffPacket(parsed.value),
-      sourceCaptures: parsed.value.sources.map((item) => item.label ? `${item.label}: ${item.ref}` : item.ref),
+      packetContent: renderHandoffPacket(verifiedProposal),
+      sourceCaptures: verifiedProposal.sources.map((item) => item.label ? `${item.label}: ${item.ref}` : item.ref),
       requestedTask: parsed.value.nextAction,
       status: "pending",
       schemaVersion: 1,
@@ -465,7 +477,7 @@ export const commitForUser = internalMutation({
       idempotencyKey: planned.head.idempotencyKey,
       requestFingerprint: fingerprint,
       sourceAgent: args.source,
-      proposal: storable(parsed.value),
+      proposal: storable(verifiedProposal),
     });
     const eventId = await ctx.db.insert("agentEvents", {
       userId: args.userId,
