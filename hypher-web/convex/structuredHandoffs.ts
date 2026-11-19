@@ -15,6 +15,7 @@ import {
   structuredHandoffWireValidator,
 } from "./lib/structuredHandoffValidators";
 import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
+import { emptyLedgerRow, newProjectsStartOnLedger } from "./lib/ledgerDefaults";
 import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView } from "./lib/ledgerEngine";
 import { sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
 import { captureStandsInProject } from "./lib/captureChecks";
@@ -408,7 +409,14 @@ export const commitForUser = internalMutation({
     }
     // The project's mode decides how the rest of the save goes. `on`: the ledger takes it (below).
     // `off` and `shadow`: as it always was, and the row read here is handed to the follow-up scheduler.
-    const ledger = await readLedgerRow(ctx, args.userId, args.projectId);
+    let ledger = await readLedgerRow(ctx, args.userId, args.projectId);
+    // A project's first save, with no ledger row: it starts on the ledger when this deployment says new
+    // projects do. A project that already has a saved handoff is never switched here; its history would
+    // have to be folded and compared first, which is the owner's step (shadow, then setMode).
+    if (ledger && !ledger.row && !loaded && newProjectsStartOnLedger()) {
+      await ctx.db.insert("projectLedger", emptyLedgerRow({ userId: args.userId, projectId: args.projectId, mode: "on", now: args.now }));
+      ledger = await readLedgerRow(ctx, args.userId, args.projectId);
+    }
     if (ledger?.row && ledgerModeOf(ledger.row) === "on") {
       return await commitThroughLedger(ctx, {
         args, project, proposal: parsed.value, ledger: ledger.row, loaded,
