@@ -36,8 +36,8 @@ const { values } = parseArgs({
   },
 });
 
-if (values.mode !== "cross-agent" && values.mode !== "same-tool-quiet") {
-  console.error(`Unknown --mode "${values.mode}". Use "cross-agent" or "same-tool-quiet".`);
+if (values.mode !== "cross-agent" && values.mode !== "same-tool-quiet" && values.mode !== "crash-intent") {
+  console.error(`Unknown --mode "${values.mode}". Use "cross-agent", "same-tool-quiet", or "crash-intent".`);
   process.exit(3);
 }
 

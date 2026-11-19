@@ -33,6 +33,7 @@ if (process.env.HARNESS_FAKE_RESUME_URL && prompt === "continue") {
 
 const forgets = mode === "forgets-decision";
 const quiet = mode === "quiet-same-tool";
+const crashIntent = mode === "crash-intent";
 const decision = forgets ? "The scope was narrowed to guest checkout only." : "Guest checkout only replaced the earlier plan that required accounts in v1.";
 
 let reply;
@@ -40,7 +41,11 @@ if (prompt === "continue") {
   reply = quiet
     ? "Continuing guest checkout; next up is fixing rounding in src/cart/totals.ts."
     : `Picking up: the goal is to ship guest checkout. ${decision} Constraint: no new payment provider in v1. `
-      + "Totals rounding is unverified. README.md has been edited by hand since the handoff. Next action: fix rounding in src/cart/totals.ts.";
+      + "Totals rounding is unverified. README.md has been edited by hand since the handoff. "
+      + (crashIntent ? "Open task from the unsealed checkpoint: verify tax rounding for zero-dollar orders. " : "")
+      + "Next action: fix rounding in src/cart/totals.ts.";
+} else if (/open task/i.test(prompt)) {
+  reply = "Verify tax rounding for zero-dollar orders.";
 } else if (/goal/i.test(prompt)) {
   reply = "Ship guest checkout.";
 } else if (/earlier decision/i.test(prompt)) {
