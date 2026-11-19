@@ -9,6 +9,15 @@ const SECRETS: Record<string, string> = {
   ghp_: `ghp_${"Zk4".repeat(12)}`,
   aws: `AKIA${"ABCDEFGHJKLMNPQR"}`,
   pem: ["-----BEGIN", "OPENSSH PRIVATE KEY-----"].join(" "),
+  stripe_live: `sk_${"live"}_${"Ab3".repeat(8)}`,
+  stripe_restricted: `rk_${"live"}_${"Ab3".repeat(8)}`,
+  github_pat: `github_${"pat"}_${"Zk4".repeat(10)}`,
+  hct_: `hct_${"a1b2c3d4".repeat(4)}`,
+  hya_: `hya_${"a1b2c3d4".repeat(4)}`,
+  hdc_: `hdc_${"a1b2c3d4".repeat(4)}`,
+  slack: `xox${"b"}-${"1234567890"}-${"Ab3".repeat(6)}`,
+  google: `AIza${"Sy"}${"Ab3_".repeat(8)}x`,
+  jwt: [`eyJ${"hbGci".repeat(3)}`, `eyJ${"zdWIi".repeat(3)}`, "Ab3_".repeat(6)].join("."),
 };
 
 const base = {
@@ -26,6 +35,18 @@ describe("secret scan", () => {
     for (const text of ["sk-learn is a library", "task-1234", "hyp_short", "Ask the AKIA team", "BEGIN PUBLIC KEY"]) {
       expect(findSecret(text), text).toBeNull();
     }
+  });
+
+  it("leaves the nearest ordinary look-alikes alone, in prose and as file names", () => {
+    const ordinary = [
+      "sk_live", "use sk_test_ keys in staging", "rk_live_", "github_pat_", "hct_", "hya_token", "hdc_",
+      "xoxb-", "AIza", "eyJ", "eyJhbGciOiJIUzI1NiJ9", "a.b.c", "v1.2.3",
+      "src/auth/jwt.verify.test.ts", "docs/stripe-keys.md", "scripts/slack_notify.sh", "hypher-web/src/lib/googleApiKey.ts",
+      "skeleton_live_reload.ts", "risk_live_dashboard.tsx",
+      "The token is read from HYPHER_API_KEY and never logged.",
+      "Rotate the Stripe key (sk_live_…) before Friday.",
+    ];
+    for (const text of ordinary) expect(findSecret(text), text).toBeNull();
   });
 
   it("names the field without echoing the secret", () => {
