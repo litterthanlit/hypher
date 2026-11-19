@@ -12,7 +12,7 @@ export const HYPHER_MCP_URL = "https://www.hypher.app/api/mcp";
 export const AGENT_CLI_PILOT_NOTE =
   "Pilot · Codex ↔ Claude Code switch (Oct 8, 2026) and parallel decision ledger (Nov 1, 2026) are recorded on named Mac versions. Automatic crash recovery (Pull the plug), same-tool checks, and other tools are not yet recorded.";
 
-export const HYPHER_LATEST_CLI_VERSION = "0.3.2";
+export const HYPHER_LATEST_CLI_VERSION = "0.4.0";
 
 /**
  * The automatic path: one command in any git repository and one browser
