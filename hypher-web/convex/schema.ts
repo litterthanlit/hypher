@@ -317,6 +317,18 @@ export default defineSchema({
     acknowledgedAt: v.optional(v.number()),
     reason: v.optional(v.string()),
     repoWarning: v.optional(v.string()),
+    /** What the destination's truth check found, reported by the CLI. Counts and flags; never file names. Written once. */
+    verdict: v.optional(v.object({
+      kind: v.string(),
+      stop: v.boolean(),
+      ahead: v.optional(v.number()),
+      behind: v.optional(v.number()),
+      filesChanged: v.optional(v.number()),
+      filesUnavailable: v.optional(v.boolean()),
+      commitMissing: v.optional(v.boolean()),
+      shallow: v.optional(v.boolean()),
+      reportedAt: v.number(),
+    })),
     createdAt: v.number(),
   })
     .index("by_user_project", ["userId", "projectId"])

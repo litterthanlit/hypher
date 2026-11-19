@@ -26,6 +26,7 @@ import type * as githubPat from "../githubPat.js";
 import type * as githubProjectActions from "../githubProjectActions.js";
 import type * as githubTokens from "../githubTokens.js";
 import type * as handoffCheckpoints from "../handoffCheckpoints.js";
+import type * as handoffVerdicts from "../handoffVerdicts.js";
 import type * as handoffs from "../handoffs.js";
 import type * as http from "../http.js";
 import type * as httpRateLimit from "../httpRateLimit.js";
@@ -88,6 +89,7 @@ declare const fullApi: ApiFromModules<{
   githubProjectActions: typeof githubProjectActions;
   githubTokens: typeof githubTokens;
   handoffCheckpoints: typeof handoffCheckpoints;
+  handoffVerdicts: typeof handoffVerdicts;
   handoffs: typeof handoffs;
   http: typeof http;
   httpRateLimit: typeof httpRateLimit;
