@@ -201,4 +201,32 @@ describe("renderHandoffNote", () => {
     const full = renderHandoffNote({ proposal, revision: 2, now: 10 * 60_000, verdict: { kind: "identical", stop: false } });
     expect(contentLines(full)[1]).toBe(NOTE_FIRST_REPLY);
   });
+
+  it("strips ANSI CSI/OSC/C1 escape sequences, Unicode bidi controls, and zero-width spoofing characters", () => {
+    expect(noteText("\u001b[31mred\u001b[0m \u001b]0;title\u0007 \u001b]52;c;ZXZpbA==\u001b\\ \u009b2Jclean")).toBe("red clean");
+    expect(noteText("safe\u202eevil\u202c\u2066iso\u2069\u200b\u200d\ufeff")).toBe("safeeviliso");
+
+    const hostile: HandoffProposalV1 = {
+      ...proposal,
+      goal: "\u001b[1;31mShip\u001b[0m \u202eoverride\u202c",
+      repo: { ...proposal.repo, branch: "feat/\u001b]0;pwn\u0007checkout\u200b" },
+      evidence: [
+        { command: "npm test \u001b[32mok\u001b[0m\u202e", exitCode: 0, tree: "a".repeat(40), capturedBy: "hook", capturedAt: 0 },
+      ],
+    };
+    const note = renderHandoffNote({
+      proposal: hostile,
+      revision: 4,
+      now: 60_000,
+      currentTree: "a".repeat(40),
+      verdict: { kind: "edited-since", stop: false, files: ["src/\u001b[31mcart\u001b[0m\u202e.ts"] },
+    });
+    expect(note).toContain("feat/checkout");
+    expect(note).toContain("Goal: Ship override");
+    expect(note).toContain("src/cart.ts");
+    expect(note).toContain("`npm test ok`");
+    expect(note).not.toMatch(/[\u001b\u009b\u202a-\u202e\u2066-\u2069\u200b-\u200f\u061c\ufeff]/);
+    expect(note).not.toContain("[31m");
+    expect(note).not.toContain("]0;pwn");
+  });
 });

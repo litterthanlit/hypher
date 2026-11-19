@@ -20,6 +20,7 @@ Status as of November 6, 2026. Each file carries the same line at its top. "Live
 | [Baton implementation plan](./planning/Baton-Implementation-Plan.md) | Live design; order in `PLAN.md` | The flight recorder, ledger, auto-resume, truth check, doors, data model |
 | [M3 design](./planning/M3-Flight-Recorder-Design.md) | Live; slices 1 to 5c built, recording open (since November 12, 2026 it waits for intent capture) | Checkpoint cadence, the cloud kit, the recording script |
 | [M3b evidence design](./planning/M3b-Evidence-Design.md) | Live design (Plan 013 + D1) | Hook-captured Bash evidence, secret scan, explicit empty-evidence line, `hypher verify` |
+| [Injected context security review](./planning/Injected-Context-Security-Review.md) | Live design (pre-M4) | Threat model and guards for cross-agent `additionalContext` and `systemMessage` |
 | [M2 design](./planning/M2-Decision-Ledger-Design.md) | Done, recorded November 1, 2026 | Ops, fold, disputes, the v1 compatibility view |
 | [Truth-check corpus](./planning/Truth-Check-Corpus.md) | Live | The false-alarm gate `npm run test:cli` enforces |
 | [Launch plan](./planning/Launch-Plan.md) | Live | Gates, messaging, the pricing hypothesis, the checklist |

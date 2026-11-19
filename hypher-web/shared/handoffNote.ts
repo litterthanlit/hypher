@@ -74,13 +74,17 @@ export type NoteCheckpoint = {
 
 const MAX_FILES_SHOWN = 20;
 
-/** One line of data: no newlines, no angle brackets, bounded. */
+/** One line of data: no newlines, no angle brackets, no terminal/bidi/zero-width control sequences, bounded. */
 export function noteText(value: unknown, max = 600): string {
   let text = String(value ?? "")
+    .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\|$)/g, "")
+    .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/\u009b[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/\u001b[@-Z\\-_]/g, "")
     .replace(/[\r\n\u2028\u2029\u0085]+/g, " ")
     .replace(/</g, "‹")
     .replace(/>/g, "›")
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "")
+    .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u061c\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
     .replace(/\s+/g, " ")
     .trim();
   if (text.length > max) text = `${text.slice(0, max - 1)}…`;

@@ -25,13 +25,17 @@ export const NOTE_FIRST_REPLY_QUIET = "Hypher: same tool and identical tree; con
 export const HYPHER_UNAVAILABLE_LINE = "Hypher unavailable; starting without it. Run `hypher doctor`.";
 export const EMPTY_EVIDENCE_LINE = "Evidence: none recorded (nothing was run at this tree).";
 const MAX_FILES_SHOWN = 20;
-/** One line of data: no newlines, no angle brackets, bounded. */
+/** One line of data: no newlines, no angle brackets, no terminal/bidi/zero-width control sequences, bounded. */
 export function noteText(value, max = 600) {
     let text = String(value ?? "")
+        .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\|$)/g, "")
+        .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, "")
+        .replace(/\u009b[0-?]*[ -/]*[@-~]/g, "")
+        .replace(/\u001b[@-Z\\-_]/g, "")
         .replace(/[\r\n\u2028\u2029\u0085]+/g, " ")
         .replace(/</g, "‹")
         .replace(/>/g, "›")
-        .replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "")
+        .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u061c\u202a-\u202e\u2066-\u2069\ufeff]/g, "")
         .replace(/\s+/g, " ")
         .trim();
     if (text.length > max)
