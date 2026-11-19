@@ -106,6 +106,18 @@ describe("Convex structured handoff mutation handlers", () => {
       .toMatchObject({ ok: false, code: "invalid", error: expect.stringContaining("Approved decision requires") });
   });
 
+  it("refuses a save whose own title or body holds a secret, and stores nothing", async () => {
+    const secret = `hya_${"a1b2c3d4".repeat(4)}`;
+    for (const extra of [{ title: `Deploy with ${secret}` }, { body: `The token is ${secret}` }]) {
+      const db = fakeDb();
+      const result = await commit({ db } as any, { ...saveArgs(proposal()), ...extra } as any);
+      expect(result).toMatchObject({ ok: false, status: 400, code: "invalid" });
+      expect(result.error).toMatch(/looks like a Hypher token/);
+      expect(result.error).not.toContain(secret);
+      expect([...db.rows.keys()].some((id) => id.startsWith("handoffs-") || id.startsWith("agentEvents-"))).toBe(false);
+    }
+  });
+
   it("records preparation and only acknowledges the matching revision and destination", async () => {
     const db = fakeDb();
     await commit({ db } as any, saveArgs() as any);

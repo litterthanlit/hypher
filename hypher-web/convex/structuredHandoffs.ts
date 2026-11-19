@@ -19,6 +19,7 @@ import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView } from 
 import { sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
 import { captureStandsInProject } from "./lib/captureChecks";
 import { ledgerModeOf } from "../shared/ledgerStore";
+import { findSecretInValue } from "../shared/secretScan";
 import {
   baseRevisionForSave,
   commitStructuredHandoff,
@@ -361,6 +362,11 @@ export const commitForUser = internalMutation({
     const parsed = parseHandoffProposal(args.proposal);
     if (!parsed.ok) {
       return { ok: false, status: 400, code: "invalid", error: parsed.error };
+    }
+    // The title and body are stored beside the handoff and shown to later sessions too, so they get the same scan.
+    const loose = findSecretInValue({ title: args.title, body: args.body });
+    if (loose) {
+      return { ok: false, status: 400, code: "invalid", error: `${loose.field} looks like ${loose.shape}. Remove it; Hypher never stores secrets.` };
     }
     if (!sameLinkedRepo(project.githubRepo, parsed.value.repo.repository)
       || (args.repo && !sameLinkedRepo(project.githubRepo, args.repo))) {

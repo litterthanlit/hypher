@@ -23,7 +23,7 @@ conditions, and update your row when done.
 | [009](009-ssh-host-alias-remotes.md) | A checkout whose GitHub remote goes through an SSH host alias is recognised as that GitHub repository | P2 | S | — | DONE (merged as pull request #151. Reaches builders only after a CLI release. Follow-up: an alias scenario in the truth-check corpus) |
 | [010](010-hook-shows-handoff-summary.md) | At session start the builder sees a short summary of the handoff, shown by Hypher itself | P1 | S | — | TODO |
 | [011](011-new-projects-start-on-the-ledger.md) | A new project's first save starts it on the decision ledger, once the owner turns that on | P1 | M | — | TODO |
-| [012](012-widen-the-secret-scan.md) | The secret scan knows the common token shapes, and a save's own title and body are scanned too | P1 | S | — | TODO |
+| [012](012-widen-the-secret-scan.md) | The secret scan knows the common token shapes, and a save's own title and body are scanned too | P1 | S | — | DONE |
 | [013](013-evidence-capture-design.md) | A design for hook-captured evidence, so every handoff says how the work was verified | P1 | M | 012 before any build that follows | TODO |
 | [014](014-truth-check-verdict-on-the-receipt.md) | Every resume records what the truth check found, so pilots produce a real false-alarm rate | P2 | M | — | TODO |
 | [015](015-what-leaves-your-machine.md) | A page that says what leaves the builder's machine, field by field, and a test that keeps it true | P1 | M | — | TODO |
