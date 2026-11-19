@@ -21,6 +21,15 @@ import { createClient } from "../api.mjs";
 import { linkFor } from "../config.mjs";
 import { cloudMode, findLink, uploadNow } from "../cloud.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, extractBashEvidence, readLocalEvidence, recordLocalEvidence } from "../evidence.mjs";
+import {
+  CHECKPOINT_MAX_OPEN_TASKS,
+  extractTaskIntent,
+  extractUserPrompt,
+  readOpenTasks,
+  recordLocalPrompt,
+  recordTaskUpdate,
+  TASK_TOOLS,
+} from "../intent.mjs";
 import { handoffSummary } from "../handoffSummary.mjs";
 import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
 import { flushVerdicts } from "../verdictReports.mjs";
@@ -51,12 +60,21 @@ async function linkedSnapshot(env, cwd) {
   return snapshot?.tree ? { snapshot, link } : null;
 }
 
-/** Record a deterministic checkpoint in the outbox: identity, tree hash, file names, and optional hook-captured checks. */
-export function recordCheckpoint(env, snapshot, event, now = Date.now(), agent = "claude-code", evidence = undefined) {
+/** Record a deterministic checkpoint in the outbox: identity, tree hash, file names, optional hook checks, and optional open tasks. */
+export function recordCheckpoint(
+  env,
+  snapshot,
+  event,
+  now = Date.now(),
+  agent = "claude-code",
+  evidence = undefined,
+  openTasks = undefined,
+) {
   const changedFiles = snapshot.changedFiles
     .slice(0, MAX_FILES)
     .map((name) => (findSecret(name) ? "[file name withheld]" : name));
   const attached = Array.isArray(evidence) && evidence.length > 0 ? evidence.slice(0, CHECKPOINT_MAX_EVIDENCE) : null;
+  const tasks = Array.isArray(openTasks) && openTasks.length > 0 ? openTasks.slice(0, CHECKPOINT_MAX_OPEN_TASKS) : null;
   return enqueue({
     kind: "checkpoint",
     key: `${snapshot.repository.toLowerCase()}#${snapshot.branch}`,
@@ -71,6 +89,7 @@ export function recordCheckpoint(env, snapshot, event, now = Date.now(), agent =
       event,
       capturedAt: now,
       ...(attached ? { evidence: attached } : {}),
+      ...(tasks ? { openTasks: tasks } : {}),
     },
   }, { env, now });
 }
@@ -168,7 +187,8 @@ async function stop(agent, env, input, now = Date.now()) {
   if (!found) return null;
   const { snapshot } = found;
   const recentEvidence = readLocalEvidence(env, snapshot.root, snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
-  recordCheckpoint(env, snapshot, "Stop", now, agent, recentEvidence);
+  const openTasks = readOpenTasks(env, snapshot.root, snapshot.branch, { now, limit: CHECKPOINT_MAX_OPEN_TASKS });
+  recordCheckpoint(env, snapshot, "Stop", now, agent, recentEvidence, openTasks);
   const cloud = cloudMode(env);
   if (cloud) {
     await uploadNow(env, snapshot, { always: true, now });
@@ -204,15 +224,46 @@ async function stop(agent, env, input, now = Date.now()) {
 }
 
 /**
+ * Local-only prompt capture (`UserPromptSubmit`).
+ * Reads only `cwd` and `prompt`, stores a single-line secret-scanned snippet (<= 280 chars) in
+ * `~/.hypher/state/intent/` (`0600`), and NEVER enqueues an outbox item or makes any network call.
+ */
+function userPromptSubmit(agent, env, input, now = Date.now()) {
+  if (agent !== "claude-code") return null;
+  const extracted = extractUserPrompt(input);
+  if (!extracted) return null;
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+  const identity = readRepoIdentity(cwd);
+  if (!identity?.repository || !identity.root || !identity.branch) return null;
+  // Strictly local link check: never touches the network.
+  if (!linkFor(identity.repository, env)) return null;
+  recordLocalPrompt(env, identity.root, identity.branch, extracted, now);
+  return null;
+}
+
+/**
  * A tool just ran (or a Bash tool failed). Only Claude Code has these hooks.
  * For file edit tools, nothing but `cwd` and `tool_name` is read (file contents are never touched).
  * For `Bash`, `extractBashEvidence` reads only `tool_input.command` (strictly allowlisted check commands,
  * secret-scanned) and the interrupt flag / numeric exit code — never `stdout`, `stderr`, or raw `error` text.
- * Allowlisted check commands bypass the 60 s Bash throttle so pass/fail checks are recorded at their tree.
+ * For task tools (`TodoWrite`, `TaskCreate`, `TaskUpdate`), `extractTaskIntent` reads only structured task
+ * titles and statuses (never descriptions or notes), secret-scans them, and attaches bounded open titles.
  */
 async function postToolUse(agent, env, input, now = Date.now(), event = "PostToolUse") {
   if (agent !== "claude-code") return null;
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+
+  if (event === "PostToolUse" && TASK_TOOLS.has(input.tool_name)) {
+    const update = extractTaskIntent(input.tool_name, input.tool_input);
+    if (!update) return null;
+    const found = await linkedSnapshot(env, cwd);
+    if (!found) return null;
+    const openTasks = recordTaskUpdate(env, found.snapshot.root, found.snapshot.branch, update, now);
+    const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
+    recordCheckpoint(env, found.snapshot, "PostToolUse", now, agent, recent, openTasks);
+    if (cloudMode(env)) await uploadNow(env, found.snapshot, { now });
+    return null;
+  }
 
   if (input.tool_name === "Bash") {
     const extracted = extractBashEvidence(event, input);
@@ -221,7 +272,8 @@ async function postToolUse(agent, env, input, now = Date.now(), event = "PostToo
       if (!found) return null;
       recordLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { ...extracted, tree: found.snapshot.tree }, now);
       const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
-      recordCheckpoint(env, found.snapshot, event, now, agent, recent);
+      const openTasks = readOpenTasks(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_OPEN_TASKS });
+      recordCheckpoint(env, found.snapshot, event, now, agent, recent, openTasks);
       if (cloudMode(env)) await uploadNow(env, found.snapshot, { now });
       return null;
     }
@@ -237,7 +289,8 @@ async function postToolUse(agent, env, input, now = Date.now(), event = "PostToo
   const found = await linkedSnapshot(env, cwd);
   if (!found) return null;
   const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
-  recordCheckpoint(env, found.snapshot, "PostToolUse", now, agent, recent);
+  const openTasks = readOpenTasks(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_OPEN_TASKS });
+  recordCheckpoint(env, found.snapshot, "PostToolUse", now, agent, recent, openTasks);
   // In a cloud session the checkpoint leaves at once, at most once a minute; on a laptop the next session sends it.
   if (cloudMode(env)) await uploadNow(env, found.snapshot, { now });
   return null;
@@ -247,9 +300,12 @@ async function checkpointAndUpload(agent, env, input, event, now = Date.now()) {
   const found = await linkedSnapshot(env, input.cwd || process.cwd());
   if (!found) return null;
   const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
-  recordCheckpoint(env, found.snapshot, event, now, agent, recent);
+  const openTasks = readOpenTasks(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_OPEN_TASKS });
+  recordCheckpoint(env, found.snapshot, event, now, agent, recent, openTasks);
   if (cloudMode(env)) await uploadNow(env, found.snapshot, { always: true, now });
-  else await flushOutbox(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now }).catch(() => null);
+  else if (event !== "SubagentStop" || shouldFlush(env, now)) {
+    await flushOutbox(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now }).catch(() => null);
+  }
   await flushVerdicts(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now });
   return null;
 }
@@ -269,10 +325,16 @@ export async function handleAgentHook(agent, event, input, env) {
       return await sessionStart(agent, env, input);
     case "Stop":
       return await stop(agent, env, input);
+    case "UserPromptSubmit":
+      return userPromptSubmit(agent, env, input);
     case "PostToolUse":
       return await postToolUse(agent, env, input, Date.now(), "PostToolUse");
     case "PostToolUseFailure":
       return await postToolUse(agent, env, input, Date.now(), "PostToolUseFailure");
+    case "SubagentStop":
+      if (agent !== "claude-code") return null;
+      // Passive checkpoint only: NEVER returns decision: "block" so Hypher never directs subagents.
+      return await checkpointAndUpload(agent, env, input, "SubagentStop");
     case "PreCompact":
     case "SessionEnd":
       return await checkpointAndUpload(agent, env, input, event);

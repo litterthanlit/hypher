@@ -6,6 +6,7 @@ import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } 
 import { readActiveDecisions, readWholeLedger } from "./ledger.mjs";
 import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, readLocalEvidence } from "./evidence.mjs";
+import { CHECKPOINT_MAX_OPEN_TASKS, clearBranchIntent, readLocalPrompt } from "./intent.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
 import { queueVerdict } from "./verdictReports.mjs";
@@ -71,10 +72,22 @@ function checkpointEvidenceFrom(raw) {
   return out.length > 0 ? out : undefined;
 }
 
+function checkpointOpenTasksFrom(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const out = [];
+  for (const item of raw) {
+    if (typeof item !== "string" || !item.trim()) continue;
+    out.push(item.trim());
+    if (out.length >= CHECKPOINT_MAX_OPEN_TASKS) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
 function checkpointFrom(body) {
   const checkpoint = body?.checkpoint;
   if (!checkpoint || typeof checkpoint.capturedAt !== "number") return null;
   const evidence = checkpointEvidenceFrom(checkpoint.evidence);
+  const openTasks = checkpointOpenTasksFrom(checkpoint.openTasks);
   return {
     capturedAt: checkpoint.capturedAt,
     ...(typeof checkpoint.receivedAt === "number" ? { receivedAt: checkpoint.receivedAt } : {}),
@@ -84,6 +97,7 @@ function checkpointFrom(body) {
     commit: String(checkpoint.commit ?? ""),
     changedFiles: Array.isArray(checkpoint.changedFiles) ? checkpoint.changedFiles.map(String) : [],
     ...(evidence ? { evidence } : {}),
+    ...(openTasks ? { openTasks } : {}),
   };
 }
 
@@ -176,6 +190,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   if (prepared?.ok !== true) {
     if (prepared?.code === "no-handoff") {
       const shown = checkpoint && checkpoint.branch === snapshot.branch ? checkpoint : null;
+      const localPrompt = shown ? readLocalPrompt(env, snapshot.root, snapshot.branch, { now }) : null;
       updateWorktreeState(env, snapshot.root, (state) => {
         // A project with no handoff saves its first one the v1 way, in every mode: no ledger flag.
         const { ledger: _ledger, checkpointEvidence: _ce, ...rest } = state;
@@ -189,7 +204,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
           ...(shown?.evidence?.length ? { checkpointEvidence: shown.evidence } : {}),
         }, snapshot.branch, branchPatch(state));
       });
-      return { status: "no-handoff", note: renderNoHandoffNote({ repository: snapshot.repository, projectName: link.projectName, now, checkpoint: shown, checkpointClock: true }), snapshot, checkpoint: shown };
+      return { status: "no-handoff", note: renderNoHandoffNote({ repository: snapshot.repository, projectName: link.projectName, now, checkpoint: shown, localPrompt, checkpointClock: true }), snapshot, checkpoint: shown };
     }
     return { status: "rejected", note: `Hypher: ${prepared?.error ?? "could not load the handoff"}. Run \`hypher doctor\`.`, snapshot };
   }
@@ -202,6 +217,8 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   const savedAt = typeof prepared.savedAt === "number" ? prepared.savedAt : undefined;
   const checkpointAt = typeof checkpoint?.receivedAt === "number" ? checkpoint.receivedAt : checkpoint?.capturedAt;
   const shownCheckpoint = checkpoint && (!savedAt || checkpointAt > savedAt) ? checkpoint : null;
+  // Same-machine local-only prompt is surfaced ONLY beside a newer unsealed crash checkpoint (never uploaded).
+  const localPrompt = shownCheckpoint ? readLocalPrompt(env, snapshot.root, snapshot.branch, { now, after: savedAt ?? 0 }) : null;
   // The server says a project's ledger is on by sending its note as a field. The signal is that field and
   // never the words of the text: an installed CLI keeps what it was built to read.
   const ledgerNote = typeof prepared.ledgerNote === "string" && prepared.ledgerNote !== "" ? prepared.ledgerNote : null;
@@ -213,7 +230,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     && !shownCheckpoint
     && !notice;
   const note = ledgerNote
-    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ACK_HINT, notice, quietSameTool })
+    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, localPrompt, now, acknowledge: ACK_HINT, notice, quietSameTool })
     : renderHandoffNote({
       proposal,
       revision: prepared.revision,
@@ -224,6 +241,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       // Each reported check says whether its tree is the tree now.
       currentTree: verdict?.current?.tree ?? snapshot.tree,
       checkpoint: shownCheckpoint,
+      localPrompt,
       checkpointClock: true,
       acknowledge: ACK_HINT,
       notice,
@@ -427,6 +445,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
       ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
     });
   });
+  clearBranchIntent(env, snapshot.root, snapshot.branch, now);
   return {
     ok: true,
     code: result.code,
@@ -591,6 +610,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
     sealTree: tree,
     ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
   }));
+  clearBranchIntent(env, snapshot.root, snapshot.branch, now);
   return {
     result: {
       ok: true,

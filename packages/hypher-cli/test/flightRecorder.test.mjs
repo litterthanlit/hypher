@@ -304,7 +304,7 @@ test("privacy canary: what is in tool_input appears in no outbox file, no log li
 
 // ---------------------------------------------------------------- init, doctor, uninstall
 
-test("PostToolUse is two entries beside the builder's own, and removing Hypher's leaves the builder's alone", () => {
+test("PostToolUse is three entries beside the builder's own, and removing Hypher's leaves the builder's alone", () => {
   const mine = {
     Stop: [{ hooks: [{ type: "command", command: "echo mine-stop" }] }],
     PostToolUse: [
@@ -318,9 +318,19 @@ test("PostToolUse is two entries beside the builder's own, and removing Hypher's
   assert.deepEqual(merged.hooks.PostToolUse.slice(2), [
     { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ type: "command", command: `"${SHIM}" hook claude-code PostToolUse`, timeout: 5 }] },
     { matcher: "Bash", hooks: [{ type: "command", command: `"${SHIM}" hook claude-code PostToolUse`, timeout: 5 }] },
+    { matcher: "TodoWrite|TaskCreate|TaskUpdate", hooks: [{ type: "command", command: `"${SHIM}" hook claude-code PostToolUse`, timeout: 5 }] },
   ]);
   assert.deepEqual(merged, mergeClaudeHooks(merged, SHIM), "a second merge changes nothing");
-  assert.deepEqual(installedHookEvents(merged), ["SessionStart", "Stop", "PreCompact", "SessionEnd", "PostToolUse", "PostToolUseFailure"]);
+  assert.deepEqual(installedHookEvents(merged), [
+    "SessionStart",
+    "Stop",
+    "PreCompact",
+    "SessionEnd",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "UserPromptSubmit",
+    "SubagentStop",
+  ]);
   assert.deepEqual(missingHooks(merged), []);
   assert.deepEqual(removeClaudeHooks(merged), builder, "uninstall leaves exactly the builder's file");
 
@@ -333,17 +343,21 @@ test("PostToolUse is two entries beside the builder's own, and removing Hypher's
 test("a 0.2.0 install lacks PostToolUse, doctor names it, and a second merge adds it", () => {
   const installed020 = mergeClaudeHooks({}, SHIM);
   delete installed020.hooks.PostToolUse;
-  assert.deepEqual(missingHooks(installed020), ["PostToolUse (Edit|Write|MultiEdit|NotebookEdit)", "PostToolUse (Bash)"]);
-  // One of the two gone, or the matcher changed by hand, is also missing.
+  assert.deepEqual(missingHooks(installed020), [
+    "PostToolUse (Edit|Write|MultiEdit|NotebookEdit)",
+    "PostToolUse (Bash)",
+    "PostToolUse (TodoWrite|TaskCreate|TaskUpdate)",
+  ]);
+  // One of the three gone, or a matcher changed by hand, is also missing.
   const half = mergeClaudeHooks({}, SHIM);
   half.hooks.PostToolUse.pop();
-  assert.deepEqual(missingHooks(half), ["PostToolUse (Bash)"]);
+  assert.deepEqual(missingHooks(half), ["PostToolUse (TodoWrite|TaskCreate|TaskUpdate)"]);
   const renamed = mergeClaudeHooks({}, SHIM);
   renamed.hooks.PostToolUse[1].matcher = "Read";
   assert.deepEqual(missingHooks(renamed), ["PostToolUse (Bash)"]);
   const upgraded = mergeClaudeHooks(installed020, SHIM);
   assert.deepEqual(missingHooks(upgraded), []);
-  assert.equal(CLAUDE_HOOKS.filter((hook) => hook.event === "PostToolUse").length, 2);
+  assert.equal(CLAUDE_HOOKS.filter((hook) => hook.event === "PostToolUse").length, 3);
   assert.equal(CLAUDE_HOOKS.every((hook) => hook.timeout >= 5), true);
   assert.equal(CLAUDE_HOOKS.filter((hook) => hook.event === "PostToolUse").every((hook) => hook.timeout === 5), true, "the installed timeout is 5 seconds");
 });
@@ -386,12 +400,13 @@ test("init adds PostToolUse beside the builder's hooks, says Already set up the 
   assert.match(first.text, /hooks SessionStart, Stop, PreCompact, SessionEnd, PostToolUse/);
   const settings = JSON.parse(readFileSync(settingsFile, "utf8"));
   assert.deepEqual(settings.hooks.PostToolUse[0], builderHooks.PostToolUse[0], "the builder's own PostToolUse hook is first and untouched");
-  assert.equal(settings.hooks.PostToolUse.length, 3);
+  assert.equal(settings.hooks.PostToolUse.length, 4);
   assert.deepEqual(settings.hooks.Stop[0], builderHooks.Stop[0]);
   const shim = path.join(w.home, ".hypher", "bin", "hypher");
   assert.deepEqual(settings.hooks.PostToolUse.slice(1), [
     { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ type: "command", command: `"${shim}" hook claude-code PostToolUse`, timeout: 5 }] },
     { matcher: "Bash", hooks: [{ type: "command", command: `"${shim}" hook claude-code PostToolUse`, timeout: 5 }] },
+    { matcher: "TodoWrite|TaskCreate|TaskUpdate", hooks: [{ type: "command", command: `"${shim}" hook claude-code PostToolUse`, timeout: 5 }] },
   ]);
   // Codex's hooks are not touched by this slice.
   assert.equal(existsSync(path.join(w.home, ".codex", "hooks.json")), false);

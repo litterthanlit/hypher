@@ -44,9 +44,9 @@ Polled without an API key while waiting for you to click Approve in the browser 
 
 ### `POST /api/cli/checkpoints`
 
-Sent when the outbox flushes: at `SessionStart`, `PreCompact`, `SessionEnd`, throttled at `Stop`, before a `seal` that carries hook-captured evidence, and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands bypass the 60 s throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `PreCompact`, and `SessionEnd`.
+Sent when the outbox flushes: at `SessionStart`, `PreCompact`, `SessionEnd`, `SubagentStop`, throttled at `Stop`, before a `seal` that carries hook-captured evidence, and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands and task-tool updates bypass the throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `SubagentStop`, `PreCompact`, and `SessionEnd`. `UserPromptSubmit` stays strictly local on disk (`~/.hypher/state/intent/`, mode `0600`) and never enqueues a checkpoint or leaves the machine.
 
-The server refuses any key outside this list (`hypher-web/shared/handoffCheckpoint.ts`) and keeps only the latest checkpoint per repository and branch. At most **200** file names (`MAX_FILES = 200` in `src/hooks/index.mjs`) are included; any file name that matches a secret shape is replaced with `[file name withheld]`. At most **3** recent allowlisted, secret-scanned check summaries (`evidence[]`) are attached when present; command output (`stdout`, `stderr`, raw `error` text) is never read or sent.
+The server refuses any key outside this list (`hypher-web/shared/handoffCheckpoint.ts`) and keeps only the latest checkpoint per repository and branch. At most **200** file names (`MAX_FILES = 200` in `src/hooks/index.mjs`) are included; any file name that matches a secret shape is replaced with `[file name withheld]`. At most **3** recent allowlisted, secret-scanned check summaries (`evidence[]`) are attached when present; command output (`stdout`, `stderr`, raw `error` text) is never read or sent. At most **8** bounded, secret-scanned open/in-progress task titles (`openTasks[]`, max 160 chars each, from `TodoWrite`, `TaskCreate`, `TaskUpdate`) are attached when present; task descriptions, notes, and user prompts are never sent.
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -57,13 +57,14 @@ The server refuses any key outside this list (`hypher-web/shared/handoffCheckpoi
 | `dirty` | Whether uncommitted changes exist | `true` | `git status --porcelain` |
 | `changedFiles[]` | Deduplicated changed file paths, capped at 200, secret names replaced with `[file name withheld]` | `"src/index.ts"` | `git status --porcelain` |
 | `source` | Agent name | `"claude-code"` | Hook caller argument |
-| `event` | Hook event that captured the checkpoint (`SessionStart`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `PreCompact`, `SessionEnd`) | `"PostToolUse"` | Hook event name |
+| `event` | Hook event that captured the checkpoint (`SessionStart`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `SubagentStop`, `PreCompact`, `SessionEnd`) | `"PostToolUse"` | Hook event name |
 | `capturedAt` | Capture timestamp in milliseconds since Unix epoch | `1760000000000` | Local clock (`Date.now()`) |
 | `evidence[].command` | Optional allowlisted, secret-scanned check command line (max 3, never output) | `"npm test"` | `PostToolUse` / `PostToolUseFailure` Bash hook (`src/evidence.mjs`) |
 | `evidence[].exitCode` | Integer exit code (`0`–`255`) | `0` | `0` on `PostToolUse`, parsed integer `1`–`255` on `PostToolUseFailure` |
 | `evidence[].tree` | Working-tree hash when the check finished | `"1111111111111111111111111111111111111111"` | Local git tree hash |
 | `evidence[].capturedBy` | Always `"hook"` for checkpoint evidence | `"hook"` | `src/evidence.mjs` |
 | `evidence[].capturedAt` | Check completion timestamp in milliseconds since Unix epoch | `1760000000000` | Local clock (`Date.now()`) |
+| `openTasks[]` | Optional bounded, secret-scanned open/in-progress task titles (max 8, max 160 chars each) | `"Fix checkout rounding"` | `PostToolUse` task-tool hook (`src/intent.mjs`) |
 
 ### `GET /api/cli/checkpoints`
 

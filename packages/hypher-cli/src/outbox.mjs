@@ -131,15 +131,26 @@ export async function flushOutbox(client, { env = process.env, now = Date.now(),
     if (!force && item.nextAttemptAt > now) continue;
     try {
       let response = await client.send("POST", "/api/cli/checkpoints", { body: item.body });
-      if (response.status === 400 && (item.body?.evidence || item.body?.event === "PostToolUseFailure")) {
+      if (
+        response.status === 400 &&
+        (item.body?.evidence || item.body?.openTasks || item.body?.event === "PostToolUseFailure" || item.body?.event === "SubagentStop")
+      ) {
         const errText = String(response.json?.error ?? response.text ?? "");
-        const rejectsNewField = (item.body?.evidence && /\bevidence\b/i.test(errText))
-          || (item.body?.event === "PostToolUseFailure" && /\bevent\b/i.test(errText));
+        const rejectsNewField =
+          (item.body?.evidence && /\bevidence\b/i.test(errText)) ||
+          (item.body?.openTasks && /\bopenTasks\b/i.test(errText)) ||
+          ((item.body?.event === "PostToolUseFailure" || item.body?.event === "SubagentStop") && /\bevent\b/i.test(errText));
         if (rejectsNewField) {
-          const { evidence: _evidence, ...rest } = item.body;
+          const { evidence: _evidence, openTasks: _openTasks, ...rest } = item.body;
+          const downgradedEvent =
+            rest.event === "PostToolUseFailure"
+              ? "PostToolUse"
+              : rest.event === "SubagentStop"
+                ? "Stop"
+                : rest.event;
           const downgraded = {
             ...rest,
-            ...(rest.event === "PostToolUseFailure" ? { event: "PostToolUse" } : {}),
+            event: downgradedEvent,
           };
           response = await client.send("POST", "/api/cli/checkpoints", { body: downgraded });
         }

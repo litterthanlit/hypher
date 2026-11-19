@@ -16,6 +16,7 @@ export const HOOK_TAG = "hook claude-code";
  * second. Codex has no PostToolUse / PostToolUseFailure hook (M4).
  */
 export const EDIT_TOOLS_MATCHER = "Edit|Write|MultiEdit|NotebookEdit";
+export const TASK_TOOLS_MATCHER = "TodoWrite|TaskCreate|TaskUpdate";
 export const CLAUDE_HOOKS = [
   { event: "SessionStart", matcher: "startup|resume|clear|compact", timeout: 10 },
   { event: "Stop", timeout: 10 },
@@ -23,7 +24,10 @@ export const CLAUDE_HOOKS = [
   { event: "SessionEnd", timeout: 15 },
   { event: "PostToolUse", matcher: EDIT_TOOLS_MATCHER, timeout: 5 },
   { event: "PostToolUse", matcher: "Bash", timeout: 5 },
+  { event: "PostToolUse", matcher: TASK_TOOLS_MATCHER, timeout: 5 },
   { event: "PostToolUseFailure", matcher: "Bash", timeout: 5 },
+  { event: "UserPromptSubmit", timeout: 5 },
+  { event: "SubagentStop", timeout: 5 },
 ];
 
 /** A spec's name for a person: its event, and for an event with several entries, its matcher too. */
