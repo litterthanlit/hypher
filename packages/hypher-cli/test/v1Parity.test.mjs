@@ -33,6 +33,10 @@
  * `handoffSummary({ note, revision })` derived directly from the `additionalContext` note. The check below removes `systemMessage`
  * on `"ready"` outputs only when it matches `handoffSummary` byte-for-byte for the note's own revision, and asserts the exact
  * recorded steps where it appears.
+ *
+ * A SIXTH difference is declared (Plan 014): a Stop, PreCompact, or SessionEnd hook flushes queued truth-check verdict reports
+ * via `POST /api/cli/verdicts`, whose body carries `{ receiptId, verdict }` validated by the server's own `parseVerdictReport`
+ * (counts and flags only, never file names). The check below removes only such requests and asserts the exact recorded steps.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -44,9 +48,10 @@ import { handoffSummary } from "../src/handoffSummary.mjs";
 import { register } from "node:module";
 import { PINNED_NOW } from "./v1Parity.mjs";
 
-// The server's own check of a checkpoint body: the same file the server runs.
+// The server's own check of a checkpoint body and a verdict report body: the same files the server runs.
 register("../../../script/baton/ts-hooks.mjs", import.meta.url);
 const { parseCheckpoint } = await import("../../../hypher-web/shared/handoffCheckpoint.ts");
+const { parseVerdictReport } = await import("../../../hypher-web/shared/handoffVerdict.ts");
 
 const GOLDEN = JSON.parse(readFileSync(new URL("./fixtures/cli-0.1.8-v1.golden.json", import.meta.url), "utf8"));
 const OLD_HINT = "run `hypher resume`";
@@ -90,6 +95,10 @@ const DECLARED_EVENTS = new Set(["SessionStart", "PostToolUse"]);
 /** A request that is only a checkpoint upload of a declared event, with a body the server accepts. */
 const isDeclaredCheckpointPost = (request) => request.method === "POST" && request.route === "/api/cli/checkpoints"
   && DECLARED_EVENTS.has(request.body?.event) && parseCheckpoint(request.body, PINNED_NOW).ok === true;
+/** A request that is only a truth-check verdict upload, with a body the server's own parser accepts. */
+const isDeclaredVerdictPost = (request) => request.method === "POST" && request.route === "/api/cli/verdicts"
+  && typeof request.body?.receiptId === "string" && request.body.receiptId.length > 0
+  && parseVerdictReport(request.body?.verdict).ok === true;
 /** The steps where a failing upload of that checkpoint is the first thing a resume does, so its reads are not sent. */
 const READS_NOT_SENT = new Map([["resume-unavailable / bridge resume", 2]]);
 
@@ -125,9 +134,15 @@ test("off and shadow: every request, every printed line, and the state file are 
   const replayed = JSON.parse(text.split(NEW_HINT).join(OLD_HINT));
   let systemMessages = 0;
   const readySummarySteps = [];
+  const verdictPostSteps = [];
   const allowed = { checkpointPosts: 0, readsNotSent: 0, steps: [], queueEntries: 0 };
   for (const [index, scenario] of replayed.entries()) {
     for (const [at, step] of scenario.steps.entries()) {
+      const verdictPosts = step.requests.filter(isDeclaredVerdictPost);
+      if (verdictPosts.length) {
+        step.requests = step.requests.filter((request) => !isDeclaredVerdictPost(request));
+        for (const _ of verdictPosts) verdictPostSteps.push(`${scenario.scenario} / ${step.step}`);
+      }
       const declared = step.requests.filter(isDeclaredCheckpointPost);
       if (declared.length) {
         assert.equal(declared.length, 1, `${scenario.scenario} / ${step.step}: more than one declared checkpoint upload`);
@@ -167,6 +182,10 @@ test("off and shadow: every request, every printed line, and the state file are 
     "hooks-stop / SessionStart hook (codex)",
     "hooks / SessionStart hook (a handoff)",
     "hooks / hook with a payload that is not JSON",
+  ]);
+  // Plan 014: Stop/PreCompact/SessionEnd flush queued verdict reports.
+  assert.deepEqual(verdictPostSteps, [
+    "hooks-stop / Stop hook (codex), tree changed, a handoff exists",
   ]);
 
   // The queue is not in the golden, so only what is new is read: a SessionStart (or PostToolUse) entry must be Claude Code's

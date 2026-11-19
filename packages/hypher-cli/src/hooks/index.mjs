@@ -22,6 +22,7 @@ import { linkFor } from "../config.mjs";
 import { cloudMode, findLink, uploadNow } from "../cloud.mjs";
 import { handoffSummary } from "../handoffSummary.mjs";
 import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
+import { flushVerdicts } from "../verdictReports.mjs";
 import { resumeHere } from "../session.mjs";
 import { claimCheckpoint, toolKind } from "../throttle.mjs";
 import { recordStartOutcome } from "../startOutcome.mjs";
@@ -170,6 +171,7 @@ async function stop(agent, env, input, now = Date.now()) {
   } else if (shouldFlush(env, now)) {
     await flushOutbox(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now }).catch(() => null);
   }
+  await flushVerdicts(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now });
 
   const state = readWorktreeState(env, snapshot.root) ?? {};
   const branch = branchState(state, snapshot.branch);
@@ -222,6 +224,7 @@ async function checkpointAndUpload(agent, env, input, event, now = Date.now()) {
   recordCheckpoint(env, found.snapshot, event, now, agent);
   if (cloudMode(env)) await uploadNow(env, found.snapshot, { always: true, now });
   else await flushOutbox(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now }).catch(() => null);
+  await flushVerdicts(createClient({ env, timeoutMs: HOOK_TIMEOUT_MS }), { env, now });
   return null;
 }
 

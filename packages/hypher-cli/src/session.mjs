@@ -7,6 +7,7 @@ import { readActiveDecisions, readWholeLedger } from "./ledger.mjs";
 import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
+import { queueVerdict } from "./verdictReports.mjs";
 import { handoffTreeOf, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
@@ -214,6 +215,9 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   const wholeLedger = full && ledgerNote
     ? await readWholeLedger(client, { projectId: link.projectId, branch: snapshot.branch })
     : null;
+  // What the truth check found goes to Hypher later, as counts, so the false-alarm rate can be measured.
+  // Queued here and sent when a turn ends: a resume is never slowed or failed by it.
+  queueVerdict(env, { receiptId: prepared.receiptId, verdict, now });
   return {
     status: "ready",
     note,
