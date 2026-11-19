@@ -37,6 +37,10 @@
  * A SIXTH difference is declared (Plan 014): a Stop, PreCompact, or SessionEnd hook flushes queued truth-check verdict reports
  * via `POST /api/cli/verdicts`, whose body carries `{ receiptId, verdict }` validated by the server's own `parseVerdictReport`
  * (counts and flags only, never file names). The check below removes only such requests and asserts the exact recorded steps.
+ *
+ * A SEVENTH difference is declared (Plan 013 / M3b): every handoff note without recorded evidence now emits the explicit line
+ * `Evidence: none recorded (nothing was run at this tree).` right after `Blockers:`. The check below removes only that exact
+ * line from notes that had no evidence and asserts its exact occurrence count, keeping `cli-0.1.8-v1.golden.json` untouched.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -132,6 +136,10 @@ test("off and shadow: every request, every printed line, and the state file are 
   assert.equal(inCutLists.length, wasCut.length, "the hint changed in a different number of places than the lists that were cut");
 
   const replayed = JSON.parse(text.split(NEW_HINT).join(OLD_HINT));
+  // Seventh declared difference (Plan 013 / M3b): explicit empty-evidence line right after Blockers: in handoff notes.
+  const EMPTY_EVIDENCE = "Evidence: none recorded (nothing was run at this tree).";
+  const EMPTY_EVIDENCE_EMBEDDED = /(\\nBlockers: [^\n"\\]+)\\nEvidence: none recorded \(nothing was run at this tree\)\.(?=\\n(?:Last checkpoint:|Sources:))/g;
+  let emptyEvidenceLines = 0;
   let systemMessages = 0;
   const readySummarySteps = [];
   const verdictPostSteps = [];
@@ -162,15 +170,36 @@ test("off and shadow: every request, every printed line, and the state file are 
           allowed.readsNotSent += reads.length;
         }
       }
-      if (!Array.isArray(step.stdout)) continue;
-      step.stdout = step.stdout.map((line) => {
-        const stripped = stripDeclaredSystemMessage(line);
-        if (stripped.kind === "failure") systemMessages += 1;
-        if (stripped.kind === "ready") readySummarySteps.push(`${scenario.scenario} / ${step.step}`);
-        return stripped.line;
-      });
+      const stripLines = (lines) => {
+        const cleaned = [];
+        for (let i = 0; i < lines.length; i += 1) {
+          const line = lines[i];
+          if (
+            line === EMPTY_EVIDENCE
+            && i > 0
+            && typeof lines[i - 1] === "string"
+            && lines[i - 1].startsWith("Blockers: ")
+          ) {
+            emptyEvidenceLines += 1;
+            continue;
+          }
+          const stripped = stripDeclaredSystemMessage(line);
+          if (stripped.kind === "failure") systemMessages += 1;
+          if (stripped.kind === "ready") readySummarySteps.push(`${scenario.scenario} / ${step.step}`);
+          cleaned.push(
+            stripped.line.replace(EMPTY_EVIDENCE_EMBEDDED, (_match, blockers) => {
+              emptyEvidenceLines += 1;
+              return blockers;
+            }),
+          );
+        }
+        return cleaned;
+      };
+      if (Array.isArray(step.stdout)) step.stdout = stripLines(step.stdout);
+      if (Array.isArray(step.text)) step.text = stripLines(step.text);
     }
   }
+  assert.ok(emptyEvidenceLines > 0, "expected M3b empty-evidence line in notes without recorded checks");
   // Exactly the three recorded SessionStart hooks where Hypher is not there: it answers 503, nothing listens, the repository is not linked.
   assert.equal(systemMessages, 3, "the declared systemMessage appeared in a different number of places");
   // Plan 010: ready SessionStart hooks carry handoffSummary(note, revision).

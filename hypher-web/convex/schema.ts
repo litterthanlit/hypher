@@ -352,6 +352,17 @@ export default defineSchema({
     source: v.string(),
     event: v.string(),
     capturedAt: v.number(),
+    evidence: v.optional(
+      v.array(
+        v.object({
+          command: v.string(),
+          exitCode: v.number(),
+          tree: v.string(),
+          capturedBy: v.union(v.literal("agent"), v.literal("hook")),
+          capturedAt: v.number(),
+        }),
+      ),
+    ),
     receivedAt: v.number(),
   }).index("by_user_project_branch", ["userId", "projectId", "branch"]),
 

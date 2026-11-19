@@ -267,10 +267,20 @@ function parseKnown(type, value, field) {
             if (typeof value.capturedAt !== "number" || !Number.isInteger(value.capturedAt) || value.capturedAt < 1) {
                 return fail(`${field}.capturedAt must be a positive whole number of milliseconds`);
             }
-            if (value.capturedBy !== undefined && value.capturedBy !== "agent") {
-                return fail(`${field}.capturedBy must be agent`);
+            if (value.capturedBy !== undefined && value.capturedBy !== "agent" && value.capturedBy !== "hook") {
+                return fail(`${field}.capturedBy must be agent or hook`);
             }
-            return { ok: true, value: { type, command: command.value, exitCode: value.exitCode, tree: value.tree, capturedAt: value.capturedAt } };
+            return {
+                ok: true,
+                value: {
+                    type,
+                    command: command.value,
+                    exitCode: value.exitCode,
+                    tree: value.tree,
+                    capturedAt: value.capturedAt,
+                    ...(value.capturedBy === "hook" ? { capturedBy: "hook" } : {}),
+                },
+            };
         }
         case "seal": {
             const extra = noExtra(["type", "goal", "nextAction"]);

@@ -127,7 +127,7 @@ export function buildV1Window(input: { state: LedgerState; repo: RepoSnapshot })
     command: item.command,
     exitCode: item.exitCode,
     tree: item.tree,
-    capturedBy: "agent",
+    capturedBy: item.capturedBy,
     capturedAt: item.capturedAt,
   }));
 
@@ -362,11 +362,16 @@ export function planV1Save(input: {
   const wanted = new Map<string, { text: string; status: "done" | "unverified" }>();
   for (const text of snapshot.unverified) wanted.set(lower(text), { text, status: "unverified" });
   for (const text of snapshot.completed) wanted.set(lower(text), { text, status: "done" });
-  const evidenceKey = (item: HandoffEvidence) => [item.command, item.tree, item.exitCode, item.capturedAt].join("\u0000");
+  const evidenceKey = (item: HandoffEvidence) => [item.command, item.tree, item.exitCode, item.capturedAt, item.capturedBy].join("\u0000");
   const evidenceOp = (item: HandoffEvidence): LedgerOp => ({
-    type: "evidence.record", command: item.command, exitCode: item.exitCode, tree: item.tree, capturedAt: item.capturedAt,
+    type: "evidence.record",
+    command: item.command,
+    exitCode: item.exitCode,
+    tree: item.tree,
+    capturedAt: item.capturedAt,
+    ...(item.capturedBy === "hook" ? { capturedBy: "hook" as const } : {}),
   });
-  const reported = (snapshot.evidence ?? []).filter((item) => item.capturedBy === "agent");
+  const reported = (snapshot.evidence ?? []).filter((item) => item.capturedBy === "agent" || item.capturedBy === "hook");
   if (goalChanged) {
     // A new goal moves the old lists out of the note. What the snapshot lists is what stands under the
     // new goal, so it is said again after the seal, and the removals are moot.

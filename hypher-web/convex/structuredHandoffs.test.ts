@@ -182,18 +182,22 @@ describe("handoff evidence in storage", () => {
     expect(field.kind).toBe("array");
     expect(Object.keys(field.element.fields).sort()).toEqual(["capturedAt", "capturedBy", "command", "exitCode", "tree"]);
     expect(Object.keys(field.element.fields).every((key) => field.element.fields[key].isOptional === "required")).toBe(true);
-    // Until Baton M3 only an agent report is storable; the validator has no "hook" to accept.
-    expect(field.element.fields.capturedBy.kind).toBe("literal");
-    expect(field.element.fields.capturedBy.value).toBe("agent");
+    expect(field.element.fields.capturedBy.kind).toBe("union");
+    expect(field.element.fields.capturedBy.members.map((member: any) => member.value).sort()).toEqual(["agent", "hook"]);
     expect((structuredHandoffWireValidator as any).fields.proposal.fields.evidence.isOptional).toBe("optional");
   });
 
-  it("refuses capturedBy hook until Baton M3, and stores nothing for it", async () => {
+  it("stores capturedBy hook in M3b and refuses unknown capturedBy labels", async () => {
     const db = fakeDb();
-    const hooked = proposal({ evidence: [{ ...evidence[0], capturedBy: "hook" as const }] });
-    expect(await commit({ db } as any, saveArgs(hooked) as any))
-      .toMatchObject({ ok: false, code: "invalid", error: "evidence.capturedBy must be agent" });
+    const bad = proposal({ evidence: [{ ...evidence[0], capturedBy: "model" as any }] });
+    expect(await commit({ db } as any, saveArgs(bad) as any))
+      .toMatchObject({ ok: false, code: "invalid", error: "evidence.capturedBy must be agent or hook" });
     expect([...db.rows.keys()].filter((id) => id.startsWith("handoffs-"))).toEqual([]);
+    const hooked = proposal({ evidence: [{ ...evidence[0], capturedBy: "hook" as const }] });
+    expect(await commit({ db } as any, saveArgs(hooked) as any)).toMatchObject({ ok: true, revision: 1 });
+    const resumed = await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1",
+      destination: "codex", currentRepo: repo, result: "prepared", now: 101 } as any);
+    expect(resumed.proposal.evidence).toEqual([{ ...evidence[0], capturedBy: "hook" }]);
   });
 
   it("refuses an invalid entry and still stores a handoff saved before evidence existed", async () => {

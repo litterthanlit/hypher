@@ -173,7 +173,31 @@ describe("the Brief and the MCP text outside mode on are as they were (section F
       return;
     }
     const golden = JSON.parse(readFileSync(GOLDEN, "utf8"));
-    expect(recorded.none).toEqual(golden.none);
-    expect(recorded.shadow).toEqual(golden.shadow);
+    // M3b (Plan 013): every handoff without recorded checks now states "Evidence: none recorded (nothing was run at this tree)."
+    // Strip only that exact line right after "Blockers:" so the slice 4b golden stays untouched and any other drift still fails.
+    const emptyEvidence = /(\nBlockers: [^\n]+)\nEvidence: none recorded \(nothing was run at this tree\)\.(?=\nSources: )/g;
+    const stripEmptyEvidence = (value: unknown): { cleaned: unknown; count: number } => {
+      let count = 0;
+      const walk = (item: unknown): unknown => {
+        if (typeof item === "string") {
+          return item.replace(emptyEvidence, (_match, blockers) => {
+            count += 1;
+            return blockers;
+          });
+        }
+        if (Array.isArray(item)) return item.map(walk);
+        if (item && typeof item === "object") {
+          return Object.fromEntries(Object.entries(item as Record<string, unknown>).map(([k, v]) => [k, walk(v)]));
+        }
+        return item;
+      };
+      return { cleaned: walk(value), count };
+    };
+    const noneStripped = stripEmptyEvidence(recorded.none);
+    const shadowStripped = stripEmptyEvidence(recorded.shadow);
+    expect(noneStripped.count).toBeGreaterThan(0);
+    expect(shadowStripped.count).toBe(noneStripped.count);
+    expect(noneStripped.cleaned).toEqual(golden.none);
+    expect(shadowStripped.cleaned).toEqual(golden.shadow);
   });
 });

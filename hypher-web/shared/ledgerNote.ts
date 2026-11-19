@@ -11,6 +11,7 @@ import {
   describeCheckpoint,
   describeEvidence,
   describeVerdict,
+  EMPTY_EVIDENCE_LINE,
   formatAge,
   NOTE_BUDGET,
   NOTE_CHAR_LIMIT,
@@ -192,9 +193,9 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
       `Unverified: ${joinItems(limit(unverified), "none.", max)}${more(unverified)}`,
       ...(open.length ? [`Open: ${joinItems(limit(open), "none.", max)}${more(open)}`] : []),
       `Blockers: ${joinItems(limit(blockers), "none.", max)}${more(blockers)}`,
-      ...(evidence.length
-        ? [`Evidence: ${limit(evidence).map((item) => describeEvidence({ ...item, capturedBy: "agent" }, input.now, input.currentTree, max)).join(" ")}${more(evidence)}`]
-        : []),
+      evidence.length
+        ? `Evidence: ${limit(evidence).map((item) => describeEvidence({ ...item, capturedBy: item.capturedBy ?? "agent" }, input.now, input.currentTree, max)).join(" ")}${more(evidence)}`
+        : EMPTY_EVIDENCE_LINE,
       ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now)] : []),
       `Next: ${nextText}${input.acknowledge ? ` Then acknowledge this handoff: ${input.acknowledge}.` : ""}`,
     ];

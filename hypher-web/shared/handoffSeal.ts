@@ -171,6 +171,8 @@ export function buildSealProposal(input: {
   tree?: string | null;
   /** The save time, stamped on evidence. Defaults to now. */
   now?: number;
+  /** Hook-captured checks from the local evidence buffer (never from agent input). */
+  hookEvidence?: HandoffEvidence[];
 }): Result {
   const { prior, seal } = input;
   if (prior && prior.schemaVersion !== HANDOFF_PROPOSAL_SCHEMA_VERSION) {
@@ -234,17 +236,24 @@ export function buildSealProposal(input: {
   // save kept "finish CONTRIBUTING.md" and its stale lines). Decisions and constraints still carry.
   const goalChanged = Boolean(prior && newGoal && newGoal !== prior.goal);
   const listOrPrior = (value: unknown, fallback: string[]) => cleanList(value) ?? (goalChanged ? [] : fallback);
-  // Evidence follows the goal rule: kept while the goal holds, dropped when it changes. A newer
-  // entry for a command replaces the older one. This save's entries come first, then the earlier
-  // ones, so the list runs newest first; beyond eight, the oldest go.
+  // Evidence follows the goal rule: kept while the goal holds, dropped when it changes. Hook-captured
+  // entries take precedence over duplicate agent reports for the same command; this save's entries come
+  // first, then earlier ones, so the list runs newest first; beyond eight, the oldest go.
   const reported = evidenceFromSeal(seal.evidence, input.tree, input.now ?? Date.now());
   if (!reported.ok) return reported;
   if (reported.items.length > MAX_HANDOFF_ITEMS) {
     return { ok: false, error: tooMany("evidence entries", reported.items.length, "Report the checks the next agent needs.") };
   }
-  const reportedCommands = new Set(reported.items.map((item) => item.command));
-  const carried = goalChanged ? [] : (prior?.evidence ?? []).filter((item) => !reportedCommands.has(item.command));
-  const evidence = [...reported.items, ...carried].slice(0, MAX_HANDOFF_ITEMS);
+  const hooked = (input.hookEvidence ?? []).filter((item) => item.capturedBy === "hook");
+  const seenCommands = new Set<string>();
+  const fresh: HandoffEvidence[] = [];
+  for (const item of [...hooked, ...reported.items]) {
+    if (seenCommands.has(item.command)) continue;
+    seenCommands.add(item.command);
+    fresh.push(item);
+  }
+  const carried = goalChanged ? [] : (prior?.evidence ?? []).filter((item) => !seenCommands.has(item.command));
+  const evidence = [...fresh, ...carried].slice(0, MAX_HANDOFF_ITEMS);
   const proposal = {
     schemaVersion: HANDOFF_PROPOSAL_SCHEMA_VERSION,
     goal,

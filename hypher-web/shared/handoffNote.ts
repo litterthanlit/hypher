@@ -52,6 +52,8 @@ export type NoteVerdict = {
   current?: { repository?: string | null; branch?: string | null; commit?: string | null; tree?: string | null };
 };
 
+export const EMPTY_EVIDENCE_LINE = "Evidence: none recorded (nothing was run at this tree).";
+
 export type NoteCheckpoint = {
   capturedAt: number;
   source: string;
@@ -59,6 +61,7 @@ export type NoteCheckpoint = {
   branch: string;
   commit: string;
   changedFiles: string[];
+  evidence?: HandoffEvidence[];
 };
 
 const MAX_FILES_SHOWN = 20;
@@ -163,7 +166,13 @@ export function describeCheckpoint(
 ): string {
   const files = checkpoint.changedFiles.length ? `changed: ${fileList(checkpoint.changedFiles, maxFiles)}` : "no uncommitted changes";
   const clock = options.clock ? formatClockUtc(checkpoint.capturedAt) : "";
-  return `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago${clock ? ` (${clock})` : ""} from ${noteText(checkpoint.source, 40)} (${noteText(checkpoint.event, 40)}), not sealed · branch ${noteText(checkpoint.branch, 200)} · ${files}.`;
+  const checks = checkpoint.evidence?.length
+    ? `; checks: ${checkpoint.evidence
+        .slice(0, 3)
+        .map((item) => `${codeSpan(noteText(item.command, 120))} exit ${item.exitCode} (${item.capturedBy === "hook" ? "captured by a hook" : "agent report"})`)
+        .join(", ")}`
+    : "";
+  return `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago${clock ? ` (${clock})` : ""} from ${noteText(checkpoint.source, 40)} (${noteText(checkpoint.event, 40)}), not sealed · branch ${noteText(checkpoint.branch, 200)} · ${files}${checks}.`;
 }
 
 /** A code span that survives backticks inside the text. */
@@ -179,7 +188,6 @@ function codeSpan(text: string): string {
  * against an older tree says to run it again.
  */
 export function describeEvidence(item: HandoffEvidence, now: number, currentTree?: string | null, max = 280): string {
-  // The validator refuses `hook` until Baton M3; the wording waits for it.
   const who = item.capturedBy === "hook" ? "captured by a hook" : "agent report";
   const tree = !currentTree
     ? "tree not checked here"
@@ -259,9 +267,9 @@ function sections(input: HandoffNoteInput, max: number, listLimit: number) {
     `Completed (agent-reported, not verified): ${joinItems(limit(proposal.completed), "none.", max)}${more(proposal.completed)}`,
     `Unverified: ${joinItems(limit(proposal.unverified), "none.", max)}${more(proposal.unverified)}`,
     `Blockers: ${joinItems(limit(proposal.blockers), "none.", max)}${more(proposal.blockers)}`,
-    ...(proposal.evidence?.length
-      ? [`Evidence: ${limit(proposal.evidence).map((item) => describeEvidence(item, input.now, input.currentTree, max)).join(" ")}${more(proposal.evidence)}`]
-      : []),
+    proposal.evidence?.length
+      ? `Evidence: ${limit(proposal.evidence).map((item) => describeEvidence(item, input.now, input.currentTree, max)).join(" ")}${more(proposal.evidence)}`
+      : EMPTY_EVIDENCE_LINE,
     ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now, undefined, { clock: input.checkpointClock })] : []),
     `Sources: ${limit(proposal.sources).map((source) => {
       const kind = source.kind === "capture" ? "project capture" : source.kind === "agent_event" ? "stored agent report" : "agent report";

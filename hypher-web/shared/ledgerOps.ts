@@ -51,14 +51,14 @@ export type TaskUpsertOp = { type: "task.upsert"; id?: string; text: string; sta
 export type TaskDropOp = { type: "task.drop"; id: string };
 export type BlockerAddOp = { type: "blocker.add"; text: string };
 export type BlockerResolveOp = { type: "blocker.resolve"; id: string };
-/** An agent report bound to the tree. `hook` stays refused until Baton M3, so only `agent` is accepted. */
+/** A check bound to the tree: agent report or hook-captured (M3b). */
 export type EvidenceRecordOp = {
   type: "evidence.record";
   command: string;
   exitCode: number;
   tree: string;
   capturedAt: number;
-  capturedBy?: "agent";
+  capturedBy?: "agent" | "hook";
 };
 export type SealOp = { type: "seal"; goal?: string; nextAction: string };
 
@@ -328,10 +328,20 @@ function parseKnown(type: string, value: Record<string, unknown>, field: string)
       if (typeof value.capturedAt !== "number" || !Number.isInteger(value.capturedAt) || value.capturedAt < 1) {
         return fail(`${field}.capturedAt must be a positive whole number of milliseconds`);
       }
-      if (value.capturedBy !== undefined && value.capturedBy !== "agent") {
-        return fail(`${field}.capturedBy must be agent`);
+      if (value.capturedBy !== undefined && value.capturedBy !== "agent" && value.capturedBy !== "hook") {
+        return fail(`${field}.capturedBy must be agent or hook`);
       }
-      return { ok: true, value: { type, command: command.value, exitCode: value.exitCode, tree: value.tree, capturedAt: value.capturedAt } };
+      return {
+        ok: true,
+        value: {
+          type,
+          command: command.value,
+          exitCode: value.exitCode,
+          tree: value.tree,
+          capturedAt: value.capturedAt,
+          ...(value.capturedBy === "hook" ? { capturedBy: "hook" as const } : {}),
+        },
+      };
     }
     case "seal": {
       const extra = noExtra(["type", "goal", "nextAction"]);

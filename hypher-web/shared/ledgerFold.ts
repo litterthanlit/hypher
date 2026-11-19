@@ -86,7 +86,7 @@ export type LedgerDispute = {
 
 export type LedgerTask = { id: string; text: string; status: TaskStatus; seq: number };
 export type LedgerBlocker = { id: string; text: string; seq: number };
-export type LedgerEvidence = { command: string; exitCode: number; tree: string; capturedBy: "agent"; capturedAt: number; seq: number };
+export type LedgerEvidence = { command: string; exitCode: number; tree: string; capturedBy: "agent" | "hook"; capturedAt: number; seq: number };
 
 /** One writer's next action. Several claims on a branch mean writers disagreed and none has settled it. */
 export type NextActionClaim = { text: string; revision: number; seq: number; origin: LedgerOrigin; by?: string };
@@ -708,7 +708,15 @@ function applyWorkstreamOp(b: Builder, entry: LedgerLogEntry, op: LedgerOp): OpO
     }
     case "evidence.record": {
       const ws = ensureWorkstream(b, entry);
-      const incoming: EvidenceRec = { command: op.command, exitCode: op.exitCode, tree: op.tree, capturedBy: "agent", capturedAt: op.capturedAt, seq: entry.seq, revision: entry.revision };
+      const incoming: EvidenceRec = {
+        command: op.command,
+        exitCode: op.exitCode,
+        tree: op.tree,
+        capturedBy: op.capturedBy === "hook" ? "hook" : "agent",
+        capturedAt: op.capturedAt,
+        seq: entry.seq,
+        revision: entry.revision,
+      };
       const current = ws.evidence.get(op.command);
       if (current && compareEvidence(incoming, current) <= 0) {
         return { status: "noop", note: "A newer or identical record for this command is already kept." };

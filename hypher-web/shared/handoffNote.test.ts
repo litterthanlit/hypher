@@ -113,7 +113,7 @@ describe("renderHandoffNote", () => {
     );
   });
 
-  it("says the tree was not checked when the renderer cannot see the working tree, and omits the line with no evidence", () => {
+  it("says the tree was not checked when the renderer cannot see the working tree, and prints none recorded with no evidence", () => {
     const withEvidence: HandoffProposalV1 = {
       ...proposal,
       evidence: [{ command: "npm test", exitCode: 0, tree: "a".repeat(40), capturedBy: "agent", capturedAt: 0 }],
@@ -121,7 +121,24 @@ describe("renderHandoffNote", () => {
     const server = renderHandoffNote({ proposal: withEvidence, revision: 3, now: 60_000 });
     expect(server).toContain("Evidence: `npm test` exit 0, agent report, 60 s ago, tree not checked here.");
     expect(renderHandoffNote({ proposal: withEvidence, revision: 3, now: 60_000, currentTree: null })).toContain("tree not checked here");
-    expect(renderHandoffNote({ proposal, revision: 3, now: 60_000, currentTree: "a".repeat(40) })).not.toContain("Evidence:");
+    expect(renderHandoffNote({ proposal, revision: 3, now: 60_000, currentTree: "a".repeat(40) }))
+      .toContain("Evidence: none recorded (nothing was run at this tree).");
+    const withCheckpointEvidence = renderHandoffNote({
+      proposal,
+      revision: 3,
+      now: 10 * 60_000,
+      currentTree: "a".repeat(40),
+      checkpoint: {
+        capturedAt: 8 * 60_000,
+        source: "claude-code",
+        event: "PostToolUseFailure",
+        branch: "feat/checkout",
+        commit: "a".repeat(40),
+        changedFiles: ["src/cart/totals.ts"],
+        evidence: [{ command: "npm test", exitCode: 1, tree: "a".repeat(40), capturedBy: "hook", capturedAt: 8 * 60_000 }],
+      },
+    });
+    expect(withCheckpointEvidence).toContain("; checks: `npm test` exit 1 (captured by a hook).");
   });
 
   it("keeps a command's text one line inside the frame, and its backticks from ending the code span", () => {
