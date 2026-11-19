@@ -247,6 +247,23 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
     const c1 = afterRetire.items.find((i: any) => i.id === "c-1");
     expect(c1?.status).toBe("retired");
     expect(c1?.retiredReason).toBe("Superseded by OAuth2 PKCE spec");
+
+    // Human can also retire an approved decision (d-2) cleanly and unpin its backing capture.
+    const d2Before = afterRetire.items.find((i: any) => i.id === "d-2");
+    expect(d2Before?.status).toBe("approved");
+    expect(d2Before?.approvedVia).toBeTruthy();
+    const retiredApproved = await asUser(fake, "u1", retire, {
+      projectId,
+      itemId: "d-2",
+      reason: "Dropped JWT experiment",
+    });
+    expect(retiredApproved.ok).toBe(true);
+    const afterRetireD2 = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(afterRetireD2.items.find((i: any) => i.id === "d-2")).toMatchObject({
+      status: "retired",
+      retiredReason: "Dropped JWT experiment",
+    });
+    expect(fake.rows("objects").find((r) => r._id === d2Before.approvedVia)?.pinnedAsDecision).toBe(false);
   });
 
   it("resolves a dispute via retire_candidates without retiring the approved subject", async () => {

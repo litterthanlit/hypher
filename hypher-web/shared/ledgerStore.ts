@@ -191,12 +191,21 @@ export function agentContext(verifiedCaptures: ReadonlySet<string>): (op: Ledger
       : { origin: "agent" };
 }
 
-/** Server-verified human actions (signed-in web UI or explicit human CLI approval) mint `human` ops. */
-export function humanContext(verifiedCaptures: ReadonlySet<string>): (op: LedgerRawOp) => LedgerOpContext {
-  return (op) =>
-    op.type === "decision.approve" && typeof op.captureRef === "string" && verifiedCaptures.has(op.captureRef)
-      ? { origin: "human", verifiedCaptureRef: op.captureRef }
-      : { origin: "human" };
+/** Server-verified human actions (signed-in web UI or browser-confirmed CLI action) mint `human` ops. */
+export function humanContext(
+  verifiedCaptures: ReadonlySet<string>,
+  revokedApprovals?: ReadonlyMap<string, string>
+): (op: LedgerRawOp) => LedgerOpContext {
+  return (op) => {
+    if (op.type === "decision.approve" && typeof op.captureRef === "string" && verifiedCaptures.has(op.captureRef)) {
+      return { origin: "human", verifiedCaptureRef: op.captureRef };
+    }
+    if (op.type === "decision.retire" && typeof op.id === "string") {
+      const revoked = revokedApprovals?.get(op.id);
+      if (revoked) return { origin: "human", verifiedCaptureRef: revoked };
+    }
+    return { origin: "human" };
+  };
 }
 
 // ---- The folded cache ------------------------------------------------------------------------

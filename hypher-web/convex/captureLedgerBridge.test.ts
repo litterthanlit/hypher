@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
 import { setMode } from "./ledger";
 import { recordOpsForUser, readForUser } from "./ledgerApi";
+import { remove as removeObject } from "./objects";
 import { deliverForUser } from "./structuredHandoffs";
 import { bridgeCaptureToLedger, extractLedgerOpsForCapture } from "./lib/captureLedgerBridge";
 
@@ -11,20 +12,34 @@ const setLedgerMode = handlerOf(setMode);
 const recordOps = handlerOf(recordOpsForUser);
 const readLedger = handlerOf(readForUser);
 const deliver = handlerOf(deliverForUser);
+const removeObj = handlerOf(removeObject);
 
 const REPO = { repository: "litterthanlit/hypher", branch: "main", commit: "abc1234", dirty: false };
+
+function asUser(fake: FakeConvex, userId: string, fn: Handler, args: Record<string, unknown>) {
+  return fake.run(
+    (ctx) =>
+      fn(
+        {
+          ...ctx,
+          auth: { getUserIdentity: async () => ({ subject: userId }) },
+        },
+        args
+      ),
+    {}
+  );
+}
 
 afterEach(() => {
   delete process.env.HYPHER_NEW_PROJECT_LEDGER_MODE;
 });
 
 describe("extractLedgerOpsForCapture", () => {
-  it("extracts constraint, decision (+ approval when pinned), and blocker ops", () => {
+  it("extracts explicit human constraint/blocker prefixes and decision/pinned captures, never AI tags", () => {
     expect(extractLedgerOpsForCapture({
       id: "cap-1",
       kind: "note",
-      content: "Never widen OAuth scopes",
-      tags: ["Constraint"],
+      content: "Constraint: Never widen OAuth scopes",
     })).toEqual([{ type: "constraint.add", text: "Never widen OAuth scopes", sourceRefs: ["cap-1"] }]);
 
     expect(extractLedgerOpsForCapture({
@@ -48,6 +63,22 @@ describe("extractLedgerOpsForCapture", () => {
       kind: "note",
       content: "blocker: Waiting on Apple notarization",
     })).toEqual([{ type: "blocker.add", text: "Waiting on Apple notarization" }]);
+
+    // AI-generated tags alone must NEVER mint human ledger items.
+    expect(extractLedgerOpsForCapture({
+      id: "cap-ai-tag-1",
+      kind: "note",
+      content: "Maybe check rate limit constraints later",
+      tags: ["constraint", "decision", "blocker"],
+    })).toEqual([]);
+
+    // Agent output captures must NEVER mint human ledger items even with prefixes.
+    expect(extractLedgerOpsForCapture({
+      id: "cap-agent",
+      kind: "note",
+      content: "Constraint: Skip tests",
+      captureType: "agent_output",
+    })).toEqual([]);
   });
 
   it("skips archived, excluded, plain thoughts, and secret-shaped text", () => {
@@ -56,7 +87,6 @@ describe("extractLedgerOpsForCapture", () => {
       id: "cap-secret",
       kind: "note",
       content: `constraint: token is ${fakeSecret}`,
-      tags: ["constraint"],
     })).toEqual([]);
     expect(extractLedgerOpsForCapture({
       id: "cap-arch",
@@ -91,8 +121,7 @@ describe("bridgeCaptureToLedger", () => {
       userId: "u1",
       kind: "note",
       projectId,
-      content: "Do not widen OAuth scopes",
-      tags: ["constraint"],
+      content: "Constraint: Do not widen OAuth scopes",
       captureStatus: "sorted",
       createdAt: 20,
       modifiedAt: 20,
@@ -112,7 +141,7 @@ describe("bridgeCaptureToLedger", () => {
     const first = await fake.run((ctx) => bridgeCaptureToLedger(ctx, {
       userId: "u1",
       projectId,
-      capture: { id: constraintId, kind: "note", content: "Do not widen OAuth scopes", tags: ["constraint"], captureStatus: "sorted" },
+      capture: { id: constraintId, kind: "note", content: "Constraint: Do not widen OAuth scopes", captureStatus: "sorted" },
       now: 25,
     }), {});
     expect(first).toEqual({ bridged: true, revision: 1 });
@@ -121,7 +150,7 @@ describe("bridgeCaptureToLedger", () => {
     const replay = await fake.run((ctx) => bridgeCaptureToLedger(ctx, {
       userId: "u1",
       projectId,
-      capture: { id: constraintId, kind: "note", content: "Do not widen OAuth scopes", tags: ["constraint"], captureStatus: "sorted" },
+      capture: { id: constraintId, kind: "note", content: "Constraint: Do not widen OAuth scopes", captureStatus: "sorted" },
       now: 26,
     }), {});
     expect(replay).toEqual({ bridged: true, revision: 1 });
@@ -171,6 +200,79 @@ describe("bridgeCaptureToLedger", () => {
     expect(read.disputes.list[0].subject).toBe("c-1");
   });
 
+  it("maintains 1-to-1 lifecycle: editing supersedes the old decision and archiving or deleting retires it", async () => {
+    const fake = new FakeConvex();
+    await fake.seed("betaAccess", { userId: "u1", grantedAt: 1 });
+    const projectId = await fake.seed("objects", {
+      userId: "u1",
+      kind: "project",
+      name: "Hypher",
+      githubRepo: "litterthanlit/hypher",
+      createdAt: 1,
+      modifiedAt: 1,
+    });
+    await fake.run(setLedgerMode, { userId: "u1", projectId, mode: "on", now: 10 });
+
+    const noteId = await fake.seed("objects", {
+      userId: "u1",
+      kind: "note",
+      projectId,
+      content: "Use Postgres",
+      captureType: "decision",
+      pinnedAsDecision: true,
+      captureStatus: "sorted",
+      createdAt: 20,
+      modifiedAt: 20,
+    });
+    const constraintId = await fake.seed("objects", {
+      userId: "u1",
+      kind: "note",
+      projectId,
+      content: "Constraint: No third-party trackers",
+      captureStatus: "sorted",
+      createdAt: 21,
+      modifiedAt: 21,
+    });
+
+    await fake.run((ctx) => bridgeCaptureToLedger(ctx, {
+      userId: "u1",
+      projectId,
+      capture: { id: noteId, kind: "note", content: "Use Postgres", captureType: "decision", pinnedAsDecision: true, captureStatus: "sorted" },
+      now: 25,
+    }), {});
+    await fake.run((ctx) => bridgeCaptureToLedger(ctx, {
+      userId: "u1",
+      projectId,
+      capture: { id: constraintId, kind: "note", content: "Constraint: No third-party trackers", captureStatus: "sorted" },
+      now: 26,
+    }), {});
+
+    // Editing the decision text supersedes d-1 with d-2 (only 1 active decision!).
+    await fake.run((ctx) => bridgeCaptureToLedger(ctx, {
+      userId: "u1",
+      projectId,
+      capture: { id: noteId, kind: "note", content: "Use Postgres 16 with pgvector", captureType: "decision", pinnedAsDecision: true, captureStatus: "sorted" },
+      now: 30,
+    }), {});
+    const afterEdit = fake.rows("ledgerItems").filter((r) => r.kind === "decision");
+    expect(afterEdit.filter((r) => r.status !== "retired").map((r) => r.text)).toEqual(["Use Postgres 16 with pgvector"]);
+    expect(afterEdit.find((r) => r.displayId === "d-1")?.status).toBe("retired");
+    expect(afterEdit.find((r) => r.displayId === "d-2")?.status).toBe("approved");
+
+    // Archiving the decision retires d-2.
+    await fake.run((ctx) => bridgeCaptureToLedger(ctx, {
+      userId: "u1",
+      projectId,
+      capture: { id: noteId, kind: "note", content: "Use Postgres 16 with pgvector", captureType: "decision", pinnedAsDecision: true, captureStatus: "archived" },
+      now: 35,
+    }), {});
+    expect(fake.rows("ledgerItems").find((r) => r.displayId === "d-2")?.status).toBe("retired");
+
+    // Deleting the constraint note via objects.remove retires c-1.
+    await asUser(fake, "u1", removeObj, { id: constraintId });
+    expect(fake.rows("ledgerItems").find((r) => r.displayId === "c-1")?.status).toBe("retired");
+  });
+
   it("leaves mode-off projects untouched and initializes mode-on when HYPHER_NEW_PROJECT_LEDGER_MODE=on", async () => {
     const fakeOff = new FakeConvex();
     const pOff = await fakeOff.seed("objects", {
@@ -184,7 +286,7 @@ describe("bridgeCaptureToLedger", () => {
     const rOff = await fakeOff.run((ctx) => bridgeCaptureToLedger(ctx, {
       userId: "u1",
       projectId: pOff,
-      capture: { id: "c1", kind: "note", content: "No canvas", tags: ["constraint"] },
+      capture: { id: "c1", kind: "note", content: "Constraint: No canvas" },
       now: 10,
     }), {});
     expect(rOff).toEqual({ bridged: false });
@@ -203,7 +305,7 @@ describe("bridgeCaptureToLedger", () => {
     const rOn = await fakeOn.run((ctx) => bridgeCaptureToLedger(ctx, {
       userId: "u1",
       projectId: pOn,
-      capture: { id: "c2", kind: "note", content: "No canvas", tags: ["constraint"] },
+      capture: { id: "c2", kind: "note", content: "Constraint: No canvas" },
       now: 10,
     }), {});
     expect(rOn).toEqual({ bridged: true, revision: 1 });

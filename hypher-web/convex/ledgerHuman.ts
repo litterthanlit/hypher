@@ -3,8 +3,8 @@
  * - Web session query (`getForProject`) powering Pulse Panels 02 & 03 (items, disputes, workstreams,
  *   latest truth-check verdict, and latest unsealed crash checkpoint).
  * - Web session mutations (`approveItem`, `retireItem`, `resolveDispute`, `seedColdStart`).
- * - CLI human approval action (`humanActionFromApiRequest` -> `humanActionForUser`) behind
- *   `POST /api/cli/ledger/human`, exclusively for explicit human `hypher approve` / `hypher retire`.
+ * - Shared helper (`executeHumanItemAction`) invoked only from signed-in Clerk mutations
+ *   (Pulse UI and RFC 8628 browser confirmation in `cliDevice.approve`).
  *
  * Security boundary: agent routes (`recordOpsForUser`, `commitThroughLedger`) never call this module
  * and never mint `origin: "human"`. Approvals always back themselves with a real, project-owned,
@@ -171,11 +171,16 @@ export async function executeHumanItemAction(
   const repo = await latestRepoForProject(ctx, input.userId, input.projectId, project, input.branch || item.branch);
   const digest = sha256Hex(JSON.stringify({ ops, rev: ledger.revision, now: input.now })).slice(0, 16);
   const idempotencyKey = `human-${input.action}:${itemId}:${ledger.revision}:${digest}`;
+  const revokedApprovals =
+    input.action === "retire" && item.kind === "decision" && item.approvedVia
+      ? { [itemId]: item.approvedVia }
+      : undefined;
 
   const stored = await appendAndStore(ctx, {
     userId: input.userId,
     projectId: input.projectId,
     origin: "human",
+    revokedApprovals,
     actor: { agent: "human", client: input.client },
     call: { baseRevision: ledger.revision, idempotencyKey, repo, ops },
     now: input.now,
@@ -189,6 +194,18 @@ export async function executeHumanItemAction(
       error: stored.result.error,
       ...matched,
     };
+  }
+
+  // If a human retired an approved decision, unpin its backing capture so Builder Briefs stay in sync.
+  if (revokedApprovals && item.approvedVia) {
+    try {
+      const cap = await ctx.db.get(item.approvedVia as Id<"objects">);
+      if (cap && cap.userId === input.userId && cap.pinnedAsDecision) {
+        await ctx.db.patch(cap._id, { pinnedAsDecision: false, modifiedAt: input.now });
+      }
+    } catch {
+      // Backing capture already deleted or non-object ref.
+    }
   }
 
   return {

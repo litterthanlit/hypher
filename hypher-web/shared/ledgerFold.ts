@@ -470,7 +470,16 @@ function claimOutcome(b: Builder, subject: ItemRec, claim: Claim, id: string): O
 }
 
 function addRetireClaim(b: Builder, subject: ItemRec, entry: LedgerLogEntry, origin: LedgerOrigin, reason: string): OpOutcome {
-  const standing = originStanding(origin);
+  // Standing 3 is only reached by a server-verified human retirement referencing the exact capture
+  // that approved the decision (e.g. archiving/unpinning/deleting that capture or retiring it from
+  // a signed-in human action). Plain human retire without verifiedCaptureRef remains standing 2.
+  const standing =
+    subject.kind === "decision" &&
+    origin === "human" &&
+    subject.approvedVia &&
+    entry.verifiedCaptureRef === subject.approvedVia
+      ? 3
+      : originStanding(origin);
   if (subject.claims.some((claim) => claim.kind === "retire" && claim.opStanding === standing)) {
     return { status: "noop", id: subject.id, note: `${subject.id} already has this retirement on record.` };
   }

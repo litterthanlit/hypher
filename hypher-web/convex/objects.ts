@@ -3,7 +3,7 @@ import type { MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import { requireBetaAccess } from "./lib/auth";
-import { bridgeCaptureToLedger } from "./lib/captureLedgerBridge";
+import { bridgeCaptureToLedger, retireCaptureInLedger } from "./lib/captureLedgerBridge";
 import { ingestDumpIntoMemory } from "./lib/projectMemoryWrite";
 
 const objectFields = {
@@ -236,6 +236,7 @@ export const put = mutation({
             kind: data.kind,
             content: data.content ?? existing.content,
             name: data.name ?? existing.name,
+            source: data.source ?? existing.source,
             captureType: data.captureType ?? existing.captureType,
             pinnedAsDecision: data.pinnedAsDecision ?? existing.pinnedAsDecision,
             tags: data.tags ?? existing.tags,
@@ -265,6 +266,7 @@ export const put = mutation({
           kind: data.kind,
           content: data.content,
           name: data.name,
+          source: data.source,
           captureType: data.captureType,
           pinnedAsDecision: data.pinnedAsDecision,
           tags: data.tags,
@@ -324,6 +326,7 @@ export const assignToProject = mutation({
         kind: existing.kind,
         content: existing.content,
         name: existing.name,
+        source: existing.source,
         captureType: existing.captureType,
         pinnedAsDecision: existing.pinnedAsDecision,
         tags: existing.tags,
@@ -359,28 +362,11 @@ export const patchTags = mutation({
     if (!existing || existing.userId !== userId) {
       throw new Error("Unauthorized");
     }
+    // Never bridge on tag patches: AI auto-tagging writes tags here and must not create human ledger items.
     await ctx.db.patch(id, {
       tags,
       modifiedAt: timestamp,
     });
-    if (existing.kind !== "project" && existing.projectId) {
-      await bridgeCaptureToLedger(ctx, {
-        userId,
-        projectId: existing.projectId,
-        capture: {
-          id: String(id),
-          kind: existing.kind,
-          content: existing.content,
-          name: existing.name,
-          captureType: existing.captureType,
-          pinnedAsDecision: existing.pinnedAsDecision,
-          tags,
-          captureStatus: existing.captureStatus,
-          excludeFromPackets: existing.excludeFromPackets,
-        },
-        now: timestamp,
-      });
-    }
   },
 });
 
@@ -433,6 +419,7 @@ export const patchCaptureMetadata = mutation({
           kind: existing.kind,
           content: existing.content,
           name: existing.name,
+          source: patch.source ?? existing.source,
           captureType: patch.captureType ?? existing.captureType,
           pinnedAsDecision: patch.pinnedAsDecision ?? existing.pinnedAsDecision,
           tags: existing.tags,
@@ -595,6 +582,13 @@ export const remove = mutation({
     }
     if (existing.kind === "project") {
       await cascadeDeleteProject(ctx, userId, id);
+    } else if (existing.projectId) {
+      await retireCaptureInLedger(ctx, {
+        userId,
+        projectId: existing.projectId,
+        captureId: String(id),
+        now: Date.now(),
+      });
     }
     await ctx.db.delete(id);
   },
@@ -616,22 +610,6 @@ export const putForApiUser = internalMutation({
         projectId: data.projectId,
         content: data.content,
         name: data.name,
-        now,
-      });
-      await bridgeCaptureToLedger(ctx, {
-        userId,
-        projectId: data.projectId,
-        capture: {
-          id: String(insertedId),
-          kind: data.kind,
-          content: data.content,
-          name: data.name,
-          captureType: data.captureType,
-          pinnedAsDecision: data.pinnedAsDecision,
-          tags: data.tags,
-          captureStatus: data.captureStatus,
-          excludeFromPackets: data.excludeFromPackets,
-        },
         now,
       });
     }
