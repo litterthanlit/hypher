@@ -69,6 +69,21 @@ describe("handoffCheckpoints", () => {
     });
   });
 
+  it("stores a SubagentStop checkpoint with openTasks", async () => {
+    const db = fakeDb();
+    const now = Date.now();
+    const parsed = parseCheckpoint({
+      ...checkpoint(now - 1_000, "main", "SubagentStop"),
+      openTasks: ["Finish cart rounding", "Verify checkout totals"],
+    }, now);
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(await run(recordForUser)({ db }, { userId: "u1", projectId: "p1", checkpoint: parsed.value, now })).toEqual({ stored: true });
+    expect(await run(latestForUser)({ db }, { userId: "u1", projectId: "p1", branch: "main" })).toMatchObject({
+      event: "SubagentStop",
+      openTasks: ["Finish cart rounding", "Verify checkout totals"],
+    });
+  });
+
   it("refuses an unknown event before anything reaches the table", () => {
     const now = Date.now();
     for (const event of ["Notification", "SubagentStart"]) {

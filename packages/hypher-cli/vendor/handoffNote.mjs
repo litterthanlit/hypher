@@ -122,7 +122,25 @@ export function describeCheckpoint(checkpoint, now, maxFiles = MAX_FILES_SHOWN, 
             .map((item) => `${codeSpan(noteText(item.command, 120))} exit ${item.exitCode} (${item.capturedBy === "hook" ? "captured by a hook" : "agent report"})`)
             .join(", ")}`
         : "";
-    return `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago${clock ? ` (${clock})` : ""} from ${noteText(checkpoint.source, 40)} (${noteText(checkpoint.event, 40)}), not sealed · branch ${noteText(checkpoint.branch, 200)} · ${files}${checks}.`;
+    const openTasks = checkpoint.openTasks?.length
+        ? `; open tasks: ${checkpoint.openTasks
+            .slice(0, 5)
+            .map((task) => noteText(task, 120))
+            .filter(Boolean)
+            .join("; ")}`
+        : "";
+    return `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago${clock ? ` (${clock})` : ""} from ${noteText(checkpoint.source, 40)} (${noteText(checkpoint.event, 40)}), not sealed · branch ${noteText(checkpoint.branch, 200)} · ${files}${checks}${openTasks}.`;
+}
+/**
+ * Same-machine local-only prompt snippet rendered inside `<hypher-memory>` only when an unsealed
+ * crash checkpoint is newer than the last sealed handoff. Never uploaded or produced on the server.
+ */
+export function describeLocalPrompt(prompt, now) {
+    const text = noteText(prompt.text, 280);
+    if (!text)
+        return null;
+    const punctuation = /[.!?…]$/.test(text) ? "" : ".";
+    return `Local last prompt (never uploaded, ${formatAge(now - prompt.capturedAt)} ago): ${text}${punctuation}`;
 }
 /** A code span that survives backticks inside the text. */
 function codeSpan(text) {
@@ -167,6 +185,7 @@ function sections(input, max, listLimit) {
         input.savedAt ? `saved ${formatAge(input.now - input.savedAt)} ago` : null,
         input.checkpoint ? `checkpoint ${formatAge(input.now - input.checkpoint.capturedAt)} ago` : null,
     ].filter(Boolean).join(" · ");
+    const localPromptLine = input.checkpoint && input.localPrompt ? describeLocalPrompt(input.localPrompt, input.now) : null;
     const lines = [
         header,
         input.quietSameTool ? NOTE_FIRST_REPLY_QUIET : NOTE_FIRST_REPLY,
@@ -184,6 +203,7 @@ function sections(input, max, listLimit) {
             ? `Evidence: ${limit(proposal.evidence).map((item) => describeEvidence(item, input.now, input.currentTree, max)).join(" ")}${more(proposal.evidence)}`
             : EMPTY_EVIDENCE_LINE,
         ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now, undefined, { clock: input.checkpointClock })] : []),
+        ...(localPromptLine ? [localPromptLine] : []),
         `Sources: ${limit(proposal.sources).map((source) => {
             const kind = source.kind === "capture" ? "project capture" : source.kind === "agent_event" ? "stored agent report" : "agent report";
             return `${noteText(source.label ? `${source.label}: ${source.ref}` : source.ref, max)} (${kind})`;
@@ -208,10 +228,12 @@ export function renderHandoffNote(input) {
 }
 /** A linked repository with no handoff yet. */
 export function renderNoHandoffNote(input) {
+    const localPromptLine = input.checkpoint && input.localPrompt ? describeLocalPrompt(input.localPrompt, input.now) : null;
     return frame([
         `Hypher · ${noteText(input.repository, 200)}${input.projectName ? ` · project ${noteText(input.projectName, 120)}` : ""} · no handoff saved yet`,
         NOTE_PREAMBLE,
         ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now, undefined, { clock: input.checkpointClock })] : []),
+        ...(localPromptLine ? [localPromptLine] : []),
         "Next: work as usual. When the tree changes, Hypher asks once for the decisions and the next action.",
     ]);
 }

@@ -364,6 +364,7 @@ export default defineSchema({
         }),
       ),
     ),
+    openTasks: v.optional(v.array(v.string())),
     receivedAt: v.number(),
   })
     .index("by_user_project_branch", ["userId", "projectId", "branch"])

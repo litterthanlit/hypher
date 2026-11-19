@@ -245,6 +245,7 @@ export const getForProject = query({
       dirty: boolean;
       changedFilesCount: number;
       evidence: Array<{ command: string; exitCode: number; tree: string; capturedBy: string; capturedAt: number }>;
+      openTasks: string[];
       capturedAt: number;
       receivedAt: number;
       event: string;
@@ -262,6 +263,7 @@ export const getForProject = query({
         dirty: newest.dirty,
         changedFilesCount: newest.changedFiles.length,
         evidence: newest.evidence ?? [],
+        openTasks: newest.openTasks ?? [],
         capturedAt: newest.capturedAt,
         receivedAt: newest.receivedAt,
         event: newest.event,

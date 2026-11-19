@@ -9,10 +9,21 @@ import { findSecret } from "./secretScan";
 
 export const CHECKPOINT_MAX_FILES = 200;
 export const CHECKPOINT_MAX_EVIDENCE = 3;
+export const CHECKPOINT_MAX_OPEN_TASKS = 8;
+export const CHECKPOINT_MAX_TASK_LEN = 160;
 const MAX_NAME = 300;
 const MAX_COMMAND = 300;
 const TREE_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-const EVENTS = new Set(["Stop", "PreCompact", "SessionEnd", "SessionStart", "PostToolUse", "PostToolUseFailure", "manual"]);
+const EVENTS = new Set([
+  "Stop",
+  "SubagentStop",
+  "PreCompact",
+  "SessionEnd",
+  "SessionStart",
+  "PostToolUse",
+  "PostToolUseFailure",
+  "manual",
+]);
 
 export type CheckpointEvidence = {
   command: string;
@@ -34,10 +45,52 @@ export type HandoffCheckpoint = {
   capturedAt: number;
   /** Optional newest allowlisted checks (at most 3), carried so a kill -9 crash still surfaces failing tests (M3b / D1). */
   evidence?: CheckpointEvidence[];
+  /** Optional bounded, secret-scanned open/in-progress task titles (at most 8) captured from task tools (M3b intent). */
+  openTasks?: string[];
 };
 
-const ALLOWED = new Set(["repository", "branch", "commit", "treeHash", "dirty", "changedFiles", "source", "event", "capturedAt", "evidence"]);
+const ALLOWED = new Set([
+  "repository",
+  "branch",
+  "commit",
+  "treeHash",
+  "dirty",
+  "changedFiles",
+  "source",
+  "event",
+  "capturedAt",
+  "evidence",
+  "openTasks",
+]);
 const EVIDENCE_ALLOWED = new Set(["command", "exitCode", "tree", "capturedBy", "capturedAt"]);
+
+function parseCheckpointOpenTasks(value: unknown):
+  | { ok: true; value: string[] }
+  | { ok: false; error: string } {
+  if (!Array.isArray(value) || value.length > CHECKPOINT_MAX_OPEN_TASKS) {
+    return { ok: false, error: `openTasks must be a list of at most ${CHECKPOINT_MAX_OPEN_TASKS} items` };
+  }
+  const tasks: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of value) {
+    if (typeof raw !== "string") {
+      return { ok: false, error: "openTasks must hold task titles only" };
+    }
+    const title = raw.trim();
+    if (!title || title.length > CHECKPOINT_MAX_TASK_LEN || /[\r\n\u2028\u2029\0]/.test(title)) {
+      return { ok: false, error: `each open task must be one line of at most ${CHECKPOINT_MAX_TASK_LEN} characters` };
+    }
+    if (findSecret(title)) {
+      return { ok: false, error: "an open task looks like a secret; it was not stored" };
+    }
+    const key = title.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      tasks.push(title);
+    }
+  }
+  return { ok: true, value: tasks };
+}
 
 function parseCheckpointEvidence(value: unknown):
   | { ok: true; value: CheckpointEvidence[] }
@@ -117,11 +170,18 @@ export function parseCheckpoint(value: unknown, now: number):
     if (!parsedEvidence.ok) return parsedEvidence;
     if (parsedEvidence.value.length > 0) evidence = parsedEvidence.value;
   }
+  let openTasks: string[] | undefined;
+  if (body.openTasks !== undefined) {
+    const parsedTasks = parseCheckpointOpenTasks(body.openTasks);
+    if (!parsedTasks.ok) return parsedTasks;
+    if (parsedTasks.value.length > 0) openTasks = parsedTasks.value;
+  }
   return {
     ok: true,
     value: {
       repository, branch, commit, treeHash, dirty: body.dirty, changedFiles, source, event, capturedAt,
       ...(evidence ? { evidence } : {}),
+      ...(openTasks ? { openTasks } : {}),
     },
   };
 }

@@ -38,6 +38,28 @@ describe("parseCheckpoint", () => {
     expect(parseCheckpoint({ ...good, evidence: [{ ...check, stdout: "secret" }] }, now)).toMatchObject({ ok: false, error: "evidence.stdout is not allowed" });
   });
 
+  it("accepts a SubagentStop checkpoint with bounded, deduplicated, secret-scanned openTasks", () => {
+    const parsed = parseCheckpoint({
+      ...good,
+      event: "SubagentStop",
+      openTasks: ["Fix rounding bug", "fix rounding bug", "Add migration test"],
+    }, now);
+    expect(parsed).toEqual({
+      ok: true,
+      value: {
+        ...good,
+        repository: "Acme/Checkout",
+        event: "SubagentStop",
+        openTasks: ["Fix rounding bug", "Add migration test"],
+      },
+    });
+    const secretTask = `Rotate ${"ghp_" + "Zk4".repeat(12)} key`;
+    expect(parseCheckpoint({ ...good, openTasks: [secretTask] }, now).ok).toBe(false);
+    expect(parseCheckpoint({ ...good, openTasks: Array.from({ length: 9 }, (_, i) => `Task ${i}`) }, now).ok).toBe(false);
+    expect(parseCheckpoint({ ...good, openTasks: ["line1\nline2"] }, now).ok).toBe(false);
+    expect(parseCheckpoint({ ...good, openTasks: ["x".repeat(161)] }, now).ok).toBe(false);
+  });
+
   it("still refuses an event it does not know", () => {
     for (const event of ["Notification", "posttooluse", ""]) {
       expect(parseCheckpoint({ ...good, event }, now)).toMatchObject({ ok: false, error: "event is invalid" });
