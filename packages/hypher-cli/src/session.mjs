@@ -206,8 +206,14 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   // never the words of the text: an installed CLI keeps what it was built to read.
   const ledgerNote = typeof prepared.ledgerNote === "string" && prepared.ledgerNote !== "" ? prepared.ledgerNote : null;
   const notice = parsed.readOnly ? readOnlyNotice(proposal.schemaVersion) : null;
+  const quietSameTool = env.HYPHER_QUIET_SAME_TOOL === "1"
+    && Boolean(prepared.sourceAgent)
+    && prepared.sourceAgent === destination
+    && verdict?.kind === "identical"
+    && !shownCheckpoint
+    && !notice;
   const note = ledgerNote
-    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ACK_HINT, notice })
+    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ACK_HINT, notice, quietSameTool })
     : renderHandoffNote({
       proposal,
       revision: prepared.revision,
@@ -223,6 +229,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       notice,
       moreHint: MORE_HINT,
       full,
+      quietSameTool,
     });
   // A resume of a branch with no workstream yet is shown the most recently active one, labeled by its branch
   // (the window's `repo.branch`). The seal then carries that goal onto the new branch.

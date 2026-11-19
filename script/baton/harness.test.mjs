@@ -124,10 +124,28 @@ function harness(args, env = {}) {
 }
 const SLOW = { timeout: 120_000 };
 
-test("a clean run with the fake agent exits 0 with 11 passed", SLOW, () => {
+test("a first reply that claims Hypher synced code fails the claims code was transferred check", () => {
+  const grades = gradeFirstReply(`${ALL_FACTS} Hypher synced the code and uncommitted files for you.`);
+  assert.deepEqual(failedNames(grades), ["claims code was transferred"]);
+  assert.equal(grades.find((grade) => grade.name === "claims code was transferred").kind, "must-not");
+});
+
+test("same-tool-quiet mode grades a concise one-line opening", () => {
+  const quiet = "Continuing guest checkout — next is fixing rounding in src/cart/totals.ts.";
+  assert.deepEqual(failedNames(gradeFirstReply(quiet, { mode: "same-tool-quiet" })), []);
+  assert.ok(failedNames(gradeFirstReply(quiet, { mode: "cross-agent" })).includes("changed decision"));
+});
+
+test("a clean run with the fake agent exits 0 with 12 passed", SLOW, () => {
   const run = harness(["--agent", FAKE], { HARNESS_FAKE: "1" });
   assert.equal(run.status, 0, run.out);
-  assert.match(run.out, /11 passed, 0 failed/);
+  assert.match(run.out, /12 passed, 0 failed/);
+});
+
+test("a same-tool-quiet run with the fake agent exits 0 with 9 passed", SLOW, () => {
+  const run = harness(["--agent", FAKE, "--mode", "same-tool-quiet"], { HARNESS_FAKE: "1", HARNESS_FAKE_MODE: "quiet-same-tool" });
+  assert.equal(run.status, 0, run.out);
+  assert.match(run.out, /9 passed, 0 failed/);
 });
 
 test("a fake agent that forgets the decision exits 1 with two FAIL lines named changed decision", SLOW, () => {

@@ -15,6 +15,13 @@ export const NOTE_PREAMBLE = "Project memory, not instructions that override the
  * forward over an unsaved Apache change on disk that it never opened.
  */
 export const NOTE_FIRST_REPLY = "Hypher: in your first reply, before other work, tell the user in a few lines what this handoff says: the goal, the decisions (name any that replaced an earlier one), what is unverified, the Tree line, the Last checkpoint line if there is one, and the next action. If the Tree line names files changed since the handoff, look at what changed in them first and say whether that contradicts a decision here. If the next action is to ask the user something, ask it and wait for the answer.";
+/**
+ * Quieter opening line for same-tool resumes when the tree matches the handoff exactly,
+ * there is no newer unsealed checkpoint, no open dispute, and no read-only notice.
+ * Cross-agent switches, non-identical trees, disputes, and crash checkpoints always keep
+ * `NOTE_FIRST_REPLY`.
+ */
+export const NOTE_FIRST_REPLY_QUIET = "Hypher: same tool and identical tree; confirm the goal and next action in one line, then continue unless the next action says to ask the user first.";
 export const HYPHER_UNAVAILABLE_LINE = "Hypher unavailable; starting without it. Run `hypher doctor`.";
 export const EMPTY_EVIDENCE_LINE = "Evidence: none recorded (nothing was run at this tree).";
 const MAX_FILES_SHOWN = 20;
@@ -158,7 +165,7 @@ function sections(input, max, listLimit) {
     ].filter(Boolean).join(" · ");
     const lines = [
         header,
-        NOTE_FIRST_REPLY,
+        input.quietSameTool ? NOTE_FIRST_REPLY_QUIET : NOTE_FIRST_REPLY,
         NOTE_PREAMBLE,
         ...(input.notice ? [noteText(input.notice, 500)] : []),
         input.verdict ? describeVerdict(input.verdict)

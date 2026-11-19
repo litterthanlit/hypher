@@ -4,6 +4,7 @@ import {
   formatAge,
   NOTE_CHAR_LIMIT,
   NOTE_FIRST_REPLY,
+  NOTE_FIRST_REPLY_QUIET,
   NOTE_FRAME_CLOSE,
   noteText,
   renderHandoffNote,
@@ -191,5 +192,13 @@ describe("renderHandoffNote", () => {
     expect(formatAge(4 * 60_000)).toBe("4 min");
     expect(formatAge(3 * 3_600_000)).toBe("3 h");
     expect(noteText("a\n\nb <c>")).toBe("a b ‹c›");
+  });
+
+  it("uses NOTE_FIRST_REPLY_QUIET only when quietSameTool is true", () => {
+    const quiet = renderHandoffNote({ proposal, revision: 2, now: 10 * 60_000, verdict: { kind: "identical", stop: false }, quietSameTool: true });
+    expect(contentLines(quiet)[1]).toBe(NOTE_FIRST_REPLY_QUIET);
+    expect(quiet).not.toContain(NOTE_FIRST_REPLY);
+    const full = renderHandoffNote({ proposal, revision: 2, now: 10 * 60_000, verdict: { kind: "identical", stop: false } });
+    expect(contentLines(full)[1]).toBe(NOTE_FIRST_REPLY);
   });
 });

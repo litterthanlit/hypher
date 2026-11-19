@@ -11,6 +11,7 @@ import {
   describeVerdict,
   NOTE_CHAR_LIMIT,
   NOTE_FIRST_REPLY,
+  NOTE_FIRST_REPLY_QUIET,
   NOTE_FRAME_CLOSE,
   NOTE_FRAME_OPEN,
   NOTE_PREAMBLE,
@@ -165,6 +166,38 @@ describe("the four changes", () => {
       if (line.startsWith("Tree: ") || line === LEDGER_TOOLS_LINE || line.startsWith("Next: ")) continue;
       expect(composed).toContain(line);
     }
+  });
+
+  it("uses NOTE_FIRST_REPLY_QUIET on quietSameTool only when there are no disputes, checkpoints, or notices", () => {
+    const clean = new LedgerSim();
+    clean.accept([decisionAdd("Use Postgres", "Team knows it"), seal("Ship checkout", "Ship guest checkout")]);
+    const cleanServer = serverNote(clean);
+    const quiet = composeLedgerNote({
+      serverNote: cleanServer,
+      verdict: { kind: "identical", stop: false },
+      now: NOW,
+      quietSameTool: true,
+    });
+    expect(body(quiet)[1]).toBe(NOTE_FIRST_REPLY_QUIET);
+
+    // With open disputes, quietSameTool must keep full NOTE_FIRST_REPLY.
+    const disputed = composeLedgerNote({
+      serverNote: serverNote(sim()),
+      verdict: { kind: "identical", stop: false },
+      now: NOW,
+      quietSameTool: true,
+    });
+    expect(body(disputed)[1]).toBe(NOTE_FIRST_REPLY);
+
+    // With a newer unsealed checkpoint, quietSameTool must keep full NOTE_FIRST_REPLY.
+    const withCheckpoint = composeLedgerNote({
+      serverNote: cleanServer,
+      verdict: { kind: "identical", stop: false },
+      checkpoint,
+      now: NOW,
+      quietSameTool: true,
+    });
+    expect(body(withCheckpoint)[1]).toBe(NOTE_FIRST_REPLY);
   });
 });
 
