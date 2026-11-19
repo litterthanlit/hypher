@@ -369,4 +369,75 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
     const otherUserMatches = await asUser(fake, "u2", search, { query: "postgres" });
     expect(otherUserMatches).toHaveLength(0);
   });
+
+  it("returns the newest 200 ledger items, searches newest items first, and picks the newest checkpoint across >20 branches", async () => {
+    const fake = new FakeConvex();
+    const projectId = await seedProject(fake, "on");
+
+    // Seed 210 ledger items directly (seq 1..210) so oldest-200 queries would miss d-201..d-210.
+    for (let i = 1; i <= 210; i++) {
+      await fake.seed("ledgerItems", {
+        userId: "u1",
+        projectId,
+        displayId: `d-${i}`,
+        kind: "decision",
+        text: i === 210 ? "Newest architecture decision zebra-210" : `Old decision ${i}`,
+        status: "approved",
+        origin: "human",
+        sourceRefs: [],
+        supersededBy: [],
+        disputedWith: [],
+        branch: "main",
+        seq: i,
+        revision: i,
+      });
+    }
+
+    // Seed 25 checkpoints across alphabetically earlier branches + one newest branch "z-latest".
+    for (let i = 1; i <= 24; i++) {
+      const label = `a-branch-${String(i).padStart(2, "0")}`;
+      await fake.seed("handoffCheckpoints", {
+        userId: "u1",
+        projectId,
+        repository: "litterthanlit/hypher",
+        branch: label,
+        commit: `c${i}`,
+        treeHash: `t${i}`,
+        dirty: false,
+        changedFiles: [],
+        capturedAt: 100 + i,
+        receivedAt: 100 + i,
+        event: "Stop",
+        source: "codex",
+      });
+    }
+    await fake.seed("handoffCheckpoints", {
+      userId: "u1",
+      projectId,
+      repository: "litterthanlit/hypher",
+      branch: "z-latest",
+      commit: "cz999",
+      treeHash: "tz999",
+      dirty: true,
+      changedFiles: ["src/index.ts"],
+      capturedAt: 9999,
+      receivedAt: 9999,
+      event: "PostToolUse",
+      source: "claude-code",
+    });
+
+    const view = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(view.items).toHaveLength(200);
+    expect(view.items[0].id).toBe("d-210");
+    expect(view.items[view.items.length - 1].id).toBe("d-11");
+    expect(view.latestCheckpoint).toMatchObject({
+      branch: "z-latest",
+      commit: "cz999",
+      receivedAt: 9999,
+    });
+
+    const matches = await asUser(fake, "u1", search, { query: "zebra-210", projectId });
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).toMatchObject({ id: "d-210", text: "Newest architecture decision zebra-210" });
+  });
 });

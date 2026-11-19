@@ -90,7 +90,7 @@ export const countsForUser = internalQuery({
     const take = Math.max(1, Math.min(MAX_COUNT_LIMIT, Math.floor(requested)));
     const receipts = await ctx.db
       .query("handoffDeliveries")
-      .withIndex("by_user_project", (q) => q.eq("userId", args.userId))
+      .withIndex("by_user_createdAt", (q) => q.eq("userId", args.userId))
       .order("desc")
       .take(take);
     let reported = 0;

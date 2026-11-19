@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
 import { apiKeyProbeRateLimitKey, list as listApiKeys } from "./apiKeys";
-import { pruneExpiredGrants } from "./cliDevice";
+import { GRANT_PRUNE_BATCH, pruneExpiredGrants } from "./cliDevice";
+import { countsForUser } from "./handoffVerdicts";
 import { resolveCaptureKind } from "./http";
-import { listConnections, pruneExpiredOAuth } from "./oauth";
-import { remove as removeObject } from "./objects";
+import { listConnections, OAUTH_PRUNE_BATCH, pruneExpiredOAuth } from "./oauth";
+import { cascadeDeleteProjectBatch, PROJECT_DELETE_BATCH_SIZE, remove as removeObject } from "./objects";
 import { appendManualModelSuffix } from "./projectMemories";
 
 type Handler = (ctx: any, args: any) => Promise<any>;
@@ -243,6 +244,17 @@ describe("WS-4.2 backend lifecycle, indexes, and hardening", () => {
 
     await asUser(fake, userId, handlerOf(removeObject), { id: p1 });
 
+    // Project row itself is deleted immediately and derived cleanup is scheduled in background batches.
+    expect(fake.rows("objects").some((row: any) => row._id === p1)).toBe(false);
+    expect(fake.scheduled).toHaveLength(1);
+    expect(fake.scheduled[0].name).toBe("objects:cascadeDeleteProjectBatch");
+
+    while (fake.scheduled.length > 0) {
+      const next = fake.scheduled.shift()!;
+      expect(next.name).toBe("objects:cascadeDeleteProjectBatch");
+      await fake.run(handlerOf(cascadeDeleteProjectBatch), next.args);
+    }
+
     const remaining = await fake.run(async (ctx) => ({
       objects: await ctx.db.query("objects").collect(),
       memories: await ctx.db.query("projectMemories").collect(),
@@ -283,7 +295,52 @@ describe("WS-4.2 backend lifecycle, indexes, and hardening", () => {
     expect(remaining.connections).toHaveLength(0);
   });
 
-  it("prunes expired CLI device grants and OAuth rows while keeping active ones", async () => {
+  it("drains large projects (>PROJECT_DELETE_BATCH_SIZE rows) across multiple scheduled batches without orphaning rows", async () => {
+    const fake = new FakeConvex();
+    const userId = "user_big";
+    const now = 1_750_000_000_000;
+    await fake.seed("betaAccess", { userId, grantedAt: now });
+    const projectId = await fake.seed("objects", {
+      userId,
+      kind: "project",
+      name: "Huge",
+      createdAt: now,
+      modifiedAt: now,
+    });
+
+    const totalOps = PROJECT_DELETE_BATCH_SIZE + 55;
+    for (let i = 1; i <= totalOps; i++) {
+      await fake.seed("handoffOps", {
+        userId,
+        projectId,
+        seq: i,
+        type: "decision.add",
+        payload: "{}",
+        index: 0,
+        revision: i,
+        baseRevision: i - 1,
+        branch: "main",
+        origin: "agent",
+        idempotencyKey: `k-${i}`,
+        contentHash: `h-${i}`,
+      });
+    }
+
+    await asUser(fake, userId, handlerOf(removeObject), { id: projectId });
+    expect(fake.scheduled).toHaveLength(1);
+
+    let batches = 0;
+    while (fake.scheduled.length > 0) {
+      const next = fake.scheduled.shift()!;
+      const res = await fake.run(handlerOf(cascadeDeleteProjectBatch), next.args);
+      batches += 1;
+      expect(res.deleted).toBeLessThanOrEqual(PROJECT_DELETE_BATCH_SIZE);
+    }
+    expect(batches).toBeGreaterThanOrEqual(2);
+    expect(fake.rows("handoffOps")).toHaveLength(0);
+  });
+
+  it("prunes expired CLI device grants and OAuth rows and self-schedules continuation when hitting batch cap", async () => {
     const fake = new FakeConvex();
     const now = 1_750_000_000_000;
 
@@ -350,8 +407,9 @@ describe("WS-4.2 backend lifecycle, indexes, and hardening", () => {
     const grantsRes = await fake.run(handlerOf(pruneExpiredGrants), { now });
     const oauthRes = await fake.run(handlerOf(pruneExpiredOAuth), { now });
 
-    expect(grantsRes).toEqual({ deleted: 1 });
-    expect(oauthRes).toEqual({ consentsDeleted: 1, codesDeleted: 1, tokensDeleted: 1 });
+    expect(grantsRes).toEqual({ deleted: 1, more: false });
+    expect(oauthRes).toEqual({ consentsDeleted: 1, codesDeleted: 1, tokensDeleted: 1, more: false });
+    expect(fake.scheduled).toHaveLength(0);
 
     const left = await fake.run(async (ctx) => ({
       grants: await ctx.db.query("cliDeviceGrants").collect(),
@@ -359,6 +417,76 @@ describe("WS-4.2 backend lifecycle, indexes, and hardening", () => {
     }), {});
     expect(left.grants.map((g: any) => g.userCode)).toEqual(["NEW-2222"]);
     expect(left.tokens.map((t: any) => t.tokenHash)).toEqual(["tok_active"]);
+
+    // Exceeding the batch cap self-schedules continuation until drained.
+    for (let i = 0; i < GRANT_PRUNE_BATCH + 15; i++) {
+      await fake.seed("cliDeviceGrants", {
+        userCode: `EXP-${i}`,
+        deviceCodeHash: `h_exp_${i}`,
+        purpose: "connect",
+        machineName: "mac",
+        requestedAt: now - 20_000,
+        expiresAt: now - 1_000 - i,
+        status: "pending",
+      });
+    }
+    for (let i = 0; i < OAUTH_PRUNE_BATCH + 10; i++) {
+      await fake.seed("oauthAccessTokens", {
+        tokenHash: `tok_exp_${i}`,
+        userId: "u1",
+        clientId: "c1",
+        resource: "https://hypher.app/api/mcp",
+        scope: "mcp",
+        createdAt: now - 20_000,
+        expiresAt: now - 1_000 - i,
+      });
+    }
+
+    const firstGrant = await fake.run(handlerOf(pruneExpiredGrants), { now });
+    expect(firstGrant).toEqual({ deleted: GRANT_PRUNE_BATCH, more: true });
+    expect(fake.scheduled.some((s) => s.name === "cliDevice:pruneExpiredGrants")).toBe(true);
+
+    const firstOauth = await fake.run(handlerOf(pruneExpiredOAuth), { now });
+    expect(firstOauth).toEqual({ consentsDeleted: 0, codesDeleted: 0, tokensDeleted: OAUTH_PRUNE_BATCH, more: true });
+    expect(fake.scheduled.some((s) => s.name === "oauth:pruneExpiredOAuth")).toBe(true);
+
+    while (fake.scheduled.length > 0) {
+      const next = fake.scheduled.shift()!;
+      if (next.name === "cliDevice:pruneExpiredGrants") {
+        await fake.run(handlerOf(pruneExpiredGrants), next.args);
+      } else if (next.name === "oauth:pruneExpiredOAuth") {
+        await fake.run(handlerOf(pruneExpiredOAuth), next.args);
+      }
+    }
+    expect(fake.rows("cliDeviceGrants").map((g: any) => g.userCode)).toEqual(["NEW-2222"]);
+    expect(fake.rows("oauthAccessTokens").map((t: any) => t.tokenHash)).toEqual(["tok_active"]);
+  });
+
+  it("orders handoffVerdicts.countsForUser by createdAt desc across projects rather than projectId desc", async () => {
+    const fake = new FakeConvex();
+    const now = 1_750_000_000_000;
+    const p1 = await fake.seed("objects", { userId: "u1", kind: "project", name: "First", createdAt: now, modifiedAt: now });
+    const p2 = await fake.seed("objects", { userId: "u1", kind: "project", name: "Second", createdAt: now, modifiedAt: now });
+    const h1 = await fake.seed("handoffs", {
+      userId: "u1", projectId: p1, generatedAt: now, targetTool: "Claude", packetContent: "p", sourceCaptures: [], requestedTask: "t", status: "pending",
+    });
+    const h2 = await fake.seed("handoffs", {
+      userId: "u1", projectId: p2, generatedAt: now, targetTool: "Claude", packetContent: "p", sourceCaptures: [], requestedTask: "t", status: "pending",
+    });
+
+    // p2 has lexicographically higher ID ("objects:2" > "objects:1") but OLDER createdAt.
+    await fake.seed("handoffDeliveries", {
+      userId: "u1", projectId: p2, handoffId: h2, revision: 1, destination: "codex", result: "acknowledged",
+      verdict: { kind: "wrong-branch", stop: true, reportedAt: 100 }, createdAt: 100,
+    });
+    // p1 has lexicographically lower ID ("objects:1") but NEWEST createdAt.
+    await fake.seed("handoffDeliveries", {
+      userId: "u1", projectId: p1, handoffId: h1, revision: 2, destination: "claude-code", result: "acknowledged",
+      verdict: { kind: "match", stop: false, reportedAt: 500 }, createdAt: 500,
+    });
+
+    const stats = await fake.run(handlerOf(countsForUser), { userId: "u1", limit: 1 });
+    expect(stats).toEqual({ resumes: 1, reported: 1, stops: 0, byKind: { match: 1 } });
   });
 
   it("queries apiKeys.list and oauth.listConnections via by_user index", async () => {

@@ -1,7 +1,10 @@
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { hasBetaAccess, requireBetaAccess } from "./lib/auth";
 import { hasOAuthServerSecret } from "./lib/oauthServerSecret";
+
+const _internal = internal as any;
 import {
   getRegisteredOAuthClient,
   isRedirectUriRegistered,
@@ -322,9 +325,9 @@ export const revokeConnection = mutation({
   },
 });
 
-const OAUTH_PRUNE_BATCH = 200;
+export const OAUTH_PRUNE_BATCH = 200;
 
-/** Scheduled cleanup of expired OAuth consents, codes, and access tokens. */
+/** Scheduled cleanup of expired OAuth consents, codes, and access tokens; self-schedules until drained. */
 export const pruneExpiredOAuth = internalMutation({
   args: { now: v.optional(v.number()) },
   handler: async (ctx, args) => {
@@ -360,6 +363,14 @@ export const pruneExpiredOAuth = internalMutation({
       tokensDeleted += 1;
     }
 
-    return { consentsDeleted, codesDeleted, tokensDeleted };
+    const more =
+      expiredConsents.length === OAUTH_PRUNE_BATCH ||
+      expiredCodes.length === OAUTH_PRUNE_BATCH ||
+      expiredTokens.length === OAUTH_PRUNE_BATCH;
+    if (more && ctx.scheduler) {
+      await ctx.scheduler.runAfter(0, _internal.oauth.pruneExpiredOAuth, { now: cutoff });
+    }
+
+    return { consentsDeleted, codesDeleted, tokensDeleted, more };
   },
 });

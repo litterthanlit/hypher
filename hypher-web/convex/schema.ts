@@ -332,6 +332,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_user_project", ["userId", "projectId"])
+    .index("by_user_createdAt", ["userId", "createdAt"])
     .index("by_handoff", ["handoffId"]),
 
   /**
@@ -364,7 +365,9 @@ export default defineSchema({
       ),
     ),
     receivedAt: v.number(),
-  }).index("by_user_project_branch", ["userId", "projectId", "branch"]),
+  })
+    .index("by_user_project_branch", ["userId", "projectId", "branch"])
+    .index("by_user_project_receivedAt", ["userId", "projectId", "receivedAt"]),
 
   /**
    * The decision ledger (M2), additive. The log is truth; `ledgerItems`, `workstreams`, and
@@ -445,6 +448,7 @@ export default defineSchema({
     revision: v.number(),
   })
     .index("by_user_project", ["userId", "projectId"])
+    .index("by_user_project_seq", ["userId", "projectId", "seq"])
     .index("by_user_project_display", ["userId", "projectId", "displayId"]),
 
   /** Cache: one per project and branch. */
@@ -469,7 +473,9 @@ export default defineSchema({
     /** The workstream's revision: the revision of the last call that touched it. */
     lastRevision: v.number(),
     lastSealAt: v.optional(v.number()),
-  }).index("by_user_project_branch", ["userId", "projectId", "branch"]),
+  })
+    .index("by_user_project_branch", ["userId", "projectId", "branch"])
+    .index("by_user_project_lastRevision", ["userId", "projectId", "lastRevision"]),
 
   /** Cache: open disputes only. How one ended is in the log. */
   ledgerDisputes: defineTable({

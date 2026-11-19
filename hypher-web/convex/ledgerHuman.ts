@@ -250,11 +250,11 @@ export const getForProject = query({
       event: string;
       source: string;
     } | null = null;
-    const checkpoints = await ctx.db
+    const newest = await ctx.db
       .query("handoffCheckpoints")
-      .withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .take(20);
-    const newest = checkpoints.sort((a, b) => b.receivedAt - a.receivedAt)[0];
+      .withIndex("by_user_project_receivedAt", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .order("desc")
+      .first();
     if (newest) {
       latestCheckpoint = {
         branch: newest.branch,
@@ -295,11 +295,13 @@ export const getForProject = query({
     const [items, workstreams, disputes] = await Promise.all([
       ctx.db
         .query("ledgerItems")
-        .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+        .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId))
+        .order("desc")
         .take(200),
       ctx.db
         .query("workstreams")
-        .withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId))
+        .withIndex("by_user_project_lastRevision", (q) => q.eq("userId", userId).eq("projectId", projectId))
+        .order("desc")
         .take(50),
       ctx.db
         .query("ledgerDisputes")
@@ -676,8 +678,9 @@ async function runLedgerSearch(
 
     const items = await ctx.db
       .query("ledgerItems")
-      .withIndex("by_user_project", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
-      .take(200);
+      .withIndex("by_user_project_seq", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
+      .order("desc")
+      .take(500);
     for (const item of items) {
       if (matches.length >= cap) break;
       if (item.status === "retired") continue;
@@ -700,8 +703,9 @@ async function runLedgerSearch(
     if (matches.length >= cap) break;
     const workstreams = await ctx.db
       .query("workstreams")
-      .withIndex("by_user_project_branch", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
-      .take(30);
+      .withIndex("by_user_project_lastRevision", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
+      .order("desc")
+      .take(50);
     for (const ws of workstreams) {
       if (matches.length >= cap) break;
       if (ws.goal && ws.goal.toLowerCase().includes(needle)) {

@@ -1,10 +1,13 @@
 import { query, mutation, internalMutation, internalQuery } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { requireBetaAccess } from "./lib/auth";
 import { bridgeCaptureToLedger, retireCaptureInLedger } from "./lib/captureLedgerBridge";
 import { ingestDumpIntoMemory } from "./lib/projectMemoryWrite";
+
+const _internal = internal as any;
 
 const objectFields = {
   kind: v.union(v.literal("project"), v.literal("note"), v.literal("artifact")),
@@ -432,145 +435,198 @@ export const patchCaptureMetadata = mutation({
   },
 });
 
-/** Delete every user-scoped row derived from a project so deleting a project never orphans ledger or memory state. */
-export async function cascadeDeleteProject(
+export const PROJECT_DELETE_BATCH_SIZE = 200;
+
+/**
+ * Delete at most `batchSize` user-scoped rows derived from a project in one transaction so large
+ * projects never hit Convex's per-transaction read/write limits. Child objects' connections are
+ * deleted before each child object is removed so no connection is orphaned across batch boundaries.
+ */
+export async function cascadeDeleteProjectStep(
   ctx: MutationCtx,
   userId: string,
-  projectId: Id<"objects">
-): Promise<number> {
+  projectId: Id<"objects">,
+  batchSize = PROJECT_DELETE_BATCH_SIZE
+): Promise<{ deleted: number; done: boolean }> {
   const projectKey = String(projectId);
+  let remaining = Math.max(1, batchSize);
   let deleted = 0;
 
-  const delRows = async (rows: Array<{ _id: any }>) => {
-    for (const row of rows) {
-      await ctx.db.delete(row._id);
-      deleted += 1;
-    }
-  };
-
-  // Child captures belonging to this user and project
-  const childObjects = (
-    await ctx.db
-      .query("objects")
-      .withIndex("by_projectId", (q) => q.eq("projectId", projectKey))
-      .collect()
-  ).filter((row) => row.userId === userId && row._id !== projectId);
-  await delRows(childObjects);
-
-  // Tables indexed by (userId, projectId) or prefixed with (userId, projectId, ...)
-  await delRows(
-    await ctx.db
-      .query("projectMemories")
-      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("handoffs")
-      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("handoffDeliveries")
-      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("handoffCheckpoints")
-      .withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("agentEvents")
-      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("actions")
-      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("projectLedger")
-      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("handoffOps")
-      .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("ledgerItems")
-      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("workstreams")
-      .withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("ledgerDisputes")
-      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("ledgerCheckpoints")
-      .withIndex("by_user_project_key", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("ledgerShadowChecks")
-      .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("canvasShares")
-      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectKey))
-      .collect()
-  );
-  await delRows(
-    await ctx.db
-      .query("workspacePrefs")
-      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectKey))
-      .collect()
-  );
-
-  // Connections referencing this project or its deleted children
-  const deletedObjectKeys = new Set<string>([projectKey, ...childObjects.map((row) => String(row._id))]);
-  const seenConn = new Set<string>();
-  for (const key of deletedObjectKeys) {
+  const deleteConnectionsForKey = async (key: string): Promise<boolean> => {
     const outgoing = await ctx.db
       .query("connections")
       .withIndex("by_source", (q) => q.eq("sourceId", key))
-      .collect();
+      .take(remaining);
+    const seen = new Set<string>();
+    for (const conn of outgoing) {
+      if (remaining <= 0) return false;
+      if (conn.userId !== userId) continue;
+      seen.add(String(conn._id));
+      await ctx.db.delete(conn._id);
+      deleted += 1;
+      remaining -= 1;
+    }
+    if (remaining <= 0) return false;
+
     const incoming = await ctx.db
       .query("connections")
       .withIndex("by_target", (q) => q.eq("targetId", key))
-      .collect();
-    for (const conn of [...outgoing, ...incoming]) {
-      if (conn.userId !== userId || seenConn.has(String(conn._id))) continue;
-      seenConn.add(String(conn._id));
+      .take(remaining);
+    for (const conn of incoming) {
+      if (remaining <= 0) return false;
+      if (conn.userId !== userId || seen.has(String(conn._id))) continue;
       await ctx.db.delete(conn._id);
       deleted += 1;
+      remaining -= 1;
+    }
+    return remaining > 0;
+  };
+
+  const deleteFrom = async (queryFn: (limit: number) => Promise<Array<{ _id: any }>>): Promise<void> => {
+    if (remaining <= 0) return;
+    const rows = await queryFn(remaining);
+    for (const row of rows) {
+      if (remaining <= 0) break;
+      await ctx.db.delete(row._id);
+      deleted += 1;
+      remaining -= 1;
+    }
+  };
+
+  // 1. Connections referencing the project itself
+  await deleteConnectionsForKey(projectKey);
+
+  // 2. Child captures belonging to this user and project (delete their connections first)
+  if (remaining > 0) {
+    const children = (
+      await ctx.db
+        .query("objects")
+        .withIndex("by_projectId", (q) => q.eq("projectId", projectKey))
+        .take(remaining)
+    ).filter((row) => row.userId === userId && row._id !== projectId);
+
+    for (const child of children) {
+      if (remaining <= 0) break;
+      const finishedConns = await deleteConnectionsForKey(String(child._id));
+      if (!finishedConns || remaining <= 0) break;
+      await ctx.db.delete(child._id);
+      deleted += 1;
+      remaining -= 1;
     }
   }
 
-  return deleted;
+  // 3. Project-scoped tables (each bounded by the remaining transaction budget)
+  await deleteFrom((n) =>
+    ctx.db
+      .query("projectMemories")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("handoffs")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("handoffDeliveries")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("handoffCheckpoints")
+      .withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("agentEvents")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("actions")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("projectLedger")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("handoffOps")
+      .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("ledgerItems")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("workstreams")
+      .withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("ledgerDisputes")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("ledgerCheckpoints")
+      .withIndex("by_user_project_key", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("ledgerShadowChecks")
+      .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("canvasShares")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectKey))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
+      .query("workspacePrefs")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectKey))
+      .take(n)
+  );
+
+  return { deleted, done: remaining > 0 };
 }
+
+/** Background worker that drains all derived rows for a deleted project in bounded batches. */
+export const cascadeDeleteProjectBatch = internalMutation({
+  args: {
+    userId: v.string(),
+    projectId: v.id("objects"),
+  },
+  handler: async (ctx, { userId, projectId }): Promise<{ deleted: number; done: boolean }> => {
+    const step = await cascadeDeleteProjectStep(ctx, userId, projectId, PROJECT_DELETE_BATCH_SIZE);
+    if (!step.done && ctx.scheduler) {
+      await ctx.scheduler.runAfter(0, _internal.objects.cascadeDeleteProjectBatch, {
+        userId,
+        projectId,
+      });
+    }
+    return step;
+  },
+});
 
 export const remove = mutation({
   args: { id: v.id("objects") },
@@ -581,8 +637,18 @@ export const remove = mutation({
       throw new Error("Unauthorized");
     }
     if (existing.kind === "project") {
-      await cascadeDeleteProject(ctx, userId, id);
-    } else if (existing.projectId) {
+      await ctx.db.delete(id);
+      if (ctx.scheduler) {
+        await ctx.scheduler.runAfter(0, _internal.objects.cascadeDeleteProjectBatch, {
+          userId,
+          projectId: id,
+        });
+      } else {
+        await cascadeDeleteProjectStep(ctx, userId, id);
+      }
+      return;
+    }
+    if (existing.projectId) {
       await retireCaptureInLedger(ctx, {
         userId,
         projectId: existing.projectId,

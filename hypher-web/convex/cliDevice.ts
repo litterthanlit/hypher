@@ -6,9 +6,12 @@
  */
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { insertApiKey, validateApiKey } from "./apiKeys";
 import { requireBetaAccess } from "./lib/auth";
+
+const _internal = internal as any;
 import { loadLedgerRow } from "./lib/ledgerEngine";
 import { executeHumanItemAction } from "./ledgerHuman";
 import { normalizeGitHubRepo } from "../shared/githubRepo";
@@ -382,9 +385,9 @@ export const revokeSelf = mutation({
   },
 });
 
-const GRANT_PRUNE_BATCH = 200;
+export const GRANT_PRUNE_BATCH = 200;
 
-/** Scheduled cleanup of expired CLI device-flow grants. */
+/** Scheduled cleanup of expired CLI device-flow grants; self-schedules until drained. */
 export const pruneExpiredGrants = internalMutation({
   args: { now: v.optional(v.number()) },
   handler: async (ctx, args) => {
@@ -396,6 +399,10 @@ export const pruneExpiredGrants = internalMutation({
     for (const row of expired) {
       await ctx.db.delete(row._id);
     }
-    return { deleted: expired.length };
+    const more = expired.length === GRANT_PRUNE_BATCH;
+    if (more && ctx.scheduler) {
+      await ctx.scheduler.runAfter(0, _internal.cliDevice.pruneExpiredGrants, { now: cutoff });
+    }
+    return { deleted: expired.length, more };
   },
 });
