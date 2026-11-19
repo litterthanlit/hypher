@@ -4,7 +4,7 @@ October 8, 2026 · M1 measurement · [Baton plan](Baton-Implementation-Plan.md) 
 
 **Status, November 6, 2026: live.** `npm run test:cli` still runs the gate. Real resumes are still unmeasured.
 
-M1's exit proof asks for fixtures for every verdict and false alarms under 5%. Nobody has resumed outside the owner's two Mac runs, so there are no real resumes to count. This corpus is the stand-in: 57 things that happen to a working tree between a save and the next resume, each with the verdict a careful person would give. **The mix is chosen, not sampled, so the rate is a rate over this corpus, not over real resumes.** Pilot resumes are the real measurement.
+M1's exit proof asks for fixtures for every verdict and false alarms under 5%. Nobody has resumed outside the owner's two Mac runs, so there are no real resumes to count. This corpus is the stand-in: 58 things that happen to a working tree between a save and the next resume, each with the verdict a careful person would give. **The mix is chosen, not sampled, so the rate is a rate over this corpus, not over real resumes.** Pilot resumes are the real measurement.
 
 ## How it runs
 
@@ -29,9 +29,11 @@ The gate: false alarms under 5%, no missed alarm, no missed edit, and every verd
 | Hand edits (edit, add, delete, rename, chmod, discard) | 10 | 0 | 0 |
 | History rewritten, work kept (amend, squash, soft reset, rebase, pull --rebase, squash-merge) | 10 | 9 | 0 |
 | The agent must stop (reset --hard, other branch, unpushed, unfetched, dropped commit, lost conflict, partial loss, revert, other repository) | 11 | 0 (no missed alarms) | 0 (no missed alarms) |
-| Remote URL forms (HTTPS, no `.git`, `ssh://`, port 443, letter case, user name, remote not named origin) | 7 | 2 | 0 |
+| Remote URL forms (HTTPS, no `.git`, `ssh://`, port 443, letter case, user name, remote not named origin, SSH host alias) | 8 | 2 | 0 |
 | Second computer or clone | 3 | 1 | 1 |
-| **Total** | **57** | **12 (21.1%)** | **1 (1.8%)** |
+| **Total** | **58** | **12 (21.1%)** | **1 (1.7%)** |
+
+The SSH host alias scenario was added after the October 2026 "before" measurement; before the fix of November 14, 2026 it stopped with "no remote".
 
 Missed alarms and missed edits: 0 before and after.
 
@@ -47,7 +49,7 @@ The false alarm left: a depth-1 clone of a later main, as cloud sessions make, c
 
 - Chosen scenarios on one machine (Linux, git 2.43.0), not real resumes. Weighting the history-rewrite group up or down moves the "before" rate; the "after" rate stays at the shallow clone alone.
 - A teammate's change to the same lines as the agent's (a real conflict) stops the agent even when the builder resolved it by keeping both: the check cannot tell a merged hunk from a lost one.
-- An SSH host alias (`git@github-work:acme/widgets.git`) was not read as GitHub. Since November 14, 2026 the git helper asks `ssh -G` what the alias stands for and reads it as GitHub when it does (`resolveSshAlias` in `packages/hypher-git/index.mjs`; unit-tested, not released, and not yet a corpus scenario). When `ssh` is missing or the alias is not in the builder's SSH configuration, the checkout still reads as having no GitHub remote.
+- An SSH host alias (`git@github-work:acme/widgets.git`) was not read as GitHub. Since November 14, 2026 the git helper asks `ssh -G` what the alias stands for and reads it as GitHub when it does (`resolveSshAlias` in `packages/hypher-git/index.mjs`; unit-tested, covered by the `url-ssh-alias` corpus scenario, not yet released). When `ssh` is missing or the alias is not in the builder's SSH configuration, the checkout still reads as having no GitHub remote.
 - Not covered: submodules, Git LFS, Windows line endings, worktrees, and repository renames.
 
 ## Every scenario
@@ -108,6 +110,7 @@ The false alarm left: a depth-1 clone of a later main, as cloud sessions make, c
 | Owner and name in another letter case | remote-url | identical | identical | ok |
 | HTTPS remote with a user name in it | remote-url | identical | identical | ok |
 | The GitHub remote is named github, not origin | remote-url | identical | identical | ok |
+| Remote through an SSH host alias for GitHub (two accounts) | remote-url | identical | identical | ok |
 | Another computer cloned after the push and checked out the branch | second-clone | identical | identical | ok |
 | Another computer; the handoff had uncommitted edits that stayed on the laptop | second-clone | edited-since | edited-since | ok |
 | A shallow clone (depth 1) of main after two more commits, as a cloud session makes | second-clone | ahead | behind (stop) | FALSE ALARM |
