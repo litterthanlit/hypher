@@ -24,7 +24,7 @@ conditions, and update your row when done.
 | [010](010-hook-shows-handoff-summary.md) | At session start the builder sees a short summary of the handoff, shown by Hypher itself | P1 | S | — | DONE (reaches builders after a CLI release) |
 | [011](011-new-projects-start-on-the-ledger.md) | A new project's first save starts it on the decision ledger, once the owner turns that on | P1 | M | — | DONE (ships switched off; owner turns on via `HYPHER_NEW_PROJECT_LEDGER_MODE=on` in Convex) |
 | [012](012-widen-the-secret-scan.md) | The secret scan knows the common token shapes, and a save's own title and body are scanned too | P1 | S | — | DONE |
-| [013](013-evidence-capture-design.md) | A design for hook-captured evidence, so every handoff says how the work was verified | P1 | M | 012 before any build that follows | TODO |
+| [013](013-evidence-capture-design.md) | A design for hook-captured evidence, so every handoff says how the work was verified | P1 | M | 012 before any build that follows | DONE (design written at `docs/planning/M3b-Evidence-Design.md`; real Claude Code payload fixture awaits recorded Mac binary) |
 | [014](014-truth-check-verdict-on-the-receipt.md) | Every resume records what the truth check found, so pilots produce a real false-alarm rate | P2 | M | — | DONE (reaches builders after deploy and CLI release) |
 | [015](015-what-leaves-your-machine.md) | A page that says what leaves the builder's machine, field by field, and a test that keeps it true | P1 | M | — | DONE |
 | [016](016-ssh-alias-corpus-scenario.md) | The truth-check corpus has a scenario for a GitHub remote behind an SSH host alias | P3 | S | 009 (done) | DONE |
