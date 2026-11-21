@@ -16,7 +16,7 @@ import {
   LANDING_SWITCH,
   LANDING_TRUST,
 } from "./landingCopy";
-import { HeroNotePreview, HERO_NOTE_PREVIEW } from "./HeroNotePreview";
+import { HERO_AGENT_PAIRS, HeroNotePreview, HERO_NOTE_PREVIEW } from "./HeroNotePreview";
 import { BriefMock } from "./LandingVisuals";
 import { MarketingHeader } from "./MarketingChrome";
 import { heroButton, MarketingHeroStage } from "./MarketingHeroStage";
@@ -1243,7 +1243,7 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     expect(hero).toMatch(/^<section className="marketing-hero" aria-labelledby="hero-heading">\s*<div className="marketing-hero__card" data-header-overlay>/);
   });
 
-  it("starts at the very top, behind the header, and is the whole first screen: 100svh, never under 560px, with no cap", () => {
+  it("starts at the very top, behind the header, and is 80svh tall (never under 560px) so the horizon peeks into the first screen", () => {
     // The header's height is one custom property, and the header and its row are built from it: 64px of row and 1px under it.
     expect(css.match(/--m-header-h: /g)).toHaveLength(1);
     expect(/:root \{\s*--m-header-h: (\d+)px;\s*\}/.exec(plain)?.[1]).toBe(String(HEADER));
@@ -1256,22 +1256,22 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     expect(decl(rule("section.marketing-hero"), "margin-top")).toBe("calc(var(--m-header-h) * -1)");
     expect(plain.match(/margin-top: calc\(var\(--m-header-h\) \* -1\);/g)).toHaveLength(1);
     expect(decl(header, "position")).toBe("sticky");
-    // The card is one screen tall, at least 560px, and svh, not vh: the phone's URL bar does not make it jump.
+    // The card is 80svh tall, at least 560px, and svh, not vh: the phone's URL bar does not make it jump.
     const card = rule(".marketing-hero__card")!;
-    expect(decl(card, "--lx-h")).toBe("max(560px, 100svh)");
+    expect(decl(card, "--lx-h")).toBe("max(560px, 80svh)");
     expect(decl(card, "--lx-h")).not.toMatch(/\dvh|calc/);
-    // Min-height keeps the card at least one full screen on desktop without clipping stacked tablets.
+    // Min-height keeps the card at least 80svh on desktop without clipping stacked tablets.
     expect(decl(card, "min-height")).toBe("var(--lx-h)");
     expect(decl(card, "box-sizing")).toBe("border-box");
     // No cap: nothing bounds the card's height from above but the screen's.
     const heroCss = plain.slice(plain.indexOf("section.marketing-hero {"), plain.indexOf(".marketing-aperture {"));
     expect(heroCss).not.toMatch(/860px|clamp\(620px|max-height/);
-    // The sums, as the browser does them: the hero is pulled up to the top and is one screen tall, so the next section starts at the bottom of the window.
+    // The sums, as the browser does them: the hero starts at 0 and fills 80% of the screen, letting the curved horizon peek below it.
     const heroTop = HEADER - HEADER;
-    const cardAt = (screen: number) => Math.max(560, screen);
-    expect([heroTop, heroTop + cardAt(900)]).toEqual([0, 900]);
-    expect(cardAt(1080)).toBe(1080);
-    expect(cardAt(2160)).toBe(2160);
+    const cardAt = (screen: number) => Math.max(560, Math.round(screen * 0.8));
+    expect([heroTop, heroTop + cardAt(900)]).toEqual([0, 720]);
+    expect(cardAt(1080)).toBe(864);
+    expect(cardAt(2160)).toBe(1728);
     expect(cardAt(500)).toBe(560);
     // The pricing page and the other pages have no hero: nothing there is pulled up.
     expect(read("../../app/pricing/page.tsx")).not.toMatch(/className="marketing-hero"|data-header-overlay/);
@@ -2085,7 +2085,7 @@ describe("the hero lets go as it scrolls away: scroll-driven, progressive, compo
     // Both lengths are the card's own, and both are declared on it: --lx-top is the copy's top (header, then 48 to 96px) and --lx-h its height.
     const cardRule = /(?:^|\n)\.marketing-hero__card \{([^}]*)\}/.exec(plain)![1];
     expect(cardRule).toContain("--lx-top: calc(var(--m-header-h) + clamp(48px, 9svh, 96px));");
-    expect(cardRule).toContain("--lx-h: max(560px, 100svh);");
+    expect(cardRule).toContain("--lx-h: max(560px, 80svh);");
   });
 
   it("fades the copy out by the time its first line, scrolling up, reaches the logo: never laid over the clear header's logo or links", () => {
@@ -2434,29 +2434,22 @@ describe("buttons", () => {
 
 describe("the split hero's note preview: bounded note on dark glass beside the copy", () => {
   const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const source = read("./HeroNotePreview.tsx");
   const html = renderToStaticMarkup(createElement(HeroNotePreview));
   const decoded = html.replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
   const note = compileDemoNote(PASTED_LINE);
 
-  it("tells the same sample story as the rest of the page, stays explicit, and labels itself as a sample", () => {
-    expect(HERO_NOTE_PREVIEW.from).toEqual({ name: "Claude Code", command: "/hypher-save" });
-    expect(HERO_NOTE_PREVIEW.to).toEqual({ name: "Codex CLI", command: "$hypher-resume" });
-    expect(HERO_NOTE_PREVIEW.repository).toBe(DEMO_TREE.repository);
-    expect(HERO_NOTE_PREVIEW.tree).toBe(`${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`);
+  it("stays concise (three rows), tells the same sample story, and labels itself as a sample", () => {
+    expect(HERO_NOTE_PREVIEW.branch).toBe(DEMO_TREE.branch);
+    expect(HERO_NOTE_PREVIEW.rows.map((row) => row.key)).toEqual(["constraint", "decision", "next"]);
     for (const expected of [
       "Claude Code",
-      "/hypher-save",
       "Codex CLI",
-      "$hypher-resume",
-      DEMO_TREE.repository,
-      `${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`,
+      DEMO_TREE.branch,
       note.constraints[0],
       note.decision.now,
-      `Replaces ${quoted(note.decision.replaces)}`,
-      note.unverified,
       note.next,
-      "Sample handoff · explicit save & resume",
-      "No code leaves your machine",
+      "Sample note · No code leaves your machine",
     ]) {
       expect(decoded).toContain(expected);
     }
@@ -2464,24 +2457,37 @@ describe("the split hero's note preview: bounded note on dark glass beside the c
     expect(decoded.toLowerCase()).not.toMatch(/pull the plug|automatic checkpoint|syncs? (?:your )?code/);
   });
 
+  it("rotates only across documented Hypher doors and pauses under reduced motion or hidden tabs", () => {
+    expect(HERO_AGENT_PAIRS.length).toBeGreaterThanOrEqual(2);
+    expect(HERO_AGENT_PAIRS[0]).toEqual({
+      from: { mark: "Claude Code", label: "Claude Code" },
+      to: { mark: "Codex CLI", label: "Codex CLI" },
+    });
+    for (const pair of HERO_AGENT_PAIRS) {
+      expect(AGENT_MARK_NAMES).toContain(pair.from.mark);
+      expect(AGENT_MARK_NAMES).toContain(pair.to.mark);
+      expect(pair.from.label).not.toBe(pair.to.label);
+    }
+    expect(source).toContain("(prefers-reduced-motion: reduce)");
+    expect(source).toContain('document.visibilityState === "hidden"');
+  });
+
   it("hides the decorative card from assistive tech and provides one static description instead", () => {
     expect(decoded).toContain(`<p class="sr-only">${heroIllustrationDescription()}</p>`);
     expect(html).toMatch(/<div class="hero-note marketing-intro"[^>]*aria-hidden="true">/);
   });
 
-  it("marks only the human-pinned decision with the orange pin chip, keeping agent reports neutral", () => {
+  it("marks only the human-pinned decision with the orange pin chip", () => {
     expect(html.match(/class="hero-note__pin"/g)).toHaveLength(1);
     expect(html.match(/class="hero-note__pin-dot"/g)).toHaveLength(1);
-    expect(html.match(/class="hero-note__tag"/g)).toHaveLength(1);
     expect(html).toContain('<span class="hero-note__pin"><span class="hero-note__pin-dot"></span>Pinned</span>');
-    expect(html).toContain('<span class="hero-note__tag">Agent report</span>');
   });
 
   it("splits into two columns at 960px, uses the 16px card corner, and keeps readable AA contrast on its dark surface", () => {
     expect(plain).toMatch(/\.marketing-hero__grid \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\);/);
-    expect(plain).toMatch(/@media \(min-width: 960px\) \{[\s\S]*?\.marketing-hero__grid \{\s*grid-template-columns: minmax\(0, 1\.05fr\) minmax\(0, 500px\);/);
+    expect(plain).toMatch(/@media \(min-width: 960px\) \{[\s\S]*?\.marketing-hero__grid \{\s*grid-template-columns: minmax\(0, 1\.05fr\) minmax\(0, 460px\);/);
     expect(plain).toMatch(/\.hero-note \{[^}]*border-radius: 16px;/);
-    // Contrast on the dark #0c0c0c glass surface: primary, muted labels (0.58), and footers (0.60) all clear AA (4.5:1).
+    // Contrast on the dark #0c0c0c glass surface: primary, muted labels (0.58), and footer (0.60) all clear AA (4.5:1).
     const base = "#0c0c0c";
     expect(contrast("#ededed", base)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(over("#ededed", 0.58, base), base)).toBeGreaterThanOrEqual(4.5);

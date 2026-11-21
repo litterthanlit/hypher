@@ -1,46 +1,52 @@
-import type { CSSProperties } from "react";
-import { ClaudeCodeLogo, CodexLogo } from "./agentLogos";
-import { AGENTS, DEMO_DIRECTIONS, DEMO_TREE, compileDemoNote, heroIllustrationDescription } from "./marketingHeroDemo";
-import { PASTED_LINE, quoted } from "./marketingVisuals";
+"use client";
 
-// Dark glass preview of the bounded handoff note for the right side of the split hero.
-// Reuses the same sample project as the rest of the page (acme/checkout, token-gate @ 3f2a91c)
-// and shows the explicit save -> resume loop (/hypher-save -> $hypher-resume). Illustration only:
-// not a recording, and nothing here talks to Hypher.
+import { useEffect, useState, type CSSProperties } from "react";
+import { AgentMark } from "./agentLogos";
+import { DEMO_TREE, compileDemoNote, heroIllustrationDescription } from "./marketingHeroDemo";
+import { PASTED_LINE } from "./marketingVisuals";
 
-const [DIRECTION] = DEMO_DIRECTIONS;
-const FROM = AGENTS[DIRECTION.from];
-const TO = AGENTS[DIRECTION.to];
+// Minimal dark-glass preview of the bounded handoff note for the right side of the split hero.
+// Reuses the same sample project as the rest of the page (token-gate, "Don't widen OAuth.",
+// "Hash tokens at rest.") and rotates calmly across the documented Hypher doors (Claude Code,
+// Codex CLI, Cursor, and Any MCP agent via open standards). Illustration only; not a recording.
+
+export type HeroDoor = {
+  /** Key passed to AgentMark (matches AGENT_MARK_NAMES). */
+  mark: "Claude Code" | "Codex CLI" | "Cursor" | "Any other agent";
+  label: string;
+};
+
+export const HERO_AGENT_PAIRS: readonly { from: HeroDoor; to: HeroDoor }[] = [
+  {
+    from: { mark: "Claude Code", label: "Claude Code" },
+    to: { mark: "Codex CLI", label: "Codex CLI" },
+  },
+  {
+    from: { mark: "Codex CLI", label: "Codex CLI" },
+    to: { mark: "Claude Code", label: "Claude Code" },
+  },
+  {
+    from: { mark: "Cursor", label: "Cursor" },
+    to: { mark: "Claude Code", label: "Claude Code" },
+  },
+  {
+    from: { mark: "Claude Code", label: "Claude Code" },
+    to: { mark: "Any other agent", label: "Any MCP agent" },
+  },
+] as const;
+
+const ROTATE_MS = 3200;
 const NOTE = compileDemoNote(PASTED_LINE);
-const DESCRIPTION = heroIllustrationDescription(DIRECTION.from, DIRECTION.to);
+const DESCRIPTION = heroIllustrationDescription();
 
 export const HERO_NOTE_PREVIEW = {
-  from: { name: FROM.name, command: FROM.save },
-  to: { name: TO.name, command: TO.resume },
-  repository: DEMO_TREE.repository,
-  tree: `${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`,
-  dirty: `${DEMO_TREE.dirty} dirty`,
-  badge: "Bounded note",
+  branch: DEMO_TREE.branch,
   rows: [
     { key: "constraint", label: "Constraint", text: NOTE.constraints[0] },
-    {
-      key: "decision",
-      label: "Decision",
-      text: NOTE.decision.now,
-      replaces: `Replaces ${quoted(NOTE.decision.replaces)}`,
-      tag: "Pinned",
-      pinned: true as const,
-    },
-    {
-      key: "unverified",
-      label: "Unverified",
-      text: NOTE.unverified,
-      tag: "Agent report",
-    },
+    { key: "decision", label: "Decision", text: NOTE.decision.now, pinned: true as const },
     { key: "next", label: "Next", text: NOTE.next },
   ],
-  sampleLabel: "Sample handoff · explicit save & resume",
-  trustLabel: "No code leaves your machine",
+  footer: "Sample note · No code leaves your machine",
 } as const;
 
 type IntroDelay = CSSProperties & { "--d"?: number };
@@ -53,43 +59,51 @@ function ArrowGlyph() {
   );
 }
 
-function LockGlyph() {
-  return (
-    <svg className="hero-note__lock" viewBox="0 0 16 16" width="12" height="12" fill="none" aria-hidden="true" focusable="false">
-      <rect x="3.2" y="7" width="9.6" height="6.4" rx="1.6" stroke="currentColor" strokeWidth="1.35" />
-      <path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" />
-    </svg>
-  );
-}
-
 export function HeroNotePreview() {
+  const [index, setIndex] = useState(0);
+
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (media.matches) return;
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      setIndex((current) => (current + 1) % HERO_AGENT_PAIRS.length);
+    }, ROTATE_MS);
+
+    const onMotionChange = () => {
+      if (media.matches) {
+        window.clearInterval(timer);
+        setIndex(0);
+      }
+    };
+    media.addEventListener("change", onMotionChange);
+
+    return () => {
+      window.clearInterval(timer);
+      media.removeEventListener("change", onMotionChange);
+    };
+  }, []);
+
+  const pair = HERO_AGENT_PAIRS[index];
+
   return (
     <div className="marketing-hero__artifact">
       <p className="sr-only">{DESCRIPTION}</p>
       <div className="hero-note marketing-intro" style={{ "--d": 3 } as IntroDelay} aria-hidden="true">
-        <div className="hero-note__route">
-          <span className="hero-note__endpoint">
-            <ClaudeCodeLogo className="hero-note__logo" width={15} height={15} />
-            <span className="hero-note__agent">{HERO_NOTE_PREVIEW.from.name}</span>
-            <code className="hero-note__cmd">{HERO_NOTE_PREVIEW.from.command}</code>
-          </span>
-          <ArrowGlyph />
-          <span className="hero-note__endpoint">
-            <CodexLogo className="hero-note__logo" width={15} height={15} />
-            <span className="hero-note__agent">{HERO_NOTE_PREVIEW.to.name}</span>
-            <code className="hero-note__cmd">{HERO_NOTE_PREVIEW.to.command}</code>
-          </span>
-        </div>
-
-        <div className="hero-note__meta">
-          <span className="hero-note__tree">
-            <span>{HERO_NOTE_PREVIEW.repository}</span>
-            <span className="hero-note__sep">·</span>
-            <span>{HERO_NOTE_PREVIEW.tree}</span>
-            <span className="hero-note__sep">·</span>
-            <span>{HERO_NOTE_PREVIEW.dirty}</span>
-          </span>
-          <span className="hero-note__kind">{HERO_NOTE_PREVIEW.badge}</span>
+        <div className="hero-note__head">
+          <div key={index} className="hero-note__pair">
+            <span className="hero-note__endpoint">
+              <AgentMark name={pair.from.mark} className="hero-note__logo" width={15} height={15} />
+              <span className="hero-note__agent">{pair.from.label}</span>
+            </span>
+            <ArrowGlyph />
+            <span className="hero-note__endpoint">
+              <AgentMark name={pair.to.mark} className="hero-note__logo" width={15} height={15} />
+              <span className="hero-note__agent">{pair.to.label}</span>
+            </span>
+          </div>
+          <span className="hero-note__branch">{HERO_NOTE_PREVIEW.branch}</span>
         </div>
 
         <dl className="hero-note__rows">
@@ -97,32 +111,19 @@ export function HeroNotePreview() {
             <div key={row.key} className={`hero-note__row hero-note__row--${row.key}`}>
               <dt>{row.label}</dt>
               <dd>
-                <span className="hero-note__line">
-                  <span className="hero-note__text">{row.text}</span>
-                  {"tag" in row ? (
-                    "pinned" in row ? (
-                      <span className="hero-note__pin">
-                        <span className="hero-note__pin-dot" />
-                        {row.tag}
-                      </span>
-                    ) : (
-                      <span className="hero-note__tag">{row.tag}</span>
-                    )
-                  ) : null}
-                </span>
-                {"replaces" in row ? <span className="hero-note__sub">{row.replaces}</span> : null}
+                <span className="hero-note__text">{row.text}</span>
+                {"pinned" in row ? (
+                  <span className="hero-note__pin">
+                    <span className="hero-note__pin-dot" />
+                    Pinned
+                  </span>
+                ) : null}
               </dd>
             </div>
           ))}
         </dl>
 
-        <div className="hero-note__foot">
-          <span>{HERO_NOTE_PREVIEW.sampleLabel}</span>
-          <span className="hero-note__trust">
-            <LockGlyph />
-            {HERO_NOTE_PREVIEW.trustLabel}
-          </span>
-        </div>
+        <p className="hero-note__foot">{HERO_NOTE_PREVIEW.footer}</p>
       </div>
     </div>
   );

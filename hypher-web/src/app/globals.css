@@ -8041,9 +8041,9 @@ section.marketing-hero {
 }
 
 .marketing-hero__card {
-  /* The card is the first screen: the full width of the window and 100svh tall, never under 560px so the copy is not crushed. svh,
-     not vh: the phone's URL bar does not make it jump. */
-  --lx-h: max(560px, 100svh);
+  /* The card fills 80svh (never under 560px) so the split layout breathes over the water while the rising horizon
+     dome peeks into the bottom of the first viewport. svh, not vh: the phone's URL bar does not make it jump. */
+  --lx-h: max(560px, 80svh);
   --lx-ink: #ededed;
   --lx-bg: #0a0a0a;
   /* The copy starts below the header: its height, then 48 to 96px of water (9% of the screen). At 1440 by 900 the headline's top is 146px down. */
@@ -8115,10 +8115,10 @@ section.marketing-hero {
   position: relative;
   z-index: 2;
   width: 100%;
-  max-width: 520px;
+  max-width: 460px;
 }
 
-/* Dark frosted preview of the bounded handoff note in the right column of the split hero.
+/* Minimal dark-glass preview of the bounded handoff note in the right column of the split hero.
  * Uses the same 16px corner as the other visual cards and keeps the orange accent strictly on
  * the human-pinned decision chip. */
 .hero-note {
@@ -8134,14 +8134,39 @@ section.marketing-hero {
   color: var(--lx-ink);
 }
 
-.hero-note__route {
+.hero-note__head {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 8px 10px;
+  justify-content: space-between;
+  gap: 10px;
   padding: 13px 16px;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.025);
+}
+
+.hero-note__pair {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 9px;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-note__pair {
+    animation: hero-pair-in 280ms var(--m-ease) both;
+  }
+}
+
+@keyframes hero-pair-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .hero-note__endpoint {
@@ -8157,20 +8182,11 @@ section.marketing-hero {
 }
 
 .hero-note__agent {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   letter-spacing: -0.01em;
   color: var(--lx-ink);
-}
-
-.hero-note__cmd {
-  padding: 3px 6px;
-  border-radius: 5px;
-  background: rgba(255, 255, 255, 0.07);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1;
-  color: rgba(237, 237, 237, 0.78);
+  white-space: nowrap;
 }
 
 .hero-note__arrow {
@@ -8178,35 +8194,12 @@ section.marketing-hero {
   color: rgba(237, 237, 237, 0.42);
 }
 
-.hero-note__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  padding: 9px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+.hero-note__branch {
+  flex: none;
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.01em;
-  color: rgba(237, 237, 237, 0.62);
-}
-
-.hero-note__tree {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.hero-note__sep {
-  color: rgba(237, 237, 237, 0.32);
-}
-
-.hero-note__kind {
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: rgba(237, 237, 237, 0.56);
+  color: rgba(237, 237, 237, 0.58);
 }
 
 .hero-note__rows {
@@ -8216,10 +8209,10 @@ section.marketing-hero {
 
 .hero-note__row {
   display: grid;
-  grid-template-columns: 82px minmax(0, 1fr);
+  grid-template-columns: 78px minmax(0, 1fr);
   gap: 4px 14px;
   align-items: baseline;
-  padding: 11px 0;
+  padding: 12px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
@@ -8238,16 +8231,10 @@ section.marketing-hero {
 .hero-note__row dd {
   margin: 0;
   display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.hero-note__line {
-  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 8px;
+  min-width: 0;
 }
 
 .hero-note__text {
@@ -8259,12 +8246,6 @@ section.marketing-hero {
 .hero-note__row--next .hero-note__text {
   font-weight: 500;
   color: #ffffff;
-}
-
-.hero-note__sub {
-  font-size: 12px;
-  line-height: 1.4;
-  color: rgba(237, 237, 237, 0.62);
 }
 
 .hero-note__pin {
@@ -8288,42 +8269,14 @@ section.marketing-hero {
   background: var(--m-accent);
 }
 
-.hero-note__tag {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.07);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.02em;
-  color: rgba(237, 237, 237, 0.78);
-}
-
 .hero-note__foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
+  margin: 0;
   padding: 10px 16px;
   border-top: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.02);
   font-family: var(--font-mono);
   font-size: 10.5px;
   color: rgba(237, 237, 237, 0.6);
-}
-
-.hero-note__trust {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: rgba(237, 237, 237, 0.74);
-}
-
-.hero-note__lock {
-  flex: none;
 }
 
 @media (max-width: 440px) {
@@ -8454,8 +8407,9 @@ section.marketing-hero {
   }
 
   .marketing-hero__grid {
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 500px);
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 460px);
     gap: clamp(32px, 4vw, 64px);
+    align-items: center;
   }
 
   .marketing-hero__artifact {
