@@ -8099,9 +8099,238 @@ section.marketing-hero {
     var(--lx-vignette);
 }
 
+.marketing-hero__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 36px;
+  align-items: start;
+}
+
 .marketing-hero__card .marketing-hero__copy {
   position: relative;
   z-index: 2;
+}
+
+.marketing-hero__artifact {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 520px;
+}
+
+/* Dark frosted preview of the bounded handoff note in the right column of the split hero.
+ * Uses the same 16px corner as the other visual cards and keeps the orange accent strictly on
+ * the human-pinned decision chip. */
+.hero-note {
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  background: rgba(12, 12, 12, 0.78);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 24px 64px rgba(0, 0, 0, 0.55);
+  color: var(--lx-ink);
+}
+
+.hero-note__route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 13px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.hero-note__endpoint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.hero-note__logo {
+  flex: none;
+  border-radius: 3px;
+}
+
+.hero-note__agent {
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--lx-ink);
+}
+
+.hero-note__cmd {
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.07);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1;
+  color: rgba(237, 237, 237, 0.78);
+}
+
+.hero-note__arrow {
+  flex: none;
+  color: rgba(237, 237, 237, 0.42);
+}
+
+.hero-note__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 9px 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.01em;
+  color: rgba(237, 237, 237, 0.62);
+}
+
+.hero-note__tree {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.hero-note__sep {
+  color: rgba(237, 237, 237, 0.32);
+}
+
+.hero-note__kind {
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(237, 237, 237, 0.56);
+}
+
+.hero-note__rows {
+  margin: 0;
+  padding: 4px 16px;
+}
+
+.hero-note__row {
+  display: grid;
+  grid-template-columns: 82px minmax(0, 1fr);
+  gap: 4px 14px;
+  align-items: baseline;
+  padding: 11px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.hero-note__row:last-child {
+  border-bottom: 0;
+}
+
+.hero-note__row dt {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(237, 237, 237, 0.58);
+}
+
+.hero-note__row dd {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hero-note__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.hero-note__text {
+  font-size: 13.5px;
+  line-height: 1.42;
+  color: rgba(237, 237, 237, 0.92);
+}
+
+.hero-note__row--next .hero-note__text {
+  font-weight: 500;
+  color: #ffffff;
+}
+
+.hero-note__sub {
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(237, 237, 237, 0.62);
+}
+
+.hero-note__pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(247, 130, 63, 0.3);
+  background: rgba(247, 130, 63, 0.14);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--lx-ink);
+}
+
+.hero-note__pin-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--m-accent);
+}
+
+.hero-note__tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.07);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: rgba(237, 237, 237, 0.78);
+}
+
+.hero-note__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 10px 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: rgba(237, 237, 237, 0.6);
+}
+
+.hero-note__trust {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: rgba(237, 237, 237, 0.74);
+}
+
+.hero-note__lock {
+  flex: none;
+}
+
+@media (max-width: 440px) {
+  .hero-note__row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+  }
 }
 
 .marketing-lx {
@@ -8184,9 +8413,7 @@ section.marketing-hero {
 
 @media (min-width: 768px) {
   .marketing-hero__card {
-    height: var(--lx-h);
-    min-height: 0;
-    padding-bottom: 0;
+    padding-bottom: 120px;
   }
 
   /* The full vignette: the sides are 0.98 out to the content edge (--m-gutter: 68px at 1440, 308px at 1920) and fade out over the next 20%
@@ -8221,6 +8448,22 @@ section.marketing-hero {
   }
 }
 
+@media (min-width: 960px) {
+  .marketing-hero__card {
+    padding-bottom: 64px;
+  }
+
+  .marketing-hero__grid {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 500px);
+    gap: clamp(32px, 4vw, 64px);
+  }
+
+  .marketing-hero__artifact {
+    max-width: none;
+    justify-self: end;
+  }
+}
+
 /* The hero lets go as it scrolls away (progressive: only where the browser has scroll-driven animations and the visitor allows motion;
  * everywhere else the hero is the static vignette and horizon, and nothing scroll-linked runs but the horizon's own warp, below). No scroll listener: the browser ties
  * these to the page's scroll position itself, and only opacity and transform move, which the compositor does. The hero starts at the very
@@ -8228,8 +8471,9 @@ section.marketing-hero {
  *   - The copy (the headline, the lede and the buttons, in .marketing-hero__copy, which is a wrapper: the three of them keep their own
  *     entrance animation, marketing-rise, on the load) fades out and drifts 32px up, linearly, over the first (--lx-top - 40px) of scroll:
  *     106px on a 900px screen. That is the point where the headline's first line, scrolling up from --lx-top, reaches the logo in the clear
- *     header (the logo is 26 to 37px down), and the copy is gone by then, so it is never laid over the logo or the links. Nothing has
- *     changed at the top of the page: the first frame is the copy at full strength, where it always was.
+ *     header (the logo is 26 to 37px down), and the copy is gone by then, so it is never laid over the logo or the links. From 960px up,
+ *     the right-hand note preview sits at the same --lx-top line and fades out on the same range; stacked below 960px it stays visible so
+ *     phone visitors can scroll to read it.
  *   - The sink is the card's ::before, a layer of its own over the water and under the copy: a dark radial veil, static, whose opacity
  *     goes from 0 to 1 over the first 90% of the card's height, so the water sinks into the vignette, toward the black the horizon under
  *     it starts from, as the card goes.
@@ -8256,6 +8500,14 @@ section.marketing-hero {
       animation: lx-copy-out linear both;
       animation-timeline: scroll(root block);
       animation-range: 0px calc(var(--lx-top) - 40px);
+    }
+
+    @media (min-width: 960px) {
+      .marketing-hero__card .marketing-hero__artifact {
+        animation: lx-copy-out linear both;
+        animation-timeline: scroll(root block);
+        animation-range: 0px calc(var(--lx-top) - 40px);
+      }
     }
   }
 }

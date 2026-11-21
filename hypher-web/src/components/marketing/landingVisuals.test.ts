@@ -16,6 +16,7 @@ import {
   LANDING_SWITCH,
   LANDING_TRUST,
 } from "./landingCopy";
+import { HeroNotePreview, HERO_NOTE_PREVIEW } from "./HeroNotePreview";
 import { BriefMock } from "./LandingVisuals";
 import { MarketingHeader } from "./MarketingChrome";
 import { heroButton, MarketingHeroStage } from "./MarketingHeroStage";
@@ -1052,6 +1053,8 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
     expect(withOrange.sort()).toEqual(
       [
         "30%", // vm-lit: the list's numeral, in the ink
+        ".hero-note__pin",
+        ".hero-note__pin-dot",
         ".marketing-cta:focus-visible, .marketing-nav-link:focus-visible, .marketing-door:focus-within",
         ".marketing-support__cell--human .marketing-support__glyph",
         ".marketing-vcard.is-revealed .vm-row--decision::after",
@@ -1064,7 +1067,7 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
       ].sort(),
     );
     // The bright orange itself is only ever a fill: the dots and the caret. The ink and the soft fill are the rest.
-    expect(marketingCode.match(/var\(--m-accent\)/g)).toHaveLength(2);
+    expect(marketingCode.match(/var\(--m-accent\)/g)).toHaveLength(3);
   });
 
   it("labels only the pinned line of the brief as orange: the tag that is not a plain label", () => {
@@ -1207,8 +1210,8 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
   const lastRule = (selector: string) =>
     [...plain.matchAll(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|>]/g, "\\$&")} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).at(-1);
   const decl = (text: string | undefined, property: string) => new RegExp(`(?:^|[;\\s])${property}: ([^;]+);`).exec(text ?? "")?.[1];
-  /** The card's own 768px block: its height and its scrim. */
-  const wideStart = plain.indexOf("@media (min-width: 768px) {\n  .marketing-hero__card {\n    height:");
+  /** The card's own 768px block: its bottom padding and its scrim. */
+  const wideStart = plain.indexOf("@media (min-width: 768px) {\n  .marketing-hero__card {\n    padding-bottom: 120px;");
   const wideBlock = plain.slice(wideStart, plain.indexOf("\n}\n", wideStart));
   /** The hero's markup, and the demo section's, cut out of the page. */
   const heroStart = landingPage.indexOf('<section className="marketing-hero"');
@@ -1232,9 +1235,9 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     expect(plain).not.toMatch(/section\.marketing-hero \{[^}]*padding/);
     expect(plain).not.toMatch(/@media[^{]*\{\s*(?:section)?\.marketing-hero \{/);
     expect(rule("section.marketing-hero")).not.toMatch(/padding|border-radius|margin-inline|margin-block|margin-bottom/);
-    // The card has no side padding of its own: its padding is the copy's top (clearing the header) and, stacked, 200px of open water.
+    // The card has no side padding of its own: its padding is the copy's top (clearing the header) and bottom room so stacked viewports never clip.
     expect(decl(card, "padding")).toBe("var(--lx-top) 0 200px");
-    expect(wideBlock).toMatch(/\.marketing-hero__card \{\s*height: var\(--lx-h\);\s*min-height: 0;\s*padding-bottom: 0;\s*\}/);
+    expect(wideBlock).toMatch(/\.marketing-hero__card \{\s*padding-bottom: 120px;\s*\}/);
     // The card is the section's first child, directly: there is no page-width wrap around it any more, and the horizon follows it. The
     // header's tone watches the card (data-header-overlay), not the section, which goes on past it into the horizon.
     expect(hero).toMatch(/^<section className="marketing-hero" aria-labelledby="hero-heading">\s*<div className="marketing-hero__card" data-header-overlay>/);
@@ -1257,7 +1260,7 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     const card = rule(".marketing-hero__card")!;
     expect(decl(card, "--lx-h")).toBe("max(560px, 100svh)");
     expect(decl(card, "--lx-h")).not.toMatch(/\dvh|calc/);
-    // Wide, the card is exactly that tall. Stacked, it is at least that tall and the water fills what the copy leaves.
+    // Min-height keeps the card at least one full screen on desktop without clipping stacked tablets.
     expect(decl(card, "min-height")).toBe("var(--lx-h)");
     expect(decl(card, "box-sizing")).toBe("border-box");
     // No cap: nothing bounds the card's height from above but the screen's.
@@ -1287,8 +1290,8 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
   });
 
   it("sets the copy on the site's grid, so the logo, the headline and the buttons share one left edge", () => {
-    // The copy is in a .marketing-wrap in the card: the same class, with the same width and gutters, as the header's row.
-    expect(hero).toMatch(/<div className="marketing-hero__card" data-header-overlay>\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__copy">/);
+    // The split hero grid sits in a .marketing-wrap in the card: the same class, with the same width and gutters, as the header's row.
+    expect(hero).toMatch(/<div className="marketing-hero__card" data-header-overlay>\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__grid">\s*<div className="marketing-hero__copy">/);
     expect(read("./MarketingChrome.tsx")).toContain('<div className="marketing-wrap marketing-header__row">');
     // Nothing in the hero changes that wrap's width, margins or padding, or insets the copy from it.
     expect(plain).not.toMatch(/\.marketing-hero[^{}]*\.marketing-wrap/);
@@ -1296,6 +1299,7 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     const insets = /(?:^|[\s;])(?:margin[a-z-]*|padding[a-z-]*|left|inset[a-z-]*|translate|transform):/;
     expect(copy).not.toMatch(insets);
     expect(rule(".marketing-hero__card .marketing-hero__copy")).not.toMatch(insets);
+    expect(rule(".marketing-hero__grid")).not.toMatch(insets);
     expect(rule(".marketing-wrap")).toMatch(/width: min\(81\.5rem, calc\(100% - 32px\)\);\s*margin-inline: auto;/);
     expect(plain).toMatch(/@media \(min-width: 1024px\) \{\s*\.marketing-wrap \{\s*width: min\(81\.5rem, calc\(100% - 64px\)\);\s*\}\s*\}/);
   });
@@ -1367,18 +1371,19 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     expect((lum(0.8 * 255 + 0.2 * plainFade) + 0.05) / (lum(plainFade) + 0.05)).toBeLessThan(4.5);
   });
 
-  it("holds the water and the copy, and nothing else: the headline, the lede and the two buttons, with no label pill and no hint (the horizon follows the card, outside it)", () => {
-    // The water is a direct child of the card (LongExposureField measures its parent), and the copy, on the site's wrap, follows it.
+  it("holds the water, the copy and the bounded-note preview in a split grid: headline, lede and two buttons on the left, HeroNotePreview on the right (the horizon follows outside)", () => {
+    // The water is a direct child of the card (LongExposureField measures its parent), and the split grid follows it on the site's wrap.
     expect(hero).toMatch(
-      /<div className="marketing-hero__card" data-header-overlay>\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__copy">\s*<h1 id="hero-heading"[^>]*>[\s\S]*?<\/h1>\s*<p className="marketing-hero__lede[^"]*"[^>]*>[\s\S]*?<\/p>\s*<div className="marketing-hero__actions[^"]*"[^>]*>[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<\/div>\s*<div className="marketing-horizon" aria-hidden="true">\s*<div className="marketing-horizon__dome" \/>\s*<\/div>\s*<\/section>$/,
+      /<div className="marketing-hero__card" data-header-overlay>\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__grid">\s*<div className="marketing-hero__copy">\s*<h1 id="hero-heading"[^>]*>[\s\S]*?<\/h1>\s*<p className="marketing-hero__lede[^"]*"[^>]*>[\s\S]*?<\/p>\s*<div className="marketing-hero__actions[^"]*"[^>]*>[\s\S]*?<\/div>\s*<\/div>\s*<HeroNotePreview \/>\s*<\/div>\s*<\/div>\s*<\/div>\s*<div className="marketing-horizon" aria-hidden="true">\s*<div className="marketing-horizon__dome" \/>\s*<\/div>\s*<\/section>$/,
     );
     expect(hero.match(/<h1/g)).toHaveLength(1);
     expect(hero.match(/<p /g)).toHaveLength(1);
     expect(hero.match(/<MarketingCta /g)).toHaveLength(2);
+    expect(hero.match(/<HeroNotePreview \/>/g)).toHaveLength(1);
     for (const gone of ["marketing-pill", "marketing-hero__hint", "LANDING_HERO.eyebrow", "LANDING_HERO.hint", "MarketingHeroStage", "marketing-aperture", "caption"]) {
       expect(hero, gone).not.toContain(gone);
     }
-    // The entrance stays in order, from 0: the headline, the lede, the buttons.
+    // The entrance stays in order, from 0: the headline, the lede, the buttons (and delay 3 on the note preview).
     expect([...hero.matchAll(/marketing-intro" style=\{delay\((\d+)\)\}/g)].map((m) => m[1])).toEqual(["0", "1", "2"]);
     expect(hero).toMatch(/<h1 id="hero-heading" className="tw-text-balance marketing-intro" style=\{delay\(0\)\}>\s*\{LANDING_HERO\.headline\}/);
     expect(hero).toMatch(/<p className="marketing-hero__lede tw-text-pretty marketing-intro" style=\{delay\(1\)\}>\s*\{LANDING_HERO\.lede\}/);
@@ -1492,7 +1497,7 @@ describe("the hero's vignette: near-black at the page's margins and most of all 
   const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|>]/g, "\\$&")} \\{([^}]*)\\}`).exec(plain)?.[1];
   const decl = (text: string | undefined, property: string) => new RegExp(`(?:^|[;\\s])${property}: ([^;]+);`).exec(text ?? "")?.[1];
-  const wideStart = plain.indexOf("@media (min-width: 768px) {\n  .marketing-hero__card {\n    height:");
+  const wideStart = plain.indexOf("@media (min-width: 768px) {\n  .marketing-hero__card {\n    padding-bottom: 120px;");
   const wide = plain.slice(wideStart, plain.indexOf("\n}\n", wideStart));
   const card = rule(".marketing-hero__card")!;
   /** The alpha and position of every stop of a vignette layer, in order. */
@@ -1663,8 +1668,8 @@ describe("the hero's vignette: near-black at the page's margins and most of all 
     expect(stops(layer(card, "corners")).at(-1)!.alpha).toBeLessThan(0.62);
   });
 
-  it("puts the full vignette from 768px up, in a rule of its own that leaves the card's height rule exactly as it was", () => {
-    expect(wide).toMatch(/\.marketing-hero__card \{\s*height: var\(--lx-h\);\s*min-height: 0;\s*padding-bottom: 0;\s*\}/);
+  it("puts the full vignette from 768px up, in a rule of its own beside the card's spacing rule", () => {
+    expect(wide).toMatch(/\.marketing-hero__card \{\s*padding-bottom: 120px;\s*\}/);
     expect(wide).toMatch(/\.marketing-hero__card \{\s*--lx-vignette-left: [^;]+;\s*--lx-vignette-right: [^;]+;\s*--lx-vignette-bottom: [^;]+;\s*--lx-vignette-corners: [^;]+;\s*\}/);
     // The combined property is set once, on the card, and reads whichever four apply.
     expect(plain.match(/--lx-vignette: /g)).toHaveLength(1);
@@ -2100,17 +2105,18 @@ describe("the hero lets go as it scrolls away: scroll-driven, progressive, compo
     expect(1 - 0 / (lxTop(900) - 40)).toBe(1);
   });
 
-  it("animates the copy through its wrapper: the three of them keep their entrance, and no element has two animations on one property", () => {
-    // The wrapper is .marketing-hero__copy, the div that holds the headline, the lede and the buttons; each of those has the entrance.
+  it("animates the copy and split-viewport note preview through their wrappers: children keep their entrance, and no element has two animations on one property", () => {
+    // The wrappers are .marketing-hero__copy (headline, lede, buttons) and .marketing-hero__artifact (holding .hero-note.marketing-intro).
     expect(landingPage).toMatch(/<div className="marketing-hero__copy">\s*<h1 id="hero-heading" className="tw-text-balance marketing-intro"/);
+    expect(read("./HeroNotePreview.tsx")).toMatch(/<div className="marketing-hero__artifact">[\s\S]*?<div className="hero-note marketing-intro"/);
     expect(plain).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*\.marketing-intro \{\s*animation: marketing-rise 900ms var\(--m-ease\) both;/);
-    expect(guard).not.toMatch(/marketing-intro|marketing-rise|\bh1\b|__lede|__actions|\.marketing-cta/);
-    // The wrapper's own rules outside the guard set no animation, opacity or transform for the scroll to fight with.
-    const copy = [...plain.matchAll(/(?:^|\n)(?:\.marketing-hero__card )?\.marketing-hero__copy \{([^}]*)\}/g)].map((m) => m[1]).join("\n");
-    expect(copy).not.toMatch(/animation|opacity|transform|translate/);
-    // So: the wrapper has one animation (opacity and transform, by the scroll) and each child has one (the entrance, also opacity and transform,
-    // on the child itself): two different elements, each animating a property once.
-    expect(guard.match(/animation: lx-copy-out/g)).toHaveLength(1);
+    expect(guard).not.toMatch(/marketing-intro|marketing-rise|\bh1\b|__lede|__actions|\.marketing-cta|\.hero-note\b/);
+    // Neither wrapper sets animation, opacity or transform outside the guard for the scroll to fight with.
+    const wrappers = [...plain.matchAll(/(?:^|\n)(?:\.marketing-hero__card )?\.marketing-hero__(?:copy|artifact) \{([^}]*)\}/g)].map((m) => m[1]).join("\n");
+    expect(wrappers).not.toMatch(/animation|opacity|transform|translate/);
+    // Copy fades on all widths; artifact fades on the same range from 960px up where it sits at --lx-top beside the copy.
+    expect(guard).toMatch(/@media \(min-width: 960px\) \{\s*\.marketing-hero__card \.marketing-hero__artifact \{\s*animation: lx-copy-out linear both;\s*animation-timeline: scroll\(root block\);\s*animation-range: 0px calc\(var\(--lx-top\) - 40px\);\s*\}\s*\}/);
+    expect(guard.match(/animation: lx-copy-out/g)).toHaveLength(2);
   });
 
   it("moves only opacity and transform: the copy's keyframes fade to 0 and drift 32px up, and the sink's change the opacity and nothing else", () => {
@@ -2126,7 +2132,7 @@ describe("the hero lets go as it scrolls away: scroll-driven, progressive, compo
     // No gradient, filter or layout property is animated: neither set of keyframes mentions one, and the sink's gradient is a static background.
     for (const frames of [copyFrames, sinkFrames]) expect(frames).not.toMatch(/gradient|filter|blur|width|height|margin|padding|top|left|inset|background|clip-path/);
     // Only these two keyframe sets are scroll-linked in this guard (the horizon's warp is the third, on a view timeline, in its own).
-    expect(guard.match(/animation: (lx-[a-z-]+)/g)).toEqual(["animation: lx-sink", "animation: lx-copy-out"]);
+    expect(guard.match(/animation: (lx-[a-z-]+)/g)).toEqual(["animation: lx-sink", "animation: lx-copy-out", "animation: lx-copy-out"]);
   });
 
   it("puts the darkening on a layer of its own: the card's ::before, over the water and under the copy, a static radial veil with a deepening opacity", () => {
@@ -2425,3 +2431,62 @@ describe("buttons", () => {
     expect(css).not.toMatch(/\.marketing-cta[^{]*\{[^}]*border-radius: 9{3,4}px;/);
   });
 });
+
+describe("the split hero's note preview: bounded note on dark glass beside the copy", () => {
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const html = renderToStaticMarkup(createElement(HeroNotePreview));
+  const decoded = html.replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
+  const note = compileDemoNote(PASTED_LINE);
+
+  it("tells the same sample story as the rest of the page, stays explicit, and labels itself as a sample", () => {
+    expect(HERO_NOTE_PREVIEW.from).toEqual({ name: "Claude Code", command: "/hypher-save" });
+    expect(HERO_NOTE_PREVIEW.to).toEqual({ name: "Codex CLI", command: "$hypher-resume" });
+    expect(HERO_NOTE_PREVIEW.repository).toBe(DEMO_TREE.repository);
+    expect(HERO_NOTE_PREVIEW.tree).toBe(`${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`);
+    for (const expected of [
+      "Claude Code",
+      "/hypher-save",
+      "Codex CLI",
+      "$hypher-resume",
+      DEMO_TREE.repository,
+      `${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`,
+      note.constraints[0],
+      note.decision.now,
+      `Replaces ${quoted(note.decision.replaces)}`,
+      note.unverified,
+      note.next,
+      "Sample handoff · explicit save & resume",
+      "No code leaves your machine",
+    ]) {
+      expect(decoded).toContain(expected);
+    }
+    // Never claims automatic Baton checkpoints or code sync.
+    expect(decoded.toLowerCase()).not.toMatch(/pull the plug|automatic checkpoint|syncs? (?:your )?code/);
+  });
+
+  it("hides the decorative card from assistive tech and provides one static description instead", () => {
+    expect(decoded).toContain(`<p class="sr-only">${heroIllustrationDescription()}</p>`);
+    expect(html).toMatch(/<div class="hero-note marketing-intro"[^>]*aria-hidden="true">/);
+  });
+
+  it("marks only the human-pinned decision with the orange pin chip, keeping agent reports neutral", () => {
+    expect(html.match(/class="hero-note__pin"/g)).toHaveLength(1);
+    expect(html.match(/class="hero-note__pin-dot"/g)).toHaveLength(1);
+    expect(html.match(/class="hero-note__tag"/g)).toHaveLength(1);
+    expect(html).toContain('<span class="hero-note__pin"><span class="hero-note__pin-dot"></span>Pinned</span>');
+    expect(html).toContain('<span class="hero-note__tag">Agent report</span>');
+  });
+
+  it("splits into two columns at 960px, uses the 16px card corner, and keeps readable AA contrast on its dark surface", () => {
+    expect(plain).toMatch(/\.marketing-hero__grid \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\);/);
+    expect(plain).toMatch(/@media \(min-width: 960px\) \{[\s\S]*?\.marketing-hero__grid \{\s*grid-template-columns: minmax\(0, 1\.05fr\) minmax\(0, 500px\);/);
+    expect(plain).toMatch(/\.hero-note \{[^}]*border-radius: 16px;/);
+    // Contrast on the dark #0c0c0c glass surface: primary, muted labels (0.58), and footers (0.60) all clear AA (4.5:1).
+    const base = "#0c0c0c";
+    expect(contrast("#ededed", base)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(over("#ededed", 0.58, base), base)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(over("#ededed", 0.6, base), base)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast("#ededed", over("#f7823f", 0.14, base))).toBeGreaterThanOrEqual(4.5);
+  });
+});
+

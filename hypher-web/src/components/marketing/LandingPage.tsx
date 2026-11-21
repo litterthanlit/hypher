@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { MarketingCta, MarketingFooter, MarketingHeader } from "./MarketingChrome";
+import { HeroNotePreview } from "./HeroNotePreview";
 import { LongExposureField } from "./LongExposureField";
 import { MarketingHeroStage } from "./MarketingHeroStage";
 import { MarketingMotion } from "./MarketingMotion";
@@ -101,19 +102,22 @@ export function LandingPage() {
           <div className="marketing-hero__card" data-header-overlay>
             <LongExposureField />
             <div className="marketing-wrap">
-              <div className="marketing-hero__copy">
-                <h1 id="hero-heading" className="tw-text-balance marketing-intro" style={delay(0)}>
-                  {LANDING_HERO.headline}
-                </h1>
-                <p className="marketing-hero__lede tw-text-pretty marketing-intro" style={delay(1)}>
-                  {LANDING_HERO.lede}
-                </p>
-                <div className="marketing-hero__actions marketing-intro" style={delay(2)}>
-                  <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
-                  <MarketingCta href="/app" variant="ghost">
-                    {LANDING_HERO.secondaryCta}
-                  </MarketingCta>
+              <div className="marketing-hero__grid">
+                <div className="marketing-hero__copy">
+                  <h1 id="hero-heading" className="tw-text-balance marketing-intro" style={delay(0)}>
+                    {LANDING_HERO.headline}
+                  </h1>
+                  <p className="marketing-hero__lede tw-text-pretty marketing-intro" style={delay(1)}>
+                    {LANDING_HERO.lede}
+                  </p>
+                  <div className="marketing-hero__actions marketing-intro" style={delay(2)}>
+                    <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
+                    <MarketingCta href="/app" variant="ghost">
+                      {LANDING_HERO.secondaryCta}
+                    </MarketingCta>
+                  </div>
                 </div>
+                <HeroNotePreview />
               </div>
             </div>
           </div>
