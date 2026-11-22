@@ -1241,7 +1241,7 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     expect(hero).toMatch(/^<section className="marketing-hero" aria-labelledby="hero-heading">\s*<div className="marketing-hero__card" data-header-overlay>/);
   });
 
-  it("starts at the very top, behind the header, and is 60svh tall (never under 480px) so the horizon and wide console sit in the first screen", () => {
+  it("starts at the very top, behind the header, and is 70svh tall (never under 500px) so the horizon and #handoff peek into the first screen", () => {
     // The header's height is one custom property, and the header and its row are built from it: 64px of row and 1px under it.
     expect(css.match(/--m-header-h: /g)).toHaveLength(1);
     expect(/:root \{\s*--m-header-h: (\d+)px;\s*\}/.exec(plain)?.[1]).toBe(String(HEADER));
@@ -1254,23 +1254,23 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     expect(decl(rule("section.marketing-hero"), "margin-top")).toBe("calc(var(--m-header-h) * -1)");
     expect(plain.match(/margin-top: calc\(var\(--m-header-h\) \* -1\);/g)).toHaveLength(1);
     expect(decl(header, "position")).toBe("sticky");
-    // The card is 60svh tall, at least 480px, and svh, not vh: the phone's URL bar does not make it jump.
+    // The card is 70svh tall, at least 500px, and svh, not vh: the phone's URL bar does not make it jump.
     const card = rule(".marketing-hero__card")!;
-    expect(decl(card, "--lx-h")).toBe("max(480px, 60svh)");
+    expect(decl(card, "--lx-h")).toBe("max(500px, 70svh)");
     expect(decl(card, "--lx-h")).not.toMatch(/\dvh|calc/);
-    // Min-height keeps the card at least 60svh on desktop without clipping stacked tablets.
+    // Min-height keeps the card at least 70svh on desktop without clipping stacked tablets.
     expect(decl(card, "min-height")).toBe("var(--lx-h)");
     expect(decl(card, "box-sizing")).toBe("border-box");
     // No cap: nothing bounds the card's height from above but the screen's.
     const heroCss = plain.slice(plain.indexOf("section.marketing-hero {"), plain.indexOf(".marketing-aperture {"));
     expect(heroCss).not.toMatch(/860px|clamp\(620px|max-height/);
-    // The sums, as the browser does them: the hero starts at 0 and fills 60% of the screen, letting the curved horizon and console sit cleanly in the first viewport.
+    // The sums, as the browser does them: the hero starts at 0 and fills 70% of the screen, letting the 20svh horizon and #handoff peek below it.
     const heroTop = HEADER - HEADER;
-    const cardAt = (screen: number) => Math.max(480, Math.round(screen * 0.6));
-    expect([heroTop, heroTop + cardAt(900)]).toEqual([0, 540]);
-    expect(cardAt(1080)).toBe(648);
-    expect(cardAt(2160)).toBe(1296);
-    expect(cardAt(500)).toBe(480);
+    const cardAt = (screen: number) => Math.max(500, Math.round(screen * 0.7));
+    expect([heroTop, heroTop + cardAt(900)]).toEqual([0, 630]);
+    expect(cardAt(1080)).toBe(756);
+    expect(cardAt(2160)).toBe(1512);
+    expect(cardAt(500)).toBe(500);
     // The pricing page and the other pages have no hero: nothing there is pulled up.
     expect(read("../../app/pricing/page.tsx")).not.toMatch(/className="marketing-hero"|data-header-overlay/);
   });
@@ -1287,9 +1287,9 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     expect(top(500)).toBe(HEADER + 48);
   });
 
-  it("sets the copy on the site's grid without inset overrides", () => {
-    // The centered hero copy sits directly in a .marketing-wrap in the card: the same width and gutters as the header's row.
-    expect(hero).toMatch(/<div className="marketing-hero__card" data-header-overlay>\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__copy">/);
+  it("sets the copy on the site's grid, so the logo, the headline and the buttons share one left edge", () => {
+    // The split hero grid sits in a .marketing-wrap in the card: the same class, with the same width and gutters, as the header's row.
+    expect(hero).toMatch(/<div className="marketing-hero__card" data-header-overlay>\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__grid">\s*<div className="marketing-hero__copy">/);
     expect(read("./MarketingChrome.tsx")).toContain('<div className="marketing-wrap marketing-header__row">');
     // Nothing in the hero changes that wrap's width, margins or padding, or insets the copy from it.
     expect(plain).not.toMatch(/\.marketing-hero[^{}]*\.marketing-wrap/);
@@ -1297,6 +1297,7 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     const insets = /(?:^|[\s;])(?:margin[a-z-]*|padding[a-z-]*|left|inset[a-z-]*|translate|transform):/;
     expect(copy).not.toMatch(insets);
     expect(rule(".marketing-hero__card .marketing-hero__copy")).not.toMatch(insets);
+    expect(rule(".marketing-hero__grid")).not.toMatch(insets);
     expect(rule(".marketing-wrap")).toMatch(/width: min\(81\.5rem, calc\(100% - 32px\)\);\s*margin-inline: auto;/);
     expect(plain).toMatch(/@media \(min-width: 1024px\) \{\s*\.marketing-wrap \{\s*width: min\(81\.5rem, calc\(100% - 64px\)\);\s*\}\s*\}/);
   });
@@ -1329,7 +1330,7 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     // The scrim is the card's ::after, over the water: first the veil behind the header (var(--lx-top-scrim)), then the copy's own.
     const after = rule(".marketing-hero__card::after")!;
     expect(after).toMatch(/position: absolute;[^}]*inset: 0;[^}]*pointer-events: none;[^}]*background:\s*var\(--lx-top-scrim\),\s*linear-gradient\(\s*180deg,\s*rgba\(10, 10, 10, 0\.8\) 0%/);
-    expect(wideBlock).toMatch(/\.marketing-hero__card::after \{\s*background:\s*var\(--lx-top-scrim\),\s*radial-gradient\(\s*ellipse 62% 78% at 50% 0%,\s*rgba\(10, 10, 10, 0\.8\) 0%/);
+    expect(wideBlock).toMatch(/\.marketing-hero__card::after \{\s*background:\s*var\(--lx-top-scrim\),\s*radial-gradient\(\s*ellipse 58% 78% at 0% 0%,\s*rgba\(10, 10, 10, 0\.8\) 0%/);
     // One black: the veil, the scrim and the CTAs' text read the card's own #0a0a0a.
     const veil = decl(card, "--lx-top-scrim")!;
     expect([...(veil + after).matchAll(/rgba\((\d+), (\d+), (\d+),/g)].every((m) => m[1] === "10" && m[2] === "10" && m[3] === "10")).toBe(true);
@@ -1368,15 +1369,15 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     expect((lum(0.8 * 255 + 0.2 * plainFade) + 0.05) / (lum(plainFade) + 0.05)).toBeLessThan(4.5);
   });
 
-  it("holds the water and centered copy inside the 60svh hero card, followed by the horizon and the straddling HeroNotePreview stage", () => {
-    // The water is a direct child of the card (LongExposureField measures its parent), and the copy follows it on the site's wrap.
+  it("holds the water, the copy and the bounded-note preview in a split grid: headline, lede and two buttons on the left, HeroNotePreview on the right (the horizon follows outside)", () => {
+    // The water is a direct child of the card (LongExposureField measures its parent), and the split grid follows it on the site's wrap.
     expect(hero).toMatch(
-      /<div className="marketing-hero__card" data-header-overlay>\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__copy">\s*<h1 id="hero-heading"[^>]*>[\s\S]*?<\/h1>\s*<p className="marketing-hero__lede[^"]*"[^>]*>[\s\S]*?<\/p>\s*<div className="marketing-hero__actions[^"]*"[^>]*>[\s\S]*?<\/div>\s*<\/div>\s*<\/div>\s*<\/div>\s*<div className="marketing-horizon" aria-hidden="true">\s*<div className="marketing-horizon__dome" \/>\s*<\/div>\s*<\/section>$/,
+      /<div className="marketing-hero__card" data-header-overlay>\s*<LongExposureField \/>\s*<div className="marketing-wrap">\s*<div className="marketing-hero__grid">\s*<div className="marketing-hero__copy">\s*<h1 id="hero-heading"[^>]*>[\s\S]*?<\/h1>\s*<p className="marketing-hero__lede[^"]*"[^>]*>[\s\S]*?<\/p>\s*<div className="marketing-hero__actions[^"]*"[^>]*>[\s\S]*?<\/div>\s*<\/div>\s*<HeroNotePreview \/>\s*<\/div>\s*<\/div>\s*<\/div>\s*<div className="marketing-horizon" aria-hidden="true">\s*<div className="marketing-horizon__dome" \/>\s*<\/div>\s*<\/section>$/,
     );
     expect(hero.match(/<h1/g)).toHaveLength(1);
     expect(hero.match(/<p /g)).toHaveLength(1);
     expect(hero.match(/<MarketingCta /g)).toHaveLength(2);
-    expect(landingPage.match(/<HeroNotePreview \/>/g)).toHaveLength(1);
+    expect(hero.match(/<HeroNotePreview \/>/g)).toHaveLength(1);
     for (const gone of ["marketing-pill", "marketing-hero__hint", "LANDING_HERO.eyebrow", "LANDING_HERO.hint", "MarketingHeroStage", "marketing-aperture", "caption"]) {
       expect(hero, gone).not.toContain(gone);
     }
@@ -1393,11 +1394,9 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     expect(landingPage).not.toContain("marketing-hero__hint");
   });
 
-  it("puts the straddling HeroNotePreview stage right after the hero, followed by #handoff with the demo card", () => {
-    // The straddling HeroNotePreview stage bridges the horizon directly into #handoff, and MarketingHeroStage stays in #handoff.
-    expect(landingPage.slice(heroEnd).trimStart()).toMatch(
-      /^<div className="marketing-hero__stage">\s*<div className="marketing-wrap">\s*<HeroNotePreview \/>\s*<\/div>\s*<\/div>\s*<section id="handoff" className="marketing-section" aria-labelledby="switch-heading">/,
-    );
+  it("puts the demo in a section of its own, right after the hero: #handoff, the section intro, then the card with the stage, then the caption", () => {
+    // The next thing after the hero's section is the demo's, and the stage is nowhere else on the page.
+    expect(landingPage.slice(heroEnd).trimStart().startsWith('<section id="handoff" className="marketing-section" aria-labelledby="switch-heading">')).toBe(true);
     expect(switchSection).toMatch(
       /^<section id="handoff" className="marketing-section" aria-labelledby="switch-heading">\s*<div className="marketing-wrap">\s*<SectionIntro\s+id="switch-heading"\s+eyebrow=\{LANDING_SWITCH\.eyebrow\}\s+heading=\{LANDING_SWITCH\.heading\}\s+lede=\{LANDING_SWITCH\.lede\}\s+split\s+softFrom="Resume in Codex\."\s*\/>\s*<div className="marketing-aperture" data-reveal>\s*<MarketingHeroStage \/>\s*<\/div>\s*<p className="marketing-switch__caption" data-reveal>\s*\{LANDING_SWITCH\.caption\}\s*<\/p>\s*<\/div>\s*<\/section>$/,
     );
@@ -1530,7 +1529,7 @@ describe("the hero's vignette: near-black at the page's margins and most of all 
   it("is added to the scrim's own list, after the layers it had, stacked and wide: the veil, the copy's scrim, then the vignette", () => {
     const after = rule(".marketing-hero__card::after")!;
     expect(after).toMatch(/background:\s*var\(--lx-top-scrim\),\s*linear-gradient\(\s*180deg,\s*rgba\(10, 10, 10, 0\.8\) 0%[^;]*\),\s*var\(--lx-vignette\);/);
-    expect(wide).toMatch(/\.marketing-hero__card::after \{\s*background:\s*var\(--lx-top-scrim\),\s*radial-gradient\(\s*ellipse 62% 78% at 50% 0%,[^;]*\),\s*var\(--lx-vignette\);/);
+    expect(wide).toMatch(/\.marketing-hero__card::after \{\s*background:\s*var\(--lx-top-scrim\),\s*radial-gradient\(\s*ellipse 58% 78% at 0% 0%,[^;]*\),\s*var\(--lx-vignette\);/);
     // The scrim is still the card's ::after, over the water and under the copy, and nothing new is an image: no url() anywhere in the card's rules.
     expect(after).toMatch(/z-index: 1;/);
     expect(after).not.toMatch(/url\(/);
@@ -2084,7 +2083,7 @@ describe("the hero lets go as it scrolls away: scroll-driven, progressive, compo
     // Both lengths are the card's own, and both are declared on it: --lx-top is the copy's top (header, then 48 to 96px) and --lx-h its height.
     const cardRule = /(?:^|\n)\.marketing-hero__card \{([^}]*)\}/.exec(plain)![1];
     expect(cardRule).toContain("--lx-top: calc(var(--m-header-h) + clamp(48px, 9svh, 96px));");
-    expect(cardRule).toContain("--lx-h: max(480px, 60svh);");
+    expect(cardRule).toContain("--lx-h: max(500px, 70svh);");
   });
 
   it("fades the copy out by the time its first line, scrolling up, reaches the logo: never laid over the clear header's logo or links", () => {
@@ -2104,7 +2103,7 @@ describe("the hero lets go as it scrolls away: scroll-driven, progressive, compo
     expect(1 - 0 / (lxTop(900) - 40)).toBe(1);
   });
 
-  it("animates the copy through its wrapper while keeping the straddling console visible below the dark card", () => {
+  it("animates the copy and split-viewport note preview through their wrappers: children keep their entrance, and no element has two animations on one property", () => {
     // The wrappers are .marketing-hero__copy (headline, lede, buttons) and .marketing-hero__artifact (holding .hero-ui.marketing-intro).
     expect(landingPage).toMatch(/<div className="marketing-hero__copy">\s*<h1 id="hero-heading" className="tw-text-balance marketing-intro"/);
     expect(read("./HeroNotePreview.tsx")).toMatch(/<div className="marketing-hero__artifact">[\s\S]*?<div className="hero-ui marketing-intro"/);
@@ -2113,8 +2112,9 @@ describe("the hero lets go as it scrolls away: scroll-driven, progressive, compo
     // Neither wrapper sets animation, opacity or transform outside the guard for the scroll to fight with.
     const wrappers = [...plain.matchAll(/(?:^|\n)(?:\.marketing-hero__card )?\.marketing-hero__(?:copy|artifact) \{([^}]*)\}/g)].map((m) => m[1]).join("\n");
     expect(wrappers).not.toMatch(/animation|opacity|transform|translate/);
-    // Only the copy inside the dark card fades on scroll; the straddling console below the horizon stays visible as the header turns solid.
-    expect(guard.match(/animation: lx-copy-out/g)).toHaveLength(1);
+    // Copy fades on all widths; artifact fades on the same range from 960px up where it sits beside the copy.
+    expect(guard).toMatch(/@media \(min-width: 960px\) \{\s*\.marketing-hero__card \.marketing-hero__artifact \{\s*animation: lx-copy-out linear both;\s*animation-timeline: scroll\(root block\);\s*animation-range: 0px calc\(var\(--lx-top\) - 40px\);\s*\}\s*\}/);
+    expect(guard.match(/animation: lx-copy-out/g)).toHaveLength(2);
   });
 
   it("moves only opacity and transform: the copy's keyframes fade to 0 and drift 32px up, and the sink's change the opacity and nothing else", () => {
@@ -2130,7 +2130,7 @@ describe("the hero lets go as it scrolls away: scroll-driven, progressive, compo
     // No gradient, filter or layout property is animated: neither set of keyframes mentions one, and the sink's gradient is a static background.
     for (const frames of [copyFrames, sinkFrames]) expect(frames).not.toMatch(/gradient|filter|blur|width|height|margin|padding|top|left|inset|background|clip-path/);
     // Only these two keyframe sets are scroll-linked in this guard (the horizon's warp is the third, on a view timeline, in its own).
-    expect(guard.match(/animation: (lx-[a-z-]+)/g)).toEqual(["animation: lx-sink", "animation: lx-copy-out"]);
+    expect(guard.match(/animation: (lx-[a-z-]+)/g)).toEqual(["animation: lx-sink", "animation: lx-copy-out", "animation: lx-copy-out"]);
   });
 
   it("puts the darkening on a layer of its own: the card's ::before, over the water and under the copy, a static radial veil with a deepening opacity", () => {
@@ -2522,10 +2522,9 @@ describe("the split hero's simple Hypher handoff preview: zero-mono sans, GitHub
     expect(plain).toMatch(/\.hero-ui__slot--pickup \{[^}]*--hero-delay: 1220ms;/);
   });
 
-  it("straddles the 60svh horizon as a centered 840px wide two-column console at 768px and keeps readable AA contrast on its warm obsidian shell", () => {
-    expect(plain).toMatch(/\.marketing-hero__stage \{[^}]*position: relative;\s*z-index: 3;/);
-    expect(plain).toMatch(/\.marketing-hero__artifact \{[^}]*max-width: 840px;\s*margin-inline: auto;/);
-    expect(plain).toMatch(/@media \(min-width: 768px\) \{[\s\S]*?\.hero-ui__body \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1\.08fr\) minmax\(0, 0\.92fr\);/);
+  it("splits into two columns at 960px (480px right track) and keeps readable AA contrast on its warm obsidian shell", () => {
+    expect(plain).toMatch(/\.marketing-hero__grid \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\);/);
+    expect(plain).toMatch(/@media \(min-width: 960px\) \{[\s\S]*?\.marketing-hero__grid \{\s*grid-template-columns: minmax\(0, 1\.02fr\) minmax\(0, 480px\);/);
     expect(plain).toMatch(/\.hero-ui \{[^}]*border-radius: 20px;/);
     expect(plain).not.toMatch(/\.hero-ui__shell \{[^}]*border:/);
     const base = "#141312";

@@ -6,7 +6,7 @@ import { AgentMark, GitHubLogo } from "./agentLogos";
 import { compileDemoNote, heroIllustrationDescription } from "./marketingHeroDemo";
 import { PASTED_LINE } from "./marketingVisuals";
 
-// Friendly sans-serif preview of a Hypher handoff that straddles the 60svh hero horizon.
+// Simple, friendly sans-serif preview of a Hypher handoff for the right column of the 70svh split hero.
 // Rotates across nine coding agents (Claude, ChatGPT, Muse, Grok Bot, Cursor, Gemini, Copilot,
 // Windsurf, and Any MCP agent) in non-repeating pairs so the left-to-right staggered flow never
 // shows the same agent on both sides at once. Illustration only; not a recording.
@@ -124,100 +124,96 @@ export function HeroNotePreview() {
             </span>
           </div>
 
-          <div className="hero-ui__body">
-            <div className="hero-ui__left">
-              <div className="hero-ui__relay">
-                <div className="hero-ui__relay-meta">
-                  <span className="hero-ui__relay-label">Switching agents</span>
-                  <span className="hero-ui__slot hero-ui__slot--right hero-ui__slot--via">
-                    {viaChanged && prevPair && (
-                      <span key={`via-out-${step.tick}`} className="hero-ui__via hero-ui__slot-item" data-motion="exit">
-                        {prevPair.via}
-                      </span>
-                    )}
-                    <span
-                      key={viaChanged ? `via-in-${step.tick}` : `via-stay-${pair.via}`}
-                      className="hero-ui__via hero-ui__slot-item"
-                      data-motion={viaChanged ? "enter" : "rest"}
-                    >
-                      {pair.via}
-                    </span>
+          <div className="hero-ui__relay">
+            <div className="hero-ui__relay-meta">
+              <span className="hero-ui__relay-label">Switching agents</span>
+              <span className="hero-ui__slot hero-ui__slot--right hero-ui__slot--via">
+                {viaChanged && prevPair && (
+                  <span key={`via-out-${step.tick}`} className="hero-ui__via hero-ui__slot-item" data-motion="exit">
+                    {prevPair.via}
                   </span>
-                </div>
-
-                <div className="hero-ui__pair">
-                  <span className="hero-ui__pill">
-                    <span className="hero-ui__slot hero-ui__slot--from">
-                      {fromChanged && prevPair && (
-                        <span key={`from-out-${step.tick}`} className="hero-ui__pill-inner hero-ui__slot-item" data-motion="exit">
-                          <AgentMark name={prevPair.from.mark} className="hero-ui__logo" width={16} height={16} />
-                          <span>{prevPair.from.label}</span>
-                        </span>
-                      )}
-                      <span
-                        key={fromChanged ? `from-in-${step.tick}` : `from-stay-${pair.from.mark}`}
-                        className="hero-ui__pill-inner hero-ui__slot-item"
-                        data-motion={fromChanged ? "enter" : "rest"}
-                      >
-                        <AgentMark name={pair.from.mark} className="hero-ui__logo" width={16} height={16} />
-                        <span>{pair.from.label}</span>
-                      </span>
-                    </span>
-                  </span>
-
-                  <span className="hero-ui__bridge">
-                    <span className="hero-ui__bridge-track" />
-                    <span key={`bridge-${step.tick}`} className="hero-ui__bridge-dot" />
-                  </span>
-
-                  <span className="hero-ui__pill hero-ui__pill--to">
-                    <span className="hero-ui__slot hero-ui__slot--to">
-                      {toChanged && prevPair && (
-                        <span key={`to-out-${step.tick}`} className="hero-ui__pill-inner hero-ui__slot-item" data-motion="exit">
-                          <AgentMark name={prevPair.to.mark} className="hero-ui__logo" width={16} height={16} />
-                          <span>{prevPair.to.label}</span>
-                        </span>
-                      )}
-                      <span
-                        key={toChanged ? `to-in-${step.tick}` : `to-stay-${pair.to.mark}`}
-                        className="hero-ui__pill-inner hero-ui__slot-item"
-                        data-motion={toChanged ? "enter" : "rest"}
-                      >
-                        <AgentMark name={pair.to.mark} className="hero-ui__logo" width={16} height={16} />
-                        <span>{pair.to.label}</span>
-                      </span>
-                    </span>
-                  </span>
-                </div>
-              </div>
-
-              <div className="hero-ui__decision">
-                <div className="hero-ui__text-row">
-                  <p className="hero-ui__text">{HERO_NOTE_PREVIEW.decision}</p>
-                  <span className="hero-ui__pin">Approved</span>
-                </div>
-                <p className="hero-ui__sub">Rule: {HERO_NOTE_PREVIEW.rule}</p>
-              </div>
+                )}
+                <span
+                  key={viaChanged ? `via-in-${step.tick}` : `via-stay-${pair.via}`}
+                  className="hero-ui__via hero-ui__slot-item"
+                  data-motion={viaChanged ? "enter" : "rest"}
+                >
+                  {pair.via}
+                </span>
+              </span>
             </div>
 
-            <div className="hero-ui__next">
-              <p className="hero-ui__next-label">Next step</p>
-              <p className="hero-ui__next-text">{HERO_NOTE_PREVIEW.next}</p>
-              <div className="hero-ui__slot hero-ui__slot--pickup hero-ui__pickup-slot">
-                {toChanged && prevPair && (
-                  <div key={`pickup-out-${step.tick}`} className="hero-ui__pickup hero-ui__slot-item" data-motion="exit">
-                    <AgentMark name={prevPair.to.mark} className="hero-ui__pickup-logo" width={14} height={14} />
-                    <span>{prevPair.to.label} picks up right here — no recap.</span>
-                  </div>
-                )}
-                <div
-                  key={toChanged ? `pickup-in-${step.tick}` : `pickup-stay-${pair.to.mark}`}
-                  className="hero-ui__pickup hero-ui__slot-item"
-                  data-motion={toChanged ? "enter" : "rest"}
-                >
-                  <AgentMark name={pair.to.mark} className="hero-ui__pickup-logo" width={14} height={14} />
-                  <span>{pair.to.label} picks up right here — no recap.</span>
+            <div className="hero-ui__pair">
+              <span className="hero-ui__pill">
+                <span className="hero-ui__slot hero-ui__slot--from">
+                  {fromChanged && prevPair && (
+                    <span key={`from-out-${step.tick}`} className="hero-ui__pill-inner hero-ui__slot-item" data-motion="exit">
+                      <AgentMark name={prevPair.from.mark} className="hero-ui__logo" width={16} height={16} />
+                      <span>{prevPair.from.label}</span>
+                    </span>
+                  )}
+                  <span
+                    key={fromChanged ? `from-in-${step.tick}` : `from-stay-${pair.from.mark}`}
+                    className="hero-ui__pill-inner hero-ui__slot-item"
+                    data-motion={fromChanged ? "enter" : "rest"}
+                  >
+                    <AgentMark name={pair.from.mark} className="hero-ui__logo" width={16} height={16} />
+                    <span>{pair.from.label}</span>
+                  </span>
+                </span>
+              </span>
+
+              <span className="hero-ui__bridge">
+                <span className="hero-ui__bridge-track" />
+                <span key={`bridge-${step.tick}`} className="hero-ui__bridge-dot" />
+              </span>
+
+              <span className="hero-ui__pill hero-ui__pill--to">
+                <span className="hero-ui__slot hero-ui__slot--to">
+                  {toChanged && prevPair && (
+                    <span key={`to-out-${step.tick}`} className="hero-ui__pill-inner hero-ui__slot-item" data-motion="exit">
+                      <AgentMark name={prevPair.to.mark} className="hero-ui__logo" width={16} height={16} />
+                      <span>{prevPair.to.label}</span>
+                    </span>
+                  )}
+                  <span
+                    key={toChanged ? `to-in-${step.tick}` : `to-stay-${pair.to.mark}`}
+                    className="hero-ui__pill-inner hero-ui__slot-item"
+                    data-motion={toChanged ? "enter" : "rest"}
+                  >
+                    <AgentMark name={pair.to.mark} className="hero-ui__logo" width={16} height={16} />
+                    <span>{pair.to.label}</span>
+                  </span>
+                </span>
+              </span>
+            </div>
+          </div>
+
+          <div className="hero-ui__decision">
+            <div className="hero-ui__text-row">
+              <p className="hero-ui__text">{HERO_NOTE_PREVIEW.decision}</p>
+              <span className="hero-ui__pin">Approved</span>
+            </div>
+            <p className="hero-ui__sub">Rule: {HERO_NOTE_PREVIEW.rule}</p>
+          </div>
+
+          <div className="hero-ui__next">
+            <p className="hero-ui__next-label">Next step</p>
+            <p className="hero-ui__next-text">{HERO_NOTE_PREVIEW.next}</p>
+            <div className="hero-ui__slot hero-ui__slot--pickup hero-ui__pickup-slot">
+              {toChanged && prevPair && (
+                <div key={`pickup-out-${step.tick}`} className="hero-ui__pickup hero-ui__slot-item" data-motion="exit">
+                  <AgentMark name={prevPair.to.mark} className="hero-ui__pickup-logo" width={14} height={14} />
+                  <span>{prevPair.to.label} picks up right here — no recap.</span>
                 </div>
+              )}
+              <div
+                key={toChanged ? `pickup-in-${step.tick}` : `pickup-stay-${pair.to.mark}`}
+                className="hero-ui__pickup hero-ui__slot-item"
+                data-motion={toChanged ? "enter" : "rest"}
+              >
+                <AgentMark name={pair.to.mark} className="hero-ui__pickup-logo" width={14} height={14} />
+                <span>{pair.to.label} picks up right here — no recap.</span>
               </div>
             </div>
           </div>

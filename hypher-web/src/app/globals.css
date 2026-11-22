@@ -8041,10 +8041,10 @@ section.marketing-hero {
 }
 
 .marketing-hero__card {
-  /* The dark hero fills 60svh (never under 480px) so the rising horizon dome and the wide Hypher console
-     sit squarely in the first viewport and the next section peeks in above the fold. svh, not vh: the
-     phone's URL bar does not make it jump. */
-  --lx-h: max(480px, 60svh);
+  /* The dark hero fills 70svh (never under 500px) so the split layout breathes over the water while the
+     compact 20svh rising horizon and the start of #handoff peek into the first viewport. svh, not vh:
+     the phone's URL bar does not make it jump. */
+  --lx-h: max(500px, 70svh);
   --lx-ink: #ededed;
   --lx-bg: #0a0a0a;
   /* The copy starts below the header: its height, then 48 to 96px of water (9% of the screen). At 1440 by 900 the headline's top is 146px down. */
@@ -8072,7 +8072,7 @@ section.marketing-hero {
   box-sizing: border-box;
   overflow: hidden;
   min-height: var(--lx-h);
-  /* Bottom padding leaves clean open water under the CTAs so the straddling console never crowds them. */
+  /* Stacked, the bottom padding leaves open water under the copy. The sides are the copy's .marketing-wrap's, not the card's. */
   padding: var(--lx-top) 0 120px;
   background-color: var(--lx-bg);
   background-image: url("/marketing/long-exposure-hero.webp");
@@ -8081,7 +8081,7 @@ section.marketing-hero {
   color: var(--lx-ink);
 }
 
-/* Legibility: the top veil, then a dark scrim behind the centered copy (the shader also darkens it). */
+/* Legibility: the top veil, then a dark corner behind the copy (the shader also darkens it). */
 .marketing-hero__card::after {
   content: "";
   position: absolute;
@@ -8100,70 +8100,49 @@ section.marketing-hero {
     var(--lx-vignette);
 }
 
+.marketing-hero__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 36px;
+  align-items: start;
+}
+
 .marketing-hero__card .marketing-hero__copy {
   position: relative;
   z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-
-.marketing-hero__stage {
-  position: relative;
-  z-index: 3;
-  margin-top: calc(clamp(140px, 20svh, 220px) * -0.82);
-}
-
-.marketing-hero__stage + .marketing-section {
-  padding-top: 56px;
 }
 
 .marketing-hero__artifact {
   position: relative;
   z-index: 2;
   width: 100%;
-  max-width: 840px;
-  margin-inline: auto;
+  max-width: 480px;
 }
 
-/* Dieter Rams-inspired Hypher handoff console straddling the 60svh hero horizon:
+/* Dieter Rams-inspired Hypher handoff card in the right column of the 70svh split hero:
  * single precision obsidian housing (no double bezel), strict 4px/8px spatial grid,
  * 3-step sans type scale (15/13/12px), unified left/right alignment rails, zero
  * monospace, zero inner outlines or status dots, and staggered left-to-right motion. */
 .hero-ui {
   overflow: hidden;
   border-radius: 20px;
-  border: 1px solid rgba(255, 250, 245, 0.11);
+  border: 1px solid rgba(255, 250, 245, 0.1);
   background:
     linear-gradient(180deg, rgba(255, 250, 245, 0.04) 0%, rgba(255, 250, 245, 0.01) 32%, transparent 100%),
-    rgba(20, 19, 18, 0.94);
+    rgba(20, 19, 18, 0.92);
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 245, 0.11),
-    0 28px 72px rgba(10, 10, 10, 0.24),
-    0 6px 18px rgba(10, 10, 10, 0.12);
+    inset 0 1px 0 rgba(255, 250, 245, 0.1),
+    0 24px 64px rgba(0, 0, 0, 0.54);
   color: var(--lx-ink);
 }
 
 .hero-ui__shell {
-  padding: 20px 24px;
+  padding: 24px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-}
-
-.hero-ui__body {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.hero-ui__left {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  gap: 20px;
 }
 
 .hero-ui__head {
@@ -8539,7 +8518,7 @@ section.marketing-hero {
 }
 
 .marketing-hero__card h1 {
-  max-width: 16ch;
+  max-width: 14em;
   /* 30% smaller and lighter than the first cut (2.25rem / 9.6vw / 3rem, weight 600). Variable
      font, so 420 is a real weight. Tracking and leading ease up as the type gets lighter. */
   font-size: clamp(1.575rem, 6.72vw, 2.1rem);
@@ -8550,14 +8529,14 @@ section.marketing-hero {
 }
 
 .marketing-hero__card .marketing-hero__lede {
-  margin-top: 20px;
-  max-width: 42ch;
+  margin-top: 22px;
+  max-width: 34ch;
   font-size: 17px;
   color: rgba(237, 237, 237, 0.72);
 }
 
 .marketing-hero__card .marketing-hero__actions {
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 /* The dark variants of the CTAs belong to the card; the rest of the site keeps its own. */
@@ -8603,12 +8582,12 @@ section.marketing-hero {
     --lx-vignette-corners: radial-gradient(ellipse 78% 70% at 50% 42%, rgba(5, 5, 5, 0) 50%, rgba(5, 5, 5, 0.064) 60%, rgba(5, 5, 5, 0.218) 70%, rgba(5, 5, 5, 0.402) 80%, rgba(5, 5, 5, 0.556) 90%, rgba(5, 5, 5, 0.62) 100%);
   }
 
-  /* Soft top-center scrim behind the centered headline and buttons. */
+  /* On a wide card the copy stops short of the middle, over the darkest water. */
   .marketing-hero__card::after {
     background:
       var(--lx-top-scrim),
       radial-gradient(
-        ellipse 62% 78% at 50% 0%,
+        ellipse 58% 78% at 0% 0%,
         rgba(10, 10, 10, 0.8) 0%,
         rgba(10, 10, 10, 0.76) 30%,
         rgba(10, 10, 10, 0.46) 62%,
@@ -8624,37 +8603,24 @@ section.marketing-hero {
   .marketing-hero__card .marketing-hero__lede {
     font-size: 18px;
   }
-
-  .marketing-hero__stage {
-    margin-top: calc(clamp(140px, 20svh, 220px) * -1 - 60px);
-  }
-
-  .hero-ui__body {
-    display: grid;
-    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-    gap: 16px;
-    align-items: stretch;
-  }
-
-  .hero-ui__left {
-    justify-content: space-between;
-    gap: 14px;
-  }
-
-  .hero-ui__next {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-  }
 }
 
 @media (min-width: 960px) {
   .marketing-hero__card {
-    padding-bottom: 132px;
+    display: flex;
+    align-items: center;
+    padding-bottom: 56px;
   }
 
-  .marketing-hero__stage {
-    margin-top: calc(clamp(140px, 20svh, 220px) * -1 - 68px);
+  .marketing-hero__grid {
+    grid-template-columns: minmax(0, 1.02fr) minmax(0, 480px);
+    gap: clamp(32px, 4vw, 64px);
+    align-items: center;
+  }
+
+  .marketing-hero__artifact {
+    max-width: none;
+    justify-self: end;
   }
 }
 
@@ -8665,7 +8631,9 @@ section.marketing-hero {
  *   - The copy (the headline, the lede and the buttons, in .marketing-hero__copy, which is a wrapper: the three of them keep their own
  *     entrance animation, marketing-rise, on the load) fades out and drifts 32px up, linearly, over the first (--lx-top - 40px) of scroll:
  *     106px on a 900px screen. That is the point where the headline's first line, scrolling up from --lx-top, reaches the logo in the clear
- *     header (the logo is 26 to 37px down), and the copy is gone by then, so it is never laid over the logo or the links.
+ *     header (the logo is 26 to 37px down), and the copy is gone by then, so it is never laid over the logo or the links. From 960px up,
+ *     the right-hand note preview sits beside the copy and fades out on the same range; stacked below 960px it stays visible so phone
+ *     visitors can scroll to read it.
  *   - The sink is the card's ::before, a layer of its own over the water and under the copy: a dark radial veil, static, whose opacity
  *     goes from 0 to 1 over the first 90% of the card's height, so the water sinks into the vignette, toward the black the horizon under
  *     it starts from, as the card goes.
@@ -8692,6 +8660,14 @@ section.marketing-hero {
       animation: lx-copy-out linear both;
       animation-timeline: scroll(root block);
       animation-range: 0px calc(var(--lx-top) - 40px);
+    }
+
+    @media (min-width: 960px) {
+      .marketing-hero__card .marketing-hero__artifact {
+        animation: lx-copy-out linear both;
+        animation-timeline: scroll(root block);
+        animation-range: 0px calc(var(--lx-top) - 40px);
+      }
     }
   }
 }
