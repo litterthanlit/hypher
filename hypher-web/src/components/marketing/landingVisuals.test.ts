@@ -16,7 +16,7 @@ import {
   LANDING_SWITCH,
   LANDING_TRUST,
 } from "./landingCopy";
-import { HERO_AGENT_PAIRS, HERO_DOCK_AGENTS, HeroNotePreview, HERO_NOTE_PREVIEW } from "./HeroNotePreview";
+import { HERO_AGENT_PAIRS, HeroNotePreview, HERO_NOTE_PREVIEW } from "./HeroNotePreview";
 import { BriefMock } from "./LandingVisuals";
 import { MarketingHeader } from "./MarketingChrome";
 import { heroButton, MarketingHeroStage } from "./MarketingHeroStage";
@@ -2432,37 +2432,34 @@ describe("buttons", () => {
   });
 });
 
-describe("the split hero's friendly Hypher handoff preview: zero-mono sans, GitHub Connect repo, silky crossfade, and 9-agent dock", () => {
+describe("the split hero's simple Hypher handoff preview: zero-mono sans, GitHub Connect repo, silky crossfade, and no bottom logo dock", () => {
   const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const source = read("./HeroNotePreview.tsx");
   const html = renderToStaticMarkup(createElement(HeroNotePreview));
   const decoded = html.replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
   const note = compileDemoNote(PASTED_LINE);
 
-  it("shows Hypher mark, GitHub Connect repo pill, friendly sans copy, and zero monospace or uppercase chrome", () => {
-    expect(HERO_NOTE_PREVIEW.title).toBe("Checkout token gate");
+  it("stays simple and scannable with Hypher mark, GitHub Connect repo pill, zero monospace, and no bottom logo dock", () => {
     expect(HERO_NOTE_PREVIEW.repo).toBe("acme/checkout");
+    expect(HERO_NOTE_PREVIEW.subtitle).toBe("One shared note");
     expect(HERO_NOTE_PREVIEW.connectLabel).toBe("Connect repo");
-    expect(HERO_NOTE_PREVIEW.subtitle).toBe("Shared project note");
     expect(html).toContain(HYPHER_MARK_PATH);
     expect(html).toContain('class="hero-ui__github"');
+    expect(html).not.toContain("hero-ui__dock");
     for (const expected of [
-      "Checkout token gate",
       "acme/checkout",
-      "Shared project note",
+      "One shared note",
       "Connect repo",
-      "Active handoff",
+      "Switching agents",
       "Claude",
       "ChatGPT",
       "Pilot",
-      note.constraints[0],
-      "Team rule",
       note.decision.now,
       "Approved",
-      "Replaced keeping the session cookie",
-      "Up next",
+      `Rule: ${note.constraints[0]}`,
+      "Next step",
       note.next,
-      "ChatGPT picks up right here — no recap needed.",
+      "ChatGPT picks up right here — no recap.",
       "Sample preview · Your code stays on your machine.",
     ]) {
       expect(decoded).toContain(expected);
@@ -2479,11 +2476,11 @@ describe("the split hero's friendly Hypher handoff preview: zero-mono sans, GitH
     expect(decoded.toLowerCase()).not.toMatch(/pull the plug|automatic checkpoint|syncs? (?:your )?code/);
   });
 
-  it("shows all 9 official marks including Muse and Grok Bot, labels non-kit agents honestly via MCP, and pauses under reduced motion or hidden tabs", () => {
-    expect(HERO_DOCK_AGENTS).toHaveLength(9);
-    expect(HERO_DOCK_AGENTS.map((a) => a.label)).toContain("Muse");
-    expect(HERO_DOCK_AGENTS.map((a) => a.label)).toContain("Grok Bot");
-    expect(html.match(/class="hero-ui__dock-item"/g)).toHaveLength(9);
+  it("rotates smoothly across all 9 official marks including Muse and Grok Bot, labels non-kit agents honestly via MCP, and pauses under reduced motion or hidden tabs", () => {
+    const rotatingMarks = new Set(HERO_AGENT_PAIRS.flatMap((pair) => [pair.from.mark, pair.to.mark]));
+    expect(rotatingMarks.size).toBe(9);
+    expect(HERO_AGENT_PAIRS.some((pair) => pair.to.label === "Muse")).toBe(true);
+    expect(HERO_AGENT_PAIRS.some((pair) => pair.to.label === "Grok Bot")).toBe(true);
     expect(HERO_AGENT_PAIRS[0]).toEqual({
       from: { mark: "Claude Code", label: "Claude" },
       to: { mark: "Codex CLI", label: "ChatGPT" },
@@ -2529,6 +2526,7 @@ describe("the split hero's friendly Hypher handoff preview: zero-mono sans, GitH
     expect(contrast("#ededed", over("#f7823f", 0.14, base))).toBeGreaterThanOrEqual(4.5);
   });
 });
+
 
 
 

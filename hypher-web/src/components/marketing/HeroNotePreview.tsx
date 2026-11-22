@@ -6,11 +6,10 @@ import { AgentMark, GitHubLogo } from "./agentLogos";
 import { compileDemoNote, heroIllustrationDescription } from "./marketingHeroDemo";
 import { PASTED_LINE } from "./marketingVisuals";
 
-// Friendly, sans-serif preview of a Hypher handoff for the right column of the split hero.
-// Shows the Hypher project note, GitHub repo connection, and silky crossfading handoffs
-// across popular coding agents (Claude, ChatGPT, Cursor, Muse, Grok Bot, Gemini, Copilot,
-// Windsurf, and Any MCP agent via open standards). Non-kit agents are clearly badged
-// "via MCP". Illustration only; not a recording.
+// Simple, friendly sans-serif preview of a Hypher handoff for the right column of the split hero.
+// Shows a connected GitHub repo, silky crossfading handoffs across popular coding agents
+// (Claude, ChatGPT, Muse, Grok Bot, Cursor, Gemini, Copilot, Windsurf, and Any MCP agent via
+// open standards), one approved decision, and one clear next step. Illustration only; not a recording.
 
 export type HeroDoorMark =
   | "Claude Code"
@@ -27,18 +26,6 @@ export type HeroDoor = {
   mark: HeroDoorMark;
   label: string;
 };
-
-export const HERO_DOCK_AGENTS: readonly HeroDoor[] = [
-  { mark: "Claude Code", label: "Claude" },
-  { mark: "Codex CLI", label: "ChatGPT" },
-  { mark: "Cursor", label: "Cursor" },
-  { mark: "Muse", label: "Muse" },
-  { mark: "Grok", label: "Grok Bot" },
-  { mark: "Gemini", label: "Gemini" },
-  { mark: "Copilot", label: "Copilot" },
-  { mark: "Windsurf", label: "Windsurf" },
-  { mark: "Any other agent", label: "Any MCP" },
-] as const;
 
 export const HERO_AGENT_PAIRS: readonly { from: HeroDoor; to: HeroDoor; via: string }[] = [
   { from: { mark: "Claude Code", label: "Claude" }, to: { mark: "Codex CLI", label: "ChatGPT" }, via: "Pilot" },
@@ -58,28 +45,17 @@ const NOTE = compileDemoNote(PASTED_LINE);
 const DESCRIPTION = heroIllustrationDescription();
 
 export const HERO_NOTE_PREVIEW = {
-  title: "Checkout token gate",
   repo: "acme/checkout",
+  subtitle: "One shared note",
   connectLabel: "Connect repo",
-  subtitle: "Shared project note",
-  constraint: NOTE.constraints[0],
   decision: NOTE.decision.now,
-  decisionSub: "Replaced keeping the session cookie",
+  rule: NOTE.constraints[0],
   next: NOTE.next,
   footer: "Sample preview · Your code stays on your machine.",
 } as const;
 
 type IntroDelay = CSSProperties & { "--d"?: number };
 type StepState = { current: number; previous: number | null; tick: number };
-
-function CheckGlyph() {
-  return (
-    <svg className="hero-ui__check" viewBox="0 0 16 16" width="15" height="15" fill="none" aria-hidden="true" focusable="false">
-      <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.3" opacity="0.45" />
-      <path d="M5.4 8.1 7.1 9.8 10.7 6.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
 
 export function HeroNotePreview() {
   const [step, setStep] = useState<StepState>({ current: 0, previous: null, tick: 0 });
@@ -136,11 +112,9 @@ export function HeroNotePreview() {
                 </svg>
               </span>
               <div className="hero-ui__title-group">
-                <p className="hero-ui__title">{HERO_NOTE_PREVIEW.title}</p>
+                <p className="hero-ui__title">{HERO_NOTE_PREVIEW.repo}</p>
                 <p className="hero-ui__subtitle">
                   <span className="hero-ui__repo-dot" />
-                  <span>{HERO_NOTE_PREVIEW.repo}</span>
-                  <span className="hero-ui__sep">·</span>
                   <span>{HERO_NOTE_PREVIEW.subtitle}</span>
                 </p>
               </div>
@@ -153,7 +127,7 @@ export function HeroNotePreview() {
 
           <div className="hero-ui__relay">
             <div className="hero-ui__relay-meta">
-              <span className="hero-ui__relay-label">Active handoff</span>
+              <span className="hero-ui__relay-label">Switching agents</span>
               <span className="hero-ui__slot hero-ui__slot--right">
                 {prevPair && (
                   <span key={`via-out-${step.tick}`} className="hero-ui__via hero-ui__slot-item" data-motion="exit">
@@ -204,57 +178,35 @@ export function HeroNotePreview() {
             </div>
           </div>
 
-          <div className="hero-ui__items">
-            <div className="hero-ui__item">
-              <CheckGlyph />
-              <div className="hero-ui__item-body">
-                <p className="hero-ui__text">{HERO_NOTE_PREVIEW.constraint}</p>
-                <p className="hero-ui__sub">Team rule</p>
+          <div className="hero-ui__decision">
+            <span className="hero-ui__approved-dot" />
+            <div className="hero-ui__item-body">
+              <div className="hero-ui__text-row">
+                <p className="hero-ui__text">{HERO_NOTE_PREVIEW.decision}</p>
+                <span className="hero-ui__pin">Approved</span>
               </div>
+              <p className="hero-ui__sub">Rule: {HERO_NOTE_PREVIEW.rule}</p>
             </div>
+          </div>
 
-            <div className="hero-ui__item">
-              <span className="hero-ui__approved-dot" />
-              <div className="hero-ui__item-body">
-                <div className="hero-ui__text-row">
-                  <p className="hero-ui__text">{HERO_NOTE_PREVIEW.decision}</p>
-                  <span className="hero-ui__pin">Approved</span>
+          <div className="hero-ui__next">
+            <p className="hero-ui__next-label">Next step</p>
+            <p className="hero-ui__next-text">{HERO_NOTE_PREVIEW.next}</p>
+            <div className="hero-ui__slot hero-ui__pickup-slot">
+              {prevPair && (
+                <div key={`pickup-out-${step.tick}`} className="hero-ui__pickup hero-ui__slot-item" data-motion="exit">
+                  <AgentMark name={prevPair.to.mark} className="hero-ui__pickup-logo" width={14} height={14} />
+                  <span>{prevPair.to.label} picks up right here — no recap.</span>
                 </div>
-                <p className="hero-ui__sub">{HERO_NOTE_PREVIEW.decisionSub}</p>
-              </div>
-            </div>
-
-            <div className="hero-ui__next">
-              <p className="hero-ui__next-label">Up next</p>
-              <p className="hero-ui__next-text">{HERO_NOTE_PREVIEW.next}</p>
-              <div className="hero-ui__slot hero-ui__pickup-slot">
-                {prevPair && (
-                  <div key={`pickup-out-${step.tick}`} className="hero-ui__pickup hero-ui__slot-item" data-motion="exit">
-                    <AgentMark name={prevPair.to.mark} className="hero-ui__pickup-logo" width={14} height={14} />
-                    <span>{prevPair.to.label} picks up right here — no recap needed.</span>
-                  </div>
-                )}
-                <div key={`pickup-in-${step.tick}`} className="hero-ui__pickup hero-ui__slot-item" data-motion={enterPhase}>
-                  <AgentMark name={pair.to.mark} className="hero-ui__pickup-logo" width={14} height={14} />
-                  <span>{pair.to.label} picks up right here — no recap needed.</span>
-                </div>
+              )}
+              <div key={`pickup-in-${step.tick}`} className="hero-ui__pickup hero-ui__slot-item" data-motion={enterPhase}>
+                <AgentMark name={pair.to.mark} className="hero-ui__pickup-logo" width={14} height={14} />
+                <span>{pair.to.label} picks up right here — no recap.</span>
               </div>
             </div>
           </div>
 
-          <div className="hero-ui__footer">
-            <div className="hero-ui__dock">
-              {HERO_DOCK_AGENTS.map((agent) => {
-                const active = agent.mark === pair.from.mark || agent.mark === pair.to.mark;
-                return (
-                  <span key={agent.mark} className="hero-ui__dock-item" data-active={active ? "true" : "false"} title={agent.label}>
-                    <AgentMark name={agent.mark} className="hero-ui__dock-logo" width={14} height={14} />
-                  </span>
-                );
-              })}
-            </div>
-            <p className="hero-ui__note">{HERO_NOTE_PREVIEW.footer}</p>
-          </div>
+          <p className="hero-ui__note">{HERO_NOTE_PREVIEW.footer}</p>
         </div>
       </div>
     </div>
