@@ -40,8 +40,8 @@ export const HERO_AGENT_PAIRS: readonly { from: HeroDoor; to: HeroDoor; via: str
   { from: { mark: "Any other agent", label: "Any MCP agent" }, to: { mark: "Claude Code", label: "Claude" }, via: "Open MCP" },
 ] as const;
 
-const ROTATE_MS = 4200;
-const EXIT_MS = 1350;
+const ROTATE_MS = 4800;
+const EXIT_MS = 1850;
 const NOTE = compileDemoNote(PASTED_LINE);
 const DESCRIPTION = heroIllustrationDescription();
 

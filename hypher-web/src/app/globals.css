@@ -8255,15 +8255,15 @@ section.marketing-hero {
 }
 
 .hero-ui__slot--via {
-  --hero-delay: 240ms;
+  --hero-delay: 640ms;
 }
 
 .hero-ui__slot--to {
-  --hero-delay: 320ms;
+  --hero-delay: 820ms;
 }
 
 .hero-ui__slot--pickup {
-  --hero-delay: 500ms;
+  --hero-delay: 1220ms;
 }
 
 .hero-ui__slot--right {
@@ -8345,16 +8345,16 @@ section.marketing-hero {
 
 @media (prefers-reduced-motion: no-preference) {
   .hero-ui__slot-item[data-motion="enter"] {
-    animation: hero-slot-in 660ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--hero-delay) + 80ms) both;
+    animation: hero-slot-in 640ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--hero-delay) + 80ms) both;
   }
 
   .hero-ui__slot-item[data-motion="exit"] {
-    animation: hero-slot-out 520ms cubic-bezier(0.22, 1, 0.36, 1) var(--hero-delay) both;
+    animation: hero-slot-out 480ms cubic-bezier(0.22, 1, 0.36, 1) var(--hero-delay) both;
     pointer-events: none;
   }
 
   .hero-ui__bridge-dot {
-    animation: hero-bridge-glide 1350ms cubic-bezier(0.25, 1, 0.5, 1) 180ms both;
+    animation: hero-bridge-glide 1250ms cubic-bezier(0.25, 1, 0.5, 1) 420ms both;
   }
 }
 
