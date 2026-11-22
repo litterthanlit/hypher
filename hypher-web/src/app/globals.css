@@ -8118,34 +8118,30 @@ section.marketing-hero {
   max-width: 480px;
 }
 
-/* Friendly, sans-serif Hypher handoff card in the right column of the split hero:
- * warm obsidian shell, Hypher mark + GitHub Connect repo pill, zero monospace,
- * silky enter+exit agent crossfade transitions, and orange reserved strictly for
- * the human-approved decision indicator. */
+/* Dieter Rams-inspired Hypher handoff card in the right column of the split hero:
+ * single precision obsidian housing (no double bezel), strict 4px/8px spatial grid,
+ * 3-step sans type scale (15/13/12px), unified left/right alignment rails, zero
+ * monospace, zero inner outlines or status dots, and staggered left-to-right motion. */
 .hero-ui {
-  padding: 5px;
-  border-radius: 24px;
-  border: 1px solid rgba(255, 250, 245, 0.12);
-  background: rgba(20, 19, 18, 0.58);
+  overflow: hidden;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 250, 245, 0.1);
+  background:
+    linear-gradient(180deg, rgba(255, 250, 245, 0.04) 0%, rgba(255, 250, 245, 0.01) 32%, transparent 100%),
+    rgba(20, 19, 18, 0.92);
   -webkit-backdrop-filter: blur(20px);
   backdrop-filter: blur(20px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 250, 245, 0.12),
-    0 28px 72px rgba(0, 0, 0, 0.56);
+    inset 0 1px 0 rgba(255, 250, 245, 0.1),
+    0 24px 64px rgba(0, 0, 0, 0.54);
   color: var(--lx-ink);
 }
 
 .hero-ui__shell {
-  overflow: hidden;
-  border-radius: 19px;
-  border: 1px solid rgba(255, 250, 245, 0.08);
-  background:
-    linear-gradient(180deg, rgba(255, 250, 245, 0.045) 0%, rgba(255, 250, 245, 0.01) 34%, transparent 100%),
-    rgba(20, 19, 18, 0.94);
-  padding: 21px;
+  padding: 24px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
 }
 
 .hero-ui__head {
@@ -8153,13 +8149,13 @@ section.marketing-hero {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 12px;
+  gap: 12px;
 }
 
 .hero-ui__brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -8170,7 +8166,7 @@ section.marketing-hero {
   justify-content: center;
   width: 32px;
   height: 32px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: rgba(255, 250, 245, 0.08);
   color: #ffffff;
 }
@@ -8187,18 +8183,18 @@ section.marketing-hero {
 
 .hero-ui__title {
   margin: 0;
-  font-size: 15.5px;
+  font-size: 15px;
   font-weight: 500;
-  letter-spacing: -0.02em;
-  line-height: 1.24;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
   color: #ffffff;
 }
 
 .hero-ui__subtitle {
   margin: 2px 0 0;
-  font-size: 12.5px;
-  line-height: 1.32;
-  color: rgba(237, 237, 237, 0.64);
+  font-size: 13px;
+  line-height: 1.35;
+  color: rgba(237, 237, 237, 0.62);
 }
 
 .hero-ui__connect {
@@ -8206,9 +8202,9 @@ section.marketing-hero {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 11px;
-  border-radius: 999px;
-  background: rgba(255, 250, 245, 0.09);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 250, 245, 0.08);
   font-size: 12px;
   font-weight: 500;
   letter-spacing: -0.01em;
@@ -8222,25 +8218,25 @@ section.marketing-hero {
 }
 
 .hero-ui__relay {
-  padding: 13px 15px;
-  border-radius: 14px;
+  padding: 16px;
+  border-radius: 12px;
   background: rgba(255, 250, 245, 0.04);
   display: flex;
   flex-direction: column;
-  gap: 11px;
+  gap: 12px;
 }
 
 .hero-ui__relay-meta {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
 }
 
 .hero-ui__relay-label {
   font-size: 12px;
   font-weight: 500;
-  color: rgba(237, 237, 237, 0.62);
+  color: rgba(237, 237, 237, 0.6);
 }
 
 .hero-ui__slot {
@@ -8248,10 +8244,13 @@ section.marketing-hero {
   display: grid;
   align-items: center;
   overflow: hidden;
+  padding: 2px 0;
+  margin: -2px 0;
 }
 
 .hero-ui__slot--from {
   --hero-delay: 0ms;
+  justify-items: start;
 }
 
 .hero-ui__slot--via {
@@ -8260,6 +8259,7 @@ section.marketing-hero {
 
 .hero-ui__slot--to {
   --hero-delay: 820ms;
+  justify-items: end;
 }
 
 .hero-ui__slot--pickup {
@@ -8277,7 +8277,7 @@ section.marketing-hero {
 .hero-ui__via {
   font-size: 12px;
   font-weight: 500;
-  color: rgba(237, 237, 237, 0.64);
+  color: rgba(237, 237, 237, 0.62);
   white-space: nowrap;
 }
 
@@ -8285,7 +8285,7 @@ section.marketing-hero {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 16px;
 }
 
 .hero-ui__pill {
@@ -8293,8 +8293,8 @@ section.marketing-hero {
   align-items: center;
   justify-content: flex-start;
   min-width: 96px;
-  padding: 3px 0;
-  color: rgba(237, 237, 237, 0.84);
+  padding: 2px 0;
+  color: rgba(237, 237, 237, 0.82);
   white-space: nowrap;
 }
 
@@ -8306,8 +8306,8 @@ section.marketing-hero {
 .hero-ui__pill-inner {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font-size: 13.5px;
+  gap: 8px;
+  font-size: 13px;
   font-weight: 500;
   letter-spacing: -0.01em;
 }
@@ -8330,16 +8330,16 @@ section.marketing-hero {
 .hero-ui__bridge-track {
   width: 100%;
   height: 1px;
-  background: linear-gradient(90deg, rgba(255, 250, 245, 0.1), rgba(255, 250, 245, 0.28), rgba(255, 250, 245, 0.1));
+  background: linear-gradient(90deg, rgba(255, 250, 245, 0.08), rgba(255, 250, 245, 0.24), rgba(255, 250, 245, 0.08));
 }
 
 .hero-ui__bridge-dot {
   position: absolute;
   left: 0;
-  width: 48%;
-  height: 2px;
+  width: 36%;
+  height: 1.5px;
   border-radius: 999px;
-  background: linear-gradient(90deg, transparent 0%, rgba(255, 250, 245, 0.92) 55%, transparent 100%);
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 250, 245, 0.88) 55%, transparent 100%);
   opacity: 0;
 }
 
@@ -8367,8 +8367,8 @@ section.marketing-hero {
 @keyframes hero-slot-in {
   from {
     opacity: 0;
-    transform: translateY(5px) scale(0.985);
-    filter: blur(1.5px);
+    transform: translateY(4px) scale(0.99);
+    filter: blur(1px);
   }
   to {
     opacity: 1;
@@ -8385,8 +8385,8 @@ section.marketing-hero {
   }
   to {
     opacity: 0;
-    transform: translateY(-5px) scale(0.985);
-    filter: blur(1.5px);
+    transform: translateY(-4px) scale(0.99);
+    filter: blur(1px);
   }
 }
 
@@ -8396,19 +8396,19 @@ section.marketing-hero {
     transform: translateX(-95%);
   }
   20% {
-    opacity: 0.92;
+    opacity: 0.88;
   }
   75% {
-    opacity: 0.92;
+    opacity: 0.88;
   }
   100% {
     opacity: 0;
-    transform: translateX(230%);
+    transform: translateX(280%);
   }
 }
 
 .hero-ui__decision {
-  padding: 2px 2px 0;
+  padding: 0 16px;
 }
 
 .hero-ui__text-row {
@@ -8421,16 +8421,17 @@ section.marketing-hero {
 
 .hero-ui__text {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 500;
-  line-height: 1.4;
+  letter-spacing: -0.015em;
+  line-height: 1.38;
   color: rgba(237, 237, 237, 0.96);
 }
 
 .hero-ui__sub {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  line-height: 1.38;
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
   color: rgba(237, 237, 237, 0.62);
 }
 
@@ -8442,8 +8443,8 @@ section.marketing-hero {
 }
 
 .hero-ui__next {
-  padding: 14px 15px;
-  border-radius: 14px;
+  padding: 16px;
+  border-radius: 12px;
   background: rgba(255, 250, 245, 0.045);
 }
 
@@ -8451,27 +8452,28 @@ section.marketing-hero {
   margin: 0 0 4px;
   font-size: 12px;
   font-weight: 500;
-  color: rgba(237, 237, 237, 0.64);
+  color: rgba(237, 237, 237, 0.62);
 }
 
 .hero-ui__next-text {
   margin: 0;
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 500;
-  line-height: 1.42;
+  letter-spacing: -0.015em;
+  line-height: 1.4;
   color: #ffffff;
 }
 
 .hero-ui__pickup-slot {
-  margin-top: 10px;
+  margin-top: 12px;
 }
 
 .hero-ui__pickup {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font-size: 12.5px;
-  color: rgba(237, 237, 237, 0.78);
+  gap: 8px;
+  font-size: 13px;
+  color: rgba(237, 237, 237, 0.76);
 }
 
 .hero-ui__pickup-logo {

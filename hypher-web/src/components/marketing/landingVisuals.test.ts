@@ -2521,7 +2521,8 @@ describe("the split hero's simple Hypher handoff preview: zero-mono sans, GitHub
   it("splits into two columns at 960px (480px right track) and keeps readable AA contrast on its warm obsidian shell", () => {
     expect(plain).toMatch(/\.marketing-hero__grid \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\);/);
     expect(plain).toMatch(/@media \(min-width: 960px\) \{[\s\S]*?\.marketing-hero__grid \{\s*grid-template-columns: minmax\(0, 1\.02fr\) minmax\(0, 480px\);/);
-    expect(plain).toMatch(/\.hero-ui \{[^}]*border-radius: 24px;/);
+    expect(plain).toMatch(/\.hero-ui \{[^}]*border-radius: 20px;/);
+    expect(plain).not.toMatch(/\.hero-ui__shell \{[^}]*border:/);
     const base = "#141312";
     expect(contrast("#ededed", base)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(over("#ededed", 0.6, base), base)).toBeGreaterThanOrEqual(4.5);
