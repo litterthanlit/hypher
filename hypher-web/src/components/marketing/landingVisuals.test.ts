@@ -16,7 +16,7 @@ import {
   LANDING_SWITCH,
   LANDING_TRUST,
 } from "./landingCopy";
-import { HERO_AGENT_PAIRS, HeroNotePreview, HERO_NOTE_PREVIEW } from "./HeroNotePreview";
+import { HERO_AGENT_PAIRS, HERO_DOCK_AGENTS, HeroNotePreview, HERO_NOTE_PREVIEW } from "./HeroNotePreview";
 import { BriefMock } from "./LandingVisuals";
 import { MarketingHeader } from "./MarketingChrome";
 import { heroButton, MarketingHeroStage } from "./MarketingHeroStage";
@@ -888,23 +888,23 @@ describe("door marks", () => {
     expect(css).toMatch(/\.marketing-door__head \{[^}]*justify-content: space-between;/);
   });
 
-  it("has a plug for any other agent, in whole units on the 24 grid, in ink, and no cloud", () => {
+  it("has a redesigned geometric MCP connector for any other agent and marks for every open-standard agent in the hero dock", () => {
     const logos = read("./agentLogos.tsx");
-    expect(AGENT_MARK_NAMES).toEqual(["Cursor", "Claude Code", "Codex CLI", "Any other agent"]);
+    expect(AGENT_MARK_NAMES).toEqual(["Cursor", "Claude Code", "Codex CLI", "Gemini", "Grok", "Windsurf", "Any other agent"]);
     expect(logos).toContain('"Any other agent": PlugGlyph,');
     expect(logos).toContain("export function PlugGlyph");
-    expect(logos).toContain('shapeRendering="crispEdges"');
     expect(logos).not.toMatch(/cloud/i);
-    const rects = [...logos.matchAll(/^ {2}\[(\d+), (\d+), (\d+), (\d+)\],$/gm)].map((m) => m.slice(1).map(Number));
-    // Two prongs, a body of scan-line bars and a cord: all whole units, all inside the 24 grid, all centred on x 12.
-    expect(rects).toHaveLength(7);
-    const [leftProng, rightProng, ...centred] = rects;
-    for (const [x, y, w, h] of rects) {
-      expect(x + w).toBeLessThanOrEqual(24);
-      expect(y + h).toBeLessThanOrEqual(24);
+    // Two interlocking diagonal arcs + two symmetric terminal nodes centered around (12, 12) inside the 24x24 grid.
+    const nodes = [...logos.matchAll(/^ {2}\[([\d.]+), ([\d.]+)\],$/gm)].map((m) => [Number(m[1]), Number(m[2])]);
+    expect(nodes).toHaveLength(2);
+    expect(nodes[0][0] + nodes[1][0]).toBe(24);
+    expect(nodes[0][1] + nodes[1][1]).toBe(24);
+    for (const [cx, cy] of nodes) {
+      expect(cx).toBeGreaterThan(2);
+      expect(cx).toBeLessThan(22);
+      expect(cy).toBeGreaterThan(2);
+      expect(cy).toBeLessThan(22);
     }
-    for (const [x, , w] of centred) expect(x + w / 2).toBe(12);
-    expect(leftProng[0] + leftProng[2] / 2 + (rightProng[0] + rightProng[2] / 2)).toBe(24);
   });
 
   it("no longer says the marks are unmounted", () => {
@@ -1053,8 +1053,9 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
     expect(withOrange.sort()).toEqual(
       [
         "30%", // vm-lit: the list's numeral, in the ink
-        ".hero-note__pin",
-        ".hero-note__pin-dot",
+        ".hero-ui__pin",
+        ".hero-ui__pin-dot",
+        ".hero-ui__step--next::before",
         ".marketing-cta:focus-visible, .marketing-nav-link:focus-visible, .marketing-door:focus-within",
         ".marketing-support__cell--human .marketing-support__glyph",
         ".marketing-vcard.is-revealed .vm-row--decision::after",
@@ -1066,8 +1067,8 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
         "body:has(.marketing-root)", // the page's tokens
       ].sort(),
     );
-    // The bright orange itself is only ever a fill: the dots and the caret. The ink and the soft fill are the rest.
-    expect(marketingCode.match(/var\(--m-accent\)/g)).toHaveLength(3);
+    // The bright orange itself is only ever a fill: the dots, the caret, and the live Next warm-edge bar. The ink and soft fill are the rest.
+    expect(marketingCode.match(/var\(--m-accent\)/g)).toHaveLength(4);
   });
 
   it("labels only the pinned line of the brief as orange: the tag that is not a plain label", () => {
@@ -2106,11 +2107,11 @@ describe("the hero lets go as it scrolls away: scroll-driven, progressive, compo
   });
 
   it("animates the copy and split-viewport note preview through their wrappers: children keep their entrance, and no element has two animations on one property", () => {
-    // The wrappers are .marketing-hero__copy (headline, lede, buttons) and .marketing-hero__artifact (holding .hero-note.marketing-intro).
+    // The wrappers are .marketing-hero__copy (headline, lede, buttons) and .marketing-hero__artifact (holding .hero-ui.marketing-intro).
     expect(landingPage).toMatch(/<div className="marketing-hero__copy">\s*<h1 id="hero-heading" className="tw-text-balance marketing-intro"/);
-    expect(read("./HeroNotePreview.tsx")).toMatch(/<div className="marketing-hero__artifact">[\s\S]*?<div className="hero-note marketing-intro"/);
+    expect(read("./HeroNotePreview.tsx")).toMatch(/<div className="marketing-hero__artifact">[\s\S]*?<div className="hero-ui marketing-intro"/);
     expect(plain).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*\.marketing-intro \{\s*animation: marketing-rise 900ms var\(--m-ease\) both;/);
-    expect(guard).not.toMatch(/marketing-intro|marketing-rise|\bh1\b|__lede|__actions|\.marketing-cta|\.hero-note\b/);
+    expect(guard).not.toMatch(/marketing-intro|marketing-rise|\bh1\b|__lede|__actions|\.marketing-cta|\.hero-ui\b/);
     // Neither wrapper sets animation, opacity or transform outside the guard for the scroll to fight with.
     const wrappers = [...plain.matchAll(/(?:^|\n)(?:\.marketing-hero__card )?\.marketing-hero__(?:copy|artifact) \{([^}]*)\}/g)].map((m) => m[1]).join("\n");
     expect(wrappers).not.toMatch(/animation|opacity|transform|translate/);
@@ -2432,24 +2433,37 @@ describe("buttons", () => {
   });
 });
 
-describe("the split hero's note preview: bounded note on dark glass beside the copy", () => {
+describe("the split hero's Hypher Pulse UI preview: numbered loop, warm-edge next action, and rotating agent dock", () => {
   const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const source = read("./HeroNotePreview.tsx");
   const html = renderToStaticMarkup(createElement(HeroNotePreview));
   const decoded = html.replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
   const note = compileDemoNote(PASTED_LINE);
 
-  it("stays concise (three rows), tells the same sample story, and labels itself as a sample", () => {
+  it("shows Hypher's numbered 01/02/03 loop with the shared sample story and explicit sample/privacy footer", () => {
+    expect(HERO_NOTE_PREVIEW.repository).toBe(DEMO_TREE.repository);
     expect(HERO_NOTE_PREVIEW.branch).toBe(DEMO_TREE.branch);
-    expect(HERO_NOTE_PREVIEW.rows.map((row) => row.key)).toEqual(["constraint", "decision", "next"]);
+    expect(HERO_NOTE_PREVIEW.steps.map((step) => [step.index, step.key])).toEqual([
+      ["01", "capture"],
+      ["02", "decision"],
+      ["03", "next"],
+    ]);
     for (const expected of [
+      DEMO_TREE.repository,
+      DEMO_TREE.branch,
       "Claude Code",
       "Codex CLI",
-      DEMO_TREE.branch,
+      "01",
+      "02",
+      "03",
+      "d-4",
       note.constraints[0],
       note.decision.now,
+      `Replaces ${quoted(note.decision.replaces)}`,
       note.next,
-      "Sample note · No code leaves your machine",
+      `Working tree checked · ${DEMO_TREE.commit}`,
+      "Sample brief · explicit handoff",
+      "No code leaves your machine",
     ]) {
       expect(decoded).toContain(expected);
     }
@@ -2457,38 +2471,44 @@ describe("the split hero's note preview: bounded note on dark glass beside the c
     expect(decoded.toLowerCase()).not.toMatch(/pull the plug|automatic checkpoint|syncs? (?:your )?code/);
   });
 
-  it("rotates only across documented Hypher doors and pauses under reduced motion or hidden tabs", () => {
-    expect(HERO_AGENT_PAIRS.length).toBeGreaterThanOrEqual(2);
+  it("shows all 7 marks in the dock, labels non-kit agents honestly via MCP, and pauses under reduced motion or hidden tabs", () => {
+    expect(HERO_DOCK_AGENTS).toHaveLength(7);
+    expect(html.match(/class="hero-ui__dock-item"/g)).toHaveLength(7);
     expect(HERO_AGENT_PAIRS[0]).toEqual({
       from: { mark: "Claude Code", label: "Claude Code" },
       to: { mark: "Codex CLI", label: "Codex CLI" },
+      via: "Pilot",
     });
+    const kitDoors = new Set(["Claude Code", "Codex CLI", "Cursor"]);
     for (const pair of HERO_AGENT_PAIRS) {
       expect(AGENT_MARK_NAMES).toContain(pair.from.mark);
       expect(AGENT_MARK_NAMES).toContain(pair.to.mark);
       expect(pair.from.label).not.toBe(pair.to.label);
+      if (!kitDoors.has(pair.to.mark)) {
+        expect(pair.via).toMatch(/MCP/);
+      }
     }
     expect(source).toContain("(prefers-reduced-motion: reduce)");
     expect(source).toContain('document.visibilityState === "hidden"');
   });
 
-  it("hides the decorative card from assistive tech and provides one static description instead", () => {
+  it("hides the decorative UI window from assistive tech and provides one static description instead", () => {
     expect(decoded).toContain(`<p class="sr-only">${heroIllustrationDescription()}</p>`);
-    expect(html).toMatch(/<div class="hero-note marketing-intro"[^>]*aria-hidden="true">/);
+    expect(html).toMatch(/<div class="hero-ui marketing-intro"[^>]*aria-hidden="true">/);
   });
 
-  it("marks only the human-pinned decision with the orange pin chip", () => {
-    expect(html.match(/class="hero-note__pin"/g)).toHaveLength(1);
-    expect(html.match(/class="hero-note__pin-dot"/g)).toHaveLength(1);
-    expect(html).toContain('<span class="hero-note__pin"><span class="hero-note__pin-dot"></span>Pinned</span>');
+  it("reserves warm orange strictly for the Approved decision dot and the live 03 Next warm-edge bar", () => {
+    expect(html.match(/class="hero-ui__pin"/g)).toHaveLength(1);
+    expect(html.match(/class="hero-ui__pin-dot"/g)).toHaveLength(1);
+    expect(html).toContain('<span class="hero-ui__pin"><span class="hero-ui__pin-dot"></span>Approved</span>');
+    expect(plain).toMatch(/\.hero-ui__step--next::before \{[^}]*var\(--m-accent\)/);
   });
 
-  it("splits into two columns at 960px, uses the 16px card corner, and keeps readable AA contrast on its dark surface", () => {
+  it("splits into two columns at 960px (480px right track) and keeps readable AA contrast on its dark shell", () => {
     expect(plain).toMatch(/\.marketing-hero__grid \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\);/);
-    expect(plain).toMatch(/@media \(min-width: 960px\) \{[\s\S]*?\.marketing-hero__grid \{\s*grid-template-columns: minmax\(0, 1\.05fr\) minmax\(0, 460px\);/);
-    expect(plain).toMatch(/\.hero-note \{[^}]*border-radius: 16px;/);
-    // Contrast on the dark #0c0c0c glass surface: primary, muted labels (0.58), and footer (0.60) all clear AA (4.5:1).
-    const base = "#0c0c0c";
+    expect(plain).toMatch(/@media \(min-width: 960px\) \{[\s\S]*?\.marketing-hero__grid \{\s*grid-template-columns: minmax\(0, 1\.02fr\) minmax\(0, 480px\);/);
+    expect(plain).toMatch(/\.hero-ui \{[^}]*border-radius: 18px;/);
+    const base = "#0e0e0e";
     expect(contrast("#ededed", base)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(over("#ededed", 0.58, base), base)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(over("#ededed", 0.6, base), base)).toBeGreaterThanOrEqual(4.5);

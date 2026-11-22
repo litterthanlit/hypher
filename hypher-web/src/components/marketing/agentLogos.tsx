@@ -1,19 +1,22 @@
-// Agent marks for the "Where it works" cards.
+// Agent marks for the landing hero preview and the "Where it works" cards.
 //
 // Cursor, Claude Code and Codex: path data from @lobehub/icons-static-svg 1.95.1
 // (MIT) on a 24x24 grid, in each brand's own colours: Claude Code's mark in
 // Claude's terracotta, Codex's in its white tile with the violet-to-blue
 // gradient (the package's `-color` variants). Cursor's mark is monochrome by
-// design, so it stays `currentColor`, in ink. The marks are
-// trademarks of their owners and are used here only to show which agents
-// Hypher works with. They do not imply endorsement.
+// design, so it stays `currentColor`, in ink.
 //
-// "Any other agent" has no brand mark. Its glyph is ours: a plug, two prongs over a
-// body cut into scan-line bars, with a short cord, in the same 1-bit language as the
-// rest of the page.
+// Gemini, Grok and Windsurf: monochrome geometric marks in `currentColor` used
+// only in the hero's open-standards MCP preview ("via MCP"); they are not
+// listed as tested doors in #doors or #support until tested.
 //
-// Every mark is decorative (aria-hidden); the card shows the agent's name as text
-// beside it, so the accessible name does not depend on the picture.
+// "Any other agent" (MCP / CLI): our open-protocol connector glyph — two
+// interlocking diagonal arcs with symmetric terminal nodes on the 24x24 grid,
+// drawn in `currentColor`.
+//
+// The marks are trademarks of their owners and do not imply endorsement.
+// Every mark is decorative (aria-hidden); the surrounding text provides the
+// accessible name.
 
 import { useId, type ReactNode, type SVGProps } from "react";
 
@@ -37,18 +40,18 @@ const CODEX_GRADIENT = [
 const CURSOR_PATH =
   "M22.106 5.68L12.5.135a.998.998 0 00-.998 0L1.893 5.68a.84.84 0 00-.419.726v11.186c0 .3.16.577.42.727l9.607 5.547a.999.999 0 00.998 0l9.608-5.547a.84.84 0 00.42-.727V6.407a.84.84 0 00-.42-.726zm-.603 1.176L12.228 22.92c-.063.108-.228.064-.228-.061V12.34a.59.59 0 00-.295-.51l-9.11-5.26c-.107-.062-.063-.228.062-.228h18.55c.264 0 .428.286.296.514z";
 
-/**
- * The plug, in whole units on the 24 grid and centred on x 12: x, y, width, height. Two prongs, then a body cut into
- * scan-line bars (every bar is 2 tall with a 1 gap, the last two narrower), then a short cord.
- */
-const PLUG_RECTS: ReadonlyArray<readonly [number, number, number, number]> = [
-  [7, 1, 3, 5],
-  [14, 1, 3, 5],
-  [4, 7, 16, 2],
-  [4, 10, 16, 2],
-  [4, 13, 16, 2],
-  [6, 16, 12, 2],
-  [11, 19, 2, 4],
+/** Four-point astroid star on the 24x24 grid. */
+const GEMINI_PATH = "M12 1.5C12 7.3 7.3 12 1.5 12C7.3 12 12 16.7 12 22.5C12 16.7 16.7 12 22.5 12C16.7 12 12 7.3 12 1.5Z";
+
+/** Interlocking diagonal protocol connector arcs + symmetric terminal nodes on the 24x24 grid. */
+const MCP_BRIDGE_PATHS = [
+  "M4.5 15.5L12.5 7.5A3.54 3.54 0 0 1 17.5 12.5L12.5 17.5",
+  "M19.5 8.5L11.5 16.5A3.54 3.54 0 0 1 6.5 11.5L11.5 6.5",
+] as const;
+
+const MCP_BRIDGE_NODES: ReadonlyArray<readonly [number, number]> = [
+  [4.5, 15.5],
+  [19.5, 8.5],
 ];
 
 type MarkProps = Omit<SVGProps<SVGSVGElement>, "children" | "viewBox">;
@@ -98,11 +101,47 @@ export function CursorLogo(props: MarkProps) {
   );
 }
 
+export function GeminiLogo(props: MarkProps) {
+  return (
+    <Mark {...props}>
+      <path d={GEMINI_PATH} />
+    </Mark>
+  );
+}
+
+export function GrokLogo(props: MarkProps) {
+  return (
+    <Mark {...props}>
+      <path d="M18.4 6.6A8.4 8.4 0 1 0 19.7 15.5" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" />
+      <path d="M4.5 19.5L19.5 4.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+    </Mark>
+  );
+}
+
+export function WindsurfLogo(props: MarkProps) {
+  return (
+    <Mark {...props}>
+      <path
+        d="M3.2 16.4C6.2 16.4 7.2 8 10.2 8C12.6 8 12.6 15.6 14.9 15.6C17.4 15.6 18 7.6 20.8 7.6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Mark>
+  );
+}
+
+/** Redesigned open-protocol MCP connector glyph: two interlocking diagonal arcs and symmetric terminal nodes. */
 export function PlugGlyph(props: MarkProps) {
   return (
-    <Mark shapeRendering="crispEdges" {...props}>
-      {PLUG_RECTS.map(([x, y, w, h]) => (
-        <rect key={`${x}-${y}`} x={x} y={y} width={w} height={h} />
+    <Mark {...props}>
+      {MCP_BRIDGE_PATHS.map((d) => (
+        <path key={d} d={d} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      ))}
+      {MCP_BRIDGE_NODES.map(([cx, cy]) => (
+        <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="1.65" />
       ))}
     </Mark>
   );
@@ -112,13 +151,18 @@ const MARKS: Record<string, (props: MarkProps) => ReactNode> = {
   Cursor: CursorLogo,
   "Claude Code": ClaudeCodeLogo,
   "Codex CLI": CodexLogo,
+  Gemini: GeminiLogo,
+  Grok: GrokLogo,
+  Windsurf: WindsurfLogo,
   "Any other agent": PlugGlyph,
 };
 
-/** Names (as in LANDING_DOORS) that have a mark. */
+/** Every agent name registered in AgentMark. */
 export const AGENT_MARK_NAMES: readonly string[] = Object.keys(MARKS);
 
-/** The mark for a door by its name, or nothing for a name we have no mark for. */
+export type AgentMarkName = keyof typeof MARKS;
+
+/** The mark for a door or MCP agent by its name, or nothing for a name we have no mark for. */
 export function AgentMark({ name, ...props }: MarkProps & { name: string }) {
   const Component = MARKS[name];
   return Component ? <>{Component(props)}</> : null;
