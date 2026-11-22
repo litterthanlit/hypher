@@ -8041,9 +8041,9 @@ section.marketing-hero {
 }
 
 .marketing-hero__card {
-  /* The card is the first screen: the full width of the window and 100svh tall, never under 560px so the copy is not crushed. svh,
-     not vh: the phone's URL bar does not make it jump. */
-  --lx-h: max(560px, 100svh);
+  /* The card fills 80svh (never under 560px) so the split layout breathes over the water while the rising horizon
+     dome peeks into the bottom of the first viewport. svh, not vh: the phone's URL bar does not make it jump. */
+  --lx-h: max(560px, 80svh);
   --lx-ink: #ededed;
   --lx-bg: #0a0a0a;
   /* The copy starts below the header: its height, then 48 to 96px of water (9% of the screen). At 1440 by 900 the headline's top is 146px down. */
@@ -8099,10 +8099,395 @@ section.marketing-hero {
     var(--lx-vignette);
 }
 
+.marketing-hero__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 36px;
+  align-items: start;
+}
+
 .marketing-hero__card .marketing-hero__copy {
   position: relative;
   z-index: 2;
 }
+
+.marketing-hero__artifact {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  max-width: 480px;
+}
+
+/* Dieter Rams-inspired Hypher handoff card in the right column of the split hero:
+ * single precision obsidian housing (no double bezel), strict 4px/8px spatial grid,
+ * 3-step sans type scale (15/13/12px), unified left/right alignment rails, zero
+ * monospace, zero inner outlines or status dots, and staggered left-to-right motion. */
+.hero-ui {
+  overflow: hidden;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 250, 245, 0.1);
+  background:
+    linear-gradient(180deg, rgba(255, 250, 245, 0.04) 0%, rgba(255, 250, 245, 0.01) 32%, transparent 100%),
+    rgba(20, 19, 18, 0.92);
+  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(20px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 245, 0.1),
+    0 24px 64px rgba(0, 0, 0, 0.54);
+  color: var(--lx-ink);
+}
+
+.hero-ui__shell {
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.hero-ui__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hero-ui__brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.hero-ui__mark-box {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: rgba(255, 250, 245, 0.08);
+  color: #ffffff;
+}
+
+.hero-ui__mark {
+  width: 18px;
+  height: auto;
+  display: block;
+}
+
+.hero-ui__title-group {
+  min-width: 0;
+}
+
+.hero-ui__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  color: #ffffff;
+}
+
+.hero-ui__subtitle {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: rgba(237, 237, 237, 0.62);
+}
+
+.hero-ui__connect {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 250, 245, 0.08);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.hero-ui__github {
+  flex: none;
+  display: block;
+}
+
+.hero-ui__relay {
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(255, 250, 245, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.hero-ui__relay-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hero-ui__relay-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(237, 237, 237, 0.6);
+}
+
+.hero-ui__slot {
+  --hero-delay: 0ms;
+  display: grid;
+  align-items: center;
+  overflow: hidden;
+  padding: 2px 0;
+  margin: -2px 0;
+}
+
+.hero-ui__slot--from {
+  --hero-delay: 0ms;
+  justify-items: start;
+}
+
+.hero-ui__slot--via {
+  --hero-delay: 640ms;
+}
+
+.hero-ui__slot--to {
+  --hero-delay: 820ms;
+  justify-items: end;
+}
+
+.hero-ui__slot--pickup {
+  --hero-delay: 1220ms;
+}
+
+.hero-ui__slot--right {
+  justify-items: end;
+}
+
+.hero-ui__slot-item {
+  grid-area: 1 / 1;
+}
+
+.hero-ui__via {
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(237, 237, 237, 0.62);
+  white-space: nowrap;
+}
+
+.hero-ui__pair {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.hero-ui__pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 96px;
+  padding: 2px 0;
+  color: rgba(237, 237, 237, 0.82);
+  white-space: nowrap;
+}
+
+.hero-ui__pill--to {
+  justify-content: flex-end;
+  color: #ffffff;
+}
+
+.hero-ui__pill-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.hero-ui__logo {
+  flex: none;
+  display: block;
+}
+
+.hero-ui__bridge {
+  position: relative;
+  flex: 1 1 28px;
+  height: 16px;
+  min-width: 24px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.hero-ui__bridge-track {
+  width: 100%;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 250, 245, 0.08), rgba(255, 250, 245, 0.24), rgba(255, 250, 245, 0.08));
+}
+
+.hero-ui__bridge-dot {
+  position: absolute;
+  left: 0;
+  width: 36%;
+  height: 1.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 250, 245, 0.88) 55%, transparent 100%);
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-ui__slot-item[data-motion="enter"] {
+    animation: hero-slot-in 640ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--hero-delay) + 80ms) both;
+  }
+
+  .hero-ui__slot-item[data-motion="exit"] {
+    animation: hero-slot-out 480ms cubic-bezier(0.22, 1, 0.36, 1) var(--hero-delay) both;
+    pointer-events: none;
+  }
+
+  .hero-ui__bridge-dot {
+    animation: hero-bridge-glide 1250ms cubic-bezier(0.25, 1, 0.5, 1) 420ms both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-ui__slot-item[data-motion="exit"] {
+    display: none;
+  }
+}
+
+@keyframes hero-slot-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.99);
+    filter: blur(1px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes hero-slot-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.99);
+    filter: blur(1px);
+  }
+}
+
+@keyframes hero-bridge-glide {
+  0% {
+    opacity: 0;
+    transform: translateX(-95%);
+  }
+  20% {
+    opacity: 0.88;
+  }
+  75% {
+    opacity: 0.88;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(280%);
+  }
+}
+
+.hero-ui__decision {
+  padding: 0 16px;
+}
+
+.hero-ui__text-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hero-ui__text {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.38;
+  color: rgba(237, 237, 237, 0.96);
+}
+
+.hero-ui__sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: rgba(237, 237, 237, 0.62);
+}
+
+.hero-ui__pin {
+  font-size: 12px;
+  font-weight: 500;
+  color: #f3a16e;
+  white-space: nowrap;
+}
+
+.hero-ui__next {
+  padding: 16px;
+  border-radius: 12px;
+  background: rgba(255, 250, 245, 0.045);
+}
+
+.hero-ui__next-label {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(237, 237, 237, 0.62);
+}
+
+.hero-ui__next-text {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  line-height: 1.4;
+  color: #ffffff;
+}
+
+.hero-ui__pickup-slot {
+  margin-top: 12px;
+}
+
+.hero-ui__pickup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: rgba(237, 237, 237, 0.76);
+}
+
+.hero-ui__pickup-logo {
+  flex: none;
+  display: block;
+}
+
+.hero-ui__note {
+  margin: 0;
+  font-size: 12px;
+  color: rgba(237, 237, 237, 0.6);
+}
+
+
 
 .marketing-lx {
   position: absolute;
@@ -8184,9 +8569,7 @@ section.marketing-hero {
 
 @media (min-width: 768px) {
   .marketing-hero__card {
-    height: var(--lx-h);
-    min-height: 0;
-    padding-bottom: 0;
+    padding-bottom: 120px;
   }
 
   /* The full vignette: the sides are 0.98 out to the content edge (--m-gutter: 68px at 1440, 308px at 1920) and fade out over the next 20%
@@ -8221,6 +8604,23 @@ section.marketing-hero {
   }
 }
 
+@media (min-width: 960px) {
+  .marketing-hero__card {
+    padding-bottom: 64px;
+  }
+
+  .marketing-hero__grid {
+    grid-template-columns: minmax(0, 1.02fr) minmax(0, 480px);
+    gap: clamp(32px, 4vw, 64px);
+    align-items: center;
+  }
+
+  .marketing-hero__artifact {
+    max-width: none;
+    justify-self: end;
+  }
+}
+
 /* The hero lets go as it scrolls away (progressive: only where the browser has scroll-driven animations and the visitor allows motion;
  * everywhere else the hero is the static vignette and horizon, and nothing scroll-linked runs but the horizon's own warp, below). No scroll listener: the browser ties
  * these to the page's scroll position itself, and only opacity and transform move, which the compositor does. The hero starts at the very
@@ -8228,8 +8628,9 @@ section.marketing-hero {
  *   - The copy (the headline, the lede and the buttons, in .marketing-hero__copy, which is a wrapper: the three of them keep their own
  *     entrance animation, marketing-rise, on the load) fades out and drifts 32px up, linearly, over the first (--lx-top - 40px) of scroll:
  *     106px on a 900px screen. That is the point where the headline's first line, scrolling up from --lx-top, reaches the logo in the clear
- *     header (the logo is 26 to 37px down), and the copy is gone by then, so it is never laid over the logo or the links. Nothing has
- *     changed at the top of the page: the first frame is the copy at full strength, where it always was.
+ *     header (the logo is 26 to 37px down), and the copy is gone by then, so it is never laid over the logo or the links. From 960px up,
+ *     the right-hand note preview sits at the same --lx-top line and fades out on the same range; stacked below 960px it stays visible so
+ *     phone visitors can scroll to read it.
  *   - The sink is the card's ::before, a layer of its own over the water and under the copy: a dark radial veil, static, whose opacity
  *     goes from 0 to 1 over the first 90% of the card's height, so the water sinks into the vignette, toward the black the horizon under
  *     it starts from, as the card goes.
@@ -8256,6 +8657,14 @@ section.marketing-hero {
       animation: lx-copy-out linear both;
       animation-timeline: scroll(root block);
       animation-range: 0px calc(var(--lx-top) - 40px);
+    }
+
+    @media (min-width: 960px) {
+      .marketing-hero__card .marketing-hero__artifact {
+        animation: lx-copy-out linear both;
+        animation-timeline: scroll(root block);
+        animation-range: 0px calc(var(--lx-top) - 40px);
+      }
     }
   }
 }
