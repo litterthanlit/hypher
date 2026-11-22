@@ -1053,8 +1053,6 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
     expect(withOrange.sort()).toEqual(
       [
         "30%", // vm-lit: the list's numeral, in the ink
-        ".hero-ui__approved-dot",
-        ".hero-ui__pin",
         ".marketing-cta:focus-visible, .marketing-nav-link:focus-visible, .marketing-door:focus-within",
         ".marketing-support__cell--human .marketing-support__glyph",
         ".marketing-vcard.is-revealed .vm-row--decision::after",
@@ -1067,7 +1065,7 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
       ].sort(),
     );
     // The bright orange itself is only ever a fill: the dots and the caret. The ink and soft fill are the rest.
-    expect(marketingCode.match(/var\(--m-accent\)/g)).toHaveLength(3);
+    expect(marketingCode.match(/var\(--m-accent\)/g)).toHaveLength(2);
   });
 
   it("labels only the pinned line of the brief as orange: the tag that is not a plain label", () => {
@@ -2504,12 +2502,14 @@ describe("the split hero's simple Hypher handoff preview: zero-mono sans, GitHub
     expect(html).toMatch(/<div class="hero-ui marketing-intro"[^>]*aria-hidden="true">/);
   });
 
-  it("reserves warm orange strictly for the Approved decision dot and pill, and uses simultaneous enter+exit crossfade keyframes", () => {
-    expect(html.match(/class="hero-ui__approved-dot"/g)).toHaveLength(1);
+  it("reserves warm orange strictly for the boxless Approved label with no status dots, and uses simultaneous enter+exit crossfade keyframes", () => {
+    expect(html).not.toContain("hero-ui__approved-dot");
+    expect(html).not.toContain("hero-ui__repo-dot");
     expect(html.match(/class="hero-ui__pin"/g)).toHaveLength(1);
-    expect(html).toContain('<span class="hero-ui__approved-dot"></span>');
     expect(html).toContain('<span class="hero-ui__pin">Approved</span>');
-    expect(plain).toMatch(/\.hero-ui__approved-dot \{[^}]*var\(--m-accent\)/);
+    expect(plain).toMatch(/\.hero-ui__pin \{[^}]*color: #f3a16e;/);
+    expect(plain).not.toMatch(/\.hero-ui__pin \{[^}]*(border:|background:)/);
+    expect(plain).not.toMatch(/\.hero-ui__via \{[^}]*(border:|background:)/);
     expect(plain).toContain("@keyframes hero-slot-in");
     expect(plain).toContain("@keyframes hero-slot-out");
     expect(plain).toContain("@keyframes hero-bridge-glide");
@@ -2523,7 +2523,7 @@ describe("the split hero's simple Hypher handoff preview: zero-mono sans, GitHub
     expect(contrast("#ededed", base)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(over("#ededed", 0.6, base), base)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(over("#ededed", 0.64, base), base)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast("#ededed", over("#f7823f", 0.14, base))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast("#f3a16e", base)).toBeGreaterThanOrEqual(4.5);
   });
 });
 

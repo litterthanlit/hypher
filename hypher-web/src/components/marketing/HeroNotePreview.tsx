@@ -113,10 +113,7 @@ export function HeroNotePreview() {
               </span>
               <div className="hero-ui__title-group">
                 <p className="hero-ui__title">{HERO_NOTE_PREVIEW.repo}</p>
-                <p className="hero-ui__subtitle">
-                  <span className="hero-ui__repo-dot" />
-                  <span>{HERO_NOTE_PREVIEW.subtitle}</span>
-                </p>
+                <p className="hero-ui__subtitle">{HERO_NOTE_PREVIEW.subtitle}</p>
               </div>
             </div>
             <span className="hero-ui__connect">
@@ -179,14 +176,11 @@ export function HeroNotePreview() {
           </div>
 
           <div className="hero-ui__decision">
-            <span className="hero-ui__approved-dot" />
-            <div className="hero-ui__item-body">
-              <div className="hero-ui__text-row">
-                <p className="hero-ui__text">{HERO_NOTE_PREVIEW.decision}</p>
-                <span className="hero-ui__pin">Approved</span>
-              </div>
-              <p className="hero-ui__sub">Rule: {HERO_NOTE_PREVIEW.rule}</p>
+            <div className="hero-ui__text-row">
+              <p className="hero-ui__text">{HERO_NOTE_PREVIEW.decision}</p>
+              <span className="hero-ui__pin">Approved</span>
             </div>
+            <p className="hero-ui__sub">Rule: {HERO_NOTE_PREVIEW.rule}</p>
           </div>
 
           <div className="hero-ui__next">
