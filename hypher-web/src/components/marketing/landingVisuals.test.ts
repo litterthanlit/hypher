@@ -2513,6 +2513,9 @@ describe("the split hero's simple Hypher handoff preview: zero-mono sans, GitHub
     expect(plain).toContain("@keyframes hero-slot-in");
     expect(plain).toContain("@keyframes hero-slot-out");
     expect(plain).toContain("@keyframes hero-bridge-glide");
+    expect(plain).toMatch(/\.hero-ui__slot--from \{[^}]*--hero-delay: 0ms;/);
+    expect(plain).toMatch(/\.hero-ui__slot--to \{[^}]*--hero-delay: 320ms;/);
+    expect(plain).toMatch(/\.hero-ui__slot--pickup \{[^}]*--hero-delay: 500ms;/);
   });
 
   it("splits into two columns at 960px (480px right track) and keeps readable AA contrast on its warm obsidian shell", () => {
