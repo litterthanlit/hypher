@@ -8171,8 +8171,7 @@ section.marketing-hero {
   width: 32px;
   height: 32px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 250, 245, 0.12);
-  background: rgba(255, 250, 245, 0.07);
+  background: rgba(255, 250, 245, 0.08);
   color: #ffffff;
 }
 
@@ -8213,10 +8212,6 @@ section.marketing-hero {
   flex: none;
 }
 
-.hero-ui__sep {
-  opacity: 0.45;
-}
-
 .hero-ui__connect {
   flex: none;
   display: inline-flex;
@@ -8224,8 +8219,7 @@ section.marketing-hero {
   gap: 6px;
   padding: 6px 11px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 250, 245, 0.16);
-  background: rgba(255, 250, 245, 0.08);
+  background: rgba(255, 250, 245, 0.09);
   font-size: 12px;
   font-weight: 500;
   letter-spacing: -0.01em;
@@ -8239,13 +8233,12 @@ section.marketing-hero {
 }
 
 .hero-ui__relay {
-  padding: 12px 13px;
+  padding: 13px 15px;
   border-radius: 14px;
-  border: 1px solid rgba(255, 250, 245, 0.08);
-  background: rgba(255, 250, 245, 0.032);
+  background: rgba(255, 250, 245, 0.04);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 11px;
 }
 
 .hero-ui__relay-meta {
@@ -8280,11 +8273,10 @@ section.marketing-hero {
   align-items: center;
   padding: 2px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 250, 245, 0.1);
-  background: rgba(255, 250, 245, 0.055);
+  background: rgba(255, 250, 245, 0.065);
   font-size: 11.5px;
   font-weight: 500;
-  color: rgba(237, 237, 237, 0.8);
+  color: rgba(237, 237, 237, 0.78);
   white-space: nowrap;
 }
 
@@ -8292,32 +8284,29 @@ section.marketing-hero {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
 }
 
 .hero-ui__pill {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  min-width: 106px;
-  padding: 6px 11px;
-  border-radius: 999px;
-  background: rgba(255, 250, 245, 0.065);
-  color: var(--lx-ink);
+  justify-content: flex-start;
+  min-width: 96px;
+  padding: 3px 0;
+  color: rgba(237, 237, 237, 0.84);
   white-space: nowrap;
 }
 
 .hero-ui__pill--to {
-  background: rgba(255, 250, 245, 0.12);
+  justify-content: flex-end;
   color: #ffffff;
 }
 
 .hero-ui__pill-inner {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   gap: 7px;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 500;
   letter-spacing: -0.01em;
 }
@@ -8465,8 +8454,7 @@ section.marketing-hero {
   align-items: center;
   padding: 2px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(247, 130, 63, 0.3);
-  background: rgba(247, 130, 63, 0.14);
+  background: rgba(247, 130, 63, 0.16);
   font-size: 11.5px;
   font-weight: 500;
   color: var(--lx-ink);
@@ -8475,7 +8463,6 @@ section.marketing-hero {
 .hero-ui__next {
   padding: 14px 15px;
   border-radius: 14px;
-  border: 1px solid rgba(255, 250, 245, 0.09);
   background: rgba(255, 250, 245, 0.045);
 }
 
