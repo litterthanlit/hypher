@@ -890,7 +890,7 @@ describe("door marks", () => {
 
   it("has a redesigned geometric MCP connector for any other agent and marks for every open-standard agent in the hero dock", () => {
     const logos = read("./agentLogos.tsx");
-    expect(AGENT_MARK_NAMES).toEqual(["Cursor", "Claude Code", "Codex CLI", "Gemini", "Grok", "Windsurf", "Any other agent"]);
+    expect(AGENT_MARK_NAMES).toEqual(["Cursor", "Claude Code", "Codex CLI", "Gemini", "Grok", "Muse", "Copilot", "Windsurf", "Any other agent"]);
     expect(logos).toContain('"Any other agent": PlugGlyph,');
     expect(logos).toContain("export function PlugGlyph");
     expect(logos).not.toMatch(/cloud/i);
@@ -1053,9 +1053,8 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
     expect(withOrange.sort()).toEqual(
       [
         "30%", // vm-lit: the list's numeral, in the ink
+        ".hero-ui__approved-dot",
         ".hero-ui__pin",
-        ".hero-ui__pin-dot",
-        ".hero-ui__step--next::before",
         ".marketing-cta:focus-visible, .marketing-nav-link:focus-visible, .marketing-door:focus-within",
         ".marketing-support__cell--human .marketing-support__glyph",
         ".marketing-vcard.is-revealed .vm-row--decision::after",
@@ -1067,8 +1066,8 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
         "body:has(.marketing-root)", // the page's tokens
       ].sort(),
     );
-    // The bright orange itself is only ever a fill: the dots, the caret, and the live Next warm-edge bar. The ink and soft fill are the rest.
-    expect(marketingCode.match(/var\(--m-accent\)/g)).toHaveLength(4);
+    // The bright orange itself is only ever a fill: the dots and the caret. The ink and soft fill are the rest.
+    expect(marketingCode.match(/var\(--m-accent\)/g)).toHaveLength(3);
   });
 
   it("labels only the pinned line of the brief as orange: the tag that is not a plain label", () => {
@@ -2433,50 +2432,52 @@ describe("buttons", () => {
   });
 });
 
-describe("the split hero's Hypher Pulse UI preview: numbered loop, warm-edge next action, and rotating agent dock", () => {
+describe("the split hero's friendly Hypher handoff preview: zero-mono sans, Rams-style relay motion, and 9-agent dock", () => {
   const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const source = read("./HeroNotePreview.tsx");
   const html = renderToStaticMarkup(createElement(HeroNotePreview));
   const decoded = html.replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
   const note = compileDemoNote(PASTED_LINE);
 
-  it("shows Hypher's numbered 01/02/03 loop with the shared sample story and explicit sample/privacy footer", () => {
-    expect(HERO_NOTE_PREVIEW.repository).toBe(DEMO_TREE.repository);
-    expect(HERO_NOTE_PREVIEW.branch).toBe(DEMO_TREE.branch);
-    expect(HERO_NOTE_PREVIEW.steps.map((step) => [step.index, step.key])).toEqual([
-      ["01", "capture"],
-      ["02", "decision"],
-      ["03", "next"],
-    ]);
+  it("uses friendly sans-serif copy with zero monospace or terminal chrome and explicit sample/privacy footer", () => {
+    expect(HERO_NOTE_PREVIEW.title).toBe("Checkout token gate");
+    expect(HERO_NOTE_PREVIEW.subtitle).toBe("Shared project note");
     for (const expected of [
-      DEMO_TREE.repository,
-      DEMO_TREE.branch,
-      "Claude Code",
-      "Codex CLI",
-      "01",
-      "02",
-      "03",
-      "d-4",
+      "Checkout token gate",
+      "Shared project note",
+      "Claude",
+      "ChatGPT",
+      "Pilot",
       note.constraints[0],
+      "Saved rule",
       note.decision.now,
-      `Replaces ${quoted(note.decision.replaces)}`,
+      "Approved",
+      "Replaces keeping the session cookie",
+      "Up next",
       note.next,
-      `Working tree checked · ${DEMO_TREE.commit}`,
-      "Sample brief · explicit handoff",
-      "No code leaves your machine",
+      "ChatGPT picks up right here — no recap needed.",
+      "Sample preview · Your code stays on your machine.",
     ]) {
       expect(decoded).toContain(expected);
     }
+    // Zero monospace and zero uppercase eyebrow clutter inside the hero preview card.
+    const heroUiStart = plain.indexOf(".hero-ui {");
+    const heroUiEnd = plain.indexOf(".marketing-lx {");
+    expect(heroUiStart).toBeGreaterThan(-1);
+    expect(heroUiEnd).toBeGreaterThan(heroUiStart);
+    const heroUiCss = plain.slice(heroUiStart, heroUiEnd);
+    expect(heroUiCss).not.toContain("--font-mono");
+    expect(heroUiCss).not.toMatch(/text-transform:\s*uppercase/);
     // Never claims automatic Baton checkpoints or code sync.
     expect(decoded.toLowerCase()).not.toMatch(/pull the plug|automatic checkpoint|syncs? (?:your )?code/);
   });
 
-  it("shows all 7 marks in the dock, labels non-kit agents honestly via MCP, and pauses under reduced motion or hidden tabs", () => {
-    expect(HERO_DOCK_AGENTS).toHaveLength(7);
-    expect(html.match(/class="hero-ui__dock-item"/g)).toHaveLength(7);
+  it("shows all 9 marks in the dock, labels non-kit agents honestly via MCP, and pauses under reduced motion or hidden tabs", () => {
+    expect(HERO_DOCK_AGENTS).toHaveLength(9);
+    expect(html.match(/class="hero-ui__dock-item"/g)).toHaveLength(9);
     expect(HERO_AGENT_PAIRS[0]).toEqual({
-      from: { mark: "Claude Code", label: "Claude Code" },
-      to: { mark: "Codex CLI", label: "Codex CLI" },
+      from: { mark: "Claude Code", label: "Claude" },
+      to: { mark: "Codex CLI", label: "ChatGPT" },
       via: "Pilot",
     });
     const kitDoors = new Set(["Claude Code", "Codex CLI", "Cursor"]);
@@ -2497,22 +2498,26 @@ describe("the split hero's Hypher Pulse UI preview: numbered loop, warm-edge nex
     expect(html).toMatch(/<div class="hero-ui marketing-intro"[^>]*aria-hidden="true">/);
   });
 
-  it("reserves warm orange strictly for the Approved decision dot and the live 03 Next warm-edge bar", () => {
+  it("reserves warm orange strictly for the Approved decision dot and pill, and animates via compositor-only keyframes", () => {
+    expect(html.match(/class="hero-ui__approved-dot"/g)).toHaveLength(1);
     expect(html.match(/class="hero-ui__pin"/g)).toHaveLength(1);
-    expect(html.match(/class="hero-ui__pin-dot"/g)).toHaveLength(1);
-    expect(html).toContain('<span class="hero-ui__pin"><span class="hero-ui__pin-dot"></span>Approved</span>');
-    expect(plain).toMatch(/\.hero-ui__step--next::before \{[^}]*var\(--m-accent\)/);
+    expect(html).toContain('<span class="hero-ui__approved-dot"></span>');
+    expect(html).toContain('<span class="hero-ui__pin">Approved</span>');
+    expect(plain).toMatch(/\.hero-ui__approved-dot \{[^}]*var\(--m-accent\)/);
+    expect(plain).toContain("@keyframes hero-pair-in");
+    expect(plain).toContain("@keyframes hero-bridge-glide");
   });
 
   it("splits into two columns at 960px (480px right track) and keeps readable AA contrast on its dark shell", () => {
     expect(plain).toMatch(/\.marketing-hero__grid \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\);/);
     expect(plain).toMatch(/@media \(min-width: 960px\) \{[\s\S]*?\.marketing-hero__grid \{\s*grid-template-columns: minmax\(0, 1\.02fr\) minmax\(0, 480px\);/);
-    expect(plain).toMatch(/\.hero-ui \{[^}]*border-radius: 18px;/);
-    const base = "#0e0e0e";
+    expect(plain).toMatch(/\.hero-ui \{[^}]*border-radius: 22px;/);
+    const base = "#0f0f0f";
     expect(contrast("#ededed", base)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(over("#ededed", 0.58, base), base)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(over("#ededed", 0.6, base), base)).toBeGreaterThanOrEqual(4.5);
     expect(contrast("#ededed", over("#f7823f", 0.14, base))).toBeGreaterThanOrEqual(4.5);
   });
 });
+
 
