@@ -2432,27 +2432,34 @@ describe("buttons", () => {
   });
 });
 
-describe("the split hero's friendly Hypher handoff preview: zero-mono sans, Rams-style relay motion, and 9-agent dock", () => {
+describe("the split hero's friendly Hypher handoff preview: zero-mono sans, GitHub Connect repo, silky crossfade, and 9-agent dock", () => {
   const plain = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const source = read("./HeroNotePreview.tsx");
   const html = renderToStaticMarkup(createElement(HeroNotePreview));
   const decoded = html.replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
   const note = compileDemoNote(PASTED_LINE);
 
-  it("uses friendly sans-serif copy with zero monospace or terminal chrome and explicit sample/privacy footer", () => {
+  it("shows Hypher mark, GitHub Connect repo pill, friendly sans copy, and zero monospace or uppercase chrome", () => {
     expect(HERO_NOTE_PREVIEW.title).toBe("Checkout token gate");
+    expect(HERO_NOTE_PREVIEW.repo).toBe("acme/checkout");
+    expect(HERO_NOTE_PREVIEW.connectLabel).toBe("Connect repo");
     expect(HERO_NOTE_PREVIEW.subtitle).toBe("Shared project note");
+    expect(html).toContain(HYPHER_MARK_PATH);
+    expect(html).toContain('class="hero-ui__github"');
     for (const expected of [
       "Checkout token gate",
+      "acme/checkout",
       "Shared project note",
+      "Connect repo",
+      "Active handoff",
       "Claude",
       "ChatGPT",
       "Pilot",
       note.constraints[0],
-      "Saved rule",
+      "Team rule",
       note.decision.now,
       "Approved",
-      "Replaces keeping the session cookie",
+      "Replaced keeping the session cookie",
       "Up next",
       note.next,
       "ChatGPT picks up right here — no recap needed.",
@@ -2472,8 +2479,10 @@ describe("the split hero's friendly Hypher handoff preview: zero-mono sans, Rams
     expect(decoded.toLowerCase()).not.toMatch(/pull the plug|automatic checkpoint|syncs? (?:your )?code/);
   });
 
-  it("shows all 9 marks in the dock, labels non-kit agents honestly via MCP, and pauses under reduced motion or hidden tabs", () => {
+  it("shows all 9 official marks including Muse and Grok Bot, labels non-kit agents honestly via MCP, and pauses under reduced motion or hidden tabs", () => {
     expect(HERO_DOCK_AGENTS).toHaveLength(9);
+    expect(HERO_DOCK_AGENTS.map((a) => a.label)).toContain("Muse");
+    expect(HERO_DOCK_AGENTS.map((a) => a.label)).toContain("Grok Bot");
     expect(html.match(/class="hero-ui__dock-item"/g)).toHaveLength(9);
     expect(HERO_AGENT_PAIRS[0]).toEqual({
       from: { mark: "Claude Code", label: "Claude" },
@@ -2498,26 +2507,28 @@ describe("the split hero's friendly Hypher handoff preview: zero-mono sans, Rams
     expect(html).toMatch(/<div class="hero-ui marketing-intro"[^>]*aria-hidden="true">/);
   });
 
-  it("reserves warm orange strictly for the Approved decision dot and pill, and animates via compositor-only keyframes", () => {
+  it("reserves warm orange strictly for the Approved decision dot and pill, and uses simultaneous enter+exit crossfade keyframes", () => {
     expect(html.match(/class="hero-ui__approved-dot"/g)).toHaveLength(1);
     expect(html.match(/class="hero-ui__pin"/g)).toHaveLength(1);
     expect(html).toContain('<span class="hero-ui__approved-dot"></span>');
     expect(html).toContain('<span class="hero-ui__pin">Approved</span>');
     expect(plain).toMatch(/\.hero-ui__approved-dot \{[^}]*var\(--m-accent\)/);
-    expect(plain).toContain("@keyframes hero-pair-in");
+    expect(plain).toContain("@keyframes hero-slot-in");
+    expect(plain).toContain("@keyframes hero-slot-out");
     expect(plain).toContain("@keyframes hero-bridge-glide");
   });
 
-  it("splits into two columns at 960px (480px right track) and keeps readable AA contrast on its dark shell", () => {
+  it("splits into two columns at 960px (480px right track) and keeps readable AA contrast on its warm obsidian shell", () => {
     expect(plain).toMatch(/\.marketing-hero__grid \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\);/);
     expect(plain).toMatch(/@media \(min-width: 960px\) \{[\s\S]*?\.marketing-hero__grid \{\s*grid-template-columns: minmax\(0, 1\.02fr\) minmax\(0, 480px\);/);
-    expect(plain).toMatch(/\.hero-ui \{[^}]*border-radius: 22px;/);
-    const base = "#0f0f0f";
+    expect(plain).toMatch(/\.hero-ui \{[^}]*border-radius: 24px;/);
+    const base = "#141312";
     expect(contrast("#ededed", base)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(over("#ededed", 0.58, base), base)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(over("#ededed", 0.6, base), base)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(over("#ededed", 0.64, base), base)).toBeGreaterThanOrEqual(4.5);
     expect(contrast("#ededed", over("#f7823f", 0.14, base))).toBeGreaterThanOrEqual(4.5);
   });
 });
+
 
 
