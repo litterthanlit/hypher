@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { MarketingBrand } from "@/components/marketing/MarketingBrand";
+import { MarketingFooter, MarketingHeader } from "@/components/marketing/MarketingChrome";
 import { useMutation } from "convex/react";
 import type { FormEvent } from "react";
 import { useCallback, useState } from "react";
@@ -94,38 +94,45 @@ export function BetaRequestForm() {
 
   if (submitted) {
     return (
-      <div className="marketing-root beta-request-shell">
-        <div className="marketing-atmosphere" aria-hidden />
-        <div className="beta-request-card">
-          <MarketingBrand className="beta-request-logo" />
-          <p className="launch-eyebrow">Pilot</p>
-          <h1>Request received.</h1>
-          <p className="beta-request-lede">
-            Hypher is onboarding a small pilot by hand. If it looks like a fit, you will get a personal invite code and a short setup call.
-          </p>
-          <div className="beta-request-confirmation">
-            <span>What happens next</span>
-            <p>Requests are reviewed manually. The pilot is for builders who switch between Claude Code and Codex on the same repository.</p>
+      <div className="marketing-root beta-request-page">
+        <MarketingHeader />
+        <main className="beta-request-shell">
+          <div className="beta-request-card">
+            <p className="marketing-eyebrow">Pilot</p>
+            <h1 className="tw-text-balance">
+              Request <span className="marketing-h2__soft">received.</span>
+            </h1>
+            <p className="beta-request-lede">
+              Hypher is onboarding a small pilot by hand. If it looks like a fit, you will get a personal invite code and a short setup call.
+            </p>
+            <div className="beta-request-confirmation">
+              <span>What happens next</span>
+              <p>Requests are reviewed manually. The pilot is for builders who switch between Claude Code and Codex on the same repository.</p>
+            </div>
+            <div className="beta-request-actions">
+              <Link href="/" className="marketing-cta marketing-cta--ghost">Back to homepage</Link>
+              <Link href="/app" className="marketing-cta">I have an invite</Link>
+            </div>
           </div>
-          <div className="beta-request-actions">
-            <Link href="/" className="marketing-cta marketing-cta--ghost">Back to homepage</Link>
-            <Link href="/app" className="marketing-cta">I have an invite</Link>
-          </div>
-        </div>
+        </main>
+        <MarketingFooter />
       </div>
     );
   }
 
   return (
-    <div className="marketing-root beta-request-shell">
-      <div className="marketing-atmosphere" aria-hidden />
-      <form className="beta-request-card" onSubmit={(event) => void handleSubmit(event)}>
-        <MarketingBrand className="beta-request-logo" />
-        <p className="launch-eyebrow">Pilot</p>
-        <h1>Join the pilot.</h1>
-        <p className="beta-request-lede">
-          For builders who switch agents on the same repository and keep re-explaining the project. No pitch deck required.
-        </p>
+    <div className="marketing-root beta-request-page">
+      <MarketingHeader />
+      <main className="beta-request-shell">
+        <div className="beta-request-wrap">
+          <form className="beta-request-card" onSubmit={(event) => void handleSubmit(event)}>
+            <p className="marketing-eyebrow">Pilot</p>
+            <h1 className="tw-text-balance">
+              Join <span className="marketing-h2__soft">the pilot.</span>
+            </h1>
+            <p className="beta-request-lede">
+              For builders who switch agents on the same repository and keep re-explaining the project. No pitch deck required.
+            </p>
 
         <div className="beta-request-grid">
           <label>
@@ -226,7 +233,15 @@ export function BetaRequestForm() {
             {busy ? "Submitting..." : "Request access"}
           </button>
         </div>
-      </form>
+          </form>
+          <p className="marketing-footnote">
+            <Link href="/" className="marketing-nav-link">
+              ← Back to home
+            </Link>
+          </p>
+        </div>
+      </main>
+      <MarketingFooter />
     </div>
   );
 }

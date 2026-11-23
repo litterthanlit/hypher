@@ -166,35 +166,35 @@ export const LANDING_DOORS = {
       mark: "Muse",
       status: "MCP or CLI",
       tone: "pilot",
-      body: "Connects through the open hypher MCP server, AGENTS.md, or the hypher CLI to load the note and save a handoff. Not yet tested.",
+      body: "Reads the project note and writes one handoff through the open hypher MCP server, AGENTS.md, or the hypher CLI. Not yet tested.",
     },
     {
       name: "Grok Bot",
       mark: "Grok",
       status: "MCP or CLI",
       tone: "pilot",
-      body: "Connects through the open hypher MCP server, AGENTS.md, or the hypher CLI to load the note and save a handoff. Not yet tested.",
+      body: "Uses the open hypher MCP server or the hypher CLI to load decisions and post a handoff — no custom plugin required. Not yet tested.",
     },
     {
       name: "Gemini",
       mark: "Gemini",
       status: "MCP or CLI",
       tone: "pilot",
-      body: "Connects through the open hypher MCP server, AGENTS.md, or the hypher CLI to load the note and save a handoff. Not yet tested.",
+      body: "Connects via the open hypher MCP server, AGENTS.md, or the hypher CLI to start warm and write back at session end. Not yet tested.",
     },
     {
       name: "Copilot",
       mark: "Copilot",
       status: "MCP or CLI",
       tone: "pilot",
-      body: "Connects through the open hypher MCP server, AGENTS.md, or the hypher CLI to load the note and save a handoff. Not yet tested.",
+      body: "Loads constraints and next steps through the open hypher MCP server, AGENTS.md, or the hypher CLI without a per-tool extension. Not yet tested.",
     },
     {
       name: "Windsurf",
       mark: "Windsurf",
       status: "MCP or CLI",
       tone: "pilot",
-      body: "Connects through the open hypher MCP server, AGENTS.md, or the hypher CLI to load the note and save a handoff. Not yet tested.",
+      body: "Hooks into the open hypher MCP server, AGENTS.md, or the hypher CLI to read the note and save a structured handoff. Not yet tested.",
     },
     {
       name: "Any other agent",
@@ -209,6 +209,7 @@ export const LANDING_DOORS = {
 export const LANDING_FAQ = {
   eyebrow: "FAQ",
   heading: "A few honest answers.",
+  lede: "What works today, what stays on your machine, and what isn't shipped yet.",
   items: [
     {
       q: "What is Hypher?",
@@ -239,7 +240,7 @@ export const LANDING_FAQ = {
 
 export const LANDING_CTA = {
   eyebrow: "Pilot",
-  heading: "Stop re-explaining your project to every agent.",
+  heading: "Start the next session where the last one stopped.",
   lede: "For builders who switch between Claude Code and Codex on the same repository. Small cohorts, onboarded by hand.",
 } as const;
 

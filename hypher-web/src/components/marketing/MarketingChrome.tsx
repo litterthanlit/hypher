@@ -28,11 +28,11 @@ const navLinkClass = "marketing-nav-link";
 function PrimaryNavLinks() {
   return (
     <>
-      <a href="/#the-loop" className={navLinkClass}>
-        How it works
-      </a>
       <a href="/#handoff" className={navLinkClass}>
         The handoff
+      </a>
+      <a href="/#the-loop" className={navLinkClass}>
+        How it works
       </a>
       <a href="/#trust" className={navLinkClass}>
         Trust

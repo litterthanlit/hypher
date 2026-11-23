@@ -861,11 +861,22 @@ describe("section eyebrows", () => {
     expect(last).toMatch(/text-transform: uppercase;/);
     // Small text: its colour passes AA on the page (--m-muted, 4.7:1), not the fainter grey it had.
     expect(last).toMatch(/color: var\(--m-muted\);/);
-    // Every section intro, and the closing card, use that class and no eyebrow class of their own.
-    expect(landingPage.match(/className="marketing-eyebrow"/g)).toHaveLength(2);
-    expect(landingPage.match(/eyebrow"/g)).toHaveLength(2);
+    // Every section intro (including the closing card) goes through SectionIntro and shares the one eyebrow class.
+    expect(landingPage.match(/className="marketing-eyebrow"/g)).toHaveLength(1);
+    expect(landingPage.match(/eyebrow"/g)).toHaveLength(1);
     // The longer sentence under the demo stays in sentence case.
     expect(css).not.toMatch(/\.marketing-switch__caption \{[^}]*text-transform/);
+    // Top nav follows vertical page order: The handoff before How it works.
+    const chrome = read("./MarketingChrome.tsx");
+    expect(chrome.indexOf('href="/#handoff"')).toBeLessThan(chrome.indexOf('href="/#the-loop"'));
+    // /beta/request shares the solid MarketingHeader and sans marketing-eyebrow (no legacy launch-eyebrow).
+    const betaForm = read("../BetaRequestForm.tsx");
+    expect(betaForm).toContain("<MarketingHeader />");
+    expect(betaForm).not.toContain("launch-eyebrow");
+    // /pricing locked buttons match the 6px CTA silhouette rather than pills.
+    const pricingCards = read("./PricingCards.tsx");
+    expect(pricingCards).toContain("tw-rounded-[6px]");
+    expect(pricingCards).not.toContain("tw-rounded-full");
   });
 });
 
