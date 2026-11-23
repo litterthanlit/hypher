@@ -7934,7 +7934,7 @@ section.marketing-hero {
      (#fdfcfc), with a curved front of light between them, so the hero has no hard edge against the light page. It is part of the section
      but not of the card, which is what the header's tone watches: the header turns solid as the dark card passes under it, not after the
      horizon, so the horizon is never under a clear header. */
-  --lx-band-h: clamp(260px, 42svh, 480px);
+  --lx-band-h: clamp(140px, 20svh, 220px);
   /* The same film grain as the photographs (the .marketing-photo tile: fractal noise, 0.85, three octaves, in grey), as a dither: 8 bits
      leave only a few levels between two greys, and a smooth gradient between them steps. */
   --lx-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
@@ -8041,9 +8041,10 @@ section.marketing-hero {
 }
 
 .marketing-hero__card {
-  /* The card fills 80svh (never under 560px) so the split layout breathes over the water while the rising horizon
-     dome peeks into the bottom of the first viewport. svh, not vh: the phone's URL bar does not make it jump. */
-  --lx-h: max(560px, 80svh);
+  /* The dark hero fills 70svh (never under 500px) so the split layout breathes over the water while the
+     compact 20svh rising horizon and the start of #handoff peek into the first viewport. svh, not vh:
+     the phone's URL bar does not make it jump. */
+  --lx-h: max(500px, 70svh);
   --lx-ink: #ededed;
   --lx-bg: #0a0a0a;
   /* The copy starts below the header: its height, then 48 to 96px of water (9% of the screen). At 1440 by 900 the headline's top is 146px down. */
@@ -8072,7 +8073,7 @@ section.marketing-hero {
   overflow: hidden;
   min-height: var(--lx-h);
   /* Stacked, the bottom padding leaves open water under the copy. The sides are the copy's .marketing-wrap's, not the card's. */
-  padding: var(--lx-top) 0 200px;
+  padding: var(--lx-top) 0 120px;
   background-color: var(--lx-bg);
   background-image: url("/marketing/long-exposure-hero.webp");
   background-position: 30% 50%;
@@ -8118,7 +8119,7 @@ section.marketing-hero {
   max-width: 480px;
 }
 
-/* Dieter Rams-inspired Hypher handoff card in the right column of the split hero:
+/* Dieter Rams-inspired Hypher handoff card in the right column of the 70svh split hero:
  * single precision obsidian housing (no double bezel), strict 4px/8px spatial grid,
  * 3-step sans type scale (15/13/12px), unified left/right alignment rails, zero
  * monospace, zero inner outlines or status dots, and staggered left-to-right motion. */
@@ -8606,7 +8607,9 @@ section.marketing-hero {
 
 @media (min-width: 960px) {
   .marketing-hero__card {
-    padding-bottom: 64px;
+    display: flex;
+    align-items: center;
+    padding-bottom: 56px;
   }
 
   .marketing-hero__grid {
@@ -8629,8 +8632,8 @@ section.marketing-hero {
  *     entrance animation, marketing-rise, on the load) fades out and drifts 32px up, linearly, over the first (--lx-top - 40px) of scroll:
  *     106px on a 900px screen. That is the point where the headline's first line, scrolling up from --lx-top, reaches the logo in the clear
  *     header (the logo is 26 to 37px down), and the copy is gone by then, so it is never laid over the logo or the links. From 960px up,
- *     the right-hand note preview sits at the same --lx-top line and fades out on the same range; stacked below 960px it stays visible so
- *     phone visitors can scroll to read it.
+ *     the right-hand note preview sits beside the copy and fades out on the same range; stacked below 960px it stays visible so phone
+ *     visitors can scroll to read it.
  *   - The sink is the card's ::before, a layer of its own over the water and under the copy: a dark radial veil, static, whose opacity
  *     goes from 0 to 1 over the first 90% of the card's height, so the water sinks into the vignette, toward the black the horizon under
  *     it starts from, as the card goes.
