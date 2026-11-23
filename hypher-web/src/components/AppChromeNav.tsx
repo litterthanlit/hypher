@@ -9,9 +9,11 @@ type Props = {
   showSearch?: boolean;
   onSearchClick?: () => void;
   showBetaAdmin?: boolean;
+  /** Hide Settings/Beta links when the adjacent sidebar already hosts them. */
+  hideSettingsLinks?: boolean;
 };
 
-export function AppChromeNav({ layout, showSearch, onSearchClick, showBetaAdmin }: Props) {
+export function AppChromeNav({ layout, showSearch, onSearchClick, showBetaAdmin, hideSettingsLinks = false }: Props) {
   const navClass = layout === "floating" ? "app-chrome-nav app-chrome-nav--floating" : "main-toolbar__end";
 
   return (
@@ -25,14 +27,16 @@ export function AppChromeNav({ layout, showSearch, onSearchClick, showBetaAdmin 
           <kbd className="toolbar-kbd">⌘K</kbd>
         </button>
       ) : null}
-      {showBetaAdmin ? (
+      {!hideSettingsLinks && showBetaAdmin ? (
         <Link href="/app/settings/beta" className="main-toolbar-settings">
-          Beta
+          Pilot admin
         </Link>
       ) : null}
-      <Link href="/app/settings" className="main-toolbar-settings">
-        Settings
-      </Link>
+      {!hideSettingsLinks ? (
+        <Link href="/app/settings" className="main-toolbar-settings">
+          Settings
+        </Link>
+      ) : null}
       <UserButton />
     </div>
   );

@@ -102,7 +102,7 @@ export function ApiKeysPanel({ onClose, variant = "modal" }: Props) {
       </div>
 
       <p className="api-keys-desc">
-        API keys let you capture into Hypher from external apps using <code>@hypher/core</code>.
+        API keys authenticate local hooks, the <code>hypher</code> CLI, and external captures into your projects.
       </p>
 
       {authRequired ? (

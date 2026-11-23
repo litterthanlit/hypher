@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { fetchQuery } from "convex/nextjs";
 import { api } from "../../../../convex/_generated/api";
 import {
@@ -7,6 +8,19 @@ import {
   sha256Base64url,
 } from "@/lib/oauthBridge";
 import { requireBetaAccess } from "@/lib/serverAuth";
+import { HypherMark } from "@/components/HypherMark";
+
+function ConsentBrand({ label }: { label: string }) {
+  return (
+    <div className="oauth-consent-brand">
+      <span className="oauth-consent-lockup">
+        <HypherMark />
+        <span>hypher</span>
+      </span>
+      <span className="oauth-consent-tag">{label}</span>
+    </div>
+  );
+}
 
 export default async function OAuthConsentPage({
   searchParams,
@@ -47,8 +61,16 @@ export default async function OAuthConsentPage({
   if (!parsed.ok || !pendingConsent) {
     return (
       <main className="oauth-consent-page">
-        <h1>Authorization request invalid</h1>
-        <p>{parsed.ok ? "Consent transaction is invalid or expired." : parsed.errorDescription}</p>
+        <section className="oauth-consent-panel">
+          <ConsentBrand label="Authorization" />
+          <h1>Authorization request invalid</h1>
+          <p>{parsed.ok ? "Consent transaction is invalid or expired." : parsed.errorDescription}</p>
+          <div className="connect-actions">
+            <Link href="/app" className="btn-secondary">
+              Back to Hypher
+            </Link>
+          </div>
+        </section>
       </main>
     );
   }
@@ -58,14 +80,17 @@ export default async function OAuthConsentPage({
   return (
     <main className="oauth-consent-page">
       <section className="oauth-consent-panel">
+        <ConsentBrand label="MCP Authorization" />
         <h1>Authorize {pendingConsent.clientName}</h1>
         <p>
           {pendingConsent.clientName} wants access to your Hypher project context.
           This includes reading your project notes and writing session handoffs back to Hypher. It never reads your code.
         </p>
-        <a href={approveHref} className="settings-github-connect">
-          Authorize
-        </a>
+        <div className="connect-actions">
+          <a href={approveHref} className="settings-github-connect">
+            Authorize
+          </a>
+        </div>
       </section>
     </main>
   );
