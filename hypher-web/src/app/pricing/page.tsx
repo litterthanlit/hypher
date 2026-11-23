@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { MarketingCta, MarketingFooter, MarketingHeader } from "@/components/marketing/MarketingChrome";
+import { MarketingFooter, MarketingHeader } from "@/components/marketing/MarketingChrome";
 import { PricingCards } from "@/components/marketing/PricingCards";
 
 export const metadata: Metadata = {
@@ -12,24 +12,21 @@ export const metadata: Metadata = {
 export default function PricingPage() {
   return (
     <div className="marketing-root">
-      <div className="marketing-atmosphere" aria-hidden />
       <MarketingHeader active="pricing" />
 
       <main className="marketing-section marketing-pricing">
         <div className="marketing-wrap marketing-frame">
-          <div className="marketing-section__intro">
+          <div className="marketing-section__intro marketing-section__intro--split">
             <p className="marketing-eyebrow">Pricing</p>
             <h1 className="marketing-page-title tw-text-balance">
-              Fourteen days free. Then monthly, or once.
+              Fourteen days free.{" "}
+              <span className="marketing-h2__soft">Then monthly, or once.</span>
             </h1>
             <p className="marketing-section__lede tw-text-pretty">
               Pro raises brief and agent-context limits for Cursor, Claude Code, Codex, and
               MCP-connected tools. Hypher is in a hand-onboarded pilot — pricing below is what
               you&apos;ll pay when it opens.
             </p>
-            <div className="marketing-hero__actions">
-              <MarketingCta href="/beta/request">Join the pilot</MarketingCta>
-            </div>
           </div>
 
           <div className="tw-mt-14">

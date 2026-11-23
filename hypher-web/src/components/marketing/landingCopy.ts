@@ -142,24 +142,63 @@ export const LANDING_DOORS = {
   items: [
     {
       name: "Cursor",
+      mark: "Cursor",
       status: "Supported",
       tone: "live",
       body: "Plugin with sessionStart and sessionEnd hooks, plus MCP. /hypher-brief and /hypher-handoff stay as manual overrides.",
     },
     {
       name: "Claude Code",
+      mark: "Claude Code",
       status: "Pilot",
       tone: "pilot",
       body: "Project MCP with /hypher-save and /hypher-resume. Explicit save and resume. Switch with Codex CLI 0.161.0 recorded on Claude Code 2.1.294.",
     },
     {
       name: "Codex CLI",
+      mark: "Codex CLI",
       status: "Pilot",
       tone: "pilot",
       body: "Project MCP with $hypher-save and $hypher-resume. Writes ask for approval. Switch with Claude Code 2.1.294 recorded on Codex CLI 0.161.0.",
     },
     {
+      name: "Muse",
+      mark: "Muse",
+      status: "MCP or CLI",
+      tone: "pilot",
+      body: "Reads the project note and writes one handoff through the open hypher MCP server, AGENTS.md, or the hypher CLI. Not yet tested.",
+    },
+    {
+      name: "Grok Bot",
+      mark: "Grok",
+      status: "MCP or CLI",
+      tone: "pilot",
+      body: "Uses the open hypher MCP server or the hypher CLI to load decisions and post a handoff — no custom plugin required. Not yet tested.",
+    },
+    {
+      name: "Gemini",
+      mark: "Gemini",
+      status: "MCP or CLI",
+      tone: "pilot",
+      body: "Connects via the open hypher MCP server, AGENTS.md, or the hypher CLI to start warm and write back at session end. Not yet tested.",
+    },
+    {
+      name: "Copilot",
+      mark: "Copilot",
+      status: "MCP or CLI",
+      tone: "pilot",
+      body: "Loads constraints and next steps through the open hypher MCP server, AGENTS.md, or the hypher CLI without a per-tool extension. Not yet tested.",
+    },
+    {
+      name: "Windsurf",
+      mark: "Windsurf",
+      status: "MCP or CLI",
+      tone: "pilot",
+      body: "Hooks into the open hypher MCP server, AGENTS.md, or the hypher CLI to read the note and save a structured handoff. Not yet tested.",
+    },
+    {
       name: "Any other agent",
+      mark: "Any other agent",
       status: "MCP or CLI",
       tone: "pilot",
       body: "Any agent that can reach the hypher MCP server or run the hypher CLI loads the note at session start and writes one handoff at the end. Not yet tested.",
@@ -170,6 +209,7 @@ export const LANDING_DOORS = {
 export const LANDING_FAQ = {
   eyebrow: "FAQ",
   heading: "A few honest answers.",
+  lede: "What works today, what stays on your machine, and what isn't shipped yet.",
   items: [
     {
       q: "What is Hypher?",
@@ -200,7 +240,7 @@ export const LANDING_FAQ = {
 
 export const LANDING_CTA = {
   eyebrow: "Pilot",
-  heading: "Stop re-explaining your project to every agent.",
+  heading: "Start the next session where the last one stopped.",
   lede: "For builders who switch between Claude Code and Codex on the same repository. Small cohorts, onboarded by hand.",
 } as const;
 

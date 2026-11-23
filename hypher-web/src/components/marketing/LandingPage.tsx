@@ -152,6 +152,8 @@ export function LandingPage() {
               eyebrow={LANDING_SUPPORT.eyebrow}
               heading={LANDING_SUPPORT.heading}
               lede={LANDING_SUPPORT.lede}
+              split
+              softFrom="what's manual."
             />
             <div className="marketing-support" role="region" aria-label="Support table" tabIndex={0} data-reveal>
               <table>
@@ -163,7 +165,10 @@ export function LandingPage() {
                     <th scope="col">Step</th>
                     {LANDING_SUPPORT.columns.map((column) => (
                       <th key={column} scope="col">
-                        {column}
+                        <span className="marketing-support__head">
+                          <AgentMark name={column} className="marketing-support__mark" />
+                          <span>{column}</span>
+                        </span>
                       </th>
                     ))}
                   </tr>
@@ -301,13 +306,15 @@ export function LandingPage() {
               eyebrow={LANDING_DOORS.eyebrow}
               heading={LANDING_DOORS.heading}
               lede={LANDING_DOORS.lede}
+              split
+              softFrom="from each agent."
             />
             <div className="marketing-doors">
               {LANDING_DOORS.items.map((door, index) => (
-                <article key={door.name} className="marketing-door" data-reveal data-spot style={delay(index)}>
+                <article key={door.name} className="marketing-door" data-reveal data-spot style={delay(index % 3)}>
                   <div className="marketing-door__head">
                     <h3>
-                      <AgentMark name={door.name} className="marketing-door__mark" />
+                      <AgentMark name={door.mark} className="marketing-door__mark" />
                       <span className="marketing-door__name">{door.name}</span>
                     </h3>
                     <span className={`marketing-status marketing-status--${door.tone}`}>{door.status}</span>
@@ -321,7 +328,13 @@ export function LandingPage() {
 
         <section id="faq" className="marketing-section" aria-labelledby="faq-heading">
           <div className="marketing-wrap marketing-faq-layout">
-            <SectionIntro id="faq-heading" eyebrow={LANDING_FAQ.eyebrow} heading={LANDING_FAQ.heading} />
+            <SectionIntro
+              id="faq-heading"
+              eyebrow={LANDING_FAQ.eyebrow}
+              heading={LANDING_FAQ.heading}
+              lede={LANDING_FAQ.lede}
+              softFrom="honest answers."
+            />
             <div className="marketing-faq" data-reveal>
               {LANDING_FAQ.items.map((item) => (
                 <details key={item.q} className="marketing-faq__item">
@@ -338,11 +351,14 @@ export function LandingPage() {
             <div className="marketing-cta-stage" data-reveal>
               <MarketingPhoto placement={PHOTO_PLACEMENTS.cta} />
               <div className="marketing-cta-panel">
-                <p className="marketing-eyebrow">{LANDING_CTA.eyebrow}</p>
-                <h2 id="final-cta-heading" className="tw-text-balance">
-                  {LANDING_CTA.heading}
-                </h2>
-                <p className="marketing-section__lede tw-text-pretty">{LANDING_CTA.lede}</p>
+                <SectionIntro
+                  id="final-cta-heading"
+                  eyebrow={LANDING_CTA.eyebrow}
+                  heading={LANDING_CTA.heading}
+                  lede={LANDING_CTA.lede}
+                  split
+                  softFrom="where the last one stopped."
+                />
                 <div className="marketing-hero__actions">
                   <MarketingCta href="/beta/request">{LANDING_HERO.primaryCta}</MarketingCta>
                   <MarketingCta href="/app" variant="ghost">

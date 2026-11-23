@@ -194,15 +194,30 @@ describe("public landing copy", () => {
     expect(byName["Codex CLI"].status).toBe("Pilot");
   });
 
-  it("words the doors exactly: the recorded switch on its two versions, and an untested door for any other agent", () => {
+  it("words the doors exactly: the recorded switch on its two versions, and untested open-standard MCP/CLI doors for every other agent", () => {
     const byName = Object.fromEntries(LANDING_DOORS.items.map((door) => [door.name, door]));
-    expect(LANDING_DOORS.items.map((door) => door.name)).toEqual(["Cursor", "Claude Code", "Codex CLI", "Any other agent"]);
+    expect(LANDING_DOORS.items.map((door) => door.name)).toEqual([
+      "Cursor",
+      "Claude Code",
+      "Codex CLI",
+      "Muse",
+      "Grok Bot",
+      "Gemini",
+      "Copilot",
+      "Windsurf",
+      "Any other agent",
+    ]);
     expect(byName["Claude Code"].body).toBe(
       "Project MCP with /hypher-save and /hypher-resume. Explicit save and resume. Switch with Codex CLI 0.161.0 recorded on Claude Code 2.1.294.",
     );
     expect(byName["Codex CLI"].body).toBe(
       "Project MCP with $hypher-save and $hypher-resume. Writes ask for approval. Switch with Claude Code 2.1.294 recorded on Codex CLI 0.161.0.",
     );
+    for (const openName of ["Muse", "Grok Bot", "Gemini", "Copilot", "Windsurf"]) {
+      expect(byName[openName]).toMatchObject({ status: "MCP or CLI", tone: "pilot" });
+      expect(byName[openName].body).toContain("hypher MCP server");
+      expect(byName[openName].body).toContain("Not yet tested.");
+    }
     expect(byName["Any other agent"]).toMatchObject({ status: "MCP or CLI", tone: "pilot" });
     expect(byName["Any other agent"].body).toBe(
       "Any agent that can reach the hypher MCP server or run the hypher CLI loads the note at session start and writes one handoff at the end. Not yet tested.",
