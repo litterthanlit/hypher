@@ -303,8 +303,8 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     expect(stage).toContain("const TO = AGENTS[DIRECTION.to];");
     // Upper case is the stylesheet's, so the sample data stays as it is written. The meta line is crisp label type: all
     // caps, tracked tight. The commands stay in lower case, as they are typed.
-    expect(stageCss).toMatch(/\.ws-meta \{[^}]*font-family: var\(--font-mono\);[^}]*letter-spacing: 0\.05em;[^}]*text-transform: uppercase;/);
-    expect(stageCss).toMatch(/\.ws-label__cmd \{[^}]*font-family: var\(--font-mono\);[^}]*letter-spacing: 0;/);
+    expect(stageCss).toMatch(/\.ws-meta \{[^}]*font-family: var\(--font-sans\);[^}]*letter-spacing: 0\.05em;[^}]*text-transform: uppercase;/);
+    expect(stageCss).toMatch(/\.ws-label__cmd \{[^}]*font-family: var\(--font-sans\);[^}]*letter-spacing: 0;/);
     expect(stageCss).not.toMatch(/\.ws-label__cmd \{[^}]*text-transform/);
     expect(stageCss).not.toMatch(/letter-spacing: 0\.14em/);
     // The only other words are the button's. No claim in any string: no figures, no results, no recordings.
@@ -701,12 +701,12 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
     expect(stageCss).toMatch(new RegExp(`\\.ws-label--to \\{\\s*left: ${(centres.to * 100).toFixed(1).replace(".", "\\.")}%;`));
   });
 
-  it("says everything in the site's own fonts: Geist in sans for the name, mono for the commands and the meta line", () => {
+  it("says everything in the site's own sans font: Geist sans for names, commands, and meta line", () => {
     expect(stageCss).toMatch(/\.ws-label__name \{[^}]*font-family: var\(--font-sans\);[^}]*font-size: var\(--ws-name\);[^}]*font-weight: 500;/);
-    expect(stageCss).toMatch(/\.ws-label__cmd \{[^}]*font-family: var\(--font-mono\);[^}]*font-size: var\(--ws-cmd\);/);
+    expect(stageCss).toMatch(/\.ws-label__cmd \{[^}]*font-family: var\(--font-sans\);[^}]*font-size: var\(--ws-cmd\);/);
     expect(stageCss).toMatch(/\.ws-meta \{[^}]*position: absolute;[^}]*left: 16px;[^}]*top: 16px;/);
     expect(stageCss).toMatch(/@container \(min-width: 640px\) \{\s*\.ws-meta \{\s*left: 28px;\s*top: 24px;/);
-    for (const m of stageCss.matchAll(/font-family: ([^;]+);/g)) expect(m[1]).toMatch(/^var\(--font-(sans|mono)\)$/);
+    for (const m of stageCss.matchAll(/font-family: ([^;]+);/g)) expect(m[1]).toBe("var(--font-sans)");
     expect(stage).not.toMatch(/next\/font|@import|<link/);
   });
 
@@ -850,12 +850,12 @@ describe("hero demo: Warp stars, in one colour and one accent", () => {
 });
 
 describe("section eyebrows", () => {
-  it("are crisp mono labels, all caps and tracked tight, set by the one class they share", () => {
+  it("are clean sans labels, all caps and tracked tight, set by the one class they share", () => {
     // The class has an earlier, plainer rule; the last one is what wins, and it is where the labels are set.
     const rules = [...css.matchAll(/(?:^|\n)\.marketing-eyebrow \{([^}]*)\}/g)].map((m) => m[1]);
     expect(rules.length).toBeGreaterThan(0);
     const last = rules[rules.length - 1];
-    expect(last).toMatch(/font-family: var\(--font-mono\);/);
+    expect(last).toMatch(/font-family: var\(--font-sans\);/);
     expect(last).toMatch(/font-size: 11px;/);
     expect(last).toMatch(/letter-spacing: 0\.05em;/);
     expect(last).toMatch(/text-transform: uppercase;/);
@@ -864,16 +864,26 @@ describe("section eyebrows", () => {
     // Every section intro, and the closing card, use that class and no eyebrow class of their own.
     expect(landingPage.match(/className="marketing-eyebrow"/g)).toHaveLength(2);
     expect(landingPage.match(/eyebrow"/g)).toHaveLength(2);
-    // The longer mono sentence under the demo stays in sentence case.
+    // The longer sentence under the demo stays in sentence case.
     expect(css).not.toMatch(/\.marketing-switch__caption \{[^}]*text-transform/);
   });
 });
 
 describe("door marks", () => {
   it("has a mark for every door, drawn in ink and hidden from assistive tech, with the name shown as text beside it", () => {
-    for (const door of LANDING_DOORS.items) expect(AGENT_MARK_NAMES).toContain(door.name);
-    expect(LANDING_DOORS.items.map((door) => door.name)).toEqual(["Cursor", "Claude Code", "Codex CLI", "Any other agent"]);
-    expect(landingPage).toContain('<AgentMark name={door.name} className="marketing-door__mark" />');
+    for (const door of LANDING_DOORS.items) expect(AGENT_MARK_NAMES).toContain(door.mark);
+    expect(LANDING_DOORS.items.map((door) => door.name)).toEqual([
+      "Cursor",
+      "Claude Code",
+      "Codex CLI",
+      "Muse",
+      "Grok Bot",
+      "Gemini",
+      "Copilot",
+      "Windsurf",
+      "Any other agent",
+    ]);
+    expect(landingPage).toContain('<AgentMark name={door.mark} className="marketing-door__mark" />');
     // The name is visible, once: no visually hidden copy for a screen reader to read a second time.
     expect(landingPage).toContain('<span className="marketing-door__name">{door.name}</span>');
     expect(landingPage).not.toContain('<span className="sr-only">{door.name}</span>');
@@ -1022,6 +1032,11 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
       ["Pilot", "pilot"],
       ["Pilot", "pilot"],
       ["MCP or CLI", "pilot"],
+      ["MCP or CLI", "pilot"],
+      ["MCP or CLI", "pilot"],
+      ["MCP or CLI", "pilot"],
+      ["MCP or CLI", "pilot"],
+      ["MCP or CLI", "pilot"],
     ]);
     expect(landingPage).toContain("marketing-status marketing-status--${door.tone}");
   });
@@ -1131,13 +1146,13 @@ describe("label type: the table's column heads are set like the section eyebrows
   const decl = (rule: string | undefined, property: string) => new RegExp(`(?:^|[;\\s])${property}: ([^;]+);`).exec(rule ?? "")?.[1];
   const eyebrow = lastRule(".marketing-eyebrow");
 
-  it("sets the support table's column heads in caps mono: 11px, 0.05em, --m-muted, as an eyebrow is", () => {
+  it("sets the support table's column heads in caps sans: 11px, 0.05em, --m-muted, as an eyebrow is", () => {
     const head = lastRule(".marketing-support thead th")!;
     expect(head).toBeTruthy();
     for (const property of ["font-family", "font-size", "letter-spacing", "text-transform", "color"]) {
       expect(decl(head, property), property).toBe(decl(eyebrow, property));
     }
-    expect(head).toMatch(/font-family: var\(--font-mono\);/);
+    expect(head).toMatch(/font-family: var\(--font-sans\);/);
     expect(head).toMatch(/font-size: 11px;/);
     expect(head).toMatch(/letter-spacing: 0\.05em;/);
     expect(head).toMatch(/text-transform: uppercase;/);
@@ -1165,7 +1180,7 @@ describe("the trust section's colours: neutral on the dark panel", () => {
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
     const heading = rule(".marketing-trust__col h3")!;
-    expect(heading).toMatch(/font-family: var\(--font-mono\);/);
+    expect(heading).toMatch(/font-family: var\(--font-sans\);/);
     expect(heading).toMatch(/font-size: 11px;/);
     expect(heading).toMatch(/letter-spacing: 0\.05em;/);
     expect(heading).toMatch(/text-transform: uppercase;/);
@@ -1447,17 +1462,23 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     expect(css.match(/aspect-ratio: 1104 \/ 500;/g)).toHaveLength(1);
   });
 
-  it("keeps the caption under the card, in mono, centred, and readable on the page", () => {
+  it("keeps the caption under the card in sans, centred, readable on the page, and keeps the landing page free of monospace", () => {
     const caption = lastRule(".marketing-switch__caption")!;
     expect(caption).toMatch(/margin: 20px 0 0;/);
     expect(caption).toMatch(/text-align: center;/);
-    expect(caption).toMatch(/font-family: var\(--font-mono\);/);
+    expect(caption).toMatch(/font-family: var\(--font-sans\);/);
     expect(caption).toMatch(/font-size: 12px;/);
     // The notes under the other sections' illustrations are --vc-muted, 5.9:1 on the page; the faint grey the old caption had is 2.6:1.
     expect(caption).toMatch(/color: var\(--vc-muted\);/);
     expect(contrast(/--vc-muted: (#[0-9a-f]{6});/.exec(css)![1], "#fdfcfc")).toBeGreaterThanOrEqual(4.5);
     expect(css).not.toContain("marketing-hero__caption");
     expect(landingPage).not.toContain("marketing-hero__caption");
+    // No monospace anywhere in the marketing landing stylesheet.
+    const marketingStart = plain.indexOf(".marketing-root {");
+    const marketingEnd = plain.lastIndexOf(".marketing-door h3 {");
+    expect(marketingStart).toBeGreaterThan(0);
+    expect(marketingEnd).toBeGreaterThan(marketingStart);
+    expect(plain.slice(marketingStart, marketingEnd)).not.toContain("--font-mono");
   });
 
   it("has one section called 'The handoff': the demo's. The later one is the brief, in its own id, heading id and eyebrow", () => {

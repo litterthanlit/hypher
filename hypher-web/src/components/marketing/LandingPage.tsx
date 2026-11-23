@@ -304,10 +304,10 @@ export function LandingPage() {
             />
             <div className="marketing-doors">
               {LANDING_DOORS.items.map((door, index) => (
-                <article key={door.name} className="marketing-door" data-reveal data-spot style={delay(index)}>
+                <article key={door.name} className="marketing-door" data-reveal data-spot style={delay(index % 3)}>
                   <div className="marketing-door__head">
                     <h3>
-                      <AgentMark name={door.name} className="marketing-door__mark" />
+                      <AgentMark name={door.mark} className="marketing-door__mark" />
                       <span className="marketing-door__name">{door.name}</span>
                     </h3>
                     <span className={`marketing-status marketing-status--${door.tone}`}>{door.status}</span>

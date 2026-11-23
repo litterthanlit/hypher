@@ -7205,7 +7205,7 @@ button.marketing-cta {
   border-top: 1px solid var(--m-line);
   font-size: 13px !important;
   color: var(--m-faint) !important;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
 }
 
 .marketing-loop-card__step {
@@ -7398,7 +7398,7 @@ button.marketing-cta {
   left: 16px;
   top: 16px;
   margin: 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--ws-note);
   line-height: 1.2;
   letter-spacing: 0.05em;
@@ -7518,8 +7518,9 @@ button.marketing-cta {
 
 /* The commands stay as they are typed, in lower case: they are what a visitor will type. */
 .ws-label__cmd {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: var(--ws-cmd);
+  font-weight: 500;
   line-height: 1.4;
   letter-spacing: 0;
   color: var(--ws-accent);
@@ -7685,8 +7686,9 @@ button.marketing-cta {
 }
 
 .marketing-support__cell--manual .marketing-support__label {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 13px;
+  font-weight: 500;
   color: var(--m-ink);
 }
 
@@ -7709,7 +7711,8 @@ button.marketing-cta {
 }
 
 .marketing-spec__index {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--m-faint);
   padding-top: 3px;
@@ -7858,13 +7861,10 @@ button.marketing-cta {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     column-gap: 32px;
   }
-}
 
-/* Four doors across need about 290px each for a mark, a name and a status pill on one line ("Any other agent" is the longest;
- * at 284px it wraps); below a 1280px window they stay two across. */
-@media (min-width: 1280px) {
+  /* Nine doors form a balanced 3x3 grid from 1024px up, giving every mark, name, and status pill breathing room on one line. */
   .marketing-doors {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -7881,13 +7881,12 @@ button.marketing-cta {
     radial-gradient(ellipse 50% 32% at 50% -6%, rgba(119, 113, 105, 0.1), transparent 64%);
 }
 
-/* Eyebrows read like Vercel labels: crisp mono, all caps, tight tracking. This is the one place they are set (it wins over
- * the earlier .marketing-eyebrow); every section eyebrow and the pricing page's share it. Longer mono sentences, like the
- * demo's caption, stay in sentence case. */
+/* Eyebrows read like clean sans labels, all caps, tight tracking. This is the one place they are set (it wins over
+ * the earlier .marketing-eyebrow); every section eyebrow and the pricing page's share it. */
 .marketing-eyebrow {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 11px;
-  font-weight: 400;
+  font-weight: 500;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   /* --m-muted is 4.7:1 on the page (AA for small text); --m-faint was 2.6:1. */
@@ -8781,7 +8780,7 @@ section.marketing-hero {
 .marketing-switch__caption {
   margin: 20px 0 0;
   text-align: center;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 12px;
   color: var(--vc-muted);
 }
@@ -8821,11 +8820,11 @@ section.marketing-hero {
   -webkit-backdrop-filter: blur(12px);
 }
 
-/* The column heads are labels, so they are set like the section eyebrows: mono, 11px, all caps, tracked tight, in --m-muted (4.7:1). */
+/* The column heads are labels, so they are set like the section eyebrows: sans, 11px, all caps, tracked tight, in --m-muted (4.7:1). */
 .marketing-support thead th {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 11px;
-  font-weight: 400;
+  font-weight: 500;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--m-muted);
@@ -8960,9 +8959,9 @@ section.marketing-hero {
 .marketing-trust__col h3 {
   margin: 0 0 12px;
   /* The eyebrow's label type, in the panel's light grey: 9.4:1 on the column (AA asks 4.5:1). Both columns alike. */
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 11px;
-  font-weight: 400;
+  font-weight: 500;
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color: rgba(255, 255, 255, 0.7);
@@ -9280,7 +9279,8 @@ section.marketing-hero {
 
 .marketing-vcard__index {
   margin: 0 0 10px;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
   font-size: 12px;
   color: var(--vc-muted);
 }
@@ -9304,7 +9304,7 @@ section.marketing-hero {
 .marketing-vcards__note,
 .marketing-trust__note {
   margin: 28px 0 0;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 12px;
   color: var(--vc-muted);
 }
@@ -9402,7 +9402,7 @@ section.marketing-hero {
   border-radius: 8px;
   background: #fff;
   box-shadow: inset 0 1px 1px rgba(17, 17, 17, 0.04);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 13px;
 }
 
@@ -9419,13 +9419,13 @@ section.marketing-hero {
 
 .vm-type__caret {
   position: absolute;
-  left: 0;
+  left: 100%;
   top: 50%;
   width: 1.5px;
   height: 16px;
   margin-top: -8px;
+  margin-left: 2px;
   background: var(--m-accent);
-  translate: calc(var(--n) * 1ch) 0;
 }
 
 .vm-chips {
@@ -9453,7 +9453,7 @@ section.marketing-hero {
   border-radius: 6px;
   background: var(--vc-tile);
   color: var(--vc-muted);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 11px;
 }
 
@@ -9589,7 +9589,7 @@ section.marketing-hero {
 
 .vm-wb__tree {
   margin: 2px 0 8px 24px;
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 11px;
   color: var(--vc-muted);
 }
@@ -9686,7 +9686,7 @@ section.marketing-hero {
 }
 
 .vm-lock__detail {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 11px;
   color: var(--vc-muted);
 }
@@ -9734,8 +9734,9 @@ section.marketing-hero {
 }
 
 .vm-chip__kind {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 10px;
+  font-weight: 500;
   letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--vc-muted);
@@ -9934,10 +9935,10 @@ section.marketing-hero {
 
 @keyframes vm-caret {
   from {
-    translate: 0 0;
+    translate: calc(var(--n) * -0.78ch) 0;
   }
   to {
-    translate: calc(var(--n) * 1ch) 0;
+    translate: 0 0;
   }
 }
 
