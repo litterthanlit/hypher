@@ -6,10 +6,10 @@ import { AgentMark, GitHubLogo } from "./agentLogos";
 import { compileDemoNote, heroIllustrationDescription } from "./marketingHeroDemo";
 import { PASTED_LINE } from "./marketingVisuals";
 
-// Simple, friendly sans-serif preview of a Hypher handoff for the right column of the split hero.
-// Passes a baton along a relay of popular coding agents (Claude, ChatGPT, Muse, Grok Bot, Cursor,
-// Gemini, Copilot, Windsurf, and Any MCP agent) with a calm, left-to-right staggered flow:
-// source agent -> bridge light -> destination agent -> pickup line. Illustration only; not a recording.
+// Simple, friendly sans-serif preview of a Hypher handoff for the right column of the 70svh split hero.
+// Rotates across nine coding agents (Claude, ChatGPT, Muse, Grok Bot, Cursor, Gemini, Copilot,
+// Windsurf, and Any MCP agent) in non-repeating pairs so the left-to-right staggered flow never
+// shows the same agent on both sides at once. Illustration only; not a recording.
 
 export type HeroDoorMark =
   | "Claude Code"
@@ -29,15 +29,14 @@ export type HeroDoor = {
 
 export const HERO_AGENT_PAIRS: readonly { from: HeroDoor; to: HeroDoor; via: string }[] = [
   { from: { mark: "Claude Code", label: "Claude" }, to: { mark: "Codex CLI", label: "ChatGPT" }, via: "Pilot" },
-  { from: { mark: "Codex CLI", label: "ChatGPT" }, to: { mark: "Muse", label: "Muse" }, via: "via MCP" },
   { from: { mark: "Muse", label: "Muse" }, to: { mark: "Grok", label: "Grok Bot" }, via: "via MCP" },
-  { from: { mark: "Grok", label: "Grok Bot" }, to: { mark: "Cursor", label: "Cursor" }, via: "via MCP" },
   { from: { mark: "Cursor", label: "Cursor" }, to: { mark: "Claude Code", label: "Claude" }, via: "Plugin" },
-  { from: { mark: "Claude Code", label: "Claude" }, to: { mark: "Gemini", label: "Gemini" }, via: "via MCP" },
   { from: { mark: "Gemini", label: "Gemini" }, to: { mark: "Copilot", label: "Copilot" }, via: "via MCP" },
-  { from: { mark: "Copilot", label: "Copilot" }, to: { mark: "Windsurf", label: "Windsurf" }, via: "via MCP" },
   { from: { mark: "Windsurf", label: "Windsurf" }, to: { mark: "Any other agent", label: "Any MCP agent" }, via: "Open MCP" },
-  { from: { mark: "Any other agent", label: "Any MCP agent" }, to: { mark: "Claude Code", label: "Claude" }, via: "Open MCP" },
+  { from: { mark: "Codex CLI", label: "ChatGPT" }, to: { mark: "Muse", label: "Muse" }, via: "via MCP" },
+  { from: { mark: "Grok", label: "Grok Bot" }, to: { mark: "Cursor", label: "Cursor" }, via: "via MCP" },
+  { from: { mark: "Copilot", label: "Copilot" }, to: { mark: "Gemini", label: "Gemini" }, via: "via MCP" },
+  { from: { mark: "Any other agent", label: "Any MCP agent" }, to: { mark: "Windsurf", label: "Windsurf" }, via: "Open MCP" },
 ] as const;
 
 const ROTATE_MS = 4800;

@@ -1233,15 +1233,15 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     expect(plain).not.toMatch(/section\.marketing-hero \{[^}]*padding/);
     expect(plain).not.toMatch(/@media[^{]*\{\s*(?:section)?\.marketing-hero \{/);
     expect(rule("section.marketing-hero")).not.toMatch(/padding|border-radius|margin-inline|margin-block|margin-bottom/);
-    // The card has no side padding of its own: its padding is the copy's top (clearing the header) and bottom room so stacked viewports never clip.
-    expect(decl(card, "padding")).toBe("var(--lx-top) 0 200px");
+    // The card has no side padding of its own: its padding is the copy's top (clearing the header) and bottom room above the straddling console.
+    expect(decl(card, "padding")).toBe("var(--lx-top) 0 120px");
     expect(wideBlock).toMatch(/\.marketing-hero__card \{\s*padding-bottom: 120px;\s*\}/);
     // The card is the section's first child, directly: there is no page-width wrap around it any more, and the horizon follows it. The
     // header's tone watches the card (data-header-overlay), not the section, which goes on past it into the horizon.
     expect(hero).toMatch(/^<section className="marketing-hero" aria-labelledby="hero-heading">\s*<div className="marketing-hero__card" data-header-overlay>/);
   });
 
-  it("starts at the very top, behind the header, and is 80svh tall (never under 560px) so the horizon peeks into the first screen", () => {
+  it("starts at the very top, behind the header, and is 70svh tall (never under 500px) so the horizon and #handoff peek into the first screen", () => {
     // The header's height is one custom property, and the header and its row are built from it: 64px of row and 1px under it.
     expect(css.match(/--m-header-h: /g)).toHaveLength(1);
     expect(/:root \{\s*--m-header-h: (\d+)px;\s*\}/.exec(plain)?.[1]).toBe(String(HEADER));
@@ -1254,23 +1254,23 @@ describe("the top of the page: a full-bleed, full-screen dark hero under the flo
     expect(decl(rule("section.marketing-hero"), "margin-top")).toBe("calc(var(--m-header-h) * -1)");
     expect(plain.match(/margin-top: calc\(var\(--m-header-h\) \* -1\);/g)).toHaveLength(1);
     expect(decl(header, "position")).toBe("sticky");
-    // The card is 80svh tall, at least 560px, and svh, not vh: the phone's URL bar does not make it jump.
+    // The card is 70svh tall, at least 500px, and svh, not vh: the phone's URL bar does not make it jump.
     const card = rule(".marketing-hero__card")!;
-    expect(decl(card, "--lx-h")).toBe("max(560px, 80svh)");
+    expect(decl(card, "--lx-h")).toBe("max(500px, 70svh)");
     expect(decl(card, "--lx-h")).not.toMatch(/\dvh|calc/);
-    // Min-height keeps the card at least 80svh on desktop without clipping stacked tablets.
+    // Min-height keeps the card at least 70svh on desktop without clipping stacked tablets.
     expect(decl(card, "min-height")).toBe("var(--lx-h)");
     expect(decl(card, "box-sizing")).toBe("border-box");
     // No cap: nothing bounds the card's height from above but the screen's.
     const heroCss = plain.slice(plain.indexOf("section.marketing-hero {"), plain.indexOf(".marketing-aperture {"));
     expect(heroCss).not.toMatch(/860px|clamp\(620px|max-height/);
-    // The sums, as the browser does them: the hero starts at 0 and fills 80% of the screen, letting the curved horizon peek below it.
+    // The sums, as the browser does them: the hero starts at 0 and fills 70% of the screen, letting the 20svh horizon and #handoff peek below it.
     const heroTop = HEADER - HEADER;
-    const cardAt = (screen: number) => Math.max(560, Math.round(screen * 0.8));
-    expect([heroTop, heroTop + cardAt(900)]).toEqual([0, 720]);
-    expect(cardAt(1080)).toBe(864);
-    expect(cardAt(2160)).toBe(1728);
-    expect(cardAt(500)).toBe(560);
+    const cardAt = (screen: number) => Math.max(500, Math.round(screen * 0.7));
+    expect([heroTop, heroTop + cardAt(900)]).toEqual([0, 630]);
+    expect(cardAt(1080)).toBe(756);
+    expect(cardAt(2160)).toBe(1512);
+    expect(cardAt(500)).toBe(500);
     // The pricing page and the other pages have no hero: nothing there is pulled up.
     expect(read("../../app/pricing/page.tsx")).not.toMatch(/className="marketing-hero"|data-header-overlay/);
   });
@@ -1636,7 +1636,7 @@ describe("the hero's vignette: near-black at the page's margins and most of all 
     // bleed, as the wrap's 100% is: the one measure.
     expect(card).toMatch(/--lx-vignette-left: linear-gradient\(90deg, /);
     expect(decl(rule(".marketing-hero__card"), "box-sizing")).toBe("border-box");
-    expect(decl(rule(".marketing-hero__card"), "padding")).toMatch(/ 0 200px$/);
+    expect(decl(rule(".marketing-hero__card"), "padding")).toMatch(/ 0 120px$/);
   });
 
   it("darkens the bottom from nothing at 55% of the height to 0.97 at 96% and 1 at the edge, so the card ends in black", () => {
@@ -1701,7 +1701,7 @@ describe("the horizon under the hero: a curved front of light rising out of the 
   const hero = landingPage.slice(heroStart, landingPage.indexOf("</section>", heroStart) + "</section>".length);
 
   /** The horizon's height by the window's, in the browser's own sums. */
-  const horizonHeight = (screen: number) => Math.min(480, Math.max(260, 0.42 * screen));
+  const horizonHeight = (screen: number) => Math.min(220, Math.max(140, 0.2 * screen));
   /** The dome's keyframes (and its static state) as numbers: the scale, and the height of the ellipse's middle over the horizon's bottom edge in horizons. */
   const warp = /@keyframes lx-horizon-warp \{\n([\s\S]*?)\n\}\n/.exec(plain)![1];
   const frames = [...warp.matchAll(/(\d+)% \{([^}]*)\}/g)].map((m) => ({
@@ -1745,19 +1745,19 @@ describe("the horizon under the hero: a curved front of light rising out of the 
     expect(plain).not.toMatch(/\.marketing-hero__card[^{}]*--lx-band/);
   });
 
-  it("is as tall as clamp(260px, 42svh, 480px), clips the dome (which is wider than the window), and tucks one pixel under the card's bottom edge", () => {
-    expect(decl(section, "--lx-band-h")).toBe("clamp(260px, 42svh, 480px)");
+  it("is as tall as clamp(140px, 20svh, 220px), clips the dome (which is wider than the window), and tucks one pixel under the card's bottom edge", () => {
+    expect(decl(section, "--lx-band-h")).toBe("clamp(140px, 20svh, 220px)");
     expect(decl(horizon, "position")).toBe("relative");
     expect(decl(horizon, "overflow")).toBe("hidden");
     expect(decl(horizon, "height")).toBe("var(--lx-band-h)");
     // One pixel under the card's last row, which is the same black: a fractional height leaves no light hairline.
     expect(decl(horizon, "margin-top")).toBe("-1px");
-    // The browser's own sums: 260px on a short window, 42svh in the middle, 480px on a tall one.
-    expect(horizonHeight(500)).toBe(260);
-    expect(horizonHeight(844)).toBeCloseTo(354.48, 5);
-    expect(horizonHeight(900)).toBeCloseTo(378, 5);
-    expect(horizonHeight(1080)).toBeCloseTo(453.6, 5);
-    expect(horizonHeight(1600)).toBe(480);
+    // The browser's own sums: 140px on a short window, 20svh in the middle, 220px on a tall one.
+    expect(horizonHeight(500)).toBe(140);
+    expect(horizonHeight(844)).toBeCloseTo(168.8, 5);
+    expect(horizonHeight(900)).toBeCloseTo(180, 5);
+    expect(horizonHeight(1080)).toBeCloseTo(216, 5);
+    expect(horizonHeight(1600)).toBe(220);
     // It is the dome's containing block and its clip, so nothing of the 160vw ellipse makes the page wider than the window.
     expect(decl(dome, "position")).toBe("absolute");
     expect(decl(dome, "width")).toBe("160vw");
@@ -2083,7 +2083,7 @@ describe("the hero lets go as it scrolls away: scroll-driven, progressive, compo
     // Both lengths are the card's own, and both are declared on it: --lx-top is the copy's top (header, then 48 to 96px) and --lx-h its height.
     const cardRule = /(?:^|\n)\.marketing-hero__card \{([^}]*)\}/.exec(plain)![1];
     expect(cardRule).toContain("--lx-top: calc(var(--m-header-h) + clamp(48px, 9svh, 96px));");
-    expect(cardRule).toContain("--lx-h: max(560px, 80svh);");
+    expect(cardRule).toContain("--lx-h: max(500px, 70svh);");
   });
 
   it("fades the copy out by the time its first line, scrolling up, reaches the logo: never laid over the clear header's logo or links", () => {
@@ -2112,7 +2112,7 @@ describe("the hero lets go as it scrolls away: scroll-driven, progressive, compo
     // Neither wrapper sets animation, opacity or transform outside the guard for the scroll to fight with.
     const wrappers = [...plain.matchAll(/(?:^|\n)(?:\.marketing-hero__card )?\.marketing-hero__(?:copy|artifact) \{([^}]*)\}/g)].map((m) => m[1]).join("\n");
     expect(wrappers).not.toMatch(/animation|opacity|transform|translate/);
-    // Copy fades on all widths; artifact fades on the same range from 960px up where it sits at --lx-top beside the copy.
+    // Copy fades on all widths; artifact fades on the same range from 960px up where it sits beside the copy.
     expect(guard).toMatch(/@media \(min-width: 960px\) \{\s*\.marketing-hero__card \.marketing-hero__artifact \{\s*animation: lx-copy-out linear both;\s*animation-timeline: scroll\(root block\);\s*animation-range: 0px calc\(var\(--lx-top\) - 40px\);\s*\}\s*\}/);
     expect(guard.match(/animation: lx-copy-out/g)).toHaveLength(2);
   });
@@ -2474,7 +2474,7 @@ describe("the split hero's simple Hypher handoff preview: zero-mono sans, GitHub
     expect(decoded.toLowerCase()).not.toMatch(/pull the plug|automatic checkpoint|syncs? (?:your )?code/);
   });
 
-  it("rotates smoothly across all 9 official marks including Muse and Grok Bot, labels non-kit agents honestly via MCP, and pauses under reduced motion or hidden tabs", () => {
+  it("rotates smoothly across all 9 official marks in non-repeating pairs, labels non-kit agents honestly via MCP, and pauses under reduced motion or hidden tabs", () => {
     const rotatingMarks = new Set(HERO_AGENT_PAIRS.flatMap((pair) => [pair.from.mark, pair.to.mark]));
     expect(rotatingMarks.size).toBe(9);
     expect(HERO_AGENT_PAIRS.some((pair) => pair.to.label === "Muse")).toBe(true);
@@ -2485,10 +2485,14 @@ describe("the split hero's simple Hypher handoff preview: zero-mono sans, GitHub
       via: "Pilot",
     });
     const kitDoors = new Set(["Claude Code", "Codex CLI", "Cursor"]);
-    for (const pair of HERO_AGENT_PAIRS) {
+    for (let i = 0; i < HERO_AGENT_PAIRS.length; i++) {
+      const pair = HERO_AGENT_PAIRS[i];
+      const next = HERO_AGENT_PAIRS[(i + 1) % HERO_AGENT_PAIRS.length];
       expect(AGENT_MARK_NAMES).toContain(pair.from.mark);
       expect(AGENT_MARK_NAMES).toContain(pair.to.mark);
       expect(pair.from.label).not.toBe(pair.to.label);
+      // Non-repeating transitions prevent the staggered left-to-right wave from ever showing the same agent on both sides.
+      expect(next.from.mark).not.toBe(pair.to.mark);
       if (!kitDoors.has(pair.to.mark)) {
         expect(pair.via).toMatch(/MCP/);
       }
