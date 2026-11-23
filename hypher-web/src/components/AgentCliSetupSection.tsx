@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
+import { AgentMark } from "@/components/marketing/agentLogos";
 import {
   AGENT_CLI_DOORS,
   AGENT_CLI_PILOT_NOTE,
@@ -134,10 +135,14 @@ export function AgentCliSetupSection({
         </article>
         {AGENT_CLI_DOORS.map((door) => {
           const status = statuses?.[door.id];
+          const markName = door.id === "claude-code" ? "Claude Code" : "Codex CLI";
           return (
             <article key={door.id} className="integrations-cli-card" aria-labelledby={`cli-${door.id}`}>
               <header className="integrations-cli-head">
-                <h5 id={`cli-${door.id}`}>{door.name}</h5>
+                <div className="integrations-cli-title">
+                  <AgentMark name={markName} className="integrations-agent-mark" />
+                  <h5 id={`cli-${door.id}`}>{door.name}</h5>
+                </div>
                 <span className="integrations-cli-status" data-connected={status ? "true" : "false"}>
                   {statuses === undefined ? "Checking…" : status ?? "Not connected"}
                 </span>
@@ -177,7 +182,10 @@ export function AgentCliSetupSection({
         })}
         <article className="integrations-cli-card" data-wide="true" aria-labelledby="cli-any-agent">
           <header className="integrations-cli-head">
-            <h5 id="cli-any-agent">{ANY_AGENT_DOOR.title}</h5>
+            <div className="integrations-cli-title">
+              <AgentMark name="Any other agent" className="integrations-agent-mark" />
+              <h5 id="cli-any-agent">{ANY_AGENT_DOOR.title}</h5>
+            </div>
             <span className="integrations-cli-status" data-connected="false">
               Standard MCP or a shell
             </span>

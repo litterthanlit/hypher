@@ -12,6 +12,7 @@ import {
 } from "@/lib/cursorPlugin";
 import { getSettingsAccessState } from "@/lib/settingsAccess";
 import { AgentCliSetupSection } from "@/components/AgentCliSetupSection";
+import { AgentMark } from "@/components/marketing/agentLogos";
 import { HYPHER_CLI_PUBLISHED, bindRepositoriesCliHint, cursorHookKeyNote } from "@/lib/agentCliSetup";
 
 const bindCliHint = bindRepositoriesCliHint(HYPHER_CLI_PUBLISHED);
@@ -97,13 +98,18 @@ export default function IntegrationsPage() {
         ) : (
           <>
             <section className="integrations-section">
-              <h4 className="integrations-section-title">Cursor</h4>
-              <p className="integrations-status">
-                Status:{" "}
-                <strong>
-                  {oauthConnections === undefined ? "…" : cursorStatus.connected ? "Connected" : "Not connected"}
-                </strong>
-              </p>
+              <div className="integrations-cli-head">
+                <div className="integrations-cli-title">
+                  <AgentMark name="Cursor" className="integrations-agent-mark" />
+                  <h4 className="integrations-section-title">Cursor</h4>
+                </div>
+                <span
+                  className="integrations-cli-status"
+                  data-connected={oauthConnections !== undefined && cursorStatus.connected ? "true" : "false"}
+                >
+                  {oauthConnections === undefined ? "Checking…" : cursorStatus.connected ? "Connected" : "Not connected"}
+                </span>
+              </div>
               <p className="api-keys-desc">
                 Install the Hypher plugin in Cursor, then authorize with your Hypher account. Opening a bound repo
                 loads the project note; <code>/hypher-handoff</code> writes back when you stop. Hooks do not run on

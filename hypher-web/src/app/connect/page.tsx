@@ -2,6 +2,7 @@ import { fetchQuery } from "convex/nextjs";
 import { api } from "../../../convex/_generated/api";
 import { NEW_PROJECT_CHOICE, normalizeUserCode, suggestedProjectName } from "../../../shared/cliDevice";
 import { requireBetaAccess, ServerAuthError } from "@/lib/serverAuth";
+import { HypherMark } from "@/components/HypherMark";
 
 // One title for both requests the page approves: connecting a computer and linking a repository.
 export const metadata = { title: "Approve in Hypher" };
@@ -16,6 +17,18 @@ function asked(requestedAt: number, now: number, ip: string | null): string {
   const minutes = Math.max(0, Math.round((now - requestedAt) / 60_000));
   const when = minutes < 1 ? "just now" : `${minutes} min ago`;
   return ip ? `Asked ${when} from ${ip}.` : `Asked ${when}.`;
+}
+
+function ConnectBrand({ label = "CLI Device Approval" }: { label?: string }) {
+  return (
+    <div className="oauth-consent-brand">
+      <span className="oauth-consent-lockup">
+        <HypherMark />
+        <span>hypher</span>
+      </span>
+      <span className="oauth-consent-tag">{label}</span>
+    </div>
+  );
 }
 
 /**
@@ -33,6 +46,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
     return (
       <main className="oauth-consent-page">
         <section className="oauth-consent-panel" aria-live="polite">
+          <ConnectBrand />
           <h1>{done === "approved" ? "Approved" : "Cancelled"}</h1>
           <p>
             {done === "approved"
@@ -48,12 +62,15 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
     return (
       <main className="oauth-consent-page">
         <section className="oauth-consent-panel">
+          <ConnectBrand />
           <h1>Connect this computer</h1>
           {error ? <p role="alert">{error}</p> : null}
           <form method="get" action="/connect" className="connect-form">
             <label htmlFor="connect-code-input">Code shown in your terminal</label>
             <input id="connect-code-input" name="code" autoComplete="off" spellCheck={false} placeholder="KQ7-M2P" className="connect-code-input" />
-            <button type="submit" className="btn-secondary">Continue</button>
+            <div className="connect-actions">
+              <button type="submit" className="settings-github-connect">Continue</button>
+            </div>
           </form>
         </section>
       </main>
@@ -68,6 +85,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
       return (
         <main className="oauth-consent-page">
           <section className="oauth-consent-panel">
+            <ConnectBrand />
             <h1>Private beta access required</h1>
             <p role="alert">
               Your account does not have Hypher beta access yet. Open <a href="/app">/app</a> to request access, then run the command again.
@@ -94,6 +112,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
     return (
       <main className="oauth-consent-page">
         <section className="oauth-consent-panel">
+          <ConnectBrand />
           <h1>Connect this computer</h1>
           <p role="alert">{unusable}</p>
         </section>
@@ -124,6 +143,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
   return (
     <main className="oauth-consent-page">
       <section className="oauth-consent-panel">
+        <ConnectBrand />
         <h1>{heading}</h1>
         <p className="connect-machine">{request.machineName}</p>
         <p>

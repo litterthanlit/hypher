@@ -8,7 +8,7 @@ export default function SettingsPage() {
         <div className="project-settings-header">
           <h3>Settings</h3>
           <Link href="/app" className="api-keys-back-link">
-            Back to app
+            ← Back to app
           </Link>
         </div>
         <div className="settings-hub-list">

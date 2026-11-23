@@ -212,50 +212,52 @@ export function CaptureHome({
 
       <main className="capture-home-mock__main">
         <section className="home-hero-mock">
-          <p className="home-hero-eyebrow">Dump</p>
-          <h1 className="home-hero-title-mock">Give them the context they don&apos;t have.</h1>
-          <p className="home-hero-subtitle-mock">A decision, a don&apos;t, a rant, a next move. Hypher turns it into the brief they read.</p>
+          <p className="home-hero-eyebrow">Capture</p>
+          <h1 className="home-hero-title-mock">
+            Give them the context{" "}
+            <span className="home-hero-title-soft">they don&apos;t have.</span>
+          </h1>
+          <p className="home-hero-subtitle-mock">A decision, a don&apos;t, a rant, a next move. Hypher folds it into the note the next agent reads.</p>
           <div className="home-hero-glass">
-          <div className={`home-input-shell-mock ${isDragNear ? "is-drag" : ""}`}>
-            <textarea
-              ref={inputRef}
-              className="home-input-mock home-input-mock--area"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={handleKeyDown}
-              rows={3}
-              placeholder="Don’t widen OAuth. Pulse stays three panels…"
-              disabled={step === "assigning"}
-            />
-            <button
-              type="button"
-              className="home-input-submit-mock"
-              aria-label="Save context"
-              title="Save (⌘↵)"
-              disabled={step === "assigning" || !text.trim()}
-              onClick={() => void handleSubmit()}
-            >
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <path d="M3 8h10M9 4l4 4-4 4" />
-              </svg>
-            </button>
-          </div>
-
-          {step === "idle" && (
-            <div className="home-quick-row-mock">
-              {onClipboardCapture ? (
-                <button type="button" className="home-quick-mock" onClick={onClipboardCapture}>
-                  Paste
-                </button>
-              ) : null}
-              {onAddFiles ? (
-                <button type="button" className="home-quick-mock" onClick={() => fileRef.current?.click()}>
-                  File
-                </button>
-              ) : null}
-              <span className="home-quick-hint">⌘↵ to save</span>
+            <div className={`home-input-shell-mock ${isDragNear ? "is-drag" : ""}`}>
+              <textarea
+                ref={inputRef}
+                className="home-input-mock home-input-mock--area"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={handleKeyDown}
+                rows={3}
+                placeholder="Don’t widen OAuth. Pulse stays three panels…"
+                disabled={step === "assigning"}
+              />
+              {step === "idle" && (
+                <div className="home-input-bar">
+                  <div className="home-quick-row-mock">
+                    {onClipboardCapture ? (
+                      <button type="button" className="home-quick-mock" onClick={onClipboardCapture}>
+                        Paste
+                      </button>
+                    ) : null}
+                    {onAddFiles ? (
+                      <button type="button" className="home-quick-mock" onClick={() => fileRef.current?.click()}>
+                        Attach file
+                      </button>
+                    ) : null}
+                    <span className="home-quick-hint">⌘↵ to save</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="home-input-submit-mock"
+                    aria-label="Save context"
+                    title="Save (⌘↵)"
+                    disabled={!text.trim()}
+                    onClick={() => void handleSubmit()}
+                  >
+                    Save
+                  </button>
+                </div>
+              )}
             </div>
-          )}
           </div>
 
           {step === "assigning" && (
@@ -276,7 +278,7 @@ export function CaptureHome({
             <h2 className="home-projects-title-mock">Projects</h2>
             {onCreateProject ? (
               <button type="button" className="home-projects-add" onClick={onCreateProject}>
-                New
+                + New project
               </button>
             ) : null}
           </div>
@@ -284,7 +286,7 @@ export function CaptureHome({
           {projects.length === 0 && step === "idle" ? (
             <div className="capture-clusters-empty">
               <p className="capture-clusters-empty-sub">
-                Save something above, then put it on a project. The brief fills from there.
+                Save something above, then put it on a project. The note fills from there.
               </p>
             </div>
           ) : (
@@ -298,7 +300,8 @@ export function CaptureHome({
                   >
                     <span className="home-project-name-mock">
                       <span className="row-index" aria-hidden>{String(index + 1).padStart(2, "0")}</span>
-                      {p.name}
+                      <span>{p.name}</span>
+                      {p.githubRepo ? <span className="home-project-repo-mock">{p.githubRepo}</span> : null}
                       <span className="row-arrow" aria-hidden>→</span>
                     </span>
                     <span className="home-project-foot-mock">
@@ -316,7 +319,7 @@ export function CaptureHome({
         {inboxItems.length > 0 ? (
           <details className="home-inbox-section">
             <summary className="home-inbox-summary">
-              <span>Inbox</span>
+              <span>Unsorted captures</span>
               <span className="home-inbox-count">{inboxItems.length}</span>
             </summary>
             <ul className="home-inbox-list">

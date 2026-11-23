@@ -975,16 +975,26 @@ export function ProjectPulse({
               disabled={quickBusy}
             />
             <div className="pulse-quick-capture-bar">
-              <select
-                aria-label="Capture type"
-                value={quickKind}
-                onChange={(e) => setQuickKind(e.target.value as "note" | "decision" | "constraint")}
-                disabled={quickBusy}
-              >
-                <option value="note">Note</option>
-                <option value="decision">Decision (pin)</option>
-                <option value="constraint">Constraint</option>
-              </select>
+              <div className="pulse-kind-segment" role="group" aria-label="Capture type">
+                {(
+                  [
+                    ["note", "Note"],
+                    ["decision", "Decision"],
+                    ["constraint", "Constraint"],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`pulse-kind-segment__btn${quickKind === value ? " is-active" : ""}`}
+                    aria-pressed={quickKind === value}
+                    disabled={quickBusy}
+                    onClick={() => setQuickKind(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <button
                 type="submit"
                 className="project-pulse-inline-btn project-pulse-inline-btn--primary"
@@ -998,26 +1008,32 @@ export function ProjectPulse({
             <div className="project-pulse-list">
               {model.latestCaptures.map((item) => (
                 <div key={item.id} className="project-pulse-list-row project-pulse-list-row--static">
-                  <span>
-                    <strong>{getDisplayName(item)}</strong>
-                    <small>{item.captureType?.replace("_", " ") ?? itemKindLabel(item)}</small>
-                  </span>
-                  <div className="pulse-capture-meta">
-                    <button
-                      type="button"
-                      className={`pulse-pin-btn${item.pinnedAsDecision ? " pulse-pin-btn--pinned" : ""}`}
-                      onClick={() => void handleTogglePin(item)}
-                      title={item.pinnedAsDecision ? "Unpin decision" : "Pin as decision"}
-                    >
-                      {item.pinnedAsDecision ? "Pinned" : "Pin"}
-                    </button>
-                    <em>{timeAgo(item.modifiedAt)}</em>
+                  <strong>{getDisplayName(item)}</strong>
+                  <div className="pulse-capture-foot">
+                    <span className="pulse-capture-kind">
+                      {item.pinnedAsDecision ? (
+                        <span className="pulse-pinned-tag">Pinned decision</span>
+                      ) : (
+                        item.captureType?.replace("_", " ") ?? itemKindLabel(item)
+                      )}
+                    </span>
+                    <div className="pulse-capture-meta">
+                      <button
+                        type="button"
+                        className={`pulse-pin-btn${item.pinnedAsDecision ? " pulse-pin-btn--pinned" : ""}`}
+                        onClick={() => void handleTogglePin(item)}
+                        title={item.pinnedAsDecision ? "Unpin decision" : "Pin as decision"}
+                      >
+                        {item.pinnedAsDecision ? "Unpin" : "Pin"}
+                      </button>
+                      <em>{timeAgo(item.modifiedAt)}</em>
+                    </div>
                   </div>
                 </div>
               ))}
             </div>
           ) : (
-            <p className="project-pulse-muted">Nothing in yet. Add one above or dump from home.</p>
+            <p className="project-pulse-muted">Nothing in yet. Add one above or capture from home.</p>
           )}
         </section>
 
