@@ -76,7 +76,16 @@ test("hook merge is idempotent and keeps the builder's hooks", () => {
   const once = mergeClaudeHooks(builder, "/h/.hypher/bin/hypher");
   const twice = mergeClaudeHooks(once, "/h/.hypher/bin/hypher");
   assert.deepEqual(once, twice);
-  assert.deepEqual(installedHookEvents(twice), ["SessionStart", "Stop", "PreCompact", "SessionEnd", "PostToolUse", "PostToolUseFailure"]);
+  assert.deepEqual(installedHookEvents(twice), [
+    "SessionStart",
+    "Stop",
+    "PreCompact",
+    "SessionEnd",
+    "PostToolUse",
+    "PostToolUseFailure",
+    "UserPromptSubmit",
+    "SubagentStop",
+  ]);
   assert.equal(twice.hooks.Stop.length, 2);
   assert.equal(twice.hooks.SessionStart[0].matcher, "startup|resume|clear|compact");
   assert.deepEqual(removeClaudeHooks(twice), builder);

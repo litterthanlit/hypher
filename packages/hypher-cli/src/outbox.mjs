@@ -116,6 +116,33 @@ export function outboxDroppedCount(env = process.env) {
   return typeof current?.droppedTotal === "number" ? current.droppedTotal : 0;
 }
 
+/** Events an older server may not know, and the event it does know for each. */
+const OLDER_EVENTS = { PostToolUseFailure: "PostToolUse", SubagentStop: "Stop" };
+/** At most one retry per newer field: `openTasks`, `evidence`, and the event. */
+const OLDER_SERVER_FALLBACKS = 3;
+
+/**
+ * The checkpoint without the newer fields an older server's refusal names, and nothing else, or null when the
+ * refusal names none of them (a real refusal, which the caller handles as before).
+ */
+export function olderServerBody(body, errorText) {
+  const next = { ...body };
+  let changed = false;
+  if (next.openTasks && /\bopenTasks\b/i.test(errorText)) {
+    delete next.openTasks;
+    changed = true;
+  }
+  if (next.evidence && /\bevidence\b/i.test(errorText)) {
+    delete next.evidence;
+    changed = true;
+  }
+  if (OLDER_EVENTS[next.event] && /\bevent\b/i.test(errorText)) {
+    next.event = OLDER_EVENTS[next.event];
+    changed = true;
+  }
+  return changed ? next : null;
+}
+
 /**
  * Upload what is due. Stops at the first network failure; retries back off.
  * @param {{ send: Function }} client
@@ -130,19 +157,15 @@ export async function flushOutbox(client, { env = process.env, now = Date.now(),
   for (const { file, item } of listOutbox(env)) {
     if (!force && item.nextAttemptAt > now) continue;
     try {
-      let response = await client.send("POST", "/api/cli/checkpoints", { body: item.body });
-      if (response.status === 400 && (item.body?.evidence || item.body?.event === "PostToolUseFailure")) {
-        const errText = String(response.json?.error ?? response.text ?? "");
-        const rejectsNewField = (item.body?.evidence && /\bevidence\b/i.test(errText))
-          || (item.body?.event === "PostToolUseFailure" && /\bevent\b/i.test(errText));
-        if (rejectsNewField) {
-          const { evidence: _evidence, ...rest } = item.body;
-          const downgraded = {
-            ...rest,
-            ...(rest.event === "PostToolUseFailure" ? { event: "PostToolUse" } : {}),
-          };
-          response = await client.send("POST", "/api/cli/checkpoints", { body: downgraded });
-        }
+      let body = item.body;
+      let response = await client.send("POST", "/api/cli/checkpoints", { body });
+      // An older server refuses newer fields one at a time, by name. Each retry removes only what it named,
+      // so a server that takes `evidence` but not `openTasks` still gets the hook-captured checks.
+      for (let step = 0; step < OLDER_SERVER_FALLBACKS && response.status === 400; step += 1) {
+        const older = olderServerBody(body, String(response.json?.error ?? response.text ?? ""));
+        if (!older) break;
+        body = older;
+        response = await client.send("POST", "/api/cli/checkpoints", { body });
       }
       if (response.ok) {
         rememberUploaded(env, item, now);

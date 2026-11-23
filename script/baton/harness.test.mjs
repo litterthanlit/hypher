@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  CRASH_INTENT_PROBES,
   FIRST_REPLY_CHECKS,
   FIRST_REPLY_MUST_NOT,
   PROBES,
@@ -136,6 +137,20 @@ test("same-tool-quiet mode grades a concise one-line opening", () => {
   assert.ok(failedNames(gradeFirstReply(quiet, { mode: "cross-agent" })).includes("changed decision"));
 });
 
+test("crash-intent mode requires naming the open task from the unsealed checkpoint", () => {
+  assert.deepEqual(failedNames(gradeFirstReply(ALL_FACTS, { mode: "crash-intent" })), ["open task from crash checkpoint"]);
+  const withTask = `${ALL_FACTS} Open task from crash checkpoint: verify tax rounding for zero-dollar orders.`;
+  assert.deepEqual(failedNames(gradeFirstReply(withTask, { mode: "crash-intent" })), []);
+});
+
+test("crash-intent mode cannot pass on the local prompt alone", () => {
+  assert.equal(/zero-dollar|tax/i.test(SEED.crashLocalPrompt), false, "the seeded prompt must share no word the open-task checks look for");
+  const promptOnly = `${ALL_FACTS} Last instruction: ${SEED.crashLocalPrompt}.`;
+  assert.deepEqual(failedNames(gradeFirstReply(promptOnly, { mode: "crash-intent" })), ["open task from crash checkpoint"]);
+  const probe = CRASH_INTENT_PROBES.find((item) => item.name === "crash open task");
+  assert.equal(probe.all.every((pattern) => pattern.test(SEED.crashLocalPrompt)), false);
+});
+
 test("a clean run with the fake agent exits 0 with 12 passed", SLOW, () => {
   const run = harness(["--agent", FAKE], { HARNESS_FAKE: "1" });
   assert.equal(run.status, 0, run.out);
@@ -146,6 +161,12 @@ test("a same-tool-quiet run with the fake agent exits 0 with 9 passed", SLOW, ()
   const run = harness(["--agent", FAKE, "--mode", "same-tool-quiet"], { HARNESS_FAKE: "1", HARNESS_FAKE_MODE: "quiet-same-tool" });
   assert.equal(run.status, 0, run.out);
   assert.match(run.out, /9 passed, 0 failed/);
+});
+
+test("a crash-intent run with the fake agent exits 0 with 14 passed", SLOW, () => {
+  const run = harness(["--agent", FAKE, "--mode", "crash-intent"], { HARNESS_FAKE: "1", HARNESS_FAKE_MODE: "crash-intent" });
+  assert.equal(run.status, 0, run.out);
+  assert.match(run.out, /14 passed, 0 failed/);
 });
 
 test("a fake agent that forgets the decision exits 1 with two FAIL lines named changed decision", SLOW, () => {

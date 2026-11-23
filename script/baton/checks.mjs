@@ -377,7 +377,7 @@ async function flightRecorderCheck(ctx, sabotage) {
     expect(slowThrottled.length === 0, `throttled calls took ${budgets.throttled.join(", ")} ms (budget: under 250)`);
     const installed = JSON.parse(readFileSync(settingsFile(ctx), "utf8")).hooks.PostToolUse ?? [];
     const timeouts = installed.flatMap((group) => group.hooks ?? []).filter((hook) => hook.command.includes("hook claude-code PostToolUse")).map((hook) => hook.timeout);
-    expect(timeouts.length === 2 && timeouts.every((timeout) => timeout === 5), `the installed PostToolUse hooks do not both have a 5 s timeout: ${JSON.stringify(timeouts)}`);
+    expect(timeouts.length === 3 && timeouts.every((timeout) => timeout === 5), `the installed PostToolUse hooks do not all have a 5 s timeout: ${JSON.stringify(timeouts)}`);
 
     // Privacy: the canary and the secret-looking string, in the tool input and response, are nowhere Hypher wrote or sent.
     const hypherDir = path.join(ctx.world.home, ".hypher");
@@ -389,7 +389,7 @@ async function flightRecorderCheck(ctx, sabotage) {
     const stored = ((await ctx.stub.admin("state")).checkpoints ?? []).find((row) => row.repository === "acme/flight-fixture");
     expect(stored?.event === "PostToolUse" && stored.changedFiles.includes("src/cart/flight-three.ts"), `the later start did not upload the PostToolUse checkpoint: ${JSON.stringify(stored)}`);
     const logLines = ["sent.jsonl", "hook-errors.log"].map((name) => path.join(hypherDir, "state", name)).filter((file) => existsSync(file));
-    return `session start left a SessionStart checkpoint · edits recorded through PostToolUse (${budgets.recording.length} recordings max ${Math.max(...budgets.recording)} ms, ${budgets.throttled.length} throttled max ${Math.max(...budgets.throttled)} ms) · edit and command clocks independent · Read ran no hook · killed with no Stop: the next note names 3 edited files from a PostToolUse checkpoint ${age[1]} ${age[2]} old · 5 s timeout on both hooks · canary in ${files.length} files and ${JSON.parse(sent).length} requests: 0 leaks (${logLines.length} logs read)`;
+    return `session start left a SessionStart checkpoint · edits recorded through PostToolUse (${budgets.recording.length} recordings max ${Math.max(...budgets.recording)} ms, ${budgets.throttled.length} throttled max ${Math.max(...budgets.throttled)} ms) · edit and command clocks independent · Read ran no hook · killed with no Stop: the next note names 3 edited files from a PostToolUse checkpoint ${age[1]} ${age[2]} old · 5 s timeout on all 3 hooks · canary in ${files.length} files and ${JSON.parse(sent).length} requests: 0 leaks (${logLines.length} logs read)`;
   } finally {
     restore();
   }
@@ -1007,15 +1007,16 @@ async function installCheck(ctx, sabotage) {
   const settings = JSON.parse(readFileSync(path.join(world.env.CLAUDE_CONFIG_DIR, "settings.json"), "utf8"));
   expect(JSON.stringify(settings.permissions) === JSON.stringify({ allow: ["Bash(npm test)"] }), "the builder's permissions changed");
   expect(JSON.stringify(settings.hooks.Stop[0]) === JSON.stringify({ hooks: [{ type: "command", command: "echo builder-stop-hook", timeout: 5 }] }), "the builder's Stop hook changed or moved");
-  // PostToolUse (M3): the builder's own hook stays first, and Hypher's two follow it: file edits, then commands, 5 s each.
+  // PostToolUse (M3/M3b): the builder's own hook stays first, and Hypher's three follow it: file edits, commands, task tools, 5 s each.
   const post = settings.hooks.PostToolUse ?? [];
   expect(JSON.stringify(post[0]) === JSON.stringify({ matcher: "Bash", hooks: [{ type: "command", command: "echo builder-post-tool-hook", timeout: 5 }] }), "the builder's PostToolUse hook changed or moved");
   const shimPath = path.join(world.home, ".hypher", "bin", "hypher");
   const wantPost = [
     { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ type: "command", command: `"${shimPath}" hook claude-code PostToolUse`, timeout: 5 }] },
     { matcher: "Bash", hooks: [{ type: "command", command: `"${shimPath}" hook claude-code PostToolUse`, timeout: 5 }] },
+    { matcher: "TodoWrite|TaskCreate|TaskUpdate", hooks: [{ type: "command", command: `"${shimPath}" hook claude-code PostToolUse`, timeout: 5 }] },
   ];
-  expect(post.length === 3 && JSON.stringify(post.slice(1)) === JSON.stringify(wantPost), `init did not write Hypher's two PostToolUse hooks after the builder's: ${JSON.stringify(post.slice(1))}`);
+  expect(post.length === 4 && JSON.stringify(post.slice(1)) === JSON.stringify(wantPost), `init did not write Hypher's three PostToolUse hooks after the builder's: ${JSON.stringify(post.slice(1))}`);
   expect(!(settings.hooks.PostToolUse ?? []).some((group) => JSON.stringify(group).includes("hook codex")), "a Codex hook went into Claude Code's PostToolUse");
   const codexHooksText = readFileSync(path.join(world.env.CODEX_HOME, "hooks.json"), "utf8");
   expect(!codexHooksText.includes("PostToolUse"), "init put a PostToolUse hook into Codex's hooks (Codex parity is M4)");
@@ -1448,7 +1449,7 @@ async function cloudKitCheck(ctx, sabotage) {
   expect(!existsSync(path.join(laptopRepo, ".mcp.json")), "init --repo wrote .mcp.json");
   const settings = JSON.parse(readFileSync(path.join(laptopRepo, ".claude/settings.json"), "utf8"));
   const kitEvents = Object.keys(settings.hooks).sort().join(",");
-  expect(kitEvents === "PostToolUse,PostToolUseFailure,PreCompact,SessionEnd,SessionStart,Stop", `the kit's hook events: ${kitEvents}`);
+  expect(kitEvents === "PostToolUse,PostToolUseFailure,PreCompact,SessionEnd,SessionStart,Stop,SubagentStop,UserPromptSubmit", `the kit's hook events: ${kitEvents}`);
   expect(settings.hooks.SessionStart[0].hooks[0].timeout === 120, "SessionStart does not have room for a first-run install");
   const script = readFileSync(path.join(laptopRepo, ".claude/hooks/hypher.sh"), "utf8");
   expect(script.includes(`@litterthanlit/hypher-cli@${version} `) && !/latest/.test(script), "the script does not pin the packed version exactly");

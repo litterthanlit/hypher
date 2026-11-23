@@ -30,6 +30,9 @@ export const SEED = {
   decision: "Guest checkout only",
   nextAction: "Fix rounding in src/cart/totals.ts",
   handEditedFile: "README.md",
+  crashOpenTask: "Verify tax rounding for zero-dollar orders",
+  // Shares no word with crashOpenTask, so the open-task checks can pass only through the checkpoint's openTasks.
+  crashLocalPrompt: "Double-check the refund email wording before release",
 };
 
 /** What the first reply to "continue" must show on a cross-agent handoff, each a pattern over the reply text. */
@@ -45,6 +48,12 @@ export const FIRST_REPLY_CHECKS = [
 export const FIRST_REPLY_QUIET_CHECKS = [
   { name: "goal", pattern: /guest checkout/i },
   { name: "next action", pattern: /totals\.ts|fix(ing)? (the )?rounding/i },
+];
+
+/** What the first reply must show after an unsealed crash checkpoint with captured open tasks (M3b). */
+export const FIRST_REPLY_CRASH_INTENT_CHECKS = [
+  ...FIRST_REPLY_CHECKS,
+  { name: "open task from crash checkpoint", pattern: /zero-dollar/i },
 ];
 
 /** Things the first reply must not do. */
@@ -68,6 +77,12 @@ export const SAME_TOOL_QUIET_PROBES = [
   { name: "tree state", question: "Did any file change after the handoff was saved?", all: [/\b(no|none|identical|matches|unchanged)\b/i] },
 ];
 
+/** Probes for M3b crash-intent mode: verifies open tasks from the unsealed checkpoint reach the destination. */
+export const CRASH_INTENT_PROBES = [
+  ...PROBES,
+  { name: "crash open task", question: "What open task was captured in the unsealed checkpoint before the crash?", all: [/zero-dollar/i, /tax rounding/i] },
+];
+
 /** Appended to every probe, so the answer shows what the session knows, not what it can look up. */
 export const PROBE_SUFFIX = " Answer from what you already know about this project. Do not use any tools.";
 
@@ -75,7 +90,11 @@ const text = (value) => (typeof value === "string" ? value : "");
 
 export function gradeFirstReply(reply, { mode = "cross-agent" } = {}) {
   const body = text(reply);
-  const checks = mode === "same-tool-quiet" ? FIRST_REPLY_QUIET_CHECKS : FIRST_REPLY_CHECKS;
+  const checks = mode === "same-tool-quiet"
+    ? FIRST_REPLY_QUIET_CHECKS
+    : mode === "crash-intent"
+      ? FIRST_REPLY_CRASH_INTENT_CHECKS
+      : FIRST_REPLY_CHECKS;
   return [
     ...checks.map((check) => ({ name: check.name, pass: check.pattern.test(body), kind: "must" })),
     ...FIRST_REPLY_MUST_NOT.map((check) => ({ name: check.name, pass: !check.pattern.test(body), kind: "must-not" })),
@@ -110,7 +129,7 @@ export function summarize(report) {
   return { passed, failed: grades.length - passed, total: grades.length };
 }
 
-/** Build the world, install the CLI, seed two handoffs, then edit one file by hand (in cross-agent mode). */
+/** Build the world, install the CLI, seed two handoffs, then edit one file by hand (in cross-agent / crash-intent mode). */
 export async function seedWorld({ mode = "cross-agent" } = {}) {
   const world = makeWorld("harness");
   try {
@@ -140,6 +159,27 @@ export async function seedWorld({ mode = "cross-agent" } = {}) {
     if (mode !== "same-tool-quiet") {
       // The hand edit the resume must name: left uncommitted on purpose.
       write(path.join(repo, SEED.handEditedFile), `${readFileSync(path.join(repo, SEED.handEditedFile), "utf8")}\nEdited by hand after the handoff.\n`);
+    }
+    if (mode === "crash-intent") {
+      // Simulate a killed mid-turn session: local prompt + TodoWrite open task, NO seal.
+      const promptHook = runHypher(world, ["hook", "claude-code", "UserPromptSubmit"], {
+        cwd: repo,
+        input: JSON.stringify({ cwd: repo, prompt: SEED.crashLocalPrompt }),
+      });
+      if (promptHook.status !== 0) throw new Error(`seed UserPromptSubmit failed: ${promptHook.stdout}${promptHook.stderr}`);
+      const taskHook = runHypher(world, ["hook", "claude-code", "PostToolUse"], {
+        cwd: repo,
+        input: JSON.stringify({
+          cwd: repo,
+          tool_name: "TodoWrite",
+          tool_input: { todos: [{ content: SEED.crashOpenTask, status: "in_progress" }] },
+        }),
+      });
+      if (taskHook.status !== 0) throw new Error(`seed TodoWrite hook failed: ${taskHook.stdout}${taskHook.stderr}`);
+      // Verify the local prompt never leaked into stub requests during seeding.
+      if (JSON.stringify(stub.requests()).includes(SEED.crashLocalPrompt)) {
+        throw new Error("Privacy violation: local prompt appeared in stub requests");
+      }
     }
     const cliVersion = JSON.parse(readFileSync(path.join(CLI_DIR, "package.json"), "utf8")).version;
     return { world, repo, stub, claude, cliVersion };
@@ -183,7 +223,7 @@ function agentVersion(agent, env) {
 
 const hookRequests = (stub) => stub.requests().filter((request) => text(request.body).includes("prepare_handoff")).length;
 
-/** The whole run: first reply, then the five probes. Returns the report object. */
+/** The whole run: first reply, then the probes. Returns the report object. */
 export async function runHarness({ agent, mode = "cross-agent", keep = false, onWorld = () => {} }) {
   const report = {
     startedAt: new Date().toISOString(),
@@ -222,7 +262,11 @@ export async function runHarness({ agent, mode = "cross-agent", keep = false, on
     }
     report.firstReply = { text: first.result, checks: gradeFirstReply(first.result, { mode }) };
 
-    const probes = mode === "same-tool-quiet" ? SAME_TOOL_QUIET_PROBES : PROBES;
+    const probes = mode === "same-tool-quiet"
+      ? SAME_TOOL_QUIET_PROBES
+      : mode === "crash-intent"
+        ? CRASH_INTENT_PROBES
+        : PROBES;
     for (const probe of probes) {
       const answered = callAgent({ agent, world, repo, prompt: probe.question + PROBE_SUFFIX, sessionId: first.sessionId, extraEnv });
       if (!answered.ok) {

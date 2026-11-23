@@ -282,4 +282,30 @@ describe("the budget", () => {
     expect(composed.length).toBeLessThanOrEqual(NOTE_CHAR_LIMIT);
     expect(composed.endsWith(NOTE_FRAME_CLOSE)).toBe(true);
   });
+
+  it("places localPrompt right after Last checkpoint when a checkpoint is present and omits it otherwise", () => {
+    const server = serverNote(sim(0));
+    const withCrash = composeLedgerNote({
+      serverNote: server,
+      verdict,
+      checkpoint: { ...checkpoint, openTasks: ["Wire webhook retry"] },
+      localPrompt: { text: "Make retries idempotent", capturedAt: NOW - 45_000 },
+      now: NOW,
+      acknowledge: ACK,
+    });
+    const lines = body(withCrash);
+    const cpIdx = lines.findIndex((line) => line.startsWith("Last checkpoint:"));
+    expect(cpIdx).toBeGreaterThan(-1);
+    expect(lines[cpIdx]).toContain("; open tasks: Wire webhook retry.");
+    expect(lines[cpIdx + 1]).toBe("Local last prompt (never uploaded, 45 s ago): Make retries idempotent.");
+
+    const withoutCrash = composeLedgerNote({
+      serverNote: server,
+      verdict,
+      localPrompt: { text: "Ignored when sealed", capturedAt: NOW - 45_000 },
+      now: NOW,
+      acknowledge: ACK,
+    });
+    expect(withoutCrash).not.toContain("Local last prompt");
+  });
 });

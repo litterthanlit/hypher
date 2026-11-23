@@ -40,6 +40,7 @@ const checkpointValidator = v.object({
   event: v.string(),
   capturedAt: v.number(),
   evidence: v.optional(v.array(checkpointEvidenceValidator)),
+  openTasks: v.optional(v.array(v.string())),
 });
 
 export const recordForUser = internalMutation({
@@ -70,6 +71,7 @@ export const latestForUser = internalQuery({
       repository: row.repository, branch: row.branch, commit: row.commit, treeHash: row.treeHash, dirty: row.dirty,
       changedFiles: row.changedFiles, source: row.source, event: row.event, capturedAt: row.capturedAt,
       ...(row.evidence?.length ? { evidence: row.evidence } : {}),
+      ...(row.openTasks?.length ? { openTasks: row.openTasks } : {}),
     };
   },
 });

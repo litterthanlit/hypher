@@ -21,7 +21,7 @@
  *
  * Pure TypeScript with no database, network, Node, Convex, or Next.js; vendored into the CLI.
  */
-import { describeCheckpoint, describeVerdict, NOTE_CHAR_LIMIT, NOTE_FIRST_REPLY, NOTE_FIRST_REPLY_QUIET, NOTE_FRAME_CLOSE, NOTE_FRAME_OPEN, NOTE_PREAMBLE, noteText, } from "./handoffNote.mjs";
+import { describeCheckpoint, describeLocalPrompt, describeVerdict, NOTE_CHAR_LIMIT, NOTE_FIRST_REPLY, NOTE_FIRST_REPLY_QUIET, NOTE_FRAME_CLOSE, NOTE_FRAME_OPEN, NOTE_PREAMBLE, noteText, } from "./handoffNote.mjs";
 /** How the CLI finds the server's lines: the start of each. Held to `renderLedgerNote` by a test. */
 export const LEDGER_NOTE_ANCHORS = {
     tree: "Tree: ",
@@ -49,7 +49,7 @@ function bodyOf(note) {
     const end = lines[lines.length - 1] === NOTE_FRAME_CLOSE ? lines.length - 1 : lines.length;
     return lines.slice(start, end);
 }
-function place(input, body, tier, withCheckpoint) {
+function place(input, body, tier, withCheckpoint, withLocalPrompt) {
     const out = [...body];
     // The header line stays first; what the CLI adds with no anchor goes right after it.
     const edge = Math.min(1, out.length);
@@ -86,6 +86,7 @@ function place(input, body, tier, withCheckpoint) {
         out.splice(preamble >= 0 ? preamble + 1 : edge, 0, noteText(input.notice, 500));
     }
     const checkpoint = withCheckpoint && input.checkpoint ? describeCheckpoint(input.checkpoint, input.now, tier.files, { clock: true }) : null;
+    const localPrompt = withLocalPrompt && checkpoint && input.localPrompt ? describeLocalPrompt(input.localPrompt, input.now) : null;
     const acknowledge = input.acknowledge ? ` Then acknowledge this handoff: ${input.acknowledge}.` : "";
     let nextAt = -1;
     for (let index = out.length - 1; index >= 0; index -= 1) {
@@ -99,6 +100,10 @@ function place(input, body, tier, withCheckpoint) {
             out.splice(nextAt, 0, checkpoint);
             nextAt += 1;
         }
+        if (localPrompt) {
+            out.splice(nextAt, 0, localPrompt);
+            nextAt += 1;
+        }
         // A server that already put the hint on its Next line is not told twice.
         if (!out[nextAt].includes("acknowledge this handoff"))
             out[nextAt] = `${out[nextAt]}${acknowledge}`;
@@ -106,6 +111,8 @@ function place(input, body, tier, withCheckpoint) {
     else {
         if (checkpoint)
             out.push(checkpoint);
+        if (localPrompt)
+            out.push(localPrompt);
         if (acknowledge)
             out.push(`Hypher:${acknowledge.replace(" Then", " then")}`);
     }
@@ -115,13 +122,16 @@ function place(input, body, tier, withCheckpoint) {
 export function composeLedgerNote(input) {
     const body = bodyOf(input.serverNote);
     for (const tier of TIERS) {
-        const note = frame(place(input, body, tier, true));
+        const note = frame(place(input, body, tier, true, true));
         if (note.length <= NOTE_CHAR_LIMIT)
             return note;
     }
-    // Still too long: the checkpoint line goes, then, as the v1 note does, the end is cut and the frame closed.
     const last = TIERS[TIERS.length - 1];
-    const without = frame(place(input, body, last, false));
+    // Still too long: drop local prompt before dropping the checkpoint line.
+    const withoutPrompt = frame(place(input, body, last, true, false));
+    if (withoutPrompt.length <= NOTE_CHAR_LIMIT)
+        return withoutPrompt;
+    const without = frame(place(input, body, last, false, false));
     if (without.length <= NOTE_CHAR_LIMIT)
         return without;
     return `${without.slice(0, NOTE_CHAR_LIMIT - NOTE_FRAME_CLOSE.length - 1)}\n${NOTE_FRAME_CLOSE}`;

@@ -450,12 +450,15 @@ test("init --repo merges with the builder's settings, keeps their hooks and keys
   assert.deepEqual(settings.hooks.PostToolUse.slice(1), [
     { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ ...run1("PostToolUse"), timeout: 5 }] },
     { matcher: "Bash", hooks: [{ ...run1("PostToolUse"), timeout: 5 }] },
+    { matcher: "TodoWrite|TaskCreate|TaskUpdate", hooks: [{ ...run1("PostToolUse"), timeout: 5 }] },
   ]);
   assert.deepEqual(settings.hooks.PostToolUseFailure, [
     { matcher: "Bash", hooks: [{ ...run1("PostToolUseFailure"), timeout: 5 }] },
   ]);
+  assert.deepEqual(settings.hooks.UserPromptSubmit, [{ hooks: [{ ...run1("UserPromptSubmit"), timeout: 5 }] }]);
+  assert.deepEqual(settings.hooks.SubagentStop, [{ hooks: [{ ...run1("SubagentStop"), timeout: 5 }] }]);
   assert.equal(kitCommand("", "", "Stop"), run1("Stop").command);
-  assert.equal(REPO_HOOKS.length, 7);
+  assert.equal(REPO_HOOKS.length, 10);
 
   const script = readRepo(w, KIT_SCRIPT);
   assert.equal(script, kitScript(CLI_VERSION));

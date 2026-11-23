@@ -22,6 +22,7 @@
  */
 import {
   describeCheckpoint,
+  describeLocalPrompt,
   describeVerdict,
   NOTE_CHAR_LIMIT,
   NOTE_FIRST_REPLY,
@@ -30,6 +31,7 @@ import {
   NOTE_FRAME_OPEN,
   NOTE_PREAMBLE,
   noteText,
+  type LocalPrompt,
   type NoteCheckpoint,
   type NoteVerdict,
 } from "./handoffNote";
@@ -57,6 +59,8 @@ export type LedgerNoteLocalInput = {
   verdict?: NoteVerdict | null;
   /** The newest checkpoint, when it is newer than the handoff. */
   checkpoint?: NoteCheckpoint | null;
+  /** Same-machine local-only prompt snippet shown only beside a newer unsealed checkpoint (never uploaded). */
+  localPrompt?: LocalPrompt | null;
   now: number;
   /** How to acknowledge, for example "call the `acknowledge` tool". */
   acknowledge?: string | null;
@@ -88,7 +92,13 @@ function bodyOf(note: string): string[] {
   return lines.slice(start, end);
 }
 
-function place(input: LedgerNoteLocalInput, body: string[], tier: (typeof TIERS)[number], withCheckpoint: boolean): string[] {
+function place(
+  input: LedgerNoteLocalInput,
+  body: string[],
+  tier: (typeof TIERS)[number],
+  withCheckpoint: boolean,
+  withLocalPrompt: boolean,
+): string[] {
   const out = [...body];
   // The header line stays first; what the CLI adds with no anchor goes right after it.
   const edge = Math.min(1, out.length);
@@ -125,6 +135,7 @@ function place(input: LedgerNoteLocalInput, body: string[], tier: (typeof TIERS)
   }
 
   const checkpoint = withCheckpoint && input.checkpoint ? describeCheckpoint(input.checkpoint, input.now, tier.files, { clock: true }) : null;
+  const localPrompt = withLocalPrompt && checkpoint && input.localPrompt ? describeLocalPrompt(input.localPrompt, input.now) : null;
   const acknowledge = input.acknowledge ? ` Then acknowledge this handoff: ${input.acknowledge}.` : "";
   let nextAt = -1;
   for (let index = out.length - 1; index >= 0; index -= 1) {
@@ -138,10 +149,15 @@ function place(input: LedgerNoteLocalInput, body: string[], tier: (typeof TIERS)
       out.splice(nextAt, 0, checkpoint);
       nextAt += 1;
     }
+    if (localPrompt) {
+      out.splice(nextAt, 0, localPrompt);
+      nextAt += 1;
+    }
     // A server that already put the hint on its Next line is not told twice.
     if (!out[nextAt].includes("acknowledge this handoff")) out[nextAt] = `${out[nextAt]}${acknowledge}`;
   } else {
     if (checkpoint) out.push(checkpoint);
+    if (localPrompt) out.push(localPrompt);
     if (acknowledge) out.push(`Hypher:${acknowledge.replace(" Then", " then")}`);
   }
   return out;
@@ -151,12 +167,14 @@ function place(input: LedgerNoteLocalInput, body: string[], tier: (typeof TIERS)
 export function composeLedgerNote(input: LedgerNoteLocalInput): string {
   const body = bodyOf(input.serverNote);
   for (const tier of TIERS) {
-    const note = frame(place(input, body, tier, true));
+    const note = frame(place(input, body, tier, true, true));
     if (note.length <= NOTE_CHAR_LIMIT) return note;
   }
-  // Still too long: the checkpoint line goes, then, as the v1 note does, the end is cut and the frame closed.
   const last = TIERS[TIERS.length - 1];
-  const without = frame(place(input, body, last, false));
+  // Still too long: drop local prompt before dropping the checkpoint line.
+  const withoutPrompt = frame(place(input, body, last, true, false));
+  if (withoutPrompt.length <= NOTE_CHAR_LIMIT) return withoutPrompt;
+  const without = frame(place(input, body, last, false, false));
   if (without.length <= NOTE_CHAR_LIMIT) return without;
   return `${without.slice(0, NOTE_CHAR_LIMIT - NOTE_FRAME_CLOSE.length - 1)}\n${NOTE_FRAME_CLOSE}`;
 }
