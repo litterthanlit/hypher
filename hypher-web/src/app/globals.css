@@ -14888,3 +14888,112 @@ section.marketing-hero {
 
 
 
+
+/* ── Icons (app chrome) ─────────────────────────────────────────────
+   One family from components/Icons.tsx. `:where` keeps the base at zero
+   specificity so existing `.kind-icon` sizing still wins where it is set.
+   Icons sit at ~1.2× cap height and one step lighter than their label. */
+:where(.ui-icon) {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.sidebar-primary-link,
+.settings-rail__link,
+.settings-rail__back,
+.pulse-kind-segment__btn,
+.project-pulse-inline-btn,
+.home-input-bar .home-input-submit-mock {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sidebar-primary-link .ui-icon,
+.settings-rail__link .ui-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--text-tertiary);
+  transition: color var(--transition);
+}
+
+.sidebar-primary-link:hover .ui-icon,
+.sidebar-primary-link.is-active .ui-icon,
+.settings-rail__link:hover .ui-icon,
+.settings-rail__link.is-active .ui-icon {
+  color: var(--text-primary);
+}
+
+.settings-rail__link.is-active {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.settings-rail__back {
+  gap: 6px;
+}
+
+.settings-rail__back .ui-icon {
+  width: 13px;
+  height: 13px;
+  transition: transform var(--transition);
+}
+
+.settings-rail__back:hover .ui-icon {
+  transform: translateX(-2px);
+}
+
+.home-quick-mock .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.home-input-bar .home-input-submit-mock {
+  gap: 6px;
+}
+
+.home-input-bar .home-input-submit-mock .ui-icon {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+
+.capture-icon-btn .ui-icon,
+.btn-search .ui-icon,
+.btn-icon .ui-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.pulse-kind-segment__btn {
+  gap: 5px;
+}
+
+.pulse-kind-segment__btn .ui-icon {
+  width: 13px;
+  height: 13px;
+  color: var(--text-tertiary);
+}
+
+/* The active kind takes the signal colour: the one warm pop on the panel. */
+.pulse-kind-segment__btn.is-active .ui-icon {
+  color: var(--signal-ink);
+}
+
+.project-pulse-inline-btn {
+  gap: 5px;
+}
+
+.project-pulse-inline-btn .ui-icon {
+  width: 12px;
+  height: 12px;
+  stroke-width: 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .settings-rail__back:hover .ui-icon {
+    transform: none;
+  }
+}

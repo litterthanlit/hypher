@@ -1,5 +1,6 @@
 "use client";
 
+import { CheckIcon, ConstraintIcon, DecisionIcon, NoteIcon, PromoteIcon, RetireIcon } from "./Icons";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
@@ -352,6 +353,7 @@ export function LedgerBriefView({
                         disabled={busyId === `dispute:${d.subject}`}
                         onClick={() => onResolveDispute(d.subject, "approve_candidate", c.itemId)}
                       >
+                        <CheckIcon />
                         Approve {c.itemId}
                       </button>
                     ))}
@@ -372,6 +374,7 @@ export function LedgerBriefView({
                         disabled={busyId === `dispute:${d.subject}`}
                         onClick={() => onResolveDispute(d.subject, "retire_subject")}
                       >
+                        <RetireIcon />
                         Retire {d.subject}
                       </button>
                     ) : null}
@@ -415,6 +418,7 @@ export function LedgerBriefView({
                           disabled={busyId === c.id}
                           onClick={() => onApprove(c.id)}
                         >
+                          <PromoteIcon />
                           Promote
                         </button>
                       ) : null}
@@ -424,6 +428,7 @@ export function LedgerBriefView({
                         disabled={busyId === c.id}
                         onClick={() => onRetire(c.id)}
                       >
+                        <RetireIcon />
                         Retire
                       </button>
                     </div>
@@ -461,6 +466,7 @@ export function LedgerBriefView({
                             disabled={busyId === d.id}
                             onClick={() => onApprove(d.id)}
                           >
+                            <CheckIcon />
                             Approve
                           </button>
                         ) : null}
@@ -471,6 +477,7 @@ export function LedgerBriefView({
                             disabled={busyId === d.id}
                             onClick={() => onRetire(d.id)}
                           >
+                            <RetireIcon />
                             Retire
                           </button>
                         ) : null}
@@ -978,11 +985,11 @@ export function ProjectPulse({
               <div className="pulse-kind-segment" role="group" aria-label="Capture type">
                 {(
                   [
-                    ["note", "Note"],
-                    ["decision", "Decision"],
-                    ["constraint", "Constraint"],
+                    ["note", "Note", NoteIcon],
+                    ["decision", "Decision", DecisionIcon],
+                    ["constraint", "Constraint", ConstraintIcon],
                   ] as const
-                ).map(([value, label]) => (
+                ).map(([value, label, KindGlyph]) => (
                   <button
                     key={value}
                     type="button"
@@ -991,6 +998,7 @@ export function ProjectPulse({
                     disabled={quickBusy}
                     onClick={() => setQuickKind(value)}
                   >
+                    <KindGlyph />
                     {label}
                   </button>
                 ))}

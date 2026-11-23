@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { requireBetaAccess, ServerAuthError } from "@/lib/serverAuth";
 import { isBetaAdmin } from "@/lib/beta";
 import { HypherMark } from "@/components/HypherMark";
+import { ArrowLeftIcon } from "@/components/Icons";
+import { SettingsRailNav } from "./SettingsRailNav";
 
 export default async function SettingsLayout({
   children,
@@ -29,27 +31,13 @@ export default async function SettingsLayout({
             <span>hypher</span>
           </Link>
           <Link href="/app" className="settings-rail__back">
-            ← Back to app
+            <ArrowLeftIcon />
+            Back to app
           </Link>
         </div>
         <div className="settings-rail__section">
           <p className="settings-rail__label">Settings</p>
-          <nav className="settings-rail__nav">
-            <Link href="/app/settings" className="settings-rail__link">
-              Overview
-            </Link>
-            <Link href="/app/settings/integrations" className="settings-rail__link">
-              Integrations
-            </Link>
-            <Link href="/app/settings/api-keys" className="settings-rail__link">
-              API keys
-            </Link>
-            {showBetaAdmin ? (
-              <Link href="/app/settings/beta" className="settings-rail__link">
-                Pilot admin
-              </Link>
-            ) : null}
-          </nav>
+          <SettingsRailNav showBetaAdmin={showBetaAdmin} />
         </div>
       </aside>
       <div className="settings-shell__main">{children}</div>
