@@ -60,7 +60,13 @@ export function ProjectDashboard({ projects, onSelectProject }: Props) {
               {project.githubRepo ? (
                 <code className="integrations-repo-badge">{project.githubRepo}</code>
               ) : (
-                <span className="dashboard-card-count">No repo bound</span>
+                <button
+                  type="button"
+                  className="dashboard-card-link-repo"
+                  onClick={() => onSelectProject(project.id)}
+                >
+                  Link a repo →
+                </button>
               )}
               <span className="dashboard-card-activity">
                 {timeAgo(project.lastActivity ?? project.modifiedAt)}

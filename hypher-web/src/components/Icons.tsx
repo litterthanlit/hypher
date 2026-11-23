@@ -54,6 +54,7 @@ const D = {
   constraint: "M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z",
   check: "m4.5 12.75 6 6 9-13.5",
   retire: "m20.25 7.5-.625 10.632a2.25 2.25 0 0 1-2.247 2.118H6.622a2.25 2.25 0 0 1-2.247-2.118L3.75 7.5M10 11.25h4M3.375 7.5h17.25c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z",
+  repo: "M17.25 6.75 22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3-4.5 16.5",
   promote: "m4.5 18.75 7.5-7.5 7.5 7.5m-15-6 7.5-7.5 7.5 7.5",
 } as const;
 
@@ -80,6 +81,7 @@ export const DecisionIcon = (p: IconProps) => <Icon d={D.decision} {...p} />;
 export const ConstraintIcon = (p: IconProps) => <Icon d={D.constraint} {...p} />;
 export const CheckIcon = (p: IconProps) => <Icon d={D.check} {...p} />;
 export const RetireIcon = (p: IconProps) => <Icon d={D.retire} {...p} />;
+export const RepoIcon = (p: IconProps) => <Icon d={D.repo} {...p} />;
 export const PromoteIcon = (p: IconProps) => <Icon d={D.promote} {...p} />;
 
 export function KindIcon({ kind, className }: { kind: ObjectKind; className?: string }) {
