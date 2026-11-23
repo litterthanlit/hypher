@@ -14997,3 +14997,174 @@ section.marketing-hero {
     transform: none;
   }
 }
+
+/* ── Repo link (Pulse header) ──────────────────────────────────────
+   A project is a name plus a repo a person binds. Unlinked, the header
+   asks once, in place; linked, it reads as a quiet line under the title. */
+.repo-link {
+  margin-top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: var(--type-small);
+  color: var(--text-tertiary);
+}
+
+.repo-link .ui-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.repo-link__name {
+  font-family: var(--font-sans);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.repo-link__text-btn,
+.dashboard-card-link-repo {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--border-hover);
+  text-underline-offset: 3px;
+  transition: color var(--transition);
+}
+
+.repo-link__text-btn:hover,
+.dashboard-card-link-repo:hover {
+  color: var(--text-primary);
+}
+
+.dashboard-card-link-repo {
+  font-size: 12px;
+  text-decoration: none;
+}
+
+/* The one warm moment on an unlinked project: its next step. */
+.repo-link__cta {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-control);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: 500 12.5px var(--font-sans);
+  cursor: pointer;
+  box-shadow: inset 2px 0 0 var(--signal);
+  transition: border-color var(--transition), background var(--transition);
+}
+
+.repo-link__cta:hover {
+  border-color: var(--border-focus);
+}
+
+.repo-link__cta .ui-icon {
+  color: var(--signal-ink);
+}
+
+.repo-link-form {
+  margin-top: 14px;
+  display: grid;
+  gap: 8px;
+  max-width: 560px;
+}
+
+.repo-link-form__label {
+  font-size: var(--type-label);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.repo-link-form__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.repo-link-form__field {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-control);
+  background: var(--bg-primary);
+  color: var(--text-tertiary);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.repo-link-form__field:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--signal-soft);
+}
+
+.repo-link-form__field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: 400 13.5px var(--font-sans);
+  color: var(--text-primary);
+}
+
+.repo-link-form__field:has(input[aria-invalid="true"]) {
+  border-color: var(--danger);
+}
+
+.repo-link-form__hint,
+.repo-link-form__error {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.repo-link-form__error {
+  color: var(--danger);
+}
+
+.repo-link-form__cmd {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 1px 4px 1px 6px;
+  border: 1px solid var(--border-default);
+  border-radius: 5px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: 500 11.5px var(--font-sans);
+  cursor: pointer;
+  vertical-align: baseline;
+}
+
+.repo-link-form__cmd code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.repo-link-form__cmd span {
+  color: var(--text-tertiary);
+}
+
+.repo-link__cta:focus-visible,
+.repo-link__text-btn:focus-visible,
+.repo-link-form__cmd:focus-visible,
+.dashboard-card-link-repo:focus-visible {
+  outline: 2px solid var(--signal-ink);
+  outline-offset: 2px;
+}

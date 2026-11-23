@@ -1,5 +1,6 @@
 "use client";
 
+import { RepoLink } from "./RepoLink";
 import { CheckIcon, ConstraintIcon, DecisionIcon, NoteIcon, PromoteIcon, RetireIcon } from "./Icons";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
@@ -951,9 +952,7 @@ export function ProjectPulse({
         <div>
           <p className="project-pulse-kicker">Pulse</p>
           <h1>{project.name}</h1>
-          {project.githubRepo ? (
-            <p className="project-pulse-summary project-pulse-repo">{project.githubRepo}</p>
-          ) : null}
+          <RepoLink projectId={project.id} repo={project.githubRepo} />
         </div>
         <div className="project-pulse-actions">
           <button type="button" className="project-pulse-btn" onClick={onCapture}>
