@@ -18,6 +18,7 @@ import { requireBetaAccess } from "./lib/auth";
 import { runAsApiKeyUser, runAsOAuthUser, runAsSessionUser, touchOnOk } from "./lib/authenticatedAction";
 import { captureStandsInProject } from "./lib/captureChecks";
 import { ensureHumanLedgerOn, latestRepoForProject } from "./lib/captureLedgerBridge";
+import { ledgerBriefFor } from "./lib/ledgerBrief";
 import { appendAndStore, loadLedgerRow } from "./lib/ledgerEngine";
 import { ingestDumpIntoMemory } from "./lib/projectMemoryWrite";
 import { projectForRepository } from "../shared/githubRepo";
@@ -289,15 +290,16 @@ export const getForProject = query({
         disputes: [],
         latestDelivery,
         latestCheckpoint,
+        renderedBrief: null,
       };
     }
 
-    const [items, workstreams, disputes] = await Promise.all([
+    const [allItems, workstreams, disputes, brief] = await Promise.all([
       ctx.db
         .query("ledgerItems")
         .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId))
         .order("desc")
-        .take(200),
+        .take(1500),
       ctx.db
         .query("workstreams")
         .withIndex("by_user_project_lastRevision", (q) => q.eq("userId", userId).eq("projectId", projectId))
@@ -307,29 +309,35 @@ export const getForProject = query({
         .query("ledgerDisputes")
         .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
         .take(50),
+      ledgerBriefFor(ctx, userId, projectId, Date.now()),
     ]);
+
+    const sortedAllItems = [...allItems].sort((a, b) => b.seq - a.seq);
+    const activeItems = sortedAllItems.filter((row) => row.status !== "retired").slice(0, 200);
+    const retiredItems = sortedAllItems
+      .filter((row) => row.status === "retired")
+      .slice(0, Math.max(0, 200 - activeItems.length));
+    const items = [...activeItems, ...retiredItems].sort((a, b) => b.seq - a.seq);
 
     return {
       mode: "on" as const,
       revision: ledger.revision,
-      items: items
-        .sort((a, b) => b.seq - a.seq)
-        .map((row) => ({
-          id: row.displayId,
-          kind: row.kind,
-          text: row.text,
-          reason: row.reason ?? null,
-          status: row.status,
-          origin: row.origin,
-          sourceRefs: row.sourceRefs,
-          supersedes: row.supersedes ?? null,
-          supersededBy: row.supersededBy,
-          retiredReason: row.retiredReason ?? null,
-          approvedVia: row.approvedVia ?? null,
-          disputedWith: row.disputedWith,
-          branch: row.branch,
-          revision: row.revision,
-        })),
+      items: items.map((row) => ({
+        id: row.displayId,
+        kind: row.kind,
+        text: row.text,
+        reason: row.reason ?? null,
+        status: row.status,
+        origin: row.origin,
+        sourceRefs: row.sourceRefs,
+        supersedes: row.supersedes ?? null,
+        supersededBy: row.supersededBy,
+        retiredReason: row.retiredReason ?? null,
+        approvedVia: row.approvedVia ?? null,
+        disputedWith: row.disputedWith,
+        branch: row.branch,
+        revision: row.revision,
+      })),
       workstreams: workstreams
         .sort((a, b) => b.lastRevision - a.lastRevision)
         .map((ws) => ({
@@ -345,7 +353,7 @@ export const getForProject = query({
           lastSealAt: ws.lastSealAt ?? null,
         })),
       disputes: (() => {
-        const retiredIds = new Set(items.filter((row) => row.status === "retired").map((row) => row.displayId));
+        const retiredIds = new Set(sortedAllItems.filter((row) => row.status === "retired").map((row) => row.displayId));
         return disputes
           .map((d) => ({
             id: d.disputeId,
@@ -357,6 +365,7 @@ export const getForProject = query({
       })(),
       latestDelivery,
       latestCheckpoint,
+      renderedBrief: brief && "note" in brief ? brief.note : null,
     };
   },
 });
@@ -453,13 +462,17 @@ export const resolveDispute = mutation({
       });
     }
 
-    // retire_candidates: retire every competing replacement item named in the dispute
+    // retire_candidates: retire any competing replacement items and dismiss any held non-item retire/amend claims
     const candidateIds = Array.from(new Set(dispute.claims.map((c) => c.itemId).filter((id): id is string => Boolean(id))));
-    if (candidateIds.length === 0) {
-      return { ok: false, status: 400, code: "invalid", error: "No competing candidates to retire." };
+    const hasNonItemClaims = dispute.claims.some((c) => !c.itemId);
+    if (candidateIds.length === 0 && !hasNonItemClaims) {
+      return { ok: false, status: 400, code: "invalid", error: "No competing proposals to reject." };
     }
     const reason = clip(args.reason?.trim() || `Rejected by builder in dispute on ${args.subject}`);
     const ops: LedgerOp[] = candidateIds.map((id) => ({ type: "decision.retire", id, reason }));
+    if (hasNonItemClaims) {
+      ops.push({ type: "dispute.dismiss", id: args.subject, reason });
+    }
     const repo = await latestRepoForProject(ctx, userId, args.projectId, project);
     const digest = sha256Hex(JSON.stringify({ ops, rev: ledger.revision, now })).slice(0, 16);
     const stored = await appendAndStore(ctx, {
@@ -650,11 +663,24 @@ const SEARCH_OAUTH_LIMIT = { bucket: "ledger-search-oauth", requests: 120, windo
 
 async function runLedgerSearch(
   ctx: QueryCtx,
-  input: { userId: string; query: string; projectId?: Id<"objects">; limit?: number }
+  input: {
+    userId: string;
+    query: string;
+    projectId?: Id<"objects">;
+    limit?: number;
+    includeRetired?: boolean;
+  }
 ): Promise<LedgerSearchMatch[]> {
   const needle = input.query.trim().toLowerCase();
   if (!needle) return [];
+  const tokens = needle.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return [];
+  const matchesTokens = (value: string): boolean => {
+    const hay = value.toLowerCase();
+    return tokens.every((token) => hay.includes(token));
+  };
   const cap = Math.max(1, Math.min(input.limit ?? 20, 50));
+  const includeRetired = Boolean(input.includeRetired);
 
   let projects: Doc<"objects">[] = [];
   if (input.projectId) {
@@ -670,9 +696,12 @@ async function runLedgerSearch(
     projects = all.filter((o) => o.kind === "project");
   }
 
-  const matches: LedgerSearchMatch[] = [];
+  const projectBuckets: LedgerSearchMatch[][] = [];
   for (const project of projects) {
-    if (matches.length >= cap) break;
+    const ledger = await loadLedgerRow(ctx, input.userId, project._id);
+    if (!ledger || ledgerModeOf(ledger) !== "on") continue;
+
+    const projectMatches: LedgerSearchMatch[] = [];
     const projectName = project.name ?? "Untitled project";
     const projectId = String(project._id);
 
@@ -680,14 +709,16 @@ async function runLedgerSearch(
       .query("ledgerItems")
       .withIndex("by_user_project_seq", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
       .order("desc")
-      .take(500);
+      .take(1500);
     for (const item of items) {
-      if (matches.length >= cap) break;
-      if (item.status === "retired") continue;
+      if (projectMatches.length >= cap) break;
+      if (!includeRetired && item.status === "retired") continue;
       if (item.kind !== "decision" && item.kind !== "constraint") continue;
-      const hay = `${item.displayId} ${item.text} ${item.reason ?? ""}`.toLowerCase();
-      if (!hay.includes(needle)) continue;
-      matches.push({
+      const hay = includeRetired
+        ? `${item.displayId} ${item.text} ${item.reason ?? ""} ${item.retiredReason ?? ""}`
+        : `${item.displayId} ${item.text} ${item.reason ?? ""}`;
+      if (!matchesTokens(hay)) continue;
+      projectMatches.push({
         projectId,
         projectName,
         kind: item.kind,
@@ -700,57 +731,75 @@ async function runLedgerSearch(
       });
     }
 
-    if (matches.length >= cap) break;
-    const workstreams = await ctx.db
-      .query("workstreams")
-      .withIndex("by_user_project_lastRevision", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
-      .order("desc")
-      .take(50);
-    for (const ws of workstreams) {
-      if (matches.length >= cap) break;
-      if (ws.goal && ws.goal.toLowerCase().includes(needle)) {
-        matches.push({
-          projectId,
-          projectName,
-          kind: "goal",
-          id: `goal:${ws.branch}`,
-          text: ws.goal,
-          status: "active",
-          origin: "agent",
-          branch: ws.branch,
-        });
-      }
-      for (const task of ws.tasks) {
-        if (matches.length >= cap) break;
-        if (!`${task.id} ${task.text}`.toLowerCase().includes(needle)) continue;
-        matches.push({
-          projectId,
-          projectName,
-          kind: "task",
-          id: task.id,
-          text: task.text,
-          status: task.status,
-          origin: "agent",
-          branch: ws.branch,
-        });
-      }
-      for (const blocker of ws.blockers) {
-        if (matches.length >= cap) break;
-        if (!`${blocker.id} ${blocker.text}`.toLowerCase().includes(needle)) continue;
-        matches.push({
-          projectId,
-          projectName,
-          kind: "blocker",
-          id: blocker.id,
-          text: blocker.text,
-          status: "open",
-          origin: "agent",
-          branch: ws.branch,
-        });
+    if (projectMatches.length < cap) {
+      const workstreams = await ctx.db
+        .query("workstreams")
+        .withIndex("by_user_project_lastRevision", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
+        .order("desc")
+        .take(50);
+      for (const ws of workstreams) {
+        if (projectMatches.length >= cap) break;
+        if (ws.goal && matchesTokens(ws.goal)) {
+          projectMatches.push({
+            projectId,
+            projectName,
+            kind: "goal",
+            id: `goal:${ws.branch}`,
+            text: ws.goal,
+            status: "active",
+            origin: "agent",
+            branch: ws.branch,
+          });
+        }
+        for (const task of ws.tasks) {
+          if (projectMatches.length >= cap) break;
+          if (!matchesTokens(`${task.id} ${task.text}`)) continue;
+          projectMatches.push({
+            projectId,
+            projectName,
+            kind: "task",
+            id: task.id,
+            text: task.text,
+            status: task.status,
+            origin: "agent",
+            branch: ws.branch,
+          });
+        }
+        for (const blocker of ws.blockers) {
+          if (projectMatches.length >= cap) break;
+          if (!matchesTokens(`${blocker.id} ${blocker.text}`)) continue;
+          projectMatches.push({
+            projectId,
+            projectName,
+            kind: "blocker",
+            id: blocker.id,
+            text: blocker.text,
+            status: "open",
+            origin: "agent",
+            branch: ws.branch,
+          });
+        }
       }
     }
+
+    if (projectMatches.length > 0) {
+      projectBuckets.push(projectMatches);
+    }
   }
-  return matches.slice(0, cap);
+
+  const matches: LedgerSearchMatch[] = [];
+  for (let idx = 0; matches.length < cap; idx++) {
+    let addedAny = false;
+    for (const bucket of projectBuckets) {
+      if (idx < bucket.length) {
+        matches.push(bucket[idx]);
+        addedAny = true;
+        if (matches.length >= cap) break;
+      }
+    }
+    if (!addedAny) break;
+  }
+  return matches;
 }
 
 export const searchLedger = query({
@@ -758,6 +807,7 @@ export const searchLedger = query({
     query: v.string(),
     projectId: v.optional(v.id("objects")),
     limit: v.optional(v.number()),
+    includeRetired: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<LedgerSearchMatch[]> => {
     const userId = await requireBetaAccess(ctx);
@@ -771,6 +821,7 @@ export const searchLedgerForUser = internalQuery({
     query: v.string(),
     projectId: v.optional(v.id("objects")),
     limit: v.optional(v.number()),
+    includeRetired: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<LedgerSearchMatch[]> => {
     return await runLedgerSearch(ctx, args);
@@ -780,7 +831,13 @@ export const searchLedgerForUser = internalQuery({
 async function searchForAuthenticatedUser(
   ctx: { runQuery: (...args: any[]) => Promise<any> },
   userId: string,
-  input: { query?: unknown; projectId?: unknown; repository?: unknown; limit?: unknown }
+  input: {
+    query?: unknown;
+    projectId?: unknown;
+    repository?: unknown;
+    limit?: unknown;
+    includeRetired?: unknown;
+  }
 ): Promise<SearchWire> {
   const q = typeof input.query === "string" ? input.query.trim() : "";
   if (!q) {
@@ -810,12 +867,14 @@ async function searchForAuthenticatedUser(
     projectId = found.id;
   }
   const limit = typeof input.limit === "number" && Number.isFinite(input.limit) ? input.limit : 20;
+  const includeRetired = input.includeRetired === true;
   try {
     const matches = await ctx.runQuery(internal.ledgerHuman.searchLedgerForUser, {
       userId,
       query: q,
       ...(projectId ? { projectId: projectId as Id<"objects"> } : {}),
       limit,
+      ...(includeRetired ? { includeRetired: true } : {}),
     }) as LedgerSearchMatch[];
     return { ok: true, status: 200, code: "ok", query: q, matches, transfersCode: false, checksOut: false };
   } catch (error) {
@@ -834,6 +893,7 @@ export const searchLedgerFromApiRequest = action({
     projectId: v.optional(v.string()),
     repository: v.optional(v.string()),
     limit: v.optional(v.number()),
+    includeRetired: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<SearchWire> =>
     await runAsApiKeyUser(
@@ -854,6 +914,7 @@ export const searchLedgerFromOAuthRequest = action({
     projectId: v.optional(v.string()),
     repository: v.optional(v.string()),
     limit: v.optional(v.number()),
+    includeRetired: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<SearchWire> =>
     await runAsOAuthUser(
@@ -869,6 +930,7 @@ export const searchLedgerFromSession = action({
     projectId: v.optional(v.string()),
     repository: v.optional(v.string()),
     limit: v.optional(v.number()),
+    includeRetired: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<SearchWire> =>
     await runAsSessionUser(

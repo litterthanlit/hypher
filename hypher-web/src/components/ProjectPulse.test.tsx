@@ -216,4 +216,55 @@ describe("ProjectPulse WS-3.3 upgrades", () => {
     expect(statusHtml).toContain("2 files");
     expect(statusHtml).toContain("1 check");
   });
+
+  it("renders Retire on approved decisions and Reject proposal on non-item retire/amend disputes", () => {
+    const ledger: PulseLedgerData = {
+      mode: "on",
+      revision: 3,
+      items: [
+        {
+          id: "d-1",
+          kind: "decision",
+          text: "Keep three panels",
+          reason: "Focus",
+          status: "approved",
+          origin: "human",
+          sourceRefs: ["cap-1"],
+          supersedes: null,
+          supersededBy: [],
+          retiredReason: null,
+          approvedVia: "cap-1",
+          disputedWith: [],
+          branch: "main",
+          revision: 1,
+        },
+      ],
+      workstreams: [],
+      disputes: [
+        {
+          id: "x:d-1",
+          subject: "d-1",
+          cause: "precedence",
+          claims: [{ kind: "retire", origin: "agent", reason: "Add a fourth panel", itemId: null, text: null, by: "codex" }],
+        },
+      ],
+      latestDelivery: null,
+      latestCheckpoint: null,
+    };
+
+    const html = renderToStaticMarkup(
+      <LedgerBriefView
+        ledger={ledger}
+        selectedBranch={null}
+        onSelectBranch={vi.fn()}
+        busyId={null}
+        onApprove={vi.fn()}
+        onRetire={vi.fn()}
+        onResolveDispute={vi.fn()}
+      />
+    );
+    expect(html).toContain("Reject proposal");
+    expect(html).toContain("Retire d-1");
+    expect(html).toContain(">Retire</button>");
+  });
 });

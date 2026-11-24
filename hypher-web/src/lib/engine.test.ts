@@ -288,6 +288,34 @@ describe("suggestProjectFromData", () => {
     expect(metadataSuggestion?.reason).toMatch(/Matches the project/);
     expect(childSuggestion?.reason).toMatch(/Related to/);
   });
+
+  it("suggests projects lexically by name, githubRepo, and child notes when embeddings are absent", () => {
+    const captured = makeNote("captured", 0, 0);
+    captured.content = "Fix OAuth consent form on hypher-web";
+    const hypherProject = {
+      id: "p-hypher",
+      kind: "project" as const,
+      name: "Hypher",
+      description: "Project memory for coding agents",
+      githubRepo: "litterthanlit/hypher-web",
+      status: "active" as const,
+      createdAt: 1,
+      modifiedAt: 100,
+    };
+    const otherProject = {
+      id: "p-other",
+      kind: "project" as const,
+      name: "Gardening App",
+      description: "Plant watering tracker",
+      status: "active" as const,
+      createdAt: 1,
+      modifiedAt: 200,
+    };
+
+    const result = suggestProjectFromData(captured, [captured, hypherProject, otherProject]);
+    expect(result.length).toBeGreaterThan(0);
+    expect(result[0]?.projectId).toBe("p-hypher");
+  });
 });
 
 describe("generateEmbedding", () => {

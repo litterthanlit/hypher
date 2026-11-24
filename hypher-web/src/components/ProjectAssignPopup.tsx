@@ -35,6 +35,10 @@ export function ProjectAssignPopup({
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (creatingProject) {
+          setCreatingProject(false);
+          return;
+        }
         onDismiss();
         return;
       }

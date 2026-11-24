@@ -74,17 +74,97 @@ export function computeSuggestionsForObject(
   return newConnections;
 }
 
+function tokenizeWords(value: string | undefined): string[] {
+  if (!value) return [];
+  return value
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 3);
+}
+
+function suggestProjectsLexically(
+  obj: AnyObject,
+  allObjects: AnyObject[]
+): ProjectSuggestion[] {
+  const projects = allObjects.filter((o): o is Extract<AnyObject, { kind: "project" }> => o.kind === "project");
+  if (projects.length === 0) return [];
+
+  const sourceText =
+    obj.kind === "note"
+      ? obj.content
+      : obj.kind === "artifact"
+        ? `${obj.name} ${obj.fileReference ?? ""}`
+        : `${obj.name} ${obj.description ?? ""}`;
+  const noteTokens = new Set(tokenizeWords(sourceText));
+  if (noteTokens.size === 0) return [];
+
+  const scored: ProjectSuggestion[] = [];
+  for (const project of projects) {
+    const repoParts = tokenizeWords(project.githubRepo);
+    const nameParts = tokenizeWords(project.name);
+    const descParts = tokenizeWords(project.description);
+
+    let hits = 0;
+    for (const token of nameParts) {
+      if (noteTokens.has(token)) hits += 3;
+    }
+    for (const token of repoParts) {
+      if (noteTokens.has(token)) hits += 3;
+    }
+    for (const token of descParts) {
+      if (noteTokens.has(token)) hits += 1;
+    }
+
+    let bestChildTitle: string | null = null;
+    let bestChildHits = 0;
+    for (const candidate of allObjects) {
+      if (candidate.projectId !== project.id || candidate.id === obj.id || candidate.kind === "project") continue;
+      const childTokens = tokenizeWords(getDisplayName(candidate));
+      let childHits = 0;
+      for (const token of childTokens) {
+        if (noteTokens.has(token)) childHits += 1;
+      }
+      if (childHits > bestChildHits) {
+        bestChildHits = childHits;
+        bestChildTitle = getDisplayName(candidate);
+      }
+    }
+
+    const totalScore = hits + bestChildHits;
+    if (totalScore < 2) continue;
+    const confidence = Math.min(0.95, 0.45 + totalScore * 0.1);
+    const reason =
+      bestChildHits > hits && bestChildTitle
+        ? `Related to "${bestChildTitle}" in ${project.name}`
+        : `Matches the project "${project.name}"`;
+    scored.push({
+      projectId: project.id,
+      projectName: project.name,
+      confidence,
+      reason,
+    });
+  }
+
+  return scored
+    .sort((a, b) => b.confidence - a.confidence)
+    .slice(0, 3);
+}
+
 /**
- * Pure computation: suggest projects for an object based on embedding similarity.
+ * Pure computation: suggest projects for an object based on embedding similarity,
+ * falling back to fast zero-WASM lexical matching when client embeddings are absent.
  */
 export function suggestProjectFromData(
   obj: AnyObject,
   allObjects: AnyObject[]
 ): ProjectSuggestion[] {
+  if (!obj.embedding || obj.embedding.length === 0) {
+    return suggestProjectsLexically(obj, allObjects);
+  }
   const projects = allObjects.filter(
     (o) => o.kind === "project" && o.embedding && o.embedding.length > 0
   );
-  if (!obj.embedding || projects.length === 0) return [];
+  if (projects.length === 0) return suggestProjectsLexically(obj, allObjects);
 
   return projects
     .map((p) => {

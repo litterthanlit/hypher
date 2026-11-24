@@ -373,26 +373,12 @@ export function useStore(options: UseStoreOptions = {}) {
 
   const addObject = async (obj: AnyObject): Promise<string> => {
     setIsProcessing(true);
-    setModelLoading(true);
     try {
-      // Insert into Convex (strips client id, lets Convex generate _id)
+      // Insert into Convex in a single round-trip (no client WASM download or canvas connection writes)
       const convexId = await putObjectMut(convexInsertArgs(obj));
       const saved = { ...obj, id: convexId as string } as AnyObject;
 
       await logActivity("created", saved, undefined, "capture");
-
-      // Generate embedding and update the object
-      const { generateEmbedding } = await loadEngine();
-      const embedded = await generateEmbedding(saved);
-      await putObjectMut(convexUpdateArgs(embedded));
-
-      // Compute and save suggestions for the new object only
-      const suggestionObjects = await loadSuggestionObjects();
-      await saveSuggestionsForObjectAndToast(
-        embedded,
-        suggestionObjects.filter((o) => o.id !== (convexId as string)),
-        connections
-      );
 
       // Non-blocking: generate AI tags
       const tagContent = obj.kind === "note" ? (obj as Note).content : obj.kind === "artifact" ? (obj as Artifact).name : "";
@@ -407,7 +393,6 @@ export function useStore(options: UseStoreOptions = {}) {
       return convexId as string;
     } finally {
       setIsProcessing(false);
-      setModelLoading(false);
     }
   };
 
@@ -424,7 +409,6 @@ export function useStore(options: UseStoreOptions = {}) {
     if (!input.ok) throw new Error(input.error);
 
     setIsProcessing(true);
-    setModelLoading(true);
 
     try {
       const prepared = prepareCaptureObject({
@@ -443,33 +427,21 @@ export function useStore(options: UseStoreOptions = {}) {
 
       await logActivity("created", note, undefined, "capture");
 
-      const suggestionObjects = await loadSuggestionObjects();
-      const { computeSuggestionsForObject, generateEmbedding, suggestProjectFromData } = await loadEngine();
-      const enrichment = await safeEnrichCapture(
-        () => enrichCapture({
-          capture: note,
-          allObjects: suggestionObjects.filter((o) => o.id !== (convexId as string)),
-          connections,
-          projectId: input.projectId,
-          embedCapture: generateEmbedding,
-          suggestProjects: suggestProjectFromData,
-          computeConnections: computeSuggestionsForObject,
-        }),
-        (error) => reportConvexActionFailed("capture.enrich", error)
-      );
-      const embedded = enrichment.capture ?? note;
-      await putObjectMut(convexUpdateArgs(embedded));
+      const suggestions = input.projectId
+        ? []
+        : suggestProjectFromData(
+            note,
+            objects.filter((o) => o.id !== (convexId as string))
+          );
 
-      if (!input.projectId && enrichment.suggestions[0]) {
+      if (!input.projectId && suggestions[0]) {
         await patchCaptureMetadataMut({
           id: convexId as Id<"objects">,
           timestamp: now,
-          suggestedProjectId: enrichment.suggestions[0].projectId,
-          confidence: enrichment.suggestions[0].confidence,
+          suggestedProjectId: suggestions[0].projectId,
+          confidence: suggestions[0].confidence,
         });
       }
-
-      await saveConnectionSuggestionsAndToast(enrichment.connectionsToCreate);
 
       // Non-blocking: generate AI tags
       if (input.content.length >= 10) {
@@ -480,10 +452,9 @@ export function useStore(options: UseStoreOptions = {}) {
         }).catch((e) => reportConvexActionFailed("ai.generateTags", e));
       }
 
-      return { noteId: convexId as string, suggestions: enrichment.suggestions };
+      return { noteId: convexId as string, suggestions };
     } finally {
       setIsProcessing(false);
-      setModelLoading(false);
     }
   };
 
@@ -557,19 +528,7 @@ export function useStore(options: UseStoreOptions = {}) {
     setIsProcessing(true);
     try {
       await logActivity("updated", obj, undefined, "edit");
-
-      // Generate embedding and update
-      const { generateEmbedding } = await loadEngine();
-      const embedded = await generateEmbedding(obj);
-      await putObjectMut(convexUpdateArgs(embedded));
-
-      // Recompute suggestions for the changed object only
-      const suggestionObjects = await loadSuggestionObjects();
-      await saveSuggestionsForObjectAndToast(
-        embedded,
-        suggestionObjects.filter((o) => o.id !== obj.id),
-        connections
-      );
+      await putObjectMut(convexUpdateArgs(obj));
     } finally {
       setIsProcessing(false);
     }
