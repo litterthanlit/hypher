@@ -64,6 +64,16 @@ describe("extractLedgerOpsForCapture", () => {
       content: "blocker: Waiting on Apple notarization",
     })).toEqual([{ type: "blocker.add", text: "Waiting on Apple notarization" }]);
 
+    // Explicit human quick-capture constraint chip bridges cleanly into constraint.add.
+    expect(extractLedgerOpsForCapture({
+      id: "cap-pulse-constraint",
+      kind: "note",
+      content: "Never widen OAuth scopes",
+      source: "pulse-quick-capture",
+      tags: ["constraint"],
+      captureStatus: "sorted",
+    })).toEqual([{ type: "constraint.add", text: "Never widen OAuth scopes", sourceRefs: ["cap-pulse-constraint"] }]);
+
     // AI-generated tags alone must NEVER mint human ledger items.
     expect(extractLedgerOpsForCapture({
       id: "cap-ai-tag-1",

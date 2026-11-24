@@ -13,6 +13,7 @@ import { AppErrorBoundary } from "@/components/AppErrorBoundary";
 import { SearchDialog, type SearchLedgerMatch } from "@/components/SearchDialog";
 import { AppChromeNav } from "@/components/AppChromeNav";
 import { CreateForm } from "@/components/CreateForm";
+import { extractLocalFileCapture } from "@/lib/fileIngest";
 import { toast } from "sonner";
 import type { AgentEvent, AnyObject, ArtifactType } from "@/types";
 import type { BetaGateState } from "@/lib/beta";
@@ -35,6 +36,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
   const [appMode, setAppMode] = useState<AppMode>("capture");
   const [contentMode, setContentMode] = useState<ContentMode>("pulse");
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [captureTargetProjectId, setCaptureTargetProjectId] = useState<string | null>(null);
   const [showSearch, setShowSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -89,6 +91,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
       }
       if ((e.metaKey || e.ctrlKey) && e.key === "n") {
         e.preventDefault();
+        setCaptureTargetProjectId(null);
         setAppMode("capture");
       }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key === "V") {
@@ -110,8 +113,20 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
   }, [showSearch, appMode, store]);
 
   const ingestLocalFiles = useCallback(
-    (files: File[], projectId: string | null) => {
-      files.forEach((file) => {
+    async (files: File[], projectId: string | null): Promise<number> => {
+      let savedCount = 0;
+      for (const file of files) {
+        const plan = await extractLocalFileCapture(file);
+        if (plan.kind === "refused") {
+          toast.error(plan.reason);
+          continue;
+        }
+        if (plan.kind === "note") {
+          await store.addQuickCapture(plan.content, projectId);
+          savedCount += 1;
+          continue;
+        }
+
         const artifactType = guessArtifactType(file.name);
         const isImage = artifactType === "image";
         const baseArtifact = {
@@ -147,28 +162,36 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
           };
           reader.readAsDataURL(file);
         } else {
-          void store.addObject(baseArtifact);
+          await store.addObject(baseArtifact);
         }
-      });
+        savedCount += 1;
+      }
+      return savedCount;
     },
     [store],
   );
 
   const handleAddCaptureFiles = useCallback(
-    (files: File[]) => {
-      ingestLocalFiles(files, null);
-      toast.success(files.length === 1 ? "Added file to inbox" : `Added ${files.length} files to inbox`);
+    async (files: File[]) => {
+      const targetId = captureTargetProjectId ?? null;
+      const savedCount = await ingestLocalFiles(files, targetId);
+      if (savedCount > 0) {
+        const targetProj = targetId ? store.projects.find((p) => p.id === targetId) : null;
+        const where = targetProj ? targetProj.name : "inbox";
+        toast.success(savedCount === 1 ? `Added file to ${where}` : `Added ${savedCount} files to ${where}`);
+      }
     },
-    [ingestLocalFiles],
+    [captureTargetProjectId, ingestLocalFiles, store.projects],
   );
 
   const handleDrop = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault();
       setDragOver(false);
-      ingestLocalFiles(Array.from(e.dataTransfer.files), selectedProjectId);
+      const targetId = appMode === "capture" ? captureTargetProjectId : selectedProjectId;
+      void ingestLocalFiles(Array.from(e.dataTransfer.files), targetId);
     },
-    [ingestLocalFiles, selectedProjectId]
+    [appMode, captureTargetProjectId, ingestLocalFiles, selectedProjectId]
   );
 
   const handleDragOver = useCallback((e: React.DragEvent) => { e.preventDefault(); setDragOver(true); }, []);
@@ -288,12 +311,23 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
 
   // ── CAPTURE MODE ──
   if (appMode === "capture") {
+    const targetProject = captureTargetProjectId
+      ? store.projects.find((p) => p.id === captureTargetProjectId) ?? null
+      : null;
     return (
       <div className="capture-root" onDrop={handleDrop} onDragOver={handleDragOver} onDragLeave={handleDragLeave}>
         <CaptureHome
           projects={store.projects}
           allObjects={store.objects}
-          onCapture={handleCapture}
+          targetProject={targetProject}
+          onClearTargetProject={() => setCaptureTargetProjectId(null)}
+          onCapture={async (text, projectId) => {
+            const res = await handleCapture(text, projectId);
+            if (projectId && targetProject) {
+              store.addToast(`Saved to ${targetProject.name}`);
+            }
+            return res;
+          }}
           onAssignCaptured={handleAssignCaptured}
           onKeepInInbox={handleKeepInInbox}
           onArchiveCapture={store.markCaptureArchived}
@@ -335,7 +369,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
           setContentMode("pulse");
         }}
         onAdd={store.addObject}
-        onGoHome={() => { setMobileSidebarOpen(false); setAppMode("capture"); }}
+        onGoHome={() => { setMobileSidebarOpen(false); setCaptureTargetProjectId(null); setAppMode("capture"); }}
         onDashboard={() => {
           setSelectedProjectId(null);
           setContentMode("dashboard");
@@ -382,6 +416,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
               title="Home (⌘N)"
               onClick={() => {
                 setMobileSidebarOpen(false);
+                setCaptureTargetProjectId(null);
                 setAppMode("capture");
               }}
             >
@@ -391,7 +426,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
             </button>
             <nav className="workspace-breadcrumb" aria-label="Breadcrumb">
               <span className="workspace-breadcrumb__brand">hypher</span>
-              <span className="workspace-breadcrumb__sep">/</span>
+              <span aria-hidden className="workspace-breadcrumb__sep">/</span>
               <span className="workspace-breadcrumb__current">
                 {contentMode === "dashboard"
                   ? "Projects"
@@ -417,7 +452,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
             <p>No pulse yet</p>
             <p className="workspace-empty-sub">Give it a scrap of context first. Hypher will put it on a project.</p>
             <div className="workspace-empty-actions">
-              <button type="button" className="workspace-empty-btn workspace-empty-btn--primary" onClick={() => setAppMode("capture")}>
+              <button type="button" className="workspace-empty-btn workspace-empty-btn--primary" onClick={() => { setCaptureTargetProjectId(null); setAppMode("capture"); }}>
                 Home
               </button>
               <button type="button" className="workspace-empty-btn" onClick={() => setShowCreateProject(true)}>
@@ -447,7 +482,10 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
               project={currentProject}
               allObjects={projectItems}
               activity={store.activity}
-              onCapture={() => setAppMode("capture")}
+              onCapture={() => {
+                setCaptureTargetProjectId(currentProject.id);
+                setAppMode("capture");
+              }}
               onUpdateCapture={store.updateCaptureMeta}
             />
           </AppErrorBoundary>

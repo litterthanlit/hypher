@@ -165,7 +165,9 @@ export function livePulseBriefPacket(params: {
   actionQueue: ProjectAction[];
   agentEvents: AgentEvent[];
   handoffs?: Handoff[];
+  ledgerBrief?: string | null;
 }): string {
+  if (params.ledgerBrief) return params.ledgerBrief;
   return compileBuilderBrief({
     ...buildProjectContextInput({
       project: params.project,

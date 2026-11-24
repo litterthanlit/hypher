@@ -60,6 +60,8 @@ export type EvidenceRecordOp = {
   capturedAt: number;
   capturedBy?: "agent" | "hook";
 };
+/** Human-only dismissal of held lower-standing retire/amend proposals on an active item. */
+export type DisputeDismissOp = { type: "dispute.dismiss"; id: string; reason?: string };
 export type SealOp = { type: "seal"; goal?: string; nextAction: string };
 
 export type LedgerOp =
@@ -75,6 +77,7 @@ export type LedgerOp =
   | BlockerAddOp
   | BlockerResolveOp
   | EvidenceRecordOp
+  | DisputeDismissOp
   | SealOp;
 
 export type LedgerOpType = LedgerOp["type"];
@@ -92,6 +95,7 @@ export const LEDGER_OP_TYPES: readonly LedgerOpType[] = [
   "blocker.add",
   "blocker.resolve",
   "evidence.record",
+  "dispute.dismiss",
   "seal",
 ];
 
@@ -342,6 +346,22 @@ function parseKnown(type: string, value: Record<string, unknown>, field: string)
           ...(value.capturedBy === "hook" ? { capturedBy: "hook" as const } : {}),
         },
       };
+    }
+    case "dispute.dismiss": {
+      const extra = noExtra(["type", "id", "reason"]);
+      if (extra) return fail(extra);
+      if (typeof value.id !== "string") return fail(`${field}.id must be a string`);
+      const cleanedId = value.id.trim();
+      if (!ID_PATTERNS.d.test(cleanedId) && !ID_PATTERNS.c.test(cleanedId)) {
+        return fail(`${field}.id must look like d-7 or c-7`);
+      }
+      let reason: string | undefined;
+      if (value.reason !== undefined) {
+        const parsedReason = shortText(value.reason, `${field}.reason`);
+        if (!parsedReason.ok) return parsedReason;
+        reason = parsedReason.value;
+      }
+      return { ok: true, value: { type, id: cleanedId, ...(reason ? { reason } : {}) } };
     }
     case "seal": {
       const extra = noExtra(["type", "goal", "nextAction"]);

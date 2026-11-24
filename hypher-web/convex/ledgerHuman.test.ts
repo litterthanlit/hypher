@@ -440,4 +440,138 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
     expect(matches).toHaveLength(1);
     expect(matches[0]).toMatchObject({ id: "d-210", text: "Newest architecture decision zebra-210" });
   });
+
+  it("dismisses non-item retire and amend disputes without retiring the standing constraint or approved decision", async () => {
+    const fake = new FakeConvex();
+    const projectId = await seedProject(fake, "on");
+
+    const seeded = await asUser(fake, "u1", seed, {
+      projectId,
+      constraint: "Never upload source code",
+      decision: "Use opaque tokens",
+    });
+    expect(seeded.ok).toBe(true);
+
+    // Agent proposes retiring human c-1 AND amending approved d-1 -> two non-item disputes!
+    const agentAttempt = await fake.run(recordOps, {
+      userId: "u1",
+      projectId,
+      source: "claude-code",
+      now: 40,
+      call: {
+        baseRevision: seeded.revision,
+        idempotencyKey: "agent-non-item-dispute",
+        repo: REPO,
+        ops: [
+          { type: "constraint.retire", id: "c-1", reason: "Easier debugging" },
+          { type: "decision.amend", id: "d-1", reason: "Agent prefers JWT rationale" },
+        ],
+      },
+    });
+    expect(agentAttempt.ok).toBe(true);
+
+    const before = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(before.disputes).toHaveLength(2);
+    expect(typeof before.renderedBrief).toBe("string");
+
+    const dismissC1 = await asUser(fake, "u1", resolve, {
+      projectId,
+      subject: "c-1",
+      action: "retire_candidates",
+      reason: "Rule stands",
+    });
+    expect(dismissC1.ok).toBe(true);
+
+    const dismissD1 = await asUser(fake, "u1", resolve, {
+      projectId,
+      subject: "d-1",
+      action: "retire_candidates",
+      reason: "Keep original rationale",
+    });
+    expect(dismissD1.ok).toBe(true);
+
+    const after = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(after.disputes).toHaveLength(0);
+    expect(after.items.find((i: any) => i.id === "c-1")?.status).not.toBe("retired");
+    expect(after.items.find((i: any) => i.id === "d-1")?.status).toBe("approved");
+  });
+
+  it("preserves active c-1 when >200 retired items exist, skips mode-off projects in search, and supports multi-word + includeRetired search", async () => {
+    const fake = new FakeConvex();
+    const projectId = await seedProject(fake, "on");
+    const shadowProjectId = await fake.seed("objects", {
+      userId: "u1",
+      kind: "project",
+      name: "ShadowProj",
+      createdAt: 2,
+      modifiedAt: 2,
+    });
+    await fake.run(setLedgerMode, { userId: "u1", projectId: shadowProjectId, mode: "shadow", now: 10 });
+    await fake.seed("ledgerItems", {
+      userId: "u1",
+      projectId: shadowProjectId,
+      displayId: "d-1",
+      kind: "decision",
+      text: "Shadow secret canary item",
+      status: "reported",
+      origin: "agent",
+      sourceRefs: [],
+      supersededBy: [],
+      disputedWith: [],
+      branch: "main",
+      seq: 1,
+      revision: 1,
+    });
+
+    // c-1 at seq 1 is active; d-2..d-220 are retired!
+    await fake.seed("ledgerItems", {
+      userId: "u1",
+      projectId,
+      displayId: "c-1",
+      kind: "constraint",
+      text: "Original standing OAuth constraint",
+      status: "reported",
+      origin: "human",
+      sourceRefs: [],
+      supersededBy: [],
+      disputedWith: [],
+      branch: "main",
+      seq: 1,
+      revision: 1,
+    });
+    for (let i = 2; i <= 220; i++) {
+      await fake.seed("ledgerItems", {
+        userId: "u1",
+        projectId,
+        displayId: `d-${i}`,
+        kind: "decision",
+        text: `Retired historical experiment ${i}`,
+        status: "retired",
+        retiredReason: "Obsolete",
+        origin: "agent",
+        sourceRefs: [],
+        supersededBy: [],
+        disputedWith: [],
+        branch: "main",
+        seq: i,
+        revision: i,
+      });
+    }
+
+    const view = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(view.items.some((i: any) => i.id === "c-1")).toBe(true);
+
+    // Shadow project items never leak into searchLedger
+    expect(await asUser(fake, "u1", search, { query: "canary" })).toHaveLength(0);
+
+    // Multi-word out-of-order token query matches active c-1
+    const multi = await asUser(fake, "u1", search, { query: "constraint oauth" });
+    expect(multi.map((m: any) => m.id)).toContain("c-1");
+
+    // includeRetired finds retired decisions when asked, and omits them by default
+    expect(await asUser(fake, "u1", search, { query: "historical experiment 220" })).toHaveLength(0);
+    const withRetired = await asUser(fake, "u1", search, { query: "historical experiment 220", includeRetired: true });
+    expect(withRetired).toHaveLength(1);
+    expect(withRetired[0]).toMatchObject({ id: "d-220", status: "retired" });
+  });
 });

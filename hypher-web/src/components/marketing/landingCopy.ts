@@ -127,7 +127,12 @@ export const LANDING_TRUST = {
   lede: "Memory does not move code. The next agent checks the working tree itself and says what differs.",
   leaves: {
     title: "Leaves the machine",
-    items: ["Decisions and constraints", "Branch and commit IDs", "File names and dirty state", "The handoff you save"],
+    items: [
+      "Decisions and constraints",
+      "Branch and commit IDs",
+      "File names, dirty state, and allowlisted check commands",
+      "The handoff you save",
+    ],
   },
   stays: {
     title: "Never leaves",

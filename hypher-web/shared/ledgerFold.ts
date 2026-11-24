@@ -581,6 +581,29 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
       }
       return { status: "applied", id: subject.id };
     }
+    case "dispute.dismiss": {
+      if (origin !== "human") {
+        return refused("Only a human can dismiss a disputed proposal.");
+      }
+      const kind: ItemKind = op.id.startsWith("c-") ? "constraint" : "decision";
+      const subject = resolveItem(b, entry, op.id, kind);
+      if (typeof subject === "string") return refused(subject);
+      const own = itemStanding(subject);
+      const beforeClaims = subject.claims.length;
+      subject.claims = subject.claims.filter(
+        (claim) => claim.kind === "supersede" || claimStanding(b, claim) >= own
+      );
+      const bar = reasonStanding(subject);
+      const beforeAmends = subject.amends.length;
+      subject.amends = subject.amends.filter(
+        (amend) => amend.standing >= bar || amend.reason === subject.reason
+      );
+      if (subject.claims.length === beforeClaims && subject.amends.length === beforeAmends) {
+        return { status: "noop", id: subject.id, note: `${subject.id} has no held proposal to dismiss.` };
+      }
+      settleUp(b, subject.id);
+      return { status: "applied", id: subject.id };
+    }
     default:
       return refused("not an item op");
   }
@@ -778,6 +801,7 @@ function applyEntry(b: Builder, entry: LedgerLogEntry): OpOutcome {
     case "decision.approve":
     case "constraint.add":
     case "constraint.retire":
+    case "dispute.dismiss":
       return applyItemOp(b, entry, origin, op);
     default:
       return applyWorkstreamOp(b, { ...entry, origin }, op);

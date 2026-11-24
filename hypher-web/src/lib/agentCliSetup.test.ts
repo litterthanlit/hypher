@@ -119,4 +119,11 @@ describe("agent CLI setup", () => {
       ])
     ).toEqual({ connected: true, count: 2, lastUsedAt: NOW - 60_000 });
   });
+
+  it("never links external pilot users to private litterthanlit/hypher GitHub docs", () => {
+    const cliSection = readFileSync(path.join(repoRoot, "hypher-web/src/components/AgentCliSetupSection.tsx"), "utf8");
+    const integrationsPage = readFileSync(path.join(repoRoot, "hypher-web/src/app/app/settings/integrations/page.tsx"), "utf8");
+    expect(cliSection).not.toContain("github.com/litterthanlit/hypher/");
+    expect(integrationsPage).not.toContain("github.com/litterthanlit/hypher/");
+  });
 });
