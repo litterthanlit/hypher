@@ -178,6 +178,40 @@ export const createAuthorizationCode = mutation({
   },
 });
 
+export const denyPendingConsent = mutation({
+  args: {
+    consentId: v.id("oauthConsentTransactions"),
+    csrfTokenHash: v.string(),
+    now: v.number(),
+    serverSecret: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const userId = await requireBetaAccess(ctx);
+    requireOAuthServerSecret(args.serverSecret);
+    const consent = await ctx.db.get(args.consentId);
+    const validation = validatePendingOAuthConsentForCodeIssue({
+      consent,
+      userId,
+      csrfTokenHash: args.csrfTokenHash,
+      now: args.now,
+      serverSecret: args.serverSecret,
+      expectedServerSecret: process.env.HYPHER_OAUTH_CONSENT_SECRET,
+    });
+    if (!validation.ok || !consent) {
+      return null;
+    }
+
+    await ctx.db.patch(args.consentId, {
+      codeIssuedAt: args.now,
+    });
+
+    return {
+      redirectUri: consent.redirectUri,
+      state: consent.state,
+    };
+  },
+});
+
 export const exchangeAuthorizationCode = mutation({
   args: {
     codeHash: v.string(),

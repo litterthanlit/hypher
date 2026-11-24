@@ -357,3 +357,18 @@ export function buildOAuthAuthorizeRedirect(params: {
   if (params.state) redirect.searchParams.set("state", params.state);
   return redirect.toString();
 }
+
+export function buildOAuthDenyRedirect(params: {
+  redirectUri: string;
+  state?: string;
+  errorDescription?: string;
+}): string {
+  const redirect = new URL(params.redirectUri);
+  redirect.searchParams.set("error", "access_denied");
+  redirect.searchParams.set(
+    "error_description",
+    params.errorDescription ?? "The user denied the authorization request."
+  );
+  if (params.state) redirect.searchParams.set("state", params.state);
+  return redirect.toString();
+}

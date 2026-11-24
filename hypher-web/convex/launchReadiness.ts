@@ -128,6 +128,20 @@ export const getStatus = query({
         required: false,
         note: "Set to true in Convex env to enforce invite redemption before app access.",
       }),
+      item({
+        id: "convex-oauth-secret",
+        label: "OAuth and CLI device server secret",
+        vars: ["HYPHER_OAUTH_CONSENT_SECRET"],
+        required: process.env.NODE_ENV === "production",
+        note: "Must match Next.js HYPHER_OAUTH_CONSENT_SECRET; gates OAuth token exchange/validation and CLI /connect grants.",
+      }),
+      item({
+        id: "convex-ledger-default",
+        label: "New-project decision ledger mode",
+        vars: ["HYPHER_NEW_PROJECT_LEDGER_MODE"],
+        required: false,
+        note: "Set HYPHER_NEW_PROJECT_LEDGER_MODE=on so newly created projects start with the decision ledger enabled.",
+      }),
     ];
 
     const group = {

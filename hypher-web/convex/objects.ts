@@ -6,8 +6,21 @@ import type { Id } from "./_generated/dataModel";
 import { requireBetaAccess } from "./lib/auth";
 import { bridgeCaptureToLedger, retireCaptureInLedger } from "./lib/captureLedgerBridge";
 import { ingestDumpIntoMemory } from "./lib/projectMemoryWrite";
+import { findSecretInValue } from "../shared/secretScan";
 
 const _internal = internal as any;
+
+function assertNoObjectSecret(fields: {
+  content?: string;
+  name?: string;
+  description?: string;
+  blockers?: string;
+}) {
+  const secret = findSecretInValue(fields);
+  if (secret) {
+    throw new Error(`${secret.field} looks like ${secret.shape}. Remove it; Hypher never stores secrets.`);
+  }
+}
 
 const objectFields = {
   kind: v.union(v.literal("project"), v.literal("note"), v.literal("artifact")),
@@ -208,6 +221,12 @@ export const put = mutation({
   handler: async (ctx, args) => {
     const userId = await requireBetaAccess(ctx);
     const { id, ...data } = args;
+    assertNoObjectSecret({
+      content: data.content,
+      name: data.name,
+      description: data.description,
+      blockers: data.blockers,
+    });
     if (id) {
       const existing = await ctx.db.get(id);
       if (!existing || existing.userId !== userId) {
@@ -668,6 +687,12 @@ export const putForApiUser = internalMutation({
   },
   handler: async (ctx, args) => {
     const { userId, ...data } = args;
+    assertNoObjectSecret({
+      content: data.content,
+      name: data.name,
+      description: data.description,
+      blockers: data.blockers,
+    });
     const insertedId = await ctx.db.insert("objects", { ...data, userId });
     if (data.kind !== "project" && data.projectId) {
       const now = data.modifiedAt ?? data.createdAt ?? Date.now();

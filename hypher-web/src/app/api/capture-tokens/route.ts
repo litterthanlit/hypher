@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchAction, fetchMutation } from "convex/nextjs";
 import { api } from "../../../../convex/_generated/api";
+import { isSameOriginPost } from "@/lib/cliRoutes";
 import { authErrorJson, requireBetaAccess } from "@/lib/serverAuth";
 import { isRequestBodyTooLarge, readJsonWithLimit } from "@/lib/requestBody";
 
@@ -32,14 +33,17 @@ function bearerToken(req: Request): string | null {
   return match?.[1]?.trim() || null;
 }
 
-function exactCors(req: Request, allowedOrigin?: string): Record<string, string> {
+/**
+ * Cross-origin callers authenticate with Authorization: Bearer <apiKey>, never
+ * session cookies, so Access-Control-Allow-Credentials is never sent cross-origin.
+ */
+function exactBearerCors(req: Request, allowedOrigin?: string): Record<string, string> {
   const origin = req.headers.get("origin") ?? "";
   if (!origin || !allowedOrigin || origin !== allowedOrigin) {
     return { "Cache-Control": "no-store" };
   }
   return {
     "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Credentials": "true",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Authorization, Content-Type",
     "Cache-Control": "no-store",
@@ -47,12 +51,11 @@ function exactCors(req: Request, allowedOrigin?: string): Record<string, string>
   };
 }
 
-function preflightCors(req: Request): Record<string, string> {
+function preflightCors(req: NextRequest): Record<string, string> {
   const origin = req.headers.get("origin") ?? "";
   if (!origin || origin === "*") return {};
   return {
     "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Credentials": "true",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Authorization, Content-Type",
     "Vary": "Origin",
@@ -95,6 +98,14 @@ export async function OPTIONS(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const apiKey = bearerToken(req);
+  if (!apiKey && !isSameOriginPost(req)) {
+    return NextResponse.json(
+      { ok: false, error: "Cross-origin session request refused" },
+      { status: 403, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   const contentLength = Number(req.headers.get("content-length") ?? "0");
   if (contentLength > MAX_BODY_BYTES) {
     return NextResponse.json({ ok: false, error: "Payload too large" }, { status: 413 });
@@ -120,7 +131,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const apiKey = bearerToken(req);
   if (apiKey) {
     const result = await fetchAction(
       (api as any).captureTokens.mintWithApiKey,
@@ -129,7 +139,7 @@ export async function POST(req: NextRequest) {
     ) as MintResult;
     return NextResponse.json(result, {
       status: result.status ?? (result.ok === false ? 400 : 200),
-      headers: exactCors(req, result.allowedOrigin),
+      headers: exactBearerCors(req, result.allowedOrigin),
     });
   }
 
@@ -147,10 +157,10 @@ export async function POST(req: NextRequest) {
       { token: session.convexToken }
     ) as MintResult;
     return NextResponse.json({ ok: true, ...result }, {
-      headers: exactCors(req, result.allowedOrigin),
+      headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Invalid capture token request";
-    return NextResponse.json({ ok: false, error: message }, { status: 400 });
+    return NextResponse.json({ ok: false, error: message }, { status: 400, headers: { "Cache-Control": "no-store" } });
   }
 }

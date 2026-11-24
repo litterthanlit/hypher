@@ -6,11 +6,14 @@ describe("sentryBeforeSend scrubbing", () => {
   it("scrubs Hypher tokens, GitHub tokens, bearer headers, query secrets, and user memory fields", () => {
     const hypKey = ["hyp", "_", "1234567890abcdef1234567890abcdef"].join("");
     const hctTok = ["hct", "_", "abc123.def456_789"].join("");
+    const hyaTok = ["hya", "_", "oauthAccessTokenValue123456"].join("");
+    const hycTok = ["hyc", "_", "oauthAuthCodeValue123456"].join("");
+    const hdcTok = ["hdc", "_", "cliDeviceCodeValue123456"].join("");
     const hpkKey = ["hpk", "_", "deadbeef12345678"].join("");
     const ghpTok = ["ghp", "_", "secretgithubtoken12345"].join("");
 
     const event: ErrorEvent = {
-      message: `Auth failed for ${hypKey} and ${hctTok} and ${hpkKey}`,
+      message: `Auth failed for ${hypKey} and ${hctTok} and ${hpkKey} and ${hyaTok} and ${hycTok} and ${hdcTok}`,
       request: {
         url: `https://hypher.app/api/capture?token=${hctTok}&code=oauth_code_123&safe=1`,
         query_string: `token=${hctTok}&secret=shhh&view=pulse`,
@@ -34,7 +37,7 @@ describe("sentryBeforeSend scrubbing", () => {
       extra: {
         summary: "Sensitive summary",
         blockers: ["Customer outage"],
-        nested: { apiKey: hypKey, note: `token ${hctTok}` },
+        nested: { apiKey: hypKey, note: `token ${hctTok} / ${hyaTok} / ${hycTok} / ${hdcTok}` },
       },
       breadcrumbs: [
         {
@@ -43,7 +46,7 @@ describe("sentryBeforeSend scrubbing", () => {
         },
       ],
       exception: {
-        values: [{ value: `Failed using ${hypKey} / ${ghpTok}` }],
+        values: [{ value: `Failed using ${hypKey} / ${ghpTok} / ${hyaTok}` }],
       },
     } as unknown as ErrorEvent;
 
@@ -52,6 +55,9 @@ describe("sentryBeforeSend scrubbing", () => {
 
     expect(serialized).not.toContain(hypKey);
     expect(serialized).not.toContain(hctTok);
+    expect(serialized).not.toContain(hyaTok);
+    expect(serialized).not.toContain(hycTok);
+    expect(serialized).not.toContain(hdcTok);
     expect(serialized).not.toContain(hpkKey);
     expect(serialized).not.toContain(ghpTok);
     expect(serialized).not.toContain("Private user capture content");
