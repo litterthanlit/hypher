@@ -1186,7 +1186,15 @@ export type V1ResumePlan =
  */
 export async function planV1Resume(
   ctx: Reader,
-  input: { userId: string; projectId: Id<"objects">; ledger: LedgerRow; head: StructuredHandoffHead; branch: string; now: number }
+  input: {
+    userId: string;
+    projectId: Id<"objects">;
+    ledger: LedgerRow;
+    head: StructuredHandoffHead;
+    branch: string;
+    now: number;
+    currentTree?: string | null;
+  }
 ): Promise<V1ResumePlan> {
   const { userId, projectId, ledger, head } = input;
   const refuse = (status: number, code: string, reason: string) => refusal("resume", status, code, reason, head.revision);
@@ -1209,6 +1217,7 @@ export async function planV1Resume(
     savedAt: head.savedAt,
     readHint: LEDGER_READ_HINT,
     ledgerTools: LEDGER_TOOLS_LINE,
+    ...(input.currentTree ? { currentTree: input.currentTree } : {}),
   });
   return { kind: "served", window: built.window, labeledBranch: shown && !own ? shown.branch : null, note };
 }

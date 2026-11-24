@@ -99,10 +99,25 @@ export const LOCAL_AGENT_OAUTH_CLIENTS: RegisteredOAuthClient[] = [
   LOCAL_AGENT_OAUTH_CLIENT,
 ];
 
+export const HYPHER_CLAUDE_WEB_OAUTH_CLIENT_ID = "hypher-claude-web";
+
+/** Claude on the web (claude.ai / claude.com) remote MCP connector OAuth callbacks. */
+export const CLAUDE_WEB_MCP_OAUTH_REDIRECT_URIS = [
+  "https://claude.ai/api/mcp/auth_callback",
+  "https://claude.com/api/mcp/auth_callback",
+] as const;
+
+export const CLAUDE_WEB_OAUTH_CLIENT: RegisteredOAuthClient = {
+  clientId: HYPHER_CLAUDE_WEB_OAUTH_CLIENT_ID,
+  name: "Claude",
+  redirectUris: [...CLAUDE_WEB_MCP_OAUTH_REDIRECT_URIS],
+};
+
 export const DEFAULT_OAUTH_CLIENTS: RegisteredOAuthClient[] = [
   CHATGPT_OAUTH_CLIENT,
   CURSOR_OAUTH_CLIENT,
   GROK_OAUTH_CLIENT,
+  CLAUDE_WEB_OAUTH_CLIENT,
 ];
 
 export function parseOAuthClientsJson(raw: string | undefined): RegisteredOAuthClient[] | null {
@@ -135,6 +150,7 @@ export function getRegisteredOAuthClient(
 ): RegisteredOAuthClient | null {
   const configured = clients.find((client) => client.clientId === clientId);
   if (configured) return configured;
+  if (clientId === HYPHER_CLAUDE_WEB_OAUTH_CLIENT_ID) return CLAUDE_WEB_OAUTH_CLIENT;
   const local = LOCAL_AGENT_OAUTH_CLIENTS.find((client) => client.clientId === clientId);
   if (local) return local;
   if (CODEX_CIMD_CLIENT_ID.test(clientId)) {
@@ -172,7 +188,11 @@ export type LocalAgentKind = "claude-code" | "codex" | "local-agent";
 
 /** Which local coding agent an OAuth client ID belongs to, for connection status. */
 export function localAgentKindForClientId(clientId: string): LocalAgentKind | null {
-  if (clientId === CLAUDE_CODE_CIMD_CLIENT_ID || clientId === HYPHER_CLAUDE_CODE_OAUTH_CLIENT_ID) {
+  if (
+    clientId === CLAUDE_CODE_CIMD_CLIENT_ID ||
+    clientId === HYPHER_CLAUDE_CODE_OAUTH_CLIENT_ID ||
+    clientId === HYPHER_CLAUDE_WEB_OAUTH_CLIENT_ID
+  ) {
     return "claude-code";
   }
   if (clientId === HYPHER_CODEX_OAUTH_CLIENT_ID || CODEX_CIMD_CLIENT_ID.test(clientId)) return "codex";
@@ -202,6 +222,21 @@ export function isGrokOAuthClientId(clientId: string): boolean {
  */
 export function intersectCursorMcpRedirectUris(redirectUris: readonly string[]): string[] {
   const allow = new Set<string>(CURSOR_MCP_OAUTH_REDIRECT_URIS);
+  const matched: string[] = [];
+  const seen = new Set<string>();
+  for (const uri of redirectUris) {
+    if (!allow.has(uri) || seen.has(uri)) continue;
+    seen.add(uri);
+    matched.push(uri);
+  }
+  return matched;
+}
+
+/**
+ * RFC 7591 DCR: keep only redirect URIs on the Claude web MCP callback allowlist.
+ */
+export function intersectClaudeWebMcpRedirectUris(redirectUris: readonly string[]): string[] {
+  const allow = new Set<string>(CLAUDE_WEB_MCP_OAUTH_REDIRECT_URIS);
   const matched: string[] = [];
   const seen = new Set<string>();
   for (const uri of redirectUris) {

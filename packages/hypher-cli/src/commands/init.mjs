@@ -240,6 +240,11 @@ export async function run({ flags, io }) {
     writeManifest(manifest, env);
     if (block.change === "skipped") say("  ✓ AGENTS.md already tells agents to use Hypher; left as is");
     else if (block.change !== "unchanged") changed.push([block.file, "+ Hypher block (resume first, save at the end)"]);
+    for (const item of block.claudeImports ?? []) {
+      if (item.change !== "unchanged" && item.change !== "skipped") {
+        changed.push([item.file, "+ @AGENTS.md import so Claude loads Hypher's block"]);
+      }
+    }
   }
 
   // 4. Claude Code: hooks, and the bridge only when M0a's sign-in is absent.
