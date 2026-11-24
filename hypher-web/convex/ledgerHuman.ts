@@ -99,7 +99,7 @@ export async function executeHumanItemAction(
     itemId: string;
     reason?: string;
     branch?: string;
-    client: "hypher-web" | "hypher-cli";
+    client: "hypher-web" | "hypher-cli" | "hypher-cli-touchid";
     now: number;
   }
 ): Promise<HumanWire> {

@@ -283,7 +283,7 @@ export function withLedgerScope(message, session) {
   };
 }
 
-async function proxy(client, message) {
+async function proxy(client, message, session) {
   if (!client.apiKey) {
     return { jsonrpc: "2.0", id: message.id, error: { code: -32001, message: "This computer is not connected to Hypher. Run `hypher init` in a terminal." } };
   }
@@ -292,6 +292,13 @@ async function proxy(client, message) {
     if (response && typeof response === "object") return { ...response, id: message.id };
     return { jsonrpc: "2.0", id: message.id, error: { code: -32603, message: "Empty answer from Hypher" } };
   } catch (error) {
+    if (error instanceof HypherRejected && error.status === 401 && session) {
+      const fresh = loadCredential(session.env ?? process.env).apiKey;
+      if (fresh && fresh !== client.apiKey) {
+        session._reloadedClient = createClient({ env: session.env ?? process.env, apiKey: fresh, timeoutMs: 20_000 });
+        return await proxy(session._reloadedClient, message, null);
+      }
+    }
     if (error instanceof HypherUnavailable) {
       return { jsonrpc: "2.0", id: message.id, error: { code: -32002, message: "Hypher unavailable. Run `hypher doctor`." } };
     }
@@ -339,8 +346,8 @@ export async function handleMessage(client, message, session = { env: process.en
       // The only call the bridge adds to: a bare read_ledger names the repository and branch it was started in.
       // record_ops and every other tool go to Hypher exactly as the client sent them.
       const resolved = activeClient(client, session);
-      if (name === "read_ledger") return await proxy(resolved, withLedgerScope(message, session));
-      return await proxy(resolved, message);
+      if (name === "read_ledger") return await proxy(resolved, withLedgerScope(message, session), session);
+      return await proxy(resolved, message, session);
     }
     case "prompts/list":
       return reply({ prompts: PROMPTS });
@@ -361,7 +368,7 @@ export async function handleMessage(client, message, session = { env: process.en
       return reply({ contents: [{ uri: HANDOFF_URI, mimeType: "text/plain", text: result.content[0].text }] });
     }
     default:
-      return await proxy(activeClient(client, session), message);
+      return await proxy(activeClient(client, session), message, session);
   }
 }
 

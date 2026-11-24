@@ -17,6 +17,7 @@ import { removePathBlock } from "../shellPath.mjs";
 import { claudeHypherServer, claudeMcpRemove, detectTools } from "../tools.mjs";
 import { readJson, writeAtomic } from "../fsutil.mjs";
 import { uninstallRepoKit } from "../repoKit.mjs";
+import { deleteHumanToken } from "../touchId.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 
 /**
@@ -111,6 +112,7 @@ export async function run({ flags, io }) {
   }
   if (manifest.entries.some((entry) => entry.kind === "credential")) {
     const store = deleteCredential(env);
+    deleteHumanToken(env);
     undone.push(`deleted the credential (${store})`);
   }
 

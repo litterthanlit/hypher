@@ -18,7 +18,7 @@ export const SECRET_SHAPES = [
     { name: "a private key (PEM)", pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ },
     { name: "a Stripe key (sk_live_…)", pattern: prefixed("[sr]k_(?:live|test)_[A-Za-z0-9]{16,}") },
     { name: "a GitHub token (github_pat_…)", pattern: prefixed("github_pat_[A-Za-z0-9_]{22,}") },
-    { name: "a Hypher token (hct_, hya_, hyc_, hdc_…)", pattern: prefixed("h(?:ct|ya|yc|dc)_[A-Za-z0-9_-]{16,}") },
+    { name: "a Hypher token (hct_, hya_, hyc_, hyh_, hdc_…)", pattern: prefixed("h(?:ct|ya|yc|yh|dc)_[A-Za-z0-9_-]{16,}") },
     { name: "a Slack token (xox…)", pattern: prefixed("xox[abprs]-[A-Za-z0-9-]{10,}") },
     { name: "a Google API key (AIza…)", pattern: prefixed("AIza[0-9A-Za-z_-]{35}\\b") },
     { name: "a JSON web token", pattern: prefixed("eyJ[A-Za-z0-9_-]{10,}\\.eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}") },

@@ -8,7 +8,7 @@ import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { paths } from "./env.mjs";
-import { readJson, removeFile, sha256, writeJson } from "./fsutil.mjs";
+import { readJson, removeFile, sha256, withFileLock, writeJson } from "./fsutil.mjs";
 import { HypherUnavailable } from "./api.mjs";
 
 export const FLUSH_AGE_MS = 5 * 60_000;
@@ -38,17 +38,19 @@ export function listOutbox(env = process.env) {
  */
 export function enqueue(input, { env = process.env, now = Date.now() } = {}) {
   mkdirSync(dir(env), { recursive: true });
-  let queuedAt = now;
-  for (const entry of listOutbox(env)) {
-    if (entry.item.kind === input.kind && entry.item.key === input.key) {
-      queuedAt = Math.min(queuedAt, entry.item.queuedAt);
-      removeFile(entry.file);
+  return withFileLock(path.join(dir(env), ".queue"), () => {
+    let queuedAt = now;
+    for (const entry of listOutbox(env)) {
+      if (entry.item.kind === input.kind && entry.item.key === input.key) {
+        queuedAt = Math.min(queuedAt, entry.item.queuedAt);
+        removeFile(entry.file);
+      }
     }
-  }
-  const id = `${now}-${randomBytes(4).toString("hex")}`;
-  const item = { id, kind: input.kind, key: input.key, body: input.body, queuedAt, attempts: 0, nextAttemptAt: 0 };
-  writeJson(path.join(dir(env), `${id}.json`), item, { mode: 0o600 });
-  return item;
+    const id = `${now}-${randomBytes(4).toString("hex")}`;
+    const item = { id, kind: input.kind, key: input.key, body: input.body, queuedAt, attempts: 0, nextAttemptAt: 0 };
+    writeJson(path.join(dir(env), `${id}.json`), item, { mode: 0o600 });
+    return item;
+  });
 }
 
 function uploadedFile(env, key) {
@@ -59,9 +61,11 @@ function uploadedFile(env, key) {
 function rememberUploaded(env, item, now) {
   try {
     const file = uploadedFile(env, item.key);
-    const before = readJson(file, null);
-    if (typeof before?.body?.capturedAt === "number" && before.body.capturedAt > item.body?.capturedAt) return;
-    writeJson(file, { key: item.key, uploadedAt: now, body: item.body }, { mode: 0o600 });
+    withFileLock(file, () => {
+      const before = readJson(file, null);
+      if (typeof before?.body?.capturedAt === "number" && before.body.capturedAt > item.body?.capturedAt) return;
+      writeJson(file, { key: item.key, uploadedAt: now, body: item.body }, { mode: 0o600 });
+    });
   } catch {
     // Only a convenience for `hypher status`.
   }
@@ -102,9 +106,11 @@ function metaFile(env) {
 function recordDropped(env, now) {
   try {
     const file = metaFile(env);
-    const current = readJson(file, null);
-    const droppedTotal = (typeof current?.droppedTotal === "number" ? current.droppedTotal : 0) + 1;
-    writeJson(file, { droppedTotal, lastDroppedAt: now }, { mode: 0o600 });
+    withFileLock(file, () => {
+      const current = readJson(file, null);
+      const droppedTotal = (typeof current?.droppedTotal === "number" ? current.droppedTotal : 0) + 1;
+      writeJson(file, { droppedTotal, lastDroppedAt: now }, { mode: 0o600 });
+    });
   } catch {
     // Only a convenience for `hypher status`.
   }
@@ -150,7 +156,12 @@ export async function flushOutbox(client, { env = process.env, now = Date.now(),
         sent += 1;
         continue;
       }
-      if (response.status >= 400 && response.status < 500 && response.status !== 401 && response.status !== 429) {
+      if (response.status === 401) {
+        // Key is revoked or missing: pause flushing without burning item.attempts so `hypher init` reconnects cleanly.
+        unavailable = true;
+        break;
+      }
+      if (response.status >= 400 && response.status < 500 && response.status !== 429) {
         // The server will never take this one; keep the queue moving.
         if (stillSameItem(file, item.id)) removeFile(file);
         recordDropped(env, now);

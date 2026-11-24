@@ -9,7 +9,7 @@
  */
 import path from "node:path";
 import { paths } from "./env.mjs";
-import { readJson, sha256, writeJson } from "./fsutil.mjs";
+import { readJson, sha256, withFileLock, writeJson } from "./fsutil.mjs";
 import { findSecret } from "./secrets.mjs";
 
 export const EVIDENCE_MAX_LOCAL = 20;
@@ -20,11 +20,11 @@ export const CHECKPOINT_MAX_EVIDENCE = 3;
 const TREE_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 /**
- * Reject shell metacharacters, quotes, backslashes, wildcards, braces, and control chars.
- * Single `&` (backgrounding) is rejected separately so only exact `&&` joins parsed steps.
+ * Unconditionally reject command substitution, variable expansion, pipes, redirections,
+ * semicolons, backslashes, and control characters ANYWHERE (inside or outside quotes).
  */
-const UNSAFE_SHELL = /[`$|;<>()\\"'~*?!{}\[\]\r\n\t\u2028\u2029\0]/;
-const UNSAFE_AMPERSAND = /(^|[^&])&(?!&)|&&&/;
+const ALWAYS_UNSAFE = /[`$|;<>\\\r\n\t\u2028\u2029\0]/;
+const UNQUOTED_UNSAFE = /[()~*?!{}]/;
 
 /** Reject inline credentials even if a value is too short for a general token regex. */
 const INLINE_CREDENTIAL = /(?:^|\s)--?(?:token|password|passwd|secret|api[-_]?key|auth|bearer)(?:=|\s|$)|\bAuthorization\s*:|\b(?:TOKEN|PASSWORD|PASSWD|SECRET|API_KEY|PRIVATE_KEY|ACCESS_KEY|AUTH_TOKEN|COOKIE)\s*=/i;
@@ -34,7 +34,7 @@ const LEADING_ENV = /^([A-Za-z_][A-Za-z0-9_]*)=([^\s"'`]+)\s+(.*)$/;
 const SECRET_ENV_KEY = /(?:TOKEN|SECRET|PASS|KEY|AUTH|CREDENTIAL|COOKIE|PRIVATE)/i;
 const DANGEROUS_ENV_KEY = /^(?:PATH|IFS|ENV|BASH_ENV|ZDOTDIR|LD_.*|DYLD_.*|NODE_OPTIONS|NODE_PATH|PYTHONPATH|PYTHONSTARTUP|RUBYOPT|PERL5OPT|PERL5LIB|JAVA_TOOL_OPTIONS|GRADLE_OPTS|MAVEN_OPTS|NPM_CONFIG_.*|npm_config_.*|HOME|SHELL)$/i;
 
-/** Script names allowed after `npm run`, `pnpm run`, `yarn`, `bun run`, or `make`. */
+/** Script names allowed after `npm run`, `pnpm run`, `yarn`, `bun run`, `turbo`, `nx`, or `make`. */
 const CHECK_SCRIPT = /^(?:test|tests|lint|typecheck|type-check|types|check|checks|build|verify|ci|e2e|spec|unit|integration|format:check|fmt:check|baton|vet|clippy|doctest)(?:[:._-][a-z0-9:._-]+)?$/i;
 
 /**
@@ -48,6 +48,25 @@ function flags(bool = [], value = [], extra = null) {
 }
 
 const NO_FLAGS = flags();
+
+/** Flags whose value is a test name / filter expression that may legitimately contain spaces when quoted. */
+const FILTER_VALUE_FLAGS = new Set([
+  "-t",
+  "--testNamePattern",
+  "--testPathPattern",
+  "-k",
+  "-m",
+  "-g",
+  "--grep",
+  "-e",
+  "--example",
+  "-run",
+  "-bench",
+  "-skip",
+  "--tests",
+  "--filter",
+  "--test-name-pattern",
+]);
 
 const RUNNER_FLAGS = {
   vitest: flags(["--run", "--coverage", "--silent", "--passWithNoTests", "--bail", "--changed", "--typecheck"], ["-t", "--testNamePattern", "--reporter", "--project", "--shard", "--dir", "--environment", "--pool", "--maxWorkers", "--watch"]),
@@ -108,6 +127,10 @@ const MAVEN_TEST_PROPERTY = /^-D(?:test|it\.test|skipTests|skipITs|surefire\.fai
 const MAVEN_FLAGS = flags(["-q", "--quiet", "-B", "--batch-mode", "-o", "--offline", "-e", "--errors", "-U", "-fae", "--fail-at-end", "-ff"], ["-pl", "--projects", "-T", "--threads"], (tok) => MAVEN_TEST_PROPERTY.test(tok));
 const MIX_FLAGS = flags(["--trace", "--failed", "--stale", "--cover", "--warnings-as-errors"], ["--only", "--exclude", "--include", "--seed", "--max-failures"]);
 const DOTNET_FLAGS = flags(["--no-build", "--no-restore", "--nologo", "--blame"], ["--filter", "-c", "--configuration", "-v", "--verbosity", "-f", "--framework"]);
+const TURBO_FLAGS = flags(["--dry-run", "--continue", "--no-cache", "--force", "--parallel", "--only", "--affected"], ["--filter", "-F", "--concurrency", "--output-logs"]);
+const NX_FLAGS = flags(["--parallel", "--skip-nx-cache", "--verbose", "--bail", "--nxBail"], ["-t", "--target", "--projects", "-p", "--configuration", "-c", "--maxParallel"]);
+const DENO_FLAGS = flags(["--no-check", "--parallel", "--fail-fast", "--quiet", "-q", "--cached-only", "--frozen"], ["--filter"]);
+const SWIFT_FLAGS = flags(["--parallel", "-v", "--verbose", "--enable-code-coverage"], ["--filter", "-c", "--configuration", "--target", "--product"]);
 
 const EXEC_WRAPPERS = new Set(["npx", "pnpx", "bunx"]);
 const SAFE_EXEC_FLAGS = new Set(["--no-install", "--no", "--yes", "-y", "--quiet", "-q", "--silent"]);
@@ -119,6 +142,8 @@ const NPM_AFTER_SCRIPT = flags([...SAFE_PKG_BOOL_FLAGS]);
 const CARGO_VERBS = new Set(["test", "check", "clippy", "build", "doc"]);
 const GO_VERBS = new Set(["test", "vet", "build"]);
 const GRADLE_VERBS = new Set(["test", "check", "build", "verify", "lint"]);
+const DENO_VERBS = new Set(["test", "lint", "check"]);
+const SWIFT_VERBS = new Set(["test", "build"]);
 /** A task, optionally under a project path: `test`, `:app:test`. Captures the task name. */
 const GRADLE_TASK = /^(?::[A-Za-z0-9_-]+)*:?([A-Za-z0-9_-]+)$/;
 function gradleTaskName(tok) {
@@ -135,12 +160,99 @@ function isSafeRelativeDir(raw) {
   return parts.length > 0 && parts.every((part) => part && part !== "..");
 }
 
-/** A positional or flag value: plain characters only, no `=`, never absolute, never a `..` step. */
-const SAFE_ARG = /^[A-Za-z0-9_.:@%+,/-]+$/;
+/** A positional or flag value: plain characters + `[slug]` route segments, no `=`, never absolute, never `..`. */
+const SAFE_ARG = /^[A-Za-z0-9_.:@%+,/\[\]-]+$/;
 function isSafeArg(tok) {
   if (typeof tok !== "string" || !tok || tok.startsWith("-") || tok.startsWith("/")) return false;
   if (!SAFE_ARG.test(tok)) return false;
   return !tok.split("/").includes("..");
+}
+
+/** Test-filter flag value: allows spaces inside quoted test names while still forbidding `=`, leading `/`, and `..`. */
+const SAFE_FILTER_VALUE = /^[A-Za-z0-9_.:@%+,/\[\] -]+$/;
+function isSafeFilterValue(tok) {
+  if (typeof tok !== "string") return false;
+  const trimmed = tok.trim();
+  if (!trimmed || trimmed.startsWith("-") || trimmed.startsWith("/")) return false;
+  if (!SAFE_FILTER_VALUE.test(trimmed)) return false;
+  return !trimmed.split("/").includes("..");
+}
+
+/**
+ * Split `cmd` on unquoted `&&` while rejecting unclosed quotes, single `&`, `&&&`,
+ * and unquoted shell wildcards/subshells.
+ */
+function splitCheckSegments(cmd) {
+  const segments = [];
+  let current = "";
+  let quote = null;
+  for (let i = 0; i < cmd.length; i += 1) {
+    const ch = cmd[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      current += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      current += ch;
+      continue;
+    }
+    if (UNQUOTED_UNSAFE.test(ch)) return null;
+    if (ch === "&") {
+      if (cmd[i + 1] !== "&" || cmd[i + 2] === "&") return null;
+      const trimmed = current.trim();
+      if (!trimmed) return null;
+      segments.push(trimmed);
+      current = "";
+      i += 1;
+      continue;
+    }
+    current += ch;
+  }
+  if (quote) return null;
+  const last = current.trim();
+  if (!last) return null;
+  segments.push(last);
+  return segments;
+}
+
+/** Shell-free quote-aware tokenizer (handles `'...'` and `"..."` without escapes or expansions). */
+function tokenizeSegment(rest) {
+  const tokens = [];
+  let buf = "";
+  let inToken = false;
+  let quote = null;
+  for (let i = 0; i < rest.length; i += 1) {
+    const ch = rest[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else buf += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      inToken = true;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (inToken) {
+        if (!buf) return null;
+        tokens.push(buf);
+        buf = "";
+        inToken = false;
+      }
+      continue;
+    }
+    inToken = true;
+    buf += ch;
+  }
+  if (quote) return null;
+  if (inToken) {
+    if (!buf) return null;
+    tokens.push(buf);
+  }
+  return tokens.length > 0 ? tokens : null;
 }
 
 /**
@@ -160,13 +272,52 @@ function argsAllowed(args, spec, afterDashDash = null) {
     const name = eq === -1 ? tok : tok.slice(0, eq);
     if (spec.value.has(name)) {
       const value = eq === -1 ? args[++i] : tok.slice(eq + 1);
-      if (!isSafeArg(value)) return false;
+      const valid = FILTER_VALUE_FLAGS.has(name) ? isSafeFilterValue(value) : isSafeArg(value);
+      if (!valid) return false;
       continue;
     }
     if (eq === -1 && spec.bool.has(name)) continue;
     return false;
   }
   return true;
+}
+
+function turboAllowed(args) {
+  const sub = args[0] === "run" ? args.slice(1) : args;
+  const tasks = sub.filter((tok, idx) => !tok.startsWith("-") && !TURBO_FLAGS.value.has(sub[idx - 1]));
+  if (tasks.length === 0) return false;
+  for (const task of tasks) {
+    const scriptName = task.includes("#") ? task.slice(task.lastIndexOf("#") + 1) : task;
+    if (!CHECK_SCRIPT.test(scriptName)) return false;
+  }
+  return argsAllowed(sub, TURBO_FLAGS, SCRIPT_PASSTHROUGH);
+}
+
+function nxAllowed(args) {
+  const verb = args[0];
+  if (!verb) return false;
+  if (verb === "run") {
+    const targetSpec = args[1] ?? "";
+    const colon = targetSpec.lastIndexOf(":");
+    if (colon <= 0) return false;
+    const targetName = targetSpec.slice(colon + 1);
+    if (!CHECK_SCRIPT.test(targetName)) return false;
+    return argsAllowed(args.slice(1), NX_FLAGS, SCRIPT_PASSTHROUGH);
+  }
+  if (verb === "run-many" || verb === "affected") {
+    let target = null;
+    for (let i = 1; i < args.length; i += 1) {
+      if (args[i] === "-t" || args[i] === "--target") target = args[i + 1];
+      else if (args[i].startsWith("--target=")) target = args[i].slice("--target=".length);
+      else if (args[i].startsWith("-t=")) target = args[i].slice(3);
+    }
+    if (!target || !CHECK_SCRIPT.test(target)) return false;
+    return argsAllowed(args.slice(1), NX_FLAGS, SCRIPT_PASSTHROUGH);
+  }
+  if (CHECK_SCRIPT.test(verb)) {
+    return argsAllowed(args.slice(1), NX_FLAGS, SCRIPT_PASSTHROUGH);
+  }
+  return false;
 }
 
 /** Extract safe leading KEY=value env assignments; returns null if secret or dangerous. */
@@ -192,6 +343,8 @@ function execToolAllowed(tool, args) {
   if (tool === "cypress") return args[0] === "run" && argsAllowed(args.slice(1), RUNNER_FLAGS.cypress);
   if (tool === "astro") return args[0] === "check" && argsAllowed(args.slice(1), NO_FLAGS);
   if (tool === "next") return (args[0] === "lint" || args[0] === "build") && argsAllowed(args.slice(1), NO_FLAGS);
+  if (tool === "turbo") return turboAllowed(args);
+  if (tool === "nx") return nxAllowed(args);
   return false;
 }
 
@@ -200,15 +353,21 @@ function parseCheckSegment(rawSegment) {
   const parsedEnv = parseLeadingEnv(rawSegment);
   if (!parsedEnv || !parsedEnv.rest) return null;
   const { env, rest } = parsedEnv;
-  const tokens = rest.split(/\s+/);
+  const tokens = tokenizeSegment(rest);
+  if (!tokens) return null;
   const head = tokens[0];
-  if (!head || head.includes("/") || head.includes("\\")) return null;
-  const base = head;
+  const isWrapper = head === "./gradlew" || head === "./mvnw";
+  if (!head || (!isWrapper && (head.includes("/") || head.includes("\\")))) return null;
+  const base = head === "./gradlew" ? "gradlew" : head === "./mvnw" ? "mvnw" : head;
   const args = tokens.slice(1);
   const step = { env, file: head, args };
   const ok = (allowed) => (allowed ? step : null);
 
   if (DIRECT_RUNNERS.has(base)) return ok(argsAllowed(args, RUNNER_FLAGS[base]));
+  if (base === "turbo") return ok(turboAllowed(args));
+  if (base === "nx") return ok(nxAllowed(args));
+  if (base === "deno") return ok(DENO_VERBS.has(args[0]) && argsAllowed(args.slice(1), DENO_FLAGS));
+  if (base === "swift") return ok(SWIFT_VERBS.has(args[0]) && argsAllowed(args.slice(1), SWIFT_FLAGS));
 
   if (EXEC_WRAPPERS.has(base)) {
     let idx = 1;
@@ -292,8 +451,8 @@ function parseCheckSegment(rawSegment) {
 
 /** Parse a safe relative `cd <dir>` prefix; returns the relative dir or null. */
 function parseCdPrefix(segment) {
-  const parts = segment.trim().split(/\s+/);
-  if (parts.length !== 2 || parts[0] !== "cd") return null;
+  const parts = tokenizeSegment(segment);
+  if (!parts || parts.length !== 2 || parts[0] !== "cd") return null;
   return isSafeRelativeDir(parts[1]) ? parts[1] : null;
 }
 
@@ -306,11 +465,11 @@ export function parseCheckCommand(raw) {
   if (typeof raw !== "string") return null;
   const cmd = raw.trim();
   if (!cmd || cmd.length > EVIDENCE_MAX_COMMAND) return null;
-  if (UNSAFE_SHELL.test(cmd) || UNSAFE_AMPERSAND.test(cmd)) return null;
+  if (ALWAYS_UNSAFE.test(cmd)) return null;
   if (findSecret(cmd) || INLINE_CREDENTIAL.test(cmd)) return null;
 
-  const segments = cmd.split("&&").map((part) => part.trim());
-  if (segments.some((part) => !part)) return null;
+  const segments = splitCheckSegments(cmd);
+  if (!segments) return null;
 
   const steps = [];
   let pendingCd;
@@ -409,11 +568,13 @@ export function recordLocalEvidence(env, root, branch, item, now = Date.now()) {
   const capturedAt = Number.isInteger(item.capturedAt) && item.capturedAt > 0 ? item.capturedAt : Math.floor(now);
   const entry = { command, exitCode: item.exitCode, tree: item.tree, capturedBy: "hook", capturedAt, branch };
   const file = evidenceFile(env, root);
-  const saved = readJson(file, null);
-  const existing = Array.isArray(saved?.entries) ? saved.entries.filter((e) => isValidStoredEntry(e, now)) : [];
-  const filtered = existing.filter((e) => !(e.branch === branch && e.command === command));
-  const next = [entry, ...filtered].slice(0, EVIDENCE_MAX_LOCAL);
-  writeJson(file, { version: 1, entries: next }, { mode: 0o600 });
+  withFileLock(file, () => {
+    const saved = readJson(file, null);
+    const existing = Array.isArray(saved?.entries) ? saved.entries.filter((e) => isValidStoredEntry(e, now)) : [];
+    const filtered = existing.filter((e) => !(e.branch === branch && e.command === command));
+    const next = [entry, ...filtered].slice(0, EVIDENCE_MAX_LOCAL);
+    writeJson(file, { version: 1, entries: next }, { mode: 0o600 });
+  });
   return { command, exitCode: entry.exitCode, tree: entry.tree, capturedBy: "hook", capturedAt: entry.capturedAt };
 }
 

@@ -8,6 +8,7 @@
 
 export const DEVICE_CODE_TTL_MS = 10 * 60_000;
 export const DEVICE_POLL_INTERVAL_S = 5;
+export const DEVICE_ACTION_POLL_INTERVAL_S = 1;
 /** Starts allowed per client address per window (RFC 8628 §5.2 brute force). */
 export const DEVICE_START_LIMIT = { requests: 10, windowMs: 10 * 60_000 };
 /** Wrong-code approvals allowed per user per window. */
@@ -156,12 +157,15 @@ export type PollOutcome =
  * What a poll gets. `issue` means approved and not yet consumed: the caller
  * creates the key (for connect), marks the grant consumed, and answers once.
  */
-export function pollDecision(grant: DeviceGrant | null, now: number, intervalMs = DEVICE_POLL_INTERVAL_S * 1000): PollOutcome {
+export function pollDecision(grant: DeviceGrant | null, now: number, intervalMs?: number): PollOutcome {
   if (!grant || grant.status === "consumed") return { kind: "error", error: "invalid_grant" };
   if (now >= grant.expiresAt) return { kind: "error", error: "expired_token" };
   if (grant.status === "denied") return { kind: "error", error: "access_denied" };
   if (grant.status === "approved") return { kind: "issue", grant };
-  if (grant.lastPolledAt !== undefined && now - grant.lastPolledAt < intervalMs - 250) return { kind: "error", error: "slow_down" };
+  const effectiveIntervalMs =
+    intervalMs ??
+    ((grant.purpose === "approve" || grant.purpose === "retire" ? DEVICE_ACTION_POLL_INTERVAL_S : DEVICE_POLL_INTERVAL_S) * 1000);
+  if (grant.lastPolledAt !== undefined && now - grant.lastPolledAt < effectiveIntervalMs - 250) return { kind: "error", error: "slow_down" };
   return { kind: "error", error: "authorization_pending" };
 }
 

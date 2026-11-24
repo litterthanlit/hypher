@@ -803,4 +803,17 @@ export default defineSchema({
     createdAt: v.number(),
     consumedAt: v.optional(v.number()),
   }).index("by_token", ["token"]),
+
+  // Biometric-gated CLI human-presence tokens (hyh_<64 hex> hashed with SHA-256)
+  cliHumanTokens: defineTable({
+    userId: v.string(),
+    tokenHash: v.string(),
+    machineName: v.string(),
+    apiKeyId: v.optional(v.id("apiKeys")),
+    createdAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+  })
+    .index("by_tokenHash", ["tokenHash"])
+    .index("by_user", ["userId"]),
 });

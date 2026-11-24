@@ -6,7 +6,7 @@
  */
 import path from "node:path";
 import { paths } from "./env.mjs";
-import { readJson, sha256, writeJson } from "./fsutil.mjs";
+import { readJson, sha256, withFileLock, writeJson } from "./fsutil.mjs";
 
 function worktreeFile(env, root) {
   return path.join(paths(env).stateDir, "worktrees", `${sha256(String(root)).slice(0, 20)}.json`);
@@ -38,10 +38,13 @@ export function writeWorktreeState(env, root, state) {
 }
 
 export function updateWorktreeState(env, root, patch) {
-  const current = readWorktreeState(env, root) ?? {};
-  const next = typeof patch === "function" ? patch(current) : { ...current, ...patch };
-  writeWorktreeState(env, root, next);
-  return next;
+  const file = worktreeFile(env, root);
+  return withFileLock(file, () => {
+    const current = readJson(file) ?? {};
+    const next = typeof patch === "function" ? patch(current) : { ...current, ...patch };
+    writeJson(file, { ...next, root }, { mode: 0o600 });
+    return next;
+  });
 }
 
 export function branchState(state, branch) {

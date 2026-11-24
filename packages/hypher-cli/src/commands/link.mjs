@@ -9,9 +9,11 @@ import { repoIdentity } from "../../vendor/hypher-git.mjs";
 import { readManifest, writeManifest } from "../manifest.mjs";
 import { addRepositoryBlock, displayPath } from "../repoBlock.mjs";
 import { inCodexSandbox, paths, SANDBOX_LINE } from "../env.mjs";
+import { discoverRepoRules } from "../seedRules.mjs";
+import { seedDiscoveredRules } from "./seed.mjs";
 
 /** Link saved: add the AGENTS.md block and say what changed. */
-function linked(io, identity, link) {
+async function linked(io, identity, link, flags = {}) {
   saveLink(identity.repository, link, io.env);
   io.out(`✓ ${identity.repository} → project "${link.projectName}"`);
   const manifest = readManifest(io.env);
@@ -24,6 +26,20 @@ function linked(io, identity, link) {
     if (item.change !== "unchanged" && item.change !== "skipped") {
       const shownClaude = displayPath(item.file, { cwd: io.cwd, home: paths(io.env).home });
       io.out(`  ${shownClaude}: + @AGENTS.md import so Claude loads Hypher's block.`);
+    }
+  }
+  if (io.isTTY && !flags.yes && !flags.json) {
+    const candidateRules = discoverRepoRules(identity.root);
+    if (candidateRules.length > 0) {
+      io.out("");
+      io.out(`  Found ${candidateRules.length} candidate rule${candidateRules.length === 1 ? "" : "s"} in repo docs:`);
+      for (const rule of candidateRules) io.out(`    - [${rule.file}] ${rule.text}`);
+      try {
+        const seeded = await seedDiscoveredRules({ env: io.env, cwd: io.cwd, io, rules: candidateRules, yes: false, json: false });
+        if (seeded.ok && !seeded.skipped) io.out(`  ${seeded.message}`);
+      } catch {
+        // Optional warm-start prompt; never fail link.
+      }
     }
   }
   return 0;
@@ -48,7 +64,7 @@ export async function run({ flags, io }) {
     // Already linked in Hypher (for example in Settings → Integrations)? Then no click is needed.
     const resolved = await client.tool("resolve_project_for_repo", { repo: identity.repository });
     if (resolved.structured.matched && resolved.structured.projectId) {
-      return linked(io, identity, { projectId: resolved.structured.projectId, projectName: resolved.structured.projectName });
+      return await linked(io, identity, { projectId: resolved.structured.projectId, projectName: resolved.structured.projectName }, flags);
     }
     const known = linkFor(identity.repository, io.env);
     if (known) io.out(`${identity.repository} was linked to "${known.projectName}" on this computer, but Hypher no longer has that link.`);
@@ -62,7 +78,7 @@ export async function run({ flags, io }) {
       io.out("✗ No project was picked.");
       return 1;
     }
-    return linked(io, identity, { projectId: link.projectId, projectName: link.projectName });
+    return await linked(io, identity, { projectId: link.projectId, projectName: link.projectName }, flags);
   } catch (error) {
     if (!(error instanceof HypherUnavailable)) throw error;
     io.out("Hypher unavailable. Run `hypher doctor`.");

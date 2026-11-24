@@ -46,6 +46,7 @@ function scrubValue(value: unknown): unknown {
         .replace(/\bhct_[a-zA-Z0-9._-]+\b/g, "hct_[redacted]")
         .replace(/\bhya_[a-zA-Z0-9._-]+\b/g, "hya_[redacted]")
         .replace(/\bhyc_[a-zA-Z0-9._-]+\b/g, "hyc_[redacted]")
+        .replace(/\bhyh_[a-zA-Z0-9._-]+\b/g, "hyh_[redacted]")
         .replace(/\bhdc_[a-zA-Z0-9._-]+\b/g, "hdc_[redacted]")
         .replace(/\bhpk_[a-zA-Z0-9]+\b/g, "hpk_[redacted]")
         .replace(/\bghp_[a-zA-Z0-9]+\b/g, "ghp_[redacted]")

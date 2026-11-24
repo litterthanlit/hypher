@@ -14,10 +14,12 @@ import { requireBetaAccess } from "./lib/auth";
 const _internal = internal as any;
 import { loadLedgerRow } from "./lib/ledgerEngine";
 import { executeHumanItemAction } from "./ledgerHuman";
+import { insertHumanToken, revokeHumanTokensForApiKey } from "./cliHuman";
 import { normalizeGitHubRepo } from "../shared/githubRepo";
 import { ledgerModeOf } from "../shared/ledgerStore";
 import { findSecretInValue } from "../shared/secretScan";
 import {
+  DEVICE_ACTION_POLL_INTERVAL_S,
   DEVICE_CODE_TTL_MS,
   DEVICE_POLL_INTERVAL_S,
   NEW_PROJECT_CHOICE,
@@ -159,7 +161,11 @@ export const start = mutation({
       ...(args.requestUserAgent ? { requestUserAgent: args.requestUserAgent.slice(0, 200) } : {}),
       status: "pending",
     });
-    return { ok: true, expiresIn: DEVICE_CODE_TTL_MS / 1000, interval: DEVICE_POLL_INTERVAL_S };
+    const interval =
+      args.purpose === "approve" || args.purpose === "retire"
+        ? DEVICE_ACTION_POLL_INTERVAL_S
+        : DEVICE_POLL_INTERVAL_S;
+    return { ok: true, expiresIn: DEVICE_CODE_TTL_MS / 1000, interval };
   },
 });
 
@@ -171,6 +177,7 @@ type PollWire =
       apiKey?: string;
       keyId?: string;
       keyName?: string;
+      humanToken?: string;
       link?: { repository?: string; projectId: string; projectName?: string };
       ledgerResult?: { action: "approve" | "retire"; itemId: string; code?: string; revision?: number; projectName?: string };
     };
@@ -194,9 +201,15 @@ export const poll = mutation({
     }
     if (grant.purpose === "approve" || grant.purpose === "retire") {
       await ctx.db.patch(grant._id, { status: "consumed" });
+      const humanToken = await insertHumanToken(ctx, {
+        userId: grant.userId!,
+        machineName: grant.machineName,
+        now: args.now,
+      });
       return {
         ok: true,
         status: "approved",
+        humanToken,
         ledgerResult: {
           action: grant.purpose,
           itemId: grant.itemId ?? "",
@@ -208,8 +221,14 @@ export const poll = mutation({
     }
     const keyName = keyNameFor(grant.machineName);
     const { plainKey, keyId } = await insertApiKey(ctx, grant.userId!, keyName);
+    const humanToken = await insertHumanToken(ctx, {
+      userId: grant.userId!,
+      machineName: grant.machineName,
+      apiKeyId: keyId,
+      now: args.now,
+    });
     await ctx.db.patch(grant._id, { status: "consumed", apiKeyId: keyId });
-    return { ok: true, status: "approved", apiKey: plainKey, keyId: String(keyId), keyName, link };
+    return { ok: true, status: "approved", apiKey: plainKey, keyId: String(keyId), keyName, humanToken, link };
   },
 });
 
@@ -381,6 +400,7 @@ export const revokeSelf = mutation({
     const key = await validateApiKey(ctx, args.apiKey);
     if (!key) return { ok: false };
     await ctx.db.patch(key.keyId, { revokedAt: args.now });
+    await revokeHumanTokensForApiKey(ctx, key.userId, key.keyId, args.now);
     return { ok: true };
   },
 });

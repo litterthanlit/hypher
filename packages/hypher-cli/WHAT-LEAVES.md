@@ -80,7 +80,7 @@ Sent when you run `hypher resume --full` on a project with the decision ledger e
 
 | Query parameter | What it is | Example | Source |
 |---|---|---|---|
-| `section` | Ledger section (`active`, `history`, or `all`) | `"all"` | `src/ledger.mjs` |
+| `section` | Ledger section (`active`, `workstream`, `disputes`, `retired`, or `all`) | `"all"` | `src/ledger.mjs` |
 | `kind` | Optional item filter (e.g. `decision`) | `"decision"` | `src/ledger.mjs` |
 | `limit` | Page size (up to 100) | `"100"` | `src/ledger.mjs` |
 | `cursor` | Pagination cursor returned by the previous page | `"cursor-1"` | Previous server response |
@@ -94,7 +94,7 @@ Sent best-effort at `Stop`, `PreCompact`, and `SessionEnd` (up to 5 queued repor
 | Field | What it is | Example | Source |
 |---|---|---|---|
 | `receiptId` | Receipt ID returned by `prepare_handoff` | `"rcpt-0001"` | Prior `prepare_handoff` response |
-| `verdict.kind` | Truth-check verdict kind (`identical`, `same-commit-dirty`, `ahead`, `behind`, `diverged`, `different-branch`, `rewritten`, `no-remote`, `unverified`) | `"identical"` | Local `truthCheck` (`vendor/hypher-git.mjs`) |
+| `verdict.kind` | Truth-check verdict kind (`identical`, `committed-since`, `ahead`, `edited-since`, `rewritten`, `behind`, `diverged`, `wrong-repository`, `different-branch`, `unverified`) | `"identical"` | Local `truthCheck` (`vendor/hypher-git.mjs`) |
 | `verdict.stop` | Whether the verdict told the agent to pause and inspect | `false` | Local `truthCheck` |
 | `verdict.ahead` | Optional commit count ahead of saved commit | `1` | Local `truthCheck` |
 | `verdict.behind` | Optional commit count behind saved commit | `0` | Local `truthCheck` |
@@ -103,9 +103,37 @@ Sent best-effort at `Stop`, `PreCompact`, and `SessionEnd` (up to 5 queued repor
 | `verdict.commitMissing` | Optional boolean when saved commit is absent locally | `true` | Local `truthCheck` |
 | `verdict.shallow` | Optional boolean when the checkout is a shallow clone | `true` | Local `truthCheck` |
 
+### `POST /api/cli/human`
+
+Sent when an interactive macOS terminal unlocks your Touch ID human presence token (`hyh_…` in Keychain) during `hypher approve`, `hypher retire`, `hypher dont`, or `hypher seed`. Secret-scanned locally before sending.
+
+| Field | What it is | Example | Source |
+|---|---|---|---|
+| `action` | Human ledger action (`approve`, `retire`, `dont`, or `seed`) | `"approve"` | CLI command |
+| `projectId` | Optional linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
+| `repository` | Optional GitHub `owner/repo` | `"acme/widgets"` | `git remote get-url origin` |
+| `branch` | Optional current git branch name | `"main"` | `git rev-parse --abbrev-ref HEAD` |
+| `itemId` | Ledger display ID (`d-N` or `c-N`, for `approve` / `retire`) | `"d-1"` | CLI positional argument |
+| `reason` | Optional retirement reason (for `retire`) | `"Superseded"` | `--reason` flag on `hypher retire` |
+| `text` | Standing constraint text (for `dont`) | `"Never store tokens in plain files"` | CLI positional argument |
+| `rules[]` | Candidate constraint lines approved by the builder (for `seed`) | `"Always validate request bodies"` | `src/seedRules.mjs` |
+
+### `POST /api/cli/capture`
+
+Sent when you run `hypher note`, `hypher dont` (without Touch ID), or `hypher seed` (without Touch ID), authenticated with this computer's `hyp_` API key. Secret-scanned locally before sending; never mints `origin: "human"`.
+
+| Field | What it is | Example | Source |
+|---|---|---|---|
+| `kind` | Capture kind (`note`, `constraint`, or `seed`) | `"note"` | CLI command |
+| `projectId` | Optional linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
+| `repository` | Optional GitHub `owner/repo` | `"acme/widgets"` | `git remote get-url origin` |
+| `branch` | Optional current git branch name (for `constraint` / `seed`) | `"main"` | `git rev-parse --abbrev-ref HEAD` |
+| `text` | Note or constraint text (for `note` / `constraint`) | `"Webhook needs raw body buffer"` | CLI positional argument |
+| `rules[]` | Candidate constraint lines confirmed by the builder (for `seed`) | `"Always validate request bodies"` | `src/seedRules.mjs` |
+
 ### `DELETE /api/cli/key`
 
-Sent once when you run `hypher uninstall` to revoke this computer's CLI API key on Hypher. Sends no request body.
+Sent once when you run `hypher uninstall` to revoke this computer's CLI API key (and any paired Touch ID human presence token) on Hypher. Sends no request body.
 
 ### `POST /api/mcp`
 
@@ -175,18 +203,19 @@ Sent on `hypher seal` (and the MCP bridge's `seal` tool) when the project's deci
 | `arguments.source` | Saving agent name | `"claude-code"` | CLI / MCP caller |
 | `arguments.projectId` | Linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
 | `arguments.baseRevision` | Revision this session read | `2` | `~/.hypher/state/worktrees/<hash>.json` |
+| `arguments.idempotencyKey` | `"seal-<sha256 prefix>"` derived from base revision and ops | `"seal-0123456789abcdef0123456789abcdef01234567"` | `src/session.mjs` |
 | `arguments.repo.repository` | GitHub `owner/repo` | `"acme/widgets"` | `git remote get-url origin` |
 | `arguments.repo.branch` | Current git branch name | `"main"` | `git rev-parse --abbrev-ref HEAD` |
 | `arguments.repo.commit` | Current `HEAD` commit SHA | `"0000000000000000000000000000000000000001"` | `git rev-parse HEAD` |
 | `arguments.repo.dirty` | Whether uncommitted changes exist | `true` | `git status --porcelain` |
 | `arguments.repo.dirtyFingerprint` | Present only when `dirty` is `true`: `"tree:<sha>"` | `"tree:1111111111111111111111111111111111111111"` | Temporary git index + `git write-tree` |
-| `arguments.ops[].type` | Ledger op type (`goal.set`, `next.set`, `decision.add`, `decision.replace`, `decision.retire`, `decision.amend`, `decision.approve`, `constraint.add`, `constraint.retire`, `task.upsert`, `task.drop`, `blocker.add`, `blocker.resolve`, `evidence.record`) | `"decision.add"` | `vendor/ledgerSeal.mjs` or raw `ops` |
+| `arguments.ops[].type` | Ledger op type (`workstream.goal`, `workstream.next`, `decision.add`, `decision.replace`, `decision.retire`, `decision.amend`, `decision.approve`, `constraint.add`, `constraint.retire`, `task.upsert`, `task.drop`, `blocker.add`, `blocker.resolve`, `evidence.record`) | `"decision.add"` | `vendor/ledgerSeal.mjs` or raw `ops` |
 | `arguments.ops[].text` | Text for goal, next action, decision, constraint, task, or blocker ops | `"Use strict validation"` | Seal input |
 | `arguments.ops[].reason` | Reason for decision add/replace/retire/amend or constraint retire | `"Catch drift early"` | Seal input |
 | `arguments.ops[].replaces` | ID of decision replaced by `decision.replace` | `"d-1"` | Seal `--replaces` / `replaces` |
 | `arguments.ops[].id` | Item ID for retire, amend, approve, drop, or resolve ops | `"d-1"` | Seal `ops` |
 | `arguments.ops[].status` | Task status (`open`, `unverified`, `done`) for `task.upsert` | `"done"` | Seal input |
-| `arguments.ops[].sourceRef` | Session label (`"<agent> session on <branch>, <YYYY-MM-DD HH:MM> UTC"`) | `"claude-code session on main, 2026-10-08 14:22 UTC"` | `src/session.mjs` |
+| `arguments.ops[].sourceRefs[]` | Session labels or capture IDs backing a decision or constraint | `"claude-code session on main, 2026-10-08 14:22 UTC"` | `src/session.mjs` |
 | `arguments.ops[].captureRef` | Capture reference for `decision.approve` | `"cap_0001"` | Seal `ops` |
 | `arguments.ops[].command` | Command text for `evidence.record` (never output) | `"npm test"` | Seal `--evidence` / `evidence` or local hook buffer |
 | `arguments.ops[].exitCode` | Exit code (`0`–`255`) for `evidence.record` | `0` | Seal `--evidence` / `evidence` or local hook buffer |
@@ -213,18 +242,29 @@ Sent by `hypher link` and by cloud sessions (`CLAUDE_CODE_REMOTE=true`) when loo
 |---|---|---|---|
 | `arguments.repo` | GitHub `owner/repo` | `"acme/widgets"` | `git remote get-url origin` |
 
-### Tool `list_projects`
+### Tool `search_ledger`
 
-Sent once when you run `hypher doctor` to verify that Hypher is reachable and that this computer's API key works. Sends an empty `arguments` object (`{}`).
+Sent when you run `hypher search "<query>" [--retired] [--all]` to search ledger decisions, constraints, goals, tasks, and blockers.
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
-| `arguments` | Empty object `{}` | `{}` | `src/commands/doctor.mjs` |
+| `arguments.query` | Search words or phrase | `"OAuth"` | CLI positional argument |
+| `arguments.projectId` | Optional linked Hypher project ID (omitted with `--all`) | `"proj_0001"` | `~/.hypher/links.json` |
+| `arguments.repository` | Optional GitHub `owner/repo` when unlinked locally (omitted with `--all`) | `"acme/widgets"` | `git remote get-url origin` |
+| `arguments.includeRetired` | Optional boolean (`true` when `--retired` is set) | `true` | `--retired` flag |
+
+### Tool `list_projects`
+
+Sent once when you run `hypher doctor` (or when `hypher init` checks whether an existing stored key is still accepted) to verify that Hypher is reachable and that this computer's API key works. Sends an empty `arguments` object (`{}`).
+
+| Field | What it is | Example | Source |
+|---|---|---|---|
+| `arguments` | Empty object `{}` | `{}` | `src/commands/doctor.mjs`, `src/commands/init.mjs` |
 
 ## 4. With every request
 
-- `authorization: Bearer <key>` on every authenticated request (omitted on `POST /api/cli/device` when `purpose` is `"init"`, and on `POST /api/cli/device/token`).
-- `user-agent: hypher-cli/<version>` (for example `hypher-cli/0.3.2`).
+- `authorization: Bearer <key>` on every authenticated request (omitted on `POST /api/cli/device` when `purpose` is `"connect"`, and on `POST /api/cli/device/token`; `POST /api/cli/human` sends the biometric-gated `hyh_…` token instead of `hyp_…`).
+- `user-agent: hypher-cli/<version>` (for example `hypher-cli/0.4.0`).
 - `accept: application/json`, plus `content-type: application/json` whenever a request has a body.
 - As with any HTTPS request, the server and network intermediaries see your caller IP address.
 
@@ -238,12 +278,13 @@ Where secret scanning runs (using the shared list in `hypher-web/shared/secretSc
 
 - **Before leaving the machine:**
   - `hypher seal` and the MCP `seal` tool scan the whole seal input (`findSecretInValue(seal)` in `src/session.mjs`) and refuse the save with the field name and secret shape, sending nothing.
+  - `hypher note`, `hypher dont`, `hypher retire --reason`, and `hypher seed` scan their text locally and refuse secrets before sending anything.
   - Ledger saves (`record_ops` built by `seal`) also scan every op and `repo` field (`vendor/ledgerOps.mjs`) and refuse locally, sending nothing.
   - Checkpoints scan each file name (`findSecret(name)` in `src/hooks/index.mjs`) and replace any match with `[file name withheld]`.
   - Forwarded MCP calls other than `seal` are not scanned by `hypher mcp` before forwarding.
 - **On the Hypher server:**
   - `post_agent_event` scans the full `proposal` (`hypher-web/shared/structuredHandoff.ts`) as well as `title` and `body` (`hypher-web/convex/structuredHandoffs.ts`) and rejects the save without storing it.
-  - `record_ops` scans every op and `repo` field (`hypher-web/shared/ledgerOps.ts`) and rejects the call without storing it.
+  - `record_ops`, `/api/cli/human`, and `/api/cli/capture` scan every text field and reject matches without storing them.
 
 ## 6. Your computer's name
 
@@ -253,7 +294,7 @@ By default, `machineName` (`src/env.mjs`) takes `os.hostname()`, strips a traili
 
 ## 7. What is read and not sent
 
-- **File contents:** hashed locally with `git` into a temporary index file to compute `treeHash` / `dirtyFingerprint`. File contents never leave the machine.
+- **File contents:** hashed locally with `git` into a temporary index file to compute `treeHash` / `dirtyFingerprint`. File contents never leave the machine (except concise bullet rules you explicitly review and confirm during `hypher seed`).
 - **`PostToolUse` and `PostToolUseFailure` hook payloads:** Claude Code passes `tool_input`, `tool_response`, and `error` (which can include file contents and command output). For edit tools, `postToolUse` in `src/hooks/index.mjs` reads only `cwd` and `tool_name`. For `Bash`, `extractBashEvidence` (`src/evidence.mjs`) reads only `tool_input.command` (kept only if it matches the single-line check-command allowlist and passes secret/credential scanning), `tool_response.interrupted` / `is_interrupt`, and the integer exit code parsed from `error` — never `stdout`, `stderr`, or raw `error` text.
 - **Session transcripts and command output:** never read or uploaded by this CLI.
 - **Checkout folder path (`worktreePath`):** omitted by this CLI (`src/snapshot.mjs`). Only the standalone helper script `hypher-web/tools/codex-claude-handoff.mjs` calls `handoffRepoSnapshot` (which includes `worktreePath`); this CLI does not call it.
@@ -268,11 +309,11 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `config.json` — installed version, API base URL, and key name (never the key itself).
 - `links.json` — local mapping of `owner/repo` to Hypher `projectId` and `projectName`.
 - `manifest.json` — record of files and hooks `hypher init` added, used by `hypher uninstall`.
-- `credentials` — mode `0600` file holding the API key only when the credential store is `file` (otherwise the key is stored in the macOS Keychain under service `hypher-cli` / account `api-key`, Linux `libsecret` via `secret-tool`, or provided via `HYPHER_API_KEY`).
+- `credentials` — mode `0600` file holding the `hyp_…` API key only when the credential store is `file` (otherwise stored in the macOS Keychain under service `hypher-cli` / account `api-key`, Linux `libsecret` via `secret-tool`, or provided via `HYPHER_API_KEY`). On macOS, the Touch ID human presence token (`hyh_…`) is stored separately in Keychain under service `com.hypher.cli.human-presence` with `kSecAccessControlBiometryCurrentSet` (never in `~/.hypher/credentials` or any plain file) and removed on `hypher uninstall`.
 - `state/sent.jsonl` — local log of requests sent by this CLI (never the key).
 - `state/last-start.json` — timing and status of the newest session start (never a response body or key).
 - `state/outbox/`, `state/outbox-meta.json`, and `state/uploaded/` — queued checkpoints, flush timestamps, and last uploaded checkpoint per branch.
-- `state/evidence/` — mode `0600` per-worktree buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).
+- `state/evidence/` — mode `0600` per-worktree buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedBy`, `capturedAt`, `branch`; never command output).
 - `state/worktrees/` — per-worktree revision, receipt ID, last handoff snapshot, and branch seal baseline.
 - `state/throttle/` — per-worktree timestamps for the `PostToolUse` 10 s / 60 s windows.
 - `state/verdicts/` — queued truth-check verdict reports waiting for the next `Stop`/`PreCompact`/`SessionEnd` flush.

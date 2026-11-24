@@ -119,7 +119,8 @@ Hypher does not fill the hole by reading the repository. The valuable context is
 
 1. **One dump.** Messy is enough. “Shipped the gate. Empty state still broken. Don’t widen OAuth.”
 2. **Or the first session writes the seed.** Link the repo, work, hand off at the end. The next session is the first warm one.
-3. **Four questions, once, only if they dump nothing:** goal, current task, do-not-do, definition of done. Then stop asking.
+3. **Or opt-in rule import (`hypher seed`, owner decision, November 24, 2026).** Extract concise, secret-scanned rules from `CLAUDE.md`, `AGENTS.md`, and `.cursor/rules`, show them to the builder, and import them only on confirmation. Never upload whole files.
+4. **Four questions, once, only if they dump nothing:** goal, current task, do-not-do, definition of done. Then stop asking.
 
 No dump and no first handoff means no invented status. Unmatched repo means link it.
 
@@ -133,9 +134,9 @@ These are in scope for Baton. They are sequenced in `docs/PLAN.md`. None of them
 - **Seal on stop.** When the tree changed since the last seal, the agent is asked once for the missing decision operations and next action.
 - **Auto-resume.** The note is delivered at session start, and again after compaction, in text the model reads, framed as memory and not as orders.
 - **Truth check.** Tree hash, ancestry, and “what changed since” verdicts, computed locally with git. Only a wrong repository, a behind tree, or a diverged tree stops the agent.
-- **One-tap approval** in the terminal (`hypher approve d-9`) or on a Pulse writeback row. Not through MCP elicitation (cut November 7, 2026).
-- **`hypher` CLI and local bridge.** One install per machine for Claude Code, Codex, and Cursor. The bridge is an adapter with an outbox and a keychain credential. It is not a store; canonical memory stays in the existing Convex app.
-- **Any-tool door** (owner decision, September 30, 2026). A tool without a Hypher kit plugs in through open standards: the `hypher` MCP server, a marked `AGENTS.md` block, or `hypher resume` and `hypher seal` in a shell. It gets the same note and the same truth check. Only Claude Code, Codex, and Cursor get hooks, so only they are automatic. A tool is listed as supported only after it is tested. The refusal of plugins and installers for other tools stays.
+- **One-tap approval** in the terminal (`hypher approve d-9` — macOS Touch ID via biometric-gated Keychain when interactive, or RFC 8628 browser `/connect` confirmation) or on a Pulse writeback row. Not through MCP elicitation (cut November 7, 2026).
+- **`hypher` CLI and local bridge.** One install per machine for Claude Code, Codex, and Cursor (`init`, `resume`, `seal`, `verify`, `approve`, `retire`, `note`, `dont`, `search`, `seed`). The bridge is an adapter with an outbox and a keychain credential. It is not a store; canonical memory stays in the existing Convex app.
+- **Any-tool door** (owner decision, September 30, 2026). A tool without a Hypher kit plugs in through open standards: the `hypher` MCP server (local stdio bridge or hosted `/api/mcp` with ID-free `resume`, `seal`, `acknowledge`, and `search_ledger`), a marked `AGENTS.md` block (imported into existing `CLAUDE.md` files via `@AGENTS.md`), or `hypher resume` and `hypher seal` in a shell. It gets the same note and the same truth check. Only Claude Code, Codex, and Cursor get hooks, so only they are automatic. A tool is listed as supported only after it is tested. The refusal of plugins and installers for other tools stays.
 
 ---
 

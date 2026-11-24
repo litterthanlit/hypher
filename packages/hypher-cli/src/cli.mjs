@@ -16,6 +16,10 @@ const COMMANDS = {
   verify: () => import("./commands/verify.mjs"),
   approve: () => import("./commands/approve.mjs"),
   retire: () => import("./commands/retire.mjs"),
+  note: () => import("./commands/note.mjs"),
+  dont: () => import("./commands/dont.mjs"),
+  search: () => import("./commands/search.mjs"),
+  seed: () => import("./commands/seed.mjs"),
   ack: () => import("./commands/ack.mjs"),
   mcp: () => import("./commands/mcp.mjs"),
   hook: () => import("./commands/hook.mjs"),
@@ -29,6 +33,9 @@ const OPTIONS = {
   "dry-run": { type: "boolean" },
   "no-browser": { type: "boolean" },
   "no-path": { type: "boolean" },
+  reconnect: { type: "boolean" },
+  retired: { type: "boolean" },
+  all: { type: "boolean" },
   repo: { type: "boolean" },
   help: { type: "boolean", short: "h" },
   version: { type: "boolean", short: "v" },
@@ -57,9 +64,9 @@ Usage: hypher <command>
 
   init        Connect this computer (one browser approval); add Claude Code and Codex hooks
               [--yes: never ask in the terminal] [--json: one JSON summary] [--no-browser]
-              [--no-path: leave your shell's PATH alone]
+              [--no-path: leave your shell's PATH alone] [--reconnect: replace a revoked key]
               [--repo: write the cloud kit into this repository for Claude Code cloud sessions; commit it yourself]
-  link       Bind this repository to a Hypher project (one browser approval)
+  link        Bind this repository to a Hypher project (one browser approval)
   doctor      Check every piece and print the fix for anything red
   status      What is installed; --last shows exactly what was last sent
   resume      Print the handoff note for this repository and its truth check
@@ -71,6 +78,10 @@ Usage: hypher <command>
               [--dry-run: list runnable checks without executing] [--yes: run without prompting] [--run <N>]
   approve     Approve a ledger decision (d-N) or promote an agent constraint (c-N) to human standing
   retire      Retire an active ledger decision (d-N) or constraint (c-N) [--reason "why"]
+  note        Save a quick note to the linked project (or Inbox) without leaving the terminal
+  dont        Record a standing constraint for the linked project
+  search      Search ledger decisions, constraints, goals, tasks, and blockers [--retired] [--all]
+  seed        Opt-in cold-start import of rules from CLAUDE.md, AGENTS.md, and .cursor/rules [--dry-run] [--yes]
   ack         Acknowledge the handoff this session read
   mcp         Run the stdio MCP bridge: resume, seal, acknowledge (for any MCP client)
   uninstall   Remove exactly what init added and revoke the key

@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { CLI_VERSION, API_KEYS_URL, apiBase, machineName, paths } from "../env.mjs";
 import { readConfig, writeConfig, linkFor, saveLink } from "../config.mjs";
 import { credentialPromptLine, credentialStore, loadCredential, saveCredential } from "../credentials.mjs";
-import { createClient, HypherUnavailable } from "../api.mjs";
+import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { runDeviceFlow } from "../device.mjs";
 import { readManifest, recordEntry, writeManifest, writeTrackedFile } from "../manifest.mjs";
 import { mergeClaudeHooks, renderSettings, installedHookEvents } from "../claude.mjs";
@@ -23,6 +23,9 @@ import { addBlock, agentsBlock, alreadyUsesHypher } from "../agentsBlock.mjs";
 import { addRepositoryBlock, displayPath } from "../repoBlock.mjs";
 import { addPathBlock, manualPathLine, pathBlock, shellStartupFile } from "../shellPath.mjs";
 import { installRepoKit } from "../repoKit.mjs";
+import { discoverRepoRules } from "../seedRules.mjs";
+import { canPromptTouchId, saveHumanToken } from "../touchId.mjs";
+import { seedDiscoveredRules } from "./seed.mjs";
 import { git, repoIdentity } from "../../vendor/hypher-git.mjs";
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -105,8 +108,7 @@ async function runRepo({ flags, io }) {
 }
 
 /**
- * `--yes` never asks in the terminal (today init asks nothing there; the one
- * approval is in the browser). `--json` prints one JSON summary on stdout.
+ * `--yes` never asks in the terminal. `--json` prints one JSON summary on stdout.
  * @param {{ args: string[], flags: Record<string, any>, io: any }} input
  */
 export async function run({ flags, io }) {
@@ -167,12 +169,30 @@ export async function run({ flags, io }) {
     }
   }
 
-  // 2. The hook credential.
-  const client = createClient({ env });
+  // 2. The hook credential (if stored key was revoked on the server or --reconnect is passed, reconnect automatically).
+  let client = createClient({ env });
   const identity = repoIdentity(io.cwd);
   const repository = identity.repository;
   let credential = loadCredential(env);
   let approved = null;
+  if (credential.apiKey && credential.source !== "HYPHER_API_KEY") {
+    if (flags.reconnect) {
+      credential = { apiKey: null, source: credential.source };
+    } else {
+      try {
+        await client.tool("list_projects", {}, { timeoutMs: 3_000 });
+      } catch (error) {
+        if (error instanceof HypherRejected && error.status === 401) {
+          say("  ! Stored Hypher key was rejected (revoked or rotated); reconnecting…");
+          credential = { apiKey: null, source: credential.source };
+          client = createClient({ env, apiKey: null });
+        } else if (!(error instanceof HypherUnavailable) && !(error instanceof HypherRejected)) {
+          throw error;
+        }
+      }
+    }
+  }
+
   if (credential.apiKey) {
     say(`  ✓ Connected · key "${config.keyName ?? "Hypher CLI"}" (${credential.source})`);
   } else {
@@ -208,6 +228,13 @@ export async function run({ flags, io }) {
           writeManifest(manifest, env);
           summary.key = approved.keyName;
           credential = loadCredential(env);
+          if (approved.humanToken && canPromptTouchId({ isTTY: io.isTTY, env })) {
+            try {
+              saveHumanToken(approved.humanToken, env);
+            } catch {
+              // Best-effort Touch ID enrollment.
+            }
+          }
           say(`  ✓ Approved · key "${approved.keyName}" (revoke in Settings → API keys: ${API_KEYS_URL})`);
         }
       }
@@ -219,6 +246,7 @@ export async function run({ flags, io }) {
   }
 
   // 3. This repository's project, picked by a human on the same page.
+  let newlyLinked = false;
   if (repository) {
     const known = linkFor(repository, env);
     if (known) {
@@ -228,6 +256,7 @@ export async function run({ flags, io }) {
       saveLink(repository, { projectId: approved.link.projectId, projectName: approved.link.projectName }, env);
       say(`  ✓ ${repository} → project "${approved.link.projectName ?? approved.link.projectId}"`);
       summary.link = approved.link;
+      newlyLinked = true;
     } else if (credential.apiKey) {
       say(`  – ${repository} is not linked. Run \`hypher link\` here to pick its project.`);
     }
@@ -243,6 +272,20 @@ export async function run({ flags, io }) {
     for (const item of block.claudeImports ?? []) {
       if (item.change !== "unchanged" && item.change !== "skipped") {
         changed.push([item.file, "+ @AGENTS.md import so Claude loads Hypher's block"]);
+      }
+    }
+    if (newlyLinked && io.isTTY && !flags.yes && !flags.json && credential.apiKey) {
+      const candidateRules = discoverRepoRules(identity.root);
+      if (candidateRules.length > 0) {
+        say("");
+        say(`  Found ${candidateRules.length} candidate rule${candidateRules.length === 1 ? "" : "s"} in repo docs:`);
+        for (const rule of candidateRules) say(`    - [${rule.file}] ${rule.text}`);
+        try {
+          const seeded = await seedDiscoveredRules({ env, cwd: io.cwd, io: human, rules: candidateRules, yes: false, json: false });
+          if (seeded.ok && !seeded.skipped) say(`  ${seeded.message}`);
+        } catch {
+          // Optional warm-start prompt; never fail init if offline.
+        }
       }
     }
   }

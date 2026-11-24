@@ -136,7 +136,17 @@ export const revoke = mutation({
     if (!row || row.userId !== userId) {
       throw new Error("Unauthorized");
     }
-    await ctx.db.patch(keyId, { revokedAt: Date.now() });
+    const now = Date.now();
+    await ctx.db.patch(keyId, { revokedAt: now });
+    const linked = await ctx.db
+      .query("cliHumanTokens")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    for (const tok of linked) {
+      if (tok.apiKeyId === keyId && tok.revokedAt === undefined) {
+        await ctx.db.patch(tok._id, { revokedAt: now });
+      }
+    }
   },
 });
 
