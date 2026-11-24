@@ -13,12 +13,17 @@
 import { getFunctionName } from "convex/server";
 import { createForApiUser, createFromApiRequest, createFromOAuthRequest, createFromSession, listProjectsForApiUser } from "../convex/agentEvents";
 import { readForUser, readFromApiRequest, readFromOAuthRequest, readFromSession, recordOpsForUser, recordOpsFromApiRequest, recordOpsFromOAuthRequest, recordOpsFromSession } from "../convex/ledgerApi";
+import { searchLedgerForUser, searchLedgerFromApiRequest, searchLedgerFromOAuthRequest, searchLedgerFromSession } from "../convex/ledgerHuman";
 import { buildMcpContextForUser } from "../convex/lib/mcpContext";
 import {
   acknowledgeForUser,
   acknowledgeFromApiRequest,
   acknowledgeFromOAuthRequest,
   acknowledgeFromSession,
+  acknowledgeLatestForUser,
+  acknowledgeLatestFromApiRequest,
+  acknowledgeLatestFromOAuthRequest,
+  acknowledgeLatestFromSession,
   commitForUser,
   deliverForUser,
   resumeFromApiRequest,
@@ -43,6 +48,9 @@ const ACTIONS: Record<string, Registered> = {
   "ledgerApi:readFromApiRequest": fnOf(readFromApiRequest),
   "ledgerApi:readFromOAuthRequest": fnOf(readFromOAuthRequest),
   "ledgerApi:readFromSession": fnOf(readFromSession),
+  "ledgerHuman:searchLedgerFromApiRequest": fnOf(searchLedgerFromApiRequest),
+  "ledgerHuman:searchLedgerFromOAuthRequest": fnOf(searchLedgerFromOAuthRequest),
+  "ledgerHuman:searchLedgerFromSession": fnOf(searchLedgerFromSession),
   "agentEvents:createFromApiRequest": fnOf(createFromApiRequest),
   "agentEvents:createFromOAuthRequest": fnOf(createFromOAuthRequest),
   "agentEvents:createFromSession": fnOf(createFromSession),
@@ -52,6 +60,9 @@ const ACTIONS: Record<string, Registered> = {
   "structuredHandoffs:acknowledgeFromApiRequest": fnOf(acknowledgeFromApiRequest),
   "structuredHandoffs:acknowledgeFromOAuthRequest": fnOf(acknowledgeFromOAuthRequest),
   "structuredHandoffs:acknowledgeFromSession": fnOf(acknowledgeFromSession),
+  "structuredHandoffs:acknowledgeLatestFromApiRequest": fnOf(acknowledgeLatestFromApiRequest),
+  "structuredHandoffs:acknowledgeLatestFromOAuthRequest": fnOf(acknowledgeLatestFromOAuthRequest),
+  "structuredHandoffs:acknowledgeLatestFromSession": fnOf(acknowledgeLatestFromSession),
 };
 
 /** Convex drops `undefined` from the arguments it sends to a function; the fake database refuses it in a document. */
@@ -66,11 +77,13 @@ function withoutUndefined(value: unknown): unknown {
 const DATABASE: Record<string, Registered> = {
   "ledgerApi:recordOpsForUser": fnOf(recordOpsForUser),
   "ledgerApi:readForUser": fnOf(readForUser),
+  "ledgerHuman:searchLedgerForUser": fnOf(searchLedgerForUser),
   "agentEvents:listProjectsForApiUser": fnOf(listProjectsForApiUser),
   "agentEvents:createForApiUser": fnOf(createForApiUser),
   "structuredHandoffs:commitForUser": fnOf(commitForUser),
   "structuredHandoffs:deliverForUser": fnOf(deliverForUser),
   "structuredHandoffs:acknowledgeForUser": fnOf(acknowledgeForUser),
+  "structuredHandoffs:acknowledgeLatestForUser": fnOf(acknowledgeLatestForUser),
 };
 
 export async function routeWorld() {

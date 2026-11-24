@@ -199,9 +199,17 @@ export function installRepoKit(root, version) {
 
   const block = addRepositoryBlock(record, root);
   if (block.change !== "unchanged" && block.change !== "skipped") changes.push([KIT_AGENTS, "+ Hypher block (resume first, save at the end)"]);
+  for (const item of block.claudeImports ?? []) {
+    if (item.change !== "unchanged" && item.change !== "skipped") {
+      changes.push([item.rel, "+ @AGENTS.md import so Claude loads Hypher's block"]);
+    }
+  }
 
   saveRecord(recordFile, record);
-  const files = [KIT_SETTINGS, KIT_SCRIPT, ...(existsSync(path.join(root, KIT_AGENTS)) ? [KIT_AGENTS] : [])];
+  const claudeFiles = (block.claudeImports ?? [])
+    .filter((item) => item.change !== "skipped" && existsSync(item.file))
+    .map((item) => item.rel);
+  const files = [KIT_SETTINGS, KIT_SCRIPT, ...(existsSync(path.join(root, KIT_AGENTS)) ? [KIT_AGENTS] : []), ...claudeFiles];
   return { ok: true, changes, files, agents: block.change };
 }
 
@@ -217,6 +225,8 @@ export function uninstallRepoKit(root) {
   const undone = [];
   // The reverse of the install order, so a folder is empty by the time its last file is gone.
   const targets = [
+    ["CLAUDE.md", () => removeBlock],
+    [".claude/CLAUDE.md", () => removeBlock],
     [KIT_AGENTS, () => removeBlock],
     // Edited since, and not Hypher's to delete if it was there before: leave it.
     [KIT_SCRIPT, (entry) => (text) => (entry?.originalBase64 === null && text.includes(SCRIPT_MARKER) ? "" : null)],

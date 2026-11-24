@@ -51,6 +51,16 @@ export const handoffResumeValidator = v.object({
   reason: v.optional(v.string()),
 });
 
+export const handoffNoteCheckpointValidator = v.object({
+  capturedAt: v.number(),
+  source: v.string(),
+  event: v.string(),
+  branch: v.string(),
+  commit: v.string(),
+  changedFiles: v.array(v.string()),
+  evidence: v.optional(v.array(handoffEvidenceValidator)),
+});
+
 export const structuredHandoffWireValidator = v.object({
   ok: v.boolean(),
   status: v.number(),
@@ -76,4 +86,8 @@ export const structuredHandoffWireValidator = v.object({
   sourceAgent: v.optional(v.string()),
   /** Mode `on` only: the budgeted ledger note for the caller's branch, which is the text of `prepare_handoff`. */
   ledgerNote: v.optional(v.string()),
+  /** Present when an unsealed checkpoint newer than `savedAt` exists for `(userId, projectId, branch)`. */
+  checkpoint: v.optional(handoffNoteCheckpointValidator),
+  /** Present when `currentRepo.dirtyFingerprint` supplied a valid `tree:<hex>` hash. */
+  currentTree: v.optional(v.string()),
 });

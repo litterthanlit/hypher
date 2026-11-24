@@ -20,6 +20,12 @@ function linked(io, identity, link) {
   const shown = displayPath(block.file, { cwd: io.cwd, home: paths(io.env).home });
   if (block.change === "skipped") io.out(`  ${shown} already tells agents to use Hypher; left as is`);
   else if (block.change !== "unchanged") io.out(`  ${shown}: + Hypher block (resume first, save at the end). Commit it so teammates' agents see it; \`hypher uninstall\` removes it.`);
+  for (const item of block.claudeImports ?? []) {
+    if (item.change !== "unchanged" && item.change !== "skipped") {
+      const shownClaude = displayPath(item.file, { cwd: io.cwd, home: paths(io.env).home });
+      io.out(`  ${shownClaude}: + @AGENTS.md import so Claude loads Hypher's block.`);
+    }
+  }
   return 0;
 }
 
