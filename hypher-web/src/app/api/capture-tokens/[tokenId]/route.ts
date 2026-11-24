@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { fetchAction, fetchMutation } from "convex/nextjs";
 import { api } from "../../../../../convex/_generated/api";
+import { isSameOriginPost } from "@/lib/cliRoutes";
 import { authErrorJson, requireBetaAccess } from "@/lib/serverAuth";
 
 export const runtime = "nodejs";
@@ -25,12 +26,19 @@ function noStoreHeaders(): Record<string, string> {
 }
 
 export async function DELETE(req: NextRequest, context: RouteContext) {
+  const apiKey = bearerToken(req);
+  if (!apiKey && !isSameOriginPost(req)) {
+    return NextResponse.json(
+      { ok: false, error: "Cross-origin session request refused" },
+      { status: 403, headers: noStoreHeaders() }
+    );
+  }
+
   const { tokenId } = await context.params;
   if (!/^[a-f0-9]{32}$/.test(tokenId)) {
     return NextResponse.json({ ok: false, error: "Invalid token id" }, { status: 400 });
   }
 
-  const apiKey = bearerToken(req);
   if (apiKey) {
     const result = await fetchAction(
       (api as any).captureTokens.revokeWithApiKey,

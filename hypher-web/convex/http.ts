@@ -5,6 +5,7 @@ import { enforceApiKeyRateLimit } from "./httpRateLimit";
 import { ratelimitConvex } from "./lib/rateLimit";
 import { apiKeyProbeRateLimitKey } from "./apiKeys";
 import { normalizeCaptureInput, prepareCaptureObject } from "../shared/capture";
+import { findSecret } from "../shared/secretScan";
 
 // typegen pending convex dev
 const _internal = internal as any;
@@ -243,6 +244,18 @@ http.route({
     if (!input.ok) {
       return new Response(
         JSON.stringify({ error: "Invalid content" }),
+        {
+          status: 400,
+          headers: auth.corsHeaders,
+        }
+      );
+    }
+    const secretShape = findSecret(input.content);
+    if (secretShape) {
+      return new Response(
+        JSON.stringify({
+          error: `content looks like ${secretShape.name}. Remove it; Hypher never stores secrets.`,
+        }),
         {
           status: 400,
           headers: auth.corsHeaders,

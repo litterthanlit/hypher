@@ -5,6 +5,7 @@ import { v } from "convex/values";
 import Anthropic from "@anthropic-ai/sdk";
 import { requireActionBetaAccess } from "./lib/actionAuth";
 import { ratelimitConvex } from "./lib/rateLimit";
+import { findSecret } from "../shared/secretScan";
 
 const MAX_TAG_CONTENT_LEN = 2000;
 const MAX_TAGS = 5;
@@ -21,6 +22,7 @@ export const generateTags = action({
 
     const boundedContent = content.trim().slice(0, MAX_TAG_CONTENT_LEN);
     if (boundedContent.length < 10) return [];
+    if (findSecret(boundedContent)) return [];
 
     const apiKey = process.env.ANTHROPIC_API_KEY;
     if (!apiKey) return [];

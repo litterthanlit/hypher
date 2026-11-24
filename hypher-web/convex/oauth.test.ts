@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { exchangeAuthorizationCode, validatePendingOAuthConsentForCodeIssue } from "./oauth";
+import {
+  denyPendingConsent,
+  exchangeAuthorizationCode,
+  validatePendingOAuthConsentForCodeIssue,
+} from "./oauth";
 
 const pendingConsent = {
   userId: "user-1",
@@ -85,5 +89,36 @@ describe("OAuth code exchange is server-only", () => {
   it("refuses every caller when the deployment has no server secret", async () => {
     delete process.env.HYPHER_OAUTH_CONSENT_SECRET;
     await expect(exchange({ db }, { ...args, serverSecret: "" })).rejects.toThrow("Unauthorized OAuth server");
+  });
+
+  it("marks consent consumed and returns registered redirectUri + state on denyPendingConsent", async () => {
+    const patches: Array<[string, Record<string, unknown>]> = [];
+    const denyHandler = (denyPendingConsent as unknown as { _handler: TestHandler })._handler;
+    const ctx = {
+      auth: { getUserIdentity: async () => ({ subject: "user-1" }) },
+      db: {
+        get: async () => ({
+          ...pendingConsent,
+          state: "st-99",
+        }),
+        patch: async (id: string, data: Record<string, unknown>) => {
+          patches.push([id, data]);
+        },
+        query: () => ({ withIndex: () => ({ first: async () => null, unique: async () => null }) }),
+      },
+    };
+
+    const res = await denyHandler(ctx, {
+      consentId: "consent-1",
+      csrfTokenHash: "csrf-hash",
+      now: 1_500,
+      serverSecret: "server-secret",
+    });
+
+    expect(res).toEqual({
+      redirectUri: "https://chatgpt.com/connector/oauth/callback",
+      state: "st-99",
+    });
+    expect(patches).toEqual([["consent-1", { codeIssuedAt: 1_500 }]]);
   });
 });

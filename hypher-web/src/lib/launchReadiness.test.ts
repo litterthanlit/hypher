@@ -28,6 +28,7 @@ const fullEnv = {
   SENTRY_AUTH_TOKEN: "sentry-secret-value",
   BETA_INVITE_GATE_ENABLED: "true",
   BETA_ADMIN_USER_IDS: "user_admin",
+  HYPHER_OAUTH_CONSENT_SECRET: "oauth-consent-secret-value-at-least-32",
 };
 
 function findItem(response: ReturnType<typeof buildLaunchReadiness>, id: string) {
@@ -133,6 +134,20 @@ describe("launch readiness env and route mapping", () => {
     expect(findItem(readiness, "beta-gate-enabled")).toMatchObject({
       status: "blocked",
       missing: ["BETA_INVITE_GATE_ENABLED"],
+    });
+  });
+
+  it("blocks production readiness when HYPHER_OAUTH_CONSENT_SECRET is missing", () => {
+    const readiness = buildLaunchReadiness({
+      ...fullEnv,
+      HYPHER_OAUTH_CONSENT_SECRET: undefined,
+      NODE_ENV: "production",
+    }, 123);
+    expect(readiness.ok).toBe(false);
+    expect(findItem(readiness, "oauth-consent-secret-next")).toMatchObject({
+      required: true,
+      status: "blocked",
+      missing: ["HYPHER_OAUTH_CONSENT_SECRET"],
     });
   });
 });
