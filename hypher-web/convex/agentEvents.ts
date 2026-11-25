@@ -1,5 +1,5 @@
 import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
-import { v } from "convex/values";
+import { Infer, v } from "convex/values";
 import { internal } from "./_generated/api";
 import { requireBetaAccess } from "./lib/auth";
 import {
@@ -13,8 +13,8 @@ import { GITHUB_LOOP_SOURCE, planGithubLoopWrites } from "./lib/githubAgentEvent
 import { normalizeGitHubRepo } from "../shared/githubRepo";
 import { isProductWorkReceipt, PACKET_AGENT_EVENT_FETCH_LIMIT, prioritizeAgentEventsForPacket, summarizeEvent } from "../shared/projectMemoryGenerate";
 import { applyReceiptForEvent } from "./lib/projectMemoryWrite";
-import { handoffProposalValidator, handoffResumeValidator, repoSnapshotValidator } from "./lib/structuredHandoffValidators";
-import { readHandoffCommand, type RepoSnapshot } from "../shared/structuredHandoff";
+import { handoffProposalValidator, handoffResumeValidator, structuredHandoffWireValidator } from "./lib/structuredHandoffValidators";
+import { readHandoffCommand } from "../shared/structuredHandoff";
 import { projectForRepository } from "../shared/githubRepo";
 
 const eventKind = v.union(
@@ -211,68 +211,7 @@ async function requireEvent(ctx: any, eventId: Id<"agentEvents">, userId: string
   return event;
 }
 
-const writeResultValidator = v.object({
-  ok: v.boolean(),
-  status: v.optional(v.number()),
-  error: v.optional(v.string()),
-  code: v.optional(v.string()),
-  eventId: v.optional(v.string()),
-  handoffId: v.optional(v.string()),
-  matchedProjectId: v.optional(v.union(v.string(), v.null())),
-  matchedProjectName: v.optional(v.string()),
-  needsReview: v.optional(v.boolean()),
-  revision: v.optional(v.number()),
-  headRevision: v.optional(v.number()),
-  preservedRevision: v.optional(v.number()),
-  repoMatch: v.optional(v.boolean()),
-  warning: v.optional(v.string()),
-  transfersCode: v.optional(v.boolean()),
-  checksOut: v.optional(v.boolean()),
-  proposal: v.optional(handoffProposalValidator),
-  repoSnapshot: v.optional(repoSnapshotValidator),
-  destination: v.optional(v.string()),
-  receiptId: v.optional(v.string()),
-  savedAt: v.optional(v.number()),
-  sourceAgent: v.optional(v.string()),
-  ledgerNote: v.optional(v.string()),
-});
-
-type WriteResult = {
-  ok: boolean;
-  status: number;
-  error?: string;
-  code?: string;
-  eventId?: string;
-  handoffId?: string;
-  matchedProjectId?: string | null;
-  matchedProjectName?: string;
-  needsReview?: boolean;
-  revision?: number;
-  headRevision?: number;
-  preservedRevision?: number;
-  repoMatch?: boolean;
-  warning?: string;
-  transfersCode?: boolean;
-  checksOut?: boolean;
-  proposal?: {
-    schemaVersion: 1;
-    goal: string;
-    constraints: string[];
-    decisions: Array<{ decision: string; reason: string }>;
-    completed: string[];
-    unverified: string[];
-    blockers: string[];
-    nextAction: string;
-    sources: Array<{ ref: string; label?: string }>;
-    repo: { branch: string; commit: string; dirty: boolean };
-  };
-  repoSnapshot?: RepoSnapshot;
-  destination?: string;
-  receiptId?: string;
-  savedAt?: number;
-  sourceAgent?: string;
-  ledgerNote?: string;
-};
+type WriteResult = Infer<typeof structuredHandoffWireValidator>;
 
 const mcpEventPayloadValidator = v.object({
   source: v.string(),
@@ -497,7 +436,7 @@ const AGENT_EVENTS_OAUTH_LIMIT = { bucket: "agent-events-oauth", requests: 120, 
 
 export const createFromApiRequest = action({
   args: { apiKey: v.string(), payload: v.any() },
-  returns: writeResultValidator,
+  returns: structuredHandoffWireValidator,
   handler: async (ctx, { apiKey, payload }): Promise<WriteResult> => await runAsApiKeyUser(
     ctx,
     { apiKey, rateLimit: AGENT_EVENTS_LIMIT, touchWhen: touchOnOkOrFailedDelivery },
@@ -515,7 +454,7 @@ export const createFromOAuthRequest = action({
     payload: mcpEventPayloadValidator,
     projectId: v.optional(v.string()),
   },
-  returns: writeResultValidator,
+  returns: structuredHandoffWireValidator,
   handler: async (ctx, args): Promise<WriteResult> => await runAsOAuthUser(
     ctx,
     { ...args, rateLimit: AGENT_EVENTS_OAUTH_LIMIT },
@@ -528,7 +467,7 @@ export const createFromSession = action({
     payload: mcpEventPayloadValidator,
     projectId: v.optional(v.string()),
   },
-  returns: writeResultValidator,
+  returns: structuredHandoffWireValidator,
   handler: async (ctx, args): Promise<WriteResult> => await runAsSessionUser(
     ctx,
     { rateLimit: AGENT_EVENTS_LIMIT },
