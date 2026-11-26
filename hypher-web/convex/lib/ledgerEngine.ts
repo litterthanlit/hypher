@@ -743,6 +743,7 @@ export async function appendAndStore(
     actor?: LedgerActor;
     origin?: "agent" | "human";
     revokedApprovals?: Record<string, string>;
+    sealFingerprint?: string;
     now: number;
     /** The writeback to leave, given what the call did; called only for an accepted call that stores a row. */
     event?: (done: { revision: number; outcomes: OpOutcome[]; branch: string }) => AppendEvent;
@@ -771,6 +772,7 @@ export async function appendAndStore(
       revision: planned.result.revision,
       idempotencyKey: planned.result.idempotencyKey,
       requestFingerprint: planned.contentHash,
+      ...(input.sealFingerprint ? { sealFingerprint: input.sealFingerprint } : {}),
     }));
     if (input.event) {
       const event = input.event({ revision: planned.result.revision, outcomes: planned.result.outcomes, branch: planned.window.repo.branch });

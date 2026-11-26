@@ -82,6 +82,12 @@ describe("agent CLI setup", () => {
     ];
     expect(agentConnectionStatus("claude-code", rows, NOW)).toEqual({ connected: true, lastUsedAt: NOW - 5 * 60_000 });
     expect(agentConnectionStatus("codex", rows, NOW)).toEqual({ connected: false });
+
+    const webOnlyRows = [
+      { clientId: "https://claude.ai/oauth/mcp-oauth-client-metadata", expiresAt: NOW + 1, lastUsedAt: NOW - 1_000 },
+      { clientId: "hypher-claude-web", expiresAt: NOW + 1, lastUsedAt: NOW - 2_000 },
+    ];
+    expect(agentConnectionStatus("claude-code", webOnlyRows, NOW)).toEqual({ connected: false });
   });
 
   it("says when a connection was last used in plain words", () => {

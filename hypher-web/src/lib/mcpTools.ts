@@ -85,9 +85,10 @@ export const HANDOFF_TREE_FINGERPRINT_COMMAND =
 const CURRENT_REPO_HOW =
   "Collect it with git from the repository root: repository is owner/repo from `git remote get-url origin`; " +
   "branch from `git rev-parse --abbrev-ref HEAD`; commit from `git rev-parse HEAD`; dirty is true when " +
-  "`git status --porcelain` prints anything. Only when dirty, dirtyFingerprint is \"tree:\" plus the output of `" +
+  "`git status --porcelain` prints anything. dirtyFingerprint is \"tree:\" plus `git rev-parse HEAD^{tree}` when clean, " +
+  "or \"tree:\" plus the output of `" +
   HANDOFF_TREE_FINGERPRINT_COMMAND +
-  "`. Omit worktreePath. No helper script is needed.";
+  "` when dirty. Omit worktreePath. No helper script is needed.";
 
 const REPO_SCHEMA = {
   type: "object",
@@ -605,19 +606,19 @@ export function getHypherMcpToolDescriptors(): HypherMcpToolDescriptor[] {
       name: "acknowledge",
       title: "Acknowledge the Hypher handoff",
       description:
-        "Call once after reading a Hypher handoff note in a cloud or remote MCP session. Pass receiptId returned by resume (preferred when multiple sessions run in parallel) along with currentRepo (or repository) and destination.",
+        "Call once after reading a Hypher handoff note in a cloud or remote MCP session. Pass the receiptId returned by resume (required so retries and parallel sessions never acknowledge another session's receipt), along with optional currentRepo (or repository) and destination.",
       inputSchema: {
         type: "object",
         properties: {
-          receiptId: { type: "string", description: "Preferred. Receipt ID returned by resume so concurrent sessions never acknowledge each other's receipts." },
+          receiptId: { type: "string", description: "Required. Receipt ID returned by resume." },
           destination: { type: "string", description: "Optional. This agent (claude-code, cursor, codex)." },
           repository: { type: "string", description: "Optional. GitHub owner/repo if currentRepo is omitted." },
-          branch: { type: "string", description: "Optional. Current git branch if currentRepo is omitted." },
           currentRepo: {
             ...REPO_SCHEMA,
             description: `Working-tree metadata for the repository. ${CURRENT_REPO_HOW}`,
           },
         },
+        required: ["receiptId"],
         additionalProperties: false,
       },
       annotations: WRITE,

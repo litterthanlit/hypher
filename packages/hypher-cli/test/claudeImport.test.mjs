@@ -82,10 +82,31 @@ test("supports .claude/CLAUDE.md with @../AGENTS.md, never invents CLAUDE.md whe
   await run(["uninstall", "--repo"], env, w.repo);
   assert.equal(readFileSync(path.join(w.repo, ".claude", "CLAUDE.md"), "utf8"), nestedOriginal);
 
-  // 3. Existing @AGENTS.md -> skipped untouched by addRepositoryBlock
+  // 3. Existing @AGENTS.md in root CLAUDE.md -> skipped untouched by addRepositoryBlock
   const alreadyImporting = "# Project\n\n@AGENTS.md\n";
   writeFileSync(path.join(w.repo, "CLAUDE.md"), alreadyImporting);
   const manifest = { entries: [] };
   addRepositoryBlock(manifest, w.repo);
   assert.equal(readFileSync(path.join(w.repo, "CLAUDE.md"), "utf8"), alreadyImporting);
+});
+
+test("resolves CLAUDE.md @imports relative to each file so .claude/CLAUDE.md importing @AGENTS.md still adds @../AGENTS.md", (t) => {
+  const w = makeRepo(t);
+  mkdirSync(path.join(w.repo, ".claude"), { recursive: true });
+  // Inside .claude/CLAUDE.md, @AGENTS.md points to .claude/AGENTS.md, not the repository root.
+  writeFileSync(path.join(w.repo, ".claude", "CLAUDE.md"), "# Nested\n\n@AGENTS.md\n");
+  // Inside root CLAUDE.md, @../AGENTS.md points outside the repository, not to root AGENTS.md.
+  writeFileSync(path.join(w.repo, "CLAUDE.md"), "# Root\n\n@../AGENTS.md\n");
+
+  const manifest = { entries: [] };
+  addRepositoryBlock(manifest, w.repo);
+
+  assert.match(readFileSync(path.join(w.repo, ".claude", "CLAUDE.md"), "utf8"), /^@\.\.\/AGENTS\.md$/m);
+  assert.match(readFileSync(path.join(w.repo, "CLAUDE.md"), "utf8"), /^@AGENTS\.md$/m);
+
+  // When .claude/CLAUDE.md already imports @../AGENTS.md directly, it is skipped untouched.
+  const nestedWithRootImport = "# Nested\n\n@../AGENTS.md\n";
+  writeFileSync(path.join(w.repo, ".claude", "CLAUDE.md"), nestedWithRootImport);
+  addRepositoryBlock({ entries: [] }, w.repo);
+  assert.equal(readFileSync(path.join(w.repo, ".claude", "CLAUDE.md"), "utf8"), nestedWithRootImport);
 });

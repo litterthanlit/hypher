@@ -309,7 +309,8 @@ async function persistIncomingAgentEvent(
   userId: string,
   payload: unknown,
   projectId?: string,
-  allowHookEvidence = false
+  allowHookEvidence = false,
+  sealFingerprint?: string
 ): Promise<WriteResult> {
   const command = readHandoffCommand(payload);
   if (!command.ok) {
@@ -405,6 +406,7 @@ async function persistIncomingAgentEvent(
         body: parsed.value.body,
         repo: parsed.value.repo,
         allowHookEvidence,
+        ...(sealFingerprint ? { sealFingerprint } : {}),
         now: Date.now(),
       });
     } catch (error) {
@@ -496,12 +498,12 @@ const AGENT_EVENTS_LIMIT = { bucket: "agent-events", requests: 120, window: "1h"
 const AGENT_EVENTS_OAUTH_LIMIT = { bucket: "agent-events-oauth", requests: 120, window: "1h" };
 
 export const createFromApiRequest = action({
-  args: { apiKey: v.string(), payload: v.any() },
+  args: { apiKey: v.string(), payload: v.any(), sealFingerprint: v.optional(v.string()) },
   returns: writeResultValidator,
-  handler: async (ctx, { apiKey, payload }): Promise<WriteResult> => await runAsApiKeyUser(
+  handler: async (ctx, { apiKey, payload, sealFingerprint }): Promise<WriteResult> => await runAsApiKeyUser(
     ctx,
     { apiKey, rateLimit: AGENT_EVENTS_LIMIT, touchWhen: touchOnOkOrFailedDelivery },
-    (userId) => persistIncomingAgentEvent(ctx, userId, payload, undefined, true)
+    (userId) => persistIncomingAgentEvent(ctx, userId, payload, undefined, true, sealFingerprint)
   ),
 });
 
@@ -514,12 +516,13 @@ export const createFromOAuthRequest = action({
     serverSecret: v.string(),
     payload: mcpEventPayloadValidator,
     projectId: v.optional(v.string()),
+    sealFingerprint: v.optional(v.string()),
   },
   returns: writeResultValidator,
   handler: async (ctx, args): Promise<WriteResult> => await runAsOAuthUser(
     ctx,
     { ...args, rateLimit: AGENT_EVENTS_OAUTH_LIMIT },
-    (userId) => persistIncomingAgentEvent(ctx, userId, args.payload, args.projectId, false)
+    (userId) => persistIncomingAgentEvent(ctx, userId, args.payload, args.projectId, false, args.sealFingerprint)
   ),
 });
 
@@ -527,12 +530,13 @@ export const createFromSession = action({
   args: {
     payload: mcpEventPayloadValidator,
     projectId: v.optional(v.string()),
+    sealFingerprint: v.optional(v.string()),
   },
   returns: writeResultValidator,
   handler: async (ctx, args): Promise<WriteResult> => await runAsSessionUser(
     ctx,
     { rateLimit: AGENT_EVENTS_LIMIT },
-    (userId) => persistIncomingAgentEvent(ctx, userId, args.payload, args.projectId)
+    (userId) => persistIncomingAgentEvent(ctx, userId, args.payload, args.projectId, false, args.sealFingerprint)
   ),
 });
 

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  CLAUDE_WEB_CIMD_CLIENT,
+  CLAUDE_WEB_CIMD_CLIENT_ID,
   CLAUDE_WEB_MCP_OAUTH_REDIRECT_URIS,
   CLAUDE_WEB_OAUTH_CLIENT,
   CURSOR_MCP_OAUTH_REDIRECT_URIS,
@@ -12,6 +14,7 @@ import {
   getRegisteredOAuthClient,
   intersectClaudeWebMcpRedirectUris,
   intersectCursorMcpRedirectUris,
+  isClaudeWebOAuthClientId,
   isGrokOAuthClientId,
   isLoopbackRedirectUri,
   localAgentKindForClientId,
@@ -20,32 +23,41 @@ import {
 } from "./oauthClients";
 
 describe("DEFAULT_OAUTH_CLIENTS registration", () => {
-  it("registers hypher-cursor, hypher-grok, and hypher-claude-web as public clients", () => {
+  it("registers hypher-cursor, hypher-grok, Claude web CIMD, and hypher-claude-web as public clients", () => {
     const ids = DEFAULT_OAUTH_CLIENTS.map((client) => client.clientId);
     expect(ids).toContain(HYPHER_CURSOR_OAUTH_CLIENT_ID);
     expect(ids).toContain(HYPHER_GROK_OAUTH_CLIENT_ID);
+    expect(ids).toContain(CLAUDE_WEB_CIMD_CLIENT_ID);
     expect(ids).toContain(HYPHER_CLAUDE_WEB_OAUTH_CLIENT_ID);
     expect(getRegisteredOAuthClient("hypher-cursor")).toEqual(CURSOR_OAUTH_CLIENT);
     expect(getRegisteredOAuthClient("hypher-grok")).toEqual(GROK_OAUTH_CLIENT);
+    expect(getRegisteredOAuthClient(CLAUDE_WEB_CIMD_CLIENT_ID)).toEqual(CLAUDE_WEB_CIMD_CLIENT);
     expect(getRegisteredOAuthClient("hypher-claude-web")).toEqual(CLAUDE_WEB_OAUTH_CLIENT);
-    expect(localAgentKindForClientId("hypher-claude-web")).toBe("claude-code");
+    // Claude web connections are classified separately from the local Claude Code CLI.
+    expect(localAgentKindForClientId(CLAUDE_WEB_CIMD_CLIENT_ID)).toBeNull();
+    expect(localAgentKindForClientId("hypher-claude-web")).toBeNull();
+    expect(isClaudeWebOAuthClientId(CLAUDE_WEB_CIMD_CLIENT_ID)).toBe(true);
+    expect(isClaudeWebOAuthClientId("hypher-claude-web")).toBe(true);
+    expect(isClaudeWebOAuthClientId("hypher-claude-code")).toBe(false);
     expect(isGrokOAuthClientId("hypher-grok")).toBe(true);
     expect(isGrokOAuthClientId("hypher-cursor")).toBe(false);
   });
 
-  it("loads hypher-grok and hypher-claude-web from the default registry when HYPHER_OAUTH_CLIENTS_JSON is unset", () => {
+  it("loads default clients including Claude web CIMD and hypher-claude-web when HYPHER_OAUTH_CLIENTS_JSON is unset", () => {
     expect(registeredOAuthClients(undefined).map((client) => client.clientId)).toEqual([
       "https://chatgpt.com/oauth/client.json",
       "hypher-cursor",
       "hypher-grok",
+      "https://claude.ai/oauth/mcp-oauth-client-metadata",
       "hypher-claude-web",
     ]);
   });
 
-  it("resolves hypher-claude-web and intersects claude.ai/claude.com callbacks even when HYPHER_OAUTH_CLIENTS_JSON overrides defaults", () => {
+  it("resolves Claude web CIMD and hypher-claude-web even when HYPHER_OAUTH_CLIENTS_JSON overrides defaults", () => {
     const custom = registeredOAuthClients(
       JSON.stringify([{ clientId: "only-one", name: "Only", redirectUris: ["https://example.com/cb"] }])
     );
+    expect(getRegisteredOAuthClient(CLAUDE_WEB_CIMD_CLIENT_ID, custom)).toEqual(CLAUDE_WEB_CIMD_CLIENT);
     expect(getRegisteredOAuthClient("hypher-claude-web", custom)).toEqual(CLAUDE_WEB_OAUTH_CLIENT);
     expect([...CLAUDE_WEB_MCP_OAUTH_REDIRECT_URIS]).toEqual([
       "https://claude.ai/api/mcp/auth_callback",

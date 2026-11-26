@@ -15,7 +15,7 @@ import { canonicalizeOAuthResource } from "../../../../shared/oauthResources";
 import { projectForRepository } from "../../../../shared/githubRepo";
 import { buildSealProposal, type SealInput } from "../../../../shared/handoffSeal";
 import { checkLedgerCall, describeLedgerSave, planLedgerSeal, type DecisionItem, type LedgerSealInput } from "../../../../shared/ledgerSeal";
-import { parseRepoSnapshot, sha256Hex } from "../../../../shared/structuredHandoff";
+import { canonicalJson, parseRepoSnapshot, sha256Hex } from "../../../../shared/structuredHandoff";
 import { PACKET_AGENT_EVENT_FETCH_LIMIT, prioritizeAgentEventsForPacket } from "../../../../shared/projectMemoryGenerate";
 import { hydratePacketAgentEvents } from "@/lib/projectContext";
 import { isRequestBodyTooLarge, readJsonWithLimit } from "@/lib/requestBody";
@@ -421,7 +421,6 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         destination: parsed.destination,
         currentRepo: parsed.currentRepo,
         result: parsed.result,
-        recordBranch: true,
         ...(parsed.reason ? { reason: parsed.reason } : {}),
       };
       const result = await callAuthed(caller, {
@@ -434,24 +433,29 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
   }],
   ["acknowledge", {
     handle: async (args, caller, context) => {
+      const receiptId = typeof args.receiptId === "string" && args.receiptId.trim() ? args.receiptId.trim() : "";
+      if (!receiptId) {
+        return errorToolResult(
+          "invalid",
+          "Pass the receiptId returned by resume so retries and parallel sessions never acknowledge another session's receipt."
+        );
+      }
       const currentRepo = args.currentRepo && typeof args.currentRepo === "object" ? (args.currentRepo as Record<string, unknown>) : null;
       const repoInput =
         (typeof currentRepo?.repository === "string" && currentRepo.repository.trim()) ||
         (typeof args.repository === "string" && args.repository.trim()) ||
         null;
-      const project = projectForRepository(context.projects, repoInput);
-      if (!project) return { ...formatUnmatchedRepositoryResult(repoInput), isError: true };
-      const receiptId = typeof args.receiptId === "string" && args.receiptId.trim() ? args.receiptId.trim() : undefined;
+      let projectId: string | undefined;
+      if (repoInput) {
+        const project = projectForRepository(context.projects, repoInput);
+        if (!project) return { ...formatUnmatchedRepositoryResult(repoInput), isError: true };
+        projectId = project.id;
+      }
       const destination = typeof args.destination === "string" && args.destination.trim() ? args.destination.trim() : undefined;
-      const branch =
-        (typeof currentRepo?.branch === "string" && currentRepo.branch.trim()) ||
-        (typeof args.branch === "string" && args.branch.trim()) ||
-        undefined;
       const ackArgs = {
-        projectId: project.id,
-        ...(receiptId ? { receiptId } : {}),
+        receiptId,
+        ...(projectId ? { projectId } : {}),
         ...(destination ? { destination } : {}),
-        ...(branch ? { branch } : {}),
       };
       const result = await callAuthed(caller, {
         apiKey: (auth) => fetchAction(api.structuredHandoffs.acknowledgeLatestFromApiRequest, { ...auth, ...ackArgs }),
@@ -483,11 +487,9 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           : undefined;
 
       const source = typeof args.source === "string" && args.source.trim() ? args.source.trim() : "agent";
+      // Only a genuine Git tree hash (`tree:<40|64 hex>`) binds check evidence; never substitute a commit SHA.
       const treeMatch = /^tree:([0-9a-f]{40}|[0-9a-f]{64})$/i.exec(repo.dirtyFingerprint?.trim() ?? "");
-      const cleanCommit = !repo.dirty && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(repo.commit.trim())
-        ? repo.commit.trim().toLowerCase()
-        : null;
-      const tree = treeMatch ? treeMatch[1].toLowerCase() : cleanCommit;
+      const tree = treeMatch ? treeMatch[1].toLowerCase() : null;
       const now = Date.now();
       const sessionRef = `${source} cloud session on ${repo.branch}`;
       const decisions = Array.isArray(args.decisions)
@@ -500,6 +502,12 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
       const evidence = Array.isArray(args.evidence)
         ? args.evidence.map((item: any) => ({ command: item?.command, exitCode: item?.exitCode }))
         : undefined;
+      if (evidence && evidence.length > 0 && !tree) {
+        return errorToolResult(
+          "invalid",
+          "Recording check evidence requires the Git tree hash in currentRepo.dirtyFingerprint as \"tree:<hex>\" (use `git rev-parse HEAD^{tree}` when clean, or `git write-tree` when dirty)."
+        );
+      }
       const sealInput: LedgerSealInput & SealInput = {
         nextAction: typeof args.nextAction === "string" ? args.nextAction : "",
         ...(typeof args.goal === "string" ? { goal: args.goal } : {}),
@@ -519,7 +527,62 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         session: (options) => fetchAction(api.ledgerApi.readFromSession, { query: { projectId: project.id, branch: repo.branch, section: "all", limit: 100 } }, options),
       }) as Record<string, any>;
 
-      if (ledgerRead.ok && ledgerRead.ledgerOn === true) {
+      // Fail closed: only write via v1 when read explicitly confirms the ledger is off.
+      if (!ledgerRead || ledgerRead.ok !== true || typeof ledgerRead.ledgerOn !== "boolean") {
+        return errorToolResult(
+          ledgerRead?.code ?? "ledger-read-failed",
+          ledgerRead?.error ?? "Could not confirm project ledger state; nothing was saved."
+        );
+      }
+
+      const fullRepo = { ...repo, repository: project.githubRepo ?? repo.repository };
+
+      const checkReplay = async (baseRevision: number, ledgerMode: boolean) => {
+        const sealFingerprint = sha256Hex(
+          canonicalJson({ projectId: project.id, baseRevision, source, repo: fullRepo, seal: sealInput })
+        );
+        const idempotencyKey = explicitIdempotencyKey ?? `hosted-seal-${sealFingerprint.slice(0, 40)}`;
+        const replayArgs = { projectId: project.id, idempotencyKey, sealFingerprint };
+        const replay = await callAuthed(caller, {
+          apiKey: (auth) => fetchAction(api.structuredHandoffs.lookupSealReplayFromApiRequest, { ...auth, ...replayArgs }),
+          oauth: (auth) => fetchAction(api.structuredHandoffs.lookupSealReplayFromOAuthRequest, { ...auth, ...replayArgs }),
+          session: (options) => fetchAction(api.structuredHandoffs.lookupSealReplayFromSession, replayArgs, options),
+        }) as Record<string, any>;
+        if (!replay || replay.ok !== true) {
+          return {
+            done: true as const,
+            result: errorToolResult(replay?.code ?? "idempotency-conflict", replay?.error ?? "Could not verify idempotency key; nothing was saved."),
+          };
+        }
+        if (replay.code === "already-saved" && typeof replay.revision === "number") {
+          return {
+            done: true as const,
+            result: {
+              structuredContent: {
+                ok: true,
+                code: ledgerMode ? "already-recorded" : "already-saved",
+                replay: true,
+                revision: replay.revision,
+                headRevision: replay.headRevision ?? replay.revision,
+                idempotencyKey,
+                matchedProjectId: replay.matchedProjectId ?? project.id,
+                matchedProjectName: replay.matchedProjectName ?? project.name,
+                transfersCode: false,
+                checksOut: false,
+              },
+              content: [
+                {
+                  type: "text" as const,
+                  text: `Already saved handoff revision ${replay.revision} for ${replay.matchedProjectName ?? project.name} (${repo.branch}). Memory did not transfer code.`,
+                },
+              ],
+            },
+          };
+        }
+        return { done: false as const, idempotencyKey, sealFingerprint };
+      };
+
+      if (ledgerRead.ledgerOn === true) {
         const headRev = typeof ledgerRead.revision === "number" ? ledgerRead.revision : 0;
         if (expectedBaseRevision === undefined && headRev > 0) {
           return errorToolResult(
@@ -528,6 +591,9 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           );
         }
         const baseRevision = expectedBaseRevision ?? 0;
+        const replayCheck = await checkReplay(baseRevision, true);
+        if (replayCheck.done) return replayCheck.result;
+
         const allItems = Array.isArray(ledgerRead.items?.list) ? ledgerRead.items.list : [];
         const decisionItems: DecisionItem[] = allItems
           .filter((item: any) => item?.kind === "decision" && typeof item.id === "string" && typeof item.text === "string")
@@ -556,18 +622,21 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         if (!planned.ok) {
           return errorToolResult("invalid", "error" in planned ? planned.error : "Could not resolve decision reference.");
         }
-        const fullRepo = { ...repo, repository: project.githubRepo ?? repo.repository };
         const checked = checkLedgerCall({
           source,
           projectId: project.id,
           baseRevision,
+          idempotencyKey: replayCheck.idempotencyKey,
           repo: fullRepo,
           ops: planned.ops,
           labels: planned.labels,
-          ...(explicitIdempotencyKey ? { idempotencyKey: explicitIdempotencyKey } : {}),
         });
         if (!checked.ok) return errorToolResult("invalid", checked.error);
-        const request = { request: checked.args, ...(meta.userAgent ? { userAgent: meta.userAgent } : {}) };
+        const request = {
+          request: checked.args,
+          sealFingerprint: replayCheck.sealFingerprint,
+          ...(meta.userAgent ? { userAgent: meta.userAgent } : {}),
+        };
         const recorded = await callAuthed(caller, {
           apiKey: (auth) => fetchAction(api.ledgerApi.recordOpsFromApiRequest, { ...auth, ...request }),
           oauth: (auth) => fetchAction(api.ledgerApi.recordOpsFromOAuthRequest, { ...auth, ...request }),
@@ -610,7 +679,9 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         );
       }
       const baseRevision = expectedBaseRevision ?? 0;
-      const fullRepo = { ...repo, repository: project.githubRepo ?? repo.repository };
+      const replayCheck = await checkReplay(baseRevision, false);
+      if (replayCheck.done) return replayCheck.result;
+
       const built = buildSealProposal({
         prior: priorHandoff?.proposal ?? null,
         seal: sealInput,
@@ -621,22 +692,18 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
       });
       if (!built.ok) return errorToolResult("invalid", built.error);
 
-      // Deterministic retry key from the base revision, repo, and caller seal payload (matching CLI seal).
-      const idempotencyKey =
-        explicitIdempotencyKey ??
-        `hosted-seal-${sha256Hex(JSON.stringify({ projectId: project.id, baseRevision, source, repo: fullRepo, seal: sealInput })).slice(0, 40)}`;
       const parsedEvent = parsePostAgentEventArgs({
         kind: "handoff",
         source,
         projectId: project.id,
         proposal: built.proposal,
         expectedBaseRevision: baseRevision,
-        idempotencyKey,
+        idempotencyKey: replayCheck.idempotencyKey,
       });
       const writeResult = await callAuthed(caller, {
-        apiKey: (auth) => fetchAction(api.agentEvents.createFromApiRequest, { ...auth, payload: parsedEvent.payload }),
-        oauth: (auth) => fetchAction(api.agentEvents.createFromOAuthRequest, { ...auth, payload: parsedEvent.payload, projectId: parsedEvent.projectId }),
-        session: (options) => fetchAction(api.agentEvents.createFromSession, { payload: parsedEvent.payload, projectId: parsedEvent.projectId }, options),
+        apiKey: (auth) => fetchAction(api.agentEvents.createFromApiRequest, { ...auth, payload: parsedEvent.payload, sealFingerprint: replayCheck.sealFingerprint }),
+        oauth: (auth) => fetchAction(api.agentEvents.createFromOAuthRequest, { ...auth, payload: parsedEvent.payload, projectId: parsedEvent.projectId, sealFingerprint: replayCheck.sealFingerprint }),
+        session: (options) => fetchAction(api.agentEvents.createFromSession, { payload: parsedEvent.payload, projectId: parsedEvent.projectId, sealFingerprint: replayCheck.sealFingerprint }, options),
       });
       if (!writeResult.ok) {
         return { ...formatAgentEventWriteResult(writeResult), isError: true };

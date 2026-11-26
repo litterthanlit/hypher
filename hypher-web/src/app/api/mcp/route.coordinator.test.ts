@@ -172,6 +172,7 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
     expect(resumedV1.text).toContain("same tree as now");
 
     const ackedV1 = await mcp("acknowledge", {
+      receiptId: String(resumedV1.structured.receiptId),
       destination: "cursor",
       currentRepo: repoAt("main"),
     });
@@ -222,7 +223,7 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
     });
   });
 
-  it("preserves concurrent saves on hosted seal (rebased in ledger mode, stale-revision in v1, idempotent retry)", async () => {
+  it("preserves concurrent saves and replays retries without duplicates in both v1 (including decision replacement) and Ledger: on (P2, P6)", async () => {
     const r = await routeWorld();
     holder.current = r;
 
@@ -231,7 +232,7 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
       source: "claude-code",
       currentRepo: repoAt("main"),
       goal: "Ship checkout",
-      decisions: [{ decision: "Keep Stripe webhooks idempotent", why: "Prevents double charges" }],
+      decisions: [{ decision: "Keep PayPal", why: "Initial checkout" }],
       nextAction: "Add tests",
     });
     expect(rev1.isError).toBe(false);
@@ -246,25 +247,22 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
     expect(missingBase.isError).toBe(true);
     expect(missingBase.structured.code).toBe("missing-base-revision");
 
-    // Two concurrent v1 sessions resume at revision 1
-    const v1A = await mcp("seal", {
+    // P6: v1 save that replaces a decision ("Keep PayPal" -> "Use Stripe"), then retries identically after "Keep PayPal" is gone from head
+    const v1ReplaceArgs = {
       source: "claude-code",
       currentRepo: repoAt("main"),
       expectedBaseRevision: 1,
+      decisions: [{ decision: "Use Stripe", why: "Simpler webhooks", replaces: "Keep PayPal" }],
       nextAction: "Finish Stripe webhook",
-    });
+    };
+    const v1A = await mcp("seal", v1ReplaceArgs);
     expect(v1A.isError).toBe(false);
     expect(v1A.structured.revision).toBe(2);
 
-    // Identical retry of v1A returns revision 2 (no duplicate revision 3)
-    const v1ARetry = await mcp("seal", {
-      source: "claude-code",
-      currentRepo: repoAt("main"),
-      expectedBaseRevision: 1,
-      nextAction: "Finish Stripe webhook",
-    });
+    const v1ARetry = await mcp("seal", v1ReplaceArgs);
     expect(v1ARetry.isError).toBe(false);
     expect(v1ARetry.structured.revision).toBe(2);
+    expect(v1ARetry.structured.replay).toBe(true);
 
     // Stale concurrent v1B (still at expectedBaseRevision: 1, different body) is rejected, never overwrites
     const v1B = await mcp("seal", {
@@ -276,7 +274,7 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
     expect(v1B.isError).toBe(true);
     expect(v1B.structured.code).toBe("stale-revision");
 
-    // Switch to Ledger: on (requires at least one drained shadow save) and test two concurrent sessions resuming at revision 3 on main
+    // Switch to Ledger: on (requires at least one drained shadow save)
     await r.w.setMode("shadow");
     const shadowSave = await mcp("seal", {
       source: "claude-code",
@@ -288,92 +286,146 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
     await r.w.drain();
     expect((await r.w.setMode("on")).ok).toBe(true);
 
-    const ledgerA = await mcp("seal", {
+    // P2: Ledger seal with a new decision — retrying with omitted idempotencyKey replays revision 4, never creates revision 5
+    const ledgerRetryArgs = {
       source: "claude-code",
       currentRepo: repoAt("main"),
       expectedBaseRevision: 3,
+      decisions: [{ decision: "Log webhook latency", why: "Observability" }],
       nextAction: "Add refund tests",
-    });
+    };
+    const ledgerA = await mcp("seal", ledgerRetryArgs);
     expect(ledgerA.isError).toBe(false);
+    expect(ledgerA.structured.revision).toBe(4);
 
-    // Concurrent session B also resumed at revision 3 and writes a different next action -> rebased, both survive
-    const ledgerB = await mcp("seal", {
+    const ledgerARetry = await mcp("seal", ledgerRetryArgs);
+    expect(ledgerARetry.isError).toBe(false);
+    expect(ledgerARetry.structured.revision).toBe(4);
+    expect(ledgerARetry.structured.replay).toBe(true);
+
+    // P2: Ledger seal with an explicit idempotencyKey — identical retry replays revision 5, changed body is rejected as idempotency-conflict
+    const ledgerKeyedArgs = {
       source: "codex",
       currentRepo: repoAt("main"),
       expectedBaseRevision: 3,
+      idempotencyKey: "explicit-ledger-key-1",
+      decisions: [{ decision: "Cap retries at 5", why: "Avoid thundering herd" }],
       nextAction: "Audit rate limits",
-    });
+    };
+    const ledgerB = await mcp("seal", ledgerKeyedArgs);
     expect(ledgerB.isError).toBe(false);
+    expect(ledgerB.structured.revision).toBe(5);
+
+    const ledgerBRetry = await mcp("seal", ledgerKeyedArgs);
+    expect(ledgerBRetry.isError).toBe(false);
+    expect(ledgerBRetry.structured.revision).toBe(5);
+    expect(ledgerBRetry.structured.replay).toBe(true);
+
+    const ledgerBConflict = await mcp("seal", {
+      ...ledgerKeyedArgs,
+      nextAction: "Different body under same key",
+    });
+    expect(ledgerBConflict.isError).toBe(true);
+    expect(ledgerBConflict.structured.code).toBe("idempotency-conflict");
 
     const afterBoth = await mcp("resume", { destination: "cursor", currentRepo: repoAt("main") });
     expect(afterBoth.text).toContain("Add refund tests");
     expect(afterBoth.text).toContain("Audit rate limits");
   });
 
-  it("binds hosted acknowledge to the caller's exact receiptId or (destination, branch) and never acknowledges another session's receipt", async () => {
+  it("fails closed on hosted seal when ledger read fails (e.g. 429 rate-limited) and never falls back to v1 writer (P3)", async () => {
+    const r = await routeWorld();
+    holder.current = r;
+
+    expect(await r.w.save(proposal({ nextAction: "Initial" }), { source: "codex", base: 0, key: "k-rl-1" })).toMatchObject({ ok: true, revision: 1 });
+    await r.w.setMode("shadow");
+    expect(await r.w.save(proposal({ nextAction: "Shadow" }), { source: "codex", base: 1, key: "k-rl-2" })).toMatchObject({ ok: true, revision: 2 });
+    await r.w.drain();
+    expect((await r.w.setMode("on")).ok).toBe(true);
+
+    const rateLimit = await import("../../../../convex/lib/rateLimit");
+    vi.mocked(rateLimit.ratelimitConvex).mockResolvedValueOnce(false);
+
+    const failed = await mcp("seal", {
+      source: "claude-code",
+      currentRepo: repoAt("main"),
+      expectedBaseRevision: 2,
+      nextAction: "Should not bypass ledger on 429",
+    });
+    expect(failed.isError).toBe(true);
+    // Still at revision 2 — no v1 fallback write occurred
+    const handoffs = r.w.fake.dump().handoffs ?? [];
+    const maxRev = Math.max(...handoffs.map((row: any) => Number(row.revision ?? 0)));
+    expect(maxRev).toBe(2);
+  });
+
+  it("requires receiptId on hosted acknowledge so retrying session A never consumes session B's receipt on the same branch (P5)", async () => {
     const r = await routeWorld();
     holder.current = r;
     expect(await r.w.save(proposal({ nextAction: "Next step" }), { source: "codex", base: 0, key: "k-ack-1" })).toMatchObject({ ok: true, revision: 1 });
 
-    // Cursor resumes on main
-    const cursorResume = await mcp("resume", { destination: "cursor", currentRepo: repoAt("main") });
-    expect(cursorResume.isError).toBe(false);
-    const cursorReceiptId = String(cursorResume.structured.receiptId);
+    // Session A resumes on main and acknowledges its receipt
+    const sessionA = await mcp("resume", { destination: "claude-code", currentRepo: repoAt("main") });
+    expect(sessionA.isError).toBe(false);
+    const receiptA = String(sessionA.structured.receiptId);
 
-    // Codex never resumed -> acknowledging for codex must return no-receipt and leave Cursor's receipt prepared
-    const wrongDest = await mcp("acknowledge", { destination: "codex", currentRepo: repoAt("main") });
+    // Omitting receiptId is always rejected
+    const missingId = await mcp("acknowledge", { destination: "claude-code", currentRepo: repoAt("main") });
+    expect(missingId.isError).toBe(true);
+    expect(missingId.structured.code).toBe("invalid");
+
+    // Wrong destination for receipt A is rejected
+    const wrongDest = await mcp("acknowledge", { receiptId: receiptA, destination: "codex", currentRepo: repoAt("main") });
     expect(wrongDest.isError).toBe(true);
     expect(wrongDest.structured.code).toBe("no-receipt");
 
-    // Two parallel Claude threads resume on feat/a and feat/b
-    const claudeA = await mcp("resume", { destination: "claude-code", currentRepo: repoAt("feat/a") });
-    const claudeB = await mcp("resume", { destination: "claude-code", currentRepo: repoAt("feat/b") });
-    const claudeAReceiptId = String(claudeA.structured.receiptId);
-    const claudeBReceiptId = String(claudeB.structured.receiptId);
-    expect(claudeAReceiptId).not.toBe(claudeBReceiptId);
-
-    // Omitting both receiptId and branch when two Claude receipts are unacknowledged is rejected as ambiguous
-    const ambiguous = await mcp("acknowledge", { destination: "claude-code", repository: "litterthanlit/hypher" });
-    expect(ambiguous.isError).toBe(true);
-    expect(ambiguous.structured.code).toBe("ambiguous-receipt");
-
-    // Passing receiptId acknowledges ONLY thread A's exact receipt
-    const ackA = await mcp("acknowledge", {
-      receiptId: claudeAReceiptId,
-      destination: "claude-code",
-      currentRepo: repoAt("feat/a"),
-    });
+    const ackA = await mcp("acknowledge", { receiptId: receiptA, destination: "claude-code", currentRepo: repoAt("main") });
     expect(ackA.isError).toBe(false);
-    expect(ackA.structured.receiptId).toBe(claudeAReceiptId);
+    expect(ackA.structured.code).toBe("acknowledged");
+    expect(ackA.structured.receiptId).toBe(receiptA);
 
-    // Passing branch acknowledges thread B's receipt without touching Cursor's receipt
-    const ackB = await mcp("acknowledge", {
-      destination: "claude-code",
-      currentRepo: repoAt("feat/b"),
-    });
+    // Session B resumes on the SAME branch (main)
+    const sessionB = await mcp("resume", { destination: "claude-code", currentRepo: repoAt("main") });
+    const receiptB = String(sessionB.structured.receiptId);
+    expect(receiptB).not.toBe(receiptA);
+
+    // Session A retries its acknowledgment with receiptA -> idempotent already-acknowledged on A, leaving B untouched
+    const ackARetry = await mcp("acknowledge", { receiptId: receiptA, destination: "claude-code", currentRepo: repoAt("main") });
+    expect(ackARetry.isError).toBe(false);
+    expect(ackARetry.structured.code).toBe("already-acknowledged");
+    expect(ackARetry.structured.receiptId).toBe(receiptA);
+
+    // Session B's receipt is still prepared and acknowledges cleanly when B calls acknowledge(receiptB)
+    const ackB = await mcp("acknowledge", { receiptId: receiptB, destination: "claude-code", currentRepo: repoAt("main") });
     expect(ackB.isError).toBe(false);
-    expect(ackB.structured.receiptId).toBe(claudeBReceiptId);
-
-    // Cursor's receipt is still unacknowledged until Cursor acknowledges it
-    const ackCursor = await mcp("acknowledge", {
-      receiptId: cursorReceiptId,
-      destination: "cursor",
-      currentRepo: repoAt("main"),
-    });
-    expect(ackCursor.isError).toBe(false);
-    expect(ackCursor.structured.code).toBe("acknowledged");
-    expect(ackCursor.structured.receiptId).toBe(cursorReceiptId);
+    expect(ackB.structured.code).toBe("acknowledged");
+    expect(ackB.structured.receiptId).toBe(receiptB);
   });
 
-  it("accepts test evidence on a clean hosted checkout without dirtyFingerprint and verifies same-tree on resume", async () => {
+  it("uses genuine Git tree hashes (never commit SHAs) for clean-checkout evidence on hosted seal and resume (P7)", async () => {
     const r = await routeWorld();
     holder.current = r;
     const cleanCommit = "c".repeat(40);
-    const cleanRepo = { repository: "litterthanlit/hypher", branch: "main", commit: cleanCommit, dirty: false };
+    const cleanTree = TREE_A;
+    const cleanRepoNoTree = { repository: "litterthanlit/hypher", branch: "main", commit: cleanCommit, dirty: false };
+    const cleanRepoWithTree = { ...cleanRepoNoTree, dirtyFingerprint: `tree:${cleanTree}` };
 
+    // Sending evidence without a real Git tree hash is refused rather than silently storing commit SHA as tree SHA
+    const missingTree = await mcp("seal", {
+      source: "claude-code",
+      currentRepo: cleanRepoNoTree,
+      goal: "Verify clean checkout evidence",
+      decisions: [{ decision: "Run unit tests on clean tree", why: "Baseline check" }],
+      nextAction: "Open PR",
+      evidence: [{ command: "npm test", exitCode: 0 }],
+    });
+    expect(missingTree.isError).toBe(true);
+    expect(missingTree.structured.code).toBe("invalid");
+
+    // Supplying the actual Git tree hash (git rev-parse HEAD^{tree}) binds evidence to TREE_A, not commit SHA
     const sealed = await mcp("seal", {
       source: "claude-code",
-      currentRepo: cleanRepo,
+      currentRepo: cleanRepoWithTree,
       goal: "Verify clean checkout evidence",
       decisions: [{ decision: "Run unit tests on clean tree", why: "Baseline check" }],
       nextAction: "Open PR",
@@ -382,10 +434,89 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
     expect(sealed.isError).toBe(false);
     expect(sealed.structured.revision).toBe(1);
 
-    const resumed = await mcp("resume", { destination: "codex", currentRepo: cleanRepo });
-    expect(resumed.isError).toBe(false);
-    expect(resumed.text).toContain("`npm test` exit 0");
-    expect(resumed.text).toContain("same tree as now");
+    // Resuming on the same clean tree matches TREE_A (and never marks stale against commit SHA)
+    const resumedSameTree = await mcp("resume", { destination: "codex", currentRepo: cleanRepoWithTree });
+    expect(resumedSameTree.isError).toBe(false);
+    expect(resumedSameTree.structured.proposal.evidence[0].tree).toBe(cleanTree);
+    expect(resumedSameTree.text).toContain("`npm test` exit 0");
+    expect(resumedSameTree.text).toContain("same tree as now");
+
+    // Resuming without dirtyFingerprint leaves currentTree undefined (does not falsely report stale against commit SHA)
+    const resumedNoTree = await mcp("resume", { destination: "codex", currentRepo: cleanRepoNoTree });
+    expect(resumedNoTree.isError).toBe(false);
+    expect(resumedNoTree.structured.currentTree).toBeUndefined();
+    expect(resumedNoTree.text).not.toContain("the tree changed since");
+  });
+
+  it("keeps a branch's crash checkpoint visible even after another branch saves later, in both v1 and Ledger: on (P4)", async () => {
+    const r = await routeWorld();
+    holder.current = r;
+    const t0 = Date.now() - 180_000;
+
+    // 1. Save rev 1 on main at t0
+    expect(await r.w.save(proposal({ nextAction: "Main rev 1", repo: repoAt("main") }), { source: "codex", base: 0, key: "k-p4-1", now: t0 })).toMatchObject({ ok: true, revision: 1 });
+
+    // 2. Crash checkpoint on feat/other at t0 + 30s
+    await r.w.fake.seed("handoffCheckpoints", {
+      userId: "u1",
+      projectId: r.w.projectId,
+      repository: "litterthanlit/hypher",
+      branch: "feat/other",
+      commit: "d".repeat(40),
+      treeHash: TREE_B,
+      dirty: true,
+      changedFiles: ["src/billing.ts"],
+      source: "claude-code",
+      event: "PostToolUseFailure",
+      capturedAt: t0 + 30_000,
+      receivedAt: t0 + 31_000,
+      evidence: [
+        { command: "npm test", exitCode: 1, tree: TREE_B, capturedBy: "hook" as const, capturedAt: t0 + 29_000 },
+      ],
+    });
+
+    // 3. Later save on main at t0 + 60s (AFTER feat/other's crash checkpoint!)
+    expect(await r.w.save(proposal({ nextAction: "Main rev 2", repo: repoAt("main") }), { source: "codex", base: 1, key: "k-p4-2", now: t0 + 60_000 })).toMatchObject({ ok: true, revision: 2 });
+
+    // v1 mode: resuming on feat/other MUST still surface feat/other's crash checkpoint
+    const resumedV1 = await mcp("resume", {
+      destination: "codex",
+      currentRepo: { repository: "litterthanlit/hypher", branch: "feat/other", commit: "d".repeat(40), dirty: true, dirtyFingerprint: `tree:${TREE_B}` },
+    });
+    expect(resumedV1.isError).toBe(false);
+    expect(resumedV1.structured.checkpoint?.changedFiles).toEqual(["src/billing.ts"]);
+    expect(resumedV1.text).toContain("Last checkpoint:");
+    expect(resumedV1.text).toContain("src/billing.ts");
+
+    // Switch to Ledger: on with another later save on main at t0 + 90s
+    await r.w.setMode("shadow");
+    expect(await r.w.save(proposal({ nextAction: "Main rev 3", repo: repoAt("main") }), { source: "codex", base: 2, key: "k-p4-3", now: t0 + 90_000 })).toMatchObject({ ok: true, revision: 3 });
+    await r.w.drain();
+    expect((await r.w.setMode("on")).ok).toBe(true);
+
+    // Ledger: on mode: resuming on feat/other STILL surfaces feat/other's crash checkpoint
+    const resumedLedger = await mcp("resume", {
+      destination: "codex",
+      currentRepo: { repository: "litterthanlit/hypher", branch: "feat/other", commit: "d".repeat(40), dirty: true, dirtyFingerprint: `tree:${TREE_B}` },
+    });
+    expect(resumedLedger.isError).toBe(false);
+    expect(resumedLedger.structured.checkpoint?.changedFiles).toEqual(["src/billing.ts"]);
+    expect(resumedLedger.text).toContain("Last checkpoint:");
+
+    // Sealing feat/other itself at now (> checkpoint.capturedAt) supersedes feat/other's checkpoint
+    const sealedFeature = await mcp("seal", {
+      source: "codex",
+      currentRepo: { repository: "litterthanlit/hypher", branch: "feat/other", commit: "d".repeat(40), dirty: true, dirtyFingerprint: `tree:${TREE_B}` },
+      expectedBaseRevision: 3,
+      nextAction: "Feature sealed",
+    });
+    expect(sealedFeature.isError).toBe(false);
+
+    const afterFeatureSeal = await mcp("resume", {
+      destination: "claude-code",
+      currentRepo: { repository: "litterthanlit/hypher", branch: "feat/other", commit: "d".repeat(40), dirty: true, dirtyFingerprint: `tree:${TREE_B}` },
+    });
+    expect(afterFeatureSeal.structured.checkpoint).toBeUndefined();
   });
 
   it("surfaces an unsealed crash checkpoint on hosted resume even when the first session crashed before its first seal", async () => {

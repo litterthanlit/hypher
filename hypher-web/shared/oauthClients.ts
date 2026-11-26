@@ -101,11 +101,23 @@ export const LOCAL_AGENT_OAUTH_CLIENTS: RegisteredOAuthClient[] = [
 
 export const HYPHER_CLAUDE_WEB_OAUTH_CLIENT_ID = "hypher-claude-web";
 
+/**
+ * Claude on the web / Claude Desktop published Client ID Metadata Document (CIMD).
+ * Claude sends this URL as client_id when an MCP server advertises client_id_metadata_document_supported.
+ */
+export const CLAUDE_WEB_CIMD_CLIENT_ID = "https://claude.ai/oauth/mcp-oauth-client-metadata";
+
 /** Claude on the web (claude.ai / claude.com) remote MCP connector OAuth callbacks. */
 export const CLAUDE_WEB_MCP_OAUTH_REDIRECT_URIS = [
   "https://claude.ai/api/mcp/auth_callback",
   "https://claude.com/api/mcp/auth_callback",
 ] as const;
+
+export const CLAUDE_WEB_CIMD_CLIENT: RegisteredOAuthClient = {
+  clientId: CLAUDE_WEB_CIMD_CLIENT_ID,
+  name: "Claude",
+  redirectUris: [...CLAUDE_WEB_MCP_OAUTH_REDIRECT_URIS],
+};
 
 export const CLAUDE_WEB_OAUTH_CLIENT: RegisteredOAuthClient = {
   clientId: HYPHER_CLAUDE_WEB_OAUTH_CLIENT_ID,
@@ -117,6 +129,7 @@ export const DEFAULT_OAUTH_CLIENTS: RegisteredOAuthClient[] = [
   CHATGPT_OAUTH_CLIENT,
   CURSOR_OAUTH_CLIENT,
   GROK_OAUTH_CLIENT,
+  CLAUDE_WEB_CIMD_CLIENT,
   CLAUDE_WEB_OAUTH_CLIENT,
 ];
 
@@ -150,6 +163,7 @@ export function getRegisteredOAuthClient(
 ): RegisteredOAuthClient | null {
   const configured = clients.find((client) => client.clientId === clientId);
   if (configured) return configured;
+  if (clientId === CLAUDE_WEB_CIMD_CLIENT_ID) return CLAUDE_WEB_CIMD_CLIENT;
   if (clientId === HYPHER_CLAUDE_WEB_OAUTH_CLIENT_ID) return CLAUDE_WEB_OAUTH_CLIENT;
   const local = LOCAL_AGENT_OAUTH_CLIENTS.find((client) => client.clientId === clientId);
   if (local) return local;
@@ -188,11 +202,7 @@ export type LocalAgentKind = "claude-code" | "codex" | "local-agent";
 
 /** Which local coding agent an OAuth client ID belongs to, for connection status. */
 export function localAgentKindForClientId(clientId: string): LocalAgentKind | null {
-  if (
-    clientId === CLAUDE_CODE_CIMD_CLIENT_ID ||
-    clientId === HYPHER_CLAUDE_CODE_OAUTH_CLIENT_ID ||
-    clientId === HYPHER_CLAUDE_WEB_OAUTH_CLIENT_ID
-  ) {
+  if (clientId === CLAUDE_CODE_CIMD_CLIENT_ID || clientId === HYPHER_CLAUDE_CODE_OAUTH_CLIENT_ID) {
     return "claude-code";
   }
   if (clientId === HYPHER_CODEX_OAUTH_CLIENT_ID || CODEX_CIMD_CLIENT_ID.test(clientId)) return "codex";
@@ -206,6 +216,10 @@ export function localAgentClientForName(clientName: unknown): RegisteredOAuthCli
   if (/claude/i.test(name)) return CLAUDE_CODE_OAUTH_CLIENT;
   if (/codex/i.test(name)) return CODEX_OAUTH_CLIENT;
   return LOCAL_AGENT_OAUTH_CLIENT;
+}
+
+export function isClaudeWebOAuthClientId(clientId: string): boolean {
+  return clientId === CLAUDE_WEB_CIMD_CLIENT_ID || clientId === HYPHER_CLAUDE_WEB_OAUTH_CLIENT_ID;
 }
 
 export function isCursorOAuthClientId(clientId: string): boolean {

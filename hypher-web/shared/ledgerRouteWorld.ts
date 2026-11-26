@@ -26,6 +26,10 @@ import {
   acknowledgeLatestFromSession,
   commitForUser,
   deliverForUser,
+  lookupSealReplayForUser,
+  lookupSealReplayFromApiRequest,
+  lookupSealReplayFromOAuthRequest,
+  lookupSealReplayFromSession,
   resumeFromApiRequest,
   resumeFromOAuthRequest,
   resumeFromSession,
@@ -63,6 +67,9 @@ const ACTIONS: Record<string, Registered> = {
   "structuredHandoffs:acknowledgeLatestFromApiRequest": fnOf(acknowledgeLatestFromApiRequest),
   "structuredHandoffs:acknowledgeLatestFromOAuthRequest": fnOf(acknowledgeLatestFromOAuthRequest),
   "structuredHandoffs:acknowledgeLatestFromSession": fnOf(acknowledgeLatestFromSession),
+  "structuredHandoffs:lookupSealReplayFromApiRequest": fnOf(lookupSealReplayFromApiRequest),
+  "structuredHandoffs:lookupSealReplayFromOAuthRequest": fnOf(lookupSealReplayFromOAuthRequest),
+  "structuredHandoffs:lookupSealReplayFromSession": fnOf(lookupSealReplayFromSession),
 };
 
 /** Convex drops `undefined` from the arguments it sends to a function; the fake database refuses it in a document. */
@@ -84,6 +91,7 @@ const DATABASE: Record<string, Registered> = {
   "structuredHandoffs:deliverForUser": fnOf(deliverForUser),
   "structuredHandoffs:acknowledgeForUser": fnOf(acknowledgeForUser),
   "structuredHandoffs:acknowledgeLatestForUser": fnOf(acknowledgeLatestForUser),
+  "structuredHandoffs:lookupSealReplayForUser": fnOf(lookupSealReplayForUser),
 };
 
 export async function routeWorld() {

@@ -1,4 +1,4 @@
-import { action, internalMutation, type MutationCtx } from "./_generated/server";
+import { action, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -244,6 +244,7 @@ async function commitThroughLedger(
     idempotencyKey: string;
     existingKeyRevision: number | null;
     fingerprint: string;
+    sealFingerprint?: string;
   }
 ): Promise<Wire> {
   const { args, proposal, loaded, expectedBaseRevision } = input;
@@ -316,6 +317,7 @@ async function commitThroughLedger(
     revision: planned.head.revision,
     idempotencyKey: planned.head.idempotencyKey,
     requestFingerprint: input.fingerprint,
+    ...(input.sealFingerprint ? { sealFingerprint: input.sealFingerprint } : {}),
     submitted: proposal,
   }));
   const eventId = await ctx.db.insert("agentEvents", {
@@ -364,6 +366,7 @@ export const commitForUser = internalMutation({
     body: v.string(),
     repo: v.optional(v.string()),
     allowHookEvidence: v.optional(v.boolean()),
+    sealFingerprint: v.optional(v.string()),
     now: v.number(),
   },
   returns: structuredHandoffWireValidator,
@@ -443,6 +446,7 @@ export const commitForUser = internalMutation({
       return await commitThroughLedger(ctx, {
         args, project, proposal: verifiedProposal, ledger: ledger.row, loaded,
         expectedBaseRevision, fingerprint,
+        ...(args.sealFingerprint ? { sealFingerprint: args.sealFingerprint } : {}),
         idempotencyKey, existingKeyRevision: typeof existing?.revision === "number" ? existing.revision : null,
       });
     }
@@ -486,6 +490,7 @@ export const commitForUser = internalMutation({
       revision: planned.head.revision,
       idempotencyKey: planned.head.idempotencyKey,
       requestFingerprint: fingerprint,
+      ...(args.sealFingerprint ? { sealFingerprint: args.sealFingerprint } : {}),
       sourceAgent: args.source,
       proposal: storable(verifiedProposal),
     });
@@ -528,7 +533,6 @@ export const deliverForUser = internalMutation({
   args: {
     userId: v.string(),
     ...resumeArgs,
-    recordBranch: v.optional(v.boolean()),
     now: v.number(),
   },
   returns: structuredHandoffWireValidator,
@@ -560,11 +564,10 @@ export const deliverForUser = internalMutation({
     // no receipt, and the stored row is not served in its place.
     let head = loaded?.head ?? null;
     let ledgerNote: string | undefined;
+    let ledgerOn = false;
+    // Only a genuine Git tree hash (`tree:<40|64 hex>`) can match check evidence; never substitute a commit SHA.
     const treeMatch = /^tree:([0-9a-f]{40}|[0-9a-f]{64})$/i.exec(args.currentRepo.dirtyFingerprint?.trim() ?? "");
-    const cleanCommit = !args.currentRepo.dirty && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(args.currentRepo.commit.trim())
-      ? args.currentRepo.commit.trim().toLowerCase()
-      : undefined;
-    const currentTree = treeMatch ? treeMatch[1].toLowerCase() : cleanCommit;
+    const currentTree = treeMatch ? treeMatch[1].toLowerCase() : undefined;
     let checkpoint:
       | {
           capturedAt: number;
@@ -580,6 +583,7 @@ export const deliverForUser = internalMutation({
       if (loaded) {
         const ledger = await readLedgerRow(ctx, args.userId, args.projectId);
         if (ledger?.row && ledgerModeOf(ledger.row) === "on") {
+          ledgerOn = true;
           const served = await planV1Resume(ctx, {
             userId: args.userId,
             projectId: args.projectId,
@@ -602,16 +606,45 @@ export const deliverForUser = internalMutation({
           q.eq("userId", args.userId).eq("projectId", args.projectId).eq("branch", args.currentRepo.branch)
         )
         .first();
-      if (latestCp && (!loaded || latestCp.capturedAt > loaded.head.savedAt)) {
-        checkpoint = {
-          capturedAt: latestCp.capturedAt,
-          source: latestCp.source,
-          event: latestCp.event,
-          branch: latestCp.branch,
-          commit: latestCp.commit,
-          changedFiles: latestCp.changedFiles,
-          ...(latestCp.evidence?.length ? { evidence: latestCp.evidence } : {}),
-        };
+      if (latestCp) {
+        // Compare against the last save on this branch (not another branch's later save).
+        let branchSavedAt: number | null = null;
+        if (ledgerOn) {
+          const ws = await ctx.db
+            .query("workstreams")
+            .withIndex("by_user_project_branch", (q) =>
+              q.eq("userId", args.userId).eq("projectId", args.projectId).eq("branch", args.currentRepo.branch)
+            )
+            .first();
+          branchSavedAt = typeof ws?.lastSealAt === "number" ? ws.lastSealAt : null;
+        } else if (loaded) {
+          if (loaded.head.proposal.repo.branch === args.currentRepo.branch) {
+            branchSavedAt = loaded.head.savedAt;
+          } else {
+            const history = await ctx.db
+              .query("handoffs")
+              .withIndex("by_user_project_revision", (q) =>
+                q.eq("userId", args.userId).eq("projectId", args.projectId)
+              )
+              .order("desc")
+              .collect();
+            const branchRow = history.find(
+              (row) => row.schemaVersion === 1 && row.proposal?.repo?.branch === args.currentRepo.branch
+            );
+            branchSavedAt = typeof branchRow?.generatedAt === "number" ? branchRow.generatedAt : null;
+          }
+        }
+        if (branchSavedAt === null || latestCp.capturedAt > branchSavedAt) {
+          checkpoint = {
+            capturedAt: latestCp.capturedAt,
+            source: latestCp.source,
+            event: latestCp.event,
+            branch: latestCp.branch,
+            commit: latestCp.commit,
+            changedFiles: latestCp.changedFiles,
+            ...(latestCp.evidence?.length ? { evidence: latestCp.evidence } : {}),
+          };
+        }
       }
     }
     const planned = planHandoffDelivery({
@@ -644,7 +677,6 @@ export const deliverForUser = internalMutation({
       handoffId: loaded.handoffId,
       revision: planned.receipt.revision,
       destination: planned.receipt.destination,
-      ...(args.recordBranch ? { branch: args.currentRepo.branch } : {}),
       result: planned.receipt.result,
       createdAt: args.now,
       ...(planned.receipt.reason ? { reason: planned.receipt.reason } : {}),
@@ -714,72 +746,42 @@ export const acknowledgeForUser = internalMutation({
 export const acknowledgeLatestForUser = internalMutation({
   args: {
     userId: v.string(),
-    projectId: v.id("objects"),
-    receiptId: v.optional(v.id("handoffDeliveries")),
+    projectId: v.optional(v.id("objects")),
+    receiptId: v.id("handoffDeliveries"),
     destination: v.optional(v.string()),
-    branch: v.optional(v.string()),
     now: v.number(),
   },
   returns: structuredHandoffWireValidator,
   handler: async (ctx, args): Promise<Wire> => {
-    const project = await ctx.db.get(args.projectId);
-    if (!project || project.userId !== args.userId || project.kind !== "project") {
-      return { ok: false, status: 400, code: "wrong-project", error: "project-not-found" };
-    }
-    const wantedDest = args.destination?.trim() || "";
-    const wantedBranch = args.branch?.trim() || "";
-
-    let receipt = null as any;
-    if (args.receiptId) {
-      const exact = await ctx.db.get(args.receiptId);
-      if (
-        !exact ||
-        exact.userId !== args.userId ||
-        exact.projectId !== args.projectId ||
-        (wantedDest && exact.destination !== wantedDest) ||
-        (exact.result !== "prepared" && exact.result !== "acknowledged")
-      ) {
-        return {
-          ok: false,
-          status: 400,
-          code: "no-receipt",
-          error: "Matching prepared handoff receipt not found for this project.",
-        };
-      }
-      receipt = exact;
-    } else {
-      const receipts = await ctx.db
-        .query("handoffDeliveries")
-        .withIndex("by_user_project", (q) => q.eq("userId", args.userId).eq("projectId", args.projectId))
-        .collect();
-      let candidates = receipts
-        .filter((row) => row.result === "prepared" || row.result === "acknowledged")
-        .sort((a, b) => b.createdAt - a.createdAt);
-      if (wantedDest) {
-        // Explicit destination must match strictly — never acknowledge another tool's receipt.
-        candidates = candidates.filter((row) => row.destination === wantedDest);
-      }
-      if (wantedBranch) {
-        candidates = candidates.filter((row) => row.branch === wantedBranch);
-      }
-      const prepared = candidates.filter((row) => row.result === "prepared");
-      if (prepared.length > 1) {
-        return {
-          ok: false,
-          status: 409,
-          code: "ambiguous-receipt",
-          error: "Multiple unacknowledged handoff receipts exist; pass the receiptId (or currentRepo.branch) returned by resume.",
-        };
-      }
-      receipt = prepared[0] ?? candidates[0] ?? null;
-    }
-
-    if (!receipt) {
+    const receipt = await ctx.db.get(args.receiptId);
+    if (!receipt || receipt.userId !== args.userId) {
       return {
         ok: false,
         status: 400,
         code: "no-receipt",
-        error: "No prepared handoff receipt found for this project and destination. Call resume first.",
+        error: "Matching handoff receipt not found.",
+      };
+    }
+    const targetProjectId = args.projectId ?? receipt.projectId;
+    const project = await ctx.db.get(targetProjectId);
+    if (!project || project.userId !== args.userId || project.kind !== "project") {
+      return { ok: false, status: 400, code: "wrong-project", error: "project-not-found" };
+    }
+    if (receipt.projectId !== targetProjectId) {
+      return {
+        ok: false,
+        status: 400,
+        code: "no-receipt",
+        error: "Receipt does not belong to this project.",
+      };
+    }
+    const wantedDest = args.destination?.trim() || "";
+    if (wantedDest && receipt.destination !== wantedDest) {
+      return {
+        ok: false,
+        status: 400,
+        code: "no-receipt",
+        error: "Receipt destination does not match.",
       };
     }
     if (receipt.result === "acknowledged") {
@@ -790,7 +792,15 @@ export const acknowledgeLatestForUser = internalMutation({
         revision: receipt.revision,
         receiptId: String(receipt._id),
         destination: receipt.destination,
-        matchedProjectId: String(args.projectId),
+        matchedProjectId: String(targetProjectId),
+      };
+    }
+    if (receipt.result !== "prepared") {
+      return {
+        ok: false,
+        status: 409,
+        code: "invalid",
+        error: "Only a prepared handoff can be acknowledged.",
       };
     }
     await ctx.db.patch(receipt._id, { result: "acknowledged", acknowledgedAt: args.now });
@@ -801,8 +811,69 @@ export const acknowledgeLatestForUser = internalMutation({
       revision: receipt.revision,
       receiptId: String(receipt._id),
       destination: receipt.destination,
-      matchedProjectId: String(args.projectId),
+      matchedProjectId: String(targetProjectId),
     };
+  },
+});
+
+export const lookupSealReplayForUser = internalQuery({
+  args: {
+    userId: v.string(),
+    projectId: v.id("objects"),
+    idempotencyKey: v.string(),
+    sealFingerprint: v.string(),
+  },
+  returns: structuredHandoffWireValidator,
+  handler: async (ctx, args): Promise<Wire> => {
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.userId !== args.userId || project.kind !== "project") {
+      return { ok: false, status: 400, code: "wrong-project", error: "project-not-found" };
+    }
+    const existing = await ctx.db
+      .query("handoffs")
+      .withIndex("by_user_project_idempotency", (q) =>
+        q.eq("userId", args.userId).eq("projectId", args.projectId).eq("idempotencyKey", args.idempotencyKey)
+      )
+      .first();
+    if (!existing) {
+      return { ok: true, status: 200, code: "not-found" };
+    }
+    const newest = await ctx.db
+      .query("handoffs")
+      .withIndex("by_user_project_revision", (q) =>
+        q.eq("userId", args.userId).eq("projectId", args.projectId)
+      )
+      .order("desc")
+      .first();
+    const headRevision = typeof newest?.revision === "number"
+      ? newest.revision
+      : (typeof existing.revision === "number" ? existing.revision : 0);
+    if (existing.sealFingerprint === args.sealFingerprint && typeof existing.revision === "number") {
+      return withoutEmpty({
+        ok: true,
+        status: 200,
+        code: "already-saved",
+        handoffId: String(existing._id),
+        eventId: existing.eventId ? String(existing.eventId) : undefined,
+        revision: existing.revision,
+        headRevision: Math.max(existing.revision, headRevision),
+        matchedProjectId: String(args.projectId),
+        matchedProjectName: project.name ?? "Project",
+        needsReview: false,
+        transfersCode: false,
+        checksOut: false,
+      });
+    }
+    return withoutEmpty({
+      ok: false,
+      status: 409,
+      code: "idempotency-conflict",
+      error: "Idempotency key was already used for a different handoff.",
+      revision: typeof existing.revision === "number" ? existing.revision : undefined,
+      headRevision,
+      matchedProjectId: String(args.projectId),
+      matchedProjectName: project.name ?? "Project",
+    });
   },
 });
 
@@ -831,16 +902,34 @@ async function acknowledgeForAuthenticatedUser(
 async function acknowledgeLatestForAuthenticatedUser(
   ctx: { runMutation: (...args: any[]) => Promise<Wire> },
   userId: string,
-  args: { projectId: string; receiptId?: string; destination?: string; branch?: string }
+  args: { projectId?: string; receiptId: string; destination?: string }
 ): Promise<Wire> {
   try {
     return await ctx.runMutation(internal.structuredHandoffs.acknowledgeLatestForUser, {
-      projectId: args.projectId,
-      ...(args.receiptId ? { receiptId: args.receiptId } : {}),
+      ...(args.projectId ? { projectId: args.projectId } : {}),
+      receiptId: args.receiptId,
       ...(args.destination ? { destination: args.destination } : {}),
-      ...(args.branch ? { branch: args.branch } : {}),
       userId,
       now: Date.now(),
+    });
+  } catch (error) {
+    const invalid = invalidId(error);
+    if (invalid) return invalid;
+    throw error;
+  }
+}
+
+async function lookupSealReplayForAuthenticatedUser(
+  ctx: { runQuery: (...args: any[]) => Promise<Wire> },
+  userId: string,
+  args: { projectId: string; idempotencyKey: string; sealFingerprint: string }
+): Promise<Wire> {
+  try {
+    return await ctx.runQuery(internal.structuredHandoffs.lookupSealReplayForUser, {
+      userId,
+      projectId: args.projectId,
+      idempotencyKey: args.idempotencyKey,
+      sealFingerprint: args.sealFingerprint,
     });
   } catch (error) {
     const invalid = invalidId(error);
@@ -885,10 +974,9 @@ export const acknowledgeFromSession = action({
 export const acknowledgeLatestFromApiRequest = action({
   args: {
     apiKey: v.string(),
-    projectId: v.string(),
-    receiptId: v.optional(v.string()),
+    projectId: v.optional(v.string()),
+    receiptId: v.string(),
     destination: v.optional(v.string()),
-    branch: v.optional(v.string()),
   },
   returns: structuredHandoffWireValidator,
   handler: async (ctx, args): Promise<Wire> => await runAsApiKeyUser(
@@ -905,10 +993,9 @@ export const acknowledgeLatestFromOAuthRequest = action({
     scope: v.string(),
     now: v.number(),
     serverSecret: v.string(),
-    projectId: v.string(),
-    receiptId: v.optional(v.string()),
+    projectId: v.optional(v.string()),
+    receiptId: v.string(),
     destination: v.optional(v.string()),
-    branch: v.optional(v.string()),
   },
   returns: structuredHandoffWireValidator,
   handler: async (ctx, args): Promise<Wire> => await runAsOAuthUser(
@@ -920,16 +1007,63 @@ export const acknowledgeLatestFromOAuthRequest = action({
 
 export const acknowledgeLatestFromSession = action({
   args: {
-    projectId: v.string(),
-    receiptId: v.optional(v.string()),
+    projectId: v.optional(v.string()),
+    receiptId: v.string(),
     destination: v.optional(v.string()),
-    branch: v.optional(v.string()),
   },
   returns: structuredHandoffWireValidator,
   handler: async (ctx, args): Promise<Wire> => await runAsSessionUser(
     ctx,
     { rateLimit: STRUCTURED_HANDOFF_LIMIT },
     (userId) => acknowledgeLatestForAuthenticatedUser(ctx, userId, args)
+  ),
+});
+
+export const lookupSealReplayFromApiRequest = action({
+  args: {
+    apiKey: v.string(),
+    projectId: v.string(),
+    idempotencyKey: v.string(),
+    sealFingerprint: v.string(),
+  },
+  returns: structuredHandoffWireValidator,
+  handler: async (ctx, args): Promise<Wire> => await runAsApiKeyUser(
+    ctx,
+    { apiKey: args.apiKey, rateLimit: STRUCTURED_HANDOFF_LIMIT, touchWhen: touchOnOk },
+    (userId) => lookupSealReplayForAuthenticatedUser(ctx, userId, args)
+  ),
+});
+
+export const lookupSealReplayFromOAuthRequest = action({
+  args: {
+    tokenHash: v.string(),
+    resource: v.string(),
+    scope: v.string(),
+    now: v.number(),
+    serverSecret: v.string(),
+    projectId: v.string(),
+    idempotencyKey: v.string(),
+    sealFingerprint: v.string(),
+  },
+  returns: structuredHandoffWireValidator,
+  handler: async (ctx, args): Promise<Wire> => await runAsOAuthUser(
+    ctx,
+    { ...args, rateLimit: STRUCTURED_HANDOFF_OAUTH_LIMIT },
+    (userId) => lookupSealReplayForAuthenticatedUser(ctx, userId, args)
+  ),
+});
+
+export const lookupSealReplayFromSession = action({
+  args: {
+    projectId: v.string(),
+    idempotencyKey: v.string(),
+    sealFingerprint: v.string(),
+  },
+  returns: structuredHandoffWireValidator,
+  handler: async (ctx, args): Promise<Wire> => await runAsSessionUser(
+    ctx,
+    { rateLimit: STRUCTURED_HANDOFF_LIMIT },
+    (userId) => lookupSealReplayForAuthenticatedUser(ctx, userId, args)
   ),
 });
 
@@ -943,7 +1077,6 @@ async function resumeForUser(
     currentRepo: { branch: string; commit: string; dirty: boolean };
     result: "prepared" | "failed";
     reason?: string;
-    recordBranch?: boolean;
   }
 ): Promise<Wire> {
   try {
@@ -955,7 +1088,6 @@ async function resumeForUser(
       currentRepo: args.currentRepo,
       result: args.result,
       reason: args.reason,
-      ...(args.recordBranch ? { recordBranch: true } : {}),
       now: Date.now(),
     });
   } catch (error) {
@@ -974,7 +1106,6 @@ export const resumeFromApiRequest = action({
     currentRepo: repoSnapshotValidator,
     result: v.union(v.literal("prepared"), v.literal("failed")),
     reason: v.optional(v.string()),
-    recordBranch: v.optional(v.boolean()),
   },
   returns: structuredHandoffWireValidator,
   handler: async (ctx, args): Promise<Wire> => await runAsApiKeyUser(
@@ -997,7 +1128,6 @@ export const resumeFromOAuthRequest = action({
     currentRepo: repoSnapshotValidator,
     result: v.union(v.literal("prepared"), v.literal("failed")),
     reason: v.optional(v.string()),
-    recordBranch: v.optional(v.boolean()),
   },
   returns: structuredHandoffWireValidator,
   handler: async (ctx, args): Promise<Wire> => await runAsOAuthUser(
@@ -1015,7 +1145,6 @@ export const resumeFromSession = action({
     currentRepo: repoSnapshotValidator,
     result: v.union(v.literal("prepared"), v.literal("failed")),
     reason: v.optional(v.string()),
-    recordBranch: v.optional(v.boolean()),
   },
   returns: structuredHandoffWireValidator,
   handler: async (ctx, args): Promise<Wire> => await runAsSessionUser(

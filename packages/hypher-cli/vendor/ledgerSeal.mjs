@@ -222,10 +222,22 @@ export function explainCallError(error, labels) {
  * size of the whole request. A refusal is in plain words and nothing is sent.
  */
 export function checkLedgerCall(input) {
-    const parsed = parseLedgerCall({ baseRevision: input.baseRevision, repo: input.repo, ops: input.ops });
+    const parsed = parseLedgerCall({
+        baseRevision: input.baseRevision,
+        ...(input.idempotencyKey !== undefined ? { idempotencyKey: input.idempotencyKey } : {}),
+        repo: input.repo,
+        ops: input.ops,
+    });
     if (!parsed.ok)
         return fail(explainCallError(parsed.error, input.labels));
-    const args = { source: input.source, projectId: input.projectId, baseRevision: input.baseRevision, repo: parsed.value.repo, ops: parsed.value.ops };
+    const args = {
+        source: input.source,
+        projectId: input.projectId,
+        baseRevision: input.baseRevision,
+        ...(parsed.value.idempotencyKey !== undefined ? { idempotencyKey: parsed.value.idempotencyKey } : {}),
+        repo: parsed.value.repo,
+        ops: parsed.value.ops,
+    };
     // The whole JSON-RPC request counts, not only the arguments.
     const body = JSON.stringify({ jsonrpc: "2.0", id: 1_000_000, method: "tools/call", params: { name: "record_ops", arguments: args } });
     const bytes = new TextEncoder().encode(body).length;

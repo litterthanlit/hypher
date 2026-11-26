@@ -46,6 +46,7 @@ export function windowRowDoc(input: {
   revision: number;
   idempotencyKey: string;
   requestFingerprint: string;
+  sealFingerprint?: string;
   submitted?: HandoffProposalV1;
 }): Omit<Doc<"handoffs">, "_id" | "_creationTime"> {
   const { window } = input;
@@ -62,6 +63,7 @@ export function windowRowDoc(input: {
     revision: input.revision,
     idempotencyKey: input.idempotencyKey,
     requestFingerprint: input.requestFingerprint,
+    ...(input.sealFingerprint ? { sealFingerprint: input.sealFingerprint } : {}),
     sourceAgent: input.source,
     proposal: storable(window),
     ...(input.submitted ? { submitted: storable(input.submitted) } : {}),

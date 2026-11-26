@@ -8,22 +8,31 @@ import { readBytes } from "./fsutil.mjs";
 import { writeTrackedFile } from "./manifest.mjs";
 import { BLOCK_BEGIN, BLOCK_END, addBlock, agentsBlock, alreadyUsesHypher, removeBlock } from "./agentsBlock.mjs";
 
-const CLAUDE_AGENTS_IMPORT_RE = /^\s*@(?:(?:\.|\.\.)\/)?AGENTS\.md\b/m;
+const CLAUDE_IMPORT_LINE_RE = /^\s*@([^\s]+)(?:\s|$)/gm;
 
 export function claudeImportBlock(importRef = "@AGENTS.md") {
   return [BLOCK_BEGIN, importRef, BLOCK_END, ""].join("\n");
 }
 
-function alreadyImportsAgentsOrHypher(text) {
+function alreadyImportsRepoAgentsOrHypher(text, file, root) {
   if (alreadyUsesHypher(text)) return true;
   const outside = removeBlock(text);
-  return CLAUDE_AGENTS_IMPORT_RE.test(outside);
+  const targetAgents = path.resolve(root, "AGENTS.md");
+  const baseDir = path.dirname(path.resolve(file));
+  CLAUDE_IMPORT_LINE_RE.lastIndex = 0;
+  let match;
+  while ((match = CLAUDE_IMPORT_LINE_RE.exec(outside)) !== null) {
+    const rawRef = match[1];
+    if (!rawRef || rawRef.startsWith("~") || path.isAbsolute(rawRef)) continue;
+    if (path.resolve(baseDir, rawRef) === targetAgents) return true;
+  }
+  return false;
 }
 
 /**
  * When a repository already has `CLAUDE.md` or `.claude/CLAUDE.md`, Claude Code loads it in preference to `AGENTS.md`
- * unless it imports `@AGENTS.md`. Never creates a `CLAUDE.md` where none exists; tracks edits so uninstall restores
- * the builder's file byte-for-byte.
+ * unless it imports the repository-root `AGENTS.md`. Never creates a `CLAUDE.md` where none exists; tracks edits so
+ * uninstall restores the builder's file byte-for-byte.
  * @param {{ entries: any[] }} manifest
  * @param {string} root
  * @returns {Array<{ file: string, rel: string, change: "added" | "updated" | "unchanged" | "skipped" }>}
@@ -39,7 +48,7 @@ export function syncClaudeAgentsImport(manifest, root) {
     const raw = readBytes(file);
     if (raw === null) continue;
     const text = raw.toString("utf8");
-    if (alreadyImportsAgentsOrHypher(text)) {
+    if (alreadyImportsRepoAgentsOrHypher(text, file, root)) {
       touched.push({ file, rel: rel.replace(/\\/g, "/"), change: "skipped" });
       continue;
     }

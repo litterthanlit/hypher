@@ -383,6 +383,44 @@ describe("OAuth authorize params", () => {
     });
   });
 
+  it("accepts Claude web's published client ID metadata document with exact claude.ai and claude.com callbacks", () => {
+    for (const redirectUri of [
+      "https://claude.ai/api/mcp/auth_callback",
+      "https://claude.com/api/mcp/auth_callback",
+    ]) {
+      const params = new URLSearchParams({
+        response_type: "code",
+        client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata",
+        code_challenge: "abc",
+        code_challenge_method: "S256",
+        redirect_uri: redirectUri,
+        state: "state-web",
+        scope: "hypher.projects.read",
+        resource: "https://www.hypher.app/api/mcp",
+      });
+      expect(validateOAuthAuthorizeParams(params, "https://www.hypher.app")).toMatchObject({
+        ok: true,
+        clientId: "https://claude.ai/oauth/mcp-oauth-client-metadata",
+        clientName: "Claude",
+        redirectUri,
+      });
+    }
+
+    const evil = new URLSearchParams({
+      response_type: "code",
+      client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata",
+      code_challenge: "abc",
+      code_challenge_method: "S256",
+      redirect_uri: "https://attacker.example/callback",
+      resource: "https://www.hypher.app/api/mcp",
+    });
+    expect(validateOAuthAuthorizeParams(evil, "https://www.hypher.app")).toEqual({
+      ok: false,
+      error: "invalid_request",
+      errorDescription: "redirect_uri is not registered for this OAuth client.",
+    });
+  });
+
   it("accepts Codex's per-server client ID metadata document with a loopback callback", () => {
     const params = new URLSearchParams({
       response_type: "code",
