@@ -95,3 +95,16 @@ export async function extractLocalFileCapture(file: {
     content: `${header}${body}`,
   };
 }
+
+/**
+ * Merges staged text extracted from dropped/selected files into the dump box draft so the builder
+ * can review or trim excerpts before anything is uploaded.
+ */
+export function mergeCaptureDraft(existing: string, incoming: string[]): string {
+  const parts = [existing.trim(), ...incoming.map((part) => part.trim())].filter(Boolean);
+  if (parts.length === 0) return "";
+  const combined = parts.join("\n\n");
+  if (combined.length <= DEFAULT_MAX_CAPTURE_CONTENT) return combined;
+  const suffix = "\n\n… [truncated]";
+  return `${combined.slice(0, DEFAULT_MAX_CAPTURE_CONTENT - suffix.length).trimEnd()}${suffix}`;
+}

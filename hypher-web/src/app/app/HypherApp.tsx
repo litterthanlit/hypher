@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useStore } from "@/lib/useStore";
 import { useQuery } from "convex/react";
 import { api } from "../../../convex/_generated/api";
@@ -37,6 +37,8 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
   const [contentMode, setContentMode] = useState<ContentMode>("pulse");
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [captureTargetProjectId, setCaptureTargetProjectId] = useState<string | null>(null);
+  const [stagedDraft, setStagedDraft] = useState<{ text: string; nonce: number } | null>(null);
+  const stagedDraftNonceRef = useRef(0);
   const [showSearch, setShowSearch] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -113,8 +115,9 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
   }, [showSearch, appMode, store]);
 
   const ingestLocalFiles = useCallback(
-    async (files: File[], projectId: string | null): Promise<number> => {
-      let savedCount = 0;
+    async (files: File[], projectId: string | null): Promise<{ stagedNotes: string[]; artifactCount: number }> => {
+      const stagedNotes: string[] = [];
+      let artifactCount = 0;
       for (const file of files) {
         const plan = await extractLocalFileCapture(file);
         if (plan.kind === "refused") {
@@ -122,8 +125,8 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
           continue;
         }
         if (plan.kind === "note") {
-          await store.addQuickCapture(plan.content, projectId);
-          savedCount += 1;
+          // Stage prose/markdown excerpts in the dump box so the builder reviews before uploading.
+          stagedNotes.push(plan.content);
           continue;
         }
 
@@ -164,24 +167,45 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
         } else {
           await store.addObject(baseArtifact);
         }
-        savedCount += 1;
+        artifactCount += 1;
       }
-      return savedCount;
+      return { stagedNotes, artifactCount };
     },
     [store],
+  );
+
+  const presentIngestedFiles = useCallback(
+    (result: { stagedNotes: string[]; artifactCount: number }, targetId: string | null) => {
+      if (result.stagedNotes.length > 0) {
+        const combined = result.stagedNotes.join("\n\n");
+        stagedDraftNonceRef.current += 1;
+        setStagedDraft({ text: combined, nonce: stagedDraftNonceRef.current });
+        if (appMode !== "capture") {
+          setCaptureTargetProjectId(targetId);
+          setAppMode("capture");
+        }
+        toast.info(
+          result.stagedNotes.length === 1
+            ? "Loaded file into dump box — review and press ⌘↵ to save"
+            : `Loaded ${result.stagedNotes.length} files into dump box — review and press ⌘↵ to save`
+        );
+      }
+      if (result.artifactCount > 0) {
+        const targetProj = targetId ? store.projects.find((p) => p.id === targetId) : null;
+        const where = targetProj ? targetProj.name : "inbox";
+        toast.success(result.artifactCount === 1 ? `Added file to ${where}` : `Added ${result.artifactCount} files to ${where}`);
+      }
+    },
+    [appMode, store.projects],
   );
 
   const handleAddCaptureFiles = useCallback(
     async (files: File[]) => {
       const targetId = captureTargetProjectId ?? null;
-      const savedCount = await ingestLocalFiles(files, targetId);
-      if (savedCount > 0) {
-        const targetProj = targetId ? store.projects.find((p) => p.id === targetId) : null;
-        const where = targetProj ? targetProj.name : "inbox";
-        toast.success(savedCount === 1 ? `Added file to ${where}` : `Added ${savedCount} files to ${where}`);
-      }
+      const result = await ingestLocalFiles(files, targetId);
+      presentIngestedFiles(result, targetId);
     },
-    [captureTargetProjectId, ingestLocalFiles, store.projects],
+    [captureTargetProjectId, ingestLocalFiles, presentIngestedFiles],
   );
 
   const handleDrop = useCallback(
@@ -189,9 +213,11 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
       e.preventDefault();
       setDragOver(false);
       const targetId = appMode === "capture" ? captureTargetProjectId : selectedProjectId;
-      void ingestLocalFiles(Array.from(e.dataTransfer.files), targetId);
+      void ingestLocalFiles(Array.from(e.dataTransfer.files), targetId).then((result) => {
+        presentIngestedFiles(result, targetId);
+      });
     },
-    [appMode, captureTargetProjectId, ingestLocalFiles, selectedProjectId]
+    [appMode, captureTargetProjectId, ingestLocalFiles, presentIngestedFiles, selectedProjectId]
   );
 
   const handleDragOver = useCallback((e: React.DragEvent) => { e.preventDefault(); setDragOver(true); }, []);
@@ -321,6 +347,8 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
           allObjects={store.objects}
           targetProject={targetProject}
           onClearTargetProject={() => setCaptureTargetProjectId(null)}
+          stagedDraft={stagedDraft}
+          onStagedDraftApplied={() => setStagedDraft(null)}
           onCapture={async (text, projectId) => {
             const res = await handleCapture(text, projectId);
             if (projectId && targetProject) {

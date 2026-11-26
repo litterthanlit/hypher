@@ -5,6 +5,7 @@ import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
 import type { CaptureResult, Project, ProjectSuggestion, AnyObject } from "@/types";
 import { getDisplayName } from "@/types";
+import { mergeCaptureDraft } from "@/lib/fileIngest";
 import { HypherMark } from "./HypherMark";
 import { ProjectAssignPopup } from "./ProjectAssignPopup";
 
@@ -13,6 +14,8 @@ interface Props {
   allObjects: AnyObject[];
   targetProject?: Project | null;
   onClearTargetProject?: () => void;
+  stagedDraft?: { text: string; nonce: number } | null;
+  onStagedDraftApplied?: () => void;
   onCapture: (text: string, projectId?: string | null) => Promise<CaptureResult>;
   onAssignCaptured: (noteId: string, projectId: string) => Promise<void>;
   onKeepInInbox: (noteId: string) => Promise<void>;
@@ -48,6 +51,8 @@ export function CaptureHome({
   allObjects,
   targetProject,
   onClearTargetProject,
+  stagedDraft,
+  onStagedDraftApplied,
   onCapture,
   onAssignCaptured,
   onKeepInInbox,
@@ -68,6 +73,7 @@ export function CaptureHome({
   const [isDragNear, setIsDragNear] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const appliedDraftNonceRef = useRef<number | null>(null);
 
   const sortedProjects = useMemo(
     () => [...projects].sort((a, b) => b.modifiedAt - a.modifiedAt),
@@ -85,6 +91,14 @@ export function CaptureHome({
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  useEffect(() => {
+    if (!stagedDraft?.text || appliedDraftNonceRef.current === stagedDraft.nonce) return;
+    appliedDraftNonceRef.current = stagedDraft.nonce;
+    setText((prev) => mergeCaptureDraft(prev, [stagedDraft.text]));
+    onStagedDraftApplied?.();
+    inputRef.current?.focus();
+  }, [stagedDraft, onStagedDraftApplied]);
 
   useEffect(() => {
     const onDragEnter = (e: DragEvent) => {

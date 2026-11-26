@@ -1,6 +1,7 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_MAX_CAPTURE_CONTENT } from "../../shared/capture";
-import { extractLocalFileCapture } from "./fileIngest";
+import { extractLocalFileCapture, mergeCaptureDraft } from "./fileIngest";
 
 function mockFile(name: string, content: string) {
   return {
@@ -57,5 +58,34 @@ describe("extractLocalFileCapture", () => {
   it("never ingests source code files as text dumps (honoring Never upload code)", async () => {
     const codeRes = await extractLocalFileCapture(mockFile("server.ts", "export const x = 1;"));
     expect(codeRes.kind).toBe("artifact");
+  });
+});
+
+describe("mergeCaptureDraft", () => {
+  it("loads dropped text into an empty draft or appends cleanly with a blank line", () => {
+    expect(mergeCaptureDraft("", ["# chat.md\n\nUse hashed tokens."])).toBe(
+      "# chat.md\n\nUse hashed tokens."
+    );
+    expect(
+      mergeCaptureDraft("Keep Pulse minimal.", ["# notes.md\n\nNever widen OAuth."])
+    ).toBe("Keep Pulse minimal.\n\n# notes.md\n\nNever widen OAuth.");
+  });
+
+  it("bounds combined draft text to DEFAULT_MAX_CAPTURE_CONTENT", () => {
+    const merged = mergeCaptureDraft("a".repeat(6_000), ["b".repeat(6_000)]);
+    expect(merged.length).toBeLessThanOrEqual(DEFAULT_MAX_CAPTURE_CONTENT);
+    expect(merged.endsWith("… [truncated]")).toBe(true);
+  });
+});
+
+describe("HypherApp file-drop review gate", () => {
+  it("stages extracted text files in the dump box instead of uploading them silently on drop", () => {
+    const source = readFileSync(new URL("../app/app/HypherApp.tsx", import.meta.url), "utf8");
+    const ingestBlock = source.slice(
+      source.indexOf("const ingestLocalFiles"),
+      source.indexOf("const handleAddCaptureFiles")
+    );
+    expect(ingestBlock).not.toContain("addQuickCapture");
+    expect(source).toContain("stagedDraft");
   });
 });

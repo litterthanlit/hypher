@@ -426,6 +426,17 @@ test("sessionEnd re-resolves after a start-hook unmatched marker", async () => {
   assert.deepEqual(names, ["handoff"]);
 });
 
+function isolatedHookEnv(dir, extra = {}) {
+  return {
+    PATH: process.env.PATH ?? "",
+    HOME: dir,
+    HYPHER_CREDENTIAL_STORE: "file",
+    CURSOR_PROJECT_DIR: dir,
+    HYPHER_HOOK_MARKER_DIR: dir,
+    ...extra,
+  };
+}
+
 test("session-start.mjs prints JSON additional_context for a real git repo", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hypher-git-"));
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
@@ -434,7 +445,7 @@ test("session-start.mjs prints JSON additional_context for a real git repo", asy
 
   const stdout = await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [join(here, "session-start.mjs")], {
-      env: { ...process.env, CURSOR_PROJECT_DIR: dir, HYPHER_HOOK_MARKER_DIR: dir },
+      env: isolatedHookEnv(dir),
       stdio: ["pipe", "pipe", "pipe"],
     });
     let out = "";
@@ -458,12 +469,7 @@ test("session-end.mjs exits 0 with empty JSON when no credential is present", as
   const dir = mkdtempSync(join(tmpdir(), "hypher-git-"));
   const stdout = await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [join(here, "session-end.mjs")], {
-      env: {
-        ...process.env,
-        CURSOR_PROJECT_DIR: dir,
-        HYPHER_HOOK_MARKER_DIR: dir,
-        HYPHER_HOOK_REPO: "litterthanlit/hypher",
-      },
+      env: isolatedHookEnv(dir, { HYPHER_HOOK_REPO: "litterthanlit/hypher" }),
       stdio: ["pipe", "pipe", "pipe"],
     });
     let out = "";
