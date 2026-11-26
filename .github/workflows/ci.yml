@@ -127,6 +127,14 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      # Node 20 lacks Node 22+'s built-in TypeScript stripping used by three CLI tests that import
+      # hypher-web/shared/*.ts; install workspace deps on Node 20 so ts-hooks.mjs can transpile them.
+      # Node 22 stays zero-install to verify the standalone CLI/Cursor/git suites need no install.
+      - name: Install workspace dependencies (Node 20 TypeScript loader)
+        if: ${{ matrix.node-version == 20 }}
+        run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Git helper tests
         run: npm run test:git
