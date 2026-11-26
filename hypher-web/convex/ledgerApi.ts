@@ -66,6 +66,7 @@ export const recordOpsForUser = internalMutation({
     call: v.any(),
     userAgent: v.optional(v.string()),
     allowHookEvidence: v.optional(v.boolean()),
+    sealFingerprint: v.optional(v.string()),
     now: v.number(),
   },
   returns: recordOpsWireValidator,
@@ -100,6 +101,7 @@ export const recordOpsForUser = internalMutation({
       projectId: args.projectId,
       call,
       actor: actorFor(args.source, args.userAgent),
+      ...(args.sealFingerprint ? { sealFingerprint: args.sealFingerprint } : {}),
       now: args.now,
       event: ({ revision, outcomes, branch }) => {
         const summary = ledgerEventSummary({ revision, branch, ...describeResults(call.ops, outcomes.map(outcomeRow)) });
@@ -142,7 +144,7 @@ export const recordOpsForUser = internalMutation({
   },
 });
 
-type RecordOpsInput = { request: unknown; userAgent?: string; allowHookEvidence?: boolean };
+type RecordOpsInput = { request: unknown; userAgent?: string; allowHookEvidence?: boolean; sealFingerprint?: string };
 
 /**
  * Who the caller is has been checked. Find the project (the id the caller named, or the one a human linked
@@ -179,6 +181,7 @@ async function recordOpsForAuthenticatedUser(
       call: request.value.call,
       ...(input.userAgent ? { userAgent: input.userAgent.slice(0, 200) } : {}),
       allowHookEvidence: input.allowHookEvidence === true,
+      ...(input.sealFingerprint ? { sealFingerprint: input.sealFingerprint } : {}),
       now: Date.now(),
     });
   } catch (error) {
@@ -189,7 +192,7 @@ async function recordOpsForAuthenticatedUser(
 }
 
 export const recordOpsFromApiRequest = action({
-  args: { apiKey: v.string(), request: v.any(), userAgent: v.optional(v.string()) },
+  args: { apiKey: v.string(), request: v.any(), userAgent: v.optional(v.string()), sealFingerprint: v.optional(v.string()) },
   returns: recordOpsWireValidator,
   handler: async (ctx, args): Promise<Wire> => await runAsApiKeyUser(
     ctx,
@@ -199,7 +202,7 @@ export const recordOpsFromApiRequest = action({
 });
 
 export const recordOpsFromOAuthRequest = action({
-  args: { tokenHash: v.string(), resource: v.string(), scope: v.string(), now: v.number(), serverSecret: v.string(), request: v.any(), userAgent: v.optional(v.string()) },
+  args: { tokenHash: v.string(), resource: v.string(), scope: v.string(), now: v.number(), serverSecret: v.string(), request: v.any(), userAgent: v.optional(v.string()), sealFingerprint: v.optional(v.string()) },
   returns: recordOpsWireValidator,
   handler: async (ctx, args): Promise<Wire> => await runAsOAuthUser(
     ctx,
@@ -209,7 +212,7 @@ export const recordOpsFromOAuthRequest = action({
 });
 
 export const recordOpsFromSession = action({
-  args: { request: v.any(), userAgent: v.optional(v.string()) },
+  args: { request: v.any(), userAgent: v.optional(v.string()), sealFingerprint: v.optional(v.string()) },
   returns: recordOpsWireValidator,
   handler: async (ctx, args): Promise<Wire> => await runAsSessionUser(
     ctx,

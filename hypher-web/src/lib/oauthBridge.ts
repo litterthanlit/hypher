@@ -1,9 +1,12 @@
 import { createHash, randomBytes } from "crypto";
 import {
+  CLAUDE_WEB_OAUTH_CLIENT,
   GROK_OAUTH_CLIENT,
+  HYPHER_CLAUDE_WEB_OAUTH_CLIENT_ID,
   HYPHER_GROK_OAUTH_CLIENT_ID,
   HYPHER_MCP_SCOPE,
   getRegisteredOAuthClient as lookupRegisteredOAuthClient,
+  intersectClaudeWebMcpRedirectUris,
   intersectCursorMcpRedirectUris,
   isLoopbackRedirectUri,
   isRedirectUriRegistered as clientHasRedirectUri,
@@ -175,9 +178,10 @@ function asStringArray(value: unknown): string[] | null {
 
 /**
  * RFC 7591 public-client DCR. Reuses hypher-grok when requested redirects
- * intersect the Cursor/Grok allowlist. Otherwise, loopback redirects from a
- * coding agent on the user's machine (Claude Code, Codex) map to a built-in
- * local-agent client (RFC 8252). Does not persist new clients.
+ * intersect the Cursor/Grok allowlist, or hypher-claude-web when requested
+ * redirects intersect the Claude web MCP callback allowlist. Otherwise,
+ * loopback redirects from a coding agent on the user's machine (Claude Code,
+ * Codex) map to a built-in local-agent client (RFC 8252). Does not persist new clients.
  */
 export function registerPublicOAuthClient(
   body: DynamicClientRegistrationRequest,
@@ -234,10 +238,13 @@ export function registerPublicOAuthClient(
   }
 
   const cursorRedirectUris = intersectCursorMcpRedirectUris(requested);
+  const claudeWebRedirectUris = intersectClaudeWebMcpRedirectUris(requested);
   const loopbackRedirectUris = [...new Set(requested.filter(isLoopbackRedirectUri))];
   let client: { clientId: string; name: string; redirectUris: string[] };
   if (cursorRedirectUris.length > 0) {
     client = { clientId: HYPHER_GROK_OAUTH_CLIENT_ID, name: GROK_OAUTH_CLIENT.name, redirectUris: cursorRedirectUris };
+  } else if (claudeWebRedirectUris.length > 0) {
+    client = { clientId: HYPHER_CLAUDE_WEB_OAUTH_CLIENT_ID, name: CLAUDE_WEB_OAUTH_CLIENT.name, redirectUris: claudeWebRedirectUris };
   } else if (loopbackRedirectUris.length > 0) {
     const local = localAgentClientForName(body.client_name);
     client = { clientId: local.clientId, name: local.name, redirectUris: loopbackRedirectUris };

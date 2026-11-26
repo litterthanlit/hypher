@@ -1,4 +1,4 @@
-import { action, internalMutation, type MutationCtx } from "./_generated/server";
+import { action, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -69,6 +69,16 @@ type Wire = {
   savedAt?: number;
   sourceAgent?: string;
   ledgerNote?: string;
+  checkpoint?: {
+    capturedAt: number;
+    source: string;
+    event: string;
+    branch: string;
+    commit: string;
+    changedFiles: string[];
+    evidence?: HandoffProposalV1["evidence"];
+  };
+  currentTree?: string;
 };
 
 function withoutEmpty(value: Wire): Wire {
@@ -234,6 +244,7 @@ async function commitThroughLedger(
     idempotencyKey: string;
     existingKeyRevision: number | null;
     fingerprint: string;
+    sealFingerprint?: string;
   }
 ): Promise<Wire> {
   const { args, proposal, loaded, expectedBaseRevision } = input;
@@ -306,6 +317,7 @@ async function commitThroughLedger(
     revision: planned.head.revision,
     idempotencyKey: planned.head.idempotencyKey,
     requestFingerprint: input.fingerprint,
+    ...(input.sealFingerprint ? { sealFingerprint: input.sealFingerprint } : {}),
     submitted: proposal,
   }));
   const eventId = await ctx.db.insert("agentEvents", {
@@ -354,6 +366,7 @@ export const commitForUser = internalMutation({
     body: v.string(),
     repo: v.optional(v.string()),
     allowHookEvidence: v.optional(v.boolean()),
+    sealFingerprint: v.optional(v.string()),
     now: v.number(),
   },
   returns: structuredHandoffWireValidator,
@@ -433,6 +446,7 @@ export const commitForUser = internalMutation({
       return await commitThroughLedger(ctx, {
         args, project, proposal: verifiedProposal, ledger: ledger.row, loaded,
         expectedBaseRevision, fingerprint,
+        ...(args.sealFingerprint ? { sealFingerprint: args.sealFingerprint } : {}),
         idempotencyKey, existingKeyRevision: typeof existing?.revision === "number" ? existing.revision : null,
       });
     }
@@ -476,6 +490,7 @@ export const commitForUser = internalMutation({
       revision: planned.head.revision,
       idempotencyKey: planned.head.idempotencyKey,
       requestFingerprint: fingerprint,
+      ...(args.sealFingerprint ? { sealFingerprint: args.sealFingerprint } : {}),
       sourceAgent: args.source,
       proposal: storable(verifiedProposal),
     });
@@ -549,22 +564,87 @@ export const deliverForUser = internalMutation({
     // no receipt, and the stored row is not served in its place.
     let head = loaded?.head ?? null;
     let ledgerNote: string | undefined;
-    if (loaded && args.result === "prepared") {
-      const ledger = await readLedgerRow(ctx, args.userId, args.projectId);
-      if (ledger?.row && ledgerModeOf(ledger.row) === "on") {
-        const served = await planV1Resume(ctx, {
-          userId: args.userId,
-          projectId: args.projectId,
-          ledger: ledger.row,
-          head: loaded.head,
-          branch: args.currentRepo.branch,
-          now: args.now,
-        });
-        if (served.kind === "refused") {
-          return { ok: false, status: served.status, code: served.code, error: served.error, headRevision: served.headRevision };
+    let ledgerOn = false;
+    // Only a genuine Git tree hash (`tree:<40|64 hex>`) can match check evidence; never substitute a commit SHA.
+    const treeMatch = /^tree:([0-9a-f]{40}|[0-9a-f]{64})$/i.exec(args.currentRepo.dirtyFingerprint?.trim() ?? "");
+    const currentTree = treeMatch ? treeMatch[1].toLowerCase() : undefined;
+    let checkpoint:
+      | {
+          capturedAt: number;
+          source: string;
+          event: string;
+          branch: string;
+          commit: string;
+          changedFiles: string[];
+          evidence?: HandoffProposalV1["evidence"];
         }
-        head = { ...loaded.head, proposal: served.window };
-        ledgerNote = served.note;
+      | undefined;
+    if (args.result === "prepared") {
+      if (loaded) {
+        const ledger = await readLedgerRow(ctx, args.userId, args.projectId);
+        if (ledger?.row && ledgerModeOf(ledger.row) === "on") {
+          ledgerOn = true;
+          const served = await planV1Resume(ctx, {
+            userId: args.userId,
+            projectId: args.projectId,
+            ledger: ledger.row,
+            head: loaded.head,
+            branch: args.currentRepo.branch,
+            now: args.now,
+            currentTree,
+          });
+          if (served.kind === "refused") {
+            return { ok: false, status: served.status, code: served.code, error: served.error, headRevision: served.headRevision };
+          }
+          head = { ...loaded.head, proposal: served.window };
+          ledgerNote = served.note;
+        }
+      }
+      const latestCp = await ctx.db
+        .query("handoffCheckpoints")
+        .withIndex("by_user_project_branch", (q) =>
+          q.eq("userId", args.userId).eq("projectId", args.projectId).eq("branch", args.currentRepo.branch)
+        )
+        .first();
+      if (latestCp) {
+        // Compare against the last save on this branch (not another branch's later save).
+        let branchSavedAt: number | null = null;
+        if (ledgerOn) {
+          const ws = await ctx.db
+            .query("workstreams")
+            .withIndex("by_user_project_branch", (q) =>
+              q.eq("userId", args.userId).eq("projectId", args.projectId).eq("branch", args.currentRepo.branch)
+            )
+            .first();
+          branchSavedAt = typeof ws?.lastSealAt === "number" ? ws.lastSealAt : null;
+        } else if (loaded) {
+          if (loaded.head.proposal.repo.branch === args.currentRepo.branch) {
+            branchSavedAt = loaded.head.savedAt;
+          } else {
+            const history = await ctx.db
+              .query("handoffs")
+              .withIndex("by_user_project_revision", (q) =>
+                q.eq("userId", args.userId).eq("projectId", args.projectId)
+              )
+              .order("desc")
+              .collect();
+            const branchRow = history.find(
+              (row) => row.schemaVersion === 1 && row.proposal?.repo?.branch === args.currentRepo.branch
+            );
+            branchSavedAt = typeof branchRow?.generatedAt === "number" ? branchRow.generatedAt : null;
+          }
+        }
+        if (branchSavedAt === null || latestCp.capturedAt > branchSavedAt) {
+          checkpoint = {
+            capturedAt: latestCp.capturedAt,
+            source: latestCp.source,
+            event: latestCp.event,
+            branch: latestCp.branch,
+            commit: latestCp.commit,
+            changedFiles: latestCp.changedFiles,
+            ...(latestCp.evidence?.length ? { evidence: latestCp.evidence } : {}),
+          };
+        }
       }
     }
     const planned = planHandoffDelivery({
@@ -583,6 +663,12 @@ export const deliverForUser = internalMutation({
         status: planned.ok ? 400 : planned.status,
         code: planned.ok ? "invalid" : planned.code,
         error: planned.ok ? "Handoff delivery failed." : planned.error,
+        ...(checkpoint ? {
+          matchedProjectId: String(args.projectId),
+          matchedProjectName: project.name ?? "Project",
+          checkpoint,
+          currentTree,
+        } : {}),
       });
     }
     const receiptId = await ctx.db.insert("handoffDeliveries", {
@@ -618,6 +704,8 @@ export const deliverForUser = internalMutation({
       sourceAgent: loaded.head.source,
       // Only a project in mode `on` has one; the key is dropped when it is undefined, so every other answer is as it was.
       ledgerNote: planned.ok ? ledgerNote : undefined,
+      checkpoint: planned.ok ? checkpoint : undefined,
+      currentTree: planned.ok ? currentTree : undefined,
     });
   },
 });
@@ -655,6 +743,140 @@ export const acknowledgeForUser = internalMutation({
   },
 });
 
+export const acknowledgeLatestForUser = internalMutation({
+  args: {
+    userId: v.string(),
+    projectId: v.optional(v.id("objects")),
+    receiptId: v.id("handoffDeliveries"),
+    destination: v.optional(v.string()),
+    now: v.number(),
+  },
+  returns: structuredHandoffWireValidator,
+  handler: async (ctx, args): Promise<Wire> => {
+    const receipt = await ctx.db.get(args.receiptId);
+    if (!receipt || receipt.userId !== args.userId) {
+      return {
+        ok: false,
+        status: 400,
+        code: "no-receipt",
+        error: "Matching handoff receipt not found.",
+      };
+    }
+    const targetProjectId = args.projectId ?? receipt.projectId;
+    const project = await ctx.db.get(targetProjectId);
+    if (!project || project.userId !== args.userId || project.kind !== "project") {
+      return { ok: false, status: 400, code: "wrong-project", error: "project-not-found" };
+    }
+    if (receipt.projectId !== targetProjectId) {
+      return {
+        ok: false,
+        status: 400,
+        code: "no-receipt",
+        error: "Receipt does not belong to this project.",
+      };
+    }
+    const wantedDest = args.destination?.trim() || "";
+    if (wantedDest && receipt.destination !== wantedDest) {
+      return {
+        ok: false,
+        status: 400,
+        code: "no-receipt",
+        error: "Receipt destination does not match.",
+      };
+    }
+    if (receipt.result === "acknowledged") {
+      return {
+        ok: true,
+        status: 200,
+        code: "already-acknowledged",
+        revision: receipt.revision,
+        receiptId: String(receipt._id),
+        destination: receipt.destination,
+        matchedProjectId: String(targetProjectId),
+      };
+    }
+    if (receipt.result !== "prepared") {
+      return {
+        ok: false,
+        status: 409,
+        code: "invalid",
+        error: "Only a prepared handoff can be acknowledged.",
+      };
+    }
+    await ctx.db.patch(receipt._id, { result: "acknowledged", acknowledgedAt: args.now });
+    return {
+      ok: true,
+      status: 200,
+      code: "acknowledged",
+      revision: receipt.revision,
+      receiptId: String(receipt._id),
+      destination: receipt.destination,
+      matchedProjectId: String(targetProjectId),
+    };
+  },
+});
+
+export const lookupSealReplayForUser = internalQuery({
+  args: {
+    userId: v.string(),
+    projectId: v.id("objects"),
+    idempotencyKey: v.string(),
+    sealFingerprint: v.string(),
+  },
+  returns: structuredHandoffWireValidator,
+  handler: async (ctx, args): Promise<Wire> => {
+    const project = await ctx.db.get(args.projectId);
+    if (!project || project.userId !== args.userId || project.kind !== "project") {
+      return { ok: false, status: 400, code: "wrong-project", error: "project-not-found" };
+    }
+    const existing = await ctx.db
+      .query("handoffs")
+      .withIndex("by_user_project_idempotency", (q) =>
+        q.eq("userId", args.userId).eq("projectId", args.projectId).eq("idempotencyKey", args.idempotencyKey)
+      )
+      .first();
+    if (!existing) {
+      return { ok: true, status: 200, code: "not-found" };
+    }
+    const newest = await ctx.db
+      .query("handoffs")
+      .withIndex("by_user_project_revision", (q) =>
+        q.eq("userId", args.userId).eq("projectId", args.projectId)
+      )
+      .order("desc")
+      .first();
+    const headRevision = typeof newest?.revision === "number"
+      ? newest.revision
+      : (typeof existing.revision === "number" ? existing.revision : 0);
+    if (existing.sealFingerprint === args.sealFingerprint && typeof existing.revision === "number") {
+      return withoutEmpty({
+        ok: true,
+        status: 200,
+        code: "already-saved",
+        handoffId: String(existing._id),
+        eventId: existing.eventId ? String(existing.eventId) : undefined,
+        revision: existing.revision,
+        headRevision: Math.max(existing.revision, headRevision),
+        matchedProjectId: String(args.projectId),
+        matchedProjectName: project.name ?? "Project",
+        needsReview: false,
+        transfersCode: false,
+        checksOut: false,
+      });
+    }
+    return withoutEmpty({
+      ok: false,
+      status: 409,
+      code: "idempotency-conflict",
+      error: "Idempotency key was already used for a different handoff.",
+      revision: typeof existing.revision === "number" ? existing.revision : undefined,
+      headRevision,
+      matchedProjectId: String(args.projectId),
+      matchedProjectName: project.name ?? "Project",
+    });
+  },
+});
+
 async function acknowledgeForAuthenticatedUser(
   ctx: { runMutation: (...args: any[]) => Promise<Wire> },
   userId: string,
@@ -669,6 +891,45 @@ async function acknowledgeForAuthenticatedUser(
       destination: args.destination,
       userId,
       now: Date.now(),
+    });
+  } catch (error) {
+    const invalid = invalidId(error);
+    if (invalid) return invalid;
+    throw error;
+  }
+}
+
+async function acknowledgeLatestForAuthenticatedUser(
+  ctx: { runMutation: (...args: any[]) => Promise<Wire> },
+  userId: string,
+  args: { projectId?: string; receiptId: string; destination?: string }
+): Promise<Wire> {
+  try {
+    return await ctx.runMutation(internal.structuredHandoffs.acknowledgeLatestForUser, {
+      ...(args.projectId ? { projectId: args.projectId } : {}),
+      receiptId: args.receiptId,
+      ...(args.destination ? { destination: args.destination } : {}),
+      userId,
+      now: Date.now(),
+    });
+  } catch (error) {
+    const invalid = invalidId(error);
+    if (invalid) return invalid;
+    throw error;
+  }
+}
+
+async function lookupSealReplayForAuthenticatedUser(
+  ctx: { runQuery: (...args: any[]) => Promise<Wire> },
+  userId: string,
+  args: { projectId: string; idempotencyKey: string; sealFingerprint: string }
+): Promise<Wire> {
+  try {
+    return await ctx.runQuery(internal.structuredHandoffs.lookupSealReplayForUser, {
+      userId,
+      projectId: args.projectId,
+      idempotencyKey: args.idempotencyKey,
+      sealFingerprint: args.sealFingerprint,
     });
   } catch (error) {
     const invalid = invalidId(error);
@@ -707,6 +968,102 @@ export const acknowledgeFromSession = action({
     ctx,
     { rateLimit: STRUCTURED_HANDOFF_LIMIT },
     (userId) => acknowledgeForAuthenticatedUser(ctx, userId, args)
+  ),
+});
+
+export const acknowledgeLatestFromApiRequest = action({
+  args: {
+    apiKey: v.string(),
+    projectId: v.optional(v.string()),
+    receiptId: v.string(),
+    destination: v.optional(v.string()),
+  },
+  returns: structuredHandoffWireValidator,
+  handler: async (ctx, args): Promise<Wire> => await runAsApiKeyUser(
+    ctx,
+    { apiKey: args.apiKey, rateLimit: STRUCTURED_HANDOFF_LIMIT, touchWhen: touchOnOk },
+    (userId) => acknowledgeLatestForAuthenticatedUser(ctx, userId, args)
+  ),
+});
+
+export const acknowledgeLatestFromOAuthRequest = action({
+  args: {
+    tokenHash: v.string(),
+    resource: v.string(),
+    scope: v.string(),
+    now: v.number(),
+    serverSecret: v.string(),
+    projectId: v.optional(v.string()),
+    receiptId: v.string(),
+    destination: v.optional(v.string()),
+  },
+  returns: structuredHandoffWireValidator,
+  handler: async (ctx, args): Promise<Wire> => await runAsOAuthUser(
+    ctx,
+    { ...args, rateLimit: STRUCTURED_HANDOFF_OAUTH_LIMIT },
+    (userId) => acknowledgeLatestForAuthenticatedUser(ctx, userId, args)
+  ),
+});
+
+export const acknowledgeLatestFromSession = action({
+  args: {
+    projectId: v.optional(v.string()),
+    receiptId: v.string(),
+    destination: v.optional(v.string()),
+  },
+  returns: structuredHandoffWireValidator,
+  handler: async (ctx, args): Promise<Wire> => await runAsSessionUser(
+    ctx,
+    { rateLimit: STRUCTURED_HANDOFF_LIMIT },
+    (userId) => acknowledgeLatestForAuthenticatedUser(ctx, userId, args)
+  ),
+});
+
+export const lookupSealReplayFromApiRequest = action({
+  args: {
+    apiKey: v.string(),
+    projectId: v.string(),
+    idempotencyKey: v.string(),
+    sealFingerprint: v.string(),
+  },
+  returns: structuredHandoffWireValidator,
+  handler: async (ctx, args): Promise<Wire> => await runAsApiKeyUser(
+    ctx,
+    { apiKey: args.apiKey, rateLimit: STRUCTURED_HANDOFF_LIMIT, touchWhen: touchOnOk },
+    (userId) => lookupSealReplayForAuthenticatedUser(ctx, userId, args)
+  ),
+});
+
+export const lookupSealReplayFromOAuthRequest = action({
+  args: {
+    tokenHash: v.string(),
+    resource: v.string(),
+    scope: v.string(),
+    now: v.number(),
+    serverSecret: v.string(),
+    projectId: v.string(),
+    idempotencyKey: v.string(),
+    sealFingerprint: v.string(),
+  },
+  returns: structuredHandoffWireValidator,
+  handler: async (ctx, args): Promise<Wire> => await runAsOAuthUser(
+    ctx,
+    { ...args, rateLimit: STRUCTURED_HANDOFF_OAUTH_LIMIT },
+    (userId) => lookupSealReplayForAuthenticatedUser(ctx, userId, args)
+  ),
+});
+
+export const lookupSealReplayFromSession = action({
+  args: {
+    projectId: v.string(),
+    idempotencyKey: v.string(),
+    sealFingerprint: v.string(),
+  },
+  returns: structuredHandoffWireValidator,
+  handler: async (ctx, args): Promise<Wire> => await runAsSessionUser(
+    ctx,
+    { rateLimit: STRUCTURED_HANDOFF_LIMIT },
+    (userId) => lookupSealReplayForAuthenticatedUser(ctx, userId, args)
   ),
 });
 

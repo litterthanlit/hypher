@@ -12,6 +12,10 @@ import {
   sha256Base64url,
 } from "@/lib/oauthBridge";
 import { canonicalizeOAuthResource } from "../../../../shared/oauthResources";
+import { projectForRepository } from "../../../../shared/githubRepo";
+import { buildSealProposal, type SealInput } from "../../../../shared/handoffSeal";
+import { checkLedgerCall, describeLedgerSave, planLedgerSeal, type DecisionItem, type LedgerSealInput } from "../../../../shared/ledgerSeal";
+import { canonicalJson, parseRepoSnapshot, sha256Hex } from "../../../../shared/structuredHandoff";
 import { PACKET_AGENT_EVENT_FETCH_LIMIT, prioritizeAgentEventsForPacket } from "../../../../shared/projectMemoryGenerate";
 import { hydratePacketAgentEvents } from "@/lib/projectContext";
 import { isRequestBodyTooLarge, readJsonWithLimit } from "@/lib/requestBody";
@@ -29,6 +33,7 @@ import {
   HYPHER_MCP_INSTRUCTIONS,
   isMcpWriteTool,
   isStructuredHandoffResume,
+  latestStructuredHandoff,
   mcpToolNeedsProjectContext,
   parseHandoffResumeArgs,
   parseHandoffAcknowledgeArgs,
@@ -345,6 +350,18 @@ async function callAuthed<Result extends { status?: number }>(
   return result;
 }
 
+function errorToolResult(code: string, message: string): HypherMcpToolResult {
+  return {
+    structuredContent: { ok: false, code, error: message, transfersCode: false, checksOut: false },
+    content: [{ type: "text", text: message }],
+    isError: true,
+  };
+}
+
+function asStringList(value: unknown): string[] | undefined {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : undefined;
+}
+
 /** What the request says about itself, for the log: not who the caller is (that is `McpCaller`). */
 type McpRequestMeta = { userAgent?: string; resolvedProjectId?: string };
 
@@ -393,6 +410,324 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
       );
     },
   }],
+  ["resume", {
+    handle: async (args, caller, context) => {
+      const resolved = resolveZeroArgumentProject(args, context.projects);
+      if (!resolved.ok) return { ...formatUnmatchedRepositoryResult(resolved.repository), isError: true };
+      const parsed = parseHandoffResumeArgs(resolved.args);
+      const resumeArgs = {
+        projectId: parsed.projectId,
+        destinationProjectId: parsed.destinationProjectId,
+        destination: parsed.destination,
+        currentRepo: parsed.currentRepo,
+        result: parsed.result,
+        ...(parsed.reason ? { reason: parsed.reason } : {}),
+      };
+      const result = await callAuthed(caller, {
+        apiKey: (auth) => fetchAction(api.structuredHandoffs.resumeFromApiRequest, { ...auth, ...resumeArgs }),
+        oauth: (auth) => fetchAction(api.structuredHandoffs.resumeFromOAuthRequest, { ...auth, ...resumeArgs }),
+        session: (options) => fetchAction(api.structuredHandoffs.resumeFromSession, resumeArgs, options),
+      });
+      return formatHandoffResumeResult({ ...result, resolvedProjectId: parsed.projectId });
+    },
+  }],
+  ["acknowledge", {
+    handle: async (args, caller, context) => {
+      const receiptId = typeof args.receiptId === "string" && args.receiptId.trim() ? args.receiptId.trim() : "";
+      if (!receiptId) {
+        return errorToolResult(
+          "invalid",
+          "Pass the receiptId returned by resume so retries and parallel sessions never acknowledge another session's receipt."
+        );
+      }
+      const currentRepo = args.currentRepo && typeof args.currentRepo === "object" ? (args.currentRepo as Record<string, unknown>) : null;
+      const repoInput =
+        (typeof currentRepo?.repository === "string" && currentRepo.repository.trim()) ||
+        (typeof args.repository === "string" && args.repository.trim()) ||
+        null;
+      let projectId: string | undefined;
+      if (repoInput) {
+        const project = projectForRepository(context.projects, repoInput);
+        if (!project) return { ...formatUnmatchedRepositoryResult(repoInput), isError: true };
+        projectId = project.id;
+      }
+      const destination = typeof args.destination === "string" && args.destination.trim() ? args.destination.trim() : undefined;
+      const ackArgs = {
+        receiptId,
+        ...(projectId ? { projectId } : {}),
+        ...(destination ? { destination } : {}),
+      };
+      const result = await callAuthed(caller, {
+        apiKey: (auth) => fetchAction(api.structuredHandoffs.acknowledgeLatestFromApiRequest, { ...auth, ...ackArgs }),
+        oauth: (auth) => fetchAction(api.structuredHandoffs.acknowledgeLatestFromOAuthRequest, { ...auth, ...ackArgs }),
+        session: (options) => fetchAction(api.structuredHandoffs.acknowledgeLatestFromSession, ackArgs, options),
+      });
+      return formatHandoffAcknowledgeResult(result);
+    },
+  }],
+  ["seal", {
+    handle: async (args, caller, context, meta) => {
+      const rawRepo = args.currentRepo ?? args.repo;
+      const parsedRepo = parseRepoSnapshot(rawRepo);
+      if (!parsedRepo.ok) return errorToolResult("invalid", parsedRepo.error);
+      const repo = parsedRepo.value;
+      const project = projectForRepository(context.projects, repo.repository ?? null);
+      if (!project) return { ...formatUnmatchedRepositoryResult(repo.repository ?? null), isError: true };
+
+      const expectedBaseRevision =
+        typeof args.expectedBaseRevision === "number" && Number.isInteger(args.expectedBaseRevision) && args.expectedBaseRevision >= 0
+          ? args.expectedBaseRevision
+          : undefined;
+      if (args.expectedBaseRevision !== undefined && expectedBaseRevision === undefined) {
+        return errorToolResult("invalid", "expectedBaseRevision must be a non-negative integer.");
+      }
+      const explicitIdempotencyKey =
+        typeof args.idempotencyKey === "string" && args.idempotencyKey.trim()
+          ? args.idempotencyKey.trim().slice(0, 120)
+          : undefined;
+
+      const source = typeof args.source === "string" && args.source.trim() ? args.source.trim() : "agent";
+      // Only a genuine Git tree hash (`tree:<40|64 hex>`) binds check evidence; never substitute a commit SHA.
+      const treeMatch = /^tree:([0-9a-f]{40}|[0-9a-f]{64})$/i.exec(repo.dirtyFingerprint?.trim() ?? "");
+      const tree = treeMatch ? treeMatch[1].toLowerCase() : null;
+      const now = Date.now();
+      const sessionRef = `${source} cloud session on ${repo.branch}`;
+      const decisions = Array.isArray(args.decisions)
+        ? args.decisions.map((item: any) => ({
+            decision: typeof item?.decision === "string" ? item.decision : "",
+            why: typeof item?.why === "string" ? item.why : typeof item?.reason === "string" ? item.reason : "",
+            ...(typeof item?.replaces === "string" ? { replaces: item.replaces } : {}),
+          }))
+        : [];
+      const evidence = Array.isArray(args.evidence)
+        ? args.evidence.map((item: any) => ({ command: item?.command, exitCode: item?.exitCode }))
+        : undefined;
+      if (evidence && evidence.length > 0 && !tree) {
+        return errorToolResult(
+          "invalid",
+          "Recording check evidence requires the Git tree hash in currentRepo.dirtyFingerprint as \"tree:<hex>\" (use `git rev-parse HEAD^{tree}` when clean, or `git write-tree` when dirty)."
+        );
+      }
+      const sealInput: LedgerSealInput & SealInput = {
+        nextAction: typeof args.nextAction === "string" ? args.nextAction : "",
+        ...(typeof args.goal === "string" ? { goal: args.goal } : {}),
+        decisions,
+        constraints: asStringList(args.constraints),
+        completed: asStringList(args.completed),
+        unverified: asStringList(args.unverified),
+        open: asStringList(args.open),
+        blockers: asStringList(args.blockers),
+        ...(args.ops !== undefined ? { ops: args.ops as unknown[] } : {}),
+        ...(evidence !== undefined ? { evidence } : {}),
+      };
+
+      const ledgerRead = await callAuthed(caller, {
+        apiKey: (auth) => fetchAction(api.ledgerApi.readFromApiRequest, { ...auth, query: { projectId: project.id, branch: repo.branch, section: "all", limit: 100 } }),
+        oauth: (auth) => fetchAction(api.ledgerApi.readFromOAuthRequest, { ...auth, query: { projectId: project.id, branch: repo.branch, section: "all", limit: 100 } }),
+        session: (options) => fetchAction(api.ledgerApi.readFromSession, { query: { projectId: project.id, branch: repo.branch, section: "all", limit: 100 } }, options),
+      }) as Record<string, any>;
+
+      // Fail closed: only write via v1 when read explicitly confirms the ledger is off.
+      if (!ledgerRead || ledgerRead.ok !== true || typeof ledgerRead.ledgerOn !== "boolean") {
+        return errorToolResult(
+          ledgerRead?.code ?? "ledger-read-failed",
+          ledgerRead?.error ?? "Could not confirm project ledger state; nothing was saved."
+        );
+      }
+
+      const fullRepo = { ...repo, repository: project.githubRepo ?? repo.repository };
+
+      const checkReplay = async (baseRevision: number, ledgerMode: boolean) => {
+        const sealFingerprint = sha256Hex(
+          canonicalJson({ projectId: project.id, baseRevision, source, repo: fullRepo, seal: sealInput })
+        );
+        const idempotencyKey = explicitIdempotencyKey ?? `hosted-seal-${sealFingerprint.slice(0, 40)}`;
+        const replayArgs = { projectId: project.id, idempotencyKey, sealFingerprint };
+        const replay = await callAuthed(caller, {
+          apiKey: (auth) => fetchAction(api.structuredHandoffs.lookupSealReplayFromApiRequest, { ...auth, ...replayArgs }),
+          oauth: (auth) => fetchAction(api.structuredHandoffs.lookupSealReplayFromOAuthRequest, { ...auth, ...replayArgs }),
+          session: (options) => fetchAction(api.structuredHandoffs.lookupSealReplayFromSession, replayArgs, options),
+        }) as Record<string, any>;
+        if (!replay || replay.ok !== true) {
+          return {
+            done: true as const,
+            result: errorToolResult(replay?.code ?? "idempotency-conflict", replay?.error ?? "Could not verify idempotency key; nothing was saved."),
+          };
+        }
+        if (replay.code === "already-saved" && typeof replay.revision === "number") {
+          return {
+            done: true as const,
+            result: {
+              structuredContent: {
+                ok: true,
+                code: ledgerMode ? "already-recorded" : "already-saved",
+                replay: true,
+                revision: replay.revision,
+                headRevision: replay.headRevision ?? replay.revision,
+                idempotencyKey,
+                matchedProjectId: replay.matchedProjectId ?? project.id,
+                matchedProjectName: replay.matchedProjectName ?? project.name,
+                transfersCode: false,
+                checksOut: false,
+              },
+              content: [
+                {
+                  type: "text" as const,
+                  text: `Already saved handoff revision ${replay.revision} for ${replay.matchedProjectName ?? project.name} (${repo.branch}). Memory did not transfer code.`,
+                },
+              ],
+            },
+          };
+        }
+        return { done: false as const, idempotencyKey, sealFingerprint };
+      };
+
+      if (ledgerRead.ledgerOn === true) {
+        const headRev = typeof ledgerRead.revision === "number" ? ledgerRead.revision : 0;
+        if (expectedBaseRevision === undefined && headRev > 0) {
+          return errorToolResult(
+            "missing-base-revision",
+            `Pass expectedBaseRevision (the revision returned by resume) when saving over revision ${headRev}, so concurrent work is never overwritten.`
+          );
+        }
+        const baseRevision = expectedBaseRevision ?? 0;
+        const replayCheck = await checkReplay(baseRevision, true);
+        if (replayCheck.done) return replayCheck.result;
+
+        const allItems = Array.isArray(ledgerRead.items?.list) ? ledgerRead.items.list : [];
+        const decisionItems: DecisionItem[] = allItems
+          .filter((item: any) => item?.kind === "decision" && typeof item.id === "string" && typeof item.text === "string")
+          .map((item: any) => ({ id: item.id, text: item.text }));
+        const constraintTexts: string[] = allItems
+          .filter((item: any) => item?.kind === "constraint" && typeof item.text === "string")
+          .map((item: any) => item.text);
+        const wsList = Array.isArray(ledgerRead.workstreams?.list) ? ledgerRead.workstreams.list : [];
+        const currentWs = wsList.find((ws: any) => ws?.branch === repo.branch);
+        const fallbackWs = wsList[0];
+        const prior = {
+          goal: String((currentWs ?? fallbackWs)?.goal ?? ""),
+          decisions: decisionItems.map((d) => ({ decision: d.text, reason: "", sourceRefs: [] })),
+          constraints: constraintTexts,
+        };
+        const planned = planLedgerSeal({
+          seal: sealInput,
+          prior,
+          labeled: !currentWs && Boolean(fallbackWs),
+          sessionRef,
+          tree,
+          now,
+          decisions: decisionItems,
+          decisionsComplete: !ledgerRead.items?.next,
+        });
+        if (!planned.ok) {
+          return errorToolResult("invalid", "error" in planned ? planned.error : "Could not resolve decision reference.");
+        }
+        const checked = checkLedgerCall({
+          source,
+          projectId: project.id,
+          baseRevision,
+          idempotencyKey: replayCheck.idempotencyKey,
+          repo: fullRepo,
+          ops: planned.ops,
+          labels: planned.labels,
+        });
+        if (!checked.ok) return errorToolResult("invalid", checked.error);
+        const request = {
+          request: checked.args,
+          sealFingerprint: replayCheck.sealFingerprint,
+          ...(meta.userAgent ? { userAgent: meta.userAgent } : {}),
+        };
+        const recorded = await callAuthed(caller, {
+          apiKey: (auth) => fetchAction(api.ledgerApi.recordOpsFromApiRequest, { ...auth, ...request }),
+          oauth: (auth) => fetchAction(api.ledgerApi.recordOpsFromOAuthRequest, { ...auth, ...request }),
+          session: (options) => fetchAction(api.ledgerApi.recordOpsFromSession, request, options),
+        }) as Record<string, any>;
+        if (!recorded.ok) {
+          return errorToolResult(recorded.code ?? "write-failed", recorded.error ?? "Could not record ledger seal.");
+        }
+        const text = `${describeLedgerSave({
+          answer: recorded as never,
+          labels: planned.labels,
+          base: baseRevision,
+          projectName: project.name,
+          branch: repo.branch,
+        })} Memory did not transfer code.`;
+        return {
+          structuredContent: {
+            ...recorded,
+            transfersCode: false,
+            checksOut: false,
+          },
+          content: [{ type: "text", text }],
+        };
+      }
+
+      if ((sealInput.open && sealInput.open.length > 0) || (Array.isArray(sealInput.ops) && sealInput.ops.length > 0)) {
+        return errorToolResult("ledger-not-on", "`open` and `ops` apply only when this project's decision ledger is on.");
+      }
+
+      const fullCtx = context.projectContexts[project.id]
+        ? context
+        : await loadMcpContext(caller, project.id);
+      const projectContext = fullCtx?.projectContexts[project.id];
+      const priorHandoff = latestStructuredHandoff(projectContext?.handoffs);
+      const headRev = priorHandoff?.revision ?? 0;
+      if (expectedBaseRevision === undefined && headRev > 0) {
+        return errorToolResult(
+          "missing-base-revision",
+          `Pass expectedBaseRevision (the revision returned by resume) when saving over revision ${headRev}, so concurrent work is never overwritten.`
+        );
+      }
+      const baseRevision = expectedBaseRevision ?? 0;
+      const replayCheck = await checkReplay(baseRevision, false);
+      if (replayCheck.done) return replayCheck.result;
+
+      const built = buildSealProposal({
+        prior: priorHandoff?.proposal ?? null,
+        seal: sealInput,
+        repo: fullRepo,
+        sessionRef,
+        tree,
+        now,
+      });
+      if (!built.ok) return errorToolResult("invalid", built.error);
+
+      const parsedEvent = parsePostAgentEventArgs({
+        kind: "handoff",
+        source,
+        projectId: project.id,
+        proposal: built.proposal,
+        expectedBaseRevision: baseRevision,
+        idempotencyKey: replayCheck.idempotencyKey,
+      });
+      const writeResult = await callAuthed(caller, {
+        apiKey: (auth) => fetchAction(api.agentEvents.createFromApiRequest, { ...auth, payload: parsedEvent.payload, sealFingerprint: replayCheck.sealFingerprint }),
+        oauth: (auth) => fetchAction(api.agentEvents.createFromOAuthRequest, { ...auth, payload: parsedEvent.payload, projectId: parsedEvent.projectId, sealFingerprint: replayCheck.sealFingerprint }),
+        session: (options) => fetchAction(api.agentEvents.createFromSession, { payload: parsedEvent.payload, projectId: parsedEvent.projectId, sealFingerprint: replayCheck.sealFingerprint }, options),
+      });
+      if (!writeResult.ok) {
+        return { ...formatAgentEventWriteResult(writeResult), isError: true };
+      }
+      return {
+        structuredContent: {
+          ok: true,
+          code: writeResult.code,
+          revision: writeResult.revision,
+          headRevision: writeResult.headRevision,
+          matchedProjectId: writeResult.matchedProjectId ?? project.id,
+          matchedProjectName: writeResult.matchedProjectName ?? project.name,
+          transfersCode: false,
+          checksOut: false,
+        },
+        content: [
+          {
+            type: "text",
+            text: `Saved handoff revision ${writeResult.revision} for ${writeResult.matchedProjectName ?? project.name} (${repo.branch}). Memory did not transfer code.`,
+          },
+        ],
+      };
+    },
+  }],
   ["record_ops", {
     handle: async (args, caller, _context, meta) => {
       // The action checks the request, the project, the mode, and every op; the route only forwards it.
@@ -422,13 +757,17 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         ...(typeof args.projectId === "string" ? { projectId: args.projectId } : {}),
         ...(typeof args.repository === "string" ? { repository: args.repository } : {}),
         ...(typeof args.limit === "number" ? { limit: args.limit } : {}),
+        ...(typeof args.includeRetired === "boolean" ? { includeRetired: args.includeRetired } : {}),
       };
       const result = await callAuthed(caller, {
         apiKey: (auth) => fetchAction(api.ledgerHuman.searchLedgerFromApiRequest, { ...auth, ...searchArgs }),
         oauth: (auth) => fetchAction(api.ledgerHuman.searchLedgerFromOAuthRequest, { ...auth, ...searchArgs }),
         session: (options) => fetchAction(api.ledgerHuman.searchLedgerFromSession, searchArgs, options),
       });
-      return formatSearchLedgerResult(result);
+      return formatSearchLedgerResult({
+        ...result,
+        ...(typeof args.includeRetired === "boolean" ? { includeRetired: args.includeRetired } : {}),
+      });
     },
   }],
   ["write_project_memory", {

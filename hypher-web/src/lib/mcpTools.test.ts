@@ -125,7 +125,7 @@ const context: HypherMcpContext = {
 };
 
 describe("Hypher MCP tool descriptors", () => {
-  it("defines the read surface plus v1 resolve and write tools", () => {
+  it("defines the read surface plus v1 resolve, write, and coordinator cloud-door tools", () => {
     expect(getHypherMcpToolDescriptors().map((tool) => tool.name)).toEqual([
       "list_projects",
       "get_project_context",
@@ -140,22 +140,37 @@ describe("Hypher MCP tool descriptors", () => {
       "record_ops",
       "read_ledger",
       "search_ledger",
+      "resume",
+      "seal",
+      "acknowledge",
+    ]);
+    const writeTools = new Set([
+      "post_agent_event",
+      "write_project_memory",
+      "prepare_handoff",
+      "acknowledge_handoff",
+      "record_ops",
+      "resume",
+      "seal",
+      "acknowledge",
     ]);
     expect(
       getHypherMcpToolDescriptors()
-        .filter((tool) => tool.name !== "post_agent_event" && tool.name !== "write_project_memory" && tool.name !== "prepare_handoff" && tool.name !== "acknowledge_handoff" && tool.name !== "record_ops")
+        .filter((tool) => !writeTools.has(tool.name))
         .every((tool) => tool.annotations.readOnlyHint)
     ).toBe(true);
-    expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "prepare_handoff")?.annotations.readOnlyHint).toBe(false);
-    expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "acknowledge_handoff")?.annotations.readOnlyHint).toBe(false);
-    expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "post_agent_event")?.annotations.readOnlyHint).toBe(false);
-    expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "write_project_memory")?.annotations.readOnlyHint).toBe(false);
-    expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "record_ops")?.annotations.readOnlyHint).toBe(false);
+    for (const name of writeTools) {
+      expect(getHypherMcpToolDescriptors().find((tool) => tool.name === name)?.annotations.readOnlyHint).toBe(false);
+    }
     expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "read_ledger")?.annotations.readOnlyHint).toBe(true);
-    expect(getHypherMcpToolDescriptors().find((tool) => tool.name === "search_ledger")?.annotations.readOnlyHint).toBe(true);
+    const searchDescriptor = getHypherMcpToolDescriptors().find((tool) => tool.name === "search_ledger");
+    expect(searchDescriptor?.annotations.readOnlyHint).toBe(true);
+    expect((searchDescriptor?.inputSchema.properties as Record<string, unknown>)?.includeRetired).toMatchObject({
+      type: "boolean",
+    });
   });
 
-  it("formats search_ledger matches and empty/error answers cleanly", () => {
+  it("formats search_ledger matches and empty/error answers cleanly, including includeRetired", () => {
     const ok = formatSearchLedgerResult({
       ok: true,
       query: "postgres",
@@ -178,6 +193,9 @@ describe("Hypher MCP tool descriptors", () => {
 
     const empty = formatSearchLedgerResult({ ok: true, query: "nonexistent", matches: [] });
     expect(empty.content[0]?.text).toContain('No active ledger matches for "nonexistent".');
+
+    const emptyRetired = formatSearchLedgerResult({ ok: true, query: "nonexistent", includeRetired: true, matches: [] });
+    expect(emptyRetired.content[0]?.text).toContain('No ledger matches for "nonexistent".');
   });
 });
 

@@ -31,6 +31,7 @@ function cleaners(context) {
     "codex-hooks": cleanCodexHooksText,
     "codex-agents": removeBlock,
     "agents-md": removeBlock,
+    "claude-md": removeBlock,
     "shell-path": removePathBlock,
     // Hypher's own files: when edited since, there is nothing of the builder's to keep.
     shim: () => null,

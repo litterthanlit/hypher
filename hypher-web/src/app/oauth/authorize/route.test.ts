@@ -250,4 +250,31 @@ describe("OAuth authorize route", () => {
     expect(location.searchParams.get("error")).toBe("invalid_request");
     expect(location.searchParams.get("state")).toBe("state-1");
   });
+
+  it("authorizes Claude web using its published client ID metadata document URL (P1)", async () => {
+    const { GET } = await import("./route");
+    const url = new URL("https://www.hypher.app/oauth/authorize");
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("client_id", "https://claude.ai/oauth/mcp-oauth-client-metadata");
+    url.searchParams.set("redirect_uri", "https://claude.ai/api/mcp/auth_callback");
+    url.searchParams.set("code_challenge", "challenge-claude-web");
+    url.searchParams.set("code_challenge_method", "S256");
+    url.searchParams.set("resource", "https://www.hypher.app/api/mcp");
+    url.searchParams.set("scope", "hypher.projects.read");
+    url.searchParams.set("state", "state-claude-web");
+
+    const response = await GET(new NextRequest(url));
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toMatch(
+      /^https:\/\/www\.hypher\.app\/oauth\/consent\?consent_id=consent-1&csrf_token=/
+    );
+    expect(fetchMutation).toHaveBeenCalledWith(
+      "createPendingConsent",
+      expect.objectContaining({
+        clientId: "https://claude.ai/oauth/mcp-oauth-client-metadata",
+        redirectUri: "https://claude.ai/api/mcp/auth_callback",
+      }),
+      expect.anything()
+    );
+  });
 });

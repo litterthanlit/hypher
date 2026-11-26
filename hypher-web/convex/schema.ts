@@ -291,6 +291,8 @@ export default defineSchema({
     revision: v.optional(v.number()),
     idempotencyKey: v.optional(v.string()),
     requestFingerprint: v.optional(v.string()),
+    /** Canonical fingerprint of the hosted MCP `seal` request, so retries replay before replanning against a newer head. */
+    sealFingerprint: v.optional(v.string()),
     eventId: v.optional(v.id("agentEvents")),
     sourceAgent: v.optional(v.string()),
     proposal: v.optional(handoffProposalValidator),
