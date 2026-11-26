@@ -313,6 +313,7 @@ export default defineSchema({
     handoffId: v.id("handoffs"),
     revision: v.number(),
     destination: v.string(),
+    branch: v.optional(v.string()),
     result: v.union(v.literal("prepared"), v.literal("acknowledged"), v.literal("delivered"), v.literal("failed")),
     acknowledgedAt: v.optional(v.number()),
     reason: v.optional(v.string()),

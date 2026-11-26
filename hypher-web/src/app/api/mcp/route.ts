@@ -15,7 +15,7 @@ import { canonicalizeOAuthResource } from "../../../../shared/oauthResources";
 import { projectForRepository } from "../../../../shared/githubRepo";
 import { buildSealProposal, type SealInput } from "../../../../shared/handoffSeal";
 import { checkLedgerCall, describeLedgerSave, planLedgerSeal, type DecisionItem, type LedgerSealInput } from "../../../../shared/ledgerSeal";
-import { parseRepoSnapshot } from "../../../../shared/structuredHandoff";
+import { parseRepoSnapshot, sha256Hex } from "../../../../shared/structuredHandoff";
 import { PACKET_AGENT_EVENT_FETCH_LIMIT, prioritizeAgentEventsForPacket } from "../../../../shared/projectMemoryGenerate";
 import { hydratePacketAgentEvents } from "@/lib/projectContext";
 import { isRequestBodyTooLarge, readJsonWithLimit } from "@/lib/requestBody";
@@ -421,6 +421,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         destination: parsed.destination,
         currentRepo: parsed.currentRepo,
         result: parsed.result,
+        recordBranch: true,
         ...(parsed.reason ? { reason: parsed.reason } : {}),
       };
       const result = await callAuthed(caller, {
@@ -440,8 +441,18 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         null;
       const project = projectForRepository(context.projects, repoInput);
       if (!project) return { ...formatUnmatchedRepositoryResult(repoInput), isError: true };
+      const receiptId = typeof args.receiptId === "string" && args.receiptId.trim() ? args.receiptId.trim() : undefined;
       const destination = typeof args.destination === "string" && args.destination.trim() ? args.destination.trim() : undefined;
-      const ackArgs = { projectId: project.id, ...(destination ? { destination } : {}) };
+      const branch =
+        (typeof currentRepo?.branch === "string" && currentRepo.branch.trim()) ||
+        (typeof args.branch === "string" && args.branch.trim()) ||
+        undefined;
+      const ackArgs = {
+        projectId: project.id,
+        ...(receiptId ? { receiptId } : {}),
+        ...(destination ? { destination } : {}),
+        ...(branch ? { branch } : {}),
+      };
       const result = await callAuthed(caller, {
         apiKey: (auth) => fetchAction(api.structuredHandoffs.acknowledgeLatestFromApiRequest, { ...auth, ...ackArgs }),
         oauth: (auth) => fetchAction(api.structuredHandoffs.acknowledgeLatestFromOAuthRequest, { ...auth, ...ackArgs }),
@@ -459,9 +470,24 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
       const project = projectForRepository(context.projects, repo.repository ?? null);
       if (!project) return { ...formatUnmatchedRepositoryResult(repo.repository ?? null), isError: true };
 
+      const expectedBaseRevision =
+        typeof args.expectedBaseRevision === "number" && Number.isInteger(args.expectedBaseRevision) && args.expectedBaseRevision >= 0
+          ? args.expectedBaseRevision
+          : undefined;
+      if (args.expectedBaseRevision !== undefined && expectedBaseRevision === undefined) {
+        return errorToolResult("invalid", "expectedBaseRevision must be a non-negative integer.");
+      }
+      const explicitIdempotencyKey =
+        typeof args.idempotencyKey === "string" && args.idempotencyKey.trim()
+          ? args.idempotencyKey.trim().slice(0, 120)
+          : undefined;
+
       const source = typeof args.source === "string" && args.source.trim() ? args.source.trim() : "agent";
-      const treeMatch = /^tree:([0-9a-f]{40}|[0-9a-f]{64})$/.exec(repo.dirtyFingerprint?.trim() ?? "");
-      const tree = treeMatch ? treeMatch[1] : null;
+      const treeMatch = /^tree:([0-9a-f]{40}|[0-9a-f]{64})$/i.exec(repo.dirtyFingerprint?.trim() ?? "");
+      const cleanCommit = !repo.dirty && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(repo.commit.trim())
+        ? repo.commit.trim().toLowerCase()
+        : null;
+      const tree = treeMatch ? treeMatch[1].toLowerCase() : cleanCommit;
       const now = Date.now();
       const sessionRef = `${source} cloud session on ${repo.branch}`;
       const decisions = Array.isArray(args.decisions)
@@ -494,6 +520,14 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
       }) as Record<string, any>;
 
       if (ledgerRead.ok && ledgerRead.ledgerOn === true) {
+        const headRev = typeof ledgerRead.revision === "number" ? ledgerRead.revision : 0;
+        if (expectedBaseRevision === undefined && headRev > 0) {
+          return errorToolResult(
+            "missing-base-revision",
+            `Pass expectedBaseRevision (the revision returned by resume) when saving over revision ${headRev}, so concurrent work is never overwritten.`
+          );
+        }
+        const baseRevision = expectedBaseRevision ?? 0;
         const allItems = Array.isArray(ledgerRead.items?.list) ? ledgerRead.items.list : [];
         const decisionItems: DecisionItem[] = allItems
           .filter((item: any) => item?.kind === "decision" && typeof item.id === "string" && typeof item.text === "string")
@@ -509,7 +543,6 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           decisions: decisionItems.map((d) => ({ decision: d.text, reason: "", sourceRefs: [] })),
           constraints: constraintTexts,
         };
-        const baseRevision = typeof ledgerRead.revision === "number" ? ledgerRead.revision : 0;
         const planned = planLedgerSeal({
           seal: sealInput,
           prior,
@@ -531,6 +564,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           repo: fullRepo,
           ops: planned.ops,
           labels: planned.labels,
+          ...(explicitIdempotencyKey ? { idempotencyKey: explicitIdempotencyKey } : {}),
         });
         if (!checked.ok) return errorToolResult("invalid", checked.error);
         const request = { request: checked.args, ...(meta.userAgent ? { userAgent: meta.userAgent } : {}) };
@@ -568,6 +602,14 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         : await loadMcpContext(caller, project.id);
       const projectContext = fullCtx?.projectContexts[project.id];
       const priorHandoff = latestStructuredHandoff(projectContext?.handoffs);
+      const headRev = priorHandoff?.revision ?? 0;
+      if (expectedBaseRevision === undefined && headRev > 0) {
+        return errorToolResult(
+          "missing-base-revision",
+          `Pass expectedBaseRevision (the revision returned by resume) when saving over revision ${headRev}, so concurrent work is never overwritten.`
+        );
+      }
+      const baseRevision = expectedBaseRevision ?? 0;
       const fullRepo = { ...repo, repository: project.githubRepo ?? repo.repository };
       const built = buildSealProposal({
         prior: priorHandoff?.proposal ?? null,
@@ -579,12 +621,17 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
       });
       if (!built.ok) return errorToolResult("invalid", built.error);
 
+      // Deterministic retry key from the base revision, repo, and caller seal payload (matching CLI seal).
+      const idempotencyKey =
+        explicitIdempotencyKey ??
+        `hosted-seal-${sha256Hex(JSON.stringify({ projectId: project.id, baseRevision, source, repo: fullRepo, seal: sealInput })).slice(0, 40)}`;
       const parsedEvent = parsePostAgentEventArgs({
         kind: "handoff",
         source,
         projectId: project.id,
         proposal: built.proposal,
-        expectedBaseRevision: priorHandoff?.revision ?? 0,
+        expectedBaseRevision: baseRevision,
+        idempotencyKey,
       });
       const writeResult = await callAuthed(caller, {
         apiKey: (auth) => fetchAction(api.agentEvents.createFromApiRequest, { ...auth, payload: parsedEvent.payload }),
