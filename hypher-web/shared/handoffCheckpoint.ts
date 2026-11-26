@@ -8,7 +8,7 @@ import { normalizeGitHubRepo } from "./githubRepo";
 import { findSecret } from "./secretScan";
 
 export const CHECKPOINT_MAX_FILES = 200;
-export const CHECKPOINT_MAX_EVIDENCE = 3;
+export const CHECKPOINT_MAX_EVIDENCE = 8;
 const MAX_NAME = 300;
 const MAX_COMMAND = 300;
 const TREE_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
@@ -32,7 +32,7 @@ export type HandoffCheckpoint = {
   source: string;
   event: string;
   capturedAt: number;
-  /** Optional newest allowlisted checks (at most 3), carried so a kill -9 crash still surfaces failing tests (M3b / D1). */
+  /** Optional newest allowlisted checks (at most 8, matching seal evidence limit), carried so crashes and seals verify hook checks (M3b / D1). */
   evidence?: CheckpointEvidence[];
 };
 

@@ -436,27 +436,36 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   };
 }
 
+const SEAL_MAX_HOOK_EVIDENCE = 8;
+
 /** Best-effort upload of hook-captured evidence to /api/cli/checkpoints so the server can verify capturedBy: "hook". */
 async function syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidence, now }) {
   if (!hookEvidence.length || !snapshot?.tree) return;
-  const attached = hookEvidence.slice(0, CHECKPOINT_MAX_EVIDENCE);
-  try {
-    await client.send("POST", "/api/cli/checkpoints", {
+  const changedFiles = snapshot.changedFiles
+    .slice(0, 200)
+    .map((name) => (findSecretInValue(name) ? "[file name withheld]" : name));
+  const post = (evidence) =>
+    client.send("POST", "/api/cli/checkpoints", {
       body: {
         repository: snapshot.repository,
         branch: snapshot.branch,
         commit: snapshot.commit,
         treeHash: snapshot.tree,
         dirty: snapshot.dirty,
-        changedFiles: snapshot.changedFiles
-          .slice(0, 200)
-          .map((name) => (findSecretInValue(name) ? "[file name withheld]" : name)),
+        changedFiles,
         source: agent,
         event: "Stop",
         capturedAt: now,
-        evidence: attached,
+        evidence,
       },
     });
+  const attached = hookEvidence.slice(0, SEAL_MAX_HOOK_EVIDENCE);
+  try {
+    const res = await post(attached);
+    // Older servers capped checkpoint evidence at 3 items; fall back cleanly on HTTP 400.
+    if (!res.ok && res.status === 400 && attached.length > CHECKPOINT_MAX_EVIDENCE) {
+      await post(attached.slice(0, CHECKPOINT_MAX_EVIDENCE));
+    }
   } catch {
     // Best-effort: if the server predates checkpoint evidence or fails, seal still proceeds.
   }
@@ -521,11 +530,15 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
     planned = planLedgerSeal({ ...input, decisions: decisions.items, decisionsComplete: decisions.complete });
   }
   if (!planned.ok) return refused("invalid", planned.error);
+  // Carry the working-tree hash on clean ledger seals too so shallow clones on the same tree match without false stops.
+  const ledgerRepo = snapshot.tree
+    ? { ...snapshot.currentRepo, dirtyFingerprint: `tree:${snapshot.tree}` }
+    : snapshot.currentRepo;
   const checked = checkLedgerCall({
     source: agent,
     projectId: link.projectId,
     baseRevision: state.baseRevision,
-    repo: snapshot.currentRepo,
+    repo: ledgerRepo,
     ops: planned.ops,
     labels: planned.labels,
   });

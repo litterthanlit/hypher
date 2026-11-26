@@ -214,11 +214,24 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
  * with pieces left over gets one line that counts them and names where to read the rest.
  */
 export function renderLedgerNote(input: LedgerNoteInput): string {
+  type FitScore = { constraints: number; disputes: number; decisions: number };
+  const isBetterFit = (candidate: FitScore, best: FitScore | null): boolean => {
+    if (!best) return true;
+    if (candidate.constraints !== best.constraints) return candidate.constraints > best.constraints;
+    if (candidate.disputes !== best.disputes) return candidate.disputes > best.disputes;
+    return candidate.decisions > best.decisions;
+  };
+
+  let bestText: string | null = null;
+  let bestScore: FitScore | null = null;
+
   for (const [max, listLimit] of [[600, 8], [200, 8], [120, 4], [80, 2]] as const) {
     const { all, assemble } = build(input, max, listLimit);
     const take = { constraints: 0, disputes: 0, decisions: 0 };
     const total = { constraints: all.constraints.length, disputes: all.disputes.length, decisions: all.decisions.length };
-    if (frame(assemble(take).lines).length > LEDGER_NOTE_BUDGET) continue;
+    const totalItems = total.constraints + total.disputes + total.decisions;
+    const shellLength = frame(assemble(take).lines).length;
+    if (shellLength > LEDGER_NOTE_BUDGET) continue;
     // Take pieces one at a time in priority order; the first that does not fit ends the selection.
     const repeat = (group: keyof typeof take, count: number) => Array.from({ length: count }, () => group);
     const order = [...repeat("constraints", total.constraints), ...repeat("disputes", total.disputes), ...repeat("decisions", total.decisions)];
@@ -229,8 +242,22 @@ export function renderLedgerNote(input: LedgerNoteInput): string {
         break;
       }
     }
-    return frame(assemble(take).lines);
+    const built = assemble(take);
+    const rendered = frame(built.lines);
+    const takenItems = take.constraints + take.disputes + take.decisions;
+    // Only step down to tighter tiers when the workstream shell itself is starving ledger items
+    // (eating over half the budget while items are cut, or squeezing out every ledger item).
+    // When the shell is lean, keep full-text decisions and let the "N more" line point to --full.
+    const shellStarved =
+      built.left > 0 &&
+      ((totalItems > 0 && takenItems === 0) || shellLength > Math.floor(LEDGER_NOTE_BUDGET / 2));
+    if (!shellStarved) return rendered;
+    if (isBetterFit(take, bestScore)) {
+      bestScore = { ...take };
+      bestText = rendered;
+    }
   }
+  if (bestText !== null) return bestText;
   const { assemble } = build(input, 60, 1);
   return frame(assemble({ constraints: 0, disputes: 0, decisions: 0 }).lines).slice(0, NOTE_CHAR_LIMIT - NOTE_FRAME_CLOSE.length - 1) + `\n${NOTE_FRAME_CLOSE}`;
 }

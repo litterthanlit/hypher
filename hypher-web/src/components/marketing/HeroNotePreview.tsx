@@ -7,36 +7,42 @@ import { compileDemoNote, heroIllustrationDescription } from "./marketingHeroDem
 import { PASTED_LINE } from "./marketingVisuals";
 
 // Simple, friendly sans-serif preview of a Hypher handoff for the right column of the 70svh split hero.
-// Rotates across nine coding agents (Claude, ChatGPT, Muse, Grok Bot, Cursor, Gemini, Copilot,
-// Windsurf, and Any MCP agent) in non-repeating pairs so the left-to-right staggered flow never
-// shows the same agent on both sides at once. Illustration only; not a recording.
+// Rotates only across the supported doors (Claude Code, Codex CLI, Cursor) in non-repeating pairs so
+// the left-to-right staggered flow never shows the same agent on both sides at once. Illustration only;
+// not a recording.
 
-export type HeroDoorMark =
-  | "Claude Code"
-  | "Codex CLI"
-  | "Cursor"
-  | "Muse"
-  | "Grok"
-  | "Gemini"
-  | "Copilot"
-  | "Windsurf"
-  | "Any other agent";
+export type HeroDoorMark = "Claude Code" | "Codex CLI" | "Cursor";
 
 export type HeroDoor = {
   mark: HeroDoorMark;
   label: string;
 };
 
-export const HERO_AGENT_PAIRS: readonly { from: HeroDoor; to: HeroDoor; via: string }[] = [
-  { from: { mark: "Claude Code", label: "Claude" }, to: { mark: "Codex CLI", label: "ChatGPT" }, via: "Pilot" },
-  { from: { mark: "Muse", label: "Muse" }, to: { mark: "Grok", label: "Grok Bot" }, via: "via MCP" },
-  { from: { mark: "Cursor", label: "Cursor" }, to: { mark: "Claude Code", label: "Claude" }, via: "Plugin" },
-  { from: { mark: "Gemini", label: "Gemini" }, to: { mark: "Copilot", label: "Copilot" }, via: "via MCP" },
-  { from: { mark: "Windsurf", label: "Windsurf" }, to: { mark: "Any other agent", label: "Any MCP agent" }, via: "Open MCP" },
-  { from: { mark: "Codex CLI", label: "ChatGPT" }, to: { mark: "Muse", label: "Muse" }, via: "via MCP" },
-  { from: { mark: "Grok", label: "Grok Bot" }, to: { mark: "Cursor", label: "Cursor" }, via: "via MCP" },
-  { from: { mark: "Copilot", label: "Copilot" }, to: { mark: "Gemini", label: "Gemini" }, via: "via MCP" },
-  { from: { mark: "Any other agent", label: "Any MCP agent" }, to: { mark: "Windsurf", label: "Windsurf" }, via: "Open MCP" },
+export const HERO_AGENT_PAIRS: readonly { from: HeroDoor; to: HeroDoor; via: string; pickup: string }[] = [
+  {
+    from: { mark: "Claude Code", label: "Claude Code" },
+    to: { mark: "Codex CLI", label: "Codex CLI" },
+    via: "Pilot",
+    pickup: "Codex CLI picks up right here — no recap.",
+  },
+  {
+    from: { mark: "Cursor", label: "Cursor" },
+    to: { mark: "Claude Code", label: "Claude Code" },
+    via: "Plugin",
+    pickup: "Claude Code reads this note at session start.",
+  },
+  {
+    from: { mark: "Codex CLI", label: "Codex CLI" },
+    to: { mark: "Claude Code", label: "Claude Code" },
+    via: "Pilot",
+    pickup: "Claude Code picks up right here — no recap.",
+  },
+  {
+    from: { mark: "Cursor", label: "Cursor" },
+    to: { mark: "Codex CLI", label: "Codex CLI" },
+    via: "Plugin",
+    pickup: "Codex CLI reads this note at session start.",
+  },
 ] as const;
 
 const ROTATE_MS = 4800;
@@ -204,16 +210,16 @@ export function HeroNotePreview() {
               {toChanged && prevPair && (
                 <div key={`pickup-out-${step.tick}`} className="hero-ui__pickup hero-ui__slot-item" data-motion="exit">
                   <AgentMark name={prevPair.to.mark} className="hero-ui__pickup-logo" width={14} height={14} />
-                  <span>{prevPair.to.label} picks up right here — no recap.</span>
+                  <span>{prevPair.pickup}</span>
                 </div>
               )}
               <div
-                key={toChanged ? `pickup-in-${step.tick}` : `pickup-stay-${pair.to.mark}`}
+                key={toChanged ? `pickup-in-${step.tick}` : `pickup-stay-${pair.to.mark}-${pair.pickup}`}
                 className="hero-ui__pickup hero-ui__slot-item"
                 data-motion={toChanged ? "enter" : "rest"}
               >
                 <AgentMark name={pair.to.mark} className="hero-ui__pickup-logo" width={14} height={14} />
-                <span>{pair.to.label} picks up right here — no recap.</span>
+                <span>{pair.pickup}</span>
               </div>
             </div>
           </div>

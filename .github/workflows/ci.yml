@@ -105,3 +105,34 @@ jobs:
       - name: Harness tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:harness
+
+  # Verify the zero-install Node packages (git helper, CLI, Cursor plugin) on supported LTS releases
+  # in addition to the full Node 24 `checks` job above (which remains unchanged for required checks).
+  node-lts:
+    name: node-${{ matrix.node-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Git helper tests
+        run: npm run test:git
+
+      - name: CLI tests
+        run: npm run test:cli
+
+      - name: Cursor plugin tests
+        run: npm run test:cursor

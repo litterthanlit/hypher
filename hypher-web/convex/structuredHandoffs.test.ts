@@ -202,7 +202,7 @@ describe("handoff evidence in storage", () => {
     expect(resumed1.proposal.evidence).toEqual([{ ...evidence[0], capturedBy: "agent" }]);
 
     // Once the CLI hook path recorded the exact (command, exitCode, tree) on handoffCheckpoints, allowHookEvidence preserves "hook".
-    await db.insert("handoffCheckpoints", {
+    const cpId = await db.insert("handoffCheckpoints", {
       userId: "u1",
       projectId: "p1",
       repository: repo.repository,
@@ -223,6 +223,27 @@ describe("handoff evidence in storage", () => {
     const resumed2 = await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1",
       destination: "codex", currentRepo: repo, result: "prepared", now: 102 } as any);
     expect(resumed2.proposal.evidence).toEqual([{ ...evidence[0], capturedBy: "hook" }]);
+
+    // All 8 hook checks on a checkpoint (including checks 4–8) stay verified as "hook".
+    const eightChecks = Array.from({ length: 8 }, (_, index) => ({
+      command: `npm run check-${index + 1}`,
+      exitCode: index === 7 ? 1 : 0,
+      tree: evidence[0].tree,
+      capturedBy: "hook" as const,
+      capturedAt: 90 + index,
+    }));
+    await db.patch(cpId, {
+      event: "Stop",
+      capturedAt: 99,
+      receivedAt: 100,
+      evidence: eightChecks,
+    });
+    const hookedEight = proposal({ evidence: eightChecks });
+    expect(await commit({ db } as any, { ...saveArgs(hookedEight), expectedBaseRevision: 2, idempotencyKey: "k-hook-eight", allowHookEvidence: true } as any))
+      .toMatchObject({ ok: true, revision: 3 });
+    const resumed3 = await deliver({ db } as any, { userId: "u1", projectId: "p1", destinationProjectId: "p1",
+      destination: "codex", currentRepo: repo, result: "prepared", now: 103 } as any);
+    expect(resumed3.proposal.evidence).toEqual(eightChecks);
   });
 
   it("refuses an invalid entry and still stores a handoff saved before evidence existed", async () => {

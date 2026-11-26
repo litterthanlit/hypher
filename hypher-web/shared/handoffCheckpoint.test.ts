@@ -27,14 +27,15 @@ describe("parseCheckpoint", () => {
     });
   });
 
-  it("accepts a PostToolUseFailure checkpoint with secret-scanned evidence (up to 3)", () => {
+  it("accepts a PostToolUseFailure checkpoint with secret-scanned evidence (up to 8)", () => {
     const check = { command: "npm test", exitCode: 1, tree: "b".repeat(40), capturedBy: "hook" as const, capturedAt: now - 1_000 };
     expect(parseCheckpoint({ ...good, event: "PostToolUseFailure", evidence: [check] }, now)).toEqual({
       ok: true, value: { ...good, repository: "Acme/Checkout", event: "PostToolUseFailure", evidence: [check] },
     });
     const secretCmd = `curl -H "Authorization: Bearer ${"ghp_" + "Zk4".repeat(12)}"`;
     expect(parseCheckpoint({ ...good, evidence: [{ ...check, command: secretCmd }] }, now).ok).toBe(false);
-    expect(parseCheckpoint({ ...good, evidence: [check, check, check, check] }, now).ok).toBe(false);
+    expect(parseCheckpoint({ ...good, evidence: Array.from({ length: 8 }, () => check) }, now).ok).toBe(true);
+    expect(parseCheckpoint({ ...good, evidence: Array.from({ length: 9 }, () => check) }, now).ok).toBe(false);
     expect(parseCheckpoint({ ...good, evidence: [{ ...check, stdout: "secret" }] }, now)).toMatchObject({ ok: false, error: "evidence.stdout is not allowed" });
   });
 

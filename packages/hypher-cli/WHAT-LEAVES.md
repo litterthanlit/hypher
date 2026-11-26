@@ -179,7 +179,7 @@ Sent on `hypher seal` (and the MCP bridge's `seal` tool) when the project's deci
 | `arguments.repo.branch` | Current git branch name | `"main"` | `git rev-parse --abbrev-ref HEAD` |
 | `arguments.repo.commit` | Current `HEAD` commit SHA | `"0000000000000000000000000000000000000001"` | `git rev-parse HEAD` |
 | `arguments.repo.dirty` | Whether uncommitted changes exist | `true` | `git status --porcelain` |
-| `arguments.repo.dirtyFingerprint` | Present only when `dirty` is `true`: `"tree:<sha>"` | `"tree:1111111111111111111111111111111111111111"` | Temporary git index + `git write-tree` |
+| `arguments.repo.dirtyFingerprint` | Working-tree hash (`"tree:<sha>"`) on ledger seals (clean and dirty trees) | `"tree:1111111111111111111111111111111111111111"` | Temporary git index + `git write-tree` |
 | `arguments.ops[].type` | Ledger op type (`goal.set`, `next.set`, `decision.add`, `decision.replace`, `decision.retire`, `decision.amend`, `decision.approve`, `constraint.add`, `constraint.retire`, `task.upsert`, `task.drop`, `blocker.add`, `blocker.resolve`, `evidence.record`) | `"decision.add"` | `vendor/ledgerSeal.mjs` or raw `ops` |
 | `arguments.ops[].text` | Text for goal, next action, decision, constraint, task, or blocker ops | `"Use strict validation"` | Seal input |
 | `arguments.ops[].reason` | Reason for decision add/replace/retire/amend or constraint retire | `"Catch drift early"` | Seal input |

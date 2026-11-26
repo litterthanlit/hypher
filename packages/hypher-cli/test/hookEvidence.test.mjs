@@ -464,3 +464,95 @@ test("sealHere merges hook evidence with agent reports, prevents spoofing, and d
   assert.ok(ledgerDowngraded.message.includes(HOOK_EVIDENCE_DOWNGRADE_LINE));
   assert.equal(sentOps.at(-1).find((op) => op.type === "evidence.record")?.capturedBy, undefined);
 });
+
+test("sealHere syncs up to 8 hook checks to checkpoints (falling back to 3 on older servers) and sends clean-tree dirtyFingerprint in ledger mode", async (t) => {
+  const { home, repo, commit } = makeRepo(t);
+  let olderCheckpointCap = false;
+  const checkpointBodies = [];
+  const ledgerRepos = [];
+
+  const server = createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const json = (status, value) => {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(value));
+      };
+      if (req.url.startsWith("/api/cli/checkpoints") && req.method === "POST") {
+        const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        checkpointBodies.push(body);
+        if (olderCheckpointCap && (body.evidence?.length ?? 0) > 3) {
+          return json(400, { ok: false, error: "evidence must be a list of at most 3 items" });
+        }
+        return json(200, { ok: true, code: "recorded" });
+      }
+      if (req.url.startsWith("/api/cli/checkpoints")) return json(200, { ok: true, checkpoint: null });
+      if (req.url.startsWith("/api/mcp")) {
+        const msg = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        const name = msg.params?.name;
+        const reply = (structured) => json(200, { jsonrpc: "2.0", id: msg.id, result: { structuredContent: structured, content: [{ type: "text", text: "ok" }] } });
+        if (name === "prepare_handoff") {
+          return reply({
+            ok: true,
+            revision: 1,
+            receiptId: "rcpt-1",
+            sourceAgent: "codex",
+            savedAt: Date.now() - 60_000,
+            ledgerNote: "Hypher handoff · Ledger: on\nGoal: Ship widgets\nNext: Run checks",
+            proposal: {
+              schemaVersion: 1,
+              goal: "Ship widgets",
+              constraints: [],
+              decisions: [],
+              completed: [],
+              unverified: [],
+              blockers: [],
+              nextAction: "Run checks",
+              sources: [{ ref: "codex session", kind: "agent_report" }],
+              repo: { repository: "acme/widgets", branch: "main", commit, dirty: false },
+            },
+          });
+        }
+        if (name === "record_ops") {
+          ledgerRepos.push(msg.params.arguments.repo);
+          return reply({ ok: true, code: "recorded", revision: 2 });
+        }
+      }
+      return json(404, { ok: false });
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+
+  const env = { HOME: home, PATH: process.env.PATH, HYPHER_CREDENTIAL_STORE: "file", HYPHER_API_URL: `http://127.0.0.1:${server.address().port}` };
+  saveCredential(KEY, env);
+  saveLink("acme/widgets", { projectId: "p1", projectName: "Widgets" }, env);
+
+  assert.equal((await resumeHere({ env, cwd: repo, destination: "claude-code" })).status, "ready");
+  // Record 6 distinct allowlisted checks on this clean tree via PostToolUse.
+  const commands = ["npm test", "npm run lint", "npm run typecheck", "npx vitest run", "pytest", "cargo test"];
+  for (const command of commands) {
+    await handleClaudeHook("PostToolUse", {
+      cwd: repo,
+      tool_name: "Bash",
+      tool_input: { command },
+      tool_response: { stdout: "ok", interrupted: false },
+    }, env);
+  }
+
+  checkpointBodies.length = 0;
+  const sealed = await sealHere({ env, cwd: repo, agent: "claude-code", seal: { nextAction: "Done" } });
+  assert.equal(sealed.ok, true, sealed.message);
+  assert.equal(checkpointBodies.at(-1)?.evidence?.length, 6, "all 6 hook checks synced to checkpoint before seal");
+  assert.equal(ledgerRepos[0].dirty, false);
+  assert.match(String(ledgerRepos[0].dirtyFingerprint ?? ""), /^tree:[0-9a-f]{40}$/, "clean ledger seal carries tree fingerprint");
+
+  // Against an older server that caps checkpoints at 3, sync falls back cleanly to 3 items.
+  olderCheckpointCap = true;
+  checkpointBodies.length = 0;
+  assert.equal((await resumeHere({ env, cwd: repo, destination: "claude-code" })).status, "ready");
+  const sealedOlder = await sealHere({ env, cwd: repo, agent: "claude-code", seal: { nextAction: "Done older" } });
+  assert.equal(sealedOlder.ok, true, sealedOlder.message);
+  assert.equal(checkpointBodies.at(-1)?.evidence?.length, 3, "falls back to 3 checks on older server 400");
+});
