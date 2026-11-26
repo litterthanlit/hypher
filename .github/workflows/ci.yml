@@ -105,3 +105,42 @@ jobs:
       - name: Harness tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run test:harness
+
+  # Verify the zero-install Node packages (git helper, CLI, Cursor plugin) on supported LTS releases
+  # in addition to the full Node 24 `checks` job above (which remains unchanged for required checks).
+  node-lts:
+    name: node-${{ matrix.node-version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [20, 22]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      # Node 20 lacks Node 22+'s built-in TypeScript stripping used by three CLI tests that import
+      # hypher-web/shared/*.ts; install workspace deps on Node 20 so ts-hooks.mjs can transpile them.
+      # Node 22 stays zero-install to verify the standalone CLI/Cursor/git suites need no install.
+      - name: Install workspace dependencies (Node 20 TypeScript loader)
+        if: ${{ matrix.node-version == 20 }}
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Git helper tests
+        run: npm run test:git
+
+      - name: CLI tests
+        run: npm run test:cli
+
+      - name: Cursor plugin tests
+        run: npm run test:cursor

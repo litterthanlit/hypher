@@ -2481,15 +2481,15 @@ describe("the split hero's simple Hypher handoff preview: zero-mono sans, GitHub
       "One shared note",
       "Connect repo",
       "Switching agents",
-      "Claude",
-      "ChatGPT",
+      "Claude Code",
+      "Codex CLI",
       "Pilot",
       note.decision.now,
       "Approved",
       `Rule: ${note.constraints[0]}`,
       "Next step",
       note.next,
-      "ChatGPT picks up right here — no recap.",
+      "Codex CLI picks up right here — no recap.",
       "Sample preview · Your code stays on your machine.",
     ]) {
       expect(decoded).toContain(expected);
@@ -2502,32 +2502,33 @@ describe("the split hero's simple Hypher handoff preview: zero-mono sans, GitHub
     const heroUiCss = plain.slice(heroUiStart, heroUiEnd);
     expect(heroUiCss).not.toContain("--font-mono");
     expect(heroUiCss).not.toMatch(/text-transform:\s*uppercase/);
-    // Never claims automatic Baton checkpoints or code sync.
+    // Never claims automatic Baton checkpoints, code sync, or mislabels Codex CLI as ChatGPT.
     expect(decoded.toLowerCase()).not.toMatch(/pull the plug|automatic checkpoint|syncs? (?:your )?code/);
+    expect(decoded).not.toContain("ChatGPT");
   });
 
-  it("rotates smoothly across all 9 official marks in non-repeating pairs, labels non-kit agents honestly via MCP, and pauses under reduced motion or hidden tabs", () => {
+  it("rotates only across supported doors (Claude Code, Codex CLI, Cursor) in non-repeating pairs, never advertises untested tools as picking up without a recap, and pauses under reduced motion or hidden tabs", () => {
+    const supportedDoors = new Set(["Claude Code", "Codex CLI", "Cursor"]);
     const rotatingMarks = new Set(HERO_AGENT_PAIRS.flatMap((pair) => [pair.from.mark, pair.to.mark]));
-    expect(rotatingMarks.size).toBe(9);
-    expect(HERO_AGENT_PAIRS.some((pair) => pair.to.label === "Muse")).toBe(true);
-    expect(HERO_AGENT_PAIRS.some((pair) => pair.to.label === "Grok Bot")).toBe(true);
+    expect(rotatingMarks).toEqual(supportedDoors);
     expect(HERO_AGENT_PAIRS[0]).toEqual({
-      from: { mark: "Claude Code", label: "Claude" },
-      to: { mark: "Codex CLI", label: "ChatGPT" },
+      from: { mark: "Claude Code", label: "Claude Code" },
+      to: { mark: "Codex CLI", label: "Codex CLI" },
       via: "Pilot",
+      pickup: "Codex CLI picks up right here — no recap.",
     });
-    const kitDoors = new Set(["Claude Code", "Codex CLI", "Cursor"]);
     for (let i = 0; i < HERO_AGENT_PAIRS.length; i++) {
       const pair = HERO_AGENT_PAIRS[i];
       const next = HERO_AGENT_PAIRS[(i + 1) % HERO_AGENT_PAIRS.length];
       expect(AGENT_MARK_NAMES).toContain(pair.from.mark);
       expect(AGENT_MARK_NAMES).toContain(pair.to.mark);
+      expect(supportedDoors.has(pair.from.mark)).toBe(true);
+      expect(supportedDoors.has(pair.to.mark)).toBe(true);
       expect(pair.from.label).not.toBe(pair.to.label);
+      expect(pair.from.label).not.toBe("ChatGPT");
+      expect(pair.to.label).not.toBe("ChatGPT");
       // Non-repeating transitions prevent the staggered left-to-right wave from ever showing the same agent on both sides.
       expect(next.from.mark).not.toBe(pair.to.mark);
-      if (!kitDoors.has(pair.to.mark)) {
-        expect(pair.via).toMatch(/MCP/);
-      }
     }
     expect(source).toContain("(prefers-reduced-motion: reduce)");
     expect(source).toContain('document.visibilityState === "hidden"');

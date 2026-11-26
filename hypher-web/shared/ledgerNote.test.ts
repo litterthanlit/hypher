@@ -327,4 +327,44 @@ describe("ledger note: agent text stays data", () => {
     expect(text).not.toContain("[31m");
     expect(text).not.toContain("]0;evil");
   });
+
+  it("steps down compaction tiers when a bloated workstream shell would otherwise starve constraints and decisions", () => {
+    const sim = new LedgerSim();
+    sim.accept([constraintAdd("Never widen OAuth scopes")], { origin: "human" });
+    sim.accept([
+      decisionAdd(`Hash OAuth tokens at rest: ${"h".repeat(160)}`, `Prevents DB leak replay: ${"r".repeat(120)}`),
+      decisionAdd(`Keep Pulse to three panels: ${"p".repeat(160)}`, `Product boundary: ${"r".repeat(120)}`),
+      decisionAdd(`Require explicit human approval: ${"a".repeat(160)}`, `Agents only report: ${"r".repeat(120)}`),
+      decisionAdd(`Verify working tree hash first: ${"v".repeat(160)}`, `Prevents stale edits: ${"r".repeat(120)}`),
+      // Bloated workstream lists (~8,300 chars at [600, 8]) that fit under 9,000 when empty
+      // (so the old check never stepped down) yet starve out decisions without tier compaction.
+      ...Array.from({ length: 8 }, (_, index) => ({
+        type: "task.upsert" as const,
+        text: `Completed task ${index + 1}: ${"x".repeat(250)}`,
+        status: "done" as const,
+      })),
+      ...Array.from({ length: 8 }, (_, index) => ({
+        type: "task.upsert" as const,
+        text: `Unverified task ${index + 1}: ${"y".repeat(250)}`,
+        status: "unverified" as const,
+      })),
+      ...Array.from({ length: 8 }, (_, index) => ({
+        type: "task.upsert" as const,
+        text: `Open task ${index + 1}: ${"w".repeat(250)}`,
+        status: "open" as const,
+      })),
+      ...Array.from({ length: 3 }, (_, index) => ({
+        type: "blocker.add" as const,
+        text: `Blocker ${index + 1}: ${"z".repeat(250)}`,
+      })),
+      seal("Ship token gate", "Verify stale-revision rejection"),
+    ]);
+    const text = note(sim);
+    expect(text.length).toBeLessThanOrEqual(NOTE_CHAR_LIMIT);
+    expect(line(text, "Constraints:")).toContain("c-1: Never widen OAuth scopes");
+    expect(line(text, "Decisions:")).toContain("d-1:");
+    expect(line(text, "Decisions:")).toContain("d-4:");
+    expect(text).not.toContain("more active constraint");
+    expect(text).not.toContain("more active decision");
+  });
 });
