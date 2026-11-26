@@ -26,6 +26,7 @@ const validOps: Record<string, unknown> = {
   "blocker.add": { type: "blocker.add", text: "CI is red" },
   "blocker.resolve": { type: "blocker.resolve", id: "b-1" },
   "evidence.record": { type: "evidence.record", command: "npm test", exitCode: 0, tree: TREE, capturedAt: 1_700_000_000_000 },
+  "dispute.dismiss": { type: "dispute.dismiss", id: "c-3", reason: "Standing rule stays" },
   seal: { type: "seal", goal: "Ship guest checkout", nextAction: "Fix rounding in totals.ts" },
 };
 

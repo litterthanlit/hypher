@@ -244,6 +244,39 @@ describe("ledger note: the 9,000-character budget", () => {
     expect(text.endsWith(NOTE_FRAME_CLOSE)).toBe(true);
     expect(line(text, "Next:")).not.toBe("");
   });
+
+  it("never slices off the Next: line even when 100 concurrent goals and next actions overflow the smallest tier", () => {
+    const sim = new LedgerSim();
+    sim.accept([seal("Start", "Initial")]);
+    const st = sim.state();
+    st.workstreams[0]!.goals = Array.from({ length: 100 }, (_, i) => ({
+      text: `Goal ${i}: ${"g".repeat(200)}`,
+      revision: i + 1,
+      seq: i + 1,
+      origin: "agent" as const,
+      by: `agent-${i}`,
+    }));
+    st.workstreams[0]!.goal = null;
+    st.workstreams[0]!.nextActions = Array.from({ length: 100 }, (_, i) => ({
+      text: `Next ${i}: ${"n".repeat(200)}`,
+      revision: i + 1,
+      seq: i + 1,
+      origin: "agent" as const,
+      by: `agent-${i}`,
+    }));
+    const text = renderLedgerNote({
+      state: st,
+      branch: "main",
+      revision: 100,
+      now: 10 * 60_000,
+      readHint: HINT,
+      acknowledge: "call the `acknowledge` tool",
+    });
+    expect(text.length).toBeLessThanOrEqual(NOTE_CHAR_LIMIT);
+    expect(text.endsWith(NOTE_FRAME_CLOSE)).toBe(true);
+    expect(line(text, "Goal:")).not.toBe("");
+    expect(line(text, "Next:")).toContain("acknowledge");
+  });
 });
 
 describe("ledger note: agent text stays data", () => {

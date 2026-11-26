@@ -62,7 +62,11 @@ function extractCaptureLedgerIntent(capture: BridgeableCapture): CaptureLedgerIn
   const decisionPrefix = /^decision:\s*/i;
   const blockerPrefix = /^blocker:\s*/i;
 
-  if (constraintPrefix.test(raw)) {
+  const explicitHumanConstraint =
+    capture.source === "pulse-quick-capture" &&
+    Boolean(capture.tags?.includes("constraint"));
+
+  if (constraintPrefix.test(raw) || explicitHumanConstraint) {
     const text = clipText(raw.replace(constraintPrefix, ""));
     return text ? { kind: "constraint", text } : null;
   }

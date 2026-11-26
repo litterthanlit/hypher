@@ -69,8 +69,8 @@ export interface PulseLedgerDispute {
     kind: string;
     origin: string;
     reason: string;
-    itemId?: string;
-    text?: string;
+    itemId?: string | null;
+    text?: string | null;
     by?: string;
   }>;
 }
@@ -104,6 +104,7 @@ export interface PulseLedgerData {
   disputes: PulseLedgerDispute[];
   latestDelivery: PulseLedgerDelivery | null;
   latestCheckpoint: PulseLedgerCheckpoint | null;
+  renderedBrief?: string | null;
 }
 
 interface Props {
@@ -350,31 +351,27 @@ export function LedgerBriefView({
                         type="button"
                         className="project-pulse-inline-btn project-pulse-inline-btn--primary"
                         disabled={busyId === `dispute:${d.subject}`}
-                        onClick={() => onResolveDispute(d.subject, "approve_candidate", c.itemId)}
+                        onClick={() => onResolveDispute(d.subject, "approve_candidate", c.itemId ?? undefined)}
                       >
                         Approve {c.itemId}
                       </button>
                     ))}
-                    {candidateClaims.length > 0 ? (
-                      <button
-                        type="button"
-                        className="project-pulse-inline-btn"
-                        disabled={busyId === `dispute:${d.subject}`}
-                        onClick={() => onResolveDispute(d.subject, "retire_candidates")}
-                      >
-                        Reject proposal
-                      </button>
-                    ) : null}
-                    {subjectItem?.status !== "approved" ? (
-                      <button
-                        type="button"
-                        className="project-pulse-inline-btn"
-                        disabled={busyId === `dispute:${d.subject}`}
-                        onClick={() => onResolveDispute(d.subject, "retire_subject")}
-                      >
-                        Retire {d.subject}
-                      </button>
-                    ) : null}
+                    <button
+                      type="button"
+                      className="project-pulse-inline-btn"
+                      disabled={busyId === `dispute:${d.subject}`}
+                      onClick={() => onResolveDispute(d.subject, "retire_candidates")}
+                    >
+                      Reject proposal
+                    </button>
+                    <button
+                      type="button"
+                      className="project-pulse-inline-btn"
+                      disabled={busyId === `dispute:${d.subject}`}
+                      onClick={() => onResolveDispute(d.subject, "retire_subject")}
+                    >
+                      Retire {d.subject}
+                    </button>
                   </div>
                 </li>
               );
@@ -464,16 +461,14 @@ export function LedgerBriefView({
                             Approve
                           </button>
                         ) : null}
-                        {!isApproved ? (
-                          <button
-                            type="button"
-                            className="project-pulse-inline-btn"
-                            disabled={busyId === d.id}
-                            onClick={() => onRetire(d.id)}
-                          >
-                            Retire
-                          </button>
-                        ) : null}
+                        <button
+                          type="button"
+                          className="project-pulse-inline-btn"
+                          disabled={busyId === d.id}
+                          onClick={() => onRetire(d.id)}
+                        >
+                          Retire
+                        </button>
                       </div>
                     </li>
                   );
@@ -740,6 +735,10 @@ export function ProjectPulse({
     [projectActions]
   );
 
+  const hasLedgerBrief = Boolean(
+    ledger && ledger.mode === "on" && (ledger.items.length > 0 || ledger.workstreams.length > 0)
+  );
+
   const livePacket = useMemo(
     () => livePulseBriefPacket({
       project,
@@ -747,8 +746,9 @@ export function ProjectPulse({
       actionQueue,
       agentEvents: agentEvents ?? [],
       handoffs: handoffs ?? [],
+      ledgerBrief: hasLedgerBrief ? ledger?.renderedBrief ?? null : null,
     }),
-    [project, model, actionQueue, agentEvents, handoffs]
+    [project, model, actionQueue, agentEvents, handoffs, hasLedgerBrief, ledger?.renderedBrief]
   );
 
   const structuredNote = useMemo(
@@ -761,13 +761,11 @@ export function ProjectPulse({
     agentEvents: agentEvents ?? [],
   });
 
-  const hasLedgerBrief = Boolean(
-    ledger && ledger.mode === "on" && (ledger.items.length > 0 || ledger.workstreams.length > 0)
-  );
-  const latestHandoffAt = useMemo(
-    () => (handoffs ?? []).reduce((max, h) => Math.max(max, h.generatedAt ?? 0), 0),
-    [handoffs]
-  );
+  const latestHandoffAt = useMemo(() => {
+    const handoffMax = (handoffs ?? []).reduce((max, h) => Math.max(max, h.generatedAt ?? 0), 0);
+    const sealMax = (ledger?.workstreams ?? []).reduce((max, ws) => Math.max(max, ws.lastSealAt ?? 0), 0);
+    return Math.max(handoffMax, sealMax);
+  }, [handoffs, ledger?.workstreams]);
 
   // Strictly read-only copy: never creates a synthetic handoff row or mutates captures.
   const handleCopyBrief = async () => {

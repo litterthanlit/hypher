@@ -82,6 +82,16 @@ const nextGroupSpecs: GroupSpec[] = [
         required: false,
         note: "Needed for production deploy automation, not local development.",
       },
+      {
+        id: "oauth-consent-secret-next",
+        label: "OAuth and CLI device server secret",
+        vars: ["HYPHER_OAUTH_CONSENT_SECRET"],
+        required: (env) => env.NODE_ENV === "production",
+        note: (env) =>
+          env.NODE_ENV === "production"
+            ? "Must match Convex HYPHER_OAUTH_CONSENT_SECRET; gates OAuth consent, MCP token validation, and CLI /connect grants."
+            : "Set in both Next.js and Convex when testing OAuth or CLI /connect flows.",
+      },
     ],
   },
   {

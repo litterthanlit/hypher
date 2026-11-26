@@ -114,14 +114,9 @@ export default function IntegrationsPage() {
                 <a href={cursorDeeplink} className="settings-github-connect">
                   Add to Cursor
                 </a>
-                <a
-                  href="https://github.com/litterthanlit/hypher/tree/main/extensions/cursor"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="integrations-docs-link"
-                >
-                  Local install docs
-                </a>
+                <span className="api-keys-desc">
+                  MCP URL: <code>https://www.hypher.app/api/mcp</code>
+                </span>
               </div>
             </section>
 

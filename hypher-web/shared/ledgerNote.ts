@@ -139,22 +139,25 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
   const claims = ws?.nextActions ?? [];
   const goals = ws?.goals ?? [];
   const branchLabel = noteText(ws?.branch ?? input.branch, 200);
+  const claimCap = Math.max(listLimit, 4);
   const goalText =
     goals.length === 0
       ? "none recorded."
       : goals.length === 1
         ? noteText(goals[0].text, max)
         : `${goals.length} goals were recorded on ${branchLabel} and none has settled it; ask the user which applies: ${goals
+            .slice(0, claimCap)
             .map((goal, index) => `${index + 1}) ${noteText(goal.text, max)}${goal.by ? ` (${noteText(goal.by, 40)})` : ""}`)
-            .join(" ")}.`;
+            .join(" ")}${goals.length > claimCap ? ` (${goals.length - claimCap} more${hint ? `: ${hint}` : ""})` : ""}.`;
   const nextText =
     claims.length === 0
       ? "none recorded; ask the user what to do next."
       : claims.length === 1
         ? `${noteText(claims[0].text, max)}${/[.!?…]$/.test(noteText(claims[0].text, max)) ? "" : "."}`
         : `${claims.length} next actions were recorded on ${branchLabel} and none has settled it; ask the user which comes first: ${claims
+            .slice(0, claimCap)
             .map((claim, index) => `${index + 1}) ${noteText(claim.text, max)}${claim.by ? ` (${noteText(claim.by, 40)})` : ""}`)
-            .join(" ")}.`;
+            .join(" ")}${claims.length > claimCap ? ` (${claims.length - claimCap} more${hint ? `: ${hint}` : ""})` : ""}.`;
   const header = [
     "Hypher handoff",
     input.from ? `from ${noteText(input.from, 40)}` : null,

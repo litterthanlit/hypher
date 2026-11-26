@@ -17,9 +17,6 @@ import {
   type OAuthConnectionRow,
 } from "@/lib/agentCliSetup";
 
-const HANDOFF_DOCS_URL =
-  "https://github.com/litterthanlit/hypher/blob/main/hypher-web/docs/codex-claude-handoff.md";
-
 const COPY_LABELS: Record<string, string> = {
   installer: "Installer command",
   "any-mcp": "MCP entry",
@@ -207,10 +204,7 @@ export function AgentCliSetupSection({
         <Link href="/app/settings/api-keys" className="integrations-docs-link">
           Settings → API keys
         </Link>{" "}
-        there.{" "}
-        <a href={HANDOFF_DOCS_URL} target="_blank" rel="noreferrer" className="integrations-docs-link">
-          Handoff run path
-        </a>
+        there.
       </p>
     </section>
   );

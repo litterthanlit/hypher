@@ -35,6 +35,7 @@ export const LEDGER_OP_TYPES = [
     "blocker.add",
     "blocker.resolve",
     "evidence.record",
+    "dispute.dismiss",
     "seal",
 ];
 function fail(error) {
@@ -281,6 +282,25 @@ function parseKnown(type, value, field) {
                     ...(value.capturedBy === "hook" ? { capturedBy: "hook" } : {}),
                 },
             };
+        }
+        case "dispute.dismiss": {
+            const extra = noExtra(["type", "id", "reason"]);
+            if (extra)
+                return fail(extra);
+            if (typeof value.id !== "string")
+                return fail(`${field}.id must be a string`);
+            const cleanedId = value.id.trim();
+            if (!ID_PATTERNS.d.test(cleanedId) && !ID_PATTERNS.c.test(cleanedId)) {
+                return fail(`${field}.id must look like d-7 or c-7`);
+            }
+            let reason;
+            if (value.reason !== undefined) {
+                const parsedReason = shortText(value.reason, `${field}.reason`);
+                if (!parsedReason.ok)
+                    return parsedReason;
+                reason = parsedReason.value;
+            }
+            return { ok: true, value: { type, id: cleanedId, ...(reason ? { reason } : {}) } };
         }
         case "seal": {
             const extra = noExtra(["type", "goal", "nextAction"]);

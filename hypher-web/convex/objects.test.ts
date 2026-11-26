@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   patchTags,
+  put,
+  putForApiUser,
   selectInboxObjects,
   selectObjectsForProject,
   selectRecentObjects,
@@ -119,5 +121,72 @@ describe("patchTags", () => {
       tags: ["oauth", "security"],
       modifiedAt: 999,
     });
+  });
+});
+
+describe("objects secret scanning", () => {
+  const secretToken = `ghp_${"Zk4".repeat(12)}`;
+
+  it("refuses secrets in objects.put without echoing the secret", async () => {
+    const store = new Map<string, any>();
+    const ctx = {
+      auth: { getUserIdentity: async () => ({ subject: "u1" }) },
+      db: {
+        get: async (id: string) => store.get(id) ?? null,
+        insert: async (_table: string, doc: any) => {
+          store.set("new-1", doc);
+          return "new-1";
+        },
+        patch: async () => {},
+        query: () => ({ withIndex: () => ({ first: async () => null, collect: async () => [] }) }),
+      },
+    };
+    const handler = (put as unknown as { _handler: (c: any, a: any) => Promise<any> })._handler;
+
+    await expect(
+      handler(ctx, {
+        kind: "note",
+        content: `Deploy with ${secretToken}`,
+        createdAt: 100,
+        modifiedAt: 100,
+      })
+    ).rejects.toThrow(/Hypher never stores secrets/);
+
+    try {
+      await handler(ctx, {
+        kind: "note",
+        content: `Deploy with ${secretToken}`,
+        createdAt: 100,
+        modifiedAt: 100,
+      });
+    } catch (err) {
+      expect((err as Error).message).not.toContain(secretToken);
+    }
+    expect(store.size).toBe(0);
+  });
+
+  it("refuses secrets in objects.putForApiUser without echoing the secret", async () => {
+    const store = new Map<string, any>();
+    const ctx = {
+      db: {
+        insert: async (_table: string, doc: any) => {
+          store.set("api-1", doc);
+          return "api-1";
+        },
+        query: () => ({ withIndex: () => ({ first: async () => null, collect: async () => [] }) }),
+      },
+    };
+    const handler = (putForApiUser as unknown as { _handler: (c: any, a: any) => Promise<any> })._handler;
+
+    await expect(
+      handler(ctx, {
+        userId: "u1",
+        kind: "note",
+        content: `Token: ${secretToken}`,
+        createdAt: 100,
+        modifiedAt: 100,
+      })
+    ).rejects.toThrow(/Hypher never stores secrets/);
+    expect(store.size).toBe(0);
   });
 });
