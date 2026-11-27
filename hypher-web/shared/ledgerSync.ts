@@ -10,11 +10,10 @@
  * shown and the view it was shown, and the step rebases from there.
  */
 import { planLedgerCall } from "./ledgerCall";
-import { foldLedgerFrom, type LedgerCheckpoint, type LedgerOutcomeRecord, type LedgerState } from "./ledgerFold";
+import { foldLedgerFrom, workstreamOf, type LedgerCheckpoint, type LedgerOutcomeRecord, type LedgerState } from "./ledgerFold";
 import { ledgerCallContentHash, parseLedgerOp, type LedgerCall, type LedgerLogEntry, type LedgerOp } from "./ledgerOps";
 import { compareShadow, type ShadowComparison } from "./ledgerShadow";
 import { agentContext } from "./ledgerStore";
-import { workstreamOf } from "./ledgerFold";
 import { buildV1Window, planV1Save, type LedgerWindow } from "./ledgerV1";
 import type { HandoffProposalV1, RepoSnapshot } from "./structuredHandoff";
 

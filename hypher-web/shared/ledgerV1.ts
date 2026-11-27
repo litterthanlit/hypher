@@ -1,7 +1,6 @@
 /**
  * The v1 compatibility view of the decision ledger (M2 slice 2): the window an installed CLI is shown,
  * and how a v1 snapshot it saves becomes ops. Pure TypeScript with no database, network, or Node.
- * Nothing calls this yet.
  *
  * An installed CLI refuses more than eight of anything, so the window holds at most eight decisions
  * and eight constraints, and items outside it are untouched when an old caller re-saves. A v1 snapshot

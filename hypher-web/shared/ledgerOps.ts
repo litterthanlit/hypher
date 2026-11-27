@@ -1,7 +1,7 @@
 /**
  * Ops of the decision ledger (M2 slice 2): the shapes an agent sends, how they are checked, and the
  * pure helpers around one call. Pure TypeScript with no database, network, Node, Convex, or Next.js,
- * so the CLI can vendor it later. Nothing calls this yet.
+ * so the CLI can vendor it later.
  *
  * `type` is a string checked here, never a closed database literal. An op type this code does not
  * know is kept as unsupported and not applied (the log can replay it once the fold learns it). A

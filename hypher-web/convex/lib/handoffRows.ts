@@ -35,7 +35,7 @@ export function targetToolForSource(source: string) {
  * The `handoffs` row a mode `on` project stores for an accepted call (slice 4b): the v1 window of the
  * writer's branch as `proposal`, which is what every v1 reader reads. A v1 save also keeps the
  * snapshot as the writer sent it as `submitted`: the view a writer that does not re-read after saving
- * still holds, which its next save is diffed against (see `chooseShownView` in ledgerEngine.ts).
+ * still holds, which its next save is diffed against (see `shownView` in ledgerEngine.ts).
  */
 export function windowRowDoc(input: {
   userId: string;

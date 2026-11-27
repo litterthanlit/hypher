@@ -1,6 +1,6 @@
 /**
  * Planning one v2 call against the log (M2 slice 2): revision and idempotency rules, as a result
- * value and not an HTTP call. Pure TypeScript with no database, network, or Node. Nothing calls this yet.
+ * value and not an HTTP call. Pure TypeScript with no database, network, or Node.
  *
  * A call is one transaction, so a call is the unit that races: this decides whether a call is accepted
  * and which log entries it adds. What the ops did is read off the fold of the log afterwards.

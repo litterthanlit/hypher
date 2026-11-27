@@ -1,7 +1,7 @@
 /**
- * Helpers for the ledger tests only: a tiny in-memory stand-in for the server's log (what slice 3
- * will keep in tables), and a normalizer that compares states with IDs replaced by what they name, so
- * two new IDs that swap with arrival order do not count as a difference.
+ * Helpers for the ledger tests only: a tiny in-memory stand-in for the server's log, and a
+ * normalizer that compares states with IDs replaced by what they name, so two new IDs that swap with
+ * arrival order do not count as a difference.
  */
 import { planLedgerCall, type LedgerOpContext } from "./ledgerCall";
 import { foldLedger, type LedgerState, type OpOutcome } from "./ledgerFold";
