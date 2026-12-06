@@ -1,4 +1,9 @@
 import type { ErrorEvent, EventHint } from "@sentry/core";
+import { SECRET_SHAPES } from "./shared/secretScan";
+
+const GLOBAL_SECRET_PATTERNS = SECRET_SHAPES.map(
+  ({ pattern }) => new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`)
+);
 
 const SENSITIVE_KEYS = new Set([
   "token",
@@ -39,7 +44,7 @@ function scrubQuerySecrets(value: string): string {
 function scrubValue(value: unknown): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value === "string") {
-    return scrubQuerySecrets(
+    let text = scrubQuerySecrets(
       value
         .replace(/Bearer\s+[\w.-]+/gi, "Bearer [redacted]")
         .replace(/\bhyp_[a-zA-Z0-9]+\b/g, "hyp_[redacted]")
@@ -51,6 +56,10 @@ function scrubValue(value: unknown): unknown {
         .replace(/\bghp_[a-zA-Z0-9]+\b/g, "ghp_[redacted]")
         .replace(/\bgithub_pat_[a-zA-Z0-9_]+\b/g, "github_pat_[redacted]")
     );
+    for (const pattern of GLOBAL_SECRET_PATTERNS) {
+      text = text.replace(pattern, "[redacted]");
+    }
+    return text;
   }
   if (Array.isArray(value)) return value.map(scrubValue);
   if (typeof value === "object") {

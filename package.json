@@ -20,7 +20,9 @@
     "baton:rehearse": "node script/baton-rehearse.mjs",
     "baton:false-alarms": "node script/baton-false-alarms.mjs",
     "baton:harness": "node script/baton-harness.mjs",
-    "test:harness": "node --test script/baton/harness.test.mjs"
+    "test:harness": "node --test script/baton/harness.test.mjs",
+    "lint:rules": "node script/lint-repo-rules.mjs",
+    "test:rules": "node --test script/lint-repo-rules.test.mjs"
   },
   "workspaces": [
     "hypher-web",

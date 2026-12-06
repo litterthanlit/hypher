@@ -54,4 +54,23 @@ describe("Cursor plugin connect helpers", () => {
     expect(mcp.mcpServers.hypher.url).toBe(HYPHER_MCP_URL);
     expect(mcp.mcpServers.hypher.auth.CLIENT_ID).toBe(HYPHER_CURSOR_OAUTH_CLIENT_ID);
   });
+
+  it("ships all required Cursor plugin commands, rules, skills, and README on v1 saves only", () => {
+    const pluginRoot = join(process.cwd(), "../extensions/cursor");
+    const requiredAssets = [
+      "README.md",
+      "commands/hypher-brief.md",
+      "commands/hypher-handoff.md",
+      "rules/use-hypher-context.mdc",
+      "skills/start-session/SKILL.md",
+      "skills/end-session/SKILL.md",
+      "skills/link-project/SKILL.md",
+      "skills/thicken-note/SKILL.md",
+    ];
+    for (const rel of requiredAssets) {
+      const content = readFileSync(join(pluginRoot, rel), "utf8");
+      expect(content.trim().length, `${rel} must be non-empty`).toBeGreaterThan(20);
+      expect(content, `${rel} must stay on v1 saves (no record_ops)`).not.toContain("record_ops");
+    }
+  });
 });
