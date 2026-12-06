@@ -1,37 +1,19 @@
 # Doors into Hypher
 
-Pilot · M0 Codex ↔ Claude Code switch (October 8, 2026) and M2 parallel decision ledger (November 1, 2026) are recorded on named Mac versions; automatic crash recovery ("Pull the plug"), same-tool checks, and other tools are not yet recorded. [`docs/PRODUCT.md`](../PRODUCT.md) wins over this page.
+Pilot · M0 Codex ↔ Claude Code switch (Oct 8, 2026) and M2 parallel decision ledger (Nov 1, 2026) are recorded on named Mac versions; automatic crash recovery ("Pull the plug"), same-tool checks, cloud sessions, and other tools are not yet recorded. [`docs/PRODUCT.md`](../PRODUCT.md) wins over this page.
 
-A door is a way into the note, not a sync of the repository. Every door gets the same note and the same truth check against the working tree. Only hashes, file names, repository and commit identity, and agent-written handoff text leave the machine ([what leaves your machine](../../packages/hypher-cli/WHAT-LEAVES.md)).
-
-| Door | Page | How it resumes and saves |
-|---|---|---|
-| Claude Code | [claude-code.md](claude-code.md) | Hooks: automatic |
-| Codex CLI | [codex.md](codex.md) | Hooks after one `/hooks` trust: automatic. Otherwise the `~/.codex/AGENTS.md` block |
-| Cursor | [cursor.md](cursor.md) | The Cursor plugin's `sessionStart` and `sessionEnd` hooks |
-| Any other agent | [any-other-agent.md](any-other-agent.md) | Instructed: the repository's `AGENTS.md` block, with the `hypher` MCP server or `hypher resume` and `hypher seal` in a shell |
-
-Setup for all of them: one command in a git repository, then Approve once in the browser.
-
-```sh
-npx @litterthanlit/hypher-cli init
-```
-
-From a checkout, the same command is `node packages/hypher-cli/bin/hypher.mjs init`. `hypher doctor` checks every piece; `hypher uninstall` puts the machine back.
+Setup and per-command details live in [`packages/hypher-cli/README.md`](../../packages/hypher-cli/README.md), [`packages/hypher-cli/WHAT-LEAVES.md`](../../packages/hypher-cli/WHAT-LEAVES.md), and [`extensions/cursor/README.md`](../../extensions/cursor/README.md). Owner recording runbook: [`mac-proof-script.md`](./mac-proof-script.md).
 
 ## Compatibility matrix
 
-"Tested" means someone ran a real session of that tool on that version, did a resume and a save, and wrote it down here. The rehearsal (`npm run baton:rehearse`) does not count: it runs each tool only for config commands and simulates the sessions.
+**"Tested"** means a real observed session on a named version did a resume and save and was recorded here. `npm run baton:rehearse` does not count. A tool moves to `yes` only with name, version, date, and what was tried; public copy naming another tool waits for its `yes` row.
 
-| Tool | Version | Tier | Limits | Tested |
-|---|---|---|---|---|
-| Claude Code | 2.1.294 (owner's Mac, October 8, 2026); 2.1.285 for config commands in the rehearsal | Automatic through hooks: `SessionStart` (startup, resume, clear, compact), `Stop`, `PreCompact`, `SessionEnd`, and from 0.2.1 `PostToolUse` for file edits and commands (a checkpoint after each, throttled; built and rehearsed, not recorded) | Hook payloads follow the vendor docs; a live session ran them on 2.1.294 (October 8, 2026). The desktop app reading the same user settings is not verified. Cloud sessions run repository hooks, not user hooks; from 0.3.0 `hypher init --repo` writes that kit (built and rehearsed against the stub, not run in a cloud session; see [Claude Code](claude-code.md#cloud-sessions-cli-030-built-and-rehearsed-not-recorded)). A project-level `hypher` MCP entry overrides the user-level one in that repository (`doctor` flags it). The note arrives as hidden context; from 0.1.2 a line in it asks for a restatement in the first reply, which the 0.1.2 run recorded. After `kill -9` it leaves the terminal tab in mouse-reporting mode; close that tab | yes (October 8, 2026, 2.1.294 with hypher-cli 0.1.2): Codex → Claude Code → Codex; its first reply restated the handoff (goal, decisions with the replaced ones named, unverified, next action); acknowledged, saved, and replaced a decision through the bridge. With 0.1.1 the same day: partial (no restatement; `hypher ack` off PATH). A killed session: tried once without a recording (October 9, 2026, 2.1.295 with hypher-cli 0.1.4), partial. Recorded once on October 9, 2026 (2.1.295 with hypher-cli 0.1.5), partial, ended by closing the tab rather than `kill -9`; see the brief. Not yet: same-tool switches, compaction |
-| Codex CLI | 0.161.0 (owner's Mac, October 8, 2026); 0.159.2 (config commands, `features list`, and `app-server` `hooks/list` in the rehearsal; hook input and output checked against the schemas in that binary) | Automatic through hooks (`SessionStart`, `Stop`) after the builder trusts them once with `/hooks`; instructed through the `~/.codex/AGENTS.md` block until then | `codex exec` skips untrusted `SessionStart` hooks. The trust click is simulated in the rehearsal. No `PreCompact` or `SessionEnd` hooks, so a killed Codex session's last checkpoint uploads at the next session start. Commands an agent runs inside Codex's sandbox reach neither the Keychain nor the network; from 0.1.2 they say so | yes (October 8, 2026, 0.161.0 with hypher-cli 0.1.2): hooks trusted with `/hooks`; its first reply restated the handoff and named the changed decision and what it replaced; it acknowledged and saved with `hypher ack` and `hypher seal` in its shell, one approval prompt each. With 0.1.1 the same day: partial. A killed session: tried once without a recording (October 9, 2026, 0.161.0 with hypher-cli 0.1.4), partial; it acknowledged through the bridge's tool with no approval prompt. Recorded once on October 9, 2026 (0.161.0 with hypher-cli 0.1.5), partial, ended by closing the tab rather than `kill -9`; see the brief. Not yet: same-tool switches |
-| Cursor | not checked for Baton | Automatic through the Cursor plugin's hooks, which now also read the key `init` stored | Hooks do not run on Cursor cloud agents. The stored key was unit-tested only | no (the Cursor loop itself exists; see `PRODUCT.md`) |
-| Any other MCP client | the official MCP SDK client 1.31.0 in the rehearsal | Instructed: `AGENTS.md` block plus the `hypher` MCP server (`resume`, `seal`, `acknowledge`; `resume` and `save` prompts; `hypher://handoff`) | No hooks, so nothing is automatic. The tool must run a stdio MCP server and read `AGENTS.md`, or be told to call `resume` | no |
-| Any agent with a shell | a plain shell in the rehearsal | Instructed: `AGENTS.md` block plus `hypher resume` and `hypher seal` | Same as above | no |
-| Claude Code Projects (parallel threads under one coordinator) | not checked | Unknown. If a thread is an ordinary Claude Code session, the hooks `init` wrote should run in it: the note at the start, checkpoints while it works, a seal at the end | Not known: whether user-level hooks run in a project thread; whether each thread has its own working tree or branch (the ledger keeps one workstream per branch); whether the coordinator's own chat sees the note. To check, on the Mac, about ten minutes: in a repository where `hypher doctor` is all green, start a project with two small tasks; in each thread look for the handoff in its first reply; then run `hypher status` and see whether a checkpoint from each thread is listed | no |
+| Tool | Tier | Recorded | Notes / limits |
+|---|---|---|---|
+| **Claude Code** | Automatic via hooks (`init`, or `init --repo` for cloud) | `yes` — M0 (Oct 8, 2026, `2.1.294`, `hypher-cli 0.1.2`); M2 parallel ledger (Nov 1, 2026, `2.1.316`, `0.2.0`) | Partial kill run Oct 9, 2026 (`2.1.295`, `0.1.5`). Same-tool, compaction, cloud kit (`0.3.x`), and Pull the plug not yet recorded. |
+| **Codex CLI** | Automatic via hooks after `/hooks` trust; `AGENTS.md` fallback | `yes` — M0 (Oct 8, 2026, `0.161.0`, `hypher-cli 0.1.2`) | No `PreCompact`/`SessionEnd` hooks yet (M4). Codex sandbox blocks Keychain & network. Same-tool & Pull the plug not yet recorded. |
+| **Cursor** | Cursor plugin (`extensions/cursor/`, v1 saves) | `no` for Baton (v1 Cursor loop ships) | Shell hooks do not run on Cursor cloud agents. |
+| **Any other MCP / shell agent** | Open standards (`hypher mcp`, `AGENTS.md` block, `hypher resume`/`seal`) | `no` (rehearsed only) | No hooks; no per-tool plugins will be built. |
+| **Claude Code Projects** | Unknown | `no` | Untested whether user hooks run in project threads or how coordinator chat sees the note. |
 
-A tool moves to "yes" only with its name, version, date, and what was tried. Copy that names another tool waits for that row.
-
-Not supported on any door (November 6, 2026): Windows, because the hook shim is POSIX `sh` and the credential store is the macOS Keychain or libsecret; and shared projects, because every table is scoped to one user, so a teammate's agent cannot read your note.
+**Unsupported:** Windows (POSIX `sh` shim + macOS Keychain/libsecret) and multi-user shared projects (schema is single-user scoped).
