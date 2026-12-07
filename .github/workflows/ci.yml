@@ -61,6 +61,12 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bash .audit/fix-agent-context/check-docs.sh
 
+      - name: Executable repository rules
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          npm run lint:rules
+          npm run test:rules
+
       - name: Typecheck
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run typecheck

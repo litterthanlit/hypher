@@ -1,4 +1,12 @@
 import type { ErrorEvent, EventHint } from "@sentry/core";
+import { SECRET_SHAPES } from "./shared/secretScan";
+
+const GLOBAL_SECRET_PATTERNS = SECRET_SHAPES.map(
+  ({ pattern }) => new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`)
+);
+
+const PEM_FULL_BLOCK_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
+const PEM_TRUNCATED_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*$/g;
 
 const SENSITIVE_KEYS = new Set([
   "token",
@@ -39,8 +47,10 @@ function scrubQuerySecrets(value: string): string {
 function scrubValue(value: unknown): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value === "string") {
-    return scrubQuerySecrets(
+    let text = scrubQuerySecrets(
       value
+        .replace(PEM_FULL_BLOCK_RE, "[redacted]")
+        .replace(PEM_TRUNCATED_RE, "[redacted]")
         .replace(/Bearer\s+[\w.-]+/gi, "Bearer [redacted]")
         .replace(/\bhyp_[a-zA-Z0-9]+\b/g, "hyp_[redacted]")
         .replace(/\bhct_[a-zA-Z0-9._-]+\b/g, "hct_[redacted]")
@@ -51,6 +61,10 @@ function scrubValue(value: unknown): unknown {
         .replace(/\bghp_[a-zA-Z0-9]+\b/g, "ghp_[redacted]")
         .replace(/\bgithub_pat_[a-zA-Z0-9_]+\b/g, "github_pat_[redacted]")
     );
+    for (const pattern of GLOBAL_SECRET_PATTERNS) {
+      text = text.replace(pattern, "[redacted]");
+    }
+    return text;
   }
   if (Array.isArray(value)) return value.map(scrubValue);
   if (typeof value === "object") {

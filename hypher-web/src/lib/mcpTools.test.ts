@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AgentEvent, AnyObject, Handoff, Project, ProjectAction, ProjectMemory } from "@/types";
 import {
@@ -5,8 +7,11 @@ import {
   formatAgentEventWriteResult,
   formatHandoffResumeResult,
   formatSearchLedgerResult,
+  formatUnmatchedRepositoryResult,
   formatWriteProjectMemoryResult,
   getHypherMcpToolDescriptors,
+  HYPHER_MCP_INSTRUCTIONS,
+  isStructuredHandoffResume,
   parseHandoffResumeArgs,
   parsePostAgentEventArgs,
   parseWriteProjectMemoryArgs,
@@ -1088,5 +1093,57 @@ describe("zero-argument resume", () => {
     const nextMain = buildMcpToolResult("get_next_move", { projectId: "p1", branch: "main" }, branchContext);
     expect(stateMain.structuredContent.currentState).toBe("Main goal");
     expect(nextMain.structuredContent.nextMove).toBe("Main next");
+  });
+
+  it("aligns HYPHER_MCP_INSTRUCTIONS, tool descriptors, and /api/mcp route handlers (REVIEW.md #8)", () => {
+    const descriptors = getHypherMcpToolDescriptors();
+    const descriptorNames = new Set(descriptors.map((d) => d.name));
+    const routeSource = readFileSync(path.join(__dirname, "../app/api/mcp/route.ts"), "utf8");
+    const routeHandlers = new Set(
+      [...routeSource.matchAll(/^\s*\["([a-z_]+)",\s*\{/gm)].map((m) => m[1]!)
+    );
+
+    const instructedTools = [
+      "prepare_handoff",
+      "resume",
+      "acknowledge_handoff",
+      "acknowledge",
+      "post_agent_event",
+      "seal",
+      "record_ops",
+      "read_ledger",
+      "search_ledger",
+    ];
+    for (const toolName of instructedTools) {
+      expect(HYPHER_MCP_INSTRUCTIONS, `${toolName} mentioned in instructions`).toContain(toolName);
+      expect(descriptorNames.has(toolName), `${toolName} declared in descriptors`).toBe(true);
+      expect(routeHandlers.has(toolName), `${toolName} dispatched in /api/mcp/route.ts`).toBe(true);
+    }
+
+    for (const descriptor of descriptors) {
+      expect(descriptor.inputSchema.type).toBe("object");
+      expect(typeof descriptor.annotations.readOnlyHint).toBe("boolean");
+      expect(typeof descriptor.annotations.openWorldHint).toBe("boolean");
+      expect(typeof descriptor.annotations.destructiveHint).toBe("boolean");
+    }
+
+    // Zero-argument resume with currentRepo alone must never fall through to the read-only view (Plan 002 #146).
+    expect(
+      isStructuredHandoffResume({
+        currentRepo: { repository: "litterthanlit/hypher", branch: "main", commit: "abc123", dirty: false },
+      })
+    ).toBe(true);
+    expect(isStructuredHandoffResume({ projectId: "p1" })).toBe(false);
+
+    // Unmatched repository never auto-mints a project or claims code transfer.
+    const unmatched = formatUnmatchedRepositoryResult("owner/unknown");
+    expect(unmatched.structuredContent).toMatchObject({
+      ok: false,
+      code: "unmatched",
+      repository: "owner/unknown",
+      transfersCode: false,
+      checksOut: false,
+    });
+    expect(unmatched.content[0]?.text).toContain("does not create projects");
   });
 });

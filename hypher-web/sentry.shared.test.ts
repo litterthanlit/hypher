@@ -80,4 +80,68 @@ describe("sentryBeforeSend scrubbing", () => {
     expect(scrubbed.request?.headers?.["X-Safe"]).toBe("ok");
     expect(scrubbed.request?.url).toContain("safe=1");
   });
+
+  it("scrubs every widened secret shape from shared/secretScan.ts (Plan 012 / REVIEW.md #12)", () => {
+    const secrets = [
+      ["sk", "-", "proj-1234567890abcdefghij123456"].join(""),
+      ["sk", "_live_", "1234567890abcdefghij"].join(""),
+      ["AK", "IA", "IOSFODNN7EXAMPLE"].join(""),
+      ["-----BEGIN ", "RSA PRIVATE KEY-----"].join(""),
+      ["eyJ", "hbGciOiJIUzI1NiJ9", ".eyJ", "zdWIiOiIxMjM0NTY3ODkwIn0", ".SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"].join(""),
+      ["xox", "b-", "1234567890-abcdef123456"].join(""),
+      ["AI", "za", "SyDaGmWKa4JsXZ-HjGw7ISLn_3namBGewQe"].join(""),
+      ["npm", "_", "1234567890abcdefghijklmnopqrstuvwxyz"].join(""),
+      ["gl", "pat-", "1234567890abcdefghij1234"].join(""),
+      ["hf", "_", "1234567890abcdefghijklmnopqrstuvwxyz"].join(""),
+      ["lin", "_api_", "1234567890abcdefghijklmnopqrstuvwxyz"].join(""),
+      ["Authorization: Basic ", "dXNlcjpzdXBlcnNlY3JldHBhc3N3b3Jk"].join(""),
+      ["postgres://admin:", "s3cr3tP4ssword", "@db.example.com:5432/prod"].join(""),
+    ];
+
+    const event = {
+      message: `Leaked: ${secrets.join(" | ")}`,
+      exception: { values: [{ value: secrets[0] }] },
+      extra: { detail: secrets[secrets.length - 1] },
+    } as unknown as ErrorEvent;
+
+    const scrubbed = sentryBeforeSend(event, {})!;
+    const serialized = JSON.stringify(scrubbed);
+    for (const secret of secrets) {
+      expect(serialized, `must scrub ${secret.slice(0, 12)}...`).not.toContain(secret);
+    }
+  });
+
+  it("redacts full multi-line and truncated PEM private key bodies, not just headers", () => {
+    const bodyLine1 = "MIIEpAIBAAKCAQEAv7FakeBase64KeyMaterialLineOne0123456789abcdef";
+    const bodyLine2 = "QIDAQABo4IBATCCAQ0wFakeBase64KeyMaterialLineTwo9876543210fedcba";
+    const fullPem = [
+      "-----BEGIN " + "RSA PRIVATE KEY-----",
+      bodyLine1,
+      bodyLine2,
+      "-----END " + "RSA PRIVATE KEY-----",
+    ].join("\n");
+    const truncatedPem = [
+      "-----BEGIN " + "EC PRIVATE KEY-----",
+      "MHcCAQEEIFakeTruncatedEcPrivateKeyPayload0123456789ABCDEF",
+    ].join("\n");
+
+    const event = {
+      message: `Key load failed:\n${fullPem}\ntrailing context`,
+      exception: { values: [{ value: `Parse error near ${truncatedPem}` }] },
+      extra: { detail: `wrapped ${fullPem} ok` },
+    } as unknown as ErrorEvent;
+
+    const scrubbed = sentryBeforeSend(event, {})!;
+    const serialized = JSON.stringify(scrubbed);
+
+    expect(serialized).not.toContain("BEGIN RSA PRIVATE KEY");
+    expect(serialized).not.toContain("END RSA PRIVATE KEY");
+    expect(serialized).not.toContain(bodyLine1);
+    expect(serialized).not.toContain(bodyLine2);
+    expect(serialized).not.toContain("BEGIN EC PRIVATE KEY");
+    expect(serialized).not.toContain("MHcCAQEEIFakeTruncatedEcPrivateKeyPayload0123456789ABCDEF");
+    // Surrounding non-secret text after a complete PEM block stays intact.
+    expect(scrubbed.message).toContain("Key load failed:");
+    expect(scrubbed.message).toContain("trailing context");
+  });
 });
