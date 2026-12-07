@@ -1,6 +1,6 @@
 # Launch plan: Hypher with Baton
 
-September 24, 2026 · Proposal · [Baton plan](Baton-Implementation-Plan.md) · [Business plan](Hypher-Business-Plan.md) · [Gap analysis](Handoff-Gap-Analysis.md)
+September 24, 2026 · Proposal · [PRODUCT.md](../PRODUCT.md) · [PLAN.md](../PLAN.md) · [Business plan](Hypher-Business-Plan.md) *(earlier Baton plan & gap analysis archived in git at `1b3c6ae`)*
 
 **Status, November 6, 2026: live.** Gate 1 passed (Convex deploys from `main`); Gate 2's Codex → Claude Code → Codex switch is recorded (October 8, 2026), while its Claude Code → Claude Code same-tool check is not yet recorded. Gate 3 (pilots) has not started. Gate 6 changed on November 7, 2026: the thin harness (M3c) and one comparison against a maintained handoff file replace the three-condition benchmark. Windows and shared projects belong in the compatibility matrix and the trust page as unsupported. **November 18, 2026:** Claude Code's Projects feature was announced (a coordinator that runs tasks in parallel threads and reports their status). The positioning below gains a section on it, and the risk row is updated. The owner agreed to both.
 

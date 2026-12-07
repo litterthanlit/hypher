@@ -1,6 +1,6 @@
 # M4 design: unsealed-checkpoint distillation, ledger compaction, and Codex parity
 
-November 19, 2026 · [PRODUCT.md](../PRODUCT.md) · [PLAN.md](../PLAN.md) · [M2 design](M2-Decision-Ledger-Design.md) · [M3b evidence design](M3b-Evidence-Design.md) · [M3b intent design](M3b-Intent-Design.md) · [Injected context security review](Injected-Context-Security-Review.md)
+November 19, 2026 · [PRODUCT.md](../PRODUCT.md) · [PLAN.md](../PLAN.md) · [Ledger runbook](../../hypher-web/docs/agent-handoff.md) · [M3b evidence design](M3b-Evidence-Design.md) · [M3b intent design](M3b-Intent-Design.md) · [Injected context security review](Injected-Context-Security-Review.md) *(M2 historical design archived in git at `1b3c6ae`)*
 
 **Status, November 19, 2026: live design (WS-4.3).** [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md) win. Per `docs/PLAN.md` M4 row: *"A design pass first: what a destination does with unsealed checkpoints, an interrupted task list, and a diff, before any code."*
 
