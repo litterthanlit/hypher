@@ -88,9 +88,31 @@ const RAW_SECRET_PATTERNS = [
   { name: "Hypher token (hct_/hya_/hyc_/hdc_…)", pattern: /(?<![A-Za-z0-9_])h(?:ct|ya|yc|dc)_[A-Za-z0-9_-]{16,}/ },
   { name: "GitHub token (ghp_/github_pat_…)", pattern: /(?<![A-Za-z0-9_])(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,})/ },
   { name: "Stripe live key (sk_live_/rk_live_…)", pattern: /(?<![A-Za-z0-9_])[sr]k_live_[A-Za-z0-9]{16,}/ },
+  { name: "API secret key (sk-…)", pattern: /(?<![A-Za-z0-9_])sk-(?:[A-Za-z]+-)?[A-Za-z0-9_-]{16,}/ },
   { name: "AWS access key (AKIA…)", pattern: /(?<![A-Za-z0-9_])AKIA[0-9A-Z]{16}\b/ },
+  { name: "npm token (npm_…)", pattern: /(?<![A-Za-z0-9_])npm_[A-Za-z0-9]{30,}/ },
+  { name: "Slack token (xox…)", pattern: /(?<![A-Za-z0-9_])xox[abprs]-[A-Za-z0-9-]{10,}/ },
+  { name: "Google API key (AIza…)", pattern: /(?<![A-Za-z0-9_])AIza[0-9A-Za-z_-]{35}\b/ },
+  { name: "GitLab token (glpat-…)", pattern: /(?<![A-Za-z0-9_])glpat-[A-Za-z0-9_-]{20,}/ },
+  { name: "Hugging Face token (hf_…)", pattern: /(?<![A-Za-z0-9_])hf_[A-Za-z0-9]{30,}/ },
+  { name: "Linear API key (lin_api_…)", pattern: /(?<![A-Za-z0-9_])lin_api_[A-Za-z0-9]{30,}/ },
   { name: "PEM private key", pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ },
 ];
+
+const SECRET_SCAN_BASENAMES = new Set([
+  ".env",
+  ".npmrc",
+  ".yarnrc",
+  ".pypirc",
+  ".netrc",
+]);
+
+function isSecretScanTarget(relPath) {
+  const base = path.posix.basename(relPath);
+  if (base === "package-lock.json") return false;
+  if (SECRET_SCAN_BASENAMES.has(base) || base.startsWith(".env.")) return true;
+  return /\.(?:[cm]?[jt]sx?|json|toml|ya?ml|sh|env|ini|cfg|conf|properties)$/.test(base);
+}
 
 /**
  * @param {string} root
@@ -354,11 +376,10 @@ export function lintRepoRules(root) {
     }
   }
 
-  // 6. No raw secrets committed in non-test code/config files
+  // 6. No raw secrets committed in non-test code/config files (including .env*, .npmrc, etc.)
   for (const relPath of allFiles) {
     if (isTestFile(relPath)) continue;
-    if (!/\.(?:[cm]?[jt]sx?|json|toml|ya?ml|sh)$/.test(relPath)) continue;
-    if (path.posix.basename(relPath) === "package-lock.json") continue;
+    if (!isSecretScanTarget(relPath)) continue;
     const raw = readFileSync(path.join(root, relPath), "utf8");
     const lines = raw.split("\n");
     for (let i = 0; i < lines.length; i += 1) {

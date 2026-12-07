@@ -110,4 +110,38 @@ describe("sentryBeforeSend scrubbing", () => {
       expect(serialized, `must scrub ${secret.slice(0, 12)}...`).not.toContain(secret);
     }
   });
+
+  it("redacts full multi-line and truncated PEM private key bodies, not just headers", () => {
+    const bodyLine1 = "MIIEpAIBAAKCAQEAv7FakeBase64KeyMaterialLineOne0123456789abcdef";
+    const bodyLine2 = "QIDAQABo4IBATCCAQ0wFakeBase64KeyMaterialLineTwo9876543210fedcba";
+    const fullPem = [
+      "-----BEGIN " + "RSA PRIVATE KEY-----",
+      bodyLine1,
+      bodyLine2,
+      "-----END " + "RSA PRIVATE KEY-----",
+    ].join("\n");
+    const truncatedPem = [
+      "-----BEGIN " + "EC PRIVATE KEY-----",
+      "MHcCAQEEIFakeTruncatedEcPrivateKeyPayload0123456789ABCDEF",
+    ].join("\n");
+
+    const event = {
+      message: `Key load failed:\n${fullPem}\ntrailing context`,
+      exception: { values: [{ value: `Parse error near ${truncatedPem}` }] },
+      extra: { detail: `wrapped ${fullPem} ok` },
+    } as unknown as ErrorEvent;
+
+    const scrubbed = sentryBeforeSend(event, {})!;
+    const serialized = JSON.stringify(scrubbed);
+
+    expect(serialized).not.toContain("BEGIN RSA PRIVATE KEY");
+    expect(serialized).not.toContain("END RSA PRIVATE KEY");
+    expect(serialized).not.toContain(bodyLine1);
+    expect(serialized).not.toContain(bodyLine2);
+    expect(serialized).not.toContain("BEGIN EC PRIVATE KEY");
+    expect(serialized).not.toContain("MHcCAQEEIFakeTruncatedEcPrivateKeyPayload0123456789ABCDEF");
+    // Surrounding non-secret text after a complete PEM block stays intact.
+    expect(scrubbed.message).toContain("Key load failed:");
+    expect(scrubbed.message).toContain("trailing context");
+  });
 });

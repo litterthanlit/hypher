@@ -123,4 +123,26 @@ describe("script/lint-repo-rules.mjs", () => {
       }
     );
   });
+
+  it("scans dotenv files (.env, .env.example) and rc files (.npmrc) for committed secrets", () => {
+    const fakeHyp = ["hyp", "_", "abcdefghijklmnopqrstuvwxyz123456"].join("");
+    const fakeNpm = ["npm", "_", "1234567890abcdefghijklmnopqrstuvwxyz"].join("");
+    const fakeStripe = ["sk", "_live_", "1234567890abcdefghij"].join("");
+    withTempRepo(
+      {
+        "hypher-web/.env.example": `HYPHER_API_KEY=${fakeHyp}\n`,
+        ".env.local": `STRIPE_SECRET_KEY=${fakeStripe}\n`,
+        ".npmrc": `//registry.npmjs.org/:_authToken=${fakeNpm}\n`,
+      },
+      (dir) => {
+        const result = lintRepoRules(dir);
+        assert.equal(result.ok, false);
+        const secretFiles = result.violations
+          .filter((v) => v.rule === "no-committed-secrets")
+          .map((v) => v.file)
+          .sort();
+        assert.deepEqual(secretFiles, [".env.local", ".npmrc", "hypher-web/.env.example"]);
+      }
+    );
+  });
 });

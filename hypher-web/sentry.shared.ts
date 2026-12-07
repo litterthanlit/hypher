@@ -5,6 +5,9 @@ const GLOBAL_SECRET_PATTERNS = SECRET_SHAPES.map(
   ({ pattern }) => new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`)
 );
 
+const PEM_FULL_BLOCK_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
+const PEM_TRUNCATED_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*$/g;
+
 const SENSITIVE_KEYS = new Set([
   "token",
   "pat",
@@ -46,6 +49,8 @@ function scrubValue(value: unknown): unknown {
   if (typeof value === "string") {
     let text = scrubQuerySecrets(
       value
+        .replace(PEM_FULL_BLOCK_RE, "[redacted]")
+        .replace(PEM_TRUNCATED_RE, "[redacted]")
         .replace(/Bearer\s+[\w.-]+/gi, "Bearer [redacted]")
         .replace(/\bhyp_[a-zA-Z0-9]+\b/g, "hyp_[redacted]")
         .replace(/\bhct_[a-zA-Z0-9._-]+\b/g, "hct_[redacted]")
