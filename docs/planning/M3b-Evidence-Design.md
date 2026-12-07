@@ -1,6 +1,6 @@
 # M3b design: hook-captured evidence
 
-November 19, 2026 · [PRODUCT.md](../PRODUCT.md) · [PLAN.md](../PLAN.md) · [M3 design](M3-Flight-Recorder-Design.md) · [M2 design](M2-Decision-Ledger-Design.md) · [WHAT-LEAVES.md](../../packages/hypher-cli/WHAT-LEAVES.md)
+November 19, 2026 · [PRODUCT.md](../PRODUCT.md) · [PLAN.md](../PLAN.md) · [Mac proof script](../doors/mac-proof-script.md) · [Ledger runbook](../../hypher-web/docs/agent-handoff.md) · [WHAT-LEAVES.md](../../packages/hypher-cli/WHAT-LEAVES.md) *(M2/M3 historical designs archived in git at `1b3c6ae`)*
 
 **Status, November 19, 2026: live design (Plan 013 + owner decision D1 for checkpoint evidence carry-through).** [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md) win. No real Claude Code binary was executed while writing this design, so every Claude Code hook payload field below is **from the documentation, not seen on a real Claude Code binary**; Slice 1 captures a real sanitized payload fixture on the recorded Claude Code version before claiming hook capture in public.
 

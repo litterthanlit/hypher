@@ -11,7 +11,7 @@ Owner-approved sequence (Nov 12, 14, 18, 2026):
 3. Pilot prerequisites (built in tree; remaining owner rollout steps tracked in [`plans/README.md`](../plans/README.md)): session-start handoff summary, new projects default to ledger `on` (`HYPHER_NEW_PROJECT_LEDGER_MODE=on`), SSH alias remotes, widened secret scan, and the shallow-clone false stop fix before offering the cloud door beyond the owner.
 4. **M3b evidence capture** ([`planning/M3b-Evidence-Design.md`](./planning/M3b-Evidence-Design.md)): real Claude Code Bash hook payload check + remaining slices ahead of intent capture.
 5. **M3b intent capture** ([`planning/M3b-Intent-Design.md`](./planning/M3b-Intent-Design.md)): local-until-seal task/prompt capture with privacy canary gate.
-6. **Close M3** on a harness run + one owner run of the kill-9 script with its saved session transcript and `hypher status` output (no video required between milestones).
+6. **Close M3** on a harness run + one owner run of the kill-9 script (session resumes with zero commands and a checkpoint under 5 minutes old) with its saved session transcript and `hypher status` output (no video required between milestones).
 7. **M4** ([`planning/M4-Distillation-Codex-Design.md`](./planning/M4-Distillation-Codex-Design.md)): unsealed-checkpoint distillation, Codex `notify` parity, and the one public video of Pull the plug.
 8. **M5 & M6:** Remaining human ledger controls in Pulse, project-scoped API keys, GitHub branch-merge workstream close, and M6 maintained-file harness comparison.
 
@@ -23,6 +23,7 @@ Already recorded/built (history in git): **M0** (recorded Oct 8, 2026), **M0a** 
 
 | Milestone | Scope | Done when |
 |---|---|---|
+| **M3. Flight recorder (slice 6 open)** | Built through slice 5c (`PostToolUse` checkpoints, unavailable notice, `init --repo` cloud kit) | Kill session mid-task; next session resumes with zero commands and a checkpoint under 5 minutes old (closed via harness + owner kill-9 transcript after M3b) |
 | **M3b. Intent & evidence** | Hook-captured Bash command/exit/tree evidence + `hypher verify`; local-only `UserPromptSubmit` + bounded checkpoint `openTasks` | Rehearsal proves killed session carries open tasks & evidence with 0 privacy-canary leaks; real Mac payload verified |
 | **M3c. Thin harness** | Headless `claude -p` against a seeded note with 5 probes on note-wording changes | Owner runs `npm run baton:harness` with API key and records baseline failures |
 | **M4. Codex parity & distillation** | Unsealed-checkpoint distillation protocol; Codex `notify` checkpoints (no transcript scraping); same-tool quiet resume | Baton proof in `PRODUCT.md` recorded in both directions (video) after harness is green |

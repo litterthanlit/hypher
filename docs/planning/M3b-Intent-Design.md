@@ -1,6 +1,6 @@
 # M3b design: local-until-seal intent capture and subagents
 
-November 19, 2026 · [PRODUCT.md](../PRODUCT.md) · [PLAN.md](../PLAN.md) · [M3 design](M3-Flight-Recorder-Design.md) · [M3b evidence design](M3b-Evidence-Design.md) · [Injected context security review](Injected-Context-Security-Review.md) · [WHAT-LEAVES.md](../../packages/hypher-cli/WHAT-LEAVES.md)
+November 19, 2026 · [PRODUCT.md](../PRODUCT.md) · [PLAN.md](../PLAN.md) · [Mac proof script](../doors/mac-proof-script.md) · [M3b evidence design](M3b-Evidence-Design.md) · [Injected context security review](Injected-Context-Security-Review.md) · [WHAT-LEAVES.md](../../packages/hypher-cli/WHAT-LEAVES.md) *(M3 historical design archived in git at `1b3c6ae`)*
 
 **Status, November 19, 2026: live design (WS-4.3).** [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md) win. Evidence capture (Plan 013 + D1) is built; intent capture waits on this design before coding so that raw user prompts never leave the machine.
 
