@@ -50,7 +50,7 @@ export function statusReport() {
     repo: repoMetadata(),
     configs: {
       claudeMcp: ".mcp.json",
-      codexMcp: ".codex/config.toml",
+      codexMcp: "~/.codex/config.toml",
       claudeSave: ".claude/commands/hypher-save.md",
       claudeResume: ".claude/commands/hypher-resume.md",
       codexSave: ".agents/skills/hypher-save/SKILL.md",

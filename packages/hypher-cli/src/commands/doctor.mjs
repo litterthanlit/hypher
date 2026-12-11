@@ -12,7 +12,16 @@ import { installedHookEvents, missingHooks } from "../claude.mjs";
 import { claudeHypherServer, detectTools, isSignInEntry, projectLevelHypherEntry } from "../tools.mjs";
 import { listOutbox } from "../outbox.mjs";
 import { readBytes, readJson } from "../fsutil.mjs";
-import { CODEX_HOOKS, codexHookTrust, codexHypherEntry, codexSupportsHooks, installedCodexHookEvents, readCodexHooks } from "../codex.mjs";
+import {
+  CODEX_HOOKS,
+  codexEntriesConflict,
+  codexHookTrust,
+  codexHypherEntry,
+  codexSupportsHooks,
+  installedCodexHookEvents,
+  projectLevelCodexHypherEntry,
+  readCodexHooks,
+} from "../codex.mjs";
 import { hasBlock } from "../agentsBlock.mjs";
 import { cloudMode, findLink } from "../cloud.mjs";
 import { inspectRepoKit } from "../repoKit.mjs";
@@ -93,13 +102,17 @@ export async function run({ io }) {
   } else {
     add("–", "Claude Code", "not found");
   }
+  const userCodexEntry = codexHypherEntry(readBytes(p.codexConfig)?.toString("utf8") ?? "");
   if (tools.codex.found) {
     const label = `Codex ${tools.codex.version}`;
-    const entry = codexHypherEntry(readBytes(p.codexConfig)?.toString("utf8") ?? "");
-    const mcp = entry ? `MCP hypher (${entry.kind === "sign-in" ? "sign-in" : entry.kind === "bridge" ? "bridge" : "custom"})` : "no hypher MCP entry";
+    const entry = userCodexEntry;
+    const mcp = entry ? `MCP hypher (${entry.kind === "sign-in" ? "sign-in" : entry.kind === "bridge" ? "bridge" : entry.kind === "conflict" ? "conflict" : "custom"})` : "no hypher MCP entry";
     const fallback = hasBlock(readBytes(p.codexAgents)?.toString("utf8") ?? "") ? " · AGENTS.md fallback" : "";
     const events = installedCodexHookEvents(readCodexHooks(env));
-    if (events.length === CODEX_HOOKS.length) {
+    if (entry?.kind === "conflict") {
+      add("✗", label, "MCP hypher mixes both `command` (stdio) and `url` (HTTP) in ~/.codex/config.toml, which Codex rejects",
+        "keep only `command`/`args` (for `hypher init`) or only `url` (for `codex mcp add`) under [mcp_servers.hypher] in ~/.codex/config.toml.");
+    } else if (events.length === CODEX_HOOKS.length) {
       const trust = await codexHookTrust(env, io.cwd);
       if (trust.known && trust.trusted) add("✓", label, `hooks ${events.join(", ")} (trusted) · ${mcp}${fallback}`);
       else if (trust.known) {
@@ -135,6 +148,17 @@ export async function run({ io }) {
     if (projectLevel) {
       add("!", "Project-level MCP", `${projectLevel.file.slice(identity.root.length + 1)} has its own hypher entry, which overrides your user-level one in this repository (hooks still work)`,
         "remove the hypher entry from .mcp.json if you want the user-level one here.");
+    }
+    const projectCodex = projectLevelCodexHypherEntry(identity.root);
+    if (projectCodex) {
+      const rel = projectCodex.file.slice(identity.root.length + 1);
+      if (projectCodex.entry.kind === "conflict" || codexEntriesConflict(userCodexEntry, projectCodex.entry)) {
+        add("✗", "Project-level Codex", `${rel} defines [mcp_servers.hypher] with a conflicting transport (mixing \`command\` and \`url\` crashes Codex startup)`,
+          "remove [mcp_servers.hypher] from .codex/config.toml; Codex already reads your Hypher connection from ~/.codex/config.toml.");
+      } else {
+        add("!", "Project-level Codex", `${rel} has its own [mcp_servers.hypher] entry, which overrides your user-level ~/.codex/config.toml in this repository`,
+          "remove [mcp_servers.hypher] from .codex/config.toml if you want your user-level Codex config here.");
+      }
     }
     const exposed = remotesExposingHypherRefs(identity.root);
     if (exposed.length) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -217,16 +217,15 @@ describe("dirty working-tree fingerprint", () => {
 });
 
 describe("project-local adapter samples", () => {
-  it("points both CLIs at Hypher MCP without embedding a key", () => {
+  it("points Claude at Hypher MCP without a key and omits repo .codex/config.toml to avoid Codex merge conflicts", () => {
     const claude = JSON.parse(readFileSync(path.join(repoRoot, ".mcp.json"), "utf8"));
     expect(claude.mcpServers.hypher.url).toBe("https://www.hypher.app/api/mcp");
     // Sign-in (OAuth) only. A key header here would replace the user's sign-in inside this repo.
     expect(claude.mcpServers.hypher.headers).toBeUndefined();
-    const codex = readFileSync(path.join(repoRoot, ".codex/config.toml"), "utf8");
-    expect(codex).toMatch(/url = "https:\/\/www\.hypher\.app\/api\/mcp"/);
-    expect(codex).not.toMatch(/^bearer_token_env_var/m);
-    expect(codex).not.toMatch(/features\.hooks\s*=\s*true/);
-    expect(`${JSON.stringify(claude)}\n${codex}`).not.toMatch(/hyp_[A-Za-z0-9]/);
+    // Codex merges repo .codex/config.toml into ~/.codex/config.toml, so a repo url entry breaks
+    // `hypher init` stdio bridge users (`url is not supported for stdio in mcp_servers.hypher`).
+    expect(existsSync(path.join(repoRoot, ".codex/config.toml"))).toBe(false);
+    expect(JSON.stringify(claude)).not.toMatch(/hyp_[A-Za-z0-9]/);
   });
 
   it("skills and commands call MCP and refuse checkout", () => {
