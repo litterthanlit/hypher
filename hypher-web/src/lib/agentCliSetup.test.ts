@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -31,12 +31,12 @@ describe("agent CLI setup", () => {
     }
   });
 
-  it("keeps the checked-in repo configs on the same sign-in (no key that would replace it)", () => {
+  it("keeps the checked-in repo configs on the same sign-in without colliding with Codex user config", () => {
     const claude = JSON.parse(readFileSync(path.join(repoRoot, ".mcp.json"), "utf8"));
     expect(claude.mcpServers.hypher).toEqual({ type: "http", url: "https://www.hypher.app/api/mcp" });
-    const codex = readFileSync(path.join(repoRoot, ".codex/config.toml"), "utf8");
-    expect(codex).toMatch(/^url = "https:\/\/www\.hypher\.app\/api\/mcp"$/m);
-    expect(codex).not.toMatch(/^bearer_token_env_var/m);
+    // Codex merges repo .codex/config.toml into ~/.codex/config.toml key-by-key, so a checked-in
+    // url entry crashes users who installed the stdio bridge via `hypher init`.
+    expect(existsSync(path.join(repoRoot, ".codex/config.toml"))).toBe(false);
   });
 
   it("never claims the switch or the desktop apps are proven", () => {

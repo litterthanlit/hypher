@@ -432,3 +432,69 @@ test("mcp bridge supports resume full flag, honors args.cwd in withLedgerScope, 
     fake.close();
   }
 });
+
+// 10. doctor flags Codex MCP transport conflicts between ~/.codex/config.toml and repo .codex/config.toml
+test("doctor flags Codex MCP transport conflicts in project-level and user-level config.toml", async () => {
+  const { dir } = makeRepo("git@github.com:acme/codex-conflict.git");
+  const fake = await fakeServer((req, res) => {
+    if (req.body?.params?.name === "list_projects") {
+      return jsonRes(res, 200, { jsonrpc: "2.0", id: req.body.id, result: { structuredContent: { projects: [] } } });
+    }
+    return jsonRes(res, 200, { ok: true });
+  });
+  try {
+    const bin = mkdtempSync(path.join(os.tmpdir(), "hypher-codex-doc-bin-"));
+    writeFileSync(path.join(bin, "codex"), '#!/bin/sh\n[ "$1" = "--version" ] && echo "codex-cli 0.161.0"\nexit 0\n');
+    chmodSync(path.join(bin, "codex"), 0o755);
+
+    const env = tempEnv({ HYPHER_API_URL: fake.url, PATH: `${bin}:${process.env.PATH}` });
+    saveCredential(KEY, env);
+    saveLink("acme/codex-conflict", { projectId: "p1", projectName: "CodexConflict" }, env);
+    writeConfig({ installedVersion: "0.4.0", apiBase: fake.url }, env);
+
+    const shimDir = path.join(env.HOME, ".hypher", "bin");
+    mkdirSync(shimDir, { recursive: true });
+    const shimPath = path.join(shimDir, "hypher");
+    writeFileSync(shimPath, '#!/bin/sh\necho "0.4.0"\n');
+    chmodSync(shimPath, 0o755);
+
+    const codexDir = path.join(env.HOME, ".codex");
+    mkdirSync(codexDir, { recursive: true });
+    writeFileSync(
+      path.join(codexDir, "config.toml"),
+      `[mcp_servers.hypher]\ncommand = ${JSON.stringify(shimPath)}\nargs = ["mcp"]\n`,
+    );
+    writeFileSync(path.join(codexDir, "AGENTS.md"), "<!-- hypher:begin -->\nhypher\n<!-- hypher:end -->\n");
+
+    // Case 1: repo .codex/config.toml has url while ~/.codex/config.toml has command (stdio) -> ✗ broken
+    mkdirSync(path.join(dir, ".codex"), { recursive: true });
+    writeFileSync(
+      path.join(dir, ".codex", "config.toml"),
+      '[mcp_servers.hypher]\nurl = "https://www.hypher.app/api/mcp"\n',
+    );
+    const conflict = await runCli(["doctor"], env, dir);
+    assert.equal(conflict.code, 1, conflict.out);
+    assert.match(conflict.out, /✗ Project-level Codex.*conflicting transport/i);
+    assert.match(conflict.out, /remove \[mcp_servers\.hypher\] from \.codex\/config\.toml/i);
+
+    // Case 2: both files use url -> ! warning, exit 0
+    writeFileSync(
+      path.join(codexDir, "config.toml"),
+      '[mcp_servers.hypher]\nurl = "https://www.hypher.app/api/mcp"\n',
+    );
+    const sameTransport = await runCli(["doctor"], env, dir);
+    assert.equal(sameTransport.code, 0, sameTransport.out);
+    assert.match(sameTransport.out, /! Project-level Codex.*overrides your user-level/i);
+
+    // Case 3: user-level ~/.codex/config.toml itself mixes command and url -> ✗ broken
+    writeFileSync(
+      path.join(codexDir, "config.toml"),
+      `[mcp_servers.hypher]\ncommand = ${JSON.stringify(shimPath)}\nargs = ["mcp"]\nurl = "https://www.hypher.app/api/mcp"\n`,
+    );
+    const mixedUser = await runCli(["doctor"], env, dir);
+    assert.equal(mixedUser.code, 1, mixedUser.out);
+    assert.match(mixedUser.out, /✗ Codex 0\.161\.0.*mixes both `command`.*and `url`/i);
+  } finally {
+    fake.close();
+  }
+});

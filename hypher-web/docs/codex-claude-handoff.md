@@ -11,14 +11,13 @@ Memory stores the note. It does not checkout, copy, or sync files. Branch, commi
 | File | Who reads it |
 |---|---|
 | [`.mcp.json`](../../.mcp.json) | Claude Code project MCP. Same endpoint as the user-level install, so it uses the same sign-in. No key header. |
-| [`.codex/config.toml`](../../.codex/config.toml) | Codex, after the repo is trusted. Uses the same sign-in. No `bearer_token_env_var`: inside this repo it would replace the sign-in. |
 | [`.claude/commands/hypher-resume.md`](../../.claude/commands/hypher-resume.md) | Claude `/hypher-resume` |
 | [`.claude/commands/hypher-save.md`](../../.claude/commands/hypher-save.md) | Claude `/hypher-save` |
 | [`.agents/skills/hypher-resume/SKILL.md`](../../.agents/skills/hypher-resume/SKILL.md) | Codex `$hypher-resume` |
 | [`.agents/skills/hypher-save/SKILL.md`](../../.agents/skills/hypher-save/SKILL.md) | Codex `$hypher-save` |
 | [`.claude/settings.hooks.stub.json`](../../.claude/settings.hooks.stub.json) | Not loaded. A SessionStart reminder only. It runs `prompt` and does not call MCP. |
 
-Writes on the Codex server (`post_agent_event`, `prepare_handoff`) ask for approval. Hooks are not turned on. Automatic checkpoints stay off until a recorded version shows the explicit path works.
+Codex MCP configuration lives in your user-level `~/.codex/config.toml` (written by `npx @litterthanlit/hypher-cli init` or `codex mcp add hypher --url https://www.hypher.app/api/mcp`) rather than a checked-in `.codex/config.toml`, because Codex merges project and user `[mcp_servers.hypher]` tables key-by-key and rejects a table that mixes `command` (stdio) with `url` (HTTP).
 
 ## What an agent calls
 

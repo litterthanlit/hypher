@@ -3,14 +3,19 @@ import assert from "node:assert/strict";
 import {
   addBridge,
   cleanCodexHooksText,
+  codexEntriesConflict,
   codexHypherEntry,
   hypherTrustKeys,
   mergeCodexHooks,
   parseKeyPath,
+  projectLevelCodexHypherEntry,
   removeHypherTables,
   tomlChunks,
   trustKey,
 } from "../src/codex.mjs";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { addBlock, agentsBlock, alreadyUsesHypher, hasBlock, removeBlock } from "../src/agentsBlock.mjs";
 
 const SHIM = "/Users/you/.hypher/bin/hypher";
@@ -29,6 +34,31 @@ test("M0a's sign-in entry is recognized and kept apart from the bridge", () => {
   assert.equal(codexHypherEntry('[mcp_servers]\nhypher = { url = "https://www.hypher.app/api/mcp" }\n').kind, "sign-in");
   assert.equal(codexHypherEntry(addBridge("", SHIM)).kind, "bridge");
   assert.equal(codexHypherEntry('[mcp_servers.hypherish]\ncommand = "x"\n'), null);
+});
+
+test("mixed command (stdio) and url (HTTP) entries are flagged as conflicts", () => {
+  const mixed = '[mcp_servers.hypher]\ncommand = "/Users/you/.hypher/bin/hypher"\nargs = ["mcp"]\nurl = "https://www.hypher.app/api/mcp"\n';
+  assert.equal(codexHypherEntry(mixed).kind, "conflict");
+
+  const userBridge = codexHypherEntry(addBridge("", SHIM));
+  const repoUrl = codexHypherEntry('[mcp_servers.hypher]\nurl = "https://www.hypher.app/api/mcp"\n');
+  const userUrl = codexHypherEntry('[mcp_servers.hypher]\nurl = "https://www.hypher.app/api/mcp"\n');
+  assert.equal(codexEntriesConflict(userBridge, repoUrl), true);
+  assert.equal(codexEntriesConflict(userUrl, userBridge), true);
+  assert.equal(codexEntriesConflict(userUrl, repoUrl), false);
+  assert.equal(codexEntriesConflict(userBridge, userBridge), false);
+
+  const dir = mkdtempSync(path.join(os.tmpdir(), "hypher-codex-proj-"));
+  try {
+    assert.equal(projectLevelCodexHypherEntry(dir), null);
+    mkdirSync(path.join(dir, ".codex"), { recursive: true });
+    writeFileSync(path.join(dir, ".codex", "config.toml"), '[mcp_servers.hypher]\nurl = "https://www.hypher.app/api/mcp"\n');
+    const found = projectLevelCodexHypherEntry(dir);
+    assert.equal(found?.file, path.join(dir, ".codex", "config.toml"));
+    assert.equal(found?.entry.kind, "sign-in");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the bridge approves resume, seal, and acknowledge; removal restores the builder's file", () => {

@@ -102,7 +102,7 @@ function readValue(chunkText, key) {
 
 /**
  * The `hypher` MCP entry in config.toml, if any.
- * @returns {null | { kind: "sign-in" | "bridge" | "other", url?: string, command?: string, args?: string[] }}
+ * @returns {null | { kind: "sign-in" | "bridge" | "conflict" | "other", url?: string, command?: string, args?: string[] }}
  */
 export function codexHypherEntry(text) {
   if (!text) return null;
@@ -111,6 +111,7 @@ export function codexHypherEntry(text) {
       const url = readValue(chunk.text, "url");
       const command = readValue(chunk.text, "command");
       const args = readValue(chunk.text, "args");
+      if (typeof url === "string" && typeof command === "string") return { kind: "conflict", url, command, args };
       if (typeof url === "string") return { kind: "sign-in", url };
       if (typeof command === "string") return { kind: /hypher/.test(command) && Array.isArray(args) && args[0] === "mcp" ? "bridge" : "other", command, args };
       return { kind: "other" };
@@ -118,11 +119,36 @@ export function codexHypherEntry(text) {
     // `[mcp_servers]` with an inline `hypher = { … }`, or a dotted key at the top level.
     if ((chunk.name && chunk.name.length === 1 && chunk.name[0] === "mcp_servers" && /^\s*hypher\s*=/m.test(chunk.text))
       || (!chunk.name && /^\s*mcp_servers\.hypher[.\s=]/m.test(chunk.text))) {
-      const url = chunk.text.match(/url\s*=\s*"([^"]+)"/)?.[1];
-      return url ? { kind: "sign-in", url } : { kind: "other" };
+      const url = chunk.text.match(/\burl\s*=\s*"([^"]+)"/)?.[1];
+      const command = chunk.text.match(/\bcommand\s*=\s*"([^"]+)"/)?.[1];
+      if (url && command) return { kind: "conflict", url, command };
+      if (url) return { kind: "sign-in", url };
+      if (command) return { kind: /hypher/.test(command) ? "bridge" : "other", command };
+      return { kind: "other" };
     }
   }
   return null;
+}
+
+/** Whether two Codex `[mcp_servers.hypher]` entries mix `url` (HTTP) and `command` (stdio). */
+export function codexEntriesConflict(userEntry, projectEntry) {
+  if (!userEntry || !projectEntry) return false;
+  if (userEntry.kind === "conflict" || projectEntry.kind === "conflict") return true;
+  const userHasUrl = typeof userEntry.url === "string";
+  const userHasCmd = typeof userEntry.command === "string";
+  const projHasUrl = typeof projectEntry.url === "string";
+  const projHasCmd = typeof projectEntry.command === "string";
+  return (userHasUrl && projHasCmd) || (userHasCmd && projHasUrl);
+}
+
+/** A project-level `.codex/config.toml` `hypher` entry in this repository, if any. */
+export function projectLevelCodexHypherEntry(repoRoot) {
+  if (!repoRoot) return null;
+  const file = path.join(repoRoot, ".codex", "config.toml");
+  const text = readBytes(file)?.toString("utf8");
+  if (!text) return null;
+  const entry = codexHypherEntry(text);
+  return entry ? { file, entry } : null;
 }
 
 /** The tables `init` adds for the bridge. The comment sits inside the table, so it leaves with it. */
