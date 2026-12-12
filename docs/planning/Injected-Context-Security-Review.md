@@ -1,6 +1,6 @@
 # Cross-Agent Injected Context Security Review
 
-Status: Live design (November 19, 2026). Required review ahead of M4. Product truth stays in [PRODUCT.md](../PRODUCT.md).
+Security reference from November 19, 2026. Check these boundaries when changing injected context. [PRODUCT.md](../PRODUCT.md) sets priorities.
 
 ## Why this review exists
 

@@ -1,10 +1,8 @@
-# Truth check: false-alarm corpus
+# Truth check false-alarm corpus
 
-October 8, 2026 · M1 measurement · [Baton plan](Baton-Implementation-Plan.md) · [`PLAN.md`](../PLAN.md)
+[Implementation and evidence](../PLAN.md) · [Test scenarios](../../packages/hypher-cli/test/truthCorpus.mjs)
 
-**Status, November 6, 2026: live.** `npm run test:cli` still runs the gate. Real resumes are still unmeasured.
-
-M1's exit proof asks for fixtures for every verdict and false alarms under 5%. Nobody has resumed outside the owner's two Mac runs, so there are no real resumes to count. This corpus is the stand-in: 58 things that happen to a working tree between a save and the next resume, each with the verdict a careful person would give. **The mix is chosen, not sampled, so the rate is a rate over this corpus, not over real resumes.** Pilot resumes are the real measurement.
+This is the chosen M1 test set. It measures behavior on fixtures. Real-world false-alarm rates remain unknown. Run `npm run baton:false-alarms` to check the corpus.
 
 ## How it runs
 
@@ -31,7 +29,7 @@ The gate: false alarms under 5%, no missed alarm, no missed edit, and every verd
 | The agent must stop (reset --hard, other branch, unpushed, unfetched, dropped commit, lost conflict, partial loss, revert, other repository) | 11 | 0 (no missed alarms) | 0 (no missed alarms) |
 | Remote URL forms (HTTPS, no `.git`, `ssh://`, port 443, letter case, user name, remote not named origin, SSH host alias) | 8 | 2 | 0 |
 | Second computer or clone | 3 | 1 | 1 |
-| **Total** | **58** | **12 (21.1%)** | **1 (1.7%)** |
+| **Total** | **58** | **12 of 57 (21.1%)** | **1 of 58 (1.7%)** |
 
 The SSH host alias scenario was added after the October 2026 "before" measurement; before the fix of November 14, 2026 it stopped with "no remote".
 
@@ -114,4 +112,3 @@ The false alarm left: a depth-1 clone of a later main, as cloud sessions make, c
 | Another computer cloned after the push and checked out the branch | second-clone | identical | identical | ok |
 | Another computer; the handoff had uncommitted edits that stayed on the laptop | second-clone | edited-since | edited-since | ok |
 | A shallow clone (depth 1) of main after two more commits, as a cloud session makes | second-clone | ahead | behind (stop) | FALSE ALARM |
-

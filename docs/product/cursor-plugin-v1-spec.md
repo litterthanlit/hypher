@@ -1,10 +1,10 @@
 # Hypher Cursor Plugin v1 Spec
 
-Product direction: [`docs/PRODUCT.md`](../PRODUCT.md). This file is the plugin contract, not a second vision.
+> **Historical specification from September 2026.** See the [Cursor integration](../../extensions/cursor/README.md) for current setup and [PRODUCT.md](../PRODUCT.md) for priorities. The checklist below describes the original design.
 
-Last updated: September 6, 2026.  
-Status: Skills, MCP tools, and IDE session hooks shipped. Cloud agents still load via MCP. Token visibility for shell hooks is still open.  
-Owner: Hypher product  
+Last updated: September 6, 2026.
+Status: Skills, MCP tools, and IDE session hooks shipped. Cloud agents still load via MCP. Token visibility for shell hooks is still open.
+Owner: Hypher product
 Related: `hypher-web/src/app/api/mcp/route.ts`, `hypher-web/src/lib/mcpTools.ts`, `hypher-web/src/app/api/agent/events/route.ts`
 
 ## Goal
@@ -179,7 +179,3 @@ Ordered for a thin vertical slice:
 - [ ] Next session Brief reflects the prior handoff without manual edits
 - [ ] README documents install, Connect, link-repo, and troubleshooting
 - [ ] `sessionStart` / `sessionEnd` hooks load the brief and post one handoff without a slash command
-
-## Recommended next implementation ticket
-
-**Close the loop:** cloud and other non-hook agents load the brief once via MCP. Keep IDE hooks. Skills stay as fallback. Fix the packet so it beats `docs/PRODUCT.md`. See `docs/PRODUCT.md` and `.audit/fix-agent-context/PLAYBOOK.md`.

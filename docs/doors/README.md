@@ -2,7 +2,7 @@
 
 Pilot · M0 Codex ↔ Claude Code switch (October 8, 2026) and M2 parallel decision ledger (November 1, 2026) are recorded on named Mac versions; automatic crash recovery ("Pull the plug"), same-tool checks, and other tools are not yet recorded. [`docs/PRODUCT.md`](../PRODUCT.md) wins over this page.
 
-A door is a way into the note, not a sync of the repository. Every door gets the same note and the same truth check against the working tree. Only hashes, file names, repository and commit identity, and agent-written handoff text leave the machine ([what leaves your machine](../../packages/hypher-cli/WHAT-LEAVES.md)).
+Each integration can read project memory. Automatic delivery, Git checks and writeback vary by client. The CLI can send check commands and exit codes, the computer name on connect, handoff text and Git metadata. Read [what leaves your machine](../../packages/hypher-cli/WHAT-LEAVES.md) before connecting.
 
 | Door | Page | How it resumes and saves |
 |---|---|---|
@@ -11,13 +11,15 @@ A door is a way into the note, not a sync of the repository. Every door gets the
 | Cursor | [cursor.md](cursor.md) | The Cursor plugin's `sessionStart` and `sessionEnd` hooks |
 | Any other agent | [any-other-agent.md](any-other-agent.md) | Instructed: the repository's `AGENTS.md` block, with the `hypher` MCP server or `hypher resume` and `hypher seal` in a shell |
 
-Setup for all of them: one command in a git repository, then Approve once in the browser.
+For a local Claude Code or Codex CLI trial, sign in to your agent as usual. Run this in the GitHub checkout, then approve Hypher in the browser and choose the project.
 
 ```sh
 npx @litterthanlit/hypher-cli init
 ```
 
-From a checkout, the same command is `node packages/hypher-cli/bin/hypher.mjs init`. `hypher doctor` checks every piece; `hypher uninstall` puts the machine back.
+Open a new terminal and run `hypher doctor`. If already connected, use `hypher link` for another repo. In Codex review `/hooks`. Try the [two-session test](../PRODUCT.md#two-session-test). No model API key is needed. See the individual guides for Cursor, cloud credentials and other clients.
+
+To try the Hypher source checkout, use `node packages/hypher-cli/bin/hypher.mjs init` from its root. Use `hypher uninstall` to remove the local installation.
 
 ## Compatibility matrix
 

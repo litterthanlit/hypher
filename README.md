@@ -1,8 +1,7 @@
 # Hypher
 
-> Switch agents without starting over. Hypher has the decisions that never made it into the code. The next agent starts warm.
+Hypher carries a builder's decisions, reasons and unfinished work into the next coding session. The next agent checks its own working tree. Code and uncommitted changes stay in the checkout.
 
-**Read [docs/PRODUCT.md](docs/PRODUCT.md) before changing the product.** That is the only product document.
-**Build order:** [docs/PLAN.md](docs/PLAN.md).
+**[Start with PRODUCT.md](docs/PRODUCT.md)** for direction, current priorities and the [two-session pilot](docs/PRODUCT.md#two-session-test).
 
-Dump messy project context. Hypher compiles one Builder Brief. Agents read it, work in the IDE, and write back. The next session starts warm.
+[Setup and compatibility](docs/doors/README.md) · [What the CLI sends](packages/hypher-cli/WHAT-LEAVES.md) · [What's built and proven](docs/PLAN.md) · [Contributor instructions](AGENTS.md)
