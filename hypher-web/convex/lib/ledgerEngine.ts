@@ -80,6 +80,7 @@ import { buildV1Window } from "../../shared/ledgerV1";
 import {
   canonicalJson,
   headFromRow,
+  isUnobservedRepoSnapshot,
   parseHandoffProposal,
   parseHandoffProposalLenient,
   knownFieldsV1,
@@ -1219,9 +1220,15 @@ export async function planV1Resume(
     savedAt: head.savedAt,
     readHint: LEDGER_READ_HINT,
     ledgerTools: LEDGER_TOOLS_LINE,
+    unanchored: isUnobservedRepoSnapshot(repo),
     ...(input.currentTree ? { currentTree: input.currentTree } : {}),
   });
-  return { kind: "served", window: built.window, labeledBranch: shown && !own ? shown.branch : null, note };
+  return {
+    kind: "served",
+    window: built.window,
+    labeledBranch: shown && !own && !isUnobservedRepoSnapshot(repo) ? shown.branch : null,
+    note,
+  };
 }
 
 export type LedgerReadPlan =

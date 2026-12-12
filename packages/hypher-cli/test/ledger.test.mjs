@@ -748,3 +748,16 @@ test("hypher seal reads --open, and JSON with open and ops", async () => {
     assert.deepEqual(w.hypher.calls("record_ops")[1].args.ops.map((op) => op.type), ["seal", "task.upsert", "task.drop"]);
   } finally { await w.hypher.close(); }
 });
+
+test("the first seal carries the web goal onto the real branch once", async () => {
+  const w = await world({ extraWindow: {
+    repo: { repository: "acme/widgets", branch: "unobserved", commit: "unobserved", dirty: false },
+  } });
+  try {
+    await resume(w);
+    await seal(w, { nextAction: "Start here" });
+    await seal(w, { nextAction: "Then here" });
+    const goals = w.hypher.calls("record_ops").map(({ args }) => args.ops.find((op) => op.type === "seal").goal);
+    assert.deepEqual(goals, ["Ship guest checkout", undefined]);
+  } finally { await w.hypher.close(); }
+});

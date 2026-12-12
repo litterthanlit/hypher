@@ -483,7 +483,7 @@ export function handoffEditsKept(cwd, { savedCommit, savedTree, currentCommit, c
 }
 
 /**
- * @typedef {"identical" | "committed-since" | "ahead" | "edited-since" | "rewritten" | "behind" | "diverged" | "wrong-repository"} VerdictKind
+ * @typedef {"identical" | "committed-since" | "ahead" | "edited-since" | "rewritten" | "behind" | "diverged" | "wrong-repository" | "no-baseline"} VerdictKind
  * @typedef {object} TruthVerdict
  * @property {VerdictKind} kind
  * @property {boolean} stop Only behind, diverged, and wrong-repository stop the agent.
@@ -496,6 +496,12 @@ export function handoffEditsKept(cwd, { savedCommit, savedTree, currentCommit, c
  * @property {string} [branchNote] The current branch differs from the handoff's.
  * @property {{ repository: string | null, branch: string | null, commit: string | null, tree: string | null }} current
  */
+
+function isUnobservedSavedRepo(saved) {
+  if (!saved || typeof saved !== "object") return true;
+  const commit = typeof saved.commit === "string" ? saved.commit.trim().toLowerCase() : "";
+  return !commit || commit === "unobserved" || /^0{7,64}$/.test(commit);
+}
 
 /**
  * Compare the working tree with a handoff, locally, with git.
@@ -510,12 +516,18 @@ export function truthCheck(cwd, saved) {
   const branch = ref ? ref.replace(/^refs\/heads\//, "") : commit ? "HEAD" : null;
   const tree = worktreeTreeHash(cwd);
   const current = { repository, branch, commit, tree };
-  const branchNote = saved.branch && branch && saved.branch !== branch ? `on branch ${branch}; the handoff was on ${saved.branch}` : undefined;
+  const unobserved = isUnobservedSavedRepo(saved);
+  const branchNote = !unobserved && saved.branch && branch && saved.branch !== branch
+    ? `on branch ${branch}; the handoff was on ${saved.branch}`
+    : undefined;
   const base = { current, ...(branchNote ? { branchNote } : {}) };
 
   const savedRepo = normalizeGitHubRepo(saved.repository ?? "");
   if (!repository || !savedRepo || savedRepo.toLowerCase() !== repository.toLowerCase()) {
     return { kind: "wrong-repository", stop: true, ...base };
+  }
+  if (unobserved) {
+    return { kind: "no-baseline", stop: false, current };
   }
   const fingerprint = typeof saved.dirtyFingerprint === "string" && saved.dirtyFingerprint.startsWith("tree:")
     ? saved.dirtyFingerprint.slice(5) : null;

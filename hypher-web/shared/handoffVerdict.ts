@@ -11,6 +11,7 @@ export const VERDICT_KINDS = [
   "behind",
   "diverged",
   "wrong-repository",
+  "no-baseline",
 ] as const;
 
 export type VerdictKind = (typeof VERDICT_KINDS)[number];

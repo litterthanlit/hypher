@@ -363,7 +363,7 @@ function asStringList(value: unknown): string[] | undefined {
 }
 
 /** What the request says about itself, for the log: not who the caller is (that is `McpCaller`). */
-type McpRequestMeta = { userAgent?: string; resolvedProjectId?: string };
+type McpRequestMeta = { supportsNoBaseline?: boolean; userAgent?: string; resolvedProjectId?: string };
 
 type McpToolHandler = {
   /** When set and false, the call falls through to the read tools. */
@@ -406,7 +406,8 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         session: (options) => fetchAction(api.structuredHandoffs.resumeFromSession, resumeArgs, options),
       });
       return formatHandoffResumeResult(
-        meta.resolvedProjectId ? { ...result, resolvedProjectId: meta.resolvedProjectId } : result
+        meta.resolvedProjectId ? { ...result, resolvedProjectId: meta.resolvedProjectId } : result,
+        !meta.supportsNoBaseline && meta.userAgent?.startsWith("hypher-cli/") ? parsed.currentRepo : undefined,
       );
     },
   }],
@@ -896,6 +897,7 @@ export async function POST(req: NextRequest) {
     const tool = MCP_TOOL_HANDLERS.get(toolName);
     if (tool && (structuredResume || !tool.when || tool.when(args))) {
       return jsonRpc(body.id, await tool.handle(args, caller, context, {
+        supportsNoBaseline: req.headers.get("x-hypher-no-baseline") === "1",
         userAgent: req.headers.get("user-agent") ?? undefined,
         resolvedProjectId,
       }));

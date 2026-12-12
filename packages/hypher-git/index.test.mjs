@@ -582,3 +582,37 @@ test("truthCheck returns rewritten instead of stopping when saved.commit is miss
   }
 });
 
+test("truthCheck returns no-baseline without stopping when a web cold-start snapshot has no observed Git commit", () => {
+  const repo = tempRepo({ remote: "git@github.com:acme/widgets.git" });
+  try {
+    repo.run("checkout", "-q", "-b", "feat/oauth");
+    for (const saved of [
+      { repository: "acme/widgets", branch: "unobserved", commit: "unobserved", dirty: false },
+      { repository: "acme/widgets", branch: "main", commit: "0000000", dirty: false },
+    ]) {
+      const verdict = truthCheck(repo.dir, saved);
+      assert.equal(verdict.kind, "no-baseline");
+      assert.equal(verdict.stop, false);
+      assert.equal(verdict.commitMissing, undefined);
+      assert.equal(verdict.branchNote, undefined);
+    }
+    const wrong = truthCheck(repo.dir, { repository: "acme/other", branch: "unobserved", commit: "unobserved", dirty: false });
+    assert.equal(wrong.kind, "wrong-repository");
+    assert.equal(wrong.stop, true);
+  } finally {
+    repo.cleanup();
+  }
+});
+
+
+test("a real branch named unobserved still stops a checkout missing its edits", () => {
+  const repo = tempRepo();
+  try {
+    repo.run("checkout", "-qb", "unobserved");
+    const commit = repo.commitFile("missing.txt", "required");
+    repo.run("checkout", "-q", "main");
+    const verdict = truthCheck(repo.dir, { repository: "acme/widgets", branch: "unobserved", commit, dirty: false });
+    assert.equal(verdict.kind, "behind");
+    assert.equal(verdict.stop, true);
+  } finally { repo.cleanup(); }
+});

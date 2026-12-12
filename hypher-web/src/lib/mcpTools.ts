@@ -24,6 +24,8 @@ import { describeCheckpoint, renderHandoffNote, type NoteCheckpoint } from "../.
 import { ledgerReadText, recordOpsText, type LedgerRead, type OpResult, type RecordOpsCounts } from "../../shared/ledgerApi";
 import {
   compareRepoSnapshot,
+  isUnobservedRepoSnapshot,
+  type RepoSnapshot,
   HANDOFF_PROPOSAL_JSON_SCHEMA,
   parseHandoffProposalLenient,
   parseRepoSnapshot,
@@ -980,7 +982,16 @@ export function formatHandoffResumeResult(result: {
   ledgerNote?: string;
   checkpoint?: NoteCheckpoint;
   currentTree?: string;
-}): HypherMcpToolResult {
+}, legacyCheckout?: RepoSnapshot): HypherMcpToolResult {
+  // Older CLIs run git against proposal.repo even before the first seal. Give only
+  // that reader its own observed checkout. Keep the saved snapshot and note intact.
+  let proposal = result.proposal;
+  if (legacyCheckout && result.ok && result.repoMatch && proposal && typeof proposal === "object" && "repo" in proposal) {
+    const saved = parseRepoSnapshot(proposal.repo);
+    if (saved.ok && isUnobservedRepoSnapshot(saved.value) && compareRepoSnapshot(saved.value, legacyCheckout).match) {
+      proposal = { ...proposal, repo: legacyCheckout };
+    }
+  }
   const projectId = result.resolvedProjectId ? String(result.resolvedProjectId) : undefined;
   const structured = {
     ok: result.ok,
@@ -989,7 +1000,7 @@ export function formatHandoffResumeResult(result: {
     ...(projectId ? { projectId } : {}),
     revision: result.revision ?? result.preservedRevision,
     preservedRevision: result.preservedRevision,
-    proposal: result.proposal,
+    proposal,
     repoSnapshot: result.repoSnapshot,
     repoMatch: result.repoMatch,
     warning: result.warning,
@@ -1031,6 +1042,12 @@ export function formatHandoffResumeResult(result: {
     ? injectCheckpointIntoLedgerText(result.ledgerNote, result.checkpoint, Date.now())
     : null;
   const packet = renderedLedgerText ? `\n\n${renderedLedgerText}` : handoffPacketText(result.proposal, result.revision, note);
+  if (result.revision === 0 && !result.receiptId) {
+    return textResult(
+      structured,
+      `Prepared initial project memory (no handoff saved yet) for ${result.destination ?? "the destination"}.${projectNote}${warning} Do not checkout or sync files from this note. Memory does not transfer code or uncommitted files.${packet}`
+    );
+  }
   return textResult(
     structured,
     `Prepared handoff revision ${result.revision ?? "unknown"} for ${result.destination ?? "the destination"}.${projectNote} Receipt ${result.receiptId ?? "unknown"}.${warning} Acknowledge only after reading it. Do not checkout or sync files from this note. Memory does not transfer code or uncommitted files.${packet}`

@@ -21,7 +21,7 @@ import {
   renderUnlinkedLine,
 } from "../vendor/handoffNote.mjs";
 import { buildSealProposal, CLI_UPDATE_COMMAND, readOnlyHandoffMessage } from "../vendor/handoffSeal.mjs";
-import { parseHandoffProposalLenient } from "../vendor/structuredHandoff.mjs";
+import { isUnobservedRepoSnapshot, parseHandoffProposalLenient } from "../vendor/structuredHandoff.mjs";
 import { composeLedgerNote } from "../vendor/ledgerNoteLocal.mjs";
 import {
   checkLedgerCall,
@@ -212,8 +212,9 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     && verdict?.kind === "identical"
     && !shownCheckpoint
     && !notice;
+  const ackHint = prepared.receiptId ? ACK_HINT : null;
   const note = ledgerNote
-    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ACK_HINT, notice, quietSameTool })
+    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, quietSameTool })
     : renderHandoffNote({
       proposal,
       revision: prepared.revision,
@@ -225,16 +226,22 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       currentTree: verdict?.current?.tree ?? snapshot.tree,
       checkpoint: shownCheckpoint,
       checkpointClock: true,
-      acknowledge: ACK_HINT,
+      acknowledge: ackHint,
       notice,
       moreHint: MORE_HINT,
       full,
       quietSameTool,
     });
   // A resume of a branch with no workstream yet is shown the most recently active one, labeled by its branch
-  // (the window's `repo.branch`). The seal then carries that goal onto the new branch.
+  // (the window's `repo.branch`). An unanchored cold start has no branch yet.
+  const unanchored = isUnobservedRepoSnapshot(proposal.repo);
   const ledger = ledgerNote
-    ? { on: true, labeledBranch: proposal.repo.branch !== snapshot.branch ? proposal.repo.branch : null, branch: snapshot.branch }
+    ? {
+      on: true,
+      labeledBranch: !unanchored && proposal.repo.branch !== snapshot.branch ? proposal.repo.branch : null,
+      branch: snapshot.branch,
+      ...(unanchored && proposal.goal !== "No goal recorded on this branch yet." ? { carryGoal: true } : {}),
+    }
     : null;
   updateWorktreeState(env, snapshot.root, (state) => {
     // Every resume decides the mode afresh: a flag from an earlier resume never outlives it.
@@ -509,7 +516,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   }
   const hookEvidence = snapshot.tree ? readLocalEvidence(env, snapshot.root, snapshot.branch, { now, limit: 8 }) : [];
   // The branch this session resumed on had no workstream, so it was shown another one's; the goal is carried onto it.
-  const labeled = Boolean(state.ledger.labeledBranch) && (state.ledger.branch ?? snapshot.branch) === snapshot.branch;
+  const labeled = Boolean(state.ledger.labeledBranch || state.ledger.carryGoal) && (state.ledger.branch ?? snapshot.branch) === snapshot.branch;
   const input = { seal: toSeal, prior: prior?.ok ? prior.value : null, labeled, sessionRef, tree: snapshot.tree, now, hookEvidence };
   const client = createClient({ env, timeoutMs: 10_000 });
 
