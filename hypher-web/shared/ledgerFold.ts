@@ -17,7 +17,7 @@
  * the fold carries between two ops, and the ops after it, and gives exactly the state that folding the
  * whole log gives. The checkpoint holds the claims and the internal fields the cache rows leave out.
  */
-import type { RepoSnapshot } from "./structuredHandoff";
+import { isUnobservedRepoSnapshot, type RepoSnapshot } from "./structuredHandoff";
 import {
   callRefIndex,
   parseLedgerOp,
@@ -1088,7 +1088,7 @@ export function latestWorkstream(state: LedgerState): LedgerWorkstream | undefin
   let latestAny: LedgerWorkstream | undefined;
   for (const ws of state.workstreams) {
     if (!latestAny || ws.lastSeq > latestAny.lastSeq) latestAny = ws;
-    if (ws.branch !== "unobserved" && (!latestReal || ws.lastSeq > latestReal.lastSeq)) latestReal = ws;
+    if ((!ws.repo || !isUnobservedRepoSnapshot(ws.repo)) && (!latestReal || ws.lastSeq > latestReal.lastSeq)) latestReal = ws;
   }
   return latestReal ?? latestAny;
 }

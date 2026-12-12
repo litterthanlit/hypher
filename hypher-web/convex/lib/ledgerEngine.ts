@@ -1226,7 +1226,7 @@ export async function planV1Resume(
   return {
     kind: "served",
     window: built.window,
-    labeledBranch: shown && !own && shown.branch !== "unobserved" ? shown.branch : null,
+    labeledBranch: shown && !own && !isUnobservedRepoSnapshot(repo) ? shown.branch : null,
     note,
   };
 }

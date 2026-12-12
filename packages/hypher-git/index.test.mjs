@@ -605,3 +605,14 @@ test("truthCheck returns no-baseline without stopping when a web cold-start snap
 });
 
 
+test("a real branch named unobserved still stops a checkout missing its edits", () => {
+  const repo = tempRepo();
+  try {
+    repo.run("checkout", "-qb", "unobserved");
+    const commit = repo.commitFile("missing.txt", "required");
+    repo.run("checkout", "-q", "main");
+    const verdict = truthCheck(repo.dir, { repository: "acme/widgets", branch: "unobserved", commit, dirty: false });
+    assert.equal(verdict.kind, "behind");
+    assert.equal(verdict.stop, true);
+  } finally { repo.cleanup(); }
+});

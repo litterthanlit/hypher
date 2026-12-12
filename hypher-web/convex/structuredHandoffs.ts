@@ -22,7 +22,7 @@ import { captureStandsInProject } from "./lib/captureChecks";
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { ledgerModeOf } from "../shared/ledgerStore";
 import { NO_DECISION_YET, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../shared/ledgerV1";
-import { isSkeletonSummary } from "../shared/projectMemoryGenerate";
+import { compileHeuristicMemory, isSkeletonSummary } from "../shared/projectMemoryGenerate";
 import { findSecretInValue } from "../shared/secretScan";
 import {
   baseRevisionForSave,
@@ -568,29 +568,40 @@ function uniqueColdStartList(items: Array<string | undefined | null>, max = COLD
  */
 async function loadColdStartMemoryProposal(
   ctx: Pick<MutationCtx, "db">,
-  input: { userId: string; projectId: Id<"objects">; githubRepo?: string }
+  input: { userId: string; projectId: Id<"objects">; projectName: string; githubRepo?: string }
 ): Promise<{ proposal: HandoffProposalV1; savedAt: number } | null> {
-  const memory = await ctx.db
+  const stored = await ctx.db
     .query("projectMemories")
     .withIndex("by_user_project", (q) => q.eq("userId", input.userId).eq("projectId", input.projectId))
     .first();
-  if (!memory) return null;
+  if (!stored) return null;
 
   const projectIdStr = String(input.projectId);
   const allObjects = await ctx.db
     .query("objects")
     .withIndex("by_user", (q) => q.eq("userId", input.userId))
     .collect();
-  const activeCaptures = allObjects
+  const captures = allObjects.filter((doc) => doc.kind !== "project" && doc.projectId === projectIdStr);
+  const activeCaptures = captures
     .filter((doc) =>
-      doc.kind !== "project"
-      && doc.projectId === projectIdStr
-      && doc.captureStatus !== "archived"
+      doc.captureStatus !== "archived"
       && !doc.excludeFromPackets
       && doc.captureType !== "agent_output"
       && doc.source !== "agent"
     )
     .sort((a, b) => (b.modifiedAt ?? b.createdAt ?? 0) - (a.modifiedAt ?? a.createdAt ?? 0));
+
+  // The aggregate has no per-field provenance. Once any input is hidden, even
+  // its summary and suggested actions may quote that input. Rebuild without it.
+  const savedAt = stored.lastUpdatedAt ?? stored.generatedAt ?? Date.now();
+  const rebuild = stored.rebuildColdStart || captures.length !== activeCaptures.length;
+  const seed = rebuild ? stored.coldStartSeed : undefined;
+  if (rebuild && !activeCaptures.length && !seed?.goal && !seed?.nextAction) return null;
+  const memory = !rebuild ? stored : compileHeuristicMemory({
+    projectName: input.projectName,
+    items: activeCaptures.map(({ content, name }) => ({ content: content ?? name ?? "" })),
+    now: savedAt,
+  });
 
   const stripPrefix = (raw: string | undefined | null, prefix: RegExp) => (raw ?? "").trim().replace(prefix, "");
   const explicitConstraintCaptures = activeCaptures
@@ -643,13 +654,13 @@ async function loadColdStartMemoryProposal(
     });
   }
 
-  const rawGoal = clipColdStart(memory.currentGoal, COLD_START_MAX_GOAL)
+  const rawGoal = clipColdStart(seed?.goal ?? memory.currentGoal, COLD_START_MAX_GOAL)
     || clipColdStart(memory.currentDirection, COLD_START_MAX_GOAL)
     || (!isSkeletonSummary(memory.summary) ? clipColdStart(memory.summary, COLD_START_MAX_GOAL) : "");
   const goal = rawGoal && !findSecretInValue(rawGoal) ? rawGoal : "";
 
   const activeNext = (memory.nextActions ?? []).find((action) => action.status !== "dismissed" && action.title?.trim());
-  const rawNext = clipColdStart(activeNext?.title, COLD_START_MAX_SHORT);
+  const rawNext = clipColdStart(seed?.nextAction ?? activeNext?.title, COLD_START_MAX_SHORT);
   const nextAction = rawNext && !findSecretInValue(rawNext) ? rawNext : "";
 
   const hasBuilderContext =
@@ -698,7 +709,7 @@ async function loadColdStartMemoryProposal(
   if (!parsed.ok) return null;
   return {
     proposal: parsed.value,
-    savedAt: memory.lastUpdatedAt ?? memory.generatedAt ?? Date.now(),
+    savedAt,
   };
 }
 
@@ -824,6 +835,7 @@ export const deliverForUser = internalMutation({
       const coldStart = await loadColdStartMemoryProposal(ctx, {
         userId: args.userId,
         projectId: args.projectId,
+        projectName: project.name ?? "Project",
         githubRepo: project.githubRepo,
       });
       if (coldStart) {

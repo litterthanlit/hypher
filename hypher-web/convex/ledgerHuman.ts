@@ -555,8 +555,9 @@ export const seedColdStart = mutation({
       });
       decisionCaptureId = String(id);
     }
+    let constraintCaptureId: Id<"objects"> | undefined;
     if (constraint) {
-      await ctx.db.insert("objects", {
+      constraintCaptureId = await ctx.db.insert("objects", {
         userId,
         kind: "note",
         projectId: String(args.projectId),
@@ -584,6 +585,11 @@ export const seedColdStart = mutation({
         ? [constraint, ...(memDoc.constraints ?? []).filter((c) => c.toLowerCase() !== constraint.toLowerCase() && c.toLowerCase() !== `constraint: ${constraint.toLowerCase()}`)]
         : memDoc.constraints;
       await ctx.db.patch(memDoc._id, {
+        coldStartSeed: {
+          ...memDoc.coldStartSeed,
+          ...(goal ? { goal } : {}),
+          ...(nextAction ? { nextAction } : {}),
+        },
         ...(goal ? { currentGoal: goal } : {}),
         ...(constraint ? { constraints: nextConstraints } : {}),
       });
@@ -595,7 +601,9 @@ export const seedColdStart = mutation({
     }
 
     const ops: LedgerOp[] = [];
-    if (constraint) ops.push({ type: "constraint.add", text: constraint });
+    if (constraintCaptureId) {
+      ops.push({ type: "constraint.add", text: constraint, sourceRefs: [String(constraintCaptureId)] });
+    }
     if (decision) {
       const idx = ops.length;
       ops.push({

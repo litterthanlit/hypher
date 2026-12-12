@@ -21,7 +21,7 @@ import {
   renderUnlinkedLine,
 } from "../vendor/handoffNote.mjs";
 import { buildSealProposal, CLI_UPDATE_COMMAND, readOnlyHandoffMessage } from "../vendor/handoffSeal.mjs";
-import { parseHandoffProposalLenient } from "../vendor/structuredHandoff.mjs";
+import { isUnobservedRepoSnapshot, parseHandoffProposalLenient } from "../vendor/structuredHandoff.mjs";
 import { composeLedgerNote } from "../vendor/ledgerNoteLocal.mjs";
 import {
   checkLedgerCall,
@@ -234,11 +234,13 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     });
   // A resume of a branch with no workstream yet is shown the most recently active one, labeled by its branch
   // (the window's `repo.branch`). An unanchored cold start has no branch yet.
+  const unanchored = isUnobservedRepoSnapshot(proposal.repo);
   const ledger = ledgerNote
     ? {
       on: true,
-      labeledBranch: proposal.repo.branch !== "unobserved" && proposal.repo.branch !== snapshot.branch ? proposal.repo.branch : null,
+      labeledBranch: !unanchored && proposal.repo.branch !== snapshot.branch ? proposal.repo.branch : null,
       branch: snapshot.branch,
+      ...(unanchored && proposal.goal !== "No goal recorded on this branch yet." ? { carryGoal: true } : {}),
     }
     : null;
   updateWorktreeState(env, snapshot.root, (state) => {
@@ -514,7 +516,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   }
   const hookEvidence = snapshot.tree ? readLocalEvidence(env, snapshot.root, snapshot.branch, { now, limit: 8 }) : [];
   // The branch this session resumed on had no workstream, so it was shown another one's; the goal is carried onto it.
-  const labeled = Boolean(state.ledger.labeledBranch) && (state.ledger.branch ?? snapshot.branch) === snapshot.branch;
+  const labeled = Boolean(state.ledger.labeledBranch || state.ledger.carryGoal) && (state.ledger.branch ?? snapshot.branch) === snapshot.branch;
   const input = { seal: toSeal, prior: prior?.ok ? prior.value : null, labeled, sessionRef, tree: snapshot.tree, now, hookEvidence };
   const client = createClient({ env, timeoutMs: 10_000 });
 

@@ -358,3 +358,27 @@ describe("MCP agent-side synthesis", () => {
     expect(body.result?.structuredContent).toMatchObject({ code: "acknowledged", correctUseVerified: false });
   });
 });
+
+it("uses the supplied checkout only for a legacy CLI reading unanchored context", async () => {
+  const { fetchAction, fetchQuery } = await import("convex/nextjs");
+  vi.mocked(fetchQuery).mockResolvedValue({ projects: [{ id: "p1", name: "Test", kind: "project" }], projectContext: null });
+  const currentRepo = { repository: "acme/demo", branch: "feature", commit: "abcdef1", dirty: false };
+  const repo = { ...currentRepo, branch: "unobserved", commit: "unobserved" };
+  const proposal = { schemaVersion: 1, repo, goal: "Ship", constraints: [], decisions: [], completed: [],
+    unverified: [], blockers: [], sources: [], nextAction: "Test" };
+  vi.mocked(fetchAction).mockResolvedValue({ ok: true, code: "prepared", revision: 0, proposal, repoSnapshot: repo, repoMatch: true });
+  const { POST } = await import("./route");
+  for (const capable of [false, true]) {
+    const response = await POST(new NextRequest("https://www.hypher.app/api/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer hyp_testkey", "user-agent": "hypher-cli/0.4.0",
+        ...(capable ? { "x-hypher-no-baseline": "1" } : {}) },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: {
+        name: "prepare_handoff", arguments: { projectId: "p1", destination: "codex", currentRepo },
+      } }),
+    }));
+    const body = await response.json();
+    expect(body.result.structuredContent.proposal.repo).toEqual(capable ? repo : currentRepo);
+    expect(body.result.structuredContent.repoSnapshot).toEqual(repo);
+  }
+});

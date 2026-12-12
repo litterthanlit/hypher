@@ -500,8 +500,7 @@ export function handoffEditsKept(cwd, { savedCommit, savedTree, currentCommit, c
 function isUnobservedSavedRepo(saved) {
   if (!saved || typeof saved !== "object") return true;
   const commit = typeof saved.commit === "string" ? saved.commit.trim().toLowerCase() : "";
-  const branch = typeof saved.branch === "string" ? saved.branch.trim().toLowerCase() : "";
-  return !commit || commit === "unobserved" || /^0{7,64}$/.test(commit) || branch === "unobserved";
+  return !commit || commit === "unobserved" || /^0{7,64}$/.test(commit);
 }
 
 /**

@@ -188,7 +188,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
           ? "Tree: no Git baseline recorded yet (project context came from Hypher web before the first handoff); inspect the working tree before continuing."
           : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
       ...(input.ledgerTools ? [noteText(input.ledgerTools, 320)] : []),
-      ...(!exact && ws && ws.branch !== "unobserved"
+      ...(!exact && ws && !unanchored
         ? [`Workstream: branch ${branchLabel}, the most recently active; ${noteText(input.branch, 200)} has no workstream yet.`]
         : []),
       `Constraints: ${all.constraints.slice(0, take.constraints).map((piece) => piece.text).join(" ") || "none recorded."}`,

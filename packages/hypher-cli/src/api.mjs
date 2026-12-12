@@ -134,6 +134,7 @@ export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = 
   async function send(method, route, { body, auth = true, timeoutMs: perCall } = {}) {
     const url = `${base}${route}`;
     const headers = { accept: "application/json", "user-agent": `hypher-cli/${CLI_VERSION}` };
+    if (body?.params?.name === "prepare_handoff") headers["x-hypher-no-baseline"] = "1";
     if (body !== undefined) headers["content-type"] = "application/json";
     if (auth && key) headers.authorization = `Bearer ${key}`;
     const payload = body === undefined ? undefined : JSON.stringify(body);

@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
-import { put as putObject } from "./objects";
+import { patchCaptureMetadata, put as putObject, remove } from "./objects";
 import { seedColdStart } from "./ledgerHuman";
 import { setMode } from "./ledger";
 import { commitForUser, deliverForUser } from "./structuredHandoffs";
@@ -374,3 +374,48 @@ describe("Cold start before first handoff (objects.put and seedColdStart, ledger
     }
   });
 });
+
+for (const mode of ["off", "on"] as const) {
+  it(`keeps excluded capture text out of every cold-start field with ledger ${mode}`, async () => {
+    const fake = new FakeConvex();
+    const projectId = await createLinkedProject(fake, mode);
+    const read = () => fake.run(deliver, {
+      userId: "u1", projectId, destinationProjectId: projectId, destination: "codex",
+      currentRepo: { repository: "acme/oauth-app", branch: "main", commit: "abcdef1", dirty: false },
+      result: "prepared", now: 20,
+    });
+    await asUser(fake, "u1", put, {
+      kind: "note", projectId, content: "Don't share private-canary.", excludeFromPackets: true,
+      createdAt: 10, modifiedAt: 10,
+    });
+    expect((await read()).code).toBe("no-handoff");
+    await asUser(fake, "u1", put, {
+      kind: "note", projectId, content: "Don't widen OAuth.", createdAt: 11, modifiedAt: 11,
+    });
+    const result = await read();
+    expect(result.proposal.constraints.join(" ")).toContain("OAuth");
+    expect(JSON.stringify(result)).not.toContain("private-canary");
+  });
+}
+
+for (const mode of ["off", "on"] as const) {
+  it(`excludes a previously seeded constraint without losing the goal with ledger ${mode}`, async () => {
+    const fake = new FakeConvex();
+    const projectId = await createLinkedProject(fake, mode);
+    await asUser(fake, "u1", seed, { projectId, goal: "Ship checkout", constraint: "Never share private-canary" });
+    const capture = fake.rows("objects").find((row) => row.tags?.includes("constraint"))!;
+    await asUser(fake, "u1", handlerOf(patchCaptureMetadata), {
+      id: capture._id, timestamp: 30, excludeFromPackets: true,
+    });
+    const read = () => fake.run(deliver, {
+      userId: "u1", projectId, destinationProjectId: projectId, destination: "codex",
+      currentRepo: { repository: "acme/oauth-app", branch: "main", commit: "abcdef1", dirty: false },
+      result: "prepared", now: 40,
+    });
+    const result = await read();
+    expect(JSON.stringify(result)).not.toContain("private-canary");
+    expect(result.proposal?.goal).toBe("Ship checkout");
+    await asUser(fake, "u1", handlerOf(remove), { id: capture._id });
+    expect(JSON.stringify(await read())).not.toContain("private-canary");
+  });
+}

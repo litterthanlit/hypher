@@ -37,8 +37,7 @@ export function isUnobservedRepoSnapshot(repo) {
     if (!repo)
         return true;
     const commit = typeof repo.commit === "string" ? repo.commit.trim().toLowerCase() : "";
-    const branch = typeof repo.branch === "string" ? repo.branch.trim().toLowerCase() : "";
-    return !commit || commit === UNOBSERVED_GIT_REF || /^0{7,64}$/.test(commit) || branch === UNOBSERVED_GIT_REF;
+    return !commit || commit === UNOBSERVED_GIT_REF || /^0{7,64}$/.test(commit);
 }
 export const HANDOFF_PROPOSAL_JSON_SCHEMA = {
     type: "object",

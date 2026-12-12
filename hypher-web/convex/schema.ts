@@ -190,6 +190,13 @@ export default defineSchema({
     projectId: v.id("objects"),
     summary: v.string(),
     currentGoal: v.optional(v.string()),
+    // First-use fields with no capture of their own, safe to retain across exclusions.
+    coldStartSeed: v.optional(v.object({
+      goal: v.optional(v.string()),
+      nextAction: v.optional(v.string()),
+    })),
+    // A deleted capture can still be quoted anywhere in the aggregate.
+    rebuildColdStart: v.optional(v.boolean()),
     currentDirection: v.string(),
     recentChanges: v.array(v.string()),
     importantDecisions: v.optional(v.array(v.string())),

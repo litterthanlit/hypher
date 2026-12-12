@@ -382,6 +382,13 @@ export async function retireCaptureInLedger(
   if (!project || project.userId !== input.userId || project.kind !== "project") {
     return { retired: false };
   }
+  // Once deleted, this capture is invisible to the cold-start filter, but
+  // the aggregate can still quote it. Invalidate it in either ledger mode.
+  const memory = await ctx.db.query("projectMemories")
+    .withIndex("by_user_project", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
+    .first();
+  if (memory) await ctx.db.patch(memory._id, { rebuildColdStart: true });
+
   const ledger = await loadLedgerRow(ctx, input.userId, project._id);
   if (!ledger || ledgerModeOf(ledger) !== "on") return { retired: false };
   const existingItems = await findActiveItemsForCapture(ctx, input.userId, project._id, input.captureId);
