@@ -39,6 +39,29 @@ describe("parseCheckpoint", () => {
     expect(parseCheckpoint({ ...good, evidence: [{ ...check, stdout: "secret" }] }, now)).toMatchObject({ ok: false, error: "evidence.stdout is not allowed" });
   });
 
+  it("independently enforces safe command forms and env values on checkpoint evidence", () => {
+    const check = (command: string) => ({ command, exitCode: 0, tree: "b".repeat(40), capturedBy: "hook" as const, capturedAt: now - 1_000 });
+    for (const safe of ["npm test", "CI=true npm test", "NODE_ENV=test npx vitest run", "cd hypher-web && npm run lint"]) {
+      expect(parseCheckpoint({ ...good, evidence: [check(safe)] }, now).ok, safe).toBe(true);
+    }
+    const marker = "SYNTH_SERVER_SENSITIVE_441";
+    const unsafe = [
+      `FOO=https://alice:${marker}@db.example.test/app npm test`,
+      `CUSTOM_ENV=${marker} npm test`,
+      `CI=https://alice:${marker}@example.test npm test`,
+      `npx vitest run https://alice:${marker}@example.test/spec`,
+      "npm test | tee out.log",
+      "ls -la",
+    ];
+    for (const bad of unsafe) {
+      const parsed = parseCheckpoint({ ...good, evidence: [check(bad)] }, now);
+      expect(parsed.ok, bad).toBe(false);
+      if (!parsed.ok) {
+        expect(parsed.error).not.toContain(marker);
+      }
+    }
+  });
+
   it("still refuses an event it does not know", () => {
     for (const event of ["Notification", "posttooluse", ""]) {
       expect(parseCheckpoint({ ...good, event }, now)).toMatchObject({ ok: false, error: "event is invalid" });

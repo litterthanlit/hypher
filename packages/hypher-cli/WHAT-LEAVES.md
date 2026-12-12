@@ -5,13 +5,13 @@ This page lists every request `@litterthanlit/hypher-cli` sends to Hypher, field
 ## 1. In short
 
 - **Sent fields** include GitHub repository name (`owner/repo`), branch name, commit hash, working-tree hash, changed file names (up to 200 per checkpoint), timestamps, agent name, truth-check verdict counts and flags, your computer's host name when connecting, and the handoff or ledger text you or your agent write.
-- **Check evidence** can include command lines and exit codes. Claude Code hooks select allowlisted commands and scan them for secrets. You or your agent can also report checks in a seal.
+- **Check evidence** can include command lines and exit codes. Claude Code hooks keep only explicitly allowlisted check commands and safe environment values, drop ambiguous or secret-bearing commands before persistence (never rewriting them), and revalidate queued checks before upload; the server enforces the same allowlist on checkpoints. You or your agent can also report checks in a seal.
 - **Excluded from automatic capture** are file contents, diffs, command output, session transcripts, full tool payloads and your checkout's folder path. Keep sensitive data out of command arguments and handoff text.
 - **See it yourself:** run `hypher status --last` to print the newest request body, or inspect `~/.hypher/state/sent.jsonl`.
 
 ## 2. See it yourself
 
-Every network request in this CLI passes through one function (`send` in `src/api.mjs`). Before returning, it appends one JSON line to `~/.hypher/state/sent.jsonl` (or `$HYPHER_HOME/state/sent.jsonl`) with the timestamp, HTTP method, route, request body, HTTP status, and error category if the call failed. The API key is never written to that file.
+Every network request in this CLI passes through one function (`send` in `src/api.mjs`). Before returning, it appends one JSON line to `~/.hypher/state/sent.jsonl` (or `$HYPHER_HOME/state/sent.jsonl`) with the timestamp, HTTP method, route, request body, HTTP status, and error category if the call failed. The API key is never written to that file, and pairing codes (`deviceCode`, `userCode`) are replaced with `"[redacted]"` before writing across normal, failed, and truncated log lines.
 
 - `hypher status --last` prints the newest valid line of `sent.jsonl`.
 - A single log line is capped at 20,000 bytes; longer requests are recorded as a valid JSON line with `truncated` and `bodyStart`.
@@ -37,17 +37,17 @@ Sent once when you run `hypher init` (without a key), `hypher link` (with a key)
 
 ### `POST /api/cli/device/token`
 
-Polled without an API key while waiting for you to click Approve in the browser during `hypher init`, `hypher link`, `hypher approve`, or `hypher retire`.
+Polled without an API key while waiting for you to click Approve in the browser during `hypher init`, `hypher link`, `hypher approve`, or `hypher retire`. Logged in `sent.jsonl` with `deviceCode` replaced by `"[redacted]"`.
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
-| `deviceCode` | Temporary pairing code issued by `/api/cli/device` | `"dev-code-0001"` | Response from `POST /api/cli/device` |
+| `deviceCode` | Temporary pairing code issued by `/api/cli/device` (redacted in `sent.jsonl`) | `"dev-code-0001"` | Response from `POST /api/cli/device` |
 
 ### `POST /api/cli/checkpoints`
 
-Sent when the outbox flushes: at `SessionStart`, `PreCompact`, `SessionEnd`, throttled at `Stop`, before a `seal` that carries hook-captured evidence, and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands bypass the 60 s throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `PreCompact`, and `SessionEnd`.
+Sent when the outbox flushes: at `SessionStart`, `PreCompact`, `SessionEnd`, throttled at `Stop`, before a `seal` that carries hook-captured evidence (`syncHookEvidenceCheckpoint` in `src/session.mjs`), and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands bypass the 60 s throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `PreCompact`, and `SessionEnd`.
 
-The server refuses any key outside this list (`hypher-web/shared/handoffCheckpoint.ts`) and keeps only the latest checkpoint per repository and branch. At most **200** file names (`MAX_FILES = 200` in `src/hooks/index.mjs`) are included; any file name that matches a secret shape is replaced with `[file name withheld]`. At most **3** recent allowlisted, secret-scanned check summaries (`evidence[]`) are attached when present; command output (`stdout`, `stderr`, raw `error` text) is never read or sent.
+The server refuses any key outside this list and independently enforces the safe check-command allowlist (`hypher-web/shared/handoffCheckpoint.ts` + `hypher-web/shared/checkCommand.ts`). It keeps only the latest checkpoint per repository and branch. At most **200** file names (`MAX_FILES = 200` in `src/hooks/index.mjs`) are included; any file name that matches a secret shape is replaced with `[file name withheld]`. Routine hook checkpoints attach at most **3** recent allowlisted check summaries (`CHECKPOINT_MAX_EVIDENCE = 3` in `src/evidence.mjs`); pre-seal sync (`syncHookEvidenceCheckpoint` in `src/session.mjs`) attaches at most **8** (`SEAL_MAX_HOOK_EVIDENCE = 8`, matching the server limit, and falling back to 3 on older servers). Previously queued evidence is revalidated before upload and unsafe entries are dropped without rewriting commands; command output (`stdout`, `stderr`, raw `error` text) is never read or sent.
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -60,7 +60,7 @@ The server refuses any key outside this list (`hypher-web/shared/handoffCheckpoi
 | `source` | Agent name | `"claude-code"` | Hook caller argument |
 | `event` | Hook event that captured the checkpoint (`SessionStart`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `PreCompact`, `SessionEnd`) | `"PostToolUse"` | Hook event name |
 | `capturedAt` | Capture timestamp in milliseconds since Unix epoch | `1760000000000` | Local clock (`Date.now()`) |
-| `evidence[].command` | Optional allowlisted, secret-scanned check command line (max 3, never output) | `"npm test"` | `PostToolUse` / `PostToolUseFailure` Bash hook (`src/evidence.mjs`) |
+| `evidence[].command` | Optional allowlisted, secret-scanned check command line (up to 3 on routine checkpoints, up to 8 on pre-seal sync; never output) | `"npm test"` | `PostToolUse` / `PostToolUseFailure` Bash hook (`src/evidence.mjs`) |
 | `evidence[].exitCode` | Integer exit code (`0`–`255`) | `0` | `0` on `PostToolUse`, parsed integer `1`–`255` on `PostToolUseFailure` |
 | `evidence[].tree` | Working-tree hash when the check finished | `"1111111111111111111111111111111111111111"` | Local git tree hash |
 | `evidence[].capturedBy` | Always `"hook"` for checkpoint evidence | `"hook"` | `src/evidence.mjs` |
@@ -77,13 +77,13 @@ Sent once per `resume` (including `SessionStart`) to fetch the latest checkpoint
 
 ### `GET /api/cli/ledger`
 
-Sent when you run `hypher resume --full` on a project with the decision ledger enabled, or when `hypher seal --replaces "<words>"` looks up active decision IDs. Sends no request body.
+Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100). Sends no request body.
 
 | Query parameter | What it is | Example | Source |
 |---|---|---|---|
-| `section` | Ledger section (`active`, `history`, or `all`) | `"all"` | `src/ledger.mjs` |
-| `kind` | Optional item filter (e.g. `decision`) | `"decision"` | `src/ledger.mjs` |
-| `limit` | Page size (up to 100) | `"100"` | `src/ledger.mjs` |
+| `section` | Ledger section requested by the CLI (`items`, `disputes`, or `workstreams`) | `"items"` | `src/ledger.mjs` |
+| `kind` | Optional item filter (`decision` when resolving `--replaces` by words) | `"decision"` | `src/ledger.mjs` |
+| `limit` | Page size (`100` by default) | `"100"` | `src/ledger.mjs` |
 | `cursor` | Pagination cursor returned by the previous page | `"cursor-1"` | Previous server response |
 | `projectId` | Linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
 | `branch` | Current git branch name | `"main"` | `git rev-parse --abbrev-ref HEAD` |
@@ -181,13 +181,14 @@ Sent on `hypher seal` (and the MCP bridge's `seal` tool) when the project's deci
 | `arguments.repo.commit` | Current `HEAD` commit SHA | `"0000000000000000000000000000000000000001"` | `git rev-parse HEAD` |
 | `arguments.repo.dirty` | Whether uncommitted changes exist | `true` | `git status --porcelain` |
 | `arguments.repo.dirtyFingerprint` | Working-tree hash (`"tree:<sha>"`) on ledger seals (clean and dirty trees) | `"tree:1111111111111111111111111111111111111111"` | Temporary git index + `git write-tree` |
-| `arguments.ops[].type` | Ledger op type (`goal.set`, `next.set`, `decision.add`, `decision.replace`, `decision.retire`, `decision.amend`, `decision.approve`, `constraint.add`, `constraint.retire`, `task.upsert`, `task.drop`, `blocker.add`, `blocker.resolve`, `evidence.record`) | `"decision.add"` | `vendor/ledgerSeal.mjs` or raw `ops` |
-| `arguments.ops[].text` | Text for goal, next action, decision, constraint, task, or blocker ops | `"Use strict validation"` | Seal input |
-| `arguments.ops[].reason` | Reason for decision add/replace/retire/amend or constraint retire | `"Catch drift early"` | Seal input |
-| `arguments.ops[].replaces` | ID of decision replaced by `decision.replace` | `"d-1"` | Seal `--replaces` / `replaces` |
-| `arguments.ops[].id` | Item ID for retire, amend, approve, drop, or resolve ops | `"d-1"` | Seal `ops` |
+| `arguments.ops[].type` | Ledger op type (`decision.add`, `decision.supersede`, `decision.retire`, `decision.amend`, `decision.approve`, `decision.unapprove`, `constraint.add`, `constraint.retire`, `task.upsert`, `task.drop`, `blocker.add`, `blocker.resolve`, `evidence.record`, `dispute.dismiss`, `seal`) | `"decision.add"` | `vendor/ledgerSeal.mjs` or raw `ops` |
+| `arguments.ops[].id` | Target item ID (`d-N`, `c-N`, `t-N`, `b-N`, or `$n` on `decision.approve`) for `decision.supersede`, `decision.retire`, `decision.amend`, `decision.approve`, `decision.unapprove`, `constraint.retire`, optional `task.upsert`, `task.drop`, `blocker.resolve`, or `dispute.dismiss` | `"d-1"` | Seal `--replaces` / `replaces` or raw `ops` |
+| `arguments.ops[].text` | Text for decision, constraint, task, or blocker ops | `"Use strict validation"` | Seal input |
+| `arguments.ops[].reason` | Reason for decision add/supersede/retire/amend, constraint retire, or optional dispute dismiss | `"Catch drift early"` | Seal input |
+| `arguments.ops[].goal` | Optional work goal for `seal` ops | `"Ship widgets"` | Seal input or carried branch goal |
+| `arguments.ops[].nextAction` | Next action for `seal` ops | `"Verify release"` | Seal input |
 | `arguments.ops[].status` | Task status (`open`, `unverified`, `done`) for `task.upsert` | `"done"` | Seal input |
-| `arguments.ops[].sourceRef` | Session label (`"<agent> session on <branch>, <YYYY-MM-DD HH:MM> UTC"`) | `"claude-code session on main, 2026-10-08 14:22 UTC"` | `src/session.mjs` |
+| `arguments.ops[].sourceRefs[]` | Optional source labels (`"<agent> session on <branch>, <YYYY-MM-DD HH:MM> UTC"`, up to 8) on `decision.add`, `decision.supersede`, or `constraint.add` | `"claude-code session on main, 2026-10-08 14:22 UTC"` | `src/session.mjs` / `vendor/ledgerSeal.mjs` |
 | `arguments.ops[].captureRef` | Capture reference for `decision.approve` | `"cap_0001"` | Seal `ops` |
 | `arguments.ops[].command` | Command text for `evidence.record` (never output) | `"npm test"` | Seal `--evidence` / `evidence` or local hook buffer |
 | `arguments.ops[].exitCode` | Exit code (`0`–`255`) for `evidence.record` | `0` | Seal `--evidence` / `evidence` or local hook buffer |
@@ -224,9 +225,10 @@ Sent once when you run `hypher doctor` to verify that Hypher is reachable and th
 
 ## 4. With every request
 
-- `authorization: Bearer <key>` on every authenticated request (omitted on `POST /api/cli/device` when `purpose` is `"init"`, and on `POST /api/cli/device/token`).
-- `user-agent: hypher-cli/<version>` (for example `hypher-cli/0.3.2`).
+- `authorization: Bearer <key>` on every authenticated request (omitted on `POST /api/cli/device` when `purpose` is `"connect"`, and on `POST /api/cli/device/token`).
+- `user-agent: hypher-cli/<version>` (for example `hypher-cli/0.4.0`).
 - `accept: application/json`, plus `content-type: application/json` whenever a request has a body.
+- `x-hypher-no-baseline: 1` on `prepare_handoff` calls so the server knows this client handles unobserved Git baselines explicitly.
 - As with any HTTPS request, the server and network intermediaries see your caller IP address.
 
 ## 5. What your agent sends
@@ -240,9 +242,10 @@ Where secret scanning runs (using the shared list in `hypher-web/shared/secretSc
 - **Before leaving the machine:**
   - `hypher seal` and the MCP `seal` tool scan the whole seal input (`findSecretInValue(seal)` in `src/session.mjs`) and refuse the save with the field name and secret shape, sending nothing.
   - Ledger saves (`record_ops` built by `seal`) also scan every op and `repo` field (`vendor/ledgerOps.mjs`) and refuse locally, sending nothing.
-  - Checkpoints scan each file name (`findSecret(name)` in `src/hooks/index.mjs`) and replace any match with `[file name withheld]`.
+  - Checkpoints scan each file name (`findSecret(name)` in `src/hooks/index.mjs`) and replace any match with `[file name withheld]`. Hook-captured commands and queued checkpoint evidence must also pass the shared safe check-command allowlist (`vendor/checkCommand.mjs`) or are dropped before persistence and before upload.
   - Forwarded MCP calls other than `seal` are not scanned by `hypher mcp` before forwarding.
 - **On the Hypher server:**
+  - `POST /api/cli/checkpoints` (`hypher-web/shared/handoffCheckpoint.ts`) scans file names and evidence commands and independently enforces the safe check-command allowlist (`hypher-web/shared/checkCommand.ts`).
   - `post_agent_event` scans the full `proposal` (`hypher-web/shared/structuredHandoff.ts`) as well as `title` and `body` (`hypher-web/convex/structuredHandoffs.ts`) and rejects the save without storing it.
   - `record_ops` scans every op and `repo` field (`hypher-web/shared/ledgerOps.ts`) and rejects the call without storing it.
 
@@ -255,7 +258,7 @@ By default, `machineName` (`src/env.mjs`) takes `os.hostname()`, strips a traili
 ## 7. What is read and not sent
 
 - **File contents:** hashed locally with `git` into a temporary index file to compute `treeHash` / `dirtyFingerprint`. File contents never leave the machine.
-- **`PostToolUse` and `PostToolUseFailure` hook payloads:** Claude Code passes `tool_input`, `tool_response`, and `error` (which can include file contents and command output). For edit tools, `postToolUse` in `src/hooks/index.mjs` reads only `cwd` and `tool_name`. For `Bash`, `extractBashEvidence` (`src/evidence.mjs`) reads only `tool_input.command` (kept only if it matches the single-line check-command allowlist and passes secret/credential scanning), `tool_response.interrupted` / `is_interrupt`, and the integer exit code parsed from `error` — never `stdout`, `stderr`, or raw `error` text.
+- **`PostToolUse` and `PostToolUseFailure` hook payloads:** Claude Code passes `tool_input`, `tool_response`, and `error` (which can include file contents and command output). For edit tools, `postToolUse` in `src/hooks/index.mjs` reads only `cwd` and `tool_name`. For `Bash`, `extractBashEvidence` (`src/evidence.mjs`) reads only `tool_input.command` (kept only if it matches the single-line check-command and safe-environment allowlist in `vendor/checkCommand.mjs` and passes secret/credential scanning; never rewritten), `tool_response.interrupted` / `is_interrupt`, and the integer exit code parsed from `error` — never `stdout`, `stderr`, or raw `error` text.
 - **Session transcripts and command output:** never read or uploaded by this CLI.
 - **Checkout folder path (`worktreePath`):** omitted by this CLI (`src/snapshot.mjs`). Only the standalone helper script `hypher-web/tools/codex-claude-handoff.mjs` calls `handoffRepoSnapshot` (which includes `worktreePath`); this CLI does not call it.
 
@@ -270,7 +273,7 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `links.json` — local mapping of `owner/repo` to Hypher `projectId` and `projectName`.
 - `manifest.json` — record of files and hooks `hypher init` added, used by `hypher uninstall`.
 - `credentials` — mode `0600` file holding the API key only when the credential store is `file` (otherwise the key is stored in the macOS Keychain under service `hypher-cli` / account `api-key`, Linux `libsecret` via `secret-tool`, or provided via `HYPHER_API_KEY`).
-- `state/sent.jsonl` — local log of requests sent by this CLI (never the key).
+- `state/sent.jsonl` — local log of requests sent by this CLI (never the key or pairing codes).
 - `state/last-start.json` — timing and status of the newest session start (never a response body or key).
 - `state/outbox/`, `state/outbox-meta.json`, and `state/uploaded/` — queued checkpoints, flush timestamps, and last uploaded checkpoint per branch.
 - `state/evidence/` — mode `0600` per-worktree buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).

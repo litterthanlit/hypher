@@ -556,3 +556,238 @@ test("sealHere syncs up to 8 hook checks to checkpoints (falling back to 3 on ol
   assert.equal(sealedOlder.ok, true, sealedOlder.message);
   assert.equal(checkpointBodies.at(-1)?.evidence?.length, 3, "falls back to 3 checks on older server 400");
 });
+
+test("sensitive or ambiguous command forms and env values never reach evidence buffer, outbox, requests, or logs (with safe positive control)", async (t) => {
+  const { home, repo, commit } = makeRepo(t);
+  const checkpointBodies = [];
+  const sealProposals = [];
+  const server = createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const json = (status, value) => {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(value));
+      };
+      const raw = Buffer.concat(chunks).toString("utf8");
+      if (req.url.startsWith("/api/cli/checkpoints") && req.method === "POST") {
+        checkpointBodies.push(JSON.parse(raw));
+        return json(200, { ok: true, code: "recorded" });
+      }
+      if (req.url.startsWith("/api/cli/checkpoints")) return json(200, { ok: true, checkpoint: null });
+      if (req.url.startsWith("/api/mcp")) {
+        const msg = JSON.parse(raw);
+        const name = msg.params?.name;
+        const reply = (structured) => json(200, { jsonrpc: "2.0", id: msg.id, result: { structuredContent: structured, content: [{ type: "text", text: "ok" }] } });
+        if (name === "prepare_handoff") {
+          return reply({
+            ok: true,
+            revision: 1,
+            receiptId: "rcpt-1",
+            sourceAgent: "codex",
+            savedAt: Date.now() - 60_000,
+            proposal: {
+              schemaVersion: 1,
+              goal: "Ship widgets",
+              constraints: [],
+              decisions: [{ decision: "Keep API plain", reason: "Easy to audit", status: "reported", sourceRefs: ["codex session"] }],
+              completed: [],
+              unverified: [],
+              blockers: [],
+              nextAction: "Run tests",
+              sources: [{ ref: "codex session", kind: "agent_report" }],
+              repo: { repository: "acme/widgets", branch: "main", commit, dirty: false },
+            },
+          });
+        }
+        if (name === "post_agent_event") {
+          sealProposals.push(msg.params.arguments.proposal);
+          return reply({ ok: true, code: "saved", revision: 2 });
+        }
+      }
+      return json(404, { ok: false });
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+
+  const env = { HOME: home, PATH: process.env.PATH, HYPHER_CREDENTIAL_STORE: "file", HYPHER_API_URL: `http://127.0.0.1:${server.address().port}` };
+  saveCredential(KEY, env);
+  saveLink("acme/widgets", { projectId: "p1", projectName: "Widgets" }, env);
+
+  const syntheticMarker = "SYNTH_SENSITIVE_MARKER_991";
+  const unsafeCommands = [
+    `FOO=https://alice:${syntheticMarker}@db.example.test/app npm test`,
+    `ENDPOINT=https://bob:${syntheticMarker}@api.example.test/v1 npx vitest run`,
+    `CUSTOM_ENV=${syntheticMarker} npm test`,
+    `CI=https://alice:${syntheticMarker}@example.test npm test`,
+    `TZ=https://alice:${syntheticMarker}@example.test npm test`,
+    `npx vitest run https://alice:${syntheticMarker}@example.test/spec`,
+    `npm test -- -t alice:${syntheticMarker}@host`,
+    "npm ci",
+    "pytest --collect-only",
+  ];
+
+  for (const cmd of unsafeCommands) {
+    assert.equal(isCheckCommand(cmd), false, `expected refused: ${cmd}`);
+    assert.equal(extractBashEvidence("PostToolUse", {
+      tool_name: "Bash",
+      tool_input: { command: cmd },
+      tool_response: { stdout: "ok", interrupted: false },
+    }), null, `extractBashEvidence must drop: ${cmd}`);
+    await handleClaudeHook("PostToolUse", {
+      cwd: repo,
+      tool_name: "Bash",
+      tool_input: { command: cmd },
+      tool_response: { stdout: "ok", interrupted: false },
+    }, env);
+    await handleClaudeHook("PostToolUseFailure", {
+      cwd: repo,
+      tool_name: "Bash",
+      tool_input: { command: cmd },
+      error: "Command exited with exit code 1",
+      is_interrupt: false,
+    }, env);
+  }
+
+  // Nothing unsafe was stored or rewritten into a bare runnable command.
+  assert.deepEqual(readLocalEvidence(env, repo, "main"), []);
+  for (const queued of listOutbox(env)) {
+    assert.equal(queued.item.body.evidence, undefined);
+  }
+
+  // Positive control: explicitly safe env vars and check commands still flow end-to-end.
+  const safeCommands = ["CI=true npm test", "NODE_ENV=test npx vitest run"];
+  for (const cmd of safeCommands) {
+    assert.equal(isCheckCommand(cmd), true, `expected allowlisted positive control: ${cmd}`);
+    await handleClaudeHook("PostToolUse", {
+      cwd: repo,
+      tool_name: "Bash",
+      tool_input: { command: cmd },
+      tool_response: { stdout: "ok", interrupted: false },
+    }, env);
+  }
+  assert.deepEqual(
+    readLocalEvidence(env, repo, "main").map((item) => item.command),
+    ["NODE_ENV=test npx vitest run", "CI=true npm test"],
+  );
+
+  assert.equal((await resumeHere({ env, cwd: repo, destination: "claude-code" })).status, "ready");
+  const sealed = await sealHere({ env, cwd: repo, agent: "claude-code", seal: { nextAction: "Verify release" } });
+  assert.equal(sealed.ok, true, sealed.message);
+  await flushOutbox(createClient({ env }), { env, force: true });
+
+  // Verify the positive control arrived on both checkpoints and seals, and the synthetic sensitive marker never appeared anywhere.
+  const sentEvidenceCommands = checkpointBodies.flatMap((b) => (b.evidence ?? []).map((e) => e.command));
+  assert.ok(sentEvidenceCommands.includes("CI=true npm test"));
+  assert.ok(sentEvidenceCommands.includes("NODE_ENV=test npx vitest run"));
+  const sealedEvidenceCommands = sealProposals.flatMap((p) => (p.evidence ?? []).map((e) => e.command));
+  assert.ok(sealedEvidenceCommands.includes("CI=true npm test"));
+  assert.ok(sealedEvidenceCommands.includes("NODE_ENV=test npx vitest run"));
+  assert.equal(JSON.stringify(checkpointBodies).includes(syntheticMarker), false);
+  assert.equal(JSON.stringify(sealProposals).includes(syntheticMarker), false);
+  for (const file of allFiles(home)) {
+    const content = readFileSync(file, "utf8");
+    assert.equal(content.includes(syntheticMarker), false, `synthetic sensitive marker leaked into ${file}`);
+  }
+});
+
+test("flushOutbox revalidates previously queued evidence and drops unsafe entries without rewriting them", async (t) => {
+  const { home, repo, commit } = makeRepo(t);
+  const received = [];
+  const server = createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      received.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ ok: true, code: "recorded" }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections?.(); server.close(); });
+
+  const env = { HOME: home, PATH: process.env.PATH, HYPHER_CREDENTIAL_STORE: "file", HYPHER_API_URL: `http://127.0.0.1:${server.address().port}` };
+  saveCredential(KEY, env);
+  saveLink("acme/widgets", { projectId: "p1", projectName: "Widgets" }, env);
+
+  const syntheticQueued = "SYNTH_QUEUED_SENSITIVE_771";
+  const now = Date.now();
+  const tree = "1".repeat(40);
+  const outboxDir = path.join(home, ".hypher", "state", "outbox");
+  mkdirSync(outboxDir, { recursive: true });
+
+  // Simulate an older CLI having written a queued checkpoint containing one unsafe check and one safe check.
+  writeFileSync(
+    path.join(outboxDir, `${now}-mixed.json`),
+    JSON.stringify({
+      id: `${now}-mixed`,
+      kind: "checkpoint",
+      key: "acme/widgets#main",
+      queuedAt: now - 1_000,
+      attempts: 0,
+      nextAttemptAt: 0,
+      body: {
+        repository: "acme/widgets",
+        branch: "main",
+        commit,
+        treeHash: tree,
+        dirty: false,
+        changedFiles: [],
+        source: "claude-code",
+        event: "PostToolUse",
+        capturedAt: now - 1_000,
+        evidence: [
+          { command: `FOO=https://alice:${syntheticQueued}@db.example.test/app npm test`, exitCode: 0, tree, capturedBy: "hook", capturedAt: now - 1_000 },
+          { command: "CI=true npm test", exitCode: 0, tree, capturedBy: "hook", capturedAt: now - 1_000 },
+        ],
+      },
+    }),
+    { mode: 0o600 },
+  );
+
+  // Also simulate a second queued checkpoint on another branch whose ONLY evidence item is unsafe.
+  writeFileSync(
+    path.join(outboxDir, `${now + 1}-onlyunsafe.json`),
+    JSON.stringify({
+      id: `${now + 1}-onlyunsafe`,
+      kind: "checkpoint",
+      key: "acme/widgets#feat/x",
+      queuedAt: now - 500,
+      attempts: 0,
+      nextAttemptAt: 0,
+      body: {
+        repository: "acme/widgets",
+        branch: "feat/x",
+        commit,
+        treeHash: tree,
+        dirty: false,
+        changedFiles: [],
+        source: "claude-code",
+        event: "PostToolUse",
+        capturedAt: now - 500,
+        evidence: [
+          { command: `CUSTOM_VAR=${syntheticQueued} npx vitest run`, exitCode: 0, tree, capturedBy: "hook", capturedAt: now - 500 },
+        ],
+      },
+    }),
+    { mode: 0o600 },
+  );
+
+  const flushed = await flushOutbox(createClient({ env }), { env, force: true, now });
+  assert.equal(flushed.sent, 2);
+  assert.equal(received.length, 2);
+
+  // Mixed item kept only the safe check and did not rewrite the unsafe one.
+  assert.deepEqual(received[0].evidence.map((e) => e.command), ["CI=true npm test"]);
+  // Unsafe-only item omitted evidence entirely instead of rewriting it.
+  assert.equal(received[1].evidence, undefined);
+
+  // Neither the outgoing requests nor any persisted file (sent.jsonl, uploaded/) contains the sensitive marker.
+  assert.equal(JSON.stringify(received).includes(syntheticQueued), false);
+  for (const file of allFiles(home)) {
+    const content = readFileSync(file, "utf8");
+    assert.equal(content.includes(syntheticQueued), false, `queued sensitive marker leaked into ${file}`);
+  }
+});
+
