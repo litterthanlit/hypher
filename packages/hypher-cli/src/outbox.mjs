@@ -8,11 +8,23 @@ import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { paths } from "./env.mjs";
+import { filterSafeCheckpointEvidence } from "./evidence.mjs";
 import { readJson, removeFile, sha256, writeJson } from "./fsutil.mjs";
 import { HypherUnavailable } from "./api.mjs";
 
 export const FLUSH_AGE_MS = 5 * 60_000;
 const MAX_ATTEMPTS = 20;
+
+/**
+ * Revalidate checkpoint evidence before queuing or sending so previously queued
+ * unsafe or ambiguous entries are dropped outright (never rewritten).
+ */
+function sanitizeCheckpointBody(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body) || body.evidence === undefined) return body;
+  const safe = filterSafeCheckpointEvidence(body.evidence, 8);
+  const { evidence: _old, ...rest } = body;
+  return safe.length > 0 ? { ...rest, evidence: safe } : rest;
+}
 
 function dir(env) {
   return paths(env).outboxDir;
@@ -46,7 +58,8 @@ export function enqueue(input, { env = process.env, now = Date.now() } = {}) {
     }
   }
   const id = `${now}-${randomBytes(4).toString("hex")}`;
-  const item = { id, kind: input.kind, key: input.key, body: input.body, queuedAt, attempts: 0, nextAttemptAt: 0 };
+  const body = input.kind === "checkpoint" ? sanitizeCheckpointBody(input.body) : input.body;
+  const item = { id, kind: input.kind, key: input.key, body, queuedAt, attempts: 0, nextAttemptAt: 0 };
   writeJson(path.join(dir(env), `${id}.json`), item, { mode: 0o600 });
   return item;
 }
@@ -129,23 +142,26 @@ export async function flushOutbox(client, { env = process.env, now = Date.now(),
   const stillSameItem = (file, id) => readJson(file, null)?.id === id;
   for (const { file, item } of listOutbox(env)) {
     if (!force && item.nextAttemptAt > now) continue;
+    const safeBody = item.kind === "checkpoint" ? sanitizeCheckpointBody(item.body) : item.body;
+    const safeItem = safeBody === item.body ? item : { ...item, body: safeBody };
     try {
-      let response = await client.send("POST", "/api/cli/checkpoints", { body: item.body });
-      if (response.status === 400 && (item.body?.evidence || item.body?.event === "PostToolUseFailure")) {
+      let sentBody = safeBody;
+      let response = await client.send("POST", "/api/cli/checkpoints", { body: sentBody });
+      if (response.status === 400 && (sentBody?.evidence || sentBody?.event === "PostToolUseFailure")) {
         const errText = String(response.json?.error ?? response.text ?? "");
-        const rejectsNewField = (item.body?.evidence && /\bevidence\b/i.test(errText))
-          || (item.body?.event === "PostToolUseFailure" && /\bevent\b/i.test(errText));
+        const rejectsNewField = (sentBody?.evidence && /\bevidence\b/i.test(errText))
+          || (sentBody?.event === "PostToolUseFailure" && /\bevent\b/i.test(errText));
         if (rejectsNewField) {
-          const { evidence: _evidence, ...rest } = item.body;
-          const downgraded = {
+          const { evidence: _evidence, ...rest } = sentBody;
+          sentBody = {
             ...rest,
             ...(rest.event === "PostToolUseFailure" ? { event: "PostToolUse" } : {}),
           };
-          response = await client.send("POST", "/api/cli/checkpoints", { body: downgraded });
+          response = await client.send("POST", "/api/cli/checkpoints", { body: sentBody });
         }
       }
       if (response.ok) {
-        rememberUploaded(env, item, now);
+        rememberUploaded(env, { ...safeItem, body: sentBody }, now);
         if (stillSameItem(file, item.id)) removeFile(file);
         sent += 1;
         continue;
@@ -168,7 +184,7 @@ export async function flushOutbox(client, { env = process.env, now = Date.now(),
           recordDropped(env, now);
           dropped += 1;
         } else {
-          writeJson(file, { ...item, attempts, nextAttemptAt: now + Math.min(30 * 60_000, 15_000 * 2 ** attempts) }, { mode: 0o600 });
+          writeJson(file, { ...safeItem, attempts, nextAttemptAt: now + Math.min(30 * 60_000, 15_000 * 2 ** attempts) }, { mode: 0o600 });
         }
       }
       break;

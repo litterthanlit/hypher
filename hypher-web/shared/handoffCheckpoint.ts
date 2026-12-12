@@ -4,6 +4,7 @@
  * contents. Hypher keeps only the latest per repository and branch, in its own
  * table; a checkpoint never rewrites the note, it is shown next to it.
  */
+import { isCheckCommand } from "./checkCommand";
 import { normalizeGitHubRepo } from "./githubRepo";
 import { findSecret } from "./secretScan";
 
@@ -60,6 +61,9 @@ function parseCheckpointEvidence(value: unknown):
     }
     if (findSecret(command)) {
       return { ok: false, error: "an evidence command looks like a secret; it was not stored" };
+    }
+    if (!isCheckCommand(command)) {
+      return { ok: false, error: "evidence.command must be a safe allowlisted check command" };
     }
     if (typeof item.exitCode !== "number" || !Number.isInteger(item.exitCode) || item.exitCode < 0 || item.exitCode > 255) {
       return { ok: false, error: "evidence.exitCode must be a whole number from 0 to 255" };

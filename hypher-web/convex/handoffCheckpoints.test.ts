@@ -76,6 +76,30 @@ describe("handoffCheckpoints", () => {
     }
   });
 
+  it("refuses unsafe or sensitive command evidence before anything reaches the table", async () => {
+    const db = fakeDb();
+    const now = Date.now();
+    const marker = "SYNTH_CONVEX_SENSITIVE_881";
+    const bad = parseCheckpoint({
+      ...checkpoint(now - 1_000, "main", "PostToolUse"),
+      evidence: [{ command: `FOO=https://alice:${marker}@db.example.test/app npm test`, exitCode: 0, tree: "b".repeat(40), capturedBy: "hook", capturedAt: now - 1_000 }],
+    }, now);
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.error).not.toContain(marker);
+    expect(db.rows.size).toBe(0);
+
+    // Positive control: explicitly safe env + check still stores.
+    const good = parseCheckpoint({
+      ...checkpoint(now - 1_000, "main", "PostToolUse"),
+      evidence: [{ command: "CI=true npm test", exitCode: 0, tree: "b".repeat(40), capturedBy: "hook", capturedAt: now - 1_000 }],
+    }, now);
+    if (!good.ok) throw new Error(good.error);
+    expect(await run(recordForUser)({ db }, { userId: "u1", projectId: "p1", checkpoint: good.value, now })).toEqual({ stored: true });
+    expect(await run(latestForUser)({ db }, { userId: "u1", projectId: "p1", branch: "main" })).toMatchObject({
+      evidence: [{ command: "CI=true npm test", exitCode: 0, capturedBy: "hook" }],
+    });
+  });
+
   it("a late PostToolUse retry never replaces a newer checkpoint", async () => {
     const db = fakeDb();
     // Each checkpoint goes through the parser first, as it does on the server.
