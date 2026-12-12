@@ -1,10 +1,8 @@
 # M2 design: the decision ledger and ops API v2
 
-October 9, 2026 · **Approved by the owner on October 13, 2026, with all five questions in section J answered as recommended.** Built in slices: see the slice sections at the end for what is merged, deployed, and proven. · [Baton plan](Baton-Implementation-Plan.md) · [Gap analysis](Handoff-Gap-Analysis.md) · [Just-works brief](Baton-Just-Works-Goal.md)
-
-**Status, November 6, 2026: done and recorded (November 1, 2026).** All six slices are merged and deployed; the sentence below describes the page at the time of writing.
-
-[`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md) win. Nothing here is built, deployed, recorded, or proven. No code was written for this page. Statements about code were read at `8089fa7`. The one probe I ran (section C) used a scratch script that is not committed. "Recorded finding" means the owner's Mac runs as written up in the just-works brief, which an agent read from frames.
+> **Historical design.** The October 2026 design describes the original v1 compatibility contract, ledger operations and the reasoning behind them. The slice reports at the end include the [November 1 recording](../PLAN.md#recorded-runs).
+>
+> All dates, instructions and references to planned work below reflect the [original plan](https://github.com/litterthanlit/hypher/blob/9296093cb7f981da624fee4268adfd30f5b66cb3/docs/PLAN.md). For current priorities read [PRODUCT.md](../PRODUCT.md).
 
 ## A. In plain words
 

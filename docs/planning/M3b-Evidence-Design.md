@@ -1,10 +1,8 @@
 # M3b design: hook-captured evidence
 
-November 19, 2026 · [PRODUCT.md](../PRODUCT.md) · [PLAN.md](../PLAN.md) · [M3 design](M3-Flight-Recorder-Design.md) · [M2 design](M2-Decision-Ledger-Design.md) · [WHAT-LEAVES.md](../../packages/hypher-cli/WHAT-LEAVES.md)
-
-**Status, November 19, 2026: live design (Plan 013 + owner decision D1 for checkpoint evidence carry-through).** [`docs/PRODUCT.md`](../PRODUCT.md) and [`docs/PLAN.md`](../PLAN.md) win. No real Claude Code binary was executed while writing this design, so every Claude Code hook payload field below is **from the documentation, not seen on a real Claude Code binary**; Slice 1 captures a real sanitized payload fixture on the recorded Claude Code version before claiming hook capture in public.
-
----
+> **Historical design.** November 19, 2026 design for command capture and verification. Implementation followed in [#158](https://github.com/litterthanlit/hypher/pull/158). Use the [CLI field list](../../packages/hypher-cli/WHAT-LEAVES.md) for what is sent.
+>
+> All dates, instructions and references to planned work below reflect the [original plan](https://github.com/litterthanlit/hypher/blob/9296093cb7f981da624fee4268adfd30f5b66cb3/docs/PLAN.md). For current priorities read [PRODUCT.md](../PRODUCT.md).
 
 ## A. In plain words
 
@@ -16,7 +14,7 @@ November 19, 2026 · [PRODUCT.md](../PRODUCT.md) · [PLAN.md](../PLAN.md) · [M3
 
 Product guardrails that bind this design:
 
-- **Never upload code, diffs, command output, or transcripts** (`docs/PRODUCT.md`: *"Only hashes, file names, repository and commit identity, and the handoff text the agent writes leave the machine."* / `docs/PLAN.md`, M3b row: *"Nothing from `tool_input` beyond the task list and the command line leaves the machine, checked by the privacy canary."*).
+- Keep code, diffs, command output, transcripts and secrets out of handoffs.
 - **Hypher never runs a project's tests on its own and never reviews code** (`docs/PLAN.md`, decision 7). `hypher verify` is strictly explicit and builder-invoked.
 - **A model never approves a decision; a human does, in one tap** (`docs/PRODUCT.md`).
 - **No new Pulse panel** (`docs/PRODUCT.md`: *"Pulse shows the loop and nothing else: latest captures, the note, writebacks."*).

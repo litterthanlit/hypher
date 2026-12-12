@@ -4,8 +4,9 @@ This page lists every request `@litterthanlit/hypher-cli` sends to Hypher, field
 
 ## 1. In short
 
-- **Sent:** GitHub repository name (`owner/repo`), branch name, commit hash, working-tree hash, changed file names (up to 200 per checkpoint), timestamps, agent name, truth-check verdict counts and flags, your computer's host name when connecting, and the handoff or ledger text you or your agent write.
-- **Never sent by this CLI:** file contents, diffs, command output, session transcripts, hook tool inputs, or your checkout's folder path.
+- **Sent fields** include GitHub repository name (`owner/repo`), branch name, commit hash, working-tree hash, changed file names (up to 200 per checkpoint), timestamps, agent name, truth-check verdict counts and flags, your computer's host name when connecting, and the handoff or ledger text you or your agent write.
+- **Check evidence** can include command lines and exit codes. Claude Code hooks select allowlisted commands and scan them for secrets. You or your agent can also report checks in a seal.
+- **Excluded from automatic capture** are file contents, diffs, command output, session transcripts, full tool payloads and your checkout's folder path. Keep sensitive data out of command arguments and handoff text.
 - **See it yourself:** run `hypher status --last` to print the newest request body, or inspect `~/.hypher/state/sent.jsonl`.
 
 ## 2. See it yourself
