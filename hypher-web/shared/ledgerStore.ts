@@ -200,7 +200,7 @@ export function humanContext(
     if (op.type === "decision.approve" && typeof op.captureRef === "string" && verifiedCaptures.has(op.captureRef)) {
       return { origin: "human", verifiedCaptureRef: op.captureRef };
     }
-    if (op.type === "decision.retire" && typeof op.id === "string") {
+    if ((op.type === "decision.retire" || op.type === "decision.unapprove") && typeof op.id === "string") {
       const revoked = revokedApprovals?.get(op.id);
       if (revoked) return { origin: "human", verifiedCaptureRef: revoked };
     }

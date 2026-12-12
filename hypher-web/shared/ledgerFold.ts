@@ -565,6 +565,16 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
       if (subject.reason === op.reason) return subject.reason === before ? { status: "noop", id: subject.id, note: `${subject.id} already has this reason.` } : { status: "applied", id: subject.id };
       return { status: "noop", id: subject.id, note: `A change to the reason of ${subject.id} made at the same time stands instead of yours.` };
     }
+    case "decision.unapprove": {
+      const subject = resolveItem(b, entry, op.id, "decision");
+      if (typeof subject === "string") return refused(subject);
+      if (origin !== "human" || !subject.approvedVia || subject.approvedVia !== entry.verifiedCaptureRef) {
+        return refused("Only a human removing the approving pin can revoke this approval.");
+      }
+      subject.approvedVia = null;
+      settleUp(b, subject.id);
+      return { status: "applied", id: subject.id };
+    }
     case "decision.approve": {
       const subject = resolveItem(b, entry, op.id, "decision");
       if (typeof subject === "string") return refused(subject);
@@ -799,6 +809,7 @@ function applyEntry(b: Builder, entry: LedgerLogEntry): OpOutcome {
     case "decision.retire":
     case "decision.amend":
     case "decision.approve":
+    case "decision.unapprove":
     case "constraint.add":
     case "constraint.retire":
     case "dispute.dismiss":

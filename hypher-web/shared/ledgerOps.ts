@@ -41,6 +41,7 @@ export type DecisionAmendOp = { type: "decision.amend"; id: string; reason: stri
  * merged into (an earlier op), so one call can add a decision and approve it.
  */
 export type DecisionApproveOp = { type: "decision.approve"; id: string; captureRef: string };
+export type DecisionUnapproveOp = { type: "decision.unapprove"; id: string };
 export type ConstraintAddOp = { type: "constraint.add"; text: string; sourceRefs?: string[] };
 export type ConstraintRetireOp = { type: "constraint.retire"; id: string; reason: string };
 export type TaskUpsertOp = { type: "task.upsert"; id?: string; text: string; status: TaskStatus };
@@ -70,6 +71,7 @@ export type LedgerOp =
   | DecisionRetireOp
   | DecisionAmendOp
   | DecisionApproveOp
+  | DecisionUnapproveOp
   | ConstraintAddOp
   | ConstraintRetireOp
   | TaskUpsertOp
@@ -88,6 +90,7 @@ export const LEDGER_OP_TYPES: readonly LedgerOpType[] = [
   "decision.retire",
   "decision.amend",
   "decision.approve",
+  "decision.unapprove",
   "constraint.add",
   "constraint.retire",
   "task.upsert",
@@ -126,7 +129,7 @@ export type LedgerLogEntry = {
   /**
    * The capture the caller verified as project-owned, active, and pinned as a decision by a human.
    * A `decision.approve` is applied only when its `captureRef` equals this. The pin check is the
-   * server's; the fold only refuses to approve without it.
+   * server's. For a human revocation it identifies the capture whose approval was withdrawn.
    */
   verifiedCaptureRef?: string;
   /** The writer's branch. Tasks, blockers, evidence, and seals belong to its workstream. */
@@ -267,6 +270,13 @@ function parseKnown(type: string, value: Record<string, unknown>, field: string)
       const reason = shortText(value.reason, `${field}.reason`);
       if (!reason.ok) return reason;
       return { ok: true, value: { type, id: id.value, reason: reason.value } };
+    }
+    case "decision.unapprove": {
+      const extra = noExtra(["type", "id"]);
+      if (extra) return fail(extra);
+      const id = idField(value.id, `${field}.id`, "d");
+      if (!id.ok) return id;
+      return { ok: true, value: { type, id: id.value } };
     }
     case "decision.approve": {
       const extra = noExtra(["type", "id", "captureRef"]);

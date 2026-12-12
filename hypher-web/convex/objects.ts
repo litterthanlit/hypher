@@ -253,6 +253,7 @@ export const put = mutation({
         await bridgeCaptureToLedger(ctx, {
           userId,
           projectId: targetProjectId,
+          unpin: existing.pinnedAsDecision === true && data.pinnedAsDecision === false,
           capture: {
             id: String(id),
             kind: data.kind,
@@ -436,6 +437,7 @@ export const patchCaptureMetadata = mutation({
       await bridgeCaptureToLedger(ctx, {
         userId,
         projectId: targetProjectId,
+        unpin: patch.pinnedAsDecision === false,
         capture: {
           id: String(id),
           kind: existing.kind,

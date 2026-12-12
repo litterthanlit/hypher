@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
-import type { Id } from "../../convex/_generated/dataModel";
+import type { Doc, Id } from "../../convex/_generated/dataModel";
 import type {
   ActivityEntry,
   AgentEvent,
@@ -17,6 +17,7 @@ import type {
 import { getDisplayName } from "@/types";
 import { selectProjectActionQueue } from "@/lib/actions";
 import { NEWER_CONTEXT_LABELS } from "@/lib/projectContext";
+import { isUnobservedRepoSnapshot } from "../../shared/structuredHandoff";
 import { PACKET_AGENT_EVENT_FETCH_LIMIT } from "../../shared/projectMemoryGenerate";
 import {
   BUILDER_BRIEF_COPY_ERROR_TOAST,
@@ -79,7 +80,7 @@ export interface PulseLedgerDelivery {
   revision: number;
   destination: string;
   result: string;
-  verdict: string | null;
+  verdict: Doc<"handoffDeliveries">["verdict"] | string | null;
   createdAt: number;
   acknowledgedAt: number | null;
 }
@@ -154,6 +155,36 @@ function NoteList({ label, items, emptyLabel }: { label: string; items: string[]
           <span className="project-pulse-muted">{emptyLabel}</span>
         )}
       </dd>
+    </div>
+  );
+}
+
+function PulseTree({ repo }: { repo: StructuredNoteView["repo"] | NonNullable<PulseLedgerWorkstream["repo"]> }) {
+  const unobserved = isUnobservedRepoSnapshot(repo);
+  const structured = "fingerprinted" in repo;
+  let state = "clean tree";
+  if (repo.dirty) {
+    state = "uncommitted edits";
+    if (structured) state += repo.fingerprinted ? ", fingerprinted" : ", not fingerprinted";
+  }
+  return (
+    <div className="structured-note-tree">
+      <p className="structured-note-tree-id">
+        <span>{repo.repository ?? "repository unknown"}</span>
+        <span aria-hidden>·</span>
+        {unobserved ? <span>No Git baseline yet</span> : (
+          <>
+            <span>{repo.branch}</span>
+            <span aria-hidden>·</span>
+            <span>{structured ? repo.commit : repo.commit.slice(0, 7)}</span>
+            <span aria-hidden>·</span>
+            <span>{state}</span>
+          </>
+        )}
+      </p>
+      <p className="project-pulse-muted">
+        Memory does not carry code or uncommitted files.{!unobserved && " The next agent checks its own working tree against this."}
+      </p>
     </div>
   );
 }
@@ -239,24 +270,7 @@ export function StructuredNote({ note }: { note: StructuredNoteView }) {
           </ul>
         </details>
       ) : null}
-      <div className="structured-note-tree">
-        <p className="structured-note-tree-id">
-          <span>{note.repo.repository ?? "repository unknown"}</span>
-          <span aria-hidden>·</span>
-          <span>{note.repo.branch}</span>
-          <span aria-hidden>·</span>
-          <span>{note.repo.commit}</span>
-          <span aria-hidden>·</span>
-          <span>
-            {note.repo.dirty
-              ? note.repo.fingerprinted ? "uncommitted edits, fingerprinted" : "uncommitted edits, not fingerprinted"
-              : "clean tree"}
-          </span>
-        </p>
-        <p className="project-pulse-muted">
-          Memory does not carry code or uncommitted files. The next agent checks its own working tree against this.
-        </p>
-      </div>
+      <PulseTree repo={note.repo} />
     </div>
   );
 }
@@ -287,7 +301,7 @@ export function LedgerBriefView({
     <div className="structured-note pulse-ledger-brief">
       <p className="structured-note-meta">
         <span>Ledger revision {ledger.revision}</span>
-        {activeWorkstream ? (
+        {activeWorkstream && !(activeWorkstream.repo && isUnobservedRepoSnapshot(activeWorkstream.repo)) ? (
           <>
             <span aria-hidden>·</span>
             <span>branch {activeWorkstream.branch}</span>
@@ -314,7 +328,7 @@ export function LedgerBriefView({
                 className={`pulse-branch-pill${active ? " pulse-branch-pill--active" : ""}`}
                 onClick={() => onSelectBranch(ws.branch)}
               >
-                {ws.branch}
+                {ws.repo && isUnobservedRepoSnapshot(ws.repo) ? "Initial context" : ws.branch}
               </button>
             );
           })}
@@ -518,22 +532,7 @@ export function LedgerBriefView({
         ) : null}
       </dl>
 
-      {activeWorkstream?.repo ? (
-        <div className="structured-note-tree">
-          <p className="structured-note-tree-id">
-            <span>{activeWorkstream.repo.repository ?? "repository unknown"}</span>
-            <span aria-hidden>·</span>
-            <span>{activeWorkstream.repo.branch}</span>
-            <span aria-hidden>·</span>
-            <span>{activeWorkstream.repo.commit.slice(0, 7)}</span>
-            <span aria-hidden>·</span>
-            <span>{activeWorkstream.repo.dirty ? "uncommitted edits" : "clean tree"}</span>
-          </p>
-          <p className="project-pulse-muted">
-            Memory does not carry code or uncommitted files. The next agent checks its own working tree against this.
-          </p>
-        </div>
-      ) : null}
+      {activeWorkstream?.repo ? <PulseTree repo={activeWorkstream.repo} /> : null}
     </div>
   );
 }
@@ -631,6 +630,8 @@ export function PulseWritebackStatus({
   latestCheckpoint: PulseLedgerCheckpoint | null;
   latestHandoffAt: number;
 }) {
+  const verdict = latestDelivery?.verdict;
+  const kind = typeof verdict === "string" ? verdict : verdict?.kind;
   const showCheckpoint = Boolean(latestCheckpoint && latestCheckpoint.receivedAt > latestHandoffAt);
   if (!latestDelivery && !showCheckpoint) return null;
 
@@ -639,9 +640,9 @@ export function PulseWritebackStatus({
       {latestDelivery ? (
         <div className="pulse-writeback-chip">
           <span>Last resume: r{latestDelivery.revision} ({latestDelivery.destination})</span>
-          {latestDelivery.verdict ? (
-            <span className={`pulse-verdict-badge pulse-verdict-badge--${verdictTone(latestDelivery.verdict)}`}>
-              {latestDelivery.verdict}
+          {kind ? (
+            <span className={`pulse-verdict-badge pulse-verdict-badge--${verdictTone(kind)}`}>
+              {kind}
             </span>
           ) : null}
         </div>
