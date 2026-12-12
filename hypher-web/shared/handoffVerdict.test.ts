@@ -13,7 +13,7 @@ describe("parseVerdictReport", () => {
         });
       }
     }
-    expect(VERDICT_KINDS).toHaveLength(8);
+    expect(VERDICT_KINDS).toHaveLength(9);
   });
 
   it("returns only keys that were sent", () => {

@@ -575,6 +575,19 @@ export const seedColdStart = mutation({
       content: summaryLines.join("\n"),
       now,
     });
+    const memDoc = await ctx.db
+      .query("projectMemories")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", args.projectId))
+      .first();
+    if (memDoc) {
+      const nextConstraints = constraint
+        ? [constraint, ...(memDoc.constraints ?? []).filter((c) => c.toLowerCase() !== constraint.toLowerCase() && c.toLowerCase() !== `constraint: ${constraint.toLowerCase()}`)]
+        : memDoc.constraints;
+      await ctx.db.patch(memDoc._id, {
+        ...(goal ? { currentGoal: goal } : {}),
+        ...(constraint ? { constraints: nextConstraints } : {}),
+      });
+    }
 
     const ledger = await ensureHumanLedgerOn(ctx, userId, args.projectId, now);
     if (!ledger) {

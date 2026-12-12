@@ -158,7 +158,7 @@ describe("renderHandoffNote", () => {
   });
 
   it("says Stop only for behind, diverged, and wrong repository", () => {
-    const kinds: NoteVerdict["kind"][] = ["identical", "committed-since", "ahead", "edited-since", "rewritten", "behind", "diverged", "wrong-repository"];
+    const kinds: NoteVerdict["kind"][] = ["identical", "committed-since", "ahead", "edited-since", "rewritten", "behind", "diverged", "wrong-repository", "no-baseline"];
     for (const kind of kinds) {
       const line = describeVerdict({ kind, stop: ["behind", "diverged", "wrong-repository"].includes(kind), ahead: 1, behind: 1, files: ["a.ts"] });
       expect(line.startsWith("Tree: ")).toBe(true);

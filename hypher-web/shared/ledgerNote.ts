@@ -58,6 +58,8 @@ export type LedgerNoteInput = {
    * rendered without it (the CLI's, today) is as it was.
    */
   ledgerTools?: string | null;
+  /** True when the served note came from web captures/cold start before any Git checkout was observed. */
+  unanchored?: boolean;
 };
 
 type Piece = { id: string; text: string };
@@ -158,10 +160,11 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
             .slice(0, claimCap)
             .map((claim, index) => `${index + 1}) ${noteText(claim.text, max)}${claim.by ? ` (${noteText(claim.by, 40)})` : ""}`)
             .join(" ")}${claims.length > claimCap ? ` (${claims.length - claimCap} more${hint ? `: ${hint}` : ""})` : ""}.`;
+  const unanchored = input.unanchored === true;
   const header = [
     "Hypher handoff",
     input.from ? `from ${noteText(input.from, 40)}` : null,
-    noteText(input.branch, 200),
+    unanchored ? "no Git baseline yet" : noteText(input.branch, 200),
     `revision ${input.revision}`,
     input.savedAt ? `saved ${formatAge(input.now - input.savedAt)} ago` : null,
     input.checkpoint ? `checkpoint ${formatAge(input.now - input.checkpoint.capturedAt)} ago` : null,
@@ -179,10 +182,15 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
       header,
       NOTE_FIRST_REPLY,
       NOTE_PREAMBLE,
-      input.verdict ? describeVerdict(input.verdict)
-        : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
+      input.verdict
+        ? describeVerdict(input.verdict)
+        : unanchored
+          ? "Tree: no Git baseline recorded yet (project context came from Hypher web before the first handoff); inspect the working tree before continuing."
+          : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
       ...(input.ledgerTools ? [noteText(input.ledgerTools, 320)] : []),
-      ...(!exact && ws ? [`Workstream: branch ${branchLabel}, the most recently active; ${noteText(input.branch, 200)} has no workstream yet.`] : []),
+      ...(!exact && ws && ws.branch !== "unobserved"
+        ? [`Workstream: branch ${branchLabel}, the most recently active; ${noteText(input.branch, 200)} has no workstream yet.`]
+        : []),
       `Constraints: ${all.constraints.slice(0, take.constraints).map((piece) => piece.text).join(" ") || "none recorded."}`,
       ...(left.constraints.length ? [moreLine(left.constraints, "active constraint", hint)] : []),
       ...(all.disputes.length

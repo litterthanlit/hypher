@@ -418,6 +418,97 @@ test("cloud status: 'Installed' says the repo kit installed the CLI; a laptop's 
   }
 });
 
+test("CLI resume and first seal over unanchored cold-start memory carry the constraint with no false stop", async () => {
+  const w = world();
+  const savedRequests = [];
+  const server = createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => {
+      const raw = Buffer.concat(chunks).toString("utf8");
+      const json = (status, value) => {
+        res.writeHead(status, { "content-type": "application/json" });
+        res.end(JSON.stringify(value));
+      };
+      if (req.url.startsWith("/api/cli/checkpoints")) return json(200, { ok: true, checkpoint: null });
+      const msg = JSON.parse(raw);
+      const name = msg.params?.name;
+      if (name === "prepare_handoff") {
+        return json(200, {
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: {
+            structuredContent: {
+              ok: true,
+              code: "prepared",
+              revision: 0,
+              destination: "claude-code",
+              sourceAgent: "human",
+              savedAt: Date.now() - 10_000,
+              repoMatch: true,
+              proposal: {
+                schemaVersion: 1,
+                goal: "No goal recorded on this branch yet.",
+                constraints: ["Don't widen OAuth"],
+                decisions: [{ decision: "No decision recorded in the ledger yet.", reason: "Placeholder: a handoff needs at least one decision." }],
+                completed: [],
+                unverified: [],
+                blockers: [],
+                nextAction: "No next action recorded on this branch yet; ask the user what to do next.",
+                sources: [{ ref: "cap-1", kind: "capture", sourceId: "cap-1" }],
+                repo: { repository: "acme/widgets", branch: "unobserved", commit: "unobserved", dirty: false },
+              },
+            },
+          },
+        });
+      }
+      if (name === "post_agent_event") {
+        savedRequests.push(msg.params.arguments);
+        return json(200, {
+          jsonrpc: "2.0",
+          id: msg.id,
+          result: { structuredContent: { ok: true, code: "saved", revision: 1, headRevision: 1 } },
+        });
+      }
+      return json(200, { jsonrpc: "2.0", id: msg.id, result: { structuredContent: { ok: true } } });
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const env = { HOME: w.home, PATH: process.env.PATH, HYPHER_API_URL: url, HYPHER_API_KEY: KEY };
+    saveLink("acme/widgets", { projectId: "p1", projectName: "Widgets" }, env);
+
+    const resumed = await run(["resume"], env, w.repo);
+    assert.equal(resumed.code, 0, resumed.text);
+    assert.match(resumed.text, /Don't widen OAuth/);
+    assert.match(resumed.text, /Tree: no Git baseline recorded yet/);
+    assert.doesNotMatch(resumed.text, /Stop:/);
+    assert.doesNotMatch(resumed.text, /0000000/);
+    assert.doesNotMatch(resumed.text, /acknowledge this handoff/i);
+    assert.match(resumed.text, /Decisions: none recorded\./);
+
+    const sealed = await run([
+      "seal",
+      "--goal", "Finish OAuth flow",
+      "--decision", "Use PKCE only",
+      "--why", "No client secret on device",
+      "--next", "Add callback tests",
+    ], env, w.repo);
+    assert.equal(sealed.code, 0, sealed.text);
+    assert.equal(savedRequests.length, 1);
+    const saved = savedRequests[0];
+    assert.equal(saved.expectedBaseRevision, 0);
+    assert.deepEqual(saved.proposal.constraints, ["Don't widen OAuth"]);
+    assert.deepEqual(saved.proposal.decisions.map((d) => d.decision), ["Use PKCE only"]);
+    assert.equal(saved.proposal.repo.branch, "main");
+    assert.match(saved.proposal.repo.commit, /^[0-9a-f]{40}$/);
+  } finally {
+    server.close();
+  }
+});
+
+
 test("how the CLI is installed, from where it runs", () => {
   assert.equal(installRoute("/usr/local/lib/node_modules/@litterthanlit/hypher-cli/src/commands/status.mjs"), "npm global");
   assert.equal(installRoute("/root/.nvm/versions/node/v22.1.0/lib/node_modules/@litterthanlit/hypher-cli/src/commands/status.mjs"), "npm global");

@@ -1084,9 +1084,13 @@ export function workstreamOf(state: LedgerState, branch: string): LedgerWorkstre
 
 /** The workstream with the latest activity, for a branch that has none yet (the ledger plus this one, labeled). */
 export function latestWorkstream(state: LedgerState): LedgerWorkstream | undefined {
-  let latest: LedgerWorkstream | undefined;
-  for (const ws of state.workstreams) if (!latest || ws.lastSeq > latest.lastSeq) latest = ws;
-  return latest;
+  let latestReal: LedgerWorkstream | undefined;
+  let latestAny: LedgerWorkstream | undefined;
+  for (const ws of state.workstreams) {
+    if (!latestAny || ws.lastSeq > latestAny.lastSeq) latestAny = ws;
+    if (ws.branch !== "unobserved" && (!latestReal || ws.lastSeq > latestReal.lastSeq)) latestReal = ws;
+  }
+  return latestReal ?? latestAny;
 }
 
 /** An item that an open dispute is about, or that is a claim in one. */

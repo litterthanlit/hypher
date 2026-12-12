@@ -138,6 +138,7 @@ export function buildSealProposal(input) {
     if (!goal)
         return { ok: false, error: "The first handoff in this repository needs a goal: one sentence on what the work is for. Pass goal (in a shell, --goal \"…\") and save again." };
     const sessionSource = { ref: clean(input.sessionRef).slice(0, 280), kind: "agent_report" };
+    const PLACEHOLDER_DECISION = "No decision recorded in the ledger yet.";
     const decisions = (prior?.decisions ?? []).map((item) => ({ ...item }));
     const retired = new Set();
     const added = [];
@@ -163,7 +164,8 @@ export function buildSealProposal(input) {
         }
         added.push(entry);
     }
-    const nextDecisions = [...decisions.filter((_, index) => !retired.has(index)), ...added];
+    const carriedDecisions = decisions.filter((item, index) => !retired.has(index) && !(added.length > 0 && item.decision === PLACEHOLDER_DECISION));
+    const nextDecisions = [...carriedDecisions, ...added];
     if (nextDecisions.length === 0) {
         return { ok: false, error: "The first handoff needs at least one decision (--decision \"…\" --why \"…\")." };
     }

@@ -1031,6 +1031,12 @@ export function formatHandoffResumeResult(result: {
     ? injectCheckpointIntoLedgerText(result.ledgerNote, result.checkpoint, Date.now())
     : null;
   const packet = renderedLedgerText ? `\n\n${renderedLedgerText}` : handoffPacketText(result.proposal, result.revision, note);
+  if (result.revision === 0 && !result.receiptId) {
+    return textResult(
+      structured,
+      `Prepared initial project memory (no handoff saved yet) for ${result.destination ?? "the destination"}.${projectNote}${warning} Do not checkout or sync files from this note. Memory does not transfer code or uncommitted files.${packet}`
+    );
+  }
   return textResult(
     structured,
     `Prepared handoff revision ${result.revision ?? "unknown"} for ${result.destination ?? "the destination"}.${projectNote} Receipt ${result.receiptId ?? "unknown"}.${warning} Acknowledge only after reading it. Do not checkout or sync files from this note. Memory does not transfer code or uncommitted files.${packet}`

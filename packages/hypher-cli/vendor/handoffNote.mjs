@@ -1,4 +1,13 @@
 // Generated from hypher-web/shared/handoffNote.ts by script/sync-hypher-shared.mjs. Do not edit.
+/**
+ * The handoff note: one pure renderer used by the server (MCP tool results),
+ * the CLI (session-start injection and `hypher resume`), and the rehearsal
+ * stub. Constraints come first and the next action last. Agent-written text
+ * and file names are data inside one framed block: each value is flattened to
+ * one line and angle brackets are swapped, so no value can close the frame or
+ * pass as a user or system message.
+ */
+import { isUnobservedRepoSnapshot } from "./structuredHandoff.mjs";
 /** Claude Code swaps any additionalContext string longer than this for a file path. */
 export const NOTE_CHAR_LIMIT = 10_000;
 export const NOTE_BUDGET = 9_000;
@@ -98,6 +107,8 @@ export function describeVerdict(verdict, maxFiles = MAX_FILES_SHOWN) {
             return `Tree: diverged from the handoff (${verdict.ahead ?? 0} ahead, ${verdict.behind ?? 0} behind)${branch}. ${STOP}`;
         case "wrong-repository":
             return `Tree: this checkout is ${noteText(verdict.current?.repository ?? "unknown", 200)}, not the repository the handoff recorded. ${STOP}`;
+        case "no-baseline":
+            return "Tree: no Git baseline recorded yet (project context came from Hypher web before the first handoff); inspect the working tree before continuing.";
     }
 }
 /**
@@ -159,24 +170,29 @@ function sections(input, max, listLimit) {
     const limit = (items) => items.slice(0, listLimit);
     const moreHint = input.moreHint ? noteText(input.moreHint, 120) : DEFAULT_MORE_HINT;
     const more = (items) => (items.length > listLimit ? ` (${items.length - listLimit} more: ${moreHint})` : "");
+    const unanchored = isUnobservedRepoSnapshot(proposal.repo);
     const header = [
         "Hypher handoff",
         input.from ? `from ${noteText(input.from, 40)}` : null,
-        noteText(proposal.repo.branch, 200),
-        `revision ${input.revision}`,
+        unanchored ? "no Git baseline yet" : noteText(proposal.repo.branch, 200),
+        unanchored && input.revision === 0 ? "initial context" : `revision ${input.revision}`,
         input.savedAt ? `saved ${formatAge(input.now - input.savedAt)} ago` : null,
         input.checkpoint ? `checkpoint ${formatAge(input.now - input.checkpoint.capturedAt)} ago` : null,
     ].filter(Boolean).join(" · ");
+    const realDecisions = proposal.decisions.filter((item) => item.decision !== "No decision recorded in the ledger yet.");
     const lines = [
         header,
         input.quietSameTool ? NOTE_FIRST_REPLY_QUIET : NOTE_FIRST_REPLY,
         NOTE_PREAMBLE,
         ...(input.notice ? [noteText(input.notice, 500)] : []),
-        input.verdict ? describeVerdict(input.verdict)
-            : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
+        input.verdict
+            ? describeVerdict(input.verdict)
+            : unanchored
+                ? "Tree: no Git baseline recorded yet (project context came from Hypher web before the first handoff); inspect the working tree before continuing."
+                : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
         `Constraints: ${joinItems(limit(proposal.constraints), "none recorded.", max)}${more(proposal.constraints)}`,
         `Goal: ${noteText(proposal.goal, max)}`,
-        `Decisions: ${limit(proposal.decisions).map((item) => describeDecision(item, max)).join(" ")}${more(proposal.decisions)}`,
+        `Decisions: ${realDecisions.length ? `${limit(realDecisions).map((item) => describeDecision(item, max)).join(" ")}${more(realDecisions)}` : "none recorded."}`,
         `Completed (agent-reported, not verified): ${joinItems(limit(proposal.completed), "none.", max)}${more(proposal.completed)}`,
         `Unverified: ${joinItems(limit(proposal.unverified), "none.", max)}${more(proposal.unverified)}`,
         `Blockers: ${joinItems(limit(proposal.blockers), "none.", max)}${more(proposal.blockers)}`,

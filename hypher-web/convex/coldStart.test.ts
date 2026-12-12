@@ -1,0 +1,376 @@
+/**
+ * Pilot Fix #1 — Cold start (docs/PRODUCT.md#pilot-fixes, docs/PLAN.md#known-gaps).
+ *
+ * Covers both ordinary web capture (`objects.put`) and the first-use form (`seedColdStart`)
+ * before any agent seal, with the decision ledger both `off` and `on`:
+ * - A constraint ("Don't widen OAuth") reaches a fresh agent on `deliverForUser`.
+ * - No approval, branch, commit, or false Git stop is invented.
+ * - A later real handoff retains its own Git identity and checks.
+ * - Existing handoffs are preserved when a later web capture arrives.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { FakeConvex } from "../shared/ledgerFakeConvex";
+import { put as putObject } from "./objects";
+import { seedColdStart } from "./ledgerHuman";
+import { setMode } from "./ledger";
+import { commitForUser, deliverForUser } from "./structuredHandoffs";
+import { recordOpsForUser } from "./ledgerApi";
+import { formatHandoffResumeResult } from "../src/lib/mcpTools";
+import { truthCheck, worktreeTreeHash } from "../../packages/hypher-git/index.mjs";
+
+type Handler = (ctx: any, args: any) => Promise<any>;
+const handlerOf = (fn: unknown) => (fn as { _handler: Handler })._handler;
+
+const put = handlerOf(putObject);
+const seed = handlerOf(seedColdStart);
+const setLedgerMode = handlerOf(setMode);
+const deliver = handlerOf(deliverForUser);
+const save = handlerOf(commitForUser);
+const recordOps = handlerOf(recordOpsForUser);
+
+function asUser(fake: FakeConvex, userId: string, fn: Handler, args: Record<string, unknown>) {
+  return fake.run(
+    (ctx) =>
+      fn(
+        {
+          ...ctx,
+          auth: { getUserIdentity: async () => ({ subject: userId }) },
+        },
+        args,
+      ),
+    {},
+  );
+}
+
+function makeCleanCheckout(repository: string, branch = "feat/oauth") {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "hypher-cold-start-"));
+  const run = (...args: string[]) =>
+    execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  run("init", "-q", "-b", branch);
+  run("config", "user.name", "Test");
+  run("config", "user.email", "test@example.com");
+  run("remote", "add", "origin", `git@github.com:${repository}.git`);
+  writeFileSync(path.join(dir, "README.md"), "# demo\n");
+  run("add", "-A");
+  run("commit", "-q", "-m", "init");
+  const commit = run("rev-parse", "HEAD");
+  const tree = worktreeTreeHash(dir) as string;
+  return {
+    dir,
+    branch,
+    commit,
+    tree,
+    currentRepo: {
+      repository,
+      branch,
+      commit,
+      dirty: false,
+      dirtyFingerprint: `tree:${tree}`,
+    },
+    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+async function createLinkedProject(fake: FakeConvex, mode: "off" | "on", repository = "acme/oauth-app") {
+  const projectId = await fake.seed("objects", {
+    userId: "u1",
+    kind: "project",
+    name: "OAuth App",
+    githubRepo: repository,
+    createdAt: 1,
+    modifiedAt: 1,
+  });
+  await fake.run(setLedgerMode, { userId: "u1", projectId, mode, now: 5 });
+  return projectId;
+}
+
+afterEach(() => {
+  delete process.env.HYPHER_NEW_PROJECT_LEDGER_MODE;
+});
+
+describe("Cold start before first handoff (objects.put and seedColdStart, ledger off and on)", () => {
+  for (const mode of ["off", "on"] as const) {
+    for (const entryPath of ["objects.put", "seedColdStart"] as const) {
+      it(`delivers "Don't widen OAuth" via ${entryPath} with ledger ${mode} without fabricated Git baseline, invented approval, or false stop`, async () => {
+        const repo = makeCleanCheckout("acme/oauth-app", "feat/oauth");
+        try {
+          const fake = new FakeConvex();
+          const projectId = await createLinkedProject(fake, mode, "acme/oauth-app");
+
+          if (entryPath === "objects.put") {
+            await asUser(fake, "u1", put, {
+              kind: "note",
+              projectId: String(projectId),
+              content: "Shipped the gate. Empty state still broken. Don't widen OAuth.",
+              createdAt: 10,
+              modifiedAt: 10,
+            });
+          } else {
+            const seeded = await asUser(fake, "u1", seed, {
+              projectId,
+              constraint: "Don't widen OAuth",
+            });
+            expect(seeded.ok).toBe(true);
+          }
+
+          const delivered = await fake.run(deliver, {
+            userId: "u1",
+            projectId,
+            destinationProjectId: projectId,
+            destination: "claude-code",
+            currentRepo: repo.currentRepo,
+            result: "prepared",
+            now: 20,
+          });
+
+          expect(delivered.ok).toBe(true);
+          expect(delivered.code).toBe("prepared");
+
+          // Constraint must reach the agent in structured proposal and rendered note text.
+          const constraints: string[] = delivered.proposal?.constraints ?? [];
+          expect(constraints.some((c) => /don't widen oauth/i.test(c))).toBe(true);
+          const rendered = formatHandoffResumeResult(delivered).content[0].text;
+          expect(rendered).toMatch(/Don't widen OAuth/i);
+
+          // No invented approval.
+          const decisions = delivered.proposal?.decisions ?? [];
+          expect(decisions.some((d: any) => d.status === "approved")).toBe(false);
+          expect(rendered).not.toMatch(/approved; pinned decision/i);
+
+          // No invented branch ("main") or fabricated commit ("0000000").
+          expect(delivered.repoSnapshot?.branch).not.toBe("main");
+          expect(delivered.repoSnapshot?.commit).not.toBe("0000000");
+          expect(delivered.repoMatch).toBe(true);
+          expect(rendered).not.toContain("0000000");
+          expect(rendered).not.toMatch(/handoff recorded main/i);
+          expect(rendered).not.toMatch(/Workstream: branch/i);
+
+          // Local Git truth check must NOT falsely stop on a clean checkout.
+          const verdict = truthCheck(repo.dir, delivered.proposal.repo);
+          expect(verdict.stop).toBe(false);
+          expect(verdict.kind).toBe("no-baseline");
+          expect(verdict.commitMissing).toBeUndefined();
+          expect(verdict.branchNote).toBeUndefined();
+
+          // A mismatched repository MUST still stop.
+          const wrongRepoVerdict = truthCheck(repo.dir, {
+            ...delivered.proposal.repo,
+            repository: "acme/different-repo",
+          });
+          expect(wrongRepoVerdict.kind).toBe("wrong-repository");
+          expect(wrongRepoVerdict.stop).toBe(true);
+
+          // A later real handoff must succeed and retain its own Git identity and checks.
+          const checkEvidence = {
+            command: "npm test",
+            exitCode: 0,
+            tree: repo.tree,
+            capturedBy: "agent" as const,
+            capturedAt: 25,
+          };
+          if (mode === "on") {
+            const saved = await fake.run(recordOps, {
+              userId: "u1",
+              projectId,
+              source: "claude-code",
+              now: 30,
+              call: {
+                baseRevision: delivered.revision,
+                idempotencyKey: `real-seal-${entryPath}-${mode}`,
+                repo: repo.currentRepo,
+                ops: [
+                  { type: "decision.add", text: "Use PKCE for native auth", reason: "No client secret on device" },
+                  { type: "evidence.record", command: checkEvidence.command, exitCode: checkEvidence.exitCode, tree: checkEvidence.tree, capturedAt: checkEvidence.capturedAt },
+                  { type: "seal", goal: "Finish OAuth callback", nextAction: "Add refresh token tests" },
+                ],
+              },
+            });
+            expect(saved.ok).toBe(true);
+          } else {
+            const saved = await fake.run(save, {
+              userId: "u1",
+              projectId,
+              source: "claude-code",
+              title: "OAuth callback handoff",
+              body: "Real first handoff after cold start.",
+              expectedBaseRevision: delivered.revision,
+              idempotencyKey: `real-seal-${entryPath}-${mode}`,
+              now: 30,
+              proposal: {
+                schemaVersion: 1,
+                goal: "Finish OAuth callback",
+                constraints: delivered.proposal.constraints,
+                decisions: [{ decision: "Use PKCE for native auth", reason: "No client secret on device" }],
+                completed: ["Wired callback route"],
+                unverified: ["Refresh token tests"],
+                blockers: [],
+                nextAction: "Add refresh token tests",
+                sources: [{ ref: "claude-session-1", kind: "agent_report" }],
+                repo: repo.currentRepo,
+                evidence: [checkEvidence],
+              },
+            });
+            expect(saved.ok).toBe(true);
+          }
+
+          const afterSeal = await fake.run(deliver, {
+            userId: "u1",
+            projectId,
+            destinationProjectId: projectId,
+            destination: "codex",
+            currentRepo: repo.currentRepo,
+            result: "prepared",
+            now: 40,
+          });
+          expect(afterSeal.ok).toBe(true);
+          expect(afterSeal.repoSnapshot.branch).toBe("feat/oauth");
+          expect(afterSeal.repoSnapshot.commit).toBe(repo.commit);
+          expect(afterSeal.proposal.evidence).toEqual([checkEvidence]);
+          expect(afterSeal.proposal.constraints.some((c: string) => /don't widen oauth/i.test(c))).toBe(true);
+
+          const postSealVerdict = truthCheck(repo.dir, afterSeal.proposal.repo);
+          expect(postSealVerdict.kind).toBe("identical");
+          expect(postSealVerdict.stop).toBe(false);
+        } finally {
+          repo.cleanup();
+        }
+      });
+    }
+  }
+
+  it("preserves an existing real handoff's Git identity and checks when a later web capture arrives", async () => {
+    const repo = makeCleanCheckout("acme/oauth-app", "feat/existing");
+    try {
+      for (const mode of ["off", "on"] as const) {
+        const fake = new FakeConvex();
+        const projectId = await createLinkedProject(fake, mode, "acme/oauth-app");
+        const checkEvidence = {
+          command: "npm run lint",
+          exitCode: 0,
+          tree: repo.tree,
+          capturedBy: "agent" as const,
+          capturedAt: 15,
+        };
+        const first = await fake.run(save, {
+          userId: "u1",
+          projectId,
+          source: "claude-code",
+          title: "Existing feature handoff",
+          body: "Existing feature handoff body.",
+          expectedBaseRevision: 0,
+          idempotencyKey: `existing-${mode}`,
+          now: 20,
+          proposal: {
+            schemaVersion: 1,
+            goal: "Ship existing feature",
+            constraints: ["Keep API backward compatible"],
+            decisions: [{ decision: "Keep REST endpoint", reason: "Clients depend on it" }],
+            completed: ["Added handler"],
+            unverified: [],
+            blockers: [],
+            nextAction: "Run integration tests",
+            sources: [{ ref: "session-1", kind: "agent_report" }],
+            repo: repo.currentRepo,
+            evidence: [checkEvidence],
+          },
+        });
+        expect(first.ok).toBe(true);
+
+        // Now add a web capture constraint after the real handoff already exists.
+        await asUser(fake, "u1", put, {
+          kind: "note",
+          projectId: String(projectId),
+          content: "Don't widen OAuth",
+          createdAt: 25,
+          modifiedAt: 25,
+        });
+
+        const delivered = await fake.run(deliver, {
+          userId: "u1",
+          projectId,
+          destinationProjectId: projectId,
+          destination: "codex",
+          currentRepo: repo.currentRepo,
+          result: "prepared",
+          now: 30,
+        });
+        expect(delivered.ok).toBe(true);
+        expect(delivered.repoSnapshot.branch).toBe("feat/existing");
+        expect(delivered.repoSnapshot.commit).toBe(repo.commit);
+        expect(delivered.proposal.evidence).toEqual([checkEvidence]);
+        expect(truthCheck(repo.dir, delivered.proposal.repo)).toMatchObject({ kind: "identical", stop: false });
+      }
+    } finally {
+      repo.cleanup();
+    }
+  });
+
+  it("delivers full four-field seedColdStart (with pinned decision) and plain single-sentence constraint put without fabricated Git baseline", async () => {
+    const repo = makeCleanCheckout("acme/oauth-app", "feat/cold-full");
+    try {
+      for (const mode of ["off", "on"] as const) {
+        // 1. Plain single-sentence constraint via objects.put
+        const fakePlain = new FakeConvex();
+        const plainProjectId = await createLinkedProject(fakePlain, mode, "acme/oauth-app");
+        await asUser(fakePlain, "u1", put, {
+          kind: "note",
+          projectId: String(plainProjectId),
+          content: "Don't widen OAuth",
+          createdAt: 10,
+          modifiedAt: 10,
+        });
+        const plainDelivered = await fakePlain.run(deliver, {
+          userId: "u1",
+          projectId: plainProjectId,
+          destinationProjectId: plainProjectId,
+          destination: "codex",
+          currentRepo: repo.currentRepo,
+          result: "prepared",
+          now: 20,
+        });
+        expect(plainDelivered.ok).toBe(true);
+        expect(plainDelivered.proposal.constraints.some((c: string) => /don't widen oauth/i.test(c))).toBe(true);
+        expect(plainDelivered.proposal.decisions.some((d: any) => d.status === "approved")).toBe(false);
+        expect(truthCheck(repo.dir, plainDelivered.proposal.repo)).toMatchObject({ kind: "no-baseline", stop: false });
+
+        // 2. Full four-field seedColdStart (goal, constraint, decision, nextAction)
+        const fakeFull = new FakeConvex();
+        const fullProjectId = await createLinkedProject(fakeFull, mode, "acme/oauth-app");
+        const seeded = await asUser(fakeFull, "u1", seed, {
+          projectId: fullProjectId,
+          goal: "Ship OAuth callback",
+          constraint: "Don't widen OAuth",
+          decision: "Keep PKCE only",
+          nextAction: "Add callback integration test",
+        });
+        expect(seeded.ok).toBe(true);
+        const fullDelivered = await fakeFull.run(deliver, {
+          userId: "u1",
+          projectId: fullProjectId,
+          destinationProjectId: fullProjectId,
+          destination: "claude-code",
+          currentRepo: repo.currentRepo,
+          result: "prepared",
+          now: 20,
+        });
+        expect(fullDelivered.ok).toBe(true);
+        const text = formatHandoffResumeResult(fullDelivered).content[0].text;
+        expect(text).toContain("Ship OAuth callback");
+        expect(text).toContain("Don't widen OAuth");
+        expect(text).toContain("Keep PKCE only");
+        expect(text).toContain("Add callback integration test");
+        expect(text).not.toContain("0000000");
+        expect(text).not.toMatch(/Workstream: branch/i);
+        // Decision came from an explicit builder pin in seedColdStart -> genuinely approved.
+        expect(fullDelivered.proposal.decisions.some((d: any) => d.decision === "Keep PKCE only" && d.status === "approved")).toBe(true);
+        expect(truthCheck(repo.dir, fullDelivered.proposal.repo)).toMatchObject({ kind: "no-baseline", stop: false });
+      }
+    } finally {
+      repo.cleanup();
+    }
+  });
+});

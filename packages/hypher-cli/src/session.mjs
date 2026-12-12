@@ -212,8 +212,9 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     && verdict?.kind === "identical"
     && !shownCheckpoint
     && !notice;
+  const ackHint = prepared.receiptId ? ACK_HINT : null;
   const note = ledgerNote
-    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ACK_HINT, notice, quietSameTool })
+    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, quietSameTool })
     : renderHandoffNote({
       proposal,
       revision: prepared.revision,
@@ -225,16 +226,20 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       currentTree: verdict?.current?.tree ?? snapshot.tree,
       checkpoint: shownCheckpoint,
       checkpointClock: true,
-      acknowledge: ACK_HINT,
+      acknowledge: ackHint,
       notice,
       moreHint: MORE_HINT,
       full,
       quietSameTool,
     });
   // A resume of a branch with no workstream yet is shown the most recently active one, labeled by its branch
-  // (the window's `repo.branch`). The seal then carries that goal onto the new branch.
+  // (the window's `repo.branch`). An unanchored cold start has no branch yet.
   const ledger = ledgerNote
-    ? { on: true, labeledBranch: proposal.repo.branch !== snapshot.branch ? proposal.repo.branch : null, branch: snapshot.branch }
+    ? {
+      on: true,
+      labeledBranch: proposal.repo.branch !== "unobserved" && proposal.repo.branch !== snapshot.branch ? proposal.repo.branch : null,
+      branch: snapshot.branch,
+    }
     : null;
   updateWorktreeState(env, snapshot.root, (state) => {
     // Every resume decides the mode afresh: a flag from an earlier resume never outlives it.

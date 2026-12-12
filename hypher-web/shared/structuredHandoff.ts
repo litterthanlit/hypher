@@ -41,6 +41,21 @@ export type RepoSnapshot = {
   dirtyFingerprint?: string;
 };
 
+/**
+ * Explicit marker used when project context was captured in Hypher web before any agent
+ * has observed a local Git checkout. Never treated as a real branch or commit SHA.
+ */
+export const UNOBSERVED_GIT_REF = "unobserved" as const;
+
+export function isUnobservedRepoSnapshot(
+  repo: Pick<RepoSnapshot, "branch" | "commit"> | null | undefined
+): boolean {
+  if (!repo) return true;
+  const commit = typeof repo.commit === "string" ? repo.commit.trim().toLowerCase() : "";
+  const branch = typeof repo.branch === "string" ? repo.branch.trim().toLowerCase() : "";
+  return !commit || commit === UNOBSERVED_GIT_REF || /^0{7,64}$/.test(commit) || branch === UNOBSERVED_GIT_REF;
+}
+
 export type HandoffDecision = {
   decision: string;
   reason: string;
@@ -720,6 +735,18 @@ export function compareRepoSnapshot(
   saved: RepoSnapshot,
   current: RepoSnapshot
 ): { match: boolean; warning?: string } {
+  if (isUnobservedRepoSnapshot(saved)) {
+    if (!saved.repository || !current.repository || saved.repository.toLowerCase() !== current.repository.toLowerCase()) {
+      return {
+        match: false,
+        warning: `Supplied repository metadata does not establish the same working tree (repository is ${current.repository ?? "unknown"}; handoff recorded ${saved.repository ?? "unknown"}). Memory did not transfer code or uncommitted files. Compare the tree yourself before continuing.`,
+      };
+    }
+    return {
+      match: true,
+      warning: "No Git baseline was recorded yet (project context came from Hypher web before the first handoff). Inspect the local working tree before continuing.",
+    };
+  }
   const parts: string[] = [];
   if (!saved.repository || !current.repository || saved.repository !== current.repository) {
     parts.push(`repository is ${current.repository ?? "unknown"}; handoff recorded ${saved.repository ?? "unknown"}`);

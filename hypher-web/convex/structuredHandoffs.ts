@@ -21,17 +21,23 @@ import { sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type Store
 import { captureStandsInProject } from "./lib/captureChecks";
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { ledgerModeOf } from "../shared/ledgerStore";
+import { NO_DECISION_YET, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../shared/ledgerV1";
+import { isSkeletonSummary } from "../shared/projectMemoryGenerate";
 import { findSecretInValue } from "../shared/secretScan";
 import {
   baseRevisionForSave,
   commitStructuredHandoff,
+  compareRepoSnapshot,
   defaultIdempotencyKey,
   headFromRow,
   parseHandoffProposal,
   planHandoffDelivery,
   renderHandoffPacket,
+  UNOBSERVED_GIT_REF,
   validateDecisionTransition,
+  type HandoffDecision,
   type HandoffProposalV1,
+  type HandoffSource,
   type StructuredHandoffHead,
 } from "../shared/structuredHandoff";
 
@@ -529,6 +535,173 @@ export const commitForUser = internalMutation({
   },
 });
 
+const COLD_START_MAX_SHORT = 280;
+const COLD_START_MAX_GOAL = 600;
+const COLD_START_MAX_ITEMS = 8;
+
+function clipColdStart(raw: string | undefined | null, max = COLD_START_MAX_SHORT): string {
+  const clean = (raw ?? "").trim().replace(/\s+/g, " ");
+  if (!clean) return "";
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max - 1).trimEnd()}…`;
+}
+
+function uniqueColdStartList(items: Array<string | undefined | null>, max = COLD_START_MAX_ITEMS): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of items) {
+    const text = clipColdStart(raw, COLD_START_MAX_SHORT);
+    if (!text || findSecretInValue(text)) continue;
+    const key = text.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(text);
+    if (out.length >= max) break;
+  }
+  return out;
+}
+
+/**
+ * When a project has web captures or cold-start memory before its first structured agent handoff,
+ * build a validated revision-0 proposal with an explicit unobserved Git baseline (never inventing
+ * a branch, commit SHA, or approval). Returns null when the project has no pre-handoff context.
+ */
+async function loadColdStartMemoryProposal(
+  ctx: Pick<MutationCtx, "db">,
+  input: { userId: string; projectId: Id<"objects">; githubRepo?: string }
+): Promise<{ proposal: HandoffProposalV1; savedAt: number } | null> {
+  const memory = await ctx.db
+    .query("projectMemories")
+    .withIndex("by_user_project", (q) => q.eq("userId", input.userId).eq("projectId", input.projectId))
+    .first();
+  if (!memory) return null;
+
+  const projectIdStr = String(input.projectId);
+  const allObjects = await ctx.db
+    .query("objects")
+    .withIndex("by_user", (q) => q.eq("userId", input.userId))
+    .collect();
+  const activeCaptures = allObjects
+    .filter((doc) =>
+      doc.kind !== "project"
+      && doc.projectId === projectIdStr
+      && doc.captureStatus !== "archived"
+      && !doc.excludeFromPackets
+      && doc.captureType !== "agent_output"
+      && doc.source !== "agent"
+    )
+    .sort((a, b) => (b.modifiedAt ?? b.createdAt ?? 0) - (a.modifiedAt ?? a.createdAt ?? 0));
+
+  const stripPrefix = (raw: string | undefined | null, prefix: RegExp) => (raw ?? "").trim().replace(prefix, "");
+  const explicitConstraintCaptures = activeCaptures
+    .filter((cap) => cap.source === "hypher-cold-start" && cap.tags?.includes("constraint"))
+    .map((cap) => cap.content ?? cap.name);
+  const constraints = uniqueColdStartList([
+    ...explicitConstraintCaptures,
+    ...(memory.constraints ?? []).map((raw) => stripPrefix(raw, /^constraint:\s*/i)),
+  ]);
+  const blockers = uniqueColdStartList(memory.blockers ?? []);
+  const unverified = uniqueColdStartList(memory.activeTasks ?? []);
+
+  const decisions: HandoffDecision[] = [];
+  const decisionKeys = new Set<string>();
+  const sources: HandoffSource[] = [];
+  const sourceRefsSeen = new Set<string>();
+
+  for (const cap of activeCaptures) {
+    if (cap.pinnedAsDecision !== true) continue;
+    const text = clipColdStart(cap.content ?? cap.name, COLD_START_MAX_SHORT);
+    if (!text || findSecretInValue(text)) continue;
+    const key = text.toLowerCase();
+    if (decisionKeys.has(key)) continue;
+    decisionKeys.add(key);
+    const capId = String(cap._id);
+    decisions.push({
+      decision: text,
+      reason: "Recorded by builder in Hypher",
+      status: "approved",
+      sourceRefs: [capId],
+    });
+    if (!sourceRefsSeen.has(capId) && sources.length < COLD_START_MAX_ITEMS) {
+      sourceRefsSeen.add(capId);
+      sources.push({ ref: capId, kind: "capture", sourceId: capId });
+    }
+    if (decisions.length >= COLD_START_MAX_ITEMS) break;
+  }
+
+  for (const raw of memory.importantDecisions ?? []) {
+    if (decisions.length >= COLD_START_MAX_ITEMS) break;
+    const text = clipColdStart(stripPrefix(raw, /^decision:\s*/i), COLD_START_MAX_SHORT);
+    if (!text || findSecretInValue(text)) continue;
+    const key = text.toLowerCase();
+    if (decisionKeys.has(key)) continue;
+    decisionKeys.add(key);
+    decisions.push({
+      decision: text,
+      reason: "Captured in Hypher project memory",
+      status: "reported",
+    });
+  }
+
+  const rawGoal = clipColdStart(memory.currentGoal, COLD_START_MAX_GOAL)
+    || clipColdStart(memory.currentDirection, COLD_START_MAX_GOAL)
+    || (!isSkeletonSummary(memory.summary) ? clipColdStart(memory.summary, COLD_START_MAX_GOAL) : "");
+  const goal = rawGoal && !findSecretInValue(rawGoal) ? rawGoal : "";
+
+  const activeNext = (memory.nextActions ?? []).find((action) => action.status !== "dismissed" && action.title?.trim());
+  const rawNext = clipColdStart(activeNext?.title, COLD_START_MAX_SHORT);
+  const nextAction = rawNext && !findSecretInValue(rawNext) ? rawNext : "";
+
+  const hasBuilderContext =
+    constraints.length > 0
+    || decisions.length > 0
+    || blockers.length > 0
+    || unverified.length > 0
+    || Boolean(goal)
+    || Boolean(nextAction);
+  if (!hasBuilderContext) return null;
+
+  for (const cap of activeCaptures) {
+    if (sources.length >= COLD_START_MAX_ITEMS) break;
+    const text = clipColdStart(cap.content ?? cap.name, COLD_START_MAX_SHORT);
+    if (!text || findSecretInValue(text)) continue;
+    const capId = String(cap._id);
+    if (sourceRefsSeen.has(capId)) continue;
+    sourceRefsSeen.add(capId);
+    sources.push({ ref: capId, kind: "capture", sourceId: capId });
+  }
+  if (sources.length === 0) {
+    sources.push({ ref: "hypher-web-memory", label: "Hypher project memory", kind: "agent_report" });
+  }
+
+  const proposalDecisions: HandoffDecision[] = decisions.length > 0
+    ? decisions
+    : [{ decision: NO_DECISION_YET, reason: "Placeholder: a handoff needs at least one decision." }];
+
+  const parsed = parseHandoffProposal({
+    schemaVersion: 1,
+    goal: goal || NO_GOAL_YET,
+    constraints,
+    decisions: proposalDecisions,
+    completed: [],
+    unverified,
+    blockers,
+    nextAction: nextAction || NO_NEXT_ACTION_YET,
+    sources,
+    repo: {
+      ...(input.githubRepo ? { repository: input.githubRepo } : {}),
+      branch: UNOBSERVED_GIT_REF,
+      commit: UNOBSERVED_GIT_REF,
+      dirty: false,
+    },
+  });
+  if (!parsed.ok) return null;
+  return {
+    proposal: parsed.value,
+    savedAt: memory.lastUpdatedAt ?? memory.generatedAt ?? Date.now(),
+  };
+}
+
 export const deliverForUser = internalMutation({
   args: {
     userId: v.string(),
@@ -645,6 +818,35 @@ export const deliverForUser = internalMutation({
             ...(latestCp.evidence?.length ? { evidence: latestCp.evidence } : {}),
           };
         }
+      }
+    }
+    if (!loaded && args.result === "prepared") {
+      const coldStart = await loadColdStartMemoryProposal(ctx, {
+        userId: args.userId,
+        projectId: args.projectId,
+        githubRepo: project.githubRepo,
+      });
+      if (coldStart) {
+        const comparison = compareRepoSnapshot(coldStart.proposal.repo, args.currentRepo);
+        return withoutEmpty({
+          ok: true,
+          status: 200,
+          code: "prepared",
+          matchedProjectId: String(args.projectId),
+          matchedProjectName: project.name ?? "Project",
+          revision: 0,
+          destination: args.destination,
+          sourceAgent: "human",
+          savedAt: coldStart.savedAt,
+          proposal: coldStart.proposal,
+          repoSnapshot: coldStart.proposal.repo,
+          repoMatch: comparison.match,
+          warning: comparison.warning,
+          transfersCode: false,
+          checksOut: false,
+          ...(checkpoint ? { checkpoint } : {}),
+          ...(currentTree ? { currentTree } : {}),
+        });
       }
     }
     const planned = planHandoffDelivery({
