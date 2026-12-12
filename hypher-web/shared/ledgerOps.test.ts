@@ -18,6 +18,7 @@ const validOps: Record<string, unknown> = {
   "decision.supersede": { type: "decision.supersede", id: "d-7", text: "Use Apache-2.0", reason: "Patent grant" },
   "decision.retire": { type: "decision.retire", id: "d-7", reason: "Out of scope" },
   "decision.amend": { type: "decision.amend", id: "d-7", reason: "A clearer reason" },
+  "decision.unapprove": { type: "decision.unapprove", id: "d-7" },
   "decision.approve": { type: "decision.approve", id: "d-7", captureRef: "cap_1" },
   "constraint.add": { type: "constraint.add", text: "No new payment provider" },
   "constraint.retire": { type: "constraint.retire", id: "c-3", reason: "Done" },

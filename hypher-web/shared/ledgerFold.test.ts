@@ -313,3 +313,22 @@ describe("ledger fold: workstreams", () => {
     expect(state.workstreams.map((ws) => ws.branch)).toEqual(["a", "b"]);
   });
 });
+
+it("only a human unpin verified against the approving capture can revoke approval", () => {
+  const ops = [
+    entry(1, decisionAdd("Keep guest checkout")),
+    entry(2, decisionApprove("d-1", "pin"), { verifiedCaptureRef: "pin" }),
+  ];
+  const unpin = { type: "decision.unapprove", id: "d-1" };
+  for (const context of [
+    { origin: "agent", verifiedCaptureRef: "pin" },
+    { origin: "human", verifiedCaptureRef: "other" },
+    { origin: "human" },
+  ] as const) {
+    const state = foldLedger([...ops, entry(3, unpin, context)]);
+    expect(state.outcomes[2].outcome.status).toBe("refused");
+    expect(state.items[0].approvedVia).toBe("pin");
+  }
+  const state = foldLedger([...ops, entry(3, unpin, { origin: "human", verifiedCaptureRef: "pin" })]);
+  expect(state.items[0]).toMatchObject({ status: "reported", approvedVia: null, origin: "agent" });
+});

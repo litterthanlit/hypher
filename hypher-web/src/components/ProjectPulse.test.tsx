@@ -268,3 +268,24 @@ describe("ProjectPulse WS-3.3 upgrades", () => {
     expect(html).toContain(">Retire</button>");
   });
 });
+
+it("shows no Git baseline for web-only notes and workstreams", () => {
+  const repo = { branch: "unobserved", commit: "unobserved", dirty: false, repository: "acme/shop" };
+  const ledger: PulseLedgerData = {
+    mode: "on", revision: 1, items: [], disputes: [], latestDelivery: null, latestCheckpoint: null,
+    workstreams: [{
+      branch: repo.branch, repo, goal: "Ship", nextActions: [], tasks: [], blockers: [], evidence: [],
+      lastRevision: 1, lastSealAt: null,
+    }],
+  };
+  const html = renderToStaticMarkup(
+    <LedgerBriefView ledger={ledger} selectedBranch={null} onSelectBranch={vi.fn()} busyId={null}
+      onApprove={vi.fn()} onRetire={vi.fn()} onResolveDispute={vi.fn()} />
+  );
+  const structured = renderToStaticMarkup(<StructuredNote note={{ ...note, repo: { ...repo, fingerprinted: false } }} />);
+  for (const view of [html, structured]) {
+    expect(view).toContain("No Git baseline yet");
+    expect(view).not.toContain("clean tree");
+    expect(view).not.toContain("unobser");
+  }
+});

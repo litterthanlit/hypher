@@ -28,6 +28,7 @@ export const LEDGER_OP_TYPES = [
     "decision.retire",
     "decision.amend",
     "decision.approve",
+    "decision.unapprove",
     "constraint.add",
     "constraint.retire",
     "task.upsert",
@@ -187,6 +188,15 @@ function parseKnown(type, value, field) {
             if (!reason.ok)
                 return reason;
             return { ok: true, value: { type, id: id.value, reason: reason.value } };
+        }
+        case "decision.unapprove": {
+            const extra = noExtra(["type", "id"]);
+            if (extra)
+                return fail(extra);
+            const id = idField(value.id, `${field}.id`, "d");
+            if (!id.ok)
+                return id;
+            return { ok: true, value: { type, id: id.value } };
         }
         case "decision.approve": {
             const extra = noExtra(["type", "id", "captureRef"]);

@@ -209,7 +209,8 @@ async function findActiveItemsForCapture(
   ctx: Pick<MutationCtx, "db">,
   userId: string,
   projectId: Id<"objects">,
-  captureId: string
+  captureId: string,
+  approvingOnly = false
 ): Promise<Doc<"ledgerItems">[]> {
   const items = await ctx.db
     .query("ledgerItems")
@@ -220,7 +221,7 @@ async function findActiveItemsForCapture(
     (item) =>
       item.status !== "retired" &&
       (item.kind === "decision" || item.kind === "constraint") &&
-      item.sourceRefs.includes(captureId)
+      (approvingOnly ? item.approvedVia === captureId : item.sourceRefs.includes(captureId))
   );
 }
 
@@ -235,6 +236,7 @@ export async function bridgeCaptureToLedger(
     userId: string;
     projectId: string | null | undefined;
     capture: BridgeableCapture;
+    unpin?: boolean;
     now: number;
   }
 ): Promise<{ bridged: boolean; revision?: number }> {
@@ -251,7 +253,8 @@ export async function bridgeCaptureToLedger(
   }
 
   const projectId = project._id;
-  const intent = extractCaptureLedgerIntent(input.capture);
+  const unpin = input.unpin === true && !input.capture.excludeFromPackets && input.capture.captureStatus !== "archived";
+  const intent = unpin ? null : extractCaptureLedgerIntent(input.capture);
 
   // If the capture has no ledger intent, only check an already-on ledger for linked items to retire.
   const ledger = intent
@@ -259,11 +262,19 @@ export async function bridgeCaptureToLedger(
     : await loadLedgerRow(ctx, input.userId, projectId);
   if (!ledger || ledgerModeOf(ledger) !== "on") return { bridged: false };
 
-  const existingItems = await findActiveItemsForCapture(ctx, input.userId, projectId, input.capture.id);
+  const existingItems = await findActiveItemsForCapture(ctx, input.userId, projectId, input.capture.id, unpin);
   const existingItem = existingItems[0] ?? null;
   const ops: LedgerOp[] = [];
 
-  if (!intent) {
+  // A Pulse approval can have its own backing capture, separate from the
+  // original sources. Only revoke decisions approved by this exact pin.
+  if (unpin) {
+    for (const item of existingItems) {
+      if (item.kind === "decision" && item.approvedVia === input.capture.id) {
+        ops.push({ type: "decision.unapprove", id: item.displayId });
+      }
+    }
+  } else if (!intent) {
     if (existingItems.length === 0) return { bridged: false };
     const reason = input.capture.captureStatus === "archived"
       ? "Archived by builder in Hypher"
@@ -338,7 +349,7 @@ export async function bridgeCaptureToLedger(
     .filter((item) =>
       item.kind === "decision"
       && item.approvedVia
-      && ops.some((op) => op.type === "decision.retire" && op.id === item.displayId)
+      && ops.some((op) => (op.type === "decision.retire" || op.type === "decision.unapprove") && op.id === item.displayId)
     )
     .map((item) => [item.displayId, item.approvedVia!] as const);
   const revokedApprovals = revokedEntries.length ? Object.fromEntries(revokedEntries) : undefined;
@@ -357,6 +368,10 @@ export async function bridgeCaptureToLedger(
     now: input.now,
   });
 
+  // Roll back the capture patch too if the ledger could not remove its approval.
+  if (unpin && (!stored.result.ok || stored.result.outcomes.some((outcome) => outcome.status !== "applied"))) {
+    throw new Error("Could not revoke the decision approval. Refresh Pulse and try again.");
+  }
   if (!stored.result.ok) return { bridged: false };
   return { bridged: true, revision: stored.result.revision };
 }

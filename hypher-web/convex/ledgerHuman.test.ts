@@ -1,4 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PulseWritebackStatus } from "../src/components/ProjectPulse";
+import { recordForUser } from "./handoffVerdicts";
+import { patchCaptureMetadata, put } from "./objects";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
 import { insertApiKey } from "./apiKeys";
 import { approve as approveDevice, poll as pollDevice, start as startDevice } from "./cliDevice";
@@ -308,7 +313,7 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
     const projectId = await seedProject(fake, "on");
 
     await asUser(fake, "u1", seed, { projectId, goal: "Ship Pulse", nextAction: "Wire UI" });
-    await fake.run(deliver, {
+    const delivery = await fake.run(deliver, {
       userId: "u1",
       projectId,
       destinationProjectId: projectId,
@@ -316,6 +321,9 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
       currentRepo: REPO,
       result: "prepared",
       now: 60,
+    });
+    await fake.run(handlerOf(recordForUser), {
+      userId: "u1", receiptId: delivery.receiptId, report: { kind: "behind", stop: true, behind: 2 }, now: 61,
     });
     await fake.seed("handoffCheckpoints", {
       userId: "u1",
@@ -335,6 +343,12 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
 
     const view = await asUser(fake, "u1", getLedgerForProject, { projectId });
     expect(view.latestDelivery).toMatchObject({ destination: "claude-code", result: "prepared" });
+    const html = renderToStaticMarkup(createElement(PulseWritebackStatus, {
+      latestDelivery: view.latestDelivery, latestCheckpoint: view.latestCheckpoint, latestHandoffAt: 60,
+    }));
+    expect(html).toContain("pulse-verdict-badge--stop");
+    expect(html).toContain("behind");
+    expect(html).toContain("Unsealed checkpoint");
     expect(view.latestCheckpoint).toMatchObject({
       branch: "main",
       dirty: true,
@@ -574,4 +588,70 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
     expect(withRetired).toHaveLength(1);
     expect(withRetired[0]).toMatchObject({ id: "d-220", status: "retired" });
   });
+});
+
+describe("Pulse unpin", () => {
+  it("keeps an approval backed by another pin when duplicate captures were merged", async () => {
+    const fake = new FakeConvex();
+    const projectId = await seedProject(fake);
+    const capture = {
+      projectId, kind: "note", content: "Keep guest checkout", captureType: "decision",
+      pinnedAsDecision: true, createdAt: 11, modifiedAt: 11,
+    };
+    const first = await asUser(fake, "u1", handlerOf(put), capture);
+    const second = await asUser(fake, "u1", handlerOf(put), capture);
+    const unpin = (id: string) => asUser(fake, "u1", handlerOf(put), { ...capture, id, pinnedAsDecision: false });
+    await unpin(second);
+    const view = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(view.items).toMatchObject([{ approvedVia: first, status: "approved" }]);
+    await unpin(first);
+    const after = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(after.items).toMatchObject([{ approvedVia: null, status: "reported" }]);
+  });
+
+  for (const source of ["capture", "agent"] as const) {
+    it(`removes only the approval of the ${source} decision on the next resume`, async () => {
+      const fake = new FakeConvex();
+      const projectId = await seedProject(fake);
+      const text = "Keep guest checkout";
+      if (source === "capture") {
+        await asUser(fake, "u1", handlerOf(put), {
+          projectId, kind: "note", content: text, captureType: "decision", pinnedAsDecision: true, createdAt: 11, modifiedAt: 11,
+        });
+      } else {
+        await fake.run(recordOps, {
+          userId: "u1", projectId, source: "codex", now: 11,
+          call: { baseRevision: 0, idempotencyKey: "guest", repo: REPO, ops: [
+            { type: "decision.add", text, reason: "Avoid signup friction" },
+          ] },
+        });
+        await asUser(fake, "u1", approve, { projectId, itemId: "d-1" });
+      }
+      const read = () => asUser(fake, "u1", getLedgerForProject, { projectId });
+      const resume = () => fake.run(deliver, {
+        userId: "u1", projectId, destinationProjectId: projectId, destination: "codex",
+        currentRepo: REPO, result: "prepared", now: 50,
+      });
+      const original = (await read()).items[0];
+      expect(original.status).toBe("approved");
+      expect((await resume()).ledgerNote).toContain("approved; pinned decision");
+      const pin = (value: boolean) => asUser(fake, "u1", handlerOf(patchCaptureMetadata), {
+        id: original.approvedVia, pinnedAsDecision: value, timestamp: 30,
+      });
+      await pin(false);
+      expect((await read()).items).toMatchObject([{
+        id: original.id, status: "reported", approvedVia: null, text, reason: original.reason, origin: original.origin,
+      }]);
+      const afterUnpin = await read();
+      expect(afterUnpin.renderedBrief).not.toContain("approved; pinned decision");
+      await pin(false);
+      expect((await read()).revision).toBe(afterUnpin.revision);
+      const next = await resume();
+      expect(next.proposal.decisions[0].decision).toBe(text);
+      expect(next.proposal.decisions[0].status).not.toBe("approved");
+      expect(next.ledgerNote).not.toContain("approved; pinned decision");
+      await pin(true);
+      expect((await resume()).ledgerNote).toContain("approved; pinned decision");
+    });
+  }
 });
