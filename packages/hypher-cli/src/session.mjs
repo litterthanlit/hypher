@@ -5,7 +5,7 @@
 import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } from "./api.mjs";
 import { readActiveDecisions, readWholeLedger } from "./ledger.mjs";
 import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
-import { CHECKPOINT_MAX_EVIDENCE, readLocalEvidence } from "./evidence.mjs";
+import { CHECKPOINT_MAX_EVIDENCE, filterSafeCheckpointEvidence, readLocalEvidence } from "./evidence.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
 import { queueVerdict } from "./verdictReports.mjs";
@@ -447,7 +447,9 @@ const SEAL_MAX_HOOK_EVIDENCE = 8;
 
 /** Best-effort upload of hook-captured evidence to /api/cli/checkpoints so the server can verify capturedBy: "hook". */
 async function syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidence, now }) {
-  if (!hookEvidence.length || !snapshot?.tree) return;
+  if (!snapshot?.tree) return;
+  const attached = filterSafeCheckpointEvidence(hookEvidence, SEAL_MAX_HOOK_EVIDENCE);
+  if (!attached.length) return;
   const changedFiles = snapshot.changedFiles
     .slice(0, 200)
     .map((name) => (findSecretInValue(name) ? "[file name withheld]" : name));
@@ -466,7 +468,6 @@ async function syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidenc
         evidence,
       },
     });
-  const attached = hookEvidence.slice(0, SEAL_MAX_HOOK_EVIDENCE);
   try {
     const res = await post(attached);
     // Older servers capped checkpoint evidence at 3 items; fall back cleanly on HTTP 400.

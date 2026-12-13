@@ -187,6 +187,16 @@ describe("handoff evidence in storage", () => {
     expect((structuredHandoffWireValidator as any).fields.proposal.fields.evidence.isOptional).toBe("optional");
   });
 
+  it("refuses a legacy non-allowlisted hook on new saves while allowing explicit agent reports", async () => {
+    const db = fakeDb();
+    const item = { ...evidence[0], command: "custom-check", capturedBy: "hook" as const };
+    await db.insert("handoffCheckpoints", { userId: "u1", projectId: "p1", branch: repo.branch, evidence: [item] });
+    const args = { ...saveArgs(proposal({ evidence: [item] })), allowHookEvidence: true };
+    expect(await commit({ db }, args)).toMatchObject({ ok: false, code: "invalid" });
+    const report = proposal({ evidence: [{ ...item, capturedBy: "agent" }] });
+    expect(await commit({ db }, saveArgs(report))).toMatchObject({ ok: true, revision: 1 });
+  });
+
   it("downgrades unverified capturedBy hook to agent and preserves hook only when backed by a stored hook checkpoint", async () => {
     const db = fakeDb();
     const bad = proposal({ evidence: [{ ...evidence[0], capturedBy: "model" as any }] });

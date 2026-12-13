@@ -20,6 +20,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { runAsApiKeyUser, runAsOAuthUser, runAsSessionUser, touchOnOk } from "./lib/authenticatedAction";
 import { verifyLedgerOpsHookEvidence } from "./lib/hookEvidenceVerify";
+import { isCheckCommand } from "../shared/checkCommand";
 import { appendAndStore, loadLedgerRow, planLedgerRead } from "./lib/ledgerEngine";
 import { ledgerReadWireValidator, recordOpsWireValidator } from "./lib/ledgerValidators";
 import { sameLinkedRepo } from "./lib/handoffRows";
@@ -84,6 +85,10 @@ export const recordOpsForUser = internalMutation({
     }
     const parsed = parseLedgerCall(args.call);
     if (!parsed.ok) return { ok: false, status: 400, code: "invalid", error: parsed.error, headRevision, ...matched };
+    // Reject before provenance downgrade. A legacy checkpoint cannot authorize a now-disallowed command.
+    if (parsed.value.ops.some((op) => op.type === "evidence.record" && op.capturedBy === "hook" && !isCheckCommand(op.command))) {
+      return { ok: false, status: 400, code: "invalid", error: "Hook evidence must use an allowlisted check command.", headRevision, ...matched };
+    }
     const verifiedOps = await verifyLedgerOpsHookEvidence(ctx, {
       userId: args.userId,
       projectId: args.projectId,

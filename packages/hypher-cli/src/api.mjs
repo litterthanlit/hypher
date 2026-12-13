@@ -72,16 +72,42 @@ function ownJson(text) {
 const MAX_LOG_FILE_BYTES = 1_000_000;
 const KEPT_LOG_LINES = 200;
 
+const REDACTED_LOG_KEYS = /^(?:device_?code|user_?code)$/i;
+
+function redactLogValue(value) {
+  if (Array.isArray(value)) return value.map(redactLogValue);
+  if (!value || typeof value !== "object") return value;
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (REDACTED_LOG_KEYS.test(key) && item !== null && item !== undefined) {
+      out[key] = "[redacted]";
+    } else {
+      out[key] = redactLogValue(item);
+    }
+  }
+  return out;
+}
+
+function redactSentEntry(entry) {
+  if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry;
+  if (entry.body === undefined || entry.body === null) return entry;
+  return { ...entry, body: redactLogValue(entry.body) };
+}
+
 /**
- * One line of the sent log. A request too long to keep whole is not cut mid-string, which
- * would leave a line `hypher status --last` cannot read: it becomes a shorter valid entry
- * that keeps the route, how the body began, and how long the whole entry was.
+ * One line of the sent log. Pairing codes (`deviceCode`, `userCode`) are always
+ * redacted before serialization so they never appear in normal, failed, or
+ * truncated log lines. A request too long to keep whole is not cut mid-string,
+ * which would leave a line `hypher status --last` cannot read: it becomes a
+ * shorter valid entry that keeps the route, how the body began, and how long
+ * the whole entry was.
  */
 export function sentLogLine(entry) {
-  const whole = JSON.stringify(entry);
+  const safe = redactSentEntry(entry);
+  const whole = JSON.stringify(safe);
   if (whole.length <= MAX_LOG_BYTES) return whole;
-  const head = { at: entry.at, method: entry.method, route: entry.route, truncated: whole.length };
-  const body = JSON.stringify(entry.body ?? null);
+  const head = { at: safe.at, method: safe.method, route: safe.route, truncated: whole.length };
+  const body = JSON.stringify(safe.body ?? null);
   // JSON-escaping can lengthen the text, so shorten until the whole line fits.
   let keep = MAX_LOG_BYTES - JSON.stringify({ ...head, bodyStart: "" }).length;
   let line = JSON.stringify({ ...head, bodyStart: body.slice(0, keep) });

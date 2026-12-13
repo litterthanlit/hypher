@@ -17,6 +17,7 @@ export const SHARED_FOR_CLI = [
   "handoffNote",
   "handoffSeal",
   "secretScan",
+  "checkCommand",
   // The decision ledger (M2 slice 6): the op shapes and their checks, what `seal` means there, and the note as the CLI shows it.
   // Not vendored on purpose: ledgerApi, ledgerFold, ledgerNote, ledgerStore. The server owns the fold and the note; the CLI keeps its own words.
   "ledgerOps",
