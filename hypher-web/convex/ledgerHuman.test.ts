@@ -68,6 +68,20 @@ async function seedProject(fake: FakeConvex, mode: "off" | "on" = "on") {
 }
 
 describe("ledgerHuman (WS-3.2 / D2)", () => {
+  it("refuses non-allowlisted hook ops before downgrading provenance and keeps explicit agent reports", async () => {
+    const fake = new FakeConvex();
+    const projectId = await seedProject(fake);
+    const save = (capturedBy: "hook" | "agent") => fake.run(recordOps, {
+      userId: "u1", projectId, source: "claude-code", now: 20, allowHookEvidence: true,
+      call: {
+        baseRevision: 0, idempotencyKey: "evidence-1", repo: REPO,
+        ops: [{ type: "evidence.record", command: "custom-check", exitCode: 0, tree: "a".repeat(40), capturedBy, capturedAt: 19 }],
+      },
+    });
+    expect(await save("hook")).toMatchObject({ ok: false, code: "invalid" });
+    expect(await save("agent")).toMatchObject({ ok: true, revision: 1 });
+  });
+
   it("approves an agent-reported decision, backs it with a real pinned capture compatible with v1 validation, and promotes constraints via browser-confirmed device flow", async () => {
     const fake = new FakeConvex();
     const projectId = await seedProject(fake, "on");

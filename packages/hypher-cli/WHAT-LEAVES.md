@@ -131,6 +131,8 @@ Sent on `hypher resume`, `SessionStart`, and the MCP bridge's `resume` tool or `
 
 ### Tool `post_agent_event`
 
+For both `post_agent_event` and `record_ops`, the server applies the current command allowlist to incoming hook evidence before checking its provenance, even for matches on an older checkpoint. Explicit agent reports remain free-form, secret-scanned claims. Keep sensitive data out of them. A report alone never authorizes a rerun.
+
 Sent on `hypher seal` (and the MCP bridge's `seal` tool) for projects not using the decision ledger, or for a project's first handoff.
 
 | Field | What it is | Example | Source |

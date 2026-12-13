@@ -123,6 +123,17 @@ describe("buildSealProposal evidence", () => {
     expect("evidence" in seal(first(), {}, null, 1)).toBe(false);
   });
 
+  it("drops legacy hooks outside the current allowlist before re-sending a prior handoff", () => {
+    const current = { command: "npm test", exitCode: 0, tree: TREE_1, capturedBy: "hook" as const, capturedAt: 1_000 };
+    const reported = { ...current, command: "custom-check", capturedBy: "agent" as const };
+    const prior = { ...first(), evidence: [
+      { ...current, command: "npx playwright test --list" },
+      { ...current, command: "cd user:SYNTH_OLD@host && npm test" },
+      current, reported,
+    ] };
+    expect(seal(prior, {}, TREE_2, 2_000).evidence).toEqual([current, reported]);
+  });
+
   it("carries evidence forward while the goal holds, whether or not the save restates it", () => {
     const prior = seal(first(), { evidence: [{ command: "npm test", exitCode: 1 }] }, TREE_1, 1_000);
     const silent = seal(prior, { nextAction: "Polish" }, TREE_2, 2_000);

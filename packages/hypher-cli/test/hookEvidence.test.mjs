@@ -626,6 +626,10 @@ test("sensitive or ambiguous command forms and env values never reach evidence b
     `npm test -- -t alice:${syntheticMarker}@host`,
     "npm ci",
     "pytest --collect-only",
+    "npx playwright test --list",
+    "npm test -- --list",
+    `cd https://alice:${syntheticMarker}@example.test/app && npm test`,
+    `cd user:${syntheticMarker}@host && npm test`,
   ];
 
   for (const cmd of unsafeCommands) {
@@ -739,6 +743,8 @@ test("flushOutbox revalidates previously queued evidence and drops unsafe entrie
         capturedAt: now - 1_000,
         evidence: [
           { command: `FOO=https://alice:${syntheticQueued}@db.example.test/app npm test`, exitCode: 0, tree, capturedBy: "hook", capturedAt: now - 1_000 },
+          { command: "npx playwright test --list", exitCode: 0, tree, capturedBy: "hook", capturedAt: now - 1_000 },
+          { command: `cd user:${syntheticQueued}@host && npm test`, exitCode: 0, tree, capturedBy: "hook", capturedAt: now - 1_000 },
           { command: "CI=true npm test", exitCode: 0, tree, capturedBy: "hook", capturedAt: now - 1_000 },
         ],
       },

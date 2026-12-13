@@ -20,6 +20,7 @@ import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView } from 
 import { sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
 import { captureStandsInProject } from "./lib/captureChecks";
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
+import { isCheckCommand } from "../shared/checkCommand";
 import { ledgerModeOf } from "../shared/ledgerStore";
 import { NO_DECISION_YET, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../shared/ledgerV1";
 import { compileHeuristicMemory, isSkeletonSummary } from "../shared/projectMemoryGenerate";
@@ -393,6 +394,10 @@ export const commitForUser = internalMutation({
     if (!sameLinkedRepo(project.githubRepo, parsed.value.repo.repository)
       || (args.repo && !sameLinkedRepo(project.githubRepo, args.repo))) {
       return { ok: false, status: 400, code: "wrong-project", error: "Handoff repository does not match the linked project." };
+    }
+    // Reject before provenance downgrade. A legacy checkpoint cannot authorize a now-disallowed command.
+    if (parsed.value.evidence?.some((item) => item.capturedBy === "hook" && !isCheckCommand(item.command))) {
+      return { ok: false, status: 400, code: "invalid", error: "Hook evidence must use an allowlisted check command." };
     }
     const verifiedEvidence = await verifyProposalHookEvidence(ctx, {
       userId: args.userId,

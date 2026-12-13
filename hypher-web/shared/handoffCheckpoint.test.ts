@@ -50,6 +50,8 @@ describe("parseCheckpoint", () => {
       `CUSTOM_ENV=${marker} npm test`,
       `CI=https://alice:${marker}@example.test npm test`,
       `npx vitest run https://alice:${marker}@example.test/spec`,
+      `cd user:${marker}@host && npm test`,
+      "npx playwright test --list",
       "npm test | tee out.log",
       "ls -la",
     ];

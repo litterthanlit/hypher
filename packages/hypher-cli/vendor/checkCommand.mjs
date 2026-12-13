@@ -73,7 +73,7 @@ const RUNNER_FLAGS = {
     shellcheck: flags([], ["-S", "--severity", "-s", "--shell", "-e", "--exclude"]),
     hadolint: flags([], ["--failure-threshold"]),
     "svelte-check": flags(["--fail-on-warnings"], ["--threshold"]),
-    playwright: flags(["--list", "-x"], ["--project", "--grep", "-g", "--shard", "--reporter", "--workers", "-j", "--retries", "--max-failures"]),
+    playwright: flags(["-x"], ["--project", "--grep", "-g", "--shard", "--reporter", "--workers", "-j", "--retries", "--max-failures"]),
     cypress: flags(["--headless", "--quiet"], ["--spec", "-s", "--browser", "-b"]),
     astro: NO_FLAGS,
     next: NO_FLAGS,
@@ -333,7 +333,7 @@ function parseCdPrefix(segment) {
     const parts = segment.trim().split(/\s+/);
     if (parts.length !== 2 || parts[0] !== "cd")
         return null;
-    return isSafeRelativeDir(parts[1]) ? parts[1] : null;
+    return isSafeArg(parts[1]) && isSafeRelativeDir(parts[1]) ? parts[1] : null;
 }
 /**
  * Parse `command` into shell-free execution steps `{ cd?, env, file, args }[]`.

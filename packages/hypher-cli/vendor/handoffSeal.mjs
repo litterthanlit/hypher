@@ -7,6 +7,7 @@
  * or a unique part of the text) to the exact prior text for `supersedes`.
  */
 import { HANDOFF_PROPOSAL_SCHEMA_VERSION, knownFieldsV1, parseHandoffProposal, reattachUnknownFields, } from "./structuredHandoff.mjs";
+import { isCheckCommand } from "./checkCommand.mjs";
 export const MAX_HANDOFF_ITEMS = 8;
 /**
  * What an installed copy runs to update itself. `hypher init` from an installed copy finds itself
@@ -212,7 +213,9 @@ export function buildSealProposal(input) {
         seenCommands.add(item.command);
         fresh.push(item);
     }
-    const carried = goalChanged ? [] : (prior?.evidence ?? []).filter((item) => !seenCommands.has(item.command));
+    // A prior handoff may contain hooks accepted by an older client. Never re-send those
+    // outside the current allowlist, even when the goal and repository are unchanged.
+    const carried = goalChanged ? [] : (prior?.evidence ?? []).filter((item) => !seenCommands.has(item.command) && (item.capturedBy !== "hook" || isCheckCommand(item.command)));
     const evidence = [...fresh, ...carried].slice(0, MAX_HANDOFF_ITEMS);
     const proposal = {
         schemaVersion: HANDOFF_PROPOSAL_SCHEMA_VERSION,
