@@ -1,0 +1,86 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B · Edition — This morning</title><link rel="stylesheet" href="b.css">
+<style>
+.wrap { padding: 0 72px; }
+.top { display: grid; grid-template-columns: 1fr 1px 380px; gap: 48px; padding: 44px 0 34px; border-bottom: 1px solid var(--rule); }
+.top .vr { background: var(--rule); }
+h1 { font: 420 54px/1.03 var(--serif); letter-spacing: -.028em; margin: 16px 0 20px; font-variation-settings: "opsz" 72; max-width: 820px; text-wrap: balance; }
+.deck { font: 400 19px/1.55 var(--serif); color: var(--ink-2); max-width: 720px; font-variation-settings: "opsz" 18; }
+.deck b { color: var(--ink); font-weight: 500; }
+.route { display: flex; align-items: center; gap: 10px; margin-top: 26px; font: 500 11px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink); }
+.route i { width: 22px; height: 1.5px; background: var(--ink); }
+.route i.dash { background: none; border-top: 1.5px dashed var(--ink-4); height: 0; }
+.route .d::before { content: "● "; font-size: 9px; }
+.route b { width: 1.5px; height: 22px; background: var(--red); margin: 0 6px; }
+.route .x { color: var(--red); } .route .x::before { content: "○ "; font-size: 9px; }
+.route .u { color: var(--ink-3); }
+.acts { display: flex; gap: 10px; align-items: center; margin-top: 26px; }
+.acts .lk { margin-left: 10px; font-size: 13px; }
+.desk h2 { font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); padding-bottom: 14px; border-bottom: 1px solid var(--ink); }
+.desk li { display: grid; grid-template-columns: 34px 1fr; gap: 6px; padding: 16px 0; border-bottom: 1px solid var(--rule-2); }
+.desk .n { font: 400 30px/1 var(--serif); color: var(--ink-3); font-variation-settings: "opsz" 48; }
+.desk li:first-child .n { color: var(--red); }
+.desk .tt { font: 500 17px/1.3 var(--serif); letter-spacing: -.008em; font-variation-settings: "opsz" 20; }
+.desk .mt { margin-top: 6px; font-size: 12px; color: var(--ink-3); display: flex; gap: 6px; align-items: center; }
+.away { display: grid; grid-template-columns: repeat(4, 1fr); gap: 40px; padding: 30px 0; }
+.away h3 { font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); grid-column: 1 / -1; margin-bottom: -16px; }
+.brief .k { font: 500 11px/1 var(--mono); color: var(--ink-3); display: flex; align-items: center; gap: 6px; }
+.brief .tt { font: 450 19px/1.25 var(--serif); letter-spacing: -.012em; margin: 10px 0 6px; font-variation-settings: "opsz" 24; }
+.brief p { font: 400 14.5px/1.5 var(--serif); color: var(--ink-2); }
+.foot { position: absolute; left: 72px; right: 72px; bottom: 0; display: flex; gap: 28px; padding: 14px 0 18px; border-top: 1px solid var(--rule); font: 400 11.5px/1.5 var(--mono); color: var(--ink-3); }
+.foot .fn { color: var(--red); font-weight: 600; margin-right: 4px; }
+.legend { margin-left: auto; font-family: var(--serif); font-size: 13px; color: var(--ink-3); white-space: nowrap; }
+.legend em { color: var(--ink-2); }
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="mark" viewBox="0 0 446 94"><path d="M0 8.06C0 5.85 1.79 4.06 4 4.06H133c2.2 0 4 1.79 4 4v13.55c0 2.2 1.8 4 4 4H274.16c2.2 0 4-1.8 4-4V4c0-2.2 1.79-4 4-4H409.16c3.38 0 6.4 2.13 7.53 5.32l28.4 79.9c.93 2.6-1 5.35-3.76 5.35H312.48c-2.62 0-5.21-.65-7.53-1.89l-25.13-13.4a16 16 0 0 0-7.53-1.89H141.02c-2.2 0-4 1.8-4 4V90c0 2.2-1.8 4-4 4H2c-1.1 0-2-.9-2-2V8.06Z"/></symbol>
+</defs></svg>
+<div class="window">
+  <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+  <header class="mast">
+    <span class="l">MONDAY 14 DECEMBER 2026 · 8:12 AM</span>
+    <span class="brand"><svg viewBox="0 0 446 94"><use href="#mark"/></svg>Hypher</span>
+    <nav class="r" aria-label="Sections"><a class="on" href="#" aria-current="page">This morning</a><a href="#">Projects</a><a href="#">Decisions</a><span class="ask">Ask <kbd>⌘K</kbd></span><span class="proto">Prototype · historical example</span></nav>
+  </header>
+
+  <div class="wrap">
+    <section class="top">
+      <article>
+        <p class="kick">The lead · Hypher</p>
+        <h1>Your privacy fix is merged. Your customers don't have it yet.</h1>
+        <p class="deck">The change keeps private command data and pairing codes out of evidence and logs. A review caught three gaps in the first attempt, and <b>the correction closed all three</b><sup class="fn">1</sup>. It merged on December 13<sup class="fn">2</sup>. But the CLI on npm, version 0.4.0, was <b>built from an earlier commit</b><sup class="fn">3</sup>, so anyone installing today gets the old behaviour.</p>
+        <p class="route" aria-label="Route: asked, built, checked, merged are observed. Released: not yet. In use: unknown.">
+          <span class="d">Asked</span><i></i><span class="d">Built</span><i></i><span class="d">Checked</span><i></i><span class="d">Merged</span><b aria-hidden="true"></b><span class="x">Not released</span><i class="dash"></i><span class="u">In use?</span></p>
+        <div class="acts">
+          <button class="btn pri"><svg viewBox="0 0 14 14"><rect x="4" y="4" width="7.5" height="7.5" rx="1.5"/><path d="M2.5 9.5v-6a1 1 0 0 1 1-1h6"/></svg>Copy instructions for agent</button>
+          <a class="lk" href="review.html">Read the full review →</a>
+        </div>
+      </article>
+      <div class="vr"></div>
+      <aside class="desk" aria-labelledby="desk">
+        <h2 id="desk">On your desk</h2>
+        <ol>
+          <li><span class="n">1</span><div><p class="tt">Decide whether to release the privacy fix.</p><p class="mt">Hypher · needs your approval · about a minute</p></div></li>
+          <li><span class="n">2</span><div><p class="tt"><span class="claim">Codex says offline drafts are done.</span> Its tests never finished.</p><p class="mt">Fieldnotes · Codex · 2:14 AM <span class="sim">Simulated</span></p></div></li>
+          <li><span class="n">3</span><div><p class="tt">A rule change is tucked inside PR #42: guest checkout without email.</p><p class="mt">Fieldnotes · proposed by Claude Code, not approved <span class="sim">Simulated</span></p></div></li>
+        </ol>
+      </aside>
+    </section>
+
+    <section class="away" aria-labelledby="away">
+      <h3 id="away">While you were away</h3>
+      <div class="brief"><p class="k">FIELDNOTES · CLAUDE CODE<span class="sim">Simulated</span></p><p class="tt">The onboarding rename is live.</p><p>Deployed at 11:48 PM. 212 people have reached the new step since.</p></div>
+      <div class="brief"><p class="k">ATLAS SITE · ANTIGRAVITY<span class="sim">Simulated</span></p><p class="tt">Pricing anchors fixed and deployed.</p><p>The links work in production. <span class="unknown">Nobody is measuring whether people click them</span></p></div>
+      <div class="brief"><p class="k">ATLAS SITE · CLAUDE CODE<span class="sim">Simulated</span></p><p class="tt">Still writing the annual-plan page.</p><p>Forty-two minutes in. <span class="claim">It says it will finish before noon.</span></p></div>
+      <div class="brief"><p class="k">ALL PROJECTS</p><p class="tt">23 decisions held steady.</p><p>No agent changed an approved decision overnight. One proposed a change, listed above.</p></div>
+    </section>
+  </div>
+
+  <footer class="foot">
+    <span><span class="fn">1</span>Commits aba905b → 4281f17</span>
+    <span><span class="fn">2</span>Merge 0c7181c · Dec 13, 00:19 UTC</span>
+    <span><span class="fn">3</span>npm latest 0.4.0 · gitHead 1eea939 · checked Dec 14</span>
+    <span class="legend">Roman is observed. <em>Italic is what an agent said.</em> [Brackets are unknown.]</span>
+  </footer>
+</div>
+</body></html>

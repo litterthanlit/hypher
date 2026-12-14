@@ -1,0 +1,165 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>C · The Line — Review #179</title><link rel="stylesheet" href="c.css">
+<style>
+.wrap { display: grid; grid-template-columns: 1fr 372px; height: calc(100vh - 52px); }
+.main { padding: 30px 36px 0 40px; overflow: hidden; }
+.crumb { font: 400 11.5px/1 var(--mono); color: var(--ink-3); display: flex; gap: 12px; }
+.crumb a { color: var(--ink-2); }
+h1 { font: 500 30px/1.15 var(--sans); letter-spacing: -.025em; margin-top: 14px; }
+.stmt { margin-top: 8px; font-size: 16px; color: var(--ink-2); letter-spacing: -.01em; }
+.stmt em { font-style: normal; color: var(--signal); }
+
+/* Matrix */
+.mx { --cols: 1fr 128px 128px 128px 2px 140px 120px; position: relative; margin-top: 30px; }
+.mx .h, .mx .r { display: grid; grid-template-columns: var(--cols); }
+.mx .h { height: 30px; align-items: center; font: 500 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); border-bottom: 1px solid var(--line); }
+.mx .h > * { padding: 0 12px; } .mx .h .cl { padding: 0; } .mx .h .u { color: var(--signal); padding-left: 16px; }
+.mx .r { min-height: 66px; border-bottom: 1px solid var(--line); }
+.mx .q { padding: 13px 12px 13px 0; }
+.mx .q b { display: block; font-weight: 500; font-size: 13.5px; line-height: 1.35; letter-spacing: -.005em; }
+.mx .q span { display: block; font: 400 11px/1.3 var(--mono); color: var(--ink-3); margin-top: 4px; }
+.cell { padding: 14px 12px; font: 400 11.5px/1.35 var(--mono); color: var(--ink-2); display: flex; flex-direction: column; gap: 5px; }
+.cell .l { display: flex; align-items: center; gap: 7px; }
+.cell .ev { color: var(--ink); }
+.cell.u { padding-left: 16px; }
+.cell .x { color: var(--signal); }
+.cell .x .ev { color: var(--signal); }
+.cell .unk .ev { color: var(--ink-3); }
+.cell .hist { color: var(--ink-3); text-decoration: line-through; text-decoration-color: var(--ink-4); }
+.mx .cl-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--signal); right: 260px; }
+
+/* Replay */
+.replay { margin-top: 28px; }
+.replay .hd { display: flex; align-items: baseline; gap: 12px; font-size: 12.5px; color: var(--ink-2); }
+.replay .hd b { color: var(--ink); font-weight: 500; }
+.replay .hd kbd { margin-left: auto; }
+.rail { position: relative; height: 92px; margin-top: 12px; }
+.rail .base { position: absolute; left: 0; right: 0; top: 30px; height: 2px; background: var(--ink-4); border-radius: 2px; }
+.rail .fill { position: absolute; left: 0; width: 86%; top: 30px; height: 2px; background: var(--ink); }
+.rail .wait { position: absolute; left: 86%; right: 0; top: 30px; height: 0; border-top: 2px dashed var(--ink-4); background: none; }
+.ev2 { position: absolute; top: 24px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; text-align: center; width: 120px; }
+.ev2 i { width: 14px; height: 14px; border-radius: 50%; background: var(--bg); box-shadow: inset 0 0 0 2px var(--ink); }
+.ev2.fl i { background: var(--ink); }
+.ev2.rv i { box-shadow: inset 0 0 0 2px var(--signal); }
+.ev2 b { margin-top: 10px; font-size: 12px; font-weight: 500; }
+.ev2 span { font: 400 10.5px/1.3 var(--mono); color: var(--ink-3); margin-top: 3px; }
+.ev2.top { top: -12px; flex-direction: column-reverse; } .ev2.top b { margin: 0 0 2px; }
+.head-pos { position: absolute; left: 86%; top: 4px; bottom: 30px; width: 2px; background: var(--signal); transform: translateX(-1px); }
+.head-pos::after { content: "DEC 14 · 9:40"; position: absolute; top: -2px; left: 8px; font: 500 10px/1 var(--mono); color: var(--signal); letter-spacing: .06em; white-space: nowrap; }
+
+/* Right rail */
+.side { border-left: 1px solid var(--line); background: var(--bg-2); padding: 26px 22px; display: flex; flex-direction: column; gap: 26px; overflow: hidden; }
+.side h3 { font: 500 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 12px; display: flex; align-items: center; }
+.side h3 .tabs { margin-left: auto; display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; background: var(--bg); letter-spacing: 0; text-transform: none; }
+.side h3 .tabs span { padding: 4px 8px; border-radius: 4px; font: 500 11px/1 var(--mono); }
+.side h3 .tabs .on { background: var(--bg-3); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+.next { padding: 16px; border-radius: 12px; background: var(--bg-3); box-shadow: inset 0 0 0 1px var(--line-2); }
+.next .q { font-size: 16px; font-weight: 500; letter-spacing: -.012em; }
+.next p { font-size: 12.5px; color: var(--ink-2); margin-top: 6px; line-height: 1.5; }
+.next .acts { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 14px; }
+.next .acts .btn { justify-content: center; }
+.log { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font: 400 11px/1.55 var(--mono); color: var(--ink-3); }
+.log b { color: var(--ink-2); font-weight: 500; }
+.log .x { color: var(--signal); }
+.f { display: grid; grid-template-columns: 14px 1fr; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+.f i { width: 12px; height: 12px; border-radius: 50%; margin-top: 3px; }
+.f.c i { background: var(--ink-2); } .f.c p { color: var(--ink-2); }
+.f.o i { box-shadow: inset 0 0 0 1.5px var(--signal); }
+.f span { display: block; font: 400 10.5px/1.3 var(--mono); color: var(--ink-3); margin-top: 3px; }
+.f.o span { color: var(--signal); }
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="mark" viewBox="0 0 446 94"><path d="M0 8.06C0 5.85 1.79 4.06 4 4.06H133c2.2 0 4 1.79 4 4v13.55c0 2.2 1.8 4 4 4H274.16c2.2 0 4-1.8 4-4V4c0-2.2 1.79-4 4-4H409.16c3.38 0 6.4 2.13 7.53 5.32l28.4 79.9c.93 2.6-1 5.35-3.76 5.35H312.48c-2.62 0-5.21-.65-7.53-1.89l-25.13-13.4a16 16 0 0 0-7.53-1.89H141.02c-2.2 0-4 1.8-4 4V90c0 2.2-1.8 4-4 4H2c-1.1 0-2-.9-2-2V8.06Z"/></symbol>
+</defs></svg>
+<div class="window">
+  <div class="lights dim" aria-hidden="true"><i></i><i></i><i></i></div>
+  <header class="bar">
+    <span class="word"><svg viewBox="0 0 446 94"><use href="#mark"/></svg>Hypher</span>
+    <span class="chip">All projects</span><span class="chip on">Needs me <span class="n">2</span></span><span class="chip">Decisions</span>
+    <span class="sp"></span><span class="meta">OBSERVED DEC 14, 2026 · 9:40</span><span class="proto">Prototype · historical example</span>
+  </header>
+  <div class="wrap">
+    <main class="main">
+      <p class="crumb"><a href="home.html">← Board</a><span>HYPHER / PR #179 / 2 REVISIONS</span></p>
+      <h1>Protect private command information</h1>
+      <p class="stmt">Every requirement is merged. <em>None has crossed the customer line.</em></p>
+
+      <div class="mx" role="table" aria-label="Requirements against delivery stages">
+        <div class="h" role="row"><span>What you asked for · item 01</span><span>Built</span><span>Checked</span><span>Merged</span><span class="cl"></span><span class="u">Released</span><span class="u">In use</span></div>
+        <div class="cl-line" aria-hidden="true"></div>
+        <div class="r" role="row">
+          <div class="q"><b>Sensitive values never reach evidence, queues, requests or logs</b><span>shared allowlist · checkCommand.ts</span></div>
+          <div class="cell"><span class="l"><i class="ev obs"></i>in code</span></div>
+          <div class="cell"><span class="l"><i class="ev obs"></i>PR CI</span><span class="l"><i class="ev clm"></i>15/15 tests</span></div>
+          <div class="cell"><span class="l"><i class="ev obs"></i>0c7181c</span></div><span></span>
+          <div class="cell u"><span class="l x"><i class="ev no"></i>not in 0.4.0</span></div>
+          <div class="cell"><span class="l unk"><i class="ev unk"></i>unknown</span></div>
+        </div>
+        <div class="r" role="row">
+          <div class="q"><b>Only explicitly safe commands count, and none are rewritten</b><span>finding 1 and 2 closed here</span></div>
+          <div class="cell"><span class="l hist">first patch</span><span class="l"><i class="ev obs"></i>corrected</span></div>
+          <div class="cell"><span class="l"><i class="ev obs"></i>PR CI</span><span class="l"><i class="ev clm"></i>no rewrite</span></div>
+          <div class="cell"><span class="l"><i class="ev obs"></i>0c7181c</span></div><span></span>
+          <div class="cell u"><span class="l x"><i class="ev no"></i>not in 0.4.0</span></div>
+          <div class="cell"><span class="l unk"><i class="ev unk"></i>unknown</span></div>
+        </div>
+        <div class="r" role="row">
+          <div class="q"><b>Old queued evidence is re-checked; the server enforces it too</b><span>finding 3 closed here</span></div>
+          <div class="cell"><span class="l hist">first patch</span><span class="l"><i class="ev obs"></i>corrected</span></div>
+          <div class="cell"><span class="l"><i class="ev obs"></i>PR CI</span></div>
+          <div class="cell"><span class="l"><i class="ev obs"></i>0c7181c</span></div><span></span>
+          <div class="cell u"><span class="l unk"><i class="ev unk"></i>server rev?</span><span class="l x"><i class="ev no"></i>CLI not in 0.4.0</span></div>
+          <div class="cell"><span class="l unk"><i class="ev unk"></i>unknown</span></div>
+        </div>
+        <div class="r" role="row">
+          <div class="q"><b>Pairing codes stay out of normal, failed and truncated logs</b><span>api.mjs · sentLogLine</span></div>
+          <div class="cell"><span class="l"><i class="ev obs"></i>in code</span></div>
+          <div class="cell"><span class="l"><i class="ev obs"></i>PR CI</span><span class="l"><i class="ev clm"></i>stub only</span></div>
+          <div class="cell"><span class="l"><i class="ev obs"></i>0c7181c</span></div><span></span>
+          <div class="cell u"><span class="l x"><i class="ev no"></i>not in 0.4.0</span></div>
+          <div class="cell"><span class="l unk"><i class="ev unk"></i>unknown</span></div>
+        </div>
+      </div>
+
+      <section class="replay" aria-label="Replay">
+        <p class="hd"><b>Replay</b> Drag to see this request at any moment. The grid above changes with it. <kbd>⌥ ← →</kbd></p>
+        <div class="rail">
+          <div class="base"></div><div class="fill"></div><div class="wait"></div>
+          <div class="ev2 fl" style="left:2%"><i></i><b>Asked</b><span>item 01</span></div>
+          <div class="ev2 fl" style="left:20%"><i></i><b>First patch</b><span>Dec 12 · 20:42</span></div>
+          <div class="ev2 rv top" style="left:37%"><i></i><b>Review · 3 gaps</b><span>time not recorded</span></div>
+          <div class="ev2 fl" style="left:52%"><i></i><b>Correction</b><span>Dec 13 · 00:13</span></div>
+          <div class="ev2 fl top" style="left:63%"><i></i><b>CI passed</b><span>4281f17</span></div>
+          <div class="ev2 fl" style="left:72%"><i></i><b>Merged</b><span>00:19 UTC</span></div>
+          <div class="head-pos"></div>
+          <div class="ev2" style="left:96%"><i style="box-shadow:inset 0 0 0 2px var(--signal)"></i><b style="color:var(--signal)">Release</b><span>waiting</span></div>
+        </div>
+      </section>
+    </main>
+
+    <aside class="side" aria-label="Next step and findings">
+      <section>
+        <h3>Next</h3>
+        <div class="next">
+          <p class="q">Get it across the line</p>
+          <p>Ask your agent for a release candidate containing #179. You approve the release; Hypher never publishes.</p>
+          <div class="acts"><button class="btn pri"><svg viewBox="0 0 14 14"><rect x="4" y="4" width="7.5" height="7.5" rx="1.5"/><path d="M2.5 9.5v-6a1 1 0 0 1 1-1h6"/></svg>Copy instructions for agent</button><button class="btn sec">Recheck</button></div>
+          <p class="log"><b>9:41 recheck</b> <span style="opacity:.6">(simulated)</span><br>npm latest still 0.4.0 → 1eea939<br><span class="x">Released stays open.</span> 1 finding unchanged.</p>
+        </div>
+      </section>
+      <section>
+        <h3>Findings <span class="tabs"><span>aba905b</span><span class="on">4281f17</span></span></h3>
+        <div class="f c"><i></i><p>Playwright list-only counted as a test<span>closed · flag removed · CI after</span></p></div>
+        <div class="f c"><i></i><p>“cd” folder names not checked<span>closed in 4281f17</span></p></div>
+        <div class="f c"><i></i><p>Older evidence carried forward unchecked<span>closed in 4281f17</span></p></div>
+        <div class="f o"><i></i><p>Data stored before the fix not cleaned<span>open · outside this request · your call</span></p></div>
+      </section>
+      <section>
+        <h3>Decisions in force</h3>
+        <div class="f c" style="border:0;padding:5px 0"><i style="border-radius:3px"></i><p>Never rewrite a command into another check</p></div>
+        <div class="f c" style="border:0;padding:5px 0"><i style="border-radius:3px"></i><p>A merge doesn't upgrade installed CLIs</p></div>
+      </section>
+    </aside>
+  </div>
+</div>
+</body></html>

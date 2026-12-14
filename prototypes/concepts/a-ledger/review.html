@@ -1,0 +1,192 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A · Ledger — Review #179</title><link rel="stylesheet" href="a.css">
+<style>
+.main { display: grid; grid-template-columns: 1fr 360px; grid-template-rows: 52px 1fr; }
+.tool { grid-column: 1 / -1; border-bottom-color: var(--line); }
+.body { overflow: hidden; padding: 34px 48px 60px 52px; }
+.eyebrow { font: 500 11.5px/1 var(--mono); color: var(--ink-3); letter-spacing: .02em; display: flex; gap: 14px; }
+h1 { font: 500 26px/1.22 var(--sans); letter-spacing: -.02em; margin: 12px 0 0; max-width: 640px; }
+h1 em { font-style: normal; color: var(--signal); }
+
+/* Track */
+.lane { margin: 34px 0 6px; display: grid; grid-template-columns: repeat(4, 1fr) 1px repeat(2, 1fr); }
+.grp { font: 500 11px/1 var(--sans); color: var(--ink-3); padding-bottom: 14px; }
+.grp.c { grid-column: 1 / 5; }
+.grp.u { grid-column: 6 / 8; padding-left: 18px; color: var(--signal); }
+.divider { grid-row: 1 / 4; grid-column: 5; background: var(--signal); opacity: .5; margin: 0 0 0; }
+.stop { position: relative; padding-right: 12px; }
+.stop.u { padding-left: 18px; }
+.node { position: relative; height: 16px; display: flex; align-items: center; }
+.node::after { content: ""; position: absolute; left: 18px; right: 0; top: 7.5px; height: 1.5px; background: var(--ink); }
+.stop.u .node::after { background: none; border-top: 1.5px dashed var(--ink-4); height: 0; }
+.stop.last .node::after { display: none; }
+.node i { width: 14px; height: 14px; border-radius: 50%; flex: none; z-index: 1; }
+.node .obs { background: var(--ink); display: grid; place-items: center; }
+.node .obs svg { width: 8px; height: 8px; stroke: #fff; stroke-width: 2.4; fill: none; }
+.node .no { box-shadow: inset 0 0 0 1.5px var(--signal); background: var(--field); }
+.node .unk { border: 1.5px dashed var(--ink-4); background: var(--field); }
+.stop b { display: block; margin-top: 12px; font-weight: 600; font-size: 13px; letter-spacing: -.005em; }
+.stop.u.no b { color: var(--signal); }
+.stop span { display: block; margin-top: 3px; font-size: 12px; color: var(--ink-3); line-height: 1.4; }
+.stop .mono { font-size: 11px; }
+
+.cols { display: grid; grid-template-columns: 1fr; gap: 0; margin-top: 34px; }
+.h2 { display: flex; align-items: center; gap: 10px; font: 600 13px/1 var(--sans); padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.h2 .r { margin-left: auto; }
+.ask { display: grid; grid-template-columns: 3px 1fr; gap: 16px; padding: 16px 0 26px; }
+.ask::before { content: ""; background: var(--ink); border-radius: 2px; }
+.ask p { font-size: 15px; line-height: 1.55; letter-spacing: -.006em; }
+.ask small { display: block; margin-top: 6px; font-size: 12px; color: var(--ink-3); }
+
+.seg { display: inline-flex; padding: 2px; border-radius: 7px; background: rgba(20,20,15,.06); font-size: 12px; font-weight: 500; }
+.seg button { height: 24px; padding: 0 10px; border-radius: 5px; color: var(--ink-3); display: inline-flex; gap: 6px; align-items: center; }
+.seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 0 0 .5px rgba(0,0,0,.06); }
+.seg .mono { font-size: 10.5px; color: var(--ink-3); }
+
+.find { display: grid; grid-template-columns: 18px 1fr auto; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line); align-items: start; }
+.find .ic { width: 16px; height: 16px; border-radius: 50%; margin-top: 1px; }
+.find .ic.closed { background: var(--ink); display: grid; place-items: center; }
+.find .ic.closed svg { width: 8px; height: 8px; stroke: #fff; stroke-width: 2.4; fill: none; }
+.find .ic.open { box-shadow: inset 0 0 0 1.5px var(--signal); }
+.find .tt { font-weight: 500; font-size: 13.5px; }
+.find.closed .tt { color: var(--ink-2); }
+.find .why { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
+.find .st { font-size: 12px; color: var(--ink-3); white-space: nowrap; padding-top: 1px; }
+.find .st.open { color: var(--signal); font-weight: 500; }
+.ex { grid-column: 2 / 4; margin-top: 10px; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px var(--line-2); overflow: hidden; }
+.ex .hd { display: flex; gap: 10px; align-items: center; padding: 8px 12px; font-size: 12px; color: var(--ink-3); border-bottom: 1px solid var(--line); }
+.ex .hd b { color: var(--ink); font-weight: 500; }
+.ex pre { margin: 0; padding: 8px 12px; font: 400 11.5px/1.65 var(--mono); color: var(--ink-2); white-space: pre; overflow: hidden; }
+.ex pre .d { color: #A23A2A; background: rgba(162,58,42,.06); display: block; margin: 0 -12px; padding: 0 12px; }
+.ex pre .a { color: #2F6B45; background: rgba(47,107,69,.07); display: block; margin: 0 -12px; padding: 0 12px; }
+.ex .ft { display: flex; gap: 16px; padding: 8px 12px; font-size: 11.5px; color: var(--ink-3); border-top: 1px solid var(--line); background: #FCFCFB; }
+.ex .ft span { display: inline-flex; gap: 6px; align-items: center; }
+
+/* Inspector */
+.insp { min-width: 0; border-left: 1px solid var(--line); background: #F6F6F3; padding: 26px 22px; overflow: hidden; display: flex; flex-direction: column; gap: 28px; }
+.insp h3 { font: 500 11px/1 var(--sans); color: var(--ink-3); margin-bottom: 12px; display: flex; align-items: center; gap: 8px; }
+.next { position: relative; padding: 16px 16px 16px; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 6px 20px -10px rgba(0,0,0,.12); }
+.next::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 2.5px; border-radius: 0 2px 2px 0; background: var(--signal); }
+.next .q { font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.next p { font-size: 12.5px; color: var(--ink-2); margin-top: 6px; line-height: 1.5; }
+.next .acts { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 14px; }
+.next .acts .btn { justify-content: center; }
+.prev { margin-top: 12px; font: 400 11px/1.55 var(--mono); color: var(--ink-3); max-height: 52px; overflow: hidden; -webkit-mask: linear-gradient(#000 40%, transparent); }
+.dec { display: grid; grid-template-columns: 16px 1fr; gap: 10px; padding: 8px 0; }
+.dec svg { width: 15px; height: 15px; stroke: var(--ink-2); fill: none; stroke-width: 1.5; margin-top: 1px; }
+.dec .tt { font-size: 12.5px; font-weight: 500; line-height: 1.4; }
+.dec .src { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; display: flex; gap: 6px; align-items: center; }
+.unk { display: flex; gap: 10px; align-items: center; padding: 6px 0; font-size: 12.5px; color: var(--ink-2); }
+.unk .ev { color: var(--ink-3); }
+</style></head><body>
+<div class="window">
+  <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+  <aside class="side" aria-label="Sidebar">
+    <nav class="nav" aria-label="Main">
+      <a href="home.html"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>Today<span class="n hot">2</span></a>
+      <a href="#"><svg viewBox="0 0 16 16"><path d="M3 4.5h10M3 8h10M3 11.5h6"/></svg>All requests<span class="n">14</span></a>
+      <a href="#"><svg viewBox="0 0 16 16"><path d="M8 2.5 13 5v3.2c0 2.9-2.1 4.8-5 5.3-2.9-.5-5-2.4-5-5.3V5Z"/></svg>Decisions<span class="n">23</span></a>
+    </nav>
+    <nav class="nav" aria-label="Projects"><h6>Projects</h6>
+      <a class="on" href="#"><span class="dot" style="background:#E8681A"></span>Hypher<span class="n">1</span></a>
+      <a href="#"><span class="dot" style="background:#3E7BD6"></span>Fieldnotes<span class="n">1</span></a>
+      <a href="#"><span class="dot" style="background:#7A8F5A"></span>Atlas site</a>
+    </nav>
+    <div class="foot" style="margin-top:auto">Stored on this Mac<br>Checked 8:12 AM</div>
+  </aside>
+
+  <main class="main">
+    <div class="tool">
+      <span class="crumbs"><span>Hypher&nbsp;&nbsp;›&nbsp;&nbsp;</span>Protect private command information</span>
+      <span class="sp"></span>
+      <span class="proto">Prototype · historical example</span>
+      <button class="ibtn" aria-label="Open pull request on GitHub"><svg viewBox="0 0 16 16"><path d="M9 3h4v4M13 3 7.5 8.5M11 9.5V13H3V5h3.5"/></svg></button>
+      <span class="kbd"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>Ask about this request <kbd>⌘K</kbd></span>
+    </div>
+
+    <div class="body">
+      <p class="eyebrow"><span>PR #179</span><span>2 REVISIONS</span><span>OBSERVED DEC 14, 2026 · 9:40 AM</span></p>
+      <h1>Privacy fix merged. <em>The published CLI still predates it.</em></h1>
+
+      <div class="lane" role="list" aria-label="Delivery track">
+        <div class="grp c">In the code</div><div class="divider"></div><div class="grp u">With customers</div>
+        <div class="stop" role="listitem"><div class="node"><i class="obs"><svg viewBox="0 0 8 8"><path d="m1.5 4.2 1.7 1.7 3.3-3.6"/></svg></i></div><b>Asked</b><span>Item 01, Dec 12</span></div>
+        <div class="stop" role="listitem"><div class="node"><i class="obs"><svg viewBox="0 0 8 8"><path d="m1.5 4.2 1.7 1.7 3.3-3.6"/></svg></i></div><b>Built</b><span>Corrected once after review</span></div>
+        <div class="stop" role="listitem"><div class="node"><i class="obs"><svg viewBox="0 0 8 8"><path d="m1.5 4.2 1.7 1.7 3.3-3.6"/></svg></i></div><b>Checked</b><span>CI passed on <span class="mono" style="display:inline">4281f17</span></span></div>
+        <div class="stop" role="listitem"><div class="node"><i class="obs"><svg viewBox="0 0 8 8"><path d="m1.5 4.2 1.7 1.7 3.3-3.6"/></svg></i></div><b>Merged</b><span><span class="mono" style="display:inline">0c7181c</span> · Dec 13</span></div>
+        <div class="stop u no" role="listitem"><div class="node"><i class="no"></i></div><b>Not released</b><span>npm latest 0.4.0 is from <span class="mono" style="display:inline">1eea939</span>, before #179</span></div>
+        <div class="stop u last" role="listitem"><div class="node"><i class="unk"></i></div><b>In use</b><span>No evidence of installs or use</span></div>
+      </div>
+
+      <div class="cols">
+        <div class="h2">What you asked for</div>
+        <div class="ask"><div><p>“Keep sensitive command data and pairing codes out of automatic evidence and logs, including old queues.”</p>
+          <small>Item 01 in docs/PLAN.md at <span class="mono">89ee155</span>, written before the change · 4 requirements, all met in code</small></div></div>
+
+        <div class="h2">Findings
+          <span class="r seg" role="group" aria-label="Revision">
+            <button aria-pressed="false">Initial patch <span class="mono">aba905b</span></button>
+            <button aria-pressed="true">After correction <span class="mono">4281f17</span></button>
+          </span></div>
+
+        <div class="find closed">
+          <span class="ic closed"><svg viewBox="0 0 8 8"><path d="m1.5 4.2 1.7 1.7 3.3-3.6"/></svg></span>
+          <div><p class="tt">Playwright's list-only command still counted as a test</p>
+            <p class="why">Listing tests runs nothing, so it could pass as evidence without testing anything.</p></div>
+          <span class="st">Closed · flag removed, CI re-ran</span>
+          <div class="ex" aria-label="Supporting evidence">
+            <div class="hd"><b>hypher-web/shared/checkCommand.ts</b><span class="mono">aba905b → 4281f17</span><span style="margin-left:auto">Space to preview</span></div>
+<pre><span class="d">- playwright: flags(["--list", "-x"], ["--project", "--grep", …]),</span><span class="a">+ playwright: flags(["-x"], ["--project", "--grep", …]),</span></pre>
+            <div class="ft"><span><i class="ev obs"></i>Change seen in Git</span><span><i class="ev obs"></i>PR CI passed after it</span><span><i class="ev clm"></i>Agent reports 263/263 CLI tests</span></div>
+          </div>
+        </div>
+        <div class="find closed">
+          <span class="ic closed"><svg viewBox="0 0 8 8"><path d="m1.5 4.2 1.7 1.7 3.3-3.6"/></svg></span>
+          <div><p class="tt">Folder names in “cd” prefixes weren't checked for unsafe text</p></div>
+          <span class="st">Closed in 4281f17</span>
+        </div>
+        <div class="find closed">
+          <span class="ic closed"><svg viewBox="0 0 8 8"><path d="m1.5 4.2 1.7 1.7 3.3-3.6"/></svg></span>
+          <div><p class="tt">Older saved evidence was carried forward without re-checking</p></div>
+          <span class="st">Closed in 4281f17</span>
+        </div>
+        <div class="find">
+          <span class="ic open"></span>
+          <div><p class="tt">Data stored before the fix wasn't cleaned up</p>
+            <p class="why">Outside this request. Decide whether it needs its own.</p></div>
+          <span class="st open">Open · your call</span>
+        </div>
+      </div>
+    </div>
+
+    <aside class="insp" aria-label="Next step and context">
+      <section>
+        <h3>Needs you</h3>
+        <div class="next">
+          <p class="q">Release it to customers?</p>
+          <p>The fix is in main. Anyone installing the CLI today gets 0.4.0, built before it. Ask your agent to prepare a release candidate, then approve it yourself.</p>
+          <div class="acts">
+            <button class="btn pri"><svg viewBox="0 0 14 14"><rect x="4" y="4" width="7.5" height="7.5" rx="1.5"/><path d="M2.5 9.5v-6a1 1 0 0 1 1-1h6"/></svg>Copy instructions for agent</button>
+            <button class="btn sec" aria-label="Recheck release evidence"><svg viewBox="0 0 14 14"><path d="M11.5 7A4.5 4.5 0 1 1 10 3.6M11.5 2v2.5H9"/></svg>Recheck</button>
+          </div>
+          <p class="prev">Prepare a release candidate containing #179. Identify its source and package digest. Verify a clean install and the original privacy cases against the intended service. Report remaining unknowns. Wait for release approval.</p>
+        </div>
+      </section>
+
+      <section>
+        <h3>Decisions this followed</h3>
+        <div class="dec"><svg viewBox="0 0 16 16"><path d="M8 2.5 13 5v3.2c0 2.9-2.1 4.8-5 5.3-2.9-.5-5-2.4-5-5.3V5Z"/></svg><div><p class="tt">Never rewrite a command into a different check</p><p class="src"><i class="ev clm"></i>Agent says respected · PLAN item 01</p></div></div>
+        <div class="dec"><svg viewBox="0 0 16 16"><path d="M8 2.5 13 5v3.2c0 2.9-2.1 4.8-5 5.3-2.9-.5-5-2.4-5-5.3V5Z"/></svg><div><p class="tt">Nothing private leaves the machine in a handoff</p><p class="src"><i class="ev obs"></i>Covered by the change · PRODUCT.md</p></div></div>
+        <div class="dec"><svg viewBox="0 0 16 16"><path d="M8 2.5 13 5v3.2c0 2.9-2.1 4.8-5 5.3-2.9-.5-5-2.4-5-5.3V5Z"/></svg><div><p class="tt">A merge doesn't upgrade installed CLIs</p><p class="src"><i class="ev obs"></i>Why this isn't done yet · PLAN</p></div></div>
+      </section>
+
+      <section>
+        <h3>Still unknown</h3>
+        <div class="unk"><i class="ev unk"></i>A published package containing #179</div>
+        <div class="unk"><i class="ev unk"></i>The deployed server's revision</div>
+        <div class="unk"><i class="ev unk"></i>Any customer installing or using it</div>
+      </section>
+    </aside>
+  </main>
+</div>
+</body></html>

@@ -1,0 +1,24 @@
+@import url("../shared/base.css");
+:root {
+  --bg: #121212; --bg-2: #171717; --bg-3: #1E1E1D; --ink: #EDECE7; --ink-2: #A9A8A1; --ink-3: #75746E; --ink-4: #4A4A46;
+  --line: rgba(255,255,255,.07); --line-2: rgba(255,255,255,.11); --signal: #FF8A3D; --signal-dim: rgba(255,138,61,.12); --ok: #7FD1A0;
+  --sans: "Geist", "Inter", system-ui, sans-serif; --mono: "Geist Mono", ui-monospace, monospace;
+}
+body { background: var(--bg); color: var(--ink); font: 400 13px/1.45 var(--sans); }
+.window { background: var(--bg); }
+.bar { height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 20px 0 92px; border-bottom: 1px solid var(--line); }
+.word { display: flex; align-items: center; gap: 8px; font-weight: 500; letter-spacing: -.01em; }
+.word svg { width: 24px; height: 5px; fill: var(--ink); }
+.chip { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 10px; border-radius: 6px; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--line-2); font-size: 12.5px; }
+.chip.on { color: var(--ink); background: var(--bg-3); }
+.chip .n { font: 500 11px/1 var(--mono); color: var(--signal); }
+.sp { flex: 1; }
+.meta { font: 400 11.5px/1 var(--mono); color: var(--ink-3); }
+.proto { background: var(--bg-3); color: var(--ink-3); }
+kbd { font: 500 11px/1 var(--mono); color: var(--ink-3); }
+.btn { white-space: nowrap; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px; border-radius: 7px; font: 500 13px/1 var(--sans); transition: transform .15s cubic-bezier(.23,1,.32,1); }
+.btn:active { transform: scale(.97); }
+.btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.btn.pri { background: var(--ink); color: #111; }
+.btn.sec { box-shadow: inset 0 0 0 1px var(--line-2); color: var(--ink); }
+.mono { font-family: var(--mono); }

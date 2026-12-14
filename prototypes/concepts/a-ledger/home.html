@@ -1,0 +1,145 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>A · Ledger — Today</title><link rel="stylesheet" href="a.css">
+<style>
+.page { max-width: 760px; margin: 0 auto; padding: 46px 40px 80px; }
+.date { font: 500 12px/1 var(--mono); color: var(--ink-3); letter-spacing: .02em; }
+h1 { font: 500 28px/1.2 var(--sans); letter-spacing: -.021em; margin: 12px 0 12px; }
+.brief { font-size: 15.5px; line-height: 1.6; color: var(--ink-2); max-width: 620px; letter-spacing: -.006em; }
+.brief b { color: var(--ink); font-weight: 500; }
+.brief sup { font: 500 9.5px/0 var(--mono); color: var(--ink-3); padding-left: 1px; }
+.who { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 12px; color: var(--ink-3); }
+.who .mark { width: 16px; height: 16px; border-radius: 4px; background: var(--ink); display: grid; place-items: center; }
+.who .mark svg { width: 10px; height: 6px; fill: #fff; }
+.sec { margin-top: 44px; }
+.sec h2 { display: flex; align-items: baseline; gap: 8px; font: 600 13px/1 var(--sans); letter-spacing: -.003em; padding: 0 12px 10px; border-bottom: 1px solid var(--line); }
+.sec h2 .c { font: 500 11px/1 var(--mono); color: var(--ink-3); }
+.sec h2 .r { margin-left: auto; font: 400 12px/1 var(--sans); color: var(--ink-3); }
+.row { display: grid; grid-template-columns: 18px 1fr auto 14px; align-items: center; column-gap: 14px; padding: 13px 12px; border-bottom: 1px solid var(--line); border-radius: 0; }
+.row.sel { background: var(--sel); border-radius: 8px; border-color: transparent; margin: -1px 0 0; }
+.chk { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ink-4); }
+.chk.hot { box-shadow: inset 0 0 0 1.5px var(--signal); background: radial-gradient(circle, var(--signal) 0 3px, transparent 3.5px); }
+.chk.done { background: var(--ink); box-shadow: none; display: grid; place-items: center; }
+.chk.done svg { width: 9px; height: 9px; stroke: #fff; stroke-width: 2.2; fill: none; }
+.chk.run { box-shadow: inset 0 0 0 1.5px var(--ink-3); background: conic-gradient(var(--ink-3) 0 35%, transparent 35%); -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px); }
+.t { font-size: 14px; font-weight: 500; letter-spacing: -.008em; }
+.m { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-size: 12px; color: var(--ink-3); }
+.m .dot { margin: 0; width: 6px; height: 6px; }
+.state { display: flex; align-items: center; gap: 12px; justify-content: flex-end; text-align: right; }
+.state .w { font-size: 12.5px; color: var(--ink-2); }
+.state .w.hot { color: var(--signal); font-weight: 500; }
+.track { color: var(--ink); }
+.track .gap { background: var(--ink-3); }
+.chev { width: 12px; height: 12px; stroke: var(--ink-4); fill: none; stroke-width: 1.6; }
+.legend { display: flex; gap: 18px; margin-top: 46px; padding: 0 12px; font-size: 11.5px; color: var(--ink-3); }
+.legend span { display: inline-flex; align-items: center; gap: 7px; }
+.legend .ev { color: var(--ink-2); }
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="mark" viewBox="0 0 446 94"><path d="M0 8.06C0 5.85 1.79 4.06 4 4.06H133c2.2 0 4 1.79 4 4v13.55c0 2.2 1.8 4 4 4H274.16c2.2 0 4-1.8 4-4V4c0-2.2 1.79-4 4-4H409.16c3.38 0 6.4 2.13 7.53 5.32l28.4 79.9c.93 2.6-1 5.35-3.76 5.35H312.48c-2.62 0-5.21-.65-7.53-1.89l-25.13-13.4a16 16 0 0 0-7.53-1.89H141.02c-2.2 0-4 1.8-4 4V90c0 2.2-1.8 4-4 4H2c-1.1 0-2-.9-2-2V8.06Z"/></symbol>
+</defs></svg>
+<div class="window">
+  <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+  <aside class="side" aria-label="Sidebar">
+    <nav class="nav" aria-label="Main">
+      <a class="on" href="#" aria-current="page"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3l2 1.5"/></svg>Today<span class="n hot">2</span></a>
+      <a href="#"><svg viewBox="0 0 16 16"><path d="M3 4.5h10M3 8h10M3 11.5h6"/></svg>All requests<span class="n">14</span></a>
+      <a href="#"><svg viewBox="0 0 16 16"><path d="M8 2.5 13 5v3.2c0 2.9-2.1 4.8-5 5.3-2.9-.5-5-2.4-5-5.3V5Z"/></svg>Decisions<span class="n">23</span></a>
+    </nav>
+    <nav class="nav" aria-label="Projects"><h6>Projects</h6>
+      <a href="#"><span class="dot" style="background:#E8681A"></span>Hypher<span class="n">1</span></a>
+      <a href="#"><span class="dot" style="background:#3E7BD6"></span>Fieldnotes<span class="n">1</span></a>
+      <a href="#"><span class="dot" style="background:#7A8F5A"></span>Atlas site</a>
+    </nav>
+    <div><h6 style="margin:0 10px 6px;font:500 11px/1 var(--sans);color:var(--ink-3)">Agents</h6>
+      <div class="agent"><span class="pulse"></span>Claude Code<span class="st">Working</span></div>
+      <div class="agent"><span class="dot" style="background:var(--ink-4);width:6px;height:6px;margin:0"></span>Codex<span class="st">Idle · 6h</span></div>
+      <div class="agent"><span class="dot" style="background:var(--ink-4);width:6px;height:6px;margin:0"></span>Antigravity<span class="st">Idle · 9h</span></div>
+    </div>
+    <div class="foot">Stored on this Mac<br>Checked 8:12 AM</div>
+  </aside>
+
+  <main class="main">
+    <div class="tool">
+      <span class="sp"></span>
+      <span class="proto">Prototype · historical example</span>
+      <span class="kbd"><svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg>Ask or jump to… <kbd>⌘K</kbd></span>
+    </div>
+    <div class="page">
+      <p class="date">MONDAY, DECEMBER 14</p>
+      <h1>Good morning. Two things need you.</h1>
+      <p class="brief">Your agents finished <b>four requests</b> overnight. The privacy fix for Hypher is <b>merged, but the CLI your customers install still predates it</b><sup>1</sup>. Codex says offline drafts are done, though its tests never finished running<sup>2</sup>.</p>
+      <p class="who"><span class="mark"><svg viewBox="0 0 446 94"><use href="#mark"/></svg></span>Hypher · from 11 sources · <a href="#" style="text-decoration:underline;text-underline-offset:2px">How I know</a></p>
+
+      <section class="sec" aria-labelledby="s1">
+        <h2 id="s1">Needs you <span class="c">2</span></h2>
+        <a class="row sel" href="review.html">
+          <span class="chk hot" aria-label="Needs you"></span>
+          <span><span class="t">Protect private command information</span>
+            <span class="m"><span class="dot" style="background:#E8681A"></span>Hypher · PR #179 · 2 revisions · observed Dec 14</span></span>
+          <span class="state"><span class="w hot">Merged · not released</span>
+            <span class="track" aria-label="Asked, built, checked, merged observed. Released: no. In use: unknown."><i class="ev obs"></i><i class="ev obs"></i><i class="ev obs"></i><i class="ev obs"></i><i class="gap"></i><i class="ev no" style="color:var(--signal)"></i><i class="ev unk"></i></span></span>
+          <svg class="chev" viewBox="0 0 12 12"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>
+        </a>
+        <a class="row" href="#">
+          <span class="chk hot"></span>
+          <span><span class="t">Sync drafts while offline <span class="sim">Simulated</span></span>
+            <span class="m"><span class="dot" style="background:#3E7BD6"></span>Fieldnotes · Codex · 2:14 AM</span></span>
+          <span class="state"><span class="w">Codex says done · tests didn't finish</span>
+            <span class="track" aria-label="Asked observed, built claimed, checked unknown."><i class="ev obs"></i><i class="ev clm"></i><i class="ev unk"></i><i class="ev unk"></i><i class="gap"></i><i class="ev unk"></i><i class="ev unk"></i></span></span>
+          <svg class="chev" viewBox="0 0 12 12"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>
+        </a>
+      </section>
+
+      <section class="sec" aria-labelledby="s2">
+        <h2 id="s2">A decision to confirm <span class="c">1</span><span class="r">Agents can propose rules. Only you approve them.</span></h2>
+        <a class="row" href="#">
+          <span class="chk" style="border-radius:4px"></span>
+          <span><span class="t">Allow guest checkout without an email address <span class="sim">Simulated</span></span>
+            <span class="m"><span class="dot" style="background:#3E7BD6"></span>Fieldnotes · proposed by Claude Code inside PR #42 · changes “Email required at checkout” (Oct 3)</span></span>
+          <span class="state"><span class="w">Proposed, not approved</span></span>
+          <svg class="chev" viewBox="0 0 12 12"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>
+        </a>
+      </section>
+
+      <section class="sec" aria-labelledby="s3">
+        <h2 id="s3">Delivered <span class="c">2</span><span class="r">Reached customers</span></h2>
+        <a class="row" href="#">
+          <span class="chk done"><svg viewBox="0 0 10 10"><path d="m2 5.2 2 2 4-4.4"/></svg></span>
+          <span><span class="t">Rename the second onboarding step <span class="sim">Simulated</span></span>
+            <span class="m"><span class="dot" style="background:#3E7BD6"></span>Fieldnotes · Claude Code · deployed 11:48 PM</span></span>
+          <span class="state"><span class="w">Live · 212 people saw it</span>
+            <span class="track"><i class="ev obs"></i><i class="ev obs"></i><i class="ev obs"></i><i class="ev obs"></i><i class="gap"></i><i class="ev obs"></i><i class="ev obs"></i></span></span>
+          <svg class="chev" viewBox="0 0 12 12"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>
+        </a>
+        <a class="row" href="#">
+          <span class="chk done"><svg viewBox="0 0 10 10"><path d="m2 5.2 2 2 4-4.4"/></svg></span>
+          <span><span class="t">Fix broken pricing anchor links <span class="sim">Simulated</span></span>
+            <span class="m"><span class="dot" style="background:#7A8F5A"></span>Atlas site · Antigravity · deployed 7:02 PM</span></span>
+          <span class="state"><span class="w">Deployed · usage not tracked</span>
+            <span class="track"><i class="ev obs"></i><i class="ev obs"></i><i class="ev clm"></i><i class="ev obs"></i><i class="gap"></i><i class="ev obs"></i><i class="ev unk"></i></span></span>
+          <svg class="chev" viewBox="0 0 12 12"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>
+        </a>
+      </section>
+
+      <section class="sec" aria-labelledby="s4">
+        <h2 id="s4">In progress <span class="c">1</span></h2>
+        <a class="row" href="#">
+          <span class="chk run"></span>
+          <span><span class="t">Rewrite pricing page for the annual plan <span class="sim">Simulated</span></span>
+            <span class="m"><span class="dot" style="background:#7A8F5A"></span>Atlas site · Claude Code · started 42 min ago</span></span>
+          <span class="state"><span class="w muted">Building</span>
+            <span class="track"><i class="ev obs"></i><i class="ev unk"></i><i class="ev unk"></i><i class="ev unk"></i><i class="gap"></i><i class="ev unk"></i><i class="ev unk"></i></span></span>
+          <svg class="chev" viewBox="0 0 12 12"><path d="m4.5 2.5 3.5 3.5-3.5 3.5"/></svg>
+        </a>
+      </section>
+
+      <div class="legend" aria-label="Evidence legend">
+        <span>Asked · Built · Checked · Merged&nbsp;&nbsp;|&nbsp;&nbsp;Released · In use</span>
+        <span style="margin-left:auto"><i class="ev obs"></i>Seen by Hypher</span>
+        <span><i class="ev clm"></i>Agent says</span>
+        <span><i class="ev unk"></i>No evidence</span>
+      </div>
+    </div>
+  </main>
+</div>
+</body></html>

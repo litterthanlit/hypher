@@ -1,0 +1,123 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>B · Edition — Review #179</title><link rel="stylesheet" href="b.css">
+<style>
+.grid { display: grid; grid-template-columns: 190px 640px 1fr; gap: 56px; padding: 40px 72px 0; height: calc(100vh - 56px); overflow: hidden; }
+/* Route spine */
+.spine { padding-top: 6px; }
+.spine h2 { font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 18px; }
+.spine ol { position: relative; }
+.spine li { position: relative; display: grid; grid-template-columns: 14px 1fr; gap: 12px; padding-bottom: 20px; }
+.spine li::before { content: ""; position: absolute; left: 6px; top: 14px; bottom: 0; width: 1.5px; background: var(--ink); }
+.spine li.cut::before { background: none; border-left: 1.5px dashed var(--ink-4); }
+.spine li:last-child::before { display: none; }
+.spine .o { width: 13px; height: 13px; border-radius: 50%; margin-top: 2px; background: var(--ink); }
+.spine .o.no { background: var(--paper); box-shadow: inset 0 0 0 1.5px var(--red); }
+.spine .o.unk { background: var(--paper); border: 1.5px dashed var(--ink-4); }
+.spine b { display: block; font: 500 15px/1.2 var(--serif); font-variation-settings: "opsz" 16; }
+.spine span { display: block; font: 400 11px/1.4 var(--mono); color: var(--ink-3); margin-top: 3px; }
+.spine .line { margin: 4px 0 22px 20px; font: 500 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--red); display: flex; align-items: center; gap: 8px; }
+.spine .line::before { content: ""; position: absolute; left: -20px; width: calc(100% + 20px); }
+.spine .line::after { content: ""; flex: 1; height: 1.5px; background: var(--red); }
+.spine li.no b { color: var(--red); }
+/* Article */
+article { padding-bottom: 40px; }
+.crumb { font: 500 11px/1 var(--mono); letter-spacing: .06em; color: var(--ink-3); text-transform: uppercase; }
+.crumb .kick { margin-right: 8px; }
+h1 { font: 420 44px/1.06 var(--serif); letter-spacing: -.025em; margin: 14px 0 16px; font-variation-settings: "opsz" 60; text-wrap: balance; }
+.dek { font: 400 18px/1.5 var(--serif); color: var(--ink-2); }
+.asked { position: relative; margin: 30px 0 28px; padding: 22px 0 20px 34px; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--rule); }
+.asked::before { content: "“"; position: absolute; left: -4px; top: 6px; font: 400 64px/1 var(--serif); color: var(--red); }
+.asked .k { font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.asked p { font: 450 22px/1.36 var(--serif); letter-spacing: -.012em; margin-top: 10px; font-variation-settings: "opsz" 28; }
+.asked small { display: block; margin-top: 10px; font: 400 11.5px/1.4 var(--mono); color: var(--ink-3); }
+.ver { display: flex; align-items: center; gap: 10px; font: 400 13px/1 var(--sans); color: var(--ink-3); margin-bottom: 16px; }
+.ver .pill { display: inline-flex; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--rule); padding: 2px; }
+.ver .pill span { padding: 5px 11px; border-radius: 999px; font: 500 11.5px/1 var(--mono); }
+.ver .pill .on { background: var(--ink); color: var(--paper); }
+.body p { font: 400 17px/1.62 var(--serif); color: var(--ink); margin-bottom: 14px; font-variation-settings: "opsz" 16; }
+.body .claim { color: var(--ink-2); }
+.hl { background: linear-gradient(transparent 8%, rgba(181,64,42,.10) 8%, rgba(181,64,42,.10) 94%, transparent 94%); box-shadow: 0 1.5px 0 var(--red); }
+code { font: 400 14px/1 var(--mono); background: var(--paper-2); padding: 1px 4px; border-radius: 3px; }
+/* Margin */
+.margin { position: relative; padding-top: 6px; }
+.margin h2 { font: 500 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 16px; }
+.note { display: grid; grid-template-columns: 18px 1fr; gap: 8px; padding: 12px 0; border-top: 1px solid var(--rule-2); font: 400 12.5px/1.5 var(--sans); color: var(--ink-2); }
+.note .fn { font: 600 11px/1.5 var(--mono); color: var(--red); }
+.note .src { display: flex; align-items: center; gap: 6px; margin-top: 4px; font: 400 11px/1.4 var(--mono); color: var(--ink-3); }
+.note.on { margin: 0 -16px; padding: 14px 16px; background: #FBF9F4; border-radius: 10px; border-top-color: transparent; box-shadow: 0 0 0 1px var(--rule), 0 14px 30px -18px rgba(40,30,10,.25); }
+.note.on b { color: var(--ink); font-weight: 600; }
+.note dl { display: grid; grid-template-columns: 74px 1fr; gap: 4px 10px; margin: 10px 0 0; font: 400 11px/1.4 var(--mono); }
+.note dt { color: var(--ink-3); } .note dd { margin: 0; color: var(--ink); }
+.next { margin-top: 18px; padding: 20px 0 0; border-top: 2px solid var(--ink); }
+.next .kick { color: var(--ink); }
+.next h3 { font: 450 24px/1.2 var(--serif); letter-spacing: -.014em; margin: 10px 0 8px; font-variation-settings: "opsz" 30; }
+.next p { font: 400 14.5px/1.5 var(--serif); color: var(--ink-2); }
+.next blockquote { margin: 14px 0 16px; padding: 12px 14px; font: 400 11.5px/1.6 var(--mono); color: var(--ink-2); background: var(--paper-2); border-radius: 8px; }
+.next .row { display: flex; gap: 8px; }
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="mark" viewBox="0 0 446 94"><path d="M0 8.06C0 5.85 1.79 4.06 4 4.06H133c2.2 0 4 1.79 4 4v13.55c0 2.2 1.8 4 4 4H274.16c2.2 0 4-1.8 4-4V4c0-2.2 1.79-4 4-4H409.16c3.38 0 6.4 2.13 7.53 5.32l28.4 79.9c.93 2.6-1 5.35-3.76 5.35H312.48c-2.62 0-5.21-.65-7.53-1.89l-25.13-13.4a16 16 0 0 0-7.53-1.89H141.02c-2.2 0-4 1.8-4 4V90c0 2.2-1.8 4-4 4H2c-1.1 0-2-.9-2-2V8.06Z"/></symbol>
+</defs></svg>
+<div class="window">
+  <div class="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+  <header class="mast">
+    <span class="l"><a href="home.html">← THIS MORNING</a></span>
+    <span class="brand"><svg viewBox="0 0 446 94"><use href="#mark"/></svg>Hypher</span>
+    <nav class="r" aria-label="Sections"><a class="on" href="#">This morning</a><a href="#">Projects</a><a href="#">Decisions</a><span class="ask">Ask <kbd>⌘K</kbd></span><span class="proto">Prototype · historical example</span></nav>
+  </header>
+
+  <div class="grid">
+    <nav class="spine" aria-label="Route of this request">
+      <h2>The route</h2>
+      <ol>
+        <li><i class="o"></i><div><b>Asked</b><span>Dec 12 · item 01</span></div></li>
+        <li><i class="o"></i><div><b>Built twice</b><span>aba905b, 4281f17</span></div></li>
+        <li><i class="o"></i><div><b>Checked</b><span>CI on 4281f17</span></div></li>
+        <li class="cut"><i class="o"></i><div><b>Merged</b><span>0c7181c · Dec 13</span></div></li>
+      </ol>
+      <p class="line" style="position:relative">Customers</p>
+      <ol>
+        <li class="no cut"><i class="o no"></i><div><b>Not released</b><span>npm 0.4.0 ← 1eea939</span></div></li>
+        <li><i class="o unk"></i><div><b>In use?</b><span>no evidence</span></div></li>
+      </ol>
+    </nav>
+
+    <article>
+      <p class="crumb"><span class="kick">Review</span>Hypher · PR #179 · as of Dec 14, 9:40 AM</p>
+      <h1>Merged on Sunday. Not yet in anyone's hands.</h1>
+      <p class="dek">The privacy fix did what you asked, after one correction. What it hasn't done is leave the repository.</p>
+
+      <section class="asked" aria-label="What you asked for">
+        <p class="k">What you asked for</p>
+        <p>Keep sensitive command data and pairing codes out of automatic evidence and logs, including old queues.</p>
+        <small>docs/PLAN.md item 01 at 89ee155, written before the work began</small>
+      </section>
+
+      <div class="ver">Reading <span class="pill" role="group" aria-label="Revision"><span>First patch</span><span class="on">Correction</span></span> <span style="font-size:12px">Press ⌥← to read the first patch</span></div>
+      <div class="body">
+        <p>The first patch<sup class="fn">1</sup> added a strict list of safe commands and hid pairing codes from logs. <span class="claim">The agent reports that all 263 CLI tests passed.</span><sup class="fn">3</sup> An independent review still found three gaps: Playwright's list-only flag counted as a test, folder names after <code>cd</code> weren't checked, and older saved evidence was carried forward unchecked.</p>
+        <p><span class="hl">The correction<sup class="fn">2</sup> closed all three, and CI passed on that exact revision.<sup class="fn">4</sup></span> <span class="unknown">Not checked: the packaged CLI against the real service. The rehearsal used a stand-in.</span></p>
+        <p>Then the trail stops. The newest CLI on npm, version 0.4.0, was built from an earlier commit<sup class="fn">5</sup>. <span class="unknown">No evidence yet that anyone has installed or used a build with this fix</span></p>
+      </div>
+    </article>
+
+    <aside class="margin" aria-label="Sources">
+      <h2>How I know</h2>
+      <div class="note"><span class="fn">1</span><div>Initial patch, Dec 12<div class="src"><i class="ev obs"></i>aba905b · seen in Git</div></div></div>
+      <div class="note"><span class="fn">2</span><div>Correction, Dec 13<div class="src"><i class="ev obs"></i>4281f17 · seen in Git</div></div></div>
+      <div class="note"><span class="fn">3</span><div>From the agent's commit message. Hypher didn't re-run these tests.<div class="src"><i class="ev clm"></i>Agent's own report</div></div></div>
+      <div class="note on"><span class="fn">4</span><div><b>Pull request checks passed</b> on the corrected revision, before merge.
+        <dl><dt>Run</dt><dd>49044511796</dd><dt>Revision</dt><dd>4281f17 (PR head)</dd><dt>Merged as</dt><dd>0c7181c, a different ID</dd><dt>Covers</dt><dd>Tests in the repo. Not the published package.</dd></dl>
+        <div class="src" style="margin-top:10px"><i class="ev obs"></i>Seen by Hypher · <a class="lk" href="#" style="font-weight:400">Open on GitHub</a></div></div></div>
+
+      <div class="note"><span class="fn">5</span><div>npm registry, checked Dec 14<div class="src"><i class="ev obs"></i>latest 0.4.0 · gitHead 1eea939, before #179</div></div></div>
+      <section class="next" aria-label="Next step">
+        <p class="kick">What I'd do next</p>
+        <h3>Ask for a release candidate, then approve it yourself.</h3>
+        <blockquote>Prepare a release candidate containing #179. Identify its source and package digest. Verify a clean install and the original privacy cases…</blockquote>
+        <div class="row"><button class="btn pri"><svg viewBox="0 0 14 14"><rect x="4" y="4" width="7.5" height="7.5" rx="1.5"/><path d="M2.5 9.5v-6a1 1 0 0 1 1-1h6"/></svg>Copy instructions for agent</button><button class="btn sec">Recheck</button></div>
+      </section>
+    </aside>
+  </div>
+</div>
+</body></html>

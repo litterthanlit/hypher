@@ -1,0 +1,128 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>C · The Line — Board</title><link rel="stylesheet" href="c.css">
+<style>
+.head { display: flex; align-items: flex-end; gap: 40px; padding: 34px 40px 26px; }
+.head h1 { font: 500 30px/1.15 var(--sans); letter-spacing: -.025em; max-width: 760px; }
+.head h1 span { color: var(--ink-3); }
+.head h1 em { font-style: normal; color: var(--signal); }
+.key { margin-left: auto; display: flex; gap: 16px; font-size: 11.5px; color: var(--ink-3); padding-bottom: 6px; }
+.key span { display: inline-flex; align-items: center; gap: 7px; }
+.key .ev { color: var(--ink-2); }
+
+/* Board grid: title | 4 code stages | the line | 2 customer stages | next */
+.board { --cols: 330px repeat(4, 1fr) 2px repeat(2, 1fr) 230px; position: relative; margin: 0 24px; }
+.hrow, .row, .proj { display: grid; grid-template-columns: var(--cols); align-items: center; }
+.hrow { height: 34px; font: 500 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); border-bottom: 1px solid var(--line); }
+.hrow > * { padding: 0 16px; }
+.hrow .cl { padding: 0; }
+.hrow .u { color: var(--signal); }
+.proj { height: 38px; font-size: 12px; color: var(--ink-2); font-weight: 500; }
+.proj > :first-child { padding: 0 16px; display: flex; align-items: center; gap: 8px; }
+.proj .d { width: 7px; height: 7px; border-radius: 2px; }
+.row { height: 64px; border-radius: 10px; }
+.row.sel { background: var(--bg-3); box-shadow: inset 0 0 0 1px var(--line-2); }
+.row .t { padding: 0 16px; min-width: 0; }
+.row .t b { display: block; font-weight: 500; font-size: 13.5px; letter-spacing: -.006em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .t span { display: block; font-size: 11.5px; color: var(--ink-3); margin-top: 2px; white-space: nowrap; }
+.the-line { position: absolute; top: 0; bottom: -6px; width: 2px; background: var(--signal); left: calc(330px + (100% - 330px - 2px - 230px) * 4 / 6); opacity: .9; }
+.the-line::before { content: "THE CUSTOMER LINE"; position: absolute; top: -22px; left: 50%; transform: translateX(-50%); font: 500 10px/1 var(--mono); letter-spacing: .1em; color: var(--signal); white-space: nowrap; }
+/* segments */
+.seg { height: 100%; display: flex; align-items: center; position: relative; }
+.seg::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; }
+.seg.o::before { background: var(--ink); }
+.seg.c::before { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-2); border-radius: 2px; left: 2px; right: 2px; }
+.seg.u::before { height: 0; border-top: 1.5px dashed var(--ink-4); margin-top: 0; }
+.seg.first::before { left: 18px; border-radius: 2px 0 0 2px; }
+.seg .lab { position: relative; z-index: 1; margin-left: auto; margin-right: 10px; font: 400 11px/1 var(--mono); color: var(--ink-2); background: var(--bg); padding: 3px 6px; border-radius: 4px; white-space: nowrap; }
+.row.sel .seg .lab { background: var(--bg-3); }
+.puck { position: absolute; right: -7px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 4px var(--bg); z-index: 2; }
+.row.sel .puck { box-shadow: 0 0 0 4px var(--bg-3); }
+.puck.hot { background: var(--signal); }
+.puck.run { background: var(--bg); box-shadow: inset 0 0 0 2px var(--ink), 0 0 0 4px var(--bg); }
+.stop-x { white-space: nowrap; background: var(--bg-3); padding: 3px 6px; border-radius: 4px; position: relative; z-index: 1; margin-left: 12px; font: 500 11px/1 var(--mono); color: var(--signal); }
+.lnull { }
+.next { padding: 0 14px; font-size: 12.5px; color: var(--ink-2); display: flex; align-items: center; gap: 8px; }
+.next.hot { color: var(--ink); font-weight: 500; }
+.next.hot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--signal); }
+.next kbd { margin-left: auto; padding: 3px 5px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line-2); }
+
+/* Dispatcher: the assistant lives in one line */
+.dispatch { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); width: 760px; height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 8px 0 16px; border-radius: 12px; background: rgba(30,30,29,.86); backdrop-filter: blur(20px); box-shadow: 0 0 0 1px var(--line-2), 0 20px 50px -20px rgba(0,0,0,.8); }
+.dispatch .m { width: 18px; height: 18px; border-radius: 5px; background: var(--ink); display: grid; place-items: center; flex: none; }
+.dispatch .m svg { width: 11px; height: 3px; fill: #111; }
+.dispatch p { font-size: 13px; color: var(--ink-2); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dispatch p b { color: var(--ink); font-weight: 500; }
+.dispatch .go { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border-radius: 8px; background: var(--bg-3); font-size: 12.5px; color: var(--ink); }
+.dispatch .go kbd { color: var(--ink-3); }
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="mark" viewBox="0 0 446 94"><path d="M0 8.06C0 5.85 1.79 4.06 4 4.06H133c2.2 0 4 1.79 4 4v13.55c0 2.2 1.8 4 4 4H274.16c2.2 0 4-1.8 4-4V4c0-2.2 1.79-4 4-4H409.16c3.38 0 6.4 2.13 7.53 5.32l28.4 79.9c.93 2.6-1 5.35-3.76 5.35H312.48c-2.62 0-5.21-.65-7.53-1.89l-25.13-13.4a16 16 0 0 0-7.53-1.89H141.02c-2.2 0-4 1.8-4 4V90c0 2.2-1.8 4-4 4H2c-1.1 0-2-.9-2-2V8.06Z"/></symbol>
+</defs></svg>
+<div class="window">
+  <div class="lights dim" aria-hidden="true"><i></i><i></i><i></i></div>
+  <header class="bar">
+    <span class="word"><svg viewBox="0 0 446 94"><use href="#mark"/></svg>Hypher</span>
+    <span class="chip on">All projects</span><span class="chip">Needs me <span class="n">2</span></span><span class="chip">Decisions</span>
+    <span class="sp"></span><span class="meta">MON 14 DEC · 8:12</span><span class="proto">Prototype · historical example</span>
+  </header>
+
+  <div class="head">
+    <h1>Two requests reached customers overnight. <em>One stopped at the line.</em></h1>
+    <div class="key" aria-label="Legend"><span><i class="ev obs"></i>Seen</span><span><i class="ev clm"></i>Agent says</span><span><i class="ev unk"></i>No evidence</span></div>
+  </div>
+
+  <div class="board" role="table" aria-label="Every request and how far it got">
+    <div class="hrow" role="row"><span>Request</span><span>Asked</span><span>Built</span><span>Checked</span><span>Merged</span><span class="cl"></span><span class="u">Released</span><span class="u">In use</span><span>Next</span></div>
+    <div class="the-line" aria-hidden="true"></div>
+
+    <div class="proj"><span><i class="d" style="background:#FF8A3D"></i>Hypher</span></div>
+    <a class="row sel" role="row" href="review.html">
+      <span class="t"><b>Protect private command information</b><span>PR #179 · 2 revisions · observed Dec 14</span></span>
+      <span class="seg o first"></span><span class="seg o"><span class="lab">corrected</span></span><span class="seg o"><span class="lab">CI</span></span><span class="seg o"><span class="lab">0c7181c</span><i class="puck hot"></i></span>
+      <span></span>
+      <span class="seg u"><span class="stop-x">✕ npm 0.4.0 is older</span></span><span class="seg u"></span>
+      <span class="next hot">Approve a release</span>
+    </a>
+    <div class="row" role="row">
+      <span class="t"><b>Honest check results</b><span>Item 05 · paused with the old queue</span></span>
+      <span class="seg o first"><i class="puck" style="background:var(--ink-3)"></i></span><span class="seg u"></span><span class="seg u"></span><span class="seg u"></span>
+      <span></span><span class="seg u"></span><span class="seg u"></span>
+      <span class="next">Paused</span>
+    </div>
+
+    <div class="proj"><span><i class="d" style="background:#6EA2F5"></i>Fieldnotes</span><span class="sim" style="grid-column:2">Simulated</span></div>
+    <div class="row" role="row">
+      <span class="t"><b>Sync drafts while offline</b><span>Codex · 2:14 AM</span></span>
+      <span class="seg o first"></span><span class="seg c"><span class="lab">says done</span><i class="puck" style="background:var(--bg);box-shadow:inset 0 0 0 2px var(--ink-2),0 0 0 4px var(--bg)"></i></span><span class="seg u"><span class="lab" style="color:var(--signal)">didn't finish</span></span><span class="seg u"></span>
+      <span></span><span class="seg u"></span><span class="seg u"></span>
+      <span class="next hot">Ask Codex to finish tests</span>
+    </div>
+    <div class="row" role="row">
+      <span class="t"><b>Rename the second onboarding step</b><span>Claude Code · 11:48 PM</span></span>
+      <span class="seg o first"></span><span class="seg o"></span><span class="seg o"></span><span class="seg o"></span>
+      <span></span><span class="seg o"><span class="lab">deployed</span></span><span class="seg o"><span class="lab">212 people</span><i class="puck"></i></span>
+      <span class="next">Done</span>
+    </div>
+
+    <div class="proj"><span><i class="d" style="background:#9DBB78"></i>Atlas site</span><span class="sim" style="grid-column:2">Simulated</span></div>
+    <div class="row" role="row">
+      <span class="t"><b>Fix broken pricing anchor links</b><span>Antigravity · 7:02 PM</span></span>
+      <span class="seg o first"></span><span class="seg o"></span><span class="seg c"><span class="lab">agent ran</span></span><span class="seg o"></span>
+      <span></span><span class="seg o"><span class="lab">deployed</span><i class="puck"></i></span><span class="seg u"><span class="lab">not measured</span></span>
+      <span class="next">Add a usage signal?</span>
+    </div>
+    <div class="row" role="row">
+      <span class="t"><b>Rewrite pricing for the annual plan</b><span>Claude Code · working 42 min</span></span>
+      <span class="seg o first"></span><span class="seg u"><span class="lab">building</span><i class="puck run" style="left:28%;right:auto"></i></span><span class="seg u"></span><span class="seg u"></span>
+      <span></span><span class="seg u"></span><span class="seg u"></span>
+      <span class="next">Wait</span>
+    </div>
+  </div>
+
+  <div class="dispatch" role="search">
+    <span class="m"><svg viewBox="0 0 446 94"><use href="#mark"/></svg></span>
+    <p><b>Start with #179.</b> It's merged, but customers still install 0.4.0. Then Codex's tests.</p>
+    <span class="go">Open <kbd>⏎</kbd></span><span class="go" style="background:none;color:var(--ink-3)">Ask <kbd>⌘K</kbd></span>
+  </div>
+</div>
+</body></html>

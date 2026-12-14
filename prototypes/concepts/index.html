@@ -1,0 +1,117 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hypher · Three directions</title>
+<link rel="stylesheet" href="shared/base.css">
+<style>
+:root { --ink:#17171A; --ink-2:#55554F; --ink-3:#85857E; --line:rgba(20,20,15,.1); --signal:#E8681A; --paper:#FAFAF8; }
+body { background: var(--paper); color: var(--ink); font: 400 16px/1.6 "Inter", system-ui, sans-serif; }
+main { max-width: 1080px; margin: 0 auto; padding: 72px 40px 120px; }
+.eyebrow { font: 500 12px/1 "Geist Mono", monospace; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+h1 { font: 500 40px/1.1 "Inter", sans-serif; letter-spacing: -.03em; margin: 14px 0 18px; max-width: 820px; }
+h2 { font: 500 26px/1.2 "Inter", sans-serif; letter-spacing: -.02em; margin: 88px 0 8px; padding-top: 28px; border-top: 1px solid var(--ink); }
+h2 .n { font: 500 13px/1 "Geist Mono", monospace; color: var(--ink-3); margin-right: 12px; vertical-align: 4px; }
+h3 { font: 600 16px/1.3 "Inter", sans-serif; margin: 34px 0 8px; letter-spacing: -.01em; }
+p, li { color: var(--ink-2); max-width: 720px; }
+p + p { margin-top: 12px; }
+b, strong { color: var(--ink); font-weight: 500; }
+ul.list li { position: relative; padding-left: 18px; margin-top: 8px; }
+ul.list li::before { content: ""; position: absolute; left: 0; top: 11px; width: 6px; height: 1.5px; background: var(--ink-3); }
+.lede { font-size: 19px; line-height: 1.55; max-width: 760px; }
+.note { margin-top: 22px; font: 400 13px/1.55 "Geist Mono", monospace; color: var(--ink-3); max-width: 760px; }
+table { width: 100%; border-collapse: collapse; margin-top: 18px; font-size: 14.5px; }
+th, td { text-align: left; vertical-align: top; padding: 12px 16px 12px 0; border-bottom: 1px solid var(--line); }
+th { font: 500 11.5px/1.3 "Geist Mono", monospace; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); }
+td:first-child { color: var(--ink); font-weight: 500; white-space: nowrap; }
+td { color: var(--ink-2); }
+figure { margin: 26px 0 0; }
+figure img { width: 100%; display: block; border-radius: 12px; box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 30px 60px -30px rgba(0,0,0,.35); }
+figcaption { display: flex; justify-content: space-between; gap: 16px; margin-top: 10px; font-size: 13px; color: var(--ink-3); }
+figcaption a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.facts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 40px; margin-top: 26px; }
+.facts div { padding: 14px 0; border-top: 1px solid var(--line); }
+.facts dt { font: 500 11.5px/1.3 "Geist Mono", monospace; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); }
+.facts dd { margin: 6px 0 0; color: var(--ink-2); font-size: 15px; }
+.rec { margin-top: 26px; padding: 26px 28px; border-radius: 14px; background: #fff; box-shadow: 0 0 0 1px var(--line); position: relative; }
+.rec::before { content: ""; position: absolute; left: 0; top: 24px; bottom: 24px; width: 3px; border-radius: 0 3px 3px 0; background: var(--signal); }
+.rec p { max-width: none; }
+.ev.obs, .ev.clm, .ev.unk { color: var(--ink); margin-right: 6px; }
+</style></head><body><main>
+<p class="eyebrow">Hypher · design exploration · December 14, 2026 · not production</p>
+<h1>Three directions for a Mac app that answers one question: did it actually ship?</h1>
+<p class="lede">Each direction has a home screen and a review of PR #179. Facts about #179 come from the repository, its CI and npm on December 14. The other projects (Fieldnotes, Atlas site) are made up so the home screens have something to show, and every one of them is labelled <i>Simulated</i>.</p>
+
+<h2><span class="n">01</span>The product and the person</h2>
+<p><b>The person.</b> A founder who ships through GitHub with two or three coding agents and has no one reviewing the code. They can read a sentence about behaviour. They can't read 1,467 added lines. Their worry isn't that the agent was lazy. It's that a confident “done” hides a gap they won't find until a customer does.</p>
+<p><b>The job.</b> Hypher sits between the agent's “done” and the founder's “accept”. In under a minute it should answer five questions: what did I ask for, what got built, what actually ran, what reached people, and what do I need to do now. Supervision is the product. Memory (decisions, original requests) is what makes supervision possible, and it stays in the background.</p>
+<p><b>The insight #179 shows.</b> Founders think “merged” means “done”. Here the code is right, the checks passed, the PR merged, and still no customer has it, because npm's latest release was built before the fix. Most tools stop counting at merge. Hypher has to treat merge as the halfway point.</p>
+<div class="facts">
+  <div><dt>Trust grammar used in all three directions</dt><dd><i class="ev obs"></i>Filled: Hypher saw it. <i class="ev clm"></i>Outlined: an agent said so. <i class="ev unk"></i>Dashed: no evidence. Shape always carries the meaning, so it never depends on colour.</dd></div>
+  <div><dt>Stages, renamed</dt><dd>Asked · Built · Checked · Merged | Released · In use. I split the six stages into two halves, “in the code” and “with customers”, because that split is the whole story of #179.</dd></div>
+</div>
+
+<h2><span class="n">02</span>Recommended information architecture</h2>
+<p>I'd push back on giving Home, Projects, Reviews, Decisions and Assistant each a tab. That's five places to look and two of them aren't places.</p>
+<table>
+<tr><th>Concept</th><th>Becomes</th><th>Why</th></tr>
+<tr><td>Home / Attention</td><td><b>Today</b>, the only real landing place</td><td>A morning question deserves one screen. It's ordered by what needs you, not by project or by agent.</td></tr>
+<tr><td>Reviews</td><td><b>Requests</b>, the main thing you look at</td><td>Founders think in terms of what they asked for, not in pull requests. A request can take several PRs and a release, and the review is one stage of it. PRs show up as evidence.</td></tr>
+<tr><td>Projects</td><td><b>A filter</b>, not a destination</td><td>The sidebar or ⌘K narrows Today and Requests to one project. A project page is just that filter plus its decisions.</td></tr>
+<tr><td>Decisions</td><td><b>Decisions</b>, the one other top-level place</td><td>It's the record only a human can change. Inside a review, decisions appear where they applied, and proposed changes reach Today as items to confirm.</td></tr>
+<tr><td>Assistant</td><td><b>A voice, not a panel</b></td><td>It writes the first sentence of every screen and picks the next action. Every claim is footnoted. ⌘K lets you ask a question. There's no permanent chat sidebar.</td></tr>
+</table>
+<p class="note">Top level: Today · Requests · Decisions. Projects scope everything. The assistant is how each screen opens, not a place you go.</p>
+
+<h2><span class="n">03</span>Direction A · Ledger</h2>
+<p><b>A quiet native Mac utility.</b> Precise like Linear, calm like Things. A sidebar with a vibrancy material, hairline lists and no cards. One assistant sentence opens the day. It's light by default, monochrome, and uses one signal colour only for the gap between merged and released.</p>
+<figure><img src="shots/a-ledger-home.png" alt="Direction A home: a calm Today list headed by one assistant sentence, grouped into Needs you, A decision to confirm, Delivered and In progress, each row with a small six-step delivery track."><figcaption><span>Home · Today</span><a href="a-ledger/home.html">Open HTML</a></figcaption></figure>
+<figure><img src="shots/a-ledger-review.png" alt="Direction A review of PR 179: headline 'Privacy fix merged. The published CLI still predates it.', a six-stop track split into In the code and With customers, the original request, findings with a revision toggle and an inline diff, and an inspector with the next step and Copy instructions for agent."><figcaption><span>Review · #179</span><a href="a-ledger/review.html">Open HTML</a></figcaption></figure>
+<h3>Signature interaction: the revision toggle</h3>
+<p>The Findings header has a toggle between <b>Initial patch aba905b</b> and <b>After correction 4281f17</b>. When you switch, findings close or reopen in place, each with the evidence that closed it. A finding only closes when new evidence appears, never because code changed. Press Space on any row for a Quick Look of its evidence.</p>
+<h3>How it differs from developer tools</h3>
+<p>It leaves out the diff, the file tree and the CI log wall. The track's mini glyph appears in every row, so a whole morning reads as one column of shapes. Code appears once, as two lines, and only to prove one finding closed.</p>
+<h3>Biggest usability risk</h3>
+<p>It could be <b>too quiet</b>. It may read like a to-do app, and the release gap could get lost among four calm rows. It depends on the headline sentence being right every time.</p>
+
+<h2><span class="n">04</span>Direction B · Edition</h2>
+<p><b>An editorial morning briefing written by the assistant.</b> Newsreader serif, warm paper and one editor's red. The home screen reads like the front page of a newspaper about your own work. The type itself shows how sure Hypher is: roman is observed, <i>italic is what an agent said</i>, and [brackets] are unknown.</p>
+<figure><img src="shots/b-edition-home.png" alt="Direction B home: a newspaper-like front page with the lead headline 'Your privacy fix is merged. Your customers don't have it yet.', a typographic route line, an On your desk numbered list, and While you were away briefs."><figcaption><span>Home · This morning</span><a href="b-edition/home.html">Open HTML</a></figcaption></figure>
+<figure><img src="shots/b-edition-review.png" alt="Direction B review: a long-form article with a route spine on the left, the original request as a pull quote, body text with footnotes, a highlighted sentence linked to an expanded CI source note in the margin, and a What I'd do next section."><figcaption><span>Review · #179</span><a href="b-edition/review.html">Open HTML</a></figcaption></figure>
+<h3>Signature interaction: “How I know”</h3>
+<p>Every sentence the assistant writes has a footnote. Hover a sentence and its source opens in the margin with the run, the revision and what it does and doesn't cover. Here, CI covered the repository tests but not the published package. Nothing gets stated without a source next to it.</p>
+<h3>How it differs from developer tools</h3>
+<p>No developer tool writes to you. This one gives you a narrative you can check, and it makes the agent's claims look different from what Hypher observed, which no review UI does.</p>
+<h3>Biggest usability risk</h3>
+<p><b>Prose is slower to scan than structure</b>, and it doesn't scale to a heavy morning with 12 items. It also puts the most trust on generated text. One badly sourced sentence would damage trust in all of it.</p>
+
+<h2><span class="n">05</span>Direction C · The Line</h2>
+<p><b>A dark instrument built around a single idea: the customer line.</b> Every request is a bar that travels left to right, and a vertical orange rule marks where code becomes something customers have. You see how far each request got without reading anything. The assistant is one line at the bottom, like a command bar.</p>
+<figure><img src="shots/c-line-home.png" alt="Direction C home: a dark board where each request is a horizontal bar across Asked, Built, Checked, Merged, a vertical orange customer line, Released and In use. PR 179's bar stops exactly at the line."><figcaption><span>Home · The board</span><a href="c-line/home.html">Open HTML</a></figcaption></figure>
+<figure><img src="shots/c-line-review.png" alt="Direction C review: a matrix of the four original requirements against Built, Checked, Merged, Released and In use, with the customer line between Merged and Released, a replay timeline from first patch to merge, and a side panel with next step, a simulated recheck log and findings."><figcaption><span>Review · #179</span><a href="c-line/review.html">Open HTML</a></figcaption></figure>
+<h3>Signature interaction: replay</h3>
+<p>Drag the timeline under the matrix and the cells change to show what was true at that moment. At the first patch, two requirements fall back to “first patch”. At the review, three gaps appear. At the correction, they close. Recheck adds a new moment. If npm hasn't changed, the Released column stays open and says so.</p>
+<h3>How it differs from developer tools</h3>
+<p>CI dashboards show pipelines, and project tools show status columns. Neither shows <b>requirements against delivery</b>, and neither draws the merge boundary as the halfway point. The line becomes Hypher's visual identity.</p>
+<h3>Biggest usability risk</h3>
+<p><b>It's dense, and the matrix looks technical.</b> A first-time founder may see a spreadsheet. The bars could also look like progress that the evidence doesn't support, so dashed and outlined segments have to stay readable at a glance.</p>
+
+<h2><span class="n">06</span>Recommendation</h2>
+<div class="rec">
+<p><b>Build A, and take one thing each from B and C.</b></p>
+<p>A is the one people would keep open all day. It feels native on a Mac, it holds up on a busy morning, and its risk (being too quiet) is the easiest of the three to fix. Fix it with two borrowings:</p>
+<ul class="list">
+<li><b>From C, the customer line.</b> Use it as the divider in A's track and in every row glyph. It gives Hypher a signature visual that teaches the main idea without a word: merged is halfway.</li>
+<li><b>From B, the footnoted sentence.</b> A's opening line and each review headline get numbered sources and use the type grammar (italic for claims, brackets for unknowns). That makes the assistant present and checkable without adding a chat panel.</li>
+</ul>
+<p>Keep C's replay for later. It's the most original idea here, but it only pays off once there are many revisions. Keep B's full newspaper layout out of the product. It would make a good weekly digest, which is out of scope during the pilot.</p>
+</div>
+
+<h2><span class="n">07</span>What I'd leave out of the first prototype</h2>
+<ul class="list">
+<li><b>The other projects.</b> The interactive demo should be #179 only, with one clean change at most for contrast. The simulated home rows are here to show the structure, not to be built.</li>
+<li><b>Chat.</b> ⌘K stays a visible affordance with no conversation behind it. A fake assistant would break the rule against faking functionality.</li>
+<li><b>Agents in the sidebar and live status.</b> Nothing is connected, so “Working” would be a lie.</li>
+<li><b>Editing decisions.</b> Show them read-only with their sources. Approving something needs a real human action that this prototype can't record.</li>
+<li><b>Replay, Quick Look, dark mode, the onboarding flow and any numbers for usage, installs or people.</b></li>
+<li><b>Any “safe to merge” or green-everything state.</b> The best result the demo can show is “merged, release unproven”, and recheck keeps it that way.</li>
+</ul>
+<p class="note">Static HTML and CSS with self-hosted OFL fonts (Inter, Geist, Geist Mono, Newsreader). No production code, backend, dependencies or live data. The interactive demo waits for your feedback.</p>
+</main></body></html>
