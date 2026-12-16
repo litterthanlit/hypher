@@ -213,6 +213,30 @@ export const getIfOwner = query({
   },
 });
 
+async function prepareCaptureMove(
+  ctx: MutationCtx,
+  userId: string,
+  capture: { _id: Id<"objects">; projectId?: string | null },
+  destination: string | null | undefined,
+  now: number,
+) {
+  if (destination != null) {
+    const project = await ctx.db.get(destination as Id<"objects">);
+    if (!project || project.userId !== userId || project.kind !== "project") {
+      throw new Error("Invalid project");
+    }
+  }
+  if (capture.projectId && capture.projectId !== destination) {
+    await retireCaptureInLedger(ctx, {
+      userId,
+      projectId: capture.projectId,
+      captureId: String(capture._id),
+      now,
+      reason: "Moved out of project by builder",
+    });
+  }
+}
+
 export const put = mutation({
   args: {
     id: v.optional(v.id("objects")),
@@ -232,14 +256,19 @@ export const put = mutation({
       if (!existing || existing.userId !== userId) {
         throw new Error("Unauthorized");
       }
-      const assignedNow = Boolean(
-        data.kind !== "project"
-        && data.projectId
-        && data.projectId !== existing.projectId
-      );
-      await ctx.db.patch(id, data);
       const now = data.modifiedAt ?? Date.now();
-      if (assignedNow) {
+      // An omitted project keeps the assignment. Explicit null returns it to the inbox.
+      const targetProjectId = data.projectId === undefined ? existing.projectId : data.projectId;
+      const moved = data.kind !== "project" && targetProjectId !== existing.projectId;
+      if (moved) {
+        await prepareCaptureMove(ctx, userId, existing, targetProjectId, now);
+        // A stale confirmation would still qualify the capture as a source in the old project.
+        if (existing.projectId && (data.confirmedProjectId ?? existing.confirmedProjectId) === existing.projectId) {
+          data.confirmedProjectId = null;
+        }
+      }
+      await ctx.db.patch(id, data);
+      if (moved && targetProjectId) {
         await ingestAssignedDump(ctx, {
           userId,
           projectId: data.projectId,
@@ -248,7 +277,6 @@ export const put = mutation({
           now,
         });
       }
-      const targetProjectId = data.projectId ?? existing.projectId;
       if (data.kind !== "project" && targetProjectId) {
         await bridgeCaptureToLedger(ctx, {
           userId,
@@ -323,10 +351,7 @@ export const assignToProject = mutation({
     if (!existing || existing.userId !== userId || existing.kind === "project") {
       throw new Error("Unauthorized");
     }
-    const project = await ctx.db.get(projectId);
-    if (!project || project.userId !== userId || project.kind !== "project") {
-      throw new Error("Invalid project");
-    }
+    await prepareCaptureMove(ctx, userId, existing, projectId, timestamp);
     await ctx.db.patch(id, {
       projectId: projectId as string,
       confirmedProjectId: projectId as string,
