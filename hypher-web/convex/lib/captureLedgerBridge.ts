@@ -29,6 +29,7 @@ import {
   UNOBSERVED_GIT_REF,
   type RepoSnapshot,
 } from "../../shared/structuredHandoff";
+import { captureStandsInProject } from "./captureChecks";
 import { emptyLedgerRow, newProjectsStartOnLedger } from "./ledgerDefaults";
 import { appendAndStore, loadLedgerRow } from "./ledgerEngine";
 
@@ -210,7 +211,7 @@ async function findActiveItemsForCapture(
   userId: string,
   projectId: Id<"objects">,
   captureId: string,
-  approvingOnly = false
+  match: "source" | "approval" | "either" = "source"
 ): Promise<Doc<"ledgerItems">[]> {
   const items = await ctx.db
     .query("ledgerItems")
@@ -221,7 +222,8 @@ async function findActiveItemsForCapture(
     (item) =>
       item.status !== "retired" &&
       (item.kind === "decision" || item.kind === "constraint") &&
-      (approvingOnly ? item.approvedVia === captureId : item.sourceRefs.includes(captureId))
+      ((match !== "source" && item.approvedVia === captureId) ||
+        (match !== "approval" && item.sourceRefs.includes(captureId)))
   );
 }
 
@@ -262,7 +264,7 @@ export async function bridgeCaptureToLedger(
     : await loadLedgerRow(ctx, input.userId, projectId);
   if (!ledger || ledgerModeOf(ledger) !== "on") return { bridged: false };
 
-  const existingItems = await findActiveItemsForCapture(ctx, input.userId, projectId, input.capture.id, unpin);
+  const existingItems = await findActiveItemsForCapture(ctx, input.userId, projectId, input.capture.id, unpin ? "approval" : "source");
   const existingItem = existingItems[0] ?? null;
   const ops: LedgerOp[] = [];
 
@@ -376,7 +378,7 @@ export async function bridgeCaptureToLedger(
   return { bridged: true, revision: stored.result.revision };
 }
 
-/** Retire any active ledger decision or constraint linked to a capture that was just deleted. */
+/** Remove support from a capture leaving this project through reassignment or deletion. */
 export async function retireCaptureInLedger(
   ctx: MutationCtx,
   input: {
@@ -397,7 +399,7 @@ export async function retireCaptureInLedger(
   if (!project || project.userId !== input.userId || project.kind !== "project") {
     return { retired: false };
   }
-  // Once deleted, this capture is invisible to the cold-start filter, but
+  // Once removed, this capture is invisible to the cold-start filter, but
   // the aggregate can still quote it. Invalidate it in either ledger mode.
   const memory = await ctx.db.query("projectMemories")
     .withIndex("by_user_project", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
@@ -406,19 +408,36 @@ export async function retireCaptureInLedger(
 
   const ledger = await loadLedgerRow(ctx, input.userId, project._id);
   if (!ledger || ledgerModeOf(ledger) !== "on") return { retired: false };
-  const existingItems = await findActiveItemsForCapture(ctx, input.userId, project._id, input.captureId);
+  const existingItems = await findActiveItemsForCapture(ctx, input.userId, project._id, input.captureId, "either");
   if (existingItems.length === 0) return { retired: false };
 
   const reason = input.reason ?? "Deleted by builder in Hypher";
-  const ops: LedgerOp[] = existingItems.map((item) =>
-    item.kind === "constraint"
+  const ops: LedgerOp[] = [];
+  for (const item of existingItems) {
+    // Merged items keep historical refs. Only a remaining live capture can
+    // support the item after this one leaves. An approval may have its own pin.
+    let supported = !item.sourceRefs.includes(input.captureId);
+    for (const ref of item.sourceRefs) {
+      if (supported) break;
+      if (ref === input.captureId) continue;
+      const other = await ctx.db.get(ref as Id<"objects">).catch(() => null);
+      if (captureStandsInProject(other, input.userId, project._id)) supported = true;
+    }
+    if (supported || (item.approvedVia && item.approvedVia !== input.captureId)) {
+      if (item.kind === "decision" && item.approvedVia === input.captureId) {
+        ops.push({ type: "decision.unapprove", id: item.displayId });
+      }
+      continue;
+    }
+    ops.push(item.kind === "constraint"
       ? { type: "constraint.retire", id: item.displayId, reason }
-      : { type: "decision.retire", id: item.displayId, reason }
-  );
+      : { type: "decision.retire", id: item.displayId, reason });
+  }
+  if (!ops.length) return { retired: false };
   const repo = await latestRepoForProject(ctx, input.userId, project._id, project);
   const digest = sha256Hex(JSON.stringify({ ops, base: ledger.revision })).slice(0, 16);
   const revokedEntries = existingItems
-    .filter((item) => item.kind === "decision" && item.approvedVia)
+    .filter((item) => item.kind === "decision" && item.approvedVia === input.captureId)
     .map((item) => [item.displayId, item.approvedVia!] as const);
   const revokedApprovals = revokedEntries.length ? Object.fromEntries(revokedEntries) : undefined;
   const stored = await appendAndStore(ctx, {
@@ -435,6 +454,8 @@ export async function retireCaptureInLedger(
     },
     now: input.now,
   });
-  if (!stored.result.ok) return { retired: false };
+  if (!stored.result.ok || stored.result.outcomes.some((outcome) => outcome.status !== "applied")) {
+    throw new Error("Could not remove the capture from the project ledger. Refresh Pulse and try again.");
+  }
   return { retired: true, revision: stored.result.revision };
 }

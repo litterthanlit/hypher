@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
-import { patchCaptureMetadata, put as putObject, remove } from "./objects";
+import { assignToProject, patchCaptureMetadata, put as putObject, remove } from "./objects";
 import { seedColdStart } from "./ledgerHuman";
 import { setMode } from "./ledger";
 import { commitForUser, deliverForUser } from "./structuredHandoffs";
@@ -419,3 +419,129 @@ for (const mode of ["off", "on"] as const) {
     expect(JSON.stringify(await read())).not.toContain("private-canary");
   });
 }
+
+describe("Capture project isolation before the first agent save", () => {
+  for (const mode of ["off", "on"] as const) {
+    for (const route of ["assign", "put", "inbox"] as const) {
+      for (const excluded of [true, false]) {
+        it(`${route} removes an ${excluded ? "excluded" : "active"} capture from its old project with ledger ${mode}`, async () => {
+          const fake = new FakeConvex();
+          const a = await createLinkedProject(fake, mode);
+          const b = await createLinkedProject(fake, mode, "acme/other");
+          const read = (projectId: string, repository: string) => fake.run(deliver, {
+            userId: "u1", projectId, destinationProjectId: projectId, destination: "codex",
+            currentRepo: { repository, branch: "main", commit: "abcdef1", dirty: false },
+            result: "prepared", now: 50,
+          });
+          const note = { kind: "note", createdAt: 10, modifiedAt: 10 };
+          const id = await asUser(fake, "u1", put, {
+            ...note, projectId: a, confirmedProjectId: a,
+            content: "Never share private-canary.", excludeFromPackets: excluded,
+          });
+          if (route === "assign") {
+            await asUser(fake, "u1", handlerOf(assignToProject), { id, projectId: b, timestamp: 30 });
+          } else {
+            await asUser(fake, "u1", put, {
+              ...note, id, modifiedAt: 30, projectId: route === "inbox" ? null : b,
+            });
+          }
+          expect(JSON.stringify(await read(a, "acme/oauth-app"))).not.toContain("private-canary");
+          expect(fake.rows("objects").find(row => row._id === id)?.confirmedProjectId).not.toBe(a);
+          const other = await read(b, "acme/other");
+          expect(JSON.stringify(other).includes("private-canary")).toBe(!excluded && route !== "inbox");
+        });
+      }
+    }
+  }
+
+  it("preserves a constraint backed by another capture until its last source leaves", async () => {
+    const fake = new FakeConvex();
+    const projectId = await createLinkedProject(fake, "on");
+    const add = () => asUser(fake, "u1", put, {
+      kind: "note", createdAt: 10, modifiedAt: 10, projectId, content: "Never drop checkout.",
+    });
+    const first = await add();
+    const second = await add();
+    const move = (id: string) => asUser(fake, "u1", put, {
+      id, kind: "note", createdAt: 10, modifiedAt: 20, projectId: null,
+    });
+    const active = () => fake.rows("ledgerItems").filter(row => row.status !== "retired");
+    await move(first);
+    expect(active()).toHaveLength(1);
+    await move(second);
+    expect(active()).toHaveLength(0);
+  });
+
+  it("rejects mismatched destination projects before returning initial memory", async () => {
+    const fake = new FakeConvex();
+    const projectId = await createLinkedProject(fake, "off");
+    const destinationProjectId = await createLinkedProject(fake, "off", "acme/other");
+    await asUser(fake, "u1", seed, { projectId, goal: "Ship checkout" });
+    const result = await fake.run(deliver, {
+      userId: "u1", projectId, destinationProjectId, destination: "codex",
+      currentRepo: { repository: "acme/oauth-app", branch: "main", commit: "abcdef1", dirty: false },
+      result: "prepared", now: 50,
+    });
+    expect(result.code).toBe("wrong-project");
+    expect(result.proposal).toBeUndefined();
+  });
+});
+
+it("deleting one source preserves the remaining constraint", async () => {
+  const fake = new FakeConvex();
+  const projectId = await createLinkedProject(fake, "on");
+  const add = () => asUser(fake, "u1", put, {
+    kind: "note", createdAt: 10, modifiedAt: 10, projectId, content: "Never drop checkout.",
+  });
+  const first = await add();
+  const second = await add();
+  await asUser(fake, "u1", handlerOf(remove), { id: first });
+  expect(fake.rows("ledgerItems").filter(row => row.status !== "retired")).toHaveLength(1);
+  await asUser(fake, "u1", handlerOf(remove), { id: second });
+  expect(fake.rows("ledgerItems").filter(row => row.status !== "retired")).toHaveLength(0);
+});
+
+it("keeps a capture and its approval in place when the destination is invalid", async () => {
+  const fake = new FakeConvex();
+  const projectId = await createLinkedProject(fake, "on");
+  await asUser(fake, "u1", seed, { projectId, decision: "Use guest checkout" });
+  const pin = fake.rows("objects").find(row => row.pinnedAsDecision)!;
+  const before = fake.dump();
+  await expect(asUser(fake, "u1", put, {
+    id: pin._id, kind: "note", projectId: pin._id, createdAt: 10, modifiedAt: 20,
+  })).rejects.toThrow("Invalid project");
+  expect(fake.dump()).toEqual(before);
+});
+
+it("moving a pinned decision retires it only in its original project", async () => {
+  const fake = new FakeConvex();
+  const a = await createLinkedProject(fake, "on");
+  const b = await createLinkedProject(fake, "on", "acme/other");
+  await asUser(fake, "u1", seed, { projectId: a, decision: "Use guest checkout" });
+  const pin = fake.rows("objects").find(row => row.pinnedAsDecision)!;
+  await asUser(fake, "u1", handlerOf(assignToProject), { id: pin._id, projectId: b, timestamp: 30 });
+  const items = fake.rows("ledgerItems");
+  expect(items.find(row => row.projectId === a)?.status).toBe("retired");
+  expect(items.find(row => row.projectId === b)?.status).toBe("approved");
+});
+
+it("limits first-resume reads to this project and ignores other owners' rows", async () => {
+  const fake = new FakeConvex();
+  const projectId = await createLinkedProject(fake, "off");
+  await asUser(fake, "u1", seed, { projectId, goal: "Ship checkout" });
+  const read = () => fake.run(deliver, {
+    userId: "u1", projectId, destinationProjectId: projectId, destination: "codex",
+    currentRepo: { repository: "acme/oauth-app", branch: "main", commit: "abcdef1", dirty: false },
+    result: "prepared", now: 50,
+  });
+  const row = { kind: "note", content: "Foreign decision", pinnedAsDecision: true, createdAt: 1, modifiedAt: 1 };
+  await fake.seed("objects", { ...row, projectId, userId: "u2" });
+  const before = await read();
+  expect(before.proposal.goal).toBe("Ship checkout");
+  expect(JSON.stringify(before)).not.toContain("Foreign decision");
+  const reads = fake.lastRun.reads.objects;
+  const other = await createLinkedProject(fake, "off", "acme/other");
+  await fake.seed("objects", { ...row, projectId: other, userId: "u1" });
+  expect(await read()).toEqual(before);
+  expect(fake.lastRun.reads.objects).toBe(reads);
+});

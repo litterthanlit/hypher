@@ -582,11 +582,11 @@ async function loadColdStartMemoryProposal(
   if (!stored) return null;
 
   const projectIdStr = String(input.projectId);
-  const allObjects = await ctx.db
+  const projectObjects = await ctx.db
     .query("objects")
-    .withIndex("by_user", (q) => q.eq("userId", input.userId))
+    .withIndex("by_projectId", (q) => q.eq("projectId", projectIdStr))
     .collect();
-  const captures = allObjects.filter((doc) => doc.kind !== "project" && doc.projectId === projectIdStr);
+  const captures = projectObjects.filter((doc) => doc.userId === input.userId && doc.kind !== "project");
   const activeCaptures = captures
     .filter((doc) =>
       doc.captureStatus !== "archived"
@@ -730,8 +730,7 @@ export const deliverForUser = internalMutation({
     if (!project || project.userId !== args.userId || project.kind !== "project") {
       return { ok: false, status: 400, code: "wrong-project", error: "project-not-found" };
     }
-    const destination = await ctx.db.get(args.destinationProjectId);
-    if (!destination || destination.userId !== args.userId || destination.kind !== "project") {
+    if (args.destinationProjectId !== args.projectId) {
       return {
         ok: false,
         status: 400,
