@@ -43,6 +43,7 @@ export type BridgeableCapture = {
   pinnedAsDecision?: boolean;
   tags?: string[];
   captureStatus?: string;
+  stale?: boolean;
   excludeFromPackets?: boolean;
 };
 
@@ -63,7 +64,7 @@ function clipText(raw: string, max = LEDGER_MAX_TEXT): string {
  */
 function extractCaptureLedgerIntent(capture: BridgeableCapture): CaptureLedgerIntent | null {
   if (capture.kind === "project") return null;
-  if (capture.captureStatus === "archived" || capture.excludeFromPackets) return null;
+  if (capture.stale || capture.captureStatus === "archived" || capture.excludeFromPackets) return null;
   if (capture.captureType === "agent_output" || capture.source === "agent") return null;
 
   const raw = (capture.content ?? capture.name ?? "").trim();
@@ -78,7 +79,7 @@ function extractCaptureLedgerIntent(capture: BridgeableCapture): CaptureLedgerIn
     capture.source === "pulse-quick-capture" &&
     Boolean(capture.tags?.includes("constraint"));
 
-  if (constraintPrefix.test(raw) || explicitHumanConstraint) {
+  if (!capture.pinnedAsDecision && (constraintPrefix.test(raw) || explicitHumanConstraint)) {
     const text = clipText(raw.replace(constraintPrefix, ""));
     return text ? { kind: "constraints", texts: [text] } : null;
   }
@@ -112,7 +113,7 @@ function extractCaptureLedgerIntent(capture: BridgeableCapture): CaptureLedgerIn
  * Derive initial human-origin ledger ops from one project capture (when no existing linked
  * ledger item is present). Returns `[]` when the capture has no explicit human ledger intent.
  */
-export function extractLedgerOpsForCapture(capture: BridgeableCapture): LedgerOp[] {
+export function extractLedgerOpsForCapture(capture: BridgeableCapture, offset = 0): LedgerOp[] {
   const intent = extractCaptureLedgerIntent(capture);
   if (!intent) return [];
   if (intent.kind === "constraints") {
@@ -132,7 +133,7 @@ export function extractLedgerOpsForCapture(capture: BridgeableCapture): LedgerOp
       },
     ];
     if (intent.pinned) {
-      ops.push({ type: "decision.approve", id: "$0", captureRef: capture.id });
+      ops.push({ type: "decision.approve", id: `$${offset}`, captureRef: capture.id });
     }
     return ops;
   }
@@ -255,7 +256,15 @@ export async function bridgeCaptureToLedger(
   }
 
   const projectId = project._id;
-  const unpin = input.unpin === true && !input.capture.excludeFromPackets && input.capture.captureStatus !== "archived";
+  if (input.capture.stale || input.capture.excludeFromPackets || input.capture.captureStatus === "archived") {
+    const result = await retireCaptureInLedger(ctx, {
+      userId: input.userId, projectId, captureId: input.capture.id, now: input.now,
+      reason: input.capture.stale ? "Marked stale by builder" :
+        input.capture.excludeFromPackets ? "Excluded from handoffs by builder" : "Archived by builder in Hypher",
+    });
+    return { bridged: result.retired, revision: result.revision };
+  }
+  const unpin = input.unpin === true;
   const intent = unpin ? null : extractCaptureLedgerIntent(input.capture);
 
   // If the capture has no ledger intent, only check an already-on ledger for linked items to retire.
@@ -278,11 +287,7 @@ export async function bridgeCaptureToLedger(
     }
   } else if (!intent) {
     if (existingItems.length === 0) return { bridged: false };
-    const reason = input.capture.captureStatus === "archived"
-      ? "Archived by builder in Hypher"
-      : input.capture.excludeFromPackets
-        ? "Excluded from handoffs by builder"
-        : "Removed from ledger by builder";
+    const reason = "Removed from ledger by builder";
     for (const item of existingItems) {
       ops.push(
         item.kind === "constraint"
@@ -336,10 +341,10 @@ export async function bridgeCaptureToLedger(
             : { type: "decision.retire", id: item.displayId, reason: "Changed by builder in Hypher" }
         );
       }
-      ops.push(...extractLedgerOpsForCapture(input.capture));
+      ops.push(...extractLedgerOpsForCapture(input.capture, ops.length));
     }
   } else {
-    ops.push(...extractLedgerOpsForCapture(input.capture));
+    ops.push(...extractLedgerOpsForCapture(input.capture, ops.length));
   }
 
   if (ops.length === 0) return { bridged: false };
@@ -374,8 +379,22 @@ export async function bridgeCaptureToLedger(
   if (unpin && (!stored.result.ok || stored.result.outcomes.some((outcome) => outcome.status !== "applied"))) {
     throw new Error("Could not revoke the decision approval. Refresh Pulse and try again.");
   }
+  // A supersession can start disputed until the following approval settles it.
+  // Check that approval itself, including the already-approved no-op case.
+  const approvalIndex = ops.findIndex(op => op.type === "decision.approve");
+  const approval = stored.result.ok && stored.result.outcomes[approvalIndex];
+  if (approvalIndex >= 0 && (!approval || (approval.status !== "applied" && approval.status !== "noop"))) {
+    throw new Error("Could not approve this decision. Refresh Pulse and try again.");
+  }
   if (!stored.result.ok) return { bridged: false };
   return { bridged: true, revision: stored.result.revision };
+}
+
+export async function invalidateColdStart(ctx: MutationCtx, userId: string, projectId: Id<"objects">) {
+  const memory = await ctx.db.query("projectMemories")
+    .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .first();
+  if (memory && !memory.rebuildColdStart) await ctx.db.patch(memory._id, { rebuildColdStart: true });
 }
 
 /** Remove support from a capture leaving this project through reassignment or deletion. */
@@ -401,10 +420,7 @@ export async function retireCaptureInLedger(
   }
   // Once removed, this capture is invisible to the cold-start filter, but
   // the aggregate can still quote it. Invalidate it in either ledger mode.
-  const memory = await ctx.db.query("projectMemories")
-    .withIndex("by_user_project", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
-    .first();
-  if (memory) await ctx.db.patch(memory._id, { rebuildColdStart: true });
+  await invalidateColdStart(ctx, input.userId, project._id);
 
   const ledger = await loadLedgerRow(ctx, input.userId, project._id);
   if (!ledger || ledgerModeOf(ledger) !== "on") return { retired: false };

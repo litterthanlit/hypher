@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
+import { buildSealProposal } from "../shared/handoffSeal";
 import { assignToProject, patchCaptureMetadata, put as putObject, remove } from "./objects";
 import { seedColdStart } from "./ledgerHuman";
 import { setMode } from "./ledger";
@@ -544,4 +545,118 @@ it("limits first-resume reads to this project and ignores other owners' rows", a
   await fake.seed("objects", { ...row, projectId: other, userId: "u1" });
   expect(await read()).toEqual(before);
   expect(fake.lastRun.reads.objects).toBe(reads);
+});
+
+async function captureSession(mode: "on" | "off") {
+  const fake = new FakeConvex();
+  const projectId = await createLinkedProject(fake, mode);
+  const repo = { repository: "acme/oauth-app", branch: "main", commit: "abcdef1", dirty: false };
+  let now = Date.now();
+  const note = (content: string, extra = {}) => asUser(fake, "u1", put, {
+    kind: "note", projectId, content, createdAt: now, modifiedAt: ++now, ...extra,
+  });
+  const patch = (id: string, extra: object) => asUser(fake, "u1", handlerOf(patchCaptureMetadata), {
+    id, timestamp: ++now, ...extra,
+  });
+  const read = () => fake.run(deliver, {
+    userId: "u1", projectId, destinationProjectId: projectId, destination: "codex",
+    currentRepo: repo, result: "prepared", now: ++now,
+  });
+  const seal = async (result: any, includeDecision = true) => {
+    const built = buildSealProposal({
+      prior: result.proposal ?? null, repo, sessionRef: "session-" + ++now,
+      seal: { goal: "Ship checkout", nextAction: "Test checkout",
+        decisions: includeDecision ? [{ decision: "Keep guests", why: "Reduce friction" }] : [] },
+    });
+    if (!built.ok) throw new Error(built.error);
+    const saved = await fake.run(save, {
+      userId: "u1", projectId, source: "codex", expectedBaseRevision: result.revision ?? 0,
+      title: "Save", body: "Progress", idempotencyKey: "save-" + ++now, now,
+      proposal: built.proposal,
+    });
+    expect(saved.ok, saved.error).toBe(true);
+  };
+  return { fake, note, read, patch, seal, start: (fields: object) => asUser(fake, "u1", seed, { projectId, ...fields }) };
+}
+
+for (const mode of ["off", "on"] as const) {
+  describe("Current capture guidance with ledger " + mode, () => {
+    it("replaces edited text on first resume", async () => {
+      const w = await captureSession(mode);
+      const id = await w.note("Don't use Acorn.");
+      await w.note("Don't use Birch.", { id });
+      const result = await w.read();
+      expect(JSON.stringify(result)).not.toContain("Acorn");
+      expect(result.proposal.constraints.join(" ")).toContain("Birch");
+    });
+
+    it("keeps explicit Pulse constraints and the builder's next action", async () => {
+      const w = await captureSession(mode);
+      await w.start({ goal: "Ship checkout", nextAction: "Add callback tests" });
+      await w.note("EU data residency required.", { source: "pulse-quick-capture", tags: ["constraint"] });
+      await w.note("No progress today.");
+      const result = await w.read();
+      expect(result.proposal.constraints).toContain("EU data residency required.");
+      expect(result.proposal.nextAction).toBe("Add callback tests");
+    });
+
+    it("withdraws a stale pin before the next save", async () => {
+      const w = await captureSession(mode);
+      await w.start({ decision: "Keep Acorn", goal: "Ship checkout" });
+      const pin = w.fake.rows("objects").find(row => row.pinnedAsDecision)!;
+      await w.patch(pin._id, { stale: true });
+      const result = await w.read();
+      expect(JSON.stringify(result)).not.toContain("Acorn");
+      await w.seal(result);
+    });
+  });
+}
+
+it("approves the new decision when pinning a former constraint", async () => {
+  const w = await captureSession("on");
+  const id = await w.note("Don't require signup.");
+  await w.patch(id, { pinnedAsDecision: true, captureType: "decision" });
+  expect(w.fake.rows("handoffOps").at(-1)?.outcome).toMatchObject({ status: "applied" });
+  expect((await w.read()).proposal.decisions).toContainEqual(expect.objectContaining({ status: "approved" }));
+});
+
+it("removes excluded guidance from a saved snapshot and allows another save", async () => {
+  const w = await captureSession("off");
+  const id = await w.note("Don't use Acorn.");
+  await w.note("Don't use Birch.");
+  await w.seal(await w.read());
+  await w.patch(id, { excludeFromPackets: true });
+  const result = await w.read();
+  expect(JSON.stringify(result.proposal)).not.toContain("Acorn");
+  expect(result.proposal.constraints.join(" ")).toContain("Birch");
+  await w.seal(result);
+});
+
+it("allows a real decision after saving the generated empty decision", async () => {
+  const w = await captureSession("off");
+  await w.note("Don't widen OAuth.");
+  await w.seal(await w.read(), false);
+  await w.seal(await w.read());
+});
+
+it("withdraws a saved approval when the builder excludes its pin", async () => {
+  const w = await captureSession("off");
+  await w.start({ decision: "Keep Acorn", goal: "Ship checkout" });
+  await w.seal(await w.read());
+  const pin = w.fake.rows("objects").find(row => row.pinnedAsDecision)!;
+  await w.patch(pin._id, { excludeFromPackets: true });
+  const result = await w.read();
+  expect(JSON.stringify(result.proposal)).not.toContain("Acorn");
+  await w.seal(result);
+});
+
+it("returns no handoff when the sole pin is stale and accepts a fresh save", async () => {
+  const w = await captureSession("off");
+  await w.start({ decision: "Keep Acorn" });
+  const pin = w.fake.rows("objects").find(row => row.pinnedAsDecision)!;
+  await w.patch(pin._id, { stale: true });
+  const result = await w.read();
+  expect(result.code).toBe("no-handoff");
+  expect(result.proposal).toBeUndefined();
+  await w.seal(result);
 });

@@ -23,7 +23,7 @@ import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { isCheckCommand } from "../shared/checkCommand";
 import { ledgerModeOf } from "../shared/ledgerStore";
 import { NO_DECISION_YET, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../shared/ledgerV1";
-import { compileHeuristicMemory, isSkeletonSummary } from "../shared/projectMemoryGenerate";
+import { compileHeuristicMemory, expandConstraintLines, isSkeletonSummary, splitSentences } from "../shared/projectMemoryGenerate";
 import { findSecretInValue } from "../shared/secretScan";
 import {
   baseRevisionForSave,
@@ -102,6 +102,70 @@ function requestFingerprint(args: {
   expectedBaseRevision: number;
 }): string {
   return JSON.stringify(args);
+}
+
+const emptyDecision = { decision: NO_DECISION_YET, reason: "Placeholder: a handoff needs at least one decision." };
+
+// The v1 wire requires one decision even when the last pin has been withdrawn.
+function decisionBaseline(previous?: HandoffProposalV1 | null) {
+  if (!previous) return null;
+  const decisions = previous.decisions.filter((item) =>
+    item.decision !== emptyDecision.decision || item.reason !== emptyDecision.reason ||
+    item.status || item.sourceRefs || item.supersedes
+  );
+  return { ...previous, decisions };
+}
+
+// Stored snapshots are immutable. Use the same live view when resuming and when
+// checking the next save, so withdrawing a pin never requires an agent to reapprove it.
+async function currentCaptureView(
+  ctx: MutationCtx, userId: string, projectId: Id<"objects">, proposal: HandoffProposalV1,
+): Promise<HandoffProposalV1> {
+  if (!proposal.sources.some(source => source.kind === "capture")) return proposal;
+  const hidden = new Set<string>();
+  const pinned = new Set<string>();
+  const withdrawn = new Set<string>();
+  const standing = new Set<string>();
+  const key = (line: string) => clipColdStart(line.replace(/^(constraint|decision|goal|next|blocker):\s*/i, "")).toLowerCase();
+  for (const source of proposal.sources) {
+    if (source.kind !== "capture") continue;
+    const capture = await ctx.db.get(source.sourceId as Id<"objects">).catch(() => null);
+    const active = captureStandsInProject(capture, userId, projectId);
+    if (!active) hidden.add(source.ref);
+    if (active && capture.pinnedAsDecision) pinned.add(source.ref);
+    // V1 lists have no per-line refs. Compare the original and expanded lines,
+    // keeping a repeated constraint while another source still backs it.
+    if (!capture || capture.userId !== userId) continue;
+    const raw = capture.content ?? capture.name ?? "";
+    const lines = splitSentences(raw);
+    const target = active ? standing : withdrawn;
+    for (const line of [raw, ...lines, ...expandConstraintLines(lines)]) {
+      if (line.trim()) target.add(key(line));
+    }
+  }
+  const visible = (line: string) => !withdrawn.has(key(line)) || standing.has(key(line));
+  const sources = proposal.sources.filter(source => !hidden.has(source.ref));
+  const decisions: HandoffDecision[] = [];
+  for (const item of proposal.decisions) {
+    const refs = item.sourceRefs?.filter(ref => !hidden.has(ref));
+    if (refs && !refs.length) continue;
+    if (!refs && !visible(item.decision)) continue;
+    const decision = { ...item };
+    if (refs) decision.sourceRefs = refs;
+    if (decision.status === "approved" && !refs?.some(ref => pinned.has(ref))) decision.status = "reported";
+    decisions.push(decision);
+  }
+  return {
+    ...proposal,
+    sources: sources.length ? sources : [{ ref: "hypher-web-memory", kind: "agent_report" }],
+    decisions: decisions.length ? decisions : [emptyDecision],
+    constraints: proposal.constraints.filter(visible),
+    blockers: proposal.blockers.filter(visible),
+    completed: proposal.completed.filter(visible),
+    unverified: proposal.unverified.filter(visible),
+    goal: visible(proposal.goal) ? proposal.goal : NO_GOAL_YET,
+    nextAction: visible(proposal.nextAction) ? proposal.nextAction : NO_NEXT_ACTION_YET,
+  };
 }
 
 async function validateProposalSources(
@@ -279,7 +343,7 @@ async function commitThroughLedger(
 
   const sources = await validateProposalSources(ctx, args.userId, args.projectId, proposal);
   if (sources.error) return { ok: false, status: 400, code: "invalid", error: sources.error };
-  const transitionError = validateDecisionTransition(shown ?? loaded?.head.proposal ?? null, proposal, sources.approvedSourceRefs);
+  const transitionError = validateDecisionTransition(decisionBaseline(shown ?? loaded?.head.proposal), proposal, sources.approvedSourceRefs);
   if (transitionError) return { ok: false, status: 400, code: "invalid", error: transitionError };
   // Key reuse and the head are decided as for any v1 save. A save that merges is not stale to this check.
   const planned = commitStructuredHandoff({
@@ -463,7 +527,8 @@ export const commitForUser = internalMutation({
     }
     const sources = await validateProposalSources(ctx, args.userId, args.projectId, verifiedProposal);
     if (sources.error) return { ok: false, status: 400, code: "invalid", error: sources.error };
-    const transitionError = validateDecisionTransition(loaded?.head.proposal ?? null, verifiedProposal, sources.approvedSourceRefs);
+    const previous = loaded && await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal);
+    const transitionError = validateDecisionTransition(decisionBaseline(previous), verifiedProposal, sources.approvedSourceRefs);
     if (transitionError) return { ok: false, status: 400, code: "invalid", error: transitionError };
     const planned = commitStructuredHandoff({
       projectId: String(args.projectId),
@@ -589,8 +654,7 @@ async function loadColdStartMemoryProposal(
   const captures = projectObjects.filter((doc) => doc.userId === input.userId && doc.kind !== "project");
   const activeCaptures = captures
     .filter((doc) =>
-      doc.captureStatus !== "archived"
-      && !doc.excludeFromPackets
+      captureStandsInProject(doc, input.userId, projectIdStr)
       && doc.captureType !== "agent_output"
       && doc.source !== "agent"
     )
@@ -600,7 +664,7 @@ async function loadColdStartMemoryProposal(
   // its summary and suggested actions may quote that input. Rebuild without it.
   const savedAt = stored.lastUpdatedAt ?? stored.generatedAt ?? Date.now();
   const rebuild = stored.rebuildColdStart || captures.length !== activeCaptures.length;
-  const seed = rebuild ? stored.coldStartSeed : undefined;
+  const seed = stored.coldStartSeed;
   if (rebuild && !activeCaptures.length && !seed?.goal && !seed?.nextAction) return null;
   const memory = !rebuild ? stored : compileHeuristicMemory({
     projectName: input.projectName,
@@ -610,7 +674,7 @@ async function loadColdStartMemoryProposal(
 
   const stripPrefix = (raw: string | undefined | null, prefix: RegExp) => (raw ?? "").trim().replace(prefix, "");
   const explicitConstraintCaptures = activeCaptures
-    .filter((cap) => cap.source === "hypher-cold-start" && cap.tags?.includes("constraint"))
+    .filter((cap) => (cap.source === "hypher-cold-start" || cap.source === "pulse-quick-capture") && cap.tags?.includes("constraint") && !cap.pinnedAsDecision)
     .map((cap) => cap.content ?? cap.name);
   const constraints = uniqueColdStartList([
     ...explicitConstraintCaptures,
@@ -692,7 +756,7 @@ async function loadColdStartMemoryProposal(
 
   const proposalDecisions: HandoffDecision[] = decisions.length > 0
     ? decisions
-    : [{ decision: NO_DECISION_YET, reason: "Placeholder: a handoff needs at least one decision." }];
+    : [emptyDecision];
 
   const parsed = parseHandoffProposal({
     schemaVersion: 1,
@@ -786,6 +850,8 @@ export const deliverForUser = internalMutation({
           }
           head = { ...loaded.head, proposal: served.window };
           ledgerNote = served.note;
+        } else {
+          head = { ...loaded.head, proposal: await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal) };
         }
       }
       const latestCp = await ctx.db
