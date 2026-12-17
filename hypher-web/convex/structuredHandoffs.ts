@@ -116,6 +116,13 @@ function decisionBaseline(previous?: HandoffProposalV1 | null) {
   return { ...previous, decisions };
 }
 
+const guidanceKey = (line: string) => clipColdStart(line.replace(/^(constraint|decision|goal|next|blocker):\s*/i, "")).toLowerCase();
+
+function captureGuidanceKeys(raw: string) {
+  const lines = splitSentences(raw);
+  return [raw, ...lines, ...expandConstraintLines(lines)].filter(line => line.trim()).map(guidanceKey);
+}
+
 // Stored snapshots are immutable. Use the same live view when resuming and when
 // checking the next save, so withdrawing a pin never requires an agent to reapprove it.
 async function currentCaptureView(
@@ -126,7 +133,6 @@ async function currentCaptureView(
   const pinned = new Set<string>();
   const withdrawn = new Set<string>();
   const standing = new Set<string>();
-  const key = (line: string) => clipColdStart(line.replace(/^(constraint|decision|goal|next|blocker):\s*/i, "")).toLowerCase();
   for (const source of proposal.sources) {
     if (source.kind !== "capture") continue;
     const capture = await ctx.db.get(source.sourceId as Id<"objects">).catch(() => null);
@@ -137,13 +143,10 @@ async function currentCaptureView(
     // keeping a repeated constraint while another source still backs it.
     if (!capture || capture.userId !== userId) continue;
     const raw = capture.content ?? capture.name ?? "";
-    const lines = splitSentences(raw);
     const target = active ? standing : withdrawn;
-    for (const line of [raw, ...lines, ...expandConstraintLines(lines)]) {
-      if (line.trim()) target.add(key(line));
-    }
+    for (const key of captureGuidanceKeys(raw)) target.add(key);
   }
-  const visible = (line: string) => !withdrawn.has(key(line)) || standing.has(key(line));
+  const visible = (line: string) => !withdrawn.has(guidanceKey(line)) || standing.has(guidanceKey(line));
   const sources = proposal.sources.filter(source => !hidden.has(source.ref));
   const decisions: HandoffDecision[] = [];
   for (const item of proposal.decisions) {
@@ -741,14 +744,21 @@ async function loadColdStartMemoryProposal(
     || Boolean(nextAction);
   if (!hasBuilderContext) return null;
 
+  // Leave room for the first session without displacing any cited approval.
+  // Only keep additional captures that can affect currentCaptureView. Filling
+  // spare slots with unrelated notes can block a later session's decision.
+  const guidance = new Set([
+    ...constraints, ...blockers, ...unverified, goal, nextAction,
+    ...decisions.map(item => item.decision),
+  ].filter(Boolean).map(guidanceKey));
   for (const cap of activeCaptures) {
-    if (sources.length >= COLD_START_MAX_ITEMS) break;
-    const text = clipColdStart(cap.content ?? cap.name, COLD_START_MAX_SHORT);
-    if (!text || findSecretInValue(text)) continue;
-    const capId = String(cap._id);
-    if (sourceRefsSeen.has(capId)) continue;
-    sourceRefsSeen.add(capId);
-    sources.push({ ref: capId, kind: "capture", sourceId: capId });
+    if (sources.length >= COLD_START_MAX_ITEMS - 1) break;
+    const ref = String(cap._id);
+    if (sourceRefsSeen.has(ref)) continue;
+    const raw = cap.content ?? cap.name ?? "";
+    if (!raw || !captureGuidanceKeys(raw).some(key => guidance.has(key))) continue;
+    if (findSecretInValue(clipColdStart(raw))) continue;
+    sources.push({ ref, kind: "capture", sourceId: ref });
   }
   if (sources.length === 0) {
     sources.push({ ref: "hypher-web-memory", label: "Hypher project memory", kind: "agent_report" });

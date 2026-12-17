@@ -225,7 +225,12 @@ export function buildSealProposal(input: {
   let sources = [...priorSources, sessionSource];
   while (sources.length > MAX_HANDOFF_ITEMS) {
     const drop = sources.findIndex((item) => item !== sessionSource && item.kind !== "capture" && !referenced.has(item.ref));
-    if (drop < 0) break;
+    if (drop < 0) {
+      // A progress-only save can keep a full set of protected sources. A
+      // new decision must still cite this session and cannot use this fallback.
+      if (!referenced.has(sessionSource.ref)) sources = priorSources;
+      break;
+    }
     sources = sources.filter((_, index) => index !== drop);
   }
   if (sources.length > MAX_HANDOFF_ITEMS) {

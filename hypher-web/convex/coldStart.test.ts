@@ -660,3 +660,64 @@ it("returns no handoff when the sole pin is stale and accepts a fresh save", asy
   expect(result.proposal).toBeUndefined();
   await w.seal(result);
 });
+
+describe("First-resume source capacity", () => {
+  it("saves a first decision after eight ordinary notes and can save again", async () => {
+    const w = await captureSession("off");
+    for (let i = 0; i < 8; i++) await w.note("Working on task number " + i + ".");
+    const initial = await w.read();
+    expect(initial.ok).toBe(true);
+    await w.seal(initial);
+    const saved = await w.read();
+    expect(saved.proposal.decisions[0].decision).toBe("Keep guests");
+    expect(saved.proposal.sources).toContainEqual(expect.objectContaining({
+      kind: "agent_report", ref: saved.proposal.decisions[0].sourceRefs[0],
+    }));
+    await w.seal(saved);
+  });
+
+  it("keeps an older constraint and pin ahead of unrelated notes so exclusion still works", async () => {
+    const w = await captureSession("off");
+    const constraint = await w.note("Don't use Acorn.");
+    const pin = await w.note("Use guest checkout", { pinnedAsDecision: true });
+    for (let i = 0; i < 10; i++) await w.note("Working on task number " + i + ".");
+    const initial = await w.read();
+    expect(initial.proposal.constraints).toContain("Don't use Acorn.");
+    expect(initial.proposal.sources.map((s: { ref: string }) => s.ref)).toContain(constraint);
+    await w.seal(initial);
+    await w.patch(constraint, { excludeFromPackets: true });
+    const saved = await w.read();
+    expect(saved.proposal.constraints).not.toContain("Don't use Acorn.");
+    expect(saved.proposal.decisions).toContainEqual(expect.objectContaining({
+      decision: "Use guest checkout", status: "approved", sourceRefs: [pin],
+    }));
+    await w.seal(saved);
+  });
+
+  it("fits seven approved decisions and one new session decision", async () => {
+    const w = await captureSession("off");
+    const pins = [];
+    for (let i = 0; i < 7; i++) pins.push(await w.note("Use option " + i, { pinnedAsDecision: true }));
+    await w.note("Working on task number eight.");
+    await w.seal(await w.read());
+    const { proposal } = await w.read();
+    expect(proposal.sources).toHaveLength(8);
+    expect(proposal.decisions).toHaveLength(8);
+    for (const id of pins) {
+      expect(proposal.sources).toContainEqual({ kind: "capture", sourceId: id, ref: id });
+      expect(proposal.decisions).toContainEqual(expect.objectContaining({ status: "approved", sourceRefs: [id] }));
+    }
+  });
+});
+
+it("saves a next action without displacing the eighth pinned decision", async () => {
+  const w = await captureSession("off");
+  for (let i = 0; i < 8; i++) await w.note("Use option " + i, { pinnedAsDecision: true });
+  const initial = await w.read();
+  expect(initial.proposal.decisions).toHaveLength(8);
+  await w.seal(initial, false);
+  const saved = await w.read();
+  expect(saved.proposal.nextAction).toBe("Test checkout");
+  expect(saved.proposal.decisions).toEqual(initial.proposal.decisions);
+  expect(saved.proposal.sources).toEqual(initial.proposal.sources);
+});
