@@ -44,6 +44,9 @@
  *
  * Clean prepare_handoff calls now send the Git tree for the recorded commit. The old server
  * still needs a checkpoint GET on success or no-handoff, but failed resumes stop before it.
+ *
+ * A lost save response now gets one identical replay. The CLI records an unresolved
+ * outcome on the branch and blocks the next bridge seal until resume.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -267,6 +270,21 @@ test("off and shadow: every request, every printed line, and the state file are 
         }
         if (scenario.scenario === "resume-rejected" || scenario.scenario === "resume-unavailable") {
           expected.requests = expected.requests.filter(r => !(r.method === "GET" && r.route.startsWith("/api/cli/checkpoints?")));
+        }
+      }
+      if (scenario.scenario === "seal-refused-and-down" && step.step.endsWith("seal, Hypher down")) {
+        const warning = "Hypher could not confirm the save. It may have succeeded. Run `hypher resume` on this branch and check the handoff before saving again.";
+        if (step.step === "hypher seal, Hypher down") {
+          expected.stdout = [warning];
+          const retry = structuredClone(expected.requests[0]);
+          retry.body.id = 2;
+          expected.requests.push(retry);
+          expected.state = structuredClone(scenario.steps[0].state);
+          expected.state[0].branches.main.unconfirmedProject = "p_widgets";
+        } else {
+          assert.equal(step.step, "bridge seal, Hypher down");
+          expected.text = [warning];
+          expected.requests = [];
         }
       }
       assert.deepEqual(replayed[index].steps[at], expected, label);

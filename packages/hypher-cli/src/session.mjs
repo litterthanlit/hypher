@@ -140,6 +140,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   const sealBaseline = (state) => (KEEPS_SEAL_BASELINE.has(source) ? branchState(state, snapshot.branch).sealTree : undefined) ?? snapshot.tree;
   const branchPatch = (state) => ({
     sealTree: sealBaseline(state),
+    unconfirmedProject: undefined,
     ...(!KEEPS_SEAL_BASELINE.has(source) && branchState(state, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
   });
 
@@ -305,6 +306,33 @@ export function refusesHookCapturedBy(text) {
   return /\bcapturedBy\b/i.test(message) || /capturedBy.*["']agent["']|expected.*"agent"/i.test(message);
 }
 
+const SAVE_UNKNOWN = {
+  ok: false,
+  code: "save-unknown",
+  message: "Hypher could not confirm the save. It may have succeeded. Run `hypher resume` on this branch and check the handoff before saving again.",
+};
+
+// Retry only the original tool arguments. V1 includes the key, and the ledger
+// derives it from the frozen base, branch and ops. Rebuilding would change
+// session and evidence timestamps. After uncertainty, only a confirmed revision
+// is conclusive: even an explicit refusal of the retry cannot undo the first call.
+async function sendSave(client, tool, args, env, snapshot) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const { structured } = await client.tool(tool, args);
+      if (structured.ok === true && Number.isSafeInteger(structured.revision) && structured.revision > 0) return structured;
+      if (attempt === 0 && structured.ok === false) return structured;
+    } catch (error) {
+      if (!(error instanceof HypherUnavailable) && !(attempt === 1 && error instanceof HypherRejected)) throw error;
+    }
+  }
+  // Keep the last confirmed base and tree. Remember only which project needs
+  // a fresh read, never a second copy of the proposed handoff.
+  updateWorktreeState(env, snapshot.root, current =>
+    withBranchState(current, snapshot.branch, { unconfirmedProject: args.projectId }));
+  return null;
+}
+
 /**
  * Save a handoff from what the agent knows: decisions that changed and why,
  * the next action, and the checks it ran (command and exit code, bound to the
@@ -329,14 +357,14 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   if (!state || state.projectId !== link.projectId || typeof state.baseRevision !== "number") {
     return { ok: false, code: "no-base", message: "Run `hypher resume` first, so this save is based on the handoff you read." };
   }
+  if (branchState(state, snapshot.branch).unconfirmedProject === link.projectId) return SAVE_UNKNOWN;
   const prior = state.proposal ? parseHandoffProposalLenient(state.proposal) : null;
   // A newer format than this copy can write: refused before anything is built or sent.
   if (prior?.ok && prior.readOnly) return { ok: false, code: "read-only", message: readOnlyHandoffMessage(prior.value.schemaVersion) };
   const iso = new Date(now).toISOString().slice(0, 16).replace("T", " ");
   const sessionRef = `${agent} session on ${snapshot.branch}, ${iso} UTC`;
 
-  // A project whose ledger the last resume found on saves through it. Only a project on the old path ever
-  // reaches the v1 save below, so what it sends and prints is what it was.
+  // A project whose ledger the last resume found on saves through it.
   if (state.ledger?.on === true) {
     const outcome = await sealWithOps({ env, snapshot, link, state, prior, seal, agent, now, sessionRef });
     if (outcome.result) return outcome.result;
@@ -388,13 +416,9 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     // returns to earlier content has a newer base, so it is not a duplicate.
     const idempotencyKey = `seal-${sha256(`${state.baseRevision}\n${canonicalJson(request)}`).slice(0, 40)}`;
     try {
-      return { result: (await client.tool("post_agent_event", { ...request, idempotencyKey })).structured };
+      const result = await sendSave(client, "post_agent_event", { ...request, idempotencyKey }, env, snapshot);
+      return result ? { result } : { failure: SAVE_UNKNOWN };
     } catch (error) {
-      if (error instanceof HypherUnavailable) {
-        return { failure: inCodexSandbox(env)
-          ? { ok: false, code: "sandboxed", message: SANDBOX_LINE }
-          : { ok: false, code: "unavailable", message: "Hypher unavailable; nothing was saved. Run `hypher doctor`, then seal again." } };
-      }
       if (error instanceof HypherRejected) return { failure: { ok: false, code: "rejected", message: error.message } };
       throw error;
     }
@@ -506,14 +530,13 @@ export function ledgerOnlyInputMessage(seal) {
  * A save of a project whose ledger is on: one `record_ops` call built from the seal (the mapping and every check
  * are `vendor/ledgerSeal.mjs`), based on the revision this session read. Returns `{ result }`, which is final
  * (saved or refused), or `{ result: null }` when the server says the ledger is not on or has no such tool; the
- * seal is then a v1 save. Hypher unavailable and a refusal by the ledger are final: nothing was saved, and
- * Hypher never writes around the ledger.
+ * seal is then a v1 save. Never fall back after an unconfirmed ledger write.
  */
 async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now, sessionRef }) {
   const refused = (code, message) => ({ result: { ok: false, code, message } });
   const unavailable = () => (inCodexSandbox(env)
     ? refused("sandboxed", SANDBOX_LINE)
-    : refused("unavailable", "Hypher unavailable; nothing was saved. Run `hypher doctor`, then seal again."));
+    : refused("unavailable", "Hypher could not load the decisions. No save request was sent. Run `hypher doctor`, then seal again."));
   const notConnected = () => (inCodexSandbox(env)
     ? refused("sandboxed", SANDBOX_LINE)
     : refused("not-connected", "This computer is not connected. Run `hypher init`."));
@@ -571,9 +594,9 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   // label are stamped to the minute, so a retry within the minute is the same call and replays.
   const sendOps = async (args) => {
     try {
-      return { answer: (await client.tool("record_ops", args)).structured };
+      const answer = await sendSave(client, "record_ops", args, env, snapshot);
+      return answer ? { answer } : { early: { result: SAVE_UNKNOWN } };
     } catch (error) {
-      if (error instanceof HypherUnavailable) return { early: unavailable() };
       if (error instanceof HypherRejected) {
         if (isUnknownToolError(error.message, error.body?.rpcCode)) return { early: { result: null } };
         return { rejected: error.message };

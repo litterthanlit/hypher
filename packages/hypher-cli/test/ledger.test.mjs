@@ -68,6 +68,11 @@ async function fakeHypher({ on = true, window = null } = {}) {
           ...(state.noteValue !== undefined ? { ledgerNote: state.noteValue } : state.on ? { ledgerNote: FIXTURE.note } : {}),
         });
       }
+      if (state.saveReply && (name === "record_ops" || name === "post_agent_event")) {
+        const reply = state.saveReply(name, args);
+        if (reply === null) return res.destroy();
+        return answer(reply);
+      }
       if (name === "record_ops") {
         const planned = state.recordOps ? state.recordOps(args) : null;
         if (planned) return answer(planned);
@@ -468,7 +473,7 @@ test("after an ops save the window is stale, so a fallback says to resume first 
   } finally { await w.hypher.close(); }
 });
 
-test("a ledger refusal and Hypher being down do not fall back: nothing was saved, and nothing is written around the ledger", async () => {
+test("a refusal or outage never writes around the ledger", async () => {
   const w = await world();
   try {
     await resume(w);
@@ -488,8 +493,9 @@ test("a ledger refusal and Hypher being down do not fall back: nothing was saved
     w.hypher.state.down = true;
     const down = await seal(w, { nextAction: "Carry on" });
     assert.equal(down.ok, false);
-    assert.equal(down.code, "unavailable");
-    assert.equal(down.message, "Hypher unavailable; nothing was saved. Run `hypher doctor`, then seal again.");
+    assert.equal(down.code, "save-unknown");
+    assert.match(down.message, /may have succeeded.*hypher resume/);
+    assert.equal(w.hypher.calls("record_ops").length, 5, "three refusals and two attempts for the outage");
     assert.equal(w.hypher.calls("post_agent_event").length, 0);
     assert.equal(state(w).baseRevision, 2, "nothing moved");
   } finally { await w.hypher.close(); }
@@ -791,3 +797,59 @@ test("a checked empty checkpoint skips the fallback and clean resume sends the c
     assert.deepEqual(w.hypher.state.requests.map(r => r.name), ["prepare_handoff"]);
   } finally { await w.hypher.close(); }
 });
+
+for (const on of [false, true]) {
+  const tool = on ? "record_ops" : "post_agent_event";
+  test(`${tool} recovers a committed save using the identical request after a disconnect`, async () => {
+    const w = await world({ on });
+    try {
+      await resume(w);
+      const writes = new Map();
+      w.hypher.state.saveReply = (_, args) => {
+        const key = on ? JSON.stringify([args.baseRevision, args.repo.branch, args.ops]) : args.idempotencyKey;
+        if (!writes.has(key)) {
+          writes.set(key, args);
+          w.hypher.state.head.revision++;
+          return null; // Commit succeeded, then the socket closed without a response.
+        }
+        return { ok: true, revision: 3, code: on ? "already-recorded" : "already-saved", replay: true };
+      };
+      const saved = await seal(w, { nextAction: "Test totals", evidence: [{ command: "npm test", exitCode: 0 }] });
+      assert.equal(saved.ok, true, saved.message);
+      assert.equal(writes.size, 1);
+      const calls = w.hypher.calls(tool);
+      assert.equal(calls.length, 2);
+      assert.deepEqual(calls[0].args, calls[1].args);
+      if (!on) assert.match(calls[0].args.idempotencyKey, /^seal-/);
+      assert.equal(state(w).baseRevision, 3);
+      assert.equal(w.hypher.state.head.revision, 3);
+    } finally { await w.hypher.close(); }
+  });
+
+  test(`${tool} blocks a fresh save until resume if neither response confirms the write`, async () => {
+    const w = await world({ on });
+    try {
+      await resume(w);
+      const prior = state(w);
+      let attempt = 0;
+      w.hypher.state.saveReply = () => {
+        if (++attempt === 1) return null;
+        return on ? { ok: false, code: "ledger-not-on" } : { ok: true }; // No confirmed revision.
+      };
+      const lost = await seal(w, { nextAction: "Test totals" });
+      assert.equal(lost.code, "save-unknown");
+      assert.match(lost.message, /hypher resume/);
+      assert.doesNotMatch(lost.message, /nothing was saved/i);
+      assert.equal(state(w).baseRevision, prior.baseRevision);
+      assert.deepEqual(state(w).proposal, prior.proposal);
+      assert.equal(state(w).branches.main.sealTree, prior.branches.main.sealTree);
+      w.hypher.state.saveReply = null;
+      const blocked = await seal(w, { nextAction: "Different action" }, { now: NOW + 120_000 });
+      assert.equal(blocked.code, "save-unknown");
+      assert.equal(w.hypher.calls(tool).length, 2);
+      if (on) assert.equal(w.hypher.calls("post_agent_event").length, 0);
+      assert.equal((await resume(w)).status, "ready");
+      assert.equal((await seal(w, { nextAction: "Test totals" })).ok, true);
+    } finally { await w.hypher.close(); }
+  });
+}
