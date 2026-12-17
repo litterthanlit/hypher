@@ -4,7 +4,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { requireBetaAccess } from "./lib/auth";
-import { bridgeCaptureToLedger, retireCaptureInLedger } from "./lib/captureLedgerBridge";
+import { bridgeCaptureToLedger, invalidateColdStart, retireCaptureInLedger } from "./lib/captureLedgerBridge";
 import { ingestDumpIntoMemory } from "./lib/projectMemoryWrite";
 import { findSecretInValue } from "../shared/secretScan";
 
@@ -267,6 +267,11 @@ export const put = mutation({
           data.confirmedProjectId = null;
         }
       }
+      if (!moved && data.kind !== "project" && targetProjectId &&
+          (data.content ?? data.name) !== undefined &&
+          (data.content ?? existing.content ?? data.name ?? existing.name) !== (existing.content ?? existing.name)) {
+        await invalidateColdStart(ctx, userId, targetProjectId as Id<"objects">);
+      }
       await ctx.db.patch(id, data);
       if (moved && targetProjectId) {
         await ingestAssignedDump(ctx, {
@@ -292,6 +297,7 @@ export const put = mutation({
             pinnedAsDecision: data.pinnedAsDecision ?? existing.pinnedAsDecision,
             tags: data.tags ?? existing.tags,
             captureStatus: data.captureStatus ?? existing.captureStatus,
+            stale: data.stale ?? existing.stale,
             excludeFromPackets: data.excludeFromPackets ?? existing.excludeFromPackets,
           },
           now,
@@ -322,6 +328,7 @@ export const put = mutation({
           pinnedAsDecision: data.pinnedAsDecision,
           tags: data.tags,
           captureStatus: data.captureStatus,
+          stale: data.stale,
           excludeFromPackets: data.excludeFromPackets,
         },
         now,
@@ -379,6 +386,7 @@ export const assignToProject = mutation({
         pinnedAsDecision: existing.pinnedAsDecision,
         tags: existing.tags,
         captureStatus: "sorted",
+        stale: existing.stale,
         excludeFromPackets: existing.excludeFromPackets,
       },
       now: timestamp,
@@ -473,6 +481,7 @@ export const patchCaptureMetadata = mutation({
           pinnedAsDecision: patch.pinnedAsDecision ?? existing.pinnedAsDecision,
           tags: existing.tags,
           captureStatus: patch.captureStatus ?? existing.captureStatus,
+          stale: patch.stale ?? existing.stale,
           excludeFromPackets: patch.excludeFromPackets ?? existing.excludeFromPackets,
         },
         now: timestamp,
