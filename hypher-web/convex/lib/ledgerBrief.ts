@@ -12,8 +12,8 @@ import { loadLedgerRow, planLedgerRead } from "./ledgerEngine";
  * - `null` for every project whose mode is not `on`: the Brief is built as it always was.
  * - `{ note }` for a project in `on`: the budgeted ledger note (constraints first, open disputes,
  *   approved decisions, then reported decisions newest first, with "N more" lines that name the read
- *   route), in place of the last saved window's packet. The Brief is a project's, not a branch's, so the
- *   note is for the most recently active workstream.
+ *   route), in place of the last saved window's packet. Pulse can select a branch. Project-wide
+ *   callers default to the most recently active workstream.
  * - `{ problem }` when the ledger is on and cannot be read now. The Brief says so and keeps the window's
  *   packet, labeled as a window, instead of passing it off as the whole ledger.
  */
@@ -21,13 +21,15 @@ export async function ledgerBriefFor(
   ctx: Pick<QueryCtx, "db">,
   userId: string,
   projectId: Id<"objects">,
-  now: number
+  now: number,
+  selectedBranch?: string
 ): Promise<{ note: string } | { problem: string } | null> {
   const ledger = await loadLedgerRow(ctx, userId, projectId);
   if (!ledger || ledgerModeOf(ledger) !== "on") return null;
   const plan = await planLedgerRead(ctx, { userId, projectId, ledger });
   if (plan.kind === "refused") return { problem: plan.reason ?? plan.error };
-  const branch = latestWorkstream(plan.state)?.branch ?? plan.head.branch;
+  const branch = plan.state.workstreams.find(ws => ws.branch === selectedBranch)?.branch
+    ?? latestWorkstream(plan.state)?.branch ?? plan.head.branch;
   return {
     note: renderLedgerNote({
       state: plan.state,

@@ -669,3 +669,52 @@ describe("Pulse unpin", () => {
     });
   }
 });
+
+it("copies the selected workstream after a newer save on another branch", async () => {
+  const fake = new FakeConvex();
+  const projectId = await seedProject(fake);
+  for (const [baseRevision, branch] of ["pears", "plums"].entries()) {
+    const saved = await fake.run(recordOps, {
+      userId: "u1", projectId, source: "codex", now: 100 + baseRevision,
+      call: { repo: { ...REPO, branch }, baseRevision, idempotencyKey: "save-" + branch,
+        ops: [{ type: "seal", goal: "Ship " + branch, nextAction: "Test " + branch }] },
+    });
+    expect(saved.ok).toBe(true);
+  }
+  const latest = await asUser(fake, "u1", getLedgerForProject, { projectId });
+  expect(latest.renderedBrief).toContain("Ship plums");
+  const selected = await asUser(fake, "u1", getLedgerForProject, { projectId, branch: "pears" });
+  const resumed = await fake.run(deliver, {
+    userId: "u1", projectId, destinationProjectId: projectId, destination: "codex",
+    currentRepo: { ...REPO, branch: "pears" }, result: "prepared", now: 200,
+  });
+  expect(resumed.proposal.goal).toBe("Ship pears");
+  expect(selected.renderedBrief).toContain(resumed.proposal.goal);
+  expect(selected.renderedBrief).toContain(resumed.proposal.nextAction);
+  expect(selected.renderedBrief).not.toContain("Ship plums");
+});
+
+it("compares the checkpoint receipt with the seal on its own branch despite client clock skew", async () => {
+  const fake = new FakeConvex();
+  const projectId = await seedProject(fake);
+  const sealBranch = (branch: string, baseRevision: number, now: number) => fake.run(recordOps, {
+    userId: "u1", projectId, source: "codex", now,
+    call: { repo: { ...REPO, branch }, baseRevision, idempotencyKey: "seal-" + now,
+      ops: [{ type: "seal", goal: "Ship " + branch, nextAction: "Test " + branch }] },
+  });
+  const read = () => fake.run(deliver, {
+    userId: "u1", projectId, destinationProjectId: projectId, destination: "codex",
+    currentRepo: REPO, result: "prepared", now: 500,
+  });
+  expect((await sealBranch("main", 0, 100)).ok).toBe(true);
+  await fake.seed("handoffCheckpoints", {
+    ...REPO, userId: "u1", projectId, capturedAt: 50, receivedAt: 200, source: "codex",
+    treeHash: "a".repeat(40), event: "Stop", changedFiles: ["app.ts"],
+  });
+  expect((await sealBranch("side", 1, 300)).ok).toBe(true);
+  expect((await read()).checkpoint).toMatchObject({ branch: "main", capturedAt: 50 });
+  expect((await sealBranch("main", 2, 400)).ok).toBe(true);
+  const after = await read();
+  expect(after.ok).toBe(true);
+  expect(after.checkpoint).toBeUndefined();
+});

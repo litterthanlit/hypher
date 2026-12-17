@@ -68,7 +68,7 @@ The server refuses any key outside this list and independently enforces the safe
 
 ### `GET /api/cli/checkpoints`
 
-Sent once per `resume` (including `SessionStart`) to fetch the latest checkpoint for this repository and branch. Sends no request body.
+Sent during `resume` (including `SessionStart`) only when an older server omits the branch checkpoint field from the handoff response. Sends no request body.
 
 | Query parameter | What it is | Example | Source |
 |---|---|---|---|
@@ -127,7 +127,7 @@ Sent on `hypher resume`, `SessionStart`, and the MCP bridge's `resume` tool or `
 | `arguments.currentRepo.branch` | Current git branch name | `"main"` | `git rev-parse --abbrev-ref HEAD` |
 | `arguments.currentRepo.commit` | Current `HEAD` commit SHA | `"0000000000000000000000000000000000000001"` | `git rev-parse HEAD` |
 | `arguments.currentRepo.dirty` | Whether uncommitted changes exist | `false` | `git status --porcelain` |
-| `arguments.currentRepo.dirtyFingerprint` | Present only when `dirty` is `true`: `"tree:<sha>"` | `"tree:1111111111111111111111111111111111111111"` | Temporary git index + `git write-tree` |
+| `arguments.currentRepo.dirtyFingerprint` | Working-tree hash (`tree:<sha>`) when available on clean and dirty resumes | `"tree:1111111111111111111111111111111111111111"` | Temporary git index + `git write-tree` |
 
 ### Tool `post_agent_event`
 

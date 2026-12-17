@@ -898,7 +898,8 @@ export const deliverForUser = internalMutation({
             branchSavedAt = typeof branchRow?.generatedAt === "number" ? branchRow.generatedAt : null;
           }
         }
-        if (branchSavedAt === null || latestCp.capturedAt > branchSavedAt) {
+        // Both timestamps come from the server. Keep the client clock for display only.
+        if (branchSavedAt === null || latestCp.receivedAt > branchSavedAt) {
           checkpoint = {
             capturedAt: latestCp.capturedAt,
             source: latestCp.source,

@@ -224,8 +224,8 @@ export async function executeHumanItemAction(
 // ---- Web session query & mutations -----------------------------------------------------------
 
 export const getForProject = query({
-  args: { projectId: v.id("objects") },
-  handler: async (ctx, { projectId }) => {
+  args: { projectId: v.id("objects"), branch: v.optional(v.string()) },
+  handler: async (ctx, { projectId, branch }) => {
     const userId = await requireBetaAccess(ctx);
     const project = await ctx.db.get(projectId);
     if (!project || project.userId !== userId || project.kind !== "project") return null;
@@ -309,7 +309,7 @@ export const getForProject = query({
         .query("ledgerDisputes")
         .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
         .take(50),
-      ledgerBriefFor(ctx, userId, projectId, Date.now()),
+      ledgerBriefFor(ctx, userId, projectId, Date.now(), branch),
     ]);
 
     const sortedAllItems = [...allItems].sort((a, b) => b.seq - a.seq);

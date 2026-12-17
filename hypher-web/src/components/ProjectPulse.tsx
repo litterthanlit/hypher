@@ -676,7 +676,8 @@ export function ProjectPulse({
   const [quickBusy, setQuickBusy] = useState(false);
   const [busyLedgerId, setBusyLedgerId] = useState<string | null>(null);
   const [coldStartBusy, setColdStartBusy] = useState(false);
-  const [selectedBranch, setSelectedBranch] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ projectId: string; branch: string } | null>(null);
+  const selectedBranch = selection?.projectId === project.id ? selection.branch : null;
 
   const memory = useQuery(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -701,7 +702,7 @@ export function ProjectPulse({
   const ledger = useQuery(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (api as any).ledgerHuman.getForProject,
-    { projectId: project.id as Id<"objects"> }
+    { projectId: project.id as Id<"objects">, ...(selectedBranch ? { branch: selectedBranch } : {}) }
   ) as PulseLedgerData | null | undefined;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -740,8 +741,9 @@ export function ProjectPulse({
     ledger && ledger.mode === "on" && (ledger.items.length > 0 || ledger.workstreams.length > 0)
   );
 
+  // Never offer the project-wide fallback while a branch brief is loading.
   const livePacket = useMemo(
-    () => livePulseBriefPacket({
+    () => ledger === undefined || (hasLedgerBrief && !ledger?.renderedBrief) ? "" : livePulseBriefPacket({
       project,
       model,
       actionQueue,
@@ -749,7 +751,7 @@ export function ProjectPulse({
       handoffs: handoffs ?? [],
       ledgerBrief: hasLedgerBrief ? ledger?.renderedBrief ?? null : null,
     }),
-    [project, model, actionQueue, agentEvents, handoffs, hasLedgerBrief, ledger?.renderedBrief]
+    [project, model, actionQueue, agentEvents, handoffs, hasLedgerBrief, ledger]
   );
 
   const structuredNote = useMemo(
@@ -770,7 +772,7 @@ export function ProjectPulse({
 
   // Strictly read-only copy: never creates a synthetic handoff row or mutates captures.
   const handleCopyBrief = async () => {
-    if (copyBusy) return;
+    if (copyBusy || !livePacket) return;
     setCopyBusy(true);
     try {
       await navigator.clipboard.writeText(livePacket);
@@ -951,7 +953,7 @@ export function ProjectPulse({
           <button type="button" className="project-pulse-btn" onClick={onCapture}>
             Add context
           </button>
-          <button type="button" className="project-pulse-btn project-pulse-btn--primary" disabled={copyBusy} onClick={() => void handleCopyBrief()}>
+          <button type="button" className="project-pulse-btn project-pulse-btn--primary" disabled={copyBusy || !livePacket} onClick={() => void handleCopyBrief()}>
             {copyBusy ? "Copying…" : BUILDER_BRIEF_COPY_LABEL}
           </button>
         </div>
@@ -1025,11 +1027,13 @@ export function ProjectPulse({
             <span className="panel-index" aria-hidden>02</span>
             <h2>The brief</h2>
           </div>
-          {hasLedgerBrief && ledger ? (
+          {ledger === undefined ? (
+            <p role="status">Loading brief…</p>
+          ) : hasLedgerBrief && ledger ? (
             <LedgerBriefView
               ledger={ledger}
               selectedBranch={selectedBranch}
-              onSelectBranch={setSelectedBranch}
+              onSelectBranch={branch => setSelection({ projectId: project.id, branch })}
               busyId={busyLedgerId}
               onApprove={(id) => void handleApproveLedgerItem(id)}
               onRetire={(id) => void handleRetireLedgerItem(id)}
