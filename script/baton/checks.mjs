@@ -4,7 +4,7 @@
  * has a sabotage that breaks exactly what it measures; under --sabotage every
  * check must FAIL. A check never passes because a step was skipped.
  */
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { worktreeTreeHash } from "../../packages/hypher-git/index.mjs";
@@ -1458,7 +1458,12 @@ async function cloudKitCheck(ctx, sabotage) {
   const cw = makeWorld("cloudkit");
   const cloudRepo = path.join(cw.root, "work", "cloudkit");
   mkdirSync(path.dirname(cloudRepo), { recursive: true });
-  git(cw.root, ["clone", "-q", laptopRepo, cloudRepo], cw.env);
+  // Check all executable bits under a predictable checkout mask, local to the child.
+  const cloneKit = (world, target) => {
+    execFileSync("sh", ["-c", 'umask 022; exec git clone -q "$1" "$2"', "clone-kit", laptopRepo, target],
+      { cwd: world.root, env: world.env });
+  };
+  cloneKit(cw, cloudRepo);
   git(cloudRepo, ["remote", "set-url", "origin", `git@github.com:${repository}.git`], cw.env);
   expect((statSync(path.join(cloudRepo, ".claude/hooks/hypher.sh")).mode & 0o111) === 0o111, "the committed script lost its executable bit in the clone");
   expect(!existsSync(path.join(cw.home, ".hypher")), "the container's HOME is not empty");
@@ -1607,7 +1612,7 @@ async function cloudKitCheck(ctx, sabotage) {
   const ow = makeWorld("cloudkit-old");
   const oldRepo = path.join(ow.root, "work", "cloudkit");
   mkdirSync(path.dirname(oldRepo), { recursive: true });
-  git(ow.root, ["clone", "-q", laptopRepo, oldRepo], ow.env);
+  cloneKit(ow, oldRepo);
   git(oldRepo, ["remote", "set-url", "origin", `git@github.com:${repository}.git`], ow.env);
   const oldBin = path.join(ow.root, "cloud-bin");
   const oldVersion = "0.0.1-older";

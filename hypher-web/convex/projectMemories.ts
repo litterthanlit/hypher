@@ -1,6 +1,6 @@
 import { query, mutation, internalMutation, internalQuery } from "./_generated/server";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { requireBetaAccess } from "./lib/auth";
 import { applyReceiptForEvent, persistSilentMemory, snapshotFromDoc } from "./lib/projectMemoryWrite";
@@ -106,6 +106,19 @@ export const getForProject = query({
   },
 });
 
+async function recentProjectItems(ctx: QueryCtx, userId: string, projectId: Id<"objects">) {
+  const rows = ctx.db.query("objects")
+    .withIndex("by_user_project_modified", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .order("desc");
+  const items: Doc<"objects">[] = [];
+  for await (const row of rows) {
+    if (row.kind === "project") continue;
+    items.push(row);
+    if (items.length === 24) break;
+  }
+  return items;
+}
+
 export const generationInput = query({
   args: { projectId: v.id("objects") },
   handler: async (ctx, { projectId }) => {
@@ -125,17 +138,18 @@ export const generationInput = query({
         .slice(0, 8)
     );
 
-    const objects = await ctx.db
-      .query("objects")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
-
-    const projectObjects = objects
-      .filter((obj) => obj.projectId === projectId && obj.kind !== "project")
-      .sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0));
-    const usualItems = projectObjects.slice(0, 24);
-    const citedItems = projectObjects.filter((obj) => citedCaptureIds.has(String(obj._id)));
-    const items = [...usualItems, ...citedItems.filter((obj) => !usualItems.some((item) => item._id === obj._id))]
+    const usualItems = await recentProjectItems(ctx, userId, projectId);
+    for (const item of usualItems) citedCaptureIds.delete(item._id);
+    const citations = await Promise.all([...citedCaptureIds].map(async (sourceId) => {
+      const id = ctx.db.normalizeId("objects", sourceId);
+      return id ? ctx.db.get(id) : null;
+    }));
+    const citedItems = citations
+      .filter((obj): obj is Doc<"objects"> =>
+        obj !== null && obj.userId === userId && obj.projectId === projectId && obj.kind !== "project"
+      )
+      .sort((a, b) => b.modifiedAt - a.modifiedAt);
+    const items = [...usualItems, ...citedItems]
       .map((obj) => {
         const { _id, _creationTime, userId: _userId, ...rest } = obj;
         return { ...rest, id: _id };
@@ -143,13 +157,11 @@ export const generationInput = query({
 
     const activities = await ctx.db
       .query("activity")
-      .withIndex("by_project", (q) => q.eq("projectId", projectId))
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
       .order("desc")
-      .collect();
+      .take(24);
 
     const scopedActivities = activities
-      .filter((entry) => entry.userId === userId)
-      .slice(0, 24)
       .map((entry) => {
         const { _id, _creationTime, userId: _userId, ...rest } = entry;
         return { ...rest, id: _id };
@@ -330,14 +342,8 @@ export const generationInputForUser = internalQuery({
       return null;
     }
 
-    const objects = await ctx.db
-      .query("objects")
-      .withIndex("by_user", (q) => q.eq("userId", userId))
-      .collect();
+    const objects = await recentProjectItems(ctx, userId, projectId);
     const items = objects
-      .filter((obj) => obj.projectId === String(projectId) && obj.kind !== "project")
-      .sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0))
-      .slice(0, 24)
       .map((obj) => ({
         id: String(obj._id),
         kind: obj.kind,

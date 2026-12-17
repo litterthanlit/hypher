@@ -239,6 +239,7 @@ export async function bridgeCaptureToLedger(
     userId: string;
     projectId: string | null | undefined;
     capture: BridgeableCapture;
+    isNew?: boolean;
     unpin?: boolean;
     now: number;
   }
@@ -257,6 +258,7 @@ export async function bridgeCaptureToLedger(
 
   const projectId = project._id;
   if (input.capture.stale || input.capture.excludeFromPackets || input.capture.captureStatus === "archived") {
+    if (input.isNew) return { bridged: false };
     const result = await retireCaptureInLedger(ctx, {
       userId: input.userId, projectId, captureId: input.capture.id, now: input.now,
       reason: input.capture.stale ? "Marked stale by builder" :
@@ -267,13 +269,18 @@ export async function bridgeCaptureToLedger(
   const unpin = input.unpin === true;
   const intent = unpin ? null : extractCaptureLedgerIntent(input.capture);
 
+  // A freshly allocated object ID cannot have earlier ledger links to reconcile.
+  if (input.isNew && !intent) return { bridged: false };
+
   // If the capture has no ledger intent, only check an already-on ledger for linked items to retire.
   const ledger = intent
     ? await ensureHumanLedgerOn(ctx, input.userId, projectId, input.now)
     : await loadLedgerRow(ctx, input.userId, projectId);
   if (!ledger || ledgerModeOf(ledger) !== "on") return { bridged: false };
 
-  const existingItems = await findActiveItemsForCapture(ctx, input.userId, projectId, input.capture.id, unpin ? "approval" : "source");
+  const existingItems = input.isNew
+    ? []
+    : await findActiveItemsForCapture(ctx, input.userId, projectId, input.capture.id, unpin ? "approval" : "source");
   const existingItem = existingItems[0] ?? null;
   const ops: LedgerOp[] = [];
 

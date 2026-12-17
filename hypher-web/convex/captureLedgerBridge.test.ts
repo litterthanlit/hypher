@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
 import { setMode } from "./ledger";
 import { recordOpsForUser, readForUser } from "./ledgerApi";
-import { remove as removeObject } from "./objects";
+import { put, remove as removeObject } from "./objects";
 import { deliverForUser } from "./structuredHandoffs";
 import { bridgeCaptureToLedger, extractLedgerOpsForCapture } from "./lib/captureLedgerBridge";
 
@@ -321,4 +321,30 @@ describe("bridgeCaptureToLedger", () => {
     expect(rOn).toEqual({ bridged: true, revision: 1 });
     expect(fakeOn.rows("projectLedger")[0]?.mode).toBe("on");
   });
+});
+
+it("inserts an ordinary note without reading historical ledger items", async () => {
+  const fake = new FakeConvex();
+  const userId = "u1";
+  await fake.seed("betaAccess", { userId, grantedAt: 1 });
+  const projectId = await fake.seed("objects", {
+    userId, kind: "project", name: "Hypher", githubRepo: REPO.repository, createdAt: 1, modifiedAt: 1,
+  });
+  await fake.run(setLedgerMode, { userId, projectId, mode: "on", now: 2 });
+  for (let n = 0; n < 3; n++) {
+    const result = await fake.run(recordOps, {
+      userId, projectId, source: "codex", now: 10 + n,
+      call: {
+        baseRevision: n, repo: REPO, idempotencyKey: "many" + n,
+        ops: Array.from({ length: 50 }, (_, i) => ({
+          type: "constraint.add", text: "Keep option " + (n * 50 + i),
+        })),
+      },
+    });
+    expect(result.ok).toBe(true);
+  }
+  await asUser(fake, userId, handlerOf(put), {
+    kind: "note", projectId, content: "Room for discussion.", createdAt: 50, modifiedAt: 50,
+  });
+  expect(fake.lastRun.reads.ledgerItems ?? 0).toBe(0);
 });
