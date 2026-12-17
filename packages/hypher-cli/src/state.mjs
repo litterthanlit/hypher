@@ -25,7 +25,7 @@ function worktreeFile(env, root) {
  * @property {string} [agent]
  * @property {string} [sessionId]
  * @property {number} [resumedAt]
- * @property {Record<string, { sealTree?: string, askedAt?: number, askedTree?: string, blockedLast?: boolean }>} [branches]
+ * @property {Record<string, { sealTree?: string, askedAt?: number, askedTree?: string, blockedLast?: boolean, unconfirmedProject?: string }>} [branches]
  */
 
 /** @returns {WorktreeState | null} */
