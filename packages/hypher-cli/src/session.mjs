@@ -149,17 +149,28 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     // A killed session's last checkpoint goes up first, so this note can name it.
     const flushed = await flushOutbox(client, { env, now, force: true });
     if (flushed.unavailable) return { status: "unavailable", note: unavailableLine, snapshot, unavailable: client.lastUnavailable };
-    const [resume, latest] = await Promise.all([
-      client.tool("prepare_handoff", { projectId: link.projectId, destination, currentRepo: snapshot.currentRepo }),
-      client.send("GET", `/api/cli/checkpoints?repository=${encodeURIComponent(snapshot.repository)}&branch=${encodeURIComponent(snapshot.branch)}`)
+    // Send the tree hash on clean resumes too. A commit SHA is not a tree hash.
+    const currentRepo = snapshot.tree
+      ? { ...snapshot.currentRepo, dirtyFingerprint: `tree:${snapshot.tree}` }
+      : snapshot.currentRepo;
+    const resume = await client.tool("prepare_handoff", { projectId: link.projectId, destination, currentRepo });
+    prepared = resume.structured;
+    // The server compares against this branch's last seal. Null means it
+    // checked and found nothing newer. Only older servers omit the field.
+    if (Object.hasOwn(prepared, "checkpoint")) {
+      checkpoint = checkpointFrom(prepared);
+    } else if (prepared.ok || prepared.code === "no-handoff") {
+      const latest = await client.send("GET", `/api/cli/checkpoints?repository=${encodeURIComponent(snapshot.repository)}&branch=${encodeURIComponent(snapshot.branch)}`)
         .then((response) => (response.ok ? response.json : null))
         .catch((error) => {
           if (error instanceof HypherUnavailable && error.answer) return null;
           throw error;
-        }),
-    ]);
-    prepared = resume.structured;
-    checkpoint = checkpointFrom(latest);
+        });
+      const fallback = checkpointFrom(latest);
+      const at = fallback?.receivedAt ?? fallback?.capturedAt;
+      if (fallback && (!prepared.savedAt || at > prepared.savedAt)) checkpoint = fallback;
+    }
+    if (checkpoint?.branch !== snapshot.branch) checkpoint = null;
   } catch (error) {
     if (error instanceof HypherUnavailable) return { status: "unavailable", note: unavailableLine, snapshot, unavailable: describeUnavailable(error) };
     if (error instanceof HypherRejected) return { status: "rejected", note: `Hypher: ${error.message}`, snapshot };
@@ -175,7 +186,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   };
   if (prepared?.ok !== true) {
     if (prepared?.code === "no-handoff") {
-      const shown = checkpoint && checkpoint.branch === snapshot.branch ? checkpoint : null;
+      const shown = checkpoint;
       updateWorktreeState(env, snapshot.root, (state) => {
         // A project with no handoff saves its first one the v1 way, in every mode: no ledger flag.
         const { ledger: _ledger, checkpointEvidence: _ce, ...rest } = state;
@@ -200,8 +211,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   const proposal = parsed.value;
   const verdict = truthCheck(snapshot.root, proposal.repo);
   const savedAt = typeof prepared.savedAt === "number" ? prepared.savedAt : undefined;
-  const checkpointAt = typeof checkpoint?.receivedAt === "number" ? checkpoint.receivedAt : checkpoint?.capturedAt;
-  const shownCheckpoint = checkpoint && (!savedAt || checkpointAt > savedAt) ? checkpoint : null;
+  const shownCheckpoint = checkpoint;
   // The server says a project's ledger is on by sending its note as a field. The signal is that field and
   // never the words of the text: an installed CLI keeps what it was built to read.
   const ledgerNote = typeof prepared.ledgerNote === "string" && prepared.ledgerNote !== "" ? prepared.ledgerNote : null;

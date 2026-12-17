@@ -406,7 +406,11 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         session: (options) => fetchAction(api.structuredHandoffs.resumeFromSession, resumeArgs, options),
       });
       return formatHandoffResumeResult(
-        meta.resolvedProjectId ? { ...result, resolvedProjectId: meta.resolvedProjectId } : result,
+        {
+          ...result,
+          resolvedProjectId: meta.resolvedProjectId,
+          checkpointChecked: meta.userAgent?.startsWith("hypher-cli/") && parsed.result === "prepared",
+        },
         !meta.supportsNoBaseline && meta.userAgent?.startsWith("hypher-cli/") ? parsed.currentRepo : undefined,
       );
     },

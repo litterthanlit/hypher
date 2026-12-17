@@ -60,7 +60,7 @@ export const recordForUser = internalMutation({
 
 export const latestForUser = internalQuery({
   args: { userId: v.string(), projectId: v.id("objects"), branch: v.string() },
-  handler: async (ctx, args): Promise<HandoffCheckpoint | null> => {
+  handler: async (ctx, args): Promise<(HandoffCheckpoint & { receivedAt: number }) | null> => {
     const row = await ctx.db
       .query("handoffCheckpoints")
       .withIndex("by_user_project_branch", (q) => q.eq("userId", args.userId).eq("projectId", args.projectId).eq("branch", args.branch))
@@ -68,7 +68,7 @@ export const latestForUser = internalQuery({
     if (!row) return null;
     return {
       repository: row.repository, branch: row.branch, commit: row.commit, treeHash: row.treeHash, dirty: row.dirty,
-      changedFiles: row.changedFiles, source: row.source, event: row.event, capturedAt: row.capturedAt,
+      changedFiles: row.changedFiles, source: row.source, event: row.event, capturedAt: row.capturedAt, receivedAt: row.receivedAt,
       ...(row.evidence?.length ? { evidence: row.evidence } : {}),
     };
   },

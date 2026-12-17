@@ -378,6 +378,7 @@ it("uses the supplied checkout only for a legacy CLI reading unanchored context"
       } }),
     }));
     const body = await response.json();
+    expect(body.result.structuredContent.checkpoint).toBeNull();
     expect(body.result.structuredContent.proposal.repo).toEqual(capable ? repo : currentRepo);
     expect(body.result.structuredContent.repoSnapshot).toEqual(repo);
   }

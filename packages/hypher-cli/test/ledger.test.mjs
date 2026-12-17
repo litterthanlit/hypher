@@ -63,6 +63,7 @@ async function fakeHypher({ on = true, window = null } = {}) {
       if (name === "prepare_handoff") {
         if (!state.head) return answer({ ok: false, code: "no-handoff", error: "No structured handoff is stored for this project." });
         return answer({
+          ...state.resumeFields,
           ok: true, code: "prepared", revision: state.head.revision, proposal: state.head.proposal, savedAt: state.head.savedAt, sourceAgent: "codex", receiptId: "r1",
           ...(state.noteValue !== undefined ? { ledgerNote: state.noteValue } : state.on ? { ledgerNote: FIXTURE.note } : {}),
         });
@@ -759,5 +760,34 @@ test("the first seal carries the web goal onto the real branch once", async () =
     await seal(w, { nextAction: "Then here" });
     const goals = w.hypher.calls("record_ops").map(({ args }) => args.ops.find((op) => op.type === "seal").goal);
     assert.deepEqual(goals, ["Ship guest checkout", undefined]);
+  } finally { await w.hypher.close(); }
+});
+
+test("uses a branch checkpoint older than the project head without fetching it twice", async () => {
+  const w = await world();
+  try {
+    w.hypher.state.resumeFields = { checkpoint: {
+      branch: "main", capturedAt: NOW - 30 * 60_000, source: "codex", event: "Stop",
+      commit: w.git("rev-parse", "HEAD"), changedFiles: ["a.txt"],
+    } };
+    const opened = await resume(w);
+    assert.equal(opened.checkpoint?.capturedAt, NOW - 30 * 60_000);
+    assert.equal(opened.note.match(/Last checkpoint:/g)?.length, 1);
+    assert.deepEqual(w.hypher.state.requests.map(r => r.name), ["prepare_handoff"]);
+  } finally { await w.hypher.close(); }
+});
+
+test("a checked empty checkpoint skips the fallback and clean resume sends the current tree", async () => {
+  const w = await world();
+  try {
+    w.hypher.state.resumeFields = { checkpoint: null };
+    writeFileSync(path.join(w.repo, "a.txt"), "second\n");
+    w.git("commit", "-qam", "second");
+    const opened = await resume(w);
+    assert.equal(opened.checkpoint, null);
+    const current = w.hypher.state.requests.find(r => r.name === "prepare_handoff").args.currentRepo;
+    assert.equal(current.dirty, false);
+    assert.equal(current.dirtyFingerprint, "tree:" + w.git("rev-parse", "HEAD^{tree}"));
+    assert.deepEqual(w.hypher.state.requests.map(r => r.name), ["prepare_handoff"]);
   } finally { await w.hypher.close(); }
 });

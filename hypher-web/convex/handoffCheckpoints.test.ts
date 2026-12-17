@@ -118,3 +118,11 @@ describe("handoffCheckpoints", () => {
     expect(db.rows.size).toBe(1);
   });
 });
+
+it("includes server receipt time in a legacy checkpoint lookup", async () => {
+  const db = fakeDb();
+  const scope = { userId: "u1", projectId: "p1" };
+  await run(recordForUser)({ db }, { ...scope, checkpoint: checkpoint(50), now: 500 });
+  expect(await run(latestForUser)({ db }, { ...scope, branch: "main" }))
+    .toMatchObject({ capturedAt: 50, receivedAt: 500 });
+});

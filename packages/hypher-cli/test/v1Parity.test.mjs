@@ -41,6 +41,9 @@
  * A SEVENTH difference is declared (Plan 013 / M3b): every handoff note without recorded evidence now emits the explicit line
  * `Evidence: none recorded (nothing was run at this tree).` right after `Blockers:`. The check below removes only that exact
  * line from notes that had no evidence and asserts its exact occurrence count, keeping `cli-0.1.8-v1.golden.json` untouched.
+ *
+ * Clean prepare_handoff calls now send the Git tree for the recorded commit. The old server
+ * still needs a checkpoint GET on success or no-handoff, but failed resumes stop before it.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -243,10 +246,30 @@ test("off and shadow: every request, every printed line, and the state file are 
     "resume-cut / bridge resume",
   ]);
   assert.deepEqual(replayed.map((item) => item.scenario), GOLDEN.scenarios.map((item) => item.scenario));
+  // Exact Git trees of the two commits built in v1Parity.mjs.
+  const cleanTrees = new Map([
+    ["98bd1e51cd6b535a703f87c5be286f905396894d", "2213e1d85359fe68c2b074e786894f4e3f1d9dae"],
+    ["fcf806aedf31c702be48bda55fd4e39106ded4ab", "3681037fe8bec57e2ee7f668cc078faa9fc1fb28"],
+  ]);
   for (const [index, scenario] of GOLDEN.scenarios.entries()) {
     assert.equal(replayed[index].steps.length, scenario.steps.length, `${scenario.scenario}: number of steps`);
     for (const [at, step] of scenario.steps.entries()) {
-      assert.deepEqual(replayed[index].steps[at], step, `${scenario.scenario} / ${step.step}`);
+      const label = `${scenario.scenario} / ${step.step}`;
+      const expected = structuredClone(step);
+      if (!READS_NOT_SENT.has(label)) {
+        for (const request of expected.requests) {
+          if (request.body?.params?.name !== "prepare_handoff") continue;
+          const repo = request.body.params.arguments.currentRepo;
+          if (!repo.dirty) {
+            assert.ok(cleanTrees.has(repo.commit), label);
+            repo.dirtyFingerprint = `tree:${cleanTrees.get(repo.commit)}`;
+          }
+        }
+        if (scenario.scenario === "resume-rejected" || scenario.scenario === "resume-unavailable") {
+          expected.requests = expected.requests.filter(r => !(r.method === "GET" && r.route.startsWith("/api/cli/checkpoints?")));
+        }
+      }
+      assert.deepEqual(replayed[index].steps[at], expected, label);
     }
   }
 });

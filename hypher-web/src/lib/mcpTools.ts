@@ -981,6 +981,7 @@ export function formatHandoffResumeResult(result: {
   sourceAgent?: string;
   ledgerNote?: string;
   checkpoint?: NoteCheckpoint;
+  checkpointChecked?: boolean;
   currentTree?: string;
 }, legacyCheckout?: RepoSnapshot): HypherMcpToolResult {
   // Older CLIs run git against proposal.repo even before the first seal. Give only
@@ -1013,7 +1014,7 @@ export function formatHandoffResumeResult(result: {
     // that, without reading prose: an installed CLI never updates itself, so what it keys on has to be
     // a field, not a sentence. Undefined for every other project, so the key is not in the answer.
     ledgerNote: result.ledgerNote,
-    ...(result.checkpoint ? { checkpoint: result.checkpoint } : {}),
+    ...(result.checkpoint || result.checkpointChecked ? { checkpoint: result.checkpoint ?? null } : {}),
     transfersCode: false as const,
     checksOut: false as const,
   };
