@@ -207,3 +207,34 @@ describe("buildSealProposal evidence", () => {
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining("evidence[0].command looks like") });
   });
 });
+
+describe("source capacity", () => {
+  function fullSnapshot(): HandoffProposalV1 {
+    const sources = Array.from({ length: 8 }, (_, i) => ({
+      ref: "pin-" + i, kind: "capture" as const, sourceId: "note-" + i,
+    }));
+    return {
+      ...first(), sources,
+      decisions: [{ decision: "Require accounts", reason: "Fraud checks", status: "approved",
+        sourceRefs: sources.map(source => source.ref) }],
+    };
+  }
+
+  it("can report progress with all eight sources cited without losing an approval", () => {
+    const prior = fullSnapshot();
+    const result = buildSealProposal({ prior, repo, sessionRef: "new session",
+      seal: { nextAction: "Test checkout", completed: ["Built checkout"] } });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.proposal.completed).toEqual(["Built checkout"]);
+    expect(result.proposal.decisions).toEqual(prior.decisions);
+    expect(result.proposal.sources).toEqual(prior.sources);
+  });
+
+  it("refuses a ninth required citation without dropping any prior references", () => {
+    const prior = fullSnapshot();
+    const result = buildSealProposal({ prior, repo, sessionRef: "new session",
+      seal: { nextAction: "Test checkout", decisions: [{ decision: "Use Stripe", why: "Simplify billing" }] } });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("8 sources") });
+    expect(prior).toEqual(fullSnapshot());
+  });
+});
