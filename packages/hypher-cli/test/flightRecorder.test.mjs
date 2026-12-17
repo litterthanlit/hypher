@@ -12,6 +12,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { register } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { hideOtherAgents } from "./claudeOnly.mjs";
 import { Readable } from "node:stream";
 import { main } from "../src/cli.mjs";
 import { saveLink } from "../src/config.mjs";
@@ -361,6 +362,7 @@ function withFakeClaude(env, root) {
     "",
   ].join("\n"));
   chmodSync(path.join(bin, "claude"), 0o755);
+  hideOtherAgents(bin);
   return { ...env, PATH: `${bin}:${env.PATH}` };
 }
 

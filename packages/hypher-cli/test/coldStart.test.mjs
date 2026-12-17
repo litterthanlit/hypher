@@ -16,6 +16,7 @@ import { createServer } from "node:http";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { hideOtherAgents } from "./claudeOnly.mjs";
 import { Readable } from "node:stream";
 import { main } from "../src/cli.mjs";
 import { saveLink } from "../src/config.mjs";
@@ -101,6 +102,7 @@ function world() {
   for (const dir of [home, repo, bin]) mkdirSync(dir);
   writeFileSync(path.join(bin, "claude"), "#!/bin/sh\necho 2.1.999\n");
   chmodSync(path.join(bin, "claude"), 0o755);
+  hideOtherAgents(bin);
   const git = (...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
   git("init", "-q", "-b", "main");
   git("config", "user.email", "t@example.com");

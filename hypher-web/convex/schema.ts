@@ -161,6 +161,7 @@ export default defineSchema({
     canvasSize: v.optional(v.object({ w: v.number(), h: v.number() })),
   })
     .index("by_kind", ["kind"])
+    .index("by_user_project_modified", ["userId", "projectId", "modifiedAt"])
     .index("by_projectId", ["projectId"])
     .index("by_user", ["userId"]),
 
@@ -775,6 +776,7 @@ export default defineSchema({
     summary: v.optional(v.string()),
   })
     .index("by_timestamp", ["timestamp"])
+    .index("by_user_project", ["userId", "projectId"])
     .index("by_project", ["projectId"])
     .index("by_user_time", ["userId", "timestamp"]),
 

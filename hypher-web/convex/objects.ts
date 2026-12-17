@@ -317,6 +317,7 @@ export const put = mutation({
       });
       await bridgeCaptureToLedger(ctx, {
         userId,
+        isNew: true,
         projectId: data.projectId,
         capture: {
           id: String(insertedId),

@@ -176,6 +176,8 @@ export class FakeConvex {
   private inRun = false;
 
   readonly db = {
+    normalizeId: (table: string, id: string) =>
+      id.startsWith(table + ":") && /^\d+$/.test(id.slice(table.length + 1)) ? id : null,
     get: async (id: string): Promise<FakeRow | null> => {
       this.count(1);
       const at = id.indexOf(":");
@@ -320,6 +322,9 @@ export class FakeConvex {
       },
       take: async (n: number) => out(matching().slice(0, n)),
       collect: async () => out(matching()),
+      async *[Symbol.asyncIterator]() {
+        for (const row of matching()) yield out([row])[0];
+      },
     };
     return builder;
   }
