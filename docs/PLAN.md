@@ -4,7 +4,7 @@
 
 ## Active sequence
 
-**Next · 1 · Neon — Prove that a reply can reach the right session safely.** Start from current `main` on a fresh branch. Read [the prototype notes](../prototype/neon-ping/README.md), run `node --test prototype/neon-ping/*.test.mjs`, then follow [step 1](#1-prove-the-connection). Open one small PR with a reproducible result. Leave #181 and its branch alone. Do not start the Mac UI.
+**Next · 1 · Antigravity verification remains open.** The [offline example and signed-in Codex control](../prototype/review-loop/README.md) exist. Do not rebuild them. With separate approval and an enabled bridge, verify the [Antigravity round trip](#1-prove-the-connection) on a disposable project. Otherwise follow the assisted fallback below. Leave #181 and the Mac UI alone.
 
 | Order | Owner | Deliverable |
 |---|---|---|
@@ -29,6 +29,12 @@ Spend at most a day on the live capability check. Start with [Antigravity Sideca
 3. **Pass** when the assigned reviewer answers once, the intended Neon acknowledges the answer, the second Neon stays idle, duplicate delivery triggers no work and disconnect removes the connection. Record any manual help. A fixture-only result leaves live delivery unverified.
 
 **If blocked**, name the missing permission or API and stop automatic messaging on that host. If Codex can review but Antigravity cannot receive a verified reply, proceed to step 2 with a local report and explicit handoff. Label this path assisted and count every relay. Keep automatic writes off. If the read-only reviewer itself is unavailable, stop and report that blocker to the founder.
+
+#### Private result · December 18, 2026
+
+- **Offline** — From the repo root, run `node prototype/review-loop/demo.mjs` and `node --test prototype/review-loop/*.test.mjs`. The [fixtures](../prototype/review-loop/loop.test.mjs) cover same-name sessions, mismatched origins, replay, expiry, malformed replies, waiting and disconnect.
+- **Codex control passed** — On an awake Mac with Node 22.22.3 and Codex CLI 0.161.0, two disposable Codex threads used the existing ChatGPT sign-in. The original reviewer process exited. A request triggered one resume, an attempted replay triggered none, the original sender acknowledged the answer and both threads were archived. Four turns, zero manual relays. [Reproduction and data boundary](../prototype/review-loop/README.md#optional-live-codex-control). This was a private synthetic control.
+- **Antigravity unverified** — App 2.41.3 was installed. No enabled Hypher bridge was identified. We sent no Neon turns, changed no settings and used no public callback. [Sidecar sends](https://antigravity.google/docs/sidecars/) and [hook metadata](https://antigravity.google/docs/hooks/) alone did not establish a trusted reply from this installation. The next live check must associate the request and receipt with the same host-confirmed conversation while a second same-name session stays idle. Provider usage limits and permission to distribute this integration remain unverified. No cross-app pass or recording.
 
 ### 2. Review one selected PR
 
