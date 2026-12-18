@@ -223,27 +223,26 @@ export async function start({
     assert.ok(active());
     // Freeze the blind assessment before any later comparison or delivery.
     const receipt = watch ? { turn: plain(result.turn, 80), ci: checks } : {};
-    const saved = store.update(id, 'reviewing', {
-      evidence,
-      ...receipt,
-      status: 'reviewed',
-      owner: 'builder',
-    });
+    // Keep Stop available during the final network lookup. A cancelled row
+    // must lose neither its cancellation nor its saved assessment to a watch.
+    const saved = store.update(id, 'reviewing', { evidence, ...receipt });
+    const revision = freshness({ pin }, inspect);
     if (watch && evidence.findings.length) {
-      const revision = freshness({ pin }, inspect);
       if (revision !== 'current')
-        return store.update(id, 'reviewed', {
+        return store.update(id, 'reviewing', {
           revision,
           status: 'paused',
+          owner: 'builder',
           reason: 'PR changed or unavailable during the first review',
         });
-      return store.update(id, 'reviewed', {
+      return store.update(id, 'reviewing', {
         revision,
         status: 'waiting',
         owner: 'Hypher',
         assignment: assignment(saved),
       });
     }
+    return store.update(id, 'reviewing', { revision, status: 'reviewed', owner: 'builder' });
   } catch {
     const current = store.get(id);
     if (current.status === 'cancelled') return current;
@@ -253,5 +252,4 @@ export async function start({
       return store.get(id);
     }
   }
-  return store.update(id, 'reviewed', { revision: freshness({ pin }, inspect) });
 }

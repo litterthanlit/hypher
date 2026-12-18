@@ -1,0 +1,53 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+resources="$PWD/dist/Hypher Pilot.app/Contents/Resources"
+tmp=$(mktemp -d)
+tmp=$(cd "$tmp" && pwd -P)
+trap 'rm -rf "$tmp"' EXIT
+node=$(command -v node)
+export HOME="$tmp/home" GIT_CONFIG_NOSYSTEM=1
+mkdir -p "$HOME/.local/bin"
+ln -s "$node" "$HOME/.local/bin/node"
+git init -q -b main "$tmp/checkout"
+(
+  cd "$tmp/checkout"
+  git remote add origin https://github.com/demo/app.git
+  git -c user.name=Tester -c user.email=test@example.invalid commit --allow-empty -qm base
+  echo '10' > price.txt
+  git add price.txt
+  git -c user.name=Tester -c user.email=test@example.invalid commit -qm price
+)
+cat > "$HOME/.local/bin/gh" <<'STUB'
+#!/bin/bash
+set -eu
+case "$2" in
+  list) echo '[{"number":1,"state":"OPEN","isCrossRepository":false,"headRefName":"demo","title":"Add price"}]' ;;
+  view) echo "{\"number\":1,\"state\":\"OPEN\",\"isCrossRepository\":false,\"baseRefName\":\"main\",\"headRefName\":\"demo\",\"baseRefOid\":\"$(git rev-parse HEAD^ )\",\"headRefOid\":\"$(git rev-parse HEAD)\"}" ;;
+  *) exit 1 ;;
+esac
+STUB
+chmod +x "$HOME/.local/bin/gh"
+cp codex.fixture.cjs "$HOME/.local/bin/codex"
+chmod +x "$HOME/.local/bin/codex"
+xcrun swiftc -parse-as-library Bridge.swift Desk.swift Smoke.swift -o "$tmp/check"
+"$tmp/check" "$resources" "$HOME" "$tmp/checkout"
+test ! -e "$HOME/unexpected-agent"
+"$node" --input-type=module - "$resources/prototype/pr-review/read.mjs" "$tmp" <<'TEST'
+import assert from 'node:assert/strict';
+import {writeFileSync} from 'node:fs';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
+const [, , reader, cwd] = process.argv;
+const client = new Client({name:'offline',version:'1'});
+writeFileSync(cwd+'/change.json','synthetic');
+await client.connect(new StdioClientTransport({command:process.execPath,args:[reader],cwd}));
+try {
+  assert.deepEqual((await client.listTools()).tools.map(t=>t.name),['read_change']);
+  const response = await client.callTool({name:'read_change',arguments:{}});
+  assert.equal(response.content[0].text,'synthetic');
+  console.log('PASS  Bundled snapshot reader');
+} finally { await client.close(); }
+TEST
+codesign --verify --deep --strict "$resources/../.."
+plutil -lint "$resources/../Info.plist"

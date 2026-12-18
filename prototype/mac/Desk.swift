@@ -1,0 +1,160 @@
+import Combine
+import Foundation
+
+@MainActor
+final class Desk: ObservableObject {
+    @Published var draft = Request(action: "preview")
+    @Published var checkout: URL?
+    @Published var pulls = [Pull]()
+    @Published var preview: Preview?
+    @Published var record: Review?
+    @Published var history: [Review]?
+    @Published private var unreadable = 0
+    @Published var activity: String?
+    @Published var stopping = false
+    @Published var problem: String?
+    @Published var showEvidence = false
+    @Published var alerts = false
+    private var disconnectAfterStop = false
+    private let bridge: Bridge
+    private let notify: (String) -> Void
+
+    init(bridge: Bridge, notify: @escaping (String) -> Void) {
+        self.bridge = bridge
+        self.notify = notify
+    }
+
+    var busy: Bool { activity != nil || stopping }
+    var reviewing: Bool { activity == "start" }
+    var historySummary: String {
+        if unreadable > 0 {
+            return "Unreadable records left untouched in ~/.hypher/pilot-reviews (\(unreadable))."
+        }
+        return history?.isEmpty == true
+            ? "No local reviews yet." : "Offline history. Opening a record never resumes work."
+    }
+
+    func clear() {
+        guard !busy else { return }
+        preview = nil
+        record = nil
+        showEvidence = false
+        draft = Request(action: "preview")
+        history = nil
+        unreadable = 0
+        problem = nil
+    }
+
+    func disconnect() {
+        if record?.pending == true {
+            stop(disconnect: true)
+        } else if !busy {
+            clear()
+            checkout = nil
+            pulls = []
+            alerts = false
+        }
+    }
+
+    // Stop travels over a separate pipe so it can cancel a blocked reviewer.
+    // Wait for the original process as well before releasing its workspace.
+    func stop(disconnect: Bool = false) {
+        guard !stopping, let row = record, row.pending else { return }
+        stopping = true
+        problem = nil
+        Task {
+            do {
+                let result = try await bridge.run(Request(action: "stop", id: row.id), in: nil) { _ in }
+                guard let final = result.record, final.id == row.id, !final.pending else {
+                    throw BridgeError.incomplete
+                }
+                record = final
+                disconnectAfterStop = disconnect
+            } catch {
+                problem = "Stop unconfirmed. Inspect saved evidence before disconnecting."
+            }
+            stopping = false
+            finishStop()
+        }
+    }
+
+    private func finishStop() {
+        if !busy && disconnectAfterStop {
+            disconnectAfterStop = false
+            disconnect()
+        }
+    }
+
+    private func present(_ row: Review) {
+        // A final result may arrive on the first pipe while Stop is in flight.
+        guard !disconnectAfterStop && record?.pending != false else { return }
+        record = row
+        if let notice = row.notice, alerts, !stopping { notify(notice) }
+    }
+
+    func perform(_ action: String) {
+        guard !busy else { return }
+        var input = Request(action: action, id: record?.id)
+        if action == "preview" || action == "start" {
+            input = draft
+            input.action = action
+            if action == "start" {
+                guard let preview else { return }
+                input.token = preview.token
+                self.preview = nil
+            }
+        }
+        let folder = ["history", "remove"].contains(action) ? nil : checkout
+        activity = action
+        problem = nil
+        Task {
+            defer {
+                activity = nil
+                finishStop()
+            }
+            do {
+                let result = try await bridge.run(input, in: folder) { row in
+                    self.present(row)
+                }
+                switch action {
+                case "list":
+                    pulls = result.pulls ?? []
+                    if pulls.isEmpty { problem = "No open same-repository PRs found in the first 50." }
+                case "preview": preview = result.preview
+                case "start":
+                    guard let row = result.record else { throw BridgeError.incomplete }
+                    present(row)
+                case "refresh": record = result.record
+                case "history":
+                    history = result.records
+                    unreadable = result.unreadable ?? 0
+                case "remove":
+                    guard result.removed == record?.id else { throw BridgeError.incomplete }
+                    history?.removeAll { $0.id == result.removed }
+                    record = nil
+                    showEvidence = false
+                    draft = Request(action: "preview")
+                default: break
+                }
+            } catch {
+                if case BridgeError.missingNode = error {
+                    problem = "Install Node 22 in a supported location. See the pilot setup guide."
+                } else {
+                    switch action {
+                    case "list": problem = "Check your GitHub CLI sign-in and the folder’s GitHub origin."
+                    case "preview":
+                        problem =
+                            "Check the brief and sign-ins. Fetch both branches first. Only small, non-sensitive text changes fit."
+                    case "start":
+                        problem =
+                            "Review unconfirmed. Check saved evidence and Codex before approving again. The PR or model may have changed."
+                    default:
+                        problem =
+                            "Couldn’t confirm the change. Check the private review folder and try again."
+                    }
+                }
+                if alerts && action == "start" { notify("blocked") }
+            }
+        }
+    }
+}
