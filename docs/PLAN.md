@@ -4,7 +4,7 @@
 
 ## Active sequence
 
-**Next · 3 · Verify the assisted watch on a real GitHub push.** The [watch command](../prototype/pr-review/README.md#watch-one-fix) and [private replay](#3-recheck-after-a-push) exist. On the next authorized small PR, check one normal fix from another checkout. Compare the original issue IDs, exact commits, CI and remaining work. Record hands-on time and relays. [Antigravity verification](#1-prove-the-connection) remains open. Keep delivery manual and automatic writes off. Leave #181 and the Mac UI alone.
+**Next · 5 · Test the assisted Mac pilot on a non-sensitive example.** Use the [local build and walkthrough](../prototype/mac/README.md). Record first-use help, time to understand the result, stop and removal. Include the outstanding [Step 3 watch](#3-recheck-after-a-push) on a separately authorized small GitHub PR with a normal fix from a second checkout. Compare issue IDs, commits, CI and manual relays. [Antigravity verification](#1-prove-the-connection) remains open. Keep delivery manual and live repairs disabled. Leave #181 alone.
 
 | Order | Owner | Deliverable |
 |---|---|---|
@@ -93,6 +93,12 @@ This is optional for the builder. Keep read-only as the default. Enable a repair
 Wrap the same local command and record in a small menu bar view. No second workflow engine. Offer **Start review**, **View evidence**, **Stop** and **Disconnect**. Show the PR and revision, current owner, last activity, remaining budget and the action needed. Notify on blocker, decision or final result. Show stale results and unknown delivery explicitly. Make the Mac's awake requirement clear before starting.
 
 **Exit** — A fresh user can select the right PR and agents, start a review without pasting IDs or setting up keys, understand the result in under a minute, cancel, disconnect and remove local data. Verify that uninstall leaves existing host settings and unrelated sessions intact. Record setup failures and assistance. Follow the access rules below before inviting anyone to install.
+
+#### Private Mac build · assisted
+
+The [menu bar pilot](../prototype/mac/README.md) shares selection, review, watch and storage code with the terminal command. It uses a separate private folder for pilot records. Codex is the only reviewer. The implementer label never addresses a session. The builder chose this read-only fallback while connected delivery and enforceable repair remain unverified.
+
+Headless checks on an Apple silicon Mac exercised the Swift controller and packaged helper with a disposable checkout and simulated GitHub and Codex. They covered changed consent, a local result, notification intent, cancellation on disconnect, deletion and the bundled snapshot reader. The removal fixture preserved unrelated settings, sessions and terminal reviews. No GUI or external participant was involved. First-time setup, actual system alerts, fresh-user comprehension, live review from the menu and the external push remain unverified. Keep the exit above open.
 
 ## Private pilot
 

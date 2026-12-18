@@ -1,0 +1,40 @@
+# Hypher Pilot for Mac
+
+Private, assisted build of the [local review](../pr-review/README.md). One active assignment, one fresh read-only Codex reviewer, optional recheck. The implementer is a label for your own handoff. No automatic messages to Antigravity, repairs, merges or releases.
+
+## Build locally
+
+Use a trusted copy on macOS 14 or newer with Xcode command line tools, Git, Node 22, GitHub CLI and Codex CLI. The app looks for tools in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `/bin`. Check `gh auth status` and `codex login status` first. Use an existing ChatGPT sign-in. No API key, Hypher account or background service is required.
+
+From this repository’s root run the following commands. The first is only needed if the locked dependencies are missing.
+
+```sh
+npm ci --ignore-scripts --no-audit --no-fund
+bash prototype/mac/build.sh
+```
+
+Open `prototype/mac/dist/Hypher Pilot.app` on the Mac that built it. Look for the stacked squares in the menu bar. This ad hoc signed development build targets that Mac’s architecture. It has no installer, notarization, login item or automatic startup. Use non-sensitive examples only and follow the [pilot access rules](../../docs/PLAN.md#private-pilot).
+
+## Review
+
+1. **Choose folder** lists up to 50 open PRs and excludes forks. Choose a trusted checkout with the matching GitHub origin and both commits already fetched. Avoid checking out the proposed branch or running scripts from it.
+2. Select the PR. Enter a one-line request, constraints (or `none`) and a unique label for the implementer. Leave out secrets, code and chat history. Enable **Watch for one fix** only if you accept a persistent session, GitHub polling and fetching the new commit.
+3. **Preview access** lists the exact branches, commits and files. Only small text changes fit the [scope limits](../pr-review/README.md#scope-and-limits). The author’s conversation and dirty work are excluded. OpenAI processes the brief and both versions of those files using your plan allowance. Alerts are optional and use generic text.
+4. Keep this Mac awake. **Start review** allows one ephemeral turn in three minutes, or up to two turns in 15 minutes with watch. A changed assignment requires a fresh preview. Read the finding count, owner and next step. Choose **View evidence** for references and limitations. Share only an approved summary manually. In watch mode an eligible push can trigger one [automatic recheck](../pr-review/README.md#watch-one-fix).
+5. Results describe the revision at the last check. Use **Check PR** to refresh a finished result. Stale or unverified results cannot clear the current PR. A static finding and a sampled GitHub check each have their own limits. Tests, delivery, merge and release may remain unknown.
+
+## Stop, disconnect and uninstall
+
+**Stop** cancels pending work once the review is registered. **Disconnect** also forgets the selected folder and draft after stopping. Wait for confirmation. A submitted request can still consume usage. The app never edits account settings or signs you out. After interruption, open **Saved reviews** offline. Inspect Codex for unconfirmed work and stop a pending record before deletion. Nothing resumes automatically.
+
+Use **Delete** and confirm for each local review you want to remove. Quit and move the built app to Trash. Private records under `~/.hypher/pilot-reviews` are separate from terminal reviews. Do not remove the whole `~/.hypher` directory. Deletion leaves Git objects, provider history, existing credentials and other sessions alone. A watched thread may retain source. A hard crash can leave a private temporary snapshot as described in the [command guide](../pr-review/README.md#scope-and-limits).
+
+## Check without launching the menu
+
+```sh
+node --test prototype/mac/*.test.mjs prototype/pr-review/*.test.mjs
+bash prototype/mac/build.sh
+bash prototype/mac/smoke.sh
+```
+
+The smoke check uses an isolated home, disposable Git repo, fake GitHub and Codex commands, a real local snapshot reader and the Swift controller. It checks notification requests without displaying a system notification. It cannot establish visual quality, host access, reliability during sleep or first-use comprehension.

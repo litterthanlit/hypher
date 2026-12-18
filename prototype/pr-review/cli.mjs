@@ -1,48 +1,11 @@
 #!/usr/bin/env node
-import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { openStore } from './store.mjs';
-import { inspect, snapshot } from './source.mjs';
-import { briefFor, checkScope, start, freshness } from './review.mjs';
-import { review, watchModel, inspectWatch } from './codex.mjs';
-import { readCI, recheckSource } from './revision.mjs';
-import { watch } from './watch.mjs';
-
-const run = (program, args) =>
-  execFileSync(program, args, {
-    encoding: 'utf8',
-    timeout: 20000,
-    maxBuffer: 512 * 1024,
-    stdio: ['ignore', 'pipe', 'ignore'],
-    env: {
-      ...process.env,
-      GH_PROMPT_DISABLED: '1',
-      GIT_TERMINAL_PROMPT: '0',
-      GIT_NO_LAZY_FETCH: '1',
-    },
-  });
-const lookup = (url) => () => inspect(url, run);
-const ci = (pin) => readCI(pin, run);
-const lookupRecord = (r) => lookup('https://github.com/' + r.pin.repo + '/pull/' + r.pin.number);
-
-function prepare(first, next, paths) {
-  // Only the already verified GitHub origin and the exact advertised commit.
-  try {
-    run('git', ['--no-replace-objects', 'cat-file', '-e', next.head + '^{commit}']);
-  } catch {
-    run('git', [
-      'fetch',
-      '--no-tags',
-      '--no-write-fetch-head',
-      '--no-recurse-submodules',
-      'origin',
-      next.head,
-    ]);
-  }
-  return recheckSource(first, next, paths, run);
-}
+import { briefFor, start, freshness } from './review.mjs';
+import { review, inspectWatch } from './codex.mjs';
+import { select, lookupRecord, ci, followFix } from './local.mjs';
 
 function checks(ci) {
   if (ci)
@@ -146,24 +109,13 @@ function show(record, revision = record.revision) {
 
 async function follow(store, row) {
   if (row.status !== 'waiting') return show(row, 'unknown');
-  const result = await watch({
-    store,
-    id: row.id,
-    inspect: lookupRecord(row),
-    prepare,
-    ci,
-    recheck: review,
-  });
+  const result = await followFix(store, row);
   show(result, result.status === 'checked' ? result.revision : 'unknown');
   if (result.status !== 'checked') process.exitCode = 1;
 }
 
 async function begin(store, url, watching) {
-  const inspect = lookup(url);
-  const pin = inspect();
-  const source = snapshot(pin, run);
-  checkScope(pin, source);
-  const options = watching ? { model: await watchModel() } : undefined;
+  const { inspect, pin, source, options } = await select(url, watching);
   const io = createInterface({ input: process.stdin, terminal: false });
   const lines = io[Symbol.asyncIterator]();
   async function ask(prompt) {
