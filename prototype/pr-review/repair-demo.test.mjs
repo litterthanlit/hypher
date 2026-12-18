@@ -99,6 +99,23 @@ test('cancellation while preparing a fix prevents the update', async (t) => {
   await assert.rejects(demo.decide(demo.confirmation));
   assert.equal(demo.inspect().head, demo.scope.head);
 });
+test('cancellation during the recheck reports the completed update without claiming a verdict', async (t) => {
+  const demo = await setup(t);
+  const flight = demo.decide(demo.confirmation);
+  // The synchronous editor has returned. The async recheck is still pending.
+  await Promise.resolve();
+  const head = demo.inspect().head;
+  assert.notEqual(head, demo.scope.head);
+  demo.cancel();
+  const result = await flight;
+  assert.equal(result.status, 'cancelled');
+  assert.equal(result.recheck, null);
+  assert.equal(result.updatedHead, head);
+  assert.match(result.message, /updated.*recheck cancelled/i);
+  assert.doesNotMatch(result.message, /no repair attempted/i);
+  await assert.rejects(demo.decide(demo.confirmation));
+  assert.equal(demo.inspect().head, head);
+});
 test('a head change while the grant is on screen prevents even an edit', async (t) => {
   let edits = 0;
   const demo = await setup(t, {

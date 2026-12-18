@@ -143,7 +143,7 @@ export async function prepareDemo({ edit = () => ({ path, guest: true }) } = {})
     async function decide(answer) {
       if (answer !== grant.confirmation) {
         store.cancel(grant.id);
-        return cancel();
+        return { ...cancel(), message: 'Cancelled. No repair attempted.' };
       }
       // Claim before asking for any work. A failure never frees the attempt.
       claim(store, grant.id, answer, currentScope());
@@ -162,7 +162,11 @@ export async function prepareDemo({ edit = () => ({ path, guest: true }) } = {})
           return recheckSource(a, b, paths, box.run);
         },
       });
-      return result;
+      const message =
+        result.status === 'cancelled'
+          ? 'Local trial branch updated. Recheck cancelled. No verdict.'
+          : 'Local trial branch updated.';
+      return { ...result, updatedHead: updated.head, message };
     }
     return {
       scope,
@@ -194,9 +198,9 @@ async function main() {
       signal: stop.signal,
     });
     const result = await demo.decide(answer === choice ? demo.confirmation : null);
-    if (result.status === 'cancelled') return console.log('Cancelled. No repair attempted.');
+    if (result.updatedHead) console.log('Local trial head ' + result.updatedHead);
+    if (result.status === 'cancelled') return console.log(result.message);
     if (result.status !== 'checked') throw Error();
-    console.log('Local trial head ' + result.candidate.head);
     for (const issue of result.recheck.issues)
       console.log(issue.id + ' · ' + issue.state + ' · ' + issue.reason);
     console.log(result.recheck.limitation);
