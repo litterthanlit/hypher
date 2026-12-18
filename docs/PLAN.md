@@ -1,24 +1,31 @@
 # Implementation and evidence
 
-**Active phase · Validate supervision and delivery verification.** [PRODUCT.md](PRODUCT.md) sets direction. Only the sequence below assigns work. The product, pricing and architecture are hypotheses.
+**Active phase · Test independent review across apps and verify delivery.** [PRODUCT.md](PRODUCT.md) sets direction. Only the sequence below assigns work.
 
 ## Active sequence
 
-**Current handoff · Step 1 — Neon or the next assigned agent.** No prototype, comparison results or customer commitments are recorded here yet. The founder can recruit in parallel. Use the row marked **Next** below, never the older numbered engineering queue. Check current main and open work first. Update this handoff and the corresponding row together after each accepted result. Mark the completed row Done and move Next to the following row only when its prerequisites are met.
+**Current handoff · Step 1 — Neon.** As of December 18, 2026, [PR #181](https://github.com/litterthanlit/hypher/pull/181) contains the #179 demo. Founder acceptance is unrecorded.
+
+1. Check main and the PR before editing. From the PR checkout root, run `node --test prototype/pr-179-demo/demo.test.mjs`.
+2. Open `prototype/pr-179-demo/index.html` and walk the founder through the [four checks](#step-1-demonstrate-pr-179). Fix only demonstrated gaps on that branch.
+3. **Stop for founder acceptance.** Do not rebuild the demo, merge it or start live messaging. Once accepted, record the result and move to 1b.
 
 | Order | Owner | Deliverable and exit condition | Status |
 |---|---|---|---|
-| 1 · Day 1 | Neon | [Clickable #179 demo](#step-1-demonstrate-pr-179) with source links, a fix request and a recheck. Founder can explain what shipped and accepts the demo. | **Next** |
-| 2 · Days 2–3 | Agent + founder | [Comparison](#step-2-compare-with-existing-tools) with scored historical and clean cases. Record misses, false alarms, time and the best alternative. | Waiting |
-| 3 · Days 4–6 | Founder | [Five observed reviews](#step-3-observe-five-builders) and a real $79 offer. Record repeat use and commitments separately. | Waiting |
-| 4 · Day 7 | Founder | [Decision](#step-4-decision-rule) with counts, counterexample and explicit next action. | Waiting |
-| 5 · Conditional | Neon | [One working review](#step-5-only-after-a-go) with verified behavior on one project. | Blocked on go |
+| 1 | Neon + founder | [Hypher #179](#step-1-demonstrate-pr-179). Founder explains what shipped and accepts or requests changes to #181. | **Next** |
+| 1b | Neon + founder | [Studio OS simulation](#step-1b-simulate-a-studio-os-review). Founder can identify the reviewer, evidence and pending decision without relaying a message. | Waiting |
+| 2 | Reviewer + founder | [Compare alternatives](#step-2-compare-with-existing-tools). Score #179, a clean change and the usual manual review process. | Waiting |
+| 2b | Neon + Astra | [One local exchange](#step-2b-test-one-local-exchange). Record verified behavior or the precise blocker. | Requires founder opt-in |
+| 2c | Founder | [Try the workflow on Studio OS](#step-2c-observe-one-studio-os-review). Count manual interventions on one real review. | Waiting |
+| 3 | Founder | [Observe five builders](#step-3-observe-five-builders). Show both scenarios, measure repeat use and test $79 once. | Recruit now |
+| 4 | Founder | [Decide](#step-4-decision-rule) which workflow, if any, warrants building. | Waiting |
+| 5 | Neon | [One working review](#step-5-only-after-a-go) on a demo repo, then stop. | Blocked on go |
 
-Days are relative to the founder starting the trial. A deadline alone never advances a step. Keep participant details private. Record only anonymized totals, evidence references, limitations and the next owner here. Do not invent results.
+Target one week for validation. Follow the single row marked **Next**. After each accepted result, update the handoff and move the marker together. Record the date, evidence reference, limitation and next owner. Mark a skipped or blocked trial explicitly. Keep participant details private. Recruitment and observing existing workflows can start today. Never delay interviews for an integration.
 
 ### Step 1. Demonstrate PR #179
 
-Build a standalone, local interactive mockup in a dedicated prototype folder on a separate branch. Use fixed, dated facts. No production routes, backend writes, credentials, agent launches, billing or live repository connections. Label it “Prototype · historical example”. Keep the demo runnable without an account. Show evidence inline so a GitHub login is never needed to understand the result. Deliver the entry point and a short walkthrough, then stop for review.
+Review the standalone mockup in #181 against these fixed, dated facts. Keep it offline and labeled “Prototype · historical example”. Show evidence inline without an account. Both demos exclude production routes, backend writes, credentials, agent launches, billing and live connections.
 
 **Use this evidence.** Scope the assignment to privacy and safe command capture. General evidence accuracy is a separate open issue.
 
@@ -38,6 +45,17 @@ Build a standalone, local interactive mockup in a dedicated prototype folder on 
 3. Make **Copy next instructions** copy a specific request, with a visible fallback. Example — “Prepare a release candidate containing #179. Identify its source and package digest. Verify a clean install and the original privacy cases against the intended service. Report remaining unknowns. Wait for release approval.”
 4. A simulated recheck with missing release evidence must stay unresolved. No automatic merge, publishing, sending or fabricated customer success. Show that a test launch without completion is unknown, even when the command returned successfully.
 
+### Step 1b. Simulate a Studio OS review
+
+After acceptance, reuse the report and recheck interaction in a separate prototype PR. Start from the accepted demo revision and declare any dependency on #181. Label every view **Simulation · no messages sent**. Use invented data based on the founder's experience. Studio OS #185 is unrelated to Hypher #185. Do not import private material.
+
+1. **Ask once.** Show the project, branch, PR, original requirement and candidate A. With six screens and Home focused, the first click on Add should center the selected screen. Neon 1 in Antigravity owns the fix. Astra in Codex reviews read-only. Neon 2 is a separate, unassigned session. Show the conflict if both Neons try to own the same edit.
+2. **Review independently.** Give Astra the requirement and revision before revealing Neon 1's explanation. Show five sample findings with stable IDs, reproduction steps and authorized evidence references. Return them only to Neon 1. Keep a short history of requests, replies and disagreements behind the summary.
+3. **Recheck.** A push of candidate B reopens affected checks. Show the original five cases pending, then the simulated local results on B. A push, acknowledgment or test launch cannot close a finding. If the recipient is offline, show who is waiting and how to resume.
+4. **Return in another app.** Show “Five cases passed locally on B. Signed-in cloud use and delivery to users remain unverified.” Ask whether Neon 2 should check that editing one button leaves other components unchanged. Keep this new scope paused. No merge or deploy.
+
+**Exit** — In under a minute, can the founder explain who checked which revision, what reached users and which decision remains? Try a stale result and a disconnected session. Neither may look complete. Record comprehension and confusion. A simulation cannot establish message delivery or time saved.
+
 ### Step 2. Compare with existing tools
 
 Start with #179 and one clean change. Expand to eight historical or controlled cases if the first pair is informative. Include correct and defective implementations with both current and stale checks. Include a correction and a merged change missing from a release. Freeze the original request, base, candidate, release target and answer key before review. Keep later fixes out of the reviewer's initial view.
@@ -46,14 +64,34 @@ Compare native review with maintained project instructions and CI, a saved two-s
 
 Use clean sessions. The [startup hook](../packages/hypher-cli/src/hooks/index.mjs) can reveal the previous agent's conclusions before review. Withhold the author's claims until after the first assessment. Then reconcile claims, check history and release evidence. Have a human score anonymized decisions against the answer key. Record correct holds, false holds, missed defects, stale checks, resolved findings, preparation and recheck time. Count a dangerous false clearance separately. Keyword scores cannot establish correctness.
 
+For coordination, first observe a normal manual review through the fix and recheck. Count each time the founder forwards material, repeats context or chases a response. Record elapsed time, hands-on minutes and genuine decisions separately. Use the same counts in steps 2c and 3.
+
+### Step 2b. Test one local exchange
+
+With explicit founder approval, spend at most one day on a disposable experiment. Use one awake Mac, a synthetic repo, two already authorized sessions and read-only access. Check the installed versions, supported permissions, provider terms, account usage and cost limit first. Investigate [Antigravity Sidecars](https://antigravity.google/docs/sidecars/) and [Codex App Server](https://developers.openai.com/codex/app-server/). Verify which conversations they can actually address. Do not assume access to arbitrary desktop chats.
+
+- Bind each role to the project, app and session ID. Use a unique request ID, branch, PR, exact revision and approved scope. Send only a sanitized requirement, findings with IDs and authorized references. Never select by display name or pass credentials between tools.
+- Have Neon request a review from Astra. Return one reproducible finding to the same Neon. Use a second prepared revision to trigger one recheck of that finding. No autonomous edits. Record prepared, acknowledged, acted on and independently checked separately. [Handoff receipts](../hypher-web/docs/codex-claude-handoff.md) cover only the first two.
+- Replay the same request and verify it starts no duplicate work. Test an unavailable recipient and a wrong session. Stop on mismatch, denied access, conflict, changed scope, exhausted budget or failed recheck. Surface the blocker and next human action. No automatic retries into a different session.
+
+**Exit** — Record versions, which sessions received and responded, which checks completed on each revision, manual relays and costs. Pass only with the intended recipients, one completed recheck, zero manual relays and no unintended action. If unavailable, declined or time runs out, document the gap and use manual coordination for the remaining observations. Do not build a general router.
+
+### Step 2c. Observe one Studio OS review
+
+With the founder, observe one bounded review from request to recheck. Use a founder-controlled screen share or sanitized replay by default. Repeat the local exchange on Studio OS only if 2b passed, the founder separately authorized it and the [installed candidate checks](#installed-candidate) passed. Keep private artifacts in their original tools. If unavailable, record the limitation and proceed to interviews.
+
+Compare with step 2. Aim for zero manual relays while preserving independent findings, correct ownership and human approval. A stalled request or a missed decision fails. Label manual, simulated and live portions separately. Founder use does not count toward the five external builders.
+
 ### Step 3. Observe five builders
 
 Recruit founders who already ship through GitHub with coding agents and personally decide whether to accept work. Ask for the last time they needed a second opinion. Observe their current approach first. Use [pilot access](PRODUCT.md#pilot-access) throughout.
 
-Show the demo, then manually prepare a report on an authorized example. Ask what they would do before and after seeing it. Verify any claimed catch. Measure the founder's preparation time as well as the participant's. Offer another review without reminders. Explain that the proposed $79 license buys self-service software. Track interest, written commitments and payments separately. The founder handles any offer, delivery terms and refunds.
+Show both demos, alternating which comes first. Ask which they would use on their next PR. Manually prepare a report on an authorized example. If they choose coordination, walk through a fix and recheck too. Count any work the facilitator takes over. Never credit a simulation with saving real time. Ask what they would do before and after the review. Verify any claimed catch.
 
-| Anonymous ID | Usual workflow | Decision changed and confirmed reason | Minutes saved and accuracy | False holds or misses | Returned voluntarily | $79 response |
-|---|---|---|---|---|---|---|
+Offer another review without reminders. Record which workflow they return for and what they would buy. Explain what is simulated and what the proposed $79 Mac license would cover. Track interest, written commitments and payments separately. The founder handles offers, terms and refunds.
+
+| Anonymous ID | Usual workflow | Relays before / after and assistance | Decision changed and confirmed reason | Minutes saved and accuracy | False holds or misses | Returned for which workflow | $79 response |
+|---|---|---|---|---|---|---|---|
 
 ### Step 4. Decision rule
 
@@ -63,11 +101,11 @@ These are proposed screening thresholds for this small pilot. They do not prove 
 - **Revise once** if a measurable benefit exists but the result is incomplete. Name the obstacle, change one variable and repeat with a new group. Too few participants means insufficient evidence. No automatic build. If the single repeat misses the go criteria, stop.
 - **Stop** if the free workflow matches outcomes and effort, nobody returns or nobody will pay after a fair test. Pause immediately if a report wrongly clears a consequential defect. Investigate before further trials.
 
-Record the decision, sample size, strongest counterexample, unresolved risks and next owner. Only the founder can authorize step 5.
+Record the decision, sample size, strongest counterexample, unresolved risks and next owner. Attribute repeat use and payments to the workflow offered. Do not infer demand for coordination from purchases of a report alone. Only the founder can authorize step 5.
 
 ### Step 5. Only after a go
 
-Build one read-only Mac workflow for one repository, one branch and one user-initiated review. Prove **request → review → fix → re-review → release check**. Use local Git, a trusted record of approved decisions, available CI and one package or deployment source. Compare against the approved baseline and flag any edits to the rules themselves. Require human confirmation for changes of authority.
+Build one read-only Mac workflow for one repository, one branch and one user-initiated review. Prove **request → review → external fix → re-review → release check**. Start with the report. Include the two-session exchange only if builders selected it, step 2b passed and the founder authorized it. Otherwise keep the manual fix request. Use local Git, approved decisions, available CI and one package or deployment source. Flag changes to the rules themselves. Require human confirmation for changes of authority.
 
 Bind every finding to the requirement, candidate and evidence. Supersede stale findings only after checking the relevant behavior again. Track the release separately. A reviewer opinion cannot authorize a merge. Stop at a private demonstration on a demo repository. Revisit access, privacy and rollback with the founder before any new integration touches a customer project. Verify supported integration and costs before relying on an installed agent. Defer the storage choice and retain existing services.
 
@@ -75,7 +113,7 @@ For implementation follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md
 
 ## Known gaps
 
-**Paused continuity backlog.** [Original 16 items and reproduction paths](https://github.com/litterthanlit/hypher/blob/0c7181cb6a193166474fc37b74f6dc88ded4d2f1/docs/PLAN.md#known-gaps) remain available for reference. These numbers are unrelated to the five steps above.
+**Paused continuity backlog.** [Original 16 items and reproduction paths](https://github.com/litterthanlit/hypher/blob/0c7181cb6a193166474fc37b74f6dc88ded4d2f1/docs/PLAN.md#known-gaps) remain available for reference. These numbers are unrelated to the pilot steps above.
 
 | Prior items | Disposition |
 |---|---|
