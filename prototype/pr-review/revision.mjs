@@ -1,0 +1,205 @@
+import { snapshot } from './source.mjs';
+
+const oid = (value) =>
+  typeof value === 'string' && /^[0-9a-f]{40}$/.test(value) && !/^0+$/.test(value);
+const fail = () => {
+  throw new Error('Unable to inspect revision safely');
+};
+
+export function eligibleHead(first, next) {
+  return (
+    oid(first?.head) &&
+    oid(next?.head) &&
+    first.head !== next.head &&
+    ['repo', 'number', 'baseBranch', 'headBranch', 'base'].every((key) => first[key] === next[key])
+  );
+}
+
+export function updateSource(originalPin, currentPin, allowedPaths, run) {
+  try {
+    if (
+      !eligibleHead(originalPin, currentPin) ||
+      !Array.isArray(allowedPaths) ||
+      allowedPaths.some((path) => typeof path !== 'string')
+    )
+      fail();
+    const allowed = new Set(allowedPaths);
+    const git = (...args) => run('git', ['--no-replace-objects', ...args]);
+    git('merge-base', '--is-ancestor', originalPin.head, currentPin.head);
+    const raw = git(
+      'diff',
+      '--raw',
+      '-z',
+      '--no-renames',
+      '--no-abbrev',
+      '--no-ext-diff',
+      '--no-textconv',
+      '--ignore-submodules=none',
+      originalPin.head,
+      currentPin.head,
+      '--',
+    );
+    if (typeof raw !== 'string' || (raw && !raw.endsWith('\0'))) fail();
+    const parts = raw ? raw.slice(0, -1).split('\0') : [];
+    if (parts.length % 2 || parts.length > 40) fail();
+    const seen = new Set();
+    for (let i = 0; i < parts.length; i += 2) {
+      if (
+        !/^:[0-7]{6} [0-7]{6} [0-9a-f]{40} [0-9a-f]{40} [AMD]$/.test(parts[i]) ||
+        !allowed.has(parts[i + 1]) ||
+        seen.has(parts[i + 1])
+      )
+        fail();
+      seen.add(parts[i + 1]);
+    }
+    const result = snapshot(currentPin, run);
+    if (result.files.some((file) => !allowed.has(file.path))) fail();
+    return result;
+  } catch {
+    return fail();
+  }
+}
+
+// A restored file can vanish from the PR diff. A -> B still contains its new
+// contents. Keep the original file order so file numbers stay stable.
+export function recheckSource(first, next, paths, run) {
+  const result = updateSource(first, next, paths, run);
+  const files = new Map(result.files.map((file) => [file.path, file]));
+  if (files.size < paths.length) {
+    const delta = snapshot({ ...next, base: first.head }, run);
+    if (delta.ancestor !== first.head) fail();
+    for (const file of delta.files) files.set(file.path, file);
+  }
+  if (files.size !== paths.length || paths.some((path) => !files.has(path))) fail();
+  return { ancestor: result.ancestor, files: paths.map((path) => files.get(path)) };
+}
+
+export function readCI(pin, run) {
+  const result = {
+    head: pin?.head,
+    origin: 'GitHub',
+    state: 'unknown',
+    passed: 0,
+    failed: 0,
+    unresolved: 0,
+  };
+  try {
+    if (
+      !oid(pin?.head) ||
+      typeof pin.repo !== 'string' ||
+      !/^[A-Za-z0-9_][A-Za-z0-9_.-]*\/[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(pin.repo) ||
+      pin.repo.split('/').some((part) => part.endsWith('.git'))
+    )
+      return result;
+    const fetch = (kind, key) => {
+      const all = [];
+      let total;
+      for (let page = 1; page <= 10; page++) {
+        const data = JSON.parse(
+          run('gh', [
+            'api',
+            `repos/${pin.repo}/commits/${pin.head}/${kind}?per_page=100&page=${page}`,
+          ]),
+        );
+        if (
+          !data ||
+          !Number.isSafeInteger(data.total_count) ||
+          data.total_count < 0 ||
+          data.total_count > 1000 ||
+          !Array.isArray(data[key]) ||
+          data[key].length > 100 ||
+          (kind === 'status' && data.sha !== pin.head) ||
+          (total !== undefined && total !== data.total_count)
+        )
+          throw Error();
+        total = data.total_count;
+        all.push(...data[key]);
+        if (all.length > total) throw Error();
+        if (all.length === total) return all;
+        if (data[key].length !== 100) throw Error();
+      }
+      throw Error();
+    };
+    const checks = fetch('check-runs', 'check_runs');
+    const statuses = fetch('status', 'statuses');
+    const groups = new Map();
+    const add = (name, state, isCheck) => {
+      if (typeof name !== 'string' || !name || name.length > 1024) throw Error();
+      const group = groups.get(name) || { states: new Set(), check: false };
+      group.states.add(state);
+      group.check ||= isCheck;
+      groups.set(name, group);
+    };
+    for (const check of checks) {
+      if (!check || check.head_sha !== pin.head || typeof check.status !== 'string') throw Error();
+      let state;
+      if (
+        ['queued', 'in_progress', 'waiting', 'pending', 'requested'].includes(check.status) &&
+        check.conclusion == null
+      )
+        state = 'pending';
+      else if (check.status === 'completed' && check.conclusion === 'success')
+        state = /launch/i.test(check.name) ? 'unknown' : 'passed';
+      else if (
+        check.status === 'completed' &&
+        ['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure'].includes(
+          check.conclusion,
+        )
+      )
+        state = 'failed';
+      else if (
+        check.status === 'completed' &&
+        ['skipped', 'neutral', 'stale'].includes(check.conclusion)
+      )
+        state = 'unknown';
+      else throw Error();
+      add(check.name, state, true);
+    }
+    for (const status of statuses) {
+      if (!status || !['success', 'failure', 'error', 'pending'].includes(status.state))
+        throw Error();
+      add(
+        status.context,
+        status.state === 'success'
+          ? 'status-success'
+          : status.state === 'pending'
+            ? 'pending'
+            : 'failed',
+        false,
+      );
+    }
+    let unknown = !checks.length,
+      pending = false;
+    for (const { states, check } of groups.values()) {
+      if (
+        ((states.has('passed') || states.has('status-success')) && states.has('failed')) ||
+        states.has('unknown')
+      ) {
+        unknown = true;
+        result.unresolved++;
+      } else if (states.has('pending')) {
+        pending = true;
+        result.unresolved++;
+      } else if (states.has('failed')) result.failed++;
+      else if (check && states.has('passed')) result.passed++;
+      else {
+        // A standalone legacy success may only mean a job was launched.
+        // A completed check in a different context cannot confirm it.
+        unknown = true;
+        result.unresolved++;
+      }
+    }
+    result.state = unknown
+      ? 'unknown'
+      : pending
+        ? 'pending'
+        : result.failed
+          ? 'failed'
+          : result.passed
+            ? 'passed'
+            : 'unknown';
+    return result;
+  } catch {
+    return { ...result, state: 'unknown', passed: 0, failed: 0, unresolved: 0 };
+  }
+}
