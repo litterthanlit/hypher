@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hypher · PR #179 Historical Delivery Demo</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="top-bar" aria-label="Prototype controls">
+        <div class="brand-group">
+          <span class="brand-mark">
+            <span class="brand-glyph" aria-hidden="true">H</span>
+            <span>Hypher</span>
+          </span>
+          <span class="proto-tag">Prototype · historical example</span>
+        </div>
+
+        <div class="controls-group">
+          <div class="rev-switcher" role="group" aria-label="Select PR #179 revision">
+            <button type="button" class="rev-btn" id="rev-initial" aria-pressed="false">
+              Initial · aba905b
+            </button>
+            <button type="button" class="rev-btn" id="rev-merged" aria-pressed="true">
+              Merged · 0c7181c
+            </button>
+          </div>
+          <button type="button" class="theme-btn" id="theme-toggle" aria-pressed="false">
+            Dark
+          </button>
+        </div>
+      </header>
+
+      <main id="demo-root" class="window-card" aria-live="off"></main>
+
+      <footer class="footer-limits">
+        <span>Fixed historical snapshot of litterthanlit/hypher PR #179. Runs offline without an account, API key, backend, or live repo access.</span>
+        <span>Hypher does not yet generate this report automatically.</span>
+      </footer>
+
+      <div id="live-status" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+    </div>
+
+    <script src="./data.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
