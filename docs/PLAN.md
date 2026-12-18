@@ -4,7 +4,7 @@
 
 ## Active sequence
 
-**Next · 3 · Recheck after a push, assisted path.** Start with the [A → B replay](#3-recheck-after-a-push) and the [local review command](../prototype/pr-review/README.md). Step 2 uses an ephemeral reviewer. Before a live recheck, bind a resumable read-only reviewer at assignment time and prove it can be woken once. Never replace an expired session. [Antigravity verification](#1-prove-the-connection) remains open. Keep delivery manual and writes off until the intended conversation can acknowledge a reply. Leave #181 and the Mac UI alone.
+**Next · 3 · Verify the assisted watch on a real GitHub push.** The [watch command](../prototype/pr-review/README.md#watch-one-fix) and [private replay](#3-recheck-after-a-push) exist. On the next authorized small PR, check one normal fix from another checkout. Compare the original issue IDs, exact commits, CI and remaining work. Record hands-on time and relays. [Antigravity verification](#1-prove-the-connection) remains open. Keep delivery manual and automatic writes off. Leave #181 and the Mac UI alone.
 
 | Order | Owner | Deliverable |
 |---|---|---|
@@ -67,6 +67,16 @@ Keep the helper running only for the authorized review. Watch the GitHub PR whil
 3. Persist an exclusive claim per review, operation and revision before contacting a host. On restart or wake, reconcile saved host turn IDs, prior receipts and current PR state. If delivery is uncertain, pause and offer inspection. Never auto-resend an ambiguous request or silently create a replacement thread. A stopped, revoked or expired review cannot resume itself.
 
 **Exit** — Replay A → B with two findings, one still open. Then inject duplicate events, an obsolete result after C, wrong session, offline recipient, cancellation, sleep and a crash after host acceptance before receipt. Confirm no false completion, duplicate action or lost issue. Repeat one authorized review with a normal external fix. Record hands-on time and any relay. On the connected path the reviewer wakes automatically and the original implementer receives the result.
+
+#### Private watch result · December 18, 2026
+
+The [offline suite](../prototype/pr-review/watch.test.mjs) covers a partial fix, duplicate polling, a newer revision during review, expiry across sleep, cancellation, a changed assignment, missing or incorrect session and an interrupted claim. The [revision checks](../prototype/pr-review/revision.test.mjs) cover scope, ancestry and missing or conflicting CI. No PR code runs.
+
+On an awake Mac with Node 22.22.3 and Codex CLI 0.161.0, a signed-in GPT-6.1 Terra reviewer identified disabled guest checkout and an incorrect expiry in synthetic settings. A second clone pushed the guest fix to a disposable local Git remote. The helper fetched the commit, resumed the same thread once and reported **F1 fixed, F2 open**. Both Codex turn IDs matched on later inspection. Two turns in 38 seconds including setup with prepared input, no human intervention after starting, zero relays to obtain the local report.
+
+On a repeat, the reviewer called the restored guest setting unclear because it no longer appeared in the diff. Rechecks now expose the current files, including restored lines, without the initial diff markers. The third run returned **F1 fixed, F2 open** in 37 seconds. Three trials, six turns. A valid line reference alone cannot establish that the model judged it correctly.
+
+Git and Codex were live. GitHub PR metadata and absent checks were simulated. Separately, a read-only GitHub lookup found four passing checks on #191 at `5063046`. No end-to-end live GitHub push, actual sleep, Antigravity delivery or implementer receipt was established by this trial. A persistent Codex session can retain the reviewed source. The one-off command stays ephemeral.
 
 ### 4. Allow one bounded repair
 

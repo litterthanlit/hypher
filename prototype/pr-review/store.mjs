@@ -13,7 +13,8 @@ import {
 } from 'node:fs';
 import { isAbsolute, parse, resolve, join } from 'node:path';
 
-const pending = (status) => status === 'requested' || status === 'reviewing';
+const pending = (status) =>
+  ['requested', 'reviewing', 'waiting', 'claimed', 'rechecking'].includes(status);
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
 export function openStore(root) {
