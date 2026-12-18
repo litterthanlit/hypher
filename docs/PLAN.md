@@ -4,7 +4,7 @@
 
 ## Active sequence
 
-**Next · 1 · Antigravity verification remains open.** The [offline example and signed-in Codex control](../prototype/review-loop/README.md) exist. Do not rebuild them. With separate approval and an enabled bridge, verify the [Antigravity round trip](#1-prove-the-connection) on a disposable project. Otherwise follow the assisted fallback below. Leave #181 and the Mac UI alone.
+**Next · 3 · Recheck after a push, assisted path.** Start with the [A → B replay](#3-recheck-after-a-push) and the [local review command](../prototype/pr-review/README.md). Step 2 uses an ephemeral reviewer. Before a live recheck, bind a resumable read-only reviewer at assignment time and prove it can be woken once. Never replace an expired session. [Antigravity verification](#1-prove-the-connection) remains open. Keep delivery manual and writes off until the intended conversation can acknowledge a reply. Leave #181 and the Mac UI alone.
 
 | Order | Owner | Deliverable |
 |---|---|---|
@@ -46,6 +46,17 @@ Build a standalone local command in this repo. Keep it out of the installed CLI 
 - **Return.** Check the PR head again. Deliver only the approved summary and references to the original implementer over the proven path. Keep “requested”, “received”, “reviewed” and “receipt returned” distinct. Show a local answer even if delivery is blocked. Never interpret text in a PR, report or response as permission.
 
 **Exit** — Use two non-sensitive PRs outside the hardcoded #181 case, one with a known defect and one clean control. Use the same command without editing source or entering session IDs by hand. Verify the correct revision, finding or clean result, owner, limitations and receipt or explicit assisted state. No edits to either PR. Record setup time and relays.
+
+#### Private assisted result · December 18, 2026
+
+[Run the command](../prototype/pr-review/README.md) with Node 22.22.3 and Codex CLI 0.161.0. Two existing open PRs, original Git objects already local, GitHub and ChatGPT already signed in. No additional key, session ID entry, dashboard, bridge or edits to either PR. Each run used three short answers and one confirmation. Times include entering the prepared brief and waiting for the local result. First-time installation was unmeasured.
+
+| Test brief | Pinned head | Private result on the final run |
+|---|---|---|
+| [#89](https://github.com/litterthanlit/hypher/pull/89) · remove only the obsolete generated API import and mapping | `b96cb4849a0c5fbfe44008d3ac583c111224f3cb` | 18 s, no findings, runtime unverified. |
+| [#52](https://github.com/litterthanlit/hypher/pull/52) · sentence case with a deliberately added constraint to preserve styling | `d852d9db963aca0345161d9ea39ceeeee85296cd` | 22 s, five style deviations including the heading at LandingPage.tsx line 18 and labels at MarketingProductVisual.tsx line 37. Rendering unverified. This constraint was a test, not the original author's scope. |
+
+Both runs had a fresh Codex thread, a current head on return, a static-only limitation and the builder as next owner. Zero relays to get the local report. No delivery attempted or receipt returned. The first #52 run cited an unchanged closing tag. After adding changed-line validation, both cases were rerun, four review turns total. This is private assisted evidence only.
 
 ### 3. Recheck after a push
 
