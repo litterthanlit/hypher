@@ -72,11 +72,12 @@ struct Smoke {
         try Data("broken".utf8).write(to: damaged, options: .withoutOverwriting)
         desk.perform("history")
         await finish()
-        precondition(desk.problem?.contains("Unreadable") == true)
+        precondition(desk.historySummary.contains("Unreadable"))
         precondition(desk.history?.count == 1 && desk.history![0].status.contains("Cancelled"))
         desk.record = desk.history![0]
         await run("remove")
         precondition(desk.history?.count == 0 && notices == ["result"])
+        precondition(desk.historySummary.contains("Unreadable"))
         precondition(FileManager.default.fileExists(atPath: damaged.path))
         print("PASS  Offline simulated Codex result, notification, stop on disconnect and removal")
     }

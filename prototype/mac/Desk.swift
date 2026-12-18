@@ -9,6 +9,7 @@ final class Desk: ObservableObject {
     @Published var preview: Preview?
     @Published var record: Review?
     @Published var history: [Review]?
+    @Published private var unreadable = 0
     @Published var activity: String?
     @Published var stopping = false
     @Published var problem: String?
@@ -25,6 +26,13 @@ final class Desk: ObservableObject {
 
     var busy: Bool { activity != nil || stopping }
     var reviewing: Bool { activity == "start" }
+    var historySummary: String {
+        if unreadable > 0 {
+            return "Unreadable records left untouched in ~/.hypher/pilot-reviews (\(unreadable))."
+        }
+        return history?.isEmpty == true
+            ? "No local reviews yet." : "Offline history. Opening a record never resumes work."
+    }
 
     func clear() {
         guard !busy else { return }
@@ -33,6 +41,7 @@ final class Desk: ObservableObject {
         showEvidence = false
         draft = Request(action: "preview")
         history = nil
+        unreadable = 0
         problem = nil
     }
 
@@ -118,9 +127,7 @@ final class Desk: ObservableObject {
                 case "refresh": record = result.record
                 case "history":
                     history = result.records
-                    if let count = result.unreadable, count > 0 {
-                        problem = "Unreadable records left untouched in ~/.hypher/pilot-reviews (\(count))."
-                    }
+                    unreadable = result.unreadable ?? 0
                 case "remove":
                     guard result.removed == record?.id else { throw BridgeError.incomplete }
                     history?.removeAll { $0.id == result.removed }

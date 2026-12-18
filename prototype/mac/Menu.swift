@@ -231,9 +231,7 @@ struct Panel: View {
     private func history(_ rows: [Review]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Saved reviews").font(.title3.bold())
-            footnote(
-                rows.isEmpty
-                    ? "No local reviews yet." : "Offline history. Opening a record never resumes work.")
+            footnote(desk.historySummary)
             if !rows.isEmpty {
                 ScrollView {
                     LazyVStack(alignment: .leading) {
