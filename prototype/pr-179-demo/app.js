@@ -6,6 +6,8 @@
 
   const state = {
     revision: "merged", // "merged" | "initial"
+    revisionEpoch: 0,
+    copySeq: 0,
     expandedFindings: new Set(["finding-playwright-list"]),
     recheckResult: null,
     copyStatus: "",
@@ -57,46 +59,56 @@
     }
   }
 
-  function copyTextWithFallback(text) {
-    const textarea = document.getElementById("next-instructions-box");
+  function revisionCopyLabel(rev) {
+    return rev.id === "merged" ? `Merged (${rev.shortSha})` : `Initial (${rev.shortSha})`;
+  }
+
+  function copyTextWithFallback(text, originRevision, originLabel) {
+    const mySeq = ++state.copySeq;
+    const myEpoch = state.revisionEpoch;
+    const isCurrent = () =>
+      mySeq === state.copySeq &&
+      myEpoch === state.revisionEpoch &&
+      state.revision === originRevision;
+
     const done = (msg) => {
+      if (!isCurrent()) return;
       state.copyStatus = msg;
       const statusEl = document.getElementById("copy-status");
       if (statusEl) statusEl.textContent = msg;
       announce(msg);
     };
 
+    const runFallback = () => {
+      if (!isCurrent()) return;
+      const textarea = document.getElementById("next-instructions-box");
+      if (textarea) {
+        textarea.focus();
+        textarea.select();
+        try {
+          const ok = typeof document.execCommand === "function" && document.execCommand("copy");
+          done(
+            ok
+              ? `Copied ${originLabel} instructions to clipboard`
+              : `Selected ${originLabel} instructions below — press Cmd+C to copy`
+          );
+        } catch {
+          done(`Selected ${originLabel} instructions below — press Cmd+C to copy`);
+        }
+      } else {
+        done(`Copy ${originLabel} instructions manually from the box below`);
+      }
+    };
+
     if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
       navigator.clipboard.writeText(text).then(
-        () => done("Copied to clipboard"),
-        () => {
-          if (textarea) {
-            textarea.focus();
-            textarea.select();
-            try {
-              const ok = document.execCommand("copy");
-              done(ok ? "Copied to clipboard" : "Selected below — press Cmd+C to copy");
-            } catch {
-              done("Selected below — press Cmd+C to copy");
-            }
-          } else {
-            done("Copy manually from the box below");
-          }
-        }
+        () => done(`Copied ${originLabel} instructions to clipboard`),
+        () => runFallback()
       );
       return;
     }
 
-    if (textarea) {
-      textarea.focus();
-      textarea.select();
-      try {
-        const ok = document.execCommand("copy");
-        done(ok ? "Copied to clipboard" : "Selected below — press Cmd+C to copy");
-      } catch {
-        done("Selected below — press Cmd+C to copy");
-      }
-    }
+    runFallback();
   }
 
   function render() {
@@ -337,7 +349,7 @@ ${escapeHtml(rel.recheckCommand)}</pre></div>
     const copyBtn = document.getElementById("btn-copy-instructions");
     if (copyBtn) {
       copyBtn.addEventListener("click", () => {
-        copyTextWithFallback(rev.decision.nextInstructions);
+        copyTextWithFallback(rev.decision.nextInstructions, rev.id, revisionCopyLabel(rev));
       });
     }
 
@@ -369,6 +381,12 @@ ${escapeHtml(rel.recheckCommand)}</pre></div>
           state.expandedFindings.add(id);
         }
         render();
+        const updatedBtn = Array.from(document.querySelectorAll("[data-toggle-finding]")).find(
+          (el) => el.getAttribute("data-toggle-finding") === id
+        );
+        if (updatedBtn && typeof updatedBtn.focus === "function") {
+          updatedBtn.focus();
+        }
       });
     });
 
@@ -392,6 +410,8 @@ ${escapeHtml(rel.recheckCommand)}</pre></div>
       btnInitial.addEventListener("click", () => {
         if (state.revision === "initial") return;
         state.revision = "initial";
+        state.revisionEpoch += 1;
+        state.copySeq += 1;
         state.recheckResult = null;
         state.copyStatus = "";
         render();
@@ -403,6 +423,8 @@ ${escapeHtml(rel.recheckCommand)}</pre></div>
       btnMerged.addEventListener("click", () => {
         if (state.revision === "merged") return;
         state.revision = "merged";
+        state.revisionEpoch += 1;
+        state.copySeq += 1;
         state.recheckResult = null;
         state.copyStatus = "";
         render();

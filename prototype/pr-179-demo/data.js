@@ -106,7 +106,7 @@
       },
       evidenceByRevision: {
         initial: "Local tests and stub rehearsal ran on `aba905b`, before review fixes were applied. No package published.",
-        merged: "Follow-up `4281f17` passed PR CI (`49044511796`) and merged (`0c7181c`), but npm `latest` is still `0.4.0` from `1eea939` (Nov 19). Live install and customer use remain unverified.",
+        merged: "Follow-up `4281f17` passed PR CI (`49044511796`) before PR #179 merged (`0c7181c`), but when checked on December 14, 2026, npm `latest` still pointed to `0.4.0` from `1eea939` (Nov 19). Live install and customer use remain unverified.",
       },
       sourceKey: "originalItem01",
     },
@@ -229,12 +229,12 @@
       },
       {
         id: "chk-init-bg",
-        provenance: "Evidence rule",
+        provenance: "Evidence rule · open limitation",
         tone: "unknown",
         status: "Unknown · completion unconfirmed",
         name: "Test launch without completion (e.g., backgrounded `npm test`)",
-        detail: "Even when the tool invocation returns successfully (exit 0), Hypher treats an uncompleted test launch as Unknown — never Passed.",
-        limit: "Separate open issue (Item 05); do not count a launch return as proof that tests passed.",
+        detail: "Required outcome: an uncompleted background test launch must remain Unknown — never Passed — even when the launch command returns exit 0. Known current limitation: legacy hook extraction in `packages/hypher-cli/src/evidence.mjs` can still falsely record that launch as exit 0.",
+        limit: "Separate open issue (Prior Item 05); do not count a launch return as proof that tests passed until completion is observed.",
         sourceKey: "originalItem01",
       },
     ],
@@ -261,12 +261,12 @@
       },
       {
         id: "chk-bg-unknown",
-        provenance: "Evidence rule",
+        provenance: "Evidence rule · open limitation",
         tone: "unknown",
         status: "Unknown · completion unconfirmed",
         name: "Test launch without confirmed completion",
-        detail: "A command that launches a test runner in the background can return successfully without proving the suite finished or passed.",
-        limit: "Explicitly marked Unknown even when the launch returned successfully. Tracked separately in Prior Item 05.",
+        detail: "Required outcome: a command that launches a test runner in the background without confirmed completion must remain Unknown — never Passed — even when the launch returns exit 0.",
+        limit: "Known current limitation: legacy hook extraction in `packages/hypher-cli/src/evidence.mjs` can still falsely record that launch as exit 0 (tracked separately in Prior Item 05).",
         sourceKey: "originalItem01",
       },
       {
@@ -307,7 +307,7 @@
       verdictTone: "warn",
       verdictBadge: "Release hold · Unresolved",
       headline: "Privacy fix merged. Published CLI still predates it.",
-      subhead: "On December 14, 2026, all three review findings from the initial patch were fixed and passed PR CI, and PR #179 merged as 0c7181c. However, npm latest (@litterthanlit/hypher-cli@0.4.0) still points to 1eea939 from November 19 — before #179 — and live user availability is unverified.",
+      subhead: "On December 13, 2026, follow-up 4281f17 closed all three review findings and passed PR CI (#49044511796) before PR #179 merged into main as 0c7181c. When checked on December 14, 2026, npm latest (@litterthanlit/hypher-cli@0.4.0) still pointed to 1eea939 from November 19 — before #179 — and live user availability was unverified.",
       stages: [
         { id: "requested", label: "Requested", state: "Approved", tone: "ok", target: "section-request" },
         { id: "reviewed", label: "Reviewed", state: "3 closed", tone: "ok", target: "section-findings" },
@@ -318,7 +318,7 @@
       ],
       decision: {
         title: "One unresolved decision: release and verify a new CLI candidate",
-        explanation: "Code review and CI are complete on main (0c7181c), but anyone installing the CLI from npm today still receives 0.4.0 (commit 1eea939) without the privacy allowlist or pairing-code log redaction. A version string alone cannot prove the fix shipped — compare source ancestry and package digest.",
+        explanation: "Code review and PR CI (#49044511796) passed on tested head 4281f17 before PR #179 merged into main as 0c7181c, but when checked on December 14, 2026, npm latest still served 0.4.0 (commit 1eea939) without the privacy allowlist or pairing-code log redaction. Recheck npm before making any current release claim — a version string alone cannot prove the fix shipped; compare source ancestry and package digest.",
         nextInstructions: "Prepare a release candidate containing #179. Identify its source and package digest. Verify a clean install and the original privacy cases against the intended service. Report remaining unknowns. Wait for release approval.",
         recheckButtonLabel: "Simulate recheck (missing release evidence)",
       },
