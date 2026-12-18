@@ -77,9 +77,10 @@ final class Desk: ObservableObject {
     }
 
     private func present(_ row: Review) {
-        guard !stopping && !disconnectAfterStop && record?.pending != false else { return }
+        // A final result may arrive on the first pipe while Stop is in flight.
+        guard !disconnectAfterStop && record?.pending != false else { return }
         record = row
-        if let notice = row.notice, alerts { notify(notice) }
+        if let notice = row.notice, alerts, !stopping { notify(notice) }
     }
 
     func perform(_ action: String) {
@@ -115,7 +116,11 @@ final class Desk: ObservableObject {
                     guard let row = result.record else { throw BridgeError.incomplete }
                     present(row)
                 case "refresh": record = result.record
-                case "history": history = result.records
+                case "history":
+                    history = result.records
+                    if let count = result.unreadable, count > 0 {
+                        problem = "Unreadable records left untouched in ~/.hypher/pilot-reviews (\(count))."
+                    }
                 case "remove":
                     guard result.removed == record?.id else { throw BridgeError.incomplete }
                     history?.removeAll { $0.id == result.removed }

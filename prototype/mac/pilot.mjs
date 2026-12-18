@@ -48,6 +48,7 @@ export async function pilot(
     select: choose = select,
     review: reviewer = review,
     ci: checks = ci,
+    follow = followFix,
     parentAlive = () => true,
   } = {},
 ) {
@@ -56,13 +57,34 @@ export async function pilot(
   const root = join(home, '.hypher', 'pilot-reviews');
   const store = openStore(root);
   if (action === 'history') {
-    const records = readdirSync(root)
-      .filter((name) => /^[a-f0-9]{32}\.json$/.test(name))
-      .map((name) => receipt(store.get(name.slice(0, 32)), 'unknown'))
-      .sort((a, b) => b.activity.localeCompare(a.activity));
-    return { records };
+    const records = [];
+    let unreadable = 0;
+    for (const entry of readdirSync(root, { withFileTypes: true })) {
+      if (!/^[a-f0-9]{32}\.json$/.test(entry.name)) continue;
+      try {
+        assert.ok(entry.isFile());
+        const record = receipt(store.get(entry.name.slice(0, 32)), 'unknown');
+        // A malformed row must not break decoding the other rows in Swift.
+        assert.ok(typeof record.owner === 'string' && typeof record.head === 'string');
+        records.push(record);
+      } catch {
+        unreadable++;
+      }
+    }
+    records.sort((a, b) => b.activity.localeCompare(a.activity));
+    return { records, unreadable };
   }
-  if (action === 'stop') return { record: receipt(store.cancel(id), 'unknown') };
+  if (action === 'stop') {
+    try {
+      return { record: receipt(store.cancel(id), 'unknown') };
+    } catch (error) {
+      // The final event and Stop travel over independent pipes. Only accept
+      // a known terminal state from the same record as a resolved race.
+      const saved = store.get(id);
+      if (!['reviewed', 'checked', 'cancelled', 'paused'].includes(saved.status)) throw error;
+      return { record: receipt(saved, 'unknown') };
+    }
+  }
   if (action === 'remove') {
     store.remove(id);
     return { removed: id };
@@ -93,7 +115,10 @@ export async function pilot(
     },
     update(...args) {
       const row = store.update(...args);
-      if (['reviewing', 'waiting', 'claimed', 'rechecking'].includes(row.status)) {
+      if (
+        (row.status === 'reviewing' && !row.evidence) ||
+        ['waiting', 'claimed', 'rechecking'].includes(row.status)
+      ) {
         emit({ record: receipt(row, row.status === 'waiting' ? row.revision : 'unknown') });
       }
       return row;
@@ -108,6 +133,8 @@ export async function pilot(
     review: reviewer,
     ci: checks,
   });
-  const result = row.status === 'waiting' ? await followFix(observed, row) : row;
-  return { record: receipt(result, result.revision) };
+  const result = row.status === 'waiting' ? await follow(observed, row) : row;
+  // The stale flag on an unassessed candidate describes its predecessor.
+  const revision = result.candidate && !result.recheck ? 'unknown' : result.revision;
+  return { record: receipt(result, revision) };
 }

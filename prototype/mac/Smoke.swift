@@ -52,6 +52,8 @@ struct Smoke {
         await run("start")
         precondition(desk.record?.pending == false && desk.record!.detail.contains("No runtime test"))
         precondition(notices == ["result"])
+        let settled = try await call(Request(action: "stop", id: desk.record!.id))
+        precondition(settled.record?.pending == false && settled.record!.status.contains("No findings"))
         await run("remove")
         desk.draft = input
         desk.draft.request = "Stop this review"
@@ -65,11 +67,17 @@ struct Smoke {
         desk.disconnect()
         await finish()
         precondition(desk.checkout == nil && desk.record == nil && desk.draft.request.isEmpty)
-        await run("history")
+        let damaged = URL(fileURLWithPath: args[2]).appendingPathComponent(
+            ".hypher/pilot-reviews/" + String(repeating: "b", count: 32) + ".json")
+        try Data("broken".utf8).write(to: damaged, options: .withoutOverwriting)
+        desk.perform("history")
+        await finish()
+        precondition(desk.problem?.contains("Unreadable") == true)
         precondition(desk.history?.count == 1 && desk.history![0].status.contains("Cancelled"))
         desk.record = desk.history![0]
         await run("remove")
         precondition(desk.history?.count == 0 && notices == ["result"])
+        precondition(FileManager.default.fileExists(atPath: damaged.path))
         print("PASS  Offline simulated Codex result, notification, stop on disconnect and removal")
     }
 }

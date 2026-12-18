@@ -27,6 +27,7 @@ struct Request: Encodable {
 struct Event: Decodable {
     let pulls: [Pull]?
     let records: [Review]?
+    let unreadable: Int?
     let preview: Preview?
     let record: Review?
     let done: Bool?

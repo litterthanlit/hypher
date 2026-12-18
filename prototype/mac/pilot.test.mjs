@@ -168,3 +168,105 @@ test('watch binds the displayed model and stops on a clean initial assessment', 
   assert.match(record.detail, /checks · failed.*2 failed/);
   assert.equal(events.filter((e) => e.record.notice).length, 0);
 });
+
+test('stop reconciles a result committed before the final event reached the menu', async (t) => {
+  const { send, prepare } = fixture(t);
+  const { record } = await send('start', await prepare());
+  const stopped = await send('stop', { id: record.id });
+  assert.equal(stopped.record.pending, false);
+  assert.match(stopped.record.status, /No findings/);
+  assert.match(stopped.record.status, /unverified/i);
+});
+
+function findingOnFirstTurn(deps) {
+  deps.ci = (pin) => ({ head: pin.head, state: 'unknown' });
+  deps.review = async ({ bind }) => {
+    bind('dedicated');
+    return {
+      turn: 'one',
+      report: {
+        findings: [
+          {
+            requirement: 1,
+            file: 1,
+            side: 'after',
+            line: 1,
+            severity: 'important',
+            behavior: 'No checkout',
+            reproduce: 'Try a guest',
+          },
+        ],
+        limitation: 'No runtime test.',
+      },
+    };
+  };
+}
+
+test('Stop can still cancel a watch during the last GitHub lookup before waiting', async (t) => {
+  const { input, send, deps, events } = fixture(t);
+  input.watching = true;
+  const select = deps.select;
+  let cancelled;
+  deps.select = async () => {
+    const chosen = await select();
+    return {
+      ...chosen,
+      options: { model: 'chosen' },
+      inspect() {
+        if (
+          events.some((e) => e.record.owner === 'Codex' && e.record.status.includes('progress'))
+        ) {
+          cancelled = send('stop', { id: events[0].record.id });
+          return { ...chosen.pin, head: 'd'.repeat(40) };
+        }
+        return chosen.pin;
+      },
+    };
+  };
+  findingOnFirstTurn(deps);
+  const { preview } = await send('preview', input);
+  const { record } = await send('start', { ...input, token: preview.token });
+  const stopped = await cancelled;
+  assert.match(stopped.record.status, /cancel/i);
+  assert.match(record.status, /cancel/i);
+});
+
+test('bad history entries do not hide or block deleting a healthy record', async (t) => {
+  const { home, send, prepare } = fixture(t);
+  const { record } = await send('start', await prepare());
+  const file = join(home, '.hypher', 'pilot-reviews', 'a'.repeat(32) + '.json');
+  writeFileSync(file, 'broken');
+  const history = await send('history');
+  assert.equal(history.unreadable, 1);
+  assert.deepEqual(
+    history.records.map((r) => r.id),
+    [record.id],
+  );
+  await send('remove', { id: record.id });
+  assert.equal(readFileSync(file, 'utf8'), 'broken');
+  await assert.rejects(send('remove', { id: 'a'.repeat(32) }));
+});
+
+test('a failed recheck cannot pass the original stale label to the new revision', async (t) => {
+  const { deps, pin, send, prepare, input } = fixture(t);
+  const { poll } = await import('../pr-review/watch.mjs');
+  input.watching = true;
+  const select = deps.select;
+  deps.select = async () => ({ ...(await select()), options: { model: 'chosen' } });
+  findingOnFirstTurn(deps);
+  deps.follow = (store, row) =>
+    poll({
+      store,
+      id: row.id,
+      inspect: () => ({ ...pin, head: 'e'.repeat(40) }),
+      prepare: () => {
+        throw Error('fetch failed');
+      },
+    });
+  const { record } = await send('start', await prepare());
+  assert.equal(record.head, 'e'.repeat(40));
+  assert.match(record.status, /unverified/i);
+  assert.doesNotMatch(record.status, /stale/i);
+  assert.match(record.detail, /historical/);
+  assert.equal(record.notice, 'blocked');
+});
