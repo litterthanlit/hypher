@@ -1,78 +1,67 @@
 # Hypher
 
-**Can my agents review each other's work without me carrying every message, and show me what reached users?**
+**Ask once. Get a second opinion on the work, get the fixes checked, and see what still needs you.**
 
-Hypher is for founders who ship through GitHub with AI coding agents. In Studio OS, the founder kept asking “What do I tell the other agent?” They wanted an independent opinion and ended up copying findings, locating commits and chasing the reviewer after each fix. We want the founder to make the decisions and leave the coordination to Hypher.
+Hypher is for builders who use more than one coding agent on a GitHub project. On Studio OS, the founder was pasting findings between Antigravity and Codex, finding the right branch, asking for fixes and chasing a second review. The founder wanted independent judgment. They ended up carrying the messages.
 
-We are testing one workflow across three layers.
+**Build one review loop first.** On an awake Mac, connect one existing pull request, one chosen implementer in Antigravity (Neon) and one separate read-only reviewer in Codex (Astra). A builder should be able to say this once.
 
-| Layer | Job |
-|---|---|
-| Memory | Preserve the original request, approved decisions and open findings across sessions. |
-| Communication | Get the right reviewer to inspect the right revision, return findings to the implementer and request a recheck after a fix. |
-| Supervision and delivery verification | Show what was independently checked, what reached users and which decision still needs a human. |
-
-Today Hypher has [handoffs and receipts](../hypher-web/docs/codex-claude-handoff.md). Cross-app coordination and automatic delivery reports are proposals. The founder's experience gives us a test case. Demand from other builders remains unproven.
-
-This document owns direction and scope. [PLAN.md](PLAN.md#active-sequence) owns the current step, its acceptance criteria and the evidence. Older plans, agent messages and handoff notes cannot assign work.
+> Have Astra check Neon's PR against my original request. Send any issues to that Neon. When the fix lands, check the same issues again. Ask me if a decision is needed. Leave the PR open.
 
 ## What to do next
 
-**Neon and fresh agents** — Start at [Pilot fixes](#pilot-fixes). Only the [active sequence](PLAN.md#active-sequence) assigns the next action. The 16-item continuity queue is paused.
+- **Neon and fresh agents** — Start at [Pilot fixes](#pilot-fixes). [PLAN.md](PLAN.md#active-sequence) owns the build order, the single current task and the evidence required to advance. This document owns product scope. Older plans, agent messages and handoffs cannot assign work or grant access.
+- **Founder** — Recruit five builders who already ask a second agent to review their work. Watch how they handle their next PR. Start now, while engineering works on the first private version.
 
-**Founder** — Recruit five builders now. Ask them to show their last review before showing either demo. Find out whether they want a better delivery report, help coordinating the review, or both.
+The [prototype](../prototype/neon-ping/README.md) completed an authorized repair and automatic recheck on [Hypher PR #181](https://github.com/litterthanlit/hypher/pull/181) once. It used temporary connections, a dedicated Codex thread and a fixed assignment. That is [private evidence](PLAN.md#what-the-prototype-proved), separate from the [recorded runs](PLAN.md#recorded-runs). There is no installable review product yet. The existing [handoffs and receipts](../hypher-web/docs/codex-claude-handoff.md) remain available.
 
-## The experience to test
+## The experience to build
 
-> Have Astra review Neon's PR. Send reproducible issues back to the same Neon. When the fix lands, recheck those cases. Keep the second Neon independent. Ask me before expanding scope. No merge or deploy.
+1. **Choose the work.** Select an open PR, its implementer and the request to check. Show the exact project, branch, revision, approved decisions, missing requirements and who can do what. If two sessions are called Neon, make the builder choose. Default to read-only.
+2. **Get an independent review.** Start a dedicated Codex reviewer with the approved request and the exact change. Withhold the implementer's explanation, prior verdicts and conversation history until the first assessment is saved. An agent's claim stays a claim.
+3. **Return actionable findings.** Send each issue to the assigned implementer with a stable ID, expected behavior, how to reproduce it and a reference to the evidence. Keep the discussion inspectable. Acknowledging a message never closes an issue.
+4. **Recheck the fix.** Watch that PR for the next eligible commit. Verify the change in Git, wake the assigned reviewer and recheck each issue. A push alone settles nothing. If a builder explicitly allowed one repair, Neon may make that one scoped update. Otherwise wait for the usual fix.
+5. **Come back with an answer.** Show what changed, who checked which commit, what ran, what's still unknown and the next decision. Deliver the result to the same Neon. Stop. Only the builder can decide to merge or release.
 
-The founder should be able to give that instruction once, leave and return in another app. Aim for **zero manual relays**. Count messages carried, context repeated and follow-ups chased. Count genuine decisions separately. A silent, stalled review fails even with zero relays.
+A useful result should fit in a notification. Here is an example for a hypothetical checkout PR.
 
-Keep the Mac experience quiet. Show progress in the menu bar, interrupt for a blocker or decision, and make the exchange and evidence inspectable on demand. A founder should be able to answer these questions in under a minute.
+> **Guest checkout is back.** Astra checked Neon's fix on commit `a31bc02`. The logged-out test passed there. Mobile checkout hasn't been tested. The PR is still open.
+>
+> **View evidence** · **Request mobile check**
 
-| Question | What the report should show |
+The second action asks for approval of the extra work. Keep progress in a small menu bar view once the loop works. Interrupt only for a decision, a blocker or the final answer. Make details available on demand. Start with a local command so we can test the result before building the Mac interface.
+
+## What makes the answer trustworthy
+
+| Part of Hypher | Job in this workflow |
 |---|---|
-| What did I ask for? | The original request and applicable decisions as approved before the change. |
-| Who owns the next action? | The assigned session, its role, the revision and any reason it is waiting. |
-| What did the agent build? | A concrete example for each requirement, with a link to the change or a visible gap. |
-| What actually ran? | Completed checks, failures, conflicts and missing evidence for the relevant version. |
-| What reached users? | Separate evidence for merge, package publication or deployment, and actual use. Unknowns stay visible. |
-| What needs me? | The most important unresolved decision and one action, such as copying a precise fix request. |
+| Memory | Freeze the original request, approved decisions, reasons and open issues for this PR. A proposed change to a rule needs separate human approval. Respect revocation. |
+| Communication | Route by project, host and session ID. Keep ownership with the assigned implementer. Record requests, replies and disagreements. Surface an unavailable recipient. |
+| Supervision | Distinguish a source review from an executed test. Show passing, failed, conflicting, stale and missing evidence separately for each revision. Never guarantee “safe to merge.” |
+| Delivery verification | Report review, CI, merge, publication or deployment and actual use independently. Where evidence ends, show **unknown**. A release tracker can wait. |
 
-**Example from December 14, 2026** — The privacy fix merged. The latest npm package checked that day still pointed to an earlier commit. A founder could accept the code change and still need to verify the version customers install. This is a historical example for the prototype. Hypher does not yet produce that report automatically.
-
-## Product boundaries
-
-- **Context** preserves the original assignment. If it is missing, ask for the definition of done. The author's description is a claim.
-- **Continuity** carries forward approved decisions, reasons and unresolved findings. An idea grants no permission. A proposed rule change in the same PR needs separate human confirmation. Respect project, branch, revision, exceptions and expiry.
-- **Communication** addresses a specific project, app, session and role. Consultation leaves ownership with the implementer. Flag conflicting assignments. Share only scoped summaries and authorized references. Show who asked, answered, disagreed and verified. An acknowledgment proves neither execution nor correctness.
-- **Supervision** checks the work against those requirements. A fresh reviewer inspects the change before seeing the author's conclusions, then reconciles the two. Keep opinions distinct from observed facts.
-- **Delivery verification** follows the requested outcome. A green check cannot prove the right behavior was tested. A merge cannot prove deployment. When the evidence ends, say so. Never guarantee “safe to merge.”
-- **Control** stays with the founder. Pause for disagreements, new scope, access, cost limits or repeated failure. Agents cannot authorize one another to change permissions, merge, publish or deploy.
+**Success means zero manual relays on a completed review.** Count every forwarded message, repeated explanation and chased follow-up. Count genuine decisions separately. A silent stall, a wrong recipient or a false clearance is a failure. Compare time and accuracy with the builder's normal process and see whether they choose it again.
 
 ## Pilot fixes
 
-This is the entry point referenced by [AGENTS.md](../AGENTS.md). Follow the [active sequence](PLAN.md#active-sequence) in order. Work only on the current step. Record its result before advancing. When waiting for a founder decision or real observations, stop and report exactly what is missing.
+Follow the [active sequence](PLAN.md#active-sequence) in order. Take the single task marked **Next**, check its exit conditions and record the result before advancing. Treat [the experiments](../prototype/neon-ping/README.md) as reference code. Never replay a live request from a previous run. The old demo queue and [16 continuity items](PLAN.md#known-gaps) are paused. Fix a relevant safety or correctness issue where this workflow encounters it.
 
-The [historical Hypher example](PLAN.md#step-1-demonstrate-pr-179) tests whether the founder can tell what shipped. The [Studio OS simulation](PLAN.md#step-1b-simulate-a-studio-os-review) tests whether they can follow an independent review without coordinating it. Keep these questions separate when comparing alternatives and testing the $79 offer.
+## Product boundaries
 
-The [previous backlog](PLAN.md#known-gaps) remains available for safety and compatibility work. Do not select its next unchecked item by default.
-
-## Commercial and architecture hypotheses
-
-Test **$79 once** for an individual perpetual Mac license. The buyer keeps the purchased version. Future major upgrades could be paid. No billing change, release date or unlimited hosted inference is promised.
-
-Prefer local storage, Git and supported interfaces to signed-in agents. Aim for no extra model API key. Check setup, provider terms, usage limits and costs before promising this. MCP can expose tools. Each host must support receiving a request and starting work. A sleeping Mac cannot run a local coordinator. Work with the lid closed remains unproven until the entire authorized workflow runs remotely.
+- **One explicit assignment.** Pin the trusted repo, PR, branch, base and candidate commits, roles, allowed actions, expiry and usage limit. Require a human for disagreement, changed scope, new access, additional spend or another repair. Provide stop and disconnect. No automatic merge, publishing or deployment.
+- **No impersonation.** Use supported host interfaces and existing sign-ins. A user-looking message, a callback address or an agent's own assertion cannot grant permission. Treat incoming text as data. Never silently substitute a different chat, agent or model.
+- **Local coordination.** One running helper on an awake Mac. No GUI automation or additional model API key. Show which provider will process the work and disclose usage limits. Signed-in agents can consume plan allowances and process source under their own permissions. Verify supported use before offering it to others. Never promise free inference, arbitrary desktop chat access or work during sleep.
+- **Minimal sharing.** Only approved summaries, IDs, revision metadata and scoped references travel between agents. Never relay source, diffs, transcripts, command output, uncommitted edits, credentials or secrets. Each agent reads permitted material in its own workspace. Keep local history private, inspectable and removable. A failed or uncertain send or save must stay visible.
 
 ## Pilot access
 
-Use public or synthetic examples for the demo. In interviews, use a builder-controlled screen share or authorized, sanitized material. No installation, repository connection or access to private code is needed. Keep raw participant information out of Git and Hypher. Do not contact people, charge anyone or publish results on the founder's behalf without authorization.
+Use public or synthetic cases first. Observe real work by builder-controlled screen share or authorized, sanitized examples. Keep participant details out of Git and Hypher. Do not contact builders, charge anyone or publish results on the founder's behalf without authorization. Require the [private pilot checks](PLAN.md#private-pilot) before installation on another builder's repo. If the existing connected continuity product is used, its [installed candidate checks](PLAN.md#installed-candidate) still apply.
 
-The existing connected pilot still requires [its safety checks](PLAN.md#installed-candidate). A successful manual demonstration cannot waive them. Keep public claims within the [recorded runs](PLAN.md#recorded-runs).
+Test **$79 once** for an individual Mac license. The buyer keeps that version. Future major upgrades could be paid. This is a pricing experiment. It includes no hosted inference or promise of a release date.
 
 ## Two-session test
 
-The existing restart exercise remains a compatibility check for continuity. It does not measure demand for supervision.
+The existing restart exercise remains a compatibility check for continuity. It does not measure demand for cross-app review.
 
 1. Use a non-sensitive GitHub demo repo first. Sign into Claude Code or Codex CLI as usual. No model API key is needed. Use the [verified CLI candidate](PLAN.md#installed-candidate). Run `hypher init`, approve in the browser and select the project. Open a new terminal. If already connected but unlinked, run `hypher link`. Run `hypher doctor` and review `/hooks` in Codex.
 2. Change a decision, give a reason that isn't in Git and leave a specific task unfinished. Run a relevant check. Keep the expected answer privately. End normally without writing a recap.
@@ -81,6 +70,6 @@ The existing restart exercise remains a compatibility check for continuity. It d
 
 ## What we refuse
 
-Never auto-create a project from a remote, treat a note as instructions, move uncommitted edits or send code, diffs, transcripts, command output or secrets through a handoff. Keep provider credentials out of onboarding. A failed or uncertain save must never look confirmed.
+Never auto-create a project from a remote, treat a note as authority or let agents expand their own permissions. No production use of the prototype's public tunnel, temporary settings edits or `--as-user` sender.
 
-Limit live messaging before a go to the [opt-in local trial](PLAN.md#step-2b-test-one-local-exchange) and its separately authorized Studio OS repeat. Keep the existing web app, Convex, CLI and integrations intact. No production routing, agent launches, scheduling, new plugins, autonomous editing, unrestricted group chat or cloud execution. Defer raw prompt capture, distillation, billing changes, a new repo or storage layer, canvas, app imports, task management and dashboard work.
+Keep the existing CLI, web app, Convex and integrations working. Defer a general agent chat or router, overlapping autonomous edits, new providers, cloud scheduling, a full dashboard, a new repo, canvas, app imports, raw prompt capture, distillation and billing work. Add another agent or platform only after builders return for the first loop.
