@@ -71,6 +71,38 @@ async function start(host, project, name, cwd) {
   };
 }
 
+export async function resumeReviewer(host, reviewer, expires) {
+  const threadId = reviewer.session;
+  assert.notEqual(host.pid, reviewer.pid);
+  const { thread } = await host.call('thread/read', { threadId });
+  const turns = await history(host.call, threadId);
+  checkDormant({ threadId, cwd: reviewer.cwd, first: reviewer.ids[0] }, thread, turns);
+  assert.equal(reply(turns[0]), 'READY');
+  assert.ok(Date.now() < expires, 'Expired before resume');
+  // notLoaded describes only this process. A different host may own the writer.
+  let resumed;
+  try {
+    resumed = await host.call('thread/resume', {
+      ...reviewer.settings,
+      threadId,
+      excludeTurns: true,
+    });
+  } catch (error) {
+    if (!error.message?.includes('already has an active writer')) throw error;
+    throw Error('Blocked by an active writer. Inspect the original thread. No review turn sent.');
+  }
+  checkSession(resumed, reviewer.cwd);
+  assert.equal(resumed.thread.id, threadId);
+  assert.equal(resumed.thread.status.type, 'idle');
+  assert.equal(resumed.model, reviewer.settings.model);
+  const saved = await history(host.call, threadId);
+  assert.deepEqual(
+    saved.map((t) => t.id),
+    reviewer.ids,
+    'Reviewer history changed during resume',
+  );
+}
+
 async function run() {
   const hex = (size) => randomBytes(size).toString('hex');
   const project = hex(12),
@@ -105,20 +137,7 @@ async function run() {
         console.log('Codex control · one request accepted, replay rejected');
         const answer = await withServer(reviewDir, async (host) => {
           const threadId = reviewer.session;
-          assert.notEqual(host.pid, reviewer.pid);
-          const { thread } = await host.call('thread/read', { threadId });
-          const turns = await history(host.call, threadId);
-          checkDormant({ threadId, cwd: reviewDir, first: reviewer.ids[0] }, thread, turns);
-          assert.equal(reply(turns[0]), 'READY');
-          const resumed = await host.call('thread/resume', {
-            ...reviewer.settings,
-            threadId,
-            excludeTurns: true,
-          });
-          checkSession(resumed, reviewDir);
-          assert.equal(resumed.thread.id, threadId);
-          assert.equal(resumed.thread.status.type, 'idle');
-          assert.equal(resumed.model, reviewer.settings.model);
+          await resumeReviewer(host, reviewer, expires);
           const line = await exchange(
             host,
             reviewer,

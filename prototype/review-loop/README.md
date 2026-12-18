@@ -35,6 +35,8 @@ The [control](control.mjs) uses the [existing Hypher helper](../neon-ping/wake.m
 
 A successful run archives both disposable threads. A failed or interrupted run may leave threads unarchived. Inspect them before deciding whether to start a new experiment. Temporary directories and host history can remain. No automatic retry.
 
+If Codex reports an active writer, the control stops before sending the review turn. Another process can own a thread even when a new server sees it as unloaded. The control checks the stored turn IDs again on resume. This narrows the race window but cannot guarantee exclusive ownership across processes.
+
 ## What remains open
 
 The live control uses Codex at both ends. [Antigravity Sidecars](https://antigravity.google/docs/sidecars/) documents sending to a conversation. [Hooks](https://antigravity.google/docs/hooks/) expose conversation metadata. We still need a user-enabled integration that can attribute the exact reply to the chosen session and deliver the result there without acting as the user. Never infer that from a callback, a matching string or an acknowledgment of a send. No automatic Antigravity handoff or repair is enabled.
