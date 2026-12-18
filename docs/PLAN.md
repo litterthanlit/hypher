@@ -88,6 +88,14 @@ This is optional for the builder. Keep read-only as the default. Enable a repair
 
 **Exit** — On a disposable PR with separate authorization, demonstrate one approved fix and automatic recheck with zero relays. Also show a denied write, a wrong file, a changed head, a repeated request and an exhausted budget causing no unauthorized push. If unavailable, keep the read-only pilot and mark repair unsupported.
 
+#### Private offline rehearsal · December 18, 2026
+
+Run the [offline demo](../prototype/pr-review/README.md#rehearse-one-repair-offline) to inspect a one-use grant and approve or decline a single edit. A disposable local Git repository advances its trial branch by one direct child only if the pinned tips still match. The [Step 3 recheck](../prototype/pr-review/watch.mjs) reads the new commit and reports guest checkout fixed and expiry still open. The editor, reviewer and PR in this demo are fixtures.
+
+On Node 22.22.3 the interactive trial accepted the scoped confirmation, declined a different answer and cleaned up after an interrupt. [Grant tests](../prototype/pr-review/permit.test.mjs), [Git tests](../prototype/pr-review/sandbox.test.mjs) and [integration tests](../prototype/pr-review/repair-demo.test.mjs) cover wrong files, changed heads, denial, replay, cancellation, expiry and excessive budgets. No real PR was repaired.
+
+**Live repair remains unsupported.** Keep the assisted pilot read-only. Complete the live Step 3 check and prove the Antigravity connection and enforceable host permissions before requesting separate approval for a disposable PR. No automatic retry, merge or release.
+
 ### 5. Package the private Mac pilot
 
 Wrap the same local command and record in a small menu bar view. No second workflow engine. Offer **Start review**, **View evidence**, **Stop** and **Disconnect**. Show the PR and revision, current owner, last activity, remaining budget and the action needed. Notify on blocker, decision or final result. Show stale results and unknown delivery explicitly. Make the Mac's awake requirement clear before starting.

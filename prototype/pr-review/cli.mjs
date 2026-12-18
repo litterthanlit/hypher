@@ -238,6 +238,13 @@ async function begin(store, url, watching) {
 }
 
 async function main([action, key, url, ...rest]) {
+  if (action === 'repair' || [action, key, url, ...rest].includes('--repair')) {
+    console.error(
+      'Automatic repair is unsupported on live PRs. Use the existing read-only review and have the implementer push the fix.',
+    );
+    process.exitCode = 1;
+    return;
+  }
   const store = openStore(join(homedir(), '.hypher', 'reviews'));
   if (
     action === 'start' &&

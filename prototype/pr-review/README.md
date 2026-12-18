@@ -40,6 +40,16 @@ On the next eligible push, the original findings become historical. The same Cod
 
 If interrupted, run `status REVIEW_ID` first. It also compares recorded turn IDs with Codex. Only a **waiting** review can resume polling with `node prototype/pr-review/cli.mjs continue REVIEW_ID`. A waiting record alone cannot tell you whether the process is alive. After an uncertain dispatch, inspect the assigned thread and cancel pending work. No automatic retry or replacement reviewer. A changed base, force push, expanded scope, inaccessible PR, expired grant or conflicting session stops the loop.
 
+## Rehearse one repair offline
+
+Run `node prototype/pr-review/repair-demo.mjs` from the repo root in an interactive terminal. No arguments, sign-ins or API keys. The command creates a temporary local Git repository with two checkout problems. The PR, editor and reviewer are simulated. No source from your checkout is used.
+
+1. Read the proposed change, commit IDs, file, check, roles, deadline and limits. Press Enter to decline. To test approval, type the displayed phrase for **F1**.
+2. The helper spends the single attempt before asking the fixture editor to enable guest checkout. The editor can propose just that setting. Only the helper can update the temporary branch. It checks the resulting commit and verifies both branch tips in one Git transaction.
+3. Step 3 rechecks both original issues against the new commit. Expect **F1 fixed** and **F2 open** because the expiry was outside the grant. The helper stops and removes the temporary project and private records on normal exit.
+
+This tests local enforcement only. The prompt does not authenticate a person or establish a live host's permissions. **Automatic repair on live PRs is unsupported.** Keep using `--watch` with an ordinary fix from the implementer while [connected verification](../../docs/PLAN.md#4-allow-one-bounded-repair) remains open.
+
 ## Scope and limits
 
 - Only small, non-sensitive text changes. Git reads committed blobs between the merge base and PR head. No checkout, tests, builds, PR body, previous verdicts, uncommitted changes or startup handoffs. The whole review stops on unsupported input, including binary files, links, submodules, unsupported names, mode-only changes, more than 20 files, over 200 KiB of blobs, or over 32,000 bytes of numbered JSON. Supply any necessary requirements yourself. There is no base-document discovery.
