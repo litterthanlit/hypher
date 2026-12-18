@@ -1,0 +1,227 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openStore } from './store.mjs';
+import { start, freshness, assess, briefFor } from './review.mjs';
+import { events } from './codex.mjs';
+
+const pin = {
+  repo: 'demo/app',
+  number: 5,
+  base: 'a'.repeat(40),
+  head: 'b'.repeat(40),
+  baseBranch: 'main',
+  headBranch: 'test',
+};
+const source = {
+  ancestor: pin.base,
+  files: [{ path: 'app.js', before: null, after: 'the private source line\n' }],
+};
+const issue = {
+  file: 1,
+  side: 'after',
+  line: 1,
+  requirement: 2,
+  behavior: 'Missing guest checkout.',
+  reproduce: 'Compare logged out flow.',
+  severity: 'important',
+};
+const clean = { findings: [], limitation: 'Login was not tested.' };
+const brief = {
+  version: 1,
+  request: 'Simplify checkout',
+  constraints: 'Keep guest access',
+  implementer: 'Neon 2',
+};
+function setup(t) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'hypher-review-test-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const store = openStore(root);
+  return {
+    pin,
+    source,
+    brief,
+    store,
+    inspect: () => pin,
+    review: async ({ bind }) => {
+      bind('thread-a');
+      return clean;
+    },
+  };
+}
+test('only explicit, safe brief data accepted', () => {
+  assert.deepEqual(briefFor(brief.request, brief.constraints, brief.implementer), brief);
+  for (const request of ['', ' ', 'a\nb', '\x1bX', 'ghp_' + 'a'.repeat(21)])
+    assert.throws(() => briefFor(request, 'none', 'Neon'));
+});
+test('pins then binds a fresh thread and saves no source, even on a clean result', async (t) => {
+  const deps = setup(t);
+  deps.review = async ({ bind, id }) => {
+    assert.equal(deps.store.get(id).status, 'requested');
+    bind('thread-a');
+    const r = deps.store.get(id);
+    assert.equal(r.reviewer.thread, 'thread-a');
+    assert.equal(r.status, 'reviewing');
+    assert.equal(r.owner, 'Codex');
+    assert.equal(r.turnBudget, 1);
+    return clean;
+  };
+  const r = await start(deps);
+  assert.equal(r.status, 'reviewed');
+  assert.equal(r.owner, 'builder');
+  assert.equal(r.delivery, 'assisted');
+  assert.equal(r.receipt, false);
+  assert.deepEqual(r.evidence, clean);
+  assert.equal(JSON.stringify(r).includes('private source'), false);
+});
+test('local IDs are assigned only to bounded references', () => {
+  const assessOne = (overrides) =>
+    assess({ findings: [{ ...issue, ...overrides }], limitation: clean.limitation }, source);
+  const f = assessOne({}).findings[0];
+  assert.equal(f.id, 'F1');
+  assert.equal(f.path, 'app.js');
+  assert.equal(f.kind, 'source');
+  for (const patch of [
+    { file: 0 },
+    { requirement: 3 },
+    { line: 0 },
+    { line: 2 },
+    { side: 'before' },
+    { behavior: 'the private source line' },
+    { severity: 'approved' },
+    { reproduce: '\u001b[0m' },
+  ])
+    assert.throws(() => assessOne(patch));
+  assert.throws(() => assess({ ...clean, limitation: '' }, source));
+});
+test('a real line just outside a changed hunk is not evidence', () => {
+  const file = {
+    path: 'view',
+    before: 'old\nlabel\nend',
+    after: 'new\nlabel\nend',
+    changed: { before: [[1, 1]], after: [[1, 1]] },
+  };
+  const cite = (line) => assess({ ...clean, findings: [{ ...issue, line }] }, { files: [file] });
+  assert.throws(() => cite(3));
+  assert.equal(cite(1).findings[0].line, 1);
+});
+test('missing GitHub access or moved base or head never looks current', async (t) => {
+  const deps = setup(t);
+  const r = await start(deps);
+  assert.equal(
+    freshness(r, () => pin),
+    'current',
+  );
+  assert.equal(
+    freshness(r, () => {
+      throw Error();
+    }),
+    'unknown',
+  );
+  for (const key of ['head', 'base', 'headBranch', 'baseBranch', 'repo', 'number'])
+    assert.equal(
+      freshness(r, () => ({ ...pin, [key]: 'changed' })),
+      'stale',
+    );
+});
+test('a change before dispatch prevents the turn, a change during it preserves historical evidence only', async (t) => {
+  const deps = setup(t);
+  const moved = () => ({ ...pin, head: 'd'.repeat(40) });
+  const early = await start({ ...deps, inspect: moved, review: () => assert.fail() });
+  assert.equal(early.status, 'paused');
+  assert.equal(early.reviewer.thread, null);
+  let inspect = () => pin;
+  const late = await start({
+    ...deps,
+    inspect: () => inspect(),
+    review: async ({ bind }) => {
+      bind('thread-a');
+      inspect = moved;
+      return clean;
+    },
+  });
+  assert.equal(late.revision, 'stale');
+  assert.deepEqual(late.evidence, clean);
+});
+test('cancellation wins over a late answer, missing binding and malformed answers pause', async (t) => {
+  const deps = setup(t);
+  const r = await start({
+    ...deps,
+    review: async ({ id, bind }) => {
+      bind('thread-a');
+      deps.store.cancel(id);
+      return clean;
+    },
+  });
+  assert.equal(r.status, 'cancelled');
+  assert.equal(r.evidence, null);
+  for (const review of [
+    async () => clean,
+    async ({ bind }) => {
+      bind('a');
+      return {};
+    },
+    async () => {
+      throw Error('private');
+    },
+  ]) {
+    const result = await start({ ...deps, review });
+    assert.equal(result.status, 'paused');
+    assert.equal(result.evidence, null);
+    assert.equal(JSON.stringify(result).includes('private'), false);
+  }
+});
+test('no dispatch or partial snapshot for an empty, oversized or secret-bearing change', async (t) => {
+  const deps = setup(t);
+  for (const files of [
+    [],
+    [{ path: 'a', before: null, after: 'x'.repeat(32000) }],
+    [{ path: 'b', before: 'ghp_' + 'a'.repeat(21), after: null }],
+  ]) {
+    await assert.rejects(start({ ...deps, source: { ...source, files } }));
+  }
+});
+test('one live stream must include a fresh thread, the scoped read and a complete turn', () => {
+  const thread = { type: 'thread.started', thread_id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' };
+  const turn = { type: 'turn.started' };
+  const read = {
+    type: 'item.completed',
+    item: {
+      type: 'mcp_tool_call',
+      server: 'hypher_snapshot',
+      tool: 'read_change',
+      status: 'completed',
+      result: { content: [{ type: 'text', text: 'exact' }] },
+    },
+  };
+  const answer = {
+    type: 'item.completed',
+    item: { type: 'agent_message', text: JSON.stringify(clean) },
+  };
+  const end = { type: 'turn.completed' };
+  const run = (items) => {
+    const stream = events((id) => assert.equal(id, thread.thread_id), 'exact');
+    for (const item of items) stream.accept(item);
+    return stream.finish();
+  };
+  assert.deepEqual(run([thread, turn, read, answer, end]), clean);
+  for (const items of [
+    [thread, turn, answer, end],
+    [thread, turn, answer, read, end],
+    [
+      thread,
+      turn,
+      { ...read, item: { ...read.item, result: { content: [{ type: 'text', text: 'partial' }] } } },
+      answer,
+      end,
+    ],
+    [thread, thread],
+    [thread, turn, read, answer],
+    [thread, turn, { ...read, item: { ...read.item, server: 'other' } }],
+    [thread, turn, { ...read, item: { ...read.item, type: 'command_execution' } }],
+    [thread, turn, read, answer, end, turn],
+  ])
+    assert.throws(() => run(items));
+});
