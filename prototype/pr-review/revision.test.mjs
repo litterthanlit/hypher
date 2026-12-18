@@ -78,7 +78,7 @@ const check = (name, conclusion = 'success', status = 'completed') => ({
 });
 const status = (context, state) => ({ context, state });
 test('reports exact-head check results with bounded counts', () => {
-  assert.deepEqual(readCI(current, api([check('test')], [status('build', 'success')])), {
+  assert.deepEqual(readCI(current, api([check('test')], [status('test', 'success')])), {
     head: c,
     origin: 'GitHub',
     state: 'passed',
@@ -89,6 +89,19 @@ test('reports exact-head check results with bounded counts', () => {
   assert.equal(readCI(current, api([check('test', 'failure')])).state, 'failed');
   assert.equal(readCI(current, api([check('test', null, 'in_progress')])).state, 'pending');
   assert.equal(readCI(current, api([check('test'), check('test')])).passed, 1);
+});
+test('a passing check cannot clear a different legacy success without completion evidence', () => {
+  for (const name of ['build', 'launch worker']) {
+    const result = readCI(current, api([check('test')], [status(name, 'success')]));
+    assert.deepEqual(result, {
+      head: c,
+      origin: 'GitHub',
+      state: 'unknown',
+      passed: 1,
+      failed: 0,
+      unresolved: 1,
+    });
+  }
 });
 test('does not claim success from missing, status-only, skipped, conflicting or wrong-head data', () => {
   for (const run of [

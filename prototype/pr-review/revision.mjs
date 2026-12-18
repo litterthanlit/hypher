@@ -182,6 +182,12 @@ export function readCI(pin, run) {
         result.unresolved++;
       } else if (states.has('failed')) result.failed++;
       else if (check && states.has('passed')) result.passed++;
+      else {
+        // A standalone legacy success may only mean a job was launched.
+        // A completed check in a different context cannot confirm it.
+        unknown = true;
+        result.unresolved++;
+      }
     }
     result.state = unknown
       ? 'unknown'
