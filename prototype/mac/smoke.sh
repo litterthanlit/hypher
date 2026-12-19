@@ -6,7 +6,7 @@ tmp=$(mktemp -d)
 tmp=$(cd "$tmp" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
 node=$(command -v node)
-export HOME="$tmp/home" GIT_CONFIG_NOSYSTEM=1
+export HOME="$tmp/home" TMPDIR="$tmp" GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$HOME/.local/bin"
 ln -s "$node" "$HOME/.local/bin/node"
 git init -q -b main "$tmp/checkout"
@@ -30,6 +30,13 @@ STUB
 chmod +x "$HOME/.local/bin/gh"
 cp codex.fixture.cjs "$HOME/.local/bin/codex"
 chmod +x "$HOME/.local/bin/codex"
+mkdir -p "$HOME/exits/prototype/mac"
+cat > "$HOME/exits/prototype/mac/bridge.mjs" <<'STUB'
+import {readFileSync, writeSync} from 'node:fs';
+const {action} = JSON.parse(readFileSync(0, 'utf8'));
+if (action !== 'empty') writeSync(1, '{"records":[],"done":true}\n');
+if (action === 'failed') process.exitCode = 1;
+STUB
 xcrun swiftc -parse-as-library Bridge.swift Desk.swift Smoke.swift -o "$tmp/check"
 "$tmp/check" "$resources" "$HOME" "$tmp/checkout"
 test ! -e "$HOME/unexpected-agent"

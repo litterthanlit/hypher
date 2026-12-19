@@ -15,11 +15,18 @@ const prompt = fs.readFileSync(0, 'utf8');
 if (prompt.includes('Different scope'))
   fs.writeFileSync(process.env.HOME + '/unexpected-agent', 'launched');
 const send = (data) => console.log(JSON.stringify(data));
+const pending = prompt.includes('Stop this review');
+// Publish the real process identity before the controller sees "in progress".
+if (pending)
+  fs.writeFileSync(process.env.HOME + '/reviewer.pid', String(process.pid), { flag: 'wx' });
 send({ type: 'thread.started', thread_id: randomUUID() });
 send({ type: 'turn.started' });
-if (prompt.includes('Stop this review')) {
-  // Stay in progress until the bridge cancels us. Fail closed if it never does.
-  setTimeout(() => process.exit(1), 10000);
+if (pending) {
+  // A self-exit must never count as a successful cancellation.
+  setTimeout(() => {
+    fs.writeFileSync(process.env.HOME + '/reviewer-expired', 'timeout');
+    process.exit(1);
+  }, 10000);
 } else {
   const text = JSON.stringify([{ path: 'price.txt', before: null, after: '*1 10' }]);
   send({

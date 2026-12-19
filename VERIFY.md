@@ -50,6 +50,7 @@ marked †. The CLI, git helper, and Cursor suites need no install.
 
 | You changed | Run while you work | Run before you finish | The check on the real thing |
 |---|---|---|---|
+| `prototype/mac/` or the PR reviewer it bundles | `node --test prototype/mac/*.test.mjs prototype/pr-review/*.test.mjs` | On a Mac, † `bash prototype/mac/build.sh`, then `bash prototype/mac/smoke.sh`. A timeout is a failure. | [Stop and Disconnect](prototype/mac/README.md#check-without-launching-the-menu) must end the local fixture process and preserve the matching cancellation. The headless check uses fake hosts. Report live behavior separately. |
 | `hypher-web/convex/`, `hypher-web/shared/`, `hypher-web/src/lib/`, an API route | † `cd hypher-web && npx vitest run <the test file>` | † `npm run test:web` (about 25 s) and † `npm run typecheck` (about 10 s) | None runs the deployed app. Say so |
 | The decision ledger (`convex/ledger*`, `convex/lib/ledgerEngine.ts`, `shared/ledger*`) | † `cd hypher-web && npx vitest run convex/ledgerOn.test.ts convex/ledgerModeParity.test.ts` | † `npm run test:web` | The parity test compares 26 calls with a recorded fixture. The fixture must not change unless that is the point of your change |
 | A file under `hypher-web/shared/` that the CLI carries a copy of | † `node script/sync-hypher-shared.mjs`, then the same with `--check` | `npm run test:cli` and † `npm run test:web` | † `npm run baton:rehearse` |
