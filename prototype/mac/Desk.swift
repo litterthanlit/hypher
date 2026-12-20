@@ -7,12 +7,17 @@ final class Desk: ObservableObject {
     @Published var checkout: URL?
     @Published var pulls = [Pull]()
     @Published var preview: Preview?
-    @Published var record: Review?
+    @Published var record: Review? {
+        didSet { copyFeedback = nil }
+    }
+    @Published private(set) var copyFeedback: String?
     @Published var history: [Review]?
     @Published private var unreadable = 0
     @Published var activity: String?
     @Published var stopping = false
-    @Published var problem: String?
+    @Published var problem: String? {
+        didSet { copyFeedback = nil }
+    }
     @Published var showEvidence = false
     @Published var alerts = false
     private var disconnectAfterStop = false
@@ -26,6 +31,27 @@ final class Desk: ObservableObject {
 
     var busy: Bool { activity != nil || stopping }
     var reviewing: Bool { activity == "start" }
+    enum CopyState { case hidden, disabled, ready }
+
+    func copyState(at now: Date = Date()) -> CopyState {
+        guard problem == nil, let row = record, row.findingsText?.isEmpty == false else { return .hidden }
+        // Only a live Watch can offer pending findings, even if its helper stalls.
+        if row.pending {
+            guard reviewing, let deadline = row.copyDeadline, now < deadline else { return .hidden }
+        }
+        return stopping || (!row.pending && busy) ? .disabled : .ready
+    }
+
+    var canCopy: Bool { copyState() == .ready }
+
+    func copyFindings(at now: Date = Date(), using write: (String) -> Bool) {
+        guard copyState(at: now) == .ready, let text = record?.findingsText else {
+            copyFeedback = nil
+            return
+        }
+        copyFeedback = write(text) ? "Copied" : "Copy failed"
+    }
+
     var historySummary: String {
         if unreadable > 0 {
             return "Unreadable records left untouched in ~/.hypher/pilot-reviews (\(unreadable))."

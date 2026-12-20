@@ -113,7 +113,7 @@ export function inspect(url, run) {
   }
 }
 
-function safePath(path) {
+export function safePath(path) {
   if (typeof path !== 'string' || path.length > 1024 || !/^[A-Za-z0-9_./@+()[\]-]+$/.test(path))
     return false;
   return path

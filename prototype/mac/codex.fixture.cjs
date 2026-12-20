@@ -29,6 +29,19 @@ if (pending) {
   }, 10000);
 } else {
   const text = JSON.stringify([{ path: 'price.txt', before: null, after: '*1 10' }]);
+  const findings = prompt.includes('Check a guest price')
+    ? [
+        {
+          requirement: 1,
+          file: 1,
+          side: 'after',
+          line: 1,
+          severity: 'important',
+          behavior: 'Guests see the wrong price.',
+          reproduce: 'Try a signed-out checkout.',
+        },
+      ]
+    : [];
   send({
     type: 'item.completed',
     item: {
@@ -43,7 +56,7 @@ if (pending) {
     type: 'item.completed',
     item: {
       type: 'agent_message',
-      text: JSON.stringify({ findings: [], limitation: 'No runtime test.' }),
+      text: JSON.stringify({ findings, limitation: 'No runtime test.' }),
     },
   });
   send({ type: 'turn.completed' });

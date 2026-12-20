@@ -271,17 +271,34 @@ test('a failed recheck cannot pass the original stale label to the new revision'
   assert.equal(record.notice, 'blocked');
 });
 
-test('large approvals name pages and omitted context, without copying source into history', async (t) => {
+test('multi-page approvals name complete coverage without copying source into history', async (t) => {
   const { source, send, prepare, calls, input } = fixture(t);
   source.files[0].after = 'private source material\n'.repeat(3100);
   const { preview } = await send('preview', input);
-  assert.match(preview.disclosure, /changed lines.*context/i);
+  assert.match(preview.disclosure, /Full before and after text/);
   assert.match(preview.disclosure, /3 pages/);
   assert.doesNotMatch(preview.text, /private source material/);
   const { record } = await send('start', await prepare());
   assert.equal(calls.length, 1);
-  assert.match(record.detail, /changed lines.*context/i);
+  assert.match(record.detail, /Full before and after text.*3 pages/);
   assert.doesNotMatch(record.detail, /private source material/);
+});
+
+test('oversized versions still disclose omissions before and after approval', async (t) => {
+  const { source, send, prepare, input } = fixture(t);
+  const tail = 'private source material\n'.repeat(5000);
+  source.files[0] = {
+    path: 'app.js',
+    before: 'old\n' + tail,
+    after: 'new\n' + tail,
+    changed: { before: [[1, 1]], after: [[1, 1]] },
+  };
+  const { preview } = await send('preview', input);
+  const { record } = await send('start', await prepare());
+  for (const summary of [preview.disclosure, record.detail]) {
+    assert.match(summary, /changed lines.*context.*excluded.*1 page/i);
+    assert.doesNotMatch(summary, /private source/);
+  }
 });
 
 test('approval shows a fixed disclosure, current recheck estimate and binds exact page content', async (t) => {
@@ -305,18 +322,24 @@ test('approval shows a fixed disclosure, current recheck estimate and binds exac
   deps.select = async () => ({ ...(await choose()), options: { model: 'chosen' } });
   const { preview } = await send('preview', input);
   assert.match(preview.disclosure, /OpenAI.*plan/i);
-  assert.match(preview.disclosure, /1 page.*bytes/);
+  assert.match(preview.disclosure, /Full before and after text.*5 pages.*bytes/);
   assert.match(preview.disclosure, /recheck.*full.*3 pages.*bytes/i);
   assert.match(preview.disclosure, /6 .*32,000/);
   assert.doesNotMatch(preview.disclosure, /changed.md|Edited text/);
   assert.ok(preview.text.includes('file30.txt'));
+  const file = source.files[0];
+  for (const side of ['before', 'after'])
+    file[side] = file[side].slice(0, -15) + 'Distant text!.\n';
+  await assert.rejects(send('start', { ...input, token: preview.token }), /changed/);
+  for (const side of ['before', 'after'])
+    file[side] = file[side].slice(0, -15) + 'Original text.\n';
   source.files[0].after = source.files[0].after.replace('Edited', 'Alterd');
   await assert.rejects(send('start', { ...input, token: preview.token }), /changed/);
   assert.equal(calls.length, 0);
 });
 
 test('a completed recheck carries the actual second scope separately from the original', async (t) => {
-  const { input, deps, pin, send, prepare } = fixture(t);
+  const { input, deps, pin, send, prepare, events } = fixture(t);
   const { poll } = await import('../pr-review/watch.mjs');
   input.watching = true;
   const choose = deps.select;
@@ -347,4 +370,25 @@ test('a completed recheck carries the actual second scope separately from the or
   const { record } = await send('start', await prepare());
   assert.match(record.detail, /Recheck scope.*current.*2 pages.*bytes/i);
   assert.match(record.detail, /Recheck F1: fixed/);
+  const waiting = events.find((e) => e.record.notice === 'decision').record;
+  assert.ok(Number.isSafeInteger(waiting.copyUntil) && waiting.copyUntil > Date.now());
+  assert.equal(record.copyUntil, null);
+  assert.match(waiting.findingsText, /F1.*important/);
+  assert.ok(waiting.findingsText.includes(pin.head));
+  assert.doesNotMatch(waiting.findingsText, /private source|Neon|Keep guests|dedicated/);
+  for (const event of events)
+    if (event.record !== waiting) assert.equal(event.record.findingsText, null);
+  assert.equal(record.findingsText, null);
+});
+
+test('the builder can copy an assessed finding but offline history has no verified revision', async (t) => {
+  const { deps, send, prepare } = fixture(t);
+  findingOnFirstTurn(deps);
+  const review = deps.review;
+  deps.review = async (args) => (await review(args)).report;
+  const { record } = await send('start', await prepare());
+  assert.match(record.findingsText, /app.js:1 \(after\)/);
+  assert.match(record.findingsText, /Try a guest/);
+  assert.equal(record.copyUntil, null);
+  assert.equal((await send('history')).records[0].findingsText, null);
 });
