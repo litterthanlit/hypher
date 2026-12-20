@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { findSecret } from '../../packages/hypher-cli/vendor/secretScan.mjs';
 
+const inlineReference = /^[\w$./-]+(?:\[\d+\]|\(\))?$/;
+
 export function plain(value, limit = 500) {
   assert.ok(typeof value === 'string' && value.trim() && value.length <= limit);
   assert.ok(!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value) && !findSecret(value));
@@ -46,7 +48,11 @@ export function proseFor(source) {
       for (const row of body.split('\n')) {
         const line = row.trim();
         if (line.length < 16 && !/[=;(){}]/.test(line)) continue;
-        const compact = line.replace(/[;,.\s]+$/, '').replace(/\s/g, '');
+        // A bare "return;" must not redact "returns". Keep short expressions
+        // such as "x += fee" and check token boundaries before removing spaces.
+        const statement = line.replace(/[;,.\s]+$/, '');
+        if (statement.length < 16 && inlineReference.test(statement)) continue;
+        const compact = statement.replace(/\s/g, '');
         if (compact.length >= 5 && compact.length <= 500) snippets.add(compact);
       }
     }
@@ -56,7 +62,7 @@ export function proseFor(source) {
     assert.ok(!findSecret(value) && !/[\p{Cf}\p{Zl}\p{Zp}]/u.test(value));
     assert.ok(!/[\p{Cc}]/u.test(value.replace(/\r?\n/g, '')) && !value.includes('~~~'));
     const unwrapped = value.replace(/`([^`\r\n]+)`/g, (_, identifier) => {
-      assert.ok(identifier.length <= 100 && /^[\w$./-]+(?:\[\d+\]|\(\))?$/.test(identifier));
+      assert.ok(identifier.length <= 100 && inlineReference.test(identifier));
       return identifier;
     });
     assert.ok(!unwrapped.includes('`'));

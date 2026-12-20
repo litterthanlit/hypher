@@ -153,19 +153,20 @@ test('secret errors identify safe location and rule only, including excluded lin
 });
 
 test('an impossible sequence of edit positions cannot yield a partial packet', () => {
-  const ranges = [
-    [10, 10],
-    [7100, 7100],
-    [500, 500],
-    [1401, 1401],
-  ];
-  const file = {
-    path: 'notes.txt',
-    before: 'old line data\n'.repeat(2000),
-    after: 'new line data\n'.repeat(2000),
-    changed: { before: ranges, after: ranges },
-  };
-  assert.throws(() => checkScope(pin, { files: [file] }), /positions/);
+  // Isolate an out-of-order interval from an out-of-bounds final interval.
+  for (const edits of [
+    [10, 600, 500, 1401],
+    [10, 500, 1401, 7100],
+  ]) {
+    const ranges = edits.map((n) => [n, n]);
+    const file = {
+      path: 'notes.txt',
+      before: 'old line data\n'.repeat(2000),
+      after: 'new line data\n'.repeat(2000),
+      changed: { before: ranges, after: ranges },
+    };
+    assert.throws(() => checkScope(pin, { files: [file] }), /positions/);
+  }
 });
 
 test('zero length intervals display nearby context with no changed marker on the empty side', () => {

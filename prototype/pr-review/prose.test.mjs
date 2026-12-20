@@ -87,6 +87,24 @@ test('redacts partial source code with changed whitespace but keeps generic limi
   assert.equal(prose('No runtime tests'), 'No runtime tests');
 });
 
+test('bare statements do not corrupt ordinary words or discard short findings', () => {
+  const prose = proseFor({
+    files: [{ before: 'return;\ncontinue;\nbreak;', after: 'thread;\nrun();\nx += fee;' }],
+  });
+  for (const sentence of [
+    'The function returns early, continues the loop, breaks validation, and binds the thread.',
+    'Should return.',
+    'The thread is unbound.',
+    'Call run() before saving.',
+  ]) {
+    assert.equal(prose(sentence), sentence);
+  }
+  assert.equal(
+    prose('The code x += fee silently doubles fees.'),
+    'The code [redacted] silently doubles fees.',
+  );
+});
+
 test('generic limitations survive plain text in a file, but short code quotes do not', () => {
   const prose = proseFor({
     files: [{ after: 'Static source review only\nNo runtime tests\nx += fee;\n' }],

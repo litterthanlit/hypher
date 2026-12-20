@@ -192,12 +192,13 @@ const changeRun = (before, after, patch) => (_p, args) => {
   return args.includes('-s') ? String(Buffer.byteLength(content)) : content;
 };
 
+const addition = (content) => (_p, args) => {
+  if (args.includes('merge-base')) return c;
+  if (args.includes('diff')) return `:000000 100644 ${'0'.repeat(40)} ${b} A\0file.txt\0`;
+  return args.includes('-s') ? String(Buffer.byteLength(content)) : content;
+};
+
 test('enforces the byte limit on each actual content line', () => {
-  const addition = (content) => (_p, args) => {
-    if (args.includes('merge-base')) return c;
-    if (args.includes('diff')) return `:000000 100644 ${'0'.repeat(40)} ${b} A\0file.txt\0`;
-    return args.includes('-s') ? String(Buffer.byteLength(content)) : content;
-  };
   assert.equal(snapshot(pin, addition('x'.repeat(32000))).files.length, 1);
   assert.throws(() => snapshot(pin, addition('x'.repeat(32001))), /32,000/);
   assert.throws(() => snapshot(pin, addition('é'.repeat(16001))), /32,000/);
@@ -233,8 +234,17 @@ test('rejects malformed, incomplete and inconsistent hunk ranges', () => {
     assert.throws(() => snapshot(pin, changeRun('a\nb\n', 'A\nB\n', patch)), patch);
 });
 
+test('a change hidden in the gap between two valid hunks prevents a review', () => {
+  const patch = '@@ -1 +1 @@\n-a\n+A\n@@ -3 +3 @@\n-c\n+C\n';
+  const before = 'a\nmiddle\nc\n';
+  assert.equal(snapshot(pin, changeRun(before, 'A\nmiddle\nC\n', patch)).files.length, 1);
+  assert.throws(() => snapshot(pin, changeRun(before, 'A\nhidden\nC\n', patch)));
+});
+
 test('uses LF boundaries and rejects ambiguous text separators', () => {
   for (const separator of ['\r', '\u2028', '\u2029']) {
+    // Added files have no patch parser to reject an invalid blob for us.
+    assert.throws(() => snapshot(pin, addition('a' + separator + 'b')), /unsupported text/);
     assert.throws(() =>
       snapshot(pin, changeRun('a' + separator + 'b', 'A\n', '@@ -1 +1 @@\n-a\n+A\n')),
     );
