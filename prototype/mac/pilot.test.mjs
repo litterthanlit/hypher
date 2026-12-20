@@ -348,3 +348,13 @@ test('a completed recheck carries the actual second scope separately from the or
   assert.match(record.detail, /Recheck scope.*current.*2 pages.*bytes/i);
   assert.match(record.detail, /Recheck F1: fixed/);
 });
+
+test('setup runs before any review store exists', async (t) => {
+  const { home, send } = fixture(t);
+  const { checks } = await send('setup');
+  assert.deepEqual(
+    checks.map((c) => c.id),
+    ['git', 'node', 'github', 'codex'],
+  );
+  assert.equal(existsSync(join(home, '.hypher')), false);
+});

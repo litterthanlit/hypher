@@ -60,11 +60,10 @@ struct Panel: View {
                 Text(
                     "Choose a trusted GitHub checkout. Hypher will list open pull requests using your GitHub CLI sign-in."
                 )
+                setup
                 Button("Choose folder…", action: choose).buttonStyle(.borderedProminent).controlSize(.large)
-                    .disabled(desk.busy)
-                footnote(
-                    "Requires Git, Node 22 and signed-in GitHub and Codex tools. Preview fetches missing commits. Use non-sensitive changes only."
-                )
+                    .disabled(desk.busy || !desk.ready)
+                footnote("Preview fetches missing commits. Use non-sensitive changes only.")
             }
             if let problem = desk.problem {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(
@@ -92,6 +91,66 @@ struct Panel: View {
             Text(
                 "This removes its local brief and evidence. Codex history and account settings stay in place."
             )
+        }
+    }
+
+    // Status commands only. Hypher never signs in for you, so a failed row
+    // names the exact command to run in Terminal.
+    private var setup: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Setup").font(.headline)
+                Spacer()
+                Button("Check again") { desk.perform("setup") }.buttonStyle(.borderless)
+                    .disabled(desk.busy)
+            }
+            if let checks = desk.checks {
+                ForEach(checks) { check in setupRow(check) }
+                if checks.contains(where: { !$0.ok }) {
+                    Text("Run each command in Terminal, then choose Check again.").font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Checking Git, Node, GitHub and Codex…").foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .padding(12)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        .onAppear { if desk.checks == nil && !desk.busy { desk.perform("setup") } }
+    }
+
+    private func setupRow(_ check: Check) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: check.ok ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(check.ok ? .green : .red)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(check.label).fontWeight(.medium)
+                    Spacer()
+                    Text(check.detail).font(.callout).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(check.label), \(check.ok ? "ready" : "not ready"). \(check.detail)")
+                if let fix = check.fix {
+                    HStack(spacing: 6) {
+                        Text(verbatim: fix).font(.callout.monospaced()).textSelection(.enabled)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(.background, in: RoundedRectangle(cornerRadius: 5))
+                        Button("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(fix, forType: .string)
+                        }
+                        .buttonStyle(.borderless).font(.callout)
+                        .accessibilityLabel("Copy \(fix)")
+                    }
+                }
+            }
         }
     }
 

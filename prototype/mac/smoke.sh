@@ -41,6 +41,10 @@ chmod +x "$HOME/.local/bin/test-ssh"
 cat > "$HOME/.local/bin/gh" <<'STUB'
 #!/bin/bash
 set -eu
+if [[ "$1" = auth ]]; then
+  echo '✓ Logged in to github.com account demo (keyring)'
+  exit 0
+fi
 if [[ "$2" = view && "$3" = 2 ]]; then
   echo '{"number":2,"state":"CLOSED"}'
   exit 0

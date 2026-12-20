@@ -41,6 +41,11 @@ struct Smoke {
             print("CHECK helper \(request.action)")
             return try await helper.run(request, in: checkout) { _ in fatalError("Unexpected launch") }
         }
+        let setup = try await call(Request(action: "setup"))
+        precondition(setup.checks?.map(\.id) == ["git", "node", "github", "codex"])
+        precondition(setup.checks!.allSatisfy(\.ok), "Setup not ready: \(setup.checks!.map(\.detail))")
+        precondition(setup.checks![2].detail == "Signed in as @demo")
+        print("PASS  Setup checks read Git, Node, GitHub and Codex sign-ins")
         let list = try await call(Request(action: "list"))
         precondition(list.pulls?.count == 1)
         var input = Request(

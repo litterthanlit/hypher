@@ -3,6 +3,7 @@ import Foundation
 
 @MainActor
 final class Desk: ObservableObject {
+    @Published var checks: [Check]?
     @Published var draft = Request(action: "preview")
     @Published var checkout: URL?
     @Published var pulls = [Pull]()
@@ -25,6 +26,7 @@ final class Desk: ObservableObject {
     }
 
     var busy: Bool { activity != nil || stopping }
+    var ready: Bool { checks?.allSatisfy(\.ok) == true }
     var reviewing: Bool { activity == "start" }
     var historySummary: String {
         if unreadable > 0 {
@@ -103,7 +105,7 @@ final class Desk: ObservableObject {
                 input.token = preview.token
             }
         }
-        let folder = ["history", "remove"].contains(action) ? nil : checkout
+        let folder = ["setup", "history", "remove"].contains(action) ? nil : checkout
         activity = action
         problem = nil
         Task {
@@ -117,6 +119,7 @@ final class Desk: ObservableObject {
                     self.present(row)
                 }
                 switch action {
+                case "setup": checks = result.checks
                 case "list":
                     pulls = result.pulls ?? []
                     if pulls.isEmpty { problem = "No open same-repository PRs found in the first 50." }
@@ -138,7 +141,19 @@ final class Desk: ObservableObject {
                 }
             } catch {
                 if case BridgeError.missingNode = error {
-                    problem = "Install Node 22 in a supported location. See the pilot setup guide."
+                    if action == "setup" {
+                        checks = [
+                            Check(
+                                id: "node", label: "Node",
+                                detail: "Not found in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin",
+                                ok: false, fix: "brew install node@22")
+                        ]
+                    } else {
+                        problem = "Install Node 22 in a supported location. See the pilot setup guide."
+                    }
+                } else if action == "setup" {
+                    checks = nil
+                    problem = "Couldn’t check your setup. Try again."
                 } else if case BridgeError.blocked(let message) = error {
                     problem = message
                 } else {

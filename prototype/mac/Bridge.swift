@@ -13,6 +13,12 @@ struct Review: Decodable, Identifiable {
     let pending: Bool
 }
 
+struct Check: Decodable, Identifiable {
+    let id, label, detail: String
+    let ok: Bool
+    let fix: String?
+}
+
 struct Request: Encodable {
     var action: String
     var id: String?
@@ -25,6 +31,7 @@ struct Request: Encodable {
 }
 
 struct Event: Decodable {
+    let checks: [Check]?
     let pulls: [Pull]?
     let records: [Review]?
     let unreadable: Int?

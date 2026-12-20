@@ -9,6 +9,7 @@ import { review } from '../pr-review/codex.mjs';
 import { select, lookupRecord, run, ci, followFix } from '../pr-review/local.mjs';
 import { listPulls } from './picker.mjs';
 import { receipt } from './receipt.mjs';
+import { checkSetup } from './setup.mjs';
 import { checkScope, scopeLabel, watchEstimate, rejectScope } from '../pr-review/pages.mjs';
 
 function previewOf({ pin, source, options, packet = checkScope(pin, source), estimate }, brief) {
@@ -58,6 +59,7 @@ export async function pilot(
   } = {},
 ) {
   const { action, id } = input;
+  if (action === 'setup') return checkSetup();
   if (action === 'list') return { pulls: listPulls(run) };
   const root = join(home, '.hypher', 'pilot-reviews');
   const store = openStore(root);
