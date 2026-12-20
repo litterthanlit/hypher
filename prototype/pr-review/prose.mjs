@@ -7,38 +7,63 @@ export function plain(value, limit = 500) {
   return value.trim();
 }
 
-export function proseFor(source) {
-  const snippets = source.files
-    .flatMap((f) => [f.before, f.after])
-    .filter(Boolean)
-    .flatMap((s) => s.split('\n'))
-    .map((s) => s.trim())
-    .filter((s) => s.length >= 16)
-    .sort((a, b) => b.length - a.length);
+// Compare without whitespace and terminal punctuation. Match offsets are mapped
+// back to the original reply, so redaction never changes adjacent prose.
+function redact(text, snippets) {
+  const positions = [];
+  let compact = '';
+  for (let i = 0; i < text.length; i++) {
+    if (/\s/.test(text[i])) continue;
+    positions.push(i);
+    compact += text[i];
+  }
+  const spans = [];
+  for (const snippet of snippets) {
+    let start = 0;
+    while ((start = compact.indexOf(snippet, start)) !== -1) {
+      spans.push([positions[start], positions[start + snippet.length - 1] + 1]);
+      start += snippet.length;
+    }
+  }
+  if (!spans.length) return text;
+  let out = '',
+    cursor = 0;
+  for (const [start, end] of spans.sort((a, b) => a[0] - b[0])) {
+    if (start >= cursor) out += text.slice(cursor, start) + '[redacted]';
+    cursor = Math.max(cursor, end);
+  }
+  out += text.slice(cursor);
+  const remainder = out.replaceAll('[redacted]', '');
+  assert.ok((remainder.match(/[\p{L}\p{N}]+/gu) || []).length >= 2);
+  return out;
+}
 
+export function proseFor(source) {
+  const snippets = new Set();
+  for (const file of source.files) {
+    for (const body of [file.before, file.after]) {
+      if (!body) continue;
+      for (const row of body.split('\n')) {
+        const line = row.trim();
+        if (line.length < 16 && !/[=;(){}]/.test(line)) continue;
+        const compact = line.replace(/[;,.\s]+$/, '').replace(/\s/g, '');
+        if (compact.length >= 5 && compact.length <= 500) snippets.add(compact);
+      }
+    }
+  }
   return function prose(value) {
     assert.ok(typeof value === 'string' && value.trim() && value.length <= 500);
     assert.ok(!findSecret(value) && !/[\p{Cf}\p{Zl}\p{Zp}]/u.test(value));
     assert.ok(!/[\p{Cc}]/u.test(value.replace(/\r?\n/g, '')) && !value.includes('~~~'));
-    let text = value.replace(/`([^`\r\n]+)`/g, (_, identifier) => {
-      assert.ok(/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(identifier));
+    const unwrapped = value.replace(/`([^`\r\n]+)`/g, (_, identifier) => {
+      assert.ok(identifier.length <= 100 && /^[\w$./-]+(?:\[\d+\]|\(\))?$/.test(identifier));
       return identifier;
     });
-    assert.ok(!text.includes('`'));
-    text = text.replace(/\s*\r?\n\s*/g, ' ');
-    let redacted = false;
-    for (const snippet of snippets) {
-      if (text.includes(snippet)) {
-        text = text.split(snippet).join('[redacted]');
-        redacted = true;
-      }
-    }
-    if (redacted) {
-      const remainder = text.replaceAll('[redacted]', '');
-      assert.ok((remainder.match(/[\p{L}\p{N}]+/gu) || []).length >= 2);
-    }
-    text = plain(text);
-    assert.ok(!snippets.some((snippet) => text.includes(snippet)));
-    return text;
+    assert.ok(!unwrapped.includes('`'));
+    const text = plain(unwrapped.replace(/\s*\r?\n\s*/g, ' '));
+    // A standard, content-free status may also appear verbatim in a test or doc.
+    if (/^(?:Limitation: )?(?:Static (?:source )?review only|No runtime tests?)\.?$/i.test(text))
+      return text;
+    return plain(redact(text, snippets));
   };
 }

@@ -57,7 +57,15 @@ test('a reviewer must read every page before the answer. A duplicate cannot stan
               server: 'hypher_snapshot',
               tool: 'read_change',
               status: 'completed',
-              result: { content: [{ type: 'text', text: page }] },
+              ...(page === 'probe'
+                ? {
+                    arguments: { page: 3 },
+                    result: {
+                      isError: true,
+                      content: [{ type: 'text', text: 'Unavailable page.' }],
+                    },
+                  }
+                : { result: { content: [{ type: 'text', text: page }] } }),
             };
       stream.accept({ type: 'item.completed', item });
     }
@@ -68,6 +76,8 @@ test('a reviewer must read every page before the answer. A duplicate cannot stan
   assert.throws(() => run([pages[0], pages[0], 'answer']));
   assert.throws(() => run([pages[0], 'answer', pages[1]]));
   assert.throws(() => run([...pages, 'modified', 'answer']));
+  assert.throws(() => run([pages[0], 'probe', 'answer']));
+  assert.deepEqual(run([...pages, 'probe', 'answer']), { findings: [] });
 });
 test('rechecks expose only the current file, with every current line preserved', () => {
   const file = {
@@ -94,12 +104,7 @@ test('harmless reviewer formatting survives assessment without revealing quoted 
           line: 1,
           requirement: 1,
           severity: 'important',
-          behavior:
-            'The ' +
-            String.fromCharCode(96) +
-            'guestEnabled' +
-            String.fromCharCode(96) +
-            ' flag\nis wrong.',
+          behavior: 'The `guestEnabled` flag\nis wrong.',
           reproduce: 'Try guest checkout.',
         },
       ],
@@ -108,4 +113,81 @@ test('harmless reviewer formatting survives assessment without revealing quoted 
     added('const guestEnabled = false;'),
   );
   assert.equal(report.findings[0].behavior, 'The guestEnabled flag is wrong.');
+});
+
+test('empty files have no citable line and a final newline change is visible', () => {
+  assert.equal(JSON.parse(checkScope(pin, added('')).pages[0])[0].after, '');
+  const file = {
+    path: 'notes',
+    before: 'hello',
+    after: 'hello\n',
+    changed: { before: [[1, 1]], after: [[1, 1]] },
+  };
+  const full = JSON.parse(checkScope(pin, { files: [file] }).pages[0])[0];
+  assert.notEqual(full.before, full.after);
+  assert.match(full.before, /no final newline/i);
+  const packet = checkScope(pin, { files: [...large.files, file, ...added('').files] });
+  assert.match(packet.pages.join(''), /no final newline/i);
+  assert.match(packet.pages.join(''), /\(empty file\)/);
+});
+
+test('secret errors identify safe location and rule only, including excluded lines', () => {
+  const token = 'ghp_' + 'a'.repeat(30);
+  const after = 'ok\n'.repeat(14000) + token;
+  const source = {
+    files: [
+      { path: 'test/a.js', before: after, after, changed: { before: [[4, 4]], after: [[4, 4]] } },
+    ],
+  };
+  assert.throws(
+    () => checkScope(pin, source),
+    (e) =>
+      !e.message.includes(token) &&
+      /GitHub token.*test\/a\.js:14001.*before.*unchanged/i.test(e.message),
+  );
+  source.files[0].path = token;
+  assert.throws(
+    () => checkScope(pin, source),
+    (e) => !e.message.includes(token) && /secret/i.test(e.message),
+  );
+});
+
+test('an impossible sequence of edit positions cannot yield a partial packet', () => {
+  const ranges = [
+    [10, 10],
+    [7100, 7100],
+    [500, 500],
+    [1401, 1401],
+  ];
+  const file = {
+    path: 'notes.txt',
+    before: 'old line data\n'.repeat(2000),
+    after: 'new line data\n'.repeat(2000),
+    changed: { before: ranges, after: ranges },
+  };
+  assert.throws(() => checkScope(pin, { files: [file] }), /positions/);
+});
+
+test('zero length intervals display nearby context with no changed marker on the empty side', () => {
+  const text = 'entry\n'.repeat(3600);
+  const old = text + 'tail\n',
+    next = text + 'added\ntail\n';
+  for (const [before, after, empty, changed] of [
+    [old, next, 'before', 'after'],
+    [next, old, 'after', 'before'],
+  ]) {
+    const file = {
+      path: 'catalog',
+      before,
+      after,
+      changed: { [empty]: [[3601, 3600]], [changed]: [[3601, 3601]] },
+    };
+    const packet = checkScope(pin, { files: [file] });
+    const page = packet.pages[0];
+    assert.match(page, /\*3601 added/);
+    const context = page.split('File 1 ' + empty + ' catalog\n')[1].split('File 1 ')[0];
+    assert.match(context, / 3598 entry/);
+    assert.match(context, / 3601 tail/);
+    assert.doesNotMatch(context, /\*/);
+  }
 });

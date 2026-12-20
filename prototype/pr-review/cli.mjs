@@ -6,8 +6,7 @@ import { openStore } from './store.mjs';
 import { briefFor, start, freshness } from './review.mjs';
 import { review, inspectWatch } from './codex.mjs';
 import { select, lookupRecord, ci, followFix } from './local.mjs';
-import { ReviewScopeError } from './scope.mjs';
-import { scopeLabel } from './pages.mjs';
+import { ReviewScopeError, scopeLabel } from './pages.mjs';
 
 function checks(ci) {
   if (ci)
@@ -42,6 +41,7 @@ function show(record, revision = record.revision) {
   );
   if (record.reason) console.log(record.reason);
   if (record.scope) console.log(record.scope);
+  if (record.recheckScope) console.log('Recheck scope · ' + record.recheckScope);
   if (record.watch && ['requested', 'reviewing', 'claimed', 'rechecking'].includes(status))
     console.log(
       'If interrupted, inspect the assigned session. This request cannot be retried automatically.',
@@ -118,7 +118,7 @@ async function follow(store, row) {
 }
 
 async function begin(store, url, watching) {
-  const { inspect, pin, source, options, packet } = await select(url, watching);
+  const { inspect, pin, source, options, packet, estimate } = await select(url, watching);
   const io = createInterface({ input: process.stdin, terminal: false });
   const lines = io[Symbol.asyncIterator]();
   async function ask(prompt) {
@@ -161,6 +161,7 @@ async function begin(store, url, watching) {
         'Reviewer — one fresh read-only Codex session with your ChatGPT sign-in. Uses plan allowance. Expires in 3 minutes.',
       );
     console.log(scopeLabel(packet));
+    if (estimate) console.log(estimate);
     console.log(
       'OpenAI processes the request, constraints and this source. Only use non-sensitive work.',
     );

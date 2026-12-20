@@ -155,9 +155,12 @@ export async function start({
         });
       },
     });
+    reason = 'Review expired or stopped before its result could be saved.';
+    assert.ok(active());
     reason =
       'The reviewer response could not be saved safely. Check formatting and source references.';
     const evidence = assess(watch ? result.report : result, source);
+    reason = 'Review expired or stopped before its result could be saved.';
     assert.ok(active());
     // Freeze the blind assessment before any later comparison or delivery.
     const receipt = watch ? { turn: plain(result.turn, 80), ci: checks } : {};

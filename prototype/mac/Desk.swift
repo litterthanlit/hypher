@@ -101,7 +101,6 @@ final class Desk: ObservableObject {
             if action == "start" {
                 guard let preview else { return }
                 input.token = preview.token
-                self.preview = nil
             }
         }
         let folder = ["history", "remove"].contains(action) ? nil : checkout
@@ -109,6 +108,7 @@ final class Desk: ObservableObject {
         problem = nil
         Task {
             defer {
+                if action == "start" { preview = nil }
                 activity = nil
                 finishStop()
             }

@@ -1,5 +1,5 @@
 import { maxFiles, snapshot } from './source.mjs';
-import { ReviewScopeError } from './scope.mjs';
+import { ReviewScopeError } from './pages.mjs';
 
 const oid = (value) =>
   typeof value === 'string' && /^[0-9a-f]{40}$/.test(value) && !/^0+$/.test(value);

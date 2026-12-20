@@ -48,6 +48,19 @@ struct Smoke {
             implementer: "Example")
         let preview = try await call(input)
         precondition(preview.preview!.text.contains("price.txt"))
+        precondition(preview.preview!.disclosure.contains("OpenAI"))
+        var large = input
+        large.url = "https://github.com/demo/app/pull/3"
+        let oneOff = try await call(large)
+        precondition(oneOff.preview!.disclosure.contains("changed lines"))
+        large.watching = true
+        do {
+            _ = try await call(large)
+            fatalError("Watch accepted oversized current files")
+        } catch BridgeError.blocked(let message) {
+            precondition(message.contains("Turn off Watch"))
+        }
+        print("PASS  Small edit fits a one-time review but Watch stops before model selection")
         input.action = "start"
         input.token = preview.preview!.token
         input.request = "Different scope"

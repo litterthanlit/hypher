@@ -1,7 +1,7 @@
 // Private one-request pipe from the menu bar. No listener or shell.
 import { readFileSync, writeSync } from 'node:fs';
 import { pilot } from './pilot.mjs';
-import { ReviewScopeError } from '../pr-review/scope.mjs';
+import { ReviewScopeError } from '../pr-review/pages.mjs';
 
 const parent = process.ppid;
 const emit = (data) => writeSync(1, JSON.stringify(data) + '\n');

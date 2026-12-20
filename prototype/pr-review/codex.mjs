@@ -71,7 +71,15 @@ export function events(bind, snapshot) {
           assert.equal(item.result.content.length, 1);
           const page = item.result.content[0].text;
           assert.equal(item.result.content[0].type, 'text');
-          assert.ok(pages.has(page));
+          // A single typed end-of-input response is harmless only after full delivery.
+          if (
+            !unread.size &&
+            item.arguments?.page === pages.size + 1 &&
+            item.result.isError === true &&
+            page === 'Unavailable page.'
+          )
+            return;
+          assert.ok(!item.result.isError && pages.has(page));
           unread.delete(page);
           answer = undefined;
         }
@@ -269,7 +277,7 @@ export async function review({ id, packet, brief, active, bind, watch, record, c
                 'Use fixed when the issue is resolved and open when it persists. Cite a nonblank current after line of the original file. Only if the file or evidence is missing or uncertain use unclear with file and line 0. No new issues.',
               ]
             : [
-                'Report only specific regressions against the requirements below, or zero findings. Cite only a changed line marked * followed by its line number. Cite before for deletions or after for the candidate. Null means absent.',
+                'Report only specific regressions against the requirements below, or zero findings. Cite only a changed line marked * followed by its line number. Cite before for deletions or after for the candidate. Null or (absent) means missing. Empty files and final newline markers are not citable lines.',
               ]),
           'Requirement 1 (request): ' + JSON.stringify(brief.request),
           'Requirement 2 (constraints): ' + JSON.stringify(brief.constraints),

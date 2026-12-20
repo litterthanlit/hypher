@@ -1,25 +1,36 @@
 import { execFileSync } from 'node:child_process';
 import { ensureCommits } from './fetch.mjs';
-import { rejectScope, ReviewScopeError } from './scope.mjs';
+import { rejectScope, watchEstimate, checkScope } from './pages.mjs';
 import { inspect, snapshot } from './source.mjs';
-import { checkScope } from './review.mjs';
 import { review, watchModel } from './codex.mjs';
 import { readCI, recheckSource } from './revision.mjs';
 import { watch } from './watch.mjs';
 
-export const run = (program, args) =>
-  execFileSync(program, args, {
-    encoding: 'utf8',
-    timeout: 20000,
-    maxBuffer: 512 * 1024,
-    stdio: ['ignore', 'pipe', 'ignore'],
-    env: {
-      ...process.env,
-      GH_PROMPT_DISABLED: '1',
-      GIT_TERMINAL_PROMPT: '0',
-      GIT_NO_LAZY_FETCH: '1',
-    },
-  });
+export const run = (program, args) => {
+  const isDiff =
+    program === 'git' &&
+    (args[0] === 'diff' || (args[0] === '--no-replace-objects' && args[1] === 'diff'));
+  try {
+    return execFileSync(program, args, {
+      encoding: 'utf8',
+      timeout: 20000,
+      maxBuffer: isDiff ? 2 * 1024 * 1024 : 512 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+      env: {
+        ...process.env,
+        // Diff metadata such as the missing-newline marker must be locale independent.
+        ...(isDiff && { LC_ALL: 'C' }),
+        GH_PROMPT_DISABLED: '1',
+        GIT_TERMINAL_PROMPT: '0',
+        GIT_NO_LAZY_FETCH: '1',
+      },
+    });
+  } catch (error) {
+    if (isDiff && error.code === 'ENOBUFS')
+      rejectScope('Git diff exceeds the output limit. Split this PR before review.');
+    throw error;
+  }
+};
 const lookup = (url) => () => inspect(url, run);
 export const ci = (pin) => readCI(pin, run);
 export const lookupRecord = (r) =>
@@ -36,20 +47,10 @@ export async function select(url, watching) {
   ensureCommits(pin, run);
   const source = snapshot(pin, run);
   const packet = checkScope(pin, source);
-  // Rechecks must see every current line, including lines restored by a fix.
-  // Decline a watch that would already exceed the full-text budget.
-  if (watching) {
-    try {
-      checkScope(pin, source, true);
-    } catch (error) {
-      if (!(error instanceof ReviewScopeError)) throw error;
-      rejectScope(
-        'The current files exceed the recheck limit. Turn off Watch and use a one-time review.',
-      );
-    }
-  }
+  // Don't start a watch if the complete current files are already too large.
+  const estimate = watching ? watchEstimate(pin, source) : undefined;
   const options = watching ? { model: await watchModel() } : undefined;
-  return { inspect, pin, source, options, packet };
+  return { inspect, pin, source, options, packet, estimate };
 }
 
 export function followFix(store, row) {

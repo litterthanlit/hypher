@@ -8,7 +8,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { snapshot } from './source.mjs';
 import { checkScope } from './review.mjs';
-import { ReviewScopeError } from './scope.mjs';
+import { ReviewScopeError } from './pages.mjs';
 import { run } from './local.mjs';
 
 assert.ok(
@@ -24,6 +24,7 @@ const reader = fileURLToPath(
 );
 
 async function verifyPages(pages) {
+  assert.ok(pages.length >= 1 && pages.length <= 6);
   const cwd = mkdtempSync(join(tmpdir(), 'hypher-replay-'));
   const client = new Client({ name: 'hypher-replay', version: '1' });
   try {
@@ -37,6 +38,7 @@ async function verifyPages(pages) {
       }),
     );
     for (const [i, page] of pages.entries()) {
+      assert.ok(Buffer.byteLength(page) <= 32000);
       const result = await client.callTool({ name: 'read_change', arguments: { page: i + 1 } });
       // Avoid assertion diffs of source on failure.
       assert.ok(
@@ -44,6 +46,11 @@ async function verifyPages(pages) {
         'Wrong or incomplete page',
       );
     }
+    const beyond = await client.callTool({
+      name: 'read_change',
+      arguments: { page: pages.length + 1 },
+    });
+    assert.ok(beyond.isError);
   } finally {
     try {
       await client.close();
@@ -53,6 +60,74 @@ async function verifyPages(pages) {
   }
 }
 const git = (...args) => run('git', ['--no-replace-objects', ...args]).trim();
+// Check the returned text against Git's +/- rows, independently of the
+// reader's ranges. Exact round trips alone cannot catch an omitted edit.
+function verifyChanges(pin, { ancestor, files }, { mode, pages }) {
+  const patch = run('git', [
+    '--no-replace-objects',
+    'diff',
+    '--no-ext-diff',
+    '--no-textconv',
+    '--no-color',
+    '--no-renames',
+    '--src-prefix=a/',
+    '--dst-prefix=b/',
+    '--unified=0',
+    '--inter-hunk-context=0',
+    ancestor,
+    pin.head,
+    '--',
+  ]);
+  const expected = new Map();
+  let path, before, after;
+  const key = (name, side, n) => [name, side, n].join('\0');
+  for (const row of patch.split('\n')) {
+    if (row.startsWith('diff --git ')) {
+      path = row.split(' ')[3].slice(2);
+      before = after = undefined;
+    } else if (row.startsWith('@@ ')) {
+      const match = /^@@ -(\d+)(?:,\d+)? \+(\d+)/.exec(row);
+      assert.ok(match);
+      before = Number(match[1]);
+      after = Number(match[2]);
+    } else if (before !== undefined && (row[0] === '-' || row[0] === '+')) {
+      const id = row[0] === '-' ? key(path, 'before', before++) : key(path, 'after', after++);
+      assert.ok(!expected.has(id));
+      expected.set(id, row.slice(1));
+    }
+  }
+  const total = expected.size;
+  const consume = (path, side, row) => {
+    if (!row.startsWith('*')) return;
+    const i = row.indexOf(' ');
+    const id = key(path, side, row.slice(1, i));
+    assert.ok(
+      expected.get(id) === row.slice(i + 1) && expected.delete(id),
+      'Mismatched or repeated changed line',
+    );
+  };
+  if (mode === 'full') {
+    for (const file of JSON.parse(pages[0])) {
+      for (const side of ['before', 'after'])
+        for (const row of file[side]?.split('\n') ?? []) consume(file.path, side, row);
+    }
+  } else {
+    for (const page of pages) {
+      let side, name;
+      for (const row of page.split('\n')) {
+        if (row.startsWith('File ')) {
+          const [, number, version, file] = row.split(' ');
+          assert.ok(files[Number(number) - 1]?.path === file);
+          name = file;
+          side = version;
+        } else consume(name, side, row);
+      }
+    }
+  }
+  assert.equal(expected.size, 0, 'Missing changed lines');
+  return total;
+}
+
 const anchor = 'bda11144ba68f13a7a131e40457a87e426e4e686';
 const pins = git('log', '--merges', '-n', '15', '--format=%P %s', anchor)
   .split('\n')
@@ -68,7 +143,11 @@ assert.deepEqual(
   pins.map((p) => p.number),
   [194, 193, 192, 191, 190, 189, 188, 187, 186, 185, 183, 182, 179, 176, 22, 181, 195],
 );
+const blocked = [],
+  watchBlocked = [];
 let accepted = 0,
+  changedLines = 0,
+  watchPages = 0,
   pageCount = 0;
 for (const pair of pins) {
   const pin = { repo: 'litterthanlit/hypher', baseBranch: 'main', headBranch: 'sample', ...pair };
@@ -83,6 +162,18 @@ for (const pair of pins) {
     const source = snapshot(pin, run);
     const packet = checkScope(pin, source);
     await verifyPages(packet.pages);
+    changedLines += verifyChanges(pin, source, packet);
+    let watch;
+    try {
+      watch = checkScope(pin, source, true);
+    } catch (error) {
+      if (!(error instanceof ReviewScopeError)) throw error;
+      watchBlocked.push(pin.number);
+    }
+    if (watch) {
+      await verifyPages(watch.pages);
+      watchPages += watch.pages.length;
+    }
     console.log(
       '#' + pin.number,
       'eligible',
@@ -90,12 +181,15 @@ for (const pair of pins) {
       'files',
       packet.mode,
       packet.pages.length,
-      'page(s)',
+      'page(s), Watch',
+      watch?.pages.length ?? 'too large',
     );
     pageCount += packet.pages.length;
     accepted++;
   } catch (error) {
     if (!(error instanceof ReviewScopeError)) throw error;
+    blocked.push(pin.number);
+    assert.match(error.message, /Possible secret/);
     console.log('#' + pin.number, 'blocked', error.message);
   }
 }
@@ -106,4 +200,15 @@ console.log(
     ' eligible for static review. ' +
     pageCount +
     ' pages verified. No agents ran.',
+);
+
+assert.deepEqual(blocked, [189, 186, 185, 176]);
+assert.deepEqual(watchBlocked, [187, 179]);
+console.log(
+  changedLines,
+  'changed lines verified against Git.',
+  accepted - watchBlocked.length,
+  'Watch inputs fit in',
+  watchPages,
+  'pages.',
 );

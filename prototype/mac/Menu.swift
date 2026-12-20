@@ -145,7 +145,9 @@ struct Panel: View {
     private func approval(_ preview: Preview) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Review access").font(.title3.bold())
-            details(preview.text, height: 285)
+            Text(verbatim: preview.disclosure)
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            details(preview.text, height: desk.draft.watching ? 120 : 170)
             Label("Keep this Mac awake and Hypher running.", systemImage: "laptopcomputer")
             Toggle("Notify me for a decision, blocker or result", isOn: $desk.alerts)
                 .onChange(of: desk.alerts) { _, enabled in

@@ -9,15 +9,35 @@ node=$(command -v node)
 export HOME="$tmp/home" TMPDIR="$tmp" GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$HOME/.local/bin"
 ln -s "$node" "$HOME/.local/bin/node"
-git init -q -b main "$tmp/checkout"
+# Keep all SSH traffic inside this fixture. The command stub checks the
+# forwarded agent socket name, then serves the two missing objects locally.
+export SSH_AUTH_SOCK="$HOME/fixture-agent.sock"
+git init -q -b main "$HOME/remote"
 (
-  cd "$tmp/checkout"
-  git remote add origin https://github.com/demo/app.git
+  cd "$HOME/remote"
   git -c user.name=Tester -c user.email=test@example.invalid commit --allow-empty -qm base
   echo '10' > price.txt
   git add price.txt
   git -c user.name=Tester -c user.email=test@example.invalid commit -qm price
+  git tag price
+  "$node" -e 'process.stdout.write("entry\n".repeat(40000))' > catalog.txt
+  git add catalog.txt
+  git -c user.name=Tester -c user.email=test@example.invalid commit -qm catalog
+  echo 'one more entry' >> catalog.txt
+  git -c user.name=Tester -c user.email=test@example.invalid commit -qam update
 )
+git init -q -b main "$tmp/checkout"
+git -C "$tmp/checkout" remote add origin ssh://git@github.com/demo/app.git
+git -C "$tmp/checkout" config core.sshCommand '"$HOME/.local/bin/test-ssh"'
+git -C "$tmp/checkout" config ssh.variant ssh
+cat > "$HOME/.local/bin/test-ssh" <<'STUB'
+#!/bin/bash
+set -eu
+test "${SSH_AUTH_SOCK:-}" = "$HOME/fixture-agent.sock"
+touch "$HOME/used-ssh-stub"
+exec git-upload-pack "$HOME/remote"
+STUB
+chmod +x "$HOME/.local/bin/test-ssh"
 cat > "$HOME/.local/bin/gh" <<'STUB'
 #!/bin/bash
 set -eu
@@ -25,9 +45,15 @@ if [[ "$2" = view && "$3" = 2 ]]; then
   echo '{"number":2,"state":"CLOSED"}'
   exit 0
 fi
+number=1
+ref=price
+if [[ "$2" = view && "$3" = 3 ]]; then
+  number=3
+  ref=HEAD
+fi
 case "$2" in
   list) echo '[{"number":1,"state":"OPEN","isCrossRepository":false,"headRefName":"demo","title":"Add price"}]' ;;
-  view) echo "{\"number\":1,\"state\":\"OPEN\",\"isCrossRepository\":false,\"baseRefName\":\"main\",\"headRefName\":\"demo\",\"baseRefOid\":\"$(git rev-parse HEAD^ )\",\"headRefOid\":\"$(git rev-parse HEAD)\"}" ;;
+  view) echo "{\"number\":$number,\"state\":\"OPEN\",\"isCrossRepository\":false,\"baseRefName\":\"main\",\"headRefName\":\"demo\",\"baseRefOid\":\"$(git -C "$HOME/remote" rev-parse "$ref^")\",\"headRefOid\":\"$(git -C "$HOME/remote" rev-parse "$ref")\"}" ;;
   *) exit 1 ;;
 esac
 STUB
@@ -44,6 +70,10 @@ STUB
 xcrun swiftc -parse-as-library Bridge.swift Desk.swift Smoke.swift -o "$tmp/check"
 "$tmp/check" "$resources" "$HOME" "$tmp/checkout"
 test ! -e "$HOME/unexpected-agent"
+test -e "$HOME/used-ssh-stub"
+test ! -e "$tmp/checkout/.git/FETCH_HEAD"
+test -z "$(git -C "$tmp/checkout" for-each-ref)"
+echo "PASS  Mac → Git → local SSH fixture with forwarded agent socket"
 "$node" --input-type=module - "$resources/prototype/pr-review/read.mjs" "$tmp" <<'TEST'
 import assert from 'node:assert/strict';
 import {writeFileSync} from 'node:fs';

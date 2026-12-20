@@ -275,11 +275,76 @@ test('large approvals name pages and omitted context, without copying source int
   const { source, send, prepare, calls, input } = fixture(t);
   source.files[0].after = 'private source material\n'.repeat(3100);
   const { preview } = await send('preview', input);
-  assert.match(preview.text, /changed lines.*context/i);
-  assert.match(preview.text, /3 pages/);
+  assert.match(preview.disclosure, /changed lines.*context/i);
+  assert.match(preview.disclosure, /3 pages/);
   assert.doesNotMatch(preview.text, /private source material/);
   const { record } = await send('start', await prepare());
   assert.equal(calls.length, 1);
   assert.match(record.detail, /changed lines.*context/i);
   assert.doesNotMatch(record.detail, /private source material/);
+});
+
+test('approval shows a fixed disclosure, current recheck estimate and binds exact page content', async (t) => {
+  const { input, source, deps, send, calls } = fixture(t);
+  const old = 'Original text.\n'.repeat(3500);
+  source.files = [
+    {
+      path: 'changed.md',
+      before: old,
+      after: 'Edited text.\n' + old.slice(15),
+      changed: { before: [[1, 1]], after: [[1, 1]] },
+    },
+    ...Array.from({ length: 31 }, (_, i) => ({
+      path: 'file' + i + '.txt',
+      before: null,
+      after: 'added',
+    })),
+  ];
+  input.watching = true;
+  const choose = deps.select;
+  deps.select = async () => ({ ...(await choose()), options: { model: 'chosen' } });
+  const { preview } = await send('preview', input);
+  assert.match(preview.disclosure, /OpenAI.*plan/i);
+  assert.match(preview.disclosure, /1 page.*bytes/);
+  assert.match(preview.disclosure, /recheck.*full.*3 pages.*bytes/i);
+  assert.match(preview.disclosure, /6 .*32,000/);
+  assert.doesNotMatch(preview.disclosure, /changed.md|Edited text/);
+  assert.ok(preview.text.includes('file30.txt'));
+  source.files[0].after = source.files[0].after.replace('Edited', 'Alterd');
+  await assert.rejects(send('start', { ...input, token: preview.token }), /changed/);
+  assert.equal(calls.length, 0);
+});
+
+test('a completed recheck carries the actual second scope separately from the original', async (t) => {
+  const { input, deps, pin, send, prepare } = fixture(t);
+  const { poll } = await import('../pr-review/watch.mjs');
+  input.watching = true;
+  const choose = deps.select;
+  deps.select = async () => ({ ...(await choose()), options: { model: 'chosen' } });
+  findingOnFirstTurn(deps);
+  deps.follow = (store, row) =>
+    poll({
+      store,
+      id: row.id,
+      inspect: () => ({ ...pin, head: 'e'.repeat(40) }),
+      prepare: () => ({
+        files: [{ path: 'app.js', before: null, after: 'Support for guests\n'.repeat(2000) }],
+      }),
+      ci: deps.ci,
+      recheck: async ({ bind, record }) => {
+        bind(record.reviewer.thread);
+        return {
+          turn: 'two',
+          report: {
+            issues: [
+              { id: 'F1', state: 'fixed', file: 1, line: 1, reason: 'Guests are supported.' },
+            ],
+            limitation: 'Static review only.',
+          },
+        };
+      },
+    });
+  const { record } = await send('start', await prepare());
+  assert.match(record.detail, /Recheck scope.*current.*2 pages.*bytes/i);
+  assert.match(record.detail, /Recheck F1: fixed/);
 });

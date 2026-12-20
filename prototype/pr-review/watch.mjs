@@ -3,7 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { assignment, checkScope, freshness, proseFor } from './review.mjs';
 import { resolveIssues } from './resolution.mjs';
 import { eligibleHead } from './revision.mjs';
-import { ReviewScopeError } from './scope.mjs';
+import { ReviewScopeError, scopeLabel } from './pages.mjs';
 
 export function checkHistory(record, cwd, { thread, turns }) {
   assert.equal(thread.id, record.reviewer.thread);
@@ -90,7 +90,12 @@ export async function poll({ store, id, inspect, prepare, ci, recheck }) {
       current,
       bind(thread) {
         assert.ok(active() && thread === first.reviewer.thread);
-        store.update(id, 'claimed', { status: 'rechecking', owner: 'Codex', candidateCI });
+        store.update(id, 'claimed', {
+          status: 'rechecking',
+          owner: 'Codex',
+          candidateCI,
+          recheckScope: scopeLabel(packet),
+        });
       },
     });
     assert.ok(typeof turn === 'string' && /^[a-zA-Z0-9-]{1,80}$/.test(turn) && turn !== first.turn);

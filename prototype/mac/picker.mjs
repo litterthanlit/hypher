@@ -1,4 +1,4 @@
-import { parsePr } from '../pr-review/source.mjs';
+import { parsePr, repoFromOrigin } from '../pr-review/source.mjs';
 
 export function listPulls(run) {
   try {
@@ -8,11 +8,8 @@ export function listPulls(run) {
       '--get',
       'remote.origin.url',
     ]).trim();
-    const match = /^(?:git@github\.com:|https:\/\/github\.com\/)([^/]+\/[^/]+?)(?:\.git)?$/.exec(
-      origin,
-    );
-    if (!match) throw new Error();
-    const repo = match[1];
+    const repo = repoFromOrigin(origin);
+    if (!repo) throw new Error();
     parsePr(`https://github.com/${repo}/pull/1`);
     const pulls = JSON.parse(
       run('gh', [

@@ -1,5 +1,14 @@
 import { findSecret } from '../../packages/hypher-cli/vendor/secretScan.mjs';
-import { pageBytes, rejectScope } from './scope.mjs';
+
+export const pageBytes = 32000;
+export class ReviewScopeError extends Error {
+  name = 'ReviewScopeError';
+}
+
+// Only safe diagnostics cross the CLI and Swift error boundaries.
+export function rejectScope(message) {
+  throw new ReviewScopeError(message);
+}
 
 const maxPages = 6;
 const context = 3;
@@ -12,63 +21,76 @@ export function changedLine(file, side, line) {
   );
 }
 
+function numbered(file, side, current) {
+  if (!file[side]) return file[side];
+  return [...linesFor(file, side, current, true)].join('\n');
+}
+
 export function snapshotText(files) {
   return JSON.stringify(
-    files.map((file) => {
-      const numbered = (side) =>
-        file[side] === null
-          ? null
-          : file[side]
-              .replace(/\n$/, '')
-              .split('\n')
-              .map((s, i) => (changedLine(file, side, i + 1) ? '*' : ' ') + (i + 1) + ' ' + s)
-              .join('\n');
-      return { path: file.path, before: numbered('before'), after: numbered('after') };
-    }),
+    files.map((file) => ({
+      path: file.path,
+      before: numbered(file, 'before', false),
+      after: numbered(file, 'after', false),
+    })),
   );
 }
 
 export function currentText(files) {
   return JSON.stringify(
-    files.map(({ path, after }) => ({
-      path,
-      after:
-        after === null
-          ? null
-          : after
-              .replace(/\n$/, '')
-              .split('\n')
-              .map((line, i) => i + 1 + ' ' + line)
-              .join('\n'),
-    })),
+    files.map((file) => ({ path: file.path, after: numbered(file, 'after', true) })),
   );
 }
 
 // Never split a line, renumber a file or move a citation. For a recheck the
 // reviewer needs the entire current side, including restored lines.
-function* linesFor(file, side, recheck) {
+function* linesFor(file, side, recheck, full = false) {
   if (file[side] === null) {
     yield '(absent)';
+    return;
+  }
+  if (!file[side].length) {
+    yield '(empty file)';
     return;
   }
   const ranges = recheck ? null : file.changed?.[side];
   let index = 0;
   let mark = 0;
-  for (const [i, text] of file[side].replace(/\n$/, '').split('\n').entries()) {
+  let last = 0;
+  const lines = file[side].replace(/\n$/, '').split('\n');
+  // Both cursors only advance. A malformed interval must never hide later edits.
+  let previous = 0;
+  for (const [lo, hi] of ranges ?? []) {
+    if (
+      !Number.isSafeInteger(lo) ||
+      !Number.isSafeInteger(hi) ||
+      lo <= previous ||
+      hi < lo - 1 ||
+      hi > lines.length
+    )
+      rejectScope('Inconsistent edit positions. Cannot confirm a complete review.');
+    previous = hi;
+  }
+  for (const [i, text] of lines.entries()) {
     const n = i + 1;
-    if (recheck) {
-      yield n + ' ' + text;
-      continue;
-    }
+
     let changed = true;
     if (ranges) {
       while (index < ranges.length && n > ranges[index][1] + context) index++;
-      if (index === ranges.length || n < ranges[index][0] - context) continue;
+      if (!full && (index === ranges.length || n < ranges[index][0] - context)) continue;
       while (mark < ranges.length && n > ranges[mark][1]) mark++;
       changed = mark < ranges.length && ranges[mark][0] <= n;
     }
-    yield (changed ? '*' : ' ') + n + ' ' + text;
+    yield (recheck ? '' : changed ? '*' : ' ') + n + ' ' + text;
+    last = n;
   }
+  // Only flag a missing terminator on a recheck if that property changed.
+  if (
+    last === lines.length &&
+    !file[side].endsWith('\n') &&
+    (!recheck || file.before?.endsWith('\n'))
+  )
+    yield '(no final newline)';
 }
 
 function paginate(files, recheck) {
@@ -107,11 +129,31 @@ export function checkScope(pin, source, recheck = false) {
   const { files } = source;
   if (!files.length) rejectScope('This PR has no text changes to review.');
   // Screen both original sides even when only nearby lines will be shared.
-  if (
-    findSecret(JSON.stringify(pin)) ||
-    files.some((f) => [f.path, f.before, f.after].some((v) => v && findSecret(v)))
-  )
-    rejectScope('Possible secret detected. Remove sensitive content before review.');
+  if (findSecret(JSON.stringify(pin)) || files.some((f) => findSecret(f.path)))
+    rejectScope('Possible secret in the PR metadata or file paths. Check the names before review.');
+  for (const file of files) {
+    for (const side of ['before', 'after']) {
+      const body = file[side];
+      const rule = body && findSecret(body);
+      if (!rule) continue;
+      const offset = rule.pattern.exec(body).index;
+      const line = body.slice(0, offset).split('\n').length;
+      const location = changedLine(file, side, line) ? 'changed' : 'unchanged';
+      rejectScope(
+        'Possible secret detected (' +
+          rule.name +
+          ') in ' +
+          file.path +
+          ':' +
+          line +
+          ' (' +
+          side +
+          ', ' +
+          location +
+          '). Check this file before review.',
+      );
+    }
+  }
   const small =
     files.reduce(
       (total, f) => total + (recheck ? 0 : (f.before?.length ?? 0)) + (f.after?.length ?? 0),
@@ -125,10 +167,42 @@ export function checkScope(pin, source, recheck = false) {
   return { mode: recheck ? 'current' : 'changes', pages: paginate(files, recheck) };
 }
 
-export function scopeLabel({ mode, pages }) {
-  const coverage =
-    mode === 'changes'
-      ? 'All changed lines with up to three lines of nearby context. Other lines excluded.'
-      : 'Full before and after text of the listed files.';
-  return coverage + ' ' + pages.length + (pages.length === 1 ? ' page.' : ' pages.');
+function sizeLabel({ pages }) {
+  const bytes = pages.reduce((total, page) => total + Buffer.byteLength(page), 0);
+  return (
+    pages.length +
+    (pages.length === 1 ? ' page' : ' pages') +
+    ' · ' +
+    bytes.toLocaleString('en-US') +
+    ' bytes'
+  );
+}
+
+export function scopeLabel(packet) {
+  const coverage = {
+    changes: 'All changed lines with up to three lines of nearby context. Other lines excluded.',
+    full: 'Full before and after text of the listed files.',
+    current: 'Full current text of the listed files.',
+  };
+  return coverage[packet.mode] + ' ' + sizeLabel(packet) + '.';
+}
+
+export function watchEstimate(pin, source) {
+  try {
+    const current = checkScope(pin, source, true);
+    return (
+      'Recheck uses full current files (now ' +
+      sizeLabel(current) +
+      '). Size may change. Limit ' +
+      maxPages +
+      ' × ' +
+      pageBytes.toLocaleString('en-US') +
+      ' bytes.'
+    );
+  } catch (error) {
+    if (!(error instanceof ReviewScopeError)) throw error;
+    rejectScope(
+      'The current files exceed the recheck limit. Turn off Watch and use a one-time review.',
+    );
+  }
 }

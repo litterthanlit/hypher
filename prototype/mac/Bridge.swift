@@ -5,7 +5,7 @@ struct Pull: Decodable, Identifiable {
     var id: String { url }
 }
 struct Preview: Decodable {
-    let text, token: String
+    let disclosure, text, token: String
 }
 struct Review: Decodable, Identifiable {
     let id, pr, head, status, owner, activity, remaining, action, delivery, detail: String
@@ -59,7 +59,7 @@ struct Bridge {
             process.arguments = [self.resources.appendingPathComponent("prototype/mac/bridge.mjs").path]
             process.currentDirectoryURL = checkout ?? self.resources
             var env = ProcessInfo.processInfo.environment.filter {
-                ["USER", "LOGNAME", "LANG", "TMPDIR"].contains($0.key)
+                ["USER", "LOGNAME", "LANG", "TMPDIR", "SSH_AUTH_SOCK"].contains($0.key)
             }
             env["HOME"] = self.home
             env["PATH"] = folders.joined(separator: ":")

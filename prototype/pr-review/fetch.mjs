@@ -1,5 +1,5 @@
 import { validPin, matchesOrigin } from './source.mjs';
-import { rejectScope } from './scope.mjs';
+import { rejectScope } from './pages.mjs';
 
 export function ensureCommits(pin, run) {
   if (!validPin(pin)) rejectScope('Invalid PR revision. Select the PR again.');
@@ -20,6 +20,8 @@ export function ensureCommits(pin, run) {
       git(
         '-c',
         'fetch.recurseSubmodules=false',
+        '-c',
+        'core.hooksPath=/dev/null',
         'fetch',
         '--no-tags',
         '--no-recurse-submodules',

@@ -43,3 +43,55 @@ test('invalid inputs and secrets do not pass through', () => {
   for (const value of [null, '', 'x'.repeat(501), 'token ghp_' + 'X'.repeat(36)])
     assert.throws(() => prose(value));
 });
+
+test('review prose accepts short safe inline tokens and rejects compound code', () => {
+  const prose = proseFor(source);
+  assert.equal(
+    prose('Check `src/app.mjs`, `--dry-run`, `foo-bar`, `42`, `items[0]`, and `run()`.'),
+    'Check src/app.mjs, --dry-run, foo-bar, 42, items[0], and run().',
+  );
+  for (const value of [
+    'Use `foo(); bar()` here',
+    'Use `a + b` here',
+    'Use `foo\tbar` here',
+    'Use `ghp_' + 'X'.repeat(36) + '` here',
+  ])
+    assert.throws(() => prose(value));
+});
+
+test('redacts partial source code with changed whitespace but keeps generic limitations', () => {
+  const prose = proseFor({
+    files: [
+      {
+        after:
+          'const internalValue = calculateResult(input);\nconst note = "Static source review only";\nconst other = "No runtime tests";\n',
+      },
+    ],
+  });
+  for (const value of [
+    'This exposes const internalValue = calculateResult(input) to users.',
+    'This exposes const   internalValue=calculateResult(input) to users.',
+  ]) {
+    const result = prose(value);
+    assert.match(result, /\[redacted\]/i);
+    assert.ok(!result.includes('internalValue'));
+  }
+  assert.throws(() => prose('const internalValue = calculateResult(input)'));
+  const repeated = prose(
+    'Exposes const internalValue = calculateResult(input) and const internalValue = calculateResult(input) to users.',
+  );
+  assert.ok(!repeated.includes('internalValue'));
+  const natural = proseFor(source)('This exposes the private   source line to users.');
+  assert.match(natural, /\[redacted\]/i);
+  assert.equal(prose('Static source review only'), 'Static source review only');
+  assert.equal(prose('No runtime tests'), 'No runtime tests');
+});
+
+test('generic limitations survive plain text in a file, but short code quotes do not', () => {
+  const prose = proseFor({
+    files: [{ after: 'Static source review only\nNo runtime tests\nx += fee;\n' }],
+  });
+  assert.equal(prose('Static source review only'), 'Static source review only');
+  assert.equal(prose('Limitation: No runtime tests.'), 'Limitation: No runtime tests.');
+  assert.match(prose('The code x += fee silently doubles fees.'), /\[redacted\]/);
+});
