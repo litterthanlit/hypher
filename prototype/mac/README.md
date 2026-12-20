@@ -13,7 +13,9 @@ npm ci --ignore-scripts --no-audit --no-fund
 bash prototype/mac/build.sh
 ```
 
-Open `prototype/mac/dist/Hypher Pilot.app` on the Mac that built it. Look for the stacked squares in the menu bar. This ad hoc signed development build targets that Mac’s architecture. It has no installer, notarization, login item or automatic startup. Use non-sensitive examples only and follow the [pilot access rules](../../docs/PLAN.md#private-pilot).
+Open `prototype/mac/dist/Hypher Pilot.app` on the Mac that built it. Look for the Hypher mark in the menu bar. A dot beside it means a review needs your attention. This ad hoc signed development build targets that Mac’s architecture. It has no installer, notarization, login item or automatic startup. Use non-sensitive examples only and follow the [pilot access rules](../../docs/PLAN.md#private-pilot).
+
+The app icon and menu bar mark are drawn from `hypher-web/public/brand/hypher-mark.svg`. After the mark changes, run `python3 prototype/mac/icon/make.py` (needs Pillow) and commit the files it writes.
 
 ## Review
 

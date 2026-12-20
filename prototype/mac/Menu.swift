@@ -11,6 +11,12 @@ private func notify(_ kind: String) {
         UNNotificationRequest(identifier: UUID().uuidString, content: message, trigger: nil))
 }
 
+private func mark(_ name: String) -> NSImage {
+    let image = Bundle.main.image(forResource: name) ?? NSImage()
+    image.isTemplate = true
+    return image
+}
+
 @main
 struct HypherPilot: App {
     @StateObject private var desk = Desk(
@@ -20,9 +26,9 @@ struct HypherPilot: App {
         MenuBarExtra {
             Panel(desk: desk)
         } label: {
-            Label(
-                "Hypher Pilot",
-                systemImage: desk.record?.notice == nil ? "square.stack.3d.up" : "square.stack.3d.up.fill")
+            let notice = desk.record?.notice != nil
+            Image(nsImage: mark(notice ? "MenuMarkNotice" : "MenuMark"))
+                .accessibilityLabel(notice ? "Hypher Pilot, needs attention" : "Hypher Pilot")
         }
         .menuBarExtraStyle(.window)
     }
@@ -35,7 +41,12 @@ struct Panel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("Hypher", systemImage: "square.stack.3d.up").font(.headline)
+                Label {
+                    Text("Hypher")
+                } icon: {
+                    Image(nsImage: mark("MenuMark")).accessibilityHidden(true)
+                }
+                .font(.headline)
                 Spacer()
                 if desk.busy {
                     ProgressView().controlSize(.small)
