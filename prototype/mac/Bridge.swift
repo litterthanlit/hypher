@@ -69,6 +69,14 @@ struct Bridge {
             process.standardOutput = output
             process.standardError = FileHandle.nullDevice
             let payload = try JSONEncoder().encode(request)
+            // Register before launch so even a fast exit is buffered while we
+            // drain stdout. waitUntilExit() can stall a Swift worker's run loop.
+            let exits = AsyncStream<Int32> { continuation in
+                process.terminationHandler = { child in
+                    continuation.yield(child.terminationStatus)
+                    continuation.finish()
+                }
+            }
             try process.run()
             defer { if process.isRunning { process.terminate() } }
             try input.fileHandleForWriting.write(contentsOf: payload)
@@ -83,8 +91,8 @@ struct Bridge {
                     await progress(record)
                 }
             }
-            process.waitUntilExit()
-            guard process.terminationStatus == 0, let result else { throw BridgeError.incomplete }
+            var status = exits.makeAsyncIterator()
+            guard await status.next() == 0, let result else { throw BridgeError.incomplete }
             return result
         }.value
     }

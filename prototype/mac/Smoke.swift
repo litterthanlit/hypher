@@ -4,13 +4,42 @@ import Foundation
 
 @main
 struct Smoke {
+    // Two concurrent helpers exercise the same race as start and stop. Each
+    // reply and exit pair is checked independently. Any mismatch fails the run.
+    static func checkQuickExits(_ bridge: Bridge) async throws {
+        print("CHECK rapid helper exits")
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for lane in 0..<2 {
+                group.addTask {
+                    for index in 0..<60 {
+                        let action = ["good", "failed", "empty"][(index + lane) % 3]
+                        do {
+                            let event = try await bridge.run(Request(action: action), in: nil) { _ in
+                                fatalError("Unexpected progress")
+                            }
+                            precondition(action == "good", "Accepted \(action) helper")
+                            precondition(event.records?.isEmpty == true)
+                        } catch BridgeError.incomplete {
+                            precondition(action != "good", "Rejected successful helper")
+                        }
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+        print("PASS  120 rapid exits including failed exits and missing replies")
+    }
+
     @MainActor static func main() async throws {
         alarm(45)
+        setbuf(stdout, nil)
         let args = CommandLine.arguments
+        let home = URL(fileURLWithPath: args[2])
         let helper = Bridge(resources: URL(fileURLWithPath: args[1]), home: args[2])
         let checkout = URL(fileURLWithPath: args[3])
         func call(_ request: Request) async throws -> Event {
-            try await helper.run(request, in: checkout) { _ in fatalError("Unexpected launch") }
+            print("CHECK helper \(request.action)")
+            return try await helper.run(request, in: checkout) { _ in fatalError("Unexpected launch") }
         }
         let list = try await call(Request(action: "list"))
         precondition(list.pulls?.count == 1)
@@ -30,6 +59,8 @@ struct Smoke {
         precondition(history.records?.isEmpty == true)
         print("PASS  Swift → bundled helper → simulated PR → changed approval rejected")
 
+        try await checkQuickExits(Bridge(resources: home.appendingPathComponent("exits"), home: args[2]))
+
         var notices: [String] = []
         let desk = Desk(bridge: helper, notify: { notices.append($0) })
         desk.checkout = checkout
@@ -42,6 +73,7 @@ struct Smoke {
             for await _ in idle.values { return }
         }
         func run(_ action: String) async {
+            print("CHECK desk \(action)")
             desk.perform(action)
             await finish()
             precondition(desk.problem == nil)
@@ -55,25 +87,64 @@ struct Smoke {
         let settled = try await call(Request(action: "stop", id: desk.record!.id))
         precondition(settled.record?.pending == false && settled.record!.status.contains("No findings"))
         await run("remove")
-        desk.draft = input
-        desk.draft.request = "Stop this review"
-        await run("preview")
-        desk.perform("start")
-        let reviewing = desk.$record.first { row in
-            row?.status.contains("in progress") == true || row?.pending == false
+
+        func cancelReview(disconnect: Bool) async throws -> String {
+            let action = disconnect ? "Disconnect" : "Stop"
+            desk.draft = input
+            desk.draft.request = "Stop this review"
+            await run("preview")
+            print("CHECK start reviewer for \(action)")
+            desk.perform("start")
+            let reviewing = desk.$record.combineLatest(desk.$activity).first { row, activity in
+                row?.status.contains("in progress") == true || row?.pending == false || activity == nil
+            }
+            for await _ in reviewing.values { break }
+            guard let row = desk.record, row.pending, row.status.contains("in progress") else {
+                fatalError("Reviewer never reached in progress")
+            }
+            let pidFile = home.appendingPathComponent("reviewer.pid")
+            let text = try String(contentsOf: pidFile, encoding: .utf8)
+            // Signal zero tests liveness without stopping the child ourselves.
+            guard let pid = pid_t(text), pid > 1, kill(pid, 0) == 0 else {
+                fatalError("Missing live reviewer before \(action)")
+            }
+            print("CHECK \(action) reviewer exit")
+            // Start the clock before either pipe can finish. Waiting for the
+            // acknowledgement first could hide a slow or missed cancellation.
+            let requested = ContinuousClock.now
+            if disconnect { desk.disconnect() } else { desk.stop() }
+            precondition(desk.stopping)
+            await finish()
+            let elapsed = requested.duration(to: .now)
+            precondition(desk.problem == nil)
+            if FileManager.default.fileExists(atPath: home.appendingPathComponent("reviewer-expired").path) {
+                print("FAIL  \(action) left the reviewer running until its own timeout")
+                exit(1)
+            }
+            guard kill(pid, 0) == -1, errno == ESRCH, elapsed < .seconds(2) else {
+                print("FAIL  \(action) did not confirm reviewer exit within 2s (\(elapsed) to idle)")
+                exit(1)
+            }
+            try FileManager.default.removeItem(at: pidFile)
+            print("PASS  \(action) reviewer gone (\(elapsed) from request to idle)")
+            return row.id
         }
-        for await _ in reviewing.values { break }
-        precondition(desk.record?.pending == true)
-        desk.disconnect()
-        await finish()
+        let stopped = try await cancelReview(disconnect: false)
+        precondition(desk.checkout == checkout && desk.record?.id == stopped && desk.record?.pending == false)
+        precondition(desk.record!.status.contains("Cancelled"))
+        let saved = try await call(Request(action: "history"))
+        precondition(saved.records?.count == 1 && saved.records![0].id == stopped)
+        precondition(saved.records![0].status.contains("Cancelled"))
+        await run("remove")
+        let disconnected = try await cancelReview(disconnect: true)
         precondition(desk.checkout == nil && desk.record == nil && desk.draft.request.isEmpty)
-        let damaged = URL(fileURLWithPath: args[2]).appendingPathComponent(
+        let damaged = home.appendingPathComponent(
             ".hypher/pilot-reviews/" + String(repeating: "b", count: 32) + ".json")
         try Data("broken".utf8).write(to: damaged, options: .withoutOverwriting)
-        desk.perform("history")
-        await finish()
+        await run("history")
         precondition(desk.historySummary.contains("Unreadable"))
         precondition(desk.history?.count == 1 && desk.history![0].status.contains("Cancelled"))
+        precondition(desk.history![0].id == disconnected)
         desk.record = desk.history![0]
         await run("remove")
         precondition(desk.history?.count == 0 && notices == ["result"])

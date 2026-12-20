@@ -38,3 +38,9 @@ bash prototype/mac/smoke.sh
 ```
 
 The smoke check uses an isolated home, disposable Git repo, fake GitHub and Codex commands, a real local snapshot reader and the Swift controller. It checks notification requests without displaying a system notification. It cannot establish visual quality, host access, reliability during sleep or first-use comprehension.
+
+**What counts as a successful reply?** The bridge must receive a final reply and a successful exit. The check runs two helpers at a time for 120 short requests. It must accept all 40 complete replies, reject the 40 followed by a failed exit and reject the 40 missing replies. Every case runs once.
+
+**What counts as stopped?** Start with a live fake reviewer. Exercise **Stop** and **Disconnect** separately. In each case the controller must return to idle with that process gone within two seconds of the request. Reopen history through a fresh helper and require the same review ID to be cancelled. Stop keeps the checkout. Disconnect clears it. The two seconds allow several local half-second cancellation polls. The fixture's own ten-second timeout always fails the check. These timings say nothing about provider usage.
+
+**Test the check.** In a disposable copy only, omit the `child.kill('SIGKILL')` inside the 500 ms interval in [codex.mjs](../pr-review/codex.mjs). Leave the cleanup handlers intact. Build that copy and run its smoke check. It must fail specifically because the reviewer outlives Stop. An unrelated error or the 45-second alarm is inconclusive for this control. Use the last `CHECK` line to locate a stall.

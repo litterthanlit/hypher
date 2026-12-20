@@ -108,6 +108,8 @@ The [menu bar pilot](../prototype/mac/README.md) shares selection, review, watch
 
 Headless checks on an Apple silicon Mac exercised the Swift controller and packaged helper with a disposable checkout and simulated GitHub and Codex. They covered changed consent, a local result, notification intent, cancellation on disconnect, deletion and the bundled snapshot reader. The removal fixture preserved unrelated settings, sessions and terminal reviews. No GUI or external participant was involved. First-time setup, actual system alerts, fresh-user comprehension, live review from the menu and the external push remain unverified. Keep the exit above open.
 
+**Cancellation check.** A trace on `bda11144` caught Swift blocked in `waitUntilExit()` after the helper had closed its output. With asynchronous exit handling, five consecutive [headless runs](../prototype/mac/README.md#check-without-launching-the-menu) confirmed both Stop and Disconnect ended the fake reviewer and preserved the matching cancelled record. Two deliberately broken copies failed as expected, one missing the cancellation signal and one ignoring a failed helper exit. This checks local processes only. It cannot confirm when a provider stops work or charging.
+
 ## Private pilot
 
 Start observations immediately under [pilot access](PRODUCT.md#pilot-access). Recruit five builders who already ask for second opinions across tools. Watch a normal review, fix and recheck before showing Hypher. Use a sanitized case, a clean control and the builder's best alternative, including a saved prompt and CI. Compare under similar conditions. Studio OS is a useful founder trial with separate permission. Exclude it from external counts.
