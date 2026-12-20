@@ -172,11 +172,30 @@ struct Panel: View {
         }.disabled(desk.busy)
     }
 
+    @ViewBuilder
+    private func copyAction(_ state: Desk.CopyState) -> some View {
+        if state != .hidden {
+            HStack {
+                Button("Copy Findings") {
+                    desk.copyFindings { text in
+                        let clipboard = NSPasteboard.general
+                        clipboard.prepareForNewContents(with: .currentHostOnly)
+                        return clipboard.setString(text, forType: .string)
+                    }
+                }
+                .disabled(state != .ready)
+                footnote(desk.copyFeedback ?? "Review before sharing")
+            }
+        }
+    }
+
     private func receipt(_ row: Review) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(verbatim: row.pr).font(.headline).textSelection(.enabled)
             Text(row.status).font(.title3.bold())
-            Text(row.action)
+            if row.findingsText == nil || (!row.pending && desk.problem == nil) {
+                Text(row.action)
+            }
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
                 GridRow {
                     Text("Revision")
@@ -195,21 +214,21 @@ struct Panel: View {
                     Text(row.activity).monospacedDigit()
                 }
             }.font(.callout).foregroundStyle(.secondary)
-            if row.findingsText != nil {
-                HStack {
-                    Button("Copy Findings") {
-                        desk.copyFindings { text in
-                            let clipboard = NSPasteboard.general
-                            clipboard.prepareForNewContents(with: .currentHostOnly)
-                            return clipboard.setString(text, forType: .string)
-                        }
+            if row.pending, let deadline = row.copyDeadline {
+                TimelineView(.explicit([.distantPast, deadline])) { _ in
+                    let state = desk.copyState()
+                    if state == .ready {
+                        Text(row.action)
+                    } else if desk.reviewing && !desk.stopping && desk.problem == nil {
+                        footnote("Watch expired. Wait for confirmation or stop this review.")
                     }
-                    .disabled(!desk.canCopy)
-                    footnote(desk.copyFeedback ?? "Review before sharing")
+                    copyAction(state)
                 }
+            } else {
+                copyAction(desk.copyState())
             }
             footnote(row.delivery)
-            if desk.history != nil && row.pending {
+            if row.pending && !desk.reviewing {
                 footnote("Saved state only. Check Codex and stop this assignment before starting another.")
             } else if desk.reviewing {
                 footnote("Stop or disconnect ends pending work. Usage already submitted can’t be recalled.")

@@ -1,13 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checkScope, assess } from './review.mjs';
-import { events } from './codex.mjs';
+import { events, reviewPrompt } from './codex.mjs';
 import { scopeLabel } from './pages.mjs';
 
 const pin = { repo: 'demo/app' };
 const added = (text) => ({ files: [{ path: 'app.js', before: null, after: text, changed: null }] });
 const line = '🚲 a non-ASCII line for review';
 const large = added((line + '\n').repeat(2200));
+
+test('multi-page reviews explain complete context and restrict citations to changed lines', () => {
+  const packet = checkScope(pin, large);
+  const prompt = reviewPrompt(packet, { request: 'Check the route', constraints: 'Keep guests' });
+  assert.ok(prompt.includes('every page from 1 through ' + packet.pages.length));
+  assert.match(prompt, /complete before and after versions/);
+  assert.match(prompt, /unmarked lines as context only/);
+  assert.match(prompt, /Cite only a changed line/);
+  assert.doesNotMatch(prompt, /Numbering gaps/);
+});
+
 test('complete static pages retain distant unchanged lines and exact changed markers', () => {
   const before = Array.from({ length: 3000 }, (_, i) => '🚲 context ' + (i + 1)).join('\n') + '\n';
   const after = before.replace('context 42\n', 'updated 42\n');

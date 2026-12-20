@@ -371,6 +371,8 @@ test('a completed recheck carries the actual second scope separately from the or
   assert.match(record.detail, /Recheck scope.*current.*2 pages.*bytes/i);
   assert.match(record.detail, /Recheck F1: fixed/);
   const waiting = events.find((e) => e.record.notice === 'decision').record;
+  assert.ok(Number.isSafeInteger(waiting.copyUntil) && waiting.copyUntil > Date.now());
+  assert.equal(record.copyUntil, null);
   assert.match(waiting.findingsText, /F1.*important/);
   assert.ok(waiting.findingsText.includes(pin.head));
   assert.doesNotMatch(waiting.findingsText, /private source|Neon|Keep guests|dedicated/);
@@ -387,5 +389,6 @@ test('the builder can copy an assessed finding but offline history has no verifi
   const { record } = await send('start', await prepare());
   assert.match(record.findingsText, /app.js:1 \(after\)/);
   assert.match(record.findingsText, /Try a guest/);
+  assert.equal(record.copyUntil, null);
   assert.equal((await send('history')).records[0].findingsText, null);
 });

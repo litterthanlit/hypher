@@ -30,6 +30,58 @@ struct Smoke {
         print("PASS  120 rapid exits including failed exits and missing replies")
     }
 
+    @MainActor static func checkCopyFailures(_ bridge: Bridge, completed: Review) async {
+        let desk = Desk(bridge: bridge, notify: { _ in })
+        func checkFailure(_ action: String, duringWatch: Bool = false) async {
+            let failed = desk.$activity.combineLatest(desk.$stopping)
+                .first { activity, stopping in !stopping && (duringWatch || activity == nil) }
+            for await _ in failed.values { break }
+            precondition(desk.problem != nil, "Expected a failing helper")
+            precondition(desk.copyFeedback == nil, "Stale clipboard feedback")
+            precondition(desk.copyState() == .hidden)
+            desk.copyFindings { _ in fatalError("Copied after failed " + action) }
+        }
+
+        desk.preview = Preview(disclosure: "", text: "", token: "fixture")
+        desk.perform("start")
+        await checkFailure("Watch")
+        precondition(desk.record?.pending == true && desk.record?.findingsText == "F1")
+
+        desk.problem = nil
+        precondition(!desk.canCopy, "Dismissing an error must not revive a dead Watch")
+
+        // Replay the last pending event with a stalled helper. Advance only the
+        // time of the click, so no sleeps or additional server events are needed.
+        desk.activity = "start"
+        let deadline = desk.record!.copyDeadline!
+        desk.copyFindings(at: deadline.addingTimeInterval(-0.001)) { $0 == "F1" }
+        precondition(desk.copyFeedback == "Copied")
+        for click in [deadline, deadline.addingTimeInterval(1)] {
+            precondition(desk.copyState(at: click) == .hidden)
+            desk.copyFindings(at: click) { _ in fatalError("Copied after Watch expiry") }
+            precondition(desk.copyFeedback == nil)
+        }
+        print("PASS  Live Watch allows copying only before the deadline")
+
+        // Fail the separate Stop pipe while the original Watch is still active.
+        desk.copyFindings { $0 == "F1" }
+        precondition(desk.copyFeedback == "Copied")
+        desk.stop()
+        precondition(desk.stopping)
+        desk.copyFindings { _ in fatalError("Copied during Stop") }
+        await checkFailure("Stop", duringWatch: true)
+        desk.activity = nil
+
+        desk.record = completed
+        desk.problem = nil
+        desk.copyFindings { _ in true }
+        precondition(desk.copyFeedback == "Copied")
+        desk.perform("refresh")
+        desk.copyFindings { _ in fatalError("Copied during Check PR") }
+        await checkFailure("Check PR")
+        print("PASS  Interrupted Watch, failed Stop and failed Check PR block copying")
+    }
+
     @MainActor static func main() async throws {
         alarm(45)
         setbuf(stdout, nil)
@@ -74,7 +126,8 @@ struct Smoke {
         precondition(history.records?.isEmpty == true)
         print("PASS  Swift → bundled helper → simulated PR → changed approval rejected")
 
-        try await checkQuickExits(Bridge(resources: home.appendingPathComponent("exits"), home: args[2]))
+        let exits = Bridge(resources: home.appendingPathComponent("exits"), home: args[2])
+        try await checkQuickExits(exits)
 
         var notices: [String] = []
         let desk = Desk(bridge: helper, notify: { notices.append($0) })
@@ -126,6 +179,7 @@ struct Smoke {
         precondition(!copied.contains("Check a guest price"))
         precondition(desk.record!.delivery.contains("Receipt unknown"))
         precondition(notices == ["result", "result"])
+        await checkCopyFailures(exits, completed: desk.record!)
         await run("remove")
         precondition(desk.copyFeedback == nil)
         print("PASS  Copy Findings through the Mac controller with a simulated clipboard")

@@ -64,6 +64,16 @@ mkdir -p "$HOME/exits/prototype/mac"
 cat > "$HOME/exits/prototype/mac/bridge.mjs" <<'STUB'
 import {readFileSync, writeSync} from 'node:fs';
 const {action} = JSON.parse(readFileSync(0, 'utf8'));
+if (action === 'start') {
+  // Simulate Watch reaching the handoff, then losing its helper mid-poll.
+  const record = {
+    id: 'watch', pr: 'demo/app #1', head: 'a'.repeat(40), status: 'Waiting for manual fix',
+    owner: 'Hypher', activity: '', remaining: '', action: '', delivery: '', detail: '',
+    pending: true, findingsText: 'F1', copyUntil: Date.now() + 60000,
+  };
+  writeSync(1, JSON.stringify({record}) + '\n');
+}
+if (['start', 'stop', 'refresh'].includes(action)) process.exit(1);
 if (action !== 'empty') writeSync(1, '{"records":[],"done":true}\n');
 if (action === 'failed') process.exitCode = 1;
 STUB
