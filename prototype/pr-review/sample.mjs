@@ -97,7 +97,32 @@ function verifyChanges(pin, { ancestor, files }, { mode, pages }) {
     }
   }
   const total = expected.size;
+  // For a complete review also check every unmarked line against the original
+  // Git blobs, including empty sides, page boundaries and final newlines.
+  const complete = new Map();
+  if (mode !== 'changes') {
+    for (const file of files) {
+      for (const side of ['before', 'after']) {
+        const body = file[side];
+        let rows;
+        if (body === null) rows = ['(absent)'];
+        else if (!body) rows = ['(empty file)'];
+        else {
+          rows = body
+            .replace(/\n$/, '')
+            .split('\n')
+            .map((line, i) => i + 1 + ' ' + line);
+          if (!body.endsWith('\n')) rows.push('(no final newline)');
+        }
+        complete.set(key(file.path, side, ''), rows.values());
+      }
+    }
+  }
   const consume = (path, side, row) => {
+    if (mode !== 'changes') {
+      const next = complete.get(key(path, side, ''))?.next();
+      assert.ok(next?.value === row.replace(/^[ *]/, ''), 'Wrong or repeated full-file context');
+    }
     if (!row.startsWith('*')) return;
     const i = row.indexOf(' ');
     const id = key(path, side, row.slice(1, i));
@@ -108,13 +133,17 @@ function verifyChanges(pin, { ancestor, files }, { mode, pages }) {
   };
   if (mode === 'full') {
     for (const file of JSON.parse(pages[0])) {
-      for (const side of ['before', 'after'])
-        for (const row of file[side]?.split('\n') ?? []) consume(file.path, side, row);
+      for (const side of ['before', 'after']) {
+        const text = file[side] ?? '(absent)';
+        for (const row of (text || '(empty file)').split('\n')) consume(file.path, side, row);
+      }
     }
   } else {
-    for (const page of pages) {
+    for (const [i, page] of pages.entries()) {
       let side, name;
-      for (const row of page.split('\n')) {
+      const rows = page.split('\n');
+      assert.ok(rows.shift() === 'Page ' + (i + 1) && rows.pop() === '');
+      for (const row of rows) {
         if (row.startsWith('File ')) {
           const [, number, version, file] = row.split(' ');
           assert.ok(files[Number(number) - 1]?.path === file);
@@ -124,6 +153,7 @@ function verifyChanges(pin, { ancestor, files }, { mode, pages }) {
       }
     }
   }
+  for (const rows of complete.values()) assert.ok(rows.next().done, 'Missing full-file context');
   assert.equal(expected.size, 0, 'Missing changed lines');
   return total;
 }
@@ -144,6 +174,7 @@ assert.deepEqual(
   [194, 193, 192, 191, 190, 189, 188, 187, 186, 185, 183, 182, 179, 176, 22, 181, 195],
 );
 const blocked = [],
+  excerpts = [],
   watchBlocked = [];
 let accepted = 0,
   changedLines = 0,
@@ -163,6 +194,7 @@ for (const pair of pins) {
     const packet = checkScope(pin, source);
     await verifyPages(packet.pages);
     changedLines += verifyChanges(pin, source, packet);
+    if (packet.mode === 'changes') excerpts.push(pin.number);
     let watch;
     try {
       watch = checkScope(pin, source, true);
@@ -203,6 +235,13 @@ console.log(
 );
 
 assert.deepEqual(blocked, [189, 186, 185, 176]);
+assert.deepEqual(excerpts, [187, 183, 182, 179]);
+console.log(
+  accepted - excerpts.length,
+  'complete before/after reviews.',
+  excerpts.length,
+  'excerpts.',
+);
 assert.deepEqual(watchBlocked, [187, 179]);
 console.log(
   changedLines,

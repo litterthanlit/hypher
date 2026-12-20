@@ -93,34 +93,49 @@ function* linesFor(file, side, recheck, full = false) {
     yield '(no final newline)';
 }
 
-function paginate(files, recheck) {
+function paginate(files, mode) {
+  const recheck = mode === 'current';
+  const full = mode === 'full-pages';
   const pages = [];
+  let overflow = false;
   let page = '',
     bytes = 0;
   for (const [i, file] of files.entries()) {
     for (const side of recheck ? ['after'] : ['before', 'after']) {
       const header = 'File ' + (i + 1) + ' ' + side + ' ' + file.path + '\n';
+      const maxRowBytes = pageBytes - Buffer.byteLength('Page ' + maxPages + '\n' + header);
       let prefix = header;
-      for (const line of linesFor(file, side, recheck)) {
+      for (const line of linesFor(file, side, recheck, full)) {
         const row = line + '\n';
+        // Even after overflow, validate every side and line before falling back.
+        // Discard the full packet immediately; retain at most six pages.
+        if (Buffer.byteLength(row) > maxRowBytes)
+          rejectScope(
+            'One line exceeds the review page size. Split long lines or remove generated files.',
+          );
+        if (overflow) continue;
         if (!page || bytes + Buffer.byteLength(prefix + row) > pageBytes) {
           if (page) pages.push(page);
-          if (pages.length >= maxPages)
+          if (pages.length >= maxPages) {
+            if (full) {
+              overflow = true;
+              pages.length = 0;
+              page = '';
+              continue;
+            }
             rejectScope('Review exceeds six pages of 32,000 bytes. Split this PR before review.');
+          }
           page = 'Page ' + (pages.length + 1) + '\n';
           bytes = Buffer.byteLength(page);
           prefix = header;
         }
         bytes += Buffer.byteLength(prefix + row);
-        if (bytes > pageBytes)
-          rejectScope(
-            'One line exceeds the review page size. Split long lines or remove generated files.',
-          );
         page += prefix + row;
         prefix = '';
       }
     }
   }
+  if (overflow) return null;
   pages.push(page);
   return pages;
 }
@@ -164,7 +179,10 @@ export function checkScope(pin, source, recheck = false) {
     if (Buffer.byteLength(text) <= pageBytes)
       return { mode: recheck ? 'current' : 'full', pages: [text] };
   }
-  return { mode: recheck ? 'current' : 'changes', pages: paginate(files, recheck) };
+  if (recheck) return { mode: 'current', pages: paginate(files, 'current') };
+  const pages = paginate(files, 'full-pages');
+  if (pages) return { mode: 'full-pages', pages };
+  return { mode: 'changes', pages: paginate(files, 'changes') };
 }
 
 function sizeLabel({ pages }) {
@@ -182,6 +200,7 @@ export function scopeLabel(packet) {
   const coverage = {
     changes: 'All changed lines with up to three lines of nearby context. Other lines excluded.',
     full: 'Full before and after text of the listed files.',
+    'full-pages': 'Full before and after text of the listed files.',
     current: 'Full current text of the listed files.',
   };
   return coverage[packet.mode] + ' ' + sizeLabel(packet) + '.';

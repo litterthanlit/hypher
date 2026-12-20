@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UserNotifications
 
@@ -194,6 +195,19 @@ struct Panel: View {
                     Text(row.activity).monospacedDigit()
                 }
             }.font(.callout).foregroundStyle(.secondary)
+            if row.findingsText != nil {
+                HStack {
+                    Button("Copy Findings") {
+                        desk.copyFindings { text in
+                            let clipboard = NSPasteboard.general
+                            clipboard.prepareForNewContents(with: .currentHostOnly)
+                            return clipboard.setString(text, forType: .string)
+                        }
+                    }
+                    .disabled(!desk.canCopy)
+                    footnote(desk.copyFeedback ?? "Review before sharing")
+                }
+            }
             footnote(row.delivery)
             if desk.history != nil && row.pending {
                 footnote("Saved state only. Check Codex and stop this assignment before starting another.")

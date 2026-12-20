@@ -9,7 +9,7 @@ struct Preview: Decodable {
 }
 struct Review: Decodable, Identifiable {
     let id, pr, head, status, owner, activity, remaining, action, delivery, detail: String
-    let notice: String?
+    let notice, findingsText: String?
     let pending: Bool
 }
 

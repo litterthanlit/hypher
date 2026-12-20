@@ -105,9 +105,30 @@ struct Smoke {
         await run("start")
         precondition(desk.record?.pending == false && desk.record!.detail.contains("No runtime test"))
         precondition(notices == ["result"])
+        desk.copyFindings { _ in fatalError("Copied a clean review") }
         let settled = try await call(Request(action: "stop", id: desk.record!.id))
         precondition(settled.record?.pending == false && settled.record!.status.contains("No findings"))
         await run("remove")
+
+        desk.draft = input
+        desk.draft.request = "Check a guest price"
+        await run("preview")
+        await run("start")
+        var copied = ""
+        desk.copyFindings { _ in false }
+        precondition(desk.copyFeedback == "Copy failed")
+        desk.copyFindings { text in copied = text; return true }
+        precondition(desk.copyFeedback == "Copied")
+        precondition(copied.contains("demo/app #1") && copied.contains(desk.record!.head))
+        precondition(copied.contains("F1") && copied.contains("price.txt:1 (after)"))
+        precondition(copied.contains("Guests see the wrong price."))
+        precondition(!copied.contains("Example") && !copied.contains("Keep guests"))
+        precondition(!copied.contains("Check a guest price"))
+        precondition(desk.record!.delivery.contains("Receipt unknown"))
+        precondition(notices == ["result", "result"])
+        await run("remove")
+        precondition(desk.copyFeedback == nil)
+        print("PASS  Copy Findings through the Mac controller with a simulated clipboard")
 
         func cancelReview(disconnect: Bool) async throws -> String {
             let action = disconnect ? "Disconnect" : "Stop"
@@ -153,6 +174,7 @@ struct Smoke {
         let stopped = try await cancelReview(disconnect: false)
         precondition(desk.checkout == checkout && desk.record?.id == stopped && desk.record?.pending == false)
         precondition(desk.record!.status.contains("Cancelled"))
+        desk.copyFindings { _ in fatalError("Copied a cancelled review") }
         let saved = try await call(Request(action: "history"))
         precondition(saved.records?.count == 1 && saved.records![0].id == stopped)
         precondition(saved.records![0].status.contains("Cancelled"))
@@ -168,7 +190,7 @@ struct Smoke {
         precondition(desk.history![0].id == disconnected)
         desk.record = desk.history![0]
         await run("remove")
-        precondition(desk.history?.count == 0 && notices == ["result"])
+        precondition(desk.history?.count == 0 && notices == ["result", "result"])
         precondition(desk.historySummary.contains("Unreadable"))
         precondition(FileManager.default.fileExists(atPath: damaged.path))
         print("PASS  Offline simulated Codex result, notification, stop on disconnect and removal")

@@ -7,7 +7,10 @@ final class Desk: ObservableObject {
     @Published var checkout: URL?
     @Published var pulls = [Pull]()
     @Published var preview: Preview?
-    @Published var record: Review?
+    @Published var record: Review? {
+        didSet { copyFeedback = nil }
+    }
+    @Published private(set) var copyFeedback: String?
     @Published var history: [Review]?
     @Published private var unreadable = 0
     @Published var activity: String?
@@ -26,6 +29,16 @@ final class Desk: ObservableObject {
 
     var busy: Bool { activity != nil || stopping }
     var reviewing: Bool { activity == "start" }
+    // Watch is still running while the builder passes on the first findings.
+    var canCopy: Bool {
+        record?.findingsText != nil && !stopping && (!busy || reviewing)
+    }
+
+    func copyFindings(using write: (String) -> Bool) {
+        guard canCopy, let text = record?.findingsText else { return }
+        copyFeedback = write(text) ? "Copied" : "Copy failed"
+    }
+
     var historySummary: String {
         if unreadable > 0 {
             return "Unreadable records left untouched in ~/.hypher/pilot-reviews (\(unreadable))."
