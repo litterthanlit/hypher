@@ -1,3 +1,5 @@
+import { pageBytes, ReviewScopeError, rejectScope } from './pages.mjs';
+export const maxFiles = 32;
 const oid = (value) =>
   typeof value === 'string' && /^[0-9a-f]{40}$/.test(value) && !/^0+$/.test(value);
 const zero = '0'.repeat(40);
@@ -33,6 +35,35 @@ function branch(value) {
   );
 }
 
+export function repoFromOrigin(url) {
+  const match =
+    /^(?:git@github\.com:|(?:ssh:\/\/git@|https:\/\/)github\.com\/)([^/]+\/[^/]+?)(?:\.git)?$/i.exec(
+      url,
+    );
+  if (!match || !repoPattern.test(match[1]) || match[1].split('/').some((s) => /\.git$/i.test(s)))
+    return null;
+  return match[1];
+}
+
+export function matchesOrigin(repo, url) {
+  return repoFromOrigin(url)?.toLowerCase() === repo.toLowerCase();
+}
+
+export function validPin(pin) {
+  return (
+    pin &&
+    typeof pin.repo === 'string' &&
+    repoPattern.test(pin.repo) &&
+    !pin.repo.split('/').some((s) => s.endsWith('.git')) &&
+    Number.isSafeInteger(pin.number) &&
+    pin.number > 0 &&
+    branch(pin.baseBranch) &&
+    branch(pin.headBranch) &&
+    oid(pin.base) &&
+    oid(pin.head)
+  );
+}
+
 export function inspect(url, run) {
   try {
     const { repo, number } = parsePr(url);
@@ -47,10 +78,11 @@ export function inspect(url, run) {
         'number,state,isCrossRepository,baseRefName,headRefName,baseRefOid,headRefOid',
       ]),
     );
+    if (data.state !== 'OPEN') rejectScope('Choose an open pull request.');
+    if (data.isCrossRepository !== false)
+      rejectScope('Choose a PR from this repository. Forks are unsupported.');
     if (
       data.number !== number ||
-      data.state !== 'OPEN' ||
-      data.isCrossRepository !== false ||
       !branch(data.baseRefName) ||
       !branch(data.headRefName) ||
       !oid(data.baseRefOid) ||
@@ -63,13 +95,8 @@ export function inspect(url, run) {
       '--get',
       'remote.origin.url',
     ]).trim();
-    if (
-      origin !== `git@github.com:${repo}.git` &&
-      origin !== `git@github.com:${repo}` &&
-      origin !== `https://github.com/${repo}.git` &&
-      origin !== `https://github.com/${repo}`
-    )
-      fail();
+    if (!matchesOrigin(repo, origin))
+      rejectScope('Choose the checkout whose GitHub origin matches this PR.');
     return {
       repo,
       number,
@@ -78,8 +105,11 @@ export function inspect(url, run) {
       base: data.baseRefOid,
       head: data.headRefOid,
     };
-  } catch {
-    return fail();
+  } catch (error) {
+    if (error instanceof ReviewScopeError) throw error;
+    rejectScope(
+      'Could not verify this PR. Check the URL, GitHub CLI access and the repository origin.',
+    );
   }
 }
 
@@ -101,7 +131,7 @@ function safePath(path) {
 }
 
 // A file addition or deletion has only one side, all of which changed.
-function ranges(git, before, after) {
+function ranges(git, before, after, beforeContent, afterContent) {
   if (before === zero || after === zero) return null;
   const patch = git(
     'diff',
@@ -114,32 +144,72 @@ function ranges(git, before, after) {
     after,
     '--',
   );
+  if (typeof patch !== 'string' || /\r(?!\n)|[\u2028\u2029]/.test(patch)) fail();
   const changed = { before: [], after: [] };
-  for (const [, old, n = '1', next, m = '1'] of patch.matchAll(
-    /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm,
-  )) {
-    if (+n) changed.before.push([+old, +old + Number(n) - 1]);
-    if (+m) changed.after.push([+next, +next + Number(m) - 1]);
+  // Keep the anchor of an insertion or deletion for surrounding context.
+  // An empty interval can never be cited as a changed line.
+  const interval = (start, count) =>
+    count === 0 ? [start + 1, start] : [start, start + count - 1];
+  const lines = (content) => content.match(/[^\n]*\n|[^\n]+$/g) || [];
+  const versions = [lines(beforeContent), lines(afterContent)];
+  const positions = [0, 0];
+  const patchLines = patch.split('\n');
+  let i = 0;
+  while (i < patchLines.length && !patchLines[i].startsWith('@@')) i++;
+  while (i < patchLines.length && patchLines[i].startsWith('@@')) {
+    const header = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(?:.*)$/.exec(patchLines[i++]);
+    if (!header) fail();
+    const starts = [Number(header[1]), Number(header[3])];
+    const counts = [Number(header[2] ?? 1), Number(header[4] ?? 1)];
+    if (![...starts, ...counts].every(Number.isSafeInteger) || (!counts[0] && !counts[1])) fail();
+    const offsets = starts.map((start, side) => (counts[side] ? start - 1 : start));
+    for (let side = 0; side < 2; side++) {
+      if (offsets[side] < positions[side] || offsets[side] + counts[side] > versions[side].length)
+        fail();
+    }
+    const unchanged = offsets.map((offset, side) => versions[side].slice(positions[side], offset));
+    if (
+      unchanged[0].length !== unchanged[1].length ||
+      unchanged[0].some((line, j) => line !== unchanged[1][j])
+    )
+      fail();
+    const consumed = [0, 0];
+    while (i < patchLines.length && (consumed[0] < counts[0] || consumed[1] < counts[1])) {
+      const line = patchLines[i++];
+      if (line === '\\ No newline at end of file') continue;
+      const side = line[0] === '-' ? 0 : line[0] === '+' ? 1 : -1;
+      if (
+        side < 0 ||
+        consumed[side] >= counts[side] ||
+        line.slice(1) !== versions[side][offsets[side] + consumed[side]].replace(/\n$/, '')
+      )
+        fail();
+      consumed[side]++;
+    }
+    if (patchLines[i] === '\\ No newline at end of file') i++;
+    positions[0] = offsets[0] + counts[0];
+    positions[1] = offsets[1] + counts[1];
+    changed.before.push(interval(starts[0], counts[0]));
+    changed.after.push(interval(starts[1], counts[1]));
   }
-  if (!changed.before.length && !changed.after.length) fail();
+  if (!changed.before.length)
+    rejectScope('No readable change lines. Split out binary or permission-only changes.');
+  if (i !== patchLines.length - 1 || patchLines[i] !== '') fail();
+  const tail = versions.map((version, side) => version.slice(positions[side]));
+  if (tail[0].length !== tail[1].length || tail[0].some((line, j) => line !== tail[1][j])) fail();
   return changed;
 }
 
 export function snapshot(pin, run) {
   try {
-    if (
-      !pin ||
-      !repoPattern.test(pin.repo) ||
-      !Number.isSafeInteger(pin.number) ||
-      pin.number < 1 ||
-      !branch(pin.baseBranch) ||
-      !branch(pin.headBranch) ||
-      !oid(pin.base) ||
-      !oid(pin.head)
-    )
-      fail();
+    if (!validPin(pin)) fail();
     const git = (...args) => run('git', ['--no-replace-objects', ...args]);
-    const ancestor = git('merge-base', pin.base, pin.head).trim();
+    let ancestor;
+    try {
+      ancestor = git('merge-base', pin.base, pin.head).trim();
+    } catch {
+      rejectScope('No common Git history found. Fetch the full history and try again.');
+    }
     if (!oid(ancestor)) fail();
     const raw = git(
       'diff',
@@ -156,13 +226,17 @@ export function snapshot(pin, run) {
     );
     if (typeof raw !== 'string' || (raw && !raw.endsWith('\0'))) fail();
     const parts = raw ? raw.slice(0, -1).split('\0') : [];
-    if (parts.length % 2 || parts.length > 40) fail();
+    if (parts.length % 2) fail();
+    if (parts.length > 2 * maxFiles)
+      rejectScope('More than ' + maxFiles + ' files changed. Split this PR before review.');
     const entries = [];
     const seen = new Set();
     for (let i = 0; i < parts.length; i += 2) {
       const m = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) ([AMD])$/.exec(parts[i]);
       const path = parts[i + 1];
-      if (!m || !safePath(path) || seen.has(path)) fail();
+      if (!safePath(path))
+        rejectScope('A file has a sensitive or unsupported path. Remove it from the PR.');
+      if (!m || seen.has(path)) fail();
       seen.add(path);
       const [, oldMode, newMode, before, after, status] = m;
       if (
@@ -174,7 +248,7 @@ export function snapshot(pin, run) {
         (status === 'D' && (oldMode === '000000' || newMode !== '000000')) ||
         (status === 'M' && (oldMode === '000000' || newMode === '000000'))
       )
-        fail();
+        rejectScope('Unsupported Git file type. Exclude symlinks, submodules and special files.');
       entries.push({ path, before, after });
     }
     let total = 0;
@@ -183,26 +257,36 @@ export function snapshot(pin, run) {
       const sizeText = git('cat-file', '-s', hash).trim();
       if (!/^(0|[1-9][0-9]*)$/.test(sizeText)) fail();
       const size = Number(sizeText);
-      if (!Number.isSafeInteger(size) || (total += size) > 200 * 1024) fail();
+      if (!Number.isSafeInteger(size) || size > 512 * 1024)
+        rejectScope('A file exceeds 512 KiB. Split it before review.');
+      if ((total += size) > 2 * 1024 * 1024)
+        rejectScope('Combined file versions exceed 2 MiB. Split this PR before review.');
       const content = git('cat-file', 'blob', hash);
       if (
         typeof content !== 'string' ||
         Buffer.byteLength(content) !== size ||
-        /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\uFFFD]/.test(content)
+        /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u2028\u2029\uFFFD]|\r(?!\n)/.test(content)
       )
-        fail();
+        rejectScope('Binary or unsupported text detected. Review text-only changes.');
+      if (content.split('\n').some((line) => Buffer.byteLength(line) > pageBytes))
+        rejectScope('One line exceeds 32,000 bytes. Split long lines or remove generated files.');
       return content;
     };
     return {
       ancestor,
-      files: entries.map(({ path, before, after }) => ({
-        path,
-        before: read(before),
-        after: read(after),
-        changed: ranges(git, before, after),
-      })),
+      files: entries.map(({ path, before, after }) => {
+        const beforeContent = read(before);
+        const afterContent = read(after);
+        return {
+          path,
+          before: beforeContent,
+          after: afterContent,
+          changed: ranges(git, before, after, beforeContent, afterContent),
+        };
+      }),
     };
-  } catch {
-    return fail();
+  } catch (error) {
+    if (error instanceof ReviewScopeError) throw error;
+    rejectScope('Git could not read this change safely. Check the fetched history and file types.');
   }
 }

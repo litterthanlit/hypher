@@ -59,6 +59,8 @@ export function receipt(row, revision, now = Date.now()) {
     action = 'Inspect the evidence and decide what to share.';
   }
   const detail = [
+    ...(row.scope ? [row.scope] : []),
+    ...(row.recheckScope ? ['Recheck scope · ' + row.recheckScope] : []),
     'Reviewer · read-only Codex' + (row.watch ? ' · ' + row.watch.model : ''),
     'Expires · ' + new Date(row.expires).toISOString(),
     `Request: ${row.brief?.request || 'Unknown'}`,

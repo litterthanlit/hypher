@@ -1,4 +1,4 @@
-# Review one small PR
+# Review one pull request
 
 This [private trial](../../docs/PLAN.md#2-review-one-selected-pr) asks a fresh Codex reviewer to check a change against your original brief. Optionally have the same reviewer check a later fix. You get a local answer and decide what to share. Nothing is posted to GitHub or sent to the implementer.
 
@@ -8,7 +8,7 @@ Use a **trusted checkout** on an awake Mac with Git, Node 22, the repo dependenc
 
 From the repo root, install the locked dependencies if needed with `npm ci --ignore-scripts --no-audit --no-fund`. For an offline check, run `node --test prototype/pr-review/*.test.mjs`.
 
-For a live review, use an open, same-repo GitHub PR with a matching HTTPS or SSH origin. Fetch the branches with Git first if their history is missing. From that trusted checkout, use the absolute path to this script if it lives elsewhere.
+For a live review, use an open, same-repo GitHub PR with a matching GitHub origin (HTTPS, `git@github.com:…` or `ssh://git@github.com/…`). Selection validates the configured and resolved origin, then fetches missing base and head commits by ID with Git hooks disabled for the fetch. It leaves branches and your working files alone. A shallow clone may still need more history. From that trusted checkout, use the absolute path to this script if it lives elsewhere.
 
 ```sh
 node prototype/pr-review/cli.mjs start --pr https://github.com/OWNER/REPO/pull/NUMBER
@@ -52,8 +52,15 @@ This tests local enforcement only. The prompt does not authenticate a person or 
 
 ## Scope and limits
 
-- Only small, non-sensitive text changes. Git reads committed blobs between the merge base and PR head. No checkout, tests, builds, PR body, previous verdicts, uncommitted changes or startup handoffs. The whole review stops on unsupported input, including binary files, links, submodules, unsupported names, mode-only changes, more than 20 files, over 200 KiB of blobs, or over 32,000 bytes of numbered JSON. Supply any necessary requirements yourself. There is no base-document discovery.
-- The default is one ephemeral Codex session. The signed-in provider processes the brief and both versions of the listed files via one local read-only MCP tool. This consumes plan allowance. No new keys, hosted Hypher project, settings changes, GUI or listening port. Review turns request read-only access and disable user configuration, hooks, shell, web search, apps, plugins and delegation. The trial trusts the installed tools and host policies. Unexpected tool activity, partial reads or incomplete replies invalidate the result.
+- Local inspection reads both versions between the merge base and PR head. Limits are 32 paths, 512 KiB per version and 2 MiB combined. Binary files, symlinks, submodules, unsupported names, permission-only changes, long lines and possible secrets stop the review. Secret screening includes text outside the previewed excerpts. A block identifies the rule and safe location without printing the matching content. Names that trigger the scanner remain hidden. Supply the requirements yourself. No checkout, PR code execution, PR body, dirty files or startup handoffs.
+- The preview states what the provider will receive. If the numbered text fits in 32,000 bytes, the reviewer gets both versions in full. Larger reviews include every changed line with up to three lines of nearby context, preserving original file and line numbers. Gaps can hide relevant behavior. The reader checks the edit positions and unchanged gaps against both Git versions. It rejects ambiguous line separators and inconsistent patches. Empty files and missing final newlines are flagged separately from citable lines. A recheck needs the entire current text of the approved files. The Watch preview estimates the page and byte count from today’s files. A later fix can change both. If the current files already exceed the budget, use a one-time review.
+- Each turn allows at most six pages of 32,000 bytes each through one local read-only MCP tool. The helper requires an exact tool result for every page before accepting the answer. This checks data delivery only. The default is one ephemeral Codex session using plan allowance. No new keys, hosted Hypher project, settings changes, GUI or listening port. Review turns disable user configuration, hooks, shell, web search, apps, plugins and delegation. Unexpected tool activity or incomplete replies invalidate the result.
 - Each finding references a requirement and a changed line. IDs belong to this assignment only. References are checked mechanically. A human must still check meaning. A clean static review says nothing about tests, CI or deployment.
 - Private records under `~/.hypher/reviews` contain the brief, assignment metadata, timestamps, state and bounded findings. Source and raw event streams are excluded. Secret screening and quotation filters are best effort. Use non-sensitive inputs only. Temporary source copies are removed on normal exit. A hard crash can leave a private `hypher-read-*` directory in the system temp folder. Local deletion cannot change provider retention.
 - The default one-off grant expires after three minutes. A hard crash during a record update can leave a lock. A busy or ambiguous record requires local inspection. Neither mode sends a handoff, makes a fix or merges.
+
+## Replay the pilot sample
+
+From a full Hypher clone with the locked dependencies, run `node prototype/pr-review/sample.mjs`. On a Mac, build the pilot and add `--bundled` to exercise the packaged reader. The script uses the 15 merge commits ending at `bda11144` plus the original heads of #181 and #195. If these two commits are missing, fetch them first with `git fetch --no-tags --no-write-fetch-head origin refs/pull/181/head refs/pull/195/head`.
+
+The replay reads local Git objects and compares every eligible page with the MCP response in a disposable directory. It checks every marked addition and deletion against an independent Git diff with file, side, line number and text. It also checks the page limits and replays the full current files for Watch where they fit. It never switches branches, executes PR code or calls a model. Missing history and reader failures abort the run. Eligibility says nothing about review accuracy.

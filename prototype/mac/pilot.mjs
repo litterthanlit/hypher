@@ -9,35 +9,40 @@ import { review } from '../pr-review/codex.mjs';
 import { select, lookupRecord, run, ci, followFix } from '../pr-review/local.mjs';
 import { listPulls } from './picker.mjs';
 import { receipt } from './receipt.mjs';
+import { checkScope, scopeLabel, watchEstimate, rejectScope } from '../pr-review/pages.mjs';
 
-function previewOf({ pin, source, options }, brief) {
+function previewOf({ pin, source, options, packet = checkScope(pin, source), estimate }, brief) {
   const paths = source.files.map((f) => f.path);
+  const disclosure = [
+    'OpenAI processes the brief and source using your ChatGPT plan. Only use non-sensitive work.',
+    scopeLabel(packet),
+    ...(options
+      ? [
+          'Watch allows two turns in 15 minutes. Codex retains the session including source.',
+          estimate ?? watchEstimate(pin, source),
+        ]
+      : ['One ephemeral turn within 3 minutes.']),
+  ].join('\n');
   const text = [
     pin.repo + ' #' + pin.number,
+    'Fresh read-only Codex reviewer' +
+      (options ? ' · ' + options.model + ' · May poll GitHub and fetch one new commit.' : ''),
+    'No dirty work, discussion, tests, edits, messages or GitHub writes. Local evidence stays in ~/.hypher/pilot-reviews.',
+    'Request · ' + brief.request,
+    'Constraints · ' + brief.constraints,
+    'Manual handoff · ' + brief.implementer + ' (label only)',
     'Base · ' + pin.baseBranch,
     pin.base,
     'Head · ' + pin.headBranch,
     pin.head,
     'Files since ' + source.ancestor,
     ...paths,
-    '',
-    'Request · ' + brief.request,
-    'Constraints · ' + brief.constraints,
-    'Manual handoff · ' + brief.implementer + ' (label only)',
-    '',
-    'Fresh read-only Codex reviewer via ChatGPT.',
-    options
-      ? options.model +
-        ' · Two turns maximum in 15 minutes. Codex retains the session including source. Hypher may poll GitHub, fetch one new commit and check the same files again.'
-      : 'One ephemeral turn within 3 minutes.',
-    'OpenAI processes the brief and full before and after text of these files. Uses your plan allowance. Only use non-sensitive work.',
-    'Excludes dirty work and discussion. No tests, edits, messages or GitHub writes. Local evidence stays in ~/.hypher/pilot-reviews.',
   ].join('\n');
-  // Recompute from Git, GitHub and the approved inputs before creating a record.
+  // Recompute the approval from Git at start. Even equal-length edits invalidate consent.
   const token = createHash('sha256')
-    .update(JSON.stringify([pin, source.ancestor, paths, options, brief]))
+    .update(JSON.stringify([disclosure, text, packet]))
     .digest('hex');
-  return { text, token };
+  return { disclosure, text, token };
 }
 
 export async function pilot(
@@ -102,7 +107,8 @@ export async function pilot(
   assert.equal(!!selection.options, input.watching);
   const preview = previewOf(selection, brief);
   if (action === 'preview') return { preview };
-  assert.equal(input.token, preview.token);
+  if (input.token !== preview.token)
+    rejectScope('The PR or review settings changed. Preview the new scope before starting.');
   assert.ok(parentAlive());
   // Surface only durable transitions. Never advertise the intermediate saved
   // assessment as final before start() has checked the head and watch grant.

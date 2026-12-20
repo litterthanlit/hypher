@@ -63,7 +63,7 @@ struct Panel: View {
                 Button("Choose folder…", action: choose).buttonStyle(.borderedProminent).controlSize(.large)
                     .disabled(desk.busy)
                 footnote(
-                    "Requires Git, Node 22 and signed-in GitHub and Codex tools. Use a small, non-sensitive change."
+                    "Requires Git, Node 22 and signed-in GitHub and Codex tools. Preview fetches missing commits. Use non-sensitive changes only."
                 )
             }
             if let problem = desk.problem {
@@ -131,7 +131,7 @@ struct Panel: View {
             TextField("Constraints or “none”", text: $desk.draft.constraints)
             TextField("Implementer label, e.g. Neon 1", text: $desk.draft.implementer)
             footnote(
-                "One fresh Codex reviewer. You share the result manually. The label doesn’t connect a chat."
+                "Preview fetches missing commits. You share the result manually. The label doesn’t connect a chat."
             )
             Toggle("Watch for one fix for 15 minutes", isOn: $desk.draft.watching)
             Button("Preview access") { desk.perform("preview") }
@@ -145,7 +145,9 @@ struct Panel: View {
     private func approval(_ preview: Preview) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Review access").font(.title3.bold())
-            details(preview.text, height: 285)
+            Text(verbatim: preview.disclosure)
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            details(preview.text, height: desk.draft.watching ? 120 : 170)
             Label("Keep this Mac awake and Hypher running.", systemImage: "laptopcomputer")
             Toggle("Notify me for a decision, blocker or result", isOn: $desk.alerts)
                 .onChange(of: desk.alerts) { _, enabled in

@@ -5,7 +5,7 @@ struct Pull: Decodable, Identifiable {
     var id: String { url }
 }
 struct Preview: Decodable {
-    let text, token: String
+    let disclosure, text, token: String
 }
 struct Review: Decodable, Identifiable {
     let id, pr, head, status, owner, activity, remaining, action, delivery, detail: String
@@ -32,9 +32,10 @@ struct Event: Decodable {
     let record: Review?
     let done: Bool?
     let removed: String?
+    let problem: String?
 }
 
-enum BridgeError: Error { case missingNode, incomplete }
+enum BridgeError: Error { case missingNode, incomplete, blocked(String) }
 
 // All scripts come from the signed bundle. The chosen repository is only
 // the working directory for Git. Keep the brief off the process command line.
@@ -58,7 +59,7 @@ struct Bridge {
             process.arguments = [self.resources.appendingPathComponent("prototype/mac/bridge.mjs").path]
             process.currentDirectoryURL = checkout ?? self.resources
             var env = ProcessInfo.processInfo.environment.filter {
-                ["USER", "LOGNAME", "LANG", "TMPDIR"].contains($0.key)
+                ["USER", "LOGNAME", "LANG", "TMPDIR", "SSH_AUTH_SOCK"].contains($0.key)
             }
             env["HOME"] = self.home
             env["PATH"] = folders.joined(separator: ":")
@@ -92,7 +93,9 @@ struct Bridge {
                 }
             }
             var status = exits.makeAsyncIterator()
-            guard await status.next() == 0, let result else { throw BridgeError.incomplete }
+            let code = await status.next()
+            if code == 1, let message = result?.problem { throw BridgeError.blocked(message) }
+            guard code == 0, let result, result.problem == nil else { throw BridgeError.incomplete }
             return result
         }.value
     }

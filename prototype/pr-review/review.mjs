@@ -1,12 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { findSecret } from '../../packages/hypher-cli/vendor/secretScan.mjs';
-
-function plain(value, limit = 500) {
-  assert.ok(typeof value === 'string' && value.trim() && value.length <= limit);
-  assert.ok(!/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value) && !findSecret(value));
-  return value.trim();
-}
+import { plain, proseFor } from './prose.mjs';
+import { checkScope, scopeLabel, changedLine } from './pages.mjs';
+export { proseFor } from './prose.mjs';
+export { checkScope, currentText, snapshotText } from './pages.mjs';
 
 export function briefFor(request, constraints, implementer) {
   return {
@@ -14,69 +11,6 @@ export function briefFor(request, constraints, implementer) {
     request: plain(request, 1200),
     constraints: plain(constraints, 1200),
     implementer: plain(implementer, 80),
-  };
-}
-
-function changedLine(file, side, line) {
-  return (
-    file.before === null ||
-    file.after === null ||
-    file.changed[side].some(([lo, hi]) => lo <= line && line <= hi)
-  );
-}
-
-export function snapshotText(files) {
-  return JSON.stringify(
-    files.map((file) => {
-      const numbered = (side) =>
-        file[side] === null
-          ? null
-          : file[side]
-              .replace(/\n$/, '')
-              .split('\n')
-              .map((s, i) => (changedLine(file, side, i + 1) ? '*' : ' ') + (i + 1) + ' ' + s)
-              .join('\n');
-      return { path: file.path, before: numbered('before'), after: numbered('after') };
-    }),
-  );
-}
-
-export function currentText(files) {
-  return JSON.stringify(
-    files.map(({ path, after }) => ({
-      path,
-      after:
-        after === null
-          ? null
-          : after
-              .replace(/\n$/, '')
-              .split('\n')
-              .map((line, i) => i + 1 + ' ' + line)
-              .join('\n'),
-    })),
-  );
-}
-
-// A small complete read fits in one tool result. Never present a partial snapshot as reviewed.
-export function checkScope(pin, source) {
-  assert.ok(source.files.length && !findSecret(JSON.stringify(pin)));
-  const text = snapshotText(source.files);
-  assert.ok(Buffer.byteLength(text) <= 32000 && !findSecret(text));
-}
-
-export function proseFor(source) {
-  const snippets = source.files
-    .flatMap((f) => [f.before, f.after])
-    .filter(Boolean)
-    .flatMap((s) => s.split('\n'))
-    .map((s) => s.trim())
-    .filter((s) => s.length >= 16);
-  return function prose(value) {
-    const text = plain(value);
-    assert.ok(
-      !text.includes('~~~') && !text.includes('\x60') && !snippets.some((s) => text.includes(s)),
-    );
-    return text;
   };
 }
 
@@ -175,13 +109,14 @@ export async function start({
   ci,
   announce = () => {},
 }) {
-  checkScope(pin, source);
+  const packet = checkScope(pin, source);
   const approved = briefFor(brief.request, brief.constraints, brief.implementer);
   const reviewer = { provider: 'Codex', role: 'read-only', thread: null };
   const { id, expires } = store.create({
     pin,
     ancestor: source.ancestor,
     files: source.files.map((f) => f.path),
+    scope: scopeLabel(packet),
     brief: approved,
     reviewer,
     actions: watch ? ['static review', 'one static recheck'] : ['static review'],
@@ -204,6 +139,7 @@ export async function start({
     reason = 'Reviewer unavailable, interrupted or response could not be verified';
     const checks = watch ? ci(pin) : undefined;
     const result = await review({
+      packet,
       id,
       source,
       brief: approved,
@@ -219,7 +155,12 @@ export async function start({
         });
       },
     });
+    reason = 'Review expired or stopped before its result could be saved.';
+    assert.ok(active());
+    reason =
+      'The reviewer response could not be saved safely. Check formatting and source references.';
     const evidence = assess(watch ? result.report : result, source);
+    reason = 'Review expired or stopped before its result could be saved.';
     assert.ok(active());
     // Freeze the blind assessment before any later comparison or delivery.
     const receipt = watch ? { turn: plain(result.turn, 80), ci: checks } : {};

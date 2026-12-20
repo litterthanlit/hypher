@@ -101,7 +101,6 @@ final class Desk: ObservableObject {
             if action == "start" {
                 guard let preview else { return }
                 input.token = preview.token
-                self.preview = nil
             }
         }
         let folder = ["history", "remove"].contains(action) ? nil : checkout
@@ -109,6 +108,7 @@ final class Desk: ObservableObject {
         problem = nil
         Task {
             defer {
+                if action == "start" { preview = nil }
                 activity = nil
                 finishStop()
             }
@@ -139,12 +139,14 @@ final class Desk: ObservableObject {
             } catch {
                 if case BridgeError.missingNode = error {
                     problem = "Install Node 22 in a supported location. See the pilot setup guide."
+                } else if case BridgeError.blocked(let message) = error {
+                    problem = message
                 } else {
                     switch action {
                     case "list": problem = "Check your GitHub CLI sign-in and the folder’s GitHub origin."
                     case "preview":
                         problem =
-                            "Check the brief and sign-ins. Fetch both branches first. Only small, non-sensitive text changes fit."
+                            "Check the brief and the GitHub and Codex sign-ins."
                     case "start":
                         problem =
                             "Review unconfirmed. Check saved evidence and Codex before approving again. The PR or model may have changed."

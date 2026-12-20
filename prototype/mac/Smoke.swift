@@ -48,13 +48,28 @@ struct Smoke {
             implementer: "Example")
         let preview = try await call(input)
         precondition(preview.preview!.text.contains("price.txt"))
+        precondition(preview.preview!.disclosure.contains("OpenAI"))
+        var large = input
+        large.url = "https://github.com/demo/app/pull/3"
+        let oneOff = try await call(large)
+        precondition(oneOff.preview!.disclosure.contains("changed lines"))
+        large.watching = true
+        do {
+            _ = try await call(large)
+            fatalError("Watch accepted oversized current files")
+        } catch BridgeError.blocked(let message) {
+            precondition(message.contains("Turn off Watch"))
+        }
+        print("PASS  Small edit fits a one-time review but Watch stops before model selection")
         input.action = "start"
         input.token = preview.preview!.token
         input.request = "Different scope"
         do {
             _ = try await call(input)
             fatalError("Accepted changed scope")
-        } catch BridgeError.incomplete {}
+        } catch BridgeError.blocked(let message) {
+            precondition(message.contains("changed"))
+        }
         let history = try await call(Request(action: "history"))
         precondition(history.records?.isEmpty == true)
         print("PASS  Swift → bundled helper → simulated PR → changed approval rejected")
@@ -78,6 +93,12 @@ struct Smoke {
             await finish()
             precondition(desk.problem == nil)
         }
+        desk.draft = input
+        desk.draft.url = "https://github.com/demo/app/pull/2"
+        desk.perform("preview")
+        await finish()
+        precondition(desk.preview == nil && desk.problem == "Choose an open pull request.")
+        print("PASS  Closed PR gives a specific safe reason")
         input.request = "Show a price"
         desk.draft = input
         await run("preview")
