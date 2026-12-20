@@ -1,6 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { updateSource, readCI } from './revision.mjs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { recheckSource, updateSource, readCI } from './revision.mjs';
+import * as source from './source.mjs';
+import { checkScope, scopeLabel } from './pages.mjs';
 
 const a = 'a'.repeat(40),
   b = 'b'.repeat(40),
@@ -132,8 +138,7 @@ test('does not claim success from missing, status-only, skipped, conflicting or 
     'unknown',
   );
 });
-test('a recheck retains a fully restored file even if it disappeared from the PR diff', async () => {
-  const { recheckSource } = await import('./revision.mjs');
+test('a recheck retains a fully restored file even if it disappeared from the PR diff', () => {
   const run = gitRun(raw('file'), '');
   const currentFiles = recheckSource(pin, current, ['file'], (p, args) => {
     if (args[1] === 'merge-base' && args[2] === pin.head) return pin.head;
@@ -141,4 +146,58 @@ test('a recheck retains a fully restored file even if it disappeared from the PR
   });
   assert.equal(currentFiles.files[0].path, 'file');
   assert.equal(currentFiles.files[0].after, 'y');
+});
+
+test('large PRs select literal paths, recheck restored files and reject changes outside selection', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'hypher-selection-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const run = (program, args) =>
+    execFileSync(program, args, {
+      cwd,
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: '1' },
+    });
+  const git = (...args) => run('git', args).trim();
+  const write = (name, body) => writeFileSync(join(cwd, name), body);
+  const revision = (parent) => {
+    git('add', '-A');
+    return git(
+      'commit-tree',
+      git('write-tree'),
+      ...(parent ? ['-p', parent] : []),
+      '-m',
+      'fixture',
+    );
+  };
+  git('init', '-q');
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.invalid');
+  write('[id].js', 'base\n');
+  const base = revision();
+  write('[id].js', 'broken\n');
+  write('i.js', '\0binary');
+  for (let n = 0; n < 34; n++) write(n + '.js', 'added\n');
+  const first = { ...pin, base, head: revision(base) };
+  assert.throws(() => source.snapshot(first, run), /32 files/);
+  const paths = ['[id].js', '1.js'];
+  const selected = source.snapshot(first, run, paths);
+  assert.deepEqual(selected.selection, { total: 36, selected: 2 });
+  assert.deepEqual(
+    selected.files.map((f) => f.path),
+    paths,
+  );
+  assert.match(scopeLabel(checkScope(first, selected)), /2 of 36/);
+  assert.equal(source.changedPaths(first, run).paths.length, 36);
+  write('[id].js', 'base\n');
+  write('1.js', 'fixed\n');
+  const next = { ...first, head: revision(first.head) };
+  const result = recheckSource(first, next, paths, run, true);
+  assert.deepEqual(
+    result.files.map((f) => f.after),
+    ['base\n', 'fixed\n'],
+  );
+  assert.throws(() => recheckSource(first, next, paths, run));
+  write('2.js', 'outside\n');
+  const outside = { ...first, head: revision(next.head) };
+  assert.throws(() => recheckSource(first, outside, paths, run, true));
 });

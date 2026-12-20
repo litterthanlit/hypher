@@ -1,4 +1,4 @@
-import { maxFiles, snapshot } from './source.mjs';
+import { changedPaths, maxFiles, snapshot } from './source.mjs';
 import { ReviewScopeError } from './pages.mjs';
 
 const oid = (value) =>
@@ -16,7 +16,7 @@ export function eligibleHead(first, next) {
   );
 }
 
-export function updateSource(originalPin, currentPin, allowedPaths, run) {
+export function updateSource(originalPin, currentPin, allowedPaths, run, scoped = false) {
   try {
     if (
       !eligibleHead(originalPin, currentPin) ||
@@ -53,6 +53,18 @@ export function updateSource(originalPin, currentPin, allowedPaths, run) {
         fail();
       seen.add(parts[i + 1]);
     }
+    if (scoped) {
+      // Only paths that were in the original PR can disappear on restoration.
+      const { ancestor, paths } = changedPaths(originalPin, run);
+      const original = new Set(paths);
+      if (!allowedPaths.every((path) => original.has(path))) fail();
+      const result = snapshot(currentPin, run, allowedPaths, true);
+      if (result.ancestor !== ancestor) fail();
+      return {
+        ...result,
+        selection: { total: original.size, selected: allowedPaths.length },
+      };
+    }
     const result = snapshot(currentPin, run);
     if (result.files.some((file) => !allowed.has(file.path))) fail();
     return result;
@@ -64,8 +76,8 @@ export function updateSource(originalPin, currentPin, allowedPaths, run) {
 
 // A restored file can vanish from the PR diff. A -> B still contains its new
 // contents. Keep the original file order so file numbers stay stable.
-export function recheckSource(first, next, paths, run) {
-  const result = updateSource(first, next, paths, run);
+export function recheckSource(first, next, paths, run, scoped = false) {
+  const result = updateSource(first, next, paths, run, scoped);
   const files = new Map(result.files.map((file) => [file.path, file]));
   if (files.size < paths.length) {
     const delta = snapshot({ ...next, base: first.head }, run);
@@ -73,7 +85,7 @@ export function recheckSource(first, next, paths, run) {
     for (const file of delta.files) files.set(file.path, file);
   }
   if (files.size !== paths.length || paths.some((path) => !files.has(path))) fail();
-  return { ancestor: result.ancestor, files: paths.map((path) => files.get(path)) };
+  return { ...result, files: paths.map((path) => files.get(path)) };
 }
 
 export function readCI(pin, run) {

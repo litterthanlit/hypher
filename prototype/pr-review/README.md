@@ -1,6 +1,6 @@
 # Review one pull request
 
-This [private trial](../../docs/PLAN.md#2-review-one-selected-pr) asks a fresh Codex reviewer to check a change against your original brief. Optionally have the same reviewer check a later fix. You get a local answer and decide what to share. Nothing is posted to GitHub or sent to the implementer.
+This [private trial](../../docs/PLAN.md#2-review-one-selected-pr) asks a fresh Codex reviewer to check a change against your original brief. Optionally have the same reviewer check a later fix. The default and ordinary Watch modes are read-only and return a local answer. Only the [explicit repair experiment](#authorize-one-neon-proposal-and-push) can send findings to Neon and push a commit.
 
 ## Try it
 
@@ -26,6 +26,19 @@ node prototype/pr-review/cli.mjs delete REVIEW_ID
 
 Status checks GitHub again for a completed assessment. A changed or unavailable PR makes the answer historical. Cancel from a second terminal to stop pending work. A late answer cannot replace a cancellation. Already submitted usage or data cannot be recalled. Delete removes a finished, paused or cancelled local record.
 
+## Select part of a larger PR
+
+Run these commands from the trusted target checkout. Set `reviewer` to an absolute path in your trusted Hypher copy.
+
+```sh
+reviewer=/absolute/path/to/hypher/prototype/pr-review/cli.mjs
+pr=https://github.com/OWNER/REPO/pull/NUMBER
+node "$reviewer" list --pr "$pr"
+node "$reviewer" start --pr "$pr" --watch --file lib/palette.ts --file tests/palette.test.ts
+```
+
+`list` inspects Git metadata without contacting a model. Choose 1–32 distinct, literal changed paths. Quote names containing brackets. Check the revision and the **selected / total** count before confirming. Unselected file bodies are neither reviewed nor screened for secrets. The whole manifest must still pass path and file-type checks and fit within 4,096 entries and 2 MiB. For Watch, any change outside the chosen paths between reviewed heads stops the recheck. To review another group, make a separate assignment.
+
 ## Watch one fix
 
 ```sh
@@ -40,6 +53,22 @@ On the next eligible push, the original findings become historical. The same Cod
 
 If interrupted, run `status REVIEW_ID` first. It also compares recorded turn IDs with Codex. Only a **waiting** review can resume polling with `node prototype/pr-review/cli.mjs continue REVIEW_ID`. A waiting record alone cannot tell you whether the process is alive. After an uncertain dispatch, inspect the assigned thread and cancel pending work. No automatic retry or replacement reviewer. A changed base, force push, expanded scope, inaccessible PR, expired grant or conflicting session stops the loop.
 
+## Authorize one Neon proposal and push
+
+**Founder CLI experiment only.** Requires a signed-in Antigravity CLI at `~/.gemini/bin/agy` (tested with 1.6.1), Git write access and a separately prepared check. Leave off both repair flags to keep Watch read-only. Use a disposable branch in a trusted repo. A push can trigger the repo's own CI or preview deployments.
+
+```sh
+node "$reviewer" start --pr "$pr" --watch \
+  --file lib/palette.ts --file tests/palette.test.ts \
+  --neon-fix lib/palette.ts --check /absolute/path/outside/checkout/palette-check.mjs
+```
+
+1. Prepare a **trusted, standalone** Node check outside the checkout. It runs with your OS permissions in a temporary directory, with an empty environment. It must treat stdin as untrusted text, never execute the input, and reject unrelated edits. Use an owner-controlled regular `.mjs` file of at most 32 KiB. Hypher freezes its contents before confirmation. It feeds the full target file to stdin and requires exit 0, no stderr and only `FAIL` before and `PASS` after, each within 15 seconds. Never use a checker supplied by the PR or either model.
+2. Verify the brief, exact revisions, files, provider, check path and digest. Type `repair <full head SHA>` as displayed. This grants one proposal and one automatic push within the same 15-minute Watch. The grant covers important findings on changed lines of the current target file. Other findings stay in the local report.
+3. A **fresh** Gemini Neon (High) session receives that file, repo and revision identifiers and the matching finding summaries via stdin. This uses the existing plan and is subject to provider retention. Hypher requests no tool access, rejects unexpected tool events and accepts at most four exact, non-overlapping replacements near the findings, up to 25 lines total. Only one ordinary existing JS, TS, JSX, TSX or CSS file under `src`, `lib`, `app` or `components` can be edited. Tests, scripts and configuration are outside the pilot.
+4. Hypher screens the result and runs the check. It builds a direct child in a temporary Git index, verifies the entire change, rechecks GitHub and pushes just that child if the PR branch still points to the approved head. It leaves the checkout and your index alone. GitHub's PR state and base can still change between lookup and push. The head lease only protects the branch tip.
+5. Only the confirmed child may trigger the original Codex reviewer's recheck. Inspect the new commit and every issue. The local check proves only what it tested. No automatic retry, merge, or delivery back to an existing Neon chat. `cancel` cannot recall an in-flight push. If interrupted or unconfirmed, check the branch before doing anything else. `continue` can only resume polling after a confirmed push.
+
 ## Rehearse one repair offline
 
 Run `node prototype/pr-review/repair-demo.mjs` from the repo root in an interactive terminal. No arguments, sign-ins or API keys. The command creates a temporary local Git repository with two checkout problems. The PR, editor and reviewer are simulated. No source from your checkout is used.
@@ -48,7 +77,7 @@ Run `node prototype/pr-review/repair-demo.mjs` from the repo root in an interact
 2. The helper spends the single attempt before asking the fixture editor to enable guest checkout. The editor can propose just that setting. Only the helper can update the temporary branch. It checks the resulting commit and verifies both branch tips in one Git transaction.
 3. Step 3 rechecks both original issues against the new commit. Expect **F1 fixed** and **F2 open** because the expiry was outside the grant. The helper stops and removes the temporary project and private records on normal exit.
 
-This tests local enforcement only. The prompt does not authenticate a person or establish a live host's permissions. **Automatic repair on live PRs is unsupported.** Keep using `--watch` with an ordinary fix from the implementer while [connected verification](../../docs/PLAN.md#4-allow-one-bounded-repair) remains open.
+This tests local enforcement only. The prompt does not authenticate a person or establish a live host's permissions. See the [separate live experiment and remaining gaps](../../docs/PLAN.md#4-allow-one-bounded-repair).
 
 ## Scope and limits
 
@@ -57,7 +86,7 @@ This tests local enforcement only. The prompt does not authenticate a person or 
 - Each turn allows at most six pages of 32,000 bytes each through one local read-only MCP tool. The helper requires an exact tool result for every page before accepting the answer. This checks data delivery only. The default is one ephemeral Codex session using plan allowance. No new keys, hosted Hypher project, settings changes, GUI or listening port. Review turns disable user configuration, hooks, shell, web search, apps, plugins and delegation. Unexpected tool activity or incomplete replies invalidate the result.
 - Each finding references a requirement and a changed line. IDs belong to this assignment only. References are checked mechanically. A human must still check meaning. A clean static review says nothing about tests, CI or deployment.
 - Private records under `~/.hypher/reviews` contain the brief, assignment metadata, timestamps, state and bounded findings. Source and raw event streams are excluded. Secret screening and quotation filters are best effort. Use non-sensitive inputs only. Temporary source copies are removed on normal exit. A hard crash can leave a private `hypher-read-*` directory in the system temp folder. Local deletion cannot change provider retention.
-- The default one-off grant expires after three minutes. A hard crash during a record update can leave a lock. A busy or ambiguous record requires local inspection. Neither mode sends a handoff, makes a fix or merges.
+- The default one-off grant expires after three minutes. A hard crash during a record update can leave a lock. A busy or ambiguous record requires local inspection. No mode merges.
 
 ## Replay the pilot sample
 

@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { ensureCommits } from './fetch.mjs';
 import { rejectScope, watchEstimate, checkScope } from './pages.mjs';
-import { inspect, snapshot } from './source.mjs';
+import { changedPaths, inspect, snapshot } from './source.mjs';
 import { review, watchModel } from './codex.mjs';
 import { readCI, recheckSource } from './revision.mjs';
 import { watch } from './watch.mjs';
@@ -36,20 +36,28 @@ export const ci = (pin) => readCI(pin, run);
 export const lookupRecord = (r) =>
   lookup('https://github.com/' + r.pin.repo + '/pull/' + r.pin.number);
 
-function prepare(first, next, paths) {
+export function prepare(first, next, paths, scoped = false) {
   ensureCommits(next, run);
-  return recheckSource(first, next, paths, run);
+  return recheckSource(first, next, paths, run, scoped);
 }
 
-export async function select(url, watching) {
+export function listPaths(url) {
+  const pin = inspect(url, run);
+  ensureCommits(pin, run);
+  return { pin, paths: changedPaths(pin, run).paths };
+}
+
+export async function select(url, watching, paths = undefined) {
   const inspect = lookup(url);
   const pin = inspect();
   ensureCommits(pin, run);
-  const source = snapshot(pin, run);
+  const source = snapshot(pin, run, paths);
   const packet = checkScope(pin, source);
   // Don't start a watch if the complete current files are already too large.
   const estimate = watching ? watchEstimate(pin, source) : undefined;
-  const options = watching ? { model: await watchModel() } : undefined;
+  const options = watching
+    ? { model: await watchModel(), ...(source.selection && { scoped: true }) }
+    : undefined;
   return { inspect, pin, source, options, packet, estimate };
 }
 
@@ -58,7 +66,7 @@ export function followFix(store, row) {
     store,
     id: row.id,
     inspect: lookupRecord(row),
-    prepare,
+    prepare: (first, next, paths) => prepare(first, next, paths, row.watch?.scoped === true),
     ci,
     recheck: review,
   });

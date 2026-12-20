@@ -5,7 +5,8 @@ import { createInterface } from 'node:readline';
 import { openStore } from './store.mjs';
 import { briefFor, start, freshness } from './review.mjs';
 import { review, inspectWatch } from './codex.mjs';
-import { select, lookupRecord, ci, followFix } from './local.mjs';
+import { select, lookupRecord, ci, followFix, listPaths, run } from './local.mjs';
+import { loadCheck, repairOnce, targetFile } from './auto.mjs';
 import { ReviewScopeError, scopeLabel } from './pages.mjs';
 
 function checks(ci) {
@@ -35,14 +36,32 @@ function show(record, revision = record.revision) {
         ? 'received by Codex ' + reviewer.thread
         : 'receipt of assignment unconfirmed'),
   );
-  console.log(
-    'Assisted · no message sent or receipt returned. Intended recipient (label only) ' +
-      record.brief.implementer,
-  );
+  if (record.watch?.repair) {
+    const r = record.repair;
+    console.log(
+      'Approved file ·',
+      record.watch.repair.path,
+      '· check',
+      record.watch.repair.checkSha256,
+    );
+    console.log('Neon ·', r?.state ?? 'no proposal recorded', r?.session ?? '', r?.head ?? '');
+    if (r?.issues) console.log('Sent findings ·', r.issues.join(', '));
+    if (r?.state === 'unconfirmed')
+      console.log('Inspect the remote before any further action. Do not retry.');
+  } else
+    console.log(
+      'Assisted · no message sent or receipt returned. Intended recipient (label only) ' +
+        record.brief.implementer,
+    );
   if (record.reason) console.log(record.reason);
   if (record.scope) console.log(record.scope);
   if (record.recheckScope) console.log('Recheck scope · ' + record.recheckScope);
-  if (record.watch && ['requested', 'reviewing', 'claimed', 'rechecking'].includes(status))
+  if (
+    record.watch &&
+    ['requested', 'reviewing', 'repair-ready', 'repairing', 'claimed', 'rechecking'].includes(
+      status,
+    )
+  )
     console.log(
       'If interrupted, inspect the assigned session. This request cannot be retried automatically.',
     );
@@ -111,14 +130,26 @@ function show(record, revision = record.revision) {
 }
 
 async function follow(store, row) {
+  if (row.watch?.repair && row.repair?.state !== 'pushed') {
+    console.error('Cannot resume a repair. Check the branch and cancel any interrupted request.');
+    process.exitCode = 1;
+    return;
+  }
   if (row.status !== 'waiting') return show(row, 'unknown');
   const result = await followFix(store, row);
   show(result, result.status === 'checked' ? result.revision : 'unknown');
   if (result.status !== 'checked') process.exitCode = 1;
 }
 
-async function begin(store, url, watching) {
-  const { inspect, pin, source, options, packet, estimate } = await select(url, watching);
+async function begin(store, url, { watching, paths, fix, checkPath }) {
+  const { inspect, pin, source, options, packet, estimate } = await select(url, watching, paths);
+  const check = fix
+    ? loadCheck(checkPath, run('git', ['rev-parse', '--show-toplevel']).trimEnd())
+    : null;
+  if (fix) {
+    targetFile(source, fix);
+    options.repair = { path: fix, checkSha256: check.digest };
+  }
   const io = createInterface({ input: process.stdin, terminal: false });
   const lines = io[Symbol.asyncIterator]();
   async function ask(prompt) {
@@ -131,7 +162,9 @@ async function begin(store, url, watching) {
     const brief = briefFor(
       await ask('Original request?'),
       await ask('Constraints? Enter none if empty.'),
-      await ask('Which implementer session would you hand this to? (local label only)'),
+      fix
+        ? 'Antigravity · fresh Gemini Neon (High)'
+        : await ask('Which implementer session would you hand this to? (local label only)'),
     );
     console.log(
       '\n' +
@@ -168,12 +201,33 @@ async function begin(store, url, watching) {
     console.log(
       'Excludes other files, dirty work, author discussion, handoffs and test execution. Private record in ~/.hypher/reviews.',
     );
-    console.log(
-      'Assisted handoff to ' +
-        brief.implementer +
-        ' only. No sending, edits, GitHub writes or approvals.',
-    );
-    if ((await ask('Type review to confirm the assignment and access.')) !== 'review') return;
+    if (fix) {
+      console.log('One automatic repair on', fix, 'only. Important current-line findings only.');
+      console.log(
+        'Antigravity receives this file and those findings in one new Gemini Neon (High) session. Uses plan allowance.',
+      );
+      console.log(
+        'Trusted local Node check runs with your account permissions. Never use code from the PR.',
+        check.file,
+        check.digest,
+      );
+      console.log(
+        'If it fails before and passes after, Hypher pushes one direct child to',
+        pin.headBranch,
+        'without another prompt. No merge or retry.',
+      );
+    } else
+      console.log(
+        'Assisted handoff to ' +
+          brief.implementer +
+          ' only. No sending, edits, GitHub writes or approvals.',
+      );
+    const confirmation = fix ? 'repair ' + pin.head : 'review';
+    if (
+      (await ask('Type ' + confirmation + ' to confirm the assignment and access.')) !==
+      confirmation
+    )
+      return;
     io.close();
     const result = await start({
       pin,
@@ -187,6 +241,27 @@ async function begin(store, url, watching) {
       announce: (id) => console.log('\nRequested ' + id),
     });
     show(result);
+    if (check && result.status === 'repair-ready') {
+      const next = await repairOnce({
+        store,
+        row: result,
+        source,
+        inspect,
+        check,
+        progress: console.log,
+      });
+      if (next.status !== 'waiting') {
+        show(next, 'unknown');
+        process.exitCode = 1;
+        return;
+      }
+      console.log(
+        'Neon repair pushed ·',
+        next.repair.head,
+        '· waiting for GitHub and automatic recheck',
+      );
+      return follow(store, next);
+    }
     if (result.status === 'waiting') return follow(store, result);
     if (result.status !== 'reviewed' || result.revision !== 'current') process.exitCode = 1;
   } finally {
@@ -197,19 +272,42 @@ async function begin(store, url, watching) {
 async function main([action, key, url, ...rest]) {
   if (action === 'repair' || [action, key, url, ...rest].includes('--repair')) {
     console.error(
-      'Automatic repair is unsupported on live PRs. Use the existing read-only review and have the implementer push the fix.',
+      'Unscoped repair is unsupported. Use start --watch with explicit files, --neon-fix and --check.',
     );
     process.exitCode = 1;
     return;
   }
   const store = openStore(join(homedir(), '.hypher', 'reviews'));
-  if (
-    action === 'start' &&
-    key === '--pr' &&
-    url &&
-    (!rest.length || (rest.length === 1 && rest[0] === '--watch'))
-  )
-    return begin(store, url, rest.length === 1);
+  if (action === 'list' && key === '--pr' && url && !rest.length) {
+    const { pin, paths } = listPaths(url);
+    console.log(pin.repo, '#' + pin.number, pin.head, paths.length + ' changed paths');
+    for (const path of paths) console.log(path);
+    return;
+  }
+  if (action === 'start' && key === '--pr' && url) {
+    const paths = [];
+    let watching = false,
+      fix,
+      checkPath;
+    while (rest.length) {
+      const flag = rest.shift();
+      if (flag === '--watch' && !watching) {
+        watching = true;
+        continue;
+      }
+      const value = rest.shift();
+      if (!value || value.startsWith('--')) throw new ReviewScopeError('Missing argument.');
+      if (flag === '--file') paths.push(value);
+      else if (flag === '--neon-fix' && !fix) fix = value;
+      else if (flag === '--check' && !checkPath) checkPath = value;
+      else throw new ReviewScopeError('Unknown or repeated review option.');
+    }
+    if ((fix || checkPath) && !(watching && checkPath && paths.includes(fix)))
+      throw new ReviewScopeError(
+        'A repair needs --watch, --file, --neon-fix for one selected file and --check.',
+      );
+    return begin(store, url, { watching, paths: paths.length ? paths : undefined, fix, checkPath });
+  }
   if (key && url === undefined) {
     if (action === 'status') {
       const r = store.get(key);
@@ -228,7 +326,7 @@ async function main([action, key, url, ...rest]) {
     }
   }
   console.error(
-    'Use start --pr <GitHub URL> [--watch], status <id>, continue <id>, cancel <id> or delete <id>.',
+    'Use list --pr URL, start --pr URL [--watch] [--file PATH ...] [--neon-fix PATH --check FILE], status <id>, continue <id>, cancel <id> or delete <id>.',
   );
   process.exitCode = 1;
 }

@@ -110,6 +110,7 @@ export async function start({
   announce = () => {},
 }) {
   const packet = checkScope(pin, source);
+  if (watch) assert.equal(watch.scoped === true, !!source.selection);
   const approved = briefFor(brief.request, brief.constraints, brief.implementer);
   const reviewer = { provider: 'Codex', role: 'read-only', thread: null };
   const { id, expires } = store.create({
@@ -119,12 +120,18 @@ export async function start({
     scope: scopeLabel(packet),
     brief: approved,
     reviewer,
-    actions: watch ? ['static review', 'one static recheck'] : ['static review'],
+    actions: [
+      'static review',
+      ...(watch?.repair
+        ? ['one Neon proposal', 'local before/after check', 'one guarded push']
+        : []),
+      ...(watch ? ['one static recheck'] : []),
+    ],
     expires: Date.now() + (watch ? 15 * 60000 : 180000),
     turnBudget: watch ? 2 : 1,
     ...(watch && { watch, claim: { operation: 'review', head: pin.head }, recheck: null }),
     owner: 'Codex',
-    delivery: 'assisted',
+    delivery: watch?.repair ? 'neon' : 'assisted',
     receipt: false,
     received: false,
     revision: 'unknown',
@@ -178,7 +185,8 @@ export async function start({
         });
       return store.update(id, 'reviewing', {
         revision,
-        status: 'waiting',
+        // The repair claim can never be taken from the post-push polling state.
+        status: watch.repair ? 'repair-ready' : 'waiting',
         owner: 'Hypher',
         assignment: assignment(saved),
       });
