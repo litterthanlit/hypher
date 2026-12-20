@@ -1,4 +1,5 @@
-import { snapshot } from './source.mjs';
+import { maxFiles, snapshot } from './source.mjs';
+import { ReviewScopeError } from './scope.mjs';
 
 const oid = (value) =>
   typeof value === 'string' && /^[0-9a-f]{40}$/.test(value) && !/^0+$/.test(value);
@@ -41,7 +42,7 @@ export function updateSource(originalPin, currentPin, allowedPaths, run) {
     );
     if (typeof raw !== 'string' || (raw && !raw.endsWith('\0'))) fail();
     const parts = raw ? raw.slice(0, -1).split('\0') : [];
-    if (parts.length % 2 || parts.length > 40) fail();
+    if (parts.length % 2 || parts.length > 2 * maxFiles) fail();
     const seen = new Set();
     for (let i = 0; i < parts.length; i += 2) {
       if (
@@ -55,7 +56,8 @@ export function updateSource(originalPin, currentPin, allowedPaths, run) {
     const result = snapshot(currentPin, run);
     if (result.files.some((file) => !allowed.has(file.path))) fail();
     return result;
-  } catch {
+  } catch (error) {
+    if (error instanceof ReviewScopeError) throw error;
     return fail();
   }
 }

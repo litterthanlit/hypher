@@ -110,6 +110,8 @@ Headless checks on an Apple silicon Mac exercised the Swift controller and packa
 
 **Cancellation check.** A trace on `bda11144` caught Swift blocked in `waitUntilExit()` after the helper had closed its output. With asynchronous exit handling, five consecutive [headless runs](../prototype/mac/README.md#check-without-launching-the-menu) confirmed both Stop and Disconnect ended the fake reviewer and preserved the matching cancelled record. Two deliberately broken copies failed as expected, one missing the cancellation signal and one ignoring a failed helper exit. This checks local processes only. It cannot confirm when a provider stops work or charging.
 
+**Review input trial.** On the [same 17 historical PRs](../prototype/pr-review/README.md#replay-the-pilot-sample), the original scope check at `38271b5` admitted 1. The updated reader admitted 13 and returned all 27 expected pages. Possible secrets blocked #176, #185, #186 and #189. The scanner can flag synthetic test strings. This measured eligibility and local delivery only. It involved no model assessments of those 17 PRs and no live push.
+
 ## Private pilot
 
 Start observations immediately under [pilot access](PRODUCT.md#pilot-access). Recruit five builders who already ask for second opinions across tools. Watch a normal review, fix and recheck before showing Hypher. Use a sanitized case, a clean control and the builder's best alternative, including a saved prompt and CI. Compare under similar conditions. Studio OS is a useful founder trial with separate permission. Exclude it from external counts.

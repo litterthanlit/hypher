@@ -1,6 +1,7 @@
 // Private one-request pipe from the menu bar. No listener or shell.
 import { readFileSync, writeSync } from 'node:fs';
 import { pilot } from './pilot.mjs';
+import { ReviewScopeError } from '../pr-review/scope.mjs';
 
 const parent = process.ppid;
 const emit = (data) => writeSync(1, JSON.stringify(data) + '\n');
@@ -13,7 +14,8 @@ try {
     parentAlive: () => parent !== 1 && parent === process.ppid,
   });
   emit({ ...result, done: true });
-} catch {
+} catch (error) {
   // No command output or user content in errors.
+  if (error instanceof ReviewScopeError) emit({ done: true, problem: error.message });
   process.exitCode = 1;
 }

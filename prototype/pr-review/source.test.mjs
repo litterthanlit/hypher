@@ -128,13 +128,51 @@ test('snapshot rejects unsafe paths, modes, binary and oversized content', () =>
   assert.throws(() => snapshot(pin, makeRun('file', '100644', 'x'.repeat(204801))));
 });
 
-test('snapshot rejects malformed diffs and more than 20 files', () => {
+test('snapshot rejects malformed diffs and more than 32 files', () => {
   const entry = (index) => `:100644 100644 ${a} ${b} M\0file${index}.js\0`;
   for (const raw of [
     entry(1).slice(0, -1),
-    Array.from({ length: 21 }, (_, i) => entry(i)).join(''),
+    Array.from({ length: 33 }, (_, i) => entry(i)).join(''),
     entry(1) + entry(1),
   ]) {
     assert.throws(() => snapshot(pin, (_p, args) => (args.includes('merge-base') ? c : raw)));
   }
+});
+
+test('multi-page reviews accept up to 32 regular files and stop before reading a 33rd', () => {
+  const snapshotWith = (count) =>
+    snapshot(pin, (_p, args) => {
+      if (args.includes('merge-base')) return c;
+      if (args.includes('diff'))
+        return Array.from(
+          { length: count },
+          (_, i) => ':000000 100644 ' + '0'.repeat(40) + ' ' + b + ' A\0file' + i + '.js\0',
+        ).join('');
+      if (count > 32) assert.fail('overflow must stop before reading blobs');
+      return args.includes('-s') ? '2' : 'ok';
+    });
+  assert.equal(snapshotWith(21).files.length, 21);
+  assert.equal(snapshotWith(32).files.length, 32);
+  assert.throws(() => snapshotWith(33), /32 files/);
+});
+
+test('a short edit in a large file stays eligible while raw reads stay bounded', () => {
+  const mock = (count, size) => (_p, args) => {
+    if (args.includes('merge-base')) return c;
+    if (args.includes('--unified=0')) return '@@ -1 +1 @@\n-x\n+y\n';
+    if (args.includes('diff'))
+      return Array.from(
+        { length: count },
+        (_, i) => ':100644 100644 ' + a + ' ' + b + ' M\0file' + i + '.json\0',
+      ).join('');
+    if (args.includes('-s')) return String(size);
+    return (
+      (args.at(-1) === a ? 'x' : 'y') +
+      '\n' +
+      'record\n'.repeat(Math.ceil(size / 7)).slice(0, size - 2)
+    );
+  };
+  assert.equal(snapshot(pin, mock(1, 450000)).files.length, 1);
+  assert.throws(() => snapshot(pin, mock(1, 524289)), /512 KiB/);
+  assert.throws(() => snapshot(pin, mock(3, 450000)), /2 MiB/);
 });

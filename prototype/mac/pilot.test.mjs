@@ -270,3 +270,16 @@ test('a failed recheck cannot pass the original stale label to the new revision'
   assert.match(record.detail, /historical/);
   assert.equal(record.notice, 'blocked');
 });
+
+test('large approvals name pages and omitted context, without copying source into history', async (t) => {
+  const { source, send, prepare, calls, input } = fixture(t);
+  source.files[0].after = 'private source material\n'.repeat(3100);
+  const { preview } = await send('preview', input);
+  assert.match(preview.text, /changed lines.*context/i);
+  assert.match(preview.text, /3 pages/);
+  assert.doesNotMatch(preview.text, /private source material/);
+  const { record } = await send('start', await prepare());
+  assert.equal(calls.length, 1);
+  assert.match(record.detail, /changed lines.*context/i);
+  assert.doesNotMatch(record.detail, /private source material/);
+});

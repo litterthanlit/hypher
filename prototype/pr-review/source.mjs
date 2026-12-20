@@ -1,3 +1,5 @@
+import { pageBytes, ReviewScopeError, rejectScope } from './scope.mjs';
+export const maxFiles = 32;
 const oid = (value) =>
   typeof value === 'string' && /^[0-9a-f]{40}$/.test(value) && !/^0+$/.test(value);
 const zero = '0'.repeat(40);
@@ -33,6 +35,27 @@ function branch(value) {
   );
 }
 
+export function matchesOrigin(repo, url) {
+  return ['git@github.com:' + repo, 'https://github.com/' + repo].some(
+    (base) => url === base || url === base + '.git',
+  );
+}
+
+export function validPin(pin) {
+  return (
+    pin &&
+    typeof pin.repo === 'string' &&
+    repoPattern.test(pin.repo) &&
+    !pin.repo.split('/').some((s) => s.endsWith('.git')) &&
+    Number.isSafeInteger(pin.number) &&
+    pin.number > 0 &&
+    branch(pin.baseBranch) &&
+    branch(pin.headBranch) &&
+    oid(pin.base) &&
+    oid(pin.head)
+  );
+}
+
 export function inspect(url, run) {
   try {
     const { repo, number } = parsePr(url);
@@ -47,10 +70,11 @@ export function inspect(url, run) {
         'number,state,isCrossRepository,baseRefName,headRefName,baseRefOid,headRefOid',
       ]),
     );
+    if (data.state !== 'OPEN') rejectScope('Choose an open pull request.');
+    if (data.isCrossRepository !== false)
+      rejectScope('Choose a PR from this repository. Forks are unsupported.');
     if (
       data.number !== number ||
-      data.state !== 'OPEN' ||
-      data.isCrossRepository !== false ||
       !branch(data.baseRefName) ||
       !branch(data.headRefName) ||
       !oid(data.baseRefOid) ||
@@ -63,13 +87,8 @@ export function inspect(url, run) {
       '--get',
       'remote.origin.url',
     ]).trim();
-    if (
-      origin !== `git@github.com:${repo}.git` &&
-      origin !== `git@github.com:${repo}` &&
-      origin !== `https://github.com/${repo}.git` &&
-      origin !== `https://github.com/${repo}`
-    )
-      fail();
+    if (!matchesOrigin(repo, origin))
+      rejectScope('Choose the checkout whose GitHub origin matches this PR.');
     return {
       repo,
       number,
@@ -78,8 +97,11 @@ export function inspect(url, run) {
       base: data.baseRefOid,
       head: data.headRefOid,
     };
-  } catch {
-    return fail();
+  } catch (error) {
+    if (error instanceof ReviewScopeError) throw error;
+    rejectScope(
+      'Could not verify this PR. Check the URL, GitHub CLI access and the repository origin.',
+    );
   }
 }
 
@@ -115,31 +137,31 @@ function ranges(git, before, after) {
     '--',
   );
   const changed = { before: [], after: [] };
+  // Keep the anchor of an insertion or deletion for surrounding context.
+  // An empty interval can never be cited as a changed line.
+  const interval = (start, count) =>
+    count === 0 ? [start + 1, start] : [start, start + count - 1];
   for (const [, old, n = '1', next, m = '1'] of patch.matchAll(
     /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm,
   )) {
-    if (+n) changed.before.push([+old, +old + Number(n) - 1]);
-    if (+m) changed.after.push([+next, +next + Number(m) - 1]);
+    changed.before.push(interval(+old, +n));
+    changed.after.push(interval(+next, +m));
   }
-  if (!changed.before.length && !changed.after.length) fail();
+  if (!changed.before.length)
+    rejectScope('No readable change lines. Split out binary or permission-only changes.');
   return changed;
 }
 
 export function snapshot(pin, run) {
   try {
-    if (
-      !pin ||
-      !repoPattern.test(pin.repo) ||
-      !Number.isSafeInteger(pin.number) ||
-      pin.number < 1 ||
-      !branch(pin.baseBranch) ||
-      !branch(pin.headBranch) ||
-      !oid(pin.base) ||
-      !oid(pin.head)
-    )
-      fail();
+    if (!validPin(pin)) fail();
     const git = (...args) => run('git', ['--no-replace-objects', ...args]);
-    const ancestor = git('merge-base', pin.base, pin.head).trim();
+    let ancestor;
+    try {
+      ancestor = git('merge-base', pin.base, pin.head).trim();
+    } catch {
+      rejectScope('No common Git history found. Fetch the full history and try again.');
+    }
     if (!oid(ancestor)) fail();
     const raw = git(
       'diff',
@@ -156,13 +178,17 @@ export function snapshot(pin, run) {
     );
     if (typeof raw !== 'string' || (raw && !raw.endsWith('\0'))) fail();
     const parts = raw ? raw.slice(0, -1).split('\0') : [];
-    if (parts.length % 2 || parts.length > 40) fail();
+    if (parts.length % 2) fail();
+    if (parts.length > 2 * maxFiles)
+      rejectScope('More than ' + maxFiles + ' files changed. Split this PR before review.');
     const entries = [];
     const seen = new Set();
     for (let i = 0; i < parts.length; i += 2) {
       const m = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) ([AMD])$/.exec(parts[i]);
       const path = parts[i + 1];
-      if (!m || !safePath(path) || seen.has(path)) fail();
+      if (!safePath(path))
+        rejectScope('A file has a sensitive or unsupported path. Remove it from the PR.');
+      if (!m || seen.has(path)) fail();
       seen.add(path);
       const [, oldMode, newMode, before, after, status] = m;
       if (
@@ -174,7 +200,7 @@ export function snapshot(pin, run) {
         (status === 'D' && (oldMode === '000000' || newMode !== '000000')) ||
         (status === 'M' && (oldMode === '000000' || newMode === '000000'))
       )
-        fail();
+        rejectScope('Unsupported Git file type. Exclude symlinks, submodules and special files.');
       entries.push({ path, before, after });
     }
     let total = 0;
@@ -183,14 +209,19 @@ export function snapshot(pin, run) {
       const sizeText = git('cat-file', '-s', hash).trim();
       if (!/^(0|[1-9][0-9]*)$/.test(sizeText)) fail();
       const size = Number(sizeText);
-      if (!Number.isSafeInteger(size) || (total += size) > 200 * 1024) fail();
+      if (!Number.isSafeInteger(size) || size > 512 * 1024)
+        rejectScope('A file exceeds 512 KiB. Split it before review.');
+      if ((total += size) > 2 * 1024 * 1024)
+        rejectScope('Combined file versions exceed 2 MiB. Split this PR before review.');
       const content = git('cat-file', 'blob', hash);
       if (
         typeof content !== 'string' ||
         Buffer.byteLength(content) !== size ||
         /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\uFFFD]/.test(content)
       )
-        fail();
+        rejectScope('Binary or unsupported text detected. Review text-only changes.');
+      if (content.split('\n').some((line) => Buffer.byteLength(line) > pageBytes))
+        rejectScope('One line exceeds 32,000 bytes. Split long lines or remove generated files.');
       return content;
     };
     return {
@@ -202,7 +233,8 @@ export function snapshot(pin, run) {
         changed: ranges(git, before, after),
       })),
     };
-  } catch {
-    return fail();
+  } catch (error) {
+    if (error instanceof ReviewScopeError) throw error;
+    rejectScope('Git could not read this change safely. Check the fetched history and file types.');
   }
 }

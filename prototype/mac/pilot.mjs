@@ -9,8 +9,10 @@ import { review } from '../pr-review/codex.mjs';
 import { select, lookupRecord, run, ci, followFix } from '../pr-review/local.mjs';
 import { listPulls } from './picker.mjs';
 import { receipt } from './receipt.mjs';
+import { checkScope, scopeLabel } from '../pr-review/pages.mjs';
+import { rejectScope } from '../pr-review/scope.mjs';
 
-function previewOf({ pin, source, options }, brief) {
+function previewOf({ pin, source, options, packet = checkScope(pin, source) }, brief) {
   const paths = source.files.map((f) => f.path);
   const text = [
     pin.repo + ' #' + pin.number,
@@ -28,14 +30,15 @@ function previewOf({ pin, source, options }, brief) {
     'Fresh read-only Codex reviewer via ChatGPT.',
     options
       ? options.model +
-        ' · Two turns maximum in 15 minutes. Codex retains the session including source. Hypher may poll GitHub, fetch one new commit and check the same files again.'
+        ' · Two turns maximum in 15 minutes. Codex retains the session including source. Hypher may poll GitHub, fetch one new commit and recheck the full current text of these files.'
       : 'One ephemeral turn within 3 minutes.',
-    'OpenAI processes the brief and full before and after text of these files. Uses your plan allowance. Only use non-sensitive work.',
+    scopeLabel(packet),
+    'OpenAI processes the brief and this source using your plan allowance. Only use non-sensitive work.',
     'Excludes dirty work and discussion. No tests, edits, messages or GitHub writes. Local evidence stays in ~/.hypher/pilot-reviews.',
   ].join('\n');
   // Recompute from Git, GitHub and the approved inputs before creating a record.
   const token = createHash('sha256')
-    .update(JSON.stringify([pin, source.ancestor, paths, options, brief]))
+    .update(JSON.stringify([pin, source.ancestor, paths, options, brief, packet]))
     .digest('hex');
   return { text, token };
 }
@@ -102,7 +105,8 @@ export async function pilot(
   assert.equal(!!selection.options, input.watching);
   const preview = previewOf(selection, brief);
   if (action === 'preview') return { preview };
-  assert.equal(input.token, preview.token);
+  if (input.token !== preview.token)
+    rejectScope('The PR or review settings changed. Preview the new scope before starting.');
   assert.ok(parentAlive());
   // Surface only durable transitions. Never advertise the intermediate saved
   // assessment as final before start() has checked the head and watch grant.

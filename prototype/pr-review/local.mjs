@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { ensureCommits } from './fetch.mjs';
+import { rejectScope, ReviewScopeError } from './scope.mjs';
 import { inspect, snapshot } from './source.mjs';
 import { checkScope } from './review.mjs';
 import { review, watchModel } from './codex.mjs';
@@ -24,29 +26,30 @@ export const lookupRecord = (r) =>
   lookup('https://github.com/' + r.pin.repo + '/pull/' + r.pin.number);
 
 function prepare(first, next, paths) {
-  // Only the already verified GitHub origin and the exact advertised commit.
-  try {
-    run('git', ['--no-replace-objects', 'cat-file', '-e', next.head + '^{commit}']);
-  } catch {
-    run('git', [
-      'fetch',
-      '--no-tags',
-      '--no-write-fetch-head',
-      '--no-recurse-submodules',
-      'origin',
-      next.head,
-    ]);
-  }
+  ensureCommits(next, run);
   return recheckSource(first, next, paths, run);
 }
 
 export async function select(url, watching) {
   const inspect = lookup(url);
   const pin = inspect();
+  ensureCommits(pin, run);
   const source = snapshot(pin, run);
-  checkScope(pin, source);
+  const packet = checkScope(pin, source);
+  // Rechecks must see every current line, including lines restored by a fix.
+  // Decline a watch that would already exceed the full-text budget.
+  if (watching) {
+    try {
+      checkScope(pin, source, true);
+    } catch (error) {
+      if (!(error instanceof ReviewScopeError)) throw error;
+      rejectScope(
+        'The current files exceed the recheck limit. Turn off Watch and use a one-time review.',
+      );
+    }
+  }
   const options = watching ? { model: await watchModel() } : undefined;
-  return { inspect, pin, source, options };
+  return { inspect, pin, source, options, packet };
 }
 
 export function followFix(store, row) {

@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { assignment, checkScope, freshness, proseFor } from './review.mjs';
 import { resolveIssues } from './resolution.mjs';
 import { eligibleHead } from './revision.mjs';
+import { ReviewScopeError } from './scope.mjs';
 
 export function checkHistory(record, cwd, { thread, turns }) {
   assert.equal(thread.id, record.reviewer.thread);
@@ -61,7 +62,7 @@ export async function poll({ store, id, inspect, prepare, ci, recheck }) {
     });
     owned = true;
     const source = prepare(first.pin, candidate, first.files);
-    if (source.files.length) checkScope(candidate, source);
+    const packet = checkScope(candidate, source, true);
     const candidateCI = ci(candidate);
     assert.equal(candidateCI.head, candidate.head);
     const current = () => freshness({ pin: candidate }, inspect) === 'current';
@@ -79,6 +80,7 @@ export async function poll({ store, id, inspect, prepare, ci, recheck }) {
     reason =
       'Unconfirmed reviewer or incomplete result. Inspect the session before a new assignment.';
     const { report, turn } = await recheck({
+      packet,
       id,
       record,
       watch: first.watch,
@@ -102,7 +104,8 @@ export async function poll({ store, id, inspect, prepare, ci, recheck }) {
       owner: 'builder',
       revision: 'current',
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof ReviewScopeError) reason = error.message;
     const row = store.get(id);
     if (owned ? !['claimed', 'rechecking'].includes(row.status) : row.status !== 'waiting')
       return row;

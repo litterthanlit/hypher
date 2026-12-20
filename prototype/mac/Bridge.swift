@@ -32,9 +32,10 @@ struct Event: Decodable {
     let record: Review?
     let done: Bool?
     let removed: String?
+    let problem: String?
 }
 
-enum BridgeError: Error { case missingNode, incomplete }
+enum BridgeError: Error { case missingNode, incomplete, blocked(String) }
 
 // All scripts come from the signed bundle. The chosen repository is only
 // the working directory for Git. Keep the brief off the process command line.
@@ -92,7 +93,9 @@ struct Bridge {
                 }
             }
             var status = exits.makeAsyncIterator()
-            guard await status.next() == 0, let result else { throw BridgeError.incomplete }
+            let code = await status.next()
+            if code == 1, let message = result?.problem { throw BridgeError.blocked(message) }
+            guard code == 0, let result, result.problem == nil else { throw BridgeError.incomplete }
             return result
         }.value
     }

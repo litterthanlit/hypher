@@ -17,9 +17,9 @@ Open `prototype/mac/dist/Hypher Pilot.app` on the Mac that built it. Look for th
 
 ## Review
 
-1. **Choose folder** lists up to 50 open PRs and excludes forks. Choose a trusted checkout with the matching GitHub origin and both commits already fetched. Avoid checking out the proposed branch or running scripts from it.
+1. **Choose folder** lists up to 50 open PRs and excludes forks. Choose a trusted checkout with the matching GitHub origin. Preview fetches missing commits by ID. Avoid checking out the proposed branch or running scripts from it.
 2. Select the PR. Enter a one-line request, constraints (or `none`) and a unique label for the implementer. Leave out secrets, code and chat history. Enable **Watch for one fix** only if you accept a persistent session, GitHub polling and fetching the new commit.
-3. **Preview access** lists the exact branches, commits and files. Only small text changes fit the [scope limits](../pr-review/README.md#scope-and-limits). The author’s conversation and dirty work are excluded. OpenAI processes the brief and both versions of those files using your plan allowance. Alerts are optional and use generic text.
+3. **Preview access** lists the exact branches, commits, files and pages. OpenAI receives your brief and either both versions or every changed line with nearby context. A watched fix shares the full current text of those files. Check the [scope limits](../pr-review/README.md#scope-and-limits) before approving. The author’s conversation and dirty work are excluded. Reviews use your plan allowance. Alerts are optional and use generic text.
 4. Keep this Mac awake. **Start review** allows one ephemeral turn in three minutes, or up to two turns in 15 minutes with watch. A changed assignment requires a fresh preview. Read the finding count, owner and next step. Choose **View evidence** for references and limitations. Share only an approved summary manually. In watch mode an eligible push can trigger one [automatic recheck](../pr-review/README.md#watch-one-fix).
 5. Results describe the revision at the last check. Use **Check PR** to refresh a finished result. Stale or unverified results cannot clear the current PR. A static finding and a sampled GitHub check each have their own limits. Tests, delivery, merge and release may remain unknown.
 

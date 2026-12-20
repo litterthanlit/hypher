@@ -9,7 +9,7 @@ assets="$app/Contents/Resources"
 mkdir -p "$app/Contents/MacOS" "$assets"/prototype/{pr-review,neon-ping,mac} "$assets/packages/hypher-cli/vendor"
 cp prototype/mac/Info.plist "$app/Contents/"
 cp prototype/mac/{bridge,pilot,picker,receipt}.mjs "$assets/prototype/mac/"
-cp prototype/pr-review/{codex,local,resolution,review,revision,source,store,watch}.mjs "$assets/prototype/pr-review/"
+cp prototype/pr-review/{codex,fetch,local,pages,prose,resolution,review,revision,scope,source,store,watch}.mjs "$assets/prototype/pr-review/"
 cp packages/hypher-cli/vendor/secretScan.mjs "$assets/packages/hypher-cli/vendor/"
 cp prototype/neon-ping/wake.mjs "$assets/prototype/neon-ping/"
 node_modules/.bin/esbuild prototype/pr-review/read.mjs --platform=node --format=esm --bundle \

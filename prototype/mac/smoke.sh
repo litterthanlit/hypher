@@ -21,6 +21,10 @@ git init -q -b main "$tmp/checkout"
 cat > "$HOME/.local/bin/gh" <<'STUB'
 #!/bin/bash
 set -eu
+if [[ "$2" = view && "$3" = 2 ]]; then
+  echo '{"number":2,"state":"CLOSED"}'
+  exit 0
+fi
 case "$2" in
   list) echo '[{"number":1,"state":"OPEN","isCrossRepository":false,"headRefName":"demo","title":"Add price"}]' ;;
   view) echo "{\"number\":1,\"state\":\"OPEN\",\"isCrossRepository\":false,\"baseRefName\":\"main\",\"headRefName\":\"demo\",\"baseRefOid\":\"$(git rev-parse HEAD^ )\",\"headRefOid\":\"$(git rev-parse HEAD)\"}" ;;
@@ -47,12 +51,16 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 const [, , reader, cwd] = process.argv;
 const client = new Client({name:'offline',version:'1'});
-writeFileSync(cwd+'/change.json','synthetic');
+writeFileSync(cwd+'/change.json',JSON.stringify(['synthetic', 'another page']));
 await client.connect(new StdioClientTransport({command:process.execPath,args:[reader],cwd}));
 try {
   assert.deepEqual((await client.listTools()).tools.map(t=>t.name),['read_change']);
   const response = await client.callTool({name:'read_change',arguments:{}});
   assert.equal(response.content[0].text,'synthetic');
+  const second = await client.callTool({name:'read_change',arguments:{page:2}});
+  assert.equal(second.content[0].text,'another page');
+  const missing = await client.callTool({name:'read_change',arguments:{page:3}});
+  assert.equal(missing.isError,true);
   console.log('PASS  Bundled snapshot reader');
 } finally { await client.close(); }
 TEST
