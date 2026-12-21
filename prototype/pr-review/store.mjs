@@ -15,6 +15,12 @@ import { isAbsolute, parse, resolve, join } from 'node:path';
 
 const pending = (status) =>
   ['requested', 'reviewing', 'waiting', 'claimed', 'rechecking'].includes(status);
+// Status transitions only: when, and to what. Callers cannot rewrite it,
+// and records written before the log existed start one at their next change.
+const logged = (old, status, at) => {
+  const log = Array.isArray(old.log) ? old.log : [];
+  return status === old.status && log.length ? log : [...log, { at, status }].slice(-50);
+};
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
 export function openStore(root) {
@@ -138,7 +144,14 @@ export function openStore(root) {
   return {
     create(initial) {
       const id = randomBytes(16).toString('hex');
-      const record = { ...initial, id, status: 'requested', lastEvent: Date.now() };
+      const now = Date.now();
+      const record = {
+        ...initial,
+        id,
+        status: 'requested',
+        lastEvent: now,
+        log: [{ at: now, status: 'requested' }],
+      };
       return locked(id, (verify) => write(id, record, verify, true));
     },
     get: read,
@@ -146,7 +159,13 @@ export function openStore(root) {
       return locked(id, (verify) => {
         const old = read(id);
         if (old.status !== expectedStatus) throw Error('Status mismatch');
-        return write(id, { ...old, ...patch, id, lastEvent: Date.now() }, verify);
+        const now = Date.now();
+        const status = patch.status ?? old.status;
+        return write(
+          id,
+          { ...old, ...patch, id, lastEvent: now, log: logged(old, status, now) },
+          verify,
+        );
       });
     },
     cancel(id) {
@@ -155,7 +174,13 @@ export function openStore(root) {
         if (!pending(old.status)) throw Error('Already final');
         return write(
           id,
-          { ...old, status: 'cancelled', owner: 'none', lastEvent: Date.now() },
+          {
+            ...old,
+            status: 'cancelled',
+            owner: 'none',
+            lastEvent: Date.now(),
+            log: logged(old, 'cancelled', Date.now()),
+          },
           verify,
         );
       });

@@ -125,3 +125,22 @@ test('fails closed if a lock is replaced during an update', (t) => {
   assert.equal(store.get(item.id).status, 'requested');
   assert.ok(statSync(lock).isDirectory());
 });
+
+test('logs each status change with its time and nothing else', (t) => {
+  const { store } = fixture(t);
+  const item = store.create({ owner: 'worker', log: [{ at: 0, status: 'forged' }] });
+  assert.deepEqual(item.log, [{ at: item.lastEvent, status: 'requested' }]);
+  const same = store.update(item.id, 'requested', { owner: 'other' });
+  assert.equal(same.log.length, 1);
+  const moved = store.update(item.id, 'requested', { status: 'reviewing', log: [] });
+  assert.deepEqual(
+    moved.log.map((entry) => entry.status),
+    ['requested', 'reviewing'],
+  );
+  assert.equal(moved.log[1].at, moved.lastEvent);
+  const cancelled = store.cancel(item.id);
+  assert.deepEqual(
+    cancelled.log.map((entry) => entry.status),
+    ['requested', 'reviewing', 'cancelled'],
+  );
+});

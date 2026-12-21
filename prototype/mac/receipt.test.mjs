@@ -45,6 +45,7 @@ test('waiting receipt exposes evidence and remaining future turn', () => {
     'detail',
     'notice',
     'pending',
+    'route',
   ]);
   assert.equal(result.pr, 'org/repo #12');
   assert.equal(result.head, 'originalhash');
@@ -138,4 +139,54 @@ test('a stale finding stays historical and a recheck summary distinguishes open 
   const stale = receipt(row, 'stale', 500);
   assert.match(stale.status, /historical/i);
   assert.match(stale.action, /new review/i);
+});
+
+test('route names the project, both agents and each message in order', () => {
+  const row = {
+    ...base(),
+    pin: { repo: 'org/repo', number: 12, head: 'originalhash1234', headBranch: 'fix-bug' },
+    reviewer: { provider: 'Codex', role: 'read-only', thread: '0b5d2c1e-aaaa-bbbb-cccc-dddddddddddd' },
+    log: [
+      { at: 1000, status: 'requested' },
+      { at: 2000, status: 'reviewing' },
+      { at: 3000, status: 'waiting' },
+    ],
+  };
+  const { route } = receipt(row, 'current', 500);
+  assert.equal(route.project, 'org/repo #12 · fix-bug @ originalhash');
+  assert.equal(route.reviewer, 'Codex · read-only · session 0b5d2c1e');
+  assert.equal(route.implementer, 'Builder · label only');
+  assert.deepEqual(
+    route.messages.map((m) => [m.from, m.to, m.text, m.manual]),
+    [
+      ['Hypher', 'Codex', 'Review requested with your brief', false],
+      ['Codex', 'Hypher', 'Review started', false],
+      ['Codex', 'Hypher', '1 finding', false],
+      ['Hypher', 'You', 'Findings ready to share', false],
+      ['You', 'Builder', 'Share findings by hand · not tracked', true],
+    ],
+  );
+  assert.equal(route.messages[0].at, new Date(1000).toISOString());
+  // A hand-off Hypher cannot see has no time, rather than a guessed one.
+  assert.equal(route.messages.at(-1).at, null);
+});
+
+test('route without findings needs no hand-off, and old records still read', () => {
+  const row = { ...base(), status: 'reviewed', evidence: { findings: [] }, reviewer: undefined };
+  const { route } = receipt(row, 'current', 500);
+  assert.equal(route.reviewer, 'Codex · read-only · not started');
+  assert.deepEqual(
+    route.messages.map((m) => [m.from, m.to, m.text]),
+    [
+      ['Codex', 'Hypher', 'No findings in scope'],
+      ['Hypher', 'You', 'Result ready'],
+    ],
+  );
+  assert.equal(route.messages[0].at, new Date(0).toISOString());
+});
+
+test('a stop is the builder speaking to Hypher', () => {
+  const row = { ...base(), status: 'cancelled', log: [{ at: 1, status: 'requested' }, { at: 2, status: 'cancelled' }] };
+  const texts = receipt(row, 'unknown', 500).route.messages.map((m) => `${m.from}>${m.to}:${m.text}`);
+  assert.deepEqual(texts, ['Hypher>Codex:Review requested with your brief', 'You>Hypher:Stopped the review']);
 });

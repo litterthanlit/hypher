@@ -7,10 +7,20 @@ struct Pull: Decodable, Identifiable {
 struct Preview: Decodable {
     let disclosure, text, token: String
 }
+struct Route: Decodable {
+    struct Message: Decodable {
+        let at: String?
+        let from, to, text: String
+        let manual: Bool
+    }
+    let project, reviewer, implementer: String
+    let messages: [Message]
+}
 struct Review: Decodable, Identifiable {
     let id, pr, head, status, owner, activity, remaining, action, delivery, detail: String
     let notice: String?
     let pending: Bool
+    let route: Route?
 }
 
 struct Check: Decodable, Identifiable {

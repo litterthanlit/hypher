@@ -261,6 +261,50 @@ struct Panel: View {
         }.disabled(desk.busy)
     }
 
+    // Built from the saved status log. Hypher's own hops carry a time; the
+    // hand-off to the implementer is manual, so it has none and says so.
+    private func involved(_ route: Route) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Who’s involved").font(.headline)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
+                GridRow {
+                    Text("Project").foregroundStyle(.secondary)
+                    Text(verbatim: route.project).textSelection(.enabled)
+                }
+                GridRow {
+                    Text("Reviewer").foregroundStyle(.secondary)
+                    Text(verbatim: route.reviewer)
+                }
+                GridRow {
+                    Text("Implementer").foregroundStyle(.secondary)
+                    Text(verbatim: route.implementer)
+                }
+            }
+            .font(.callout)
+            Text("Messages").font(.subheadline.weight(.semibold)).padding(.top, 2)
+            ForEach(Array(route.messages.enumerated()), id: \.offset) { _, message in
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(clock(message.at)).monospacedDigit().foregroundStyle(.secondary)
+                        .frame(width: 44, alignment: .leading)
+                    Text(verbatim: "\(message.from) → \(message.to)").fontWeight(.medium).fixedSize()
+                    Text(verbatim: message.text)
+                        .foregroundStyle(message.manual ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                }
+                .font(.callout)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    "\(message.at == nil ? "Not tracked" : clock(message.at)), \(message.from) to \(message.to). \(message.text)")
+            }
+        }
+        .padding(12)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private func clock(_ iso: String?) -> String {
+        guard let iso, let date = ISO8601DateFormatter.withFractions.date(from: iso) else { return "—" }
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
     private func receipt(_ row: Review) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(verbatim: row.pr).font(.headline).textSelection(.enabled)
@@ -284,6 +328,7 @@ struct Panel: View {
                     Text(row.activity).monospacedDigit()
                 }
             }.font(.callout).foregroundStyle(.secondary)
+            if let route = row.route { involved(route) }
             footnote(row.delivery)
             if desk.history != nil && row.pending {
                 footnote("Saved state only. Check Codex and stop this assignment before starting another.")
@@ -353,4 +398,12 @@ struct Panel: View {
                 .frame(maxWidth: .infinity, alignment: .leading).padding(12)
         }.frame(height: height).background(.quaternary, in: RoundedRectangle(cornerRadius: 10))
     }
+}
+
+extension ISO8601DateFormatter {
+    static let withFractions: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
 }

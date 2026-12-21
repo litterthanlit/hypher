@@ -1,5 +1,51 @@
 const pendingStatuses = ['requested', 'reviewing', 'waiting', 'claimed', 'rechecking'];
 
+// Who said what to whom, rebuilt from the status log. Only Hypher's own
+// hops are tracked; the hand-off to the implementer is manual and says so.
+function route(row, findings, status) {
+  const implementer = row.brief?.implementer || 'Unknown';
+  const thread = row.reviewer?.thread;
+  const messages = [];
+  const say = (at, from, to, text) =>
+    messages.push({ at: new Date(at).toISOString(), from, to, text, manual: false });
+  const count = findings.length + ' finding' + (findings.length === 1 ? '' : 's');
+  const log = row.log?.length ? row.log : [{ at: row.lastEvent, status: row.status }];
+  for (const { at, status: step } of log) {
+    if (step === 'requested') say(at, 'Hypher', 'Codex', 'Review requested with your brief');
+    else if (step === 'reviewing') say(at, 'Codex', 'Hypher', 'Review started');
+    else if (step === 'reviewed') {
+      say(at, 'Codex', 'Hypher', findings.length ? count : 'No findings in scope');
+      say(at, 'Hypher', 'You', 'Result ready');
+    } else if (step === 'waiting') {
+      say(at, 'Codex', 'Hypher', count);
+      say(at, 'Hypher', 'You', 'Findings ready to share');
+    } else if (step === 'claimed') say(at, 'GitHub', 'Hypher', 'New commit claimed for recheck');
+    else if (step === 'rechecking') say(at, 'Hypher', 'Codex', 'Recheck requested');
+    else if (step === 'checked') {
+      say(at, 'Codex', 'Hypher', 'Recheck · ' + status);
+      say(at, 'Hypher', 'You', 'Recheck ready');
+    } else if (step === 'paused') say(at, 'Hypher', 'You', 'Paused · ' + (row.reason || 'see evidence'));
+    else if (step === 'cancelled') say(at, 'You', 'Hypher', 'Stopped the review');
+  }
+  if (findings.length && ['reviewed', 'waiting', 'checked'].includes(row.status))
+    messages.push({
+      at: null,
+      from: 'You',
+      to: implementer,
+      text: 'Share findings by hand · not tracked',
+      manual: true,
+    });
+  return {
+    project:
+      `${row.pin.repo} #${row.pin.number}` +
+      (row.pin.headBranch ? ` · ${row.pin.headBranch}` : '') +
+      ` @ ${(row.candidate?.head || row.pin.head).slice(0, 12)}`,
+    reviewer: 'Codex · read-only · ' + (thread ? 'session ' + thread.slice(0, 8) : 'not started'),
+    implementer: implementer + ' · label only',
+    messages,
+  };
+}
+
 export function receipt(row, revision, now = Date.now()) {
   const pending = pendingStatuses.includes(row.status);
   const expired = pending && now >= row.expires;
@@ -119,5 +165,6 @@ export function receipt(row, revision, now = Date.now()) {
     detail: detail.join('\n'),
     notice,
     pending,
+    route: route(row, findings, status),
   };
 }

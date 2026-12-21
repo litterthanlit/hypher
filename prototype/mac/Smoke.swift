@@ -118,6 +118,10 @@ struct Smoke {
         await run("preview")
         await run("start")
         precondition(desk.record?.pending == false && desk.record!.detail.contains("No runtime test"))
+        let route = desk.record!.route!
+        precondition(route.project.hasPrefix("demo/app #1") && route.reviewer.contains("session"))
+        precondition(route.messages.first?.from == "Hypher" && route.messages.first?.to == "Codex")
+        print("PASS  Finished review lists who was involved and each message")
         precondition(notices == ["result"])
         let settled = try await call(Request(action: "stop", id: desk.record!.id))
         precondition(settled.record?.pending == false && settled.record!.status.contains("No findings"))
@@ -167,6 +171,7 @@ struct Smoke {
         let stopped = try await cancelReview(disconnect: false)
         precondition(desk.checkout == checkout && desk.record?.id == stopped && desk.record?.pending == false)
         precondition(desk.record!.status.contains("Cancelled"))
+        precondition(desk.record!.route!.messages.last?.text == "Stopped the review")
         let saved = try await call(Request(action: "history"))
         precondition(saved.records?.count == 1 && saved.records![0].id == stopped)
         precondition(saved.records![0].status.contains("Cancelled"))
