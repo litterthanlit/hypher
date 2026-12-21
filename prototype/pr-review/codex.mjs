@@ -202,9 +202,14 @@ export function confirmTurn({ thread, turns }, expected) {
   return last.id;
 }
 
-export function reviewPrompt({ pages, mode }, brief, record) {
+export function reviewPrompt({ pages, mode, selection }, brief, record) {
   return [
     'You are an independent static reviewer. Use only hypher_snapshot read_change to inspect the approved local files. Read the full result.',
+    ...(selection && selection.selected < selection.total
+      ? [
+          `Selected ${selection.selected} of ${selection.total} original PR paths. Other paths excluded. Report this limitation. Do not claim whole-PR coverage.`,
+        ]
+      : []),
     'Read every page from 1 through ' +
       pages.length +
       ' using the page argument, before answering. File IDs and line numbers stay fixed across pages.',

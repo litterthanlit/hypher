@@ -136,6 +136,7 @@ function ranges(git, before, after, beforeContent, afterContent) {
   if (before === zero || after === zero) return null;
   const patch = git(
     'diff',
+    '--no-relative',
     '--no-ext-diff',
     '--no-textconv',
     '--no-color',
@@ -216,6 +217,7 @@ function manifest(pin, run) {
     if (!oid(ancestor)) fail();
     const raw = git(
       'diff',
+      '--no-relative',
       '--raw',
       '-z',
       '--no-renames',
@@ -252,7 +254,7 @@ function manifest(pin, run) {
         (status === 'M' && (oldMode === '000000' || newMode === '000000'))
       )
         rejectScope('Unsupported Git file type. Exclude symlinks, submodules and special files.');
-      entries.push({ path, before, after });
+      entries.push({ path, before, after, newMode });
     }
     return { ancestor, entries };
   } catch (error) {
@@ -318,11 +320,12 @@ export function snapshot(pin, run, paths = undefined, allowRestored = false) {
         !allowRestored && {
           selection: { total: entries.length, selected: selected.length },
         }),
-      files: selected.map(({ path, before, after }) => {
+      files: selected.map(({ path, before, after, newMode }) => {
         const beforeContent = read(before);
         const afterContent = read(after);
         return {
           path,
+          ...(newMode === '100755' && { executable: true }),
           before: beforeContent,
           after: afterContent,
           changed: ranges(git, before, after, beforeContent, afterContent),

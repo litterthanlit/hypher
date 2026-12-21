@@ -176,3 +176,28 @@ test('even a racing rewind that would fast-forward is refused', (t) => {
   assert.equal(git('--git-dir=upstream', 'rev-parse', 'feature'), pin.base);
   assert.ok(existsSync('push.log'));
 });
+
+test('only an actual attempt marks a push uncertain, after all preflight checks', (t) => {
+  const { pin, pr, save } = fixture(t);
+  let attempts = 0;
+  const attempt = () => {
+    const { head } = buildCandidate({ pin, changes });
+    publish({
+      pin,
+      head,
+      active: () => true,
+      beforePush: () => {
+        assert.equal(existsSync('push.log'), false);
+        attempts++;
+      },
+    });
+  };
+  pr.state = 'closed';
+  save();
+  assert.throws(attempt);
+  assert.equal(attempts, 0);
+  pr.state = 'open';
+  save();
+  attempt();
+  assert.equal(attempts, 1);
+});

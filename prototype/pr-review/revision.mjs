@@ -29,6 +29,7 @@ export function updateSource(originalPin, currentPin, allowedPaths, run, scoped 
     git('merge-base', '--is-ancestor', originalPin.head, currentPin.head);
     const raw = git(
       'diff',
+      '--no-relative',
       '--raw',
       '-z',
       '--no-renames',
@@ -112,6 +113,8 @@ export function readCI(pin, run) {
         const data = JSON.parse(
           run('gh', [
             'api',
+            '--hostname',
+            'github.com',
             `repos/${pin.repo}/commits/${pin.head}/${kind}?per_page=100&page=${page}`,
           ]),
         );

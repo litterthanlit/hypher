@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { recheckSource, updateSource, readCI } from './revision.mjs';
@@ -200,4 +200,51 @@ test('large PRs select literal paths, recheck restored files and reject changes 
   write('2.js', 'outside\n');
   const outside = { ...first, head: revision(next.head) };
   assert.throws(() => recheckSource(first, outside, paths, run, true));
+});
+
+test('subdirectory reviews always inspect the entire repository with diff.relative enabled', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'hypher-relative-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const run = (program, args) =>
+    execFileSync(program, args, {
+      cwd: root,
+      encoding: 'utf8',
+      env: { PATH: process.env.PATH, HOME: root, GIT_CONFIG_NOSYSTEM: '1' },
+    });
+  const git = (...args) => run('git', args).trim();
+  const commit = () => {
+    git('add', '--force', '--all');
+    git('commit', '-qm', 'test');
+    return git('rev-parse', 'HEAD');
+  };
+  git('init', '-qb', 'main');
+  git('config', 'user.name', 'Local fixture');
+  git('config', 'user.email', 'fixture@example.test');
+  git('config', 'diff.relative', 'true');
+  writeFileSync(join(root, 'base'), 'base');
+  const base = commit();
+  mkdirSync(join(root, 'src'));
+  writeFileSync(join(root, 'src/theme.ts'), 'changed');
+  const first = { ...pin, base, head: commit() };
+  const nested = (program, args) => run(program, ['-C', 'src', ...args]);
+  writeFileSync(join(root, 'extra.ts'), 'separate edit');
+  const next = { ...first, head: commit() };
+  writeFileSync(join(root, '.env'), 'fixture only');
+  const sensitive = { ...first, head: commit() };
+  assert.throws(() => source.changedPaths(sensitive, nested), /sensitive/);
+  assert.deepEqual(source.changedPaths(next, nested).paths, ['extra.ts', 'src/theme.ts']);
+  const selected = source.snapshot(next, nested, ['src/theme.ts']);
+  assert.deepEqual(selected.selection, { total: 2, selected: 1 });
+  assert.throws(() => updateSource(first, next, ['src/theme.ts'], nested, true));
+});
+
+test('GitHub check and status calls explicitly use github.com', () => {
+  const requests = [];
+  readCI(current, (p, args) => {
+    requests.push(args);
+    return api([], [])(p, args);
+  });
+  assert.equal(requests.length, 2);
+  for (const args of requests)
+    assert.deepEqual(args.slice(0, 3), ['api', '--hostname', 'github.com']);
 });

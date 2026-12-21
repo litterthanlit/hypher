@@ -27,6 +27,7 @@ test('real history and a single direct-child repair preserve data and mode', () 
       git(
         s,
         'diff',
+        '--no-relative',
         '--raw',
         '-z',
         '--no-renames',

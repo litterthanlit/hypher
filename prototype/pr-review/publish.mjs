@@ -73,6 +73,7 @@ function writeCandidate(pin, changes, env) {
   // Compare full tree IDs and modes for every delta, including unexpected paths.
   const raw = git([
     'diff-tree',
+    '--no-relative',
     '--no-commit-id',
     '-r',
     '--raw',
@@ -152,7 +153,14 @@ function checkPull(pin) {
   }
 }
 
-export function publish({ pin, head, active }) {
+// Run before contacting either model, then again at the actual push boundary.
+export function preflightPublish(pin) {
+  check(validPin(pin) && pin.headBranch !== pin.baseBranch);
+  checkPull(pin);
+  return destination(pin.repo);
+}
+
+export function publish({ pin, head, active, beforePush }) {
   try {
     const candidate = candidates.get(head);
     candidates.delete(head);
@@ -162,12 +170,12 @@ export function publish({ pin, head, active }) {
         (k) => candidate.pin[k] === pin[k],
       ),
     );
-    checkPull(pin);
-    const url = destination(pin.repo);
+    const url = preflightPublish(pin);
     const ref = 'refs/heads/' + pin.headBranch;
     const spec = head + ':' + ref;
     const lease = '--force-with-lease=' + ref + ':' + pin.head;
     check(active() === true);
+    beforePush?.();
     const output = git([
       '-c',
       'push.pushOption=',

@@ -7,6 +7,7 @@ import { briefFor, start, freshness } from './review.mjs';
 import { review, inspectWatch } from './codex.mjs';
 import { select, lookupRecord, ci, followFix, listPaths, run } from './local.mjs';
 import { loadCheck, repairOnce, targetFile } from './auto.mjs';
+import { preflightPublish } from './publish.mjs';
 import { ReviewScopeError, scopeLabel } from './pages.mjs';
 
 function checks(ci) {
@@ -46,6 +47,7 @@ function show(record, revision = record.revision) {
     );
     console.log('Neon ·', r?.state ?? 'no proposal recorded', r?.session ?? '', r?.head ?? '');
     if (r?.issues) console.log('Sent findings ·', r.issues.join(', '));
+    if (r?.approvedDiff) console.log('Approved diff ·', r.approvedDiff);
     if (r?.state === 'unconfirmed')
       console.log('Inspect the remote before any further action. Do not retry.');
   } else
@@ -142,14 +144,25 @@ async function follow(store, row) {
 }
 
 async function begin(store, url, { watching, paths, fix, checkPath }) {
-  const { inspect, pin, source, options, packet, estimate } = await select(url, watching, paths);
-  const check = fix
-    ? loadCheck(checkPath, run('git', ['rev-parse', '--show-toplevel']).trimEnd())
-    : null;
-  if (fix) {
-    targetFile(source, fix);
-    options.repair = { path: fix, checkSha256: check.digest };
-  }
+  let check;
+  const { inspect, pin, source, options, packet, estimate } = await select(
+    url,
+    watching,
+    paths,
+    (pin, source) => {
+      if (!fix) return;
+      targetFile(source, fix);
+      check = loadCheck(checkPath, run('git', ['rev-parse', '--show-toplevel']).trimEnd());
+      try {
+        preflightPublish(pin);
+      } catch {
+        throw new ReviewScopeError(
+          'Repair refused. Verify the open PR, GitHub origin and that the head is not the default branch.',
+        );
+      }
+    },
+  );
+  if (fix) options.repair = { path: fix, checkSha256: check.digest };
   const io = createInterface({ input: process.stdin, terminal: false });
   const lines = io[Symbol.asyncIterator]();
   async function ask(prompt) {
@@ -212,9 +225,12 @@ async function begin(store, url, { watching, paths, fix, checkPath }) {
         check.digest,
       );
       console.log(
-        'If it fails before and passes after, Hypher pushes one direct child to',
+        'If the check fails before and passes after, Hypher may push one direct child to',
         pin.headBranch,
-        'without another prompt. No merge or retry.',
+        'and trigger repo automation. No merge or retry.',
+      );
+      console.log(
+        'Automatic push covers one replacement on a cited line, up to 256 bytes combined. Wider changes require approval of the exact diff in this terminal or pause.',
       );
     } else
       console.log(

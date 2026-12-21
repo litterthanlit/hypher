@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -162,3 +163,57 @@ test('expired or stopped work cannot launch Neon, revocation interrupts running 
   );
   assert.ok(existsSync(file));
 });
+
+test('the Neon CLI also receives a finite print timeout within its grant', async (t) => {
+  const file = fake(t, emit(result));
+  await proposeNeon({ ...input, expires: Date.now() + 10000 });
+  const { args } = JSON.parse(readFileSync(file, 'utf8'));
+  const timeout = args[args.indexOf('--print-timeout') + 1];
+  assert.match(timeout, /^[1-9]\d*ms$/);
+  assert.ok(parseInt(timeout, 10) <= 10000);
+});
+
+for (const signal of ['SIGINT', 'SIGTERM'])
+  test(signal + ' reaps Neon and removes its working directory', (t) => {
+    // Only the disposable Node host is signalled, once the fake CLI is running.
+    const file = fake(
+      t,
+      `
+   fs.writeFileSync(process.env.HOME+'/pid',String(process.pid));
+   setTimeout(()=>process.exit(1),10000);
+   process.kill(process.ppid,'${signal}');
+ `,
+    );
+    const moduleUrl = new URL('./neon.mjs', import.meta.url).href;
+    const host = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+   import {proposeNeon} from ${JSON.stringify(moduleUrl)};
+   await proposeNeon({pin:{},files:[],findings:[],active:()=>true,expires:Date.now()+20000})
+     .catch(()=>{process.exitCode=1});
+ `,
+      ],
+      {
+        env: { HOME: process.env.HOME, PATH: process.env.PATH, TMPDIR: process.env.HOME },
+        timeout: 5000,
+        stdio: 'ignore',
+      },
+    );
+    const { cwd } = JSON.parse(readFileSync(file, 'utf8'));
+    const pid = Number(readFileSync(join(process.env.HOME, 'pid'), 'utf8'));
+    try {
+      assert.equal(host.error, undefined);
+      assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+      assert.ok(!existsSync(cwd));
+      assert.notEqual(host.status, 0);
+    } finally {
+      try {
+        process.kill(pid, 'SIGKILL');
+      } catch (e) {
+        if (e.code !== 'ESRCH') throw e;
+      }
+    }
+  });

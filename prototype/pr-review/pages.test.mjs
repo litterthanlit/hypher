@@ -322,3 +322,18 @@ test('zero length intervals display nearby context with no changed marker on the
     assert.doesNotMatch(context, /\*/);
   }
 });
+
+for (const recheck of [false, true])
+  test(
+    'Codex knows exactly how much was excluded on ' + (recheck ? 'recheck' : 'initial review'),
+    () => {
+      const source = { ...added('fixture'), selection: { selected: 1, total: 57 } };
+      const prompt = reviewPrompt(
+        checkScope(pin, source, recheck),
+        { request: 'Review', constraints: 'none' },
+        recheck ? { evidence: { findings: [] } } : undefined,
+      );
+      assert.match(prompt, /1 of 57 original PR paths/i);
+      assert.match(prompt, /other paths excluded/i);
+    },
+  );

@@ -18,6 +18,7 @@ export const run = (program, args) => {
       stdio: ['ignore', 'pipe', 'ignore'],
       env: {
         ...process.env,
+        ...(program === 'gh' && { GH_HOST: 'github.com' }),
         // Diff metadata such as the missing-newline marker must be locale independent.
         ...(isDiff && { LC_ALL: 'C' }),
         GH_PROMPT_DISABLED: '1',
@@ -47,11 +48,12 @@ export function listPaths(url) {
   return { pin, paths: changedPaths(pin, run).paths };
 }
 
-export async function select(url, watching, paths = undefined) {
+export async function select(url, watching, paths = undefined, preflight) {
   const inspect = lookup(url);
   const pin = inspect();
   ensureCommits(pin, run);
   const source = snapshot(pin, run, paths);
+  preflight?.(pin, source);
   const packet = checkScope(pin, source);
   // Don't start a watch if the complete current files are already too large.
   const estimate = watching ? watchEstimate(pin, source) : undefined;

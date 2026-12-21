@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { PassThrough } from 'node:stream';
 import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -70,7 +72,7 @@ const report = {
   ],
   limitation: 'Static only',
 };
-async function setup(t) {
+async function setup(t, fixture = source) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'hypher-one-')));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const store = openStore(dir);
@@ -87,7 +89,7 @@ async function setup(t) {
   const ci = (p) => ({ head: p.head, state: 'unknown' });
   const row = await start({
     pin,
-    source,
+    source: fixture,
     brief: {
       request: 'Choose correct color',
       constraints: 'keep other colors',
@@ -105,7 +107,7 @@ async function setup(t) {
   assert.equal(row.status, 'repair-ready');
   return {
     store,
-    source,
+    source: fixture,
     row,
     check,
     inspect,
@@ -122,8 +124,9 @@ async function setup(t) {
       assert.equal(changes[0].after, 'const palette = "right";\n');
       return { head };
     },
-    push: ({ active }) => {
+    push: ({ active, beforePush }) => {
       assert.ok(active());
+      beforePush?.();
       calls.push('push');
       current = { ...pin, head };
     },
@@ -227,7 +230,8 @@ test('an uncertain send cannot be retried', async (t) => {
   const d = await setup(t);
   const result = await repairOnce({
     ...d,
-    push: () => {
+    push: ({ beforePush }) => {
+      beforePush?.();
       throw Error('private details');
     },
   });
@@ -260,4 +264,144 @@ test('the frozen checker must fail before dispatch and must give an unambiguous 
     assert.equal(result.status, 'paused');
     assert.deepEqual(d.calls, []);
   }
+});
+
+test('a symlink cannot disguise a non-module checker', (t) => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), 'hypher-extension-')));
+  t.after(() => rmSync(d, { recursive: true, force: true }));
+  const file = join(d, 'check.js'),
+    link = join(d, 'alias.mjs');
+  writeFileSync(file, 'throw Error()', { mode: 0o600 });
+  symlinkSync(file, link);
+  assert.throws(() => loadCheck(link), /trusted/);
+});
+
+test('a publisher refusal before dispatch is a confirmed no-push', async (t) => {
+  const d = await setup(t);
+  const result = await repairOnce({
+    ...d,
+    push: () => {
+      throw Error('refused');
+    },
+  });
+  assert.equal(result.status, 'paused');
+  assert.match(result.reason, /no push/i);
+  assert.notEqual(result.repair.state, 'unconfirmed');
+});
+
+const other = { path, before: 'Monday', after: 'Friday' };
+const extended = 'const palette = "wrong";\n' + '\n'.repeat(16) + 'const label = "Monday";\n';
+async function wide(t, edits, answer, original = extended) {
+  const d = await setup(t, { ...source, files: [{ path, before: null, after: original }] });
+  const input = new PassThrough(),
+    output = new PassThrough();
+  let display = '';
+  input.isTTY = output.isTTY = !!answer;
+  output.on('data', (chunk) => {
+    display += chunk;
+    const phrase = display.match(/approve [0-9a-f]{12}/)?.[0];
+    if (phrase && !input.writableEnded) setImmediate(() => input.end(answer(phrase, d) + '\n'));
+  });
+  if (!answer) input.end('approve anything\n');
+  let candidate;
+  const result = await repairOnce({
+    ...d,
+    input,
+    output,
+    propose: async () => ({ session, edits }),
+    build: ({ changes }) => {
+      d.calls.push('build');
+      candidate = changes[0];
+      return { head };
+    },
+  });
+  return { result, display, candidate, calls: d.calls };
+}
+
+for (const [label, edits] of [
+  ['a separate edit 17 lines from a finding', [edit, other]],
+  [
+    'a multiline replacement starting on the cited line',
+    [
+      {
+        ...edit,
+        before: extended,
+        after: extended.replace('wrong', 'right').replace('Monday', 'Friday'),
+      },
+    ],
+  ],
+  ['a single-line expansion over 256 bytes', [{ ...edit, after: '"right" // ' + 'ø'.repeat(124) }]],
+  ['a newline inserted into one line', [{ ...edit, after: '"right"\n' }]],
+  ['a replacement wholly on an uncited line', [{ ...other, after: '"right"' }]],
+])
+  test('without an interactive terminal pause before Git for ' + label, async (t) => {
+    const { result, calls, display } = await wide(t, edits);
+    assert.equal(result.status, 'paused');
+    assert.match(result.reason, /approval/i);
+    assert.deepEqual(calls, []);
+    assert.equal(display, '');
+  });
+
+test('automatically accept just the 256-byte boundary on the cited line and require approval beyond', async (t) => {
+  const exact = { ...edit, after: '"right"'.padEnd(256 - Buffer.byteLength(edit.before)) };
+  const a = await wide(t, [exact]),
+    b = await wide(t, [{ ...exact, after: exact.after + ' ' }]);
+  assert.deepEqual(a.calls, ['build', 'push']);
+  assert.deepEqual(b.calls, []);
+});
+
+test('an exact approval shows both changes and binds the actual before and after contents', async (t) => {
+  const { result, calls, candidate, display } = await wide(t, [edit, other], (phrase) => phrase);
+  assert.match(display, /lib\/palette\.ts/);
+  for (const word of ['wrong', 'right', 'Monday', 'Friday']) assert.ok(display.includes(word));
+  assert.match(display, /@@ -18/);
+  assert.equal(result.status, 'waiting');
+  assert.deepEqual(calls, ['build', 'push']);
+  const digest = createHash('sha256')
+    .update(JSON.stringify([result.id, pin, path, candidate.before, candidate.after]))
+    .digest('hex');
+  assert.equal(result.repair.approvedDiff, digest);
+  assert.ok(display.includes('approve ' + digest.slice(0, 12)));
+  assert.equal(candidate.after, extended.replace('wrong', 'right').replace('Monday', 'Friday'));
+  assert.ok(!JSON.stringify(result).includes('Friday'));
+});
+for (const [label, answer] of [
+  ['generic yes', () => 'yes'],
+  ['wrong digest', (token) => token.slice(0, -1) + (token.endsWith('0') ? '1' : '0')],
+  [
+    'PR moved while waiting',
+    (token, d) => {
+      d.advance();
+      return token;
+    },
+  ],
+  [
+    'cancellation while waiting',
+    (token, d) => {
+      d.store.cancel(d.row.id);
+      return token;
+    },
+  ],
+])
+  test('no Git operation after ' + label, async (t) => {
+    const { result, calls, display } = await wide(t, [edit, other], answer);
+    assert.ok(display.includes('Friday'));
+    assert.deepEqual(calls, []);
+    assert.ok(['cancelled', 'paused'].includes(result.status));
+  });
+
+test('show the entire affected line range with escaped terminal text, CRLF and no final newline', async (t) => {
+  const original = 'const palette = "wrong";\r\nconst label = "Monday";';
+  const replacement = original.replace('wrong', 'right').replace('Monday', 'a\u202eb');
+  const { display, calls } = await wide(
+    t,
+    [{ path, before: original, after: replacement }],
+    () => 'no',
+    original,
+  );
+  assert.ok(display.includes('\\u202e'));
+  assert.ok(!display.includes('\u202e'));
+  assert.ok(display.includes('\\r'));
+  assert.ok(display.includes('Monday'));
+  assert.deepEqual(calls, []);
 });
