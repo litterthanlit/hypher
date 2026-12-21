@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { openStore } from './store.mjs';
-import { briefFor, start, freshness } from './review.mjs';
+import { briefFor, start, freshness, unreadNote } from './review.mjs';
 import { review, inspectWatch } from './codex.mjs';
 import { select, lookupRecord, ci, followFix, listPaths, run } from './local.mjs';
 import { loadCheck, repairOnce, targetFile } from './auto.mjs';
@@ -104,6 +104,7 @@ function show(record, revision = record.revision) {
     );
     console.log(f.behavior + '\nHow to check — ' + f.reproduce);
   }
+  if (evidence.unread) console.log(unreadNote(evidence));
   console.log('Limitation — ' + evidence.limitation);
   if (record.candidate) {
     checks(record.candidateCI);
