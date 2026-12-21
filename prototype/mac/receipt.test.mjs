@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assess } from '../pr-review/review.mjs';
+import { assess, maxFindings } from '../pr-review/review.mjs';
 import { receipt } from './receipt.mjs';
 
 const base = () => ({
@@ -249,10 +249,32 @@ test('copy keeps the assessment limits on finding count and prose length', () =>
   const row = assessed();
   const finding = row.evidence.findings[0];
   row.evidence.limitation = 'a'.repeat(500);
-  row.evidence.findings = Array.from({ length: 10 }, (_, i) => ({ ...finding, id: 'F' + (i + 1) }));
-  assert.match(receipt(row, 'current', 500).findingsText, /F10:/);
-  row.evidence.findings.push({ ...finding, id: 'F11' });
+  row.evidence.findings = Array.from({ length: maxFindings }, (_, i) => ({
+    ...finding,
+    id: 'F' + (i + 1),
+  }));
+  assert.ok(receipt(row, 'current', 500).findingsText.includes(`F${maxFindings}:`));
+  row.evidence.findings.push({ ...finding, id: 'F' + (maxFindings + 1) });
   blocked(row);
+});
+
+test('unreadable findings stay visible in the headline, details and copied text', () => {
+  for (const [make, headline] of [
+    [() => assessed('reviewed'), '1 finding to check · 1 unreadable'],
+    [() => assessed(), 'Waiting for manual fix · 1 unreadable'],
+    [checked, '1 unreadable'],
+  ]) {
+    const row = make();
+    row.evidence.unread = 1;
+    const result = receipt(row, 'current', 500);
+    assert.ok(result.status.includes(headline), result.status);
+    for (const text of [result.detail, result.findingsText])
+      assert.match(text, /1 more finding could not be read and was not saved\./);
+    row.evidence.unread = 'PRIVATE';
+    blocked(row);
+    delete row.evidence.unread;
+    assert.doesNotMatch(JSON.stringify(receipt(row, 'current', 500)), /unreadable|not be read/);
+  }
 });
 
 test('copy fails closed for unavailable, empty, unsafe and malformed assessments', () => {

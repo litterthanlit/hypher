@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { plain } from '../pr-review/prose.mjs';
+import { maxFindings, unreadNote } from '../pr-review/review.mjs';
 import { eligibleHead } from '../pr-review/revision.mjs';
 import { safePath, validPin } from '../pr-review/source.mjs';
 
@@ -24,8 +25,9 @@ function findingsText(row, revision, now) {
     const checked = row.status === 'checked';
     if (checked) assert.ok(eligibleHead(row.pin, row.candidate));
     else assert.ok(row.candidate == null && row.recheck == null && row.recheckScope == null);
-    const findings = row.evidence.findings;
-    assert.ok(Array.isArray(findings) && findings.length > 0 && findings.length <= 10);
+    const { findings, unread = 0 } = row.evidence;
+    assert.ok(Array.isArray(findings) && findings.length > 0 && findings.length <= maxFindings);
+    assert.ok(Number.isSafeInteger(unread) && unread >= 0);
     for (const [i, f] of findings.entries()) {
       assert.equal(f.id, 'F' + (i + 1));
       assert.equal(f.kind, 'source');
@@ -78,6 +80,7 @@ function findingsText(row, revision, now) {
           `Recheck: ${issue.reason}`,
         );
     }
+    if (unread) lines.push(unreadNote(row.evidence));
     lines.push(`Review limitation: ${text(row.evidence.limitation)}`);
     if (checked) lines.push(`Recheck limitation: ${text(row.recheck.limitation)}`);
     lines.push('Static review only. Test execution unknown. Merge and release unknown.');
@@ -120,6 +123,7 @@ export function receipt(row, revision, now = Date.now()) {
       .map((state) => issues.filter((issue) => issue.state === state).length + ' ' + state)
       .join(' · ');
   }
+  if (row.evidence?.unread) status += ' · ' + row.evidence.unread + ' unreadable';
   const sample = row.candidate ? row.candidateCI : row.ci;
   if (sample && sample.state !== 'passed') status += ' · checks ' + sample.state;
   if (expired) status += ' · expired';
@@ -191,6 +195,7 @@ export function receipt(row, revision, now = Date.now()) {
         : `Recheck ${finding.id}: not yet assessed`,
     );
   }
+  if (row.evidence?.unread) detail.push(unreadNote(row.evidence));
   if (row.evidence?.limitation) detail.push(`Review limitation: ${row.evidence.limitation}`);
   if (row.recheck?.limitation) detail.push(`Recheck limitation: ${row.recheck.limitation}`);
   if (row.reason) detail.push(`Status reason: ${row.reason}`);

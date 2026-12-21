@@ -14,10 +14,20 @@ export function briefFor(request, constraints, implementer) {
   };
 }
 
+export const maxFindings = 50;
+
+export function unreadNote({ unread }) {
+  return unread
+    ? `${unread} more finding${unread === 1 ? '' : 's'} could not be read and ${unread === 1 ? 'was' : 'were'} not saved.`
+    : null;
+}
+
+// The turn is already paid for. Drop only the parts that fail a check and count
+// them, but never let a report with nothing readable look like a clean review.
 export function assess(report, source) {
   const prose = proseFor(source);
-  assert.ok(Array.isArray(report.findings) && report.findings.length <= 10);
-  const findings = report.findings.map((item, index) => {
+  assert.ok(Array.isArray(report.findings));
+  const read = (item, index) => {
     const { requirement, file, side, line, severity } = item;
     assert.ok([1, 2].includes(requirement) && ['important', 'nit'].includes(severity));
     assert.ok(Number.isInteger(file) && file > 0 && file <= source.files.length);
@@ -42,8 +52,26 @@ export function assess(report, source) {
       behavior: prose(item.behavior),
       reproduce: prose(item.reproduce),
     };
-  });
-  return { findings, limitation: prose(report.limitation) };
+  };
+  const findings = [];
+  for (const item of report.findings) {
+    if (findings.length === maxFindings) break;
+    try {
+      findings.push(read(item, findings.length));
+    } catch {
+      /* Counted below. */
+    }
+  }
+  const unread = report.findings.length - findings.length;
+  assert.ok(findings.length || !unread);
+  let limitation;
+  try {
+    limitation = prose(report.limitation);
+  } catch (error) {
+    if (!findings.length) throw error;
+    limitation = 'The limitation given by the reviewer could not be read.';
+  }
+  return { findings, ...(unread && { unread }), limitation };
 }
 
 export function freshness(record, inspect) {

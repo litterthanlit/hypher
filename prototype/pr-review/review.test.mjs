@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
-import { assignment, start, freshness, assess, briefFor } from './review.mjs';
+import { assignment, start, freshness, assess, briefFor, maxFindings } from './review.mjs';
 import { events } from './codex.mjs';
 
 const pin = {
@@ -95,6 +95,50 @@ test('local IDs are assigned only to bounded references', () => {
   ])
     assert.throws(() => assessOne(patch));
   assert.throws(() => assess({ ...clean, limitation: '' }, source));
+});
+test('one unreadable finding costs only itself and is counted', async (t) => {
+  const bad = [
+    { ...issue, behavior: 'Reading `user?.id` fails' },
+    { ...issue, behavior: 'x'.repeat(501) },
+    { ...issue, reproduce: 'Paste ghp_' + 'a'.repeat(21) },
+    { ...issue, line: 2 },
+    null,
+  ];
+  for (const item of bad) {
+    const { findings, unread } = assess({ ...clean, findings: [issue, item, issue] }, source);
+    assert.deepEqual(
+      findings.map((f) => [f.id, f.behavior]),
+      [
+        ['F1', issue.behavior],
+        ['F2', issue.behavior],
+      ],
+    );
+    assert.equal(unread, 1);
+  }
+  const deps = setup(t);
+  deps.review = async ({ bind }) => {
+    bind('thread-a');
+    return { ...clean, findings: [...bad, issue] };
+  };
+  const saved = await start(deps);
+  assert.equal(saved.status, 'reviewed');
+  assert.equal(saved.evidence.findings.length, 1);
+  assert.equal(saved.evidence.unread, 5);
+  assert.doesNotMatch(JSON.stringify(saved), /ghp_/);
+});
+test('more than ten findings are kept, up to the record limit', () => {
+  const many = (length) => assess({ ...clean, findings: Array(length).fill(issue) }, source);
+  assert.equal(many(11).findings.length, 11);
+  assert.equal(many(11).unread, undefined);
+  assert.equal(many(maxFindings + 2).findings.length, maxFindings);
+  assert.equal(many(maxFindings + 2).unread, 2);
+});
+test('an unreadable limitation keeps the findings but can never look like a clean review', () => {
+  const limitation = 'The `<Button>` was not opened.';
+  const kept = assess({ findings: [issue], limitation }, source);
+  assert.equal(kept.findings.length, 1);
+  assert.match(kept.limitation, /could not be read/);
+  assert.throws(() => assess({ findings: [], limitation }, source));
 });
 test('a real line just outside a changed hunk is not evidence', () => {
   const file = {
