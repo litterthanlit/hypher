@@ -144,7 +144,7 @@ export function receipt(row, revision, now = Date.now()) {
     action =
       revision === 'stale'
         ? 'The PR changed. Start a new review.'
-        : 'Check the evidence and PR before continuing.';
+        : (row.status === 'paused' && row.reason) || 'Check the evidence and PR before continuing.';
   } else if (row.status === 'waiting') {
     action = 'Share the findings manually, then push a fix or stop.';
     notice = 'decision';

@@ -386,6 +386,14 @@ test('in progress costs one turn, with no unsolicited notice, even before a veri
   assert.equal(info.notice, null);
   assert.equal(receipt({ ...row, status: 'cancelled' }, 'unknown', 500).notice, null);
 });
+test('a paused review says why unless the PR itself moved', () => {
+  const reason = 'You have reached your Codex usage limit. Try again after 9:45 PM.';
+  const row = { ...base(), status: 'paused', evidence: null, reason };
+  assert.equal(receipt(row, 'unknown', 500).action, reason);
+  assert.equal(receipt(row, 'unknown', 500).notice, 'blocked');
+  assert.match(receipt(row, 'stale', 500).action, /PR changed/);
+  assert.match(receipt({ ...row, reason: undefined }, 'unknown', 500).action, /evidence and PR/);
+});
 test('a stale finding stays historical and a recheck summary distinguishes open issues', () => {
   const row = {
     ...base(),

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { assignment, start, freshness, assess, briefFor, maxFindings } from './review.mjs';
 import { events } from './codex.mjs';
+import { ReviewScopeError } from './pages.mjs';
 
 const pin = {
   repo: 'demo/app',
@@ -216,6 +217,17 @@ test('cancellation wins over a late answer, missing binding and malformed answer
     assert.equal(result.evidence, null);
     assert.equal(JSON.stringify(result).includes('private'), false);
   }
+});
+test('a known reviewer failure is saved as its own reason', async (t) => {
+  const result = await start({
+    ...setup(t),
+    async review({ bind }) {
+      bind('thread-a');
+      throw new ReviewScopeError('You have reached your Codex usage limit.');
+    },
+  });
+  assert.equal(result.status, 'paused');
+  assert.equal(result.reason, 'You have reached your Codex usage limit.');
 });
 test('no dispatch or partial snapshot for an empty, oversized or secret-bearing change', async (t) => {
   const deps = setup(t);

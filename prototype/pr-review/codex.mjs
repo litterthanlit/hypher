@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { withServer, defaultModel, history } from '../neon-ping/wake.mjs';
 import { checkHistory, sessionState } from './watch.mjs';
 import { resolutionSchema } from './resolution.mjs';
+import { rejectScope } from './pages.mjs';
 
 const object = (properties) => ({
   type: 'object',
@@ -34,6 +35,50 @@ const schema = object({
   },
 });
 
+const signIn =
+  'Codex needs a current ChatGPT sign-in. Run codex login in Terminal, then try again.';
+const failures = [
+  [
+    /^To use Codex with your ChatGPT plan/,
+    'Your ChatGPT plan does not include Codex. Check your plan, then try again.',
+  ],
+  [/^(?:unexpected status 401|Your access token could not be refreshed)/, signIn],
+  [
+    /^(?:We.re currently experiencing high demand|Selected model is at capacity|exceeded retry limit, last status: 429|rate limit exceeded)/,
+    'OpenAI is too busy to finish this review. Try again in a few minutes.',
+  ],
+  [
+    /^(?:stream disconnected|Connection failed|error sending request)/,
+    'Codex lost its connection to OpenAI. Check your internet connection, then try again.',
+  ],
+  [
+    /^Codex ran out of room/,
+    'This change is too large for one Codex review. Split it, then try again.',
+  ],
+];
+
+// Codex can repeat server text in an error. Recognize its own opening words, but
+// show only fixed sentences and a reset time in the exact shape Codex prints.
+function explain(message) {
+  const text = String(message).replace(/^Reconnecting\.\.\. [^(]*\(/, '');
+  if (
+    /^(?:You.ve hit your usage limit|You hit your spend cap|Your workspace is out of credits|Quota exceeded)/.test(
+      text,
+    )
+  ) {
+    const reset =
+      /try again at ((?:[A-Z][a-z]{2} \d{1,2}[a-z]{2}, \d{4} )?\d{1,2}:\d\d [AP]M)\.$/.exec(text);
+    return (
+      'You have reached your Codex usage limit. ' +
+      (reset ? `Try again after ${reset[1]}.` : 'Check your usage in Codex, then try again.')
+    );
+  }
+  return (
+    failures.find(([opening]) => opening.test(text))?.[1] ??
+    'Codex stopped with an error Hypher does not recognize. Check Codex, then try again.'
+  );
+}
+
 // One fresh process per assignment. Only its private stdout can bind the thread.
 export function events(bind, snapshot) {
   const pages = new Set(Array.isArray(snapshot) ? snapshot : [snapshot]);
@@ -41,9 +86,17 @@ export function events(bind, snapshot) {
   assert.ok(pages.size);
   let phase = 'new',
     answer,
-    thread;
+    thread,
+    notice;
   return {
-    accept({ type, item, thread_id }) {
+    accept({ type, item, thread_id, message, error }) {
+      if (type === 'turn.failed') rejectScope(explain(error?.message));
+      // Codex prints warnings and reconnects by itself. Only a completed turn
+      // counts, so neither can hide a failure. Keep the last notice in case the
+      // connection never returns.
+      if (item?.type === 'error') return;
+      notice = type === 'error' ? message : undefined;
+      if (type === 'error') return;
       if (type === 'thread.started' && phase === 'new') {
         assert.match(thread_id, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/);
         assert.notEqual(thread_id, process.env.CODEX_THREAD_ID);
@@ -59,6 +112,10 @@ export function events(bind, snapshot) {
         assert.equal(phase, 'running');
         assert.ok(['item.started', 'item.updated', 'item.completed'].includes(type));
         if (item.type === 'reasoning') return;
+        // Codex 0.179.0 announces how the model reaches the approved reader. Both
+        // steps ran unannounced before. With view_image disabled, neither can open
+        // or change a local file without printing another event.
+        if (item.type === 'tool_call' && ['tool_search', 'exec'].includes(item.tool)) return;
         if (item.type === 'agent_message') {
           if (type === 'item.completed') answer = item.text;
           return;
@@ -86,6 +143,7 @@ export function events(bind, snapshot) {
       }
     },
     finish() {
+      if (phase !== 'done' && notice) rejectScope(explain(notice));
       assert.equal(phase, 'done');
       return JSON.parse(answer);
     },
@@ -95,6 +153,26 @@ export function events(bind, snapshot) {
 function options(cwd) {
   const { HOME, USER, LOGNAME, LANG, PATH, TMPDIR } = process.env;
   return { cwd, env: { HOME, USER, LOGNAME, LANG, PATH, TMPDIR }, timeout: 165000 };
+}
+
+// Name a missing sign-in before anything can spend the plan.
+function checkSignIn(cwd) {
+  const { error, status, stdout, stderr } = spawnSync('codex', ['login', 'status'], {
+    ...options(cwd),
+    encoding: 'utf8',
+    timeout: 8000,
+  });
+  if (error?.code === 'ENOENT')
+    rejectScope(
+      'Codex is not installed or Hypher cannot find it. Install the Codex CLI, then try again.',
+    );
+  const said = stderr + stdout;
+  if (status === 0 && said.includes('Logged in using ChatGPT')) return;
+  rejectScope(
+    /^(?:Not logged in|Logged in using|API key configured)/m.test(said)
+      ? signIn
+      : 'Codex could not check its sign-in. Run codex login status in Terminal to see why.',
+  );
 }
 
 function command(cwd, watch, thread) {
@@ -108,6 +186,7 @@ function command(cwd, watch, thread) {
     'multi_agent',
     'memories',
     'shell_snapshot',
+    'view_image',
   ];
   return [
     'exec',
@@ -146,6 +225,7 @@ function command(cwd, watch, thread) {
 export async function watchModel() {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'hypher-catalog-')));
   try {
+    checkSignIn(cwd);
     return await withServer(
       cwd,
       async ({ call }) => defaultModel((await call('model/list', { includeHidden: false })).data),
@@ -250,18 +330,11 @@ export async function review({ id, packet, brief, active, bind, watch, record, c
     mkdirSync(cwd, { mode: 0o700 });
   }
   try {
+    checkSignIn(cwd);
     if (record) {
       assert.match(resume, /^[a-f0-9-]{36}$/);
       checkHistory(record, cwd, await inspectThread(cwd, resume));
     }
-    const login = spawnSync('codex', ['login', 'status'], {
-      ...options(cwd),
-      encoding: 'utf8',
-      timeout: 8000,
-    });
-    assert.ok(
-      login.status === 0 && (login.stderr + login.stdout).includes('Logged in using ChatGPT'),
-    );
     const { pages } = packet;
     writeFileSync(join(cwd, 'schema.json'), JSON.stringify(record ? resolutionSchema : schema), {
       mode: 0o600,
@@ -317,8 +390,9 @@ export async function review({ id, packet, brief, active, bind, watch, record, c
         if (event.type === 'item.completed' && event.item.type === 'agent_message')
           answer = event.item.text;
       }
-      assert.equal((await closed)[0], 0);
+      const [code] = await closed;
       const report = stream.finish();
+      assert.equal(code, 0);
       if (!watch) return report;
       const turn = confirmTurn(await inspectThread(cwd, thread), {
         thread,
