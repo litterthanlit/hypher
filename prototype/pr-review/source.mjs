@@ -131,6 +131,15 @@ export function safePath(path) {
     );
 }
 
+// Snapshots, repairs and Git candidates use the same text rules. Allow tabs,
+// LF and CRLF, but reject other C0/C1 controls and ambiguous line separators.
+export function isSupportedText(value) {
+  return (
+    typeof value === 'string' &&
+    !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\uFFFD]|\r(?!\n)/.test(value)
+  );
+}
+
 // A file addition or deletion has only one side, all of which changed.
 function ranges(git, before, after, beforeContent, afterContent) {
   if (before === zero || after === zero) return null;
@@ -304,11 +313,7 @@ export function snapshot(pin, run, paths = undefined, allowRestored = false) {
       if ((total += size) > 2 * 1024 * 1024)
         rejectScope('Combined file versions exceed 2 MiB. Split this PR before review.');
       const content = git('cat-file', 'blob', hash);
-      if (
-        typeof content !== 'string' ||
-        Buffer.byteLength(content) !== size ||
-        /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u2028\u2029\uFFFD]|\r(?!\n)/.test(content)
-      )
+      if (!isSupportedText(content) || Buffer.byteLength(content) !== size)
         rejectScope('Binary or unsupported text detected. Review text-only changes.');
       if (content.split('\n').some((line) => Buffer.byteLength(line) > pageBytes))
         rejectScope('One line exceeds 32,000 bytes. Split long lines or remove generated files.');

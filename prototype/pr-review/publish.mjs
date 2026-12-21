@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { matchesOrigin, maxFiles, safePath, validPin } from './source.mjs';
+import { isSupportedText, matchesOrigin, maxFiles, safePath, validPin } from './source.mjs';
 
 const candidates = new Map();
 
@@ -47,10 +47,9 @@ function git(args, input, env) {
 
 function text(value) {
   return (
-    typeof value === 'string' &&
+    isSupportedText(value) &&
     Buffer.byteLength(value) <= 512 * 1024 &&
-    Buffer.from(value).toString() === value &&
-    !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u2028\u2029\uFFFD]|\r(?!\n)/.test(value)
+    Buffer.from(value).toString() === value
   );
 }
 

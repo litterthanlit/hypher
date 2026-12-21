@@ -198,6 +198,16 @@ const addition = (content) => (_p, args) => {
   return args.includes('-s') ? String(Buffer.byteLength(content)) : content;
 };
 
+test('snapshot rejects C1 controls and preserves ordinary Unicode, tabs and CRLF', () => {
+  const content = 'café\t\u00a0日本語\r\n';
+  assert.equal(snapshot(pin, addition(content)).files[0].after, content);
+  for (let code = 0x80; code <= 0x9f; code++)
+    assert.throws(
+      () => snapshot(pin, addition(content + String.fromCharCode(code))),
+      /unsupported text/,
+    );
+});
+
 test('enforces the byte limit on each actual content line', () => {
   assert.equal(snapshot(pin, addition('x'.repeat(32000))).files.length, 1);
   assert.throws(() => snapshot(pin, addition('x'.repeat(32001))), /32,000/);

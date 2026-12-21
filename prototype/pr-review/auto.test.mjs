@@ -318,6 +318,17 @@ async function wide(t, edits, answer, original = extended) {
   return { result, display, candidate, calls: d.calls };
 }
 
+for (const [name, control] of [
+  ['NEL', '\u0085'],
+  ['CSI', '\u009b'],
+])
+  test('reject a checker-passing single-line edit containing C1 ' + name, async (t) => {
+    const { result, calls } = await wide(t, [{ ...edit, after: '"right" // ' + control }]);
+    assert.deepEqual(calls, []);
+    assert.equal(result.status, 'paused');
+    assert.match(result.reason, /unsafe/);
+  });
+
 for (const [label, edits] of [
   ['a separate edit 17 lines from a finding', [edit, other]],
   [

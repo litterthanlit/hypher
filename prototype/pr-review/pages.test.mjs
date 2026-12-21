@@ -323,7 +323,16 @@ test('zero length intervals display nearby context with no changed marker on the
   }
 });
 
-for (const recheck of [false, true])
+for (const recheck of [false, true]) {
+  test('scope warns only for partial selection on ' + (recheck ? 'recheck' : 'review'), () => {
+    const source = added('fixture');
+    const coverage = scopeLabel(checkScope(pin, source, recheck));
+    const label = (total) =>
+      scopeLabel(checkScope(pin, { ...source, selection: { selected: 1, total } }, recheck));
+    assert.equal(label(3), 'Selected 1 of 3 original PR paths. Other paths excluded. ' + coverage);
+    assert.equal(label(1), 'Selected 1 of 1 original PR paths. ' + coverage);
+  });
+
   test(
     'Codex knows exactly how much was excluded on ' + (recheck ? 'recheck' : 'initial review'),
     () => {
@@ -337,3 +346,4 @@ for (const recheck of [false, true])
       assert.match(prompt, /other paths excluded/i);
     },
   );
+}
