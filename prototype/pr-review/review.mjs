@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { plain, proseFor } from './prose.mjs';
-import { checkScope, scopeLabel, changedLine } from './pages.mjs';
+import { checkScope, scopeLabel, changedLine, ReviewScopeError } from './pages.mjs';
 export { proseFor } from './prose.mjs';
 export { checkScope, currentText, snapshotText } from './pages.mjs';
 
@@ -220,7 +220,8 @@ export async function start({
       });
     }
     return store.update(id, 'reviewing', { revision, status: 'reviewed', owner: 'builder' });
-  } catch {
+  } catch (error) {
+    if (error instanceof ReviewScopeError) reason = error.message;
     const current = store.get(id);
     if (current.status === 'cancelled') return current;
     try {

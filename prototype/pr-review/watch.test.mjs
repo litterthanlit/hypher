@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { openStore } from './store.mjs';
 import { start } from './review.mjs';
 import { poll, watch, checkHistory } from './watch.mjs';
+import { ReviewScopeError } from './pages.mjs';
 
 const pin = {
   repo: 'demo/app',
@@ -167,6 +168,17 @@ test('scope, owner, session and offline failures pause without resolving issues'
     assert.deepEqual(r.evidence, d.initial.evidence);
     assert.equal(r.receipt, false);
   }
+});
+test('a known recheck failure is saved as its own reason', async (t) => {
+  const d = await setup(t);
+  const recheck = async ({ bind }) => {
+    bind('bound');
+    throw new ReviewScopeError('You have reached your Codex usage limit.');
+  };
+  const r = await poll({ ...d, recheck });
+  assert.equal(r.status, 'paused');
+  assert.equal(r.reason, 'You have reached your Codex usage limit.');
+  assert.equal(r.recheck, null);
 });
 test('cancel wins, even when recheck is already in flight', async (t) => {
   const d = await setup(t);
