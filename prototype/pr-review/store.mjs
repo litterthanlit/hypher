@@ -14,7 +14,15 @@ import {
 import { isAbsolute, parse, resolve, join } from 'node:path';
 
 const pending = (status) =>
-  ['requested', 'reviewing', 'waiting', 'claimed', 'rechecking'].includes(status);
+  [
+    'requested',
+    'reviewing',
+    'repair-ready',
+    'repairing',
+    'waiting',
+    'claimed',
+    'rechecking',
+  ].includes(status);
 // Status transitions only: when, and to what. Callers cannot rewrite it,
 // and records written before the log existed start one at their next change.
 const logged = (old, status, at) => {

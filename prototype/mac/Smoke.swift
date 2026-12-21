@@ -30,6 +30,58 @@ struct Smoke {
         print("PASS  120 rapid exits including failed exits and missing replies")
     }
 
+    @MainActor static func checkCopyFailures(_ bridge: Bridge, completed: Review) async {
+        let desk = Desk(bridge: bridge, notify: { _ in })
+        func checkFailure(_ action: String, duringWatch: Bool = false) async {
+            let failed = desk.$activity.combineLatest(desk.$stopping)
+                .first { activity, stopping in !stopping && (duringWatch || activity == nil) }
+            for await _ in failed.values { break }
+            precondition(desk.problem != nil, "Expected a failing helper")
+            precondition(desk.copyFeedback == nil, "Stale clipboard feedback")
+            precondition(desk.copyState() == .hidden)
+            desk.copyFindings { _ in fatalError("Copied after failed " + action) }
+        }
+
+        desk.preview = Preview(disclosure: "", text: "", token: "fixture")
+        desk.perform("start")
+        await checkFailure("Watch")
+        precondition(desk.record?.pending == true && desk.record?.findingsText == "F1")
+
+        desk.problem = nil
+        precondition(!desk.canCopy, "Dismissing an error must not revive a dead Watch")
+
+        // Replay the last pending event with a stalled helper. Advance only the
+        // time of the click, so no sleeps or additional server events are needed.
+        desk.activity = "start"
+        let deadline = desk.record!.copyDeadline!
+        desk.copyFindings(at: deadline.addingTimeInterval(-0.001)) { $0 == "F1" }
+        precondition(desk.copyFeedback == "Copied")
+        for click in [deadline, deadline.addingTimeInterval(1)] {
+            precondition(desk.copyState(at: click) == .hidden)
+            desk.copyFindings(at: click) { _ in fatalError("Copied after Watch expiry") }
+            precondition(desk.copyFeedback == nil)
+        }
+        print("PASS  Live Watch allows copying only before the deadline")
+
+        // Fail the separate Stop pipe while the original Watch is still active.
+        desk.copyFindings { $0 == "F1" }
+        precondition(desk.copyFeedback == "Copied")
+        desk.stop()
+        precondition(desk.stopping)
+        desk.copyFindings { _ in fatalError("Copied during Stop") }
+        await checkFailure("Stop", duringWatch: true)
+        desk.activity = nil
+
+        desk.record = completed
+        desk.problem = nil
+        desk.copyFindings { _ in true }
+        precondition(desk.copyFeedback == "Copied")
+        desk.perform("refresh")
+        desk.copyFindings { _ in fatalError("Copied during Check PR") }
+        await checkFailure("Check PR")
+        print("PASS  Interrupted Watch, failed Stop and failed Check PR block copying")
+    }
+
     @MainActor static func main() async throws {
         alarm(45)
         setbuf(stdout, nil)
@@ -79,7 +131,8 @@ struct Smoke {
         precondition(history.records?.isEmpty == true)
         print("PASS  Swift → bundled helper → simulated PR → changed approval rejected")
 
-        try await checkQuickExits(Bridge(resources: home.appendingPathComponent("exits"), home: args[2]))
+        let exits = Bridge(resources: home.appendingPathComponent("exits"), home: args[2])
+        try await checkQuickExits(exits)
 
         var notices: [String] = []
         let desk = Desk(bridge: helper, notify: { notices.append($0) })
@@ -123,9 +176,31 @@ struct Smoke {
         precondition(route.messages.first?.from == "Hypher" && route.messages.first?.to == "Codex")
         print("PASS  Finished review lists who was involved and each message")
         precondition(notices == ["result"])
+        desk.copyFindings { _ in fatalError("Copied a clean review") }
         let settled = try await call(Request(action: "stop", id: desk.record!.id))
         precondition(settled.record?.pending == false && settled.record!.status.contains("No findings"))
         await run("remove")
+
+        desk.draft = input
+        desk.draft.request = "Check a guest price"
+        await run("preview")
+        await run("start")
+        var copied = ""
+        desk.copyFindings { _ in false }
+        precondition(desk.copyFeedback == "Copy failed")
+        desk.copyFindings { text in copied = text; return true }
+        precondition(desk.copyFeedback == "Copied")
+        precondition(copied.contains("demo/app #1") && copied.contains(desk.record!.head))
+        precondition(copied.contains("F1") && copied.contains("price.txt:1 (after)"))
+        precondition(copied.contains("Guests see the wrong price."))
+        precondition(!copied.contains("Example") && !copied.contains("Keep guests"))
+        precondition(!copied.contains("Check a guest price"))
+        precondition(desk.record!.delivery.contains("Receipt unknown"))
+        precondition(notices == ["result", "result"])
+        await checkCopyFailures(exits, completed: desk.record!)
+        await run("remove")
+        precondition(desk.copyFeedback == nil)
+        print("PASS  Copy Findings through the Mac controller with a simulated clipboard")
 
         func cancelReview(disconnect: Bool) async throws -> String {
             let action = disconnect ? "Disconnect" : "Stop"
@@ -172,6 +247,7 @@ struct Smoke {
         precondition(desk.checkout == checkout && desk.record?.id == stopped && desk.record?.pending == false)
         precondition(desk.record!.status.contains("Cancelled"))
         precondition(desk.record!.route!.messages.last?.text == "Stopped the review")
+        desk.copyFindings { _ in fatalError("Copied a cancelled review") }
         let saved = try await call(Request(action: "history"))
         precondition(saved.records?.count == 1 && saved.records![0].id == stopped)
         precondition(saved.records![0].status.contains("Cancelled"))
@@ -187,7 +263,7 @@ struct Smoke {
         precondition(desk.history![0].id == disconnected)
         desk.record = desk.history![0]
         await run("remove")
-        precondition(desk.history?.count == 0 && notices == ["result"])
+        precondition(desk.history?.count == 0 && notices == ["result", "result"])
         precondition(desk.historySummary.contains("Unreadable"))
         precondition(FileManager.default.fileExists(atPath: damaged.path))
         print("PASS  Offline simulated Codex result, notification, stop on disconnect and removal")

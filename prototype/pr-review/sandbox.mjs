@@ -94,6 +94,7 @@ export function createSandbox() {
         // Only the two exact argument lists used by the snapshot reader.
         const allowed = [
           [
+            '--no-relative',
             '--raw',
             '-z',
             '--no-renames',
@@ -102,7 +103,14 @@ export function createSandbox() {
             '--no-textconv',
             '--ignore-submodules=none',
           ],
-          ['--no-ext-diff', '--no-textconv', '--no-color', '--unified=0', '--inter-hunk-context=0'],
+          [
+            '--no-relative',
+            '--no-ext-diff',
+            '--no-textconv',
+            '--no-color',
+            '--unified=0',
+            '--inter-hunk-context=0',
+          ],
         ];
         ok =
           a.at(-1) === '--' &&
@@ -138,6 +146,7 @@ export function createSandbox() {
         const next = commit(makeTree(nextContent), initial, 'Fixture repair');
         const diff = command([
           'diff',
+          '--no-relative',
           '--raw',
           '-z',
           '--no-renames',

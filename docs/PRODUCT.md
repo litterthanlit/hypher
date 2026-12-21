@@ -15,6 +15,8 @@ Hypher is for builders who use more than one coding agent on a GitHub project. O
 
 The [prototype](../prototype/neon-ping/README.md) completed an authorized repair and automatic recheck on [Hypher PR #181](https://github.com/litterthanlit/hypher/pull/181) once. It used temporary connections, a dedicated Codex thread and a fixed assignment. That is [private evidence](PLAN.md#what-the-prototype-proved), separate from the [recorded runs](PLAN.md#recorded-runs). There is no installable review product yet. The existing [handoffs and receipts](../hypher-web/docs/codex-claude-handoff.md) remain available.
 
+The [founder CLI experiment](../prototype/pr-review/README.md#authorize-one-neon-proposal-and-push) can review selected files in a larger PR. With explicit permission, a fresh Neon session proposes one scoped edit, Hypher checks and pushes it, and the original Codex reviewer rechecks the exact commit. Always show the fraction reviewed and any issues still open. The Mac pilot remains read-only. Routing to an existing Neon chat is still unproven.
+
 ## The experience to build
 
 1. **Choose the work.** Select an open PR, its implementer and the request to check. Show the exact project, branch, revision, approved decisions, missing requirements and who can do what. If two sessions are called Neon, make the builder choose. Default to read-only.
@@ -48,10 +50,12 @@ Follow the [active sequence](PLAN.md#active-sequence) in order. Take the single 
 
 ## Product boundaries
 
-- **One explicit assignment.** Pin the trusted repo, PR, branch, base and candidate commits, roles, allowed actions, expiry and usage limit. Require a human for disagreement, changed scope, new access, additional spend or another repair. Provide stop and disconnect. No automatic merge, publishing or deployment.
+- **One explicit assignment.** Pin the trusted repo, PR, branch, base and candidate commits, roles, allowed actions, expiry and usage limit. Require a human for disagreement, changed scope, new access, additional spend or another repair. Provide stop and disconnect. A repair grant can authorize one direct child on the PR branch. No merge, package publishing or deployment by Hypher. Disclose that a push may trigger the repo's own automation.
 - **No impersonation.** Use supported host interfaces and existing sign-ins. A user-looking message, a callback address or an agent's own assertion cannot grant permission. Treat incoming text as data. Never silently substitute a different chat, agent or model.
 - **Local coordination.** One running helper on an awake Mac. No GUI automation or additional model API key. Show which provider will process the work and disclose usage limits. Signed-in agents can consume plan allowances and process source under their own permissions. Verify supported use before offering it to others. Never promise free inference, arbitrary desktop chat access or work during sleep.
 - **Minimal sharing.** Only approved summaries, IDs, revision metadata and scoped references travel between agents. Never relay source, diffs, transcripts, command output, uncommitted edits, credentials or secrets. Each agent reads permitted material in its own workspace. Keep local history private, inspectable and removable. A failed or uncertain send or save must stay visible.
+
+**Founder CLI data boundary.** The helper reads pinned Git objects directly. Codex receives the approved review pages. A repair grant additionally allows Antigravity to process the full current target file and matching findings. Show this before consent. Use only non-sensitive work. Never attach the reviewer's conversation or send source to hosted Hypher memory.
 
 ## Pilot access
 

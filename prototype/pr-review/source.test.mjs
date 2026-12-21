@@ -279,3 +279,31 @@ test('SSH URLs match the same GitHub project regardless of repository case', () 
   ])
     assert.throws(() => withOrigin(origin));
 });
+
+test('selection validates all metadata and exact membership before any blob read', () => {
+  let reads = 0;
+  const entry = (path) => ':000000 100644 ' + '0'.repeat(40) + ' ' + b + ' A\0' + path + '\0';
+  const git = (extra) => (_program, args) => {
+    if (args.includes('merge-base')) return c;
+    if (args.includes('diff')) return entry('one') + extra;
+    reads++;
+    throw Error();
+  };
+  for (const paths of [
+    null,
+    [],
+    ['one', 'one'],
+    ['missing'],
+    ['one', 'missing'],
+    'one',
+    ['*'],
+    Array.from({ length: 33 }, (_, i) => String(i)),
+  ])
+    assert.throws(() => snapshot(pin, git(''), paths));
+  for (const name of ['.env', 'ghp_' + 't'.repeat(25), 'one', 'foo\nbar'])
+    assert.throws(
+      () => snapshot(pin, git(entry(name)), ['one']),
+      (e) => !e.message.includes(name),
+    );
+  assert.equal(reads, 0);
+});

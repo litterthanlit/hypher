@@ -129,7 +129,7 @@ test('a head change while the grant is on screen prevents even an edit', async (
   assert.equal(edits, 0);
   assert.equal(demo.inspect().head, head);
 });
-test('the offline command refuses targets, and the live CLI refuses repair requests', () => {
+test('the offline command refuses targets, and the live CLI refuses unscoped repair requests', () => {
   for (const [name, args] of [
     ['repair-demo.mjs', ['--pr', 'https://github.com/example/demo/pull/1']],
     ['cli.mjs', ['repair', 'a'.repeat(32)]],

@@ -4,7 +4,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
-import { start, freshness, assess, briefFor } from './review.mjs';
+import { assignment, start, freshness, assess, briefFor } from './review.mjs';
 import { events } from './codex.mjs';
 
 const pin = {
@@ -224,4 +224,29 @@ test('one live stream must include a fresh thread, the scoped read and a complet
     [thread, turn, read, answer, end, turn],
   ])
     assert.throws(() => run(items));
+});
+
+test('scoped watch pins selected paths, repair routing and scope through continuation', async (t) => {
+  const deps = setup(t);
+  const watch = {
+    model: 'reviewer',
+    scoped: true,
+    repair: { path: 'app.js', checkSha256: 'a'.repeat(64) },
+  };
+  const saved = await start({
+    ...deps,
+    watch,
+    source: { ...source, selection: { total: 80, selected: 1 } },
+    ci: () => ({ head: pin.head, state: 'unknown' }),
+    review: async ({ bind }) => {
+      bind('thread-a');
+      return { turn: 'turn-a', report: { ...clean, findings: [issue] } };
+    },
+  });
+  assert.equal(saved.status, 'repair-ready');
+  assert.equal(saved.delivery, 'neon');
+  assert.match(saved.scope, /1 of 80/);
+  assert.equal(saved.assignment, assignment(saved));
+  assert.notEqual(saved.assignment, assignment({ ...saved, files: [...saved.files, 'other.js'] }));
+  assert.notEqual(saved.assignment, assignment({ ...saved, watch: { ...watch, scoped: false } }));
 });

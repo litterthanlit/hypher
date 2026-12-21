@@ -4,7 +4,7 @@
 
 ## Active sequence
 
-**Next · 5 · Test the assisted Mac pilot on a non-sensitive example.** Use the [local build and walkthrough](../prototype/mac/README.md). Record first-use help, time to understand the result, stop and removal. Include the outstanding [Step 3 watch](#3-recheck-after-a-push) on a separately authorized small GitHub PR with a normal fix from a second checkout. Compare issue IDs, commits, CI and manual relays. [Antigravity verification](#1-prove-the-connection) remains open. Keep delivery manual and live repairs disabled. Leave #181 alone.
+**Next · 5 · Test the assisted Mac pilot on a non-sensitive example.** Use the [local build and walkthrough](../prototype/mac/README.md). Record first-use help, time to understand the result, stop and removal. Include the outstanding [Step 3 watch](#3-recheck-after-a-push) on a separately authorized small GitHub PR with a normal fix from a second checkout. Compare issue IDs, commits, CI and manual relays. Keep Mac delivery manual. The [founder CLI repair trial](#private-cli-repair-result) uses a fresh Neon session. [Existing-session delivery](#1-prove-the-connection) remains open. Leave #181 alone.
 
 | Order | Owner | Deliverable |
 |---|---|---|
@@ -80,7 +80,7 @@ Git and Codex were live. GitHub PR metadata and absent checks were simulated. Se
 
 ### 4. Allow one bounded repair
 
-This is optional for the builder. Keep read-only as the default. Enable a repair only after steps 1–3 pass on the connected path and the host can enforce the limits. Text in a prompt is insufficient.
+This is optional for the builder. Keep read-only as the default. Enable existing-session repair only after steps 1–3 pass on the connected path and the host can enforce the limits. Text in a prompt is insufficient. The separate CLI experiment gives Git write authority to the helper alone.
 
 - Show the exact PR head, allowed findings or requirements, paths, permitted checks, named implementer, expiry and maximum usage. Require a specific human grant before work. The builder can include that grant in the initial assignment or approve it later. The reviewer always stays read-only.
 - Allow one isolated edit cycle and one ordinary fast-forward update to that branch. Check the actual change and current head before the push. Protect unrelated work. Forbid changes to permissions, policy, secrets, other branches, merge or release settings. If the boundary cannot be enforced, leave the fix to the builder's existing workflow.
@@ -94,7 +94,11 @@ Run the [offline demo](../prototype/pr-review/README.md#rehearse-one-repair-offl
 
 On Node 22.22.3 the interactive trial accepted the scoped confirmation, declined a different answer and cleaned up after an interrupt. [Grant tests](../prototype/pr-review/permit.test.mjs), [Git tests](../prototype/pr-review/sandbox.test.mjs) and [integration tests](../prototype/pr-review/repair-demo.test.mjs) cover wrong files, changed heads, denial, replay, cancellation, expiry and excessive budgets. No real PR was repaired.
 
-**Live repair remains unsupported.** Keep the assisted pilot read-only. Complete the live Step 3 check and prove the Antigravity connection and enforceable host permissions before requesting separate approval for a disposable PR. No automatic retry, merge or release.
+#### Private CLI repair result
+
+On December 20, 2026 the separately authorized [terminal trial](../prototype/pr-review/README.md#authorize-one-neon-proposal-and-push) selected three files in a private PR above the whole-review limit. The operator reproduced a problem, supplied a focused brief and a trusted regression check, and approved one file. Codex (GPT-6.1 Terra) found two issues. One Gemini Neon (High) session proposed an edit for the eligible issue. The original failed the check and the proposal passed. Hypher pushed one direct child. The same Codex thread rechecked that commit automatically. Both turn IDs were confirmed. **F1 fixed, F2 open.** No manual relay or edit after consent. CI was pending at recheck.
+
+An independent fixture confirmed the targeted behavior on the pushed commit. The second issue fell outside the grant. This was a check prepared in advance, with no full PR coverage or end-to-end UI test. The pilot did not wake or deliver a receipt to an existing Neon conversation. The helper used a fresh signed-in Antigravity CLI 1.6.1 session. Keep this CLI-only. Before expanding access, test cancellation, revocation and interrupted pushes on a separately authorized disposable PR. Never reuse this assignment or grant. Keep project details and revision IDs private.
 
 ### 5. Package the private Mac pilot
 
@@ -111,6 +115,10 @@ Headless checks on an Apple silicon Mac exercised the Swift controller and packa
 **Cancellation check.** A trace on `bda11144` caught Swift blocked in `waitUntilExit()` after the helper had closed its output. With asynchronous exit handling, five consecutive [headless runs](../prototype/mac/README.md#check-without-launching-the-menu) confirmed both Stop and Disconnect ended the fake reviewer and preserved the matching cancelled record. Two deliberately broken copies failed as expected, one missing the cancellation signal and one ignoring a failed helper exit. This checks local processes only. It cannot confirm when a provider stops work or charging.
 
 **Review input trial.** On the [same 17 historical PRs](../prototype/pr-review/README.md#replay-the-pilot-sample), the original scope check at `38271b5` admitted 1. The updated reader admitted 13 and returned all 27 expected pages. An independent Git diff matched 11,366 added and deleted lines by file, side, line number and content. Eleven inputs fit the full current text required for Watch (33 pages). #179 and #187 fit one-time review only. Possible secrets blocked #176, #185, #186 and #189. The scanner can flag synthetic test strings. This measured eligibility and local delivery only. It involved no model assessments of those 17 PRs and no live push. The headless Mac test uses a local SSH stub to check agent socket forwarding and Git transport. A real user’s SSH setup and the onscreen layout still need a walkthrough.
+
+**Review context and manual handoff.** Replaying the same inputs against `076963d` and the six-page full-file reader increased complete before/after coverage from 1 to 9 of the 13 eligible PRs. Initial pages rose from 27 to 41. #179, #182, #183 and #187 still needed excerpts. The same 11,366 edits matched Git. The same four secret blocks and 11 Watch inputs remained. This checks input coverage only. Review quality and the extra plan usage need a live trial.
+
+In the next Mac walkthrough, use **Copy Findings** while waiting for a fix. Check the revision and wording before manually passing it on. After a recheck, confirm only open or unclear findings remain in the copied text. Count this as a manual relay. The headless check uses a simulated clipboard. Keep the live push test and builder observations next.
 
 ## Private pilot
 

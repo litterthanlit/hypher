@@ -33,6 +33,7 @@ export function sessionState(record, cwd, { thread, turns }) {
 export async function poll({ store, id, inspect, prepare, ci, recheck }) {
   const first = store.get(id);
   if (first.status !== 'waiting') return first;
+  if (first.watch?.repair && first.repair?.state !== 'pushed') return first;
   let owned = false;
   let reason = 'Review expired or original session is unavailable';
   let revision = 'unknown';
@@ -53,6 +54,10 @@ export async function poll({ store, id, inspect, prepare, ci, recheck }) {
     if (freshness(first, () => candidate) === 'current') return first;
     revision = 'stale';
     assert.ok(eligibleHead(first.pin, candidate));
+    if (first.watch.repair) {
+      reason = 'A different commit arrived. The one authorized repair was not rechecked.';
+      assert.equal(candidate.head, first.repair.head);
+    }
     const record = store.update(id, 'waiting', {
       candidate,
       revision,
