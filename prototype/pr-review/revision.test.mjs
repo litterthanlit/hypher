@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { recheckSource, updateSource, readCI } from './revision.mjs';
 import * as source from './source.mjs';
 import { checkScope, scopeLabel } from './pages.mjs';
+import { verifyChanges } from './sample-check.mjs';
 
 const a = 'a'.repeat(40),
   b = 'b'.repeat(40),
@@ -202,7 +203,7 @@ test('large PRs select literal paths, recheck restored files and reject changes 
   assert.throws(() => recheckSource(first, outside, paths, run, true));
 });
 
-test('subdirectory reviews always inspect the entire repository with diff.relative enabled', (t) => {
+function relativeFixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'hypher-relative-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const run = (program, args) =>
@@ -231,11 +232,22 @@ test('subdirectory reviews always inspect the entire repository with diff.relati
   const next = { ...first, head: commit() };
   writeFileSync(join(root, '.env'), 'fixture only');
   const sensitive = { ...first, head: commit() };
+  return { first, next, sensitive, nested };
+}
+
+test('subdirectory reviews always inspect the entire repository with diff.relative enabled', (t) => {
+  const { first, next, sensitive, nested } = relativeFixture(t);
   assert.throws(() => source.changedPaths(sensitive, nested), /sensitive/);
   assert.deepEqual(source.changedPaths(next, nested).paths, ['extra.ts', 'src/theme.ts']);
   const selected = source.snapshot(next, nested, ['src/theme.ts']);
   assert.deepEqual(selected.selection, { total: 2, selected: 1 });
   assert.throws(() => updateSource(first, next, ['src/theme.ts'], nested, true));
+});
+
+test('the replay checks both root and nested changes even when Git defaults to relative paths', (t) => {
+  const { next, nested } = relativeFixture(t);
+  const input = source.snapshot(next, nested);
+  assert.equal(verifyChanges(next, input, checkScope(next, input), nested), 2);
 });
 
 test('GitHub check and status calls explicitly use github.com', () => {

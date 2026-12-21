@@ -1,4 +1,5 @@
-import { execFile } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -130,11 +131,35 @@ export async function proposeNeon({ pin, files, findings, active, expires }) {
   }
   if (!current()) throw new Error('Neon stopped or expired.');
   const cwd = mkdtempSync(join(tmpdir(), 'hypher-neon-'));
-  let timer;
-  let child;
+  const grouped = process.platform !== 'win32';
+  let timer, timeout, child;
+  let failed = false;
+  let terminated = false;
+  // Only signal the private process group created for this invocation. Do it
+  // once, including on early leader exit, before waiting for inherited pipes.
+  const terminate = () => {
+    if (terminated || !child?.pid) return;
+    terminated = true;
+    if (grouped && child.pid > 1) {
+      try {
+        process.kill(-child.pid, 'SIGKILL');
+        return;
+      } catch (error) {
+        if (error.code === 'ESRCH') return;
+        failed = true;
+      }
+    }
+    child.kill('SIGKILL');
+  };
+  const fail = () => {
+    failed = true;
+    terminate();
+    child.stdout.destroy();
+    child.stderr.destroy();
+  };
   const stop = () => {
     interrupted = true;
-    child?.kill('SIGKILL');
+    fail();
   };
   try {
     process.on('SIGINT', stop);
@@ -159,37 +184,45 @@ export async function proposeNeon({ pin, files, findings, active, expires }) {
       '--print',
       '',
     ];
-    const options = {
+    const request = prompt(pin, files, findings);
+    child = spawn(join(homedir(), '.gemini/bin/agy'), args, {
       cwd,
       env: { HOME, USER, LOGNAME, LANG, PATH, TMPDIR },
-      timeout: Math.max(1, deadline - Date.now()),
-      killSignal: 'SIGKILL',
-      maxBuffer: 512 * 1024,
-    };
-    const request = prompt(pin, files, findings);
-    const stdout = await new Promise((resolve, reject) => {
-      child = execFile(join(homedir(), '.gemini/bin/agy'), args, options, (error, output) =>
-        error ? reject(error) : resolve(output),
-      );
-      timer = setInterval(() => {
-        if (!current()) stop();
-      }, 250);
-      child.stdin.on('error', () => child.kill('SIGKILL'));
-      child.stdin.end(
-        JSON.stringify({
-          event: 'user',
-          message: { role: 'user', content: request },
-        }) + '\n',
-      );
+      detached: grouped,
     });
-    if (!current()) throw new Error();
-    return receipt(stdout, files);
+    const closed = once(child, 'close');
+    child.once('exit', terminate);
+    const stdout = [];
+    for (const stream of [child.stdout, child.stderr]) {
+      let bytes = 0;
+      stream.on('error', fail);
+      stream.on('data', (chunk) => {
+        bytes += chunk.length;
+        if (bytes > 512 * 1024) fail();
+        else if (stream === child.stdout) stdout.push(chunk);
+      });
+    }
+    timer = setInterval(() => {
+      if (!current()) stop();
+    }, 250);
+    timeout = setTimeout(stop, Math.max(1, deadline - Date.now()));
+    child.stdin.on('error', fail);
+    child.stdin.end(
+      JSON.stringify({
+        event: 'user',
+        message: { role: 'user', content: request },
+      }) + '\n',
+    );
+    const [code] = await closed;
+    if (failed || code !== 0 || !current()) throw new Error();
+    return receipt(Buffer.concat(stdout).toString('utf8'), files);
   } catch {
     throw new Error(
       current() ? 'Neon proposal failed or unconfirmed.' : 'Neon stopped or expired.',
     );
   } finally {
     clearInterval(timer);
+    clearTimeout(timeout);
     process.off('SIGINT', stop);
     process.off('SIGTERM', stop);
     rmSync(cwd, { force: true, recursive: true });

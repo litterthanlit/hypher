@@ -209,13 +209,12 @@ export function scopeLabel(packet) {
     'full-pages': 'Full before and after text of the listed files.',
     current: 'Full current text of the listed files.',
   };
-  const prefix = packet.selection
-    ? 'Selected ' +
-      packet.selection.selected +
-      ' of ' +
-      packet.selection.total +
-      ' original PR paths. Other paths excluded. '
-    : '';
+  let prefix = '';
+  if (packet.selection) {
+    const { selected, total } = packet.selection;
+    prefix = `Selected ${selected} of ${total} original PR paths. `;
+    if (selected < total) prefix += 'Other paths excluded. ';
+  }
   return prefix + coverage[packet.mode] + ' ' + sizeLabel(packet) + '.';
 }
 

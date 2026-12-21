@@ -217,3 +217,75 @@ for (const signal of ['SIGINT', 'SIGTERM'])
       }
     }
   });
+
+// Linux container PID 1 may retain an already dead orphan as a zombie.
+function helperRunning(pid) {
+  try {
+    process.kill(pid, 0);
+    if (process.platform !== 'linux') return true;
+    return !/^State:\s+[XZ]/m.test(readFileSync(`/proc/${pid}/status`, 'utf8'));
+  } catch (error) {
+    if (error.code === 'ESRCH' || error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+for (const reason of ['SIGINT', 'SIGTERM', 'revoked', 'expired', 'early exit'])
+  test(reason + ' stops Neon helpers that inherited the output pipes', (t) => {
+    // A leaked helper leaves evidence and exits on its own. Check its PID too
+    // in case the host closed its pipes before the helper could log the leak.
+    const helper = `
+      const fs = require('node:fs');
+      function escaped() {
+        fs.writeFileSync(process.env.HOME + '/orphan', 'survived');
+        process.exit(1);
+      }
+      if ('${reason}' !== 'early exit') process.once('disconnect', escaped);
+      setTimeout(escaped, '${reason}' === 'early exit' ? 2000 : 6000);
+      fs.writeFileSync(process.env.HOME + '/helper', String(process.pid));
+      fs.writeFileSync(process.env.HOME + '/ready', 'ready');
+      process.send('ready');
+    `;
+    const file = fake(
+      t,
+      `
+      const worker = require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(helper)}], {
+        stdio: ['ignore', 'inherit', 'inherit', 'ipc']
+      });
+      worker.on('message', () => {
+        if ('${reason}'.startsWith('SIG')) process.kill(process.ppid, '${reason}');
+        if ('${reason}' === 'early exit') process.exit(1);
+      });
+      setTimeout(() => process.exit(1), 5000);
+    `,
+    );
+    const host = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+      import { existsSync } from 'node:fs';
+      import { proposeNeon } from ${JSON.stringify(new URL('./neon.mjs', import.meta.url).href)};
+      const active = () => '${reason}' !== 'revoked' || !existsSync(process.env.HOME + '/ready');
+      const expires = Date.now() + ('${reason}' === 'expired' ? 2500 : 15000);
+      const expected = '${reason}' === 'early exit' ? /unconfirmed/ : /stopped/;
+      await proposeNeon({pin:{}, files:[], findings:[], active, expires})
+        .catch((e) => { if (expected.test(e.message)) process.exitCode = 1; });
+      if (process.listenerCount('SIGTERM') || process.listenerCount('SIGINT')) process.exitCode = 2;
+    `,
+      ],
+      {
+        env: { HOME: process.env.HOME, PATH: process.env.PATH, TMPDIR: process.env.HOME },
+        timeout: 8000,
+        stdio: 'ignore',
+      },
+    );
+    assert.equal(host.error, undefined);
+    assert.ok(existsSync(join(process.env.HOME, 'ready')));
+    const pid = Number(readFileSync(join(process.env.HOME, 'helper'), 'utf8'));
+    assert.equal(helperRunning(pid), false, 'helper still running');
+    assert.equal(existsSync(join(process.env.HOME, 'orphan')), false, 'helper outlived Neon');
+    assert.equal(host.status, 1);
+    assert.ok(!existsSync(JSON.parse(readFileSync(file, 'utf8')).cwd));
+  });

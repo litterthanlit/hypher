@@ -115,6 +115,14 @@ test('two exact replacements, one child, one leased push and no checkout changes
   assert.deepEqual(readFileSync('.git/index'), index);
 });
 
+test('a candidate cannot be built directly with C1 controls', (t) => {
+  const { pin } = fixture(t);
+  for (const control of ['\u0085', '\u009b']) {
+    const change = { ...changes[0], after: 'better' + control };
+    assert.throws(() => buildCandidate({ pin, changes: [change] }), /exact repair/);
+  }
+});
+
 test('rejects stale text, duplicate, nonregular, missing, unsafe and unchanged files', (t) => {
   const { pin } = fixture(t);
   const c = changes[0];

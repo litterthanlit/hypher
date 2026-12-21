@@ -7,7 +7,7 @@ import { isAbsolute, join, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { assignment, freshness } from './review.mjs';
 import { checkScope, rejectScope } from './pages.mjs';
-import { safePath } from './source.mjs';
+import { isSupportedText, safePath } from './source.mjs';
 import { proposeNeon } from './neon.mjs';
 import { buildCandidate, publish } from './publish.mjs';
 
@@ -112,7 +112,7 @@ function replace(file, edits, findings) {
   }
   next += original.slice(cursor);
   assert.ok(next.trim() && next !== original && Buffer.from(next).toString() === next);
-  assert.ok(!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u2028\u2029\uFFFD]|\r(?!\n)/.test(next));
+  assert.ok(isSupportedText(next));
   return {
     change: Object.freeze({ path: file.path, before: original, after: next }),
     spans,
