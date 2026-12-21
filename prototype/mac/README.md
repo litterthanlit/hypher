@@ -4,7 +4,7 @@ Private, assisted build of the [local review](../pr-review/README.md). One activ
 
 ## Build locally
 
-Use a trusted copy on macOS 14 or newer with Xcode command line tools, Git, Node 22, GitHub CLI and Codex CLI. The app looks for tools in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `/bin`. When the menu opens, **Setup** runs `git --version`, `gh auth status` and `codex login status` and checks the Node version. It never signs in for you. A failed row shows the command to run in Terminal and a **Copy** button. **Choose folder** stays disabled until every row passes. Use an existing ChatGPT sign-in. No API key, Hypher account or background service is required.
+Use a trusted copy on macOS 14 or newer with Xcode command line tools, Git, Node 22, GitHub CLI and Codex CLI. The app looks for tools in `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin` and `/bin`. When the menu opens, **Setup** runs `git --version`, `gh auth status` and `codex login status` and checks the Node version. It never signs in for you. A failed row shows the command to run in Terminal and a **Copy** button. **Choose folder** stays disabled until every row passes. Once ready, the card folds to one line with your GitHub account and rechecks quietly each time the panel opens. If GitHub can’t be reached, the row says so instead of asking you to sign in again. Use an existing ChatGPT sign-in. No API key, Hypher account or background service is required.
 
 From this repository’s root run the following commands. The first is only needed if the locked dependencies are missing.
 

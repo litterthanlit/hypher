@@ -4,6 +4,8 @@ import Foundation
 @MainActor
 final class Desk: ObservableObject {
     @Published var checks: [Check]?
+    @Published var checking = false
+    @Published var setupFailed = false
     @Published var draft = Request(action: "preview")
     @Published var checkout: URL?
     @Published var pulls = [Pull]()
@@ -94,6 +96,33 @@ final class Desk: ObservableObject {
         if let notice = row.notice, alerts, !stopping { notify(notice) }
     }
 
+    // Runs beside any other work and never marks the panel busy. Earlier
+    // results stay on screen until a new answer replaces them, so a quiet
+    // recheck on each open catches a sign-out without a flash of "Checking".
+    func checkSetup() {
+        guard !checking else { return }
+        checking = true
+        Task {
+            defer { checking = false }
+            do {
+                let result = try await bridge.run(Request(action: "setup"), in: nil) { _ in }
+                guard let rows = result.checks else { throw BridgeError.incomplete }
+                checks = rows
+                setupFailed = false
+            } catch BridgeError.missingNode {
+                checks = [
+                    Check(
+                        id: "node", label: "Node",
+                        detail: "Not found in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin",
+                        ok: false, fix: "brew install node@22")
+                ]
+                setupFailed = false
+            } catch {
+                setupFailed = true
+            }
+        }
+    }
+
     func perform(_ action: String) {
         guard !busy else { return }
         var input = Request(action: action, id: record?.id)
@@ -105,7 +134,7 @@ final class Desk: ObservableObject {
                 input.token = preview.token
             }
         }
-        let folder = ["setup", "history", "remove"].contains(action) ? nil : checkout
+        let folder = ["history", "remove"].contains(action) ? nil : checkout
         activity = action
         problem = nil
         Task {
@@ -119,7 +148,6 @@ final class Desk: ObservableObject {
                     self.present(row)
                 }
                 switch action {
-                case "setup": checks = result.checks
                 case "list":
                     pulls = result.pulls ?? []
                     if pulls.isEmpty { problem = "No open same-repository PRs found in the first 50." }
@@ -141,19 +169,7 @@ final class Desk: ObservableObject {
                 }
             } catch {
                 if case BridgeError.missingNode = error {
-                    if action == "setup" {
-                        checks = [
-                            Check(
-                                id: "node", label: "Node",
-                                detail: "Not found in ~/.local/bin, /opt/homebrew/bin or /usr/local/bin",
-                                ok: false, fix: "brew install node@22")
-                        ]
-                    } else {
-                        problem = "Install Node 22 in a supported location. See the pilot setup guide."
-                    }
-                } else if action == "setup" {
-                    checks = nil
-                    problem = "Couldn’t check your setup. Try again."
+                    problem = "Install Node 22 in a supported location. See the pilot setup guide."
                 } else if case BridgeError.blocked(let message) = error {
                     problem = message
                 } else {

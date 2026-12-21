@@ -85,6 +85,15 @@ struct Smoke {
         let desk = Desk(bridge: helper, notify: { notices.append($0) })
         desk.checkout = checkout
         desk.alerts = true
+        print("CHECK desk setup")
+        desk.checkSetup()
+        precondition(desk.checking && !desk.busy, "Setup recheck must not mark the panel busy")
+        for await done in desk.$checking.filter({ !$0 }).values {
+            precondition(!done)
+            break
+        }
+        precondition(desk.ready && desk.checks?.count == 4)
+        print("PASS  Quiet setup recheck reaches ready without blocking the panel")
         func finish() async {
             // Filter before converting to AsyncSequence. Stop and start can both
             // finish before the consumer is scheduled to read another element.

@@ -1,6 +1,7 @@
 // Read-only readiness checks shown before the first review. Each runs a
 // status command, never a login, and reports only versions and account names.
 import { spawnSync } from 'node:child_process';
+import { lookup } from 'node:dns/promises';
 
 const quietly = (program, args) =>
   spawnSync(program, args, {
@@ -20,7 +21,7 @@ function probe(exec, program, args) {
   };
 }
 
-const row = (id, label, ok, detail, fix) => ({ id, label, ok, detail, ...(!ok && { fix }) });
+const row = (id, label, ok, detail, fix) => ({ id, label, ok, detail, ...(!ok && fix && { fix }) });
 
 function git(exec) {
   const { installed, passed, output } = probe(exec, 'git', ['--version']);
@@ -36,12 +37,27 @@ function node(version) {
   return row('node', 'Node', ok, detail, 'brew install node@22');
 }
 
-function github(exec) {
+// gh validates a saved account over the network and reports most network
+// errors as an invalid token, so ask DNS before blaming the account.
+const online = () =>
+  Promise.race([
+    lookup('api.github.com').then(() => true, () => false),
+    new Promise((resolve) => setTimeout(resolve, 3000, false)),
+  ]);
+
+async function github(exec, reachable) {
   const { installed, passed, output } = probe(exec, 'gh', ['auth', 'status', '--hostname', 'github.com']);
-  if (!installed) return row('github', 'GitHub CLI', false, 'Not installed', 'brew install gh');
-  if (!passed) return row('github', 'GitHub CLI', false, 'Not signed in', 'gh auth login');
+  const label = 'GitHub CLI';
+  if (!installed) return row('github', label, false, 'Not installed', 'brew install gh');
+  if (!passed) {
+    const offline = 'Couldn’t reach GitHub. Check your connection';
+    if (/Timeout trying to log in/.test(output)) return row('github', label, false, offline);
+    if (!/Failed to log in/.test(output)) return row('github', label, false, 'Not signed in', 'gh auth login');
+    if (!(await reachable())) return row('github', label, false, offline);
+    return row('github', label, false, 'Sign-in expired', 'gh auth login');
+  }
   const account = output.match(/Logged in to github\.com (?:account|as) ([A-Za-z0-9-]+)/)?.[1];
-  return row('github', 'GitHub CLI', true, account ? 'Signed in as @' + account : 'Signed in');
+  return row('github', label, true, account ? 'Signed in as @' + account : 'Signed in');
 }
 
 // The reviewer refuses any sign-in except ChatGPT, so check the same thing.
@@ -54,6 +70,6 @@ function codex(exec) {
   return row('codex', 'Codex CLI', false, detail, 'codex login');
 }
 
-export function checkSetup({ exec = quietly, node: version = process.version } = {}) {
-  return { checks: [git(exec), node(version), github(exec), codex(exec)] };
+export async function checkSetup({ exec = quietly, node: version = process.version, reachable = online } = {}) {
+  return { checks: [git(exec), node(version), await github(exec, reachable), codex(exec)] };
 }

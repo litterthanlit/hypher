@@ -31,6 +31,7 @@ struct HypherPilot: App {
 struct Panel: View {
     @ObservedObject var desk: Desk
     @State private var removing = false
+    @State private var showSetup = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -95,32 +96,62 @@ struct Panel: View {
     }
 
     // Status commands only. Hypher never signs in for you, so a failed row
-    // names the exact command to run in Terminal.
+    // names the exact command to run in Terminal. Once every row passes the
+    // card folds to one line; it rechecks quietly each time the panel opens.
     private var setup: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Setup").font(.headline)
-                Spacer()
-                Button("Check again") { desk.perform("setup") }.buttonStyle(.borderless)
-                    .disabled(desk.busy)
-            }
-            if let checks = desk.checks {
-                ForEach(checks) { check in setupRow(check) }
-                if checks.contains(where: { !$0.ok }) {
-                    Text("Run each command in Terminal, then choose Check again.").font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            } else {
+            if desk.ready && !showSetup {
                 HStack(spacing: 8) {
-                    ProgressView().controlSize(.small)
-                    Text("Checking Git, Node, GitHub and Codex…").foregroundStyle(.secondary)
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                        .accessibilityHidden(true)
+                    Text("Ready").fontWeight(.medium)
+                    if let account {
+                        Text(verbatim: account).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer()
+                    Button("Details") { showSetup = true }.buttonStyle(.borderless)
+                        .accessibilityLabel("Show setup details")
                 }
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(
+                    "Setup ready" + (account.map { ", GitHub \($0)" } ?? "") + ". Codex signed in with ChatGPT.")
+            } else {
+                HStack {
+                    Text("Setup").font(.headline)
+                    Spacer()
+                    if desk.ready {
+                        Button("Hide") { showSetup = false }.buttonStyle(.borderless)
+                    }
+                    Button("Check again") { desk.checkSetup() }.buttonStyle(.borderless)
+                        .disabled(desk.checking)
+                }
+                if let checks = desk.checks {
+                    ForEach(checks) { check in setupRow(check) }
+                    if checks.contains(where: { !$0.ok && $0.fix != nil }) {
+                        Text("Run each command in Terminal, then choose Check again.").font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } else if desk.setupFailed {
+                    Text("Couldn’t check your setup. Choose Check again.").foregroundStyle(.secondary)
+                } else {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Checking Git, Node, GitHub and Codex…").foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
             }
         }
         .padding(12)
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-        .onAppear { if desk.checks == nil && !desk.busy { desk.perform("setup") } }
+        .onAppear { desk.checkSetup() }
+    }
+
+    private var account: String? {
+        guard let detail = desk.checks?.first(where: { $0.id == "github" })?.detail,
+            detail.hasPrefix("Signed in as ")
+        else { return nil }
+        return String(detail.dropFirst("Signed in as ".count))
     }
 
     private func setupRow(_ check: Check) -> some View {
