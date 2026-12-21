@@ -50,7 +50,11 @@ function install(t, once = '') {
   );
 }
 
-function host(home, request, { active = 'true', watch = false, path = process.env.PATH } = {}) {
+function host(
+  home,
+  request,
+  { active = 'true', watch = false, model, path = process.env.PATH } = {},
+) {
   return spawnSync(
     process.execPath,
     [
@@ -61,7 +65,8 @@ function host(home, request, { active = 'true', watch = false, path = process.en
       import { review, watchModel } from ${JSON.stringify(new URL('./codex.mjs', import.meta.url).href)};
       try {
         const report = ${watch} ? await watchModel() : await review({
-          id: 'test',
+          id: 'a'.repeat(32),
+          watch: ${JSON.stringify(model && { model })},
           packet: { pages: [${JSON.stringify(page)}], mode: 'full' },
           brief: { request: ${JSON.stringify(request)}, constraints: 'none' },
           active: () => ${active},
@@ -272,6 +277,41 @@ test('a script step cannot open a local image, because Codex would not print it'
   );
   assert.equal(host(home, 'Check a guest price').status, 0);
 });
+
+// A Watch also asks Codex for the session it just saved.
+const saved = (codex) => `
+  if (process.argv[2] === 'app-server') {
+    const thread = {
+      id: '${thread.thread_id}', cwd: process.cwd(), model: 'test', modelProvider: 'openai', ephemeral: false };
+    const items = [{ type: 'agentMessage', text: ${JSON.stringify(answer.item.text)} }];
+    const results = {
+      initialize: {},
+      'account/read': { account: { type: 'chatgpt' } },
+      'thread/read': { thread },
+      'thread/turns/list': { data: [{ id: 'turn', status: 'completed', items }] },
+    };
+    require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+      const { id, method } = JSON.parse(line);
+      if (id) console.log(JSON.stringify({ id, result: results[method] }));
+    });
+  } else {
+    ${codex}
+  }`;
+
+for (const [name, model] of [['one-time review'], ['Watch', 'test']])
+  test(`a ${name} cannot start extra agents, because Codex may not print them`, (t) => {
+    const home = disposable(
+      t,
+      saved(
+        printing(
+          [thread, turn, read, answer, done],
+          "process.exitCode = process.argv.join(' ').includes('-c agents.enabled=false') ? 0 : 1;",
+        ),
+      ),
+    );
+    const result = host(home, 'Check a guest price', { model });
+    assert.equal(result.status, 0, result.stderr);
+  });
 
 test('the real launch path survives a dropped connection', (t) => {
   const home = disposable(

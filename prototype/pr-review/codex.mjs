@@ -205,6 +205,9 @@ function command(cwd, watch, thread) {
     '--output-schema',
     join(cwd, 'schema.json'),
     ...disabled.flatMap((key) => ['--disable', key]),
+    // Newer models bring their own agent tools, which --disable multi_agent leaves on.
+    '-c',
+    'agents.enabled=false',
     '-c',
     'forced_login_method="chatgpt"',
     '-c',
