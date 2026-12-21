@@ -130,7 +130,7 @@ struct Panel: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(check.label).fontWeight(.medium)
+                    Text(check.label).fontWeight(.medium).fixedSize()
                     Spacer()
                     Text(check.detail).font(.callout).foregroundStyle(.secondary)
                         .multilineTextAlignment(.trailing)
