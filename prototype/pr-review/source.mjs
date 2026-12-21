@@ -1,3 +1,4 @@
+import { findSecret } from '../../packages/hypher-cli/vendor/secretScan.mjs';
 import { pageBytes, ReviewScopeError, rejectScope } from './pages.mjs';
 export const maxFiles = 32;
 const oid = (value) =>
@@ -135,6 +136,7 @@ function ranges(git, before, after, beforeContent, afterContent) {
   if (before === zero || after === zero) return null;
   const patch = git(
     'diff',
+    '--no-relative',
     '--no-ext-diff',
     '--no-textconv',
     '--no-color',
@@ -200,9 +202,11 @@ function ranges(git, before, after, beforeContent, afterContent) {
   return changed;
 }
 
-export function snapshot(pin, run) {
+// Enumerate and check the whole diff before returning any names or reading blobs.
+// Git's raw output has a separate 2 MiB limit in the local runner.
+function manifest(pin, run) {
   try {
-    if (!validPin(pin)) fail();
+    if (!validPin(pin) || findSecret(JSON.stringify(pin))) fail();
     const git = (...args) => run('git', ['--no-replace-objects', ...args]);
     let ancestor;
     try {
@@ -213,6 +217,7 @@ export function snapshot(pin, run) {
     if (!oid(ancestor)) fail();
     const raw = git(
       'diff',
+      '--no-relative',
       '--raw',
       '-z',
       '--no-renames',
@@ -227,14 +232,14 @@ export function snapshot(pin, run) {
     if (typeof raw !== 'string' || (raw && !raw.endsWith('\0'))) fail();
     const parts = raw ? raw.slice(0, -1).split('\0') : [];
     if (parts.length % 2) fail();
-    if (parts.length > 2 * maxFiles)
-      rejectScope('More than ' + maxFiles + ' files changed. Split this PR before review.');
+    if (parts.length > 2 * 4096)
+      rejectScope('More than 4,096 paths changed. Split this PR before review.');
     const entries = [];
     const seen = new Set();
     for (let i = 0; i < parts.length; i += 2) {
       const m = /^:(\d{6}) (\d{6}) ([0-9a-f]{40}) ([0-9a-f]{40}) ([AMD])$/.exec(parts[i]);
       const path = parts[i + 1];
-      if (!safePath(path))
+      if (!safePath(path) || findSecret(path))
         rejectScope('A file has a sensitive or unsupported path. Remove it from the PR.');
       if (!m || seen.has(path)) fail();
       seen.add(path);
@@ -249,7 +254,44 @@ export function snapshot(pin, run) {
         (status === 'M' && (oldMode === '000000' || newMode === '000000'))
       )
         rejectScope('Unsupported Git file type. Exclude symlinks, submodules and special files.');
-      entries.push({ path, before, after });
+      entries.push({ path, before, after, newMode });
+    }
+    return { ancestor, entries };
+  } catch (error) {
+    if (error instanceof ReviewScopeError) throw error;
+    rejectScope('Git could not read this change safely. Check the fetched history and file types.');
+  }
+}
+
+export function changedPaths(pin, run) {
+  const { ancestor, entries } = manifest(pin, run);
+  return { ancestor, paths: entries.map(({ path }) => path) };
+}
+
+export function snapshot(pin, run, paths = undefined, allowRestored = false) {
+  try {
+    const { ancestor, entries } = manifest(pin, run);
+    const git = (...args) => run('git', ['--no-replace-objects', ...args]);
+    let selected = entries;
+    if (paths !== undefined) {
+      if (
+        !Array.isArray(paths) ||
+        !paths.length ||
+        paths.length > maxFiles ||
+        new Set(paths).size !== paths.length ||
+        !Array.from(paths).every(safePath)
+      )
+        rejectScope('Choose 1 to 32 distinct, literal changed paths.');
+      const byName = new Map(entries.map((entry) => [entry.path, entry]));
+      selected = paths.map((path) => byName.get(path)).filter(Boolean);
+      if (!allowRestored && selected.length !== paths.length)
+        rejectScope('A selected path is missing from this PR. Check the changed paths.');
+    } else if (entries.length > maxFiles) {
+      rejectScope(
+        'More than ' +
+          maxFiles +
+          ' files changed. Select specific paths or split this PR before review.',
+      );
     }
     let total = 0;
     const read = (hash) => {
@@ -274,11 +316,16 @@ export function snapshot(pin, run) {
     };
     return {
       ancestor,
-      files: entries.map(({ path, before, after }) => {
+      ...(paths !== undefined &&
+        !allowRestored && {
+          selection: { total: entries.length, selected: selected.length },
+        }),
+      files: selected.map(({ path, before, after, newMode }) => {
         const beforeContent = read(before);
         const afterContent = read(after);
         return {
           path,
+          ...(newMode === '100755' && { executable: true }),
           before: beforeContent,
           after: afterContent,
           changed: ranges(git, before, after, beforeContent, afterContent),

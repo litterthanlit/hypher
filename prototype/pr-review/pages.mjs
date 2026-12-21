@@ -141,6 +141,12 @@ function paginate(files, mode) {
 }
 
 export function checkScope(pin, source, recheck = false) {
+  const packet = buildPacket(pin, source, recheck);
+  if (source.selection) packet.selection = source.selection;
+  return packet;
+}
+
+function buildPacket(pin, source, recheck) {
   const { files } = source;
   if (!files.length) rejectScope('This PR has no text changes to review.');
   // Screen both original sides even when only nearby lines will be shared.
@@ -203,7 +209,14 @@ export function scopeLabel(packet) {
     'full-pages': 'Full before and after text of the listed files.',
     current: 'Full current text of the listed files.',
   };
-  return coverage[packet.mode] + ' ' + sizeLabel(packet) + '.';
+  const prefix = packet.selection
+    ? 'Selected ' +
+      packet.selection.selected +
+      ' of ' +
+      packet.selection.total +
+      ' original PR paths. Other paths excluded. '
+    : '';
+  return prefix + coverage[packet.mode] + ' ' + sizeLabel(packet) + '.';
 }
 
 export function watchEstimate(pin, source) {

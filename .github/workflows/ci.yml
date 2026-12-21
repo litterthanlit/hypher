@@ -67,6 +67,10 @@ jobs:
           npm run lint:rules
           npm run test:rules
 
+      - name: Offline prototype tests including repair permissions and Git publishing
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node --test prototype/*/*.test.mjs
+
       - name: Typecheck
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: npm run typecheck
