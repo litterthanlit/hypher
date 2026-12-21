@@ -287,8 +287,9 @@ struct Panel: View {
                     Text(clock(message.at)).monospacedDigit().foregroundStyle(.secondary)
                         .frame(width: 44, alignment: .leading)
                     Text(verbatim: "\(message.from) → \(message.to)").fontWeight(.medium).fixedSize()
-                    Text(verbatim: message.text)
-                        .foregroundStyle(message.manual ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+                    // Manual lines read in full contrast and italics, in light and dark mode.
+                    Text(verbatim: message.text).italic(message.manual)
+                        .foregroundStyle(message.manual ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 }
                 .font(.callout)
                 .accessibilityElement(children: .ignore)
