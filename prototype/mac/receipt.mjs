@@ -32,7 +32,7 @@ function route(row, findings, status) {
       at: null,
       from: 'You',
       to: implementer,
-      text: 'Share findings by hand · not tracked',
+      text: `Share ${row.status === 'checked' ? 'the recheck' : 'findings'} by hand · not tracked`,
       manual: true,
     });
   return {

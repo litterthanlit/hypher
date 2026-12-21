@@ -190,3 +190,16 @@ test('a stop is the builder speaking to Hypher', () => {
   const texts = receipt(row, 'unknown', 500).route.messages.map((m) => `${m.from}>${m.to}:${m.text}`);
   assert.deepEqual(texts, ['Hypher>Codex:Review requested with your brief', 'You>Hypher:Stopped the review']);
 });
+
+test('after a recheck the hand-off is the recheck result', () => {
+  const row = {
+    ...base(),
+    status: 'checked',
+    candidate: { head: 'candidatehash9999' },
+    recheck: { issues: [{ id: 'F1', state: 'fixed' }] },
+    log: [{ at: 1, status: 'checked' }],
+  };
+  const { route } = receipt(row, 'current', 500);
+  assert.match(route.project, /@ candidateha/);
+  assert.equal(route.messages.at(-1).text, 'Share the recheck by hand · not tracked');
+});
