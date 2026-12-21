@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import {
   constants,
+  fstatSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -87,10 +88,13 @@ export function openStore(root) {
         Atomics.wait(pause, 0, 0, 10);
       }
     }
-    const acquired = lstatSync(lock);
+    // Keep the original directory open through cleanup. Otherwise a replacement
+    // directory can immediately reuse its inode and look like our lock.
+    const fd = openSync(lock, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
     function verify() {
       checkRoot();
-      const stat = lstatSync(lock);
+      const acquired = fstatSync(fd, { bigint: true });
+      const stat = lstatSync(lock, { bigint: true });
       if (
         !stat.isDirectory() ||
         stat.isSymbolicLink() ||
@@ -107,6 +111,8 @@ export function openStore(root) {
         rmdirSync(lock);
       } catch {
         /* Never remove another owner's lock. */
+      } finally {
+        closeSync(fd);
       }
     }
   }
