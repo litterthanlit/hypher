@@ -276,24 +276,40 @@ export async function review({ id, packet, brief, active, bind, watch, record, c
       writeFileSync(join(cwd, 'change.json'), JSON.stringify(pages), { mode: 0o600, flag: 'wx' });
     }, pages);
     assert.ok(current() && active());
+    // npm installs a launcher that runs Codex as its child. Give both a private
+    // process group so that Stop cannot leave the paid turn running.
+    const grouped = process.platform !== 'win32';
     const child = spawn('codex', command(cwd, watch, resume), {
       ...options(cwd),
       stdio: ['pipe', 'pipe', 'ignore'],
+      detached: grouped,
     });
     const closed = once(child, 'close');
-    const stop = () => child.kill('SIGKILL');
-    process.once('SIGINT', stop);
-    process.once('SIGTERM', stop);
+    let stopped = false;
+    const stop = () => {
+      if (stopped || !child.pid) return;
+      stopped = true;
+      try {
+        if (grouped) process.kill(-child.pid, 'SIGKILL');
+        else child.kill('SIGKILL');
+      } catch (error) {
+        if (error.code !== 'ESRCH') child.kill('SIGKILL');
+      }
+    };
+    child.once('exit', stop);
+    // A private group no longer gets the terminal's own hangup.
+    const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+    for (const signal of signals) process.once(signal, stop);
     const timer = setInterval(() => {
       try {
         if (active()) return;
       } catch {
         /* Deleted or inaccessible. */
       }
-      child.kill('SIGKILL');
+      stop();
     }, 500);
     try {
-      child.stdin.on('error', () => child.kill());
+      child.stdin.on('error', stop);
       child.stdin.end(reviewPrompt(packet, brief, record));
       for await (const line of createInterface({ input: child.stdout })) {
         const event = JSON.parse(line);
@@ -314,9 +330,8 @@ export async function review({ id, packet, brief, active, bind, watch, record, c
       return { turn, report };
     } finally {
       clearInterval(timer);
-      process.off('SIGINT', stop);
-      process.off('SIGTERM', stop);
-      if (child.exitCode === null) child.kill('SIGKILL');
+      for (const signal of signals) process.off(signal, stop);
+      stop();
       await closed;
     }
   } finally {
