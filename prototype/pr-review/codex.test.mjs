@@ -262,16 +262,21 @@ test('each known failure gets one fixed sentence and never the text from Codex',
     );
 });
 
-test('a script step cannot open a local image, because Codex would not print it', (t) => {
-  const home = disposable(
-    t,
-    printing(
-      [thread, turn, read, answer, done],
-      "process.exitCode = process.argv.join(' ').includes('--disable view_image') ? 0 : 1;",
-    ),
-  );
-  assert.equal(host(home, 'Check a guest price').status, 0);
-});
+for (const [name, setting] of [
+  // Codex would not print either of these on every version.
+  ['open a local image', '--disable view_image'],
+  ['start another agent', '-c agents.enabled=false'],
+])
+  test('a reviewer is launched without the tool to ' + name, (t) => {
+    const home = disposable(
+      t,
+      printing(
+        [thread, turn, read, answer, done],
+        `process.exitCode = process.argv.join(' ').includes(${JSON.stringify(setting)}) ? 0 : 1;`,
+      ),
+    );
+    assert.equal(host(home, 'Check a guest price').status, 0);
+  });
 
 test('the real launch path survives a dropped connection', (t) => {
   const home = disposable(

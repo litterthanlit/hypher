@@ -211,6 +211,9 @@ function command(cwd, watch, thread) {
     'web_search="disabled"',
     '-c',
     'project_doc_max_bytes=0',
+    // Newer models keep a tool to start agents even without multi_agent.
+    '-c',
+    'agents.enabled=false',
     '-c',
     'mcp_servers.hypher_snapshot.command=' + JSON.stringify(process.execPath),
     '-c',
