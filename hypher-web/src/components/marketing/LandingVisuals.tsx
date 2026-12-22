@@ -2,9 +2,9 @@ import { Fragment } from "react";
 import { LANDING_LOOP } from "./landingCopy";
 import { ILLUSTRATION_NOTE, SAMPLE_NOTE } from "./marketingVisuals";
 
-const COMMAND = /([/$]hypher-[a-z]+)/;
+const COMMAND = /([/$]hypher-[a-z]+|hypher status --last)/;
 
-/** Text with its commands set apart, and never broken at their hyphen. */
+/** Text with its commands set apart, and never broken across two lines. */
 export function WithCommands({ text }: { text: string }) {
   return text.split(COMMAND).map((part, i) =>
     COMMAND.test(part) ? (

@@ -24,7 +24,7 @@ const sectionHtml = (id: string) => html.slice(html.indexOf(`id="${id}"`)).split
 describe("the sample note", () => {
   it("is the hero demo's sample project: one story down the page", () => {
     const note = compileDemoNote(PASTED_LINE);
-    expect(PASTED_LINE).toBe("Don't widen OAuth.");
+    expect(PASTED_LINE).toBe("Don’t widen OAuth.");
     expect(SAMPLE_NOTE.repository).toBe(DEMO_TREE.repository);
     expect(SAMPLE_NOTE.lines.constraint).toEqual({ text: PASTED_LINE });
     expect(SAMPLE_NOTE.lines.decision).toMatchObject({ text: note.decision.now, replaces: note.decision.replaces });

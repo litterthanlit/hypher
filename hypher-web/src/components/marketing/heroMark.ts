@@ -258,7 +258,7 @@ export interface MarkFrame {
 }
 
 const SHUTTER: Track = [[0, 1.9], [1, 1.2], [1.7, 1.25], [OPENING.settle, 1]];
-const RIVER_LEVEL: Track = [[0, 1.9], [0.6, 1.9], [1.1, 1.9], [OPENING.settle + 0.6, 0.6]];
+const RIVER_LEVEL: Track = [[0, 1.9], [0.6, 1.9], [1.1, 1.9], [OPENING.settle + 0.6, 0.22]];
 
 /** Where on the mark, in units from its left edge, a drop is after this travel time. */
 function placeAt(time: number): number {

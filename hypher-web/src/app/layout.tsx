@@ -48,7 +48,7 @@ const hypherDisplay = Archivo_Narrow({
 
 export const metadata: Metadata = {
   title: {
-    default: "Hypher — Stop re-explaining your project to every agent.",
+    default: "Hypher — Switch agents. Don’t start over.",
     template: "%s — Hypher",
   },
   description:

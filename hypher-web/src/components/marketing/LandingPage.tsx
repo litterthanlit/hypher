@@ -18,7 +18,9 @@ function SectionIntro({ id, heading, lede }: { id: string; heading: string; lede
       <h2 id={id} className="tw-text-balance">
         {heading}
       </h2>
-      <p className="tw-text-pretty">{lede}</p>
+      <p className="tw-text-pretty">
+        <WithCommands text={lede} />
+      </p>
     </div>
   );
 }
@@ -77,7 +79,7 @@ export function LandingPage() {
         <section id="trust" className="marketing-section" aria-labelledby="trust-heading">
           <div className="marketing-wrap">
             <SectionIntro id="trust-heading" heading={LANDING_TRUST.heading} lede={LANDING_TRUST.lede} />
-            {/* The black panel is your machine, and its edge is the point: one list is inside it and the other is not. */}
+            {/* What the CLI never sends is on the black panel, and its edge is the point: one list is inside it and the other is not. */}
             <div className="marketing-edge" data-reveal>
               {[LANDING_TRUST.stays, LANDING_TRUST.leaves].map((side) => (
                 <div key={side.title} className="marketing-edge__side">

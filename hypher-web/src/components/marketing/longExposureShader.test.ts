@@ -285,6 +285,12 @@ describe("pass contracts", () => {
     expect(composite.src).toMatch(/mark \*= 1\.0 - dark \* min\(1\.0, \(uView\.z - 1\.0\) \* [\d.]+\) \* 0\.9\d*;/);
   });
 
+  it("composite: all of the river answers to its level, so the water goes quiet once the mark is drawn", () => {
+    // Both parts of the light outside the mark: the old water and the threads near it.
+    expect(composite.src).toMatch(/wet \*= min\(1\.0, uExposure\.y\)/);
+    expect(composite.src).toMatch(/threads \* lit \* uExposure\.y/);
+  });
+
   it("composite: the camera turns the picture and not the screen: grain, copy and header stay where they are", () => {
     expect(composite.src.match(/uView/g)!.length).toBeGreaterThan(3);
     for (const [name, line] of [

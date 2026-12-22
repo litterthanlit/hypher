@@ -65,9 +65,9 @@ describe("public landing copy", () => {
 
   it("walks the note line by line: what you capture, what one agent writes back, where the next one starts", () => {
     expect(LANDING_LOOP.beats.map((beat) => [beat.line, beat.title])).toEqual([
-      ["constraint", "You add a constraint."],
-      ["decision", "A decision changes in Claude Code."],
-      ["next", "Codex CLI starts at the next step."],
+      ["constraint", "You set a rule."],
+      ["decision", "You change your mind in Claude Code."],
+      ["next", "Codex picks up from there."],
     ]);
     const [, writeback, resume] = LANDING_LOOP.beats.map((beat) => beat.body);
     // Saving and resuming are explicit on both pilots: the visitor runs a command. The page never says it happens by itself.
@@ -89,11 +89,11 @@ describe("public landing copy", () => {
   });
 
   it("uses pilot messaging until the Baton proof is recorded", () => {
-    expect(LANDING_HERO.headline).toBe("Stop re-explaining your project to every agent.");
-    expect(LANDING_HERO.lede).toBe("Save in Claude Code. Resume in Codex. Your decisions and next step carry over.");
+    expect(LANDING_HERO.headline).toBe("Switch agents. Don’t start over.");
+    expect(LANDING_HERO.lede).toBe("Hypher carries your decisions, the reasons and the next step between Claude Code and Codex.");
     expect(LANDING_HERO.primaryCta).toBe("Join the pilot");
     // The Codex ↔ Claude Code switch is recorded, and claimed only on the versions it was recorded on (docs/PRODUCT.md).
-    expect(LANDING_WORKS.lede).toBe("The switch is recorded on Claude Code 2.1.294 and Codex CLI 0.161.0, and on nothing else yet.");
+    expect(LANDING_WORKS.lede).toBe("We recorded the switch on Claude Code 2.1.294, Codex CLI 0.161.0 and hypher-cli 0.1.2. No other versions yet.");
     expect(publicBlob).not.toMatch(/pull the plug/i);
   });
 
@@ -106,15 +106,41 @@ describe("public landing copy", () => {
     expect(publicBlob).not.toMatch(/second opinion|check(s|ed)? each other|report back when/i);
   });
 
-  it("says what leaves the machine and what never does", () => {
-    // Both lists are whole. A line dropped from either one makes the page say less than the truth.
-    expect(LANDING_TRUST.stays.items).toEqual(["Source code", "Diffs and uncommitted edits", "Transcripts and hidden reasoning", "Secrets"]);
-    expect(LANDING_TRUST.leaves.items).toEqual([
-      "Decisions and constraints",
-      "Branch and commit IDs",
-      "File names, dirty state, and allowlisted check commands",
-      "The handoff you save",
+  it("says what the CLI sends and what it never does", () => {
+    // Both lists are whole (packages/hypher-cli/WHAT-LEAVES.md, "In short"). A line dropped from either makes the page say less than the truth.
+    expect(LANDING_TRUST.stays.items).toEqual([
+      "Source code",
+      "Diffs and uncommitted edits",
+      "Transcripts, reasoning and command output",
+      "Secrets. Every save is scanned for them.",
     ]);
+    expect(LANDING_TRUST.leaves.items).toEqual([
+      "What you capture, and the note you save",
+      "Repo, branch, commit and a hash of your files",
+      "Changed file names, check commands and whether they passed",
+      "Agent name, times and your computer’s name",
+    ]);
+  });
+
+  it("has as many lines in each list as the two of them have rows, which they share: one more would be printed over the last", () => {
+    const css = readFileSync(path.resolve(__dirname, "../../app/globals.css"), "utf8");
+    const rows = Number(/\.marketing-edge__side ul \{[^}]*grid-row: 2 \/ span (\d+);/.exec(css)?.[1]);
+    for (const { title, items } of [LANDING_TRUST.stays, LANDING_TRUST.leaves]) expect(items, title).toHaveLength(rows);
+  });
+
+  it("promises only for Hypher: the agents have their own providers, and only the CLI's requests are listed and logged", () => {
+    expect(publicBlob).not.toMatch(/code never leaves|leaves your machine/i);
+    expect(LANDING_TRUST.lede).toMatch(/^The CLI /);
+    expect(LANDING_TRUST.lede).toContain("hypher status --last");
+    for (const { title } of [LANDING_TRUST.stays, LANDING_TRUST.leaves]) expect(title).toMatch(/^It /);
+  });
+
+  it("says the same thing in the browser tab and in a shared link as in the hero", () => {
+    for (const file of ["../../app/page.tsx", "../../app/layout.tsx"]) {
+      const source = readFileSync(path.resolve(__dirname, file), "utf8");
+      expect(source, file).toContain(`Hypher — ${LANDING_HERO.headline}`);
+      expect(source, file).not.toMatch(/re-explaining|never leaves/i);
+    }
   });
 
   it("says how sure we are of each agent: Cursor supported, the two pilots, and nothing tested past them", () => {

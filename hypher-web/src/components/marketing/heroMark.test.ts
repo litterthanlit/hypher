@@ -142,6 +142,11 @@ describe("the camera", () => {
 describe("the story", () => {
   const turn = Array.from({ length: CYCLE * 30 }, (_, i) => markFrame(TURN_START + i / 30));
 
+  it("leaves the river quiet once the mark is drawn: loud while it outlines the mark, then a trace for good", () => {
+    expect(markFrame(0.9).river).toBeGreaterThan(1.5);
+    for (let t = OPENING.settle + 0.6; t < TURN_START + 2 * CYCLE; t += 0.25) expect(markFrame(t).river, `${t}`).toBeLessThanOrEqual(0.25);
+  });
+
   it("draws the second block in water while it is still black: the river is round its end before light is half way into it", () => {
     const { river, light } = OPENING;
     const drawn = (MARK_BOX.width - river.reached) / river.rush + river.late;

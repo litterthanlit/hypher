@@ -1,7 +1,7 @@
 // The sample project behind the landing page's illustrations: the hero's mark and the note under it. It is not a recording of
 // either CLI, and nothing on this page talks to Hypher.
 
-const FALLBACK_NOTE = "Don't widen OAuth.";
+const FALLBACK_NOTE = "Don’t widen OAuth.";
 
 export type AgentId = "claude-code" | "codex";
 
@@ -41,8 +41,8 @@ export function compileDemoNote(captured: string): DemoNote {
       replaces: "Keep the session cookie.",
     },
     done: "Token swap and three tests.",
-    unverified: "Stale-revision test was never run.",
-    next: "Run the stale-revision test, then open the PR.",
+    unverified: "Expired-token test was never run.",
+    next: "Run the expired-token test, then open the PR.",
   };
 }
 
@@ -54,8 +54,8 @@ function firstLine(note: string): string {
 // What the handoff in the hero carries, for the words that describe it.
 export const DEMO_CARRIED = [
   { kind: "Decision", text: "Hash tokens at rest" },
-  { kind: "Constraint", text: "Don't widen OAuth" },
-  { kind: "Unverified", text: "Stale-revision test" },
+  { kind: "Constraint", text: "Don’t widen OAuth" },
+  { kind: "Unverified", text: "Expired-token test" },
   { kind: "Next", text: "Run it, then open the PR" },
 ] as const;
 

@@ -669,6 +669,7 @@ void main() {
   float wet = g * (0.45 + 0.95 * s.y + 0.4 * s.z) * keep * mix(0.1, 1.0, side) * built;
   // Below the mark the water is only a trace, so nothing glows between the labels and the copy, however far apart a tall phone sets them.
   wet *= 1.0 - 0.7 * smoothstep(96.0, 160.0, m.y);
+  wet *= min(1.0, uExposure.y); // the whole river falls quiet together, once it has drawn the mark
   float light = wet + threads * lit * uExposure.y * keep * exp(-away / 95.0) * 0.9;
   light = 1.0 - exp(-light * 1.15); // it never burns out, so the mark is the brightest thing here
 

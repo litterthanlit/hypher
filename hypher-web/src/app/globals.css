@@ -8012,7 +8012,7 @@ section.marketing-hero {
   color: var(--m-soft);
 }
 
-/* What stays and what leaves: the black panel is the machine. Four rows a side, on the same lines, so the two lists read across its edge. */
+/* What the CLI never sends, on the black panel, and what it sends. Four rows a side, on the same lines, so the two lists read across its edge. */
 .marketing-edge {
   display: grid;
   grid-template: repeat(5, auto) / repeat(2, minmax(0, 1fr));

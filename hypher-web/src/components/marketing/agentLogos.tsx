@@ -1,4 +1,4 @@
-// The agents' own marks, for the "What works today" list: Claude (Anthropic's starburst), ChatGPT / Codex (OpenAI's hexagonal knot) and
+// The agents' own marks, for the "Where it works so far" list: Claude (Anthropic's starburst), ChatGPT / Codex (OpenAI's hexagonal knot) and
 // Cursor (its prism), each in the page's ink. Only agents the page makes a claim about have one.
 //
 // "Any other agent" (MCP / CLI): our open-protocol connector glyph — two interlocking
