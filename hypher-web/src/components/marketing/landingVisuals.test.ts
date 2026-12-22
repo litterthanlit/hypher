@@ -361,7 +361,7 @@ describe("the page's colours: one orange accent, neutral labels, no green and no
     expect(edge).not.toMatch(/opacity:/);
   });
 
-  it("has no blue left: none of the old accents, in any spelling, in the marketing CSS or in the marketing components", () => {
+  it("keeps blue to the light, in the hero and the photographs: none of the old accents, in any spelling, in the marketing CSS or in the marketing components", () => {
     const retired = /#5d79df|#4056ce|#3447b8|#c4cdff|#f4f6ff|\b93, 121, 223\b|\b64, 86, 206\b|\b52, 71, 184\b|--m-accent-deep|--vc-accent|--t-indigo/i;
     expect(marketingCss).not.toMatch(retired);
     // The app's own tokens keep what they are (the app's UI is not this page's): that is the only place the old values may still be.

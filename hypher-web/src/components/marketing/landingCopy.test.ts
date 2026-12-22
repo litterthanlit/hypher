@@ -102,8 +102,12 @@ describe("public landing copy", () => {
     expect(publicBlob).not.toMatch(/works everywhere/i);
     expect(publicBlob).not.toMatch(/\d+\s?% better/i);
     expect(publicBlob).not.toMatch(/AI memory for all your chats/i);
-    // Agents checking each other's work is where the product is going (docs/PRODUCT.md), not something it can be installed to do.
-    expect(publicBlob).not.toMatch(/second opinion|check(s|ed)? each other|report back when/i);
+    // Agents checking each other's work is where the product is going (docs/PRODUCT.md), not something it can be installed to do. Only
+    // the closing section may say it, and only as what is next and still being built.
+    const { LANDING_CTA, ...today } = copy;
+    expect(JSON.stringify({ ...today, AGENTS, SAMPLE_NOTE })).not.toMatch(/second opinion|another checks|check(s|ed)? each other|(report|hear) back when/i);
+    expect(LANDING_CTA.heading).toBe("Next, your agents check each other’s work.");
+    expect(LANDING_CTA.lede).toMatch(/ We’re building this now\.$/);
   });
 
   it("says what the CLI sends and what it never does", () => {

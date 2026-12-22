@@ -623,6 +623,11 @@ vec3 emberAt(float l) {
   return mix(c, vec3(1.0, 0.88, 0.7), smoothstep(0.7, 1.0, l));
 }
 
+// Everything else is the cool light of the page's photographs: soft blue where it is thin, white where it gathers.
+vec3 coolAt(float l) {
+  return l * mix(vec3(0.42, 0.7, 1.0), vec3(1.0), smoothstep(0.34, 1.0, l));
+}
+
 void main() {
   vec2 frag = floor(gl_FragCoord.xy);
   vec2 p = vec2(frag.x + 0.5, uRes.y - frag.y - 0.5);
@@ -676,7 +681,7 @@ void main() {
   // The warm body lights the water beside it. Water has no colour of its own, so it takes the light's.
   float thrown = 1.0 / (1.0 + boxAt(m, vec2(uCast.x, 26.0), vec2(uCast.y, 73.0)) / 26.0);
   thrown *= thrown * uWarm.z;
-  vec3 col = light * mix(vec3(0.82, 0.91, 1.0), vec3(1.0), light);
+  vec3 col = coolAt(light);
   col = mix(col, light * vec3(2.1, 0.72, 0.18), min(1.0, thrown * 1.5)) + vec3(0.16, 0.05, 0.01) * thrown * keep;
 
   float calm = 1.0; // less grain on the mark, whose threads are texture enough
@@ -721,7 +726,7 @@ void main() {
       warm *= smoothstep(0.0, 0.3, uWarm.z * 1.3 - each.g * 0.6 - 0.4 + 0.4 * first);
       lum = 1.0 - exp(-lum * uExposure.x * 2.5 * (1.0 + 0.7 * warm)); // it is light, so there is more of it
       lum = mix(lum, lum * lum * (3.0 - 2.0 * lum), 0.55);
-      vec3 mark = mix(lum * mix(vec3(0.8, 0.89, 1.0), vec3(1.0, 0.995, 0.985), lum), emberAt(lum), warm);
+      vec3 mark = mix(coolAt(lum), emberAt(lum), warm);
       // While the camera is close the mark can reach the copy, and gives way to it.
       mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
       col = mix(col, mark, inside);

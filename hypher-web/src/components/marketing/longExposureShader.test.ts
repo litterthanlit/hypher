@@ -285,6 +285,12 @@ describe("pass contracts", () => {
     expect(composite.src).toMatch(/mark \*= 1\.0 - dark \* min\(1\.0, \(uView\.z - 1\.0\) \* [\d.]+\) \* 0\.9\d*;/);
   });
 
+  it("composite: has two colours of light and no more: soft blue that gathers to white, and the warm body", () => {
+    expect(composite.src).toMatch(/vec3 coolAt\(float l\) \{\s*return l \* mix\(vec3\(0\.42, 0\.7, 1\.0\), vec3\(1\.0\),/);
+    expect(composite.src).toContain("vec3 col = coolAt(light);");
+    expect(composite.src).toContain("mix(coolAt(lum), emberAt(lum), warm)");
+  });
+
   it("composite: all of the river answers to its level, so the water goes quiet once the mark is drawn", () => {
     // Both parts of the light outside the mark: the old water and the threads near it.
     expect(composite.src).toMatch(/wet \*= min\(1\.0, uExposure\.y\)/);
