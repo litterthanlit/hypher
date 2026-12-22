@@ -221,12 +221,15 @@ describe("the mark's outline in the shader", () => {
   });
 
   it("knows inside from outside everywhere on the card", () => {
+    // One assertion for all 135,000 points: one each took most of the test's five seconds, and timed out on a busy machine.
+    const wrong: string[] = [];
     for (let y = -300; y < 700; y += 3.1) {
       for (let x = -400; x < 900; x += 3.1) {
         const exact = distanceTo(edges, x, y);
-        if (Math.abs(exact) > 0.05) expect(markAt(x, y) < 0, `${x},${y}`).toBe(exact < 0);
+        if (Math.abs(exact) > 0.05 && markAt(x, y) < 0 !== exact < 0) wrong.push(`${x},${y}`);
       }
     }
+    expect(wrong).toEqual([]);
   });
 });
 

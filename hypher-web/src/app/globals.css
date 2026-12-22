@@ -8178,6 +8178,50 @@ section.marketing-hero {
   color: rgba(237, 237, 237, 0.72);
 }
 
+/* The loop that comes next, as four lines on one hairline. A light crosses it once and stays on the last, which is the visitor's. This
+   is that resting state; the crossing is with the other motion. Down the side on a phone, along the top from 1024px. */
+.marketing-relay {
+  --x: 0%;
+  --y: 100%;
+  position: relative;
+  display: grid;
+  grid-auto-rows: 1fr;
+  margin: 24px 0 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  font-size: 16px;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: #ededed;
+}
+
+.marketing-relay::before,
+.marketing-relay::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 100%;
+  background: rgba(237, 237, 237, 0.14);
+}
+
+.marketing-relay::after {
+  height: 25%;
+  background: linear-gradient(180deg, transparent, rgba(237, 237, 237, 0.8), transparent);
+  transform: translate(calc(var(--x) * 3), calc(var(--y) * 3));
+}
+
+.marketing-relay li {
+  padding: 7px 0 7px 18px;
+  opacity: 0.66;
+}
+
+.marketing-relay li:last-child {
+  opacity: 1;
+}
+
 .marketing-end .marketing-cta {
   border: 1px solid transparent;
   background: #ededed;
@@ -8404,6 +8448,29 @@ section.marketing-hero {
     align-items: end;
   }
 
+  .marketing-relay {
+    --x: 100%;
+    --y: 0%;
+    grid-area: 2 / 1 / auto / -1;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-top: 56px;
+  }
+
+  .marketing-relay::before,
+  .marketing-relay::after {
+    width: 100%;
+    height: 1px;
+  }
+
+  .marketing-relay::after {
+    width: 25%;
+    background: linear-gradient(90deg, transparent, rgba(237, 237, 237, 0.8), transparent);
+  }
+
+  .marketing-relay li {
+    padding: 18px 24px 0 0;
+  }
+
   .marketing-end__side > p {
     margin-top: 0;
     font-size: 18px;
@@ -8447,6 +8514,27 @@ section.marketing-hero {
     .marketing-note__row--changed.is-revealed ins {
       animation: marketing-rise 600ms var(--m-ease) 900ms both;
     }
+
+    /* Once, in under five seconds, so it needs no pause button. Each line is lit as the light reaches it. */
+    .marketing-relay.is-revealed::after {
+      animation: marketing-relay-light 4.4s 0.5s linear both;
+    }
+
+    .marketing-relay.is-revealed li {
+      animation: marketing-relay-pass 1.76s 0.5s ease-in-out both;
+    }
+
+    .marketing-relay.is-revealed li:nth-child(2) {
+      animation-delay: 1.38s;
+    }
+
+    .marketing-relay.is-revealed li:nth-child(3) {
+      animation-delay: 2.26s;
+    }
+
+    .marketing-relay.is-revealed li:last-child {
+      animation: marketing-relay-stay 1.76s 3.14s ease-out both;
+    }
   }
 }
 
@@ -8464,6 +8552,41 @@ section.marketing-hero {
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+/* Three even steps, then one that slows to a stop. */
+@keyframes marketing-relay-light {
+  from {
+    transform: translate(calc(var(--x) * -1), calc(var(--y) * -1));
+  }
+
+  60% {
+    transform: translate(calc(var(--x) * 2), calc(var(--y) * 2));
+  }
+
+  70% {
+    transform: translate(calc(var(--x) * 2.44), calc(var(--y) * 2.44));
+  }
+
+  80% {
+    transform: translate(calc(var(--x) * 2.75), calc(var(--y) * 2.75));
+  }
+
+  90% {
+    transform: translate(calc(var(--x) * 2.94), calc(var(--y) * 2.94));
+  }
+}
+
+@keyframes marketing-relay-pass {
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes marketing-relay-stay {
+  from {
+    opacity: 0.66;
   }
 }
 

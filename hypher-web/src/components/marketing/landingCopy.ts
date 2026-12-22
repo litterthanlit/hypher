@@ -58,5 +58,6 @@ export const LANDING_WORKS = {
 // Where the product is going (docs/PRODUCT.md), said as that: it cannot be installed yet, so it says "Next" and "We’re building this now".
 export const LANDING_CTA = {
   heading: "Next, your agents check each other’s work.",
-  lede: "One builds, another checks, and you hear back when it’s really done. We’re building this now.",
+  steps: ["One agent builds it.", "Another finds the problems.", "The first one fixes them.", "It’s checked again. You decide."],
+  lede: "You hear back when it’s really done. We’re building this now.",
 } as const;

@@ -105,8 +105,15 @@ describe("public landing copy", () => {
     // Agents checking each other's work is where the product is going (docs/PRODUCT.md), not something it can be installed to do. Only
     // the closing section may say it, and only as what is next and still being built.
     const { LANDING_CTA, ...today } = copy;
-    expect(JSON.stringify({ ...today, AGENTS, SAMPLE_NOTE })).not.toMatch(/second opinion|another checks|check(s|ed)? each other|(report|hear) back when/i);
+    expect(JSON.stringify({ ...today, AGENTS, SAMPLE_NOTE })).not.toMatch(/second opinion|another (checks|finds)|checked again|check(s|ed)? each other|(report|hear) back when/i);
     expect(LANDING_CTA.heading).toBe("Next, your agents check each other’s work.");
+    // The four lines are the loop: a fix is checked again before it counts, and the person has the last word.
+    expect(LANDING_CTA.steps).toEqual([
+      "One agent builds it.",
+      "Another finds the problems.",
+      "The first one fixes them.",
+      "It’s checked again. You decide.",
+    ]);
     expect(LANDING_CTA.lede).toMatch(/ We’re building this now\.$/);
   });
 

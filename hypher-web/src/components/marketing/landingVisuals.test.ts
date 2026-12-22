@@ -120,10 +120,23 @@ describe("motion rules", () => {
   });
 
   it("only move opacity and transform", () => {
-    for (const name of ["marketing-strike", "marketing-rise"]) {
+    for (const name of ["marketing-strike", "marketing-rise", "marketing-relay-light", "marketing-relay-pass", "marketing-relay-stay"]) {
       const body = new RegExp(`@keyframes ${name} \\{\\n([\\s\\S]*?)\\n\\}`).exec(css)![1];
       for (const m of body.matchAll(/^\s+([a-z-]+):/gm)) expect(["opacity", "transform"], name).toContain(m[1]);
     }
+  });
+
+  it("cross the closing loop once, in under five seconds, and leave its last line lit with or without motion", () => {
+    const block = css.slice(start, end);
+    const runs = [...block.matchAll(/animation: marketing-relay-[a-z]+ ([\d.]+)s ([\d.]+)s ([^;]+);/g)];
+    expect(runs).toHaveLength(3);
+    for (const [run, duration, wait, rest] of runs) {
+      expect(Number(duration) + Number(wait), run).toBeLessThan(5);
+      expect(rest, run).not.toContain("infinite");
+    }
+    // A bare 0 makes calc() a number, which translate() drops: the light would sit still at the start.
+    expect(css).not.toMatch(/--[xy]: 0;/);
+    expect(css).toMatch(/\.marketing-relay li:last-child \{\s*opacity: 1;/);
   });
 
   it("keep the note's words on the screen while the old decision is struck out: only the new one waits", () => {
