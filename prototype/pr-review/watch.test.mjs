@@ -123,6 +123,168 @@ test('A to B: freeze A, claim once, preserve ID and open issue, separate CI and 
   await poll(d);
   assert.deepEqual(d.calls, [B.head]);
 });
+const sample = (state, passed, failed, unresolved, finished = state !== 'pending') => ({
+  origin: 'GitHub',
+  state,
+  passed,
+  failed,
+  unresolved,
+  finished,
+});
+const pending = sample('pending', 1, 0, 2);
+const passed = sample('passed', 3, 0, 0);
+const offline = sample('unknown', 0, 0, 0, false);
+const allFixed = {
+  ...resolution,
+  issues: resolution.issues.map((issue) => ({ ...issue, state: 'fixed' })),
+};
+// Every issue is fixed on B. GitHub answers with each sample in turn, then repeats the last.
+async function fixedOnB(t, samples) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const d = await setup(t);
+  const recheck = d.recheck;
+  d.recheck = async (args) => ({ ...(await recheck(args)), report: allFixed });
+  d.looks = [];
+  d.ci = (p) => {
+    d.looks.push(p.head);
+    return { head: p.head, ...samples[Math.min(d.looks.length, samples.length) - 1] };
+  };
+  return d;
+}
+test('a check that fails after the recheck reaches the saved result', async (t) => {
+  const d = await fixedOnB(t, [
+    pending,
+    pending,
+    offline,
+    pending,
+    { ...sample('failed', 1, 1, 1), finished: false },
+  ]);
+  for (let look = 0; look < 3; look++) {
+    const r = await poll(d);
+    assert.equal(r.status, 'awaiting-ci');
+    assert.equal(r.recheck.issues.length, 2);
+    assert.throws(() => d.store.remove(d.id));
+  }
+  const r = await poll(d);
+  assert.equal(r.status, 'checked');
+  assert.equal(r.owner, 'builder');
+  assert.equal(r.revision, 'current');
+  assert.equal(r.candidateCI.state, 'failed');
+  await poll(d);
+  assert.deepEqual(d.looks, Array(5).fill(B.head));
+  assert.deepEqual(d.calls, [B.head]);
+});
+test('a quiet commit is not finished while GitHub may still be listing its jobs', async (t) => {
+  // Only the legacy status exists at first. Real jobs appeared up to 117 seconds after a push.
+  const early = sample('unknown', 0, 0, 1);
+  const d = await fixedOnB(t, [early, early, early, pending, passed]);
+  const look = async (wait) => {
+    t.mock.timers.tick(wait);
+    return poll(d);
+  };
+  assert.equal((await poll(d)).status, 'awaiting-ci');
+  assert.equal((await look(117000)).status, 'awaiting-ci');
+  assert.equal((await look(15000)).candidateCI.state, 'pending');
+  // Two looks must agree, because one job can start after another ends.
+  assert.equal((await look(15000)).status, 'awaiting-ci');
+  const r = await look(15000);
+  assert.equal(r.status, 'checked');
+  assert.equal(r.candidateCI.passed, 3);
+  assert.equal(d.looks.length, 6);
+});
+test('a commit with no checks at all stops waiting after two minutes', async (t) => {
+  const d = await fixedOnB(t, [sample('unknown', 0, 0, 0)]);
+  assert.equal((await poll(d)).status, 'awaiting-ci');
+  t.mock.timers.tick(120000);
+  assert.equal((await poll(d)).status, 'checked');
+});
+test('open issues need work now, so they never wait for GitHub', async (t) => {
+  const d = await setup(t);
+  const r = await poll({ ...d, ci: (p) => ({ head: p.head, ...pending }) });
+  assert.equal(r.status, 'checked');
+  assert.equal(r.candidateCI.state, 'pending');
+});
+test('a clean first review waits for GitHub too, without spending a second turn', async (t) => {
+  const d = await fixedOnB(t, [pending, pending, passed]);
+  const first = await start({
+    ...d,
+    inspect: () => pin,
+    review: async ({ bind }) => {
+      bind('bound');
+      return { report: { findings: [], limitation: 'Static check only' }, turn: 'turn-A' };
+    },
+  });
+  assert.equal(first.status, 'awaiting-ci');
+  const next = { ...d, id: first.id, inspect: () => pin };
+  assert.equal((await poll(next)).status, 'awaiting-ci');
+  t.mock.timers.tick(120000);
+  assert.equal((await poll(next)).status, 'awaiting-ci');
+  const r = await poll(next);
+  assert.equal(r.status, 'reviewed');
+  assert.equal(r.ci.state, 'passed');
+  assert.deepEqual(d.looks, Array(4).fill(pin.head));
+  assert.deepEqual(d.calls, []);
+});
+test('a newer push ends the wait and marks the result as old', async (t) => {
+  const d = await fixedOnB(t, [pending]);
+  await poll(d);
+  const r = await poll({ ...d, inspect: () => C });
+  assert.equal(r.status, 'checked');
+  assert.equal(r.revision, 'stale');
+  assert.deepEqual(d.calls, [B.head]);
+});
+test('Stop ends the wait and keeps the finished recheck', async (t) => {
+  const d = await fixedOnB(t, [pending]);
+  await poll(d);
+  const stopped = d.store.cancel(d.id);
+  assert.equal(stopped.status, 'checked');
+  assert.equal(stopped.owner, 'builder');
+  assert.deepEqual(
+    stopped.recheck.issues.map((i) => i.state),
+    ['fixed', 'fixed'],
+  );
+  assert.equal((await poll(d)).lastEvent, stopped.lastEvent);
+  assert.throws(() => d.store.cancel(d.id));
+  d.store.remove(d.id);
+});
+test('Stop during a look at GitHub is not overwritten', async (t) => {
+  const d = await fixedOnB(t, [pending]);
+  await poll(d);
+  const r = await poll({
+    ...d,
+    ci(p) {
+      d.store.cancel(d.id);
+      return { head: p.head, ...sample('failed', 0, 1, 0) };
+    },
+  });
+  assert.equal(r.status, 'checked');
+  assert.equal(r.candidateCI.state, 'pending');
+});
+test('the finished recheck is handed over once, before the wait for GitHub', async (t) => {
+  const d = await fixedOnB(t, [pending]);
+  const told = [];
+  const r = await watch({
+    ...d,
+    progress(row) {
+      told.push([row.status, row.revision, row.recheck.issues.length]);
+      d.store.cancel(d.id);
+    },
+  });
+  assert.deepEqual(told, [['awaiting-ci', 'current', 2]]);
+  assert.equal(r.status, 'checked');
+});
+test('the wait stops at the Watch deadline and says the checks were still running', async (t) => {
+  const d = await fixedOnB(t, [pending]);
+  await poll(d);
+  t.mock.timers.reset();
+  d.store.update(d.id, 'awaiting-ci', { expires: Date.now() + 700 });
+  const r = await watch(d);
+  assert.equal(r.status, 'checked');
+  assert.equal(r.candidateCI.state, 'pending');
+  assert.ok(Date.now() >= r.expires);
+  // One look before the grant ran out and one after it.
+  assert.equal(d.looks.length, 4);
+});
 test('C arrives during B: retain history and no current verdict', async (t) => {
   const d = await setup(t);
   const review = d.recheck;

@@ -408,3 +408,33 @@ test('a stale finding stays historical and a recheck summary distinguishes open 
   assert.match(stale.status, /historical/i);
   assert.match(stale.action, /new review/i);
 });
+
+test('a finished recheck shows its result while GitHub is still running', () => {
+  const row = checked();
+  row.recheck.issues.forEach((issue) => (issue.state = 'fixed'));
+  Object.assign(row, { status: 'awaiting-ci', owner: 'Hypher' });
+  row.candidateCI = { state: 'pending', passed: 1, failed: 0, unresolved: 2, finished: false };
+  const live = receipt(row, 'unknown', 500);
+  assert.equal(live.status, '3 fixed · 0 open · 0 unclear · checks pending');
+  assert.match(live.action, /GitHub checks.*Stop keeps this result/);
+  assert.equal(live.pending, true);
+  assert.equal(live.notice, null);
+  assert.equal(live.remaining, '0 future turns');
+  assert.equal(receipt(row, 'unknown', row.expires).notice, 'blocked');
+  delete row.candidate;
+  delete row.recheck;
+  row.evidence.findings = [];
+  row.ci = row.candidateCI;
+  const clean = receipt(row, 'unknown', 500);
+  assert.equal(clean.status, 'No findings in scope · checks pending');
+  assert.equal(clean.remaining, '0 future turns');
+});
+
+test('a final result says what to do about failed or unfinished checks', () => {
+  const action = (candidateCI, revision = 'current') =>
+    receipt({ ...checked(), candidateCI }, revision, 500).action;
+  assert.match(action({ state: 'failed', failed: 1, finished: true }), /checks failed.*GitHub/);
+  assert.match(action({ state: 'pending', finished: false }), /still running.*Check PR/);
+  assert.match(action({ state: 'passed', finished: true }), /Inspect the evidence/);
+  assert.match(action({ state: 'failed', failed: 1, finished: true }, 'stale'), /PR changed/);
+});

@@ -146,7 +146,7 @@ test('spend one grant, verify the proposed change, push once and recheck in the 
   assert.deepEqual(d.calls, ['neon', 'build', 'push']);
   assert.throws(() => d.store.update(d.row.id, 'repair-ready', { status: 'repairing' }));
   await assert.rejects(repairOnce({ ...d, row: r }));
-  const last = await poll({
+  const fixed = await poll({
     ...d,
     id: r.id,
     prepare: () => ({ files: [{ path, before: null, after: 'const palette = "right";\n' }] }),
@@ -161,7 +161,10 @@ test('spend one grant, verify the proposed change, push once and recheck in the 
       };
     },
   });
+  assert.equal(fixed.status, 'awaiting-ci');
+  const last = await poll({ ...d, id: r.id, ci: (p) => ({ head: p.head, state: 'failed' }) });
   assert.equal(last.status, 'checked');
+  assert.equal(last.candidateCI.state, 'failed');
   assert.equal(last.repair.session, session);
   assert.equal(last.recheck.issues[0].state, 'fixed');
   assert.equal(JSON.stringify(last).includes('const palette'), false);

@@ -212,6 +212,8 @@ function command(cwd, watch, thread) {
     '-c',
     'project_doc_max_bytes=0',
     // Newer models keep a tool to start agents even without multi_agent.
+    // Codex 0.179.0 calls this setting deprecated. Its --no-subagents flag is
+    // refused by 0.161.0 and for a recheck, so it cannot replace this yet.
     '-c',
     'agents.enabled=false',
     '-c',

@@ -169,6 +169,54 @@ test('watch binds the displayed model and stops on a clean initial assessment', 
   assert.equal(events.filter((e) => e.record.notice).length, 0);
 });
 
+test('a clean watch stays open until GitHub finishes, then alerts once', async (t) => {
+  const { pin, input, send, deps, events } = fixture(t);
+  const { poll } = await import('../pr-review/watch.mjs');
+  input.watching = true;
+  const select = deps.select;
+  deps.select = async () => ({ ...(await select()), options: { model: 'chosen' } });
+  const looks = ['pending', 'pending', 'failed'];
+  deps.ci = (pin) => {
+    const state = looks.shift();
+    return { head: pin.head, state, failed: Number(state === 'failed'), finished: false };
+  };
+  deps.review = async ({ bind }) => {
+    bind('dedicated');
+    return { turn: 'one', report: { findings: [], limitation: 'No runtime test.' } };
+  };
+  deps.follow = async (store, row) => {
+    const tick = () => poll({ store, id: row.id, inspect: () => pin, ci: deps.ci });
+    assert.equal((await tick()).status, 'awaiting-ci');
+    return tick();
+  };
+  const { preview } = await send('preview', input);
+  const { record } = await send('start', { ...input, token: preview.token });
+  assert.match(record.status, /No findings in scope.*checks failed/);
+  assert.equal(record.pending, false);
+  assert.equal(record.notice, 'result');
+  const waiting = events.filter((e) => /checks pending/.test(e.record.status));
+  assert.ok(waiting.length && waiting.every((e) => e.record.pending));
+  assert.ok(events.every((e) => e.record.notice === null));
+});
+
+test('Check PR reads the GitHub checks again instead of repeating the saved sample', async (t) => {
+  const { input, send, deps } = fixture(t);
+  input.watching = true;
+  const select = deps.select;
+  deps.select = async () => ({ ...(await select()), options: { model: 'chosen' } });
+  findingOnFirstTurn(deps);
+  deps.follow = (store, row) => store.update(row.id, 'waiting', { status: 'paused' });
+  const { preview } = await send('preview', input);
+  const { record } = await send('start', { ...input, token: preview.token });
+  assert.match(record.status, /checks unknown/);
+  // No real GitHub lookup. The revision stays unverified.
+  const path = process.env.PATH;
+  t.after(() => (process.env.PATH = path));
+  process.env.PATH = '';
+  deps.ci = (pin) => ({ head: pin.head, state: 'failed', failed: 1 });
+  assert.match((await send('refresh', { id: record.id })).record.status, /checks failed/);
+});
+
 test('stop reconciles a result committed before the final event reached the menu', async (t) => {
   const { send, prepare } = fixture(t);
   const { record } = await send('start', await prepare());

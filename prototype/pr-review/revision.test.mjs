@@ -92,6 +92,7 @@ test('reports exact-head check results with bounded counts', () => {
     passed: 1,
     failed: 0,
     unresolved: 0,
+    finished: true,
   });
   assert.equal(readCI(current, api([check('test', 'failure')])).state, 'failed');
   assert.equal(readCI(current, api([check('test', null, 'in_progress')])).state, 'pending');
@@ -107,8 +108,32 @@ test('a passing check cannot clear a different legacy success without completion
       passed: 1,
       failed: 0,
       unresolved: 1,
+      finished: true,
     });
   }
+});
+test('a failure or a running job is never hidden behind a check nobody can confirm', () => {
+  // Vercel leaves a legacy success on every commit, which stays unresolved.
+  const vercel = [status('Vercel', 'success')];
+  const failed = readCI(current, api([check('lint'), check('test', 'failure')], vercel));
+  assert.equal(failed.state, 'failed');
+  assert.deepEqual([failed.passed, failed.failed, failed.unresolved], [1, 1, 1]);
+  const running = readCI(current, api([check('test', null, 'queued')], vercel));
+  assert.equal(running.state, 'pending');
+  assert.equal(readCI(current, api([check('lint')], vercel)).state, 'unknown');
+});
+test('says whether GitHub has finished, separately from what it found', () => {
+  const finished = (...args) => readCI(current, api(...args)).finished;
+  assert.equal(finished([check('test'), check('docs', 'skipped')]), true);
+  assert.equal(finished([]), true);
+  assert.equal(finished([check('test'), check('lint', null, 'in_progress')]), false);
+  assert.equal(finished([check('test')], [status('deploy', 'pending')]), false);
+  // One name can report a failure and still be running again.
+  assert.equal(finished([check('test', 'failure'), check('test', null, 'queued')]), false);
+  const offline = () => {
+    throw Error('offline');
+  };
+  assert.equal(readCI(current, offline).finished, false);
 });
 test('does not claim success from missing, status-only, skipped, conflicting or wrong-head data', () => {
   for (const run of [
