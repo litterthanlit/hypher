@@ -146,6 +146,7 @@ export async function start({
   review,
   watch,
   ci,
+  ask,
   announce = () => {},
 }) {
   const packet = checkScope(pin, source);
@@ -166,11 +167,12 @@ export async function start({
         : []),
       ...(watch ? ['one static recheck'] : []),
     ],
-    expires: Date.now() + (watch ? 15 * 60000 : 180000),
+    expires: Date.now() + (watch ? (watch.minutes ?? 15) * 60000 : 180000),
     turnBudget: watch ? 2 : 1,
     ...(watch && { watch, claim: { operation: 'review', head: pin.head }, recheck: null }),
     owner: 'Codex',
-    delivery: watch?.repair ? 'neon' : 'assisted',
+    delivery: watch?.repair ? 'neon' : ask ? 'agent' : 'assisted',
+    ...(ask && { ask }),
     receipt: false,
     received: false,
     revision: 'unknown',

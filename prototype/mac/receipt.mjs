@@ -98,6 +98,31 @@ function findingsText(row, revision, now) {
   }
 }
 
+const problems = (count) => count + ' problem' + (count === 1 ? '' : 's');
+
+function verdictLabel(issues) {
+  const count = (state) => issues.filter((issue) => issue.state === state).length;
+  const [fixed, open, unclear] = ['fixed', 'open', 'unclear'].map(count);
+  if (fixed && fixed === issues.length)
+    return fixed === 1
+      ? 'Problem fixed'
+      : `${fixed === 2 ? 'Both' : 'All ' + fixed} problems fixed`;
+  return [
+    `${fixed} of ${problems(issues.length)} fixed`,
+    ...(open ? [open + ' open'] : []),
+    ...(unclear ? [unclear + ' unclear'] : []),
+  ].join(' · ');
+}
+
+// A host such as Vercel can report success in a form that proves only a start.
+// Count it apart instead of hiding the checks that did pass.
+function checksLabel({ state, finished, passed, failed, unresolved }) {
+  if (state === 'passed') return 'all checks passed';
+  if (state === 'unknown' && finished && passed && !failed)
+    return `${passed} check${passed === 1 ? '' : 's'} passed, ${unresolved} unconfirmed`;
+  return 'checks ' + state;
+}
+
 // revision is 'retrying' only for a live Watch that got no answer from GitHub.
 export function receipt(row, revision, now = Date.now()) {
   const expires = timestamp(row.expires);
@@ -121,7 +146,10 @@ export function receipt(row, revision, now = Date.now()) {
     : [];
   const issues = Array.isArray(row.recheck?.issues) ? row.recheck.issues.filter(Boolean) : [];
   const count = findings.length;
+  // The agent that asked for this review. It named itself.
+  const agent = row.delivery === 'agent' ? row.brief?.implementer || 'The agent' : null;
   let status = labels[row.status] || 'Unknown status';
+  if (agent && row.status === 'waiting') status = `${problems(count)} found · ${agent} is next`;
   // The verdict is already known while GitHub finishes.
   const verdict = row.status === 'awaiting-ci' ? finalStatus(row) : row.status;
   if (verdict === 'reviewed')
@@ -129,15 +157,13 @@ export function receipt(row, revision, now = Date.now()) {
       count === 0
         ? 'No findings in scope'
         : count + ' finding' + (count === 1 ? '' : 's') + ' to check';
-  if (verdict === 'checked') {
-    status = ['fixed', 'open', 'unclear']
-      .map((state) => issues.filter((issue) => issue.state === state).length + ' ' + state)
-      .join(' · ');
-  }
+  if (verdict === 'checked') status = verdictLabel(issues);
+  // A review that ran out of time still found something.
+  if (verdict === 'paused' && count) status += ' · ' + problems(count) + ' found';
   if (revision === 'retrying') status += ' · GitHub unreachable';
   if (row.evidence?.unread) status += ' · ' + row.evidence.unread + ' unreadable';
   const sample = row.candidate ? row.candidateCI : row.ci;
-  if (sample && sample.state !== 'passed') status += ' · checks ' + sample.state;
+  if (sample) status += ' · ' + checksLabel(sample);
   if (expired) status += ' · expired';
   if (revision === 'stale') status = 'Historical · stale · ' + status;
   if (revision === 'unknown' && !progress && row.status !== 'cancelled')
@@ -162,6 +188,8 @@ export function receipt(row, revision, now = Date.now()) {
       revision === 'stale'
         ? 'The PR changed. Start a new review.'
         : (row.status === 'paused' && row.reason) || 'Check the evidence and PR before continuing.';
+  } else if (row.status === 'waiting' && agent) {
+    action = 'Nothing for you to do. Hypher checks the fix when it arrives.';
   } else if (row.status === 'waiting') {
     action = 'Share the findings manually, then push a fix or stop.';
     notice = 'decision';
@@ -174,7 +202,9 @@ export function receipt(row, revision, now = Date.now()) {
         ? 'GitHub checks failed. Open the PR on GitHub to see which.'
         : sample?.state === 'pending'
           ? 'GitHub checks were still running. Use Check PR to look again.'
-          : 'Inspect the evidence and decide what to share.';
+          : agent
+            ? 'Read the result, then decide whether to merge. Hypher never merges.'
+            : 'Inspect the evidence and decide what to share.';
   }
   const detail = [
     ...(row.scope ? [row.scope] : []),
@@ -225,18 +255,29 @@ export function receipt(row, revision, now = Date.now()) {
     detail.push(recheckNote, `Recheck limitation: ${row.recheck.limitation}`);
   if (row.reason) detail.push(`Status reason: ${row.reason}`);
   detail.push('Static review only. Test execution unknown. Merge and release unknown.');
-  detail.push('Delivery: manual handoff only. Receipt unknown.');
+  const delivery = !agent
+    ? 'Manual handoff only. Receipt unknown'
+    : row.status !== 'waiting'
+      ? `${agent} gets the result when it checks Hypher.`
+      : row.returned
+        ? `${agent} has the findings.`
+        : `${agent} has not picked up the findings yet. If it stopped, tell it to check Hypher.`;
+  detail.push('Delivery: ' + delivery);
   const copy = expires && activity ? findingsText(row, revision, now) : null;
   return {
     id: row.id,
     pr: row.pin ? `${row.pin.repo} #${row.pin.number}` : 'Unknown',
     head: row.candidate?.head || row.pin?.head || 'Unknown',
     status,
-    owner: row.owner || 'Unknown',
+    owner:
+      agent && row.status === 'waiting'
+        ? agent
+        : ({ builder: 'You', none: 'Nobody' }[row.owner] ?? (row.owner || 'Unknown')),
     activity: activity ?? 'Unknown',
     remaining: remaining + ' future turn' + (remaining === 1 ? '' : 's'),
     action,
-    delivery: 'Manual handoff only. Receipt unknown',
+    delivery,
+    asked: !!agent,
     detail: detail.join('\n'),
     findingsText: copy,
     copyUntil: copy && row.status === 'waiting' ? row.expires : null,

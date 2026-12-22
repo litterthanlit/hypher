@@ -7,14 +7,25 @@ struct Pull: Decodable, Identifiable {
 struct Preview: Decodable {
     let disclosure, text, token: String
 }
+// What an agent asked for. The token binds approval to these exact fields.
+struct Ask: Decodable, Identifiable {
+    let id, agent, folder, pr, request, constraints, disclosure, text, token: String
+}
 struct Review: Decodable, Identifiable {
     let id, pr, head, status, owner, activity, remaining, action, delivery, detail: String
     let notice, findingsText: String?
     let pending: Bool
+    let asked: Bool?
     let copyUntil: Double?
 
     var copyDeadline: Date? {
         copyUntil.map { Date(timeIntervalSince1970: $0 / 1000) }
+    }
+
+    var when: String {
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return parser.date(from: activity)?.formatted(date: .abbreviated, time: .shortened) ?? activity
     }
 }
 
@@ -31,6 +42,8 @@ struct Request: Encodable {
 
 struct Event: Decodable {
     let pulls: [Pull]?
+    let asks: [Ask]?
+    let invite: String?
     let records: [Review]?
     let unreadable: Int?
     let preview: Preview?

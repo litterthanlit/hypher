@@ -6,8 +6,11 @@ private func notify(_ kind: String) {
     let message = UNMutableNotificationContent()
     message.title = "Hypher"
     message.body =
-        ["decision": "A review needs your next step.", "result": "Your review is ready."][kind]
-        ?? "Review paused. Open Hypher for details."
+        [
+            "decision": "A review needs your next step.", "result": "Your review is ready.",
+            "ask": "An agent wants a second opinion. Open Hypher to approve it.",
+            "pickup": "Findings are ready. Tell your agent to check Hypher.",
+        ][kind] ?? "Review paused. Open Hypher for details."
     UNUserNotificationCenter.current().add(
         UNNotificationRequest(identifier: UUID().uuidString, content: message, trigger: nil))
 }
@@ -15,15 +18,17 @@ private func notify(_ kind: String) {
 @main
 struct HypherPilot: App {
     @StateObject private var desk = Desk(
-        bridge: Bridge(resources: Bundle.main.resourceURL!, home: NSHomeDirectory()), notify: notify)
+        bridge: Bridge(resources: Bundle.main.resourceURL!, home: NSHomeDirectory()), notify: notify,
+        listening: true)
 
     var body: some Scene {
         MenuBarExtra {
             Panel(desk: desk)
         } label: {
+            let waiting = desk.record?.notice != nil || !desk.asks.isEmpty
             Label(
-                "Hypher Pilot",
-                systemImage: desk.record?.notice == nil ? "square.stack.3d.up" : "square.stack.3d.up.fill")
+                waiting ? "Hypher Pilot, waiting for you" : "Hypher Pilot",
+                systemImage: waiting ? "square.stack.3d.up.fill" : "square.stack.3d.up")
         }
         .menuBarExtraStyle(.window)
     }
@@ -32,6 +37,7 @@ struct HypherPilot: App {
 struct Panel: View {
     @ObservedObject var desk: Desk
     @State private var removing = false
+    @State private var invited = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -54,6 +60,8 @@ struct Panel: View {
                 history(rows)
             } else if let preview = desk.preview {
                 approval(preview)
+            } else if let ask = desk.asks.first {
+                asking(ask).disabled(desk.busy)
             } else if desk.checkout != nil {
                 assignment.disabled(desk.busy)
             } else {
@@ -66,6 +74,7 @@ struct Panel: View {
                 footnote(
                     "Requires Git, Node 22 and signed-in GitHub and Codex tools. Preview fetches missing commits. Use non-sensitive changes only."
                 )
+                if let invite = desk.invite { inviting(invite) }
             }
             if let problem = desk.problem {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(
@@ -114,6 +123,73 @@ struct Panel: View {
             horizontal: false, vertical: true)
     }
 
+    private func inviting(_ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            Text("Let your agent ask").font(.headline)
+            Text("Paste these instructions once into your agent. When it finishes a change, you only approve.")
+                .fixedSize(horizontal: false, vertical: true)
+            Button(invited ? "Copied" : "Copy instructions") {
+                NSPasteboard.general.clearContents()
+                invited = NSPasteboard.general.setString(text, forType: .string)
+            }
+            alertsToggle("Notify me when an agent asks or a result is ready")
+        }
+    }
+
+    private func asking(_ ask: Ask) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(verbatim: ask.agent + " wants a second opinion").font(.title3.bold())
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: ask.pr).fontWeight(.medium)
+                Text(verbatim: (ask.folder as NSString).abbreviatingWithTildeInPath)
+                    .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .help(ask.folder)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("What you asked for").font(.callout.weight(.medium))
+                TextField("What you asked for", text: $desk.answer.request, axis: .vertical)
+                    .lineLimit(2...5)
+                Text("Your limits").font(.callout.weight(.medium))
+                TextField("Your limits, or none", text: $desk.answer.constraints, axis: .vertical)
+                    .lineLimit(1...4)
+                footnote("Codex judges the work against these words. Correct them if they aren’t yours.")
+            }.textFieldStyle(.roundedBorder)
+            Text(verbatim: ask.disclosure).font(.callout).fixedSize(horizontal: false, vertical: true)
+            details(ask.text, height: 90)
+            footnote("Keep this Mac awake and Hypher running.")
+            alertsToggle("Notify me for a decision, blocker or result")
+            HStack {
+                Button("Not now") { desk.decline(ask) }
+                Spacer()
+                if desk.asks.count > 1 {
+                    Text("\(desk.asks.count - 1) more waiting").font(.callout).foregroundStyle(.secondary)
+                }
+                Button("Approve") { desk.approve(ask) }.buttonStyle(.borderedProminent)
+                    .disabled(
+                        [desk.answer.request, desk.answer.constraints]
+                            .contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }))
+            }
+        }
+    }
+
+    private func alertsToggle(_ title: String) -> some View {
+        Toggle(title, isOn: $desk.alerts)
+            .onChange(of: desk.alerts) { _, enabled in
+                if enabled {
+                    UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) {
+                        granted, _ in
+                        if !granted {
+                            Task { @MainActor in
+                                desk.alerts = false
+                                desk.problem = "Alerts unavailable. Check the menu bar for updates."
+                            }
+                        }
+                    }
+                }
+            }
+    }
+
     private var assignment: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -150,20 +226,7 @@ struct Panel: View {
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             details(preview.text, height: desk.draft.watching ? 120 : 170)
             Label("Keep this Mac awake and Hypher running.", systemImage: "laptopcomputer")
-            Toggle("Notify me for a decision, blocker or result", isOn: $desk.alerts)
-                .onChange(of: desk.alerts) { _, enabled in
-                    if enabled {
-                        UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) {
-                            granted, _ in
-                            if !granted {
-                                Task { @MainActor in
-                                    desk.alerts = false
-                                    desk.problem = "Alerts unavailable. Check the menu bar for updates."
-                                }
-                            }
-                        }
-                    }
-                }
+            alertsToggle("Notify me for a decision, blocker or result")
             HStack {
                 Button("Back") { desk.preview = nil }
                 Spacer()
@@ -211,7 +274,7 @@ struct Panel: View {
                 }
                 GridRow {
                     Text("Last activity")
-                    Text(row.activity).monospacedDigit()
+                    Text(row.when).monospacedDigit()
                 }
             }.font(.callout).foregroundStyle(.secondary)
             if row.pending, let deadline = row.copyDeadline {
@@ -228,6 +291,9 @@ struct Panel: View {
                 copyAction(desk.copyState())
             }
             footnote(row.delivery)
+            if !row.pending && !desk.asks.isEmpty {
+                footnote("Another agent is waiting. Choose Done to see its request.")
+            }
             if row.pending && !desk.reviewing {
                 footnote("Saved state only. Check Codex and stop this assignment before starting another.")
             } else if desk.reviewing {
@@ -243,7 +309,7 @@ struct Panel: View {
                     Button("Stop", role: .destructive) { desk.stop() }.disabled(
                         desk.stopping || (desk.busy && !desk.reviewing))
                 } else {
-                    if desk.checkout != nil {
+                    if desk.checkout != nil || row.asked == true {
                         Button("Check PR") { desk.perform("refresh") }.disabled(desk.busy)
                     }
                     Button("Delete…", role: .destructive) { removing = true }.disabled(desk.busy)
@@ -277,7 +343,7 @@ struct Panel: View {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(verbatim: row.pr + " · " + row.head.prefix(10)).fontWeight(.medium)
                                     Text(row.status).font(.callout)
-                                    Text(row.activity).font(.caption).foregroundStyle(.secondary)
+                                    Text(row.when).font(.caption).foregroundStyle(.secondary)
                                 }.frame(maxWidth: .infinity, alignment: .leading).padding(7).contentShape(
                                     Rectangle())
                             }.buttonStyle(.plain)

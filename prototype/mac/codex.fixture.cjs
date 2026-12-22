@@ -8,8 +8,29 @@ if (process.argv[2] === 'login') {
   console.log('Logged in using ChatGPT');
   process.exit(0);
 }
+const saved = process.env.HOME + '/codex-thread.json';
+if (process.argv[2] === 'app-server') {
+  require('node:readline')
+    .createInterface({ input: process.stdin })
+    .on('line', (line) => {
+      const { id, method } = JSON.parse(line);
+      if (!id) return;
+      const { thread, turns } = fs.existsSync(saved) ? JSON.parse(fs.readFileSync(saved)) : {};
+      const result = {
+        initialize: {},
+        'account/read': { account: { type: 'chatgpt' } },
+        'model/list': {
+          data: [{ id: 'fixture', model: 'fixture', isDefault: true, hidden: false }],
+        },
+        'thread/read': { thread },
+        'thread/turns/list': { data: turns },
+      }[method];
+      console.log(JSON.stringify({ id, result }));
+    });
+  return;
+}
 assert.equal(process.argv[2], 'exec');
-assert.ok(process.argv.includes('--ephemeral'));
+const watched = !process.argv.includes('--ephemeral');
 assert.ok(process.argv.includes('read-only'));
 const prompt = fs.readFileSync(0, 'utf8');
 if (prompt.includes('Different scope'))
@@ -19,7 +40,8 @@ const pending = prompt.includes('Stop this review');
 // Publish the real process identity before the controller sees "in progress".
 if (pending)
   fs.writeFileSync(process.env.HOME + '/reviewer.pid', String(process.pid), { flag: 'wx' });
-send({ type: 'thread.started', thread_id: randomUUID() });
+const thread = randomUUID();
+send({ type: 'thread.started', thread_id: thread });
 send({ type: 'turn.started' });
 if (pending) {
   // A self-exit must never count as a successful cancellation.
@@ -52,12 +74,23 @@ if (pending) {
       result: { content: [{ type: 'text', text }] },
     },
   });
-  send({
-    type: 'item.completed',
-    item: {
-      type: 'agent_message',
-      text: JSON.stringify({ findings, limitation: 'No runtime test.' }),
-    },
-  });
+  const answer = JSON.stringify({ findings, limitation: 'No runtime test.' });
+  if (watched)
+    fs.writeFileSync(
+      saved,
+      JSON.stringify({
+        thread: {
+          id: thread,
+          cwd: process.cwd(),
+          model: 'fixture',
+          modelProvider: 'openai',
+          ephemeral: false,
+        },
+        turns: [
+          { id: 'turn-1', status: 'completed', items: [{ type: 'agentMessage', text: answer }] },
+        ],
+      }),
+    );
+  send({ type: 'item.completed', item: { type: 'agent_message', text: answer } });
   send({ type: 'turn.completed' });
 }
