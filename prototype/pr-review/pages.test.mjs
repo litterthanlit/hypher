@@ -344,6 +344,7 @@ for (const recheck of [false, true]) {
       );
       assert.match(prompt, /1 of 57 original PR paths/i);
       assert.match(prompt, /other paths excluded/i);
+      assert.equal(prompt.includes('Never say the code has no other issues.'), recheck);
     },
   );
 }

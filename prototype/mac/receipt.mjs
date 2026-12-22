@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { plain } from '../pr-review/prose.mjs';
-import { maxFindings, unreadNote } from '../pr-review/review.mjs';
+import { maxFindings, recheckNote, unreadNote } from '../pr-review/review.mjs';
 import { eligibleHead } from '../pr-review/revision.mjs';
 import { safePath, validPin } from '../pr-review/source.mjs';
 import { finalStatus } from '../pr-review/store.mjs';
@@ -90,7 +90,7 @@ function findingsText(row, revision, now) {
     }
     if (unread) lines.push(unreadNote(row.evidence));
     lines.push(`Review limitation: ${text(row.evidence.limitation)}`);
-    if (checked) lines.push(`Recheck limitation: ${text(row.recheck.limitation)}`);
+    if (checked) lines.push(recheckNote, `Recheck limitation: ${text(row.recheck.limitation)}`);
     lines.push('Static review only. Test execution unknown. Merge and release unknown.');
     return lines.join('\n');
   } catch {
@@ -221,7 +221,8 @@ export function receipt(row, revision, now = Date.now()) {
   }
   if (row.evidence?.unread) detail.push(unreadNote(row.evidence));
   if (row.evidence?.limitation) detail.push(`Review limitation: ${row.evidence.limitation}`);
-  if (row.recheck?.limitation) detail.push(`Recheck limitation: ${row.recheck.limitation}`);
+  if (row.recheck?.limitation)
+    detail.push(recheckNote, `Recheck limitation: ${row.recheck.limitation}`);
   if (row.reason) detail.push(`Status reason: ${row.reason}`);
   detail.push('Static review only. Test execution unknown. Merge and release unknown.');
   detail.push('Delivery: manual handoff only. Receipt unknown.');

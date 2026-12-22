@@ -55,7 +55,7 @@ Follow the [active sequence](PLAN.md#active-sequence) in order. Take the single 
 - **Local coordination.** One running helper on an awake Mac. No GUI automation or additional model API key. Show which provider will process the work and disclose usage limits. Signed-in agents can consume plan allowances and process source under their own permissions. Verify supported use before offering it to others. Never promise free inference, arbitrary desktop chat access or work during sleep.
 - **Minimal sharing.** Only approved summaries, IDs, revision metadata and scoped references travel between agents. Never relay source, diffs, transcripts, command output, uncommitted edits, credentials or secrets. Each agent reads permitted material in its own workspace. Keep local history private, inspectable and removable. A failed or uncertain send or save must stay visible.
 
-**Founder CLI data boundary.** The helper reads pinned Git objects directly. Codex receives the approved review pages. A repair grant additionally allows Antigravity to process the full current target file and matching findings. Show this before consent. Use only non-sensitive work. Never attach the reviewer's conversation or send source to hosted Hypher memory.
+**Founder CLI data boundary.** The helper reads pinned Git objects directly. Codex receives the approved review pages. A repair grant additionally allows Antigravity to process the full current target file and matching findings. Show this before consent. An attempted repair push keeps the exact changed lines in the private local record until the builder deletes it. Use only non-sensitive work. Never attach the reviewer's conversation or send source to hosted Hypher memory.
 
 ## Pilot access
 

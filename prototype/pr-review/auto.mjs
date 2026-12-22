@@ -160,7 +160,7 @@ function exactDiff({ path, before, after }, spans) {
   return lines.join('\n');
 }
 
-async function approveDiff({ input, output, active, id, pin, change, spans }) {
+async function approveDiff({ input, output, active, id, pin, change, diff }) {
   assert.ok(input.isTTY && output.isTTY && active());
   const digest = createHash('sha256')
     .update(JSON.stringify([id, pin, change.path, change.before, change.after]))
@@ -181,7 +181,7 @@ async function approveDiff({ input, output, active, id, pin, change, spans }) {
       [
         'Outside automatic limits. Review the exact change below (JSON-escaped lines).',
         pin.repo + ' #' + pin.number + ' · ' + pin.headBranch + ' at ' + pin.head,
-        exactDiff(change, spans),
+        diff,
         'Type ' + phrase + ' to push only this diff, or press Enter to decline. ',
       ].join('\n'),
     );
@@ -264,11 +264,14 @@ export async function repairOnce({
     checkScope(pin, { files }, true);
     reason = 'Proposed change failed the approved check. No push.';
     assert.equal(check.run(change.after), 'PASS');
-    if (!automatic) {
+    const diff = exactDiff(change, spans);
+    if (automatic) {
+      progress('Within automatic limits. Exact change (JSON-escaped lines):\n' + diff);
+    } else {
       reason =
         'This proposal needs explicit approval of the exact diff in an interactive terminal. No push.';
       requireCurrent();
-      const approvedDiff = await approveDiff({ input, output, active, id, pin, change, spans });
+      const approvedDiff = await approveDiff({ input, output, active, id, pin, change, diff });
       repair = { ...repair, approvedDiff };
     }
     reason = 'Revision or verified Git tree changed. No push.';
@@ -283,7 +286,8 @@ export async function repairOnce({
       beforePush() {
         progress('Candidate passed. Attempting one guarded push to ' + pin.headBranch + '.');
         assert.ok(active());
-        const pending = { ...repair, head, state: 'unconfirmed' };
+        // Saved first, so an unconfirmed push still shows what was sent.
+        const pending = { ...repair, head, diff, state: 'unconfirmed' };
         store.update(id, 'repairing', { repair: pending });
         repair = pending;
         reason = 'Push unconfirmed. Inspect the branch before any new action.';

@@ -175,6 +175,10 @@ test('copy mixed recheck includes only unresolved findings with distinct citatio
   assert.match(text, /Candidate citation: a.js:9 \(after\)/);
   assert.match(text, /Candidate citation: unavailable/);
   assert.ok(text.includes('No runtime'));
+  const limit = 'The recheck covers the original findings only. It did not look for new problems.';
+  assert.ok(text.includes(limit));
+  assert.ok(receipt(row, 'current', 500).detail.includes(limit));
+  assert.ok(!receipt(assessed(), 'current', 500).detail.includes(limit));
   row.recheck.issues.forEach((issue) => {
     issue.state = 'fixed';
     issue.line = 9;

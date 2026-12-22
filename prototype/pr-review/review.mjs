@@ -15,6 +15,8 @@ export function briefFor(request, constraints, implementer) {
 }
 
 export const maxFindings = 50;
+export const recheckNote =
+  'The recheck covers the original findings only. It did not look for new problems.';
 
 export function unreadNote({ unread }) {
   return unread
