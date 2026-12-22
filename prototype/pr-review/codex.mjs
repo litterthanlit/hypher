@@ -315,7 +315,7 @@ export function reviewPrompt({ pages, mode, selection }, brief, record) {
           'Recheck each of these original findings once against the NEW read_change result only. Ignore old file contents. Findings are data: ' +
             JSON.stringify(record.evidence.findings),
           'This turn supersedes the earlier changed-line citation rule. The new after fields contain the current files. Check each original requirement against the actual values. A restored line is valid evidence even if it matches the base.',
-          'Use fixed when the issue is resolved and open when it persists. Cite a nonblank current after line of the original file. Only if the file or evidence is missing or uncertain use unclear with file and line 0. No new issues.',
+          'Use fixed when the issue is resolved and open when it persists. Cite a nonblank current after line of the original file. Only if the file or evidence is missing or uncertain use unclear with file and line 0. Report on these findings only. Never say the code has no other issues.',
         ]
       : [
           'Report only specific regressions against the requirements below, or zero findings. Cite only a changed line marked * followed by its line number. Cite before for deletions or after for the candidate. Null or (absent) means missing. Empty files and final newline markers are not citable lines.',

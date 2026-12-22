@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { openStore } from './store.mjs';
-import { briefFor, start, freshness, resample, unreadNote } from './review.mjs';
+import { briefFor, start, freshness, recheckNote, resample, unreadNote } from './review.mjs';
 import { review, inspectWatch } from './codex.mjs';
 import { select, lookupRecord, ci, followFix, listPaths, run } from './local.mjs';
 import { loadCheck, repairOnce, targetFile } from './auto.mjs';
@@ -49,6 +49,7 @@ function show(record, revision = record.revision) {
     console.log('Neon ·', r?.state ?? 'no proposal recorded', r?.session ?? '', r?.head ?? '');
     if (r?.issues) console.log('Sent findings ·', r.issues.join(', '));
     if (r?.approvedDiff) console.log('Approved diff ·', r.approvedDiff);
+    if (r?.diff) console.log('Exact change in ' + r.head + ' (JSON-escaped lines)\n' + r.diff);
     if (r?.state === 'unconfirmed')
       console.log('Inspect the remote before any further action. Do not retry.');
   } else
@@ -134,6 +135,7 @@ function show(record, revision = record.revision) {
         f.id + ' · ' + f.state + ' · ' + f.path + (f.line ? ':' + f.line : '') + ' · ' + f.reason,
       );
     }
+    console.log(recheckNote);
     console.log('Limitation — ' + record.recheck.limitation);
   }
   if (revision === 'current' && owner === 'builder')
@@ -251,6 +253,9 @@ async function begin(store, url, { watching, paths, fix, checkPath }) {
       );
       console.log(
         'Automatic push covers one replacement on a cited line, up to 256 bytes combined. Wider changes require approval of the exact diff in this terminal or pause.',
+      );
+      console.log(
+        'The terminal shows the exact change before any push. The private record keeps those lines until you delete it.',
       );
     } else
       console.log(

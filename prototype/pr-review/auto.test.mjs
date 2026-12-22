@@ -167,7 +167,79 @@ test('spend one grant, verify the proposed change, push once and recheck in the 
   assert.equal(last.candidateCI.state, 'failed');
   assert.equal(last.repair.session, session);
   assert.equal(last.recheck.issues[0].state, 'fixed');
-  assert.equal(JSON.stringify(last).includes('const palette'), false);
+  const { diff, ...repair } = last.repair;
+  assert.equal(diff, exact);
+  assert.equal(JSON.stringify({ ...last, repair }).includes('const palette'), false);
+});
+
+const exact = [
+  '--- a/lib/palette.ts',
+  '+++ b/lib/palette.ts',
+  '@@ -1,1 +1,1 @@',
+  '- "const palette = \\"wrong\\";\\n"',
+  '+ "const palette = \\"right\\";\\n"',
+].join('\n');
+
+test('an automatic push shows and saves the exact change before anything is sent', async (t) => {
+  const d = await setup(t);
+  let shown = '';
+  const result = await repairOnce({
+    ...d,
+    progress: (line) => (shown += line + '\n'),
+    push: (args) => {
+      args.beforePush();
+      assert.ok(shown.includes(exact));
+      assert.equal(d.store.get(d.row.id).repair.diff, exact);
+      d.push({ ...args, beforePush: undefined });
+    },
+  });
+  assert.equal(result.status, 'waiting');
+  assert.equal(result.repair.diff, exact);
+});
+
+test('a change that cannot be saved is never pushed', async (t) => {
+  const d = await setup(t);
+  const store = {
+    ...d.store,
+    update(id, status, patch) {
+      if (patch.repair?.diff) throw Error('disk full');
+      return d.store.update(id, status, patch);
+    },
+  };
+  const result = await repairOnce({ ...d, store });
+  assert.equal(result.status, 'paused');
+  assert.match(result.reason, /No push/);
+  assert.equal(result.repair.diff, undefined);
+  assert.deepEqual(d.calls, ['neon', 'build']);
+});
+
+test('the terminal shows the saved change and what the recheck did not cover', async (t) => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'hypher-show-test-')));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const store = openStore(join(home, '.hypher', 'reviews'));
+  const d = await setup(t);
+  const pushed = await repairOnce(d);
+  const { id } = store.create({
+    ...pushed,
+    candidate: { ...pin, head },
+    recheck: {
+      issues: [
+        { id: 'F1', kind: 'source', state: 'fixed', path, line: 1, reason: 'Correct color' },
+      ],
+      limitation: 'Static only',
+    },
+  });
+  store.update(id, 'requested', { status: 'awaiting-ci' });
+  const cli = fileURLToPath(new URL('./cli.mjs', import.meta.url));
+  const r = spawnSync(process.execPath, [cli, 'cancel', id], {
+    env: { HOME: home, PATH: '' },
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /F1 · fixed/);
+  assert.ok(r.stdout.includes(head) && r.stdout.includes(exact));
+  assert.match(r.stdout, /original findings only\. It did not look for new problems/);
 });
 test('a different push cannot take the reserved recheck', async (t) => {
   const d = await setup(t);
@@ -240,6 +312,7 @@ test('an uncertain send cannot be retried', async (t) => {
   });
   assert.equal(result.status, 'paused');
   assert.equal(result.repair.state, 'unconfirmed');
+  assert.equal(result.repair.diff, exact);
   assert.doesNotMatch(JSON.stringify(result), /private details/);
   await assert.rejects(repairOnce(d));
 });
@@ -377,7 +450,9 @@ test('an exact approval shows both changes and binds the actual before and after
   assert.equal(result.repair.approvedDiff, digest);
   assert.ok(display.includes('approve ' + digest.slice(0, 12)));
   assert.equal(candidate.after, extended.replace('wrong', 'right').replace('Monday', 'Friday'));
-  assert.ok(!JSON.stringify(result).includes('Friday'));
+  const { diff, ...repair } = result.repair;
+  assert.ok(diff.includes('Friday') && display.includes('\n' + diff + '\n'));
+  assert.ok(!JSON.stringify({ ...result, repair }).includes('Friday'));
 });
 for (const [label, answer] of [
   ['generic yes', () => 'yes'],
@@ -402,6 +477,7 @@ for (const [label, answer] of [
     assert.ok(display.includes('Friday'));
     assert.deepEqual(calls, []);
     assert.ok(['cancelled', 'paused'].includes(result.status));
+    assert.ok(!JSON.stringify(result).includes('Friday'));
   });
 
 test('show the entire affected line range with escaped terminal text, CRLF and no final newline', async (t) => {
