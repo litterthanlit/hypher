@@ -115,6 +115,7 @@ export async function pilot(
   assert.ok(parentAlive());
   // Surface only durable transitions. Never advertise the intermediate saved
   // assessment as final before start() has checked the head and watch grant.
+  let asked = false;
   const observed = {
     ...store,
     get(key) {
@@ -128,7 +129,14 @@ export async function pilot(
         (row.status === 'reviewing' && !row.evidence) ||
         ['waiting', 'claimed', 'rechecking', 'awaiting-ci'].includes(row.status)
       ) {
-        emit({ record: receipt(row, row.status === 'waiting' ? row.revision : 'unknown') });
+        const waiting = row.reason ? 'retrying' : row.revision;
+        const record = receipt(row, row.status === 'waiting' ? waiting : 'unknown');
+        // GitHub coming back repeats this state. It is not a new request.
+        if (record.notice === 'decision') {
+          if (asked) record.notice = null;
+          asked = true;
+        }
+        emit({ record });
       }
       return row;
     },

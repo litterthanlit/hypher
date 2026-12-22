@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { plain, proseFor } from './prose.mjs';
-import { checkScope, scopeLabel, changedLine, ReviewScopeError } from './pages.mjs';
+import { checkScope, scopeLabel, changedLine, ReviewScopeError, Unreachable } from './pages.mjs';
 export { proseFor } from './prose.mjs';
 export { checkScope, currentText, snapshotText } from './pages.mjs';
 
@@ -74,18 +74,19 @@ export function assess(report, source) {
   return { findings, ...(unread && { unread }), limitation };
 }
 
-export function freshness(record, inspect) {
+// lost is set when GitHub gave no answer, which is not an answer that rules the PR out.
+export function look(pin, inspect) {
   try {
     const current = inspect();
-    return ['repo', 'number', 'head', 'base', 'baseBranch', 'headBranch'].every(
-      (k) => current[k] === record.pin[k],
-    )
-      ? 'current'
-      : 'stale';
-  } catch {
-    return 'unknown';
+    const same = ['repo', 'number', 'head', 'base', 'baseBranch', 'headBranch'].every(
+      (k) => current[k] === pin[k],
+    );
+    return { revision: same ? 'current' : 'stale' };
+  } catch (error) {
+    return { revision: 'unknown', ...(error instanceof Unreachable && { lost: error.message }) };
   }
 }
+export const freshness = (record, inspect) => look(record.pin, inspect).revision;
 
 // A saved sample ages as jobs finish. Only a Watch reads GitHub checks.
 export function resample(record, ci) {
@@ -210,9 +211,10 @@ export async function start({
     // Keep Stop available during the final network lookup. A cancelled row
     // must lose neither its cancellation nor its saved assessment to a watch.
     const saved = store.update(id, 'reviewing', { evidence, ...receipt });
-    const revision = freshness({ pin }, inspect);
+    const { revision, lost } = look(pin, inspect);
     if (watch && evidence.findings.length) {
-      if (revision !== 'current')
+      // The Watch asks again before any recheck. An automatic push needs an answer now.
+      if (revision !== 'current' && (watch.repair || !lost))
         return store.update(id, 'reviewing', {
           revision,
           status: 'paused',
@@ -221,6 +223,7 @@ export async function start({
         });
       return store.update(id, 'reviewing', {
         revision,
+        reason: lost,
         // The repair claim can never be taken from the post-push polling state.
         status: watch.repair ? 'repair-ready' : 'waiting',
         owner: 'Hypher',
@@ -228,7 +231,7 @@ export async function start({
       });
     }
     // The first sample predates the review. A failure is already an answer.
-    if (watch && revision === 'current' && checks.state !== 'failed')
+    if (watch && (lost || (revision === 'current' && checks.state !== 'failed')))
       return store.update(id, 'reviewing', { revision, status: 'awaiting-ci', owner: 'Hypher' });
     return store.update(id, 'reviewing', { revision, status: 'reviewed', owner: 'builder' });
   } catch (error) {

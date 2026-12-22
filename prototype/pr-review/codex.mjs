@@ -353,7 +353,7 @@ export async function review({ id, packet, brief, active, bind, watch, record, c
       // The local reader gets access only after the host confirms the thread.
       writeFileSync(join(cwd, 'change.json'), JSON.stringify(pages), { mode: 0o600, flag: 'wx' });
     }, pages);
-    assert.ok(current() && active());
+    assert.ok((await current()) && active());
     // npm installs a launcher that runs Codex as its child. Give both a private
     // process group so that Stop cannot leave the paid turn running.
     const grouped = process.platform !== 'win32';

@@ -430,6 +430,23 @@ test('a finished recheck shows its result while GitHub is still running', () => 
   assert.equal(clean.remaining, '0 future turns');
 });
 
+test('a live Watch that cannot reach GitHub says so without an alert', () => {
+  const row = checked();
+  Object.assign(row, { status: 'waiting', reason: 'Could not verify this PR.' });
+  delete row.candidate;
+  delete row.recheck;
+  delete row.recheckScope;
+  const live = receipt(row, 'retrying', 500);
+  assert.match(live.status, /^Waiting for manual fix · GitHub unreachable/);
+  assert.equal(live.action, 'Could not verify this PR. Hypher keeps trying until the Watch ends.');
+  assert.equal(live.notice, null);
+  assert.equal(live.findingsText, null);
+  assert.ok(receipt(row, 'current', 500).findingsText);
+  assert.equal(receipt(row, 'retrying', row.expires).notice, 'blocked');
+  // Offline history cannot claim that anything is still trying.
+  assert.doesNotMatch(receipt(row, 'unknown', 500).action, /keeps trying/);
+});
+
 test('a final result says what to do about failed or unfinished checks', () => {
   const action = (candidateCI, revision = 'current') =>
     receipt({ ...checked(), candidateCI }, revision, 500).action;
