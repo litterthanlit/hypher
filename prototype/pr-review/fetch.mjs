@@ -1,5 +1,8 @@
 import { validPin, matchesOrigin } from './source.mjs';
-import { rejectScope } from './pages.mjs';
+import { rejectScope, Unreachable } from './pages.mjs';
+
+const unfetched =
+  'Could not fetch the exact commits. Check the GitHub origin, Git access and network.';
 
 export function ensureCommits(pin, run) {
   if (!validPin(pin)) rejectScope('Invalid PR revision. Select the PR again.');
@@ -17,25 +20,28 @@ export function ensureCommits(pin, run) {
     };
     const missing = [...new Set([pin.base, pin.head])].filter((sha) => !exists(sha));
     if (missing.length) {
-      git(
-        '-c',
-        'fetch.recurseSubmodules=false',
-        '-c',
-        'core.hooksPath=/dev/null',
-        'fetch',
-        '--no-tags',
-        '--no-recurse-submodules',
-        '--no-write-fetch-head',
-        '--no-auto-maintenance',
-        '--refmap=',
-        'origin',
-        ...missing,
-      );
+      try {
+        git(
+          '-c',
+          'fetch.recurseSubmodules=false',
+          '-c',
+          'core.hooksPath=/dev/null',
+          'fetch',
+          '--no-tags',
+          '--no-recurse-submodules',
+          '--no-write-fetch-head',
+          '--no-auto-maintenance',
+          '--refmap=',
+          'origin',
+          ...missing,
+        );
+      } catch {
+        throw new Unreachable(unfetched);
+      }
       if (!missing.every(exists)) throw Error();
     }
-  } catch {
-    rejectScope(
-      'Could not fetch the exact commits. Check the GitHub origin, Git access and network.',
-    );
+  } catch (error) {
+    if (error instanceof Unreachable) throw error;
+    rejectScope(unfetched);
   }
 }

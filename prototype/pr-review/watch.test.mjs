@@ -7,6 +7,8 @@ import { openStore } from './store.mjs';
 import { start } from './review.mjs';
 import { poll, watch, checkHistory } from './watch.mjs';
 import { ReviewScopeError } from './pages.mjs';
+import { inspect } from './source.mjs';
+import { ensureCommits } from './fetch.mjs';
 
 const pin = {
   repo: 'demo/app',
@@ -284,6 +286,211 @@ test('the wait stops at the Watch deadline and says the checks were still runnin
   assert.ok(Date.now() >= r.expires);
   // One look before the grant ran out and one after it.
   assert.equal(d.looks.length, 4);
+});
+// The real lookup. GitHub gives each answer in turn, then repeats the last. null never got through.
+function github(...answers) {
+  return () =>
+    inspect('https://github.com/demo/app/pull/1', (program) => {
+      if (program === 'git') return 'https://github.com/demo/app.git\n';
+      const now = answers.length > 1 ? answers.shift() : answers[0];
+      if (!now) throw Error('offline');
+      return JSON.stringify({
+        number: 1,
+        state: now.state ?? 'OPEN',
+        isCrossRepository: false,
+        baseRefName: now.baseBranch,
+        headRefName: now.headBranch,
+        baseRefOid: now.base,
+        headRefOid: now.head,
+      });
+    });
+}
+test('a failed lookup while waiting for a fix is tried again', async (t) => {
+  const d = await setup(t);
+  d.inspect = github(null, null, pin, null, B);
+  for (const revision of ['unknown', 'unknown', 'current', 'unknown']) {
+    const r = await poll(d);
+    assert.equal(r.status, 'waiting');
+    assert.equal(r.owner, 'Hypher');
+    assert.equal(r.revision, revision);
+    assert.equal(!!r.reason, revision === 'unknown');
+  }
+  const r = await poll(d);
+  assert.equal(r.status, 'checked');
+  assert.equal(r.revision, 'current');
+  assert.equal(r.reason, undefined);
+  assert.deepEqual(d.calls, [B.head]);
+});
+test('an answer that refuses the PR still ends the Watch at once', async (t) => {
+  const d = await setup(t);
+  const r = await poll({ ...d, inspect: github({ ...pin, state: 'CLOSED' }) });
+  assert.equal(r.status, 'paused');
+  assert.equal(r.reason, 'Choose an open pull request.');
+  assert.deepEqual(d.calls, []);
+});
+test('a Watch that ends during an outage says why', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const d = await setup(t);
+  d.inspect = github(null);
+  assert.equal((await poll(d)).status, 'waiting');
+  t.mock.timers.tick(15 * 60000);
+  const r = await poll(d);
+  assert.equal(r.status, 'paused');
+  assert.match(r.reason, /ended without an answer from GitHub.*GitHub CLI access/);
+  assert.deepEqual(d.calls, []);
+});
+test('a failed fetch of the fix is tried again, but a different origin is not', async (t) => {
+  const d = await setup(t);
+  let origin = 'https://github.com/demo/app.git\n';
+  let online = false;
+  const git = (_, args) => {
+    if (args.includes('fetch') && !online) throw Error('offline');
+    if (args.includes('cat-file') && !online) throw Error('missing');
+    return args.includes('cat-file') ? 'commit\n' : origin;
+  };
+  d.prepare = (_, next) => {
+    ensureCommits(next, git);
+    return patch;
+  };
+  const r = await poll(d);
+  assert.equal(r.status, 'waiting');
+  assert.match(r.reason, /fetch.*Git access/);
+  assert.equal(r.candidate, undefined);
+  assert.deepEqual(d.calls, []);
+  origin = 'https://github.com/demo/other.git\n';
+  const other = await poll({ ...(await setup(t)), prepare: d.prepare });
+  assert.equal(other.status, 'paused');
+  assert.equal(other.candidate.head, B.head);
+  origin = 'https://github.com/demo/app.git\n';
+  online = true;
+  assert.equal((await poll(d)).status, 'checked');
+  assert.deepEqual(d.calls, [B.head]);
+});
+test('a drop just before the recheck waits for GitHub instead of losing the turn', async (t) => {
+  const d = await setup(t);
+  const recheck = d.recheck;
+  const confirmed = [];
+  d.wait = 1;
+  // Two answers before the claim, then three at the launch.
+  d.inspect = github(B, B, null, null, B);
+  d.recheck = async (args) => {
+    confirmed.push(await args.current());
+    return recheck(args);
+  };
+  assert.equal((await poll(d)).status, 'checked');
+  assert.deepEqual(confirmed, [true]);
+  const late = await setup(t);
+  const r = await poll({
+    ...late,
+    wait: 1,
+    inspect: github(B, B, null, C),
+    recheck: async ({ current }) => {
+      assert.ok(await current());
+      late.calls.push('sent');
+    },
+  });
+  assert.equal(r.status, 'paused');
+  assert.deepEqual(late.calls, []);
+});
+test('a grant that ends before the recheck closes the review without sending it', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const d = await setup(t);
+  const r = await poll({
+    ...d,
+    wait: 1,
+    inspect: github(B, B, null),
+    recheck: async ({ current }) => {
+      t.mock.timers.tick(15 * 60000);
+      await current();
+      d.calls.push('sent');
+    },
+  });
+  assert.equal(r.status, 'paused');
+  assert.equal(r.owner, 'builder');
+  assert.match(r.reason, /GitHub CLI access/);
+  assert.deepEqual(d.calls, []);
+});
+test('Stop ends the wait before the recheck', async (t) => {
+  const d = await setup(t);
+  const r = await poll({
+    ...d,
+    wait: 1,
+    inspect: github(B, B, null),
+    recheck: async ({ current }) => {
+      setTimeout(() => d.store.cancel(d.id), 20);
+      await current();
+      d.calls.push('sent');
+    },
+  });
+  assert.equal(r.status, 'cancelled');
+  assert.deepEqual(d.calls, []);
+});
+test('a finished recheck is kept when GitHub drops before it is confirmed', async (t) => {
+  for (const [answer, revision] of [
+    [B, 'current'],
+    [C, 'stale'],
+  ]) {
+    const d = await setup(t);
+    d.inspect = github(B, B, null, null, answer);
+    const kept = await poll(d);
+    assert.equal(kept.status, 'awaiting-ci');
+    assert.equal(kept.revision, 'unknown');
+    assert.equal(kept.recheck.issues.length, 2);
+    const r = await poll(d);
+    assert.equal(r.status, 'checked');
+    assert.equal(r.revision, revision);
+    assert.deepEqual(d.calls, [B.head]);
+  }
+});
+test('a first review that finishes during an outage keeps its Watch', async (t) => {
+  const d = await setup(t);
+  const again = (findings, answers, watch = watchConfig) =>
+    start({
+      ...d,
+      watch,
+      inspect: github(pin, ...answers),
+      review: async ({ bind }) => {
+        bind('bound');
+        return { report: { ...original, findings }, turn: 'turn-A' };
+      },
+    });
+  const found = await again(original.findings, [null]);
+  assert.equal(found.status, 'waiting');
+  assert.equal(found.revision, 'unknown');
+  assert.match(found.reason, /GitHub CLI access/);
+  const recheck = async ({ bind }) => {
+    bind('bound');
+    return { report: resolution, turn: 'turn-B' };
+  };
+  const fixed = await poll({ ...d, id: found.id, inspect: github(B), recheck });
+  assert.equal(fixed.status, 'checked');
+  assert.equal(fixed.reason, undefined);
+  assert.equal((await again([], [null])).status, 'awaiting-ci');
+  const closed = await again(original.findings, [{ ...pin, state: 'CLOSED' }]);
+  assert.equal(closed.status, 'paused');
+  // An automatic push needs a confirmed revision.
+  const repair = { path: 'app.js', checkSha256: 'a'.repeat(64) };
+  assert.equal(
+    (await again(original.findings, [null], { ...watchConfig, repair })).status,
+    'paused',
+  );
+});
+test('an outage and its end are each reported once', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const d = await setup(t);
+  const clock = setInterval(() => t.mock.timers.tick(5000), 20);
+  t.after(() => clearInterval(clock));
+  const told = [];
+  const r = await watch({
+    ...d,
+    inspect: github(pin, null, null, pin, B),
+    progress: (row) => told.push([row.status, row.revision]),
+  });
+  assert.equal(r.status, 'checked');
+  assert.deepEqual(told, [
+    ['waiting', 'unknown'],
+    ['waiting', 'current'],
+  ]);
 });
 test('C arrives during B: retain history and no current verdict', async (t) => {
   const d = await setup(t);

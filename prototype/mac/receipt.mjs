@@ -98,6 +98,7 @@ function findingsText(row, revision, now) {
   }
 }
 
+// revision is 'retrying' only for a live Watch that got no answer from GitHub.
 export function receipt(row, revision, now = Date.now()) {
   const expires = timestamp(row.expires);
   const activity = timestamp(row.lastEvent);
@@ -133,6 +134,7 @@ export function receipt(row, revision, now = Date.now()) {
       .map((state) => issues.filter((issue) => issue.state === state).length + ' ' + state)
       .join(' · ');
   }
+  if (revision === 'retrying') status += ' · GitHub unreachable';
   if (row.evidence?.unread) status += ' · ' + row.evidence.unread + ' unreadable';
   const sample = row.candidate ? row.candidateCI : row.ci;
   if (sample && sample.state !== 'passed') status += ' · checks ' + sample.state;
@@ -147,6 +149,8 @@ export function receipt(row, revision, now = Date.now()) {
   let notice = null;
   let action = 'Wait for the review';
   if (row.status === 'cancelled') action = 'Review stopped. Check Codex for any submitted work.';
+  else if (revision === 'retrying' && !expired)
+    action = row.reason + ' Hypher keeps trying until the Watch ends.';
   else if (
     expired ||
     row.status === 'paused' ||

@@ -148,7 +148,16 @@ async function follow(store, row) {
   }
   if (!['waiting', 'awaiting-ci'].includes(row.status)) return show(row, 'unknown');
   // A clean first review was shown before this call.
-  const result = await followFix(store, row, row.status === 'waiting' ? show : undefined);
+  const progress = (now) => {
+    if (now.status === 'awaiting-ci') show(now);
+    else
+      console.log(
+        now.reason
+          ? now.reason + ' Hypher keeps trying until the Watch ends.'
+          : 'GitHub answered. Still waiting for one eligible push.',
+      );
+  };
+  const result = await followFix(store, row, row.status === 'waiting' ? progress : undefined);
   const finished = ['reviewed', 'checked'].includes(result.status);
   show(result, finished ? result.revision : 'unknown');
   if (!finished || result.revision !== 'current') process.exitCode = 1;

@@ -53,7 +53,7 @@ function install(t, once = '') {
 function host(
   home,
   request,
-  { active = 'true', watch = false, model, path = process.env.PATH } = {},
+  { active = 'true', current = 'true', watch = false, model, path = process.env.PATH } = {},
 ) {
   return spawnSync(
     process.execPath,
@@ -70,7 +70,7 @@ function host(
           packet: { pages: [${JSON.stringify(page)}], mode: 'full' },
           brief: { request: ${JSON.stringify(request)}, constraints: 'none' },
           active: () => ${active},
-          current: () => true,
+          current: async () => ${current},
           bind() {},
         });
         console.log(JSON.stringify(report));
@@ -95,6 +95,14 @@ function host(
     },
   );
 }
+
+test('a revision that is not confirmed never reaches Codex', (t) => {
+  const home = install(t);
+  assert.equal(host(home, 'Different scope', { current: 'false' }).status, 1);
+  assert.equal(existsSync(join(home, 'unexpected-agent')), false);
+  assert.equal(host(home, 'Different scope').status, 0);
+  assert.equal(existsSync(join(home, 'unexpected-agent')), true);
+});
 
 test('the real launch path returns a report through the npm launcher', (t) => {
   const home = install(t);

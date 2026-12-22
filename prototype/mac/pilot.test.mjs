@@ -199,6 +199,33 @@ test('a clean watch stays open until GitHub finishes, then alerts once', async (
   assert.ok(events.every((e) => e.record.notice === null));
 });
 
+test('losing GitHub during a watch shows a retry and asks for the fix only once', async (t) => {
+  const { input, send, deps, events } = fixture(t);
+  input.watching = true;
+  const select = deps.select;
+  deps.select = async () => ({ ...(await select()), options: { model: 'chosen' } });
+  findingOnFirstTurn(deps);
+  deps.follow = (store, row) => {
+    for (const patch of [
+      { revision: 'unknown', reason: 'Could not verify this PR.' },
+      { revision: 'current', reason: undefined },
+    ])
+      store.update(row.id, 'waiting', patch);
+    return store.cancel(row.id);
+  };
+  const { preview } = await send('preview', input);
+  await send('start', { ...input, token: preview.token });
+  const waiting = events.map((e) => e.record).filter((r) => /manual fix/.test(r.status));
+  assert.deepEqual(
+    waiting.map((r) => [/unreachable/.test(r.status), r.notice, !!r.findingsText]),
+    [
+      [false, 'decision', true],
+      [true, null, false],
+      [false, null, true],
+    ],
+  );
+});
+
 test('Check PR reads the GitHub checks again instead of repeating the saved sample', async (t) => {
   const { input, send, deps } = fixture(t);
   input.watching = true;

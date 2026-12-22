@@ -4,6 +4,8 @@ export const pageBytes = 32000;
 export class ReviewScopeError extends Error {
   name = 'ReviewScopeError';
 }
+// GitHub gave no answer, so nothing is known about the PR. Safe to ask again.
+export class Unreachable extends ReviewScopeError {}
 
 // Only safe diagnostics cross the CLI and Swift error boundaries.
 export function rejectScope(message) {

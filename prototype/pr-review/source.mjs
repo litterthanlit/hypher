@@ -1,5 +1,5 @@
 import { findSecret } from '../../packages/hypher-cli/vendor/secretScan.mjs';
-import { pageBytes, ReviewScopeError, rejectScope } from './pages.mjs';
+import { pageBytes, ReviewScopeError, Unreachable, rejectScope } from './pages.mjs';
 export const maxFiles = 32;
 const oid = (value) =>
   typeof value === 'string' && /^[0-9a-f]{40}$/.test(value) && !/^0+$/.test(value);
@@ -65,20 +65,28 @@ export function validPin(pin) {
   );
 }
 
+const unverified =
+  'Could not verify this PR. Check the URL, GitHub CLI access and the repository origin.';
+
 export function inspect(url, run) {
   try {
     const { repo, number } = parsePr(url);
-    const data = JSON.parse(
-      run('gh', [
-        'pr',
-        'view',
-        String(number),
-        '--repo',
-        repo,
-        '--json',
-        'number,state,isCrossRepository,baseRefName,headRefName,baseRefOid,headRefOid',
-      ]),
-    );
+    let data;
+    try {
+      data = JSON.parse(
+        run('gh', [
+          'pr',
+          'view',
+          String(number),
+          '--repo',
+          repo,
+          '--json',
+          'number,state,isCrossRepository,baseRefName,headRefName,baseRefOid,headRefOid',
+        ]),
+      );
+    } catch {
+      throw new Unreachable(unverified);
+    }
     if (data.state !== 'OPEN') rejectScope('Choose an open pull request.');
     if (data.isCrossRepository !== false)
       rejectScope('Choose a PR from this repository. Forks are unsupported.');
@@ -108,9 +116,7 @@ export function inspect(url, run) {
     };
   } catch (error) {
     if (error instanceof ReviewScopeError) throw error;
-    rejectScope(
-      'Could not verify this PR. Check the URL, GitHub CLI access and the repository origin.',
-    );
+    rejectScope(unverified);
   }
 }
 
