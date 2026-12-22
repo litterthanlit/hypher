@@ -1,10 +1,8 @@
-// The sample project behind the landing page's illustrations: the hero's mark and the "How it works" tiles. It is not a recording of
+// The sample project behind the landing page's illustrations: the hero's mark and the note under it. It is not a recording of
 // either CLI, and nothing on this page talks to Hypher.
 
 const FALLBACK_NOTE = "Don't widen OAuth.";
 
-export const PUBLIC_CAPTURE_LABEL = "Capture";
-export const PUBLIC_DROP_HINT = "Drop it in";
 export type AgentId = "claude-code" | "codex";
 
 export const AGENTS: Record<AgentId, { name: string; save: string; resume: string }> = {

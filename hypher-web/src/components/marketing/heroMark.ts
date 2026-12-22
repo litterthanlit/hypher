@@ -1,10 +1,8 @@
 // The Hypher mark in the hero, as numbers. Pure, so it can be tested: the shader (longExposureShader.ts) paints what this file
 // says and the renderer uploads it.
 //
-// Two things live here. The mark's shape is a distance field worked out from the supplied path, so the picture is the brand's own
-// outline and nobody redraws it in GLSL. The story is one band of light on the mark's x axis, from `tail` to `head`: it fills the
-// block you leave, crosses the bridge, fills the block you start in, and drains out behind itself. The mark is glass the whole time,
-// so it reads as the mark whether or not there is light in it.
+// Three things live here: the mark's shape, read off the supplied path; the camera, which opens close on it and draws back; and the
+// story, which is what the light does and when. How the water runs is in heroFlow.ts.
 
 import { HYPHER_MARK_PATH, HYPHER_MARK_VIEWBOX } from "../hypherMarkPath";
 
@@ -18,10 +16,8 @@ const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
 
 // ── The shape ──────────────────────────────────────────────────────────────────────────────────
 
-const CURVE_STEPS = 4;
-
-/** The mark's outline as straight edges, `[x0, y0, x1, y1]` each. The path uses absolute M, H, V, L, C and Z only. */
-export function markEdges(d: string = HYPHER_MARK_PATH): number[][] {
+/** The mark's outline as straight edges, `[x0, y0, x1, y1]` each, and `bends` of them to a curve. The path uses absolute M, H, V, L, C and Z only. */
+export function markEdges(d: string = HYPHER_MARK_PATH, bends = 4): number[][] {
   const edges: number[][] = [];
   let x = 0;
   let y = 0;
@@ -43,8 +39,8 @@ export function markEdges(d: string = HYPHER_MARK_PATH): number[][] {
     else if (command === "Z") lineTo(startX, startY);
     else if (command === "C") {
       const [x0, y0] = [x, y];
-      for (let i = 1; i <= CURVE_STEPS; i++) {
-        const t = i / CURVE_STEPS;
+      for (let i = 1; i <= bends; i++) {
+        const t = i / bends;
         const s = 1 - t;
         const at = (p0: number, p1: number, p2: number, p3: number) =>
           s * s * s * p0 + 3 * s * s * t * p1 + 3 * s * t * t * p2 + t * t * t * p3;
@@ -71,53 +67,141 @@ export function distanceTo(edges: readonly number[][], px: number, py: number): 
   return (inside ? -1 : 1) * Math.sqrt(nearest);
 }
 
-/** The distance field's texture: one texel a unit, `pad` units past the mark all round, distances kept to +-`range`. */
-export const SHAPE = { pad: 24, range: 32 } as const;
+/**
+ * The path's own edges and corner radii, in its units, y down. The shader draws the outline from these (markGlsl in
+ * longExposureShader.ts), so it is exact however close the camera is.
+ */
+export const OUTLINE = {
+  first: { top: 4.0598, right: BRIDGE.left, bottom: 94, radius: 4, footRadius: 2 },
+  bridge: { top: BRIDGE.top, bottom: BRIDGE.bottom, radius: 4 },
+  second: { left: BRIDGE.right, top: 0, bottom: 90.565, radius: 4 },
+  /** The slanted end: the line it lies on, and the arcs it is rounded into, above it and below it at the tip. */
+  slant: { from: [416.695, 5.3203], to: [445.102, 85.2249], shoulder: { at: [409.158, 8], radius: 8 }, tip: { at: [441.333, 86.565], radius: 4 } },
+  /** The slope under the bridge's far end, and the arcs that ease it in and out. */
+  ramp: { from: [279.817, 75.2719], to: [304.952, 88.6815], start: [272.285, 89.3887], end: [312.483, 74.565], radius: 16 },
+} as const;
+
+/** How a number is written into 16 bits: `low` is all zeros and `low + span` is all ones. */
+export interface Code {
+  readonly low: number;
+  readonly span: number;
+}
 
 /**
- * The distance field as RGBA bytes, row 0 at the top. A distance is 16 bits, the high byte in R and the low one in G: 8 would leave
- * steps a third of a pixel wide on the bevel, and float textures are not everywhere. Recombining is linear, so the texture can still
- * be filtered.
+ * Numbers as RGBA bytes, two to a texel: `first` in R and G, `second` in B and A, high byte first. 8 bits would leave steps, and float
+ * textures are not everywhere. Recombining is linear, so the texture can still be filtered.
  */
-export function markShape(): { data: Uint8Array; width: number; height: number } {
-  const edges = markEdges();
-  const width = MARK_BOX.width + 2 * SHAPE.pad;
-  const height = MARK_BOX.height + 2 * SHAPE.pad;
-  const data = new Uint8Array(width * height * 4);
-  for (let row = 0; row < height; row++) {
-    for (let col = 0; col < width; col++) {
-      const distance = distanceTo(edges, col + 0.5 - SHAPE.pad, row + 0.5 - SHAPE.pad);
-      const value = Math.round(clamp01(distance / (2 * SHAPE.range) + 0.5) * 65535);
-      const at = (row * width + col) * 4;
-      data[at] = value >> 8;
-      data[at + 1] = value & 255;
-      data[at + 3] = 255;
-    }
+export function packPairs(first: ArrayLike<number>, second: ArrayLike<number>, codeA: Code, codeB: Code): Uint8Array {
+  const data = new Uint8Array(first.length * 4);
+  const put = (at: number, value: number, code: Code) => {
+    const n = Math.round(clamp01((value - code.low) / code.span) * 65535);
+    data[at] = n >> 8;
+    data[at + 1] = n & 255;
+  };
+  for (let i = 0; i < first.length; i++) {
+    put(i * 4, first[i], codeA);
+    put(i * 4 + 2, second[i], codeB);
   }
-  return { data, width, height };
+  return data;
+}
+
+// ── The camera ─────────────────────────────────────────────────────────────────────────────────
+
+/** Where the mark rests: its top-left corner and its width over its own units, in CSS px inside the card. */
+export interface MarkPlace {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+/**
+ * The opening is one move. It starts close on the corner where the first block drops to the bridge, with the water already bent round
+ * it, and draws straight back until the mark stands in its place in the page.
+ */
+export const CAMERA = {
+  /** What it opens on, in mark units, and where in the card it puts it, as a share of its width and height. */
+  corner: [BRIDGE.left, BRIDGE.top],
+  at: [0.36, 0.33],
+  /** How many times nearer than at rest it starts: on a card this wide (CSS px), this much. In between, in between. */
+  near: { phone: [390, 2.6], desktop: [1440, 1.9] },
+  /** Seconds. It is fastest at about twice `pace`, seems to have landed at about seven times it, and is still from `still` on. */
+  pace: 0.17,
+  still: 2,
+} as const;
+
+export interface View {
+  /** How many times bigger than at rest everything is. */
+  zoom: number;
+  /** The point of the card that stays where it is while the rest draws in around it, CSS px. */
+  x: number;
+  y: number;
+}
+
+/** How much of the move is done, 0 to 1. The running total of t²e⁻ᵗ: it gathers, goes, and spends most of its time slowing down. */
+function landed(time: number): number {
+  const total = (t: number) => 1 - Math.exp(-t) * (1 + t + (t * t) / 2);
+  return time >= CAMERA.still ? 1 : total(Math.max(0, time) / CAMERA.pace) / total(CAMERA.still / CAMERA.pace);
+}
+
+/** The camera at `time`, for a mark that rests at `mark` in a card of this size. */
+export function viewAt(time: number, mark: MarkPlace, width: number, height: number): View {
+  const { corner, at, near } = CAMERA;
+  const wide = clamp01((width - near.phone[0]) / (near.desktop[0] - near.phone[0]));
+  const start = near.phone[1] + (near.desktop[1] - near.phone[1]) * wide;
+  // The one point that has the corner at `at` when everything is `start` times bigger. Kept on the card, so the view never leaves it.
+  const still = (origin: number, unit: number, share: number, size: number) =>
+    Math.min(size, Math.max(0, ((origin + unit * mark.scale) * start - share * size) / (start - 1)));
+  return {
+    // Even in the logarithm, as a zoom is seen, or the end of it would crawl.
+    zoom: start ** (1 - landed(time)),
+    x: still(mark.x, corner[0], at[0], width),
+    y: still(mark.y, corner[1], at[1], height),
+  };
 }
 
 // ── The story ──────────────────────────────────────────────────────────────────────────────────
+//
+// One photograph, exposed in front of you. At the first visible frame the water has already found the first block and is running on past
+// it. It draws the second block's outline while that is still black, then the light inside comes through the bridge and fills it. From
+// then on the mark is lit, always. On a calm loop one warm body of light gathers in its first block, is drawn through the bridge and
+// opens out into the second, where it cools to silver.
 
-/** Seconds from the start of a turn to each beat. */
-export const BEATS = {
-  /** Light begins to fill the block you leave. */
-  save: 0.5,
-  /** It is full, and the stream sets off across the bridge. */
-  send: 2.1,
-  /** The stream reaches the block you start in. */
-  arrive: 3.3,
-  /** That block is full: the whole mark is lit, it flashes and the water ripples. */
-  land: 4.1,
-  /** The band's tail leaves the first block. */
-  release: 5.4,
-  /** The last light is out. */
-  dark: 8.2,
+/** Seconds from the first visible frame. Places along the way are in mark units, and in travel time inside the mark (heroFlow.ts). */
+export const OPENING = {
+  /** Where the river's first thread has got to at the first visible frame, how fast they all run, and how long after it the last starts. */
+  river: { reached: 350, rush: 430, late: 0.42 },
+  /** The same for the light inside the mark, which runs faster once it is through the bridge and into the second block. */
+  light: { reached: 150, rush: 75, beyond: 320, late: 0.5 },
+  /** The picture is dark behind the copy by this long after the copy began to come up. */
+  hush: 0.4,
+  /** How long a point takes to come up to its full exposure once light has reached it. */
+  build: 0.55,
+  /** The exposure is over: the river falls quiet and the mark stands. */
+  settle: 2.6,
 } as const;
-/** One turn, in seconds: the story, then a rest with the glass alone. */
-export const CYCLE = 9.2;
-/** Where a visit begins, and what reduced motion holds: the whole mark lit, which is also the logo the server sends. */
-export const LIT = 4.9;
+
+/** Seconds into a turn of the loop. The first turn starts at `TURN_START`. */
+export const BEATS = {
+  /** The warm light starts to gather in the block you leave. */
+  gather: 0,
+  /** It is drawn into the bridge. */
+  send: 1.4,
+  /** Its front reaches the block you start in. */
+  arrive: 2.6,
+  /** That block is full of it. */
+  land: 3.7,
+  /** It starts to cool. */
+  cool: 5.2,
+  /** The mark is silver again, until the next turn. */
+  calm: 7.4,
+} as const;
+export const TURN_START = 2.8;
+export const CYCLE = 9.5;
+/** The frame that reduced motion holds: the warm light on its way, its front in the second block. */
+export const POSTER = TURN_START + 3;
+
+/** When a drop passes each part of the mark, in travel time (heroFlow.ts): the bridge's two ends and the far edge. */
+export const PASSES = { bridge: 128, block: 204, end: 348 } as const;
 
 type Ease = (u: number) => number;
 const smooth: Ease = (u) => u * u * (3 - 2 * u);
@@ -136,84 +220,80 @@ function follow(track: Track, t: number): number {
   return v0;
 }
 
-/**
- * The band's two fronts, in mark units. Each is ragged, up to `ragged` either way of where it is. Behind its head the light takes
- * `rise` to come up, and it goes out over `cool`, from before its tail to after it. The shader draws these and the tracks clear them,
- * so the mark is wholly lit when it is lit and wholly dark when it is dark.
- */
-export const FRONT = { ragged: 68, rise: 64, cool: [20, 84] } as const;
-
+/** The warm body's front and back in travel time, and how strong it is. */
 const HEAD: Track = [
-  [BEATS.save, -FRONT.ragged],
-  [BEATS.send, BRIDGE.left, smooth],
-  [BEATS.arrive, BRIDGE.right, easeIn],
-  [BEATS.land, MARK_BOX.width + FRONT.ragged + FRONT.rise, easeOut],
+  [BEATS.gather, -40],
+  [BEATS.send, 108, easeOut],
+  [BEATS.arrive, PASSES.block, (u) => u * (0.45 + 0.55 * u)],
+  [BEATS.land, 440, easeOut],
 ];
 const TAIL: Track = [
-  [BEATS.release, -FRONT.ragged - FRONT.cool[1]],
-  [6.7, BRIDGE.left, easeIn],
-  [7.2, BRIDGE.right, (u) => u],
-  [BEATS.dark, MARK_BOX.width + FRONT.ragged + FRONT.cool[0], easeOut],
+  [BEATS.send - 0.3, -120],
+  [BEATS.arrive, 60, easeIn],
+  [BEATS.land, PASSES.block - 8, easeOut],
 ];
-/** How full the bridge is of light: a trickle, then a torrent. It drives the streaks' number and their speed. */
-const STREAM: Track = [
-  [1.2, 0],
-  [BEATS.send, 0.16],
-  [BEATS.land, 1, easeIn],
-  [6.6, 1],
-  [7.6, 0],
+const GLOW: Track = [
+  [BEATS.gather, 0],
+  [BEATS.send, 0.86],
+  [BEATS.arrive, 1],
+  [BEATS.cool, 0.92],
+  [BEATS.calm, 0],
 ];
-
-/** The stream's speed in mark units a second, from a trickle to a torrent. */
-const SPEED = { min: 60, max: 420 } as const;
-const FLOW_STEP = 1 / 120;
-/** How far the stream has run by each step of the turn: the running total of its speed, so speeding up never makes a streak jump. */
-const FLOW = (() => {
-  const table = [0];
-  for (let i = 1; i * FLOW_STEP <= CYCLE + FLOW_STEP; i++) {
-    table.push(table[i - 1] + (SPEED.min + (SPEED.max - SPEED.min) * follow(STREAM, i * FLOW_STEP)) * FLOW_STEP);
-  }
-  return table;
-})();
 
 export interface MarkFrame {
-  /** The band of light, on the mark's x axis: lit from `tail` to `head`. */
+  /** Exposure of the silver in the mark: it runs a little over as the opening ends, settles at 1, and gives way to the warm body. */
+  shutter: number;
+  /** How much the river around the mark shows: most while it is all that draws the second block. */
+  river: number;
+  /** The warm body, in travel time: lit from `tail` to `head`, as strong as `glow`. */
   tail: number;
   head: number;
-  /** How full of light the bridge is, 0 to 1. */
-  stream: number;
-  /** How far the stream has run this turn, in mark units. */
-  flow: number;
-  /** How much of each part is lit, 0 to 1: what the water around it catches. */
-  lit: { from: number; bridge: number; to: number };
-  /** The flash as the light lands, 0 to 1. */
-  flash: number;
-  /** Seconds since the light landed, for the ripple; negative before it has. */
-  ripple: number;
+  glow: number;
+  /** Where it is along the mark, in mark units, for the light it throws on the water. */
+  from: number;
+  to: number;
+  /** How much of it is over each label, 0 to 1. */
+  save: number;
+  resume: number;
 }
 
-const share = (from: number, to: number, start: number, end: number) =>
-  clamp01((Math.min(to, end) - Math.max(from, start)) / (end - start));
+const SHUTTER: Track = [[0, 1.9], [1, 1.2], [1.7, 1.25], [OPENING.settle, 1]];
+const RIVER_LEVEL: Track = [[0, 1.9], [0.6, 1.9], [1.1, 1.9], [OPENING.settle + 0.6, 0.6]];
 
-/** The picture at `time`, on the loop. A function of the time alone. */
+/** Where on the mark, in units from its left edge, a drop is after this travel time. */
+function placeAt(time: number): number {
+  if (time < PASSES.bridge) return (Math.max(0, time) / PASSES.bridge) * BRIDGE.left;
+  if (time < PASSES.block) return BRIDGE.left + ((time - PASSES.bridge) / (PASSES.block - PASSES.bridge)) * (BRIDGE.right - BRIDGE.left);
+  return BRIDGE.right + clamp01((time - PASSES.block) / (PASSES.end - PASSES.block)) * (430 - BRIDGE.right);
+}
+
+/**
+ * The story a visitor sends on by pointing at the mark or tapping it: the start of the next turn, if the last one is over. During the
+ * opening or a turn, no change. From one to the other the light is the same, so nothing jumps.
+ */
+export function sendNext(time: number): number {
+  if (time < TURN_START) return time;
+  const into = (time - TURN_START) % CYCLE;
+  return into < BEATS.calm ? time : time - into + CYCLE;
+}
+
+/** The picture at `time` seconds after the first visible frame. A function of the time alone. */
 export function markFrame(time: number): MarkFrame {
-  const t = Number.isFinite(time) && time > 0 ? time % CYCLE : 0;
-  const tail = follow(TAIL, t);
-  const head = follow(HEAD, t);
-  const stream = follow(STREAM, t);
-  const step = t / FLOW_STEP;
-  const at = Math.floor(step);
+  const t = Number.isFinite(time) && time > 0 ? time : 0;
+  const turn = t < TURN_START ? 0 : (t - TURN_START) % CYCLE;
+  const tail = follow(TAIL, turn);
+  const head = follow(HEAD, turn);
+  const glow = follow(GLOW, turn);
+  const share = (start: number, end: number) => clamp01((Math.min(head, end) - Math.max(tail, start)) / (end - start)) * glow;
   return {
+    shutter: follow(SHUTTER, t) * (1 - 0.22 * glow),
+    river: follow(RIVER_LEVEL, t),
     tail,
     head,
-    stream,
-    flow: FLOW[at] + (FLOW[at + 1] - FLOW[at]) * (step - at),
-    lit: {
-      from: share(tail, head, 0, BRIDGE.left),
-      bridge: share(tail, head, BRIDGE.left, BRIDGE.right) * stream,
-      to: share(tail, head, BRIDGE.right, MARK_BOX.width),
-    },
-    flash: t >= BEATS.land ? Math.exp(-(t - BEATS.land) * 2.6) : easeIn(clamp01((t - BEATS.land + 0.3) / 0.3)),
-    ripple: t - BEATS.land,
+    glow,
+    from: placeAt(tail),
+    to: placeAt(head),
+    save: share(0, PASSES.bridge),
+    resume: share(PASSES.block, PASSES.end),
   };
 }

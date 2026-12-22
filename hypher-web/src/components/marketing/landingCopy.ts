@@ -11,21 +11,20 @@ export const LANDING_HERO = {
   secondaryCta: "Open Hypher",
 } as const;
 
+// One note, line by line: who puts each line in it, and how. The lines themselves are the sample note's (marketingVisuals.ts).
 export const LANDING_LOOP = {
-  eyebrow: "How it works",
-  heading: "Capture, the note, writeback.",
-  lede: "Hypher sits under your agents. It is not another place to write code.",
+  heading: "One note carries over.",
+  lede: "What was decided, why, and what comes next. One per project.",
   beats: [
-    { title: "Capture", body: "Paste the mess: rants, screenshots, chat exports. No filing." },
-    { title: "The note", body: "One short note per project. What was decided, why, and what comes next." },
-    { title: "Writeback", body: "An agent stops and writes back what changed. The next one starts from there." },
+    { line: "constraint", title: "You add a constraint.", body: "Capture it raw: rants, screenshots, chat exports. No filing." },
+    { line: "decision", title: "A decision changes in Claude Code.", body: "You run /hypher-save. It writes back what changed, and why." },
+    { line: "next", title: "Codex CLI starts at the next step.", body: "You run $hypher-resume. It reads the note and checks the working tree." },
   ],
 } as const;
 
 export const LANDING_TRUST = {
-  eyebrow: "Checked, not trusted",
   heading: "Your code never leaves your machine.",
-  lede: "Memory does not move code. The next agent checks the working tree itself and says what differs.",
+  lede: "So the next agent checks the working tree itself, and says what differs.",
   leaves: {
     title: "Leaves the machine",
     items: [
@@ -41,24 +40,20 @@ export const LANDING_TRUST = {
   },
 } as const;
 
-// What works, and how sure we are of it. The recorded versions sit under the list: the Codex ↔ Claude Code switch may be claimed only
+// What works, and how sure we are of it. The recorded versions come first: the Codex ↔ Claude Code switch may be claimed only
 // on them (docs/PLAN.md, "Recorded runs").
 export const LANDING_WORKS = {
-  eyebrow: "Where it works",
   heading: "What works today.",
+  lede: "The switch is recorded on Claude Code 2.1.294 and Codex CLI 0.161.0, and on nothing else yet.",
   items: [
-    { name: "Cursor", body: "The plugin loads and saves for you, once you add a token.", status: "Supported", tone: "live" },
-    { name: "Claude Code", body: "You run /hypher-save and /hypher-resume.", status: "Pilot", tone: "pilot" },
-    { name: "Codex CLI", body: "You run $hypher-save and $hypher-resume.", status: "Pilot", tone: "pilot" },
-    { name: "Any other agent", body: "Through MCP or the CLI.", status: "Not tested", tone: "pilot" },
+    { name: "Cursor", body: "The plugin loads and saves for you, once you add a token.", status: "Supported" },
+    { name: "Claude Code", body: "You run /hypher-save and /hypher-resume.", status: "Pilot" },
+    { name: "Codex CLI", body: "You run $hypher-save and $hypher-resume.", status: "Pilot" },
+    { name: "Any other agent", body: "Through MCP or the CLI.", status: "Not tested" },
   ],
-  footnote: "The switch is recorded on Claude Code 2.1.294 and Codex CLI 0.161.0, and on nothing else yet.",
 } as const;
 
 export const LANDING_CTA = {
-  eyebrow: "Pilot",
   heading: "Start the next session where the last one stopped.",
   lede: "Small cohorts, onboarded by hand.",
 } as const;
-
-export const LANDING_FOOTER_NOTE = "Capture your project. They read one note. They write back.";

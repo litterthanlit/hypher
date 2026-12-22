@@ -1,14 +1,35 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { HYPHER_MARK_PATH } from "../hypherMarkPath";
-import { HeroMark } from "./HeroMark";
-import { BEATS, BRIDGE, CYCLE, distanceTo, FRONT, LIT, MARK_BOX, markEdges, markFrame, markShape, SHAPE } from "./heroMark";
+import { HeroFigure } from "./HeroFigure";
+import {
+  BEATS,
+  BRIDGE,
+  CAMERA,
+  CYCLE,
+  distanceTo,
+  MARK_BOX,
+  markEdges,
+  markFrame,
+  OPENING,
+  PASSES,
+  POSTER,
+  sendNext,
+  TURN_START,
+  viewAt,
+} from "./heroMark";
 import { AGENTS } from "./marketingHeroDemo";
 
 const css = readFileSync(path.resolve(__dirname, "../../app/globals.css"), "utf8");
+/** The first rule for exactly this selector. */
+const rule = (selector: string) => {
+  const at = css.indexOf(`\n${selector} {`);
+  expect(at, selector).toBeGreaterThan(-1);
+  return css.slice(at, css.indexOf("}", at));
+};
 const edges = markEdges();
 const inside = (x: number, y: number) => distanceTo(edges, x, y) < 0;
 
@@ -46,79 +67,143 @@ describe("the mark's shape", () => {
     expect(() => markEdges("M0 0 l 5 5 Z")).toThrow(/uses l/);
     expect(() => markEdges(HYPHER_MARK_PATH)).not.toThrow();
   });
+});
 
-  it("is a texture the shader can read back to within a hundredth of a unit", () => {
-    const { data, width, height } = markShape();
-    expect(data).toHaveLength(width * height * 4);
-    for (const [x, y] of [[0.5, 0.5], [68.5, 50.5], [200.5, 27.5], [137.5, 25.5], [440.5, 80.5], [-20.5, 50.5]]) {
-      const at = ((y - 0.5 + SHAPE.pad) * width + (x - 0.5 + SHAPE.pad)) * 4;
-      const read = ((data[at] * 256 + data[at + 1]) / 65535 - 0.5) * 2 * SHAPE.range;
-      const exact = Math.max(-SHAPE.range, Math.min(SHAPE.range, distanceTo(edges, x, y)));
-      expect(Math.abs(read - exact), `${x},${y}`).toBeLessThan(0.01);
+describe("the camera", () => {
+  /** The hero as it is laid out: the card's size, and where the mark rests in it. */
+  const cards = [
+    { name: "an iPhone with its browser bars", width: 390, height: 571, mark: { x: 16, y: 110, scale: 358 / MARK_BOX.width } },
+    { name: "a desktop", width: 1440, height: 774, mark: { x: 68, y: 163, scale: 1095 / MARK_BOX.width } },
+    { name: "a wide desktop", width: 1920, height: 929, mark: { x: 308, y: 166, scale: 1095 / MARK_BOX.width } },
+  ];
+  const times = Array.from({ length: 181 }, (_, i) => i / 60);
+  /** What the shader does with a point of the screen: where that point is when everything is at rest. */
+  const atRest = (view: { zoom: number; x: number; y: number }, x: number, y: number) => [
+    view.x + (x - view.x) / view.zoom,
+    view.y + (y - view.y) / view.zoom,
+  ];
+
+  describe.each(cards)("on $name", ({ width, height, mark }) => {
+    const zooms = times.map((t) => viewAt(t, mark, width, height).zoom);
+
+    it("only ever draws back, in one move that gathers speed once and loses it once", () => {
+      const steps = zooms.slice(1).map((zoom, i) => zooms[i] - zoom);
+      for (const step of steps) expect(step).toBeGreaterThanOrEqual(0);
+      const fastest = steps.indexOf(Math.max(...steps));
+      steps.slice(1).forEach((step, i) => {
+        if (i < fastest) expect(step).toBeGreaterThanOrEqual(steps[i]);
+        else expect(step).toBeLessThanOrEqual(steps[i]);
+      });
+    });
+
+    it("starts close, has landed for the eye at 1.2 seconds, and is exactly at rest from 2 seconds on", () => {
+      expect(zooms[0]).toBeGreaterThanOrEqual(1.9);
+      expect(zooms[0]).toBeLessThanOrEqual(2.6);
+      expect(viewAt(1.2, mark, width, height).zoom).toBeLessThan(1.05);
+      for (const t of [CAMERA.still, CAMERA.still + 1, 1e5]) {
+        const view = viewAt(t, mark, width, height);
+        expect(view.zoom).toBe(1);
+        for (const [x, y] of [[0, 0], [width, height], [123.4, 56.7]]) {
+          expect(atRest(view, x, y)[0]).toBeCloseTo(x, 9);
+          expect(atRest(view, x, y)[1]).toBeCloseTo(y, 9);
+        }
+      }
+    });
+
+    it("never looks past the card, where there is no picture", () => {
+      for (const t of times) {
+        const view = viewAt(t, mark, width, height);
+        const [left, top] = atRest(view, 0, 0);
+        const [right, bottom] = atRest(view, width, height);
+        expect(Math.min(left, top)).toBeGreaterThanOrEqual(-1e-9);
+        expect(right).toBeLessThanOrEqual(width + 1e-9);
+        expect(bottom).toBeLessThanOrEqual(height + 1e-9);
+      }
+    });
+
+    it("opens on the corner where the first block drops to the bridge", () => {
+      const view = viewAt(0, mark, width, height);
+      const x = view.x + (mark.x + CAMERA.corner[0] * mark.scale - view.x) * view.zoom;
+      const y = view.y + (mark.y + CAMERA.corner[1] * mark.scale - view.y) * view.zoom;
+      expect(x / width).toBeGreaterThan(0.2);
+      expect(x / width).toBeLessThan(0.6);
+      expect(y / height).toBeGreaterThan(0.15);
+      expect(y / height).toBeLessThan(0.5);
+    });
+  });
+
+  it("starts closer on a phone, where the mark is small, than on a desktop", () => {
+    const [phone, desktop] = cards.map(({ width, height, mark }) => viewAt(0, mark, width, height).zoom);
+    expect(phone).toBeCloseTo(2.6, 5);
+    expect(desktop).toBeCloseTo(1.9, 5);
+  });
+});
+
+describe("the story", () => {
+  const turn = Array.from({ length: CYCLE * 30 }, (_, i) => markFrame(TURN_START + i / 30));
+
+  it("draws the second block in water while it is still black: the river is round its end before light is half way into it", () => {
+    const { river, light } = OPENING;
+    const drawn = (MARK_BOX.width - river.reached) / river.rush + river.late;
+    const halfLit = (PASSES.block - light.reached) / light.rush + (PASSES.end - PASSES.block) / 2 / light.beyond;
+    expect(drawn).toBeLessThan(halfLit - 0.2);
+  });
+
+  it("is over its opening before the first turn, and takes any clock", () => {
+    expect(OPENING.settle).toBeLessThan(TURN_START);
+    for (const t of [0, 1, TURN_START - 0.01]) expect(markFrame(t).glow).toBe(0);
+    for (const odd of [-1, Number.NaN, Number.POSITIVE_INFINITY]) expect(markFrame(odd)).toEqual(markFrame(0));
+  });
+
+  it("goes one way, from the first block to the second, and never dims the mark by more than a quarter", () => {
+    const peak = (part: "save" | "resume") => turn.findIndex((f) => f[part] === Math.max(...turn.map((g) => g[part])));
+    expect(peak("save")).toBeLessThan(peak("resume"));
+    turn.slice(1).forEach((f, i) => expect(f.head).toBeGreaterThanOrEqual(turn[i].head));
+    for (const f of turn) expect(f.shutter).toBeGreaterThan(0.75);
+  });
+
+  it("holds, for reduced motion, the warm light most of the way into the second block", () => {
+    const { from, to, resume, save } = markFrame(POSTER);
+    expect(to).toBeGreaterThan(BRIDGE.right);
+    expect(from).toBeLessThan(BRIDGE.right);
+    expect(to).toBeLessThanOrEqual(MARK_BOX.width);
+    expect(resume).toBeGreaterThan(save);
+  });
+
+  it("never strobes: the light comes and goes once a turn, and a turn is far longer than a second (WCAG 2.3.1)", () => {
+    const rises = turn.filter((f, i) => i > 0 && f.glow >= 0.5 && turn[i - 1].glow < 0.5);
+    expect(rises).toHaveLength(1);
+    expect(BEATS.calm).toBeGreaterThan(5); // the soonest a hand can send another
+  });
+});
+
+describe("sending the next handoff by hand", () => {
+  const calm = TURN_START + BEATS.calm;
+
+  it("starts the next turn from the calm between two, on any turn", () => {
+    for (const n of [0, 1, 7]) {
+      for (const into of [0.01, 1, CYCLE - BEATS.calm - 0.01]) {
+        expect(sendNext(calm + n * CYCLE + into)).toBeCloseTo(TURN_START + (n + 1) * CYCLE, 6);
+      }
+    }
+  });
+
+  it("changes nothing during the opening or while a handoff is running", () => {
+    for (const t of [0, 1, TURN_START - 0.01, TURN_START, TURN_START + BEATS.arrive, calm - 0.01, calm + CYCLE - 0.01]) expect(sendNext(t)).toBe(t);
+    // So a hand that keeps tapping sends one.
+    expect(sendNext(sendNext(calm + 1))).toBe(sendNext(calm + 1));
+  });
+
+  it("never makes the picture jump: the light is the same where it leaves and where it lands", () => {
+    for (const into of [0.05, 1, 2]) {
+      const [before, after] = [markFrame(calm + into), markFrame(sendNext(calm + into))];
+      for (const part of ["glow", "shutter", "river", "save", "resume"] as const) expect(after[part], part).toBeCloseTo(before[part], 3);
     }
   });
 });
 
-describe("the light's story", () => {
-  const times = Array.from({ length: Math.round(CYCLE * 60) }, (_, i) => i / 60);
-  /** The band as the shader draws it: the last x it could reach, and the first it could leave dark, with the fronts at their most ragged. */
-  const farthest = (t: number) => markFrame(t).head + FRONT.ragged;
-  const wholeTo = (t: number) => markFrame(t).head - FRONT.rise - FRONT.ragged;
-  const wholeFrom = (t: number) => markFrame(t).tail + FRONT.cool[1] + FRONT.ragged;
-  const darkTo = (t: number) => markFrame(t).tail - FRONT.cool[0] - FRONT.ragged;
-
-  it("starts and ends with plain glass: no light anywhere, however ragged the fronts", () => {
-    expect(farthest(0)).toBeLessThanOrEqual(0);
-    expect(darkTo(CYCLE - 0.01)).toBeGreaterThanOrEqual(MARK_BOX.width);
-    expect(markFrame(0).lit).toEqual({ from: 0, bridge: 0, to: 0 });
-    expect(markFrame(CYCLE - 0.01).lit).toEqual({ from: 0, bridge: 0, to: 0 });
-  });
-
-  it("opens a visit, and holds for reduced motion, on the whole mark lit from end to end: the logo", () => {
-    expect(markFrame(LIT).lit).toEqual({ from: 1, bridge: 1, to: 1 });
-    expect(wholeFrom(LIT)).toBeLessThanOrEqual(0);
-    expect(wholeTo(LIT)).toBeGreaterThanOrEqual(MARK_BOX.width);
-  });
-
-  it("goes one way: it fills the block you leave, then the bridge, then the block you start in, and drains in the same order", () => {
-    const start = (part: "from" | "bridge" | "to") => times.find((t) => markFrame(t).lit[part] > 0)!;
-    const end = (part: "from" | "bridge" | "to") => times.findLast((t) => markFrame(t).lit[part] > 0)!;
-    expect(start("from")).toBeLessThan(start("bridge"));
-    expect(start("bridge")).toBeLessThan(start("to"));
-    expect(end("from")).toBeLessThan(end("bridge"));
-    expect(end("bridge")).toBeLessThan(end("to"));
-    times.slice(1).forEach((t, i) => {
-      const [before, now] = [markFrame(times[i]), markFrame(t)];
-      expect(now.head).toBeGreaterThanOrEqual(before.head);
-      expect(now.tail).toBeGreaterThanOrEqual(before.tail);
-      expect(now.flow).toBeGreaterThan(before.flow);
-      expect(now.head).toBeGreaterThanOrEqual(now.tail);
-    });
-  });
-
-  it("flashes and ripples when the light lands, and not before", () => {
-    expect(markFrame(BEATS.arrive).flash).toBe(0);
-    expect(markFrame(BEATS.land).flash).toBeCloseTo(1, 5);
-    expect(markFrame(BEATS.release).flash).toBeLessThan(0.05);
-    expect(markFrame(BEATS.land - 0.1).ripple).toBeLessThan(0);
-    expect(markFrame(BEATS.land + 0.5).ripple).toBeCloseTo(0.5, 5);
-  });
-
-  it("never strobes: one flash a turn, well under the three a second that can harm (WCAG 2.3.1)", () => {
-    const peaks = times.filter((t) => markFrame(t).flash >= 0.5 && markFrame(t - 1 / 60).flash < 0.5);
-    expect(peaks).toHaveLength(1);
-    expect(CYCLE).toBeGreaterThan(5);
-  });
-
-  it("loops, and takes any clock without breaking", () => {
-    expect(markFrame(CYCLE * 3 + 2)).toEqual(expect.objectContaining({ stream: markFrame(2).stream }));
-    expect(markFrame(CYCLE * 3 + 2).head).toBeCloseTo(markFrame(2).head, 6);
-    for (const odd of [-1, Number.NaN, Number.POSITIVE_INFINITY]) expect(markFrame(odd)).toEqual(markFrame(0));
-  });
-});
-
 describe("the mark in the page", () => {
-  const html = renderToStaticMarkup(createElement(HeroMark));
+  const html = renderToStaticMarkup(createElement(HeroFigure));
 
   it("is sent whole by the server: the supplied path, so the hero is complete with no script and no WebGL", () => {
     expect(html).toContain(`d="${HYPHER_MARK_PATH}"`);
@@ -135,8 +220,42 @@ describe("the mark in the page", () => {
   });
 
   it("starts its second column where the second block starts, in the labels and in the copy", () => {
-    const share = Number(/--mark-to: ([\d.]+)%;/.exec(css)![1]);
-    expect(share).toBeCloseTo((BRIDGE.right / MARK_BOX.width) * 100, 2);
-    expect(css.match(/grid-template-columns: var\(--mark-to\) minmax\(0, 1fr\);/g)).toHaveLength(2);
+    const percent = (name: string) => Number(new RegExp(`--${name}: ([\\d.]+)%;`).exec(css)![1]);
+    expect(percent("mark-to")).toBeCloseTo((BRIDGE.right / MARK_BOX.width) * 100, 2);
+    expect(rule(".hero-mark__labels")).toContain("grid-template-columns: var(--mark-to) minmax(0, 1fr);");
+    // The labels are as wide as the mark, and the copy as wide as the page, of which the mark takes a share.
+    expect(percent("copy-to")).toBeCloseTo((percent("mark-share") * percent("mark-to")) / 100, 2);
+    expect(css).toMatch(/\.marketing-hero__copy \{[^}]*grid-template-columns: var\(--copy-to\) minmax\(0, 1fr\);/);
+  });
+
+  it("has a still that lies exactly over it: the live picture, as far past the mark on every side as the stylesheet says", () => {
+    const [, y, x] = /inset: -([\d.]+)% -([\d.]+)%;/.exec(rule(".hero-mark__box::after"))!.map(Number);
+    const [across, down] = [(x / 100) * MARK_BOX.width, (y / 100) * MARK_BOX.height];
+    expect(across).toBeCloseTo(down, 1);
+    const file = path.resolve(__dirname, "../../../public", /url\("\/([^"]+)"\)/.exec(rule(".hero-mark__box::after"))![1]);
+    const bytes = readFileSync(file);
+    expect(bytes.toString("latin1", 12, 16)).toBe("VP8 "); // a lossy WebP keeps its size in 14 bits each, here
+    const [width, height] = [bytes.readUInt16LE(26) & 0x3fff, bytes.readUInt16LE(28) & 0x3fff];
+    expect(width / height).toBeCloseTo((MARK_BOX.width + 2 * across) / (MARK_BOX.height + 2 * down), 2);
+    expect(statSync(file).size).toBeLessThan(100_000);
+  });
+
+  it("keeps its labels over the still, which reaches past the mark and under them, with no script and no motion too", () => {
+    expect(rule(".hero-mark__labels")).toContain("position: relative;");
+    // Neither has a layer number, so the later one in the page is on top.
+    expect(rule(".hero-mark__box::after") + rule(".hero-mark__labels")).not.toContain("z-index");
+    expect(html.indexOf("hero-mark__box")).toBeGreaterThan(-1);
+    expect(html.indexOf("hero-mark__labels")).toBeGreaterThan(html.indexOf("hero-mark__box"));
+  });
+
+  it("can be paused by hand: the button is over the row of buttons it ends", () => {
+    const layer = (selector: string) => Number(/z-index: (\d+);/.exec(rule(selector))![1]);
+    expect(layer(".hero-pause")).toBeGreaterThan(layer(".hero-stage"));
+  });
+
+  it("never keeps the copy waiting: only the picture and its labels ask whether the canvas is on", () => {
+    const asking = [...css.matchAll(/^[^\S\n]*([^{}\n]*\[data-canvas[^{}\n]*)/gm)].map((m) => m[1]);
+    expect(asking.length).toBeGreaterThan(4);
+    for (const selector of asking) expect(selector).not.toMatch(/\bh1\b|__lede|__copy|marketing-intro|marketing-cta/);
   });
 });

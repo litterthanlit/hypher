@@ -1,144 +1,58 @@
-import type { CSSProperties, ReactNode } from "react";
-import { ClaudeCodeLogo } from "./agentLogos";
-import { CAPTURE_MOCK, NOTE_MOCK, quoted, WRITEBACK_MOCK } from "./marketingVisuals";
+import { Fragment } from "react";
+import { LANDING_LOOP } from "./landingCopy";
+import { ILLUSTRATION_NOTE, SAMPLE_NOTE } from "./marketingVisuals";
 
-// The landing page's mock-up tiles: small white product cards on a light-grey tile,
-// built from the hero demo's sample project. Every tile is decorative (aria-hidden):
-// the text under it says the same thing. Motion is all CSS and starts when the tile's
-// card gets `.is-revealed` (see MarketingMotion and the `.vm-` rules in globals.css).
-// Without JS, or under reduced motion, each tile simply shows its finished state.
+const COMMAND = /([/$]hypher-[a-z]+)/;
 
-type Idx = CSSProperties & { "--i"?: number; "--n"?: number };
-const idx = (i: number): Idx => ({ "--i": i });
-
-function Icon({ children, className = "vm-icon" }: { children: ReactNode; className?: string }) {
-  return (
-    <svg
-      className={className}
-      viewBox="0 0 16 16"
-      width="14"
-      height="14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      {children}
-    </svg>
+/** Text with its commands set apart, and never broken at their hyphen. */
+export function WithCommands({ text }: { text: string }) {
+  return text.split(COMMAND).map((part, i) =>
+    COMMAND.test(part) ? (
+      <code key={i} className="marketing-command">
+        {part}
+      </code>
+    ) : (
+      <Fragment key={i}>{part}</Fragment>
+    ),
   );
 }
 
-const ImageIcon = () => (
-  <Icon>
-    <rect x="2" y="2.5" width="12" height="11" rx="2.2" />
-    <circle cx="5.7" cy="6" r="1.1" />
-    <path d="M2.6 12 6.6 8.4 9 10.6 10.8 9 13.4 11.6" />
-  </Icon>
-);
-
-const ChatIcon = () => (
-  <Icon>
-    <path d="M3.2 3h9.6a1.4 1.4 0 0 1 1.4 1.4v5.2a1.4 1.4 0 0 1-1.4 1.4H8L5 13.6V11H3.2a1.4 1.4 0 0 1-1.4-1.4V4.4A1.4 1.4 0 0 1 3.2 3Z" />
-  </Icon>
-);
-
-const PinIcon = () => (
-  <Icon className="vm-icon vm-icon--sm">
-    <path d="M9.6 2.2 13.8 6.4 11.5 7 9.8 9.4 9.6 12 4 6.4 6.6 6.2 9 4.5 9.6 2.2Z" />
-    <path d="M4.6 11.4 2.2 13.8" />
-  </Icon>
-);
-
-/** How it works, 01: a pasted line types in, then a screenshot and a chat export drop in. */
-export function CaptureMock() {
-  const m = CAPTURE_MOCK;
+/** The note, at reading size. Each line is beside who put it there. The changed decision has the bar an editor puts on a changed line. */
+export function AnnotatedNote() {
   return (
-    <div className="vm-card vm-capture">
-      <p className="vm-label">{m.label}</p>
-      <div className="vm-field">
-        <span className="vm-type">
-          <span className="vm-type__text" style={{ "--n": m.pasted.length } as Idx}>
-            {m.pasted}
-          </span>
-          <span className="vm-type__caret" style={{ "--n": m.pasted.length } as Idx} />
-        </span>
-      </div>
-      <p className="vm-label vm-label--spaced">{m.dropLabel}</p>
-      <div className="vm-chips">
-        {m.attachments.map((file, i) => (
-          <span key={file.name} className="vm-chip vm-chip--drop" style={idx(i)}>
-            {file.kind === "screenshot" ? <ImageIcon /> : <ChatIcon />}
-            {file.name}
-          </span>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** How it works, 02: the note's rows fill in one by one; the decision gets a pin. */
-export function NoteMock() {
-  return (
-    <div className="vm-card vm-note">
-      <div className="vm-note__head">
-        <p className="vm-label">{NOTE_MOCK.title}</p>
-        <span className="vm-tag">{NOTE_MOCK.branch}</span>
-      </div>
-      <dl className="vm-rows">
-        {NOTE_MOCK.rows.map((row, i) => (
-          <div key={row.key} className={`vm-row vm-row--${row.key}`} style={idx(i)}>
-            <dt>{row.label}</dt>
-            <dd>
-              <span className="vm-row__text">{row.text}</span>
-              {row.key === "decision" ? <span className="vm-row__replaces">Replaces {quoted(row.replaces)}</span> : null}
-            </dd>
-            {row.key === "decision" ? (
-              <span className="vm-pin">
-                <PinIcon />
-                Pinned
-              </span>
-            ) : null}
-          </div>
-        ))}
-      </dl>
-    </div>
-  );
-}
-
-/** How it works, 03: an agent writes back, and a line draws back toward the note. */
-export function WritebackMock() {
-  const w = WRITEBACK_MOCK;
-  const decision = NOTE_MOCK.rows.find((row) => row.key === "decision");
-  return (
-    <div className="vm-writeback">
-      <div className="vm-card vm-stub">
-        <p className="vm-label">{w.noteTitle}</p>
-        <span className="vm-skel vm-skel--a" />
-        <span className="vm-skel vm-skel--b" />
-        <span className="vm-stub__new">{decision?.text}</span>
-      </div>
-      <svg className="vm-arrow" viewBox="0 0 24 46" width="24" height="46" fill="none" aria-hidden="true" focusable="false">
-        <path className="vm-arrow__line" d="M12 45V10" pathLength={1} />
-        <path className="vm-arrow__head" d="M6.5 15.5 12 9.5l5.5 6" />
-      </svg>
-      <div className="vm-card vm-wb">
-        <div className="vm-wb__head">
-          <ClaudeCodeLogo className="vm-wb__logo" width={16} height={16} />
-          <p className="vm-wb__title">{w.title}</p>
-        </div>
-        <p className="vm-wb__tree">{w.tree}</p>
-        <p className="vm-wb__line" style={idx(0)}>
-          <span className="vm-wb__k">{w.changedLabel}</span>
-          {w.changed}
-        </p>
-        <p className="vm-wb__line" style={idx(1)}>
-          <span className="vm-wb__k">{w.nextLabel}</span>
-          {w.next}
-        </p>
-      </div>
+    <div className="marketing-note" data-reveal>
+      <p className="marketing-note__head">
+        <span>{SAMPLE_NOTE.repository}</span>
+        <span>{ILLUSTRATION_NOTE}</span>
+      </p>
+      <ol className="marketing-note__lines">
+        {LANDING_LOOP.beats.map((beat) => {
+          const { text, replaces, why } = SAMPLE_NOTE.lines[beat.line];
+          return (
+            <li key={beat.line} className={`marketing-note__row${replaces ? " marketing-note__row--changed" : ""}`} data-reveal={replaces ? "" : undefined}>
+              <h3>{beat.title}</h3>
+              <p className="marketing-note__line tw-text-pretty">
+                {replaces ? (
+                  <>
+                    <del>
+                      <span className="sr-only">Replaced: </span>
+                      {replaces}
+                    </del>{" "}
+                    <ins>
+                      {text} <span className="marketing-note__why">{why}</span>
+                    </ins>
+                  </>
+                ) : (
+                  <span className="marketing-note__text">{text}</span>
+                )}
+              </p>
+              <p className="marketing-note__how tw-text-balance">
+                <WithCommands text={beat.body} />
+              </p>
+            </li>
+          );
+        })}
+      </ol>
     </div>
   );
 }

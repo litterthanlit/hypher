@@ -4,126 +4,132 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AGENT_MARK_NAMES } from "./agentLogos";
-import { LANDING_CTA, LANDING_LOOP, LANDING_TRUST, LANDING_WORKS } from "./landingCopy";
-import { MarketingHeader } from "./MarketingChrome";
+import { LANDING_LOOP, LANDING_TRUST, LANDING_WORKS } from "./landingCopy";
+import { LandingPage } from "./LandingPage";
+import { AnnotatedNote } from "./LandingVisuals";
+import { MarketingFooter, MarketingHeader } from "./MarketingChrome";
 import { compileDemoNote, DEMO_TREE } from "./marketingHeroDemo";
-import { buildNoteMock, CAPTURE_MOCK, ILLUSTRATION_NOTE, NOTE_MOCK, PASTED_LINE, quoted, WRITEBACK_MOCK } from "./marketingVisuals";
+import { buildSampleNote, ILLUSTRATION_NOTE, PASTED_LINE, SAMPLE_NOTE } from "./marketingVisuals";
 
 const read = (file: string) => readFileSync(path.resolve(__dirname, file), "utf8");
 const css = read("../../app/globals.css");
 const landingPage = read("./LandingPage.tsx");
 
-/** Every string a visitor can read in the mock-ups. */
-function mockStrings(): string[] {
-  const out: string[] = [];
-  const walk = (value: unknown) => {
-    if (typeof value === "string") out.push(value);
-    else if (Array.isArray(value)) value.forEach(walk);
-    else if (value && typeof value === "object") Object.values(value).forEach(walk);
-  };
-  [CAPTURE_MOCK, NOTE_MOCK, WRITEBACK_MOCK].forEach(walk);
-  return out;
-}
+/** The page as the server sends it, which is also the page with no script. */
+const html = renderToStaticMarkup(createElement(LandingPage));
+const noteHtml = renderToStaticMarkup(createElement(AnnotatedNote));
+/** A section of the page, from its id to the next section. */
+const sectionHtml = (id: string) => html.slice(html.indexOf(`id="${id}"`)).split("</section>")[0];
 
-describe("mock-up content", () => {
+describe("the sample note", () => {
   it("is the hero demo's sample project: one story down the page", () => {
     const note = compileDemoNote(PASTED_LINE);
     expect(PASTED_LINE).toBe("Don't widen OAuth.");
-    expect(CAPTURE_MOCK.pasted).toBe(PASTED_LINE);
-    const byKey = Object.fromEntries(NOTE_MOCK.rows.map((row) => [row.key, row]));
-    expect(byKey.goal.text).toBe(note.goal);
-    expect(byKey.constraint.text).toBe(PASTED_LINE);
-    expect(byKey.next.text).toBe(note.next);
-    expect(byKey.decision).toMatchObject({ text: "Hash tokens at rest.", replaces: "Keep the session cookie.", pinned: true });
-    expect(NOTE_MOCK.branch).toBe("token-gate");
-    expect(WRITEBACK_MOCK.title).toBe("Claude Code wrote back");
-    expect(WRITEBACK_MOCK.tree).toBe(`${DEMO_TREE.branch} @ ${DEMO_TREE.commit}`);
-    expect(WRITEBACK_MOCK.changed).toContain("Hash tokens at rest.");
-    expect(WRITEBACK_MOCK.changed).toContain("Keep the session cookie");
-    expect(WRITEBACK_MOCK.next).toContain("stale-revision test");
+    expect(SAMPLE_NOTE.repository).toBe(DEMO_TREE.repository);
+    expect(SAMPLE_NOTE.lines.constraint).toEqual({ text: PASTED_LINE });
+    expect(SAMPLE_NOTE.lines.decision).toMatchObject({ text: note.decision.now, replaces: note.decision.replaces });
+    expect(SAMPLE_NOTE.lines.next).toEqual({ text: note.next });
   });
 
   it("follows whatever line is captured", () => {
-    const note = buildNoteMock("Pulse stays three panels.");
-    expect(note.rows.find((row) => row.key === "constraint")?.text).toBe("Pulse stays three panels.");
+    expect(buildSampleNote("Pulse stays three panels.").lines.constraint.text).toBe("Pulse stays three panels.");
   });
 
-  it("shows the note rows in the order a note reads: goal, constraint, decision, next", () => {
-    expect(NOTE_MOCK.rows.map((row) => row.key)).toEqual(["goal", "constraint", "decision", "next"]);
+  it("says it is sample data and not a recording, on the note itself", () => {
+    expect(ILLUSTRATION_NOTE).toMatch(/sample data/i);
+    expect(ILLUSTRATION_NOTE).toMatch(/not a recording/i);
+    expect(noteHtml.indexOf(ILLUSTRATION_NOTE)).toBeGreaterThan(0);
+    expect(noteHtml.indexOf(ILLUSTRATION_NOTE)).toBeLessThan(noteHtml.indexOf("<ol"));
   });
 
   it("claims no metric, percentage, benchmark or recording", () => {
-    const text = mockStrings().join("\n");
+    const text = JSON.stringify(SAMPLE_NOTE);
     expect(text).not.toMatch(/%|percent|benchmark|faster|\bx\b|per (day|week|month)|users?\b|teams?\b/i);
     expect(text).not.toMatch(/recorded (run|session)|verified by|passed|passing/i);
-    // The only digits are in the sample commit id.
-    expect(text.replace(new RegExp(DEMO_TREE.commit, "g"), "")).not.toMatch(/\d/);
-    expect(ILLUSTRATION_NOTE).toMatch(/sample data/i);
-    expect(ILLUSTRATION_NOTE).toMatch(/not a recording/i);
+    expect(text).not.toMatch(/\d/);
   });
 
-  it("quotes a sentence inside another without its full stop", () => {
-    expect(quoted("Keep the session cookie.")).toBe("“Keep the session cookie”");
-    expect(quoted("No stop")).toBe("“No stop”");
+  it("shows what the page says a note holds: the decision, what it replaces, why, and what comes next", () => {
+    expect(LANDING_LOOP.lede).toMatch(/decided, why, and what comes next/);
+    const { text, replaces, why } = SAMPLE_NOTE.lines.decision;
+    expect(why).toBeTruthy();
+    expect(noteHtml).toMatch(new RegExp(`<del>.*${replaces}</del> <ins>${text} .*${why}.*</ins>`));
+    // A strike-through is silent in a screen reader, so the old decision also says so.
+    expect(noteHtml).toContain('<del><span class="sr-only">Replaced: </span>');
+    expect(noteHtml.match(/<li/g)).toHaveLength(3);
+  });
+
+  it("is real text, not a picture: every line and who put it there is in the accessibility tree", () => {
+    expect(noteHtml).not.toContain("aria-hidden");
+    for (const beat of LANDING_LOOP.beats) expect(noteHtml).toContain(`<h3>${beat.title}</h3>`);
+  });
+
+  it("sets every command apart, whole, so none breaks at its hyphen", () => {
+    const text = html.replace(/<code class="marketing-command">[/$]hypher-(save|resume)<\/code>/g, "").replace(/[\s\S]*id="the-loop"/, "");
+    expect(text).not.toMatch(/hypher-(save|resume)/);
+    expect(css).toMatch(/\.marketing-command \{[^}]*white-space: nowrap;/);
   });
 });
 
-describe("How it works tiles", () => {
-  it("has one tile for each beat, with the beat's own title and body left as written", () => {
-    expect(LANDING_LOOP.beats).toHaveLength(3);
-    expect(landingPage).toContain("const LOOP_TILES = [CaptureMock, NoteMock, WritebackMock] as const;");
-    expect(landingPage).toContain("<h3>{beat.title}</h3>");
-    expect(landingPage).toContain("<p>{beat.body}</p>");
+describe("the page's outline", () => {
+  it("is one heading for each section, in order, and three or four under each list", () => {
+    const outline = [...html.matchAll(/<h([1-6])[^>]*>/g)].map((m) => m[1]).join("");
+    expect(outline).toBe("1" + "2333" + "233" + "23333" + "2");
   });
 
-  it("keeps every tile out of the accessibility tree: the text under it says the same thing", () => {
-    expect(landingPage).toContain('className="marketing-vtile" aria-hidden="true"');
-    expect(landingPage.match(/marketing-vtile/g)).toHaveLength(1);
+  it("keeps the anchors the header links to, in the header's order", () => {
+    const linked = [...read("./MarketingChrome.tsx").matchAll(/href="\/#([\w-]+)"/g)].map((m) => m[1]);
+    const sections = [...landingPage.matchAll(/<section id="([\w-]+)"/g)].map((m) => m[1]);
+    expect(linked).toEqual(sections.filter((id) => linked.includes(id)));
+    expect(linked).toEqual(["the-loop", "trust", "works-today"]);
   });
-});
 
-describe("two-tone headings", () => {
-  it("split the existing words and change none of them", () => {
-    expect(landingPage).toContain("heading.slice(0, cut)");
-    expect(landingPage).toContain("heading.slice(cut)");
-    // Each section's soft part is words its own heading has: a slip here would put the last letter of the heading in the soft tone.
-    const headings = [LANDING_LOOP, LANDING_TRUST, LANDING_WORKS, LANDING_CTA].map((section) => section.heading);
-    const softs = [...landingPage.matchAll(/softFrom="([^"]+)"/g)].map((m) => m[1]);
-    expect(softs).toHaveLength(headings.length);
-    softs.forEach((soft, i) => expect(headings[i].indexOf(soft), soft).toBeGreaterThan(0));
+  it("has both trust lists as lists, whole, each under its own heading", () => {
+    const trust = sectionHtml("trust");
+    for (const { title, items } of [LANDING_TRUST.stays, LANDING_TRUST.leaves]) {
+      const list = trust.slice(trust.indexOf(`<h3>${title}</h3>`)).split("</ul>")[0];
+      expect([...list.matchAll(/<li[^>]*>([^<]+)<\/li>/g)].map((m) => m[1])).toEqual([...items]);
+    }
+  });
+
+  it("ends in the hero's black, with a way to Pricing for a phone, whose header has none", () => {
+    expect(css).toMatch(/\.marketing-end \{[^}]*background: #050505;/);
+    expect(css).toMatch(/\.marketing-footer--dark \{[^}]*background: #050505;/);
+    const footer = html.slice(html.indexOf("<footer"));
+    expect(footer).toContain("marketing-footer--dark");
+    expect(footer).toContain('href="/pricing"');
+    // Every other page keeps the light one.
+    expect(renderToStaticMarkup(createElement(MarketingFooter))).not.toContain("marketing-footer--dark");
   });
 });
 
 describe("motion rules", () => {
-  const start = css.indexOf("/* Motion. Only with scripting on and motion allowed");
-  const end = css.indexOf("@keyframes vm-type");
+  const start = css.indexOf("/* Motion (only when the visitor allows it) */");
+  const end = css.indexOf("@keyframes marketing-strike");
 
-  it("hide a tile's finished state only when scripting is on and motion is allowed", () => {
+  it("hide anything before its reveal only when scripting is on and motion is allowed", () => {
     expect(start).toBeGreaterThan(0);
-    const before = css.slice(0, start);
+    expect(end).toBeGreaterThan(start);
     const block = css.slice(start, end);
-    expect(block).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*@media \(scripting: enabled\) \{/);
-    // Before that guard, nothing hides a tile or runs an animation: the default is the finished state.
-    expect(before).not.toMatch(/\.marketing-vcard:not\(\.is-revealed\)/);
-    expect(before.slice(before.indexOf("/* Landing: visual sections"))).not.toMatch(/animation:/);
+    expect(block).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{/);
+    const scripted = block.slice(block.indexOf("@media (scripting: enabled)"));
+    expect(scripted).toContain(":not(.is-revealed)");
+    // Nowhere else is anything held back until it is revealed.
+    expect((css.slice(0, start) + css.slice(end)).replace(/\/\*[\s\S]*?\*\//g, "")).not.toContain(".is-revealed");
+    expect(block.slice(0, block.indexOf("@media (scripting: enabled)"))).not.toContain(".is-revealed");
   });
 
-  it("only move cheap properties: opacity, transform, clip-path and one stroke draw", () => {
-    const blocks = [...css.matchAll(/@keyframes (vm-[\w-]+) \{\n([\s\S]*?)\n\}/g)];
-    expect(blocks.length).toBeGreaterThanOrEqual(6);
-    const props = new Set<string>();
-    for (const [, , body] of blocks) for (const m of body.matchAll(/^\s+([a-z-]+):/gm)) props.add(m[1]);
-    for (const p of props) expect(["opacity", "transform", "clip-path", "stroke-dashoffset", "translate", "color"]).toContain(p);
+  it("only move opacity and transform", () => {
+    for (const name of ["marketing-strike", "marketing-rise"]) {
+      const body = new RegExp(`@keyframes ${name} \\{\\n([\\s\\S]*?)\\n\\}`).exec(css)![1];
+      for (const m of body.matchAll(/^\s+([a-z-]+):/gm)) expect(["opacity", "transform"], name).toContain(m[1]);
+    }
   });
 
-  it("have no drifting lights left: the trust panel floats over a still photo, and nothing else glows or drifts", () => {
-    expect(landingPage).not.toContain("marketing-trust__light");
-    expect(landingPage).not.toContain("marketing-trust__aperture");
-    // (The hero's own horizon, .marketing-horizon, is a different thing: one still, decorative front of light under the dark card, which
-    // is described and held to its limits in "the horizon under the hero" below. These are the drifting lights it is not.)
-    expect(css).not.toMatch(/room-drift|room-warm|horizon-rise|marketing-trust__aperture/);
+  it("keep the note's words on the screen while the old decision is struck out: only the new one waits", () => {
+    expect(css).toMatch(/\.marketing-note__row--changed\[data-reveal\] \{\s*opacity: 1;\s*animation: none;/);
+    expect(css).toMatch(/\.marketing-note__row--changed:not\(\.is-revealed\) ins \{\s*opacity: 0;/);
   });
-
 });
 
 /** WCAG 2.x relative luminance and contrast ratio, for the stage's own tokens. */
@@ -140,7 +146,7 @@ function contrast(a: string, b: string): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
-describe("section eyebrows", () => {
+describe("the pricing and pilot pages' eyebrows", () => {
   it("are clean sans labels, all caps and tracked tight, set by the one class they share", () => {
     // The class has an earlier, plainer rule; the last one is what wins, and it is where the labels are set.
     const rules = [...css.matchAll(/(?:^|\n)\.marketing-eyebrow \{([^}]*)\}/g)].map((m) => m[1]);
@@ -152,13 +158,8 @@ describe("section eyebrows", () => {
     expect(last).toMatch(/text-transform: uppercase;/);
     // Small text: its colour passes AA on the page (--m-muted, 4.7:1), not the fainter grey it had.
     expect(last).toMatch(/color: var\(--m-muted\);/);
-    // Every section intro (including the closing card) goes through SectionIntro and shares the one eyebrow class.
-    expect(landingPage.match(/className="marketing-eyebrow"/g)).toHaveLength(1);
-    expect(landingPage.match(/eyebrow"/g)).toHaveLength(1);
-    // The top nav follows the page: its section links are in the sections' own order.
-    const linked = [...read("./MarketingChrome.tsx").matchAll(/href="\/#([\w-]+)"/g)].map((m) => m[1]);
-    const sections = [...landingPage.matchAll(/<section id="([\w-]+)"/g)].map((m) => m[1]);
-    expect(linked).toEqual(sections.filter((id) => linked.includes(id)));
+    // The landing page has none: its headings say what each section is.
+    expect(landingPage).not.toContain("eyebrow");
     // /beta/request shares the solid MarketingHeader and sans marketing-eyebrow (no legacy launch-eyebrow).
     const betaForm = read("../BetaRequestForm.tsx");
     expect(betaForm).toContain("<MarketingHeader />");
@@ -170,14 +171,24 @@ describe("section eyebrows", () => {
   });
 });
 
+describe("the component files", () => {
+  it("have no two names that differ only by case: a Mac cannot tell HeroMark from heroMark, and bundlers warn about it", () => {
+    const names = new Set(readdirSync(__dirname).map((file) => path.parse(file).name));
+    const folded = [...names].map((name) => name.toLowerCase());
+    expect(folded.filter((name, i) => folded.indexOf(name) !== i)).toEqual([]);
+  });
+});
+
 describe("agent marks", () => {
   it("has a mark for every agent in the list, hidden from assistive tech, with the name as text beside it", () => {
     for (const item of LANDING_WORKS.items) expect(AGENT_MARK_NAMES).toContain(item.name);
     const works = landingPage.slice(landingPage.indexOf('<section id="works-today"'));
     expect(works).toContain("<AgentMark name={item.name}");
-    expect(works).toContain("<h3>{item.name}</h3>");
+    expect(sectionHtml("works-today").match(/<h3><svg[^>]*aria-hidden="true"/g)).toHaveLength(LANDING_WORKS.items.length);
     expect(read("./agentLogos.tsx")).toContain('aria-hidden="true"');
+    // In the page's ink: another company's colour beside ours would be a second accent.
     expect(read("./agentLogos.tsx")).toContain('fill="currentColor"');
+    expect(read("./agentLogos.tsx")).not.toMatch(/#[0-9a-f]{6}\b/i);
   });
 
   it("has a mark for no agent the page does not list, and our own connector for any other agent", () => {
@@ -204,7 +215,7 @@ describe("agent marks", () => {
 
 // ── The page's colours ─────────────────────────────────────────────────────────────────────────
 // One accent, a bright orange (the hero demo's own), for what is current, changed or needs the human. Plain status and labels are
-// neutral, green stays for "supported" and "automatic", and the periwinkle blue the page used to have is gone.
+// neutral, and the green and the periwinkle blue the page used to have are gone.
 
 const rgbOf = (hex: string): [number, number, number] => {
   const n = parseInt(hex.slice(1), 16);
@@ -226,7 +237,7 @@ function hsl(r: number, g: number, b: number): [number, number, number] {
   return [h * 60, s, l];
 }
 
-describe("the page's colours: one orange accent, neutral labels, green kept, no blue", () => {
+describe("the page's colours: one orange accent, neutral labels, no green and no blue", () => {
   /** The marketing CSS: the token rule the marketing pages set their colours in, and the marketing block from its first rule to its last. */
   const tokenStart = css.indexOf("body:has(.marketing-root) {");
   const tokenRuleText = css.slice(tokenStart, css.indexOf("\n}\n", tokenStart) + 3);
@@ -296,34 +307,23 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
     expect(saturation).toBeLessThan(0.2);
   });
 
-  it("sets the plain status in them: the pilot pills, and the agents nobody has tested", () => {
-    const rule = lastRule(".marketing-status--pilot")!;
-    expect(rule).toMatch(/background: var\(--m-chip-fill\);/);
-    expect(rule).toMatch(/color: var\(--m-chip-ink\);/);
-    // Green is for "Supported" alone.
-    expect(LANDING_WORKS.items.map((item) => [item.status, item.tone])).toEqual([
-      ["Supported", "live"],
-      ["Pilot", "pilot"],
-      ["Pilot", "pilot"],
-      ["Not tested", "pilot"],
-    ]);
-    expect(landingPage).toContain("marketing-status marketing-status--${item.tone}");
-  });
-
-  it("keeps green for supported", () => {
-    expect(lastRule(".marketing-status--live")).toMatch(/background: rgba\(47, 158, 110, 0\.12\);[^}]*color: #1f7a53;/);
-    expect(contrast("#1f7a53", over("#2f9e6e", 0.12, "#ffffff"))).toBeGreaterThanOrEqual(4.5);
-  });
-
-  it("sets orange only where something is current, changed or needs the human", () => {
-    // Changed and approved: the "Pinned" chip in the note, and the new decision line in the writeback.
-    for (const selector of [".vm-pin", ".vm-stub__new"]) {
-      const rule = lastRule(selector)!;
-      expect(rule, selector).toMatch(/background: var\(--m-accent-soft\);/);
-      expect(rule, selector).toMatch(/color: var\(--m-accent-ink\);/);
+  it("shows how sure we are of each agent in words, with a dot that fills up as we get surer and no colour of its own", () => {
+    const works = sectionHtml("works-today");
+    for (const { name, status } of LANDING_WORKS.items) {
+      const row = works.slice(works.indexOf(`${name}</h3>`)).split("</li>")[0];
+      expect(row, name).toContain(`data-status="${status}">${status}</span>`);
     }
-    // Current: the caret that is typing.
-    expect(lastRule(".vm-type__caret")).toMatch(/background: var\(--m-accent\);/);
+    const dot = (status: string) => lastRule(`.marketing-works__status[data-status="${status}"]::before`);
+    expect(dot("Supported")).toMatch(/background: currentColor;/);
+    expect(dot("Pilot")).toMatch(/linear-gradient\(90deg, currentColor 50%, transparent 50%\)/);
+    // Not tested is the empty ring, which is the default: a status nobody styled never looks surer than it is.
+    expect(dot("Not tested")).toBeUndefined();
+    expect(lastRule(".marketing-works__status::before")).toMatch(/border: 1\.5px solid currentColor;/);
+    expect(lastRule(".marketing-works__status::before")).not.toMatch(/background/);
+  });
+
+  it("sets orange only on the line that changed", () => {
+    expect(lastRule(".marketing-note__row--changed::after")).toMatch(/background: var\(--m-accent\);/);
     // And nowhere else: every rule in the marketing CSS that has any of the orange in it.
     const withOrange = [...marketingCode.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter((m) => /--m-accent|--accent|#f7823f|247, 130, 63/i.test(m[2]))
@@ -332,15 +332,33 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
       [
         ".hero-mark__command", // what a visitor types, in the light's own colour, on the hero's black
         ".marketing-cta:focus-visible, .marketing-nav-link:focus-visible",
-        ".marketing-vcard.is-revealed .vm-row--decision::after",
-        ".vm-pin",
-        ".vm-stub__new",
-        ".vm-type__caret",
+        ".marketing-note__row--changed::after",
         "body:has(.marketing-root)", // the page's tokens
       ].sort(),
     );
-    // The bright orange itself is only ever a fill, the caret's. The ink and soft fill are the rest.
+    // The bright orange itself is only ever a fill, the bar's.
     expect(marketingCode.match(/var\(--m-accent\)/g)).toHaveLength(1);
+  });
+
+  it("has a grey for its smaller text that passes AA on the page and on the note", () => {
+    const soft = /--m-soft: (#[0-9a-f]{6});/.exec(marketingCode)![1];
+    for (const ground of ["#fdfcfc", "#ffffff"]) expect(contrast(soft, ground), ground).toBeGreaterThanOrEqual(4.5);
+    // The end's and the footer's, 72% of #ededed on their black.
+    for (const selector of [".marketing-end__side > p", ".marketing-footer--dark .marketing-nav-link"]) {
+      expect(rules(selector)[0], selector).toMatch(/color: rgba\(237, 237, 237, 0\.72\);/);
+    }
+    expect(contrast(over("#ededed", 0.72, "#050505"), "#050505")).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("puts what never leaves on the black panel, the machine, in plain white: neither list is set back", () => {
+    const machine = rules(".marketing-edge__side:first-child")[0];
+    expect(machine).toMatch(/background: #050505;/);
+    expect(machine).toMatch(/color: #fff;/);
+    expect(sectionHtml("trust").split("marketing-edge__side")[1]).toContain(`<h3>${LANDING_TRUST.stays.title}</h3>`);
+    // No other rule in the section colours or fades its text.
+    const edge = [...marketingCode.matchAll(/([^{}]*\.marketing-edge[^{}]*)\{([^{}]*)\}/g)].map((m) => m[2]).join("");
+    expect(edge.match(/(?:^|\s)color:/g)).toHaveLength(1);
+    expect(edge).not.toMatch(/opacity:/);
   });
 
   it("has no blue left: none of the old accents, in any spelling, in the marketing CSS or in the marketing components", () => {
@@ -351,7 +369,6 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
     expect(sources.length).toBeGreaterThan(10);
     for (const file of sources) expect(read(`./${file}`), file).not.toMatch(retired);
     // And no other blue by another name: no colour in the marketing CSS or components with a blue hue and the saturation of an accent.
-    // (Two files hold colours that are not the page's: Codex's own mark, in its brand's violet-to-blue, and the mattes behind the photos.)
     const literals = (source: string) => {
       const out: [string, number, number, number][] = [];
       for (const m of source.matchAll(/#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3})\b/gi)) {
@@ -370,7 +387,7 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
         .map(([literal]) => literal);
     expect(literals(marketingCode).length).toBeGreaterThan(100); // the scan reads something
     expect(blue(marketingCode)).toEqual([]);
-    for (const file of sources.filter((f) => !["agentLogos.tsx", "marketingPhotos.ts"].includes(f))) {
+    for (const file of sources) {
       expect(blue(read(`./${file}`).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")), file).toEqual([]);
     }
     // The scan finds what it is for.
@@ -383,42 +400,6 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
 function readdirSyncMarketing(): string[] {
   return readdirSync(__dirname).filter((file) => /\.(ts|tsx)$/.test(file));
 }
-
-describe("the trust section's colours: neutral on the dark panel", () => {
-  const start = css.indexOf("/* Trust: a dark panel floating over a photo.");
-  const end = css.indexOf("/* Where it works:", start);
-  const trust = css.slice(start, end).replace(/\/\*[\s\S]*?\*\//g, "");
-  const rule = (selector: string) => new RegExp(`(?:^|\\n)${selector.replace(/[.[\]()*+?^$|>]/g, "\\$&")} \\{([^}]*)\\}`).exec(trust)?.[1];
-
-  it("sets both column headings alike, in the eyebrow's label type and a light grey that passes AA on the panel", () => {
-    expect(start).toBeGreaterThan(0);
-    expect(end).toBeGreaterThan(start);
-    const heading = rule(".marketing-trust__col h3")!;
-    expect(heading).toMatch(/font-family: var\(--font-sans\);/);
-    expect(heading).toMatch(/font-size: 11px;/);
-    expect(heading).toMatch(/letter-spacing: 0\.05em;/);
-    expect(heading).toMatch(/text-transform: uppercase;/);
-    expect(heading).toMatch(/color: rgba\(255, 255, 255, 0\.7\);/);
-    // One colour for both: no second rule tints the "Never leaves" heading, and the markup has no modifier for it.
-    expect(trust).not.toMatch(/marketing-trust__col--stays/);
-    expect(landingPage).not.toContain("marketing-trust__col--stays");
-    // On the panel at its lightest: 90% of #090a0c over the brightest photo, which is white.
-    const panel = over("#090a0c", 0.9, "#ffffff");
-    expect(contrast(over("#ffffff", 0.7, panel), panel)).toBeGreaterThanOrEqual(4.5);
-    // The section's other text: the eyebrow is the same grey, and the lists are lighter.
-    expect(trust).toMatch(/\.marketing-trust \.marketing-section__intro--split \.marketing-eyebrow,[^}]*color: rgba\(255, 255, 255, 0\.7\);/);
-  });
-
-  it("has no tint in the panel: nothing blue, nothing green, just white, black and grey", () => {
-    for (const [literal, r, g, b] of [...trust.matchAll(/#([0-9a-f]{6})\b/gi)].map((m) => [m[0], ...rgbOf(m[0])] as const)) {
-      const [hue, saturation, light] = hsl(r, g, b);
-      const tinted = saturation >= 0.25 && light >= 0.12 && light <= 0.995 && hue >= 90 && hue <= 270;
-      expect(tinted, literal).toBe(false);
-    }
-    expect(trust).not.toMatch(/#c4cdff|#9bf0c8/i);
-  });
-
-});
 
 /** The smoothstep every eased gradient on the hero is cut from: 0 at 0, 1 at 1, and no slope at either end. */
 const smoothstep = (t: number) => t * t * (3 - 2 * t);
@@ -444,7 +425,7 @@ describe("the horizon under the hero: a curved front of light rising out of the 
   const hero = landingPage.slice(heroStart, landingPage.indexOf("</section>", heroStart) + "</section>".length);
 
   /** The horizon's height by the window's, in the browser's own sums. */
-  const horizonHeight = (screen: number) => Math.min(180, Math.max(110, 0.16 * screen));
+  const horizonHeight = (screen: number) => Math.min(180, Math.max(96, 0.14 * screen));
   /** The dome's keyframes (and its static state) as numbers: the scale, and the height of the ellipse's middle over the horizon's bottom edge in horizons. */
   const warp = /@keyframes lx-horizon-warp \{\n([\s\S]*?)\n\}\n/.exec(plain)![1];
   const frames = [...warp.matchAll(/(\d+)% \{([^}]*)\}/g)].map((m) => ({
@@ -488,8 +469,8 @@ describe("the horizon under the hero: a curved front of light rising out of the 
     expect(plain).not.toMatch(/\.marketing-hero__card[^{}]*--lx-band/);
   });
 
-  it("is as tall as clamp(110px, 16svh, 180px), clips the dome (which is wider than the window), and tucks one pixel under the card's bottom edge", () => {
-    expect(decl(section, "--lx-band-h")).toBe("clamp(110px, 16svh, 180px)");
+  it("is as tall as clamp(96px, 14svh, 180px), clips the dome (which is wider than the window), and tucks one pixel under the card's bottom edge", () => {
+    expect(decl(section, "--lx-band-h")).toBe("clamp(96px, 14svh, 180px)");
     expect(decl(horizon, "position")).toBe("relative");
     expect(decl(horizon, "overflow")).toBe("hidden");
     expect(decl(horizon, "height")).toBe("var(--lx-band-h)");
@@ -600,9 +581,9 @@ describe("the horizon under the hero: a curved front of light rising out of the 
     expect(middle(staticState)).toBeLessThan(0);
     // The static state sets no animation, no timeline and no will-change: with no scroll timeline, or with reduced motion, nothing moves and nothing is promoted.
     expect(dome).not.toMatch(/animation|will-change|transition/);
-    // At 1440 by 900 (the horizon is 378px) the middle of the arch is lit to half at about half of the horizon's height, and the sides are dark at the window's edge:
+    // At 1440 by 900 (the horizon is 126px) the middle of the arch is lit to half at about half of the horizon's height, and the sides are dark at the window's edge:
     // a curved front, higher in the middle by more than a third of the horizon.
-    const [W, H] = [1440, 378];
+    const [W, H] = [1440, 126];
     const centre = frontAt(staticState, 0.67, 0, W, H)!;
     const edge = frontAt(staticState, 0.67, W / 2, W, H);
     expect(centre).toBeGreaterThan(0.3);
@@ -626,10 +607,11 @@ describe("the horizon under the hero: a curved front of light rising out of the 
     }
     // No gradient, filter, size, position, mask or paint property is animated: the gradient is painted once.
     expect(warp).not.toMatch(/gradient|filter|blur|width|height|margin|padding|\btop\b|\bleft\b|bottom|inset|background|clip-path|mask|box-shadow/);
-    // Start: a low, flat, narrow arch. End: wide, and as tall as it gets short of the horizon's top. In between: it grows faster up than out, so the U deepens.
+    // Start: a narrow arch, already most of its height, so there is no dead black under the buttons at the top of the page. End: wide, and as
+    // tall as it gets short of the horizon's top. In between: it grows faster up than out, so the U deepens.
     const [a, b, c, d] = frames;
     expect(a.sx).toBeLessThan(0.7);
-    expect(a.sy).toBeLessThan(0.5);
+    expect(a.sy).toBeLessThan(d.sy);
     expect(d.sx).toBeGreaterThanOrEqual(1.3);
     expect(d.sx).toBe(Math.max(...frames.map((f) => f.sx)));
     expect(b.sy / a.sy).toBeGreaterThan(b.sx / a.sx);
@@ -647,13 +629,14 @@ describe("the horizon under the hero: a curved front of light rising out of the 
     expect(d.opacity).toBe(1);
   });
 
-  it("makes the curve in the numbers: at 1440 by 900 the front is at about a tenth of the horizon, then a third, then a half to two thirds of it, in the middle, and the window's edge is dark until the end", () => {
-    const [W, H] = [1440, 378];
+  it("makes the curve in the numbers: at 1440 by 900 the front is a good third of the way up the horizon at once, then half to two thirds, in the middle, and the window's edge is dark until the end", () => {
+    const [W, H] = [1440, 126];
     const centres = frames.map((f) => frontAt(f, 0.67, 0, W, H)!);
     const edges = frames.map((f) => frontAt(f, 0.67, W / 2, W, H));
-    // The half-light front of the middle rises with every keyframe, from low to over half the horizon.
+    // The half-light front of the middle rises with every keyframe, from where it is seen at the top of the page to over half the horizon.
     for (let i = 1; i < centres.length; i++) expect(centres[i]).toBeGreaterThan(centres[i - 1]);
-    expect(centres[0]).toBeLessThan(0.2);
+    expect(centres[0]).toBeGreaterThan(0.35);
+    expect(centres[0]).toBeLessThan(0.5);
     expect(centres.at(-1)!).toBeGreaterThan(0.5);
     expect(centres.at(-1)!).toBeLessThan(0.8);
     // The sides stay dark longer: at the window's edge the front is not above the bottom of the horizon (nothing there is half-lit) until the last keyframe,
@@ -919,8 +902,10 @@ describe("the header: clear over the hero, solid after it, and the same everywhe
     expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.hypher-lockup \\{\\s*--lockup-mark: #ffffff;\\s*--lockup-word: #ffffff;\\s*\\}`));
     expect(scripting).not.toMatch(/--lockup-mark: rgba/);
     // And solid, over the light page, and the footer, are the file's own inks, not touched: a #3C3C3C mark and a black word.
-    expect(plain.match(/--lockup-mark: /g)).toHaveLength(2);
-    expect(plain.match(/--lockup-word: /g)).toHaveLength(2);
+    expect(plain.match(/--lockup-mark: /g)).toHaveLength(3);
+    expect(plain.match(/--lockup-word: /g)).toHaveLength(3);
+    // The third is the landing page's black footer.
+    expect(plain).toMatch(/\.marketing-footer--dark \.hypher-lockup \{\s*--lockup-mark: #ededed;\s*--lockup-word: #ededed;/);
     expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.marketing-nav-link \\{\\s*color: rgba\\(255, 255, 255, 0\\.8\\);\\s*\\}`));
     expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.marketing-nav-link:hover \\{\\s*color: #ffffff;\\s*\\}`));
     expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.marketing-cta--header \\{\\s*background: #ffffff;\\s*color: #0a0a0a;\\s*\\}`));

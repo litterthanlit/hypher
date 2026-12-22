@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { MarketingBrand } from "./MarketingBrand";
 import { MarketingHeaderTone } from "./MarketingHeaderTone";
-import { LANDING_FOOTER_NOTE } from "./landingCopy";
 
 export function MarketingCta({
   href,
@@ -84,12 +83,21 @@ export function MarketingHeader({
   );
 }
 
-export function MarketingFooter() {
+/** `dark` is for a page that ends in black (the landing page's last section), so the footer is the end of it. */
+export function MarketingFooter({ dark = false }: { dark?: boolean }) {
   return (
-    <footer className="marketing-footer">
+    <footer className={`marketing-footer${dark ? " marketing-footer--dark" : ""}`}>
       <div className="marketing-wrap marketing-footer__row">
         <MarketingBrand size="sm" />
-        <p className="marketing-footer__note">{LANDING_FOOTER_NOTE}</p>
+        {/* The header has no room for Pricing on a phone. This is where a phone finds it. */}
+        <nav className="marketing-footer__nav" aria-label="Footer">
+          <Link href="/pricing" className={navLinkClass}>
+            Pricing
+          </Link>
+          <Link href="/sign-in" className={navLinkClass}>
+            Log in
+          </Link>
+        </nav>
       </div>
     </footer>
   );

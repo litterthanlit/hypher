@@ -1,19 +1,18 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { LIT, MARK_BOX } from "./heroMark";
+import { MARK_BOX, markFrame, POSTER, sendNext } from "./heroMark";
 import { frameDue, type Rect } from "./longExposureLayout";
 import { createLongExposureRenderer, type LongExposureRenderer } from "./longExposureRenderer";
 import { LONG_EXPOSURE_TUNING } from "./longExposureShader";
 
-// The hero's picture: live water (a WebGL port of the brand playground's "Long Exposure" generator) with the Hypher mark in front of
-// it, as glass with light travelling through it. One canvas and one shader pipeline, because the two act on each other: the glass
-// bends the water and its light falls on it (longExposureShader.ts). Raw WebGL1, no dependencies.
+// The hero's picture: a long exposure of water (a WebGL port of the brand playground's "Long Exposure" generator) with the Hypher mark
+// drawn by its current. One canvas and one shader pipeline, because they are one thing: the water runs around the mark and through it
+// (heroFlow.ts is the current, heroMark.ts the story, longExposureShader.ts the picture). Raw WebGL1, no dependencies.
 //
-// The server sends the same picture, still: the card paints a frame of the water as its CSS background
-// (public/marketing/long-exposure-hero.webp) and the mark is an svg in `markSelector`, whole and lit. That is what a visitor sees
-// before WebGL starts, with no WebGL, and after a lost context. The canvas draws the mark in the svg's own box, opens on the same
-// lit frame, and fades in over it. The CSS places the mark; this only follows it.
+// It opens close on the mark, as the first light runs through it, and draws back. With no WebGL, and after a lost context, the card says
+// so in data-canvas="off" and the stylesheet shows a still of the same picture instead. The canvas draws the mark in the box of the page's
+// own svg (`markSelector`): the CSS places the mark, this only follows it.
 //
 // The server renders only an empty wrapper; the canvas is created in the effect, so there is nothing heavy to hydrate and a fresh GL
 // context on every mount (React strict mode mounts twice, and a lost context cannot be reused).
@@ -23,11 +22,8 @@ const WATER_MS = 1000 / LONG_EXPOSURE_TUNING.maxFps;
 const FRAME_MS = 1000 / 60;
 /** A stalled frame (a long task, a tab coming back) never moves the clocks on by more than this many seconds. */
 const MAX_STEP = 0.1;
-/** Where the key light leans until a pointer moves it: down from the upper left. */
-const REST_LIGHT = [-0.55, -0.83] as const;
 /** Steps the picture by hand, for a screenshot: dispatch this on the wrapper with seconds as `detail`. It holds there. */
 export const SEEK_EVENT = "hero:seek";
-const STILL_CLOCK = LONG_EXPOSURE_TUNING.stillPhase * LONG_EXPOSURE_TUNING.loopSeconds;
 
 /** A box's position inside `root`, from layout offsets (unaffected by transforms mid-animation). */
 function boxIn(el: HTMLElement, root: HTMLElement): Rect | null {
@@ -100,6 +96,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
   const card = wrap.parentElement ?? wrap;
   const copies = Array.from(card.querySelectorAll<HTMLElement>(copySelector));
   const mark = card.querySelector<HTMLElement>(markSelector);
+  const labels = card.querySelector<HTMLElement>("[data-hero-labels]");
   const canvas = document.createElement("canvas");
   canvas.className = "marketing-lx__canvas";
   canvas.setAttribute("aria-hidden", "true");
@@ -113,7 +110,8 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
   });
   let renderer: LongExposureRenderer | null = gl ? createLongExposureRenderer(gl, canvas) : null;
   if (!gl || !renderer) {
-    // No WebGL, or it would not build: the card keeps its still image and its svg mark.
+    // No WebGL, or it would not build: the card shows its still.
+    card.setAttribute("data-canvas", "off");
     if (gl) gl.getExtension("WEBGL_lose_context")?.loseContext();
     return null;
   }
@@ -129,27 +127,39 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
   let raf = 0;
   let lastFrame = 0;
   let lastWater = 0;
-  // The clocks advance only while frames run, so a pause never skips ahead. They start at the still: the water's own still frame,
-  // and the mark whole and lit, so the first live frame is the picture already there.
-  let clock = STILL_CLOCK;
-  let story = LIT;
-  // Film grain re-seeds with the water (at most 30 a second), so it shimmers with it. Frame 0 is the fixed grain of the still;
-  // reduced motion always draws it.
-  let grainFrame = 0;
-  let light: [number, number] = [...REST_LIGHT];
-  let aim: readonly [number, number] = REST_LIGHT;
+  // Seconds since the first visible frame. The whole picture is a function of them. They advance only while frames run, so a pause never
+  // skips ahead. A visitor can send the light on, which moves the story and not the water.
+  let story = 0;
+  let clock = 0;
+  // How long the copy had been coming up by then, in seconds. It never waits for this picture, so on a slow phone it is there first.
+  let lead = 0;
   let layoutKey = "";
+  // The commands under the mark take the light's colour while it is above them. In steps, so most frames change no style.
+  const commands = labels ? Array.from(labels.children).filter((el) => el instanceof HTMLElement) : [];
+  const warmth: number[] = [];
+  const warm = (values: number[]) =>
+    values.forEach((value, i) => {
+      const step = Math.round(value * 40) / 40;
+      if (step !== warmth[i]) commands[i]?.style.setProperty("--warm", String(step));
+      warmth[i] = step;
+    });
+
+  /** Seconds since the page began to bring the copy up, or long enough where it does not: it was there from the start. */
+  function copyShownFor(): number {
+    const [rise] = copies.flatMap((copy) => copy.getAnimations?.({ subtree: true }) ?? []);
+    return typeof rise?.currentTime === "number" ? rise.currentTime / 1000 : POSTER;
+  }
 
   function draw(redrawWater: boolean) {
     if (!renderer || contextLost) return;
-    renderer.render(
-      reduced
-        ? { water: STILL_CLOCK, story: LIT, grain: 0, light: REST_LIGHT, redrawWater }
-        : { water: clock, story, grain: grainFrame, light, redrawWater },
-    );
+    const [t, ran] = reduced ? [POSTER, POSTER] : [story, clock];
+    // Film grain re-seeds with the water (at most 30 a second), so it shimmers with it. Reduced motion always draws the fixed grain.
+    if (!shown && t === 0) lead = copyShownFor();
+    renderer.render({ clock: ran, story: t, copy: t + lead, grain: reduced ? 0 : Math.floor((ran * 1000) / WATER_MS), redrawWater });
+    const { save, resume } = markFrame(t);
+    warm([save, resume]);
     if (!shown) {
       shown = true;
-      void canvas.offsetHeight; // commit opacity: 0 first so the fade-in runs
       card.setAttribute("data-canvas", "on");
     }
   }
@@ -167,12 +177,14 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
     const rects = copies.flatMap((copy) => measureCopy(card, copy));
     const box = mark && boxIn(mark, card);
     const place = box && box.x1 > box.x0 ? { x: box.x0, y: box.y0, scale: (box.x1 - box.x0) / MARK_BOX.width } : null;
+    const row = labels && boxIn(labels, card);
     const dpr = window.devicePixelRatio || 1;
-    const key = `${w}x${h}@${dpr}|${JSON.stringify(place)}|${rects.map((r) => `${r.x0},${r.y0},${r.x1},${r.y1}`).join(";")}`;
+    const key = `${w}x${h}@${dpr}|${JSON.stringify([place, row])}|${rects.map((r) => `${r.x0},${r.y0},${r.x1},${r.y1}`).join(";")}`;
     if (key === layoutKey) return false;
     layoutKey = key;
     renderer.setCopyRects(rects);
     renderer.setMark(place);
+    renderer.setLabels(row);
     renderer.resize(w, h, dpr);
     return true;
   }
@@ -186,15 +198,10 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
     if (!frameDue(now, lastFrame, FRAME_MS)) return;
     const dt = lastFrame === 0 ? 0 : Math.min(MAX_STEP, (now - lastFrame) / 1000);
     lastFrame = now;
-    clock += dt;
     story += dt;
-    const follow = 1 - Math.exp(-dt * 5);
-    light = [light[0] + (aim[0] - light[0]) * follow, light[1] + (aim[1] - light[1]) * follow];
+    clock += dt;
     const water = frameDue(now, lastWater, WATER_MS);
-    if (water) {
-      lastWater = now;
-      grainFrame++;
-    }
+    if (water) lastWater = now;
     draw(water);
   }
 
@@ -244,42 +251,41 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
   };
   reducedQuery.addEventListener("change", onReducedChange);
 
-  // The key light leans toward the pointer. A finger is not a pointer here: it is scrolling.
-  const onPointerMove = (event: PointerEvent) => {
-    if (event.pointerType === "touch" || !mark) return;
-    const box = mark.getBoundingClientRect();
-    const x = event.clientX - (box.left + box.width / 2);
-    const y = event.clientY - (box.top + box.height / 2);
-    const length = Math.hypot(x, y) || 1;
-    aim = [x / length, y / length];
-  };
-  const onPointerLeave = () => {
-    aim = REST_LIGHT;
-  };
-  card.addEventListener("pointermove", onPointerMove, { passive: true });
-  card.addEventListener("pointerleave", onPointerLeave);
-
   const onSeek = (event: Event) => {
     paused = true;
     sync();
     story = Number((event as CustomEvent<number>).detail) || 0;
-    clock = STILL_CLOCK + story - LIT;
+    clock = story;
+    lead = 0;
     redraw();
   };
   wrap.addEventListener(SEEK_EVENT, onSeek);
+
+  // Pointing at the mark, or tapping it, sends the next handoff. It is a picture answering a hand: it says nothing new, so it has no
+  // role and no place in the tab order. A finger that comes down to scroll points at nothing, so a touch counts once it is a tap.
+  const send = () => {
+    if (raf) story = sendNext(story);
+  };
+  const onPoint = (event: PointerEvent) => {
+    if (event.pointerType !== "touch") send();
+  };
+  mark?.addEventListener("pointerenter", onPoint);
+  mark?.addEventListener("click", send);
 
   const onContextLost = (event: Event) => {
     event.preventDefault(); // allows webglcontextrestored
     contextLost = true;
     renderer = null;
     shown = false;
-    card.removeAttribute("data-canvas"); // fades back to the still
+    card.setAttribute("data-canvas", "off"); // back to the still
+    commands.forEach((el) => el.style.removeProperty("--warm"));
+    warmth.length = 0;
     sync();
   };
   const onContextRestored = () => {
     renderer = createLongExposureRenderer(gl, canvas);
     contextLost = false;
-    if (!renderer) return; // would not rebuild: stay on the still image
+    if (!renderer) return; // would not rebuild: stay on the still
     layoutKey = ""; // the new context has no buffers yet
     if (layout()) redraw();
     sync();
@@ -302,9 +308,9 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
       intersectionObserver.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
       reducedQuery.removeEventListener("change", onReducedChange);
-      card.removeEventListener("pointermove", onPointerMove);
-      card.removeEventListener("pointerleave", onPointerLeave);
       wrap.removeEventListener(SEEK_EVENT, onSeek);
+      mark?.removeEventListener("pointerenter", onPoint);
+      mark?.removeEventListener("click", send);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
       renderer?.dispose();
@@ -312,6 +318,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
       loseContext?.loseContext();
       canvas.remove();
       card.removeAttribute("data-canvas");
+      commands.forEach((el) => el.style.removeProperty("--warm"));
     },
   };
 }
@@ -331,17 +338,17 @@ export function LongExposureField({
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
-    // Build after the copy has painted: compiling three shaders can block the main thread for a moment.
+    // Build after the copy has painted: working out the current and compiling three shaders can block the main thread for a moment.
     const begin = () => {
       pictureRef.current = startLongExposure(wrap, copySelector, markSelector);
       setLive(pictureRef.current !== null);
     };
     let cancel: () => void;
     if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(begin, { timeout: 600 });
+      const id = window.requestIdleCallback(begin, { timeout: 150 });
       cancel = () => window.cancelIdleCallback(id);
     } else {
-      const id = window.setTimeout(begin, 80);
+      const id = window.setTimeout(begin, 30);
       cancel = () => window.clearTimeout(id);
     }
     return () => {

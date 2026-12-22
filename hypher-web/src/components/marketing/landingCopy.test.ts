@@ -8,13 +8,12 @@ import {
   DEMO_CARRIED,
   DEMO_DIRECTIONS,
   heroIllustrationDescription,
-  PUBLIC_CAPTURE_LABEL,
-  PUBLIC_DROP_HINT,
 } from "./marketingHeroDemo";
+import { SAMPLE_NOTE } from "./marketingVisuals";
 
 const { LANDING_HERO, LANDING_LOOP, LANDING_TRUST, LANDING_WORKS } = copy;
-/** Everything the page says: every export of the copy, so a new section cannot be left out of the guards below. */
-const publicBlob = JSON.stringify({ ...copy, AGENTS, PUBLIC_CAPTURE_LABEL, PUBLIC_DROP_HINT });
+/** Everything the page says: every export of the copy, so a new section cannot be left out of the guards below, and the sample note. */
+const publicBlob = JSON.stringify({ ...copy, AGENTS, SAMPLE_NOTE });
 
 describe("compileDemoNote", () => {
   it("puts the captured line first in the constraints", () => {
@@ -59,18 +58,24 @@ describe("hero handoff illustration", () => {
 
 describe("public landing copy", () => {
   it("uses Capture as the public verb", () => {
-    expect(PUBLIC_CAPTURE_LABEL).toBe("Capture");
-    expect(PUBLIC_DROP_HINT).toBe("Drop it in");
+    expect(LANDING_LOOP.beats[0].body).toMatch(/^Capture /);
     expect(publicBlob).not.toMatch(/Dump yours/i);
     expect(publicBlob).not.toMatch(/\bDump\b/);
   });
 
-  it("keeps the card on the three-beat loop", () => {
-    expect(LANDING_LOOP.beats.map((beat) => beat.title)).toEqual([
-      "Capture",
-      "The note",
-      "Writeback",
+  it("walks the note line by line: what you capture, what one agent writes back, where the next one starts", () => {
+    expect(LANDING_LOOP.beats.map((beat) => [beat.line, beat.title])).toEqual([
+      ["constraint", "You add a constraint."],
+      ["decision", "A decision changes in Claude Code."],
+      ["next", "Codex CLI starts at the next step."],
     ]);
+    const [, writeback, resume] = LANDING_LOOP.beats.map((beat) => beat.body);
+    // Saving and resuming are explicit on both pilots: the visitor runs a command. The page never says it happens by itself.
+    expect(writeback).toContain(`You run ${AGENTS["claude-code"].save}.`);
+    expect(resume).toContain(`You run ${AGENTS.codex.resume}.`);
+    expect(JSON.stringify(LANDING_LOOP)).not.toMatch(/automatic|by itself|sync/i);
+    // Only a person approves a decision (AGENTS.md), so no agent is said to make, change or approve one.
+    expect(JSON.stringify(LANDING_LOOP)).not.toMatch(/(Claude Code|Codex CLI|agent) (makes|changes|decides|approves)/i);
   });
 
   it("does not sell leftover surfaces", () => {
@@ -88,7 +93,7 @@ describe("public landing copy", () => {
     expect(LANDING_HERO.lede).toBe("Save in Claude Code. Resume in Codex. Your decisions and next step carry over.");
     expect(LANDING_HERO.primaryCta).toBe("Join the pilot");
     // The Codex ↔ Claude Code switch is recorded, and claimed only on the versions it was recorded on (docs/PRODUCT.md).
-    expect(LANDING_WORKS.footnote).toBe("The switch is recorded on Claude Code 2.1.294 and Codex CLI 0.161.0, and on nothing else yet.");
+    expect(LANDING_WORKS.lede).toBe("The switch is recorded on Claude Code 2.1.294 and Codex CLI 0.161.0, and on nothing else yet.");
     expect(publicBlob).not.toMatch(/pull the plug/i);
   });
 
@@ -102,10 +107,14 @@ describe("public landing copy", () => {
   });
 
   it("says what leaves the machine and what never does", () => {
-    const stays = LANDING_TRUST.stays.items.join(" ").toLowerCase();
-    expect(stays).toContain("source code");
-    expect(stays).toContain("diffs");
-    expect(stays).toContain("transcripts");
+    // Both lists are whole. A line dropped from either one makes the page say less than the truth.
+    expect(LANDING_TRUST.stays.items).toEqual(["Source code", "Diffs and uncommitted edits", "Transcripts and hidden reasoning", "Secrets"]);
+    expect(LANDING_TRUST.leaves.items).toEqual([
+      "Decisions and constraints",
+      "Branch and commit IDs",
+      "File names, dirty state, and allowlisted check commands",
+      "The handoff you save",
+    ]);
   });
 
   it("says how sure we are of each agent: Cursor supported, the two pilots, and nothing tested past them", () => {
@@ -126,7 +135,7 @@ describe("public landing copy", () => {
 
   it("is short: a section is a heading, a sentence or two and a list", () => {
     const words = (text: string) => text.split(/\s+/).length;
-    for (const lede of [LANDING_HERO.lede, LANDING_LOOP.lede, LANDING_TRUST.lede, copy.LANDING_CTA.lede]) expect(words(lede), lede).toBeLessThanOrEqual(20);
+    for (const { lede } of [LANDING_HERO, LANDING_LOOP, LANDING_TRUST, LANDING_WORKS, copy.LANDING_CTA]) expect(words(lede), lede).toBeLessThanOrEqual(20);
     for (const { body } of [...LANDING_LOOP.beats, ...LANDING_WORKS.items]) expect(words(body), body).toBeLessThanOrEqual(18);
   });
 

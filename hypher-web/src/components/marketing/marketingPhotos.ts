@@ -1,12 +1,10 @@
-// The photographic backdrops behind the landing page's cards: three long-exposure
-// scans (grainy blue, white and black light with a red-orange sliver). Each is cropped
-// to the scan itself, with the print margin cut off, and exported twice: at its native
-// size, and at 640 px wide for phones. Files live in `public/marketing/visuals/`.
+// The page's two photographs: long-exposure scans, grainy light with one ember in it, one on paper and one on black. The scans were blue.
+// These are regraded to the page's own colours: everything but the ember is grey, and the ember is the accent's orange. Each is exported
+// twice, at its native size and at 640 px wide for phones, in `public/marketing/visuals/`.
 //
-// A photo is only ever a backdrop. Text sits on a panel or a card floating over it, never
-// on the photo, so nothing here carries words. Every instance is decorative.
+// Every instance is decorative, so nothing here carries words.
 
-export type PhotoId = "light-streak" | "dark-band" | "blue-sweep";
+export type PhotoId = "ember-paper" | "ember-black";
 
 export interface MarketingPhotoFile {
   /** Native-size file. */
@@ -17,37 +15,24 @@ export interface MarketingPhotoFile {
   height: number;
   smallWidth: number;
   smallHeight: number;
-  /** The scan's average colour: what shows for a moment before the file arrives. */
-  color: string;
 }
 
 export const MARKETING_PHOTOS: Record<PhotoId, MarketingPhotoFile> = {
-  "light-streak": {
-    src: "/marketing/visuals/light-streak.webp",
-    small: "/marketing/visuals/light-streak-640.webp",
+  "ember-paper": {
+    src: "/marketing/visuals/ember-paper.webp",
+    small: "/marketing/visuals/ember-paper-640.webp",
     width: 1055,
     height: 577,
     smallWidth: 640,
     smallHeight: 350,
-    color: "#b9cdd8",
   },
-  "dark-band": {
-    src: "/marketing/visuals/dark-band.webp",
-    small: "/marketing/visuals/dark-band-640.webp",
+  "ember-black": {
+    src: "/marketing/visuals/ember-black.webp",
+    small: "/marketing/visuals/ember-black-640.webp",
     width: 1143,
     height: 445,
     smallWidth: 640,
     smallHeight: 249,
-    color: "#3f525a",
-  },
-  "blue-sweep": {
-    src: "/marketing/visuals/blue-sweep.webp",
-    small: "/marketing/visuals/blue-sweep-640.webp",
-    width: 1085,
-    height: 594,
-    smallWidth: 640,
-    smallHeight: 350,
-    color: "#738690",
   },
 };
 
@@ -59,24 +44,13 @@ export interface PhotoPlacement {
   sizes: string;
 }
 
-// Where each photo goes, and why:
-//  - the three "How it works" tiles read as a set: light, mid, dark, left to right, each cropped
-//    so its card floats over the part of the scan with the most going on;
-//  - the trust section floats a dark panel over the dark band, which shows on its top and left;
-//  - the closing call floats a light card over the blue sweep.
+// One opens the light part of the page and the other closes it. The ember sits near the page's column line on a wide screen.
 export const PHOTO_PLACEMENTS = {
-  loop: [
-    { id: "light-streak", position: "72% 50%", sizes: "(min-width: 1100px) 424px, (min-width: 768px) 700px, 100vw" },
-    { id: "blue-sweep", position: "30% 50%", sizes: "(min-width: 1100px) 424px, (min-width: 768px) 700px, 100vw" },
-    { id: "dark-band", position: "78% 50%", sizes: "(min-width: 1100px) 424px, (min-width: 768px) 700px, 100vw" },
-  ],
-  trust: { id: "dark-band", position: "0% 50%", sizes: "(min-width: 1360px) 1304px, 100vw" },
-  cta: { id: "blue-sweep", position: "50% 50%", sizes: "(min-width: 1360px) 1304px, 100vw" },
-} as const satisfies {
-  loop: readonly PhotoPlacement[];
-  trust: PhotoPlacement;
-  cta: PhotoPlacement;
-};
+  note: { id: "ember-paper", position: "58% 50%", sizes: "(min-width: 1024px) 70vw, 140vw" },
+  end: { id: "ember-black", position: "46% 100%", sizes: "(min-width: 1024px) 100vw, 180vw" },
+} as const satisfies Record<string, PhotoPlacement>;
+
+export type PhotoPlace = keyof typeof PHOTO_PLACEMENTS;
 
 /** `srcset` for a photo: the phone file and the native file, each with its own width. */
 export function photoSrcSet(photo: MarketingPhotoFile): string {

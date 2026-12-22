@@ -372,7 +372,6 @@ body:has(.marketing-root) {
   --glass-inset: inset 0 1px 0 rgba(255, 255, 255, 0.8);
   --glass-shadow: 0 0 1px rgba(0, 0, 0, 0.4), 0 1px 1px rgba(0, 0, 0, 0.04), 0 2px 4px rgba(0, 0, 0, 0.04);
   --m-bg: #fdfcfc;
-  --m-warm: #f5f3f1;
   --m-ink: #000000;
   --m-muted: #777169;
   --m-faint: #a59f97;
@@ -7110,9 +7109,7 @@ button.marketing-cta {
   color: var(--m-muted);
 }
 
-.marketing-hero h1,
-.marketing-section h2,
-.marketing-cta-panel h2 {
+.marketing-hero h1 {
   margin: 0;
   font-family: var(--font-sans);
   font-weight: 300;
@@ -7171,37 +7168,13 @@ button.marketing-cta {
   padding: 72px 0 24px;
 }
 
-.marketing-section__intro {
-  max-width: 38rem;
-}
-
-.marketing-section--cta {
-  padding-bottom: 96px;
-}
-
-.marketing-section h2 {
-  font-size: clamp(1.55rem, 3vw, 2.15rem);
-  font-weight: 400;
-  letter-spacing: -0.035em;
-  max-width: 20ch;
-}
-
 .marketing-section__lede {
   margin-top: 16px;
   max-width: 46ch;
 }
 
-.marketing-bento,
-.marketing-loop,
-.marketing-split {
-  display: grid;
-  gap: 14px;
-  margin-top: 40px;
-}
-
-.marketing-tile,
-.marketing-loop-card,
-.marketing-surface-card {
+.marketing-tile {
+  padding: 28px;
   background: var(--m-surface);
   border: 1px solid var(--m-line);
   border-radius: 16px;
@@ -7213,13 +7186,7 @@ button.marketing-cta {
   background: linear-gradient(180deg, #fff 0%, #f7f6f5 100%);
 }
 
-.marketing-tile,
-.marketing-loop-card {
-  padding: 28px;
-}
-
-.marketing-tile h3,
-.marketing-loop-card h3 {
+.marketing-tile h3 {
   margin: 0;
   font-size: 18px;
   font-weight: 500;
@@ -7227,8 +7194,7 @@ button.marketing-cta {
   color: var(--m-ink);
 }
 
-.marketing-tile p,
-.marketing-loop-card p {
+.marketing-tile p {
   margin: 10px 0 0;
   font-size: 15px;
   line-height: 1.55;
@@ -7241,47 +7207,12 @@ button.marketing-cta {
   line-height: 1.2;
 }
 
-.marketing-tile__detail {
-  padding-top: 16px;
-  border-top: 1px solid var(--m-line);
-  font-size: 13px !important;
-  color: var(--m-faint) !important;
-  font-family: var(--font-sans);
-}
-
-.marketing-loop-card__step {
-  margin: 0 0 12px !important;
-  font-size: 13px !important;
-  letter-spacing: 0.02em;
-  color: var(--m-faint) !important;
-  font-variant-numeric: tabular-nums;
-}
-
 .marketing-footnote {
   margin: 24px 0 0;
   max-width: 62ch;
   font-size: 14px;
   line-height: 1.6;
   color: var(--m-faint);
-}
-
-.marketing-cta-panel {
-  padding: 8px 0 0;
-  text-align: left;
-  background: transparent;
-  border: none;
-  box-shadow: none;
-}
-
-.marketing-cta-panel h2 {
-  font-size: clamp(1.7rem, 3.4vw, 2.4rem);
-  font-weight: 400;
-  max-width: 18ch;
-}
-
-.marketing-cta-panel .marketing-hero__actions {
-  margin-top: 28px;
-  justify-content: flex-start;
 }
 
 .marketing-footer {
@@ -7291,15 +7222,24 @@ button.marketing-cta {
 
 .marketing-footer__row {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
 }
 
-.marketing-footer__note {
-  margin: 0;
-  font-size: 13px;
-  color: var(--m-faint);
+.marketing-footer__nav {
+  display: flex;
+  gap: 28px;
+}
+
+/* 44px to tap, in a row no taller for it. */
+.marketing-footer__nav a {
+  padding: 12px 8px;
+  margin: -12px -8px;
+}
+
+.marketing-footer .marketing-brand--sm {
+  min-height: 44px;
+  margin-block: -16.54px;
 }
 
 .auth-screen {
@@ -7308,24 +7248,6 @@ button.marketing-cta {
   align-items: center;
   justify-content: center;
   padding: 32px 16px;
-}
-
-.marketing-status {
-  flex-shrink: 0;
-  padding: 3px 9px;
-  border-radius: 9999px;
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.marketing-status--live {
-  background: rgba(47, 158, 110, 0.12);
-  color: #1f7a53;
-}
-
-.marketing-status--pilot {
-  background: var(--m-chip-fill);
-  color: var(--m-chip-ink);
 }
 
 .beta-request-card {
@@ -7348,20 +7270,6 @@ button.marketing-cta {
     display: flex;
   }
 
-  .marketing-loop {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
-  }
-
-  .marketing-split {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .marketing-footer__row {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -7406,14 +7314,6 @@ button.marketing-cta {
   padding: 72px 0 16px;
 }
 
-.marketing-section h2 {
-  font-size: clamp(1.6rem, 2.6vw, 2.25rem);
-  font-weight: 500;
-  letter-spacing: -0.035em;
-  line-height: 1.1;
-  max-width: 22ch;
-}
-
 .marketing-section__lede {
   font-size: 17px;
 }
@@ -7424,10 +7324,10 @@ button.marketing-cta {
   isolation: isolate;
 }
 
-/* The hero: a dark card, full bleed, behind the floating header, with one live picture in it (LongExposureField): the water, and the
- * Hypher mark in front of it as lit glass. The card's own background is a still frame of the same water, and the mark is an svg in
- * the page, so the hero is whole before WebGL starts, with no WebGL, with no script and after a lost context; the canvas fades in
- * over both. The still is cropped like `cover`, 30% in from the left: keep that in step with `anchorX` in longExposureShader.ts.
+/* The hero: a dark card, full bleed, behind the floating header, with one live picture in it (LongExposureField): a long exposure of
+ * water, with the Hypher mark drawn by its current. It opens close on the mark and draws back. The copy never waits for it: on a slow
+ * device the card is black for a moment, with the copy on it. Without scripting, without WebGL and after a lost context
+ * (data-canvas="off") the card shows a still of the same picture, in the mark's own box.
  * The layout is the mark's own: the right-hand column starts where its second block does, for the label under it and for the copy. */
 section.marketing-hero {
   /* The header is sticky and in the flow, --m-header-h tall. Pulling the hero up by that much puts its top at the top of the page,
@@ -7437,7 +7337,7 @@ section.marketing-hero {
      (#fdfcfc), with a curved front of light between them, so the hero has no hard edge against the light page. It is part of the section
      but not of the card, which is what the header's tone watches: the header turns solid as the dark card passes under it, not after the
      horizon, so the horizon is never under a clear header. */
-  --lx-band-h: clamp(110px, 16svh, 180px);
+  --lx-band-h: clamp(96px, 14svh, 180px);
   /* The same film grain as the photographs (the .marketing-photo tile: fractal noise, 0.85, three octaves, in grey), as a dither: 8 bits
      leave only a few levels between two greys, and a smooth gradient between them steps. */
   --lx-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
@@ -7545,37 +7445,25 @@ section.marketing-hero {
 
 .marketing-hero__card {
   /* svh, not vh: the phone's URL bar does not make it jump. */
-  --lx-h: max(600px, 86svh);
+  --lx-h: max(560px, calc(100svh - var(--lx-band-h)));
   --lx-ink: #ededed;
   --lx-bg: #050505;
   /* Where the mark's second block begins, as a share of the mark's width: 278.158 of its 446 units (BRIDGE.right in heroMark.ts). */
   --mark-to: 62.367%;
+  /* How much of the page's width the mark takes on a wide screen, and so where its second block begins on the page. */
+  --mark-share: 84%;
+  --copy-to: 52.388%;
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
   display: flex;
   overflow: hidden;
   min-height: var(--lx-h);
-  padding: calc(var(--m-header-h) + clamp(72px, 17svh, 150px)) 0 76px;
+  /* The air over the mark comes from the height of the screen: a tall phone has it, and a short one gives it up, so that the headline and
+     both buttons are on the first screen of an iPhone with its browser bars showing (390 by 664). */
+  padding: calc(var(--m-header-h) + clamp(24px, 38svh - 206px, 190px)) 0 22px;
   background-color: var(--lx-bg);
-  background-image: url("/marketing/long-exposure-hero.webp");
-  background-position: 30% 50%;
-  background-size: cover;
   color: var(--lx-ink);
-}
-
-/* The still's own darkness, under the canvas, which has the same in its shader: near-black at the sides, behind the header and, most
- * of all, at the bottom, where the copy is and the horizon goes on from. */
-.marketing-hero__card::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  background:
-    linear-gradient(180deg, rgba(5, 5, 5, 0.64) 0, rgba(5, 5, 5, 0) 170px),
-    linear-gradient(180deg, rgba(5, 5, 5, 0) 40%, rgba(5, 5, 5, 0.9) 72%, #050505 97%),
-    linear-gradient(90deg, rgba(5, 5, 5, 0.9) 0%, rgba(5, 5, 5, 0) 20%, rgba(5, 5, 5, 0) 80%, rgba(5, 5, 5, 0.9) 100%);
 }
 
 .hero-stage {
@@ -7584,17 +7472,15 @@ section.marketing-hero {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 72px;
+  gap: 26px;
 }
 
-/* On a phone the mark runs past the page's margins, nearly to the edges of the screen: it is the picture, and it is wide. */
-.hero-mark {
-  margin-inline: -8px;
-}
-
-/* The shader draws the live mark in this box, wherever the layout puts it. */
+/* The shader draws the live mark in this box, wherever the layout puts it. What is in the box is the still of it: the mark itself, and
+ * over it a photograph of the live one with the water around it, which fades into the card's black on every side. */
 .hero-mark__box {
-  color: #f6f5f1;
+  position: relative;
+  color: #d9dcdf;
+  -webkit-tap-highlight-color: transparent; /* a tap here is answered by the light */
 }
 
 .hero-mark__box svg {
@@ -7603,12 +7489,37 @@ section.marketing-hero {
   height: auto;
 }
 
+/* The photograph runs past the mark by 60 of its units (it is 446 by 94) on every side. */
+.hero-mark__box::after {
+  content: "";
+  position: absolute;
+  inset: -63.83% -13.453%;
+  background: url("/marketing/hero-mark.webp") 0 0 / 100% 100%;
+}
+
+/* With scripting the live picture is on its way, so the still waits, unseen and not downloaded. If the script never comes, the mark does. */
+@media (scripting: enabled) {
+  .marketing-hero__card:not([data-canvas="off"]) .hero-mark__box::after {
+    display: none;
+  }
+
+  .marketing-hero__card:not([data-canvas]) .hero-mark__box svg {
+    animation: hero-still 800ms ease-out 6s both;
+  }
+}
+
 .marketing-hero__card[data-canvas="on"] .hero-mark__box svg {
   opacity: 0;
-  transition: opacity 500ms ease-out 250ms;
+}
+
+@keyframes hero-still {
+  from {
+    opacity: 0;
+  }
 }
 
 .hero-mark__labels {
+  position: relative; /* over the still, which runs on under them */
   display: grid;
   grid-template-columns: var(--mark-to) minmax(0, 1fr);
   margin-top: 16px;
@@ -7621,25 +7532,56 @@ section.marketing-hero {
   white-space: nowrap;
 }
 
+/* Each label comes up as the block above it comes to rest over it, which is by the picture's clock and not the page's. */
+@media (prefers-reduced-motion: no-preference) {
+  .marketing-hero__card[data-canvas] .hero-mark__label {
+    animation: hero-label 800ms ease-out 650ms both;
+  }
+
+  .marketing-hero__card[data-canvas] .hero-mark__label:last-child {
+    animation-delay: 900ms;
+  }
+}
+
+/* Until then they are not there. If the script never comes, they come up with the mark. */
+@media (scripting: enabled) {
+  .marketing-hero__card:not([data-canvas]) .hero-mark__label {
+    animation: hero-still 800ms ease-out 6s both;
+  }
+}
+
+@keyframes hero-label {
+  from {
+    opacity: 0;
+  }
+}
+
 .hero-mark__name {
   font-size: 14px;
   line-height: 1.3;
   color: var(--lx-ink);
 }
 
-/* The commands stay as they are typed: they are what a visitor will type. The hero's one accent, and it is the light's own colour. */
+/* The commands stay as they are typed: they are what a visitor will type. The hero's one accent is the light being handed over, and a
+ * command takes its colour while the light is in the block above it (--warm, 0 to 1, from LongExposureField). */
 .hero-mark__command {
   font-size: 13px;
   line-height: 1.3;
   color: #f7823f;
+  color: color-mix(in srgb, #f7823f calc(var(--warm, 1) * 100%), #b4b4b4);
 }
 
-/* Pauses the picture (WCAG 2.2.2). Always there, and quiet: its icon sits on the grid's right edge. */
+/* The still has the light in the second block, so only the second command is warm beside it. */
+.hero-mark__label:first-child {
+  --warm: 0;
+}
+
+/* Pauses the picture (WCAG 2.2.2). Always there, and quiet: it ends the row of buttons, with its icon on the grid's right edge. */
 .hero-pause {
   position: absolute;
   right: calc(max(16px, (100% - 81.5rem) / 2) - 11px);
-  bottom: 18px;
-  z-index: 3;
+  bottom: 26px;
+  z-index: 4; /* over the row it ends, or it could not be pressed */
   display: grid;
   place-items: center;
   width: 36px;
@@ -7686,23 +7628,15 @@ section.marketing-hero {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  opacity: 0;
-  transition: opacity 700ms ease-out;
 }
 
-.marketing-hero__card[data-canvas="on"] .marketing-lx__canvas {
-  opacity: 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .marketing-lx__canvas {
-    transition: none;
-  }
+.marketing-hero__card:not([data-canvas="on"]) .marketing-lx__canvas {
+  visibility: hidden;
 }
 
 .marketing-hero__card h1 {
   max-width: 12em;
-  font-size: clamp(1.9rem, 8vw, 2.4rem);
+  font-size: clamp(1.9rem, 9.8vw, 2.6rem);
   font-weight: 420;
   letter-spacing: -0.035em;
   line-height: 1.05;
@@ -7715,6 +7649,30 @@ section.marketing-hero {
   font-size: 17px;
   line-height: 1.5;
   color: rgba(237, 237, 237, 0.72);
+}
+
+/* The first moment is the picture's: the copy starts to come up once the camera is on its way back. It can be used from the start. */
+@media (prefers-reduced-motion: no-preference) {
+  .marketing-hero__card .marketing-intro {
+    animation-delay: calc(var(--d, 0) * 80ms + 220ms);
+  }
+}
+
+/* On a phone the buttons fill the row, and leave its end to the pause button from the start, so nothing moves when that comes. */
+@media (max-width: 767px) {
+  .marketing-hero__card .marketing-hero__actions {
+    margin-top: 24px;
+  }
+
+  .marketing-hero__card .marketing-cta {
+    padding-inline: 12px;
+  }
+}
+
+@media (max-width: 767px) and (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .marketing-hero__card:not([data-canvas="off"]) .marketing-hero__actions {
+    padding-right: 34px;
+  }
 }
 
 /* The dark variants of the CTAs belong to the card; the rest of the site keeps its own. */
@@ -7748,12 +7706,17 @@ section.marketing-hero {
 
 @media (min-width: 768px) {
   .marketing-hero__card {
-    padding-top: calc(var(--m-header-h) + clamp(48px, 9svh, 110px));
-    padding-bottom: 88px;
+    padding-top: calc(var(--m-header-h) + clamp(48px, 11svh, 130px));
+    padding-bottom: 40px;
   }
 
+  /* Short of the page's right edge, so the water is seen to close behind the mark and run on. */
   .hero-mark {
-    margin-inline: 0;
+    width: var(--mark-share);
+  }
+
+  .hero-pause {
+    bottom: 44px;
   }
 
   .hero-mark__labels {
@@ -7772,7 +7735,7 @@ section.marketing-hero {
 @media (min-width: 1024px) {
   .marketing-hero__card .marketing-hero__copy {
     display: grid;
-    grid-template-columns: var(--mark-to) minmax(0, 1fr);
+    grid-template-columns: var(--copy-to) minmax(0, 1fr);
     align-items: end;
     max-width: none;
   }
@@ -7795,8 +7758,8 @@ section.marketing-hero {
  *     edge is there too, which is the moment the header turns solid), at every window height. So the warp plays from the horizon first
  *     appearing, through the whole of its crossing of the middle of the screen, and is done as it meets the header; after that it is
  *     still, and the page is light across.
- *   - The arch starts low, flat and narrow (a faint light at the bottom edge, dark all down the sides), rises and bulges (it grows
- *     faster up than out, so the U deepens: the dark wraps it most here), then widens and flattens until its light spans the whole width.
+ *   - The arch starts already well up in the middle, so there is no dead black under the buttons, and dark down the sides. It bulges
+ *     (it grows faster out than up), then widens and flattens until its light spans the whole width.
  *     Four keyframes with a gentle ease between each (a cubic-bezier with soft ends), so the curvature changes rather than the arch
  *     sliding. The rim of the dome stays below the top of the horizon in all four.
  *   - The dome is its own layer while it plays (will-change: transform): the one layer of the horizon, the only one that moves. */
@@ -7819,13 +7782,13 @@ section.marketing-hero {
 @keyframes lx-horizon-warp {
   0% {
     translate: -50% 56.6%;
-    scale: 0.55 0.4;
-    opacity: 0.8;
+    scale: 0.66 0.8;
+    opacity: 0.9;
     animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
   }
   33% {
-    translate: -50% 59.5%;
-    scale: 0.72 0.8;
+    translate: -50% 57.5%;
+    scale: 0.68 0.84;
     opacity: 1;
     animation-timing-function: cubic-bezier(0.4, 0, 0.3, 1);
   }
@@ -7846,18 +7809,53 @@ section.marketing-hero {
   padding-top: 24px;
 }
 
-/* ─── Photographic backdrops ───
- * Three scans of long exposures (public/marketing/visuals) sit behind the page's cards: a crisp
- * panel or card floats over a grainy photo, like a window over a wallpaper. Text never sits on a
- * photo, only on the panel or card above it. A fine grain goes over every photo: a tiny noise tile,
- * painted once. It matches the grain in the scans and hides how far the 1100 px sources are
- * stretched on a wide card. */
+/* ─── The page under the hero ───
+ * One light stretch between two blacks. Ink on paper, and one orange, for what changed. The column line is the hero mark's own: its second
+ * block starts 62.367% along it, and on a wide screen every section's second column starts there too. */
+.marketing-root {
+  --m-split: 62.367%;
+  --m-soft: #66625b;
+  --m-hair: rgba(17, 17, 17, 0.1);
+}
+
+.marketing-lead {
+  position: relative;
+  z-index: 1;
+}
+
+.marketing-lead h2,
+.marketing-end h2 {
+  margin: 0;
+  max-width: 12em;
+  font-family: var(--font-sans);
+  font-size: clamp(1.9rem, 8vw, 2.4rem);
+  font-weight: 420;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  color: var(--m-ink);
+}
+
+.marketing-lead p {
+  margin: 16px 0 0;
+  max-width: 34ch;
+  font-size: 17px;
+  line-height: 1.5;
+  color: var(--m-soft);
+}
+
+.marketing-command {
+  font-family: inherit;
+  font-weight: 500;
+  color: var(--m-ink);
+  white-space: nowrap;
+}
+
+/* A photograph: grainy light with one ember. It has no edge: it fades into the field it is on. The grain hides how far the 1100 px scans
+ * are stretched on a wide screen. */
 .marketing-photo {
   position: absolute;
-  inset: 0;
   z-index: 0;
   overflow: hidden;
-  background-color: var(--photo-bg, #3f525a);
   pointer-events: none;
 }
 
@@ -7881,305 +7879,534 @@ section.marketing-hero {
   opacity: 0.55;
 }
 
-/* Trust: a dark panel floating over a photo. The photo shows along the top and the left; the panel
- * runs off the right and bottom edges. It has a hairline border and a little frost. */
-.marketing-trust {
+/* The light one runs in from the right edge of the screen, between the heading and the note, and the note lies over its foot. */
+.marketing-photo--note {
   position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  padding: 56px 0 0 12px;
-  border-radius: 24px;
-  background: #0d1214;
-  color: #fff;
+  width: 100vw;
+  height: 270px;
+  margin: -16px calc(50% - 50vw) -72px;
+  --fade: linear-gradient(180deg, transparent, #000 38%, #000 76%, transparent);
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
 }
 
-.marketing-trust__panel {
+/* The note. On a phone who wrote each line is under it, on the sheet. On a wide screen it is beside it, off the sheet, past the column line. */
+.marketing-note {
+  --pad: 20px;
   position: relative;
   z-index: 1;
-  display: grid;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-right: 0;
-  border-bottom: 0;
-  border-radius: 20px 0 0 0;
-  background: rgba(9, 10, 12, 0.9);
-  -webkit-backdrop-filter: blur(24px) saturate(1.2);
-  backdrop-filter: blur(24px) saturate(1.2);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), -28px -20px 70px -34px rgba(0, 0, 0, 0.5);
 }
 
-/* Hairlines divide the panel into cells: the header, then the two lists. */
-.marketing-trust__panel > * + * {
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
+.marketing-note::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(17, 17, 17, 0.07),
+    0 1px 2px rgba(17, 17, 17, 0.05),
+    0 36px 64px -40px rgba(17, 17, 17, 0.4);
 }
 
-.marketing-trust .marketing-section__intro {
-  padding: 32px 22px 30px;
+.marketing-note__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 16px;
+  margin: 0;
+  padding: 14px var(--pad);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--m-soft);
 }
 
-.marketing-trust .marketing-section__intro--split h2 {
-  max-width: none;
-  color: #fff;
-  font-weight: 500;
-}
-
-.marketing-trust .marketing-section__intro--split .marketing-eyebrow,
-.marketing-trust .marketing-section__intro--split .marketing-section__lede {
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.marketing-trust .marketing-h2__soft {
-  color: rgba(255, 255, 255, 0.56);
-}
-
-.marketing-trust__cols {
-  display: grid;
-}
-
-.marketing-trust__col {
-  padding: 26px 22px 28px;
-}
-
-.marketing-trust__col + .marketing-trust__col {
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.marketing-trust__col h3 {
-  margin: 0 0 12px;
-  /* The eyebrow's label type, in the panel's light grey, well past AA's 4.5:1. Both columns alike. */
-  font-family: var(--font-sans);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.marketing-trust__col ul {
-  display: grid;
-  gap: 8px;
+.marketing-note__lines {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.marketing-note__row {
+  position: relative;
+  padding: 22px var(--pad) 24px;
+}
+
+/* The rules between the lines are the sheet's, so they stop where it does. */
+.marketing-note__row::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 1px;
+  background: var(--m-hair);
+}
+
+.marketing-note__row--changed::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--m-accent);
+}
+
+.marketing-note__row h3 {
+  margin: 0;
   font-size: 15px;
-  color: rgba(255, 255, 255, 0.92);
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  color: var(--m-ink);
 }
 
-@media (min-width: 768px) {
-  .marketing-trust {
-    padding: 72px 0 0 56px;
-  }
-
-  .marketing-trust .marketing-section__intro {
-    padding: 44px 40px 40px;
-  }
-
-  .marketing-trust__cols {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .marketing-trust__col {
-    padding: 32px 40px 40px;
-  }
-
-  .marketing-trust__col + .marketing-trust__col {
-    border-top: 0;
-    border-left: 1px solid rgba(255, 255, 255, 0.1);
-  }
+.marketing-note__line {
+  margin: 10px 0 12px;
+  /* The old decision has one line to be struck through on, down to a 320px screen. */
+  font-size: clamp(1.4rem, 7vw, 1.7rem);
+  font-weight: 420;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+  color: var(--m-ink);
 }
 
-@media (min-width: 1024px) {
-  .marketing-trust {
-    padding: 80px 0 0 clamp(96px, 13vw, 176px);
-  }
-
-  .marketing-trust .marketing-section__intro {
-    padding: 56px 56px 48px;
-  }
-
-  /* The second list starts where the intro's lede does. */
-  .marketing-trust__cols {
-    grid-template-columns: minmax(0, 1fr) calc(26rem + 112px);
-  }
-
-  .marketing-trust__col {
-    padding: 36px 56px 52px;
-  }
+/* A measure that breaks the long line at its comma. */
+.marketing-note__text {
+  display: block;
+  max-width: 12.6em;
 }
 
-/* Where it works: a heading and four rows. A row is the agent, what you do in it, and how sure we are of it. */
-.marketing-works {
+.marketing-note__line del,
+.marketing-note__line ins {
+  display: block;
+  width: fit-content;
+  text-decoration: none;
+}
+
+.marketing-note__line del {
+  position: relative;
+  color: var(--m-soft);
+}
+
+.marketing-note__line del::after {
+  content: "";
+  position: absolute;
+  inset: 53% 0 auto;
+  border-top: 2px solid;
+  transform-origin: 0 50%;
+}
+
+.marketing-note__why {
+  display: block;
+  margin-top: 8px;
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+
+.marketing-note__how {
+  margin: 0;
+  max-width: 38ch;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--m-soft);
+}
+
+/* What stays and what leaves: the black panel is the machine. Four rows a side, on the same lines, so the two lists read across its edge. */
+.marketing-edge {
   display: grid;
-  gap: 32px;
+  grid-template: repeat(5, auto) / repeat(2, minmax(0, 1fr));
+  margin-top: 32px;
 }
 
-.marketing-works__list {
+.marketing-edge__side {
+  display: grid;
+  grid-row: 1 / -1;
+  grid-template-rows: subgrid;
+  padding: 20px 0 10px 18px;
+}
+
+.marketing-edge__side:first-child {
+  padding-right: 14px;
+  border-radius: 10px;
+  background: #050505;
+  color: #fff;
+}
+
+.marketing-edge__side h3 {
+  margin: 0 0 14px;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+}
+
+.marketing-edge__side ul {
+  display: grid;
+  grid-row: 2 / span 4;
+  grid-template-rows: subgrid;
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--vc-line);
+  font-size: 16px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.marketing-edge__side li {
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--m-hair);
+}
+
+.marketing-edge__side:first-child li {
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+/* What works: the agent, what you do in it, and how sure we are of it. The status dot fills up as we get surer. */
+.marketing-works {
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid var(--m-hair);
 }
 
 .marketing-works__item {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr) auto;
-  gap: 4px 14px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 16px;
   align-items: center;
   padding: 18px 0;
-  border-bottom: 1px solid var(--vc-line);
-}
-
-.marketing-works__mark {
-  width: 20px;
-  height: 20px;
-  color: var(--m-ink);
+  border-top: 1px solid var(--m-hair);
 }
 
 .marketing-works__item h3 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin: 0;
-  font-size: 17px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
+  font-size: 20px;
+  font-weight: 420;
+  line-height: 1.3;
+  letter-spacing: -0.03em;
   color: var(--m-ink);
 }
 
+.marketing-works__mark {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
 .marketing-works__item p {
-  grid-area: 2 / 2 / auto / -1;
+  grid-area: 2 / 1 / auto / -1;
   margin: 0;
+  padding-left: 32px;
   font-size: 15px;
   line-height: 1.5;
-  color: var(--vc-muted);
+  color: var(--m-soft);
 }
 
-/* It says how far the claim goes, so it is as easy to read as the claim. */
-.marketing-works .marketing-footnote {
-  max-width: none;
-  margin: 18px 0 0;
-  color: var(--vc-muted);
+.marketing-works__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  color: var(--m-ink);
 }
 
-@media (min-width: 768px) {
-  .marketing-works__item {
-    grid-template-columns: 20px 10rem minmax(0, 1fr) auto;
-    column-gap: 16px;
-    padding: 22px 0;
-  }
-
-  .marketing-works__item p {
-    grid-area: auto;
-  }
+.marketing-works__status::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  box-sizing: border-box;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
 }
 
-@media (min-width: 1024px) {
-  .marketing-works {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
-    column-gap: 64px;
-  }
-
-  .marketing-works .marketing-section__intro--split {
-    display: block;
-  }
+.marketing-works__status[data-status="Supported"]::before {
+  background: currentColor;
 }
 
-/* Final call: an obsidian dark panel floating over a photo, echoing #trust. */
-.marketing-section--cta {
-  padding: 72px 0 48px;
+.marketing-works__status[data-status="Pilot"]::before {
+  background: linear-gradient(90deg, currentColor 50%, transparent 50%);
 }
 
-.marketing-cta-stage {
+/* The end is the hero's black again: the light goes down here the way it came up under the hero, and the footer is the ground. */
+.marketing-end {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
-  padding: 36px 14px;
-  border-radius: 24px;
-  background: #0d1214;
-  color: #fff;
+  margin-top: 40px;
+  padding: 292px 0 56px;
+  background: #050505;
 }
 
-.marketing-cta-panel {
-  position: relative;
+.marketing-end__dusk {
+  position: absolute;
+  inset: 0 0 auto;
   z-index: 1;
-  width: 100%;
-  padding: 36px 24px 40px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 20px;
-  background: rgba(9, 10, 12, 0.9);
-  -webkit-backdrop-filter: blur(24px) saturate(1.2);
-  backdrop-filter: blur(24px) saturate(1.2);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 34px 70px -30px rgba(0, 0, 0, 0.6);
-  text-align: left;
+  height: clamp(110px, 16svh, 180px);
+  pointer-events: none;
+  background:
+    linear-gradient(180deg, var(--m-bg) 0%, var(--m-bg) 6%, rgba(253, 252, 252, 0.84) 14%, rgba(253, 252, 252, 0.5) 23%, rgba(253, 252, 252, 0.16) 32%, rgba(253, 252, 252, 0) 40%),
+    radial-gradient(76vw 92% at 50% 0, var(--m-bg) 34%, rgba(253, 252, 252, 0.926) 45%, rgba(253, 252, 252, 0.741) 56%, rgba(253, 252, 252, 0.5) 67%, rgba(253, 252, 252, 0.259) 78%, rgba(253, 252, 252, 0.074) 89%, rgba(253, 252, 252, 0) 100%);
 }
 
-@media (min-width: 768px) {
-  .marketing-cta-stage {
-    padding: 48px 40px;
-  }
-
-  .marketing-cta-panel {
-    padding: 52px 52px 56px;
-  }
+.marketing-photo--end {
+  inset: 0 0 auto;
+  height: 300px;
+  --fade: linear-gradient(180deg, transparent 12%, #000 50%, #000 70%, transparent);
+  -webkit-mask-image: var(--fade);
+  mask-image: var(--fade);
 }
 
-@media (min-width: 1024px) {
-  .marketing-cta-stage {
-    padding: 56px 56px;
-  }
-
-  .marketing-cta-panel {
-    padding: 56px 56px 60px;
-  }
+.marketing-end .marketing-wrap {
+  position: relative;
+  z-index: 2;
 }
 
-.marketing-cta-panel .marketing-section__intro--split h2 {
-  max-width: 18ch;
-  color: #fff;
-  font-weight: 500;
+/* A little smaller on a phone, so it breaks once, where the sentence turns. */
+.marketing-end h2 {
+  max-width: none;
+  font-size: clamp(1.4rem, 7.5vw, 2.4rem);
+  color: #ededed;
 }
 
-.marketing-cta-panel .marketing-h2__soft {
-  color: rgba(255, 255, 255, 0.56);
+.marketing-end__side > p {
+  margin: 18px 0 0;
+  font-size: 17px;
+  line-height: 1.5;
+  color: rgba(237, 237, 237, 0.72);
 }
 
-.marketing-cta-panel .marketing-section__intro--split .marketing-eyebrow,
-.marketing-cta-panel .marketing-section__intro--split .marketing-section__lede {
-  color: rgba(255, 255, 255, 0.72);
-}
-
-.marketing-cta-panel .marketing-hero__actions {
-  margin-top: 32px;
-  justify-content: flex-start;
-}
-
-.marketing-cta-panel .marketing-cta {
+.marketing-end .marketing-cta {
   border: 1px solid transparent;
   background: #ededed;
-  color: #090a0c;
+  color: #050505;
   box-shadow: none;
 }
 
-.marketing-cta-panel .marketing-cta:hover {
-  background: #ffffff;
-  color: #090a0c;
+.marketing-end .marketing-cta:hover {
+  background: #fff;
+  color: #050505;
 }
 
-.marketing-cta-panel .marketing-cta--ghost {
+.marketing-end .marketing-cta--ghost {
   border-color: rgba(237, 237, 237, 0.35);
   background: transparent;
   color: #ededed;
 }
 
-.marketing-cta-panel .marketing-cta--ghost:hover {
+.marketing-end .marketing-cta--ghost:hover {
   border-color: rgba(237, 237, 237, 0.6);
   background: rgba(237, 237, 237, 0.1);
   color: #ededed;
 }
 
-.marketing-cta-panel .marketing-cta:focus-visible {
-  outline-color: #ededed;
+.marketing-end .marketing-cta:focus-visible,
+.marketing-footer--dark a:focus-visible {
+  outline: 2px solid #ededed;
+  outline-offset: 3px;
+}
+
+.marketing-footer--dark {
+  border-top-color: rgba(237, 237, 237, 0.14);
+  background: #050505;
+}
+
+.marketing-footer--dark .hypher-lockup {
+  --lockup-mark: #ededed;
+  --lockup-word: #ededed;
+}
+
+.marketing-footer--dark .marketing-nav-link {
+  color: rgba(237, 237, 237, 0.72);
+}
+
+.marketing-footer--dark .marketing-nav-link:hover {
+  color: #ededed;
 }
 
 @media (min-width: 768px) {
   .marketing-section {
-    padding-top: 112px;
+    padding-top: 96px;
+  }
+
+  .marketing-lead h2,
+  .marketing-end h2 {
+    font-size: clamp(2.5rem, 4.1vw, 3.6rem);
+  }
+
+  .marketing-note {
+    --pad: 32px;
+  }
+
+  .marketing-note__line {
+    font-size: 36px;
+  }
+
+  .marketing-edge__side {
+    padding: 28px 0 20px 32px;
+  }
+
+  .marketing-end {
+    margin-top: 56px;
+  }
+}
+
+@media (min-width: 1024px) {
+  .marketing-lead {
+    display: grid;
+    grid-template-columns: var(--m-split) minmax(0, 1fr);
+    align-items: end;
+  }
+
+  .marketing-lead p {
+    margin-top: 0;
+    font-size: 18px;
+  }
+
+  .marketing-section--first .marketing-lead {
+    display: block;
+    padding-top: 56px;
+  }
+
+  .marketing-section--first .marketing-lead p {
+    margin-top: 20px;
+  }
+
+  .marketing-photo--note {
+    position: absolute;
+    inset: 0 0 auto 32%;
+    width: auto;
+    height: 372px;
+    margin: 0;
+    /* It runs under the end of the heading, so it fades in from the left too. */
+    --fade: linear-gradient(180deg, transparent, #000 38%, #000 76%, transparent), linear-gradient(90deg, transparent 12%, #000 42%);
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+  }
+
+  .marketing-note {
+    --pad: 40px;
+    margin-top: 40px;
+  }
+
+  .marketing-note::before,
+  .marketing-note__row::before {
+    right: calc(100% - var(--m-split) + 40px);
+  }
+
+  .marketing-note__head {
+    max-width: calc(var(--m-split) - 40px);
+    box-sizing: border-box;
+    padding-block: 18px;
+  }
+
+  .marketing-note__row {
+    display: grid;
+    grid-template: "line title" auto "line how" 1fr / var(--m-split) minmax(0, 1fr);
+    padding: 24px 0 28px;
+  }
+
+  .marketing-note__row h3 {
+    grid-area: title;
+    font-size: 17px;
+  }
+
+  .marketing-note__line {
+    grid-area: line;
+    margin: 0;
+    padding: 0 80px 0 var(--pad);
+    font-size: clamp(2.25rem, 3vw, 2.75rem);
+    line-height: 1.08;
+  }
+
+  .marketing-note__how {
+    grid-area: how;
+    margin-top: 6px;
+    font-size: 17px;
+  }
+
+  .marketing-edge {
+    grid-template: auto repeat(4, minmax(54px, auto)) / var(--m-split) minmax(0, 1fr);
+    margin-top: 40px;
+  }
+
+  .marketing-edge__side {
+    padding: 0 0 10px;
+  }
+
+  .marketing-edge__side:first-child {
+    margin-right: 40px;
+    padding-inline: 40px;
+  }
+
+  .marketing-edge__side h3 {
+    margin: 0;
+    padding: 26px 0 20px;
+    font-size: 17px;
+  }
+
+  .marketing-edge__side ul {
+    font-size: 18px;
+  }
+
+  .marketing-edge__side li {
+    display: flex;
+    align-items: center;
+    padding-block: 8px;
+  }
+
+  .marketing-edge__side:first-child ul {
+    font-size: 28px;
+    letter-spacing: -0.03em;
+  }
+
+  .marketing-works {
+    margin-top: 40px;
+  }
+
+  .marketing-works__item {
+    grid-template-columns: var(--m-split) minmax(0, 1fr) auto;
+    column-gap: 0;
+    padding: 15px 0;
+  }
+
+  .marketing-works__item h3 {
+    gap: 18px;
+    font-size: 28px;
+  }
+
+  .marketing-works__mark {
+    width: 26px;
+    height: 26px;
+  }
+
+  .marketing-works__item p {
+    grid-area: auto;
+    padding: 0 24px 0 0;
+    font-size: 16px;
+  }
+
+  .marketing-end {
+    padding: 264px 0 56px;
+  }
+
+  .marketing-photo--end {
+    height: 330px;
+    /* Gone before the heading starts, 80% of the way down. */
+    --fade: linear-gradient(180deg, transparent 12%, #000 46%, #000 54%, transparent 84%);
+  }
+
+  .marketing-end .marketing-wrap {
+    display: grid;
+    grid-template-columns: var(--m-split) minmax(0, 1fr);
+    align-items: end;
+  }
+
+  .marketing-end__side > p {
+    margin-top: 0;
+    font-size: 18px;
   }
 }
 
@@ -8197,8 +8424,35 @@ section.marketing-hero {
 
     [data-reveal].is-revealed {
       animation: marketing-rise 800ms var(--m-ease) both;
-      animation-delay: calc(var(--d, 0) * 90ms);
     }
+
+    /* The one thing that happens in the note: once it is on the screen, the old decision is struck out and the new one comes in. */
+    .marketing-note__row--changed[data-reveal] {
+      opacity: 1;
+      animation: none;
+    }
+
+    .marketing-note__row--changed:not(.is-revealed) del::after {
+      transform: scaleX(0);
+    }
+
+    .marketing-note__row--changed:not(.is-revealed) ins {
+      opacity: 0;
+    }
+
+    .marketing-note__row--changed.is-revealed del::after {
+      animation: marketing-strike 420ms var(--m-ease) 700ms both;
+    }
+
+    .marketing-note__row--changed.is-revealed ins {
+      animation: marketing-rise 600ms var(--m-ease) 900ms both;
+    }
+  }
+}
+
+@keyframes marketing-strike {
+  from {
+    transform: scaleX(0);
   }
 }
 
@@ -8213,31 +8467,16 @@ section.marketing-hero {
   }
 }
 
-/* ─── Landing: visual sections (tiles with product mock-ups) ───
- * A light-grey tile holds a small white product card with real-looking UI. The section header sits
- * heading-left, lede-right on wide screens. All motion is CSS (opacity, transform, clip-path, and one
- * stroke draw), starts when the card gets .is-revealed, and is only ever
- * applied when scripting is on and motion is allowed: otherwise every tile shows its
- * finished state. The `.vm-` classes belong to LandingVisuals.tsx. */
-.marketing-root {
-  --vc-tile: #f3f3f2;
-  --vc-line: rgba(17, 17, 17, 0.08);
-  --vc-muted: #66625b;
-  --vc-body: #34312d;
-  --vc-soft: #8a857e;
-}
-
-/* Header: eyebrow, then a two-tone heading on the left and the lede on the right. */
+/* The pricing page's intro: an eyebrow, then a two-tone heading on the left and the lede on the right. */
 .marketing-section__intro--split {
   max-width: none;
 }
 
 .marketing-section__intro--split .marketing-eyebrow {
-  color: var(--vc-muted);
+  color: var(--m-soft);
 }
 
-.marketing-section__intro--split h1,
-.marketing-section__intro--split h2 {
+.marketing-section__intro--split h1 {
   max-width: 16ch;
   font-size: clamp(1.9rem, 3.4vw, 2.9rem);
   font-weight: 500;
@@ -8247,12 +8486,12 @@ section.marketing-hero {
 
 .marketing-h2__soft {
   display: block;
-  color: var(--vc-soft);
+  color: #8a857e;
 }
 
 .marketing-section__intro--split .marketing-section__lede {
   max-width: 26rem;
-  color: var(--vc-muted);
+  color: var(--m-soft);
 }
 
 @media (min-width: 1024px) {
@@ -8270,544 +8509,6 @@ section.marketing-hero {
   .marketing-section__intro--split .marketing-section__lede {
     margin-top: 0;
     padding-bottom: 6px;
-  }
-}
-
-/* The three cards */
-.marketing-vcards {
-  display: grid;
-  gap: 36px;
-  margin: 40px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.marketing-vcard {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  min-width: 0;
-}
-
-.marketing-vtile {
-  position: relative;
-  display: grid;
-  place-items: center;
-  height: 316px;
-  padding: 20px;
-  overflow: hidden;
-  border-radius: 16px;
-  background: var(--vc-tile);
-  container-type: inline-size;
-}
-
-/* A tile is a photo with a white card floating over it, with the soft shadow of a window on a
- * wallpaper. The card and anything else in the tile sits above the photo; the lines that link two
- * cards over the photo are drawn in white. */
-.marketing-vtile > :not(.marketing-photo) {
-  position: relative;
-  z-index: 1;
-}
-
-.marketing-vtile .vm-card {
-  border-color: rgba(255, 255, 255, 0.55);
-  box-shadow:
-    0 1px 1px rgba(8, 12, 20, 0.06),
-    0 3px 8px rgba(8, 12, 20, 0.1),
-    0 24px 44px -16px rgba(8, 12, 20, 0.5);
-}
-
-.marketing-vtile .vm-arrow {
-  color: #fff;
-  filter: drop-shadow(0 1px 3px rgba(8, 12, 20, 0.5));
-}
-
-.marketing-vcard__copy {
-  padding: 0 2px;
-}
-
-.marketing-vcard__copy h3 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 500;
-  letter-spacing: -0.025em;
-  color: var(--m-ink);
-}
-
-.marketing-vcard__copy p:last-child {
-  margin: 8px 0 0;
-  max-width: 40ch;
-  font-size: 15px;
-  line-height: 1.6;
-  color: var(--vc-muted);
-}
-
-.marketing-vcards__note {
-  margin: 28px 0 0;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  color: var(--vc-muted);
-}
-
-@media (min-width: 1100px) {
-  .marketing-vcards {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
-    margin-top: 56px;
-  }
-
-  .marketing-vtile {
-    height: 340px;
-  }
-}
-
-/* A narrow tile (three across on a small laptop): the pin drops under the decision instead of squeezing it. */
-@container (max-width: 380px) {
-  .vm-row {
-    grid-template-columns: 62px minmax(0, 1fr);
-  }
-
-  .vm-pin {
-    grid-column: 2;
-    justify-self: start;
-    margin-top: 5px;
-  }
-}
-
-/* A mock-up card */
-.vm-card {
-  width: min(100%, 320px);
-  padding: 16px;
-  border: 1px solid var(--vc-line);
-  border-radius: 12px;
-  background: #fff;
-  box-shadow:
-    0 1px 1px rgba(17, 17, 17, 0.03),
-    0 10px 26px -12px rgba(17, 17, 17, 0.12);
-  color: var(--m-ink);
-  font-size: 13px;
-  line-height: 1.4;
-  text-align: left;
-}
-
-.vm-label {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  color: var(--vc-muted);
-}
-
-.vm-label--spaced {
-  margin-top: 18px;
-}
-
-.vm-icon {
-  flex: none;
-  color: var(--vc-muted);
-}
-
-.vm-icon--sm {
-  width: 11px;
-  height: 11px;
-}
-
-.vm-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 9px;
-  border: 1px solid var(--vc-line);
-  border-radius: 8px;
-  background: #fbfbfa;
-  color: var(--vc-body);
-  font-size: 12px;
-  line-height: 1.3;
-  white-space: nowrap;
-}
-
-/* 01 Capture */
-.vm-capture {
-  width: min(100%, 320px);
-  padding: 18px;
-}
-
-.vm-field {
-  display: flex;
-  align-items: flex-start;
-  height: 96px;
-  margin-top: 9px;
-  padding: 12px 13px;
-  border: 1px solid rgba(17, 17, 17, 0.12);
-  border-radius: 8px;
-  background: #fff;
-  box-shadow: inset 0 1px 1px rgba(17, 17, 17, 0.04);
-  font-family: var(--font-sans);
-  font-size: 13px;
-}
-
-.vm-type {
-  position: relative;
-  display: inline-block;
-  line-height: 1;
-}
-
-.vm-type__text {
-  display: inline-block;
-  white-space: pre;
-}
-
-.vm-type__caret {
-  position: absolute;
-  left: 100%;
-  top: 50%;
-  width: 1.5px;
-  height: 16px;
-  margin-top: -8px;
-  margin-left: 2px;
-  background: var(--m-accent);
-}
-
-.vm-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 9px;
-}
-
-/* 02 The note */
-.vm-note {
-  isolation: isolate;
-  width: min(100%, 320px);
-}
-
-.vm-note__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.vm-tag {
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--vc-tile);
-  color: var(--vc-muted);
-  font-family: var(--font-sans);
-  font-size: 11px;
-}
-
-.vm-rows {
-  display: grid;
-  margin: 10px 0 0;
-}
-
-.vm-row {
-  position: relative;
-  display: grid;
-  grid-template-columns: 62px minmax(0, 1fr) auto;
-  column-gap: 8px;
-  align-items: start;
-  padding: 8px 0;
-  border-top: 1px solid var(--vc-line);
-}
-
-.vm-row dt {
-  padding-top: 1px;
-  font-size: 11px;
-  color: var(--vc-muted);
-}
-
-.vm-row dd {
-  margin: 0;
-  font-size: 13px;
-  color: var(--m-ink);
-}
-
-.vm-row__replaces {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--vc-muted);
-}
-
-.vm-pin {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px 2px 6px;
-  border-radius: 999px;
-  background: var(--m-accent-soft);
-  color: var(--m-accent-ink);
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.vm-pin .vm-icon {
-  color: inherit;
-}
-
-/* 03 Writeback */
-.vm-writeback {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: min(100%, 320px);
-}
-
-.vm-stub {
-  display: grid;
-  gap: 6px;
-  width: 100%;
-  padding: 10px 12px 12px;
-}
-
-.vm-skel {
-  display: block;
-  height: 6px;
-  border-radius: 3px;
-  background: #e8e7e3;
-}
-
-.vm-skel--a {
-  width: 74%;
-}
-
-.vm-skel--b {
-  width: 46%;
-}
-
-.vm-stub__new {
-  justify-self: start;
-  padding: 2px 7px;
-  border-radius: 6px;
-  background: var(--m-accent-soft);
-  color: var(--m-accent-ink);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.vm-arrow {
-  display: block;
-  margin: 2px 0;
-  color: var(--vc-body);
-}
-
-.vm-arrow__line,
-.vm-arrow__head {
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.vm-arrow__line {
-  stroke-dasharray: 1;
-}
-
-.vm-wb {
-  width: 100%;
-  padding: 12px 14px 13px;
-}
-
-.vm-wb__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.vm-wb__logo {
-  flex: none;
-  color: var(--m-ink);
-}
-
-.vm-wb__title {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.vm-wb__tree {
-  margin: 2px 0 8px 24px;
-  font-family: var(--font-sans);
-  font-size: 11px;
-  color: var(--vc-muted);
-}
-
-.vm-wb__line {
-  display: grid;
-  grid-template-columns: 54px minmax(0, 1fr);
-  margin: 5px 0 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--vc-body);
-}
-
-.vm-wb__k {
-  font-size: 11px;
-  color: var(--vc-muted);
-}
-
-/* Motion. Only with scripting on and motion allowed; otherwise the finished state above stands. */
-@media (prefers-reduced-motion: no-preference) {
-  @media (scripting: enabled) {
-    /* 01 Capture: the line types in, then two files drop in */
-    .marketing-vcard:not(.is-revealed) .vm-type__text {
-      clip-path: inset(0 100% 0 0);
-    }
-
-    .marketing-vcard:not(.is-revealed) .vm-type__caret {
-      translate: 0 0;
-    }
-
-    .marketing-vcard:not(.is-revealed) .vm-chip--drop {
-      opacity: 0;
-    }
-
-    .marketing-vcard.is-revealed .vm-type__text {
-      animation: vm-type calc(var(--n) * 55ms) steps(var(--n), end) 700ms both;
-    }
-
-    .marketing-vcard.is-revealed .vm-type__caret {
-      animation:
-        vm-caret calc(var(--n) * 55ms) steps(var(--n), end) 700ms both,
-        vm-blink 900ms steps(1, end) calc(700ms + var(--n) * 55ms) 3;
-    }
-
-    .marketing-vcard.is-revealed .vm-chip--drop {
-      animation: vm-drop 650ms cubic-bezier(0.34, 1.4, 0.64, 1) calc(2s + var(--i) * 280ms) both;
-    }
-
-    /* 02 The note: rows fill in one by one; the decision gets pinned */
-    .marketing-vcard:not(.is-revealed) .vm-row,
-    .marketing-vcard:not(.is-revealed) .vm-pin {
-      opacity: 0;
-    }
-
-    .marketing-vcard.is-revealed .vm-row {
-      animation: vm-row-in 520ms var(--m-ease) calc(450ms + var(--i) * 520ms) both;
-    }
-
-    .marketing-vcard.is-revealed .vm-pin {
-      animation: vm-pop 480ms cubic-bezier(0.34, 1.56, 0.64, 1) calc(450ms + 2 * 520ms + 520ms) both;
-    }
-
-    .marketing-vcard.is-revealed .vm-row--decision::after {
-      content: "";
-      position: absolute;
-      inset: 2px -8px;
-      z-index: -1;
-      border-radius: 8px;
-      background: rgba(247, 130, 63, 0.07);
-      animation: vm-fade-in 600ms ease calc(450ms + 2 * 520ms + 520ms) both;
-    }
-
-    /* 03 Writeback: the agent writes back, a line draws toward the note, the note gains a line */
-    .marketing-vcard:not(.is-revealed) .vm-wb,
-    .marketing-vcard:not(.is-revealed) .vm-wb__line,
-    .marketing-vcard:not(.is-revealed) .vm-arrow__head,
-    .marketing-vcard:not(.is-revealed) .vm-stub__new {
-      opacity: 0;
-    }
-
-    .marketing-vcard:not(.is-revealed) .vm-arrow__line {
-      stroke-dashoffset: 1;
-    }
-
-    .marketing-vcard.is-revealed .vm-wb {
-      animation: vm-row-in 600ms var(--m-ease) 200ms both;
-    }
-
-    .marketing-vcard.is-revealed .vm-wb__line {
-      animation: vm-row-in 520ms var(--m-ease) calc(750ms + var(--i) * 300ms) both;
-    }
-
-    .marketing-vcard.is-revealed .vm-arrow__line {
-      animation: vm-draw 700ms cubic-bezier(0.65, 0, 0.35, 1) 1500ms both;
-    }
-
-    .marketing-vcard.is-revealed .vm-arrow__head {
-      animation: vm-fade-in 260ms ease 2150ms both;
-    }
-
-    .marketing-vcard.is-revealed .vm-stub__new {
-      animation: vm-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) 2250ms both;
-    }
-  }
-}
-
-@keyframes vm-type {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0 0 0);
-  }
-}
-
-@keyframes vm-caret {
-  from {
-    translate: calc(var(--n) * -0.78ch) 0;
-  }
-  to {
-    translate: 0 0;
-  }
-}
-
-@keyframes vm-blink {
-  50% {
-    opacity: 0;
-  }
-}
-
-@keyframes vm-drop {
-  from {
-    opacity: 0;
-    transform: translateY(-18px) scale(0.94);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes vm-row-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes vm-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.6);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes vm-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes vm-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-  to {
-    stroke-dashoffset: 0;
   }
 }
 

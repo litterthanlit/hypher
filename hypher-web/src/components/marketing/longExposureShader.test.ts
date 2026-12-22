@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { HYPHER_MARK_PATH } from "../hypherMarkPath";
+import { distanceTo, markEdges } from "./heroMark";
 import {
   buildCompositeFragmentShader,
   buildFieldFragmentShader,
@@ -9,6 +11,7 @@ import {
   hexLuma,
   LONG_EXPOSURE_TUNING,
   LX_VERTEX_SHADER,
+  markGlsl,
   rampGlsl,
   SMEAR_UNIFORMS,
   splitPalette,
@@ -197,6 +200,36 @@ describe.each(passes)("$name fragment shader", ({ src, uniforms }) => {
   });
 });
 
+describe("the mark's outline in the shader", () => {
+  // It is written in plain numbers so that its own text runs here: the declarations are all that differ.
+  const script = markGlsl()
+    .replace(/^float (\w+)\(([^)]*)\) \{/gm, (_, name, args) => `function ${name}(${args.replace(/float /g, "")}) {`)
+    .replace(/^(\s*)(?:float|bool) (\w+) =/gm, "$1let $2 =")
+    .replace(/\b(sqrt|min|max|abs)\(/g, "Math.$1(");
+  const markAt = new Function(`${script}\nreturn markAt;`)() as (x: number, y: number) => number;
+  const edges = markEdges(HYPHER_MARK_PATH, 24);
+
+  it("is the supplied path's, to a fiftieth of a unit, near the edge and at every corner", () => {
+    let worst = 0;
+    for (let y = -6; y < 100; y += 0.7) {
+      for (let x = -6; x < 452; x += 0.7) {
+        const exact = distanceTo(edges, x, y);
+        if (Math.abs(exact) < 3) worst = Math.max(worst, Math.abs(markAt(x, y) - exact));
+      }
+    }
+    expect(worst).toBeLessThan(0.02);
+  });
+
+  it("knows inside from outside everywhere on the card", () => {
+    for (let y = -300; y < 700; y += 3.1) {
+      for (let x = -400; x < 900; x += 3.1) {
+        const exact = distanceTo(edges, x, y);
+        if (Math.abs(exact) > 0.05) expect(markAt(x, y) < 0, `${x},${y}`).toBe(exact < 0);
+      }
+    }
+  });
+});
+
 describe("pass contracts", () => {
   const [field, smear, composite] = passes;
 
@@ -232,20 +265,36 @@ describe("pass contracts", () => {
 
   it("composite: grain deviates both ways (zero-mean, triangular) and is soft-light blended", () => {
     expect(composite.src).toContain("hash12(p) + hash12(p + 61.7) - 1.0");
-    expect(composite.src).toMatch(/wet = \(1\.0 - 2\.0 \* b\) \* wet \* wet \+ 2\.0 \* b \* wet;/);
+    expect(composite.src).toMatch(/col = \(1\.0 - 2\.0 \* b\) \* col \* col \+ 2\.0 \* b \* col;/);
     // b sits at 0.5 (no change) and moves by a signed amount
-    expect(composite.src).toMatch(/float b = 0\.5 \+ 0\.5 \* clamp\(grain \* LX_GRAIN_AMOUNT \* body, -1\.0, 1\.0\);/);
+    expect(composite.src).toMatch(/float b = 0\.5 \+ 0\.5 \* clamp\(grain, -1\.0, 1\.0\);/);
   });
 
   it("composite: grain fades in with luminance, so deep blacks stay clean", () => {
-    expect(composite.src).toContain("float body = smoothstep(LX_GRAIN_LO, LX_GRAIN_HI, wet);");
+    expect(composite.src).toMatch(/float grain = grainAt\([^;]*\* LX_GRAIN_AMOUNT \* smoothstep\(LX_GRAIN_LO, LX_GRAIN_HI, tone\)/);
     // the grain is applied after the copy is darkened, so the water behind the type is in the clean range
-    expect(composite.src.indexOf("float wet = g * keep;")).toBeLessThan(composite.src.indexOf("float body ="));
+    expect(composite.src.indexOf("float wet = g *")).toBeLessThan(composite.src.indexOf("float grain ="));
   });
 
   it("composite: the copy boxes darken the water", () => {
     expect(composite.src).toContain("uniform vec4 uRects[LX_RECT_SLOTS];");
-    expect(composite.src).toMatch(/keep \*= 1\.0 - dark \* \(1\.0 - LX_BIAS_FLOOR\);/);
+    expect(composite.src).toMatch(/float keep = [^;]*\(1\.0 - dark \* \(1\.0 - LX_BIAS_FLOOR\)\)/);
+    // Everything that lights the water is held down by it: the smeared water, the threads over it and the warm light thrown on it.
+    for (const light of [/float wet = [^;]*\* keep\b/, /float light = [^;]*threads[^;]*\* keep\b/, /\* thrown \* keep;/]) expect(composite.src).toMatch(light);
+    // The mark is not water. It rests clear of the copy, but close up it can reach it, and gives way.
+    expect(composite.src).toMatch(/mark \*= 1\.0 - dark \* min\(1\.0, \(uView\.z - 1\.0\) \* [\d.]+\) \* 0\.9\d*;/);
+  });
+
+  it("composite: the camera turns the picture and not the screen: grain, copy and header stay where they are", () => {
+    expect(composite.src.match(/uView/g)!.length).toBeGreaterThan(3);
+    for (const [name, line] of [
+      ["header and sides", /vec2 at = p \/ uRes;/],
+      ["copy", /vec2 d = max\(r\.xy - p, p - r\.zw\);/],
+      ["grain", /grainAt\(frag \+ uGrainSeed\)/],
+    ] as const) expect(composite.src, name).toMatch(line);
+    // Water, current and mark are all read at the resting place, so nothing swims.
+    expect(composite.src).toMatch(/texture2D\(uImage, vec2\(rest\.x, uRes\.y - rest\.y\) \/ uRes\)/);
+    expect(composite.src).toMatch(/vec2 m = \(rest - uMark\.xy\) \/ uMark\.z;/);
   });
 
   it("every pass shares one vertex shader that feeds vUv", () => {

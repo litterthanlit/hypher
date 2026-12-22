@@ -15,9 +15,8 @@ export interface CoverWindow {
 
 /**
  * The part of the 16:9 frame a card of `aspect` (width / height) shows. This is
- * exactly `background-size: cover` with the image anchored at `anchorX` (0 = left,
- * 1 = right) horizontally and centred vertically, so the canvas and the static
- * fallback image line up at every card shape.
+ * exactly `background-size: cover` with the frame anchored at `anchorX` (0 = left,
+ * 1 = right) horizontally and centred vertically.
  */
 export function coverWindow(aspect: number, anchorX = 0, reference = REFERENCE_ASPECT): CoverWindow {
   const a = Number.isFinite(aspect) && aspect > 0 ? aspect : reference;

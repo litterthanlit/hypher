@@ -4,9 +4,10 @@
 //
 //   A  field    (half working res, RGBA8)   tone + flow direction, upsampled bilinearly
 //   B  smear    (working res, RGBA8)        line integral convolution along the flow, with hairline grain
-//   C  compose  (canvas res, canvas)   upscale, dark water behind the copy, film grain, the mark in front
+//   C  compose  (canvas res, canvas)       upscale, dark water behind the copy, the finer threads and the mark, film grain
 //
-// A and B are the dear ones and the water is slow, so a frame may redraw C alone over the water it already has.
+// A and B are the dear ones and the water is slow, so a frame may redraw C alone over the water it already has. The current they all
+// follow is worked out once, when this is made, and kept as textures (heroFlow.ts).
 //
 // Everything is RGBA8, for the widest support. The convolution averages in float
 // inside the shader and the composite adds a hair of static dither, so the 8-bit
@@ -34,25 +35,25 @@ import {
   maxStreakPx,
   workingSize,
   type Rect,
+  UNUSED_SLOT,
 } from "./longExposureLayout";
-import { markFrame, markShape } from "./heroMark";
+import { CHANNEL, channelFlow, CODE, markDistances, RIVER, riverFlow } from "./heroFlow";
+import { markFrame, type MarkPlace, packPairs, viewAt } from "./heroMark";
 
-/** Where the mark sits: its top-left corner and its width over its own units, in CSS px inside the card. */
-export interface MarkPlace {
-  x: number;
-  y: number;
-  scale: number;
-}
+/** Before it is measured: far off the card, so the water runs undisturbed. */
+const NO_MARK: MarkPlace = { x: -1e4, y: -1e4, scale: 1 };
+
+const NO_LABELS = { y0: UNUSED_SLOT, y1: UNUSED_SLOT };
 
 export interface HeroFrame {
-  /** The water's clock in seconds; its loop phase follows from it. */
-  water: number;
-  /** The mark's clock in seconds, on its own loop (heroMark.ts). */
+  /** Seconds the water has been running. It never skips. */
+  clock: number;
+  /** Seconds into the story (heroMark.ts): the same, until a visitor sends the light on. */
   story: number;
+  /** Seconds since the page began to bring up the copy, which goes on its own: the picture is dark behind it from the moment it shows. */
+  copy: number;
   /** Re-seeds the film grain: a new number for each frame of water, and 0 for fixed grain, as in the still and under reduced motion. */
   grain: number;
-  /** Where the glass's key light leans, y down: a direction, about unit length. */
-  light: readonly [number, number];
   /** False to keep the water as it was last drawn and draw the mark over it. */
   redrawWater: boolean;
 }
@@ -65,6 +66,8 @@ export interface LongExposureRenderer {
    * dark. Takes effect on the next render. An empty list falls back to where the copy usually is.
    */
   setCopyRects(rects: readonly Rect[]): void;
+  /** Where the row of labels under the mark sits: the water there is dimmed too, but less. Takes effect on the next render. */
+  setLabels(row: Rect | null): void;
   /** Where the mark sits, or null for no mark. Takes effect on the next render. */
   setMark(place: MarkPlace | null): void;
   render(frame: HeroFrame): void;
@@ -88,40 +91,38 @@ function warn(...args: unknown[]) {
   if (process.env.NODE_ENV !== "production") console.warn("[LongExposureField]", ...args);
 }
 
-function compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
-  const shader = gl.createShader(type);
-  if (!shader) return null;
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    warn("shader compile failed:", gl.getShaderInfoLog(shader));
-    gl.deleteShader(shader);
-    return null;
+/**
+ * Hands a program to the driver and asks nothing about it yet: asking would wait for it, and three can be compiled at once, while the
+ * current is worked out.
+ */
+function submit(gl: WebGLRenderingContext, vertexSource: string, fragmentSource: string) {
+  const program = gl.createProgram();
+  const shaders = ([[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]] as const).map(([type, source]) => {
+    const shader = gl.createShader(type);
+    if (!shader || !program) return shader;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+    return shader;
+  });
+  if (program) {
+    gl.bindAttribLocation(program, 0, "aPos");
+    gl.linkProgram(program);
   }
-  return shader;
+  return { program, shaders };
 }
 
-function link<U extends string>(
+/** Waits for a submitted program, or says why it will not do. */
+function finish<U extends string>(
   gl: WebGLRenderingContext,
-  vertex: WebGLShader,
-  fragmentSource: string,
+  { program, shaders }: ReturnType<typeof submit>,
   names: readonly U[],
 ): Program<U> | null {
-  const fs = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
-  const program = gl.createProgram();
-  if (!fs || !program) {
-    if (fs) gl.deleteShader(fs);
+  const linked = !!program && !!gl.getProgramParameter(program, gl.LINK_STATUS);
+  if (!linked) warn("a shader would not build:", program && gl.getProgramInfoLog(program), ...shaders.map((s) => s && gl.getShaderInfoLog(s)));
+  for (const shader of shaders) if (shader) gl.deleteShader(shader); // flagged for deletion once linked
+  if (!program || !linked) {
     if (program) gl.deleteProgram(program);
-    return null;
-  }
-  gl.attachShader(program, vertex);
-  gl.attachShader(program, fs);
-  gl.bindAttribLocation(program, 0, "aPos");
-  gl.linkProgram(program);
-  gl.deleteShader(fs); // flagged for deletion once linked
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    warn("program link failed:", gl.getProgramInfoLog(program));
-    gl.deleteProgram(program);
     return null;
   }
   const uniforms = {} as Record<U, WebGLUniformLocation | null>;
@@ -155,18 +156,43 @@ function createTarget(gl: WebGLRenderingContext, width: number, height: number, 
   return { texture, framebuffer, width, height };
 }
 
-/** The mark's distance field as a texture. */
-function createShape(gl: WebGLRenderingContext): WebGLTexture | null {
+/** Bytes as a texture. `wrap` needs power-of-two sides. */
+function createTexture(gl: WebGLRenderingContext, data: Uint8Array, width: number, height: number, wrap: number): WebGLTexture | null {
   const texture = gl.createTexture();
   if (!texture) return null;
-  const { data, width, height } = markShape();
   gl.bindTexture(gl.TEXTURE_2D, texture);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
   return texture;
+}
+
+const NOISE_SIDE = 256;
+/** The same random bytes on every visit, so the picture at a given second is always the same picture. */
+function noiseBytes(): Uint8Array {
+  const data = new Uint8Array(NOISE_SIDE * NOISE_SIDE * 4);
+  let seed = 0x9e3779b9;
+  for (let i = 0; i < data.length; i++) {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    data[i] = (seed >>> 16) & 255;
+  }
+  return data;
+}
+
+/** The two currents (heroFlow.ts), and the noise the threads are drawn with. */
+function createCurrents(gl: WebGLRenderingContext) {
+  const distances = markDistances();
+  const channel = channelFlow(distances);
+  const river = riverFlow(distances, channel);
+  return {
+    channel: createTexture(gl, packPairs(channel.thread, channel.time, CODE.thread, CODE.time), CHANNEL.width, CHANNEL.height, gl.CLAMP_TO_EDGE),
+    river: createTexture(gl, packPairs(river.thread, river.time, CODE.shift, CODE.lag), RIVER.width, RIVER.height, gl.CLAMP_TO_EDGE),
+    noise: createTexture(gl, noiseBytes(), NOISE_SIDE, NOISE_SIDE, gl.REPEAT),
+  };
 }
 
 function deleteTarget(gl: WebGLRenderingContext, target: Target | null) {
@@ -189,23 +215,24 @@ export function createLongExposureRenderer(
   const high = gl.getShaderPrecisionFormat(gl.FRAGMENT_SHADER, gl.HIGH_FLOAT);
   if (!high || high.precision === 0) return null;
 
-  const vertex = compile(gl, gl.VERTEX_SHADER, LX_VERTEX_SHADER);
-  if (!vertex) return null;
-  const field = link(gl, vertex, buildFieldFragmentShader(tuning), FIELD_UNIFORMS);
-  const smear = link(gl, vertex, buildSmearFragmentShader(tuning), SMEAR_UNIFORMS);
-  const compose = link(gl, vertex, buildCompositeFragmentShader(tuning), COMPOSITE_UNIFORMS);
-  gl.deleteShader(vertex);
-
+  const [first, second, third] = [buildFieldFragmentShader, buildSmearFragmentShader, buildCompositeFragmentShader].map((build) =>
+    submit(gl, LX_VERTEX_SHADER, build(tuning)),
+  );
   const buffer = gl.createBuffer();
-  const shape = createShape(gl);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  const currents = createCurrents(gl);
+  const field = finish(gl, first, FIELD_UNIFORMS);
+  const smear = finish(gl, second, SMEAR_UNIFORMS);
+  const compose = finish(gl, third, COMPOSITE_UNIFORMS);
 
   const programs = [field, smear, compose];
   const releaseAll = () => {
     for (const p of programs) if (p) gl.deleteProgram(p.program);
     if (buffer) gl.deleteBuffer(buffer);
-    if (shape) gl.deleteTexture(shape);
+    for (const texture of Object.values(currents)) if (texture) gl.deleteTexture(texture);
   };
-  if (!field || !smear || !compose || !buffer || !shape) {
+  const { channel, river, noise } = currents;
+  if (!field || !smear || !compose || !buffer || !channel || !river || !noise) {
     releaseAll();
     return null;
   }
@@ -217,7 +244,6 @@ export function createLongExposureRenderer(
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.disable(gl.BLEND);
   gl.disable(gl.DEPTH_TEST);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
 
   let fieldTarget: Target | null = null;
   let smearTarget: Target | null = null;
@@ -229,7 +255,8 @@ export function createLongExposureRenderer(
   /** Whether the smear target holds water, so a frame may draw over it. */
   let filled = false;
   let rects: readonly Rect[] = [];
-  let mark: MarkPlace | null = null;
+  let labels: Pick<Rect, "y0" | "y1"> = NO_LABELS;
+  let mark: MarkPlace = NO_MARK;
 
   function allocate(w: number, h: number): boolean {
     deleteTarget(gl, fieldTarget);
@@ -246,8 +273,8 @@ export function createLongExposureRenderer(
     gl.bindTexture(gl.TEXTURE_2D, texture);
   }
 
-  function drawWater(clock: number) {
-    if (!field || !smear || !fieldTarget || !smearTarget) return;
+  function drawWater(phase: number) {
+    if (!field || !smear || !river || !fieldTarget || !smearTarget) return;
     const win = coverWindow(cssW / cssH, tuning.anchorX);
 
     // A: field
@@ -257,7 +284,11 @@ export function createLongExposureRenderer(
     gl.uniform2f(field.uniforms.uRes, coarse.w, coarse.h);
     gl.uniform2f(field.uniforms.uWinOff, win.offX, win.offY);
     gl.uniform2f(field.uniforms.uWinSize, win.sizeX, win.sizeY);
-    gl.uniform1f(field.uniforms.uPhase, loopPhase(clock, tuning.loopSeconds));
+    gl.uniform1f(field.uniforms.uPhase, phase);
+    bindTexture(0, river);
+    gl.uniform1i(field.uniforms.uRiver, 0);
+    gl.uniform2f(field.uniforms.uCard, cssW, cssH);
+    gl.uniform3f(field.uniforms.uMark, mark.x, mark.y, mark.scale);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     // B: smear
@@ -294,13 +325,17 @@ export function createLongExposureRenderer(
       rects = next;
     },
 
-    setMark(place) {
-      mark = place;
+    setLabels(row) {
+      labels = row ?? NO_LABELS;
     },
 
-    render({ water, story, grain, light, redrawWater }) {
+    setMark(place) {
+      mark = place ?? NO_MARK;
+    },
+
+    render({ clock, story, copy, grain, redrawWater }) {
       if (!ready || !fieldTarget || !smearTarget || gl.isContextLost()) return;
-      if (redrawWater || !filled) drawWater(water);
+      if (redrawWater || !filled) drawWater(loopPhase(clock + tuning.stillPhase * tuning.loopSeconds, tuning.loopSeconds));
 
       // C: composite to the canvas
       const u = compose.uniforms;
@@ -309,22 +344,26 @@ export function createLongExposureRenderer(
       gl.useProgram(compose.program);
       bindTexture(0, smearTarget.texture);
       gl.uniform1i(u.uImage, 0);
-      bindTexture(1, shape);
-      gl.uniform1i(u.uShape, 1);
+      [channel, river, noise].forEach((texture, i) => bindTexture(i + 1, texture));
+      gl.uniform1i(u.uChannel, 1);
+      gl.uniform1i(u.uRiver, 2);
+      gl.uniform1i(u.uNoise, 3);
       gl.uniform2f(u.uRes, canvas.width, canvas.height);
       const seed = grainSeed(grain);
       gl.uniform2f(u.uGrainSeed, seed.x, seed.y);
       const scale = canvas.width / cssW;
       gl.uniform4fv(u.uRects, biasSlots(rects, cssW, cssH, scale, tuning.bias));
+      gl.uniform2f(u.uLabels, labels.y0 * scale, labels.y1 * scale);
       gl.uniform1f(u.uFeather, biasFeatherPx(cssW, cssH, scale, tuning.bias));
       gl.uniform1f(u.uPx, scale);
-      const { tail, head, stream, flow, lit, flash, ripple } = markFrame(story);
-      gl.uniform1f(u.uTime, water);
-      gl.uniform3f(u.uMark, (mark?.x ?? 0) * scale, (mark?.y ?? 0) * scale, (mark?.scale ?? 0) * scale);
-      gl.uniform4f(u.uBand, tail, head, stream, flow);
-      gl.uniform4f(u.uLit, lit.from, lit.bridge, lit.to, flash);
-      gl.uniform1f(u.uRipple, ripple);
-      gl.uniform2f(u.uLight, light[0], light[1]);
+      const frame = markFrame(story);
+      const view = viewAt(story, mark, cssW, cssH);
+      gl.uniform3f(u.uView, view.x * scale, view.y * scale, view.zoom);
+      gl.uniform3f(u.uTime, story, clock, copy);
+      gl.uniform3f(u.uMark, mark.x * scale, mark.y * scale, mark.scale * scale);
+      gl.uniform2f(u.uExposure, frame.shutter, frame.river);
+      gl.uniform3f(u.uWarm, frame.tail, frame.head, frame.glow);
+      gl.uniform2f(u.uCast, frame.from, frame.to);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
 

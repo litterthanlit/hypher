@@ -5,7 +5,8 @@
 // Three passes, like the tool, with the same maths:
 //   A  field      A domain-warped, anisotropic, perspective-scaled wave field,
 //                 coloured through the deep -> light ramp with foam on the crests
-//                 and a foreground breaker. Packs tone into R and the flow
+//                 and a foreground breaker, all of it draped around the mark by the
+//                 river of heroFlow.ts. Packs tone into R and the flow
 //                 direction (cos, sin) into G and B. Noise is the expensive part
 //                 and both fields are smooth, so like the tool this runs on a
 //                 coarse grid (half the working size) and is upsampled bilinearly.
@@ -15,9 +16,10 @@
 //                 the top, then contrast around mid-grey. The per-pixel hairline
 //                 grain (the tool's `hair`) is multiplied into every texel it
 //                 reads, before the smear, so the convolution turns it into silk.
-//   C  composite  Bilinear upscale to canvas resolution, darker water behind the
-//                 copy so it stays legible, and a film-grain finish: fine monochrome
-//                 grain that is lighter and darker, soft-light blended and weighted by
+//   C  composite  The Hypher mark, drawn by the same current (heroFlow.ts), and finer
+//                 threads of it over the water. Bilinear upscale to canvas resolution,
+//                 darker water behind the copy so it stays legible, and a film-grain
+//                 finish: fine monochrome grain, soft-light blended and weighted by
 //                 luminance (none in deep blacks, strongest in the midtones, soft in
 //                 the highlights). It re-seeds every drawn frame, and is static when
 //                 the renderer is handed frame 0 (the still, and reduced motion).
@@ -29,7 +31,8 @@
 //
 // Simplex noise: Ian McEwan / Stefan Gustavson, "webgl-noise" (MIT licence).
 
-import { BRIDGE, FRONT, MARK_BOX, SHAPE } from "./heroMark";
+import { CHANNEL, CODE, RIVER } from "./heroFlow";
+import { MARK_BOX, OPENING, OUTLINE, PASSES } from "./heroMark";
 import { REFERENCE_ASPECT, type BiasConfig } from "./longExposureLayout";
 
 export interface LongExposureTuning {
@@ -73,9 +76,9 @@ export interface LongExposureTuning {
   readonly hair: number;
   /** Seconds per seamless loop. The brand tool previews at 8; the hero is calmer. */
   readonly loopSeconds: number;
-  /** Loop position used for the still frame: the fallback image, reduced motion and the first live frame. */
+  /** Loop position of the first live frame. */
   readonly stillPhase: number;
-  /** Where a card narrower than 16:9 sits on the frame: 0 = left, 1 = right. Keep in step with the CSS background-position (30% 50%). */
+  /** Where a card narrower than 16:9 sits on the frame: 0 = left, 1 = right. */
   readonly anchorX: number;
 
   // Legibility: the water is darkened behind the measured copy, so the type always sits on near-black.
@@ -300,9 +303,22 @@ float loopN(vec2 p, float t, float radius) {
 }
 `;
 
+// Reading the numbers of heroFlow.ts back out of their textures.
+const RIVER_GLSL = `const vec2 MARK = vec2(${glslFloat(MARK_BOX.width)}, ${glslFloat(MARK_BOX.height)});
+float pair(vec2 bytes, float low, float span) {
+  return low + dot(bytes, vec2(65280.0, 255.0)) / 65535.0 * span;
+}
+
+// The river at a point in mark units: how far its thread has been pushed from its own height, and how late it is. Past the grid, neither.
+vec2 riverAt(vec2 m) {
+  vec4 s = texture2D(uRiver, (m - vec2(${glslFloat(RIVER.x)}, ${glslFloat(RIVER.y)})) / vec2(${glslFloat(RIVER.width * RIVER.step)}, ${glslFloat(RIVER.height * RIVER.step)}));
+  return vec2(pair(s.rg, ${glslFloat(CODE.shift.low)}, ${glslFloat(CODE.shift.span)}), pair(s.ba, ${glslFloat(CODE.lag.low)}, ${glslFloat(CODE.lag.span)}));
+}
+`;
+
 // --- Pass A: wave field and flow field -------------------------------------
 
-export const FIELD_UNIFORMS = ["uRes", "uWinOff", "uWinSize", "uPhase"] as const;
+export const FIELD_UNIFORMS = ["uRes", "uWinOff", "uWinSize", "uPhase", "uRiver", "uCard", "uMark"] as const;
 
 export function buildFieldFragmentShader(t: LongExposureTuning): string {
   const { ramp } = splitPalette(t.palette);
@@ -312,9 +328,15 @@ uniform vec2 uRes;
 uniform vec2 uWinOff;
 uniform vec2 uWinSize;
 uniform float uPhase;
+uniform highp sampler2D uRiver; // the current around the mark (riverFlow in heroFlow.ts)
+uniform vec2 uCard;             // the card, CSS px
+uniform vec3 uMark;             // the mark's top-left corner and one of its units, CSS px
 
 ${SIMPLEX}
 ${rampGlsl(ramp)}
+${RIVER_GLSL}
+// The tool's waves cross the frame at a slant. Here they are drawn out along the current, by this much, until they run with it.
+const float ALONG = 0.3;
 
 void main() {
   // Field pixel, row counted from the top like the tool's canvas.
@@ -322,19 +344,27 @@ void main() {
   float row = uRes.y - 1.0 - px.y;
   vec2 uvd = vec2(px.x + 0.5, row + 0.5) / uRes;
   vec2 V = uWinOff + uvd * uWinSize; // position in the 16:9 frame
+
+  // The water knows the mark is there. Its waves are drawn where the thread of water passing through here was before it met the mark,
+  // so they drape around it, and its streaks turn with the current and lie along the mark's edges.
+  vec2 m = (uvd * uCard - uMark.xy) / uMark.z;
+  float pushed = riverAt(m).x;
+  V.y += pushed * uMark.z / uCard.y * uWinSize.y;
+  float turned = atan(riverAt(m - vec2(4.0, 0.0)).x - riverAt(m + vec2(4.0, 0.0)).x, 8.0 + riverAt(m + vec2(0.0, 4.0)).x - riverAt(m - vec2(0.0, 4.0)).x);
+  float clear = smoothstep(0.0, 90.0, length(max(max(-m, m - MARK), 0.0)));
   float vy = clamp(V.y, 0.0, 1.0);
-  float u = V.x * LX_ASPECT;
+  float u = V.x * LX_ASPECT * ALONG;
   float v = V.y;
   float t = uPhase;
 
-  // Flow for the smear: near-horizontal at the horizon, diagonal in the foreground, bent by slow swirl.
-  float fa = LX_THETA - vy * 0.45 + loopN(vec2(u * 1.1 + 20.0, v * 1.1), t, 0.25) * LX_SWIRL * PI * 0.6;
+  // Flow for the smear: along the current, hardly bent by slow swirl where the mark is far.
+  float fa = LX_THETA + turned + clear * loopN(vec2(u * 1.1 + 20.0, v * 1.1), t, 0.25) * LX_SWIRL * PI * 0.12;
 
   // Wave field: anisotropic, domain-warped noise. Smaller, busier waves near the horizon.
   float persp = 1.0 + pow(1.0 - vy, 1.5) * 2.4;
   float s = LX_SCALE * persp * 2.2;
   float wx = loopN(vec2(u, v) * 1.3, t, 0.35) * 0.16;
-  float wy = loopN(vec2(u * 1.3 + 9.1, v * 1.3 + 3.7), t, 0.35) * 0.16;
+  float wy = loopN(vec2(u * 1.3 + 9.1, v * 1.3 + 3.7), t, 0.35) * 0.16 * ALONG;
   float uu = u + wx;
   float vv = v + wy;
   // Along-crest and across-crest coordinates, stretched so crests run long.
@@ -352,8 +382,8 @@ void main() {
   // Foam: sparse whitecaps on crests, plus a large breaker that grows toward the foreground.
   float spray = n2(vec2(u * 14.0, v * 14.0)) * 0.08;
   float breaker = smoothstep(0.35, 1.0, vy)
-                * smoothstep(0.15, 0.55, 0.5 + loopN(vec2(u * 0.9 + 40.0, v * 0.9), t, 0.2) * 0.9 - abs(u - LX_BREAKER_X) * 0.35);
-  float th = 0.84 - LX_FOAM * 0.12 - breaker * LX_FOAM * 0.55;
+                * smoothstep(0.15, 0.55, 0.5 + loopN(vec2(u * 0.9 + 40.0, v * 0.9), t, 0.2) * 0.9 - abs(u / ALONG - LX_BREAKER_X) * 0.35);
+  float th = 0.84 - LX_FOAM * 0.12 - breaker * LX_FOAM * 0.3;
   float fm = smoothstep(th, th + 0.16 + breaker * 0.18, hgt + spray) * min(1.0, LX_FOAM * 1.5);
   float grey = mix(lxRamp(tone), LX_FOAM_GREY, fm);
 
@@ -432,52 +462,113 @@ void main() {
 
 // --- Pass C: composite ------------------------------------------------------
 //
-// The water, and in front of it the Hypher mark as a slab of glass with light travelling through it (heroMark.ts is the shape and the
-// story). They are one picture, not two layers: the glass bends the water behind it, and the light in it falls on the water around it.
+// The water, the finer threads of the same water over it, and the mark, which is that water gathered inside its outline. Inside and
+// outside are drawn by one function, silk(), along the current of heroFlow.ts: only how much light there is differs.
+//
+// The camera is here too. A pixel is first turned into the place it has when everything is at rest, and all of the picture is read
+// there, so the water below and the current know nothing of it. What belongs to the screen (the dark behind the copy, the header's
+// fade, the grain) is not turned.
 
 export const COMPOSITE_UNIFORMS = [
   "uImage",
-  "uShape",
+  "uChannel",
+  "uRiver",
+  "uNoise",
   "uRes",
   "uGrainSeed",
   "uRects",
+  "uLabels",
   "uFeather",
   "uPx",
+  "uView",
   "uTime",
   "uMark",
-  "uBand",
-  "uLit",
-  "uRipple",
-  "uLight",
+  "uExposure",
+  "uWarm",
+  "uCast",
 ] as const;
+
+/**
+ * GLSL for `float markAt(float x, float y)`: the signed distance to the mark's outline, negative inside, in mark units, y down. Exact,
+ * so its edge is sharp at any zoom. It is written in plain numbers, with no vectors, so the test can run the same text as JavaScript.
+ */
+export function markGlsl(): string {
+  const f = glslFloat;
+  const { first, bridge, second, slant, ramp } = OUTLINE;
+  type Point = readonly [number, number];
+  const along = ([ax, ay]: Point, [bx, by]: Point): Point => {
+    const length = Math.hypot(bx - ax, by - ay);
+    return [(bx - ax) / length, (by - ay) / length];
+  };
+  const [sx, sy] = along(slant.from, slant.to);
+  const [rx, ry] = along(ramp.from, ramp.to);
+  return `float far(float x, float y) {
+  return sqrt(x * x + y * y);
+}
+// Two edges meeting square at a rounded corner: jut where the mark is inside both of them, nook where it is inside either.
+float jut(float a, float b, float r) {
+  return min(-r, max(a, b)) + far(max(r + a, 0.0), max(r + b, 0.0));
+}
+float nook(float a, float b, float r) {
+  return max(r, min(a, b)) - far(max(r - a, 0.0), max(r - b, 0.0));
+}
+float markAt(float x, float y) {
+  bool first = x < 207.0;
+  float top = (first ? ${f(first.top)} : ${f(second.top)}) - y;
+  float foot = y - (first ? ${f(first.bottom)} : ${f(second.bottom)});
+  if (x < 68.0) return y < 49.0 ? jut(-x, top, ${f(first.radius)}) : jut(-x, foot, ${f(first.footRadius)});
+  if (x > 344.0) {
+    float slant = (x - ${f(slant.from[0])}) * ${f(sy)} - (y - ${f(slant.from[1])}) * ${f(sx)};
+    bool upper = y < 45.0;
+    float ax = x - (upper ? ${f(slant.shoulder.at[0])} : ${f(slant.tip.at[0])});
+    float ay = y - (upper ? ${f(slant.shoulder.at[1])} : ${f(slant.tip.at[1])});
+    bool turning = ax > 0.0 && (ax * ${f(sx)} + ay * ${f(sy)} < 0.0) == upper;
+    return turning ? far(ax, ay) - (upper ? ${f(slant.shoulder.radius)} : ${f(slant.tip.radius)}) : max(slant, upper ? top : foot);
+  }
+  float wall = first ? x - ${f(first.right)} : ${f(second.left)} - x;
+  float over = nook(jut(wall, top, ${f(first.radius)}), ${f(bridge.top)} - y, ${f(bridge.radius)});
+  float under = y - ${f(bridge.bottom)};
+  if (first) return max(over, nook(jut(wall, foot, ${f(first.radius)}), under, ${f(bridge.radius)}));
+  float ax = x - ${f(ramp.start[0])};
+  float ay = y - ${f(ramp.start[1])};
+  float bx = x - ${f(ramp.end[0])};
+  float by = y - ${f(ramp.end[1])};
+  float slope = (y - ${f(ramp.from[1])}) * ${f(rx)} - (x - ${f(ramp.from[0])}) * ${f(ry)};
+  if (ax > 0.0 && ax * ${f(rx)} + ay * ${f(ry)} < 0.0) under = ${f(ramp.radius)} - far(ax, ay);
+  else if (bx < 0.0 && bx * ${f(rx)} + by * ${f(ry)} > 0.0) under = far(bx, by) - ${f(ramp.radius)};
+  else under = max(min(under, slope), foot);
+  return max(over, under);
+}
+`;
+}
 
 export function buildCompositeFragmentShader(t: LongExposureTuning): string {
   const f = glslFloat;
+  const { river, light, build } = OPENING;
+  // When light gets to a place inside the mark: at one pace up to the second block, at another beyond it.
+  const mouth = (PASSES.block - light.reached) / light.rush;
   return `${PRECISION}${tuningDefines(t)}
 varying vec2 vUv;
 uniform sampler2D uImage;
-uniform highp sampler2D uShape; // the mark's distance field (markShape in heroMark.ts); lowp, the default, would lose its low byte
+uniform highp sampler2D uChannel; // the current inside the mark (channelFlow in heroFlow.ts); lowp, the default, would lose its low bytes
+uniform highp sampler2D uRiver;   // the current around it (riverFlow)
+uniform highp sampler2D uNoise;   // 256 by 256 random bytes
 uniform vec2 uRes;
 uniform vec2 uGrainSeed;
 uniform vec4 uRects[LX_RECT_SLOTS];
+uniform vec2 uLabels;    // the top and bottom of the row of labels under the mark, buffer pixels (y down)
 uniform float uFeather;
-uniform float uPx;    // drawing-buffer pixels in a CSS pixel
-uniform float uTime;
-uniform vec3 uMark;   // the mark's top-left corner in buffer pixels (y down), and buffer pixels in a mark unit; 0 means no mark
-uniform vec4 uBand;   // the light: tail, head, how full the bridge is, how far the stream has run
-uniform vec4 uLit;    // how much of the first block, the bridge and the second block is lit, and the flash
-uniform float uRipple; // seconds since the light landed
-uniform vec2 uLight;  // where the key light leans, from the pointer
-
-const vec2 BOX = vec2(${f(MARK_BOX.width)}, ${f(MARK_BOX.height)});
-const float WALL_L = ${f(BRIDGE.left)};
-const float WALL_R = ${f(BRIDGE.right)};
-const float PAD = ${f(SHAPE.pad)};
-const float RANGE = ${f(SHAPE.range)};
-const vec3 EMBER = vec3(1.0, 0.42, 0.13);
+uniform float uPx;       // drawing-buffer pixels in a CSS pixel
+uniform vec3 uView;      // the camera: the point that stays put, buffer pixels (y down), and how many times bigger than at rest all is
+uniform vec3 uTime;      // seconds into the story, seconds the water has been running, and seconds since the copy began to come up
+uniform vec3 uMark;      // the mark's top-left corner at rest in buffer pixels (y down), and buffer pixels in a mark unit
+uniform vec2 uExposure;  // the mark's exposure, and how much of the river shows
+uniform vec3 uWarm;      // the warm body: tail, head, strength
+uniform vec2 uCast;      // where it is along the mark, for the light it throws on the water
 
 ${HASH}
-
+${RIVER_GLSL}
+${markGlsl()}
 // Noise in about [-1, 1] with a triangular spread (two uniforms summed): grain deviates both ways, mostly by a little.
 float tri(vec2 p) {
   return hash12(p) + hash12(p + 61.7) - 1.0;
@@ -494,178 +585,160 @@ float grainAt(vec2 cell) {
   return mix(fine, clump * 1.7, LX_GRAIN_CLUMP);
 }
 
-float value(vec2 p) {
+// Four independent smooth noises in [0, 1], one cell a unit of p.
+vec4 noise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = p - i;
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+  return texture2D(uNoise, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0);
 }
 
-// The water at a point in buffer pixels, y down.
-float waterAt(vec2 p) {
-  return texture2D(uImage, vec2(p.x, uRes.y - p.y) / uRes).r;
+// A noise folded at its middle: a bright line wherever it crosses, thinner the higher the power.
+float crest(float n, float sharp) {
+  return pow(1.0 - abs(2.0 * n - 1.0), sharp);
 }
 
-// The mark's signed distance at a point in mark units: negative inside.
-float shapeAt(vec2 m) {
-  vec4 s = texture2D(uShape, (m + PAD) / (BOX + 2.0 * PAD));
-  return ((s.r * 65280.0 + s.g * 255.0) / 65535.0 - 0.5) * 2.0 * RANGE;
+// The light of moving water, drawn out along the current. q is a place on it: x along (travel time), y across (which thread).
+// Returns the slow body of light, the strands in it and the finest hairs, each about [0, 1].
+vec3 silk(vec2 q, float fine) {
+  vec4 a = noise(q * vec2(0.0045, 0.045));
+  vec4 b = noise(q * vec2(0.0045, 0.16) + 31.0);
+  vec4 c = noise(q * vec2(0.009, fine) + 67.0);
+  return vec3(a.r * 0.65 + b.b * 0.35, crest(b.r, 5.0) * (0.25 + b.g), crest(c.r, 4.0) * c.g + 0.35 * c.b);
+}
+
+// How far ahead of the rest a thread of silk runs, 0 to 1: the bright ones lead, so a front of light is a comb of fine long lines.
+float ahead(vec3 s) {
+  return min(1.0, smoothstep(0.0, 0.7, s.y) * 0.8 + s.z * 0.4);
 }
 
 float boxAt(vec2 m, vec2 lo, vec2 hi) {
   return length(max(max(lo - m, m - hi), 0.0));
 }
 
-// How brightly a lit box shines on a point beside it.
-float spill(float d, float reach) {
-  float k = 1.0 / (1.0 + d / reach);
-  return k * k * k;
-}
-
-// Light in the bridge: streaks in thin lanes, each with a bright head and a tail behind it.
-float streaks(vec2 m, float lane, float period, float pace, float full, float seed) {
-  float row = floor(m.y / lane);
-  float r = hash12(vec2(row, seed));
-  float run = (m.x - uBand.w * pace * (0.75 + 0.5 * r)) / period + r * 31.0;
-  float id = floor(run);
-  float along = fract(run);
-  float on = step(hash12(vec2(row * 1.7 + seed, id)), full);
-  float across = 1.0 - abs(fract(m.y / lane) * 2.0 - 1.0);
-  return on * pow(along, 3.0) * smoothstep(1.0, 0.97, along) * smoothstep(0.0, 0.7, across);
-}
-
-// The colour of light by how hot it is: embers, amber, then the logo's own white.
-vec3 heatAt(float h) {
-  vec3 c = mix(vec3(0.05, 0.012, 0.006), vec3(0.62, 0.15, 0.03), smoothstep(0.0, 0.24, h));
-  c = mix(c, vec3(1.0, 0.46, 0.16), smoothstep(0.18, 0.44, h));
-  c = mix(c, vec3(1.0, 0.8, 0.6), smoothstep(0.4, 0.66, h));
-  return mix(c, vec3(1.0, 0.985, 0.955), smoothstep(0.6, 0.92, h));
+// The warm light at a brightness: deep orange, orange, pale amber. The dark between two threads is orange too, only deeper, and the
+// brightest stops short of white.
+vec3 emberAt(float l) {
+  vec3 c = mix(vec3(0.44, 0.115, 0.01), vec3(0.97, 0.36, 0.07), smoothstep(0.0, 0.42, l));
+  c = mix(c, vec3(1.0, 0.56, 0.22), smoothstep(0.38, 0.72, l));
+  return mix(c, vec3(1.0, 0.88, 0.7), smoothstep(0.7, 1.0, l));
 }
 
 void main() {
   vec2 frag = floor(gl_FragCoord.xy);
   vec2 p = vec2(frag.x + 0.5, uRes.y - frag.y - 0.5);
-  float has = step(0.0001, uMark.z);
-  float unit = max(uMark.z, 0.0001);
-  vec2 m = (p - uMark.xy) / unit;
-
-  // The ripple: one ring in the water, out from the block the light landed in, flattened as a ring on a surface is.
-  vec2 centre = vec2(0.5 * (WALL_R + BOX.x), BOX.y * 0.5);
-  vec2 away = (m - centre) * vec2(1.0, 1.7);
-  float dist = length(away) + 0.001;
-  float since = max(uRipple, 0.0);
-  float ring = (dist - since * 230.0) / (16.0 + since * 22.0);
-  float wave = has * step(0.0, uRipple) * exp(-ring * ring) * exp(-since * 1.1);
-  vec2 bend = away / dist * wave * sin(ring * 3.0) * 16.0 * unit;
-
-  float g = waterAt(p + bend);
+  vec2 rest = uView.xy + (p - uView.xy) / uView.z;
+  vec2 m = (rest - uMark.xy) / uMark.z;
+  float fine = clamp(uMark.z * 0.26, 0.28, 1.1); // the finest threads are as fine as the pixels allow, at rest: close up, they grow
+  float g = texture2D(uImage, vec2(rest.x, uRes.y - rest.y) / uRes).r;
 
   // Near-black at the sides, the top (the header's links are over it) and most of all the bottom, which the horizon goes on from.
   vec2 at = p / uRes;
   float css = p.y / uPx;
   float side = smoothstep(0.0, 0.2, min(at.x, 1.0 - at.x));
-  float keep = mix(0.1, 1.0, side) * (1.0 - smoothstep(0.62, 0.97, at.y));
-  keep *= 1.0 - 0.64 * (1.0 - smoothstep(40.0, 170.0, css));
+  float ends = 1.0 - smoothstep(0.62, 0.97, at.y);
+  ends *= 0.2 + 0.8 * smoothstep(48.0, 140.0, css);
 
   // Darker water behind the copy, so the type sits on near-black. uRects are the copy's boxes in
-  // buffer pixels (y down); the darkening is full inside a box and eases out over uFeather past it.
-  float dark = 0.0;
+  // buffer pixels (y down); the darkening is full inside a box and eases out over uFeather past it. Between two boxes both count, so
+  // no light stands in the gap.
+  float clear = 1.0;
   for (int i = 0; i < LX_RECT_SLOTS; i++) {
     vec4 r = uRects[i];
     vec2 d = max(r.xy - p, p - r.zw);
-    dark = max(dark, 1.0 - smoothstep(0.0, uFeather, length(max(d, 0.0))));
+    clear *= smoothstep(0.0, uFeather, length(max(d, 0.0)));
   }
-  keep *= 1.0 - dark * (1.0 - LX_BIAS_FLOOR);
-  float wet = g * keep;
+  float dark = 1.0 - clear;
+  // The labels sit close under the mark, where the water should still be seen to run, so it is dimmed less there, and from side to side.
+  float dim = 1.0 - smoothstep(0.0, uFeather * 0.7, max(uLabels.x - p.y, p.y - uLabels.y));
+  // Until the copy starts to come up (globals.css, .marketing-intro) the picture has the whole card to itself.
+  float copy = smoothstep(0.0, ${f(OPENING.hush)}, uTime.z);
+  dark *= copy;
+  dim *= copy;
+  float keep = ends * (1.0 - dark * (1.0 - LX_BIAS_FLOOR)) * (1.0 - 0.85 * dim);
+
+  // The river. A thread is lit once light has run along it to here, and builds up while the shutter stays open.
+  vec2 river = riverAt(m);
+  vec2 q = vec2(m.x - ${f(RIVER.x)} + river.y, m.y + river.x);
+  vec3 s = silk(q - vec2(uTime.y * 26.0, 0.0), fine);
+  float late = noise(vec2(3.5, q.y * 0.11)).a * 0.5 + 0.5 - 0.5 * ahead(s);
+  float age = uTime.x - (q.x - ${f(river.reached - RIVER.x)}) / ${f(river.rush)} - late * ${f(river.late)};
+  float lit = smoothstep(0.0, 0.3, age);
+  float built = lit * (1.0 - exp(-max(age, 0.0) / ${f(build)}));
+  float away = boxAt(m, vec2(0.0), MARK);
+  float threads = (s.y * 0.5 + s.z * 0.3 * s.x) * (0.35 + 0.65 * built) + lit * exp(-max(age, 0.0) / 0.12) * (s.y + s.z) * 1.1;
+  float wet = g * (0.45 + 0.95 * s.y + 0.4 * s.z) * keep * mix(0.1, 1.0, side) * built;
+  // Below the mark the water is only a trace, so nothing glows between the labels and the copy, however far apart a tall phone sets them.
+  wet *= 1.0 - 0.7 * smoothstep(96.0, 160.0, m.y);
+  float light = wet + threads * lit * uExposure.y * keep * exp(-away / 95.0) * 0.9;
+  light = 1.0 - exp(-light * 1.15); // it never burns out, so the mark is the brightest thing here
+
+  // The warm body lights the water beside it. Water has no colour of its own, so it takes the light's.
+  float thrown = 1.0 / (1.0 + boxAt(m, vec2(uCast.x, 26.0), vec2(uCast.y, 73.0)) / 26.0);
+  thrown *= thrown * uWarm.z;
+  vec3 col = light * mix(vec3(0.82, 0.91, 1.0), vec3(1.0), light);
+  col = mix(col, light * vec3(2.1, 0.72, 0.18), min(1.0, thrown * 1.5)) + vec3(0.16, 0.05, 0.01) * thrown * keep;
+
+  float calm = 1.0; // less grain on the mark, whose threads are texture enough
+  if (away < 2.0) {
+    float d = markAt(m.x, m.y) * uMark.z; // in buffer pixels, at rest
+    float inside = clamp(0.5 - d * uView.z, 0.0, 1.0);
+    if (inside > 0.0) {
+      vec4 bytes = texture2D(uChannel, (m - vec2(${f(CHANNEL.x)}, ${f(CHANNEL.y)})) / vec2(${f(CHANNEL.width * CHANNEL.step)}, ${f(CHANNEL.height * CHANNEL.step)}));
+      float lane = pair(bytes.rg, ${f(CODE.thread.low)}, ${f(CODE.thread.span)});
+      float when = pair(bytes.ba, ${f(CODE.time.low)}, ${f(CODE.time.span)});
+      vec2 w = vec2(when, lane * 90.0);
+
+      vec4 each = noise(vec2(9.5, w.y * 0.13)); // what sets one lane apart from the next
+      float reach = when - ${f(light.reached)};
+      // The river's own threads run on in through the left edge, and give way to the mark's.
+      vec3 k = silk(w - vec2(uTime.y * 34.0, 0.0), fine);
+      float inward = smoothstep(0.0, 50.0, when);
+      k.yz = mix(s.yz, k.yz, inward);
+
+      float first = ahead(k);
+      float after = each.b * 0.35 + 0.65 - 0.65 * first;
+      float since = uTime.x - min(reach / ${f(light.rush)}, ${f(mouth)} + (when - ${f(PASSES.block)}) / ${f(light.beyond)}) - after * ${f(light.late)};
+      float on = smoothstep(0.0, 0.3, since);
+      float full = on * (1.0 - exp(-max(since, 0.0) / ${f(build)}));
+      float tip = on * exp(-max(since, 0.0) / 0.12);
+      // A stream has a body: lit from above, dark along its lower side, with a little light coming back up from under it. The shading
+      // follows the threads, so it narrows through the bridge with them.
+      float crown = (lane - 0.27) / 0.19;
+      float shade = 0.3 + 0.95 * exp(-crown * crown) - 0.12 * smoothstep(0.5, 0.8, lane) + 0.2 * smoothstep(0.84, 1.0, lane);
+      float slow = smoothstep(0.24, 0.74, k.x);
+      float body = shade * (0.05 + 1.05 * slow * slow) * (0.45 + 1.1 * k.y) + (k.y * k.y * 1.0 + k.z * 0.28) * (0.15 + 0.85 * shade);
+      float edge = exp(d / 1.2);
+      float lum = body * (0.1 + 0.9 * full) * on + tip * (k.y + k.z) * 1.4;
+      // The water stands a hair proud at its edge, and the edge catches.
+      lum += (edge * 0.42 + exp(d / (5.0 * uMark.z)) * 0.1 + 0.02) * full;
+      lum *= 0.4 + 0.6 * inward; // no brighter where they come in than the water they come from
+
+      // The warm body: its front runs out along the threads, some well ahead of others, and its back trails the same way. As it cools
+      // they go out one by one, the bright ones last, so what is left of it is still orange.
+      float apart = (each.r - 0.5) * 50.0 + 40.0 - 90.0 * first;
+      float warm = (1.0 - smoothstep(uWarm.y - 90.0, uWarm.y, when + apart)) * smoothstep(uWarm.x - 30.0, uWarm.x + 60.0, when + apart);
+      warm *= smoothstep(0.0, 0.3, uWarm.z * 1.3 - each.g * 0.6 - 0.4 + 0.4 * first);
+      lum = 1.0 - exp(-lum * uExposure.x * 2.5 * (1.0 + 0.7 * warm)); // it is light, so there is more of it
+      lum = mix(lum, lum * lum * (3.0 - 2.0 * lum), 0.55);
+      vec3 mark = mix(lum * mix(vec3(0.8, 0.89, 1.0), vec3(1.0, 0.995, 0.985), lum), emberAt(lum), warm);
+      // While the camera is close the mark can reach the copy, and gives way to it.
+      mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
+      col = mix(col, mark, inside);
+      calm = 1.0 - 0.6 * inside;
+    }
+  }
 
   // Film grain: monochrome, one drawing-buffer pixel, lighter and darker. It is soft-light blended, which
   // already moves a tone by tone x (1 - tone): nothing at pure black or white, most in the midtones. The
   // fade-in on top keeps the deep blacks (the water behind the copy) completely clean. uGrainSeed shifts
   // the noise by whole pixels, so a new seed is a new frame of grain and a fixed seed is a still.
-  float body = smoothstep(LX_GRAIN_LO, LX_GRAIN_HI, wet);
-  float grain = grainAt(frag + uGrainSeed);
-  float b = 0.5 + 0.5 * clamp(grain * LX_GRAIN_AMOUNT * body, -1.0, 1.0);
-  wet = (1.0 - 2.0 * b) * wet * wet + 2.0 * b * wet;
-  vec3 col = vec3(0.0196) + wet;
-
-  if (has > 0.0) {
-    // The light on the water. Bright water catches more of it, so the crests pick it up and the troughs stay black.
-    float dFrom = boxAt(m, vec2(0.0, 4.0), vec2(WALL_L, BOX.y));
-    float dBridge = boxAt(m, vec2(WALL_L, 25.6), vec2(WALL_R, 73.4));
-    float dTo = boxAt(m, vec2(WALL_R, 0.0), vec2(430.0, 90.5));
-    float reach = 26.0 + uLit.w * 26.0;
-    float thrown = uLit.x * spill(dFrom, reach) + uLit.y * spill(dBridge, reach) + uLit.z * (1.0 + uLit.w) * spill(dTo, reach);
-    float wide = uLit.x * spill(dFrom, 110.0) + uLit.y * spill(dBridge, 110.0) + uLit.z * (1.0 + 1.4 * uLit.w) * spill(dTo, 110.0);
-    float edge = smoothstep(0.0, 0.05, at.y) * (1.0 - smoothstep(0.7, 0.97, at.y));
-    float calm = (1.0 - dark * 0.86) * edge;
-    vec3 warm = mix(EMBER, vec3(1.0, 0.74, 0.5), clamp(thrown * 0.7, 0.0, 1.0));
-    col += warm * calm * (thrown * (0.05 + g * 0.55) + wide * (0.012 + g * g * 0.75));
-    col += vec3(1.0, 0.8, 0.62) * wave * calm * (0.05 + g * 0.35) * (0.4 + sin(ring * 3.0) * 0.6);
-
-    if (m.x > -PAD && m.y > -PAD && m.x < BOX.x + PAD && m.y < BOX.y + PAD) {
-      float d = shapeAt(m);
-      float inside = clamp(0.5 - d * unit, 0.0, 1.0);
-      if (inside > 0.0) {
-        // The slab's rounded edge, as a normal.
-        vec2 slope = vec2(shapeAt(m + vec2(2.5, 0.0)) - shapeAt(m - vec2(2.5, 0.0)), shapeAt(m + vec2(0.0, 2.5)) - shapeAt(m - vec2(0.0, 2.5)));
-        slope /= max(length(slope), 0.001);
-        float rise = clamp(-d / 13.0, 0.0, 1.0);
-        float tilt = (1.0 - rise) * (1.0 - rise);
-        vec3 n = normalize(vec3(slope * tilt * 1.5, 1.0));
-
-        // The water through it, bent at the edge, a little differently for each colour.
-        vec2 through = -n.xy * 30.0 * unit;
-        vec3 glass = vec3(waterAt(p + through * 0.86), waterAt(p + through), waterAt(p + through * 1.16));
-        glass = glass * glass * 0.75 + 0.022;
-
-        // Two lights on it: a key that leans with the pointer, and a low warm one from the other side.
-        vec3 key = normalize(vec3(uLight, 0.62));
-        float shine = pow(max(dot(n, normalize(key + vec3(0.0, 0.0, 1.0))), 0.0), 34.0) * tilt;
-        float rim = exp(d / 0.9) * (0.26 + 0.74 * smoothstep(-0.2, 1.0, dot(slope, normalize(uLight))));
-        float under = exp(d / 1.6) * smoothstep(0.1, 1.0, -dot(slope, normalize(uLight)));
-        glass += shine * 0.5 + rim * 0.62 + under * vec3(0.32, 0.17, 0.09);
-
-        // The light is a long exposure, as the water is: fine threads drawn out along the way it travels.
-        float silk = value(vec2(m.x * 0.011 - uTime * 0.42, m.y * 0.16)) * 0.42
-                   + value(vec2(m.x * 0.019 - uTime * 0.75 + 7.0, m.y * 0.55)) * 0.33
-                   + value(vec2(m.x * 0.03 - uTime * 1.2 + 13.0, m.y * 1.7)) * 0.25;
-
-        // The band. Its two fronts run out along the threads, and the one behind cools slowly.
-        float ragged = (value(vec2(3.0, m.y * 0.5 + uTime * 0.2)) + value(vec2(9.0, m.y * 1.5)) * 0.6 + silk) / 1.3 - 1.0;
-        float x = m.x - ragged * ${f(FRONT.ragged)};
-        float lead = 1.0 - smoothstep(uBand.y - ${f(FRONT.rise)}, uBand.y, x);
-        float left = smoothstep(uBand.x - ${f(FRONT.cool[0])}, uBand.x + ${f(FRONT.cool[1])}, x);
-        float band = lead * left;
-        float bridge = smoothstep(WALL_L - 30.0, WALL_L + 6.0, m.x) * (1.0 - smoothstep(WALL_R - 6.0, WALL_R + 30.0, m.x));
-        float full = uBand.z;
-        float race = streaks(m, 2.6, 96.0, 1.0, 0.1 + full * 0.8, 3.0)
-                   + streaks(m + 1.3, 1.5, 58.0, 0.72, full * 0.75, 17.0) * 0.8
-                   + streaks(m + 0.6, 4.1, 150.0, 1.35, full * full, 41.0) * 1.1;
-        // The stream runs ahead of the band across the bridge, and out behind it.
-        float open = max(band, step(0.001, full) * bridge * (1.0 - smoothstep(uBand.y + 60.0, uBand.y + 150.0, m.x)) * smoothstep(uBand.x - 90.0, uBand.x, m.x));
-        float torrent = race * (0.6 + 0.3 * full) + full * full * full * 0.62;
-
-        // How hot each point is. The water still moves in it, it cools from the front back, and the flash takes it all to white.
-        float swell = waterAt(p + through * 1.4);
-        float age = clamp((uBand.y - m.x) / 480.0, 0.0, 1.0);
-        float threads = 0.8 + (silk - 0.5) * 1.15 + swell * 0.2 - 0.1 * age + 0.5 * uLit.w;
-        float heat = mix(band * threads, open * torrent * (0.72 + silk * 0.5), bridge);
-        vec3 slab = glass * (1.0 - smoothstep(0.0, 0.4, heat)) + heatAt(clamp(heat, 0.0, 1.0)) * smoothstep(0.0, 0.16, heat);
-        // Still a slab with light in it: the edge catches.
-        slab += (rim * 0.3 + shine * 0.12) * smoothstep(0.1, 0.6, heat);
-        slab += grain * 0.012;
-        col = mix(col, slab, inside);
-      }
-      // A thin halo right at the edge, so lit glass bleeds as film does.
-      float near = exp(-max(d, 0.0) / 5.0) * (1.0 - inside);
-      float here = mix(mix(uLit.x, uLit.y, smoothstep(WALL_L - 14.0, WALL_L + 14.0, m.x)), uLit.z, smoothstep(WALL_R - 14.0, WALL_R + 14.0, m.x));
-      col += EMBER * near * here * (0.2 + 0.3 * uLit.w);
-    }
-  }
-
-  // Roll the brightest light off softly, then a hair of static dither so smooth ramps never band on 8-bit output.
   col = min(col, vec3(1.0));
-  col += (hash12(frag + 91.7) - 0.5) / 255.0;
+  float tone = dot(col, vec3(0.299, 0.587, 0.114));
+  float grain = grainAt(frag + uGrainSeed) * LX_GRAIN_AMOUNT * smoothstep(LX_GRAIN_LO, LX_GRAIN_HI, tone) * calm;
+  float b = 0.5 + 0.5 * clamp(grain, -1.0, 1.0);
+  col = (1.0 - 2.0 * b) * col * col + 2.0 * b * col;
+  // The card's own near-black, and a hair of static dither so smooth ramps never band on 8-bit output.
+  col += 0.0196 * (1.0 - col) + (hash12(frag + 91.7) - 0.5) / 255.0;
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 `;

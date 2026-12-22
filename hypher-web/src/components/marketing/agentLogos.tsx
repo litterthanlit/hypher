@@ -1,5 +1,5 @@
-// The agents' own marks, for the "Where it works" list and the writeback tile: Claude (Anthropic's starburst, in terracotta #D97757),
-// ChatGPT / Codex (OpenAI's hexagonal knot) and Cursor (its prism). Only agents the page makes a claim about have one.
+// The agents' own marks, for the "What works today" list: Claude (Anthropic's starburst), ChatGPT / Codex (OpenAI's hexagonal knot) and
+// Cursor (its prism), each in the page's ink. Only agents the page makes a claim about have one.
 //
 // "Any other agent" (MCP / CLI): our open-protocol connector glyph — two interlocking
 // diagonal arcs with symmetric terminal nodes on the 24x24 grid, drawn in currentColor.
@@ -42,13 +42,10 @@ function Mark({ children, viewBox = "0 0 24 24", ...props }: MarkProps & { child
   );
 }
 
-/** Claude's terracotta. */
-const CLAUDE_COLOUR = "#D97757";
-
 export function ClaudeCodeLogo(props: MarkProps) {
   return (
     <Mark {...props}>
-      <path d={CLAUDE_PATH} fill={CLAUDE_COLOUR} />
+      <path d={CLAUDE_PATH} />
     </Mark>
   );
 }
