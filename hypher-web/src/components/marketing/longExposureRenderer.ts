@@ -4,7 +4,9 @@
 //
 //   A  field    (half working res, RGBA8)   tone + flow direction, upsampled bilinearly
 //   B  smear    (working res, RGBA8)        line integral convolution along the flow, with hairline grain
-//   C  compose  (canvas res, canvas)   upscale, dark water behind the copy, film grain
+//   C  compose  (canvas res, canvas)   upscale, dark water behind the copy, film grain, the mark in front
+//
+// A and B are the dear ones and the water is slow, so a frame may redraw C alone over the water it already has.
 //
 // Everything is RGBA8, for the widest support. The convolution averages in float
 // inside the shader and the composite adds a hair of static dither, so the 8-bit
@@ -33,6 +35,27 @@ import {
   workingSize,
   type Rect,
 } from "./longExposureLayout";
+import { markFrame, markShape } from "./heroMark";
+
+/** Where the mark sits: its top-left corner and its width over its own units, in CSS px inside the card. */
+export interface MarkPlace {
+  x: number;
+  y: number;
+  scale: number;
+}
+
+export interface HeroFrame {
+  /** The water's clock in seconds; its loop phase follows from it. */
+  water: number;
+  /** The mark's clock in seconds, on its own loop (heroMark.ts). */
+  story: number;
+  /** Re-seeds the film grain: a new number for each frame of water, and 0 for fixed grain, as in the still and under reduced motion. */
+  grain: number;
+  /** Where the glass's key light leans, y down: a direction, about unit length. */
+  light: readonly [number, number];
+  /** False to keep the water as it was last drawn and draw the mark over it. */
+  redrawWater: boolean;
+}
 
 export interface LongExposureRenderer {
   /** Size the canvas and the working targets for a card of this CSS size. Cheap when nothing changed. */
@@ -42,12 +65,9 @@ export interface LongExposureRenderer {
    * dark. Takes effect on the next render. An empty list falls back to where the copy usually is.
    */
   setCopyRects(rects: readonly Rect[]): void;
-  /**
-   * Draw one frame. `clockSeconds` is the animation clock; the loop phase follows from it. `grainFrame`
-   * re-seeds the film grain: pass a new number for each drawn frame, and 0 (the default) for fixed
-   * grain, as in the still and under reduced motion.
-   */
-  render(clockSeconds: number, grainFrame?: number): void;
+  /** Where the mark sits, or null for no mark. Takes effect on the next render. */
+  setMark(place: MarkPlace | null): void;
+  render(frame: HeroFrame): void;
   /** Free every GL object. The context itself is the caller's to lose. */
   dispose(): void;
 }
@@ -135,6 +155,20 @@ function createTarget(gl: WebGLRenderingContext, width: number, height: number, 
   return { texture, framebuffer, width, height };
 }
 
+/** The mark's distance field as a texture. */
+function createShape(gl: WebGLRenderingContext): WebGLTexture | null {
+  const texture = gl.createTexture();
+  if (!texture) return null;
+  const { data, width, height } = markShape();
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  return texture;
+}
+
 function deleteTarget(gl: WebGLRenderingContext, target: Target | null) {
   if (!target) return;
   gl.deleteFramebuffer(target.framebuffer);
@@ -163,13 +197,15 @@ export function createLongExposureRenderer(
   gl.deleteShader(vertex);
 
   const buffer = gl.createBuffer();
+  const shape = createShape(gl);
 
   const programs = [field, smear, compose];
   const releaseAll = () => {
     for (const p of programs) if (p) gl.deleteProgram(p.program);
     if (buffer) gl.deleteBuffer(buffer);
+    if (shape) gl.deleteTexture(shape);
   };
-  if (!field || !smear || !compose || !buffer) {
+  if (!field || !smear || !compose || !buffer || !shape) {
     releaseAll();
     return null;
   }
@@ -190,20 +226,52 @@ export function createLongExposureRenderer(
   let work = { w: 0, h: 0 };
   let coarse = { w: 0, h: 0 };
   let ready = false;
+  /** Whether the smear target holds water, so a frame may draw over it. */
+  let filled = false;
   let rects: readonly Rect[] = [];
+  let mark: MarkPlace | null = null;
 
   function allocate(w: number, h: number): boolean {
     deleteTarget(gl, fieldTarget);
     deleteTarget(gl, smearTarget);
+    filled = false;
     coarse = fieldSize({ w, h }, tuning.fieldScale);
     fieldTarget = createTarget(gl, coarse.w, coarse.h, gl.LINEAR); // smooth fields, upsampled by the smear
     smearTarget = createTarget(gl, w, h, gl.LINEAR); // upscaled bilinearly by the composite
     return !!fieldTarget && !!smearTarget;
   }
 
-  function bindTexture(unit: number, target: Target) {
+  function bindTexture(unit: number, texture: WebGLTexture) {
     gl.activeTexture(gl.TEXTURE0 + unit);
-    gl.bindTexture(gl.TEXTURE_2D, target.texture);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+  }
+
+  function drawWater(clock: number) {
+    if (!field || !smear || !fieldTarget || !smearTarget) return;
+    const win = coverWindow(cssW / cssH, tuning.anchorX);
+
+    // A: field
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fieldTarget.framebuffer);
+    gl.viewport(0, 0, coarse.w, coarse.h);
+    gl.useProgram(field.program);
+    gl.uniform2f(field.uniforms.uRes, coarse.w, coarse.h);
+    gl.uniform2f(field.uniforms.uWinOff, win.offX, win.offY);
+    gl.uniform2f(field.uniforms.uWinSize, win.sizeX, win.sizeY);
+    gl.uniform1f(field.uniforms.uPhase, loopPhase(clock, tuning.loopSeconds));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // B: smear
+    gl.bindFramebuffer(gl.FRAMEBUFFER, smearTarget.framebuffer);
+    gl.viewport(0, 0, work.w, work.h);
+    gl.useProgram(smear.program);
+    bindTexture(0, fieldTarget.texture);
+    gl.uniform1i(smear.uniforms.uField, 0);
+    gl.uniform2f(smear.uniforms.uRes, work.w, work.h);
+    gl.uniform2f(smear.uniforms.uWinOff, win.offX, win.offY);
+    gl.uniform2f(smear.uniforms.uWinSize, win.sizeX, win.sizeY);
+    gl.uniform1f(smear.uniforms.uMaxLen, maxStreakPx(work.h, win, tuning.streak, tuning.streakReach));
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    filled = true;
   }
 
   return {
@@ -226,47 +294,37 @@ export function createLongExposureRenderer(
       rects = next;
     },
 
-    render(clock, grainFrame = 0) {
+    setMark(place) {
+      mark = place;
+    },
+
+    render({ water, story, grain, light, redrawWater }) {
       if (!ready || !fieldTarget || !smearTarget || gl.isContextLost()) return;
-      const aspect = cssW / cssH;
-      const win = coverWindow(aspect, tuning.anchorX);
-      const phase = loopPhase(clock, tuning.loopSeconds);
-      const maxLen = maxStreakPx(work.h, win, tuning.streak, tuning.streakReach);
-
-      // A: field
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fieldTarget.framebuffer);
-      gl.viewport(0, 0, coarse.w, coarse.h);
-      gl.useProgram(field.program);
-      gl.uniform2f(field.uniforms.uRes, coarse.w, coarse.h);
-      gl.uniform2f(field.uniforms.uWinOff, win.offX, win.offY);
-      gl.uniform2f(field.uniforms.uWinSize, win.sizeX, win.sizeY);
-      gl.uniform1f(field.uniforms.uPhase, phase);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-
-      // B: smear
-      gl.bindFramebuffer(gl.FRAMEBUFFER, smearTarget.framebuffer);
-      gl.viewport(0, 0, work.w, work.h);
-      gl.useProgram(smear.program);
-      bindTexture(0, fieldTarget);
-      gl.uniform1i(smear.uniforms.uField, 0);
-      gl.uniform2f(smear.uniforms.uRes, work.w, work.h);
-      gl.uniform2f(smear.uniforms.uWinOff, win.offX, win.offY);
-      gl.uniform2f(smear.uniforms.uWinSize, win.sizeX, win.sizeY);
-      gl.uniform1f(smear.uniforms.uMaxLen, maxLen);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (redrawWater || !filled) drawWater(water);
 
       // C: composite to the canvas
+      const u = compose.uniforms;
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.useProgram(compose.program);
-      bindTexture(0, smearTarget);
-      gl.uniform1i(compose.uniforms.uImage, 0);
-      gl.uniform2f(compose.uniforms.uRes, canvas.width, canvas.height);
-      const seed = grainSeed(grainFrame);
-      gl.uniform2f(compose.uniforms.uGrainSeed, seed.x, seed.y);
+      bindTexture(0, smearTarget.texture);
+      gl.uniform1i(u.uImage, 0);
+      bindTexture(1, shape);
+      gl.uniform1i(u.uShape, 1);
+      gl.uniform2f(u.uRes, canvas.width, canvas.height);
+      const seed = grainSeed(grain);
+      gl.uniform2f(u.uGrainSeed, seed.x, seed.y);
       const scale = canvas.width / cssW;
-      gl.uniform4fv(compose.uniforms.uRects, biasSlots(rects, cssW, cssH, scale, tuning.bias));
-      gl.uniform1f(compose.uniforms.uFeather, biasFeatherPx(cssW, cssH, scale, tuning.bias));
+      gl.uniform4fv(u.uRects, biasSlots(rects, cssW, cssH, scale, tuning.bias));
+      gl.uniform1f(u.uFeather, biasFeatherPx(cssW, cssH, scale, tuning.bias));
+      gl.uniform1f(u.uPx, scale);
+      const { tail, head, stream, flow, lit, flash, ripple } = markFrame(story);
+      gl.uniform1f(u.uTime, water);
+      gl.uniform3f(u.uMark, (mark?.x ?? 0) * scale, (mark?.y ?? 0) * scale, (mark?.scale ?? 0) * scale);
+      gl.uniform4f(u.uBand, tail, head, stream, flow);
+      gl.uniform4f(u.uLit, lit.from, lit.bridge, lit.to, flash);
+      gl.uniform1f(u.uRipple, ripple);
+      gl.uniform2f(u.uLight, light[0], light[1]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
 

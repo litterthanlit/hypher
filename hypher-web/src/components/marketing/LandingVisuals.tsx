@@ -1,7 +1,6 @@
 import type { CSSProperties, ReactNode } from "react";
-import { HYPHER_MARK_PATH, HYPHER_MARK_VIEWBOX } from "../hypherMarkPath";
 import { ClaudeCodeLogo } from "./agentLogos";
-import { BRIEF_MOCK, CAPTURE_MOCK, NOTE_MOCK, quoted, TRUST_MOCK, WRITEBACK_MOCK } from "./marketingVisuals";
+import { CAPTURE_MOCK, NOTE_MOCK, quoted, WRITEBACK_MOCK } from "./marketingVisuals";
 
 // The landing page's mock-up tiles: small white product cards on a light-grey tile,
 // built from the hero demo's sample project. Every tile is decorative (aria-hidden):
@@ -52,35 +51,6 @@ const PinIcon = () => (
     <path d="M4.6 11.4 2.2 13.8" />
   </Icon>
 );
-
-/** A padlock whose shackle (the `vm-shackle` path) lifts while the tile is waiting to play, and drops shut when it does. */
-const LockIcon = () => (
-  <Icon className="vm-icon vm-lock__icon">
-    <rect x="3" y="7" width="10" height="6.6" rx="1.8" />
-    <path className="vm-shackle" d="M5.4 7V5.2a2.6 2.6 0 0 1 5.2 0V7" />
-  </Icon>
-);
-
-const ArrowRightIcon = () => (
-  <Icon className="vm-icon vm-icon--sm">
-    <path d="M2.5 8h11M9.5 4l4 4-4 4" />
-  </Icon>
-);
-
-const MachineIcon = () => (
-  <Icon>
-    <rect x="2" y="3" width="12" height="8" rx="1.6" />
-    <path d="M5.4 13.4h5.2M8 11v2.4" />
-  </Icon>
-);
-
-function MarkGlyph() {
-  return (
-    <svg className="vm-mark" viewBox={HYPHER_MARK_VIEWBOX} aria-hidden="true" focusable="false">
-      <path fill="currentColor" d={HYPHER_MARK_PATH} />
-    </svg>
-  );
-}
 
 /** How it works, 01: a pasted line types in, then a screenshot and a chat export drop in. */
 export function CaptureMock() {
@@ -169,79 +139,6 @@ export function WritebackMock() {
           {w.next}
         </p>
       </div>
-    </div>
-  );
-}
-
-/** Your code never leaves: locked items stay on the machine; only the note's names and IDs travel out. */
-export function TrustMock() {
-  const t = TRUST_MOCK;
-  return (
-    <div className="vm-trust">
-      <div className="vm-card vm-machine">
-        <div className="vm-card__head">
-          <MachineIcon />
-          <p className="vm-label">{t.machine}</p>
-        </div>
-        <ul className="vm-locks">
-          {t.locked.map((item, i) => (
-            <li key={item.name} className="vm-lock" style={idx(i)}>
-              <LockIcon />
-              <span className="vm-lock__name">{item.name}</span>
-              <span className="vm-lock__detail">{item.detail}</span>
-            </li>
-          ))}
-        </ul>
-        <p className="vm-badge vm-badge--stays">{t.staysTitle}</p>
-      </div>
-
-      <div className="vm-gate" aria-hidden="true">
-        <span className="vm-gate__line" />
-        <span className="vm-gate__valve">
-          <ArrowRightIcon />
-        </span>
-      </div>
-
-      <div className="vm-card vm-hypher">
-        <div className="vm-card__head">
-          <MarkGlyph />
-          <p className="vm-label">{t.hypher}</p>
-        </div>
-        <ul className="vm-arrived">
-          {t.travelling.map((item, i) => (
-            <li key={item.kind} className="vm-chip vm-arrive" style={idx(i)}>
-              <span className="vm-chip__kind">{item.kind}</span>
-              {item.text}
-            </li>
-          ))}
-        </ul>
-        <p className="vm-badge vm-badge--leaves">{t.leavesTitle}</p>
-      </div>
-    </div>
-  );
-}
-
-/** The handoff, beside the list: a brief that assembles one section per list item as the list reveals. */
-export function BriefMock() {
-  return (
-    <div className="vm-card vm-brief">
-      <div className="vm-brief__head">
-        <MarkGlyph />
-        <p className="vm-label">{BRIEF_MOCK.title}</p>
-      </div>
-      <ol className="vm-brief__sections">
-        {BRIEF_MOCK.sections.map((section, i) => (
-          <li key={section.title} className="vm-section" style={idx(i)}>
-            <p className="vm-section__title">{section.title}</p>
-            {section.lines.map((line) => (
-              <p key={line.text} className="vm-section__text">
-                {line.tag ? <span className={`vm-section__tag${line.pinned ? " vm-section__tag--pinned" : ""}`}>{line.tag}</span> : null}
-                {line.text}
-              </p>
-            ))}
-          </li>
-        ))}
-      </ol>
     </div>
   );
 }

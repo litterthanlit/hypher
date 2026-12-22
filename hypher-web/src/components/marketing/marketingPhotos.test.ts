@@ -72,7 +72,7 @@ describe("the photographic backdrops", () => {
   });
 
   it("are placed with a reason, and every placement names a real photo with sizes", () => {
-    const all = [...PHOTO_PLACEMENTS.loop, PHOTO_PLACEMENTS.brief, PHOTO_PLACEMENTS.trust, PHOTO_PLACEMENTS.trustTile, PHOTO_PLACEMENTS.cta];
+    const all = [...PHOTO_PLACEMENTS.loop, PHOTO_PLACEMENTS.trust, PHOTO_PLACEMENTS.cta];
     expect(PHOTO_PLACEMENTS.loop).toHaveLength(3);
     for (const placement of all) {
       expect(ids).toContain(placement.id);
@@ -94,11 +94,9 @@ describe("a photo on the page", () => {
     expect(photoComponent).toContain("width={photo.width}");
   });
 
-  it("sits behind the tiles, the brief, the trust panel and the closing card", () => {
+  it("sits behind the tiles, the trust panel and the closing card", () => {
     expect(landingPage).toContain("<MarketingPhoto placement={PHOTO_PLACEMENTS.loop[index]} />");
-    expect(landingPage).toContain("<MarketingPhoto placement={PHOTO_PLACEMENTS.brief} />");
     expect(landingPage).toContain("<MarketingPhoto placement={PHOTO_PLACEMENTS.trust} />");
-    expect(landingPage).toContain("<MarketingPhoto placement={PHOTO_PLACEMENTS.trustTile} />");
     expect(landingPage).toContain("<MarketingPhoto placement={PHOTO_PLACEMENTS.cta} />");
   });
 
@@ -113,7 +111,7 @@ describe("a photo on the page", () => {
     expect(trust.indexOf('<div className="marketing-trust__panel">')).toBeGreaterThan(trust.indexOf("PHOTO_PLACEMENTS.trust}"));
     expect(trust.indexOf("<SectionIntro")).toBeGreaterThan(trust.indexOf('<div className="marketing-trust__panel">'));
     const cta = landingPage.slice(landingPage.indexOf('<div className="marketing-cta-stage"'));
-    expect(cta.indexOf("{LANDING_CTA.heading}")).toBeGreaterThan(cta.indexOf('<div className="marketing-cta-panel">'));
+    expect(cta.indexOf("<SectionIntro")).toBeGreaterThan(cta.indexOf('<div className="marketing-cta-panel">'));
   });
 
   it("leaves no purple or rose glow behind on the landing page", () => {

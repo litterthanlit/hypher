@@ -29,6 +29,7 @@
 //
 // Simplex noise: Ian McEwan / Stefan Gustavson, "webgl-noise" (MIT licence).
 
+import { BRIDGE, FRONT, MARK_BOX, SHAPE } from "./heroMark";
 import { REFERENCE_ASPECT, type BiasConfig } from "./longExposureLayout";
 
 export interface LongExposureTuning {
@@ -430,17 +431,50 @@ void main() {
 }
 
 // --- Pass C: composite ------------------------------------------------------
+//
+// The water, and in front of it the Hypher mark as a slab of glass with light travelling through it (heroMark.ts is the shape and the
+// story). They are one picture, not two layers: the glass bends the water behind it, and the light in it falls on the water around it.
 
-export const COMPOSITE_UNIFORMS = ["uImage", "uRes", "uGrainSeed", "uRects", "uFeather"] as const;
+export const COMPOSITE_UNIFORMS = [
+  "uImage",
+  "uShape",
+  "uRes",
+  "uGrainSeed",
+  "uRects",
+  "uFeather",
+  "uPx",
+  "uTime",
+  "uMark",
+  "uBand",
+  "uLit",
+  "uRipple",
+  "uLight",
+] as const;
 
 export function buildCompositeFragmentShader(t: LongExposureTuning): string {
+  const f = glslFloat;
   return `${PRECISION}${tuningDefines(t)}
 varying vec2 vUv;
 uniform sampler2D uImage;
+uniform highp sampler2D uShape; // the mark's distance field (markShape in heroMark.ts); lowp, the default, would lose its low byte
 uniform vec2 uRes;
 uniform vec2 uGrainSeed;
 uniform vec4 uRects[LX_RECT_SLOTS];
 uniform float uFeather;
+uniform float uPx;    // drawing-buffer pixels in a CSS pixel
+uniform float uTime;
+uniform vec3 uMark;   // the mark's top-left corner in buffer pixels (y down), and buffer pixels in a mark unit; 0 means no mark
+uniform vec4 uBand;   // the light: tail, head, how full the bridge is, how far the stream has run
+uniform vec4 uLit;    // how much of the first block, the bridge and the second block is lit, and the flash
+uniform float uRipple; // seconds since the light landed
+uniform vec2 uLight;  // where the key light leans, from the pointer
+
+const vec2 BOX = vec2(${f(MARK_BOX.width)}, ${f(MARK_BOX.height)});
+const float WALL_L = ${f(BRIDGE.left)};
+const float WALL_R = ${f(BRIDGE.right)};
+const float PAD = ${f(SHAPE.pad)};
+const float RANGE = ${f(SHAPE.range)};
+const vec3 EMBER = vec3(1.0, 0.42, 0.13);
 
 ${HASH}
 
@@ -460,34 +494,179 @@ float grainAt(vec2 cell) {
   return mix(fine, clump * 1.7, LX_GRAIN_CLUMP);
 }
 
+float value(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x), mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+// The water at a point in buffer pixels, y down.
+float waterAt(vec2 p) {
+  return texture2D(uImage, vec2(p.x, uRes.y - p.y) / uRes).r;
+}
+
+// The mark's signed distance at a point in mark units: negative inside.
+float shapeAt(vec2 m) {
+  vec4 s = texture2D(uShape, (m + PAD) / (BOX + 2.0 * PAD));
+  return ((s.r * 65280.0 + s.g * 255.0) / 65535.0 - 0.5) * 2.0 * RANGE;
+}
+
+float boxAt(vec2 m, vec2 lo, vec2 hi) {
+  return length(max(max(lo - m, m - hi), 0.0));
+}
+
+// How brightly a lit box shines on a point beside it.
+float spill(float d, float reach) {
+  float k = 1.0 / (1.0 + d / reach);
+  return k * k * k;
+}
+
+// Light in the bridge: streaks in thin lanes, each with a bright head and a tail behind it.
+float streaks(vec2 m, float lane, float period, float pace, float full, float seed) {
+  float row = floor(m.y / lane);
+  float r = hash12(vec2(row, seed));
+  float run = (m.x - uBand.w * pace * (0.75 + 0.5 * r)) / period + r * 31.0;
+  float id = floor(run);
+  float along = fract(run);
+  float on = step(hash12(vec2(row * 1.7 + seed, id)), full);
+  float across = 1.0 - abs(fract(m.y / lane) * 2.0 - 1.0);
+  return on * pow(along, 3.0) * smoothstep(1.0, 0.97, along) * smoothstep(0.0, 0.7, across);
+}
+
+// The colour of light by how hot it is: embers, amber, then the logo's own white.
+vec3 heatAt(float h) {
+  vec3 c = mix(vec3(0.05, 0.012, 0.006), vec3(0.62, 0.15, 0.03), smoothstep(0.0, 0.24, h));
+  c = mix(c, vec3(1.0, 0.46, 0.16), smoothstep(0.18, 0.44, h));
+  c = mix(c, vec3(1.0, 0.8, 0.6), smoothstep(0.4, 0.66, h));
+  return mix(c, vec3(1.0, 0.985, 0.955), smoothstep(0.6, 0.92, h));
+}
+
 void main() {
   vec2 frag = floor(gl_FragCoord.xy);
-  vec2 uv = (frag + 0.5) / uRes;
-  float g = texture2D(uImage, uv).r;
+  vec2 p = vec2(frag.x + 0.5, uRes.y - frag.y - 0.5);
+  float has = step(0.0001, uMark.z);
+  float unit = max(uMark.z, 0.0001);
+  vec2 m = (p - uMark.xy) / unit;
+
+  // The ripple: one ring in the water, out from the block the light landed in, flattened as a ring on a surface is.
+  vec2 centre = vec2(0.5 * (WALL_R + BOX.x), BOX.y * 0.5);
+  vec2 away = (m - centre) * vec2(1.0, 1.7);
+  float dist = length(away) + 0.001;
+  float since = max(uRipple, 0.0);
+  float ring = (dist - since * 230.0) / (16.0 + since * 22.0);
+  float wave = has * step(0.0, uRipple) * exp(-ring * ring) * exp(-since * 1.1);
+  vec2 bend = away / dist * wave * sin(ring * 3.0) * 16.0 * unit;
+
+  float g = waterAt(p + bend);
+
+  // Near-black at the sides, the top (the header's links are over it) and most of all the bottom, which the horizon goes on from.
+  vec2 at = p / uRes;
+  float css = p.y / uPx;
+  float side = smoothstep(0.0, 0.2, min(at.x, 1.0 - at.x));
+  float keep = mix(0.1, 1.0, side) * (1.0 - smoothstep(0.62, 0.97, at.y));
+  keep *= 1.0 - 0.64 * (1.0 - smoothstep(40.0, 170.0, css));
 
   // Darker water behind the copy, so the type sits on near-black. uRects are the copy's boxes in
   // buffer pixels (y down); the darkening is full inside a box and eases out over uFeather past it.
-  vec2 p = vec2(frag.x + 0.5, uRes.y - frag.y - 0.5);
   float dark = 0.0;
   for (int i = 0; i < LX_RECT_SLOTS; i++) {
     vec4 r = uRects[i];
     vec2 d = max(r.xy - p, p - r.zw);
     dark = max(dark, 1.0 - smoothstep(0.0, uFeather, length(max(d, 0.0))));
   }
-  g *= 1.0 - dark * (1.0 - LX_BIAS_FLOOR);
+  keep *= 1.0 - dark * (1.0 - LX_BIAS_FLOOR);
+  float wet = g * keep;
 
   // Film grain: monochrome, one drawing-buffer pixel, lighter and darker. It is soft-light blended, which
   // already moves a tone by tone x (1 - tone): nothing at pure black or white, most in the midtones. The
   // fade-in on top keeps the deep blacks (the water behind the copy) completely clean. uGrainSeed shifts
   // the noise by whole pixels, so a new seed is a new frame of grain and a fixed seed is a still.
-  float body = smoothstep(LX_GRAIN_LO, LX_GRAIN_HI, g);
-  float b = 0.5 + 0.5 * clamp(grainAt(frag + uGrainSeed) * LX_GRAIN_AMOUNT * body, -1.0, 1.0);
-  g = (1.0 - 2.0 * b) * g * g + 2.0 * b * g;
+  float body = smoothstep(LX_GRAIN_LO, LX_GRAIN_HI, wet);
+  float grain = grainAt(frag + uGrainSeed);
+  float b = 0.5 + 0.5 * clamp(grain * LX_GRAIN_AMOUNT * body, -1.0, 1.0);
+  wet = (1.0 - 2.0 * b) * wet * wet + 2.0 * b * wet;
+  vec3 col = vec3(0.0196) + wet;
 
-  // A hair of static dither so smooth ramps never band on 8-bit output.
-  g += (hash12(frag + 91.7) - 0.5) / 255.0;
+  if (has > 0.0) {
+    // The light on the water. Bright water catches more of it, so the crests pick it up and the troughs stay black.
+    float dFrom = boxAt(m, vec2(0.0, 4.0), vec2(WALL_L, BOX.y));
+    float dBridge = boxAt(m, vec2(WALL_L, 25.6), vec2(WALL_R, 73.4));
+    float dTo = boxAt(m, vec2(WALL_R, 0.0), vec2(430.0, 90.5));
+    float reach = 26.0 + uLit.w * 26.0;
+    float thrown = uLit.x * spill(dFrom, reach) + uLit.y * spill(dBridge, reach) + uLit.z * (1.0 + uLit.w) * spill(dTo, reach);
+    float wide = uLit.x * spill(dFrom, 110.0) + uLit.y * spill(dBridge, 110.0) + uLit.z * (1.0 + 1.4 * uLit.w) * spill(dTo, 110.0);
+    float edge = smoothstep(0.0, 0.05, at.y) * (1.0 - smoothstep(0.7, 0.97, at.y));
+    float calm = (1.0 - dark * 0.86) * edge;
+    vec3 warm = mix(EMBER, vec3(1.0, 0.74, 0.5), clamp(thrown * 0.7, 0.0, 1.0));
+    col += warm * calm * (thrown * (0.05 + g * 0.55) + wide * (0.012 + g * g * 0.75));
+    col += vec3(1.0, 0.8, 0.62) * wave * calm * (0.05 + g * 0.35) * (0.4 + sin(ring * 3.0) * 0.6);
 
-  gl_FragColor = vec4(vec3(clamp(g, 0.0, 1.0)), 1.0);
+    if (m.x > -PAD && m.y > -PAD && m.x < BOX.x + PAD && m.y < BOX.y + PAD) {
+      float d = shapeAt(m);
+      float inside = clamp(0.5 - d * unit, 0.0, 1.0);
+      if (inside > 0.0) {
+        // The slab's rounded edge, as a normal.
+        vec2 slope = vec2(shapeAt(m + vec2(2.5, 0.0)) - shapeAt(m - vec2(2.5, 0.0)), shapeAt(m + vec2(0.0, 2.5)) - shapeAt(m - vec2(0.0, 2.5)));
+        slope /= max(length(slope), 0.001);
+        float rise = clamp(-d / 13.0, 0.0, 1.0);
+        float tilt = (1.0 - rise) * (1.0 - rise);
+        vec3 n = normalize(vec3(slope * tilt * 1.5, 1.0));
+
+        // The water through it, bent at the edge, a little differently for each colour.
+        vec2 through = -n.xy * 30.0 * unit;
+        vec3 glass = vec3(waterAt(p + through * 0.86), waterAt(p + through), waterAt(p + through * 1.16));
+        glass = glass * glass * 0.75 + 0.022;
+
+        // Two lights on it: a key that leans with the pointer, and a low warm one from the other side.
+        vec3 key = normalize(vec3(uLight, 0.62));
+        float shine = pow(max(dot(n, normalize(key + vec3(0.0, 0.0, 1.0))), 0.0), 34.0) * tilt;
+        float rim = exp(d / 0.9) * (0.26 + 0.74 * smoothstep(-0.2, 1.0, dot(slope, normalize(uLight))));
+        float under = exp(d / 1.6) * smoothstep(0.1, 1.0, -dot(slope, normalize(uLight)));
+        glass += shine * 0.5 + rim * 0.62 + under * vec3(0.32, 0.17, 0.09);
+
+        // The light is a long exposure, as the water is: fine threads drawn out along the way it travels.
+        float silk = value(vec2(m.x * 0.011 - uTime * 0.42, m.y * 0.16)) * 0.42
+                   + value(vec2(m.x * 0.019 - uTime * 0.75 + 7.0, m.y * 0.55)) * 0.33
+                   + value(vec2(m.x * 0.03 - uTime * 1.2 + 13.0, m.y * 1.7)) * 0.25;
+
+        // The band. Its two fronts run out along the threads, and the one behind cools slowly.
+        float ragged = (value(vec2(3.0, m.y * 0.5 + uTime * 0.2)) + value(vec2(9.0, m.y * 1.5)) * 0.6 + silk) / 1.3 - 1.0;
+        float x = m.x - ragged * ${f(FRONT.ragged)};
+        float lead = 1.0 - smoothstep(uBand.y - ${f(FRONT.rise)}, uBand.y, x);
+        float left = smoothstep(uBand.x - ${f(FRONT.cool[0])}, uBand.x + ${f(FRONT.cool[1])}, x);
+        float band = lead * left;
+        float bridge = smoothstep(WALL_L - 30.0, WALL_L + 6.0, m.x) * (1.0 - smoothstep(WALL_R - 6.0, WALL_R + 30.0, m.x));
+        float full = uBand.z;
+        float race = streaks(m, 2.6, 96.0, 1.0, 0.1 + full * 0.8, 3.0)
+                   + streaks(m + 1.3, 1.5, 58.0, 0.72, full * 0.75, 17.0) * 0.8
+                   + streaks(m + 0.6, 4.1, 150.0, 1.35, full * full, 41.0) * 1.1;
+        // The stream runs ahead of the band across the bridge, and out behind it.
+        float open = max(band, step(0.001, full) * bridge * (1.0 - smoothstep(uBand.y + 60.0, uBand.y + 150.0, m.x)) * smoothstep(uBand.x - 90.0, uBand.x, m.x));
+        float torrent = race * (0.6 + 0.3 * full) + full * full * full * 0.62;
+
+        // How hot each point is. The water still moves in it, it cools from the front back, and the flash takes it all to white.
+        float swell = waterAt(p + through * 1.4);
+        float age = clamp((uBand.y - m.x) / 480.0, 0.0, 1.0);
+        float threads = 0.8 + (silk - 0.5) * 1.15 + swell * 0.2 - 0.1 * age + 0.5 * uLit.w;
+        float heat = mix(band * threads, open * torrent * (0.72 + silk * 0.5), bridge);
+        vec3 slab = glass * (1.0 - smoothstep(0.0, 0.4, heat)) + heatAt(clamp(heat, 0.0, 1.0)) * smoothstep(0.0, 0.16, heat);
+        // Still a slab with light in it: the edge catches.
+        slab += (rim * 0.3 + shine * 0.12) * smoothstep(0.1, 0.6, heat);
+        slab += grain * 0.012;
+        col = mix(col, slab, inside);
+      }
+      // A thin halo right at the edge, so lit glass bleeds as film does.
+      float near = exp(-max(d, 0.0) / 5.0) * (1.0 - inside);
+      float here = mix(mix(uLit.x, uLit.y, smoothstep(WALL_L - 14.0, WALL_L + 14.0, m.x)), uLit.z, smoothstep(WALL_R - 14.0, WALL_R + 14.0, m.x));
+      col += EMBER * near * here * (0.2 + 0.3 * uLit.w);
+    }
+  }
+
+  // Roll the brightest light off softly, then a hair of static dither so smooth ramps never band on 8-bit output.
+  col = min(col, vec3(1.0));
+  col += (hash12(frag + 91.7) - 0.5) / 255.0;
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 `;
 }

@@ -380,7 +380,7 @@ body:has(.marketing-root) {
   --m-wash: #f5f3f1;
   --m-mark: #000000;
   /* One accent, a bright orange, for what is current, changed or needs the human: fills, dots, borders and carets. It is 2.5:1 on
-     white, so it is never small text on a light field (on a dark one it can be: 7.6:1 on the demo's stage). Text takes the ink. */
+     white, so it is never small text on a light field (on a dark one it can be: 7.8:1 on the hero's black). Text takes the ink. */
   --m-accent: #f7823f;
   /* The same hue, darker, for orange text on light: 5.5:1 on #fff and 5.3:1 on the page (#fdfcfc), and 4.7:1 on --m-accent-soft. AA asks 4.5:1. */
   --m-accent-ink: #b34809;
@@ -6725,22 +6725,6 @@ html:has(.marketing-root) {
   }
 }
 
-/* The page's side margin, as one value: the gap between the window's edge and the content edge of .marketing-wrap, which is half of what
- * the wrap leaves over, (100% - the wrap's width) / 2. It MIRRORS the wrap's width above, so change the two together (a test holds
- * them in step): 16px of the wrap's 32px on a phone; 32px of its 64px from 1024px; and past the wrap's 81.5rem cap (a window wider than
- * 1368px) the room either side of it, 68px at 1440 and 308px at 1920. The hero's side vignette reads it (--lx-vignette-left and
- * -right), so the dark reaches in to the content edge at every width. In a gradient's stop a % is the gradient's own length, which for
- * those two is the card's width, and the card is full bleed: so the % here is the width of the window, as it is for the wrap. */
-:root {
-  --m-gutter: calc((100% - min(81.5rem, calc(100% - 32px))) / 2);
-}
-
-@media (min-width: 1024px) {
-  :root {
-    --m-gutter: calc((100% - min(81.5rem, calc(100% - 64px))) / 2);
-  }
-}
-
 .marketing-brand {
   display: inline-flex;
   align-items: center;
@@ -6977,8 +6961,7 @@ button.marketing-cta {
 }
 
 .marketing-cta:focus-visible,
-.marketing-nav-link:focus-visible,
-.marketing-door:focus-within {
+.marketing-nav-link:focus-visible {
   outline: 2px solid var(--m-accent-ink);
   outline-offset: 3px;
 }
@@ -7028,6 +7011,22 @@ button.marketing-cta {
     opacity: 0;
   }
 
+  /* The clear header's own shade: the hero's near-black, solid behind the row and gone 36px under it. Over the black at the top of the
+     page it is nothing. As the page scrolls, the lit mark and the copy go out under it, so nothing is ever behind the links. */
+  .marketing-header[data-overlay]::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 -36px;
+    z-index: -2;
+    pointer-events: none;
+    opacity: 0;
+    background: linear-gradient(180deg, #050505 calc(100% - 38px), rgba(5, 5, 5, 0.74) calc(100% - 24px), rgba(5, 5, 5, 0.26) calc(100% - 11px), rgba(5, 5, 5, 0) 100%);
+  }
+
+  .marketing-header[data-overlay][data-tone="clear"]::after {
+    opacity: 1;
+  }
+
   .marketing-header[data-overlay][data-tone="clear"] .hypher-lockup {
     --lockup-mark: #ffffff;
     --lockup-word: #ffffff;
@@ -7060,7 +7059,8 @@ button.marketing-cta {
   }
 }
 
-.marketing-header[data-overlay][data-tone-ready]::before {
+.marketing-header[data-overlay][data-tone-ready]::before,
+.marketing-header[data-overlay][data-tone-ready]::after {
   transition: opacity var(--tone-ms) var(--tone-ease);
 }
 
@@ -7084,6 +7084,7 @@ button.marketing-cta {
 /* With reduced motion the tone changes at once. */
 @media (prefers-reduced-motion: reduce) {
   .marketing-header[data-overlay][data-tone-ready]::before,
+  .marketing-header[data-overlay][data-tone-ready]::after,
   .marketing-header[data-overlay][data-tone-ready] .hypher-lockup__mark,
   .marketing-header[data-overlay][data-tone-ready] .hypher-lockup__word,
   .marketing-header[data-overlay][data-tone-ready] .marketing-nav-link,
@@ -7283,61 +7284,6 @@ button.marketing-cta {
   justify-content: flex-start;
 }
 
-.marketing-faq-layout {
-  display: grid;
-  gap: 32px;
-}
-
-.marketing-faq {
-  display: grid;
-  gap: 0;
-  margin-top: 0;
-  border-top: 1px solid var(--m-line);
-}
-
-.marketing-faq__item {
-  border: 0;
-  border-bottom: 1px solid var(--m-line);
-  border-radius: 0;
-  background: transparent;
-  padding: 0;
-}
-
-.marketing-faq__item summary {
-  cursor: pointer;
-  list-style: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 18px 0;
-  font-size: 17px;
-  color: var(--m-ink);
-}
-
-.marketing-faq__item summary::after {
-  content: "+";
-  color: var(--m-faint);
-  font-size: 20px;
-  line-height: 1;
-  flex-shrink: 0;
-}
-
-.marketing-faq__item[open] summary::after {
-  content: "–";
-}
-
-.marketing-faq__item summary::-webkit-details-marker {
-  display: none;
-}
-
-.marketing-faq__item p {
-  margin: 0 0 20px;
-  font-size: 15px;
-  line-height: 1.65;
-  color: var(--m-muted);
-}
-
 .marketing-footer {
   padding: 28px 0 40px;
   border-top: 1px solid var(--m-line);
@@ -7362,457 +7308,6 @@ button.marketing-cta {
   align-items: center;
   justify-content: center;
   padding: 32px 16px;
-}
-
-/* Hero "Warp stars". The Hypher mark, cut into parts: the agent you leave on the left, the agent you start in on the
- * right, and between them a bridge, open to the stage at every moment. The picture is one crescendo, told on a loop:
- * a sparse, slow trickle of small stars comes out from under the left block, and speed and density climb together until
- * the bridge is so full of racing light that it almost reads as the mark itself, though it is still made of streaks;
- * then the stream is cut, its tail rushes on into the right block, which flares as the last light enters, and everything
- * fades. Nothing closes and nothing stops: the context travelling from one agent to the other is light.
- * The drawing is one light colour on a near-black stage: white mark, white stars, white glows, dark everywhere else.
- * The only other colour is one bright orange accent (--ws-accent), and only the two commands under the blocks wear it.
- *
- * What looks how is here, and every colour is a token on .ws (a colour version is a change of tokens, not of code).
- * What happens, and when, is in warpStars.ts and what is painted each frame is in warpCanvas.ts. The picture has two
- * layers in one box (.ws-mark): the SVG, which is what the server sends (the blocks and, in a mask, the bridge's cut),
- * and a live canvas over the bridge and a margin round it, for the stars and their bloom. Behind the mark, each block has
- * a tight glow and a wider, softer bloom of its own. Nothing in this stylesheet moves: the story's clock, in the one
- * frame loop, paints the stars and sets the opacity of the glows, and the loop runs only while the stage is on screen,
- * visible and not paused (data-running).
- *
- * Two frames are the stylesheet's. The calm one is what the server sends: the blocks, an empty bridge, no glow. The end
- * frame is the whole mark and nothing else: the mask is taken off, so it is the supplied path alone. It is what a
- * visitor with no script sees, what reduced motion sees, and what a stage with no canvas shows (data-ended). */
-.ws {
-  /* The stage, and the one ink the mark and the stars are drawn in. */
-  --ws-stage: #0b0c0e;
-  --ws-ink: #f4f4f2;
-  /* The words on it: the names, then the meta line and the Pause button. Contrast on the stage is 13.6:1 and 7.9:1; AA asks 4.5:1. */
-  --ws-text: #d6d7da;
-  --ws-muted: #a3a5ab;
-  --ws-focus: var(--ws-ink);
-  /* The one accent: a bright orange, for the two commands under the blocks and nothing else. 7.6:1 on the stage; AA asks 4.5:1. */
-  --ws-accent: #f7823f;
-
-  container-type: inline-size;
-  position: relative;
-  color: var(--ws-text);
-  background: var(--ws-stage);
-}
-
-/* ── The stage ──────────────────────────────────────────────────────────────────────────────────
- * A calm dark field with the mark in the middle. The mark is up to 760px wide where there is room and scales with the
- * stage; the stage is taller on a phone, so the labels under the blocks never meet each other, the meta line or the
- * pause button. */
-.ws-stage {
-  --ws-mark: calc(100cqw - 48px);
-  --ws-name: 15px;
-  --ws-cmd: 11px;
-  --ws-note: 10px;
-  position: relative;
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1;
-}
-
-@container (min-width: 480px) {
-  .ws-stage {
-    --ws-mark: 72cqw;
-    --ws-name: 16px;
-    --ws-cmd: 12px;
-    --ws-note: 10px;
-    aspect-ratio: 4 / 3;
-  }
-}
-
-@container (min-width: 640px) {
-  .ws-stage {
-    --ws-mark: min(760px, 58cqw);
-    aspect-ratio: 1104 / 500;
-  }
-}
-
-.ws-meta {
-  position: absolute;
-  left: 16px;
-  top: 16px;
-  margin: 0;
-  font-family: var(--font-sans);
-  font-size: var(--ws-note);
-  line-height: 1.2;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--ws-muted);
-}
-
-@container (min-width: 640px) {
-  .ws-meta {
-    left: 28px;
-    top: 24px;
-  }
-}
-
-.ws-figure {
-  width: var(--ws-mark);
-}
-
-/* ── The picture ────────────────────────────────────────────────────────────────────────────────
- * The box is the mark's own (its viewBox is 446 by 94). The SVG fills it, and the live canvas sits over the bridge. */
-.ws-mark {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 446 / 94;
-}
-
-.ws-svg {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-/* ── The glows ──────────────────────────────────────────────────────────────────────────────────
- * Each glow is an svg of its own, the mark's size, behind the mark: a block's silhouette, blurred once by the svg itself,
- * tight for the glow and wide for the bloom. The story's clock changes its opacity and nothing else, so the blur is never
- * painted again. The sender's (left) builds as the stream leaves it, and the receiver's (right) as the stream pours into
- * it, and flares as the last stars enter (warpStars.ts, GLOWS). They overflow the mark's box, which is meant: the glow reaches past the blocks' edges. At rest, with no script
- * and with reduced motion, they are not there (opacity 0). */
-.ws-glow {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  fill: var(--ws-ink);
-  opacity: 0;
-}
-
-/* The mark: the supplied path, with the bridge and its fillets cut out by the mask (so they are transparent: the stage shows
- * through) at every moment of the story. The end frame has no mask at all, so it is the supplied path and nothing else. */
-.ws-body {
-  fill: var(--ws-ink);
-}
-
-.ws[data-ended="true"] .ws-body {
-  mask: none;
-}
-
-/* The canvas is the bridge's width (x 137.02 to 278.158) and the mark's whole height, and a margin of 6 units all round, for the
- * bloom to spill into: x 131.02 to 284.158 and y -6 to 100 of the mark's 446 by 94. It is empty in the calm and in the rest. Its
- * colour is the ink, which the canvas reads from here once. */
-.ws-live {
-  position: absolute;
-  left: calc(131.02 / 446 * 100%);
-  top: calc(-6 / 94 * 100%);
-  width: calc(153.138 / 446 * 100%);
-  height: calc(106 / 94 * 100%);
-  z-index: 1;
-  pointer-events: none;
-  color: var(--ws-ink);
-}
-
-.ws-canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-/* ── The labels ─────────────────────────────────────────────────────────────────────────────────
- * Each is centred under its block: the blocks' centres are 15.4% and 81.2% of the mark's width (the left block is x 0 to 137.02 of
- * the mark's 446, and the right one x 278.158 to 446). */
-.ws-labels {
-  display: grid;
-  margin-top: max(16px, calc(var(--ws-mark) * 0.042));
-}
-
-.ws-label {
-  grid-area: 1 / 1;
-  justify-self: start;
-  position: relative;
-  left: 15.4%;
-  translate: -50% 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.ws-label--to {
-  left: 81.2%;
-}
-
-.ws-label__name {
-  font-family: var(--font-sans);
-  font-size: var(--ws-name);
-  font-weight: 500;
-  line-height: 1.3;
-  color: var(--ws-text);
-}
-
-/* The commands stay as they are typed, in lower case: they are what a visitor will type. */
-.ws-label__cmd {
-  font-family: var(--font-sans);
-  font-size: var(--ws-cmd);
-  font-weight: 500;
-  line-height: 1.4;
-  letter-spacing: 0;
-  color: var(--ws-accent);
-}
-
-/* ── The button ─────────────────────────────────────────────────────────────────────────────────
- * The picture moves for longer than five seconds, so it can be stopped (WCAG 2.2.2): Pause and Play. It is not on the
- * stage for the eye: it is in the page, clipped to nothing, and appears (like a skip link) only when it has keyboard
- * focus, in the stage's bottom-right corner, as a 44px target with the focus ring. A mouse or a finger never sees it,
- * and clipped to a pixel it is not a target for them either. Without script, or with reduced motion, nothing moves and
- * there is nothing to stop, and the stage shows its end frame and has no button. */
-.ws-pause {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--ws-muted);
-  font-family: var(--font-sans);
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.ws-pause:focus-visible {
-  width: auto;
-  height: auto;
-  min-width: 44px;
-  min-height: 44px;
-  margin: 0;
-  padding: 0 16px;
-  overflow: visible;
-  clip-path: none;
-  color: var(--ws-text);
-  outline: 2px solid var(--ws-focus);
-  outline-offset: 2px;
-}
-
-@container (min-width: 640px) {
-  .ws-pause {
-    right: 20px;
-    bottom: 18px;
-  }
-}
-
-@media (scripting: none), (prefers-reduced-motion: reduce) {
-  .ws-pause {
-    display: none;
-  }
-
-  .ws-body {
-    mask: none;
-  }
-}
-
-/* Centered section intro */
-.marketing-section__intro--center {
-  margin-inline: auto;
-  text-align: center;
-}
-
-.marketing-section__intro--center h2,
-.marketing-section__intro--center .marketing-section__lede {
-  margin-inline: auto;
-}
-
-/* Automatic / manual support table */
-.marketing-support {
-  margin-top: 36px;
-  overflow-x: auto;
-  border: 1px solid var(--m-line);
-  border-radius: 16px;
-  background: var(--m-surface);
-}
-
-.marketing-support table {
-  width: 100%;
-  min-width: 640px;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-
-.marketing-support th,
-.marketing-support td {
-  padding: 14px 18px;
-  text-align: left;
-  vertical-align: middle;
-  border-bottom: 1px solid var(--m-line);
-}
-
-.marketing-support tbody tr:last-child th,
-.marketing-support tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.marketing-support thead th {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--m-muted);
-  background: var(--m-warm);
-}
-
-.marketing-support tbody th {
-  font-weight: 400;
-  color: var(--m-ink);
-}
-
-.marketing-support__cell {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--m-muted);
-}
-
-.marketing-support__glyph {
-  width: 8px;
-  height: 8px;
-  flex-shrink: 0;
-  border-radius: 50%;
-}
-
-.marketing-support__cell--auto .marketing-support__glyph {
-  background: #2f9e6e;
-}
-
-.marketing-support__cell--manual .marketing-support__glyph {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--m-muted);
-}
-
-.marketing-support__cell--human .marketing-support__glyph {
-  background: var(--m-accent);
-  border-radius: 2px;
-}
-
-.marketing-support__cell--none .marketing-support__glyph {
-  width: 10px;
-  height: 1.5px;
-  border-radius: 0;
-  background: var(--m-faint);
-}
-
-.marketing-support__cell--gap {
-  color: var(--m-faint);
-}
-
-.marketing-support__cell--gap .marketing-support__glyph {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--m-faint);
-  border-radius: 2px;
-}
-
-.marketing-support__cell--manual .marketing-support__label {
-  font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--m-ink);
-}
-
-/* Handoff spec list */
-.marketing-spec {
-  display: grid;
-  gap: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--m-line);
-}
-
-.marketing-spec__item {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr);
-  gap: 12px;
-  padding: 18px 0;
-  border-bottom: 1px solid var(--m-line);
-}
-
-.marketing-spec__index {
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  color: var(--m-faint);
-  padding-top: 3px;
-}
-
-.marketing-spec__item h3 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-  color: var(--m-ink);
-}
-
-.marketing-spec__item p {
-  margin: 4px 0 0;
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--m-muted);
-}
-
-/* Doors */
-.marketing-doors {
-  display: grid;
-  gap: 14px;
-  margin-top: 40px;
-}
-
-.marketing-door {
-  padding: 24px;
-  border-radius: 16px;
-  border: 1px solid var(--m-line);
-  background: var(--m-surface);
-  transition: box-shadow 200ms ease, transform 200ms ease;
-}
-
-.marketing-door:hover {
-  box-shadow: var(--m-shadow-cta);
-  transform: translateY(-2px);
-}
-
-.marketing-door__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.marketing-door h3 {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  color: var(--m-ink);
-}
-
-.marketing-door p {
-  margin: 10px 0 0;
-  font-size: 14px;
-  line-height: 1.55;
-  color: var(--m-muted);
 }
 
 .marketing-status {
@@ -7862,16 +7357,6 @@ button.marketing-cta {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .marketing-faq-layout {
-    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.4fr);
-    align-items: start;
-    gap: 64px;
-  }
-
-  .marketing-doors {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .marketing-footer__row {
     flex-direction: row;
     align-items: center;
@@ -7881,30 +7366,13 @@ button.marketing-cta {
 
 @media (prefers-reduced-motion: reduce) {
   .marketing-atmosphere,
-  .marketing-cta,
-  .marketing-door {
+  .marketing-cta {
     transition: none;
   }
 
   .marketing-header .hypher-signal-mark--marketing,
   .marketing-header .hypher-lockup__mark {
     animation: none;
-  }
-
-  .marketing-door:hover {
-    transform: none;
-  }
-}
-
-@media (min-width: 1024px) {
-  .marketing-spec {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 32px;
-  }
-
-  /* Nine doors form a balanced 3x3 grid from 1024px up, giving every mark, name, and status pill breathing room on one line. */
-  .marketing-doors {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -7935,7 +7403,7 @@ button.marketing-cta {
 
 .marketing-section {
   position: relative;
-  padding: 96px 0 24px;
+  padding: 72px 0 16px;
 }
 
 .marketing-section h2 {
@@ -7956,15 +7424,11 @@ button.marketing-cta {
   isolation: isolate;
 }
 
-/* Hero card: dark, full bleed (edge to edge, no corner, no gap) and the whole first screen, with the header floating on it. A WebGL port
- * of the brand playground's "Long Exposure" water (LongExposureField) fills it. The card's own
- * background is a still frame of the same shader, so the hero is good before
- * WebGL starts, with no WebGL and after a lost context; the canvas fades in over
- * it. The still is cropped like `cover`, 30% in from the left: keep that in step
- * with `anchorX` in longExposureShader.ts. The copy sits top-left on a scrim, in the
- * tool's "tl" type layout: heavy type, set on the site's grid (a .marketing-wrap inside the card) so that the logo above it, the
- * headline and the buttons share one left edge.
- * The demo is not in it: it is the next section ("The handoff"), on the light page. */
+/* The hero: a dark card, full bleed, behind the floating header, with one live picture in it (LongExposureField): the water, and the
+ * Hypher mark in front of it as lit glass. The card's own background is a still frame of the same water, and the mark is an svg in
+ * the page, so the hero is whole before WebGL starts, with no WebGL, with no script and after a lost context; the canvas fades in
+ * over both. The still is cropped like `cover`, 30% in from the left: keep that in step with `anchorX` in longExposureShader.ts.
+ * The layout is the mark's own: the right-hand column starts where its second block does, for the label under it and for the copy. */
 section.marketing-hero {
   /* The header is sticky and in the flow, --m-header-h tall. Pulling the hero up by that much puts its top at the top of the page,
      behind the header, and leaves the header's own place in the flow empty, so the hero is exactly one screen from the top. */
@@ -7973,7 +7437,7 @@ section.marketing-hero {
      (#fdfcfc), with a curved front of light between them, so the hero has no hard edge against the light page. It is part of the section
      but not of the card, which is what the header's tone watches: the header turns solid as the dark card passes under it, not after the
      horizon, so the horizon is never under a clear header. */
-  --lx-band-h: clamp(140px, 20svh, 220px);
+  --lx-band-h: clamp(110px, 16svh, 180px);
   /* The same film grain as the photographs (the .marketing-photo tile: fractal noise, 0.85, three octaves, in grey), as a dither: 8 bits
      leave only a few levels between two greys, and a smooth gradient between them steps. */
   --lx-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g' x='0' y='0' width='100%25' height='100%25' color-interpolation-filters='sRGB'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0.33 0.33 0.33 0 0 0 0 0 0 1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
@@ -7998,7 +7462,7 @@ section.marketing-hero {
 
 /* The seam guard: a linear gradient from the page's own paper at the very bottom (--m-bg, solid for the last 7%) eased to nothing by 40%
  * of the height, so the bottom row of the horizon is exactly --m-bg across the whole width at every scroll position, whatever shape the
- * dome has, and meets #handoff with no seam. It is over the dome, not under it: a translucent dome over the same paper comes out a level
+ * dome has, and meets the first section with no seam. It is over the dome, not under it: a translucent dome over the same paper comes out a level
  * off in places (the browser dithers a gradient's alpha, and the bottom row was measured at 252 to 254), where a flat opaque colour
  * painted last is exact. Both of its ends are on a smoothstep (3t^2 - 2t^3: no slope at either), which is what the stops are cut from:
  * the solid ones are the token and the others are its channels (253, 252, 252). */
@@ -8080,39 +7544,19 @@ section.marketing-hero {
 }
 
 .marketing-hero__card {
-  /* The dark hero fills 70svh (never under 500px) so the split layout breathes over the water while the
-     compact 20svh rising horizon and the start of #handoff peek into the first viewport. svh, not vh:
-     the phone's URL bar does not make it jump. */
-  --lx-h: max(500px, 70svh);
+  /* svh, not vh: the phone's URL bar does not make it jump. */
+  --lx-h: max(600px, 86svh);
   --lx-ink: #ededed;
-  --lx-bg: #0a0a0a;
-  /* The copy starts below the header: its height, then 48 to 96px of water (9% of the screen). At 1440 by 900 the headline's top is 146px down. */
-  --lx-top: calc(var(--m-header-h) + clamp(48px, 9svh, 96px));
-  /* A dark veil over the top 160px, behind the header: the water there can be bright, and the clear header's links are white. It holds
-     about half strength across the header's own height (the 56px stop) and fades out below it. The moving water at the top right was
-     measured (nav text over its brightest pixel) at 4.2:1 under a plain 0.55 fade, short of AA; this keeps it above 4.5:1. */
-  --lx-top-scrim: linear-gradient(180deg, rgba(10, 10, 10, 0.64) 0, rgba(10, 10, 10, 0.5) 56px, rgba(10, 10, 10, 0) 160px);
-  /* The vignette: near-black (#050505, the colour the horizon under the card starts from) at the sides and, most of all, at the
-     bottom, so the water glows in the middle and the card ends in black. Four layers, all CSS gradients: no image. Each one falls off
-     on a smoothstep, not a straight line, so there is no visible edge where it starts.
-     The sides are the page's margins: 0.98 (essentially black, a trace of water left in it) from the window's edge to the content edge
-     of .marketing-wrap, which is --m-gutter in (see the :root rule by .marketing-wrap), and from there a smoothstep out to nothing. These
-     are the stacked (phone) values, whose fade is the gentler one so a narrow card keeps its middle: 14% of the width, so on a 390px
-     phone the gutter is 16px and the dark is gone by 71px (18%), and the middle 249px (64%) is clear. The gutter itself is as dark as
-     ever. From 768px they are the full ones (see the media block below). The bottom starts at 64% of the height, reaches 0.97 at 96% and
-     1 at the edge. */
-  --lx-vignette-left: linear-gradient(90deg, rgba(5, 5, 5, 0.98) 0%, rgba(5, 5, 5, 0.98) var(--m-gutter), rgba(5, 5, 5, 0.926) calc(var(--m-gutter) + 2%), rgba(5, 5, 5, 0.786) calc(var(--m-gutter) + 4%), rgba(5, 5, 5, 0.594) calc(var(--m-gutter) + 6%), rgba(5, 5, 5, 0.386) calc(var(--m-gutter) + 8%), rgba(5, 5, 5, 0.194) calc(var(--m-gutter) + 10%), rgba(5, 5, 5, 0.054) calc(var(--m-gutter) + 12%), rgba(5, 5, 5, 0) calc(var(--m-gutter) + 14%));
-  --lx-vignette-right: linear-gradient(270deg, rgba(5, 5, 5, 0.98) 0%, rgba(5, 5, 5, 0.98) var(--m-gutter), rgba(5, 5, 5, 0.926) calc(var(--m-gutter) + 2%), rgba(5, 5, 5, 0.786) calc(var(--m-gutter) + 4%), rgba(5, 5, 5, 0.594) calc(var(--m-gutter) + 6%), rgba(5, 5, 5, 0.386) calc(var(--m-gutter) + 8%), rgba(5, 5, 5, 0.194) calc(var(--m-gutter) + 10%), rgba(5, 5, 5, 0.054) calc(var(--m-gutter) + 12%), rgba(5, 5, 5, 0) calc(var(--m-gutter) + 14%));
-  --lx-vignette-bottom: linear-gradient(180deg, rgba(5, 5, 5, 0) 64%, rgba(5, 5, 5, 0.034) 68%, rgba(5, 5, 5, 0.126) 72%, rgba(5, 5, 5, 0.259) 76%, rgba(5, 5, 5, 0.417) 80%, rgba(5, 5, 5, 0.583) 84%, rgba(5, 5, 5, 0.741) 88%, rgba(5, 5, 5, 0.874) 92%, rgba(5, 5, 5, 0.97) 96%, rgba(5, 5, 5, 1) 100%);
-  --lx-vignette-corners: radial-gradient(ellipse 78% 70% at 50% 42%, rgba(5, 5, 5, 0) 56%, rgba(5, 5, 5, 0.042) 64.8%, rgba(5, 5, 5, 0.141) 73.6%, rgba(5, 5, 5, 0.259) 82.4%, rgba(5, 5, 5, 0.358) 91.2%, rgba(5, 5, 5, 0.4) 100%);
-  --lx-vignette: var(--lx-vignette-left), var(--lx-vignette-right), var(--lx-vignette-bottom), var(--lx-vignette-corners);
+  --lx-bg: #050505;
+  /* Where the mark's second block begins, as a share of the mark's width: 278.158 of its 446 units (BRIDGE.right in heroMark.ts). */
+  --mark-to: 62.367%;
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
+  display: flex;
   overflow: hidden;
   min-height: var(--lx-h);
-  /* Stacked, the bottom padding leaves open water under the copy. The sides are the copy's .marketing-wrap's, not the card's. */
-  padding: var(--lx-top) 0 120px;
+  padding: calc(var(--m-header-h) + clamp(72px, 17svh, 150px)) 0 76px;
   background-color: var(--lx-bg);
   background-image: url("/marketing/long-exposure-hero.webp");
   background-position: 30% 50%;
@@ -8120,419 +7564,119 @@ section.marketing-hero {
   color: var(--lx-ink);
 }
 
-/* Legibility: the top veil, then a dark corner behind the copy (the shader also darkens it). */
+/* The still's own darkness, under the canvas, which has the same in its shader: near-black at the sides, behind the header and, most
+ * of all, at the bottom, where the copy is and the horizon goes on from. */
 .marketing-hero__card::after {
   content: "";
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 0;
   pointer-events: none;
   background:
-    var(--lx-top-scrim),
-    linear-gradient(
-      180deg,
-      rgba(10, 10, 10, 0.8) 0%,
-      rgba(10, 10, 10, 0.72) 42%,
-      rgba(10, 10, 10, 0.34) 66%,
-      rgba(10, 10, 10, 0) 86%
-    ),
-    var(--lx-vignette);
+    linear-gradient(180deg, rgba(5, 5, 5, 0.64) 0, rgba(5, 5, 5, 0) 170px),
+    linear-gradient(180deg, rgba(5, 5, 5, 0) 40%, rgba(5, 5, 5, 0.9) 72%, #050505 97%),
+    linear-gradient(90deg, rgba(5, 5, 5, 0.9) 0%, rgba(5, 5, 5, 0) 20%, rgba(5, 5, 5, 0) 80%, rgba(5, 5, 5, 0.9) 100%);
 }
 
-.marketing-hero__grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 36px;
-  align-items: start;
-}
-
-.marketing-hero__card .marketing-hero__copy {
+.hero-stage {
   position: relative;
-  z-index: 2;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 72px;
 }
 
-.marketing-hero__artifact {
-  position: relative;
-  z-index: 2;
+/* On a phone the mark runs past the page's margins, nearly to the edges of the screen: it is the picture, and it is wide. */
+.hero-mark {
+  margin-inline: -8px;
+}
+
+/* The shader draws the live mark in this box, wherever the layout puts it. */
+.hero-mark__box {
+  color: #f6f5f1;
+}
+
+.hero-mark__box svg {
+  display: block;
   width: 100%;
-  max-width: 480px;
+  height: auto;
 }
 
-/* Dieter Rams-inspired Hypher handoff card in the right column of the 70svh split hero:
- * single precision obsidian housing (no double bezel), strict 4px/8px spatial grid,
- * 3-step sans type scale (15/13/12px), unified left/right alignment rails, zero
- * monospace, zero inner outlines or status dots, and staggered left-to-right motion. */
-.hero-ui {
-  overflow: hidden;
-  border-radius: 20px;
-  border: 1px solid rgba(255, 250, 245, 0.1);
-  background:
-    linear-gradient(180deg, rgba(255, 250, 245, 0.04) 0%, rgba(255, 250, 245, 0.01) 32%, transparent 100%),
-    rgba(20, 19, 18, 0.92);
-  -webkit-backdrop-filter: blur(20px);
-  backdrop-filter: blur(20px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 250, 245, 0.1),
-    0 24px 64px rgba(0, 0, 0, 0.54);
+.marketing-hero__card[data-canvas="on"] .hero-mark__box svg {
+  opacity: 0;
+  transition: opacity 500ms ease-out 250ms;
+}
+
+.hero-mark__labels {
+  display: grid;
+  grid-template-columns: var(--mark-to) minmax(0, 1fr);
+  margin-top: 16px;
+}
+
+.hero-mark__label {
+  display: grid;
+  gap: 3px;
+  justify-self: start;
+  white-space: nowrap;
+}
+
+.hero-mark__name {
+  font-size: 14px;
+  line-height: 1.3;
   color: var(--lx-ink);
 }
 
-.hero-ui__shell {
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.hero-ui__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.hero-ui__brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.hero-ui__mark-box {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: rgba(255, 250, 245, 0.08);
-  color: #ffffff;
-}
-
-.hero-ui__mark {
-  width: 18px;
-  height: auto;
-  display: block;
-}
-
-.hero-ui__title-group {
-  min-width: 0;
-}
-
-.hero-ui__title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-  line-height: 1.25;
-  color: #ffffff;
-}
-
-.hero-ui__subtitle {
-  margin: 2px 0 0;
+/* The commands stay as they are typed: they are what a visitor will type. The hero's one accent, and it is the light's own colour. */
+.hero-mark__command {
   font-size: 13px;
-  line-height: 1.35;
-  color: rgba(237, 237, 237, 0.62);
+  line-height: 1.3;
+  color: #f7823f;
 }
 
-.hero-ui__connect {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: rgba(255, 250, 245, 0.08);
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-  color: #ffffff;
-  white-space: nowrap;
-}
-
-.hero-ui__github {
-  flex: none;
-  display: block;
-}
-
-.hero-ui__relay {
-  padding: 16px;
-  border-radius: 12px;
-  background: rgba(255, 250, 245, 0.04);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.hero-ui__relay-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.hero-ui__relay-label {
-  font-size: 12px;
-  font-weight: 500;
-  color: rgba(237, 237, 237, 0.6);
-}
-
-.hero-ui__slot {
-  --hero-delay: 0ms;
-  display: grid;
-  align-items: center;
-  overflow: hidden;
-  padding: 2px 0;
-  margin: -2px 0;
-}
-
-.hero-ui__slot--from {
-  --hero-delay: 0ms;
-  justify-items: start;
-}
-
-.hero-ui__slot--via {
-  --hero-delay: 640ms;
-}
-
-.hero-ui__slot--to {
-  --hero-delay: 820ms;
-  justify-items: end;
-}
-
-.hero-ui__slot--pickup {
-  --hero-delay: 1220ms;
-}
-
-.hero-ui__slot--right {
-  justify-items: end;
-}
-
-.hero-ui__slot-item {
-  grid-area: 1 / 1;
-}
-
-.hero-ui__via {
-  font-size: 12px;
-  font-weight: 500;
-  color: rgba(237, 237, 237, 0.62);
-  white-space: nowrap;
-}
-
-.hero-ui__pair {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.hero-ui__pill {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
-  min-width: 96px;
-  padding: 2px 0;
-  color: rgba(237, 237, 237, 0.82);
-  white-space: nowrap;
-}
-
-.hero-ui__pill--to {
-  justify-content: flex-end;
-  color: #ffffff;
-}
-
-.hero-ui__pill-inner {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: -0.01em;
-}
-
-.hero-ui__logo {
-  flex: none;
-  display: block;
-}
-
-.hero-ui__bridge {
-  position: relative;
-  flex: 1 1 28px;
-  height: 16px;
-  min-width: 24px;
-  display: flex;
-  align-items: center;
-  overflow: hidden;
-}
-
-.hero-ui__bridge-track {
-  width: 100%;
-  height: 1px;
-  background: linear-gradient(90deg, rgba(255, 250, 245, 0.08), rgba(255, 250, 245, 0.24), rgba(255, 250, 245, 0.08));
-}
-
-.hero-ui__bridge-dot {
+/* Pauses the picture (WCAG 2.2.2). Always there, and quiet: its icon sits on the grid's right edge. */
+.hero-pause {
   position: absolute;
-  left: 0;
-  width: 36%;
-  height: 1.5px;
-  border-radius: 999px;
-  background: linear-gradient(90deg, transparent 0%, rgba(255, 250, 245, 0.88) 55%, transparent 100%);
-  opacity: 0;
+  right: calc(max(16px, (100% - 81.5rem) / 2) - 11px);
+  bottom: 18px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: rgba(237, 237, 237, 0.6);
+  cursor: pointer;
+  transition: color 150ms ease;
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .hero-ui__slot-item[data-motion="enter"] {
-    animation: hero-slot-in 640ms cubic-bezier(0.22, 1, 0.36, 1) calc(var(--hero-delay) + 80ms) both;
-  }
+.hero-pause:hover {
+  color: #ffffff;
+}
 
-  .hero-ui__slot-item[data-motion="exit"] {
-    animation: hero-slot-out 480ms cubic-bezier(0.22, 1, 0.36, 1) var(--hero-delay) both;
-    pointer-events: none;
-  }
+.hero-pause:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: -2px;
+}
 
-  .hero-ui__bridge-dot {
-    animation: hero-bridge-glide 1250ms cubic-bezier(0.25, 1, 0.5, 1) 420ms both;
-  }
+/* Nothing is moving after a lost context, so there is nothing to pause. */
+.marketing-hero__card:not([data-canvas="on"]) .hero-pause {
+  display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hero-ui__slot-item[data-motion="exit"] {
+  .hero-pause {
     display: none;
   }
 }
 
-@keyframes hero-slot-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px) scale(0.99);
-    filter: blur(1px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
-  }
-}
-
-@keyframes hero-slot-out {
-  from {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-    filter: blur(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-4px) scale(0.99);
-    filter: blur(1px);
-  }
-}
-
-@keyframes hero-bridge-glide {
-  0% {
-    opacity: 0;
-    transform: translateX(-95%);
-  }
-  20% {
-    opacity: 0.88;
-  }
-  75% {
-    opacity: 0.88;
-  }
-  100% {
-    opacity: 0;
-    transform: translateX(280%);
-  }
-}
-
-.hero-ui__decision {
-  padding: 0 16px;
-}
-
-.hero-ui__text-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.hero-ui__text {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-  line-height: 1.38;
-  color: rgba(237, 237, 237, 0.96);
-}
-
-.hero-ui__sub {
-  margin: 4px 0 0;
-  font-size: 13px;
-  line-height: 1.4;
-  color: rgba(237, 237, 237, 0.62);
-}
-
-.hero-ui__pin {
-  font-size: 12px;
-  font-weight: 500;
-  color: #f3a16e;
-  white-space: nowrap;
-}
-
-.hero-ui__next {
-  padding: 16px;
-  border-radius: 12px;
-  background: rgba(255, 250, 245, 0.045);
-}
-
-.hero-ui__next-label {
-  margin: 0 0 4px;
-  font-size: 12px;
-  font-weight: 500;
-  color: rgba(237, 237, 237, 0.62);
-}
-
-.hero-ui__next-text {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: -0.015em;
-  line-height: 1.4;
-  color: #ffffff;
-}
-
-.hero-ui__pickup-slot {
-  margin-top: 12px;
-}
-
-.hero-ui__pickup {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: rgba(237, 237, 237, 0.76);
-}
-
-.hero-ui__pickup-logo {
-  flex: none;
-  display: block;
-}
-
-.hero-ui__note {
-  margin: 0;
-  font-size: 12px;
-  color: rgba(237, 237, 237, 0.6);
-}
-
-
-
 .marketing-lx {
   position: absolute;
   inset: 0;
-  z-index: 0;
+  z-index: 1;
   overflow: hidden;
   pointer-events: none;
 }
@@ -8546,7 +7690,7 @@ section.marketing-hero {
   transition: opacity 700ms ease-out;
 }
 
-.marketing-lx[data-ready="true"] .marketing-lx__canvas {
+.marketing-hero__card[data-canvas="on"] .marketing-lx__canvas {
   opacity: 1;
 }
 
@@ -8557,25 +7701,20 @@ section.marketing-hero {
 }
 
 .marketing-hero__card h1 {
-  max-width: 14em;
-  /* 30% smaller and lighter than the first cut (2.25rem / 9.6vw / 3rem, weight 600). Variable
-     font, so 420 is a real weight. Tracking and leading ease up as the type gets lighter. */
-  font-size: clamp(1.575rem, 6.72vw, 2.1rem);
+  max-width: 12em;
+  font-size: clamp(1.9rem, 8vw, 2.4rem);
   font-weight: 420;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.035em;
   line-height: 1.05;
   color: var(--lx-ink);
 }
 
 .marketing-hero__card .marketing-hero__lede {
-  margin-top: 22px;
+  margin-top: 18px;
   max-width: 34ch;
   font-size: 17px;
+  line-height: 1.5;
   color: rgba(237, 237, 237, 0.72);
-}
-
-.marketing-hero__card .marketing-hero__actions {
-  justify-content: flex-start;
 }
 
 /* The dark variants of the CTAs belong to the card; the rest of the site keeps its own. */
@@ -8609,121 +7748,38 @@ section.marketing-hero {
 
 @media (min-width: 768px) {
   .marketing-hero__card {
-    padding-bottom: 120px;
+    padding-top: calc(var(--m-header-h) + clamp(48px, 9svh, 110px));
+    padding-bottom: 88px;
   }
 
-  /* The full vignette: the sides are 0.98 out to the content edge (--m-gutter: 68px at 1440, 308px at 1920) and fade out over the next 20%
-     of the width, so at 1440 the water is clear from 356px in, at 1920 from 692px; the bottom starts at 55% of the height; the corners go to 62%. */
-  .marketing-hero__card {
-    --lx-vignette-left: linear-gradient(90deg, rgba(5, 5, 5, 0.98) 0%, rgba(5, 5, 5, 0.98) var(--m-gutter), rgba(5, 5, 5, 0.953) calc(var(--m-gutter) + 2%), rgba(5, 5, 5, 0.878) calc(var(--m-gutter) + 4%), rgba(5, 5, 5, 0.768) calc(var(--m-gutter) + 6%), rgba(5, 5, 5, 0.635) calc(var(--m-gutter) + 8%), rgba(5, 5, 5, 0.49) calc(var(--m-gutter) + 10%), rgba(5, 5, 5, 0.345) calc(var(--m-gutter) + 12%), rgba(5, 5, 5, 0.212) calc(var(--m-gutter) + 14%), rgba(5, 5, 5, 0.102) calc(var(--m-gutter) + 16%), rgba(5, 5, 5, 0.027) calc(var(--m-gutter) + 18%), rgba(5, 5, 5, 0) calc(var(--m-gutter) + 20%));
-    --lx-vignette-right: linear-gradient(270deg, rgba(5, 5, 5, 0.98) 0%, rgba(5, 5, 5, 0.98) var(--m-gutter), rgba(5, 5, 5, 0.953) calc(var(--m-gutter) + 2%), rgba(5, 5, 5, 0.878) calc(var(--m-gutter) + 4%), rgba(5, 5, 5, 0.768) calc(var(--m-gutter) + 6%), rgba(5, 5, 5, 0.635) calc(var(--m-gutter) + 8%), rgba(5, 5, 5, 0.49) calc(var(--m-gutter) + 10%), rgba(5, 5, 5, 0.345) calc(var(--m-gutter) + 12%), rgba(5, 5, 5, 0.212) calc(var(--m-gutter) + 14%), rgba(5, 5, 5, 0.102) calc(var(--m-gutter) + 16%), rgba(5, 5, 5, 0.027) calc(var(--m-gutter) + 18%), rgba(5, 5, 5, 0) calc(var(--m-gutter) + 20%));
-    --lx-vignette-bottom: linear-gradient(180deg, rgba(5, 5, 5, 0) 55%, rgba(5, 5, 5, 0.034) 60%, rgba(5, 5, 5, 0.126) 65%, rgba(5, 5, 5, 0.259) 70%, rgba(5, 5, 5, 0.417) 75%, rgba(5, 5, 5, 0.583) 80%, rgba(5, 5, 5, 0.741) 85%, rgba(5, 5, 5, 0.874) 90%, rgba(5, 5, 5, 0.97) 96%, rgba(5, 5, 5, 1) 100%);
-    --lx-vignette-corners: radial-gradient(ellipse 78% 70% at 50% 42%, rgba(5, 5, 5, 0) 50%, rgba(5, 5, 5, 0.064) 60%, rgba(5, 5, 5, 0.218) 70%, rgba(5, 5, 5, 0.402) 80%, rgba(5, 5, 5, 0.556) 90%, rgba(5, 5, 5, 0.62) 100%);
+  .hero-mark {
+    margin-inline: 0;
   }
 
-  /* On a wide card the copy stops short of the middle, over the darkest water. */
-  .marketing-hero__card::after {
-    background:
-      var(--lx-top-scrim),
-      radial-gradient(
-        ellipse 58% 78% at 0% 0%,
-        rgba(10, 10, 10, 0.8) 0%,
-        rgba(10, 10, 10, 0.76) 30%,
-        rgba(10, 10, 10, 0.46) 62%,
-        rgba(10, 10, 10, 0) 100%
-      ),
-      var(--lx-vignette);
+  .hero-mark__labels {
+    margin-top: 22px;
+  }
+
+  .hero-mark__name {
+    font-size: 15px;
   }
 
   .marketing-hero__card h1 {
-    font-size: clamp(1.96rem, 3.5vw, 3.15rem);
+    font-size: clamp(2.5rem, 4.1vw, 3.6rem);
+  }
+}
+
+@media (min-width: 1024px) {
+  .marketing-hero__card .marketing-hero__copy {
+    display: grid;
+    grid-template-columns: var(--mark-to) minmax(0, 1fr);
+    align-items: end;
+    max-width: none;
   }
 
   .marketing-hero__card .marketing-hero__lede {
+    margin-top: 0;
     font-size: 18px;
-  }
-}
-
-@media (min-width: 960px) {
-  .marketing-hero__card {
-    display: flex;
-    align-items: center;
-    padding-bottom: 56px;
-  }
-
-  .marketing-hero__grid {
-    grid-template-columns: minmax(0, 1.02fr) minmax(0, 480px);
-    gap: clamp(32px, 4vw, 64px);
-    align-items: center;
-  }
-
-  .marketing-hero__artifact {
-    max-width: none;
-    justify-self: end;
-  }
-}
-
-/* The hero lets go as it scrolls away (progressive: only where the browser has scroll-driven animations and the visitor allows motion;
- * everywhere else the hero is the static vignette and horizon, and nothing scroll-linked runs but the horizon's own warp, below). No scroll listener: the browser ties
- * these to the page's scroll position itself, and only opacity and transform move, which the compositor does. The hero starts at the very
- * top of the page, so the scroll position is how far it has gone.
- *   - The copy (the headline, the lede and the buttons, in .marketing-hero__copy, which is a wrapper: the three of them keep their own
- *     entrance animation, marketing-rise, on the load) fades out and drifts 32px up, linearly, over the first (--lx-top - 40px) of scroll:
- *     106px on a 900px screen. That is the point where the headline's first line, scrolling up from --lx-top, reaches the logo in the clear
- *     header (the logo is 26 to 37px down), and the copy is gone by then, so it is never laid over the logo or the links. From 960px up,
- *     the right-hand note preview sits beside the copy and fades out on the same range; stacked below 960px it stays visible so phone
- *     visitors can scroll to read it.
- *   - The sink is the card's ::before, a layer of its own over the water and under the copy: a dark radial veil, static, whose opacity
- *     goes from 0 to 1 over the first 90% of the card's height, so the water sinks into the vignette, toward the black the horizon under
- *     it starts from, as the card goes.
- * The buttons stay links the whole time: opacity changes nothing about being clickable or focusable. */
-@media (prefers-reduced-motion: no-preference) {
-  @supports (animation-timeline: scroll()) {
-    .marketing-hero__card {
-      --lx-sink: radial-gradient(ellipse 90% 78% at 50% 44%, rgba(5, 5, 5, 0.5) 0%, rgba(5, 5, 5, 0.82) 60%, rgba(5, 5, 5, 0.96) 100%);
-    }
-
-    .marketing-hero__card::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      z-index: 1;
-      pointer-events: none;
-      background: var(--lx-sink);
-      animation: lx-sink linear both;
-      animation-timeline: scroll(root block);
-      animation-range: 0px calc(var(--lx-h) * 0.9);
-    }
-
-    .marketing-hero__card .marketing-hero__copy {
-      animation: lx-copy-out linear both;
-      animation-timeline: scroll(root block);
-      animation-range: 0px calc(var(--lx-top) - 40px);
-    }
-
-    @media (min-width: 960px) {
-      .marketing-hero__card .marketing-hero__artifact {
-        animation: lx-copy-out linear both;
-        animation-timeline: scroll(root block);
-        animation-range: 0px calc(var(--lx-top) - 40px);
-      }
-    }
-  }
-}
-
-@keyframes lx-copy-out {
-  to {
-    opacity: 0;
-    transform: translateY(-32px);
-  }
-}
-
-@keyframes lx-sink {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
   }
 }
 
@@ -8733,7 +7789,7 @@ section.marketing-hero {
  * gradient is painted once and never again.
  *   - The timeline is a view timeline of the horizon's own, --lx-horizon (block axis), and the dome, its child, is tied to it. It is a
  *     view timeline, not the page's scroll: the warp follows where the horizon is on the screen, whatever the height of the window and
- *     of the horizon (42svh, 260 to 480px), and not a scroll distance that would be wrong on a tall window or a short one.
+ *     of the horizon, and not a scroll distance that would be wrong on a tall window or a short one.
  *   - The range is entry 0% to cover 65%. Entry 0% is the first pixel of the horizon's top edge at the bottom of the window (the very
  *     top of the page: the horizon starts one screen down). Cover 65% is the horizon's top edge reaching the header (the card's bottom
  *     edge is there too, which is the moment the header turns solid), at every window height. So the warp plays from the horizon first
@@ -8785,131 +7841,9 @@ section.marketing-hero {
   }
 }
 
-/* "The handoff" follows the horizon, which is the page's own colour across its whole width for its last 30% or more (the seam guard, and the
- * dome's solid middle), so the intro comes soon after it: not a section's whole 96 or 112px of space under a hero that used to end on a hard
- * edge. The horizon is taller than the band it replaced (up to 480px, not 360), and the light is a plateau for the lower third of it, so the
- * padding is short: 8px, and 16px from 768px. */
-#handoff.marketing-section {
-  padding-top: 8px;
-}
-
-@media (min-width: 768px) {
-  #handoff.marketing-section {
-    padding-top: 16px;
-  }
-}
-
-/* "The handoff": the demo in a section of its own, straight after the hero, on the light page. The card is a plain visual card:
- * it takes the same 16px corner as the tiles, the support table and the doors, and the same space under the section intro as the
- * tiles and the table (40px, and 56px from 1024px, where the split intro turns into two columns). It clips the stage, which paints
- * the whole of it in its own near-black (--ws-stage), so the card has no border or fill of its own. */
-.marketing-aperture {
-  position: relative;
-  overflow: hidden;
-  margin-top: 40px;
-  border-radius: 16px;
-}
-
-@media (min-width: 1024px) {
-  .marketing-aperture {
-    margin-top: 56px;
-  }
-}
-
-/* The caption under the card, like the notes under the other sections' illustrations. */
-.marketing-switch__caption {
-  margin: 20px 0 0;
-  text-align: center;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  color: var(--vc-muted);
-}
-
-/* Cursor light on cards */
-[data-spot] {
-  position: relative;
-  isolation: isolate;
-}
-
-[data-spot]::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: radial-gradient(
-    420px circle at var(--mx, 50%) var(--my, 0%),
-    rgba(17, 17, 17, 0.045),
-    rgba(17, 17, 17, 0.02) 40%,
-    transparent 65%
-  );
-  opacity: 0;
-  transition: opacity 400ms var(--m-ease);
-  pointer-events: none;
-}
-
-[data-spot]:hover::before {
-  opacity: 1;
-}
-
-/* Support table */
-.marketing-support {
-  border-color: var(--m-line-strong);
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-}
-
-/* The column heads are labels, so they are set like the section eyebrows: sans, 11px, all caps, tracked tight, in --m-muted (4.7:1). */
-.marketing-support thead th {
-  font-family: var(--font-sans);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--m-muted);
-  background: transparent;
-}
-
-.marketing-support tbody tr {
-  transition: background 200ms ease;
-}
-
-.marketing-support tbody tr:hover {
-  background: rgba(17, 17, 17, 0.03);
-}
-
-.marketing-support__head {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.marketing-support__mark {
-  width: 15px;
-  height: 15px;
-  flex-shrink: 0;
-  color: var(--m-ink);
-}
-
-@media (min-width: 768px) {
-  .marketing-support table {
-    table-layout: fixed;
-  }
-
-  .marketing-support thead th:first-child {
-    width: 40%;
-  }
-}
-
-/* Handoff spec */
-.marketing-spec__item {
-  transition: background 200ms ease;
-}
-
-.marketing-spec__item h3 {
-  font-weight: 500;
-  font-size: 17px;
+/* The first section follows the horizon, which is already the page's own colour for its last third, so it needs little space above. */
+.marketing-section.marketing-section--first {
+  padding-top: 24px;
 }
 
 /* ─── Photographic backdrops ───
@@ -8973,7 +7907,7 @@ section.marketing-hero {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), -28px -20px 70px -34px rgba(0, 0, 0, 0.5);
 }
 
-/* Hairlines divide the panel into cells: the header, the tile, the two lists. */
+/* Hairlines divide the panel into cells: the header, then the two lists. */
 .marketing-trust__panel > * + * {
   border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
@@ -8997,31 +7931,21 @@ section.marketing-hero {
   color: rgba(255, 255, 255, 0.56);
 }
 
-.marketing-trust__visual {
-  min-width: 0;
-  padding: 22px;
-}
-
-.marketing-trust .marketing-trust__note {
-  color: rgba(255, 255, 255, 0.66);
-}
-
 .marketing-trust__cols {
   display: grid;
-  gap: 12px;
-  padding: 22px 22px 28px;
 }
 
 .marketing-trust__col {
-  padding: 20px 22px;
-  border-radius: 14px;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  padding: 26px 22px 28px;
+}
+
+.marketing-trust__col + .marketing-trust__col {
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
 }
 
 .marketing-trust__col h3 {
   margin: 0 0 12px;
-  /* The eyebrow's label type, in the panel's light grey: 9.4:1 on the column (AA asks 4.5:1). Both columns alike. */
+  /* The eyebrow's label type, in the panel's light grey, well past AA's 4.5:1. Both columns alike. */
   font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 500;
@@ -9049,13 +7973,17 @@ section.marketing-hero {
     padding: 44px 40px 40px;
   }
 
-  .marketing-trust__visual {
-    padding: 32px 40px;
-  }
-
   .marketing-trust__cols {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .marketing-trust__col {
     padding: 32px 40px 40px;
+  }
+
+  .marketing-trust__col + .marketing-trust__col {
+    border-top: 0;
+    border-left: 1px solid rgba(255, 255, 255, 0.1);
   }
 }
 
@@ -9064,81 +7992,97 @@ section.marketing-hero {
     padding: 80px 0 0 clamp(96px, 13vw, 176px);
   }
 
-  .marketing-trust__panel {
-    grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr);
-    grid-template-areas:
-      "intro intro"
-      "visual cols";
-  }
-
-  .marketing-trust__panel > .marketing-section__intro {
-    grid-area: intro;
+  .marketing-trust .marketing-section__intro {
     padding: 56px 56px 48px;
   }
 
-  .marketing-trust__visual {
-    grid-area: visual;
-    padding: 40px 48px 40px 56px;
-    border-right: 1px solid rgba(255, 255, 255, 0.1);
-  }
-
+  /* The second list starts where the intro's lede does. */
   .marketing-trust__cols {
-    grid-area: cols;
-    grid-template-columns: minmax(0, 1fr);
-    align-content: start;
-    padding: 40px 40px 48px 32px;
+    grid-template-columns: minmax(0, 1fr) calc(26rem + 112px);
+  }
+
+  .marketing-trust__col {
+    padding: 36px 56px 52px;
   }
 }
 
-/* Doors */
-.marketing-door {
-  border-color: var(--m-line-strong);
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.78);
-  transition: box-shadow 300ms var(--m-ease), translate 300ms var(--m-ease), border-color 300ms ease;
+/* Where it works: a heading and four rows. A row is the agent, what you do in it, and how sure we are of it. */
+.marketing-works {
+  display: grid;
+  gap: 32px;
 }
 
-.marketing-door:hover {
-  transform: none;
-  translate: 0 -3px;
-  border-color: rgba(17, 17, 17, 0.2);
+.marketing-works__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--vc-line);
 }
 
-/* FAQ: smooth open where the browser supports it */
-.marketing-faq {
-  interpolate-size: allow-keywords;
+.marketing-works__item {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: 4px 14px;
+  align-items: center;
+  padding: 18px 0;
+  border-bottom: 1px solid var(--vc-line);
 }
 
-.marketing-faq__item summary::after {
-  content: "+";
-  transition: rotate 300ms var(--m-ease);
+.marketing-works__mark {
+  width: 20px;
+  height: 20px;
+  color: var(--m-ink);
 }
 
-.marketing-faq__item[open] summary::after {
-  content: "+";
-  rotate: 45deg;
-}
-
-.marketing-faq__item::details-content {
-  block-size: 0;
-  overflow: clip;
-  transition: block-size 400ms var(--m-ease), content-visibility 400ms allow-discrete;
-}
-
-.marketing-faq__item[open]::details-content {
-  block-size: auto;
-}
-
-.marketing-faq-layout .marketing-section__intro h2 {
-  font-size: clamp(1.9rem, 3.4vw, 2.9rem);
+.marketing-works__item h3 {
+  margin: 0;
+  font-size: 17px;
   font-weight: 500;
-  letter-spacing: -0.04em;
-  line-height: 1.06;
+  letter-spacing: -0.02em;
+  color: var(--m-ink);
+}
+
+.marketing-works__item p {
+  grid-area: 2 / 2 / auto / -1;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--vc-muted);
+}
+
+/* It says how far the claim goes, so it is as easy to read as the claim. */
+.marketing-works .marketing-footnote {
+  max-width: none;
+  margin: 18px 0 0;
+  color: var(--vc-muted);
+}
+
+@media (min-width: 768px) {
+  .marketing-works__item {
+    grid-template-columns: 20px 10rem minmax(0, 1fr) auto;
+    column-gap: 16px;
+    padding: 22px 0;
+  }
+
+  .marketing-works__item p {
+    grid-area: auto;
+  }
+}
+
+@media (min-width: 1024px) {
+  .marketing-works {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+    column-gap: 64px;
+  }
+
+  .marketing-works .marketing-section__intro--split {
+    display: block;
+  }
 }
 
 /* Final call: an obsidian dark panel floating over a photo, echoing #trust. */
 .marketing-section--cta {
-  padding: 96px 0 56px;
+  padding: 72px 0 48px;
 }
 
 .marketing-cta-stage {
@@ -9272,8 +8216,8 @@ section.marketing-hero {
 /* ─── Landing: visual sections (tiles with product mock-ups) ───
  * A light-grey tile holds a small white product card with real-looking UI. The section header sits
  * heading-left, lede-right on wide screens. All motion is CSS (opacity, transform, clip-path, and one
- * stroke draw), starts when the card gets .is-revealed (or, for loops, .is-live while in view), and is
- * only ever applied when scripting is on and motion is allowed: otherwise every tile shows its
+ * stroke draw), starts when the card gets .is-revealed, and is only ever
+ * applied when scripting is on and motion is allowed: otherwise every tile shows its
  * finished state. The `.vm-` classes belong to LandingVisuals.tsx. */
 .marketing-root {
   --vc-tile: #f3f3f2;
@@ -9382,14 +8326,6 @@ section.marketing-hero {
   padding: 0 2px;
 }
 
-.marketing-vcard__index {
-  margin: 0 0 10px;
-  font-family: var(--font-sans);
-  font-variant-numeric: tabular-nums;
-  font-size: 12px;
-  color: var(--vc-muted);
-}
-
 .marketing-vcard__copy h3 {
   margin: 0;
   font-size: 18px;
@@ -9406,8 +8342,7 @@ section.marketing-hero {
   color: var(--vc-muted);
 }
 
-.marketing-vcards__note,
-.marketing-trust__note {
+.marketing-vcards__note {
   margin: 28px 0 0;
   font-family: var(--font-sans);
   font-size: 12px;
@@ -9713,178 +8648,6 @@ section.marketing-hero {
   color: var(--vc-muted);
 }
 
-/* Trust: what stays on the machine, and what travels out */
-.marketing-vtile--trust {
-  height: auto;
-  min-height: 316px;
-  padding: 22px;
-}
-
-.vm-trust {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
-  align-items: stretch;
-  width: 100%;
-  max-width: 660px;
-}
-
-.vm-machine,
-.vm-hypher {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-}
-
-.vm-machine {
-  z-index: 2;
-}
-
-.vm-card__head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 11px;
-}
-
-.vm-card__head .vm-icon {
-  color: var(--vc-body);
-}
-
-.vm-mark {
-  width: 36px;
-  height: auto;
-  flex: none;
-  color: var(--m-ink);
-}
-
-.vm-locks,
-.vm-arrived {
-  display: grid;
-  gap: 6px;
-  margin: 0 0 12px;
-  padding: 0;
-  list-style: none;
-}
-
-.vm-lock {
-  display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 9px;
-  border: 1px solid var(--vc-line);
-  border-radius: 8px;
-  background: #f7f7f6;
-  font-size: 12.5px;
-  color: var(--vc-body);
-}
-
-.vm-lock__icon {
-  width: 15px;
-  height: 15px;
-  color: var(--m-ink);
-}
-
-.vm-lock__name {
-  font-weight: 500;
-}
-
-.vm-lock__detail {
-  font-family: var(--font-sans);
-  font-size: 11px;
-  color: var(--vc-muted);
-}
-
-.vm-gate {
-  position: relative;
-  align-self: stretch;
-  display: grid;
-  place-items: center;
-}
-
-.vm-gate__valve {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  translate: -50% -50%;
-  border: 1px solid rgba(17, 17, 17, 0.14);
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(17, 17, 17, 0.06);
-  color: var(--vc-body);
-}
-
-.vm-gate__line {
-  width: 0;
-  height: calc(100% + 24px);
-  margin-block: -12px;
-  border-left: 1.5px dashed rgba(255, 255, 255, 0.85);
-  filter: drop-shadow(0 1px 2px rgba(8, 12, 20, 0.45));
-}
-
-.vm-arrive {
-  display: flex;
-  width: 100%;
-  align-items: baseline;
-  gap: 8px;
-  border-color: rgba(17, 17, 17, 0.14);
-  background: #fff;
-  box-shadow: 0 1px 2px rgba(17, 17, 17, 0.05);
-  font-size: 12.5px;
-  color: var(--m-ink);
-}
-
-.vm-chip__kind {
-  font-family: var(--font-sans);
-  font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--vc-muted);
-}
-
-.vm-badge {
-  display: inline-block;
-  align-self: flex-start;
-  margin: auto 0 0;
-  padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 500;
-}
-
-/* Both ends of the line are plain labels, so both are neutral: ink on a light grey. */
-.vm-badge--stays,
-.vm-badge--leaves {
-  background: var(--m-chip-fill);
-  color: var(--m-chip-ink);
-}
-
-@container (max-width: 470px) {
-  .vm-trust {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 38px auto;
-    max-width: 320px;
-  }
-
-  .vm-gate__line {
-    width: calc(100% + 24px);
-    height: 0;
-    margin: 0 -12px;
-    border-left: 0;
-    border-top: 1.5px dashed rgba(255, 255, 255, 0.85);
-  }
-
-  .vm-gate__valve .vm-icon {
-    rotate: 90deg;
-  }
-}
-
 /* Motion. Only with scripting on and motion allowed; otherwise the finished state above stands. */
 @media (prefers-reduced-motion: no-preference) {
   @media (scripting: enabled) {
@@ -9970,63 +8733,6 @@ section.marketing-hero {
     .marketing-vcard.is-revealed .vm-stub__new {
       animation: vm-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) 2250ms both;
     }
-
-    /* The handoff: the brief assembles one section at a time as its tile comes in; the list's numbers light in step */
-    .marketing-vtile--brief:not(.is-revealed) .vm-section,
-    .marketing-vtile--brief:not(.is-revealed) .vm-brief__head {
-      opacity: 0;
-    }
-
-    .marketing-vtile--brief:not(.is-revealed) .vm-section::before {
-      transform: scaleY(0);
-    }
-
-    .marketing-vtile--brief.is-revealed .vm-brief__head {
-      animation: vm-row-in 520ms var(--m-ease) 250ms both;
-    }
-
-    .marketing-vtile--brief.is-revealed .vm-section {
-      animation: vm-row-in 520ms var(--m-ease) calc(600ms + var(--i) * 360ms) both;
-    }
-
-    .marketing-vtile--brief.is-revealed .vm-section::before {
-      animation: vm-bar 520ms var(--m-ease) calc(700ms + var(--i) * 360ms) both;
-    }
-
-    @supports selector(:has(a)) {
-      .marketing-handoff-body:has(.marketing-vtile--brief.is-revealed) .marketing-spec__index {
-        animation: vm-lit 1100ms ease calc(600ms + var(--i) * 360ms) both;
-      }
-    }
-
-    /* Trust: locks close, then note items cross the line, rest, and go again (only while in view) */
-    .marketing-vtile[data-live] .vm-shackle {
-      translate: 0 -1.8px;
-      animation: vm-shut 420ms var(--m-ease) calc(250ms + var(--i) * 200ms) forwards;
-    }
-
-    .marketing-vtile[data-live] .vm-arrive {
-      opacity: 0;
-      animation: vm-travel 11s ease-in-out calc(500ms + var(--i) * 180ms) infinite both;
-    }
-
-    .marketing-vtile[data-live] .vm-hypher .vm-badge {
-      animation: vm-badge 11s ease-in-out 500ms infinite both;
-    }
-
-    /* Stacked tile: the items cross the line downward. */
-    @container (max-width: 470px) {
-      .marketing-vtile[data-live] .vm-arrive {
-        animation-name: vm-travel-y;
-      }
-    }
-
-    /* Off screen, nothing runs. This comes last: the animation shorthands above reset the play state. */
-    .marketing-vtile[data-live]:not(.is-live) *,
-    .marketing-vtile[data-live]:not(.is-live) *::before,
-    .marketing-vtile[data-live]:not(.is-live) *::after {
-      animation-play-state: paused;
-    }
   }
 }
 
@@ -10103,214 +8809,6 @@ section.marketing-hero {
   to {
     stroke-dashoffset: 0;
   }
-}
-
-@keyframes vm-bar {
-  from {
-    transform: scaleY(0);
-  }
-  to {
-    transform: scaleY(1);
-  }
-}
-
-@keyframes vm-lit {
-  30% {
-    color: var(--m-accent-ink);
-  }
-}
-
-@keyframes vm-shut {
-  to {
-    translate: 0 0;
-  }
-}
-
-/* One 11 s cycle: slip out from behind the machine, cross the line, rest (long), fade, repeat. */
-@keyframes vm-travel {
-  0%,
-  2% {
-    opacity: 0;
-    transform: translateX(-128px) scale(0.96);
-  }
-  7% {
-    opacity: 1;
-  }
-  14%,
-  88% {
-    opacity: 1;
-    transform: none;
-  }
-  95%,
-  100% {
-    opacity: 0;
-    transform: none;
-  }
-}
-
-@keyframes vm-travel-y {
-  0%,
-  2% {
-    opacity: 0;
-    transform: translateY(-120px) scale(0.96);
-  }
-  7% {
-    opacity: 1;
-  }
-  14%,
-  88% {
-    opacity: 1;
-    transform: none;
-  }
-  95%,
-  100% {
-    opacity: 0;
-    transform: none;
-  }
-}
-
-@keyframes vm-badge {
-  0%,
-  10% {
-    opacity: 0.85;
-  }
-  18%,
-  88% {
-    opacity: 1;
-  }
-  95%,
-  100% {
-    opacity: 0.85;
-  }
-}
-
-/* The handoff: the list, and a brief that assembles beside it */
-.marketing-handoff-body {
-  display: grid;
-  gap: 28px;
-  margin-top: 40px;
-}
-
-.marketing-handoff-body .marketing-spec__item p {
-  color: var(--vc-muted);
-}
-
-.marketing-handoff-body .marketing-spec__index {
-  color: var(--vc-muted);
-}
-
-.marketing-vtile--brief {
-  height: auto;
-  min-height: 340px;
-  padding: 26px 20px;
-}
-
-.vm-brief {
-  width: min(100%, 390px);
-  padding: 16px 18px 6px;
-}
-
-.vm-brief__head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-bottom: 12px;
-}
-
-.vm-brief__sections {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.vm-section {
-  position: relative;
-  padding: 10px 0 11px 12px;
-  border-top: 1px solid var(--vc-line);
-}
-
-.vm-section::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 11px;
-  bottom: 12px;
-  width: 2px;
-  border-radius: 2px;
-  background: rgba(17, 17, 17, 0.16);
-  transform-origin: top;
-}
-
-.vm-section__title {
-  margin: 0;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--vc-muted);
-}
-
-.vm-section__text {
-  margin: 3px 0 0;
-  font-size: 13px;
-  line-height: 1.4;
-  color: var(--m-ink);
-}
-
-.vm-section__tag {
-  display: inline-block;
-  margin-right: 7px;
-  padding: 0 6px;
-  border-radius: 6px;
-  background: var(--m-chip-fill);
-  color: var(--m-chip-ink);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.55;
-}
-
-/* A pinned decision is the one thing in the brief that was changed and approved. */
-.vm-section__tag--pinned {
-  background: var(--m-accent-soft);
-  color: var(--m-accent-ink);
-}
-
-@media (min-width: 1024px) {
-  .marketing-handoff-body {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 16px;
-    margin-top: 56px;
-    align-items: start;
-  }
-
-  .marketing-vtile--brief {
-    position: sticky;
-    top: 96px;
-  }
-
-  .marketing-handoff-body .marketing-spec {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-/* Doors: the agent marks, each in its brand's own colours (Cursor's and our plug are ink), with the agent's name beside each */
-.marketing-door__mark {
-  display: block;
-  flex-shrink: 0;
-  width: 30px;
-  height: 30px;
-  color: var(--m-ink);
-}
-
-.marketing-door h3 {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  font-family: var(--font-sans);
-  font-size: 15px;
-  font-weight: 500;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-  color: var(--m-ink);
 }
 
 .capture-home {
@@ -14225,5 +12723,4 @@ section.marketing-hero {
   gap: 6px;
   flex-shrink: 0;
 }
-
 

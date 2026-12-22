@@ -62,7 +62,6 @@ export interface PhotoPlacement {
 // Where each photo goes, and why:
 //  - the three "How it works" tiles read as a set: light, mid, dark, left to right, each cropped
 //    so its card floats over the part of the scan with the most going on;
-//  - the handoff brief reuses the light scan, cropped to the other side;
 //  - the trust section floats a dark panel over the dark band, which shows on its top and left;
 //  - the closing call floats a light card over the blue sweep.
 export const PHOTO_PLACEMENTS = {
@@ -71,15 +70,11 @@ export const PHOTO_PLACEMENTS = {
     { id: "blue-sweep", position: "30% 50%", sizes: "(min-width: 1100px) 424px, (min-width: 768px) 700px, 100vw" },
     { id: "dark-band", position: "78% 50%", sizes: "(min-width: 1100px) 424px, (min-width: 768px) 700px, 100vw" },
   ],
-  brief: { id: "light-streak", position: "18% 50%", sizes: "(min-width: 1024px) 644px, 100vw" },
   trust: { id: "dark-band", position: "0% 50%", sizes: "(min-width: 1360px) 1304px, 100vw" },
-  trustTile: { id: "light-streak", position: "60% 50%", sizes: "(min-width: 1024px) 640px, 100vw" },
   cta: { id: "blue-sweep", position: "50% 50%", sizes: "(min-width: 1360px) 1304px, 100vw" },
 } as const satisfies {
   loop: readonly PhotoPlacement[];
-  brief: PhotoPlacement;
   trust: PhotoPlacement;
-  trustTile: PhotoPlacement;
   cta: PhotoPlacement;
 };
 

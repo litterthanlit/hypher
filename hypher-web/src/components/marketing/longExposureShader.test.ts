@@ -180,8 +180,8 @@ describe.each(passes)("$name fragment shader", ({ src, uniforms }) => {
   });
 
   it("declares every uniform the renderer sets, and nothing it does not", () => {
-    for (const name of uniforms) expect(src).toMatch(new RegExp(`uniform \\w+ ${name}(\\[\\w+\\])?;`));
-    const declared = [...src.matchAll(/uniform \w+ (\w+)(?:\[\w+\])?;/g)].map((m) => m[1]).sort();
+    for (const name of uniforms) expect(src).toMatch(new RegExp(`uniform (?:highp )?\\w+ ${name}(\\[\\w+\\])?;`));
+    const declared = [...src.matchAll(/uniform (?:highp )?\w+ (\w+)(?:\[\w+\])?;/g)].map((m) => m[1]).sort();
     expect(declared).toEqual([...uniforms].sort());
   });
 
@@ -224,29 +224,28 @@ describe("pass contracts", () => {
     expect((loop.match(/fetch\(/g) ?? []).length).toBe(1);
   });
 
-  it("composite: grain is film grain, not speckle, and the only thing that moves is its seed", () => {
+  it("composite: grain is film grain, not speckle, and moves by its seed alone", () => {
     expect(composite.src).not.toMatch(/speck|SPECKLE/i);
-    expect(composite.src).not.toMatch(/uTime|uPhase|uClock/);
     expect(composite.src).toContain("uniform vec2 uGrainSeed;");
     expect(composite.src).toContain("grainAt(frag + uGrainSeed)");
   });
 
   it("composite: grain deviates both ways (zero-mean, triangular) and is soft-light blended", () => {
     expect(composite.src).toContain("hash12(p) + hash12(p + 61.7) - 1.0");
-    expect(composite.src).toMatch(/g = \(1\.0 - 2\.0 \* b\) \* g \* g \+ 2\.0 \* b \* g;/);
+    expect(composite.src).toMatch(/wet = \(1\.0 - 2\.0 \* b\) \* wet \* wet \+ 2\.0 \* b \* wet;/);
     // b sits at 0.5 (no change) and moves by a signed amount
-    expect(composite.src).toMatch(/float b = 0\.5 \+ 0\.5 \* clamp\(grainAt\(frag \+ uGrainSeed\) \* LX_GRAIN_AMOUNT \* body, -1\.0, 1\.0\);/);
+    expect(composite.src).toMatch(/float b = 0\.5 \+ 0\.5 \* clamp\(grain \* LX_GRAIN_AMOUNT \* body, -1\.0, 1\.0\);/);
   });
 
   it("composite: grain fades in with luminance, so deep blacks stay clean", () => {
-    expect(composite.src).toContain("float body = smoothstep(LX_GRAIN_LO, LX_GRAIN_HI, g);");
+    expect(composite.src).toContain("float body = smoothstep(LX_GRAIN_LO, LX_GRAIN_HI, wet);");
     // the grain is applied after the copy is darkened, so the water behind the type is in the clean range
-    expect(composite.src.indexOf("g *= 1.0 - dark")).toBeLessThan(composite.src.indexOf("float body ="));
+    expect(composite.src.indexOf("float wet = g * keep;")).toBeLessThan(composite.src.indexOf("float body ="));
   });
 
   it("composite: the copy boxes darken the water", () => {
     expect(composite.src).toContain("uniform vec4 uRects[LX_RECT_SLOTS];");
-    expect(composite.src).toMatch(/g \*= 1\.0 - dark \* \(1\.0 - LX_BIAS_FLOOR\);/);
+    expect(composite.src).toMatch(/keep \*= 1\.0 - dark \* \(1\.0 - LX_BIAS_FLOOR\);/);
   });
 
   it("every pass shares one vertex shader that feeds vUv", () => {
