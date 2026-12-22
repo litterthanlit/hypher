@@ -4,13 +4,16 @@ import {
   chmodSync,
   mkdtempSync,
   mkdirSync,
+  readdirSync,
+  readlinkSync,
   symlinkSync,
   statSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { resolve, join } from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { openStore } from './store.mjs';
 
 function fixture(t) {
@@ -124,4 +127,152 @@ test('fails closed if a lock is replaced during an update', (t) => {
   assert.throws(() => store.update(item.id, 'requested', patch));
   assert.equal(store.get(item.id).status, 'requested');
   assert.ok(statSync(lock).isDirectory());
+});
+
+const url = JSON.stringify(new URL('./store.mjs', import.meta.url).href);
+const script = (body) => [
+  '--input-type=module',
+  '-e',
+  `import { openStore } from ${url}; const [, root, id] = process.argv; ${body}`,
+];
+const die = "process.kill(process.pid, 'SIGKILL'); for (;;);";
+
+function crash(root, id, patch = `{ get status() { ${die} } }`) {
+  const body = `openStore(root).update(id, 'requested', ${patch});`;
+  const child = spawnSync(process.execPath, [...script(body), root, id]);
+  assert.equal(child.signal, 'SIGKILL');
+  return child.pid;
+}
+
+for (const [moment, patch] of [
+  ['before', undefined],
+  ['while', `{ status: 'reviewing', brief: { toJSON() { ${die} } } }`],
+])
+  test(`a program that dies ${moment} saving leaves a review that still works`, (t) => {
+    const { root, store } = fixture(t);
+    const { id } = store.create({ brief: 'private' });
+    crash(root, id, patch);
+    assert.ok(readdirSync(root).length > 1);
+    const started = Date.now();
+    assert.equal(store.cancel(id).status, 'cancelled');
+    assert.ok(Date.now() - started < 2000);
+    assert.deepEqual(readdirSync(root), [`${id}.json`]);
+    store.remove(id);
+    assert.deepEqual(readdirSync(root), []);
+  });
+
+const finish = (args) =>
+  new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'ignore'] });
+    let out = '';
+    child.stdout.on('data', (chunk) => (out += chunk));
+    child.on('error', reject);
+    child.on('close', () => resolve(out));
+  });
+
+test('only one program can act on a review after a crash', async (t) => {
+  const { root, store } = fixture(t);
+  const { id } = store.create({});
+  crash(root, id);
+  const body = `try { openStore(root).update(id, 'requested', { status: 'reviewing' }); console.log('won'); } catch (e) { console.log(e.message); }`;
+  const results = await Promise.all(
+    Array.from({ length: 8 }, () => finish([...script(body), root, id])),
+  );
+  assert.deepEqual(results.sort(), [...Array(7).fill('Status mismatch\n'), 'won\n']);
+  assert.deepEqual(readdirSync(root), [`${id}.json`]);
+});
+
+test('a crash while clearing a lock is cleared too', (t) => {
+  const { root, store } = fixture(t);
+  const { id } = store.create({});
+  const pid = crash(root, id);
+  const lock = join(root, `${id}.lock`);
+  symlinkSync(`${pid}.${'0'.repeat(16)}`, `${lock}.${readlinkSync(lock)}`);
+  store.cancel(id);
+  assert.deepEqual(readdirSync(root), [`${id}.json`]);
+});
+
+test('a program that was slow to clear a lock leaves the next one alone', async (t) => {
+  const { root, store } = fixture(t);
+  const { id } = store.create({});
+  crash(root, id);
+  const lock = join(root, `${id}.lock`);
+  const claim = `${lock}.${readlinkSync(lock)}`;
+  const other = `${process.pid}.${'0'.repeat(16)}`;
+  symlinkSync(other, claim);
+  const slow = finish([...script('console.log(openStore(root).cancel(id).status);'), root, id]);
+  await delay(700);
+  rmSync(lock);
+  symlinkSync(other, lock);
+  rmSync(claim);
+  await delay(300);
+  assert.equal(readlinkSync(lock), other);
+  rmSync(lock);
+  assert.equal(await slow, 'cancelled\n');
+  assert.deepEqual(readdirSync(root), [`${id}.json`]);
+});
+
+test('never interrupts a slow save, and clears a nameless lock from an older version', async (t) => {
+  const { root, store } = fixture(t);
+  const [live, old, unsure] = [1, 2, 3].map(() => store.create({}).id);
+  crash(root, unsure);
+  const wait = 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6500)';
+  const slow = finish([
+    ...script(
+      `openStore(root).update(id, 'requested', { status: 'reviewing', x: { toJSON() { ${wait}; } } }); console.log('saved');`,
+    ),
+    root,
+    live,
+  ]);
+  mkdirSync(join(root, `${old}.lock`));
+  while (!readdirSync(root).some((name) => name.startsWith(`.${live}.`))) await delay(5);
+  const body = `const t = Date.now(); let out; try { out = openStore(root).cancel(id).status; } catch (e) { out = e.message; } console.log(JSON.stringify([out, Date.now() - t]));`;
+  const denied = "process.kill = () => { throw Object.assign(Error(), { code: 'EPERM' }); };";
+  const [busy, cleared, refused] = (
+    await Promise.all([
+      finish([...script(body), root, live]),
+      finish([...script(body), root, old]),
+      finish([...script(denied + body), root, unsure]),
+    ])
+  ).map((line) => JSON.parse(line));
+  assert.equal(busy[0], 'Lock busy');
+  assert.equal(refused[0], 'Lock busy');
+  assert.equal(cleared[0], 'cancelled');
+  assert.ok(cleared[1] >= 4500);
+  assert.equal(await slow, 'saved\n');
+  assert.equal(store.get(live).status, 'reviewing');
+  store.cancel(unsure);
+  assert.deepEqual(readdirSync(root).sort(), [live, old, unsure].map((id) => id + '.json').sort());
+});
+
+test('never removes something that is not a Hypher lock', (t) => {
+  const { root, store } = fixture(t);
+  for (const make of [
+    (lock) => writeFileSync(lock, 'kept'),
+    (lock) => symlinkSync('/etc/hosts', lock),
+    (lock) => symlinkSync(`0.${'0'.repeat(16)}`, lock),
+  ]) {
+    const { id } = store.create({});
+    make(join(root, `${id}.lock`));
+    assert.throws(() => store.cancel(id), /Unsafe lock/);
+    assert.ok(readdirSync(root).includes(`${id}.lock`));
+    assert.equal(store.get(id).status, 'requested');
+  }
+});
+
+test('a lock taken over during an update stays with its new owner', (t) => {
+  const { root, store } = fixture(t);
+  const { id } = store.create({});
+  const lock = join(root, `${id}.lock`);
+  const other = `${process.pid}.${'0'.repeat(16)}`;
+  const patch = {
+    get status() {
+      rmSync(lock, { recursive: true });
+      symlinkSync(other, lock);
+      return 'reviewing';
+    },
+  };
+  assert.throws(() => store.update(id, 'requested', patch), /Lock lost/);
+  assert.equal(store.get(id).status, 'requested');
+  assert.equal(readlinkSync(lock), other);
 });
