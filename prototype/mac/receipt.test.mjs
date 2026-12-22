@@ -44,6 +44,7 @@ test('waiting receipt exposes evidence and remaining future turn', () => {
     'remaining',
     'action',
     'delivery',
+    'asked',
     'detail',
     'findingsText',
     'copyUntil',
@@ -419,7 +420,7 @@ test('a finished recheck shows its result while GitHub is still running', () => 
   Object.assign(row, { status: 'awaiting-ci', owner: 'Hypher' });
   row.candidateCI = { state: 'pending', passed: 1, failed: 0, unresolved: 2, finished: false };
   const live = receipt(row, 'unknown', 500);
-  assert.equal(live.status, '3 fixed · 0 open · 0 unclear · checks pending');
+  assert.equal(live.status, 'All 3 problems fixed · checks pending');
   assert.match(live.action, /GitHub checks.*Stop keeps this result/);
   assert.equal(live.pending, true);
   assert.equal(live.notice, null);
@@ -458,4 +459,53 @@ test('a final result says what to do about failed or unfinished checks', () => {
   assert.match(action({ state: 'pending', finished: false }), /still running.*Check PR/);
   assert.match(action({ state: 'passed', finished: true }), /Inspect the evidence/);
   assert.match(action({ state: 'failed', failed: 1, finished: true }, 'stale'), /PR changed/);
+});
+
+test('the headline counts what was found, fixed and confirmed in plain words', () => {
+  const status = (patch, revision = 'current') =>
+    receipt({ ...checked(), ...patch }, revision, 500).status;
+  const issues = (...states) => ({
+    recheck: { issues: states.map((state, i) => ({ id: 'F' + (i + 1), state })) },
+  });
+  assert.equal(status(issues('fixed')), 'Problem fixed');
+  assert.equal(status(issues('fixed', 'fixed')), 'Both problems fixed');
+  assert.equal(
+    status(issues('fixed', 'open', 'unclear')),
+    '1 of 3 problems fixed · 1 open · 1 unclear',
+  );
+  assert.equal(status(issues('open')), '0 of 1 problem fixed · 1 open');
+  const checks = (sample) => status({ ...issues('fixed'), candidateCI: sample });
+  // One Vercel status can never be confirmed. It must not hide four passes.
+  assert.equal(
+    checks({ state: 'unknown', finished: true, passed: 4, failed: 0, unresolved: 1 }),
+    'Problem fixed · 4 checks passed, 1 unconfirmed',
+  );
+  assert.equal(
+    checks({ state: 'passed', finished: true, passed: 5 }),
+    'Problem fixed · all checks passed',
+  );
+  for (const sample of [
+    { state: 'unknown', passed: 0, failed: 0, unresolved: 0 },
+    { state: 'unknown', finished: true, passed: 0, failed: 0, unresolved: 1 },
+  ])
+    assert.equal(checks(sample), 'Problem fixed · checks unknown');
+  assert.match(status({ status: 'paused', recheck: null }, 'unknown'), /Paused · 3 problems found/);
+});
+
+test('an agent review names who is next and never claims an unproven pickup', () => {
+  const row = { ...assessed(), delivery: 'agent' };
+  const waiting = receipt(row, 'current', 500);
+  assert.equal(waiting.status, '1 problem found · Builder is next');
+  assert.equal(waiting.owner, 'Builder');
+  assert.equal(waiting.notice, null);
+  assert.match(waiting.action, /Nothing for you to do/);
+  assert.match(waiting.delivery, /not picked up/);
+  assert.ok(waiting.findingsText);
+  assert.equal(
+    receipt({ ...row, returned: 1 }, 'current', 500).delivery,
+    'Builder has the findings.',
+  );
+  const done = receipt({ ...checked(), delivery: 'agent', owner: 'builder' }, 'current', 500);
+  assert.equal(done.owner, 'You');
+  assert.match(done.action, /decide whether to merge/);
 });

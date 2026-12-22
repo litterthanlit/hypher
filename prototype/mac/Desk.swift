@@ -19,14 +19,69 @@ final class Desk: ObservableObject {
         didSet { copyFeedback = nil }
     }
     @Published var showEvidence = false
-    @Published var alerts = false
+    @Published var alerts = false {
+        didSet { if listening { UserDefaults.standard.set(alerts, forKey: "alerts") } }
+    }
+    // Requests from agents, oldest first. Only the first one is on screen.
+    @Published var asks = [Ask]() {
+        didSet {
+            guard let ask = asks.first, ask.id != oldValue.first?.id else { return }
+            answer = Request(action: "approve", request: ask.request, constraints: ask.constraints)
+        }
+    }
+    // The user's own words, filled in by the agent and open to correction.
+    @Published var answer = Request(action: "approve")
+    @Published var invite: String?
+    private var answering: Ask?
+    private var lastLook: [String]?
     private var disconnectAfterStop = false
+    private let listening: Bool
     private let bridge: Bridge
     private let notify: (String) -> Void
 
-    init(bridge: Bridge, notify: @escaping (String) -> Void) {
+    init(bridge: Bridge, notify: @escaping (String) -> Void, listening: Bool = false) {
         self.bridge = bridge
         self.notify = notify
+        self.listening = listening
+        guard listening else { return }
+        // An agent can ask at any time, so this choice has to outlast a restart.
+        alerts = UserDefaults.standard.bool(forKey: "alerts")
+        Task {
+            while true {
+                await checkAsks()
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+            }
+        }
+    }
+
+    // Start the helper only when the folder changed. Looking costs almost nothing.
+    func checkAsks() async {
+        let folder = URL(fileURLWithPath: bridge.home + "/.hypher/pilot-requests")
+        let files =
+            (try? FileManager.default.contentsOfDirectory(
+                at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        let look = files.filter { $0.pathExtension == "json" }.map { file in
+            let saved = try? file.resourceValues(forKeys: [.contentModificationDateKey])
+            let time = saved?.contentModificationDate?.timeIntervalSince1970 ?? 0
+            return "\(file.lastPathComponent) \(time)"
+        }.sorted()
+        guard look != lastLook,
+            let result = try? await bridge.run(Request(action: "asks"), in: nil, progress: { _ in }),
+            let found = result.asks
+        else { return }
+        lastLook = look
+        invite = result.invite
+        let known = Set(asks.map(\.id))
+        asks = found
+        if alerts && found.contains(where: { !known.contains($0.id) }) { notify("ask") }
+    }
+
+    func approve(_ ask: Ask) { settle(ask, "start") }
+    func decline(_ ask: Ask) { settle(ask, "decline") }
+    private func settle(_ ask: Ask, _ action: String) {
+        guard !busy else { return }
+        answering = ask
+        perform(action)
     }
 
     var busy: Bool { activity != nil || stopping }
@@ -121,7 +176,16 @@ final class Desk: ObservableObject {
     func perform(_ action: String) {
         guard !busy else { return }
         var input = Request(action: action, id: record?.id)
-        if action == "preview" || action == "start" {
+        let ask = answering
+        answering = nil
+        if let ask {
+            input.id = ask.id
+            if action == "start" {
+                input = answer
+                input.id = ask.id
+                input.token = ask.token
+            }
+        } else if action == "preview" || action == "start" {
             input = draft
             input.action = action
             if action == "start" {
@@ -129,7 +193,9 @@ final class Desk: ObservableObject {
                 input.token = preview.token
             }
         }
-        let folder = ["history", "remove"].contains(action) ? nil : checkout
+        // The helper opens the folder of an agent's request itself.
+        let asked = ask != nil || (action == "refresh" && record?.asked == true)
+        let folder = asked || ["history", "remove"].contains(action) ? nil : checkout
         activity = action
         problem = nil
         Task {
@@ -150,6 +216,10 @@ final class Desk: ObservableObject {
                 case "start":
                     guard let row = result.record else { throw BridgeError.incomplete }
                     present(row)
+                    asks.removeAll { $0.id == ask?.id }
+                case "decline":
+                    guard result.removed == ask?.id else { throw BridgeError.incomplete }
+                    asks.removeAll { $0.id == ask?.id }
                 case "refresh": record = result.record
                 case "history":
                     history = result.records

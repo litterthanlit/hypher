@@ -1,6 +1,6 @@
 # Hypher Pilot for Mac
 
-Private, assisted build of the [local review](../pr-review/README.md). One active assignment, one fresh read-only Codex reviewer, optional recheck. The implementer is a label for your own handoff. No automatic messages to Antigravity, repairs, merges or releases.
+Private, assisted build of the [local review](../pr-review/README.md). One active assignment, one fresh read-only Codex reviewer, optional recheck. An agent on this Mac can [ask for the review](#let-your-agent-ask) and hear the answer itself. You approve each one. Otherwise the implementer is a label for your own handoff. Hypher starts no messages to an agent and makes no repairs, merges or releases.
 
 ## Build locally
 
@@ -15,7 +15,23 @@ bash prototype/mac/build.sh
 
 Open `prototype/mac/dist/Hypher Pilot.app` on the Mac that built it. Look for the stacked squares in the menu bar. This ad hoc signed development build targets that Mac’s architecture. It has no installer, notarization, login item or automatic startup. Use non-sensitive examples only and follow the [pilot access rules](../../docs/PLAN.md#private-pilot).
 
-## Review
+## Let your agent ask
+
+This is the shortest path. Your agent asks for a second opinion on its own pull request, you click once, and the findings and the recheck go back to the agent.
+
+1. Open Hypher and choose **Copy instructions**. Paste them once into your agent, or into the instructions file it reads. They name this copy of the app, so paste them again if you move it.
+2. When the agent has pushed a finished change, it runs the command from the repository folder. Hypher checks access and scope first. A closed PR, a possible secret or an oversized change goes back to the agent without bothering you.
+3. The menu bar icon fills in. The panel shows who asked, the folder, the PR, what will be shared and the request in the agent's words. Correct the request if it isn't what you asked for. The agent is told when you do. **Approve** starts one review. **Not now** tells the agent to leave it.
+4. Codex reviews. The waiting command prints the findings with the rules for a fix. The agent confirms each one, changes only files already in the PR and pushes once. It has 60 minutes from your approval.
+5. Hypher rechecks that push, waits for the GitHub checks and shows the result to you and the agent.
+
+The panel says when the agent has its findings. If nobody collects them within 90 seconds, it says so and alerts once if alerts are on. Tell the agent to check Hypher, or use **Copy Findings**. If the agent decides that no finding is real, it pushes nothing and tells you why. Use **Stop** to end the wait.
+
+**Limits.** The agent has to run on this Mac with Hypher open. An agent in the cloud cannot reach it. A sandboxed agent needs permission for the network and `~/.hypher`. A fix that adds a file, such as a new test, cannot be rechecked and pauses the review. Approval is a step in the app, not a security wall. Any program that already runs as you could bypass it. The agent names itself, so check the folder and PR.
+
+A request keeps the brief, the PR address, the folder path and the list of changed files under `~/.hypher/pilot-requests`. One that you decline, or do not answer within a day, is deleted the next time Hypher looks. **Delete** on a review removes its request too.
+
+## Review by hand
 
 1. **Choose folder** lists up to 50 open PRs and excludes forks. Choose a trusted checkout with the matching GitHub origin. Preview fetches missing commits by ID. SSH origins can use an SSH agent available to the app through `SSH_AUTH_SOCK`. Avoid checking out the proposed branch or running scripts from it.
 2. Select the PR. Enter a one-line request, constraints (or `none`) and a unique label for the implementer. Leave out secrets, code and chat history. Enable **Watch for one fix** only if you accept a persistent session, GitHub polling and fetching the new commit.
@@ -38,10 +54,10 @@ bash prototype/mac/build.sh
 bash prototype/mac/smoke.sh
 ```
 
-The smoke check uses an isolated home, disposable Git repositories, fake GitHub and Codex commands, a real local snapshot reader and the Swift controller. A local SSH stub checks that the bridge forwards the fixture socket name and fetches missing commits without changing refs. A small edit in a large file must allow one-time review and block Watch before model selection. It tests Copy Findings with a simulated clipboard, including failed writes, valid findings, clean and cancelled reviews, interruptions, failed Stop and Check PR requests, and clicks immediately before, at and after the Watch deadline. It checks notification requests without displaying a system notification. It cannot establish visual quality, host access, reliability during sleep or first-use comprehension.
+The smoke check uses an isolated home, disposable Git repositories, fake GitHub and Codex commands, a real local snapshot reader and the Swift controller. A local SSH stub checks that the bridge forwards the fixture socket name and fetches missing commits without changing refs. A small edit in a large file must allow one-time review and block Watch before model selection. The real agent command asks twice in its own process. The first request is declined. The second is corrected, approved once and its findings reach the agent. It tests Copy Findings with a simulated clipboard, including failed writes, valid findings, clean and cancelled reviews, interruptions, failed Stop and Check PR requests, and clicks immediately before, at and after the Watch deadline. It checks notification requests without displaying a system notification. It cannot establish visual quality, host access, reliability during sleep or first-use comprehension.
 
 **What counts as a successful reply?** The bridge must receive a final reply and a successful exit. The check runs two helpers at a time for 120 short requests. It must accept all 40 complete replies, reject the 40 followed by a failed exit and reject the 40 missing replies. Every case runs once.
 
 **What counts as stopped?** Start with a live fake reviewer. Exercise **Stop** and **Disconnect** separately. In each case the controller must return to idle with that process gone within two seconds of the request. Reopen history through a fresh helper and require the same review ID to be cancelled. Stop keeps the checkout. Disconnect clears it. The two seconds allow several local half-second cancellation polls. The fixture's own ten-second timeout always fails the check. These timings say nothing about provider usage. The fixture is a single process. An npm install of Codex runs the real program behind a launcher, so [codex.test.mjs](../pr-review/codex.test.mjs) checks that Stop ends both.
 
-**Test the check.** In a disposable copy only, omit the `stop()` inside the 500 ms interval in [codex.mjs](../pr-review/codex.mjs). Leave the cleanup handlers intact. Build that copy and run its smoke check. It must fail specifically because the reviewer outlives Stop. An unrelated error or the 45-second alarm is inconclusive for this control. Use the last `CHECK` line to locate a stall.
+**Test the check.** In a disposable copy only, omit the `stop()` inside the 500 ms interval in [codex.mjs](../pr-review/codex.mjs). Leave the cleanup handlers intact. Build that copy and run its smoke check. It must fail specifically because the reviewer outlives Stop. An unrelated error or the 60-second alarm is inconclusive for this control. Use the last `CHECK` line to locate a stall.

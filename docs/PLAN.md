@@ -4,7 +4,7 @@
 
 ## Active sequence
 
-**Next · 5 · Test the assisted Mac pilot on a non-sensitive example.** Use the [local build and walkthrough](../prototype/mac/README.md). Record first-use help, time to understand the result, stop and removal. Include the outstanding [Step 3 watch](#3-recheck-after-a-push) on a separately authorized small GitHub PR with a normal fix from a second checkout. Compare issue IDs, commits, CI and manual relays. Keep Mac delivery manual. The [founder CLI repair trial](#private-cli-repair-result) uses a fresh Neon session. [Existing-session delivery](#1-prove-the-connection) remains open. Leave #181 alone.
+**Next · 5 · Complete one agent-requested review on the Mac.** Use the [local build](../prototype/mac/README.md#let-your-agent-ask) on a non-sensitive PR. A local agent asks, the founder approves once, and the same agent receives the findings, pushes its own fix and receives the final result. Record the versions, manual relays, first-use help and time to understand the result. The [assisted live run](#private-live-mac-run) passed the push and recheck with a prepared fix. The [founder CLI repair trial](#private-cli-repair-result) uses a fresh Neon session. [Existing-session delivery](#1-prove-the-connection) remains open. Leave #181 alone.
 
 | Order | Owner | Deliverable |
 |---|---|---|
@@ -108,9 +108,9 @@ Wrap the same local command and record in a small menu bar view. No second workf
 
 #### Private Mac build · assisted
 
-The [menu bar pilot](../prototype/mac/README.md) shares selection, review, watch and storage code with the terminal command. It uses a separate private folder for pilot records. Codex is the only reviewer. The implementer label never addresses a session. The builder chose this read-only fallback while connected delivery and enforceable repair remain unverified.
+The [menu bar pilot](../prototype/mac/README.md) shares selection, review, watch and storage code with the terminal command. It uses a separate private folder for pilot records. Codex is the only reviewer. The implementer label never addresses a session. An agent that [asks for its own review](../prototype/mac/README.md#let-your-agent-ask) waits for the answer in its own command, so Hypher never has to find or message its chat. The builder approves each request in the app.
 
-Headless checks on an Apple silicon Mac exercised the Swift controller and packaged helper with a disposable checkout and simulated GitHub and Codex. They covered changed consent, a local result, notification intent, cancellation on disconnect, deletion and the bundled snapshot reader. The removal fixture preserved unrelated settings, sessions and terminal reviews. No GUI or external participant was involved. First-time setup, actual system alerts, fresh-user comprehension, live review from the menu and the external push remain unverified. Keep the exit above open.
+Headless checks on an Apple silicon Mac exercised the Swift controller and packaged helper with a disposable checkout and simulated GitHub and Codex. They covered changed consent, a local result, notification intent, cancellation on disconnect, deletion and the bundled snapshot reader. The removal fixture preserved unrelated settings, sessions and terminal reviews. No GUI or external participant was involved. First-time setup, actual system alerts and fresh-user comprehension remain unverified. Keep the exit above open.
 
 **Cancellation check.** A trace on `bda11144` caught Swift blocked in `waitUntilExit()` after the helper had closed its output. With asynchronous exit handling, five consecutive [headless runs](../prototype/mac/README.md#check-without-launching-the-menu) confirmed both Stop and Disconnect ended the fake reviewer and preserved the matching cancelled record. Two deliberately broken copies failed as expected, one missing the cancellation signal and one ignoring a failed helper exit. This checks local processes only. It cannot confirm when a provider stops work or charging.
 
@@ -118,7 +118,19 @@ Headless checks on an Apple silicon Mac exercised the Swift controller and packa
 
 **Review context and manual handoff.** Replaying the same inputs against `076963d` and the six-page full-file reader increased complete before/after coverage from 1 to 9 of the 13 eligible PRs. Initial pages rose from 27 to 41. #179, #182, #183 and #187 still needed excerpts. The same 11,366 edits matched Git. The same four secret blocks and 11 Watch inputs remained. This checks input coverage only. Review quality and the extra plan usage need a live trial.
 
-In the next Mac walkthrough, use **Copy Findings** while waiting for a fix. Check the revision and wording before manually passing it on. After a recheck, confirm only open or unclear findings remain in the copied text. Count this as a manual relay. The headless check uses a simulated clipboard. Keep the live push test and builder observations next.
+**Copy Findings** remains for a review started by hand. Count it as a manual relay. The headless check uses a simulated clipboard.
+
+#### Private live Mac run
+
+On December 22, 2026 the founder ran the app built from `695fa46` three times on [practice PR #210](https://github.com/litterthanlit/hypher/pull/210), a made-up shipping file with two planted mistakes. GitHub, Codex and the push were real. The Codex CLI version was not recorded.
+
+- **Findings.** The first review took about 14 seconds. The first two runs each found both mistakes on the right line, with no false alarm.
+- **Two runs expired.** The findings had to be carried by hand to a cloud agent, and 15 minutes passed before a fix arrived. The end screen did not say that problems had been found.
+- **The third run finished.** The fix `9516f48` was pushed about 90 seconds after the start. Hypher rechecked it and marked both fixed, then waited for GitHub. Four checks passed. Vercel's older status could not be confirmed, so the screen said only “checks unknown”. The result came 6 minutes 37 seconds after the start.
+
+**Assisted, not automatic.** The fix was prepared from the earlier findings, the founder filled in the form and said when to push. One tiny file says little about review quality. The network-loss wait and system alerts were not observed.
+
+These runs led to the agent request, the 60-minute window and the plainer result line. Those changes have passed offline checks only. No live agent has used them yet.
 
 ## Private pilot
 

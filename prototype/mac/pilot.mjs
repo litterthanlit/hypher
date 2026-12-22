@@ -1,24 +1,35 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { openStore } from '../pr-review/store.mjs';
 import { briefFor, start, freshness, resample } from '../pr-review/review.mjs';
 import { review } from '../pr-review/codex.mjs';
 import { select, lookupRecord, run, ci, followFix } from '../pr-review/local.mjs';
+import { checkedBrief, invite, openAsks, readAll, reviewRoot, seal } from './asks.mjs';
 import { listPulls } from './picker.mjs';
 import { receipt } from './receipt.mjs';
 import { checkScope, scopeLabel, watchEstimate, rejectScope } from '../pr-review/pages.mjs';
 
-function previewOf({ pin, source, options, packet = checkScope(pin, source), estimate }, brief) {
+// An agent needs longer than a person holding a finished fix.
+const agentMinutes = 60;
+export async function agentScope(choose, url) {
+  const selection = await choose(url, true);
+  return { ...selection, options: { ...selection.options, minutes: agentMinutes } };
+}
+
+export function previewOf(
+  { pin, source, options, packet = checkScope(pin, source), estimate },
+  brief,
+  agent = false,
+) {
   const paths = source.files.map((f) => f.path);
   const disclosure = [
     'OpenAI processes the brief and source using your ChatGPT plan. Only use non-sensitive work.',
     scopeLabel(packet),
     ...(options
       ? [
-          'Watch allows two turns in 15 minutes. Codex retains the session including source.',
+          `Watch allows two turns in ${options.minutes ?? 15} minutes. Codex retains the session including source.`,
           estimate ?? watchEstimate(pin, source),
         ]
       : ['One ephemeral turn within 3 minutes.']),
@@ -27,10 +38,14 @@ function previewOf({ pin, source, options, packet = checkScope(pin, source), est
     pin.repo + ' #' + pin.number,
     'Fresh read-only Codex reviewer' +
       (options ? ' · ' + options.model + ' · May poll GitHub and fetch one new commit.' : ''),
-    'No dirty work, discussion, tests, edits, messages or GitHub writes. Local evidence stays in ~/.hypher/pilot-reviews.',
-    'Request · ' + brief.request,
-    'Constraints · ' + brief.constraints,
-    'Manual handoff · ' + brief.implementer + ' (label only)',
+    `No dirty work, discussion, tests, edits${agent ? '' : ', messages'} or GitHub writes. Local evidence stays in ~/.hypher/pilot-reviews.`,
+    ...(agent
+      ? ['Findings go back to the command that asked.']
+      : [
+          'Request · ' + brief.request,
+          'Constraints · ' + brief.constraints,
+          'Manual handoff · ' + brief.implementer + ' (label only)',
+        ]),
     'Base · ' + pin.baseBranch,
     pin.base,
     'Head · ' + pin.headBranch,
@@ -45,10 +60,31 @@ function previewOf({ pin, source, options, packet = checkScope(pin, source), est
   return { disclosure, text, token };
 }
 
+function enter(folder) {
+  try {
+    process.chdir(folder);
+  } catch {
+    rejectScope('The folder of this request is no longer there. Nothing was sent.');
+  }
+}
+
+const card = (ask) => ({
+  id: ask.id,
+  agent: ask.brief.implementer,
+  folder: ask.folder,
+  pr: ask.url.replace('https://github.com/', '').replace('/pull/', ' #'),
+  request: ask.brief.request,
+  constraints: ask.brief.constraints,
+  disclosure: ask.preview.disclosure,
+  text: ask.preview.text,
+  token: seal(ask),
+});
+
 export async function pilot(
   input,
   {
     home = homedir(),
+    pickupWait = 90000,
     emit,
     select: choose = select,
     review: reviewer = review,
@@ -59,25 +95,25 @@ export async function pilot(
 ) {
   const { action, id } = input;
   if (action === 'list') return { pulls: listPulls(run) };
-  const root = join(home, '.hypher', 'pilot-reviews');
+  const root = reviewRoot(home);
   const store = openStore(root);
+  const asks = openAsks(home);
+  if (action === 'asks') return { asks: asks.open().map(card), invite: invite() };
+  if (action === 'decline') {
+    asks.update(id, 'requested', { status: 'declined' });
+    return { removed: id };
+  }
   if (action === 'history') {
-    const records = [];
-    let unreadable = 0;
-    for (const entry of readdirSync(root, { withFileTypes: true })) {
-      if (!/^[a-f0-9]{32}\.json$/.test(entry.name)) continue;
-      try {
-        assert.ok(entry.isFile());
-        const record = receipt(store.get(entry.name.slice(0, 32)), 'unknown');
-        // A malformed row must not break decoding the other rows in Swift.
-        assert.ok(typeof record.owner === 'string' && typeof record.head === 'string');
-        records.push(record);
-      } catch {
-        unreadable++;
-      }
-    }
-    records.sort((a, b) => b.activity.localeCompare(a.activity));
-    return { records, unreadable };
+    const { rows, unreadable } = readAll(root, (key) => {
+      const record = receipt(store.get(key), 'unknown');
+      // A malformed row must not break decoding the other rows in Swift.
+      assert.ok(typeof record.owner === 'string' && typeof record.head === 'string');
+      return record;
+    });
+    return {
+      records: rows.sort((a, b) => b.activity.localeCompare(a.activity)),
+      unreadable,
+    };
   }
   if (action === 'stop') {
     try {
@@ -91,11 +127,15 @@ export async function pilot(
     }
   }
   if (action === 'remove') {
+    const { ask } = store.get(id);
     store.remove(id);
+    if (ask) asks.remove(ask);
     return { removed: id };
   }
   if (action === 'refresh') {
     const row = store.get(id);
+    // The user never chose a folder for a review that an agent asked for.
+    if (row.ask) enter(asks.get(row.ask).folder);
     return {
       record: receipt(
         resample(row, checks),
@@ -103,24 +143,56 @@ export async function pilot(
       ),
     };
   }
-  assert.ok(['preview', 'start'].includes(action));
-  assert.equal(typeof input.watching, 'boolean');
-  const brief = briefFor(input.request, input.constraints, input.implementer);
-  const selection = await choose(input.url, input.watching);
-  assert.equal(!!selection.options, input.watching);
-  const preview = previewOf(selection, brief);
-  if (action === 'preview') return { preview };
-  if (input.token !== preview.token)
-    rejectScope('The PR or review settings changed. Preview the new scope before starting.');
+  assert.ok(['preview', 'start', 'approve'].includes(action));
+  let ask, brief, selection;
+  if (action === 'approve') {
+    ask = asks.open().find((row) => row.id === id);
+    if (!ask || input.token !== seal(ask))
+      rejectScope('This request changed or was withdrawn. Nothing was sent.');
+    // The user may have corrected the agent's version of what they asked for.
+    const { request, constraints } = input;
+    brief = checkedBrief({ request, constraints, agent: ask.brief.implementer });
+    enter(ask.folder);
+    selection = await agentScope(choose, ask.url);
+    if (!isDeepStrictEqual(previewOf(selection, ask.brief, true), ask.preview)) {
+      const reason = 'The PR or review settings changed after the request. Nothing was sent.';
+      asks.update(id, 'requested', { status: 'cancelled', reason: reason + ' Ask again.' });
+      rejectScope(reason + ' The agent has to ask again.');
+    }
+  } else {
+    assert.equal(typeof input.watching, 'boolean');
+    brief = briefFor(input.request, input.constraints, input.implementer);
+    selection = await choose(input.url, input.watching);
+    assert.equal(!!selection.options, input.watching);
+    const preview = previewOf(selection, brief);
+    if (action === 'preview') return { preview };
+    if (input.token !== preview.token)
+      rejectScope('The PR or review settings changed. Preview the new scope before starting.');
+  }
   assert.ok(parentAlive());
   // Surface only durable transitions. Never advertise the intermediate saved
   // assessment as final before start() has checked the head and watch grant.
   let asked = false;
+  let pickup;
   const observed = {
     ...store,
     get(key) {
       const row = store.get(key);
       if (!parentAlive() && receipt(row, 'unknown').pending) return store.cancel(key);
+      if (ask && row.status === 'waiting') {
+        // The agent's own command records this. Say so once, or say once that
+        // nobody came, so a review never stalls without the user knowing.
+        const next = row.returned
+          ? 'returned'
+          : Date.now() - row.lastEvent > pickupWait
+            ? 'overdue'
+            : pickup;
+        if (next !== pickup) {
+          pickup = next;
+          const record = receipt(row, row.reason ? 'retrying' : row.revision);
+          emit({ record: { ...record, notice: next === 'overdue' ? 'pickup' : null } });
+        }
+      }
       return row;
     },
     update(...args) {
@@ -145,8 +217,18 @@ export async function pilot(
     ...selection,
     watch: selection.options,
     brief,
+    ask: ask?.id,
     store: observed,
-    announce: (key) => emit({ record: receipt(observed.get(key), 'unknown') }),
+    announce(key) {
+      try {
+        // One request starts one review, whoever else is looking at it.
+        if (ask) asks.update(ask.id, 'requested', { status: 'approved', review: key });
+      } catch {
+        store.cancel(key);
+        rejectScope('This request changed or was withdrawn. Nothing was sent.');
+      }
+      emit({ record: receipt(observed.get(key), 'unknown') });
+    },
     review: reviewer,
     ci: checks,
   });

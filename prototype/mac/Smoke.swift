@@ -82,8 +82,83 @@ struct Smoke {
         print("PASS  Interrupted Watch, failed Stop and failed Check PR block copying")
     }
 
+    // The agent command runs in its own process, as it does inside an agent.
+    @MainActor static func checkAgent(_ bridge: Bridge, checkout: URL) async throws {
+        var notices: [String] = []
+        let desk = Desk(bridge: bridge, notify: { notices.append($0) })
+        desk.alerts = true
+        func ask() async throws -> (Ask, Task<String, Never>) {
+            print("CHECK agent request")
+            let agent = Process()
+            agent.executableURL = URL(fileURLWithPath: bridge.home + "/.local/bin/node")
+            agent.arguments = [bridge.resources.appendingPathComponent("prototype/mac/ask.mjs").path]
+            agent.currentDirectoryURL = checkout
+            let input = Pipe()
+            let output = Pipe()
+            agent.standardInput = input
+            agent.standardOutput = output
+            try agent.run()
+            let body = [
+                "pr": "https://github.com/demo/app/pull/1", "request": "Show a price",
+                "constraints": "Keep guests", "agent": "Claude",
+            ]
+            try input.fileHandleForWriting.write(contentsOf: JSONEncoder().encode(body))
+            try input.fileHandleForWriting.close()
+            let heard = Task.detached {
+                String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            }
+            while desk.asks.isEmpty {
+                try await Task.sleep(nanoseconds: 50_000_000)
+                await desk.checkAsks()
+            }
+            return (desk.asks[0], heard)
+        }
+        func finish() async {
+            let idle = desk.$activity.combineLatest(desk.$stopping)
+                .first { activity, stopping in activity == nil && !stopping }
+            for await _ in idle.values { return }
+        }
+
+        let (refused, refusal) = try await ask()
+        precondition(refused.agent == "Claude" && refused.pr == "demo/app #1")
+        precondition(refused.text.contains("price.txt") && refused.disclosure.contains("OpenAI"))
+        precondition(desk.invite!.contains("/prototype/mac/ask.mjs'"))
+        desk.decline(refused)
+        await finish()
+        precondition(desk.problem == nil && desk.asks.isEmpty)
+        let no = await refusal.value
+        precondition(no.contains("Not now"))
+        print("PASS  Agent request declined and the agent told")
+
+        let (wanted, answer) = try await ask()
+        precondition(desk.answer.request == "Show a price")
+        desk.answer.request = "Check a guest price"
+        print("CHECK approve agent request")
+        desk.approve(wanted)
+        let delivered = desk.$record.combineLatest(desk.$activity).first { row, activity in
+            row?.delivery == "Claude has the findings." || activity == nil
+        }
+        for await _ in delivered.values { break }
+        guard desk.problem == nil, let row = desk.record, row.pending else {
+            fatalError("The agent never picked up its findings")
+        }
+        precondition(row.status.contains("1 problem found · Claude is next"))
+        let findings = await answer.value
+        precondition(findings.contains("F1") && findings.contains("Guests see the wrong price."))
+        precondition(findings.contains("The request is: Check a guest price"))
+        desk.stop()
+        await finish()
+        precondition(desk.record?.pending == false)
+        desk.perform("remove")
+        await finish()
+        await desk.checkAsks()
+        precondition(desk.problem == nil && desk.record == nil && desk.asks.isEmpty)
+        precondition(notices == ["ask", "ask"])
+        print("PASS  Agent request approved once and its findings returned to the agent")
+    }
+
     @MainActor static func main() async throws {
-        alarm(45)
+        alarm(60)
         setbuf(stdout, nil)
         let args = CommandLine.arguments
         let home = URL(fileURLWithPath: args[2])
@@ -128,6 +203,8 @@ struct Smoke {
 
         let exits = Bridge(resources: home.appendingPathComponent("exits"), home: args[2])
         try await checkQuickExits(exits)
+
+        try await checkAgent(helper, checkout: checkout)
 
         var notices: [String] = []
         let desk = Desk(bridge: helper, notify: { notices.append($0) })
