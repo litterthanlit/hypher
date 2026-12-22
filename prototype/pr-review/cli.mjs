@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { openStore } from './store.mjs';
-import { briefFor, start, freshness, unreadNote } from './review.mjs';
+import { briefFor, start, freshness, resample, unreadNote } from './review.mjs';
 import { review, inspectWatch } from './codex.mjs';
 import { select, lookupRecord, ci, followFix, listPaths, run } from './local.mjs';
 import { loadCheck, repairOnce, targetFile } from './auto.mjs';
@@ -23,7 +23,8 @@ function checks(ci) {
         ci.failed +
         ' failed, ' +
         ci.unresolved +
-        ' unresolved',
+        ' unresolved' +
+        (ci.state === 'pending' ? ' · still running' : ''),
     );
 }
 
@@ -77,6 +78,13 @@ function show(record, revision = record.revision) {
         Date.now() >= record.expires
           ? 'Watch expired. No further turn allowed.'
           : 'Waiting for one eligible push until ' + new Date(record.expires).toISOString(),
+      );
+    if (status === 'awaiting-ci')
+      console.log(
+        (Date.now() >= record.expires
+          ? 'Watch expired before GitHub checks finished.'
+          : 'Waiting for GitHub checks until ' + new Date(record.expires).toISOString() + '.') +
+          ' The result below is final. Cancel keeps it.',
       );
   }
   if (!record.candidate)
@@ -133,15 +141,17 @@ function show(record, revision = record.revision) {
 }
 
 async function follow(store, row) {
-  if (row.watch?.repair && row.repair?.state !== 'pushed') {
+  if (row.status !== 'awaiting-ci' && row.watch?.repair && row.repair?.state !== 'pushed') {
     console.error('Cannot resume a repair. Check the branch and cancel any interrupted request.');
     process.exitCode = 1;
     return;
   }
-  if (row.status !== 'waiting') return show(row, 'unknown');
-  const result = await followFix(store, row);
-  show(result, result.status === 'checked' ? result.revision : 'unknown');
-  if (result.status !== 'checked') process.exitCode = 1;
+  if (!['waiting', 'awaiting-ci'].includes(row.status)) return show(row, 'unknown');
+  // A clean first review was shown before this call.
+  const result = await followFix(store, row, row.status === 'waiting' ? show : undefined);
+  const finished = ['reviewed', 'checked'].includes(result.status);
+  show(result, finished ? result.revision : 'unknown');
+  if (!finished || result.revision !== 'current') process.exitCode = 1;
 }
 
 async function begin(store, url, { watching, paths, fix, checkPath }) {
@@ -279,7 +289,7 @@ async function begin(store, url, { watching, paths, fix, checkPath }) {
       );
       return follow(store, next);
     }
-    if (result.status === 'waiting') return follow(store, result);
+    if (['waiting', 'awaiting-ci'].includes(result.status)) return follow(store, result);
     if (result.status !== 'reviewed' || result.revision !== 'current') process.exitCode = 1;
   } finally {
     io.close();
@@ -327,7 +337,7 @@ async function main([action, key, url, ...rest]) {
   }
   if (key && url === undefined) {
     if (action === 'status') {
-      const r = store.get(key);
+      const r = resample(store.get(key), ci);
       if (r.watch) console.log('Codex turn history · ' + (await inspectWatch(r)));
       return show(
         r,

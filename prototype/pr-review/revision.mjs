@@ -97,6 +97,8 @@ export function readCI(pin, run) {
     passed: 0,
     failed: 0,
     unresolved: 0,
+    // False while a job runs or when GitHub could not be read. Look again.
+    finished: false,
   };
   try {
     if (
@@ -185,8 +187,7 @@ export function readCI(pin, run) {
         false,
       );
     }
-    let unknown = !checks.length,
-      pending = false;
+    let unknown = !checks.length;
     for (const { states, check } of groups.values()) {
       if (
         ((states.has('passed') || states.has('status-success')) && states.has('failed')) ||
@@ -194,10 +195,8 @@ export function readCI(pin, run) {
       ) {
         unknown = true;
         result.unresolved++;
-      } else if (states.has('pending')) {
-        pending = true;
-        result.unresolved++;
-      } else if (states.has('failed')) result.failed++;
+      } else if (states.has('pending')) result.unresolved++;
+      else if (states.has('failed')) result.failed++;
       else if (check && states.has('passed')) result.passed++;
       else {
         // A standalone legacy success may only mean a job was launched.
@@ -206,15 +205,16 @@ export function readCI(pin, run) {
         result.unresolved++;
       }
     }
-    result.state = unknown
-      ? 'unknown'
-      : pending
+    result.finished = ![...groups.values()].some(({ states }) => states.has('pending'));
+    // Some hosts leave a status on every commit that can never be confirmed.
+    // It must not hide a failure or a job that is still running.
+    result.state = result.failed
+      ? 'failed'
+      : !result.finished
         ? 'pending'
-        : result.failed
-          ? 'failed'
-          : result.passed
-            ? 'passed'
-            : 'unknown';
+        : unknown || !result.passed
+          ? 'unknown'
+          : 'passed';
     return result;
   } catch {
     return { ...result, state: 'unknown', passed: 0, failed: 0, unresolved: 0 };

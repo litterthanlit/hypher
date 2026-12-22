@@ -87,6 +87,14 @@ export function freshness(record, inspect) {
   }
 }
 
+// A saved sample ages as jobs finish. Only a Watch reads GitHub checks.
+export function resample(record, ci) {
+  if (!record.watch || !record.evidence) return record;
+  return record.candidate
+    ? { ...record, candidateCI: ci(record.candidate) }
+    : { ...record, ci: ci(record.pin) };
+}
+
 // Detect a changed assignment across a restart. The private local store remains
 // the trust boundary. This checksum is not authorization from another machine.
 export function assignment(record) {
@@ -172,7 +180,7 @@ export async function start({
   try {
     assert.ok(freshness({ pin }, inspect) === 'current' && active());
     reason = 'Reviewer unavailable, interrupted or response could not be verified';
-    const checks = watch ? ci(pin) : undefined;
+    const checks = watch ? { ...ci(pin), since: Date.now() } : undefined;
     const result = await review({
       packet,
       id,
@@ -219,6 +227,9 @@ export async function start({
         assignment: assignment(saved),
       });
     }
+    // The first sample predates the review. A failure is already an answer.
+    if (watch && revision === 'current' && checks.state !== 'failed')
+      return store.update(id, 'reviewing', { revision, status: 'awaiting-ci', owner: 'Hypher' });
     return store.update(id, 'reviewing', { revision, status: 'reviewed', owner: 'builder' });
   } catch (error) {
     if (error instanceof ReviewScopeError) reason = error.message;

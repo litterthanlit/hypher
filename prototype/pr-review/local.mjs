@@ -63,7 +63,7 @@ export async function select(url, watching, paths = undefined, preflight) {
   return { inspect, pin, source, options, packet, estimate };
 }
 
-export function followFix(store, row) {
+export function followFix(store, row, progress) {
   return watch({
     store,
     id: row.id,
@@ -71,5 +71,6 @@ export function followFix(store, row) {
     prepare: (first, next, paths) => prepare(first, next, paths, row.watch?.scoped === true),
     ci,
     recheck: review,
+    progress,
   });
 }

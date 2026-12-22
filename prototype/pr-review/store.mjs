@@ -23,7 +23,10 @@ const pending = (status) =>
     'waiting',
     'claimed',
     'rechecking',
+    'awaiting-ci',
   ].includes(status);
+// The verdict in an awaiting-ci record is final. Only the GitHub checks are open.
+export const finalStatus = (record) => (record.candidate ? 'checked' : 'reviewed');
 const pause = new Int32Array(new SharedArrayBuffer(4));
 
 export function openStore(root) {
@@ -167,11 +170,11 @@ export function openStore(root) {
       return locked(id, (verify) => {
         const old = read(id);
         if (!pending(old.status)) throw Error('Already final');
-        return write(
-          id,
-          { ...old, status: 'cancelled', owner: 'none', lastEvent: Date.now() },
-          verify,
-        );
+        const end =
+          old.status === 'awaiting-ci'
+            ? { status: finalStatus(old), owner: 'builder' }
+            : { status: 'cancelled', owner: 'none' };
+        return write(id, { ...old, ...end, lastEvent: Date.now() }, verify);
       });
     },
     remove(id) {

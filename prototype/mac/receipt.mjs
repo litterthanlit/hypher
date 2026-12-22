@@ -3,8 +3,16 @@ import { plain } from '../pr-review/prose.mjs';
 import { maxFindings, unreadNote } from '../pr-review/review.mjs';
 import { eligibleHead } from '../pr-review/revision.mjs';
 import { safePath, validPin } from '../pr-review/source.mjs';
+import { finalStatus } from '../pr-review/store.mjs';
 
-const pendingStatuses = ['requested', 'reviewing', 'waiting', 'claimed', 'rechecking'];
+const pendingStatuses = [
+  'requested',
+  'reviewing',
+  'waiting',
+  'claimed',
+  'rechecking',
+  'awaiting-ci',
+];
 const timestamp = (value) => (Number.isSafeInteger(value) ? new Date(value).toJSON() : null);
 
 // Build a small handoff from assessed fields only. The detail view also has
@@ -113,12 +121,14 @@ export function receipt(row, revision, now = Date.now()) {
   const issues = Array.isArray(row.recheck?.issues) ? row.recheck.issues.filter(Boolean) : [];
   const count = findings.length;
   let status = labels[row.status] || 'Unknown status';
-  if (row.status === 'reviewed')
+  // The verdict is already known while GitHub finishes.
+  const verdict = row.status === 'awaiting-ci' ? finalStatus(row) : row.status;
+  if (verdict === 'reviewed')
     status =
       count === 0
         ? 'No findings in scope'
         : count + ' finding' + (count === 1 ? '' : 's') + ' to check';
-  if (row.status === 'checked') {
+  if (verdict === 'checked') {
     status = ['fixed', 'open', 'unclear']
       .map((state) => issues.filter((issue) => issue.state === state).length + ' ' + state)
       .join(' · ');
@@ -130,7 +140,10 @@ export function receipt(row, revision, now = Date.now()) {
   if (revision === 'stale') status = 'Historical · stale · ' + status;
   if (revision === 'unknown' && !progress && row.status !== 'cancelled')
     status = 'Unverified · ' + status;
-  const remaining = pending && !expired && !row.candidate ? Math.max(0, row.turnBudget - 1) : 0;
+  const remaining =
+    pending && !expired && !row.candidate && row.status !== 'awaiting-ci'
+      ? Math.max(0, row.turnBudget - 1)
+      : 0;
   let notice = null;
   let action = 'Wait for the review';
   if (row.status === 'cancelled') action = 'Review stopped. Check Codex for any submitted work.';
@@ -148,9 +161,16 @@ export function receipt(row, revision, now = Date.now()) {
   } else if (row.status === 'waiting') {
     action = 'Share the findings manually, then push a fix or stop.';
     notice = 'decision';
+  } else if (row.status === 'awaiting-ci') {
+    action = 'Waiting for GitHub checks to finish. Stop keeps this result.';
   } else if (!progress) {
     notice = 'result';
-    action = 'Inspect the evidence and decide what to share.';
+    action =
+      sample?.state === 'failed'
+        ? 'GitHub checks failed. Open the PR on GitHub to see which.'
+        : sample?.state === 'pending'
+          ? 'GitHub checks were still running. Use Check PR to look again.'
+          : 'Inspect the evidence and decide what to share.';
   }
   const detail = [
     ...(row.scope ? [row.scope] : []),

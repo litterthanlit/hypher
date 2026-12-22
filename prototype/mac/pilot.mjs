@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from '../pr-review/store.mjs';
-import { briefFor, start, freshness } from '../pr-review/review.mjs';
+import { briefFor, start, freshness, resample } from '../pr-review/review.mjs';
 import { review } from '../pr-review/codex.mjs';
 import { select, lookupRecord, run, ci, followFix } from '../pr-review/local.mjs';
 import { listPulls } from './picker.mjs';
@@ -97,7 +97,10 @@ export async function pilot(
   if (action === 'refresh') {
     const row = store.get(id);
     return {
-      record: receipt(row, freshness({ pin: row.candidate ?? row.pin }, lookupRecord(row))),
+      record: receipt(
+        resample(row, checks),
+        freshness({ pin: row.candidate ?? row.pin }, lookupRecord(row)),
+      ),
     };
   }
   assert.ok(['preview', 'start'].includes(action));
@@ -123,7 +126,7 @@ export async function pilot(
       const row = store.update(...args);
       if (
         (row.status === 'reviewing' && !row.evidence) ||
-        ['waiting', 'claimed', 'rechecking'].includes(row.status)
+        ['waiting', 'claimed', 'rechecking', 'awaiting-ci'].includes(row.status)
       ) {
         emit({ record: receipt(row, row.status === 'waiting' ? row.revision : 'unknown') });
       }
@@ -139,7 +142,9 @@ export async function pilot(
     review: reviewer,
     ci: checks,
   });
-  const result = row.status === 'waiting' ? await follow(observed, row) : row;
+  const result = ['waiting', 'awaiting-ci'].includes(row.status)
+    ? await follow(observed, row)
+    : row;
   // The stale flag on an unassessed candidate describes its predecessor.
   const revision = result.candidate && !result.recheck ? 'unknown' : result.revision;
   return { record: receipt(result, revision) };
