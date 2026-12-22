@@ -4,5 +4,5 @@ const EXPRESS_COST = 14.99;
 
 export function shippingCost(orderTotal, { express = false } = {}) {
   if (express) return EXPRESS_COST;
-  return orderTotal > FREE_SHIPPING_THRESHOLD ? 0 : STANDARD_COST;
+  return orderTotal >= FREE_SHIPPING_THRESHOLD ? 0 : STANDARD_COST;
 }
