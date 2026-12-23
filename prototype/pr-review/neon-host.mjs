@@ -96,7 +96,11 @@ function current({ pin, watch }) {
   return result;
 }
 
-export function drain(root, store, inspectRow = current, host = antigravity(api), only) {
+export function drain(
+  root,
+  store,
+  { inspectRow = current, host = antigravity(api), only, active } = {},
+) {
   for (const name of readdirSync(root)) {
     if (!/^[a-f0-9]{32}\.neon$/.test(name)) continue;
     const id = name.slice(0, 32);
@@ -104,7 +108,7 @@ export function drain(root, store, inspectRow = current, host = antigravity(api)
     try {
       const row = store.get(id);
       if (row.status === 'neon-queued')
-        deliver({ store, id, inspect: () => inspectRow(row), ...host });
+        deliver({ store, id, inspect: () => inspectRow(row), active, ...host });
     } catch {
       // The client has a deadline. An interrupted or unreadable job is never resent.
     } finally {
@@ -130,7 +134,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const row = store.get(only);
       if (Date.now() >= row.expires || !['neon-ready', 'neon-queued'].includes(row.status)) break;
     }
-    if (drain(root, store, current, antigravity(api), only)) break;
+    if (drain(root, store, { only })) break;
     await delay(1000);
   }
 }

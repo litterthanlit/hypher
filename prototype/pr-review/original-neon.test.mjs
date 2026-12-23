@@ -269,6 +269,14 @@ for (const [label, change] of Object.entries({
   'wrong project': (d) => {
     d.metadata = () => 'elsewhere';
   },
+  'chat changes during the host lookup': (d) => {
+    let fingerprint = route.fingerprint;
+    d.locate = () => ({ ...route, fingerprint });
+    d.metadata = () => {
+      fingerprint = 'new';
+      return route.project;
+    };
+  },
   'stale PR': (d) => {
     d.inspect = () => ({ ...pin, head: 'c'.repeat(40) });
   },
@@ -411,11 +419,11 @@ test('one-review helper ignores unrelated jobs and uses a normal message only', 
     }),
     locate: deps.locate,
   };
-  drain(root, store, deps.inspect, host, '0'.repeat(32));
+  drain(root, store, { inspectRow: deps.inspect, host, only: '0'.repeat(32) });
   assert.equal(store.get(row.id).status, 'neon-queued');
   assert.equal(sent.length, 0);
-  drain(root, store, deps.inspect, host, row.id);
-  drain(root, store, deps.inspect, host, row.id);
+  drain(root, store, { inspectRow: deps.inspect, host, only: row.id });
+  drain(root, store, { inspectRow: deps.inspect, host, only: row.id });
   assert.deepEqual(sent, [
     ['get-conversation-metadata', route.conversation],
     ['send-message', route.conversation, repairText(row)],

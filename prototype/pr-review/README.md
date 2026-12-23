@@ -1,6 +1,6 @@
 # Review one pull request
 
-This [private trial](../../docs/PLAN.md#2-review-one-selected-pr) asks a fresh Codex reviewer to check a change against your original brief. Optionally have the same reviewer check a later fix. The default and ordinary Watch modes are read-only and return a local answer. The founder CLI has two separate options. [Ask the original Neon](#ask-the-original-neon) to fix and push using its own tools, or [authorize a fresh Neon proposal](#authorize-one-neon-proposal-and-push) for Hypher to validate and push. The Mac pilot includes neither sender.
+This [private trial](../../docs/PLAN.md#2-review-one-selected-pr) asks a fresh Codex reviewer to check a change against your original brief. Optionally have the same reviewer check a later fix. The default and ordinary Watch modes are read-only and return a local answer. The founder CLI has two separate options. [Ask the original Neon](#ask-the-original-neon) to fix and push using its own tools, or [authorize a fresh Neon proposal](#authorize-one-neon-proposal-and-push) for Hypher to validate and push. The [Mac pilot](../mac/README.md#astra-and-neon) offers the original Neon path with its own separate opt-in helper.
 
 ## Try it
 

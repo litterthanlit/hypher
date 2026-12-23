@@ -255,13 +255,14 @@ function check(row, inspect, locate) {
   assert.deepEqual(locate(row.pin, row.watch.original.folder), row.watch.original);
 }
 
-export function queueFix({ root, store, id, inspect, locate: find = locate }, approved) {
+export function queueFix({ root, store, id, inspect, locate: find = locate, sender }, approved) {
   const row = store.get(id);
   assert.equal(row.status, 'neon-ready');
   check(row, inspect, find);
   assert.equal(repairText(row), approved);
   const queued = store.update(id, 'neon-ready', {
     status: 'neon-queued',
+    ...(sender && { sender }),
     sendUntil: Math.min(row.expires, Date.now() + 45000),
     approvedMessage: hash(approved),
   });
@@ -270,20 +271,33 @@ export function queueFix({ root, store, id, inspect, locate: find = locate }, ap
   return queued;
 }
 
-export function deliver({ store, id, inspect, locate: find = locate, metadata, send }) {
+export function deliver({
+  store,
+  id,
+  inspect,
+  locate: find = locate,
+  metadata,
+  send,
+  active = (row) => !row.watch?.pilot,
+}) {
   const row = store.get(id);
   if (row.status !== 'neon-queued') return row;
   let claimed = false;
   try {
+    assert.ok(active(row) && Date.now() < row.sendUntil);
     check(row, inspect, find);
     const target = row.watch.original;
     assert.equal(metadata(target.conversation), target.project);
+    // The host lookup can take seconds. The user may have resumed the chat.
+    assert.deepEqual(find(row.pin, target.folder), target);
     const text = repairText(row);
     assert.ok(hash(text) === row.approvedMessage && Date.now() < row.sendUntil);
     const current = store.update(id, 'neon-queued', { status: 'neon-sending' });
     claimed = true;
     assert.ok(current.assignment === assignment(current) && current.assignment === row.assignment);
-    assert.ok(store.get(id).status === 'neon-sending' && Date.now() < row.sendUntil);
+    assert.ok(
+      active(current) && store.get(id).status === 'neon-sending' && Date.now() < row.sendUntil,
+    );
     assert.equal(send(target.conversation, text), true);
     return store.update(id, 'neon-sending', {
       status: 'waiting',

@@ -17,7 +17,9 @@ The [prototype](../prototype/neon-ping/README.md) completed an authorized repair
 
 The [founder CLI](../prototype/pr-review/README.md#ask-the-original-neon) can send approved findings to the existing local Neon that opened a PR. In a [private trial](PLAN.md#original-neon-live-run) Neon pushed its own fix and the same Astra reviewer woke to check it. Neon retains its normal permissions. A separate [fresh Neon experiment](../prototype/pr-review/README.md#authorize-one-neon-proposal-and-push) has Hypher check and push one proposed edit. Always show the fraction reviewed, the exact commit checked, unresolved issues and missing evidence. A recheck can close the original findings while missing a new problem in the fix.
 
-The Mac pilot remains read-only. An agent on the same Mac can [ask for its own review](../prototype/mac/README.md#let-your-agent-ask). The builder approves each request, and the findings and result return to the command that asked. [Claude Code completed this flow](PLAN.md#zero-reminder-live-run). The equivalent Neon-initiated run across an app restart remains open.
+The Mac pilot defaults to **Review only**. In [Astra + Neon](../prototype/mac/README.md#astra-and-neon), the builder approves Astra's review and separately approves the exact findings and a request for one push from the original local Neon. Hypher watches for one eligible commit and shows the recheck on the Mac. Neon uses its own permissions. The app can reject out-of-scope work for recheck, but cannot prevent Neon from making it. The [Mac test](PLAN.md#mac-original-neon-check) uses simulated hosts.
+
+An agent on the same Mac can also [ask for its own review](../prototype/mac/README.md#let-your-agent-ask). The builder approves each request, and the findings and result return to the command that asked. [Claude Code completed this flow](PLAN.md#zero-reminder-live-run). The equivalent Neon-initiated run across an app restart remains open.
 
 ## The experience to build
 

@@ -20,7 +20,10 @@ if (process.argv[2] === 'app-server') {
         initialize: {},
         'account/read': { account: { type: 'chatgpt' } },
         'model/list': {
-          data: [{ id: 'fixture', model: 'fixture', isDefault: true, hidden: false }],
+          data: [
+            { id: 'fixture', model: 'fixture', isDefault: true, hidden: false },
+            { id: 'astra', model: 'gpt-6-astra', isDefault: false, hidden: false },
+          ],
         },
         'thread/read': { thread },
         'thread/turns/list': { data: turns },
@@ -40,7 +43,9 @@ const pending = prompt.includes('Stop this review');
 // Publish the real process identity before the controller sees "in progress".
 if (pending)
   fs.writeFileSync(process.env.HOME + '/reviewer.pid', String(process.pid), { flag: 'wx' });
-const thread = randomUUID();
+const previous = process.argv.includes('resume') ? JSON.parse(fs.readFileSync(saved)) : null;
+if (previous) assert.ok(process.argv.includes(previous.thread.id));
+const thread = previous?.thread.id ?? randomUUID();
 send({ type: 'thread.started', thread_id: thread });
 send({ type: 'turn.started' });
 if (pending) {
@@ -50,7 +55,11 @@ if (pending) {
     process.exit(1);
   }, 10000);
 } else {
-  const text = JSON.stringify([{ path: 'price.txt', before: null, after: '*1 10' }]);
+  const text = JSON.stringify([
+    previous
+      ? { path: 'price.txt', after: '1 12' }
+      : { path: 'price.txt', before: null, after: '*1 10' },
+  ]);
   const findings = prompt.includes('Check a guest price')
     ? [
         {
@@ -74,7 +83,14 @@ if (pending) {
       result: { content: [{ type: 'text', text }] },
     },
   });
-  const answer = JSON.stringify({ findings, limitation: 'No runtime test.' });
+  const answer = JSON.stringify(
+    previous
+      ? {
+          issues: [{ id: 'F1', state: 'fixed', file: 1, line: 1, reason: 'Guest price restored.' }],
+          limitation: 'Static review only.',
+        }
+      : { findings, limitation: 'No runtime test.' },
+  );
   if (watched)
     fs.writeFileSync(
       saved,
@@ -82,12 +98,17 @@ if (pending) {
         thread: {
           id: thread,
           cwd: process.cwd(),
-          model: 'fixture',
+          model: process.argv.includes('gpt-6-astra') ? 'gpt-6-astra' : 'fixture',
           modelProvider: 'openai',
           ephemeral: false,
         },
         turns: [
-          { id: 'turn-1', status: 'completed', items: [{ type: 'agentMessage', text: answer }] },
+          ...(previous?.turns ?? []),
+          {
+            id: previous ? 'turn-2' : 'turn-1',
+            status: 'completed',
+            items: [{ type: 'agentMessage', text: answer }],
+          },
         ],
       }),
     );

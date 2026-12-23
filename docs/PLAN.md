@@ -46,6 +46,12 @@ December 23, 2026 · Private founder trial on an awake Mac. Antigravity App 2.43
 - Both passes used one ordinary send and one automatic recheck each, with zero typed reminders in the target chat. The draft still had merge conflicts and no confirmed GitHub checks on the two fixes. The helper exited after each send. Its temporary registration was removed and settings matched their backup each time.
 - The operator configured the temporary helper and confirmed the review and exact send at the terminal under founder authorization. The private sender used an existing empty helper project. Local chat discovery relies on version-specific records. Host acceptance alone cannot establish authorship of a later push. The CLI reports the verdict locally. Returning it to the agent, testing restarts in this flow and enforcing write limits in the host remain open. No public recording.
 
+#### Mac original Neon check
+
+The [Mac pilot](../prototype/mac/README.md#astra-and-neon) includes the founder-initiated path. Run `bash prototype/mac/build.sh`, then `bash prototype/mac/smoke.sh`. With a disposable checkout, the Swift controller and bundled helper matched a local chat, sent nothing on review approval, delivered one separately approved request and resumed the same reviewer on the eligible child commit. The result kept failed checks and merge conflicts visible even though the original finding was fixed. The fixture removed the helper.
+
+This used simulated Antigravity, GitHub and Codex. Validate the menu and helper on a non-sensitive PR with the apps open before depending on it. Check the recipient, both approvals, actual push, recheck, manual relays and removal. The result stays in Hypher. The agent-initiated restart and final delivery test in [Active sequence](#active-sequence) remains open.
+
 ### 2. Review one selected PR
 
 Build a standalone local command in this repo. Keep it out of the installed CLI and production services during the trial. A proposed invocation is `hypher-review start --pr <url>`. Prompt for the original request, constraints and chosen sessions. Preview the assignment and provider access before one confirmation. No settings file edits, project creation or mandatory hosted Hypher account.
