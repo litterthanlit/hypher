@@ -7474,97 +7474,37 @@ section.marketing-hero {
   gap: 26px;
 }
 
-/* A container, so the blur is a share of the picture and looks the same on a phone and on a desktop. */
-.hero-mark__box {
-  position: relative;
-  container-type: inline-size;
-  color: var(--lx-ink);
-  aspect-ratio: 446 / 94;
-  /* Its own stacking context, so the grain blends with the picture and nothing else. */
-  isolation: isolate;
-}
-
-.hero-mark__block,
-.hero-mark__box svg {
+/* The dust, over the whole card and under everything in it. */
+.hero-dust {
   position: absolute;
   inset: 0;
+  z-index: 1;
   width: 100%;
   height: 100%;
-  overflow: visible;
-}
-
-/* The bridge before the work fills it: enough to hold the two blocks together as one mark. */
-.hero-mark__box .hero-mark__faint {
-  opacity: 0.09;
-}
-
-/* The mark itself, for as long as it is whole. */
-.hero-mark__box .hero-mark__whole {
-  opacity: 0;
-}
-
-/* The bridge, 25.608 to 73.389 of the mark's 94 units down. It clips, so the light runs inside it, out of one block and into the other. */
-.hero-mark__work {
-  position: absolute;
-  top: 27.243%;
-  left: var(--mark-bridge);
-  width: calc(var(--mark-to) - var(--mark-bridge));
-  height: 50.831%;
-  container-type: inline-size;
-  overflow: hidden;
-}
-
-/* One piece of work, as a long exposure sees it: a streak with no edge. The softness is in the gradient, so nothing is filtered. */
-.hero-mark__work span {
-  position: absolute;
-  left: 0;
-  min-height: 3px;
-  background: radial-gradient(
-    closest-side,
-    #ffffff 0%,
-    rgba(255, 255, 255, 0.78) 18%,
-    rgba(255, 255, 255, 0.42) 40%,
-    rgba(255, 255, 255, 0.15) 64%,
-    rgba(255, 255, 255, 0.03) 86%,
-    transparent 100%
-  );
-  opacity: 0.6;
-  transform: translate(var(--rest), 0) rotate(var(--turned));
-}
-
-.hero-mark__work [data-focus="soft"] {
-  opacity: 0.3;
-}
-
-.hero-mark__work [data-focus="haze"] {
-  opacity: 0.2;
-}
-
-/* The photographs' film grain, over the light and not the black (see .marketing-horizon::after). */
-.hero-mark__box::before,
-.hero-mark__box::after {
-  content: "";
-  position: absolute;
-  inset: -20% -4%;
   pointer-events: none;
 }
 
-/* The card's own black, for the grain to blend with. */
-.hero-mark__box::before {
-  background: var(--lx-bg);
+.marketing-hero__card:not([data-canvas="on"]) .hero-dust {
+  visibility: hidden;
 }
 
-.hero-mark__box::after {
-  background-image: var(--lx-grain);
-  background-size: 200px 200px;
-  mix-blend-mode: overlay;
-  opacity: 0.16;
+.hero-mark__box {
+  aspect-ratio: 446 / 94;
+  color: var(--lx-ink);
 }
 
-/* Over the black behind the grain, which reaches past the mark. */
-:is(.hero-mark__labels, .hero-mark__next) {
-  position: relative;
-  z-index: 1;
+/* The plain mark, for when there is no dust: quiet, as the dust is. */
+.hero-mark__box svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0.4;
+}
+
+@media (scripting: enabled) {
+  .marketing-hero__card:not([data-canvas="off"]) .hero-mark__box svg {
+    display: none;
+  }
 }
 
 .hero-mark__labels {
@@ -7576,9 +7516,11 @@ section.marketing-hero {
   white-space: nowrap;
 }
 
+/* As lit as its part of the story (--lit, from HeroDust.tsx). With nothing to light them, the first in each place stay. */
 .hero-mark__labels span {
   grid-row: 1;
   grid-column: 1;
+  opacity: var(--lit, 1);
 }
 
 .hero-mark__labels [data-step="decide"] {
@@ -7590,9 +7532,8 @@ section.marketing-hero {
   grid-column: 3;
 }
 
-/* It shares its place with "One builds", and takes it when the fixes go back. */
 .hero-mark__labels [data-step="fix"] {
-  opacity: 0;
+  opacity: var(--lit, 0);
 }
 
 .hero-mark__next {
@@ -7602,83 +7543,8 @@ section.marketing-hero {
   color: #a6a6a6;
 }
 
-/* The blocks come into focus, the second just after the first, and work is already leaving while they do. From then on a turn repeats.
- * Its parts share one clock: work out from 0 s, work back from 4 s, the light fills the bridge from 7 s and lets go at 9.2 s, and round at 10 s. */
 @media (prefers-reduced-motion: no-preference) {
-  .hero-mark {
-    --turn: 10s;
-    --start: 900ms;
-  }
-
-  .hero-mark__block {
-    --side: -1;
-    animation:
-      hero-fade 900ms ease-out backwards,
-      hero-focus 1700ms cubic-bezier(0.22, 0.8, 0.2, 1) backwards;
-  }
-
-  .hero-mark__block[data-block="second"] {
-    --side: 1;
-    animation-delay: 260ms;
-  }
-
-  :is(.hero-mark__work, .hero-mark__faint) {
-    animation: hero-fade 900ms ease-out 700ms backwards;
-  }
-
-  .hero-mark__work span {
-    --from: -101%;
-    --to: 101cqw;
-    animation: hero-cross-soft var(--turn) cubic-bezier(0.45, 0.05, 0.3, 1) calc(var(--start) + var(--leaves)) infinite backwards;
-  }
-
-  .hero-mark__work span[data-way="back"] {
-    --from: 101cqw;
-    --to: -101%;
-    animation-delay: calc(var(--start) + 4s + var(--leaves));
-  }
-
-  .hero-mark__work [data-focus="sharp"] {
-    animation-name: hero-cross-sharp;
-  }
-
-  .hero-mark__work [data-focus="haze"] {
-    animation-name: hero-cross-haze;
-  }
-
-  .hero-mark__whole {
-    animation: hero-whole var(--turn) ease-in-out var(--start) infinite backwards;
-  }
-
-  .hero-mark__block svg {
-    animation: hero-work-second var(--turn) ease-in-out var(--start) infinite backwards;
-  }
-
-  [data-block="first"] svg {
-    animation-name: hero-work-first;
-  }
-
-  .hero-mark__labels span {
-    animation: hero-step-build var(--turn) ease-in-out var(--start) infinite backwards;
-  }
-
-  .hero-mark__labels [data-step="check"] {
-    animation-name: hero-step-check;
-  }
-
-  .hero-mark__labels [data-step="fix"] {
-    animation-name: hero-step-fix;
-  }
-
-  .hero-mark__labels [data-step="decide"] {
-    animation-name: hero-step-decide;
-  }
-
-  .marketing-hero__card:has(.hero-pause[data-paused="true"]) .hero-mark * {
-    animation-play-state: paused;
-  }
-
-  :is(.hero-mark__labels, .hero-mark__next) {
+  .hero-mark__next {
     animation: hero-fade 900ms ease-out 1300ms backwards;
   }
 }
@@ -7686,176 +7552,6 @@ section.marketing-hero {
 @keyframes hero-fade {
   from {
     opacity: 0;
-  }
-}
-
-@keyframes hero-focus {
-  from {
-    filter: blur(6cqw);
-    transform: translateX(calc(var(--side) * 2.5cqw));
-  }
-
-  to {
-    filter: blur(0);
-    transform: none;
-  }
-}
-
-/* Across, and then out of sight until the next turn. */
-@keyframes hero-cross-sharp {
-  0% {
-    transform: translate(var(--from), 0) rotate(var(--turned));
-  }
-
-  32%,
-  100% {
-    transform: translate(var(--to), var(--rise)) rotate(var(--turned));
-  }
-}
-
-@keyframes hero-cross-soft {
-  0% {
-    transform: translate(var(--from), 0) rotate(var(--turned));
-  }
-
-  38%,
-  100% {
-    transform: translate(var(--to), var(--rise)) rotate(var(--turned));
-  }
-}
-
-@keyframes hero-cross-haze {
-  0% {
-    transform: translate(var(--from), 0) rotate(var(--turned));
-  }
-
-  46%,
-  100% {
-    transform: translate(var(--to), var(--rise)) rotate(var(--turned));
-  }
-}
-
-/* The light fills the bridge, and lets go into the next piece of work. */
-@keyframes hero-whole {
-  0%,
-  68% {
-    opacity: 0;
-  }
-
-  82%,
-  92% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes hero-work-first {
-  0%,
-  12% {
-    opacity: 1;
-  }
-
-  28%,
-  42% {
-    opacity: 0.86;
-  }
-
-  58%,
-  100% {
-    opacity: 1;
-  }
-}
-
-@keyframes hero-work-second {
-  0%,
-  10% {
-    opacity: 0.86;
-  }
-
-  26%,
-  42% {
-    opacity: 1;
-  }
-
-  58%,
-  70% {
-    opacity: 0.86;
-  }
-
-  82%,
-  92% {
-    opacity: 1;
-  }
-
-  100% {
-    opacity: 0.86;
-  }
-}
-
-@keyframes hero-step-build {
-  0%,
-  16%,
-  100% {
-    opacity: 1;
-  }
-
-  24%,
-  37% {
-    opacity: 0.6;
-  }
-
-  41%,
-  81% {
-    opacity: 0;
-  }
-
-  86%,
-  94% {
-    opacity: 0.6;
-  }
-}
-
-@keyframes hero-step-check {
-  0%,
-  14%,
-  46%,
-  100% {
-    opacity: 0.6;
-  }
-
-  22%,
-  38% {
-    opacity: 1;
-  }
-}
-
-@keyframes hero-step-fix {
-  0%,
-  40%,
-  81%,
-  100% {
-    opacity: 0;
-  }
-
-  45%,
-  76% {
-    opacity: 1;
-  }
-}
-
-@keyframes hero-step-decide {
-  0%,
-  75%,
-  100% {
-    opacity: 0.6;
-  }
-
-  81%,
-  94% {
-    opacity: 1;
   }
 }
 

@@ -738,7 +738,7 @@ describe("the horizon warps as it crosses the screen: a view timeline, progressi
     // No other animation is on the dome or the horizon, and the grain is static.
     expect(plain.match(/animation: lx-horizon-warp/g)).toHaveLength(1);
     expect(plain).not.toMatch(/\.marketing-horizon::after \{[^}]*(?:animation|transition)/);
-    for (const source of [landingPage, read("./HeroFigure.tsx"), read("./HeroPause.tsx"), read("./MarketingHeaderTone.tsx"), read("./MarketingMotion.tsx")]) {
+    for (const source of [landingPage, read("./HeroFigure.tsx"), read("./HeroDust.tsx"), read("./MarketingHeaderTone.tsx"), read("./MarketingMotion.tsx")]) {
       expect(source).not.toMatch(/addEventListener\(\s*["'](?:scroll|wheel|touchmove|resize)/);
       expect(source).not.toMatch(/\bonscroll\b|onScroll|scrollY|pageYOffset|useScroll/);
     }
