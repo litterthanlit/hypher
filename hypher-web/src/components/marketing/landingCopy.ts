@@ -13,14 +13,10 @@ export const LANDING_HERO = {
 
 // What the hero's picture shows: agents checking each other's work. It can't be installed yet, so it is only ever shown with the note.
 export const LANDING_NEXT = {
-  who: {
-    first: { name: "One agent", steps: { build: "Builds", fix: "Fixes" } },
-    you: { name: "You", steps: { decide: "Decide" } },
-    second: { name: "Another", steps: { find: "Finds problems", check: "Checks again" } },
-  },
-  note: "Agents checking each other’s work. We’re building this now.",
+  steps: { build: "One builds", find: "Another checks", fix: "The first fixes", check: "Checked again", decide: "You decide" },
+  note: "Coming next",
   description:
-    "Illustration of what we are building next. Not a recording. One agent builds. Another finds the problems. The first one fixes them. " +
+    "Illustration of what we are building next. Not a recording. One agent builds. Another checks. The first one fixes what it found. " +
     "The fix is checked again. Then you decide.",
 } as const;
 
@@ -71,6 +67,5 @@ export const LANDING_WORKS = {
 // Where the product is going (docs/PRODUCT.md), said as that: it cannot be installed yet, so it says "Next" and "We’re building this now".
 export const LANDING_CTA = {
   heading: "Next, your agents check each other’s work.",
-  steps: ["One agent builds it.", "Another finds the problems.", "The first one fixes them.", "It’s checked again. You decide."],
   lede: "You hear back when it’s really done. We’re building this now.",
 } as const;

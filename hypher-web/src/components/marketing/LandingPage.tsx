@@ -126,11 +126,6 @@ export function LandingPage() {
             <h2 id="final-cta-heading" className="tw-text-balance">
               {LANDING_CTA.heading}
             </h2>
-            <ol className="marketing-relay" data-reveal>
-              {LANDING_CTA.steps.map((step) => (
-                <li key={step}>{step}</li>
-              ))}
-            </ol>
             <div className="marketing-end__side">
               <p className="tw-text-balance">{LANDING_CTA.lede}</p>
               <PilotActions />

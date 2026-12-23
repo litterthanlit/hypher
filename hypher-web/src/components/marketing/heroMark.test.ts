@@ -178,6 +178,10 @@ describe("the story", () => {
     expect((from + to) / 2).toBeLessThan(BRIDGE.right);
   });
 
+  it("has at most one phrase on the screen at any moment", () => {
+    for (const { steps } of turn) expect(Object.values(steps).filter((lit) => lit > 0).length).toBeLessThanOrEqual(1);
+  });
+
   it("moves without a jump, and never dims the mark by more than a quarter", () => {
     turn.slice(1).forEach((f, i) => {
       for (const part of ["head", "tail"] as const) expect(Math.abs(f[part] - turn[i][part]), `${part} at ${i / 30}`).toBeLessThan(20);
@@ -241,7 +245,7 @@ describe("the mark in the page", () => {
     expect(html).toMatch(/class="hero-mark__box"[^>]*aria-hidden="true"/);
     expect(html).toMatch(/class="hero-mark__labels"[^>]*aria-hidden="true"/);
     // Every step has its words, and the line that says it is not finished is there to be read.
-    expect([...html.matchAll(/data-step="(\w+)"/g)].map((m) => m[1]).sort()).toEqual([...STEPS].sort());
+    expect([...html.matchAll(/data-step="(\w+)"/g)].map((m) => m[1])).toEqual([...STEPS]);
     expect(html).toContain(LANDING_NEXT.note);
   });
 

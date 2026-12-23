@@ -134,15 +134,19 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
   // How long the copy had been coming up by then, in seconds. It never waits for this picture, so on a slow phone it is there first.
   let lead = 0;
   let layoutKey = "";
-  // The words under the mark take the light's colour while it is at their step. In fortieths, so most frames change no style.
+  // The phrases under the mark show while the light is at their step. In fortieths, so most frames change no style.
   const words = labels ? Array.from(labels.querySelectorAll<HTMLElement>("[data-step]")) : [];
-  const warmth: number[] = [];
-  const warm = (steps: Record<Step, number>) =>
+  const lit: number[] = [];
+  const light = (steps: Record<Step, number>) =>
     words.forEach((el, i) => {
       const value = Math.round(steps[el.dataset.step as Step] * 40) / 40;
-      if (value !== warmth[i]) el.style.setProperty("--warm", String(value));
-      warmth[i] = value;
+      if (value !== lit[i]) el.style.setProperty("--lit", String(value));
+      lit[i] = value;
     });
+  const unlight = () => {
+    words.forEach((el) => el.style.removeProperty("--lit"));
+    lit.length = 0;
+  };
 
   /** Seconds since the page began to bring the copy up, or long enough where it does not: it was there from the start. */
   function copyShownFor(): number {
@@ -156,7 +160,8 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
     // Film grain re-seeds with the water (at most 30 a second), so it shimmers with it. Reduced motion always draws the fixed grain.
     if (!shown && t === 0) lead = copyShownFor();
     renderer.render({ clock: ran, story: t, copy: t + lead, grain: reduced ? 0 : Math.floor((ran * 1000) / WATER_MS), redrawWater });
-    warm(markFrame(t).steps);
+    if (!reduced) light(markFrame(t).steps); // a still has no steps: the stylesheet shows the first phrase in each place
+    else unlight();
     if (!shown) {
       shown = true;
       card.setAttribute("data-canvas", "on");
@@ -277,8 +282,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
     renderer = null;
     shown = false;
     card.setAttribute("data-canvas", "off"); // back to the still
-    words.forEach((el) => el.style.removeProperty("--warm"));
-    warmth.length = 0;
+    unlight();
     sync();
   };
   const onContextRestored = () => {
@@ -317,7 +321,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
       loseContext?.loseContext();
       canvas.remove();
       card.removeAttribute("data-canvas");
-      words.forEach((el) => el.style.removeProperty("--warm"));
+      unlight();
     },
   };
 }

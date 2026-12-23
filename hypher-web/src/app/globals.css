@@ -7527,32 +7527,49 @@ section.marketing-hero {
   margin-top: 16px;
 }
 
-.hero-mark__label {
-  display: grid;
-  gap: 3px;
-  align-content: start;
-  justify-self: start;
+/* One phrase at a time, under the part of the mark the light is in, and as bright as the light is there (--lit, 0 to 1, from
+ * LongExposureField). Two share a place, so nothing moves. With nothing to light them, the first in each place stay. */
+.hero-mark__step {
+  grid-row: 1;
+  grid-column: 1;
+  font-size: 15px;
+  line-height: 1.4;
   white-space: nowrap;
+  color: var(--lx-ink);
+  opacity: var(--lit, 1);
 }
 
-/* Each label comes up as the block above it comes to rest over it, which is by the picture's clock and not the page's. */
+.hero-mark__step[data-step="decide"] {
+  grid-column: 2;
+}
+
+.hero-mark__step:is([data-step="find"], [data-step="check"]) {
+  grid-column: 3;
+}
+
+.hero-mark__step:is([data-step="fix"], [data-step="check"]) {
+  opacity: var(--lit, 0);
+}
+
+.hero-mark__next {
+  position: relative;
+  z-index: 1; /* over the still, which reaches past the mark */
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #a6a6a6;
+}
+
+/* They come up as the mark comes to rest over them, which is by the picture's clock and not the page's. */
 @media (prefers-reduced-motion: no-preference) {
-  .marketing-hero__card[data-canvas] .hero-mark__label {
-    animation: hero-label 800ms ease-out 650ms both;
-  }
-
-  .marketing-hero__card[data-canvas] .hero-mark__label:nth-child(n + 2) {
-    animation-delay: 900ms;
-  }
-
-  .marketing-hero__card[data-canvas] .hero-mark__next {
-    animation: hero-label 800ms ease-out 1.6s both;
+  .marketing-hero__card[data-canvas] :is(.hero-mark__next, .hero-mark__labels) {
+    animation: hero-label 800ms ease-out 1.2s both;
   }
 }
 
 /* Until then they are not there. If the script never comes, they come up with the mark. */
 @media (scripting: enabled) {
-  .marketing-hero__card:not([data-canvas]) :is(.hero-mark__label, .hero-mark__next) {
+  .marketing-hero__card:not([data-canvas]) :is(.hero-mark__next, .hero-mark__labels) {
     animation: hero-still 800ms ease-out 6s both;
   }
 }
@@ -7561,34 +7578,6 @@ section.marketing-hero {
   from {
     opacity: 0;
   }
-}
-
-.hero-mark__name {
-  font-size: 14px;
-  line-height: 1.3;
-  color: var(--lx-ink);
-}
-
-/* What is done at each step. The hero's one accent is the light, which is wherever the work is, and a step's words take its colour while
- * it is there (--warm, 0 to 1, from LongExposureField). */
-.hero-mark__step {
-  font-size: 13px;
-  line-height: 1.3;
-  color: #f7823f;
-  color: color-mix(in srgb, #f7823f calc(var(--warm, 0) * 100%), #a6a6a6);
-}
-
-/* The still has the light in the second block the first time it gets there. */
-.hero-mark__step[data-step="find"] {
-  --warm: 1;
-}
-
-.hero-mark__next {
-  grid-column: 1 / -1;
-  margin: 12px 0 0;
-  font-size: 13px;
-  line-height: 1.4;
-  color: #a6a6a6;
 }
 
 /* Pauses the picture (WCAG 2.2.2). Always there, and quiet: it ends the row of buttons, with its icon on the grid's right edge. */
@@ -7738,8 +7727,8 @@ section.marketing-hero {
     margin-top: 22px;
   }
 
-  .hero-mark__name {
-    font-size: 15px;
+  .hero-mark__step {
+    font-size: 17px;
   }
 
   .marketing-hero__card h1 {
@@ -8193,50 +8182,6 @@ section.marketing-hero {
   color: rgba(237, 237, 237, 0.72);
 }
 
-/* The loop that comes next, as four lines on one hairline. A light crosses it once and stays on the last, which is the visitor's. This
-   is that resting state; the crossing is with the other motion. Down the side on a phone, along the top from 1024px. */
-.marketing-relay {
-  --x: 0%;
-  --y: 100%;
-  position: relative;
-  display: grid;
-  grid-auto-rows: 1fr;
-  margin: 24px 0 0;
-  padding: 0;
-  overflow: hidden;
-  list-style: none;
-  font-size: 16px;
-  line-height: 1.4;
-  letter-spacing: -0.01em;
-  color: #ededed;
-}
-
-.marketing-relay::before,
-.marketing-relay::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 1px;
-  height: 100%;
-  background: rgba(237, 237, 237, 0.14);
-}
-
-.marketing-relay::after {
-  height: 25%;
-  background: linear-gradient(180deg, transparent, rgba(237, 237, 237, 0.8), transparent);
-  transform: translate(calc(var(--x) * 3), calc(var(--y) * 3));
-}
-
-.marketing-relay li {
-  padding: 7px 0 7px 18px;
-  opacity: 0.66;
-}
-
-.marketing-relay li:last-child {
-  opacity: 1;
-}
-
 .marketing-end .marketing-cta {
   border: 1px solid transparent;
   background: #ededed;
@@ -8463,29 +8408,6 @@ section.marketing-hero {
     align-items: end;
   }
 
-  .marketing-relay {
-    --x: 100%;
-    --y: 0%;
-    grid-area: 2 / 1 / auto / -1;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    margin-top: 56px;
-  }
-
-  .marketing-relay::before,
-  .marketing-relay::after {
-    width: 100%;
-    height: 1px;
-  }
-
-  .marketing-relay::after {
-    width: 25%;
-    background: linear-gradient(90deg, transparent, rgba(237, 237, 237, 0.8), transparent);
-  }
-
-  .marketing-relay li {
-    padding: 18px 24px 0 0;
-  }
-
   .marketing-end__side > p {
     margin-top: 0;
     font-size: 18px;
@@ -8529,27 +8451,6 @@ section.marketing-hero {
     .marketing-note__row--changed.is-revealed ins {
       animation: marketing-rise 600ms var(--m-ease) 900ms both;
     }
-
-    /* Once, in under five seconds, so it needs no pause button. Each line is lit as the light reaches it. */
-    .marketing-relay.is-revealed::after {
-      animation: marketing-relay-light 4.4s 0.5s linear both;
-    }
-
-    .marketing-relay.is-revealed li {
-      animation: marketing-relay-pass 1.76s 0.5s ease-in-out both;
-    }
-
-    .marketing-relay.is-revealed li:nth-child(2) {
-      animation-delay: 1.38s;
-    }
-
-    .marketing-relay.is-revealed li:nth-child(3) {
-      animation-delay: 2.26s;
-    }
-
-    .marketing-relay.is-revealed li:last-child {
-      animation: marketing-relay-stay 1.76s 3.14s ease-out both;
-    }
   }
 }
 
@@ -8567,41 +8468,6 @@ section.marketing-hero {
   to {
     opacity: 1;
     transform: none;
-  }
-}
-
-/* Three even steps, then one that slows to a stop. */
-@keyframes marketing-relay-light {
-  from {
-    transform: translate(calc(var(--x) * -1), calc(var(--y) * -1));
-  }
-
-  60% {
-    transform: translate(calc(var(--x) * 2), calc(var(--y) * 2));
-  }
-
-  70% {
-    transform: translate(calc(var(--x) * 2.44), calc(var(--y) * 2.44));
-  }
-
-  80% {
-    transform: translate(calc(var(--x) * 2.75), calc(var(--y) * 2.75));
-  }
-
-  90% {
-    transform: translate(calc(var(--x) * 2.94), calc(var(--y) * 2.94));
-  }
-}
-
-@keyframes marketing-relay-pass {
-  50% {
-    opacity: 1;
-  }
-}
-
-@keyframes marketing-relay-stay {
-  from {
-    opacity: 0.66;
   }
 }
 

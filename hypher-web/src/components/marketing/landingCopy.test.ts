@@ -25,16 +25,16 @@ describe("compileDemoNote", () => {
 });
 
 describe("the hero's picture", () => {
-  const { note, description, who } = copy.LANDING_NEXT;
+  const { note, description, steps } = copy.LANDING_NEXT;
 
   it("never shows the loop without saying, to everyone, that it is still being built", () => {
-    expect(note).toBe("Agents checking each other’s work. We’re building this now.");
+    expect(note).toBe("Coming next");
     expect(description).toMatch(/^Illustration of what we are building next\. Not a recording\./);
   });
 
   it("names no agent, since none has been recorded doing it, and leaves the decision to the person", () => {
     expect(JSON.stringify(copy.LANDING_NEXT)).not.toMatch(/Claude|Codex|Cursor|automatic/i);
-    expect(who.you.steps).toEqual({ decide: "Decide" });
+    expect(steps.decide).toBe("You decide");
     expect(description).toMatch(/Then you decide\.$/);
   });
 });
@@ -89,15 +89,8 @@ describe("public landing copy", () => {
     // the hero's picture and the closing section may say it, and only as what is next and still being built.
     const { LANDING_CTA, LANDING_NEXT, ...today } = copy;
     expect(JSON.stringify({ ...today, AGENTS, SAMPLE_NOTE })).not.toMatch(/second opinion|another (checks|finds)|checked again|check(s|ed)? each other|(report|hear) back when/i);
-    expect(LANDING_NEXT.note).toMatch(/ We’re building this now\.$/);
+    expect(LANDING_NEXT.note).toBe("Coming next");
     expect(LANDING_CTA.heading).toBe("Next, your agents check each other’s work.");
-    // The four lines are the loop: a fix is checked again before it counts, and the person has the last word.
-    expect(LANDING_CTA.steps).toEqual([
-      "One agent builds it.",
-      "Another finds the problems.",
-      "The first one fixes them.",
-      "It’s checked again. You decide.",
-    ]);
     expect(LANDING_CTA.lede).toMatch(/ We’re building this now\.$/);
   });
 

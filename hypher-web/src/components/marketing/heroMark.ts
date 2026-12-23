@@ -272,6 +272,21 @@ const GLOW: Track = [
 export const STEPS = ["build", "find", "fix", "check", "decide"] as const;
 export type Step = (typeof STEPS)[number];
 
+/** Each step's phrase: it comes as the light settles, `after` its beat, and has gone before the next one comes. */
+const phrase = (after: number, start: number, next: number, away = 0.6): Track => [
+  [start + after, 0],
+  [start + after + 0.8, 1],
+  [next - 0.1, 1],
+  [next - 0.1 + away, 0],
+];
+const WORDS: Record<Step, Track> = {
+  build: phrase(0.4, BEATS.build, BEATS.find),
+  find: phrase(1.3, BEATS.find, BEATS.fix),
+  fix: phrase(1.3, BEATS.fix, BEATS.check),
+  check: phrase(1.3, BEATS.check, BEATS.decide),
+  decide: phrase(0.8, BEATS.decide, BEATS.cool, 1.4),
+};
+
 export interface MarkFrame {
   /** Exposure of the silver in the mark: it runs a little over as the opening ends, settles at 1, and gives way to the warm body. */
   shutter: number;
@@ -284,12 +299,12 @@ export interface MarkFrame {
   /** Where it is along the mark, in mark units, for the light it throws on the water. */
   from: number;
   to: number;
-  /** How lit each step's words are, 0 to 1. */
+  /** How much each step's phrase shows, 0 to 1. */
   steps: Record<Step, number>;
 }
 
 const SHUTTER: Track = [[0, 1.9], [1, 1.2], [1.7, 1.25], [OPENING.settle, 1]];
-const RIVER_LEVEL: Track = [[0, 1.9], [0.6, 1.9], [1.1, 1.9], [OPENING.settle + 0.6, 0.22]];
+const RIVER_LEVEL: Track = [[0, 1.9], [0.6, 1.9], [1.1, 1.9], [OPENING.settle + 0.6, 0.07]];
 
 /** Where on the mark, in units from its left edge, a drop is after this travel time. */
 function placeAt(time: number): number {
@@ -315,10 +330,6 @@ export function markFrame(time: number): MarkFrame {
   const tail = follow(TAIL, turn);
   const head = follow(HEAD, turn);
   const glow = follow(GLOW, turn);
-  const share = (start: number, end: number) => clamp01((Math.min(head, end) - Math.max(tail, start)) / (end - start)) * glow;
-  // Each block has two steps, the second after the light has been away. Between them its share is nothing, so the change is never seen.
-  const [first, second] = [share(0, PASSES.bridge), share(PASSES.block, PASSES.end)];
-  const decided = smooth(clamp01((turn - BEATS.decide) / 1.2));
   return {
     shutter: follow(SHUTTER, t) * (1 - 0.22 * glow),
     river: follow(RIVER_LEVEL, t),
@@ -327,12 +338,6 @@ export function markFrame(time: number): MarkFrame {
     glow,
     from: placeAt(tail),
     to: placeAt(head),
-    steps: {
-      build: turn < BEATS.fix ? first : 0,
-      find: turn < BEATS.check ? second : 0,
-      fix: turn < BEATS.fix || turn >= BEATS.decide ? 0 : first,
-      check: turn < BEATS.check ? 0 : second * (1 - decided),
-      decide: decided * glow,
-    },
+    steps: Object.fromEntries(STEPS.map((step) => [step, follow(WORDS[step], turn)])) as Record<Step, number>,
   };
 }
