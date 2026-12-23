@@ -1,8 +1,9 @@
 import { HYPHER_MARK_PATH, HYPHER_MARK_VIEWBOX } from "../hypherMarkPath";
 import { LANDING_NEXT } from "./landingCopy";
+import { LOOP_PATH } from "./loopStory";
 
-// The hero's picture and the words under it. HeroScreen.tsx draws on the canvas. The mark over it is the supplied drawing: it takes over once
-// the cells have closed up, and it is there from the start with no script or no WebGL.
+// The hero's picture and the words under it. HeroLoop.tsx draws the line round the mark. The filled mark is the supplied drawing: it comes in
+// once the line has closed, and it is there from the start with no script or with reduced motion.
 
 export function HeroFigure() {
   return (
@@ -12,9 +13,10 @@ export function HeroFigure() {
         {LANDING_NEXT.note}
       </p>
       <div className="hero-mark__box" aria-hidden="true">
-        <canvas className="hero-screen" />
-        <svg viewBox={HYPHER_MARK_VIEWBOX} fill="currentColor" focusable="false">
-          <path d={HYPHER_MARK_PATH} />
+        <svg viewBox={HYPHER_MARK_VIEWBOX} fill="none" focusable="false">
+          <path className="hero-mark__line" d={LOOP_PATH} pathLength={1} />
+          <path className="hero-mark__tip" d={LOOP_PATH} pathLength={1} />
+          <path className="hero-mark__whole" d={HYPHER_MARK_PATH} />
         </svg>
       </div>
       <div className="hero-mark__labels" aria-hidden="true">

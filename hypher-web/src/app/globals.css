@@ -7485,38 +7485,40 @@ section.marketing-hero {
   color: var(--lx-ink);
 }
 
-/* A little larger than the mark, for its glow. */
-.hero-screen {
-  position: absolute;
-  top: -14px;
-  left: -14px;
-  width: calc(100% + 28px);
-  height: calc(100% + 28px);
-  pointer-events: none;
-}
-
-.marketing-hero__card:not([data-canvas="on"]) .hero-screen {
-  visibility: hidden;
-}
-
-/* The supplied mark: over the cells once they have closed up (--whole, from HeroScreen.tsx), and always with nothing to draw them. */
 .hero-mark__box svg {
-  position: relative;
   display: block;
   width: 100%;
   height: 100%;
-  opacity: var(--whole, 1);
+  overflow: visible; /* half of the line is outside the mark's own box */
 }
 
-@media (scripting: enabled) {
-  .marketing-hero__card:not([data-canvas]) .hero-mark__box svg {
+/* The line HeroLoop.tsx draws, and the light at its tip. Widths are in the mark's own units, about 0.65 of a pixel each on a phone. */
+.hero-mark__line,
+.hero-mark__tip {
+  stroke: currentColor;
+  stroke-width: 2.2;
+  opacity: 0;
+}
+
+.hero-mark__tip {
+  stroke: #ffffff;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+}
+
+.hero-mark__whole {
+  fill: currentColor;
+}
+
+/* Until the script starts the line. Without one, or with reduced motion, the finished mark is there from the start. */
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .hero-mark__whole {
     opacity: 0;
   }
-}
 
-.hero-mark__next,
-.hero-mark__labels {
-  position: relative; /* over the glow */
+  .hero-mark__labels span {
+    opacity: 0;
+  }
 }
 
 .hero-mark__labels {
@@ -7528,11 +7530,10 @@ section.marketing-hero {
   white-space: nowrap;
 }
 
-/* As lit as its part of the story (--lit, from HeroScreen.tsx). With nothing to light them, the first in each place stay. */
+/* HeroLoop.tsx lights each with its part of the story. With nothing to light them, the first in each place stay. */
 .hero-mark__labels span {
   grid-row: 1;
   grid-column: 1;
-  opacity: var(--lit, 1);
 }
 
 .hero-mark__labels [data-step="decide"] {
@@ -7544,7 +7545,7 @@ section.marketing-hero {
 }
 
 .hero-mark__labels [data-step="fix"] {
-  opacity: var(--lit, 0);
+  opacity: 0;
 }
 
 .hero-mark__next {
@@ -7672,6 +7673,14 @@ section.marketing-hero {
 
   .hero-mark {
     width: var(--mark-share-wide);
+  }
+
+  .hero-mark__line {
+    stroke-width: 1.1;
+  }
+
+  .hero-mark__tip {
+    stroke-width: 1.8;
   }
 
   .hero-pause {

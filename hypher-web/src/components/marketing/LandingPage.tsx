@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { MarketingCta, MarketingFooter, MarketingHeader } from "./MarketingChrome";
 import { HeroFigure } from "./HeroFigure";
-import { HeroScreen } from "./HeroScreen";
+import { HeroLoop } from "./HeroLoop";
 import { MarketingMotion } from "./MarketingMotion";
 import { MarketingPhoto } from "./MarketingPhoto";
 import { AgentMark } from "./agentLogos";
@@ -61,7 +61,7 @@ export function LandingPage() {
                 </div>
               </div>
             </div>
-            <HeroScreen />
+            <HeroLoop />
           </div>
           <div className="marketing-horizon" aria-hidden="true">
             <div className="marketing-horizon__dome" />
