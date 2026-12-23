@@ -4,9 +4,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AGENT_MARK_NAMES } from "./agentLogos";
-import { LANDING_LOOP, LANDING_TRUST, LANDING_WORKS } from "./landingCopy";
+import { LANDING_FAQ, LANDING_LOOP, LANDING_TRUST, LANDING_WORKS } from "./landingCopy";
 import { LandingPage } from "./LandingPage";
-import { AnnotatedNote } from "./LandingVisuals";
+import { NoteSteps } from "./LandingVisuals";
 import { MarketingFooter, MarketingHeader } from "./MarketingChrome";
 import { compileDemoNote, DEMO_TREE } from "./marketingHeroDemo";
 import { buildSampleNote, ILLUSTRATION_NOTE, PASTED_LINE, SAMPLE_NOTE } from "./marketingVisuals";
@@ -17,11 +17,13 @@ const landingPage = read("./LandingPage.tsx");
 
 /** The page as the server sends it, which is also the page with no script. */
 const html = renderToStaticMarkup(createElement(LandingPage));
-const noteHtml = renderToStaticMarkup(createElement(AnnotatedNote));
+const stepsHtml = renderToStaticMarkup(createElement(NoteSteps));
+/** What the steps say without their pictures, which are hidden from assistive tech. */
+const stepsText = stepsHtml.replace(/<div class="marketing-step__tile" aria-hidden="true">[\s\S]*?(?=<h3>)/g, "");
 /** A section of the page, from its id to the next section. */
 const sectionHtml = (id: string) => html.slice(html.indexOf(`id="${id}"`)).split("</section>")[0];
 
-describe("the sample note", () => {
+describe("the sample note and its three steps", () => {
   it("is the hero demo's sample project: one story down the page", () => {
     const note = compileDemoNote(PASTED_LINE);
     expect(PASTED_LINE).toBe("Don’t widen OAuth.");
@@ -35,11 +37,10 @@ describe("the sample note", () => {
     expect(buildSampleNote("Pulse stays three panels.").lines.constraint.text).toBe("Pulse stays three panels.");
   });
 
-  it("says it is sample data and not a recording, on the note itself", () => {
+  it("says it is sample data and not a recording, under the pictures and to everyone", () => {
     expect(ILLUSTRATION_NOTE).toMatch(/sample data/i);
     expect(ILLUSTRATION_NOTE).toMatch(/not a recording/i);
-    expect(noteHtml.indexOf(ILLUSTRATION_NOTE)).toBeGreaterThan(0);
-    expect(noteHtml.indexOf(ILLUSTRATION_NOTE)).toBeLessThan(noteHtml.indexOf("<ol"));
+    expect(stepsText).toContain(ILLUSTRATION_NOTE);
   });
 
   it("claims no metric, percentage, benchmark or recording", () => {
@@ -53,15 +54,18 @@ describe("the sample note", () => {
     expect(LANDING_LOOP.lede).toMatch(/decided, why, and what comes next/);
     const { text, replaces, why } = SAMPLE_NOTE.lines.decision;
     expect(why).toBeTruthy();
-    expect(noteHtml).toMatch(new RegExp(`<del>.*${replaces}</del> <ins>${text} .*${why}.*</ins>`));
-    // A strike-through is silent in a screen reader, so the old decision also says so.
-    expect(noteHtml).toContain('<del><span class="sr-only">Replaced: </span>');
-    expect(noteHtml.match(/<li/g)).toHaveLength(3);
+    expect(stepsHtml).toContain(`<del>${replaces}</del><ins>${text}</ins><p class="mock__why">${why}</p>`);
+    expect(stepsHtml).toContain(`<dd>${SAMPLE_NOTE.lines.next.text}</dd>`);
+    expect(stepsHtml.match(/<li/g)).toHaveLength(3);
   });
 
-  it("is real text, not a picture: every line and who put it there is in the accessibility tree", () => {
-    expect(noteHtml).not.toContain("aria-hidden");
-    for (const beat of LANDING_LOOP.beats) expect(noteHtml).toContain(`<h3>${beat.title}</h3>`);
+  it("has a decorative picture for each step, and says the step in words under it", () => {
+    expect(stepsHtml.match(/class="marketing-step__tile" aria-hidden="true"/g)).toHaveLength(3);
+    expect(stepsText).not.toContain("aria-hidden");
+    for (const beat of LANDING_LOOP.beats) {
+      expect(stepsText).toContain(`<h3>${beat.title}</h3>`);
+      expect(stepsText.replace(/<[^>]+>/g, "")).toContain(beat.body);
+    }
   });
 
   it("sets every command apart, whole, so none breaks at its hyphen", () => {
@@ -74,7 +78,19 @@ describe("the sample note", () => {
 describe("the page's outline", () => {
   it("is one heading for each section, in order, and three or four under each list", () => {
     const outline = [...html.matchAll(/<h([1-6])[^>]*>/g)].map((m) => m[1]).join("");
-    expect(outline).toBe("1" + "2333" + "233" + "23333" + "2");
+    expect(outline).toBe("1" + "2333" + "233" + "23333" + "2" + "2");
+  });
+
+  it("sets a heading in two tones and keeps it one sentence", () => {
+    for (const { heading, soft } of [LANDING_LOOP, LANDING_TRUST, LANDING_WORKS, LANDING_FAQ]) {
+      expect(heading.split(soft), heading).toHaveLength(2);
+      expect([...html.matchAll(/<h2[^>]*>(.*?)<\/h2>/g)].map((m) => m[1].replace(/<[^>]+>/g, ""))).toContain(heading);
+    }
+  });
+
+  it("answers each question in a native disclosure, so it opens from the keyboard and with no script", () => {
+    const faq = sectionHtml("faq");
+    for (const { q, a } of LANDING_FAQ.items) expect(faq).toMatch(new RegExp(`<details[^>]*><summary>${q.replace("?", "\\?")}</summary><p[^>]*>${a.replace(/[.?]/g, "\\$&")}</p></details>`));
   });
 
   it("keeps the anchors the header links to, in the header's order", () => {
@@ -126,9 +142,11 @@ describe("motion rules", () => {
     }
   });
 
-  it("keep the note's words on the screen while the old decision is struck out: only the new one waits", () => {
-    expect(css).toMatch(/\.marketing-note__row--changed\[data-reveal\] \{\s*opacity: 1;\s*animation: none;/);
-    expect(css).toMatch(/\.marketing-note__row--changed:not\(\.is-revealed\) ins \{\s*opacity: 0;/);
+  it("strike the old decision out, and only then bring in the new one", () => {
+    const delay = (selector: string) => Number(new RegExp(`${selector.replace(/[.():*]/g, "\\$&")} \\{\\s*animation: [^;]*?\\) (\\d+)ms both;`).exec(css)?.[1]);
+    const struck = delay(".marketing-step.is-revealed .mock__changed del::after");
+    expect(struck).toBeGreaterThan(0);
+    expect(delay(".marketing-step.is-revealed :is(.mock__changed ins, .mock__why)")).toBeGreaterThan(struck);
   });
 });
 
@@ -323,7 +341,7 @@ describe("the page's colours: one green accent, neutral labels, no orange and no
   });
 
   it("sets green only on the line that changed", () => {
-    expect(lastRule(".marketing-note__row--changed::after")).toMatch(/background: var\(--m-accent\);/);
+    expect(lastRule(".mock__changed::after")).toMatch(/background: var\(--m-accent\);/);
     // And nowhere else: every rule in the marketing CSS that has any of the green in it.
     const withGreen = [...marketingCode.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
       .filter((m) => /--m-accent|--accent|#7cc43c|124, 196, 60/i.test(m[2]))
@@ -331,7 +349,7 @@ describe("the page's colours: one green accent, neutral labels, no orange and no
     expect(withGreen.sort()).toEqual(
       [
         ".marketing-cta:focus-visible, .marketing-nav-link:focus-visible",
-        ".marketing-note__row--changed::after",
+        ".mock__changed::after",
         "body:has(.marketing-root)", // the page's tokens
       ].sort(),
     );
@@ -342,6 +360,8 @@ describe("the page's colours: one green accent, neutral labels, no orange and no
   it("has a grey for its smaller text that passes AA on the page and on the note", () => {
     const soft = /--m-soft: (#[0-9a-f]{6});/.exec(marketingCode)![1];
     for (const ground of ["#fdfcfc", "#ffffff"]) expect(contrast(soft, ground), ground).toBeGreaterThanOrEqual(4.5);
+    // The quieter half of a heading is large text: 3 to 1 is what it needs.
+    expect(contrast(/color: (#[0-9a-f]{6});/.exec(lastRule(".marketing-lead__soft")!)![1], "#fdfcfc")).toBeGreaterThanOrEqual(3);
     // The end's and the footer's, 72% of #ededed on their black.
     for (const selector of [".marketing-end__side > p", ".marketing-footer--dark .marketing-nav-link"]) {
       expect(rules(selector)[0], selector).toMatch(/color: rgba\(237, 237, 237, 0\.72\);/);
@@ -349,7 +369,7 @@ describe("the page's colours: one green accent, neutral labels, no orange and no
     expect(contrast(over("#ededed", 0.72, "#050505"), "#050505")).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("puts what never leaves on the black panel, the machine, in plain white: neither list is set back", () => {
+  it("puts what never leaves on the black card in plain white: neither list is set back", () => {
     const machine = rules(".marketing-edge__side:first-child")[0];
     expect(machine).toMatch(/background: #050505;/);
     expect(machine).toMatch(/color: #fff;/);

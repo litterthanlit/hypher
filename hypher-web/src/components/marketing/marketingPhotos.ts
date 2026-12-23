@@ -44,9 +44,11 @@ export interface PhotoPlacement {
   sizes: string;
 }
 
-// One opens the light part of the page and the other closes it. The ember sits near the page's column line on a wide screen.
+// The three steps have one behind each picture, and the last closes the page.
 export const PHOTO_PLACEMENTS = {
-  note: { id: "ember-paper", position: "58% 50%", sizes: "(min-width: 1024px) 70vw, 140vw" },
+  rule: { id: "ember-paper", position: "62% 50%", sizes: "(min-width: 1024px) 50vw, 150vw" },
+  change: { id: "ember-black", position: "30% 60%", sizes: "(min-width: 1024px) 60vw, 200vw" },
+  resume: { id: "ember-paper", position: "88% 40%", sizes: "(min-width: 1024px) 50vw, 150vw" },
   end: { id: "ember-black", position: "46% 100%", sizes: "(min-width: 1024px) 100vw, 180vw" },
 } as const satisfies Record<string, PhotoPlacement>;
 

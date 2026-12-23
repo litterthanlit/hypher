@@ -118,7 +118,7 @@ describe("public landing copy", () => {
     ]);
   });
 
-  it("has as many lines in each list as the two of them have rows, which they share: one more would be printed over the last", () => {
+  it("has as many lines in each list as the two cards have rows, which they share on a wide screen: one more would be printed over the last", () => {
     const css = readFileSync(path.resolve(__dirname, "../../app/globals.css"), "utf8");
     const rows = Number(/\.marketing-edge__side ul \{[^}]*grid-row: 2 \/ span (\d+);/.exec(css)?.[1]);
     for (const { title, items } of [LANDING_TRUST.stays, LANDING_TRUST.leaves]) expect(items, title).toHaveLength(rows);
@@ -137,6 +137,15 @@ describe("public landing copy", () => {
       expect(source, file).toContain(`Hypher — ${LANDING_HERO.headline}`);
       expect(source, file).not.toMatch(/re-explaining|never leaves/i);
     }
+  });
+
+  it("answers the questions as plainly as the rest of the page", () => {
+    const answer = (q: RegExp) => copy.LANDING_FAQ.items.find((item) => q.test(item.q))!.a;
+    // What is not ready is said in the same breath as what is.
+    expect(answer(/today/)).toMatch(/pilot.*still being built\.$/);
+    // The promise is the CLI's: what a person pastes in is stored.
+    expect(answer(/code/)).toMatch(/^The CLI never sends source code or diffs\. .*we store it/);
+    expect(answer(/run my agents/)).toMatch(/^No\./);
   });
 
   it("says how sure we are of each agent: Cursor supported, the two pilots, and nothing tested past them", () => {
@@ -159,6 +168,7 @@ describe("public landing copy", () => {
     const words = (text: string) => text.split(/\s+/).length;
     for (const { lede } of [LANDING_HERO, LANDING_LOOP, LANDING_TRUST, LANDING_WORKS, copy.LANDING_CTA]) expect(words(lede), lede).toBeLessThanOrEqual(20);
     for (const { body } of [...LANDING_LOOP.beats, ...LANDING_WORKS.items]) expect(words(body), body).toBeLessThanOrEqual(18);
+    for (const { a } of copy.LANDING_FAQ.items) expect(words(a), a).toBeLessThanOrEqual(28);
   });
 
   it("keeps the room lock: Nick lockup (mark + word) left, no Introducing chrome", () => {

@@ -21,9 +21,12 @@ export const LANDING_NEXT = {
     "The fix is checked again. Then you decide.",
 } as const;
 
-// One note, line by line: who puts each line in it, and how. The lines themselves are the sample note's (marketingVisuals.ts).
+// Every heading has a quieter half, `soft`, set in grey: the page speaks in two tones.
+
+// Three steps, each with a picture: what you do, and what it puts in the note. The lines are the sample note's (marketingVisuals.ts).
 export const LANDING_LOOP = {
   heading: "Git keeps the code. Hypher keeps the why.",
+  soft: "Git keeps the code.",
   lede: "One note per project. What you decided, why, and what comes next.",
   beats: [
     { line: "constraint", title: "You set a rule.", body: "Capture it in Hypher. One line, a screenshot or a whole chat." },
@@ -36,6 +39,7 @@ export const LANDING_LOOP = {
 // CLI's, from packages/hypher-cli/WHAT-LEAVES.md, and its log (`hypher status --last`) covers the CLI's own requests only.
 export const LANDING_TRUST = {
   heading: "Hypher doesn’t take your code.",
+  soft: "take your code.",
   lede: "The CLI sends notes, not files. Run hypher status --last to read the last thing it sent.",
   leaves: {
     title: "It sends",
@@ -56,12 +60,26 @@ export const LANDING_TRUST = {
 // on them (docs/PLAN.md, "Recorded runs").
 export const LANDING_WORKS = {
   heading: "Where it works so far.",
+  soft: "so far.",
   lede: "We recorded the switch on Claude Code 2.1.294, Codex CLI 0.161.0 and hypher-cli 0.1.2. No other versions yet.",
   items: [
     { name: "Cursor", body: "Add a token once. The plugin loads and saves for you.", status: "Supported" },
     { name: "Claude Code", body: "You run /hypher-save and /hypher-resume.", status: "Pilot" },
     { name: "Codex CLI", body: "You run $hypher-save and $hypher-resume.", status: "Pilot" },
     { name: "Any other agent", body: "Connect it through MCP or the CLI.", status: "Not tested" },
+  ],
+} as const;
+
+// The questions a visitor asks before they join, answered in a breath each. The first answer to "today" is what is not ready.
+export const LANDING_FAQ = {
+  heading: "Good questions. Honest answers.",
+  soft: "Honest answers.",
+  items: [
+    { q: "What is Hypher, really?", a: "One shared note for your project. You add to it. Your agents read it, and write back when you save." },
+    { q: "Can I use it today?", a: "Yes, in the pilot. You save in one agent and resume in the other. The loop at the top of this page is still being built." },
+    { q: "Do you see my code?", a: "The CLI never sends source code or diffs. If you paste something into Hypher yourself, we store it with your project." },
+    { q: "Why not keep a file in the repo?", a: "You can. But a file won’t tell you which decision replaced which, who approved it, or whether the tests were run or only claimed." },
+    { q: "Does Hypher run my agents?", a: "No. They run where they run now. Hypher keeps the note they share." },
   ],
 } as const;
 

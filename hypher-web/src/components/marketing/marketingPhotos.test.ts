@@ -61,9 +61,9 @@ describe("the photographic backdrops", () => {
     expect(photoSrcSet(photo)).toBe(`${photo.small} 640w, ${photo.src} ${photo.width}w`);
   });
 
-  it("are placed once each, and every placement names its sizes and its crop", () => {
+  it("are all placed, and every placement names its sizes and its crop", () => {
     const all = Object.values(PHOTO_PLACEMENTS);
-    expect(all.map((placement) => placement.id).sort()).toEqual([...ids].sort());
+    expect([...new Set(all.map((placement) => placement.id))].sort()).toEqual([...ids].sort());
     for (const placement of all) {
       expect(placement.sizes).toMatch(/100vw|\d+vw/);
       expect(placement.position).toMatch(/^\d+% \d+%$/);
@@ -81,8 +81,10 @@ describe("a photo on the page", () => {
     expect(photoComponent).toContain("width={photo.width}");
   });
 
-  it("opens the light part of the page and closes it", () => {
-    expect([...landingPage.matchAll(/<MarketingPhoto where="(\w+)" \/>/g)].map((m) => m[1])).toEqual(["note", "end"]);
+  it("is behind each of the three steps, and closes the page", () => {
+    const visuals = read("./LandingVisuals.tsx");
+    const placed = [...[...visuals.matchAll(/photo: "(\w+)",/g)], ...[...landingPage.matchAll(/<MarketingPhoto where="(\w+)" \/>/g)]].map((m) => m[1]);
+    expect(placed).toEqual(Object.keys(PHOTO_PLACEMENTS));
   });
 
   it("covers its box, takes its crop from the placement, and has a grain over it", () => {
@@ -90,14 +92,13 @@ describe("a photo on the page", () => {
     expect(css).toMatch(/\.marketing-photo::after \{[^}]*feTurbulence[^}]*mix-blend-mode: overlay;/);
   });
 
-  it("has no edge: it fades into the field it is on, and text is painted over it, never under", () => {
-    for (const where of Object.keys(PHOTO_PLACEMENTS)) {
-      const rule = new RegExp(`\\.marketing-photo--${where} \\{([^}]*)\\}`).exec(css)![1];
-      expect(rule, where).toMatch(/--fade: linear-gradient\(180deg, transparent[^;]*, transparent\);/);
-      expect(rule, where).toMatch(/\n {2}mask-image: var\(--fade\);/);
-    }
-    for (const selector of [".marketing-lead", ".marketing-note", ".marketing-end .marketing-wrap"]) {
-      expect(new RegExp(`${selector.replace(/\./g, "\\.")} \\{([^}]*)\\}`).exec(css)![1], selector).toMatch(/z-index: [12];/);
+  it("fades into the page where it closes it, stays inside its tile in a step, and is always under the text", () => {
+    const rule = /\.marketing-photo--end \{([^}]*)\}/.exec(css)![1];
+    expect(rule).toMatch(/--fade: linear-gradient\(180deg, transparent[^;]*, transparent\);/);
+    expect(rule).toMatch(/\n {2}mask-image: var\(--fade\);/);
+    expect(css).toMatch(/\.marketing-step__tile \{[^}]*overflow: hidden;/);
+    for (const selector of [".mock", ".marketing-end .marketing-wrap"]) {
+      expect(new RegExp(`\\n${selector.replace(/\./g, "\\.")} \\{([^}]*)\\}`).exec(css)![1], selector).toMatch(/z-index: [12];/);
     }
   });
 

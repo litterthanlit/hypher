@@ -7853,6 +7853,11 @@ section.marketing-hero {
   color: var(--m-soft);
 }
 
+.marketing-lead__soft {
+  display: block;
+  color: #857f76;
+}
+
 .marketing-command {
   font-family: inherit;
   font-weight: 500;
@@ -7889,166 +7894,224 @@ section.marketing-hero {
   opacity: 0.55;
 }
 
-/* The light one runs in from the right edge of the screen, between the heading and the note, and the note lies over its foot. */
-.marketing-photo--note {
-  position: relative;
-  width: 100vw;
-  height: 270px;
-  margin: -16px calc(50% - 50vw) -72px;
-  --fade: linear-gradient(180deg, transparent, #000 38%, #000 76%, transparent);
-  -webkit-mask-image: var(--fade);
-  mask-image: var(--fade);
-}
-
-/* The note. On a phone who wrote each line is under it, on the sheet. On a wide screen it is beside it, off the sheet, past the column line. */
-.marketing-note {
-  --pad: 20px;
-  position: relative;
-  z-index: 1;
-}
-
-.marketing-note::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: 10px;
-  background: #fff;
-  box-shadow:
-    0 0 0 1px rgba(17, 17, 17, 0.07),
-    0 1px 2px rgba(17, 17, 17, 0.05),
-    0 36px 64px -40px rgba(17, 17, 17, 0.4);
-}
-
-.marketing-note__head {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0 16px;
-  margin: 0;
-  padding: 14px var(--pad);
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--m-soft);
-}
-
-.marketing-note__lines {
-  margin: 0;
+/* Three steps, each a small window over a photograph. */
+.marketing-steps {
+  display: grid;
+  gap: 40px;
+  margin: 32px 0 0;
   padding: 0;
   list-style: none;
 }
 
-.marketing-note__row {
-  position: relative;
-  padding: 22px var(--pad) 24px;
-}
-
-/* The rules between the lines are the sheet's, so they stop where it does. */
-.marketing-note__row::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 1px;
-  background: var(--m-hair);
-}
-
-.marketing-note__row--changed::after {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: var(--m-accent);
-}
-
-.marketing-note__row h3 {
-  margin: 0;
-  font-size: 15px;
+.marketing-step h3 {
+  margin: 20px 0 0;
+  font-size: 19px;
   font-weight: 500;
-  line-height: 1.4;
-  letter-spacing: -0.01em;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
   color: var(--m-ink);
 }
 
-.marketing-note__line {
-  margin: 10px 0 12px;
-  /* The old decision has one line to be struck through on, down to a 320px screen. */
-  font-size: clamp(1.4rem, 7vw, 1.7rem);
-  font-weight: 420;
-  line-height: 1.12;
-  letter-spacing: -0.035em;
-  color: var(--m-ink);
-}
-
-/* A measure that breaks the long line at its comma. */
-.marketing-note__text {
-  display: block;
-  max-width: 12.6em;
-}
-
-.marketing-note__line del,
-.marketing-note__line ins {
-  display: block;
-  width: fit-content;
-  text-decoration: none;
-}
-
-.marketing-note__line del {
-  position: relative;
-  color: var(--m-soft);
-}
-
-.marketing-note__line del::after {
-  content: "";
-  position: absolute;
-  inset: 53% 0 auto;
-  border-top: 2px solid;
-  transform-origin: 0 50%;
-}
-
-.marketing-note__why {
-  display: block;
-  margin-top: 8px;
-  font-size: 17px;
-  font-weight: 400;
-  line-height: 1.4;
-  letter-spacing: -0.01em;
-}
-
-.marketing-note__how {
-  margin: 0;
-  max-width: 38ch;
-  font-size: 15px;
+.marketing-step > p {
+  margin: 6px 0 0;
+  max-width: 36ch;
+  font-size: 16px;
   line-height: 1.5;
   color: var(--m-soft);
 }
 
-/* What the CLI never sends, on the black panel, and what it sends. Four rows a side, on the same lines, so the two lists read across its edge. */
+.marketing-steps__note {
+  margin: 28px 0 0;
+  font-size: 13px;
+  color: var(--m-soft);
+}
+
+.marketing-step__tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 300px;
+  padding: 20px;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #e9e8e6;
+}
+
+/* The light photograph is laid over grey, so its white parts keep the tile's edge. */
+.marketing-step__tile .marketing-photo {
+  inset: 0;
+  background: #dfdedb;
+}
+
+.marketing-step__tile .marketing-photo__img {
+  mix-blend-mode: multiply;
+}
+
+.mock {
+  position: relative;
+  z-index: 1;
+  box-sizing: border-box;
+  width: min(100%, 310px);
+  padding: 18px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow:
+    0 1px 2px rgba(17, 17, 17, 0.08),
+    0 28px 48px -18px rgba(17, 17, 17, 0.45);
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--m-ink);
+}
+
+.mock p,
+.mock dl,
+.mock dd {
+  margin: 0;
+}
+
+.mock .mock__label,
+.mock dt {
+  font-size: 13px;
+  color: var(--m-soft);
+}
+
+.mock .mock__field {
+  min-height: 88px;
+  box-sizing: border-box;
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--m-hair);
+  border-radius: 10px;
+  font-size: 16px;
+}
+
+.mock__caret {
+  display: inline-block;
+  width: 1.5px;
+  height: 1.1em;
+  margin-left: 2px;
+  vertical-align: -0.2em;
+  background: currentColor;
+}
+
+.mock .mock__files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.mock__files span {
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--m-chip-fill);
+  color: var(--m-chip-ink);
+  font-size: 12px;
+}
+
+.mock .mock__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--m-hair);
+}
+
+.mock__head .marketing-command {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--m-soft);
+}
+
+.mock__mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+/* The one green thing on the page: the bar an editor puts on a changed line. */
+.mock__changed {
+  position: relative;
+  margin-top: 16px;
+  padding-left: 14px;
+}
+
+.mock__changed::after {
+  content: "";
+  position: absolute;
+  inset: 2px auto 2px 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--m-accent);
+}
+
+.mock__changed del,
+.mock__changed ins {
+  position: relative;
+  display: block;
+  width: fit-content;
+  /* The old decision keeps to one line, to be struck through on, down to a 320px screen. */
+  font-size: clamp(16px, 5vw, 19px);
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.mock__changed del {
+  color: var(--m-soft);
+}
+
+.mock__changed del::after {
+  content: "";
+  position: absolute;
+  inset: 54% 0 auto;
+  border-top: 1.5px solid;
+  transform-origin: 0 50%;
+}
+
+.mock .mock__why {
+  margin-top: 6px;
+  color: var(--m-soft);
+}
+
+.mock__rows > div {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  padding: 9px 0;
+  border-bottom: 1px solid var(--m-hair);
+}
+
+.mock__rows > div:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+/* What the CLI never sends, locked on the black card, and what it sends, on the white one. */
 .marketing-edge {
   display: grid;
-  grid-template: repeat(5, auto) / repeat(2, minmax(0, 1fr));
+  gap: 12px;
   margin-top: 32px;
 }
 
 .marketing-edge__side {
-  display: grid;
-  grid-row: 1 / -1;
-  grid-template-rows: subgrid;
-  padding: 20px 0 10px 18px;
+  padding: 24px 22px 14px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--m-hair);
 }
 
 .marketing-edge__side:first-child {
-  padding-right: 14px;
-  border-radius: 10px;
   background: #050505;
   color: #fff;
 }
 
 .marketing-edge__side h3 {
-  margin: 0 0 14px;
-  font-size: 15px;
+  margin: 0 0 10px;
+  font-size: 19px;
   font-weight: 500;
-  line-height: 1.4;
-  letter-spacing: -0.01em;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
 }
 
 .marketing-edge__side ul {
@@ -8059,75 +8122,95 @@ section.marketing-hero {
   padding: 0;
   list-style: none;
   font-size: 16px;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
+  line-height: 1.4;
 }
 
 .marketing-edge__side li {
-  padding: 10px 0 12px;
-  border-top: 1px solid var(--m-hair);
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 11px 0;
 }
 
-.marketing-edge__side:first-child li {
-  border-color: rgba(255, 255, 255, 0.14);
+/* An arrow for what goes out, a padlock for what stays. */
+.marketing-edge__side li::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 13 13 5M6.5 5H13v6.5'/%3E%3C/svg%3E");
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
 }
 
-/* What works: the agent, what you do in it, and how sure we are of it. The status dot fills up as we get surer. */
+.marketing-edge__side:first-child li::before {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.5' y='8' width='11' height='7' rx='2'/%3E%3Cpath d='M6 8V5.8a3 3 0 0 1 6 0V8'/%3E%3C/svg%3E");
+}
+
+/* What works: a card for each agent, with what you do in it and how sure we are of it. The status dot fills up as we get surer. */
 .marketing-works {
-  margin: 28px 0 0;
+  display: grid;
+  gap: 12px;
+  margin: 32px 0 0;
   padding: 0;
   list-style: none;
-  border-bottom: 1px solid var(--m-hair);
 }
 
 .marketing-works__item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 16px;
+  grid-template: "name status" auto "body body" 1fr / minmax(0, 1fr) auto;
+  gap: 10px 16px;
   align-items: center;
-  padding: 18px 0;
-  border-top: 1px solid var(--m-hair);
+  padding: 20px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--m-hair);
 }
 
 .marketing-works__item h3 {
+  grid-area: name;
   display: flex;
   align-items: center;
   gap: 12px;
   margin: 0;
-  font-size: 20px;
-  font-weight: 420;
+  font-size: 19px;
+  font-weight: 500;
   line-height: 1.3;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
   color: var(--m-ink);
 }
 
 .marketing-works__mark {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
 }
 
 .marketing-works__item p {
-  grid-area: 2 / 1 / auto / -1;
+  grid-area: body;
   margin: 0;
-  padding-left: 32px;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 1.5;
   color: var(--m-soft);
 }
 
 .marketing-works__status {
+  grid-area: status;
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 14px;
-  color: var(--m-ink);
+  padding: 5px 11px 5px 9px;
+  border-radius: 99px;
+  background: var(--m-chip-fill);
+  font-size: 13px;
+  color: var(--m-chip-ink);
 }
 
 .marketing-works__status::before {
   content: "";
-  width: 10px;
-  height: 10px;
+  width: 9px;
+  height: 9px;
   box-sizing: border-box;
   border: 1.5px solid currentColor;
   border-radius: 50%;
@@ -8139,6 +8222,69 @@ section.marketing-hero {
 
 .marketing-works__status[data-status="Pilot"]::before {
   background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+}
+
+/* The questions. */
+.marketing-faq {
+  margin-top: 24px;
+  interpolate-size: allow-keywords;
+}
+
+.marketing-faq__item {
+  border-bottom: 1px solid var(--m-hair);
+}
+
+.marketing-faq__item summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 0;
+  font-size: 18px;
+  letter-spacing: -0.015em;
+  color: var(--m-ink);
+  cursor: pointer;
+  list-style: none;
+}
+
+.marketing-faq__item summary::-webkit-details-marker {
+  display: none;
+}
+
+.marketing-faq__item summary::after {
+  content: "+";
+  flex: none;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--m-soft);
+}
+
+.marketing-faq__item[open] summary::after {
+  rotate: 45deg;
+}
+
+.marketing-faq__item summary:focus-visible {
+  outline: 2px solid var(--m-ink);
+  outline-offset: 0;
+  border-radius: 4px;
+}
+
+.marketing-faq__item p {
+  margin: 0;
+  padding: 0 32px 22px 0;
+  max-width: 56ch;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--m-soft);
+}
+
+.marketing-faq__item::details-content {
+  block-size: 0;
+  overflow: clip;
+}
+
+.marketing-faq__item[open]::details-content {
+  block-size: auto;
 }
 
 /* The end is the hero's black again: the light goes down here the way it came up under the hero, and the footer is the ground. */
@@ -8237,6 +8383,23 @@ section.marketing-hero {
 }
 
 @media (min-width: 768px) {
+  .marketing-edge {
+    grid-template: repeat(5, auto) / repeat(2, minmax(0, 1fr));
+    gap: 0 16px;
+  }
+
+  .marketing-edge__side {
+    display: grid;
+    grid-row: 1 / -1;
+    grid-template-rows: subgrid;
+    padding: 32px 32px 22px;
+  }
+
+  .marketing-works {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+
   .marketing-section {
     padding-top: 96px;
   }
@@ -8246,24 +8409,57 @@ section.marketing-hero {
     font-size: clamp(2.5rem, 4.1vw, 3.6rem);
   }
 
-  .marketing-note {
-    --pad: 32px;
-  }
-
-  .marketing-note__line {
-    font-size: 36px;
-  }
-
-  .marketing-edge__side {
-    padding: 28px 0 20px 32px;
-  }
-
   .marketing-end {
     margin-top: 56px;
   }
 }
 
 @media (min-width: 1024px) {
+  .marketing-section--first .marketing-lead {
+    padding-top: 40px;
+  }
+
+  .marketing-steps {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 48px;
+  }
+
+  .marketing-step__tile {
+    height: 340px;
+  }
+
+  .marketing-edge,
+  .marketing-works {
+    margin-top: 48px;
+  }
+
+  .marketing-edge__side {
+    padding: 36px 40px 28px;
+  }
+
+  .marketing-edge__side ul {
+    font-size: 18px;
+  }
+
+  .marketing-works__item {
+    padding: 28px 32px;
+  }
+
+  .marketing-faq-layout {
+    display: grid;
+    grid-template-columns: 5fr 7fr;
+    align-items: start;
+  }
+
+  .marketing-faq-layout .marketing-lead {
+    display: block;
+  }
+
+  .marketing-faq {
+    margin-top: 0;
+  }
+
   .marketing-lead {
     display: grid;
     grid-template-columns: var(--m-split) minmax(0, 1fr);
@@ -8273,129 +8469,6 @@ section.marketing-hero {
   .marketing-lead p {
     margin-top: 0;
     font-size: 18px;
-  }
-
-  .marketing-section--first .marketing-lead {
-    display: block;
-    padding-top: 56px;
-  }
-
-  .marketing-section--first .marketing-lead p {
-    margin-top: 20px;
-  }
-
-  .marketing-photo--note {
-    position: absolute;
-    inset: 0 0 auto 32%;
-    width: auto;
-    height: 372px;
-    margin: 0;
-    /* It runs under the end of the heading, so it fades in from the left too. */
-    --fade: linear-gradient(180deg, transparent, #000 38%, #000 76%, transparent), linear-gradient(90deg, transparent 12%, #000 42%);
-    -webkit-mask-composite: source-in;
-    mask-composite: intersect;
-  }
-
-  .marketing-note {
-    --pad: 40px;
-    margin-top: 40px;
-  }
-
-  .marketing-note::before,
-  .marketing-note__row::before {
-    right: calc(100% - var(--m-split) + 40px);
-  }
-
-  .marketing-note__head {
-    max-width: calc(var(--m-split) - 40px);
-    box-sizing: border-box;
-    padding-block: 18px;
-  }
-
-  .marketing-note__row {
-    display: grid;
-    grid-template: "line title" auto "line how" 1fr / var(--m-split) minmax(0, 1fr);
-    padding: 24px 0 28px;
-  }
-
-  .marketing-note__row h3 {
-    grid-area: title;
-    font-size: 17px;
-  }
-
-  .marketing-note__line {
-    grid-area: line;
-    margin: 0;
-    padding: 0 80px 0 var(--pad);
-    font-size: clamp(2.25rem, 3vw, 2.75rem);
-    line-height: 1.08;
-  }
-
-  .marketing-note__how {
-    grid-area: how;
-    margin-top: 6px;
-    font-size: 17px;
-  }
-
-  .marketing-edge {
-    grid-template: auto repeat(4, minmax(54px, auto)) / var(--m-split) minmax(0, 1fr);
-    margin-top: 40px;
-  }
-
-  .marketing-edge__side {
-    padding: 0 0 10px;
-  }
-
-  .marketing-edge__side:first-child {
-    margin-right: 40px;
-    padding-inline: 40px;
-  }
-
-  .marketing-edge__side h3 {
-    margin: 0;
-    padding: 26px 0 20px;
-    font-size: 17px;
-  }
-
-  .marketing-edge__side ul {
-    font-size: 18px;
-  }
-
-  .marketing-edge__side li {
-    display: flex;
-    align-items: center;
-    padding-block: 8px;
-  }
-
-  .marketing-edge__side:first-child ul {
-    font-size: 28px;
-    letter-spacing: -0.03em;
-  }
-
-  .marketing-works {
-    margin-top: 40px;
-  }
-
-  .marketing-works__item {
-    grid-template-columns: var(--m-split) minmax(0, 1fr) auto;
-    column-gap: 0;
-    padding: 15px 0;
-  }
-
-  .marketing-works__item h3 {
-    gap: 18px;
-    font-size: 28px;
-  }
-
-  .marketing-works__mark {
-    width: 26px;
-    height: 26px;
-  }
-
-  .marketing-works__item p {
-    grid-area: auto;
-    padding: 0 24px 0 0;
-    font-size: 16px;
   }
 
   .marketing-end {
@@ -8436,27 +8509,26 @@ section.marketing-hero {
       animation: marketing-rise 800ms var(--m-ease) both;
     }
 
-    /* The one thing that happens in the note: once it is on the screen, the old decision is struck out and the new one comes in. */
-    .marketing-note__row--changed[data-reveal] {
-      opacity: 1;
-      animation: none;
+    /* Each window fills in once it is on the screen: files land, lines arrive, and the old decision is struck out for the new one. */
+    .marketing-step.is-revealed :is(.mock__files span, .mock__rows > div) {
+      animation: marketing-rise 600ms var(--m-ease) calc(400ms + var(--i) * 160ms) both;
     }
 
-    .marketing-note__row--changed:not(.is-revealed) del::after {
-      transform: scaleX(0);
+    .marketing-step.is-revealed .mock__changed del::after {
+      animation: marketing-strike 420ms var(--m-ease) 800ms both;
     }
 
-    .marketing-note__row--changed:not(.is-revealed) ins {
-      opacity: 0;
+    .marketing-step.is-revealed :is(.mock__changed ins, .mock__why) {
+      animation: marketing-rise 600ms var(--m-ease) 1000ms both;
     }
+  }
 
-    .marketing-note__row--changed.is-revealed del::after {
-      animation: marketing-strike 420ms var(--m-ease) 700ms both;
-    }
+  .marketing-faq__item summary::after {
+    transition: rotate 300ms var(--m-ease);
+  }
 
-    .marketing-note__row--changed.is-revealed ins {
-      animation: marketing-rise 600ms var(--m-ease) 900ms both;
-    }
+  .marketing-faq__item::details-content {
+    transition: block-size 350ms var(--m-ease), content-visibility 350ms allow-discrete;
   }
 }
 
