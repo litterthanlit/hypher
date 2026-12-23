@@ -206,16 +206,19 @@ describe("pass contracts", () => {
     expect(composite.src).toMatch(/mark \*= 1\.0 - dark \* min\(1\.0, \(uView\.z - 1\.0\) \* [\d.]+\) \* 0\.9\d*;/);
   });
 
-  it("composite: is white light tinted leaf and sky, and no black shows under the waves inside the mark", () => {
+  it("composite: the light in the mark falls from leaf green through sky blue into the dark, and is brightest where the work is", () => {
     expect(composite.src).toContain("vec3 col = mix(leafAt(light), skyAt(light), blue)");
-    // A little sky shows between the leaves, and gives way where the work is.
-    expect(composite.src).toMatch(/float sky = .+ \* \(1\.0 - 0\.95 \* here\);/);
-    expect(composite.src).toContain("vec3 mark = mix(leafAt(lum), skyAt(lum + 0.1 * full), sky);");
-    // Its lowest tone, once lit, is past the ramp's black, which ends at 0.26: no black shows inside.
+    // Blue gives way where the work is, except in the shade, which is always blue: green never turns to mud.
+    expect(composite.src).toMatch(/float sky = .+ \* \(1\.0 - 0\.9 \* here\);\s*sky = max\(sky, 1\.0 - smoothstep\(0\.14, 0\.46, lum\)\);/);
+    expect(composite.src).toMatch(/vec3 mark = mix\(leafAt\(lum\), skyAt\(lum \+ .+\), sky\);/);
     const [idle, active, yours] = /float ground = mix\(([\d.]+), mix\(([\d.]+), ([\d.]+), uHere\.w\), here\);/.exec(composite.src)!.slice(1).map(Number);
-    expect(idle).toBeGreaterThanOrEqual(0.26);
-    expect(active).toBeGreaterThan(idle);
-    expect(yours).toBeGreaterThan(active); // brightest where it is the visitor's turn
+    const [idleCrest, activeCrest, yourCrest] = /float crest = mix\(([\d.]+), mix\(([\d.]+), ([\d.]+), uHere\.w\), here\);/.exec(composite.src)!.slice(1).map(Number);
+    // The deepest folds are nearly dark, everywhere.
+    for (const g of [idle, active, yours]) expect(g).toBeLessThan(0.26);
+    // White starts at 0.74 on the ramp: it is kept for the crests where the work is.
+    expect(idle + idleCrest).toBeLessThanOrEqual(0.76);
+    expect(active + activeCrest).toBeGreaterThan(0.95);
+    expect(yours + yourCrest).toBeGreaterThan(0.95);
   });
 
   it("the light runs from its shadow to its crest without a step back, so the picture reads the same without its hues", () => {

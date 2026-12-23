@@ -135,13 +135,13 @@ vec2 riverAt(vec2 m) {
 
 // --- Colour -----------------------------------------------------------------
 //
-// White light with two soft tints in it, like the owner's brand pictures: leaf green, and the blue of a clear sky. White leads. The tints
-// lie in the shade of the waves, the blue in broad slow patches where the mark rests, and it gives way where the work is. It is black
-// only where no light has come yet, and it is brightest where the work is, so the picture reads without its hues.
+// One light that falls through three: pale leaf green on the crests of the waves, sky blue as they turn away, near-black in the deepest
+// folds. The dark is what makes the rest glow. White is only for the crests where the work is, so the picture reads without its hues. The
+// blue also drifts through in broad slow patches where the mark rests.
 
 export const HERO_COLOURS = {
-  light: ["#080f08", "#7fbf5e", "#b4dc8c", "#eef6d6", "#ffffff"],
-  sky: ["#030d16", "#2c62ad", "#71a5e5", "#cbe2f7", "#ffffff"],
+  light: ["#050b0c", "#5fae58", "#a2d672", "#e2f2b8", "#ffffff"],
+  sky: ["#03080f", "#2a5ea8", "#71a5e5", "#c3ddf6", "#ffffff"],
 } as const;
 
 function rampGlsl5(name: string, stops: readonly string[]): string {
@@ -484,12 +484,13 @@ void main() {
       // Where the work is there is more light, and most where it has come to the visitor. Its front and back follow the waves too.
       float apart = 35.0 - 80.0 * wave;
       float here = (1.0 - smoothstep(uHere.y - 110.0, uHere.y, when + apart)) * smoothstep(uHere.x - 40.0, uHere.x + 70.0, when + apart) * uHere.z;
-      float ground = mix(0.34, mix(0.42, 0.62, uHere.w), here);
-      float crest = mix(0.56, mix(0.84, 0.6, uHere.w), here);
+      float ground = mix(0.06, mix(0.09, 0.22, uHere.w), here);
+      float crest = mix(0.68, mix(0.95, 0.82, uHere.w), here);
       // Its edge catches a little light.
       float lum = (ground + crest * wave + exp(d / 1.2) * 0.06) * mix(1.0, uExposure.x, 0.25) * full;
-      float sky = smoothstep(0.05, 0.85, simplex(vec2((when - uTime.y * 9.0) * 0.0046, lane * 0.7 + uTime.y * 0.02)) + 0.42 - 0.7 * wave) * (1.0 - 0.95 * here);
-      vec3 mark = mix(leafAt(lum), skyAt(lum + 0.1 * full), sky);
+      float sky = smoothstep(0.05, 0.85, simplex(vec2((when - uTime.y * 9.0) * 0.0046, lane * 0.7 + uTime.y * 0.02)) + 0.62 - 1.15 * wave) * (1.0 - 0.9 * here);
+      sky = max(sky, 1.0 - smoothstep(0.14, 0.46, lum)); // the deep shade is always blue, so green never turns to mud
+      vec3 mark = mix(leafAt(lum), skyAt(lum + 0.1 * full * smoothstep(0.12, 0.4, lum)), sky);
       // While the camera is close the mark can reach the copy, and gives way to it.
       mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
       col = mix(col, mark, inside);
