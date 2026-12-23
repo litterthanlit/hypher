@@ -360,7 +360,7 @@ describe("the page's colours: one green accent, neutral labels, no orange and no
     expect(edge).not.toMatch(/opacity:/);
   });
 
-  it("keeps blue to the light in the hero: none of the old accents, in any spelling, in the marketing CSS or in the marketing components", () => {
+  it("has no blue: none of the old accents, in any spelling, in the marketing CSS or in the marketing components", () => {
     const retired = /#5d79df|#4056ce|#3447b8|#c4cdff|#f4f6ff|\b93, 121, 223\b|\b64, 86, 206\b|\b52, 71, 184\b|--m-accent-deep|--vc-accent|--t-indigo/i;
     expect(marketingCss).not.toMatch(retired);
     // The app's own tokens keep what they are (the app's UI is not this page's): that is the only place the old values may still be.
@@ -386,11 +386,8 @@ describe("the page's colours: one green accent, neutral labels, no orange and no
         .map(([literal]) => literal);
     expect(literals(marketingCode).length).toBeGreaterThan(100); // the scan reads something
     expect(blue(marketingCode)).toEqual([]);
-    // The hero's light is the one place for it, and its colours are in one table.
-    const heroLight = /export const HERO_COLOURS = \{[^}]*\} as const;/;
-    expect(read("./longExposureShader.ts")).toMatch(heroLight);
     for (const file of sources) {
-      expect(blue(read(`./${file}`).replace(heroLight, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")), file).toEqual([]);
+      expect(blue(read(`./${file}`).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")), file).toEqual([]);
     }
     // The scan finds what it is for.
     expect(blue("a { color: #5d79df; } b { color: rgba(64, 86, 206, 0.1); } c { color: #c4cdff; } d { color: #f4f6ff; }")).toHaveLength(4);
@@ -741,7 +738,7 @@ describe("the horizon warps as it crosses the screen: a view timeline, progressi
     // No other animation is on the dome or the horizon, and the grain is static.
     expect(plain.match(/animation: lx-horizon-warp/g)).toHaveLength(1);
     expect(plain).not.toMatch(/\.marketing-horizon::after \{[^}]*(?:animation|transition)/);
-    for (const source of [landingPage, read("./LongExposureField.tsx"), read("./MarketingHeaderTone.tsx"), read("./MarketingMotion.tsx")]) {
+    for (const source of [landingPage, read("./HeroFigure.tsx"), read("./HeroPause.tsx"), read("./MarketingHeaderTone.tsx"), read("./MarketingMotion.tsx")]) {
       expect(source).not.toMatch(/addEventListener\(\s*["'](?:scroll|wheel|touchmove|resize)/);
       expect(source).not.toMatch(/\bonscroll\b|onScroll|scrollY|pageYOffset|useScroll/);
     }
@@ -757,8 +754,6 @@ describe("the horizon warps as it crosses the screen: a view timeline, progressi
     // The grain's overlay is the one blend in it, and it is over the dome inside the horizon's own stacking context, so it is a small group (the horizon), not the page.
     expect(horizonCss.match(/mix-blend-mode/g)).toHaveLength(1);
     expect(guard).not.toMatch(/filter|backdrop|mix-blend-mode|blur\(/);
-    // The water's budget is as it was.
-    expect(read("./longExposureShader.ts")).toMatch(/maxDpr: 1\.5,\s*pixelBudget: 2_400_000,\s*maxFps: 30,/);
   });
 });
 
@@ -933,7 +928,7 @@ describe("the header: clear over the hero, solid after it, and the same everywhe
     expect(read("./MarketingMotion.tsx")).toContain("is-revealed");
     // And the server's "clear" does nothing without it: the base header is the solid one.
     expect(rule(".marketing-header::before")).not.toMatch(/opacity/);
-    // Without scripting the landing header's fill is opaque: the hero is under it at the top, and the translucent fill over the dark water is
+    // Without scripting the landing header's fill is opaque: the hero is under it at the top, and the translucent fill over the black is
     // a grey the muted links do not read on. With scripting the fill is the solid tone's own, over the light page, and nearly opaque (below).
     const opaque = decl(rule(".marketing-header[data-overlay]::before"), "background")!;
     expect(opaque).toBe("#fdfcfc");

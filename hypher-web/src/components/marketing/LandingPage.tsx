@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { MarketingCta, MarketingFooter, MarketingHeader } from "./MarketingChrome";
 import { HeroFigure } from "./HeroFigure";
-import { LongExposureField } from "./LongExposureField";
+import { HeroPause } from "./HeroPause";
 import { MarketingMotion } from "./MarketingMotion";
 import { MarketingPhoto } from "./MarketingPhoto";
 import { AgentMark } from "./agentLogos";
@@ -47,10 +47,9 @@ export function LandingPage() {
             header must turn solid as the dark part passes under it, not after the horizon. */}
         <section className="marketing-hero" aria-labelledby="hero-heading">
           <div className="marketing-hero__card" data-header-overlay>
-            <LongExposureField />
             <div className="marketing-wrap hero-stage">
               <HeroFigure />
-              <div className="marketing-hero__copy" data-hero-copy>
+              <div className="marketing-hero__copy">
                 <h1 id="hero-heading" className="tw-text-balance marketing-intro" style={delay(0)}>
                   {LANDING_HERO.headline}
                 </h1>
@@ -62,6 +61,7 @@ export function LandingPage() {
                 </div>
               </div>
             </div>
+            <HeroPause />
           </div>
           <div className="marketing-horizon" aria-hidden="true">
             <div className="marketing-horizon__dome" />

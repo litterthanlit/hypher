@@ -14,7 +14,7 @@ export const LANDING_HERO = {
 
 // What the hero's picture shows: agents checking each other's work. It can't be installed yet, so it is only ever shown with the note.
 export const LANDING_NEXT = {
-  steps: { build: "One builds", find: "Another checks", fix: "The first fixes", check: "Checked again", decide: "You decide" },
+  steps: { build: "One builds", decide: "You decide", check: "Another checks" },
   note: "Coming next",
   description:
     "Illustration of what we are building next. Not a recording. One agent builds. Another checks. The first one fixes what it found. " +
