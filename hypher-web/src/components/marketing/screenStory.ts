@@ -4,6 +4,9 @@
 // arrives. The second agent reads it through and finds the wrong cells, they go back, and the first puts them right. Then every cell lights and
 // they close up, and the mark is whole while you decide.
 //
+// Neither block is ever finished on its own: cells are missing, most of all at the edges, and which ones slowly changes. Only the mark at the
+// end is complete.
+//
 // One motion throughout: every cell fades in its own time, a little before or after the ones around it. Nothing switches, and nothing steps.
 
 /** Seconds into a turn: when each thing starts, and when it is done. */
@@ -98,10 +101,22 @@ const float REST = 0.3;
 
 float shimmer(vec2 c) { return 0.07 * sin(uT * 1.5 + hash(c) * 6.283); }
 
+float drift(vec2 p) {
+  vec2 i = floor(p), k = p - i;
+  k = k * k * (3.0 - 2.0 * k);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), k.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), k.x), k.y);
+}
+// How much of a cell is there, in a block that is never finished. edge is how many cells in from the nearest side it is.
+float loose(vec2 c, float edge, float seed) {
+  float n = 0.6 * drift(c * 0.48 + seed + vec2(0.16, -0.11) * uT) + 0.4 * hash(c + seed);
+  return smoothstep(0.0, 0.3, n + 0.5 * smoothstep(-0.8, 3.2, edge) - 0.52);
+}
+
 float first(vec2 c) {
   float bad = wrong(c), good = 1.0 - bad;
   float at = turn_(WRITE, (c.x + c.y) / (AN.x + AN.y), c);
-  float v = DARK + good * (risen(at) * (REST + shimmer(c)) + 0.42 * glow(at));
+  float there = loose(c, min(min(c.x, AN.x - 1.0 - c.x), min(c.y, AN.y - 1.0 - c.y)), 2.0);
+  float v = there * (DARK + good * (risen(at) * (REST + shimmer(c)) + 0.42 * glow(at)));
   // Put right, each in its own time.
   float mend = turn_(FIX, 1.0 - c.x / AN.x, c);
   return v + bad * (risen(mend) * REST + 0.6 * glow(mend));
@@ -110,20 +125,21 @@ float first(vec2 c) {
 float second(vec2 c) {
   float bad = wrong(c), good = 1.0 - bad;
   float at = turn_(COPY, c.x / CN.x, c);
-  float v = DARK + good * (risen(at) * (REST + shimmer(c + 9.0)) + 0.42 * glow(at));
+  float there = loose(c, min(min(c.x, 13.6 + 0.36 * c.y - c.x), min(c.y, CN.y - 1.0 - c.y)), 11.0);
+  float v = there * (DARK + good * (risen(at) * (REST + shimmer(c + 9.0)) + 0.42 * glow(at)));
   // Reading it through: a soft light passes over it. What is wrong stays lit until it is sent back.
   float seen = mix(READ.x, READ.y - 0.5, c.x / CN.x) + 0.25 * hash(c);
-  v += good * 0.15 * glow(seen);
+  v += there * good * 0.15 * glow(seen);
   v += bad * 0.9 * smoothstep(0.0, 0.5, uT - seen) * (1.0 - smoothstep(BACK.x + 0.7, BACK.x + 1.9, uT - 0.5 * hash(c)));
   return v + bad * risen(turn_(FIX, 0.5, c)) * REST;
 }
 
 float bridge(vec2 c) {
   float long_ = 17.0, short_ = 12.0;
-  float loose = 2.4 * hash(c + 1.3);
-  float go = (uT - SEND.x) / (SEND.y - SEND.x) * (BN.x + long_) - loose;
-  float back = (uT - BACK.x) / (BACK.y - BACK.x) * (BN.x + short_) - loose;
-  return DARK + 0.66 * max(stream(go - c.x, c.y, long_, 1.0), stream(back - (BN.x - 1.0 - c.x), c.y, short_, 5.0));
+  float late = 2.4 * hash(c + 1.3);
+  float go = (uT - SEND.x) / (SEND.y - SEND.x) * (BN.x + long_) - late;
+  float back = (uT - BACK.x) / (BACK.y - BACK.x) * (BN.x + short_) - late;
+  return DARK * loose(c, 0.8, 5.0) + 0.66 * max(stream(go - c.x, c.y, long_, 1.0), stream(back - (BN.x - 1.0 - c.x), c.y, short_, 5.0));
 }
 
 // A cell: its light, and how far it is to its edge.
