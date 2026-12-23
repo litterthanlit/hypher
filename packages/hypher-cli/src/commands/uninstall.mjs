@@ -13,6 +13,7 @@ import { readManifest, undoTrackedFile } from "../manifest.mjs";
 import { cleanSettingsText } from "../claude.mjs";
 import { cleanCodexHooksText, hypherTrustKeys, readCodexHooks, removeHypherTables } from "../codex.mjs";
 import { removeBlock } from "../agentsBlock.mjs";
+import { cleanSkillText } from "../skills.mjs";
 import { removePathBlock } from "../shellPath.mjs";
 import { claudeHypherServer, claudeMcpRemove, detectTools } from "../tools.mjs";
 import { readJson, writeAtomic } from "../fsutil.mjs";
@@ -33,6 +34,7 @@ function cleaners(context) {
     "agents-md": removeBlock,
     "claude-md": removeBlock,
     "shell-path": removePathBlock,
+    skill: cleanSkillText,
     // Hypher's own files: when edited since, there is nothing of the builder's to keep.
     shim: () => null,
   };

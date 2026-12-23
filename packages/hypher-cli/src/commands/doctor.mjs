@@ -25,6 +25,7 @@ import {
 import { hasBlock } from "../agentsBlock.mjs";
 import { cloudMode, findLink } from "../cloud.mjs";
 import { inspectRepoKit } from "../repoKit.mjs";
+import { missingSkills } from "../skills.mjs";
 import { staleCliNotice } from "../versionCheck.mjs";
 import { remotesExposingHypherRefs, repoIdentity } from "../../vendor/hypher-git.mjs";
 
@@ -132,6 +133,13 @@ export async function run({ io }) {
   } else {
     add("–", "Codex", "not found");
   }
+
+  const commandsMissing = [
+    ...(tools.claude.found && !kitCovers ? missingSkills("claude", env) : []),
+    ...(tools.codex.found ? missingSkills("codex", env) : []),
+  ];
+  if (commandsMissing.length) add("!", "Commands", `missing: ${commandsMissing.join(", ")}`, "run `hypher init`.");
+  else if ((tools.claude.found && !kitCovers) || tools.codex.found) add("✓", "Commands", "hypher-save and hypher-resume");
 
   if (!identity.root) {
     add("–", "Repository", "not in a git repository");
