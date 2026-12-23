@@ -214,7 +214,7 @@ describe("agent marks", () => {
 });
 
 // ── The page's colours ─────────────────────────────────────────────────────────────────────────
-// One accent, the brand's lime, for what is current or changed. Plain status and labels are neutral, and the orange and the periwinkle
+// One accent, the brand's green, for what is current or changed. Plain status and labels are neutral, and the orange and the periwinkle
 // blue the page used to have are gone.
 
 const rgbOf = (hex: string): [number, number, number] => {
@@ -237,7 +237,7 @@ function hsl(r: number, g: number, b: number): [number, number, number] {
   return [h * 60, s, l];
 }
 
-describe("the page's colours: one lime accent, neutral labels, no orange and no blue", () => {
+describe("the page's colours: one green accent, neutral labels, no orange and no blue", () => {
   /** The marketing CSS: the token rule the marketing pages set their colours in, and the marketing block from its first rule to its last. */
   const tokenStart = css.indexOf("body:has(.marketing-root) {");
   const tokenRuleText = css.slice(tokenStart, css.indexOf("\n}\n", tokenStart) + 3);
@@ -253,27 +253,27 @@ describe("the page's colours: one lime accent, neutral labels, no orange and no 
     [...marketingCode.matchAll(new RegExp(`(?:^|\\n)[ \\t]*${selector.replace(/[.[\]()*+?^$|]/g, "\\$&")} \\{([^}]*)\\}`, "g"))].map((m) => m[1]);
   const lastRule = (selector: string) => rules(selector).at(-1);
 
-  it("has the brand's lime as its one accent, and no orange or blue one", () => {
+  it("has the brand's green as its one accent, and no orange or blue one", () => {
     expect(marketingStart).toBeGreaterThan(0);
     expect(marketingEnd).toBeGreaterThan(marketingStart);
-    expect(mToken("m-accent")).toBe("#aedb72");
+    expect(mToken("m-accent")).toBe("#7cc43c");
     expect(marketingCode).not.toMatch(/#f7823f|#b34809|247, 130, 63/i);
     expect(mToken("m-accent-deep")).toBeUndefined();
     expect(marketingCss).not.toMatch(/--m-accent-deep|--vc-accent|--t-indigo/);
     for (const name of ["m-accent", "m-accent-ink", "m-accent-soft", "m-chip-fill", "m-chip-ink"]) expect(mToken(name), name).toBeTruthy();
-    // The shared accent, as the marketing pages' own components see it, is the text-safe ink: it never fills with the lime.
+    // The shared accent, as the marketing pages' own components see it, is the text-safe ink: it never fills with the green.
     expect(mToken("accent")).toBe(mToken("m-accent-ink"));
     // The app's own tokens are not here: they are in their own rules, which this change did not touch.
     expect(css.slice(0, tokenStart)).not.toMatch(/--m-accent/);
   });
 
-  it("has a dark lime ink for text that passes AA (4.5 to 1) on white, on the page and on the soft lime it sits on", () => {
+  it("has a dark green ink for text that passes AA (4.5 to 1) on white, on the page and on the soft green it sits on", () => {
     const ink = mToken("m-accent-ink")!;
     const accent = mToken("m-accent")!;
-    const soft = /rgba\(174, 219, 114, ([\d.]+)\)/.exec(mToken("m-accent-soft")!)!;
+    const soft = /rgba\(124, 196, 60, ([\d.]+)\)/.exec(mToken("m-accent-soft")!)!;
     expect(ink).toMatch(/^#[0-9a-f]{6}$/);
-    expect(ink).toBe("#446419");
-    // The lime is not for small text on a light field: that is what the ink is for.
+    expect(ink).toBe("#3a6018");
+    // The green is not for small text on a light field: that is what the ink is for.
     expect(contrast(accent, "#ffffff")).toBeLessThan(3);
     expect(contrast(accent, "#fdfcfc")).toBeLessThan(3);
     // The ink is the same hue, darker.
@@ -283,17 +283,17 @@ describe("the page's colours: one lime accent, neutral labels, no orange and no 
     expect(inkLight).toBeLessThan(hsl(...rgbOf(accent))[2]);
     expect(contrast(ink, "#ffffff")).toBeGreaterThanOrEqual(4.5);
     expect(contrast(ink, "#fdfcfc")).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(ink, "#ffffff")).toBeCloseTo(6.81, 1);
-    expect(contrast(ink, "#fdfcfc")).toBeCloseTo(6.65, 1);
-    // On a chip: the soft lime over white (a mock-up card) and over the page.
+    expect(contrast(ink, "#ffffff")).toBeCloseTo(7.33, 1);
+    expect(contrast(ink, "#fdfcfc")).toBeCloseTo(7.15, 1);
+    // On a chip: the soft green over white (a mock-up card) and over the page.
     for (const base of ["#ffffff", "#fdfcfc"]) expect(contrast(ink, over(accent, Number(soft[1]), base)), base).toBeGreaterThanOrEqual(4.5);
-    // On the dark stage and the dark card the lime itself is fine: it passes there.
+    // On the dark stage and the dark card the green itself is fine: it passes there.
     expect(contrast(accent, "#0b0c0e")).toBeGreaterThanOrEqual(4.5);
     expect(contrast(accent, "#0a0a0a")).toBeGreaterThanOrEqual(4.5);
-    // The text colours the page sets are the ink, never the lime.
+    // The text colours the page sets are the ink, never the green.
     expect(marketingCode).not.toMatch(/(?<![\w-])(color|fill|stroke): var\(--m-accent\)/);
-    expect(marketingCode).not.toMatch(/(?<![\w-])color: #aedb72/i);
-    // Its focus ring (3 to 1 is all it needs, and the lime is 1.6) is the ink too.
+    expect(marketingCode).not.toMatch(/(?<![\w-])color: #7cc43c/i);
+    // Its focus ring (3 to 1 is all it needs, and the green is 2.1) is the ink too.
     expect(lastRule(".marketing-cta:focus-visible,\n.marketing-nav-link:focus-visible")).toMatch(/outline: 2px solid var\(--m-accent-ink\);/);
   });
 
@@ -322,20 +322,20 @@ describe("the page's colours: one lime accent, neutral labels, no orange and no 
     expect(lastRule(".marketing-works__status::before")).not.toMatch(/background/);
   });
 
-  it("sets lime only on the line that changed", () => {
+  it("sets green only on the line that changed", () => {
     expect(lastRule(".marketing-note__row--changed::after")).toMatch(/background: var\(--m-accent\);/);
-    // And nowhere else: every rule in the marketing CSS that has any of the lime in it.
-    const withLime = [...marketingCode.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-      .filter((m) => /--m-accent|--accent|#aedb72|174, 219, 114/i.test(m[2]))
+    // And nowhere else: every rule in the marketing CSS that has any of the green in it.
+    const withGreen = [...marketingCode.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter((m) => /--m-accent|--accent|#7cc43c|124, 196, 60/i.test(m[2]))
       .map((m) => m[1].trim().replace(/\s+/g, " "));
-    expect(withLime.sort()).toEqual(
+    expect(withGreen.sort()).toEqual(
       [
         ".marketing-cta:focus-visible, .marketing-nav-link:focus-visible",
         ".marketing-note__row--changed::after",
         "body:has(.marketing-root)", // the page's tokens
       ].sort(),
     );
-    // The lime itself is only ever a fill, the bar's.
+    // The green itself is only ever a fill, the bar's.
     expect(marketingCode.match(/var\(--m-accent\)/g)).toHaveLength(1);
   });
 

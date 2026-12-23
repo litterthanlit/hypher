@@ -206,12 +206,12 @@ describe("pass contracts", () => {
     expect(composite.src).toMatch(/mark \*= 1\.0 - dark \* min\(1\.0, \(uView\.z - 1\.0\) \* [\d.]+\) \* 0\.9\d*;/);
   });
 
-  it("composite: is one light, lime to white, and there is always lime under the waves inside the mark", () => {
-    expect(composite.src).toContain("vec3 col = limeAt(light)");
-    expect(composite.src).toContain("vec3 mark = limeAt(lum);");
-    // Its lowest tone, once lit, is well up the ramp: no black shows inside.
+  it("composite: is one light, deep green to white, and there is always green under the waves inside the mark", () => {
+    expect(composite.src).toContain("vec3 col = leafAt(light)");
+    expect(composite.src).toContain("vec3 mark = leafAt(lum);");
+    // Its lowest tone, once lit, is past the ramp's black, which ends at 0.26: no black shows inside.
     const [idle, active, yours] = /float ground = mix\(([\d.]+), mix\(([\d.]+), ([\d.]+), uHere\.w\), here\);/.exec(composite.src)!.slice(1).map(Number);
-    expect(idle).toBeGreaterThanOrEqual(0.35);
+    expect(idle).toBeGreaterThanOrEqual(0.26);
     expect(active).toBeGreaterThan(idle);
     expect(yours).toBeGreaterThan(active); // brightest where it is the visitor's turn
   });

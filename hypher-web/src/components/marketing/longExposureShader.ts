@@ -135,11 +135,12 @@ vec2 riverAt(vec2 m) {
 
 // --- Colour -----------------------------------------------------------------
 //
-// One light, lime to white: it is black only where no light has come yet. Inside the mark lime is the ground and the waves in it are white,
-// and it is whitest where the work is, so the picture reads without its hue.
+// One light, like sun through leaves: deep green in the shade, fresh green, yellow-lime where the sun lands, then white. The hue turns as
+// it brightens, which is what keeps it alive. Measured from the trees in the owner's brand picture. It is black only where no light has
+// come yet, and it is brightest where the work is, so the picture reads without its hue.
 
 export const HERO_COLOURS = {
-  light: ["#0a0e05", "#6a9f33", "#aedb72", "#e6f6cd", "#ffffff"],
+  light: ["#03120e", "#0f7048", "#7cc43c", "#dcee7e", "#ffffff"],
 } as const;
 
 function rampGlsl5(name: string, stops: readonly string[]): string {
@@ -153,7 +154,7 @@ function rampGlsl5(name: string, stops: readonly string[]): string {
 `;
 }
 
-const COLOUR_GLSL = `${rampGlsl5("limeAt", HERO_COLOURS.light)}
+const COLOUR_GLSL = `${rampGlsl5("leafAt", HERO_COLOURS.light)}
 `;
 
 // --- The light of the mark --------------------------------------------------
@@ -190,7 +191,7 @@ void main() {
   float since = uTime.x - min((when - ${f(light.reached)}) / ${f(light.rush)}, ${f(mouth)} + (when - ${f(PASSES.block)}) / ${f(light.beyond)}) - ${f(light.late * 0.4)};
   float full = 1.0 - exp(-max(since, 0.0) / ${f(build)});
   float here = (1.0 - smoothstep(uHere.y - 90.0, uHere.y, when)) * smoothstep(uHere.x - 30.0, uHere.x + 60.0, when) * uHere.z;
-  vec3 light = mix(limeAt(0.42) * 0.36 * uExposure.x, mix(limeAt(0.56), limeAt(0.68), uHere.w) * 0.9, here);
+  vec3 light = mix(leafAt(0.42) * 0.36 * uExposure.x, mix(leafAt(0.56), leafAt(0.68), uHere.w) * 0.9, here);
   light *= light; // light adds up as light does, not as screen values do
   gl_FragColor = vec4(sqrt(light * full * inside), 1.0);
 }
@@ -444,7 +445,7 @@ void main() {
     light = wave * built * uExposure.y * keep * mix(0.3, 1.0, side) * exp(-boxAt(m, vec2(0.0), MARK) / 120.0) * 0.5;
     light = 1.0 - exp(-light); // it never burns out, so the mark is the brightest thing here
   }
-  vec3 col = limeAt(light) * smoothstep(0.0, 0.08, light);
+  vec3 col = leafAt(light) * smoothstep(0.0, 0.08, light);
 
   // The room. The wall takes the light that hangs in the air round the opening. The floor is black and wet: it mirrors the opening,
   // more blurred and fainter the nearer it comes, and its slow ripples bend the picture.
@@ -481,11 +482,11 @@ void main() {
       // Where the work is there is more light, and most where it has come to the visitor. Its front and back follow the waves too.
       float apart = 35.0 - 80.0 * wave;
       float here = (1.0 - smoothstep(uHere.y - 110.0, uHere.y, when + apart)) * smoothstep(uHere.x - 40.0, uHere.x + 70.0, when + apart) * uHere.z;
-      float ground = mix(0.35, mix(0.4, 0.62, uHere.w), here);
-      float crest = mix(0.48, mix(0.76, 0.54, uHere.w), here);
+      float ground = mix(0.27, mix(0.3, 0.52, uHere.w), here);
+      float crest = mix(0.5, mix(0.86, 0.64, uHere.w), here);
       // Its edge catches a little light.
       float lum = (ground + crest * wave + exp(d / 1.2) * 0.06) * mix(1.0, uExposure.x, 0.25) * full;
-      vec3 mark = limeAt(lum);
+      vec3 mark = leafAt(lum);
       // While the camera is close the mark can reach the copy, and gives way to it.
       mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
       col = mix(col, mark, inside);
