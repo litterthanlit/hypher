@@ -7449,8 +7449,9 @@ section.marketing-hero {
   /* Where the mark's bridge and its second block begin, as shares of its width: 137.02 and 278.158 of its 446 units. */
   --mark-bridge: 30.722%;
   --mark-to: 62.367%;
-  /* How much of the page's width the mark takes on a wide screen, and so where its second block begins on the page. */
-  --mark-share: 84%;
+  /* How much of the page's width the mark takes, on a phone and on a wide screen. */
+  --mark-share: 76%;
+  --mark-share-wide: 56%;
   --copy-to: 52.388%;
   position: relative;
   isolation: isolate;
@@ -7474,37 +7475,48 @@ section.marketing-hero {
   gap: 26px;
 }
 
-/* The dust, over the whole card and under everything in it. */
-.hero-dust {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.marketing-hero__card:not([data-canvas="on"]) .hero-dust {
-  visibility: hidden;
+.hero-mark {
+  width: var(--mark-share);
 }
 
 .hero-mark__box {
+  position: relative;
   aspect-ratio: 446 / 94;
   color: var(--lx-ink);
 }
 
-/* The plain mark, for when there is no dust: quiet, as the dust is. */
+/* A little larger than the mark, for its glow. */
+.hero-screen {
+  position: absolute;
+  top: -14px;
+  left: -14px;
+  width: calc(100% + 28px);
+  height: calc(100% + 28px);
+  pointer-events: none;
+}
+
+.marketing-hero__card:not([data-canvas="on"]) .hero-screen {
+  visibility: hidden;
+}
+
+/* The supplied mark: over the cells once they have closed up (--whole, from HeroScreen.tsx), and always with nothing to draw them. */
 .hero-mark__box svg {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
-  opacity: 0.4;
+  opacity: var(--whole, 1);
 }
 
 @media (scripting: enabled) {
-  .marketing-hero__card:not([data-canvas="off"]) .hero-mark__box svg {
-    display: none;
+  .marketing-hero__card:not([data-canvas]) .hero-mark__box svg {
+    opacity: 0;
   }
+}
+
+.hero-mark__next,
+.hero-mark__labels {
+  position: relative; /* over the glow */
 }
 
 .hero-mark__labels {
@@ -7516,7 +7528,7 @@ section.marketing-hero {
   white-space: nowrap;
 }
 
-/* As lit as its part of the story (--lit, from HeroDust.tsx). With nothing to light them, the first in each place stay. */
+/* As lit as its part of the story (--lit, from HeroScreen.tsx). With nothing to light them, the first in each place stay. */
 .hero-mark__labels span {
   grid-row: 1;
   grid-column: 1;
@@ -7525,7 +7537,6 @@ section.marketing-hero {
 
 .hero-mark__labels [data-step="decide"] {
   grid-column: 2;
-  text-align: center;
 }
 
 .hero-mark__labels [data-step="check"] {
@@ -7660,7 +7671,7 @@ section.marketing-hero {
   }
 
   .hero-mark {
-    width: var(--mark-share);
+    width: var(--mark-share-wide);
   }
 
   .hero-pause {

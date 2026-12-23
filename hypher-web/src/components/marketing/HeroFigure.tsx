@@ -1,8 +1,8 @@
 import { HYPHER_MARK_PATH, HYPHER_MARK_VIEWBOX } from "../hypherMarkPath";
 import { LANDING_NEXT } from "./landingCopy";
 
-// The place the hero's picture is drawn in (HeroDust.tsx), and the words under it. The server sends the plain mark, which stands in for the
-// dust with no script and no WebGL.
+// The hero's picture and the words under it. HeroScreen.tsx draws on the canvas. The mark over it is the supplied drawing: it takes over once
+// the cells have closed up, and it is there from the start with no script or no WebGL.
 
 export function HeroFigure() {
   return (
@@ -12,6 +12,7 @@ export function HeroFigure() {
         {LANDING_NEXT.note}
       </p>
       <div className="hero-mark__box" aria-hidden="true">
+        <canvas className="hero-screen" />
         <svg viewBox={HYPHER_MARK_VIEWBOX} fill="currentColor" focusable="false">
           <path d={HYPHER_MARK_PATH} />
         </svg>
