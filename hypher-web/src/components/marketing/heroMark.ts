@@ -176,9 +176,9 @@ export const ROOM = {
 //
 // One photograph, exposed in front of you. At the first visible frame the water has already found the first block and is running on past
 // it. It draws the second block's outline while that is still black, then the light inside comes through the bridge and fills it. From
-// then on the mark is lit, always. On a calm loop one warm body of light is where the work is. It gathers in the first block, where one
+// then on the mark is lit, always. On a calm loop one bright body of light is where the work is. It gathers in the first block, where one
 // agent builds; crosses to the second, where another finds the problems; goes back for the fix; crosses again to be checked; and comes
-// to rest in the bridge between them, where the visitor decides, and cools to silver.
+// to rest in the bridge between them, where the visitor decides. Only there does it turn warm. Then it goes out.
 
 /** Seconds from the first visible frame. Places along the way are in mark units, and in travel time inside the mark (heroFlow.ts). */
 export const OPENING = {
@@ -196,7 +196,7 @@ export const OPENING = {
 
 /** Seconds into a turn of the loop. The first turn starts at `TURN_START`. A crossing, either way, takes `CROSSING`. */
 export const BEATS = {
-  /** The warm light gathers in the first block: one agent builds. */
+  /** The light gathers in the first block: one agent builds. */
   build: 0,
   /** It is drawn through the bridge: another finds the problems. */
   find: 2.2,
@@ -204,18 +204,18 @@ export const BEATS = {
   fix: 5.6,
   /** It crosses again: the fix is checked. */
   check: 9.2,
-  /** It comes to rest in the bridge: the visitor decides. */
+  /** It comes to rest in the bridge and turns warm: the visitor decides. */
   decide: 12.8,
-  /** It starts to cool. */
+  /** It starts to go out. */
   cool: 15.4,
-  /** The mark is silver again, until the next turn. */
+  /** The mark is at rest again, until the next turn. */
   calm: 17,
 } as const;
 export const CROSSING = 2.3;
 export const TURN_START = 2.8;
 export const CYCLE = 18.5;
-/** The frame that reduced motion holds: the warm light on its way, its front in the second block. */
-export const POSTER = TURN_START + BEATS.find + 1.6;
+/** The frame that reduced motion holds: the work has come to rest between the agents, and it is the visitor's turn. */
+export const POSTER = TURN_START + BEATS.decide + 2.2;
 
 /** When a drop passes each part of the mark, in travel time (heroFlow.ts): the bridge's two ends and the far edge. */
 export const PASSES = { bridge: 128, block: 204, end: 348 } as const;
@@ -240,7 +240,7 @@ function follow(track: Track, t: number): number {
 /** Where its front rests when it fills the first block. The front is ragged, so only a few threads of it are in the bridge. */
 const FILLED = 170;
 
-/** The front and the back of the warm body in travel time as it crosses to the second block, starting at `at`. */
+/** The front and the back of the bright body in travel time as it crosses to the second block, starting at `at`. */
 const headAcross = (at: number): Track => [
   [at, FILLED],
   [at + 1.2, PASSES.block, (u) => u * (0.45 + 0.55 * u)],
@@ -252,7 +252,7 @@ const tailAcross = (at: number): Track => [
   [at + CROSSING, PASSES.block - 8, easeOut],
 ];
 
-/** The warm body's front and back in travel time, and how strong it is. On the way back the back goes first. */
+/** The bright body's front and back in travel time, and how strong it is. On the way back the back goes first. */
 const HEAD: Track = [
   [BEATS.build, -40],
   [BEATS.build + 1.6, FILLED, easeOut],
@@ -281,6 +281,12 @@ const GLOW: Track = [
   [BEATS.calm, 0],
 ];
 
+/** How far the light has turned to the visitor's colour. It is the agents' until it comes to rest between them, and turns back unseen. */
+const YOURS: Track = [
+  [BEATS.decide + 0.2, 0],
+  [BEATS.decide + 1.9, 1],
+];
+
 /** The five steps, in the order they happen. */
 export const STEPS = ["build", "find", "fix", "check", "decide"] as const;
 export type Step = (typeof STEPS)[number];
@@ -301,14 +307,16 @@ const WORDS: Record<Step, Track> = {
 };
 
 export interface MarkFrame {
-  /** Exposure of the silver in the mark: it runs a little over as the opening ends, settles at 1, and gives way to the warm body. */
+  /** Exposure of the mark: it runs a little over as the opening ends, settles at 1, and gives way to the bright body. */
   shutter: number;
   /** How much the river around the mark shows: most while it is all that draws the second block. */
   river: number;
-  /** The warm body, in travel time: lit from `tail` to `head`, as strong as `glow`. */
+  /** Where the work is, in travel time: lit from `tail` to `head`, as strong as `glow`. */
   tail: number;
   head: number;
   glow: number;
+  /** How much of it is the visitor's to decide, 0 to 1: the only time it is warm. */
+  yours: number;
   /** How much each step's phrase shows, 0 to 1. */
   steps: Record<Step, number>;
 }
@@ -339,6 +347,7 @@ export function markFrame(time: number): MarkFrame {
     tail,
     head,
     glow,
+    yours: follow(YOURS, turn),
     steps: Object.fromEntries(STEPS.map((step) => [step, follow(WORDS[step], turn)])) as Record<Step, number>,
   };
 }

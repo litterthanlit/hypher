@@ -12,6 +12,7 @@ import {
   FIELD_UNIFORMS,
   GLOW_UNIFORMS,
   glslFloat,
+  HERO_COLOURS,
   hexLuma,
   LONG_EXPOSURE_TUNING,
   LX_VERTEX_SHADER,
@@ -294,10 +295,20 @@ describe("pass contracts", () => {
     expect(composite.src).toMatch(/mark \*= 1\.0 - dark \* min\(1\.0, \(uView\.z - 1\.0\) \* [\d.]+\) \* 0\.9\d*;/);
   });
 
-  it("composite: has two colours of light and no more: soft blue that gathers to white, and the warm body", () => {
-    expect(composite.src).toMatch(/vec3 coolAt\(float l\) \{\s*return l \* mix\(vec3\(0\.42, 0\.7, 1\.0\), vec3\(1\.0\),/);
-    expect(composite.src).toContain("vec3 col = coolAt(light);");
-    expect(composite.src).toContain("mix(coolAt(lum), emberAt(lum), warm)");
+  it("composite: has two colours of light and no more, and the warm one only where the work has come to the visitor", () => {
+    expect(composite.src).toContain("vec3 col = agentsAt(light)");
+    expect(composite.src).toContain("vec3 mark = mix(agentsAt(lum), yoursAt(lum), turned * here);");
+    expect(composite.src).toMatch(/float turned = [^;]*uHere\.w/);
+    expect(composite.src.match(/yoursAt\(/g)).toHaveLength(2); // where it is defined, and there
+  });
+
+  it("each light runs from its shadow to its crest without a step back, so the picture reads the same without its hues", () => {
+    for (const stops of Object.values(HERO_COLOURS)) {
+      const lumas = stops.map(hexLuma);
+      expect(lumas).toEqual([...lumas].sort((a, b) => a - b));
+      expect(lumas[0]).toBeLessThan(0.1);
+      expect(lumas[4]).toBeGreaterThan(0.9);
+    }
   });
 
   it("composite: all of the river answers to its level, so the water goes quiet once the mark is drawn", () => {

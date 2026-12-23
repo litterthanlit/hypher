@@ -385,8 +385,11 @@ describe("the page's colours: one orange accent, neutral labels, no green and no
         .map(([literal]) => literal);
     expect(literals(marketingCode).length).toBeGreaterThan(100); // the scan reads something
     expect(blue(marketingCode)).toEqual([]);
+    // The hero's light is the one place for it, and its colours are in one table.
+    const heroLight = /export const HERO_COLOURS = \{[^}]*\} as const;/;
+    expect(read("./longExposureShader.ts")).toMatch(heroLight);
     for (const file of sources) {
-      expect(blue(read(`./${file}`).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")), file).toEqual([]);
+      expect(blue(read(`./${file}`).replace(heroLight, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")), file).toEqual([]);
     }
     // The scan finds what it is for.
     expect(blue("a { color: #5d79df; } b { color: rgba(64, 86, 206, 0.1); } c { color: #c4cdff; } d { color: #f4f6ff; }")).toHaveLength(4);

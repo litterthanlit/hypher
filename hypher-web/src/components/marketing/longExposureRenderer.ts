@@ -337,7 +337,7 @@ export function createLongExposureRenderer(
     gl.uniform1i(glow.uniforms.uChannel, 0);
     gl.uniform3f(glow.uniforms.uTime, story, 0, 0);
     gl.uniform2f(glow.uniforms.uExposure, frame.shutter, 0);
-    gl.uniform3f(glow.uniforms.uWarm, frame.tail, frame.head, frame.glow);
+    gl.uniform4f(glow.uniforms.uHere, frame.tail, frame.head, frame.glow, frame.yours);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     gl.useProgram(blur.program);
@@ -416,7 +416,7 @@ export function createLongExposureRenderer(
       gl.uniform3f(u.uTime, story, clock, copy);
       gl.uniform3f(u.uMark, mark.x * scale, mark.y * scale, mark.scale * scale);
       gl.uniform2f(u.uExposure, frame.shutter, frame.river);
-      gl.uniform3f(u.uWarm, frame.tail, frame.head, frame.glow);
+      gl.uniform4f(u.uHere, frame.tail, frame.head, frame.glow, frame.yours);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
 

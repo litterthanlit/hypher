@@ -204,13 +204,21 @@ describe("the story", () => {
     for (const f of turn) expect(f.shutter).toBeGreaterThan(0.75);
   });
 
-  it("holds, for reduced motion, the warm light most of the way into the second block", () => {
-    const { steps } = markFrame(POSTER);
+  it("holds, for reduced motion, the moment the visitor decides: the light in the bridge, and warm", () => {
+    const { steps, yours, glow } = markFrame(POSTER);
     const { from, to } = warmAt(POSTER);
-    expect(to).toBeGreaterThan(BRIDGE.right);
-    expect(from).toBeLessThan(BRIDGE.right);
-    expect(to).toBeLessThanOrEqual(MARK_BOX.width);
-    expect(steps.find).toBeGreaterThan(steps.build);
+    expect((from + to) / 2).toBeGreaterThan(BRIDGE.left);
+    expect((from + to) / 2).toBeLessThan(BRIDGE.right);
+    expect(yours).toBe(1);
+    expect(glow).toBeGreaterThan(0.9);
+    expect(steps.decide).toBe(1);
+  });
+
+  it("turns warm for the visitor alone, and turns back only while no light is showing", () => {
+    for (const f of turn) for (const step of ["build", "find", "fix", "check"] as const) if (f.steps[step] === 1) expect(f.yours).toBe(0);
+    turn.slice(1).forEach((f, i) => {
+      if (f.yours < turn[i].yours) expect(Math.max(f.glow, turn[i].glow)).toBeLessThan(0.01);
+    });
   });
 
   it("never strobes: the light comes and goes once a turn, and a turn is far longer than a second (WCAG 2.3.1)", () => {

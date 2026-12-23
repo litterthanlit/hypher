@@ -460,6 +460,29 @@ void main() {
 `;
 }
 
+// --- Colour -----------------------------------------------------------------
+//
+// Two lights, and a rule for them. The agents work in blue. The one warm light on the page is yours: it comes when there is something
+// for you to decide. Each runs from its shadow to its crest, as the palettes of the owner's shader editor do.
+
+export const HERO_COLOURS = {
+  agents: ["#03060f", "#0c2452", "#256cc6", "#7ccbf5", "#f4fbff"],
+  yours: ["#1c0702", "#7a2106", "#f2611c", "#ffab66", "#fff0de"],
+} as const;
+
+function rampGlsl5(name: string, stops: readonly string[]): string {
+  const [a, b, c, d, e] = stops.map((hex) => `vec3(${[1, 3, 5].map((i) => glslFloat(parseInt(hex.slice(i, i + 2), 16) / 255)).join(", ")})`);
+  return `vec3 ${name}(float l) {
+  vec3 c = mix(${a}, ${b}, smoothstep(0.0, 0.26, l));
+  c = mix(c, ${c}, smoothstep(0.18, 0.52, l));
+  c = mix(c, ${d}, smoothstep(0.46, 0.78, l));
+  return mix(c, ${e}, smoothstep(0.74, 1.0, l));
+}
+`;
+}
+
+const COLOUR_GLSL = rampGlsl5("agentsAt", HERO_COLOURS.agents) + rampGlsl5("yoursAt", HERO_COLOURS.yours);
+
 // --- The light of the mark --------------------------------------------------
 //
 // The mark is an opening in the wall of a dark room, and it lights the room. So its light is drawn once, small, and blurred: a little
@@ -470,7 +493,7 @@ const LIGHT_GLSL = `const vec2 LIGHT_AT = vec2(${glslFloat(ROOM.light.x)}, ${gls
 const vec2 LIGHT_SIZE = vec2(${glslFloat(ROOM.light.width)}, ${glslFloat(ROOM.light.height)});
 `;
 
-export const GLOW_UNIFORMS = ["uChannel", "uTime", "uExposure", "uWarm"] as const;
+export const GLOW_UNIFORMS = ["uChannel", "uTime", "uExposure", "uHere"] as const;
 
 export function buildGlowFragmentShader(): string {
   const f = glslFloat;
@@ -480,8 +503,8 @@ export function buildGlowFragmentShader(): string {
 uniform highp sampler2D uChannel;
 uniform vec3 uTime;
 uniform vec2 uExposure;
-uniform vec3 uWarm;
-${LIGHT_GLSL}
+uniform vec4 uHere;
+${LIGHT_GLSL}${COLOUR_GLSL}
 float pair(vec2 bytes, float low, float span) {
   return low + dot(bytes, vec2(65280.0, 255.0)) / 65535.0 * span;
 }
@@ -493,8 +516,9 @@ void main() {
   float when = pair(bytes.ba, ${f(CODE.time.low)}, ${f(CODE.time.span)});
   float since = uTime.x - min((when - ${f(light.reached)}) / ${f(light.rush)}, ${f(mouth)} + (when - ${f(PASSES.block)}) / ${f(light.beyond)}) - ${f(light.late * 0.4)};
   float full = 1.0 - exp(-max(since, 0.0) / ${f(build)});
-  float warm = (1.0 - smoothstep(uWarm.y - 90.0, uWarm.y, when)) * smoothstep(uWarm.x - 30.0, uWarm.x + 60.0, when) * uWarm.z;
-  vec3 light = mix(vec3(0.1, 0.17, 0.27) * uExposure.x, vec3(1.0, 0.33, 0.055), warm);
+  float here = (1.0 - smoothstep(uHere.y - 90.0, uHere.y, when)) * smoothstep(uHere.x - 30.0, uHere.x + 60.0, when) * uHere.z;
+  vec3 light = mix(agentsAt(0.3) * 0.5 * uExposure.x, mix(agentsAt(0.66), yoursAt(0.58), uHere.w), here);
+  light *= light; // light adds up as light does, not as screen values do
   gl_FragColor = vec4(sqrt(light * full * inside), 1.0);
 }
 `;
@@ -546,7 +570,7 @@ export const COMPOSITE_UNIFORMS = [
   "uTime",
   "uMark",
   "uExposure",
-  "uWarm",
+  "uHere",
   "uSharp",
   "uSoft",
   "uWide",
@@ -627,7 +651,7 @@ uniform vec3 uView;      // the camera: the point that stays put, buffer pixels 
 uniform vec3 uTime;      // seconds into the story, seconds the water has been running, and seconds since the copy began to come up
 uniform vec3 uMark;      // the mark's top-left corner at rest in buffer pixels (y down), and buffer pixels in a mark unit
 uniform vec2 uExposure;  // the mark's exposure, and how much of the river shows
-uniform vec3 uWarm;      // the warm body: tail, head, strength
+uniform vec4 uHere;      // where the work is: tail, head, strength, and how much of it is the visitor's to decide
 uniform sampler2D uSharp; // the light of the mark, as it is
 uniform sampler2D uSoft;  // a little blurred
 uniform sampler2D uWide;  // and a lot
@@ -677,6 +701,42 @@ vec3 silk(vec2 q, float fine) {
   return vec3(a.r * 0.65 + b.b * 0.35, crest(b.r, 5.0) * (0.25 + b.g), crest(c.r, 4.0) * c.g + 0.35 * c.b);
 }
 
+// Simplex noise, -1 to 1 (Ashima Arts and Ian McEwan, MIT). Ribbons are too broad and smooth for the noise texture's 8 bits.
+vec3 permute(vec3 x) {
+  return mod((x * 34.0 + 1.0) * x, 289.0);
+}
+float simplex(vec2 v) {
+  vec2 i = floor(v + dot(v, vec2(0.36602540378)));
+  vec2 x0 = v - i + dot(i, vec2(0.211324865405));
+  vec2 i1 = x0.x > x0.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+  vec2 x1 = x0 + 0.211324865405 - i1;
+  vec2 x2 = x0 - 0.577350269189;
+  i = mod(i, 289.0);
+  vec3 h = permute(permute(i.y + vec3(0.0, i1.y, 1.0)) + i.x + vec3(0.0, i1.x, 1.0));
+  vec3 m = max(0.5 - vec3(dot(x0, x0), dot(x1, x1), dot(x2, x2)), 0.0);
+  m *= m;
+  m *= m;
+  vec3 x = 2.0 * fract(h * 0.024390243902) - 1.0;
+  vec3 b = abs(x) - 0.5;
+  vec3 a = x - floor(x + 0.5);
+  m *= 1.79284291400159 - 0.85373472095314 * (a * a + b * b);
+  return 130.0 * dot(m, vec3(a.x * x0.x + b.x * x0.y, a.y * x1.x + b.y * x1.y, a.z * x2.x + b.z * x2.y));
+}
+
+// Ribbons of light, like silk in a slow current. After Flow, in the owner's shader editor, Wavr: the level lines of the height across
+// the current, pushed about by noise that was itself pushed about, so they swell, fold and slip past each other. w runs along the
+// current and across it, in mark units, so they are drawn together through the bridge and open out beyond it. 0 in a trough, 1 on a crest.
+float ribbons(vec2 w) {
+  float t = uTime.y;
+  vec2 q = vec2((w.x - t * 13.0) * 0.0027, w.y / 90.0);
+  vec2 bent = vec2(simplex(q * 1.1 + vec2(0.0, t * 0.03)), simplex(q * 1.1 + vec2(5.2, 1.3 - t * 0.026)));
+  vec2 folded = vec2(simplex(q * 1.1 + 0.42 * bent + vec2(1.7, 9.2 + t * 0.022)), simplex(q * 1.1 + 0.42 * bent + vec2(8.3, 2.8 - t * 0.019)));
+  float h = q.y + 0.2 * simplex(q * 0.95 + 0.42 * folded);
+  float level = smoothstep(0.0, 1.0, abs(fract(h * 1.8 + 0.1) * 2.0 - 1.0));
+  float burn = smoothstep(-0.6, 0.6, simplex(vec2(q.x * 0.6 + 3.0, h * 0.7 - t * 0.022)));
+  return (pow(level, 1.6) * 0.72 + pow(level, 7.0) * 0.5) * (0.45 + 0.55 * burn);
+}
+
 // How far ahead of the rest a thread of silk runs, 0 to 1: the bright ones lead, so a front of light is a comb of fine long lines.
 float ahead(vec3 s) {
   return min(1.0, smoothstep(0.0, 0.7, s.y) * 0.8 + s.z * 0.4);
@@ -686,19 +746,7 @@ float boxAt(vec2 m, vec2 lo, vec2 hi) {
   return length(max(max(lo - m, m - hi), 0.0));
 }
 
-// The warm light at a brightness: deep orange, orange, pale amber. The dark between two threads is orange too, only deeper, and the
-// brightest stops short of white.
-vec3 emberAt(float l) {
-  vec3 c = mix(vec3(0.44, 0.115, 0.01), vec3(0.97, 0.36, 0.07), smoothstep(0.0, 0.42, l));
-  c = mix(c, vec3(1.0, 0.56, 0.22), smoothstep(0.38, 0.72, l));
-  return mix(c, vec3(1.0, 0.88, 0.7), smoothstep(0.7, 1.0, l));
-}
-
-// Everything else is the cool light of the page's photographs: soft blue where it is thin, white where it gathers.
-vec3 coolAt(float l) {
-  return l * mix(vec3(0.42, 0.7, 1.0), vec3(1.0), smoothstep(0.34, 1.0, l));
-}
-
+${COLOUR_GLSL}
 void main() {
   vec2 frag = floor(gl_FragCoord.xy);
   vec2 p = vec2(frag.x + 0.5, uRes.y - frag.y - 0.5);
@@ -749,7 +797,7 @@ void main() {
   float light = wet + threads * lit * uExposure.y * keep * exp(-away / 95.0) * 0.9;
   light = 1.0 - exp(-light * 1.15); // it never burns out, so the mark is the brightest thing here
 
-  vec3 col = coolAt(light);
+  vec3 col = agentsAt(light) * smoothstep(0.0, 0.08, light);
 
   // The room. The wall takes the light that hangs in the air round the opening. The floor is black and wet: it mirrors the opening,
   // more blurred and fainter the nearer it comes, and its ripples break the picture into lines.
@@ -795,22 +843,23 @@ void main() {
       // follows the threads, so it narrows through the bridge with them.
       float crown = (lane - 0.27) / 0.19;
       float shade = 0.3 + 0.95 * exp(-crown * crown) - 0.12 * smoothstep(0.5, 0.8, lane) + 0.2 * smoothstep(0.84, 1.0, lane);
-      float slow = smoothstep(0.24, 0.74, k.x);
-      float body = shade * (0.05 + 1.05 * slow * slow) * (0.45 + 1.1 * k.y) + (k.y * k.y * 1.0 + k.z * 0.28) * (0.15 + 0.85 * shade);
+      float silkLevel = ribbons(vec2(when, lane * 90.0));
+      float body = silkLevel * (0.75 + 0.35 * shade) + silkLevel * k.y * 0.12; // a trace of the threads, as a weave in the silk
       float edge = exp(d / 1.2);
       float lum = body * (0.1 + 0.9 * full) * on + tip * (k.y + k.z) * 1.4;
       // The water stands a hair proud at its edge, and the edge catches.
       lum += (edge * 0.42 + exp(d / (5.0 * uMark.z)) * 0.1 + 0.02) * full;
       lum *= 0.4 + 0.6 * inward; // no brighter where they come in than the water they come from
 
-      // The warm body: its front runs out along the threads, some well ahead of others, and its back trails the same way. As it cools
-      // they go out one by one, the bright ones last, so what is left of it is still orange.
+      // Where the work is: the front runs out along the threads, some well ahead of others, and the back trails the same way. In the end
+      // they go out one by one, the bright ones last.
       float apart = (each.r - 0.5) * 50.0 + 40.0 - 90.0 * first;
-      float warm = (1.0 - smoothstep(uWarm.y - 90.0, uWarm.y, when + apart)) * smoothstep(uWarm.x - 30.0, uWarm.x + 60.0, when + apart);
-      warm *= smoothstep(0.0, 0.3, uWarm.z * 1.3 - each.g * 0.6 - 0.4 + 0.4 * first);
-      lum = 1.0 - exp(-lum * uExposure.x * 2.5 * (1.0 + 0.7 * warm)); // it is light, so there is more of it
-      lum = mix(lum, lum * lum * (3.0 - 2.0 * lum), 0.55);
-      vec3 mark = mix(coolAt(lum), emberAt(lum), warm);
+      float here = (1.0 - smoothstep(uHere.y - 90.0, uHere.y, when + apart)) * smoothstep(uHere.x - 30.0, uHere.x + 60.0, when + apart);
+      here *= smoothstep(0.0, 0.3, uHere.z * 1.3 - each.g * 0.6 - 0.4 + 0.4 * first);
+      // At rest the mark is deep blue. Where the work is there is more light, and the light says whose turn it is.
+      lum = 1.0 - exp(-lum * uExposure.x * mix(0.95, 2.9, here));
+      float turned = smoothstep(0.0, 0.5, uHere.w * 1.5 - each.g);
+      vec3 mark = mix(agentsAt(lum), yoursAt(lum), turned * here);
       // While the camera is close the mark can reach the copy, and gives way to it.
       mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
       col = mix(col, mark, inside);
