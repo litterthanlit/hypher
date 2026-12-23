@@ -297,7 +297,7 @@ struct Panel: View {
             } else {
                 copyAction(desk.copyState())
             }
-            footnote(row.delivery)
+            footnote(desk.delivery(of: row))
             if !row.pending && !desk.asks.isEmpty {
                 footnote("Another agent is waiting. Choose Done to see its request.")
             }

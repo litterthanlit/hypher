@@ -38,6 +38,11 @@ final class Desk: ObservableObject {
         get { pickup }
         set { setPickup(newValue) }
     }
+    // An agent often hears the result after its review has left the helper.
+    @Published private var delivered = [String: String]()
+    func delivery(of row: Review) -> String {
+        row.pending ? row.delivery : delivered[row.id] ?? row.delivery
+    }
     private var answering: Ask?
     private var lastLook: [String]?
     private var disconnectAfterStop = false
@@ -71,10 +76,13 @@ final class Desk: ObservableObject {
             let time = saved?.contentModificationDate?.timeIntervalSince1970 ?? 0
             return "\(file.lastPathComponent) \(time)"
         }.sorted()
+        let shown = record?.id
         guard look != lastLook,
-            let result = try? await bridge.run(Request(action: "asks"), in: nil, progress: { _ in }),
+            let result = try? await bridge.run(
+                Request(action: "asks", id: shown), in: nil, progress: { _ in }),
             let found = result.asks
         else { return }
+        if let shown, let text = result.delivery { delivered[shown] = text }
         lastLook = look
         invite = result.invite
         pickup = result.pickup == true

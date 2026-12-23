@@ -134,8 +134,25 @@ function checksLabel({ state, finished, passed, failed, unresolved, names }) {
   return 'checks ' + state;
 }
 
+// chat is what Hypher knows about the chat that asked. It may be woken for this
+// review, was woken before, or has heard how the review ended.
+function deliveryLine(agent, row, { wakes, woken, heard }) {
+  if (!agent) return 'Manual handoff only. Receipt unknown';
+  if (row.status === 'cancelled' && heard) return `${agent} knows that you stopped this review.`;
+  // Conductor shows nothing for a turn that it did not start itself.
+  if (heard) return `${agent} has the result.${woken ? ' Its own chat may not show that.' : ''}`;
+  const waiting = row.status === 'waiting';
+  if (waiting && row.returned)
+    return `${agent} has the findings.${woken ? ' Its own chat may not show this work, so follow it here.' : ''}`;
+  if (wakes)
+    return `Hypher wakes ${agent} ${waiting ? 'to pick up the findings' : 'when the result is ready'}. If its app is closed, open it.`;
+  return waiting
+    ? `${agent} has not picked up the findings yet. Open its app. If nothing happens, tell it to check Hypher.`
+    : `${agent} gets the result when it checks Hypher.`;
+}
+
 // revision is 'retrying' only for a live Watch that got no answer from GitHub.
-export function receipt(row, revision, now = Date.now()) {
+export function receipt(row, revision, now = Date.now(), chat = {}) {
   const expires = timestamp(row.expires);
   const activity = timestamp(row.lastEvent);
   const pending = pendingStatuses.includes(row.status);
@@ -160,7 +177,10 @@ export function receipt(row, revision, now = Date.now()) {
   // The agent that asked for this review. It named itself.
   const agent = row.delivery === 'agent' ? row.brief?.implementer || 'The agent' : null;
   let status = labels[row.status] || 'Unknown status';
-  if (agent && row.status === 'waiting') status = `${problems(count)} found · ${agent} is next`;
+  if (agent && row.status === 'waiting')
+    status = `${problems(count)} found · ${agent} is ${row.returned ? 'on it' : 'next'}`;
+  if (agent && ['claimed', 'rechecking'].includes(row.status))
+    status = 'A fix arrived · Codex is checking it';
   // The verdict is already known while GitHub finishes.
   const verdict = row.status === 'awaiting-ci' ? finalStatus(row) : row.status;
   if (verdict === 'reviewed')
@@ -269,13 +289,7 @@ export function receipt(row, revision, now = Date.now()) {
     detail.push(recheckNote, `Recheck limitation: ${row.recheck.limitation}`);
   if (row.reason) detail.push(`Status reason: ${row.reason}`);
   detail.push('Static review only. Test execution unknown. Merge and release unknown.');
-  const delivery = !agent
-    ? 'Manual handoff only. Receipt unknown'
-    : row.status !== 'waiting'
-      ? `${agent} gets the result when it checks Hypher.`
-      : row.returned
-        ? `${agent} has the findings.`
-        : `${agent} has not picked up the findings yet. Open its app. If nothing happens, tell it to check Hypher.`;
+  const delivery = deliveryLine(agent, row, chat);
   detail.push('Delivery: ' + delivery);
   const copy = expires && activity ? findingsText(row, revision, now) : null;
   return {

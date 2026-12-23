@@ -4,7 +4,7 @@
 
 ## Active sequence
 
-**Next · 5 · Complete one agent-requested review with zero reminders.** Use the [local build](../prototype/mac/README.md#let-your-agent-ask) on a non-sensitive PR with the [wake switch](../prototype/mac/README.md#wake-claude-code) on. A local agent asks. Quit its app, approve in Hypher and reopen the app. The same agent must collect the findings, push its own fix and receive the final result without another word from the founder. Record the versions, manual relays, first-use help and time to understand the result. The [first agent run](#agent-requested-live-run) needed one reminder. The [founder CLI repair trial](#private-cli-repair-result) uses a fresh Neon session. [Existing-session delivery](#1-prove-the-connection) remains open. Leave #181 alone.
+**Next · 5 · Repeat the agent-requested review with Neon in Antigravity.** Claude Code in Conductor passed it with [one approval and zero reminders](#zero-reminder-live-run), after its app was closed on purpose. That used Claude Code's own hooks, which Antigravity does not run. Find the supported way to wake the same Neon session, then use the [local build](../prototype/mac/README.md#let-your-agent-ask) on a non-sensitive PR. Neon asks. Quit its app, approve in Hypher and reopen the app. The same Neon must collect the findings, push its own fix and receive the final result without another word from the founder. Record the versions, manual relays, first-use help and time to understand the result. The [founder CLI repair trial](#private-cli-repair-result) uses a fresh Neon session. [Existing-session delivery](#1-prove-the-connection) remains open. Leave #181 alone.
 
 | Order | Owner | Deliverable |
 |---|---|---|
@@ -147,7 +147,28 @@ On December 23, 2026 (EET) Claude Code in Conductor used the app built from `eeb
 
 **One approval, one reminder.** The founder carried no findings. They remembered closing Conductor after approving, but the logs put it about seven minutes before. The goal is zero reminders, so this run is a near pass. The approval screen was too long, “1 unconfirmed” did not name Vercel, a stale `GH_TOKEN` in the agent's shell broke the first lookup, and macOS did not allow alerts.
 
-**What changed.** Claude Code's own hooks now wake the chat. Offline, the real Claude Code 2.1.356 ran against a fake model, GitHub and Codex with the built helper. The same sequence, once with a normal quit and once with a crash, collected the finding about 10 seconds after the chat was reopened, with nothing typed. This has not run live, in Conductor or with a real model.
+**What changed.** Claude Code's own hooks now wake the chat. Offline, the real Claude Code 2.1.356 ran against a fake model, GitHub and Codex with the built helper. The same sequence, once with a normal quit and once with a crash, collected the finding about 10 seconds after the chat was reopened, with nothing typed. The [next live run](#zero-reminder-live-run) tested it for real.
+
+#### Zero-reminder live run
+
+On December 23, 2026 (EET) the founder repeated the run with the app built from `38fcaaa`, Claude Code 2.1.354 and Conductor 0.107.2, on [practice PR #216](https://github.com/litterthanlit/hypher/pull/216). They closed Conductor on purpose before approving and typed nothing afterwards. The Codex version was not recorded. A second agent, which did not write this code, read the logs, the local records and Conductor's database. The times are from its report. GitHub shows the same commit and check times.
+
+| Time | Event |
+| --- | --- |
+| 02:41:09 | Claude Code asked for a review of a refund function with one planted mistake. |
+| 02:44:05 | Conductor quit. The old Claude Code process ended three seconds later. |
+| 02:44:17 | The founder approved with Conductor closed. |
+| 03:01:05 | Conductor was open again with the same chat. |
+| 03:01:15 | The `SessionStart` hook woke it. It had the findings three seconds later. |
+| 03:01:28 | Claude Code pushed the fix `063e079`. |
+| 03:12:18 | Codex had marked it fixed and GitHub had finished. Hypher showed “Problem fixed · 4 checks passed, 1 unconfirmed (Vercel)”. |
+| 03:12:29 | The `Stop` hook woke the same chat. It had the final result three seconds later. |
+
+**One approval, zero reminders.** The wake-up, the fix and the recheck passed.
+
+**The chat showed none of it.** Conductor's saved conversation ends before the quit. Claude Code's own session has both turns. No log says why. The likely cause is that Conductor records only turns that it started, which is an inference. The founder thought nothing was happening until they opened Hypher. The panel now says who has the findings, when a fix arrives and whether the agent has the result. That change has passed offline checks only.
+
+One tiny file with a planted mistake says nothing about review quality or demand.
 
 ## Private pilot
 

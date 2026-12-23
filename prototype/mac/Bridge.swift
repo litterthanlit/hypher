@@ -46,6 +46,7 @@ struct Event: Decodable {
     let asks: [Ask]?
     let invite: String?
     let pickup: Bool?
+    let delivery: String?
     let records: [Review]?
     let unreadable: Int?
     let preview: Preview?

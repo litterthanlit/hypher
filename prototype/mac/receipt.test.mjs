@@ -524,6 +524,14 @@ test('an agent review names who is next and never claims an unproven pickup', ()
     receipt({ ...row, returned: 1 }, 'current', 500).delivery,
     'Builder has the findings.',
   );
+  assert.equal(
+    receipt({ ...row, returned: 1 }, 'current', 500).status,
+    '1 problem found · Builder is on it',
+  );
+  const stopped = { ...row, status: 'cancelled' };
+  const after = (chat) => receipt(stopped, 'unknown', 500, chat).delivery;
+  assert.equal(after({ heard: true }), 'Builder knows that you stopped this review.');
+  assert.equal(after({ heard: false }), 'Builder gets the result when it checks Hypher.');
   const done = receipt({ ...checked(), delivery: 'agent', owner: 'builder' }, 'current', 500);
   assert.equal(done.owner, 'You');
   assert.match(done.action, /decide whether to merge/);

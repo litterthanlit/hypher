@@ -87,26 +87,31 @@ struct Smoke {
         var notices: [String] = []
         let desk = Desk(bridge: bridge, notify: { notices.append($0) })
         desk.alerts = true
-        func ask() async throws -> (Ask, Task<String, Never>) {
-            print("CHECK agent request")
+        func run(_ words: [String], _ body: [String: String]) throws -> Task<String, Never> {
             let agent = Process()
             agent.executableURL = URL(fileURLWithPath: bridge.home + "/.local/bin/node")
-            agent.arguments = [bridge.resources.appendingPathComponent("prototype/mac/ask.mjs").path]
+            agent.arguments =
+                [bridge.resources.appendingPathComponent("prototype/mac/ask.mjs").path] + words
             agent.currentDirectoryURL = checkout
             let input = Pipe()
             let output = Pipe()
             agent.standardInput = input
             agent.standardOutput = output
             try agent.run()
-            let body = [
-                "pr": "https://github.com/demo/app/pull/1", "request": "Show a price",
-                "constraints": "Keep guests", "agent": "Claude",
-            ]
             try input.fileHandleForWriting.write(contentsOf: JSONEncoder().encode(body))
             try input.fileHandleForWriting.close()
-            let heard = Task.detached {
+            return Task.detached {
                 String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             }
+        }
+        func ask() async throws -> (Ask, Task<String, Never>) {
+            print("CHECK agent request")
+            let heard = try run(
+                [],
+                [
+                    "pr": "https://github.com/demo/app/pull/1", "request": "Show a price",
+                    "constraints": "Keep guests", "agent": "Claude",
+                ])
             while desk.asks.isEmpty {
                 try await Task.sleep(nanoseconds: 50_000_000)
                 await desk.checkAsks()
@@ -142,13 +147,20 @@ struct Smoke {
         guard desk.problem == nil, let row = desk.record, row.pending else {
             fatalError("The agent never picked up its findings")
         }
-        precondition(row.status.contains("1 problem found · Claude is next"))
+        precondition(row.status.contains("1 problem found · Claude is on it"))
         let findings = await answer.value
         precondition(findings.contains("F1") && findings.contains("Guests see the wrong price."))
         precondition(findings.contains("The request is: Check a guest price"))
         desk.stop()
         await finish()
-        precondition(desk.record?.pending == false)
+        guard let ended = desk.record, !ended.pending else { fatalError("Stop left the review open") }
+        // The panel stays on this review while the agent hears how it ended.
+        precondition(desk.delivery(of: ended).contains("when it checks Hypher"))
+        let last = findings.components(separatedBy: " fixed ")[1].prefix(32)
+        let told = try await run(["fixed", String(last)], [:]).value
+        precondition(told.contains("stopped this review"))
+        await desk.checkAsks()
+        precondition(desk.delivery(of: ended) == "Claude knows that you stopped this review.")
         desk.perform("remove")
         await finish()
         await desk.checkAsks()

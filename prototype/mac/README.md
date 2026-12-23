@@ -35,6 +35,8 @@ With the switch on, Claude Code runs [pickup.mjs](pickup.mjs) through its own [h
 
 The switch adds two entries to `~/.claude/settings.json` and keeps everything else in that file. Turning it off removes them. It does nothing for other agents, for a chat that is still closed or for one that runs elsewhere. The agent names its chat through `CLAUDE_CODE_SESSION_ID`. If you tell a different chat to check Hypher, later news goes there.
 
+**Follow the work in Hypher.** Conductor 0.107.2 neither shows nor saves a turn that a hook starts, so its chat looks idle while Claude Code works. The panel says who has the findings, when a fix arrives and whether the agent has the result. Claude Code's own session keeps the whole conversation.
+
 **Limits.** The agent has to run on this Mac with Hypher open. An agent in the cloud cannot reach it. A sandboxed agent needs permission for the network and `~/.hypher`. A fix that adds a file, such as a new test, cannot be rechecked and pauses the review. Approval is a step in the app, not a security wall. Any program that already runs as you could bypass it. The agent names itself, so check the folder and PR.
 
 A request keeps the brief, the PR address, the folder path, the Claude Code chat ID and the list of changed files under `~/.hypher/pilot-requests`. One that you decline, or do not answer within a day, is deleted the next time Hypher looks. **Delete** on a review removes its request too.

@@ -6,7 +6,16 @@ import { openStore } from '../pr-review/store.mjs';
 import { briefFor, start, freshness, resample } from '../pr-review/review.mjs';
 import { review } from '../pr-review/codex.mjs';
 import { select, lookupRecord, run, ci, followFix } from '../pr-review/local.mjs';
-import { checkedBrief, invite, openAsks, readAll, reviewRoot, seal } from './asks.mjs';
+import {
+  checkedBrief,
+  found,
+  invite,
+  news,
+  openAsks,
+  readAll,
+  reviewRoot,
+  seal,
+} from './asks.mjs';
 import { listPulls } from './picker.mjs';
 import { pickupOn, setPickup } from './pickup.mjs';
 import { receipt } from './receipt.mjs';
@@ -104,8 +113,27 @@ export async function pilot(
   const root = reviewRoot(home);
   const store = openStore(root);
   const asks = openAsks(home);
-  if (action === 'asks')
-    return { asks: asks.open().map(card), invite: invite(), pickup: pickupOn(home) };
+  // Say what the chat that asked knows. Only its request records that.
+  const show = (row, revision) => {
+    const from = row.ask && found(() => asks.get(row.ask));
+    if (!from) return receipt(row, revision);
+    return receipt(row, revision, Date.now(), {
+      wakes: !!from.chat && news(from, row) !== null && pickupOn(home),
+      woken: !!from.nudged,
+      heard: from.told === row.status,
+    });
+  };
+  if (action === 'asks') {
+    // The agent often hears the result after the review on screen has ended.
+    const row = id && found(() => store.get(id));
+    const last = row && show(row, 'unknown');
+    return {
+      asks: asks.open().map(card),
+      invite: invite(),
+      pickup: pickupOn(home),
+      ...(last && !last.pending && { delivery: last.delivery }),
+    };
+  }
   if (action === 'pickup') return { pickup: setPickup(home, input.on === true) };
   if (action === 'decline') {
     asks.update(id, 'requested', { status: 'declined' });
@@ -113,7 +141,7 @@ export async function pilot(
   }
   if (action === 'history') {
     const { rows, unreadable } = readAll(root, (key) => {
-      const record = receipt(store.get(key), 'unknown');
+      const record = show(store.get(key), 'unknown');
       // A malformed row must not break decoding the other rows in Swift.
       assert.ok(typeof record.owner === 'string' && typeof record.head === 'string');
       return record;
@@ -125,13 +153,13 @@ export async function pilot(
   }
   if (action === 'stop') {
     try {
-      return { record: receipt(store.cancel(id), 'unknown') };
+      return { record: show(store.cancel(id), 'unknown') };
     } catch (error) {
       // The final event and Stop travel over independent pipes. Only accept
       // a known terminal state from the same record as a resolved race.
       const saved = store.get(id);
       if (!['reviewed', 'checked', 'cancelled', 'paused'].includes(saved.status)) throw error;
-      return { record: receipt(saved, 'unknown') };
+      return { record: show(saved, 'unknown') };
     }
   }
   if (action === 'remove') {
@@ -145,7 +173,7 @@ export async function pilot(
     // The user never chose a folder for a review that an agent asked for.
     if (row.ask) enter(asks.get(row.ask).folder);
     return {
-      record: receipt(
+      record: show(
         resample(row, checks),
         freshness({ pin: row.candidate ?? row.pin }, lookupRecord(row)),
       ),
@@ -197,7 +225,7 @@ export async function pilot(
             : pickup;
         if (next !== pickup) {
           pickup = next;
-          const record = receipt(row, row.reason ? 'retrying' : row.revision);
+          const record = show(row, row.reason ? 'retrying' : row.revision);
           emit({ record: { ...record, notice: next === 'overdue' ? 'pickup' : null } });
         }
       }
@@ -210,7 +238,7 @@ export async function pilot(
         ['waiting', 'claimed', 'rechecking', 'awaiting-ci'].includes(row.status)
       ) {
         const waiting = row.reason ? 'retrying' : row.revision;
-        const record = receipt(row, row.status === 'waiting' ? waiting : 'unknown');
+        const record = show(row, row.status === 'waiting' ? waiting : 'unknown');
         // GitHub coming back repeats this state. It is not a new request.
         if (record.notice === 'decision') {
           if (asked) record.notice = null;
@@ -235,7 +263,7 @@ export async function pilot(
         store.cancel(key);
         rejectScope('This request changed or was withdrawn. Nothing was sent.');
       }
-      emit({ record: receipt(observed.get(key), 'unknown') });
+      emit({ record: show(observed.get(key), 'unknown') });
     },
     review: reviewer,
     ci: checks,
@@ -245,5 +273,5 @@ export async function pilot(
     : row;
   // The stale flag on an unassessed candidate describes its predecessor.
   const revision = result.candidate && !result.recheck ? 'unknown' : result.revision;
-  return { record: receipt(result, revision) };
+  return { record: show(result, revision) };
 }
