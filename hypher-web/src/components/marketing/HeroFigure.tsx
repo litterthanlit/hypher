@@ -3,10 +3,9 @@ import { HYPHER_MARK_PATH, HYPHER_MARK_VIEWBOX } from "../hypherMarkPath";
 import { LANDING_NEXT } from "./landingCopy";
 
 // The hero's picture, from the owner's storyboard: the mark's two blocks come into focus, and its bridge is the work that passes between
-// them. It is lit like a long exposure: the work is soft light, little of it in focus, under film grain. The focus follows the turn. Work
-// goes out and the second block sharpens, fixes come back and the first one does, and then the light gathers into the bridge and the whole
-// mark is sharp while you decide. Everything is SVG and CSS (globals.css, .hero-mark), so the server sends all of it. Without motion it
-// is one still moment.
+// them. The bridge itself is only just there, and the work is soft light that runs through it. Whichever block is at work is a little
+// brighter. At the end of a turn the light fills the bridge and the mark is whole while you decide. Everything is SVG and CSS
+// (globals.css, .hero-mark), so the server sends all of it. Without motion it is one still moment.
 
 /** The mark's two halves without the bridge: the supplied path (HYPHER_MARK_PATH), each closed along the side the bridge joined. */
 export const BLOCKS = {
@@ -48,16 +47,16 @@ function pieces(way: Piece["way"], focus: Piece["focus"], count: number, seed: n
       tracks: [from, from + (track(seed + i * 0.414214) - from) * 0.35],
       length: length * (0.7 + 0.6 * frac(seed + i * 0.754878)),
       height: height * (0.7 + 0.6 * frac(seed + i * 0.56984)),
-      leaves: (1.6 * (i + frac(seed + i * 0.324718))) / count,
+      leaves: (1.5 * (i + frac(seed + i * 0.324718))) / count,
       rest: frac(seed + i * 0.754878) * 0.9 - 0.2,
     };
   });
 }
 
 export const WORK: readonly Piece[] = (["out", "back"] as const).flatMap((way, i) => [
-  ...pieces(way, "haze", 5, 0.12 + i * 0.35),
-  ...pieces(way, "soft", 9, 0.31 + i * 0.35),
-  ...pieces(way, "sharp", 11, 0.07 + i * 0.35),
+  ...pieces(way, "haze", 4, 0.12 + i * 0.35),
+  ...pieces(way, "soft", 6, 0.31 + i * 0.35),
+  ...pieces(way, "sharp", 5, 0.07 + i * 0.35),
 ]);
 
 /** The bridge's height as a share of its length. */
@@ -85,6 +84,9 @@ export function HeroFigure() {
         {LANDING_NEXT.note}
       </p>
       <div className="hero-mark__box" aria-hidden="true">
+        <svg className="hero-mark__faint" viewBox={HYPHER_MARK_VIEWBOX} fill="currentColor" focusable="false">
+          <path d={HYPHER_MARK_PATH} />
+        </svg>
         <div className="hero-mark__work">
           {WORK.map((piece, i) => (
             <span key={i} data-way={piece.way} data-focus={piece.focus} style={style(piece)} />
@@ -92,20 +94,13 @@ export function HeroFigure() {
         </div>
         {(["first", "second"] as const).map((block) => (
           <div key={block} className="hero-mark__block" data-block={block}>
-            <svg viewBox={HYPHER_MARK_VIEWBOX} focusable="false">
-              <defs>
-                <linearGradient id={`hero-${block}`} x1={block === "first" ? 1 : 0} x2={block === "first" ? 0 : 1} y1="0" y2="0.5">
-                  <stop offset="0" stopColor="#ffffff" />
-                  <stop offset="0.45" stopColor="#d2d2d2" />
-                  <stop offset="1" stopColor="#8f8f8f" />
-                </linearGradient>
-              </defs>
-              <path d={BLOCKS[block]} fill={`url(#hero-${block})`} />
+            <svg viewBox={HYPHER_MARK_VIEWBOX} fill="currentColor" focusable="false">
+              <path d={BLOCKS[block]} />
             </svg>
           </div>
         ))}
-        <svg className="hero-mark__whole" viewBox={HYPHER_MARK_VIEWBOX} focusable="false">
-          <path d={HYPHER_MARK_PATH} fill="#ffffff" />
+        <svg className="hero-mark__whole" viewBox={HYPHER_MARK_VIEWBOX} fill="currentColor" focusable="false">
+          <path d={HYPHER_MARK_PATH} />
         </svg>
       </div>
       <div className="hero-mark__labels" aria-hidden="true">

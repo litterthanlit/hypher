@@ -21,13 +21,13 @@ describe("the mark, in its parts", () => {
     expect(html).toContain(`<path d="${HYPHER_MARK_PATH}"`);
   });
 
-  it("is whole and sharp under \"You decide\", and gone while work is passing", () => {
+  it("is whole under \"You decide\", and gone while work is passing", () => {
     const frames = (name: string) => css.slice(css.indexOf(`@keyframes ${name} {`), css.indexOf("\n}\n", css.indexOf(`@keyframes ${name} {`)));
-    const [, from, to] = /(\d+)%,\s*(\d+)% \{\s*opacity: 1;\s*filter: blur\(0\);/.exec(frames("hero-whole"))!.map(Number);
+    const [, from, to] = /(\d+)%,\s*(\d+)% \{\s*opacity: 1;/.exec(frames("hero-whole"))!.map(Number);
     const [, saysFrom, saysTo] = /(\d+)%,\s*(\d+)% \{\s*opacity: 1;/.exec(frames("hero-step-decide"))!.map(Number);
     expect(Math.abs(saysFrom - from)).toBeLessThanOrEqual(2);
     expect(Math.abs(saysTo - to)).toBeLessThanOrEqual(2);
-    expect(frames("hero-whole")).toMatch(/0%,\s*66% \{\s*opacity: 0;/);
+    expect(frames("hero-whole")).toMatch(/0%,\s*68% \{\s*opacity: 0;/);
   });
 });
 
@@ -35,7 +35,7 @@ describe("the work between the two blocks", () => {
   it("goes out and comes back, mostly out of focus", () => {
     for (const way of ["out", "back"]) {
       const going = WORK.filter((piece) => piece.way === way);
-      expect(going.length).toBeGreaterThan(15);
+      expect(going.length).toBeGreaterThan(10);
       expect(going.filter((piece) => piece.focus !== "sharp").length).toBeGreaterThan(going.length / 2);
     }
   });
@@ -45,10 +45,6 @@ describe("the work between the two blocks", () => {
       expect(track).toBeGreaterThan(0);
       expect(track).toBeLessThan(1);
     }
-  });
-
-  it("is under the blocks, so a block out of focus still covers it", () => {
-    expect(html.indexOf("hero-mark__work")).toBeLessThan(html.indexOf("hero-mark__block"));
   });
 });
 
