@@ -156,11 +156,11 @@ test('an agent asks, the user approves once and the agent gets findings, then th
   pin.head = fixedHead;
 
   const { record } = await done;
-  assert.equal(record.status, 'Problem fixed · checks failed');
+  assert.equal(record.status, 'Problem fixed · GitHub check failed');
   assert.equal(record.owner, 'You');
   const result = await hear(id, true);
   assert.ok(result.text.includes(fixedHead));
-  assert.match(result.text, /Problem fixed · checks failed[\s\S]*Do not push again/);
+  assert.match(result.text, /Problem fixed · GitHub check failed[\s\S]*Do not push again/);
   assert.equal(events.filter((e) => /has the findings/.test(e.delivery)).length >= 1, true);
   assert.ok(events.every((e) => e.notice === null));
   assert.equal(briefs.length, 1);
@@ -384,7 +384,7 @@ test('the real command and the real app helper complete a handoff', async (t) =>
   });
   writeFileSync(
     join(bin, 'gh'),
-    `#!/bin/sh\ncase "$1" in pr) echo '${view}' ;; *) exit 1 ;; esac\n`,
+    `#!/bin/sh\n[ -z "$GH_TOKEN$GITHUB_TOKEN" ] || exit 1\ncase "$1" in pr) echo '${view}' ;; *) exit 1 ;; esac\n`,
   );
   cpSync(join(here, 'codex.fixture.cjs'), join(bin, 'codex'));
   for (const name of ['gh', 'codex']) chmodSync(join(bin, name), 0o755);
@@ -393,10 +393,10 @@ test('the real command and the real app helper complete a handoff', async (t) =>
     TMPDIR: home,
     PATH: [bin, dirname(process.execPath), process.env.PATH].join(delimiter),
   };
-  const start = (file, args, input, onLine = () => {}) => {
+  const start = (file, args, input, onLine = () => {}, more = {}) => {
     const child = spawn(process.execPath, [join(here, file), ...args], {
       cwd: folder,
-      env,
+      env: { ...env, ...more },
       stdio: ['pipe', 'pipe', 'inherit'],
     });
     t.after(() => child.kill());
@@ -412,7 +412,10 @@ test('the real command and the real app helper complete a handoff', async (t) =>
     const { out } = await start('bridge.mjs', [], input, onLine);
     return JSON.parse(out.trim().split('\n').at(-1));
   };
-  const agent = start('ask.mjs', [], { ...sent, request: 'Check a guest price' });
+  // The first live run found a stale token in the agent's shell.
+  const stale = { GH_TOKEN: 'stale', GITHUB_TOKEN: 'stale' };
+  const wanted = { ...sent, request: 'Check a guest price' };
+  const agent = start('ask.mjs', [], wanted, undefined, stale);
   let card;
   while (!card) {
     await delay(50);

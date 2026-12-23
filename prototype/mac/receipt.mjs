@@ -114,12 +114,23 @@ function verdictLabel(issues) {
   ].join(' · ');
 }
 
+// Anyone who can change the PR can name a check, and agents read this line.
+function named(names) {
+  const safe = (names ?? []).filter((name) => /^[\p{L}\p{N} ._/(),:#+-]{1,40}$/u.test(name));
+  if (!safe.length) return '';
+  const rest = names.length - Math.min(safe.length, 2);
+  return ` (${safe.slice(0, 2).join(', ')}${rest ? ` and ${rest} more` : ''})`;
+}
+
 // A host such as Vercel can report success in a form that proves only a start.
-// Count it apart instead of hiding the checks that did pass.
-function checksLabel({ state, finished, passed, failed, unresolved }) {
+// Count it apart instead of hiding the checks that did pass. Say GitHub, or a
+// failed check next to the findings looks like something Codex found.
+function checksLabel({ state, finished, passed, failed, unresolved, names }) {
   if (state === 'passed') return 'all checks passed';
+  if (state === 'failed' && failed)
+    return `${failed === 1 ? 'GitHub check' : failed + ' GitHub checks'} failed${named(names?.failed)}`;
   if (state === 'unknown' && finished && passed && !failed)
-    return `${passed} check${passed === 1 ? '' : 's'} passed, ${unresolved} unconfirmed`;
+    return `${passed} check${passed === 1 ? '' : 's'} passed, ${unresolved} unconfirmed${named(names?.unconfirmed)}`;
   return 'checks ' + state;
 }
 
@@ -199,7 +210,7 @@ export function receipt(row, revision, now = Date.now()) {
     notice = 'result';
     action =
       sample?.state === 'failed'
-        ? 'GitHub checks failed. Open the PR on GitHub to see which.'
+        ? 'Open the PR on GitHub to see why a check failed.'
         : sample?.state === 'pending'
           ? 'GitHub checks were still running. Use Check PR to look again.'
           : agent
@@ -233,6 +244,9 @@ export function receipt(row, revision, now = Date.now()) {
         (sample.unresolved ?? 0) +
         ' unresolved',
     );
+    const unsure = named(sample.names?.unconfirmed);
+    if (unsure)
+      detail.push(`Unconfirmed${unsure} · GitHub shows a status there that does not prove a result.`);
   };
   ci('Original', row.ci);
   ci('Candidate', row.candidateCI);
@@ -261,7 +275,7 @@ export function receipt(row, revision, now = Date.now()) {
       ? `${agent} gets the result when it checks Hypher.`
       : row.returned
         ? `${agent} has the findings.`
-        : `${agent} has not picked up the findings yet. If it stopped, tell it to check Hypher.`;
+        : `${agent} has not picked up the findings yet. Open its app. If nothing happens, tell it to check Hypher.`;
   detail.push('Delivery: ' + delivery);
   const copy = expires && activity ? findingsText(row, revision, now) : null;
   return {

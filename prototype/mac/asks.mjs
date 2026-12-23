@@ -15,7 +15,7 @@ export const askLife = 24 * 3600000;
 const script = fileURLToPath(new URL('./ask.mjs', import.meta.url));
 export const quote = (path) => "'" + path.replaceAll("'", "'\\''") + "'";
 // The real path of a Homebrew Node changes with every update. The name does not.
-const node = isAbsolute(process.argv0) ? process.argv0 : process.execPath;
+export const node = isAbsolute(process.argv0) ? process.argv0 : process.execPath;
 export const command = [node, script].map(quote).join(' ');
 
 const words = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : value);
@@ -52,6 +52,19 @@ export function readAll(root, read) {
   return { rows, unreadable };
 }
 
+export const found = (read) => {
+  try {
+    return read();
+  } catch (error) {
+    if (error.code === 'ENOENT' || error.message === 'Invalid id') return null;
+    throw error;
+  }
+};
+
+// Claude Code names the chat that runs a command. Other agents do not.
+export const chatOf = (env) =>
+  /^[0-9a-f-]{36}$/.test(env.CLAUDE_CODE_SESSION_ID) ? env.CLAUDE_CODE_SESSION_ID : undefined;
+
 export const reviewRoot = (home) => join(home, '.hypher', 'pilot-reviews');
 
 export function openAsks(home) {
@@ -70,8 +83,9 @@ export function openAsks(home) {
       }
       return rows
         .filter((row) => row.status === 'requested' && now < row.expires)
-        .sort((a, b) => a.lastEvent - b.lastEvent);
+        .sort((a, b) => a.expires - b.expires);
     },
+    of: (chat) => readAll(root, store.get).rows.filter((row) => chat && row.chat === chat),
   };
 }
 
@@ -95,9 +109,13 @@ const finish =
   'This review is finished. Tell the user the result in plain words. Do not push again for it, merge, or ask for another review unless they tell you to.';
 
 // say is final or needs the agent. still means there is nothing new yet.
-export function reply(ask, row, { fixed = false, now = Date.now() } = {}) {
+// With wakes, Hypher can wake this chat, so the agent does not have to wait.
+export function reply(ask, row, { fixed = false, wakes = false, now = Date.now() } = {}) {
   if (!ask) return { say: 'Hypher no longer has this request. Tell the user there is no result.' };
-  const again = (word) => `Run this to keep waiting:\n${command} ${word} ${ask.id}`;
+  const again = (word) =>
+    wakes
+      ? 'Do not wait in a loop. Tell the user where this stands and end your turn. Hypher wakes this chat when there is news.'
+      : `Run this to keep waiting:\n${command} ${word} ${ask.id}`;
   if (ask.status === 'declined')
     return {
       say: 'The user chose Not now. Do not ask again for this change unless they tell you to.',
@@ -108,7 +126,11 @@ export function reply(ask, row, { fixed = false, now = Date.now() } = {}) {
       ? { say: 'Nobody approved this within a day, so the request expired. Tell the user.' }
       : {
           still:
-            'Not approved yet. The user approves it in the Hypher menu bar app on this Mac, which has to be open. If you have waited several minutes, tell them it is ready and stop. They can tell you to check Hypher later.\n' +
+            'Not approved yet. The user approves it in the Hypher menu bar app on this Mac, which has to be open.' +
+            (wakes
+              ? ''
+              : ' If you have waited several minutes, tell them it is ready and stop. They can tell you to check Hypher later.') +
+            '\n' +
             again('wait'),
         };
   if (!row) return { say: 'The user deleted this review. Tell them there is no result.' };
@@ -175,4 +197,20 @@ export function reply(ask, row, { fixed = false, now = Date.now() } = {}) {
       'If no finding is real, push nothing and tell the user why.',
     ].join('\n'),
   };
+}
+
+// What the chat that asked has not heard yet. 'later' means keep listening.
+// Null means that Hypher has nothing more to say to it.
+export function news(ask, row, now = Date.now()) {
+  if (now - (row ?? ask).lastEvent >= askLife) return null;
+  if (ask.status === 'requested') return 'later';
+  if (ask.status === 'cancelled') return ask.reason && ask.told !== ask.status ? ask.status : null;
+  // The user knows about their own Not now, Stop and Delete.
+  if (ask.status !== 'approved' || !row || row.status === 'cancelled') return null;
+  const { say, findings } = reply(ask, row, { fixed: !!row.returned, now });
+  if (!say) return 'later';
+  if (findings) return 'findings';
+  // The agent had the findings and chose not to push. It has said why.
+  if (row.returned && !row.candidate) return null;
+  return ask.told === row.status ? null : row.status;
 }

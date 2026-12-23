@@ -4,7 +4,7 @@
 
 ## Active sequence
 
-**Next · 5 · Complete one agent-requested review on the Mac.** Use the [local build](../prototype/mac/README.md#let-your-agent-ask) on a non-sensitive PR. A local agent asks, the founder approves once, and the same agent receives the findings, pushes its own fix and receives the final result. Record the versions, manual relays, first-use help and time to understand the result. The [assisted live run](#private-live-mac-run) passed the push and recheck with a prepared fix. The [founder CLI repair trial](#private-cli-repair-result) uses a fresh Neon session. [Existing-session delivery](#1-prove-the-connection) remains open. Leave #181 alone.
+**Next · 5 · Complete one agent-requested review with zero reminders.** Use the [local build](../prototype/mac/README.md#let-your-agent-ask) on a non-sensitive PR with the [wake switch](../prototype/mac/README.md#wake-claude-code) on. A local agent asks. Quit its app, approve in Hypher and reopen the app. The same agent must collect the findings, push its own fix and receive the final result without another word from the founder. Record the versions, manual relays, first-use help and time to understand the result. The [first agent run](#agent-requested-live-run) needed one reminder. The [founder CLI repair trial](#private-cli-repair-result) uses a fresh Neon session. [Existing-session delivery](#1-prove-the-connection) remains open. Leave #181 alone.
 
 | Order | Owner | Deliverable |
 |---|---|---|
@@ -130,7 +130,24 @@ On December 22, 2026 the founder ran the app built from `695fa46` three times on
 
 **Assisted, not automatic.** The fix was prepared from the earlier findings, the founder filled in the form and said when to push. One tiny file says little about review quality. The network-loss wait and system alerts were not observed.
 
-These runs led to the agent request, the 60-minute window and the plainer result line. Those changes have passed offline checks only. No live agent has used them yet.
+These runs led to the agent request, the 60-minute window and the plainer result line.
+
+#### Agent-requested live run
+
+On December 23, 2026 (EET) Claude Code in Conductor used the app built from `eeb8362` on [practice PR #213](https://github.com/litterthanlit/hypher/pull/213). The agent wrote a small shipping function with one planted mistake and asked for the review itself. GitHub, Codex, both agents and the push were real. The Claude Code, Conductor and Codex versions were not recorded. The times below come from an agent report that read the logs on that Mac.
+
+| Time | Event |
+| --- | --- |
+| 01:19:38 | Claude Code started waiting in the background. |
+| 01:24:57 | Conductor quit. The wait was marked killed in the same second. No log line names what killed it. |
+| 01:31:44 | The request was last updated, as approved. Codex found the mistake. |
+| 01:40:59 | Conductor was open again with the same chat. Claude Code noticed the lost wait and did nothing. |
+| 01:41:58 | The founder told it to check Hypher. It collected the finding two seconds later. |
+| 01:42:11 | The fix `ee6d70e` was committed. Codex marked it fixed. By 01:46:25 four checks had passed. Vercel's older status was green too, which Hypher shows as unconfirmed. |
+
+**One approval, one reminder.** The founder carried no findings. They remembered closing Conductor after approving, but the logs put it about seven minutes before. The goal is zero reminders, so this run is a near pass. The approval screen was too long, “1 unconfirmed” did not name Vercel, a stale `GH_TOKEN` in the agent's shell broke the first lookup, and macOS did not allow alerts.
+
+**What changed.** Claude Code's own hooks now wake the chat. Offline, the real Claude Code 2.1.356 ran against a fake model, GitHub and Codex with the built helper. The same sequence, once with a normal quit and once with a crash, collected the finding about 10 seconds after the chat was reopened, with nothing typed. This has not run live, in Conductor or with a real model.
 
 ## Private pilot
 

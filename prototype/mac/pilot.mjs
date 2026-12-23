@@ -8,6 +8,7 @@ import { review } from '../pr-review/codex.mjs';
 import { select, lookupRecord, run, ci, followFix } from '../pr-review/local.mjs';
 import { checkedBrief, invite, openAsks, readAll, reviewRoot, seal } from './asks.mjs';
 import { listPulls } from './picker.mjs';
+import { pickupOn, setPickup } from './pickup.mjs';
 import { receipt } from './receipt.mjs';
 import { checkScope, scopeLabel, watchEstimate, rejectScope } from '../pr-review/pages.mjs';
 
@@ -24,12 +25,15 @@ export function previewOf(
   agent = false,
 ) {
   const paths = source.files.map((f) => f.path);
+  const minutes = options?.minutes ?? 15;
+  // The short version for the approval screen. Details holds the rest.
+  const summary = `Codex reads ${paths.length} file${paths.length === 1 ? '' : 's'}${options ? ` and checks one fix within ${minutes} minutes` : ''}. The code goes to OpenAI on your ChatGPT plan. Only approve non-sensitive work.`;
   const disclosure = [
     'OpenAI processes the brief and source using your ChatGPT plan. Only use non-sensitive work.',
     scopeLabel(packet),
     ...(options
       ? [
-          `Watch allows two turns in ${options.minutes ?? 15} minutes. Codex retains the session including source.`,
+          `Watch allows two turns in ${minutes} minutes. Codex retains the session including source.`,
           estimate ?? watchEstimate(pin, source),
         ]
       : ['One ephemeral turn within 3 minutes.']),
@@ -57,7 +61,7 @@ export function previewOf(
   const token = createHash('sha256')
     .update(JSON.stringify([disclosure, text, packet]))
     .digest('hex');
-  return { disclosure, text, token };
+  return { summary, disclosure, text, token };
 }
 
 function enter(folder) {
@@ -75,6 +79,8 @@ const card = (ask) => ({
   pr: ask.url.replace('https://github.com/', '').replace('/pull/', ' #'),
   request: ask.brief.request,
   constraints: ask.brief.constraints,
+  // A request saved by an older version has no summary.
+  summary: ask.preview.summary ?? ask.preview.disclosure,
   disclosure: ask.preview.disclosure,
   text: ask.preview.text,
   token: seal(ask),
@@ -98,7 +104,9 @@ export async function pilot(
   const root = reviewRoot(home);
   const store = openStore(root);
   const asks = openAsks(home);
-  if (action === 'asks') return { asks: asks.open().map(card), invite: invite() };
+  if (action === 'asks')
+    return { asks: asks.open().map(card), invite: invite(), pickup: pickupOn(home) };
+  if (action === 'pickup') return { pickup: setPickup(home, input.on === true) };
   if (action === 'decline') {
     asks.update(id, 'requested', { status: 'declined' });
     return { removed: id };

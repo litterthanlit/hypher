@@ -9,7 +9,7 @@ struct Preview: Decodable {
 }
 // What an agent asked for. The token binds approval to these exact fields.
 struct Ask: Decodable, Identifiable {
-    let id, agent, folder, pr, request, constraints, disclosure, text, token: String
+    let id, agent, folder, pr, request, constraints, summary, disclosure, text, token: String
 }
 struct Review: Decodable, Identifiable {
     let id, pr, head, status, owner, activity, remaining, action, delivery, detail: String
@@ -38,12 +38,14 @@ struct Request: Encodable {
     var implementer = ""
     var watching = false
     var token: String?
+    var on: Bool?
 }
 
 struct Event: Decodable {
     let pulls: [Pull]?
     let asks: [Ask]?
     let invite: String?
+    let pickup: Bool?
     let records: [Review]?
     let unreadable: Int?
     let preview: Preview?

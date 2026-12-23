@@ -32,6 +32,12 @@ final class Desk: ObservableObject {
     // The user's own words, filled in by the agent and open to correction.
     @Published var answer = Request(action: "approve")
     @Published var invite: String?
+    // Whether Hypher may wake a Claude Code chat. Lives in Claude Code's settings.
+    @Published private var pickup = false
+    var wakes: Bool {
+        get { pickup }
+        set { setPickup(newValue) }
+    }
     private var answering: Ask?
     private var lastLook: [String]?
     private var disconnectAfterStop = false
@@ -71,9 +77,31 @@ final class Desk: ObservableObject {
         else { return }
         lastLook = look
         invite = result.invite
+        pickup = result.pickup == true
         let known = Set(asks.map(\.id))
         asks = found
         if alerts && found.contains(where: { !known.contains($0.id) }) { notify("ask") }
+    }
+
+    private func setPickup(_ on: Bool) {
+        guard !busy else { return }
+        activity = "pickup"
+        problem = nil
+        Task {
+            defer { activity = nil }
+            do {
+                let result = try await bridge.run(Request(action: "pickup", on: on), in: nil) { _ in }
+                guard let pickup = result.pickup else { throw BridgeError.incomplete }
+                self.pickup = pickup
+                if pickup != on {
+                    problem = "Hooks are turned off in your Claude Code settings, so Hypher can’t wake it."
+                }
+            } catch BridgeError.blocked(let message) {
+                problem = message
+            } catch {
+                problem = "Couldn’t change your Claude Code settings. Try again."
+            }
+        }
     }
 
     func approve(_ ask: Ask) { settle(ask, "start") }

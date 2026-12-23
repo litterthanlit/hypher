@@ -157,6 +157,32 @@ struct Smoke {
         print("PASS  Agent request approved once and its findings returned to the agent")
     }
 
+    // Turning this on and off again must leave the user's own settings as they were.
+    @MainActor static func checkPickup(_ bridge: Bridge) async throws {
+        print("CHECK wake switch")
+        let desk = Desk(bridge: bridge, notify: { _ in })
+        let folder = URL(fileURLWithPath: bridge.home + "/.claude")
+        let settings = folder.appendingPathComponent("settings.json")
+        let before = "{\n  \"model\": \"opus\"\n}\n"
+        func change(_ on: Bool) async throws -> String {
+            desk.wakes = on
+            for await activity in desk.$activity.values where activity == nil { break }
+            return (try? String(contentsOf: settings, encoding: .utf8)) ?? ""
+        }
+        _ = try await change(true)
+        precondition(!desk.wakes && desk.problem?.contains("Claude Code") == true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try before.write(to: settings, atomically: true, encoding: .utf8)
+        let added = try await change(true)
+        precondition(desk.wakes && desk.problem == nil)
+        precondition(added.contains("opus") && added.contains("/prototype/mac/pickup.mjs"))
+        await desk.checkAsks()
+        precondition(desk.wakes)
+        let removed = try await change(false)
+        precondition(!desk.wakes && desk.problem == nil && removed == before)
+        print("PASS  Wake switch adds and removes only its own Claude Code settings")
+    }
+
     @MainActor static func main() async throws {
         alarm(60)
         setbuf(stdout, nil)
@@ -204,6 +230,7 @@ struct Smoke {
         let exits = Bridge(resources: home.appendingPathComponent("exits"), home: args[2])
         try await checkQuickExits(exits)
 
+        try await checkPickup(helper)
         try await checkAgent(helper, checkout: checkout)
 
         var notices: [String] = []

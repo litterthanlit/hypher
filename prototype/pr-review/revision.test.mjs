@@ -93,6 +93,7 @@ test('reports exact-head check results with bounded counts', () => {
     failed: 0,
     unresolved: 0,
     finished: true,
+    names: { failed: [], unconfirmed: [] },
   });
   assert.equal(readCI(current, api([check('test', 'failure')])).state, 'failed');
   assert.equal(readCI(current, api([check('test', null, 'in_progress')])).state, 'pending');
@@ -109,6 +110,7 @@ test('a passing check cannot clear a different legacy success without completion
       failed: 0,
       unresolved: 1,
       finished: true,
+      names: { failed: [], unconfirmed: [name] },
     });
   }
 });
@@ -118,8 +120,10 @@ test('a failure or a running job is never hidden behind a check nobody can confi
   const failed = readCI(current, api([check('lint'), check('test', 'failure')], vercel));
   assert.equal(failed.state, 'failed');
   assert.deepEqual([failed.passed, failed.failed, failed.unresolved], [1, 1, 1]);
+  assert.deepEqual(failed.names, { failed: ['test'], unconfirmed: ['Vercel'] });
   const running = readCI(current, api([check('test', null, 'queued')], vercel));
   assert.equal(running.state, 'pending');
+  assert.deepEqual(running.names, { failed: [], unconfirmed: ['Vercel'] });
   assert.equal(readCI(current, api([check('lint')], vercel)).state, 'unknown');
 });
 test('says whether GitHub has finished, separately from what it found', () => {
