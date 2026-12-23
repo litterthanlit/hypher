@@ -1,6 +1,6 @@
 # Hypher Pilot for Mac
 
-Private, assisted build of the [local review](../pr-review/README.md). One active assignment, one fresh read-only Codex reviewer, optional recheck. An agent on this Mac can [ask for the review](#let-your-agent-ask) and hear the answer itself. You approve each one. Otherwise the implementer is a label for your own handoff. Hypher starts no messages to an agent and makes no repairs, merges or releases.
+Private, assisted build of the [local review](../pr-review/README.md). One active assignment, one fresh read-only Codex reviewer, optional recheck. An agent on this Mac can [ask for the review](#let-your-agent-ask) and hear the answer itself. You approve each one. If you allow it, Hypher also [wakes the Claude Code chat that asked](#wake-claude-code). Otherwise the implementer is a label for your own handoff. Hypher starts no other messages to an agent and makes no repairs, merges or releases.
 
 ## Build locally
 
@@ -19,17 +19,27 @@ Open `prototype/mac/dist/Hypher Pilot.app` on the Mac that built it. Look for th
 
 This is the shortest path. Your agent asks for a second opinion on its own pull request, you click once, and the findings and the recheck go back to the agent.
 
-1. Open Hypher and choose **Copy instructions**. Paste them once into your agent, or into the instructions file it reads. They name this copy of the app, so paste them again if you move it.
+1. Open Hypher and choose **Copy instructions**. Paste them once into your agent, or into the instructions file it reads. They name this copy of the app, so paste them again if you move it. If you use Claude Code, also turn on **Wake Claude Code when there’s an answer**.
 2. When the agent has pushed a finished change, it runs the command from the repository folder. Hypher checks access and scope first. A closed PR, a possible secret or an oversized change goes back to the agent without bothering you.
-3. The menu bar icon fills in. The panel shows who asked, the folder, the PR, what will be shared and the request in the agent's words. Correct the request if it isn't what you asked for. The agent is told when you do. **Approve** starts one review. **Not now** tells the agent to leave it.
+3. The menu bar icon fills in. The panel shows who asked, the PR, the request in the agent's words and one line on what is shared. **Details** has the folder, the commits, the files and the limits. Correct the request if it isn't what you asked for. The agent is told when you do. **Approve** starts one review. **Not now** tells the agent to leave it.
 4. Codex reviews. The waiting command prints the findings with the rules for a fix. The agent confirms each one, changes only files already in the PR and pushes once. It has 60 minutes from your approval.
 5. Hypher rechecks that push, waits for the GitHub checks and shows the result to you and the agent.
 
-The panel says when the agent has its findings. If nobody collects them within 90 seconds, it says so and alerts once if alerts are on. Tell the agent to check Hypher, or use **Copy Findings**. If the agent decides that no finding is real, it pushes nothing and tells you why. Use **Stop** to end the wait.
+The panel says when the agent has its findings. If nobody collects them within 90 seconds, it says so and alerts once if alerts are on. Open the agent's app. If nothing happens, tell the agent to check Hypher, or use **Copy Findings**. If the agent decides that no finding is real, it pushes nothing and tells you why. Use **Stop** to end the wait.
+
+### Wake Claude Code
+
+An agent that waits inside its own app stops waiting when that app closes. On the [first live agent run](../../docs/PLAN.md#agent-requested-live-run) the review was approved seven minutes after the app had quit, and nobody collected the finding.
+
+With the switch on, Claude Code runs [pickup.mjs](pickup.mjs) through its own [hooks](https://code.claude.com/docs/en/hooks) when a turn ends and when a chat is reopened. If that chat asked for a review, the script waits for the answer and wakes the chat with the command to run. The findings still come only from that command, which records that they were collected. Each step wakes the chat once, and once more after it was closed. A chat that asked for nothing is left alone at once. Your own **Not now**, **Stop** and **Delete** never wake a chat.
+
+The switch adds two entries to `~/.claude/settings.json` and keeps everything else in that file. Turning it off removes them. It does nothing for other agents, for a chat that is still closed or for one that runs elsewhere. The agent names its chat through `CLAUDE_CODE_SESSION_ID`. If you tell a different chat to check Hypher, later news goes there.
+
+**Follow the work in Hypher.** Conductor 0.107.2 neither shows nor saves a turn that a hook starts, so its chat looks idle while Claude Code works. The panel says who has the findings, when a fix arrives and whether the agent has the result. Claude Code's own session keeps the whole conversation.
 
 **Limits.** The agent has to run on this Mac with Hypher open. An agent in the cloud cannot reach it. A sandboxed agent needs permission for the network and `~/.hypher`. A fix that adds a file, such as a new test, cannot be rechecked and pauses the review. Approval is a step in the app, not a security wall. Any program that already runs as you could bypass it. The agent names itself, so check the folder and PR.
 
-A request keeps the brief, the PR address, the folder path and the list of changed files under `~/.hypher/pilot-requests`. One that you decline, or do not answer within a day, is deleted the next time Hypher looks. **Delete** on a review removes its request too.
+A request keeps the brief, the PR address, the folder path, the Claude Code chat ID and the list of changed files under `~/.hypher/pilot-requests`. One that you decline, or do not answer within a day, is deleted the next time Hypher looks. **Delete** on a review removes its request too.
 
 ## Review by hand
 
@@ -42,9 +52,9 @@ A request keeps the brief, the PR address, the folder path and the list of chang
 
 ## Stop, disconnect and uninstall
 
-**Stop** cancels pending work once the review is registered. **Disconnect** also forgets the selected folder and draft after stopping. Wait for confirmation. A submitted request can still consume usage. The app never edits account settings or signs you out. After interruption, open **Saved reviews** offline. Inspect Codex for unconfirmed work and stop a pending record before deletion. Nothing resumes automatically.
+**Stop** cancels pending work once the review is registered. **Disconnect** also forgets the selected folder and draft after stopping. Wait for confirmation. A submitted request can still consume usage. The app never edits account settings or signs you out. It changes your Claude Code settings only through the [wake switch](#wake-claude-code). After interruption, open **Saved reviews** offline. Inspect Codex for unconfirmed work and stop a pending record before deletion. Nothing resumes automatically.
 
-Use **Delete** and confirm for each local review you want to remove. Quit and move the built app to Trash. Private records under `~/.hypher/pilot-reviews` are separate from terminal reviews. Do not remove the whole `~/.hypher` directory. Deletion leaves Git objects, provider history, existing credentials and other sessions alone. A watched thread may retain source. A hard crash can leave a private temporary snapshot as described in the [command guide](../pr-review/README.md#scope-and-limits).
+Use **Delete** and confirm for each local review you want to remove. Turn off the wake switch, quit and move the built app to Trash. An entry left behind does nothing once the app is gone. Private records under `~/.hypher/pilot-reviews` are separate from terminal reviews. Do not remove the whole `~/.hypher` directory. Deletion leaves Git objects, provider history, existing credentials and other sessions alone. A watched thread may retain source. A hard crash can leave a private temporary snapshot as described in the [command guide](../pr-review/README.md#scope-and-limits).
 
 ## Check without launching the menu
 
@@ -54,7 +64,7 @@ bash prototype/mac/build.sh
 bash prototype/mac/smoke.sh
 ```
 
-The smoke check uses an isolated home, disposable Git repositories, fake GitHub and Codex commands, a real local snapshot reader and the Swift controller. A local SSH stub checks that the bridge forwards the fixture socket name and fetches missing commits without changing refs. A small edit in a large file must allow one-time review and block Watch before model selection. The real agent command asks twice in its own process. The first request is declined. The second is corrected, approved once and its findings reach the agent. It tests Copy Findings with a simulated clipboard, including failed writes, valid findings, clean and cancelled reviews, interruptions, failed Stop and Check PR requests, and clicks immediately before, at and after the Watch deadline. It checks notification requests without displaying a system notification. It cannot establish visual quality, host access, reliability during sleep or first-use comprehension.
+The smoke check uses an isolated home, disposable Git repositories, fake GitHub and Codex commands, a real local snapshot reader and the Swift controller. A local SSH stub checks that the bridge forwards the fixture socket name and fetches missing commits without changing refs. A small edit in a large file must allow one-time review and block Watch before model selection. The real agent command asks twice in its own process. The first request is declined. The second is corrected, approved once and its findings reach the agent. The wake switch must add its entries to a fixture settings file and restore that file exactly. It tests Copy Findings with a simulated clipboard, including failed writes, valid findings, clean and cancelled reviews, interruptions, failed Stop and Check PR requests, and clicks immediately before, at and after the Watch deadline. It checks notification requests without displaying a system notification. It cannot establish visual quality, host access, reliability during sleep or first-use comprehension.
 
 **What counts as a successful reply?** The bridge must receive a final reply and a successful exit. The check runs two helpers at a time for 120 short requests. It must accept all 40 complete replies, reject the 40 followed by a failed exit and reject the 40 missing replies. Every case runs once.
 

@@ -20,6 +20,7 @@ import { rejectScope } from '../pr-review/pages.mjs';
 import { poll } from '../pr-review/watch.mjs';
 import { answer, request } from './ask.mjs';
 import { askLife, openAsks, quote, reply } from './asks.mjs';
+import { listen, setPickup } from './pickup.mjs';
 import { pilot } from './pilot.mjs';
 
 const url = 'https://github.com/demo/app/pull/1';
@@ -125,7 +126,7 @@ function fixture(t) {
 }
 
 test('an agent asks, the user approves once and the agent gets findings, then the result', async (t) => {
-  const { folder, pin, events, briefs, ask, hear, shown, approve } = fixture(t);
+  const { folder, pin, events, briefs, send, ask, hear, shown, approve } = fixture(t);
   const id = await ask();
   const early = await hear(id, false, 0);
   assert.match(early.text, /Not approved yet/);
@@ -156,15 +157,76 @@ test('an agent asks, the user approves once and the agent gets findings, then th
   pin.head = fixedHead;
 
   const { record } = await done;
-  assert.equal(record.status, 'Problem fixed · checks failed');
+  assert.equal(record.status, 'Problem fixed · GitHub check failed');
   assert.equal(record.owner, 'You');
   const result = await hear(id, true);
   assert.ok(result.text.includes(fixedHead));
-  assert.match(result.text, /Problem fixed · checks failed[\s\S]*Do not push again/);
+  assert.match(result.text, /Problem fixed · GitHub check failed[\s\S]*Do not push again/);
   assert.equal(events.filter((e) => /has the findings/.test(e.delivery)).length >= 1, true);
   assert.ok(events.every((e) => e.notice === null));
   assert.equal(briefs.length, 1);
   assert.deepEqual(await shown(), []);
+
+  // The panel stays open and learns that the agent heard the result.
+  const line = async () => (await send('asks', { id: record.id })).delivery;
+  assert.equal(await line(), record.delivery);
+  assert.equal(record.delivery, 'Claude gets the result when it checks Hypher.');
+  result.returned();
+  assert.equal(await line(), 'Claude has the result.');
+  assert.equal((await send('history')).records[0].delivery, 'Claude has the result.');
+});
+
+test('the panel follows a chat that Hypher wakes, because its own app may not', async (t) => {
+  const { home, pin, deps, events, send, hear, shown, approve } = fixture(t);
+  mkdirSync(join(home, '.claude'));
+  setPickup(home, true);
+  const chat = '984809dc-6d31-4298-86a3-f991c2cb0c86';
+  const id = await request(JSON.stringify(sent), { ...deps, chat });
+  const wake = () => listen({ chat, reopened: true }, { home, grace: 20, every: 5 });
+  const seen = (pattern) => events.some((e) => pattern.test(e.status + ' | ' + e.delivery));
+
+  const done = approve((await shown())[0]);
+  assert.match(await wake(), new RegExp(`wait ${id}$`));
+  assert.ok(seen(/Claude is next.*\| Hypher wakes Claude to pick up the findings/));
+  assert.ok(!seen(/on it/));
+  (await hear(id)).returned();
+  await delay(50);
+  assert.ok(seen(/Claude is on it.*\| Claude has the findings.*may not show this work/));
+  pin.head = fixedHead;
+  const { record } = await done;
+  assert.ok(seen(/A fix arrived · Codex is checking it.*\| Hypher wakes Claude when/));
+  assert.match(record.delivery, /^Hypher wakes Claude when the result is ready/);
+  assert.match(await wake(), new RegExp(`fixed ${id}$`));
+  (await hear(id, true)).returned();
+  const { delivery } = await send('asks', { id: record.id });
+  assert.match(delivery, /^Claude has the result\. Its own chat may not show/);
+
+  // With the switch off again, an unheard result needs the user.
+  setPickup(home, false);
+  openAsks(home).update(id, 'approved', { told: undefined });
+  assert.match((await send('asks', { id: record.id })).delivery, /when it checks Hypher/);
+});
+
+test('the panel promises a wake only where one can happen', async (t) => {
+  const { home, deps, events, send, ask, shown } = fixture(t);
+  mkdirSync(join(home, '.claude'));
+  setPickup(home, true);
+  const chat = '984809dc-6d31-4298-86a3-f991c2cb0c86';
+  // Another agent asks. The switch is on, but Hypher cannot wake that agent.
+  await ask({ agent: 'Neon' });
+  let id;
+  const follow = async (store, row) => store.get((id = row.id));
+  const review = async () =>
+    pilot({ action: 'approve', ...(await shown())[0] }, { ...deps, follow });
+  await review();
+  assert.match(events.at(-1).delivery, /^Neon has not picked up the findings yet/);
+  assert.ok(events.every((e) => !/wakes/.test(e.delivery)));
+  // The user stops the second one. Hypher wakes nobody for that.
+  await request(JSON.stringify(sent), { ...deps, chat });
+  await review();
+  assert.match(events.at(-1).delivery, /^Hypher wakes Claude/);
+  const { record } = await send('stop', { id });
+  assert.equal(record.delivery, 'Claude gets the result when it checks Hypher.');
 });
 
 test('only the request on screen can be approved, and only once', async (t) => {
@@ -384,7 +446,7 @@ test('the real command and the real app helper complete a handoff', async (t) =>
   });
   writeFileSync(
     join(bin, 'gh'),
-    `#!/bin/sh\ncase "$1" in pr) echo '${view}' ;; *) exit 1 ;; esac\n`,
+    `#!/bin/sh\n[ -z "$GH_TOKEN$GITHUB_TOKEN" ] || exit 1\ncase "$1" in pr) echo '${view}' ;; *) exit 1 ;; esac\n`,
   );
   cpSync(join(here, 'codex.fixture.cjs'), join(bin, 'codex'));
   for (const name of ['gh', 'codex']) chmodSync(join(bin, name), 0o755);
@@ -393,10 +455,10 @@ test('the real command and the real app helper complete a handoff', async (t) =>
     TMPDIR: home,
     PATH: [bin, dirname(process.execPath), process.env.PATH].join(delimiter),
   };
-  const start = (file, args, input, onLine = () => {}) => {
+  const start = (file, args, input, onLine = () => {}, more = {}) => {
     const child = spawn(process.execPath, [join(here, file), ...args], {
       cwd: folder,
-      env,
+      env: { ...env, ...more },
       stdio: ['pipe', 'pipe', 'inherit'],
     });
     t.after(() => child.kill());
@@ -412,7 +474,10 @@ test('the real command and the real app helper complete a handoff', async (t) =>
     const { out } = await start('bridge.mjs', [], input, onLine);
     return JSON.parse(out.trim().split('\n').at(-1));
   };
-  const agent = start('ask.mjs', [], { ...sent, request: 'Check a guest price' });
+  // The first live run found a stale token in the agent's shell.
+  const stale = { GH_TOKEN: 'stale', GITHUB_TOKEN: 'stale' };
+  const wanted = { ...sent, request: 'Check a guest price' };
+  const agent = start('ask.mjs', [], wanted, undefined, stale);
   let card;
   while (!card) {
     await delay(50);

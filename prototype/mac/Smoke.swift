@@ -87,26 +87,31 @@ struct Smoke {
         var notices: [String] = []
         let desk = Desk(bridge: bridge, notify: { notices.append($0) })
         desk.alerts = true
-        func ask() async throws -> (Ask, Task<String, Never>) {
-            print("CHECK agent request")
+        func run(_ words: [String], _ body: [String: String]) throws -> Task<String, Never> {
             let agent = Process()
             agent.executableURL = URL(fileURLWithPath: bridge.home + "/.local/bin/node")
-            agent.arguments = [bridge.resources.appendingPathComponent("prototype/mac/ask.mjs").path]
+            agent.arguments =
+                [bridge.resources.appendingPathComponent("prototype/mac/ask.mjs").path] + words
             agent.currentDirectoryURL = checkout
             let input = Pipe()
             let output = Pipe()
             agent.standardInput = input
             agent.standardOutput = output
             try agent.run()
-            let body = [
-                "pr": "https://github.com/demo/app/pull/1", "request": "Show a price",
-                "constraints": "Keep guests", "agent": "Claude",
-            ]
             try input.fileHandleForWriting.write(contentsOf: JSONEncoder().encode(body))
             try input.fileHandleForWriting.close()
-            let heard = Task.detached {
+            return Task.detached {
                 String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             }
+        }
+        func ask() async throws -> (Ask, Task<String, Never>) {
+            print("CHECK agent request")
+            let heard = try run(
+                [],
+                [
+                    "pr": "https://github.com/demo/app/pull/1", "request": "Show a price",
+                    "constraints": "Keep guests", "agent": "Claude",
+                ])
             while desk.asks.isEmpty {
                 try await Task.sleep(nanoseconds: 50_000_000)
                 await desk.checkAsks()
@@ -142,19 +147,52 @@ struct Smoke {
         guard desk.problem == nil, let row = desk.record, row.pending else {
             fatalError("The agent never picked up its findings")
         }
-        precondition(row.status.contains("1 problem found · Claude is next"))
+        precondition(row.status.contains("1 problem found · Claude is on it"))
         let findings = await answer.value
         precondition(findings.contains("F1") && findings.contains("Guests see the wrong price."))
         precondition(findings.contains("The request is: Check a guest price"))
         desk.stop()
         await finish()
-        precondition(desk.record?.pending == false)
+        guard let ended = desk.record, !ended.pending else { fatalError("Stop left the review open") }
+        // The panel stays on this review while the agent hears how it ended.
+        precondition(desk.delivery(of: ended).contains("when it checks Hypher"))
+        let last = findings.components(separatedBy: " fixed ")[1].prefix(32)
+        let told = try await run(["fixed", String(last)], [:]).value
+        precondition(told.contains("stopped this review"))
+        await desk.checkAsks()
+        precondition(desk.delivery(of: ended) == "Claude knows that you stopped this review.")
         desk.perform("remove")
         await finish()
         await desk.checkAsks()
         precondition(desk.problem == nil && desk.record == nil && desk.asks.isEmpty)
         precondition(notices == ["ask", "ask"])
         print("PASS  Agent request approved once and its findings returned to the agent")
+    }
+
+    // Turning this on and off again must leave the user's own settings as they were.
+    @MainActor static func checkPickup(_ bridge: Bridge) async throws {
+        print("CHECK wake switch")
+        let desk = Desk(bridge: bridge, notify: { _ in })
+        let folder = URL(fileURLWithPath: bridge.home + "/.claude")
+        let settings = folder.appendingPathComponent("settings.json")
+        let before = "{\n  \"model\": \"opus\"\n}\n"
+        func change(_ on: Bool) async throws -> String {
+            desk.wakes = on
+            for await activity in desk.$activity.values where activity == nil { break }
+            return (try? String(contentsOf: settings, encoding: .utf8)) ?? ""
+        }
+        _ = try await change(true)
+        precondition(!desk.wakes && desk.problem?.contains("Claude Code") == true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try before.write(to: settings, atomically: true, encoding: .utf8)
+        let added = try await change(true)
+        precondition(desk.wakes && desk.problem == nil)
+        precondition(added.contains("opus") && added.contains("/prototype/mac/pickup.mjs"))
+        await desk.checkAsks()
+        precondition(desk.wakes)
+        let removed = try await change(false)
+        precondition(!desk.wakes && desk.problem == nil && removed == before)
+        print("PASS  Wake switch adds and removes only its own Claude Code settings")
     }
 
     @MainActor static func main() async throws {
@@ -204,6 +242,7 @@ struct Smoke {
         let exits = Bridge(resources: home.appendingPathComponent("exits"), home: args[2])
         try await checkQuickExits(exits)
 
+        try await checkPickup(helper)
         try await checkAgent(helper, checkout: checkout)
 
         var notices: [String] = []

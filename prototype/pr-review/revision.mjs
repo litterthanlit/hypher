@@ -99,6 +99,7 @@ export function readCI(pin, run) {
     unresolved: 0,
     // False while a job runs or when GitHub could not be read. Look again.
     finished: false,
+    names: { failed: [], unconfirmed: [] },
   };
   try {
     if (
@@ -188,21 +189,26 @@ export function readCI(pin, run) {
       );
     }
     let unknown = !checks.length;
-    for (const { states, check } of groups.values()) {
+    for (const [name, { states, check }] of groups) {
       if (
         ((states.has('passed') || states.has('status-success')) && states.has('failed')) ||
         states.has('unknown')
       ) {
         unknown = true;
         result.unresolved++;
+        result.names.unconfirmed.push(name);
       } else if (states.has('pending')) result.unresolved++;
-      else if (states.has('failed')) result.failed++;
+      else if (states.has('failed')) {
+        result.failed++;
+        result.names.failed.push(name);
+      }
       else if (check && states.has('passed')) result.passed++;
       else {
         // A standalone legacy success may only mean a job was launched.
         // A completed check in a different context cannot confirm it.
         unknown = true;
         result.unresolved++;
+        result.names.unconfirmed.push(name);
       }
     }
     result.finished = ![...groups.values()].some(({ states }) => states.has('pending'));
@@ -217,6 +223,7 @@ export function readCI(pin, run) {
           : 'passed';
     return result;
   } catch {
-    return { ...result, state: 'unknown', passed: 0, failed: 0, unresolved: 0 };
+    const names = { failed: [], unconfirmed: [] };
+    return { ...result, state: 'unknown', passed: 0, failed: 0, unresolved: 0, names };
   }
 }

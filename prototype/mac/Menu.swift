@@ -9,7 +9,7 @@ private func notify(_ kind: String) {
         [
             "decision": "A review needs your next step.", "result": "Your review is ready.",
             "ask": "An agent wants a second opinion. Open Hypher to approve it.",
-            "pickup": "Findings are ready. Tell your agent to check Hypher.",
+            "pickup": "Findings are ready. Open your agent’s app so it can continue.",
         ][kind] ?? "Review paused. Open Hypher for details."
     UNUserNotificationCenter.current().add(
         UNNotificationRequest(identifier: UUID().uuidString, content: message, trigger: nil))
@@ -38,6 +38,7 @@ struct Panel: View {
     @ObservedObject var desk: Desk
     @State private var removing = false
     @State private var invited = false
+    @State private var showScope = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -133,18 +134,19 @@ struct Panel: View {
                 NSPasteboard.general.clearContents()
                 invited = NSPasteboard.general.setString(text, forType: .string)
             }
+            Toggle("Wake Claude Code when there’s an answer", isOn: $desk.wakes)
+            footnote(
+                "Claude Code then continues by itself, even after you close and reopen its app. This adds Hypher to your Claude Code settings. Turn it off to remove it."
+            )
             alertsToggle("Notify me when an agent asks or a result is ready")
-        }
+        }.disabled(desk.busy)
     }
 
     private func asking(_ ask: Ask) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: ask.agent + " wants a second opinion").font(.title3.bold())
+        VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: ask.pr).fontWeight(.medium)
-                Text(verbatim: (ask.folder as NSString).abbreviatingWithTildeInPath)
-                    .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                    .help(ask.folder)
+                Text(verbatim: ask.agent + " wants a second opinion").font(.title3.bold())
+                Text(verbatim: ask.pr).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("What you asked for").font(.callout.weight(.medium))
@@ -153,12 +155,9 @@ struct Panel: View {
                 Text("Your limits").font(.callout.weight(.medium))
                 TextField("Your limits, or none", text: $desk.answer.constraints, axis: .vertical)
                     .lineLimit(1...4)
-                footnote("Codex judges the work against these words. Correct them if they aren’t yours.")
+                footnote("Codex checks the work against this. Correct anything that’s wrong.")
             }.textFieldStyle(.roundedBorder)
-            Text(verbatim: ask.disclosure).font(.callout).fixedSize(horizontal: false, vertical: true)
-            details(ask.text, height: 90)
-            footnote("Keep this Mac awake and Hypher running.")
-            alertsToggle("Notify me for a decision, blocker or result")
+            Text(verbatim: ask.summary).font(.callout).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Not now") { desk.decline(ask) }
                 Spacer()
@@ -169,6 +168,13 @@ struct Panel: View {
                     .disabled(
                         [desk.answer.request, desk.answer.constraints]
                             .contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }))
+            }
+            Button(showScope ? "Hide details" : "Details") { showScope.toggle() }
+                .buttonStyle(.borderless).font(.callout)
+            if showScope {
+                details(
+                    [ask.folder, ask.disclosure, "Keep this Mac awake and Hypher running.", ask.text]
+                        .joined(separator: "\n"), height: 175)
             }
         }
     }
@@ -182,7 +188,8 @@ struct Panel: View {
                         if !granted {
                             Task { @MainActor in
                                 desk.alerts = false
-                                desk.problem = "Alerts unavailable. Check the menu bar for updates."
+                                desk.problem =
+                                    "macOS didn’t allow alerts. If System Settings › Notifications lists Hypher, turn it on there. The menu bar icon also fills in when Hypher needs you."
                             }
                         }
                     }
@@ -290,7 +297,7 @@ struct Panel: View {
             } else {
                 copyAction(desk.copyState())
             }
-            footnote(row.delivery)
+            footnote(desk.delivery(of: row))
             if !row.pending && !desk.asks.isEmpty {
                 footnote("Another agent is waiting. Choose Done to see its request.")
             }

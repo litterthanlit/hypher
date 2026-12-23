@@ -191,7 +191,7 @@ test('a clean watch stays open until GitHub finishes, then alerts once', async (
   };
   const { preview } = await send('preview', input);
   const { record } = await send('start', { ...input, token: preview.token });
-  assert.match(record.status, /No findings in scope.*checks failed/);
+  assert.match(record.status, /No findings in scope.*GitHub check failed/);
   assert.equal(record.pending, false);
   assert.equal(record.notice, 'result');
   const waiting = events.filter((e) => /checks pending/.test(e.record.status));
@@ -241,7 +241,7 @@ test('Check PR reads the GitHub checks again instead of repeating the saved samp
   t.after(() => (process.env.PATH = path));
   process.env.PATH = '';
   deps.ci = (pin) => ({ head: pin.head, state: 'failed', failed: 1 });
-  assert.match((await send('refresh', { id: record.id })).record.status, /checks failed/);
+  assert.match((await send('refresh', { id: record.id })).record.status, /GitHub check failed/);
 });
 
 test('stop reconciles a result committed before the final event reached the menu', async (t) => {
