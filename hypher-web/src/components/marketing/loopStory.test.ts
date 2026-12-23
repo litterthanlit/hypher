@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { HYPHER_MARK_PATH } from "../hypherMarkPath";
 import { HeroFigure } from "./HeroFigure";
 import { LANDING_NEXT } from "./landingCopy";
-import { LOOP_PATH, PACE, ROUND, sceneAt, STEPS, STORY, TURN } from "./loopStory";
+import { cellAt, CELLS, LOOP_PATH, MARGIN, PACE, ROUND, sceneAt, STEPS, STORY, TURN } from "./loopStory";
 
 const css = readFileSync(path.resolve(__dirname, "../../app/globals.css"), "utf8");
 const loop = readFileSync(path.resolve(__dirname, "HeroLoop.tsx"), "utf8");
@@ -47,6 +47,27 @@ describe("the story the line tells", () => {
     for (const step of STEPS) expect(Math.max(...Array.from({ length: 135 }, (_, i) => sceneAt(i / 10).steps[step]))).toBe(1);
   });
 
+  it("fills in cell by cell: never a whole block before the line has closed, and every cell solid before the drawing leaves", () => {
+    const lit = (t: number) => CELLS.map((cell) => cellAt(cell, sceneAt(t), 60, 60));
+    for (let t = 0; t < STORY.open[0]; t += 0.1) {
+      const cells = lit(t);
+      expect(cells.filter(({ bright }) => bright > 0.05).length).toBeLessThan(CELLS.length * 0.75);
+      expect(Math.max(...cells.map(({ bright }) => bright))).toBeLessThan(0.65);
+    }
+    for (const { bright, gap } of lit(STORY.fade[0])) {
+      expect(bright).toBeCloseTo(1);
+      expect(gap).toBeLessThan(0); // no seams between them under the drawing as it goes
+    }
+    for (const { bright } of [...lit(0), ...lit(TURN - 0.001)]) expect(bright).toBeCloseTo(0, 2);
+  });
+
+  it("never switches a cell", () => {
+    for (let t = 0; t < TURN; t += 1 / 60) {
+      const [a, b] = [sceneAt(t), sceneAt(t + 1 / 60)];
+      for (const cell of CELLS) expect(Math.abs(cellAt(cell, a, 60, 60).bright - cellAt(cell, b, 60, 60).bright)).toBeLessThan(0.12);
+    }
+  });
+
   it("is the supplied mark's own outline, only begun somewhere else", () => {
     const parts = (d: string) => (d.match(/[CHV][^CHVMZ]*/g) ?? []).sort();
     expect(parts(LOOP_PATH)).toEqual(parts(HYPHER_MARK_PATH));
@@ -78,6 +99,14 @@ describe("the picture in the page", () => {
     const percent = (name: string) => Number(new RegExp(`--${name}: ([\\d.]+)%;`).exec(css)![1]);
     expect(percent("mark-bridge")).toBeCloseTo((137.02 / 446) * 100, 2);
     expect(percent("mark-to")).toBeCloseTo((278.158 / 446) * 100, 2);
+  });
+
+  it("gives the light the same room in the stylesheet as in the drawing", () => {
+    const rule = /\.hero-mark__light \{([^}]*)\}/.exec(css)![1];
+    expect(rule).toContain(`left: calc(100% * -${MARGIN} / 446)`);
+    expect(rule).toContain(`width: calc(100% * ${446 + 2 * MARGIN} / 446)`);
+    expect(rule).toContain(`top: calc(100% * -${MARGIN} / 94)`);
+    expect(rule).toContain(`height: calc(100% * ${94 + 2 * MARGIN} / 94)`);
   });
 
   it("does not move for a visitor who wants no motion", () => {

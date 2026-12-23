@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { light } from "./loopLight";
 import { PACE, sceneAt, STEPS, TURN } from "./loopStory";
 
 /** How much of the outline the bright tip of the line covers. */
@@ -21,7 +22,10 @@ export function HeroLoop() {
     const line = box?.querySelector<SVGPathElement>(".hero-mark__line");
     const tip = box?.querySelector<SVGPathElement>(".hero-mark__tip");
     const whole = box?.querySelector<SVGPathElement>(".hero-mark__whole");
-    if (!card || !box || !line || !tip || !whole) return;
+    const canvas = box?.querySelector<HTMLCanvasElement>(".hero-mark__light");
+    if (!card || !box || !line || !tip || !whole || !canvas) return;
+    const glow = light(canvas);
+    const length = line.getTotalLength();
     const labels = STEPS.map((step) => card.querySelector<HTMLElement>(`[data-step="${step}"]`));
     const still = window.matchMedia("(prefers-reduced-motion: reduce)");
     let time = 0;
@@ -33,6 +37,7 @@ export function HeroLoop() {
     const show = () => {
       if (still.matches && !held) {
         for (const part of [line, tip, whole, ...labels]) part?.removeAttribute("style");
+        glow?.clear();
         return;
       }
       const scene = sceneAt(time);
@@ -42,6 +47,8 @@ export function HeroLoop() {
       tip.style.strokeDasharray = `${lit} 2`;
       tip.style.strokeDashoffset = `${lit - scene.drawn}`;
       tip.style.opacity = `${scene.tip}`;
+      const at = line.getPointAtLength(scene.drawn * length);
+      glow?.draw(scene, at.x, at.y);
       whole.style.opacity = `${scene.whole}`;
       STEPS.forEach((step, i) => {
         if (labels[i]) labels[i].style.opacity = `${scene.steps[step]}`;
@@ -72,6 +79,12 @@ export function HeroLoop() {
       run();
     });
     sight.observe(box);
+    const size = new ResizeObserver(() => {
+      glow?.fit();
+      show();
+    });
+    size.observe(canvas);
+    glow?.fit();
     run();
     box.addEventListener("hero:seek", seek);
     document.addEventListener("visibilitychange", run);
@@ -79,6 +92,7 @@ export function HeroLoop() {
     return () => {
       cancelAnimationFrame(frame);
       sight.disconnect();
+      size.disconnect();
       box.removeEventListener("hero:seek", seek);
       document.removeEventListener("visibilitychange", run);
       still.removeEventListener("change", run);

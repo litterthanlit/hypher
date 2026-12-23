@@ -7485,7 +7485,24 @@ section.marketing-hero {
   color: var(--lx-ink);
 }
 
+/* The light the line carries (loopLight.ts). It has 80 of the mark's units more on every side, so that it can fade out. */
+.hero-mark__light {
+  position: absolute;
+  top: calc(100% * -80 / 94);
+  left: calc(100% * -80 / 446);
+  width: calc(100% * 606 / 446);
+  height: calc(100% * 254 / 94);
+  pointer-events: none;
+}
+
+.hero-mark__next,
+.hero-mark__labels {
+  position: relative;
+  z-index: 1; /* over the light */
+}
+
 .hero-mark__box svg {
+  position: relative;
   display: block;
   width: 100%;
   height: 100%;
