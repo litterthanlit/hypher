@@ -4,12 +4,12 @@
 // arrives. The second agent reads it through and finds the wrong cells, they go back, and the first puts them right. Then every cell lights and
 // they close up, and the mark is whole while you decide.
 //
-// Neither block is ever finished on its own: cells are missing, most of all at the edges, and which ones slowly changes. Only the mark at the
+// Neither block is ever finished on its own: cells are missing all through it, most of all at the edges, and which ones keeps changing. Only the mark at the
 // end is complete.
 //
 // One motion throughout: every cell fades in its own time, a little before or after the ones around it. Nothing switches, and nothing steps.
 
-/** Seconds into a turn: when each thing starts, and when it is done. */
+/** Beats into a turn: when each thing starts, and when it is done. */
 export const STORY = {
   write: [0.2, 2.4],
   send: [2.0, 5.0],
@@ -19,15 +19,17 @@ export const STORY = {
   fix: [7.4, 8.8],
   open: [8.8, 10.2],
   whole: [10.0, 10.6],
-  fade: [13.0, 14.0],
+  fade: [14.0, 15.0],
 } as const satisfies Record<string, readonly [number, number]>;
-export const TURN = 14;
+export const TURN = 15;
+/** Beats to a second: the one number to change to make the whole picture faster or slower. */
+export const PACE = 1.6;
 /** The moment a visitor who wants no motion sees: the finished mark. */
 export const STILL = 12;
 
 export type Step = "build" | "check" | "fix" | "decide";
 export const STEPS: readonly Step[] = ["build", "check", "fix", "decide"];
-const LABELS: Record<Step, readonly [number, number]> = { build: [0.5, 3], check: [3.5, 6], fix: [6.5, 8.8], decide: [9.3, 13] };
+const LABELS: Record<Step, readonly [number, number]> = { build: [0.5, 3], check: [3.5, 6], fix: [6.5, 8.8], decide: [9.3, 14] };
 
 const ramp = (from: number, to: number, t: number) => {
   const n = Math.min(1, Math.max(0, (t - from) / (to - from)));
@@ -41,8 +43,8 @@ export type Scene = {
   steps: Record<Step, number>;
 };
 
-export function sceneAt(seconds: number): Scene {
-  const t = seconds % TURN;
+export function sceneAt(beat: number): Scene {
+  const t = beat % TURN;
   const lit = ([up, down]: readonly [number, number]) => ramp(up, up + 0.45, t) - ramp(down, down + 0.45, t);
   return {
     whole: ramp(...STORY.whole, t) * (1 - ramp(STORY.fade[0], STORY.fade[0] + 0.5, t)),
@@ -97,9 +99,9 @@ float stream(float s, float row, float count, float seed) {
 }
 
 const float DARK = 0.035;
-const float REST = 0.3;
+const float REST = 0.42;
 
-float shimmer(vec2 c) { return 0.07 * sin(uT * 1.5 + hash(c) * 6.283); }
+float shimmer(vec2 c) { return 0.11 * sin(uT * 1.8 + hash(c) * 6.283); }
 
 float drift(vec2 p) {
   vec2 i = floor(p), k = p - i;
@@ -108,15 +110,15 @@ float drift(vec2 p) {
 }
 // How much of a cell is there, in a block that is never finished. edge is how many cells in from the nearest side it is.
 float loose(vec2 c, float edge, float seed) {
-  float n = 0.6 * drift(c * 0.48 + seed + vec2(0.16, -0.11) * uT) + 0.4 * hash(c + seed);
-  return smoothstep(0.0, 0.3, n + 0.5 * smoothstep(-0.8, 3.2, edge) - 0.52);
+  float n = 0.6 * drift(c * 0.48 + seed + vec2(0.34, -0.23) * uT) + 0.4 * hash(c + seed);
+  return smoothstep(0.0, 0.16, n + 0.16 * smoothstep(-0.8, 3.2, edge) - 0.56);
 }
 
 float first(vec2 c) {
   float bad = wrong(c), good = 1.0 - bad;
   float at = turn_(WRITE, (c.x + c.y) / (AN.x + AN.y), c);
   float there = loose(c, min(min(c.x, AN.x - 1.0 - c.x), min(c.y, AN.y - 1.0 - c.y)), 2.0);
-  float v = there * (DARK + good * (risen(at) * (REST + shimmer(c)) + 0.42 * glow(at)));
+  float v = there * (DARK + good * (risen(at) * (REST + shimmer(c)) + 0.55 * glow(at)));
   // Put right, each in its own time.
   float mend = turn_(FIX, 1.0 - c.x / AN.x, c);
   return v + bad * (risen(mend) * REST + 0.6 * glow(mend));
@@ -126,7 +128,7 @@ float second(vec2 c) {
   float bad = wrong(c), good = 1.0 - bad;
   float at = turn_(COPY, c.x / CN.x, c);
   float there = loose(c, min(min(c.x, 13.6 + 0.36 * c.y - c.x), min(c.y, CN.y - 1.0 - c.y)), 11.0);
-  float v = there * (DARK + good * (risen(at) * (REST + shimmer(c + 9.0)) + 0.42 * glow(at)));
+  float v = there * (DARK + good * (risen(at) * (REST + shimmer(c + 9.0)) + 0.55 * glow(at)));
   // Reading it through: a soft light passes over it. What is wrong stays lit until it is sent back.
   float seen = mix(READ.x, READ.y - 0.5, c.x / CN.x) + 0.25 * hash(c);
   v += there * good * 0.15 * glow(seen);
@@ -139,7 +141,7 @@ float bridge(vec2 c) {
   float late = 2.4 * hash(c + 1.3);
   float go = (uT - SEND.x) / (SEND.y - SEND.x) * (BN.x + long_) - late;
   float back = (uT - BACK.x) / (BACK.y - BACK.x) * (BN.x + short_) - late;
-  return DARK * loose(c, 0.8, 5.0) + 0.66 * max(stream(go - c.x, c.y, long_, 1.0), stream(back - (BN.x - 1.0 - c.x), c.y, short_, 5.0));
+  return DARK * loose(c, 0.8, 5.0) + 0.82 * max(stream(go - c.x, c.y, long_, 1.0), stream(back - (BN.x - 1.0 - c.x), c.y, short_, 5.0));
 }
 
 // A cell: its light, and how far it is to its edge.
@@ -192,7 +194,7 @@ void main() {
     vec2 m, s;
     float v = cells(p, p + vec2(float(x), float(y)) * 9.7, m, s);
     vec2 away = p - m;
-    spill += max(0.0, v - 0.34) * exp(-dot(away, away) / 75.0);
+    spill += max(0.0, v - 0.46) * exp(-dot(away, away) / 75.0);
   }
   light += spill * 0.17 * (1.0 - 0.85 * open);
 

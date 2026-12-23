@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { HYPHER_MARK_PATH } from "../hypherMarkPath";
 import { HeroFigure } from "./HeroFigure";
 import { LANDING_NEXT } from "./landingCopy";
-import { PARTS, sceneAt, STEPS, STILL, STORY, TURN } from "./screenStory";
+import { PACE, PARTS, sceneAt, STEPS, STILL, STORY, TURN } from "./screenStory";
 
 const css = readFileSync(path.resolve(__dirname, "../../app/globals.css"), "utf8");
 const screen = readFileSync(path.resolve(__dirname, "HeroScreen.tsx"), "utf8");
@@ -27,7 +27,7 @@ describe("the story the screen tells", () => {
   });
 
   it("ends on the whole mark, and holds it for more than two seconds while you decide", () => {
-    expect(STORY.fade[0] - STORY.whole[1]).toBeGreaterThan(2);
+    expect((STORY.fade[0] - STORY.whole[1]) / PACE).toBeGreaterThan(2);
     for (let t = STORY.whole[1]; t <= STORY.fade[0]; t += 0.1) expect(sceneAt(t).whole).toBe(1);
     expect(sceneAt(STILL).steps.decide).toBe(1);
   });

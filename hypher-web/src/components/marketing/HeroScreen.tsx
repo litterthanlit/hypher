@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FRAGMENT, sceneAt, STEPS, STILL, TURN, VERTEX } from "./screenStory";
+import { FRAGMENT, PACE, sceneAt, STEPS, STILL, TURN, VERTEX } from "./screenStory";
 
 function program(gl: WebGLRenderingContext): WebGLProgram | null {
   const made = gl.createProgram();
@@ -85,7 +85,7 @@ export function HeroScreen() {
     const tick = (now: number) => {
       // A slow frame, or a tab that was away, does not skip the story.
       if (!pausedRef.current) {
-        time = (time + Math.min(0.05, last ? (now - last) / 1000 : 0)) % TURN;
+        time = (time + Math.min(0.05, last ? (now - last) / 1000 : 0) * PACE) % TURN;
         show();
       }
       last = now;
