@@ -385,7 +385,7 @@ float simplex(vec2 v) {
 // twice, so they rise, fold over and slip past each other. w runs along the current and across it, in mark units, so they are drawn
 // together through the bridge and open out beyond it. 0 in a trough, 1 on a crest.
 float ribbons(vec2 w) {
-  float t = uTime.y;
+  float t = uTime.y * 1.6;
   vec2 q = vec2((w.x - t * 8.0) * 0.0036, w.y / 90.0);
   q.y += 0.2 * sin(q.x * 3.4 - t * 0.1) + 0.1 * sin(q.x * 1.3 + t * 0.07 + 2.0);
   vec2 p = q * vec2(1.05, 0.42);
