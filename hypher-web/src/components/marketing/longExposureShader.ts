@@ -32,7 +32,7 @@
 // Simplex noise: Ian McEwan / Stefan Gustavson, "webgl-noise" (MIT licence).
 
 import { CHANNEL, CODE, RIVER } from "./heroFlow";
-import { MARK_BOX, OPENING, OUTLINE, PASSES } from "./heroMark";
+import { MARK_BOX, OPENING, OUTLINE, PASSES, ROOM } from "./heroMark";
 import { REFERENCE_ASPECT, type BiasConfig } from "./longExposureLayout";
 
 export interface LongExposureTuning {
@@ -460,6 +460,68 @@ void main() {
 `;
 }
 
+// --- The light of the mark --------------------------------------------------
+//
+// The mark is an opening in the wall of a dark room, and it lights the room. So its light is drawn once, small, and blurred: a little
+// and a lot. The composite lays those over the wall and mirrors them in the floor, so the room always has the colour and the shape of
+// the light that is in the mark. They cover ROOM.light, in mark units, whatever the camera does, and hold square roots, for the dark end.
+
+const LIGHT_GLSL = `const vec2 LIGHT_AT = vec2(${glslFloat(ROOM.light.x)}, ${glslFloat(ROOM.light.y)});
+const vec2 LIGHT_SIZE = vec2(${glslFloat(ROOM.light.width)}, ${glslFloat(ROOM.light.height)});
+`;
+
+export const GLOW_UNIFORMS = ["uChannel", "uTime", "uExposure", "uWarm"] as const;
+
+export function buildGlowFragmentShader(): string {
+  const f = glslFloat;
+  const { light, build } = OPENING;
+  const mouth = (PASSES.block - light.reached) / light.rush;
+  return `${PRECISION}varying vec2 vUv;
+uniform highp sampler2D uChannel;
+uniform vec3 uTime;
+uniform vec2 uExposure;
+uniform vec3 uWarm;
+${LIGHT_GLSL}
+float pair(vec2 bytes, float low, float span) {
+  return low + dot(bytes, vec2(65280.0, 255.0)) / 65535.0 * span;
+}
+${markGlsl()}
+void main() {
+  vec2 m = LIGHT_AT + vUv * LIGHT_SIZE;
+  float inside = clamp(0.5 - markAt(m.x, m.y) / 4.0, 0.0, 1.0);
+  vec4 bytes = texture2D(uChannel, (m - vec2(${f(CHANNEL.x)}, ${f(CHANNEL.y)})) / vec2(${f(CHANNEL.width * CHANNEL.step)}, ${f(CHANNEL.height * CHANNEL.step)}));
+  float when = pair(bytes.ba, ${f(CODE.time.low)}, ${f(CODE.time.span)});
+  float since = uTime.x - min((when - ${f(light.reached)}) / ${f(light.rush)}, ${f(mouth)} + (when - ${f(PASSES.block)}) / ${f(light.beyond)}) - ${f(light.late * 0.4)};
+  float full = 1.0 - exp(-max(since, 0.0) / ${f(build)});
+  float warm = (1.0 - smoothstep(uWarm.y - 90.0, uWarm.y, when)) * smoothstep(uWarm.x - 30.0, uWarm.x + 60.0, when) * uWarm.z;
+  vec3 light = mix(vec3(0.1, 0.17, 0.27) * uExposure.x, vec3(1.0, 0.33, 0.055), warm);
+  gl_FragColor = vec4(sqrt(light * full * inside), 1.0);
+}
+`;
+}
+
+export const BLUR_UNIFORMS = ["uSource", "uReach"] as const;
+
+/** A Gaussian blur one way. uReach is one standard deviation, as a share of the picture. */
+export function buildBlurFragmentShader(): string {
+  return `${PRECISION}varying vec2 vUv;
+uniform sampler2D uSource;
+uniform vec2 uReach;
+void main() {
+  vec3 sum = vec3(0.0);
+  float total = 0.0;
+  for (int i = -8; i <= 8; i++) {
+    float x = float(i) * 0.36;
+    float w = exp(-0.5 * x * x);
+    vec3 c = texture2D(uSource, vUv + uReach * x).rgb;
+    sum += c * c * w;
+    total += w;
+  }
+  gl_FragColor = vec4(sqrt(sum / total), 1.0);
+}
+`;
+}
+
 // --- Pass C: composite ------------------------------------------------------
 //
 // The water, the finer threads of the same water over it, and the mark, which is that water gathered inside its outline. Inside and
@@ -485,7 +547,10 @@ export const COMPOSITE_UNIFORMS = [
   "uMark",
   "uExposure",
   "uWarm",
-  "uCast",
+  "uEye",
+  "uSharp",
+  "uSoft",
+  "uWide",
 ] as const;
 
 /**
@@ -564,11 +629,19 @@ uniform vec3 uTime;      // seconds into the story, seconds the water has been r
 uniform vec3 uMark;      // the mark's top-left corner at rest in buffer pixels (y down), and buffer pixels in a mark unit
 uniform vec2 uExposure;  // the mark's exposure, and how much of the river shows
 uniform vec3 uWarm;      // the warm body: tail, head, strength
-uniform vec2 uCast;      // where it is along the mark, for the light it throws on the water
+uniform vec2 uEye;       // where the visitor stands in front of the mark, in mark units
+uniform sampler2D uSharp; // the light of the mark, as it is
+uniform sampler2D uSoft;  // a little blurred
+uniform sampler2D uWide;  // and a lot
 
 ${HASH}
 ${RIVER_GLSL}
-${markGlsl()}
+${LIGHT_GLSL}${markGlsl()}
+vec3 lightAt(sampler2D light, vec2 m) {
+  vec3 c = texture2D(light, (m - LIGHT_AT) / LIGHT_SIZE).rgb;
+  return c * c;
+}
+
 // Noise in about [-1, 1] with a triangular spread (two uniforms summed): grain deviates both ways, mostly by a little.
 float tri(vec2 p) {
   return hash12(p) + hash12(p + 61.7) - 1.0;
@@ -678,18 +751,49 @@ void main() {
   float light = wet + threads * lit * uExposure.y * keep * exp(-away / 95.0) * 0.9;
   light = 1.0 - exp(-light * 1.15); // it never burns out, so the mark is the brightest thing here
 
-  // The warm body lights the water beside it. Water has no colour of its own, so it takes the light's.
-  float thrown = 1.0 / (1.0 + boxAt(m, vec2(uCast.x, 26.0), vec2(uCast.y, 73.0)) / 26.0);
-  thrown *= thrown * uWarm.z;
   vec3 col = coolAt(light);
-  col = mix(col, light * vec3(2.1, 0.72, 0.18), min(1.0, thrown * 1.5)) + vec3(0.16, 0.05, 0.01) * thrown * keep;
+
+  // The room. The wall takes the light that hangs in the air round the opening. The floor is black and wet: it mirrors the opening,
+  // more blurred and fainter the nearer it comes, and its ripples break the picture into lines.
+  float under = m.y - ${f(ROOM.floor)};
+  float onFloor = smoothstep(-0.5, 0.5, under * uMark.z * uView.z);
+  float down = max(under, 0.0);
+  vec4 r1 = noise(vec2(m.x * 0.022 + uTime.y * 0.1, down * 0.34 - uTime.y * 0.32));
+  vec4 r2 = noise(vec2(m.x * 0.06 - uTime.y * 0.16, down * 0.8 - uTime.y * 0.5) + 19.0);
+  vec2 slope = (r1.xy - 0.5) * 0.7 + (r2.xy - 0.5) * 0.3;
+  vec2 mirror = vec2(uEye.x + (m.x - uEye.x) / (1.0 + down * 0.0012) + slope.x * (1.5 + down * 0.2), ${f(ROOM.floor)} - down * 0.9 - slope.y * (1.0 + down * 0.7));
+  vec3 wetLight = mix(lightAt(uSharp, mirror), lightAt(uSoft, mirror), smoothstep(0.0, 24.0, down));
+  wetLight = mix(wetLight, lightAt(uWide, mirror) * 1.7, smoothstep(24.0, 95.0, down));
+  wetLight *= (1.25 * exp(-down / 58.0) + 0.12) * (0.55 + 0.9 * r1.z);
+  float shown = ends * (1.0 - dark * (1.0 - LX_BIAS_FLOOR)) * (1.0 - 0.58 * dim) * (1.0 - smoothstep(36.0, 76.0, down)); // the phrases stand on the floor, over its light
+  vec3 wall = lightAt(uSoft, m) * 0.2 + lightAt(uWide, m) * 0.36;
+  wall *= 1.0 - smoothstep(0.12, 0.4, uExposure.y); // the river lights the wall first, and the room takes over as it falls quiet
+  col += mix(wall * keep, (wetLight + lightAt(uWide, m) * 0.1) * shown, onFloor);
 
   float calm = 1.0; // less grain on the mark, whose threads are texture enough
   if (away < 2.0) {
     float d = markAt(m.x, m.y) * uMark.z; // in buffer pixels, at rest
     float inside = clamp(0.5 - d * uView.z, 0.0, 1.0);
+    float front = min(d, 0.0);
     if (inside > 0.0) {
-      vec4 bytes = texture2D(uChannel, (m - vec2(${f(CHANNEL.x)}, ${f(CHANNEL.y)})) / vec2(${f(CHANNEL.width * CHANNEL.step)}, ${f(CHANNEL.height * CHANNEL.step)}));
+      // The wall is thick. The light is at the back of the opening, and where the way to it is blocked we see one of the opening's sides.
+      vec2 sight = (m - uEye) * ${f(ROOM.depth)};
+      vec2 back = m + sight;
+      float past = markAt(back.x, back.y);
+      float sunk = 1.0; // how deep into the wall we see, 0 to 1
+      if (past > 0.0) {
+        float near = 0.0;
+        for (int i = 0; i < 7; i++) {
+          float mid = (near + sunk) * 0.5;
+          vec2 at = m + sight * mid;
+          if (markAt(at.x, at.y) > 0.0) sunk = mid;
+          else near = mid;
+        }
+        back = m + sight * near;
+      }
+      float side = smoothstep(-0.7, 0.7, past * uMark.z);
+      d = min(past, 0.0) * uMark.z;
+      vec4 bytes = texture2D(uChannel, (back - vec2(${f(CHANNEL.x)}, ${f(CHANNEL.y)})) / vec2(${f(CHANNEL.width * CHANNEL.step)}, ${f(CHANNEL.height * CHANNEL.step)}));
       float lane = pair(bytes.rg, ${f(CODE.thread.low)}, ${f(CODE.thread.span)});
       float when = pair(bytes.ba, ${f(CODE.time.low)}, ${f(CODE.time.span)});
       vec2 w = vec2(when, lane * 90.0);
@@ -727,6 +831,10 @@ void main() {
       lum = 1.0 - exp(-lum * uExposure.x * 2.5 * (1.0 + 0.7 * warm)); // it is light, so there is more of it
       lum = mix(lum, lum * lum * (3.0 - 2.0 * lum), 0.55);
       vec3 mark = mix(coolAt(lum), emberAt(lum), warm);
+      // A side of the opening takes the light of what is beside it, most at the back, and the front edge catches a line of it.
+      vec3 beside = lightAt(uSoft, mix(back, uEye, 0.05)) + vec3(0.02, 0.034, 0.054) * full;
+      vec3 lining = 1.0 - exp(-beside * (0.45 + 1.5 * sunk * sunk * sunk));
+      mark = mix(mark, lining, side) + beside * exp(front / 1.1) * 1.5;
       // While the camera is close the mark can reach the copy, and gives way to it.
       mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
       col = mix(col, mark, inside);

@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 import { HYPHER_MARK_PATH } from "../hypherMarkPath";
 import { distanceTo, markEdges } from "./heroMark";
 import {
+  BLUR_UNIFORMS,
+  buildBlurFragmentShader,
   buildCompositeFragmentShader,
   buildFieldFragmentShader,
+  buildGlowFragmentShader,
   buildSmearFragmentShader,
   COMPOSITE_UNIFORMS,
   FIELD_UNIFORMS,
+  GLOW_UNIFORMS,
   glslFloat,
   hexLuma,
   LONG_EXPOSURE_TUNING,
@@ -162,6 +166,8 @@ const passes = [
   { name: "field", src: buildFieldFragmentShader(T), uniforms: FIELD_UNIFORMS },
   { name: "smear", src: buildSmearFragmentShader(T), uniforms: SMEAR_UNIFORMS },
   { name: "composite", src: buildCompositeFragmentShader(T), uniforms: COMPOSITE_UNIFORMS },
+  { name: "glow", src: buildGlowFragmentShader(), uniforms: GLOW_UNIFORMS },
+  { name: "blur", src: buildBlurFragmentShader(), uniforms: BLUR_UNIFORMS },
 ] as const;
 
 describe.each(passes)("$name fragment shader", ({ src, uniforms }) => {
@@ -196,7 +202,7 @@ describe.each(passes)("$name fragment shader", ({ src, uniforms }) => {
   });
 
   it("only loops to constant bounds", () => {
-    for (const m of src.matchAll(/for \(([^)]*)\)/g)) expect(m[1]).toMatch(/^int \w+ = \d+; \w+ <=? (\d+|LX_[A-Z_]+); \w+\+\+$/);
+    for (const m of src.matchAll(/for \(([^)]*)\)/g)) expect(m[1]).toMatch(/^int \w+ = -?\d+; \w+ <=? (\d+|LX_[A-Z_]+); \w+\+\+$/);
   });
 });
 
@@ -282,8 +288,8 @@ describe("pass contracts", () => {
   it("composite: the copy boxes darken the water", () => {
     expect(composite.src).toContain("uniform vec4 uRects[LX_RECT_SLOTS];");
     expect(composite.src).toMatch(/float keep = [^;]*\(1\.0 - dark \* \(1\.0 - LX_BIAS_FLOOR\)\)/);
-    // Everything that lights the water is held down by it: the smeared water, the threads over it and the warm light thrown on it.
-    for (const light of [/float wet = [^;]*\* keep\b/, /float light = [^;]*threads[^;]*\* keep\b/, /\* thrown \* keep;/]) expect(composite.src).toMatch(light);
+    // Everything that lights the room is held down by it: the smeared water, the threads over it, and the light on the wall and the floor.
+    for (const light of [/float wet = [^;]*\* keep\b/, /float light = [^;]*threads[^;]*\* keep\b/, /mix\(wall \* keep, [^;]*\* shown, onFloor\);/, /float shown = [^;]*\(1\.0 - dark \* \(1\.0 - LX_BIAS_FLOOR\)\)/]) expect(composite.src).toMatch(light);
     // The mark is not water. It rests clear of the copy, but close up it can reach it, and gives way.
     expect(composite.src).toMatch(/mark \*= 1\.0 - dark \* min\(1\.0, \(uView\.z - 1\.0\) \* [\d.]+\) \* 0\.9\d*;/);
   });

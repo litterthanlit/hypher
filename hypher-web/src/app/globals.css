@@ -7565,6 +7565,11 @@ section.marketing-hero {
   .marketing-hero__card[data-canvas] :is(.hero-mark__next, .hero-mark__labels) {
     animation: hero-label 800ms ease-out 1.2s both;
   }
+
+  /* The note is over the river, so it waits until the river has fallen quiet. */
+  .marketing-hero__card[data-canvas] .hero-mark__next {
+    animation-delay: 2.1s;
+  }
 }
 
 /* Until then they are not there. If the script never comes, they come up with the mark. */

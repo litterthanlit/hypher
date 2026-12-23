@@ -159,6 +159,32 @@ export function viewAt(time: number, mark: MarkPlace, width: number, height: num
   };
 }
 
+// ── The room ───────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * The mark is an opening in the wall of a dark room with a wet floor. In mark units. After the light rooms in the owner's shader
+ * editor, Wavr: what makes them deep is a thick wall, light that falls on the room, a floor that mirrors it, and an eye that moves.
+ */
+export const ROOM = {
+  /** Where the wall meets the floor: the mark stands on it. */
+  floor: 92,
+  /** How thick the wall is, as a share of how far away the visitor stands. */
+  depth: 0.07,
+  /** The part of the room the mark's light is worked out for. */
+  light: { x: -161, y: -145, width: 768, height: 384 },
+  /** Where the visitor stands, and how far they sway from there, and how fast (radians a second). */
+  eye: { at: [223, 14], sway: [120, 16], pace: [0.31, 0.23] },
+  /** How far a pointer at the edge of the card moves them. */
+  reach: [260, 70],
+} as const;
+
+/** Where the visitor stands at `time`, with the pointer at `lean` (each way -1 to 1, 0 for none). Never still, and never sudden. */
+export function eyeAt(time: number, lean: readonly [number, number] = [0, 0]): [number, number] {
+  const { at, sway, pace } = ROOM.eye;
+  const of = (i: 0 | 1) => at[i] + sway[i] * Math.sin(time * pace[i]) * (1 - 0.7 * Math.abs(lean[i])) + ROOM.reach[i] * lean[i];
+  return [of(0), of(1)];
+}
+
 // ── The story ──────────────────────────────────────────────────────────────────────────────────
 //
 // One photograph, exposed in front of you. At the first visible frame the water has already found the first block and is running on past
@@ -296,22 +322,12 @@ export interface MarkFrame {
   tail: number;
   head: number;
   glow: number;
-  /** Where it is along the mark, in mark units, for the light it throws on the water. */
-  from: number;
-  to: number;
   /** How much each step's phrase shows, 0 to 1. */
   steps: Record<Step, number>;
 }
 
 const SHUTTER: Track = [[0, 1.9], [1, 1.2], [1.7, 1.25], [OPENING.settle, 1]];
 const RIVER_LEVEL: Track = [[0, 1.9], [0.6, 1.9], [1.1, 1.9], [OPENING.settle + 0.6, 0.07]];
-
-/** Where on the mark, in units from its left edge, a drop is after this travel time. */
-function placeAt(time: number): number {
-  if (time < PASSES.bridge) return (Math.max(0, time) / PASSES.bridge) * BRIDGE.left;
-  if (time < PASSES.block) return BRIDGE.left + ((time - PASSES.bridge) / (PASSES.block - PASSES.bridge)) * (BRIDGE.right - BRIDGE.left);
-  return BRIDGE.right + clamp01((time - PASSES.block) / (PASSES.end - PASSES.block)) * (430 - BRIDGE.right);
-}
 
 /**
  * The story a visitor sends on by pointing at the mark or tapping it: the start of the next turn, if the last one is over. During the
@@ -336,8 +352,6 @@ export function markFrame(time: number): MarkFrame {
     tail,
     head,
     glow,
-    from: placeAt(tail),
-    to: placeAt(head),
     steps: Object.fromEntries(STEPS.map((step) => [step, follow(WORDS[step], turn)])) as Record<Step, number>,
   };
 }

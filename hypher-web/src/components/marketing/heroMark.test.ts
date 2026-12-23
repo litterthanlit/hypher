@@ -11,18 +11,31 @@ import {
   CAMERA,
   CYCLE,
   distanceTo,
+  eyeAt,
   MARK_BOX,
   markEdges,
   markFrame,
   OPENING,
   PASSES,
   POSTER,
+  ROOM,
   sendNext,
   STEPS,
   TURN_START,
   viewAt,
 } from "./heroMark";
 import { LANDING_NEXT } from "./landingCopy";
+
+/** Where on the mark, in units from its left edge, the warm light runs from and to. */
+function warmAt(story: number): { from: number; to: number } {
+  const place = (time: number) => {
+    if (time < PASSES.bridge) return (Math.max(0, time) / PASSES.bridge) * BRIDGE.left;
+    if (time < PASSES.block) return BRIDGE.left + ((time - PASSES.bridge) / (PASSES.block - PASSES.bridge)) * (BRIDGE.right - BRIDGE.left);
+    return BRIDGE.right + Math.min(1, (time - PASSES.block) / (PASSES.end - PASSES.block)) * (430 - BRIDGE.right);
+  };
+  const { tail, head } = markFrame(story);
+  return { from: place(tail), to: place(head) };
+}
 
 const css = readFileSync(path.resolve(__dirname, "../../app/globals.css"), "utf8");
 /** The first rule for exactly this selector. */
@@ -166,14 +179,16 @@ describe("the story", () => {
     expect(starts).toEqual([...starts].sort((a, b) => a - b));
     STEPS.forEach((step, i) => {
       // Just before the light moves on, when it has had longest to settle.
-      const { steps, from, to } = markFrame(TURN_START + (starts[i + 1] ?? BEATS.cool) - 0.35);
+      const settled = TURN_START + (starts[i + 1] ?? BEATS.cool) - 0.35;
+      const { steps } = markFrame(settled);
+      const { from, to } = warmAt(settled);
       expect(steps[step], step).toBeGreaterThan(0.8);
       for (const other of STEPS) if (other !== step) expect(steps[other], `${other} during ${step}`).toBe(0);
       if (step === "build" || step === "fix") expect((from + to) / 2, step).toBeLessThan(BRIDGE.left);
       if (step === "find" || step === "check") expect(from, step).toBeGreaterThan(BRIDGE.right - 20);
     });
     // It rests over the bridge, in neither agent's block for the most part.
-    const { from, to } = markFrame(TURN_START + BEATS.cool);
+    const { from, to } = warmAt(TURN_START + BEATS.cool);
     expect((from + to) / 2).toBeGreaterThan(BRIDGE.left);
     expect((from + to) / 2).toBeLessThan(BRIDGE.right);
   });
@@ -191,7 +206,8 @@ describe("the story", () => {
   });
 
   it("holds, for reduced motion, the warm light most of the way into the second block", () => {
-    const { from, to, steps } = markFrame(POSTER);
+    const { steps } = markFrame(POSTER);
+    const { from, to } = warmAt(POSTER);
     expect(to).toBeGreaterThan(BRIDGE.right);
     expect(from).toBeLessThan(BRIDGE.right);
     expect(to).toBeLessThanOrEqual(MARK_BOX.width);
@@ -288,5 +304,30 @@ describe("the mark in the page", () => {
     const asking = [...css.matchAll(/^[^\S\n]*([^{}\n]*\[data-canvas[^{}\n]*)/gm)].map((m) => m[1]);
     expect(asking.length).toBeGreaterThan(4);
     for (const selector of asking) expect(selector).not.toMatch(/\bh1\b|__lede|__copy|marketing-intro|marketing-cta/);
+  });
+});
+
+describe("the room", () => {
+  it("has its floor at the foot of the mark, and works out light for the whole mark with room to blur", () => {
+    const bottom = MARK_BOX.height;
+    expect(Math.abs(ROOM.floor - bottom)).toBeLessThan(4);
+    const { x, y, width, height } = ROOM.light;
+    expect(-x).toBeGreaterThan(100);
+    expect(-y).toBeGreaterThan(100);
+    expect(x + width - MARK_BOX.width).toBeGreaterThan(100);
+    expect(y + height - bottom).toBeGreaterThan(100);
+  });
+
+  it("never shifts the light at the back so far that a side of the opening covers more than a third of a block", () => {
+    for (let t = 0; t < 120; t += 0.5) for (const lean of [[0, 0], [-1, -1], [1, 1]] as const) {
+      const [x] = eyeAt(t, lean);
+      for (const edge of [0, MARK_BOX.width]) expect(Math.abs(edge - x) * ROOM.depth).toBeLessThan(BRIDGE.left / 3);
+    }
+  });
+
+  it("sways slowly by itself, and leans with a pointer", () => {
+    for (let t = 0; t < 60; t += 1 / 30) expect(Math.hypot(eyeAt(t + 1 / 30)[0] - eyeAt(t)[0], eyeAt(t + 1 / 30)[1] - eyeAt(t)[1])).toBeLessThan(2);
+    expect(eyeAt(3, [1, 0])[0]).toBeGreaterThan(eyeAt(3)[0]);
+    expect(eyeAt(3, [-1, 0])[0]).toBeLessThan(eyeAt(3)[0]);
   });
 });
