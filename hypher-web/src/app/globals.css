@@ -361,10 +361,10 @@ body:has(.marketing-root) {
   --text-tertiary: #a59f97;
   --border-default: rgba(0, 0, 0, 0.08);
   --border-hover: rgba(0, 0, 0, 0.14);
-  /* The shared accent, as the marketing pages' own components see it: the brand's green, in its text-safe ink (a form button's white
-     label, a focus ring, a link), never the green itself (--m-accent), which is for fills. The app keeps its own. */
-  --accent: #22703d;
-  --accent-hover: #1a5a30;
+  /* The shared accent, as the marketing pages' own components see it: the brand's lime, in its text-safe ink (a form button's white
+     label, a focus ring, a link), never the lime itself (--m-accent), which is for fills. The app keeps its own. */
+  --accent: #446419;
+  --accent-hover: #375214;
   --text-on-accent: #ffffff;
   --glass-fill: #ffffff;
   --glass-fill-strong: #ffffff;
@@ -378,13 +378,13 @@ body:has(.marketing-root) {
   --m-line: rgba(0, 0, 0, 0.05);
   --m-wash: #f5f3f1;
   --m-mark: #000000;
-  /* One accent, the brand's green, for what is current or changed: fills, dots, borders and carets. It is 1.8:1 on white, so it is never
-     small text on a light field (on a dark one it can be: 10.8:1 on the hero's black). Text takes the ink. */
-  --m-accent: #86cf9f;
-  /* The same hue, darker, for green text on light: 6.1:1 on #fff. AA asks 4.5:1. */
-  --m-accent-ink: #22703d;
+  /* One accent, the brand's lime, for what is current or changed: fills, dots, borders and carets. It is 1.6:1 on white, so it is never
+     small text on a light field (on a dark one it can be: 12.4:1 on the hero's black). Text takes the ink. */
+  --m-accent: #aedb72;
+  /* The same hue, darker, for lime text on light: 6.8:1 on #fff. AA asks 4.5:1. */
+  --m-accent-ink: #446419;
   /* A chip's fill behind that text. */
-  --m-accent-soft: rgba(134, 207, 159, 0.2);
+  --m-accent-soft: rgba(174, 219, 114, 0.24);
   /* Plain status and labels are neutral: ink on a light grey. Green stays for "supported" and "automatic". */
   --m-chip-fill: #efedeb;
   --m-chip-ink: #34312d;
@@ -7819,7 +7819,7 @@ section.marketing-hero {
 }
 
 /* ─── The page under the hero ───
- * One light stretch between two blacks. Ink on paper, and one green, for what changed. The column line is the hero mark's own: its second
+ * One light stretch between two blacks. Ink on paper, and one lime, for what changed. The column line is the hero mark's own: its second
  * block starts 62.367% along it, and on a wide screen every section's second column starts there too. */
 .marketing-root {
   --m-split: 62.367%;

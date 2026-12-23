@@ -206,15 +206,17 @@ describe("pass contracts", () => {
     expect(composite.src).toMatch(/mark \*= 1\.0 - dark \* min\(1\.0, \(uView\.z - 1\.0\) \* [\d.]+\) \* 0\.9\d*;/);
   });
 
-  it("composite: each agent has a light, one hands over to the other in the bridge, and the visitor's shows only where the work has come to them", () => {
-    expect(composite.src).toContain("return mix(firstAt(l), secondAt(l), smoothstep(");
-    expect(composite.src).toContain("vec3 col = agentsAt(light, m.x)");
-    expect(composite.src).toContain("vec3 mark = mix(agentsAt(lum, m.x), yoursAt(lum), turned * here);");
-    expect(composite.src).toMatch(/float turned = [^;]*uHere\.w/);
-    expect(composite.src.match(/yoursAt\(/g)).toHaveLength(2); // where it is defined, and there
+  it("composite: is one light, lime to white, and there is always lime under the waves inside the mark", () => {
+    expect(composite.src).toContain("vec3 col = limeAt(light)");
+    expect(composite.src).toContain("vec3 mark = limeAt(lum);");
+    // Its lowest tone, once lit, is well up the ramp: no black shows inside.
+    const [idle, active, yours] = /float ground = mix\(([\d.]+), mix\(([\d.]+), ([\d.]+), uHere\.w\), here\);/.exec(composite.src)!.slice(1).map(Number);
+    expect(idle).toBeGreaterThanOrEqual(0.35);
+    expect(active).toBeGreaterThan(idle);
+    expect(yours).toBeGreaterThan(active); // brightest where it is the visitor's turn
   });
 
-  it("each light runs from its shadow to its crest without a step back, so the picture reads the same without its hues", () => {
+  it("the light runs from its shadow to its crest without a step back, so the picture reads the same without its hues", () => {
     for (const stops of Object.values(HERO_COLOURS)) {
       const lumas = stops.map(hexLuma);
       expect(lumas).toEqual([...lumas].sort((a, b) => a - b));

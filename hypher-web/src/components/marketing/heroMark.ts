@@ -322,7 +322,7 @@ export interface MarkFrame {
 }
 
 const SHUTTER: Track = [[0, 1.9], [1, 1.2], [1.7, 1.25], [OPENING.settle, 1]];
-const RIVER_LEVEL: Track = [[0, 1.9], [0.6, 1.9], [1.1, 1.9], [OPENING.settle + 0.6, 0]];
+const RIVER_LEVEL: Track = [[0, 1.9], [0.6, 1.9], [1.1, 1.9], [OPENING.settle + 0.1, 0]];
 
 /**
  * The story a visitor sends on by pointing at the mark or tapping it: the start of the next turn, if the last one is over. During the

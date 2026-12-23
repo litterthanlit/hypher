@@ -11,7 +11,7 @@
 // from the owner's three brand pictures.
 
 import { CHANNEL, CODE, RIVER } from "./heroFlow";
-import { BRIDGE, MARK_BOX, OPENING, OUTLINE, PASSES, ROOM } from "./heroMark";
+import { MARK_BOX, OPENING, OUTLINE, PASSES, ROOM } from "./heroMark";
 import { type BiasConfig } from "./longExposureLayout";
 
 export interface LongExposureTuning {
@@ -135,14 +135,11 @@ vec2 riverAt(vec2 m) {
 
 // --- Colour -----------------------------------------------------------------
 //
-// Three lights, one for each of the three who take part: the first agent, the second, and you. Yours comes only when there is something
-// for you to decide. They are green and white, like fluorescent light: the first agent's leans to aqua, the second's to lime, and yours is
-// white. Each runs from its shadow to its crest, and yours is the brightest, so the picture reads without its hues.
+// One light, lime to white: it is black only where no light has come yet. Inside the mark lime is the ground and the waves in it are white,
+// and it is whitest where the work is, so the picture reads without its hue.
 
 export const HERO_COLOURS = {
-  first: ["#04110e", "#0d4a40", "#3fa28c", "#b4ead8", "#f6fffb"],
-  second: ["#071006", "#215a22", "#6fbe52", "#c9f2a4", "#fbfff3"],
-  yours: ["#0c110e", "#47695a", "#b4dcc7", "#effcf4", "#ffffff"],
+  light: ["#0a0e05", "#5f8a34", "#aedb72", "#e6f6cd", "#ffffff"],
 } as const;
 
 function rampGlsl5(name: string, stops: readonly string[]): string {
@@ -156,11 +153,7 @@ function rampGlsl5(name: string, stops: readonly string[]): string {
 `;
 }
 
-const COLOUR_GLSL = `${rampGlsl5("firstAt", HERO_COLOURS.first)}${rampGlsl5("secondAt", HERO_COLOURS.second)}${rampGlsl5("yoursAt", HERO_COLOURS.yours)}
-// An agent's light, at a place along the mark: one hands over to the other in the bridge.
-vec3 agentsAt(float l, float x) {
-  return mix(firstAt(l), secondAt(l), smoothstep(${glslFloat(BRIDGE.left - 10)}, ${glslFloat(BRIDGE.right + 10)}, x));
-}
+const COLOUR_GLSL = `${rampGlsl5("limeAt", HERO_COLOURS.light)}
 `;
 
 // --- The light of the mark --------------------------------------------------
@@ -197,7 +190,7 @@ void main() {
   float since = uTime.x - min((when - ${f(light.reached)}) / ${f(light.rush)}, ${f(mouth)} + (when - ${f(PASSES.block)}) / ${f(light.beyond)}) - ${f(light.late * 0.4)};
   float full = 1.0 - exp(-max(since, 0.0) / ${f(build)});
   float here = (1.0 - smoothstep(uHere.y - 90.0, uHere.y, when)) * smoothstep(uHere.x - 30.0, uHere.x + 60.0, when) * uHere.z;
-  vec3 light = mix(agentsAt(0.3, m.x) * 0.5 * uExposure.x, mix(agentsAt(0.66, m.x), yoursAt(0.62), uHere.w), here);
+  vec3 light = mix(limeAt(0.42) * 0.36 * uExposure.x, mix(limeAt(0.56), limeAt(0.68), uHere.w) * 0.9, here);
   light *= light; // light adds up as light does, not as screen values do
   gl_FragColor = vec4(sqrt(light * full * inside), 1.0);
 }
@@ -401,6 +394,14 @@ float ribbons(vec2 w) {
   return (pow(level, 1.4) * 0.8 + pow(level, 5.0) * 0.32) * (0.45 + 0.55 * burn);
 }
 
+// The body of those waves: broad, and with no line in it anywhere. 0 to 1.
+float swell(vec2 w) {
+  float t = uTime.y;
+  vec2 q = vec2((w.x - t * 8.0) * 0.0032, w.y / 90.0);
+  vec2 bent = vec2(simplex(q * 0.8 + vec2(0.0, t * 0.03)), simplex(q * 0.8 + vec2(5.2, 1.3 - t * 0.026)));
+  return smoothstep(-0.75, 0.75, simplex(q * vec2(1.0, 1.15) + 0.35 * bent + vec2(2.6, 4.1 + t * 0.02)));
+}
+
 float boxAt(vec2 m, vec2 lo, vec2 hi) {
   return length(max(max(lo - m, m - hi), 0.0));
 }
@@ -445,10 +446,10 @@ void main() {
     float wave = ribbons(q);
     float age = uTime.x - (q.x - ${f(river.reached - RIVER.x)}) / ${f(river.rush)} - (1.0 - wave) * ${f(river.late)};
     float built = smoothstep(0.0, 0.5, age) * (1.0 - exp(-max(age, 0.0) / ${f(build)}));
-    light = wave * built * uExposure.y * keep * mix(0.3, 1.0, side) * exp(-boxAt(m, vec2(0.0), MARK) / 120.0) * 0.6;
+    light = wave * built * uExposure.y * keep * mix(0.3, 1.0, side) * exp(-boxAt(m, vec2(0.0), MARK) / 120.0) * 0.5;
     light = 1.0 - exp(-light); // it never burns out, so the mark is the brightest thing here
   }
-  vec3 col = agentsAt(light, m.x) * smoothstep(0.0, 0.08, light);
+  vec3 col = limeAt(light) * smoothstep(0.0, 0.08, light);
 
   // The room. The wall takes the light that hangs in the air round the opening. The floor is black and wet: it mirrors the opening,
   // more blurred and fainter the nearer it comes, and its slow ripples bend the picture.
@@ -481,15 +482,18 @@ void main() {
       // Light comes in along the waves: the crests lead, so its front is a few soft tongues.
       float since = uTime.x - min(reach / ${f(light.rush)}, ${f(mouth)} + (when - ${f(PASSES.block)}) / ${f(light.beyond)}) - (1.0 - wave) * ${f(light.late)};
       float full = smoothstep(0.0, 0.4, since) * (1.0 - exp(-max(since, 0.0) / ${f(build)}));
-      // It is lit a little from above, and its edge catches.
-      float lum = (wave * (1.1 - 0.3 * lane) + exp(d / 1.2) * 0.3 + exp(d / (5.0 * uMark.z)) * 0.08 + 0.02) * full;
 
-      // Where the work is there is more light, and the light says whose turn it is. Its front and back follow the waves too.
+      // The waves inside, without their creases: the same height across the current, in one slow roll, so lime melts into white.
+      float soft = mix(1.0 - exp(-2.0 * wave), swell(vec2(when, lane * 90.0)), 0.6);
+
+      // Where the work is there is more light, and most where it has come to the visitor. Its front and back follow the waves too.
       float apart = 35.0 - 80.0 * wave;
       float here = (1.0 - smoothstep(uHere.y - 110.0, uHere.y, when + apart)) * smoothstep(uHere.x - 40.0, uHere.x + 70.0, when + apart) * uHere.z;
-      lum = 1.0 - exp(-lum * uExposure.x * mix(0.78, 3.4 + 0.6 * uHere.w, here));
-      float turned = smoothstep(0.0, 1.0, uHere.w * 1.6 - 0.6 * (1.0 - wave));
-      vec3 mark = mix(agentsAt(lum, m.x), yoursAt(lum), turned * here);
+      float ground = mix(0.4, mix(0.5, 0.74, uHere.w), here);
+      float crest = mix(0.42, mix(0.66, 0.42, uHere.w), here);
+      // Its edge catches a little light.
+      float lum = (ground + crest * soft + exp(d / 1.2) * 0.06) * mix(1.0, uExposure.x, 0.25) * full;
+      vec3 mark = limeAt(lum);
       // While the camera is close the mark can reach the copy, and gives way to it.
       mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
       col = mix(col, mark, inside);
