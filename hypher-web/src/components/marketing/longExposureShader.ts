@@ -139,7 +139,7 @@ vec2 riverAt(vec2 m) {
 // and it is whitest where the work is, so the picture reads without its hue.
 
 export const HERO_COLOURS = {
-  light: ["#0a0e05", "#5f8a34", "#aedb72", "#e6f6cd", "#ffffff"],
+  light: ["#0a0e05", "#6a9f33", "#aedb72", "#e6f6cd", "#ffffff"],
 } as const;
 
 function rampGlsl5(name: string, stops: readonly string[]): string {
@@ -380,26 +380,21 @@ float simplex(vec2 v) {
   return 130.0 * dot(m, vec3(a.x * x0.x + b.x * x0.y, a.y * x1.x + b.y * x1.y, a.z * x2.x + b.z * x2.y));
 }
 
-// Ribbons of light, like silk in a slow current. After Flow, in the owner's shader editor, Wavr: the level lines of the height across
-// the current, pushed about by noise that was itself pushed about, so they swell, fold and slip past each other. w runs along the
-// current and across it, in mark units, so they are drawn together through the bridge and open out beyond it. 0 in a trough, 1 on a crest.
+// Ribbons of light, like silk in a slow current: Flow, from the owner's shader editor, Wavr (packages/core/src/shaders/gradients.glsl).
+// They are the level lines of the height across the current, bent by a slow swing and pushed about by noise that was itself pushed about
+// twice, so they rise, fold over and slip past each other. w runs along the current and across it, in mark units, so they are drawn
+// together through the bridge and open out beyond it. 0 in a trough, 1 on a crest.
 float ribbons(vec2 w) {
   float t = uTime.y;
-  vec2 q = vec2((w.x - t * 8.0) * 0.0025, w.y / 90.0);
-  vec2 bent = vec2(simplex(q * 1.1 + vec2(0.0, t * 0.03)), simplex(q * 1.1 + vec2(5.2, 1.3 - t * 0.026)));
-  vec2 folded = vec2(simplex(q * 1.1 + 0.42 * bent + vec2(1.7, 9.2 + t * 0.022)), simplex(q * 1.1 + 0.42 * bent + vec2(8.3, 2.8 - t * 0.019)));
-  float h = q.y + 0.2 * simplex(q * 0.95 + 0.42 * folded);
-  float level = smoothstep(0.0, 1.0, abs(fract(h * 1.35 + 0.1) * 2.0 - 1.0));
+  vec2 q = vec2((w.x - t * 8.0) * 0.0036, w.y / 90.0);
+  q.y += 0.2 * sin(q.x * 3.4 - t * 0.1) + 0.1 * sin(q.x * 1.3 + t * 0.07 + 2.0);
+  vec2 p = q * vec2(1.05, 0.42);
+  vec2 bent = vec2(simplex(p + vec2(0.0, t * 0.03)), simplex(p + vec2(5.2, 1.3 - t * 0.026)));
+  vec2 folded = vec2(simplex(p + 0.42 * bent + vec2(1.7, 9.2 + t * 0.022)), simplex(p + 0.42 * bent + vec2(8.3, 2.8 - t * 0.019)));
+  float h = q.y + 0.25 * simplex(p * 0.9 + 0.34 * folded);
+  float level = smoothstep(0.0, 1.0, abs(fract(h * 1.05 + 0.1) * 2.0 - 1.0));
   float burn = smoothstep(-0.6, 0.6, simplex(vec2(q.x * 0.6 + 3.0, h * 0.7 - t * 0.022)));
-  return (pow(level, 1.4) * 0.8 + pow(level, 5.0) * 0.32) * (0.45 + 0.55 * burn);
-}
-
-// The body of those waves: broad, and with no line in it anywhere. 0 to 1.
-float swell(vec2 w) {
-  float t = uTime.y;
-  vec2 q = vec2((w.x - t * 8.0) * 0.0032, w.y / 90.0);
-  vec2 bent = vec2(simplex(q * 0.8 + vec2(0.0, t * 0.03)), simplex(q * 0.8 + vec2(5.2, 1.3 - t * 0.026)));
-  return smoothstep(-0.75, 0.75, simplex(q * vec2(1.0, 1.15) + 0.35 * bent + vec2(2.6, 4.1 + t * 0.02)));
+  return pow(level, 1.4) * (0.62 + 0.38 * burn);
 }
 
 float boxAt(vec2 m, vec2 lo, vec2 hi) {
@@ -483,16 +478,13 @@ void main() {
       float since = uTime.x - min(reach / ${f(light.rush)}, ${f(mouth)} + (when - ${f(PASSES.block)}) / ${f(light.beyond)}) - (1.0 - wave) * ${f(light.late)};
       float full = smoothstep(0.0, 0.4, since) * (1.0 - exp(-max(since, 0.0) / ${f(build)}));
 
-      // The waves inside, without their creases: the same height across the current, in one slow roll, so lime melts into white.
-      float soft = mix(1.0 - exp(-2.0 * wave), swell(vec2(when, lane * 90.0)), 0.6);
-
       // Where the work is there is more light, and most where it has come to the visitor. Its front and back follow the waves too.
       float apart = 35.0 - 80.0 * wave;
       float here = (1.0 - smoothstep(uHere.y - 110.0, uHere.y, when + apart)) * smoothstep(uHere.x - 40.0, uHere.x + 70.0, when + apart) * uHere.z;
-      float ground = mix(0.4, mix(0.5, 0.74, uHere.w), here);
-      float crest = mix(0.42, mix(0.66, 0.42, uHere.w), here);
+      float ground = mix(0.35, mix(0.4, 0.62, uHere.w), here);
+      float crest = mix(0.48, mix(0.76, 0.54, uHere.w), here);
       // Its edge catches a little light.
-      float lum = (ground + crest * soft + exp(d / 1.2) * 0.06) * mix(1.0, uExposure.x, 0.25) * full;
+      float lum = (ground + crest * wave + exp(d / 1.2) * 0.06) * mix(1.0, uExposure.x, 0.25) * full;
       vec3 mark = limeAt(lum);
       // While the camera is close the mark can reach the copy, and gives way to it.
       mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
