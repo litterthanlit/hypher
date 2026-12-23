@@ -72,8 +72,8 @@ describe("public landing copy", () => {
   });
 
   it("uses pilot messaging until the Baton proof is recorded", () => {
-    expect(LANDING_HERO.headline).toBe("Switch agents. Don’t start over.");
-    expect(LANDING_HERO.lede).toBe("Hypher carries your decisions, the reasons and the next step between Claude Code and Codex.");
+    expect(LANDING_HERO.headline).toBe("Your agents check each other’s work.");
+    expect(LANDING_HERO.lede).toBe("We’re building it now. Today, Hypher carries your decisions between Claude Code and Codex.");
     expect(LANDING_HERO.primaryCta).toBe("Join the pilot");
     // The Codex ↔ Claude Code switch is recorded, and claimed only on the versions it was recorded on (docs/PRODUCT.md).
     expect(LANDING_WORKS.lede).toBe("We recorded the switch on Claude Code 2.1.294, Codex CLI 0.161.0 and hypher-cli 0.1.2. No other versions yet.");
@@ -86,12 +86,20 @@ describe("public landing copy", () => {
     expect(publicBlob).not.toMatch(/\d+\s?% better/i);
     expect(publicBlob).not.toMatch(/AI memory for all your chats/i);
     // Agents checking each other's work is where the product is going (docs/PRODUCT.md), not something it can be installed to do. Only
-    // the hero's picture and the closing section may say it, and only as what is next and still being built.
-    const { LANDING_CTA, LANDING_NEXT, ...today } = copy;
-    expect(JSON.stringify({ ...today, AGENTS, SAMPLE_NOTE })).not.toMatch(/second opinion|another (checks|finds)|checked again|check(s|ed)? each other|(report|hear) back when/i);
+    // the hero and the closing section may say it, and only as something still being built.
+    const { LANDING_CTA, LANDING_NEXT, LANDING_HERO: hero, ...today } = copy;
+    expect(JSON.stringify({ ...today, lede: hero.lede, AGENTS, SAMPLE_NOTE })).not.toMatch(/second opinion|another (checks|finds)|checked again|check(s|ed)? each other|(report|hear) back when/i);
     expect(LANDING_NEXT.note).toBe("Coming next");
-    expect(LANDING_CTA.heading).toBe("Next, your agents check each other’s work.");
-    expect(LANDING_CTA.lede).toMatch(/ We’re building this now\.$/);
+    expect(hero.lede).toMatch(/^We’re building it now\. Today, /);
+    expect(LANDING_CTA.heading).toBe("Already asking one agent to check another?");
+    expect(LANDING_CTA.lede).toBe("Then you’re who we’re building this for.");
+    // A tab or a shared link carries the headline without the page, so the description that goes with it says it too.
+    for (const [file, count] of [["page", 2], ["layout", 1]] as const) {
+      const source = readFileSync(path.resolve(__dirname, `../../app/${file}.tsx`), "utf8");
+      const descriptions = source.match(/description:\s*"[^"]*"/g);
+      expect(descriptions, file).toHaveLength(count);
+      for (const description of descriptions ?? []) expect(description).toContain(hero.lede);
+    }
   });
 
   it("says what the CLI sends and what it never does", () => {

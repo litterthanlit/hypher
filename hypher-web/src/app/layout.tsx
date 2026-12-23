@@ -48,11 +48,11 @@ const hypherDisplay = Archivo_Narrow({
 
 export const metadata: Metadata = {
   title: {
-    default: "Hypher — Switch agents. Don’t start over.",
+    default: "Hypher — Your agents check each other’s work.",
     template: "%s — Hypher",
   },
   description:
-    "Project memory under your coding agents. Capture the project, they read one note, they write back.",
+    "We’re building it now. Today, Hypher carries your decisions between Claude Code and Codex. It doesn’t take your code.",
   icons: {
     icon: "/hypher-logo.svg",
   },

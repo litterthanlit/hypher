@@ -1,12 +1,13 @@
 // Public landing copy. Pilot messaging from docs/planning/Launch-Plan.md
 // ("Before gate 4"). Do not switch to the launch line ("Pull the plug…")
-// until the Baton proof is recorded. Every claim here must hold today.
+// until the Baton proof is recorded. Every claim here must hold today, or say in the same breath that it is being built.
 //
 // Short on purpose. One idea a section, one sentence an idea. What the page no longer says is in docs/ and the README.
 
+// The headline is where the product is going (docs/PRODUCT.md). It can't be installed yet, so the line under it says so first.
 export const LANDING_HERO = {
-  headline: "Switch agents. Don’t start over.",
-  lede: "Hypher carries your decisions, the reasons and the next step between Claude Code and Codex.",
+  headline: "Your agents check each other’s work.",
+  lede: "We’re building it now. Today, Hypher carries your decisions between Claude Code and Codex.",
   primaryCta: "Join the pilot",
   secondaryCta: "Open Hypher",
 } as const;
@@ -64,8 +65,8 @@ export const LANDING_WORKS = {
   ],
 } as const;
 
-// Where the product is going (docs/PRODUCT.md), said as that: it cannot be installed yet, so it says "Next" and "We’re building this now".
+// Who the pilot is for (docs/PRODUCT.md): builders who already ask a second agent to review their work.
 export const LANDING_CTA = {
-  heading: "Next, your agents check each other’s work.",
-  lede: "You hear back when it’s really done. We’re building this now.",
+  heading: "Already asking one agent to check another?",
+  lede: "Then you’re who we’re building this for.",
 } as const;
