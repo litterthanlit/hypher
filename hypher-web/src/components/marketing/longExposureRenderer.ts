@@ -44,7 +44,7 @@ import {
   UNUSED_SLOT,
 } from "./longExposureLayout";
 import { CHANNEL, channelFlow, CODE, markDistances, RIVER, riverFlow } from "./heroFlow";
-import { eyeAt, markFrame, type MarkPlace, packPairs, ROOM, viewAt } from "./heroMark";
+import { markFrame, type MarkPlace, packPairs, ROOM, viewAt } from "./heroMark";
 
 /** Before it is measured: far off the card, so the water runs undisturbed. */
 const NO_MARK: MarkPlace = { x: -1e4, y: -1e4, scale: 1 };
@@ -60,8 +60,6 @@ export interface HeroFrame {
   copy: number;
   /** Re-seeds the film grain: a new number for each frame of water, and 0 for fixed grain, as in the still and under reduced motion. */
   grain: number;
-  /** Where the pointer is on the card, -1 to 1 each way: the visitor leans with it. */
-  lean: readonly [number, number];
   /** False to keep the water as it was last drawn and draw the mark over it. */
   redrawWater: boolean;
 }
@@ -384,7 +382,7 @@ export function createLongExposureRenderer(
       mark = place ?? NO_MARK;
     },
 
-    render({ clock, story, copy, grain, lean, redrawWater }) {
+    render({ clock, story, copy, grain, redrawWater }) {
       if (!ready || !fieldTarget || !smearTarget || gl.isContextLost()) return;
       if (redrawWater || !filled) drawWater(loopPhase(clock + tuning.stillPhase * tuning.loopSeconds, tuning.loopSeconds));
 
@@ -419,7 +417,6 @@ export function createLongExposureRenderer(
       gl.uniform3f(u.uMark, mark.x * scale, mark.y * scale, mark.scale * scale);
       gl.uniform2f(u.uExposure, frame.shutter, frame.river);
       gl.uniform3f(u.uWarm, frame.tail, frame.head, frame.glow);
-      gl.uniform2f(u.uEye, ...eyeAt(clock, lean));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     },
 

@@ -11,7 +11,6 @@ import {
   CAMERA,
   CYCLE,
   distanceTo,
-  eyeAt,
   MARK_BOX,
   markEdges,
   markFrame,
@@ -316,18 +315,5 @@ describe("the room", () => {
     expect(-y).toBeGreaterThan(100);
     expect(x + width - MARK_BOX.width).toBeGreaterThan(100);
     expect(y + height - bottom).toBeGreaterThan(100);
-  });
-
-  it("never shifts the light at the back so far that a side of the opening covers more than a third of a block", () => {
-    for (let t = 0; t < 120; t += 0.5) for (const lean of [[0, 0], [-1, -1], [1, 1]] as const) {
-      const [x] = eyeAt(t, lean);
-      for (const edge of [0, MARK_BOX.width]) expect(Math.abs(edge - x) * ROOM.depth).toBeLessThan(BRIDGE.left / 3);
-    }
-  });
-
-  it("sways slowly by itself, and leans with a pointer", () => {
-    for (let t = 0; t < 60; t += 1 / 30) expect(Math.hypot(eyeAt(t + 1 / 30)[0] - eyeAt(t)[0], eyeAt(t + 1 / 30)[1] - eyeAt(t)[1])).toBeLessThan(2);
-    expect(eyeAt(3, [1, 0])[0]).toBeGreaterThan(eyeAt(3)[0]);
-    expect(eyeAt(3, [-1, 0])[0]).toBeLessThan(eyeAt(3)[0]);
   });
 });

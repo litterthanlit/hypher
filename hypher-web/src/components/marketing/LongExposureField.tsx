@@ -133,9 +133,6 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
   let clock = 0;
   // How long the copy had been coming up by then, in seconds. It never waits for this picture, so on a slow phone it is there first.
   let lead = 0;
-  // Where the pointer is on the card, -1 to 1 each way, and where the view has leaned to. It follows, and settles back when it leaves.
-  let pointer: [number, number] = [0, 0];
-  let lean: [number, number] = [0, 0];
   let layoutKey = "";
   // The phrases under the mark show while the light is at their step. In fortieths, so most frames change no style.
   const words = labels ? Array.from(labels.querySelectorAll<HTMLElement>("[data-step]")) : [];
@@ -162,7 +159,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
     const [t, ran] = reduced ? [POSTER, POSTER] : [story, clock];
     // Film grain re-seeds with the water (at most 30 a second), so it shimmers with it. Reduced motion always draws the fixed grain.
     if (!shown && t === 0) lead = copyShownFor();
-    renderer.render({ clock: ran, story: t, copy: t + lead, grain: reduced ? 0 : Math.floor((ran * 1000) / WATER_MS), lean: reduced ? [0, 0] : lean, redrawWater });
+    renderer.render({ clock: ran, story: t, copy: t + lead, grain: reduced ? 0 : Math.floor((ran * 1000) / WATER_MS), redrawWater });
     if (!reduced) light(markFrame(t).steps); // a still has no steps: the stylesheet shows the first phrase in each place
     else unlight();
     if (!shown) {
@@ -207,8 +204,6 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
     lastFrame = now;
     story += dt;
     clock += dt;
-    const follow = 1 - Math.exp(-dt * 3.5);
-    lean = [lean[0] + (pointer[0] - lean[0]) * follow, lean[1] + (pointer[1] - lean[1]) * follow];
     const water = frameDue(now, lastWater, WATER_MS);
     if (water) lastWater = now;
     draw(water);
@@ -281,19 +276,6 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
   mark?.addEventListener("pointerenter", onPoint);
   mark?.addEventListener("click", send);
 
-  // The room is deep, so a mouse over the card looks round it. A finger scrolls: there the view sways on its own.
-  const onLook = (event: PointerEvent) => {
-    if (event.pointerType === "touch") return;
-    const box = card.getBoundingClientRect();
-    const share = (at: number, size: number) => Math.min(1, Math.max(-1, (at / size) * 2 - 1));
-    pointer = [share(event.clientX - box.left, box.width), share(event.clientY - box.top, box.height)];
-  };
-  const onLeave = () => {
-    pointer = [0, 0];
-  };
-  card.addEventListener("pointermove", onLook);
-  card.addEventListener("pointerleave", onLeave);
-
   const onContextLost = (event: Event) => {
     event.preventDefault(); // allows webglcontextrestored
     contextLost = true;
@@ -332,8 +314,6 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
       wrap.removeEventListener(SEEK_EVENT, onSeek);
       mark?.removeEventListener("pointerenter", onPoint);
       mark?.removeEventListener("click", send);
-      card.removeEventListener("pointermove", onLook);
-      card.removeEventListener("pointerleave", onLeave);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
       renderer?.dispose();

@@ -163,27 +163,14 @@ export function viewAt(time: number, mark: MarkPlace, width: number, height: num
 
 /**
  * The mark is an opening in the wall of a dark room with a wet floor. In mark units. After the light rooms in the owner's shader
- * editor, Wavr: what makes them deep is a thick wall, light that falls on the room, a floor that mirrors it, and an eye that moves.
+ * editor, Wavr: what makes them deep is light that falls on the room, and a floor that mirrors it.
  */
 export const ROOM = {
   /** Where the wall meets the floor: the mark stands on it. */
   floor: 92,
-  /** How thick the wall is, as a share of how far away the visitor stands. */
-  depth: 0.07,
   /** The part of the room the mark's light is worked out for. */
   light: { x: -161, y: -145, width: 768, height: 384 },
-  /** Where the visitor stands, and how far they sway from there, and how fast (radians a second). */
-  eye: { at: [223, 14], sway: [120, 16], pace: [0.31, 0.23] },
-  /** How far a pointer at the edge of the card moves them. */
-  reach: [260, 70],
 } as const;
-
-/** Where the visitor stands at `time`, with the pointer at `lean` (each way -1 to 1, 0 for none). Never still, and never sudden. */
-export function eyeAt(time: number, lean: readonly [number, number] = [0, 0]): [number, number] {
-  const { at, sway, pace } = ROOM.eye;
-  const of = (i: 0 | 1) => at[i] + sway[i] * Math.sin(time * pace[i]) * (1 - 0.7 * Math.abs(lean[i])) + ROOM.reach[i] * lean[i];
-  return [of(0), of(1)];
-}
 
 // ── The story ──────────────────────────────────────────────────────────────────────────────────
 //

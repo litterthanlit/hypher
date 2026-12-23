@@ -547,7 +547,6 @@ export const COMPOSITE_UNIFORMS = [
   "uMark",
   "uExposure",
   "uWarm",
-  "uEye",
   "uSharp",
   "uSoft",
   "uWide",
@@ -629,7 +628,6 @@ uniform vec3 uTime;      // seconds into the story, seconds the water has been r
 uniform vec3 uMark;      // the mark's top-left corner at rest in buffer pixels (y down), and buffer pixels in a mark unit
 uniform vec2 uExposure;  // the mark's exposure, and how much of the river shows
 uniform vec3 uWarm;      // the warm body: tail, head, strength
-uniform vec2 uEye;       // where the visitor stands in front of the mark, in mark units
 uniform sampler2D uSharp; // the light of the mark, as it is
 uniform sampler2D uSoft;  // a little blurred
 uniform sampler2D uWide;  // and a lot
@@ -761,7 +759,7 @@ void main() {
   vec4 r1 = noise(vec2(m.x * 0.022 + uTime.y * 0.1, down * 0.34 - uTime.y * 0.32));
   vec4 r2 = noise(vec2(m.x * 0.06 - uTime.y * 0.16, down * 0.8 - uTime.y * 0.5) + 19.0);
   vec2 slope = (r1.xy - 0.5) * 0.7 + (r2.xy - 0.5) * 0.3;
-  vec2 mirror = vec2(uEye.x + (m.x - uEye.x) / (1.0 + down * 0.0012) + slope.x * (1.5 + down * 0.2), ${f(ROOM.floor)} - down * 0.9 - slope.y * (1.0 + down * 0.7));
+  vec2 mirror = vec2(${f(MARK_BOX.width / 2)} + (m.x - ${f(MARK_BOX.width / 2)}) / (1.0 + down * 0.0012) + slope.x * (1.5 + down * 0.2), ${f(ROOM.floor)} - down * 0.9 - slope.y * (1.0 + down * 0.7));
   vec3 wetLight = mix(lightAt(uSharp, mirror), lightAt(uSoft, mirror), smoothstep(0.0, 24.0, down));
   wetLight = mix(wetLight, lightAt(uWide, mirror) * 1.7, smoothstep(24.0, 95.0, down));
   wetLight *= (1.25 * exp(-down / 58.0) + 0.12) * (0.55 + 0.9 * r1.z);
@@ -774,26 +772,8 @@ void main() {
   if (away < 2.0) {
     float d = markAt(m.x, m.y) * uMark.z; // in buffer pixels, at rest
     float inside = clamp(0.5 - d * uView.z, 0.0, 1.0);
-    float front = min(d, 0.0);
     if (inside > 0.0) {
-      // The wall is thick. The light is at the back of the opening, and where the way to it is blocked we see one of the opening's sides.
-      vec2 sight = (m - uEye) * ${f(ROOM.depth)};
-      vec2 back = m + sight;
-      float past = markAt(back.x, back.y);
-      float sunk = 1.0; // how deep into the wall we see, 0 to 1
-      if (past > 0.0) {
-        float near = 0.0;
-        for (int i = 0; i < 7; i++) {
-          float mid = (near + sunk) * 0.5;
-          vec2 at = m + sight * mid;
-          if (markAt(at.x, at.y) > 0.0) sunk = mid;
-          else near = mid;
-        }
-        back = m + sight * near;
-      }
-      float side = smoothstep(-0.7, 0.7, past * uMark.z);
-      d = min(past, 0.0) * uMark.z;
-      vec4 bytes = texture2D(uChannel, (back - vec2(${f(CHANNEL.x)}, ${f(CHANNEL.y)})) / vec2(${f(CHANNEL.width * CHANNEL.step)}, ${f(CHANNEL.height * CHANNEL.step)}));
+      vec4 bytes = texture2D(uChannel, (m - vec2(${f(CHANNEL.x)}, ${f(CHANNEL.y)})) / vec2(${f(CHANNEL.width * CHANNEL.step)}, ${f(CHANNEL.height * CHANNEL.step)}));
       float lane = pair(bytes.rg, ${f(CODE.thread.low)}, ${f(CODE.thread.span)});
       float when = pair(bytes.ba, ${f(CODE.time.low)}, ${f(CODE.time.span)});
       vec2 w = vec2(when, lane * 90.0);
@@ -831,10 +811,6 @@ void main() {
       lum = 1.0 - exp(-lum * uExposure.x * 2.5 * (1.0 + 0.7 * warm)); // it is light, so there is more of it
       lum = mix(lum, lum * lum * (3.0 - 2.0 * lum), 0.55);
       vec3 mark = mix(coolAt(lum), emberAt(lum), warm);
-      // A side of the opening takes the light of what is beside it, most at the back, and the front edge catches a line of it.
-      vec3 beside = lightAt(uSoft, mix(back, uEye, 0.05)) + vec3(0.02, 0.034, 0.054) * full;
-      vec3 lining = 1.0 - exp(-beside * (0.45 + 1.5 * sunk * sunk * sunk));
-      mark = mix(mark, lining, side) + beside * exp(front / 1.1) * 1.5;
       // While the camera is close the mark can reach the copy, and gives way to it.
       mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
       col = mix(col, mark, inside);
