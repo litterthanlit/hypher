@@ -2,8 +2,8 @@ import { HYPHER_MARK_PATH } from "../hypherMarkPath";
 import { cellAt, CELLS, LOOP_PATH, MARGIN, type Scene } from "./loopStory";
 
 /**
- * The light the tip of the line carries, drawn behind the line: a soft glow, the rest of the outline catching it, and the cells inside the mark
- * that it passes over. Returns null if the browser has no canvas, and the line then does without it.
+ * What is behind the line: the soft glow at its tip, the rest of the outline catching it, and the old screen inside the mark, with its cells and
+ * its scan lines. Returns null if the browser has no canvas, and the line then does without it.
  */
 export function light(canvas: HTMLCanvasElement) {
   const pen = canvas.getContext("2d");
@@ -37,9 +37,9 @@ export function light(canvas: HTMLCanvasElement) {
       this.clear();
       pen.setTransform(scale, 0, 0, scale, MARGIN * scale, MARGIN * scale);
       if (scene.tip > 0) {
-        pen.fillStyle = glow(x, y, MARGIN, 0.14 * scene.tip);
+        pen.fillStyle = glow(x, y, MARGIN, 0.1 * scene.tip);
         pen.fillRect(x - MARGIN, y - MARGIN, 2 * MARGIN, 2 * MARGIN);
-        pen.strokeStyle = glow(x, y, 130, 0.5 * scene.tip);
+        pen.strokeStyle = glow(x, y, 130, 0.22 * scene.tip);
         pen.lineWidth = (1.25 * ratio) / scale;
         pen.stroke(outline);
       }
@@ -47,10 +47,26 @@ export function light(canvas: HTMLCanvasElement) {
       pen.clip(mark);
       pen.fillStyle = "#ededed";
       for (const cell of CELLS) {
-        const { bright, gap } = cellAt(cell, scene, x, y);
+        const { bright, size } = cellAt(cell, scene, x, y);
         if (bright < 0.004) continue;
+        const [w, h] = [cell.width * size, cell.height * size];
+        const [left, top] = [cell.x + (cell.width - w) / 2, cell.y + (cell.height - h) / 2];
+        // A bright cell spills onto the glass around it.
+        if (bright > 0.3) {
+          pen.globalAlpha = 0.14 * (bright - 0.3);
+          pen.fillRect(left - 3, top - 3, w + 6, h + 6);
+        }
         pen.globalAlpha = bright;
-        pen.fillRect(cell.x + gap / 2, cell.y + gap / 2, cell.width - gap, cell.height - gap);
+        pen.fillRect(left, top, w, h);
+      }
+      // Scan lines, on whole pixels. They close as the cells do, and are back as the screen goes out.
+      const lines = 0.5 * Math.min(1, 1 - scene.open + scene.gone);
+      if (lines > 0) {
+        pen.setTransform(1, 0, 0, 1, 0, 0);
+        pen.globalCompositeOperation = "destination-out";
+        pen.globalAlpha = lines;
+        const every = Math.max(3, Math.round(3.33 * scale));
+        for (let at = 0; at < canvas.height; at += every) pen.fillRect(0, at, canvas.width, Math.max(1, Math.round(every * 0.4)));
       }
       pen.restore();
     },

@@ -7466,6 +7466,30 @@ section.marketing-hero {
   color: var(--lx-ink);
 }
 
+/* The live site's long-exposure light (LongExposureField.tsx), faint and out of focus behind the mark, and gone before the copy. */
+.marketing-lx {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.9; /* most of a phone is behind words, where it is dark already */
+  -webkit-mask-image: linear-gradient(180deg, transparent 40px, #000 150px, #000 45%, transparent 82%);
+  mask-image: linear-gradient(180deg, transparent 40px, #000 150px, #000 45%, transparent 82%);
+}
+
+.marketing-lx__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 1200ms ease-out;
+}
+
+.marketing-lx[data-ready="true"] .marketing-lx__canvas {
+  opacity: 1;
+}
+
 .hero-stage {
   position: relative;
   z-index: 3;
@@ -7513,13 +7537,13 @@ section.marketing-hero {
 .hero-mark__line,
 .hero-mark__tip {
   stroke: currentColor;
-  stroke-width: 2.2;
+  stroke-width: 1.7;
   opacity: 0;
 }
 
 .hero-mark__tip {
   stroke: #ffffff;
-  stroke-width: 3.4;
+  stroke-width: 2.1;
   stroke-linecap: round;
 }
 
@@ -7688,16 +7712,20 @@ section.marketing-hero {
     padding-bottom: 40px;
   }
 
+  .marketing-lx {
+    opacity: 0.45;
+  }
+
   .hero-mark {
     width: var(--mark-share-wide);
   }
 
   .hero-mark__line {
-    stroke-width: 1.1;
+    stroke-width: 0.8;
   }
 
   .hero-mark__tip {
-    stroke-width: 1.8;
+    stroke-width: 1.05;
   }
 
   .hero-pause {

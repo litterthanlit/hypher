@@ -106,6 +106,8 @@ export function HeroLoop() {
       className="hero-pause"
       onClick={() => {
         pausedRef.current = !paused;
+        // Stops the light behind the mark too (LongExposureField.tsx).
+        ref.current?.closest<HTMLElement>(".marketing-hero__card")?.setAttribute("data-paused", String(!paused));
         setPaused(!paused);
       }}
       aria-label={paused ? "Play animation" : "Pause animation"}

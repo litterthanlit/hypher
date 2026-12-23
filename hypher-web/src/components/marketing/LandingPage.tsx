@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { MarketingCta, MarketingFooter, MarketingHeader } from "./MarketingChrome";
 import { HeroFigure } from "./HeroFigure";
 import { HeroLoop } from "./HeroLoop";
+import { LongExposureField } from "./LongExposureField";
 import { MarketingMotion } from "./MarketingMotion";
 import { MarketingPhoto } from "./MarketingPhoto";
 import { AgentMark } from "./agentLogos";
@@ -47,6 +48,7 @@ export function LandingPage() {
             header must turn solid as the dark part passes under it, not after the horizon. */}
         <section className="marketing-hero" aria-labelledby="hero-heading">
           <div className="marketing-hero__card" data-header-overlay>
+            <LongExposureField />
             <div className="marketing-wrap hero-stage">
               <HeroFigure />
               <div className="marketing-hero__copy">

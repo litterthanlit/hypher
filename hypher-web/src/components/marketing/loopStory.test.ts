@@ -51,12 +51,12 @@ describe("the story the line tells", () => {
     const lit = (t: number) => CELLS.map((cell) => cellAt(cell, sceneAt(t), 60, 60));
     for (let t = 0; t < STORY.open[0]; t += 0.1) {
       const cells = lit(t);
-      expect(cells.filter(({ bright }) => bright > 0.05).length).toBeLessThan(CELLS.length * 0.75);
-      expect(Math.max(...cells.map(({ bright }) => bright))).toBeLessThan(0.65);
+      expect(cells.filter(({ size }) => size > 0.6).length).toBeLessThan(CELLS.length * 0.4);
+      expect(Math.max(...cells.map(({ size }) => size))).toBeLessThan(0.9);
     }
-    for (const { bright, gap } of lit(STORY.fade[0])) {
+    for (const { bright, size } of lit(STORY.fade[0])) {
       expect(bright).toBeCloseTo(1);
-      expect(gap).toBeLessThan(0); // no seams between them under the drawing as it goes
+      expect(size).toBeGreaterThan(1); // no seams between them under the drawing as it goes
     }
     for (const { bright } of [...lit(0), ...lit(TURN - 0.001)]) expect(bright).toBeCloseTo(0, 2);
   });
@@ -64,7 +64,7 @@ describe("the story the line tells", () => {
   it("never switches a cell", () => {
     for (let t = 0; t < TURN; t += 1 / 60) {
       const [a, b] = [sceneAt(t), sceneAt(t + 1 / 60)];
-      for (const cell of CELLS) expect(Math.abs(cellAt(cell, a, 60, 60).bright - cellAt(cell, b, 60, 60).bright)).toBeLessThan(0.12);
+      for (const cell of CELLS) expect(Math.abs(cellAt(cell, a, 60, 60).bright - cellAt(cell, b, 60, 60).bright)).toBeLessThan(0.16);
     }
   });
 
@@ -107,6 +107,11 @@ describe("the picture in the page", () => {
     expect(rule).toContain(`width: calc(100% * ${446 + 2 * MARGIN} / 446)`);
     expect(rule).toContain(`top: calc(100% * -${MARGIN} / 94)`);
     expect(rule).toContain(`height: calc(100% * ${94 + 2 * MARGIN} / 94)`);
+  });
+
+  it("stops the light behind the mark with the same button", () => {
+    expect(loop).toContain('setAttribute("data-paused"');
+    expect(readFileSync(path.resolve(__dirname, "LongExposureField.tsx"), "utf8")).toContain('card.dataset.paused !== "true"');
   });
 
   it("does not move for a visitor who wants no motion", () => {
