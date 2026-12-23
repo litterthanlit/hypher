@@ -206,19 +206,21 @@ describe("pass contracts", () => {
     expect(composite.src).toMatch(/mark \*= 1\.0 - dark \* min\(1\.0, \(uView\.z - 1\.0\) \* [\d.]+\) \* 0\.9\d*;/);
   });
 
-  it("composite: the light in the mark falls from leaf green through sky blue into the dark, and is brightest where the work is", () => {
+  it("composite: the mark is lime and leaf with sky blue in the folds, no black shows once it is lit, and it is brightest where the work is", () => {
     expect(composite.src).toContain("vec3 col = mix(leafAt(light), skyAt(light), blue)");
-    // Blue gives way where the work is, except in the shade, which is always blue: green never turns to mud.
-    expect(composite.src).toMatch(/float sky = .+ \* \(1\.0 - 0\.9 \* here\);\s*sky = max\(sky, 1\.0 - smoothstep\(0\.14, 0\.46, lum\)\);/);
+    // Blue gives way where the work is, except in the folds, which are always blue, never dark green.
+    expect(composite.src).toMatch(/float sky = .+ \* \(1\.0 - 0\.9 \* here\);\s*sky = max\(sky, 1\.0 - smoothstep\(0\.38, 0\.52, lum\)\);/);
     expect(composite.src).toMatch(/vec3 mark = mix\(leafAt\(lum\), skyAt\(lum \+ .+\), sky\);/);
     const [idle, active, yours] = /float ground = mix\(([\d.]+), mix\(([\d.]+), ([\d.]+), uHere\.w\), here\);/.exec(composite.src)!.slice(1).map(Number);
     const [idleCrest, activeCrest, yourCrest] = /float crest = mix\(([\d.]+), mix\(([\d.]+), ([\d.]+), uHere\.w\), here\);/.exec(composite.src)!.slice(1).map(Number);
-    // The deepest folds are nearly dark, everywhere.
-    for (const g of [idle, active, yours]) expect(g).toBeLessThan(0.26);
-    // White starts at 0.74 on the ramp: it is kept for the crests where the work is.
-    expect(idle + idleCrest).toBeLessThanOrEqual(0.76);
-    expect(active + activeCrest).toBeGreaterThan(0.95);
-    expect(yours + yourCrest).toBeGreaterThan(0.95);
+    // Both ramps are dark below 0.26. The folds stay well above it, so no black shows inside the lit mark.
+    for (const g of [idle, active, yours]) expect(g).toBeGreaterThanOrEqual(0.4);
+    // White starts at 0.74 on the ramp and is full at 1: at rest there is hardly any, and even the brightest crest stops short of it.
+    expect(idle + idleCrest).toBeLessThanOrEqual(0.8);
+    for (const top of [active + activeCrest, yours + yourCrest]) {
+      expect(top).toBeGreaterThan(0.94);
+      expect(top).toBeLessThan(1);
+    }
   });
 
   it("the light runs from its shadow to its crest without a step back, so the picture reads the same without its hues", () => {

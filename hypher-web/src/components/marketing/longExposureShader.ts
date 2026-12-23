@@ -135,9 +135,9 @@ vec2 riverAt(vec2 m) {
 
 // --- Colour -----------------------------------------------------------------
 //
-// One light that falls through three: pale leaf green on the crests of the waves, sky blue as they turn away, near-black in the deepest
-// folds. The dark is what makes the rest glow. White is only for the crests where the work is, so the picture reads without its hues. The
-// blue also drifts through in broad slow patches where the mark rests.
+// Colour from edge to edge: pale lime on the crests of the waves, leaf green as they turn, sky blue in the folds. No black shows inside
+// the mark once it is lit; the owner has seen it both ways. White is only a highlight where the work is, and that is also where the mark
+// is brightest, so the picture reads without its hues. The blue also drifts through in broad slow patches where the mark rests.
 
 export const HERO_COLOURS = {
   light: ["#050b0c", "#5fae58", "#a2d672", "#e2f2b8", "#ffffff"],
@@ -484,13 +484,13 @@ void main() {
       // Where the work is there is more light, and most where it has come to the visitor. Its front and back follow the waves too.
       float apart = 35.0 - 80.0 * wave;
       float here = (1.0 - smoothstep(uHere.y - 110.0, uHere.y, when + apart)) * smoothstep(uHere.x - 40.0, uHere.x + 70.0, when + apart) * uHere.z;
-      float ground = mix(0.06, mix(0.09, 0.22, uHere.w), here);
-      float crest = mix(0.68, mix(0.95, 0.82, uHere.w), here);
+      float ground = mix(0.42, mix(0.43, 0.5, uHere.w), here);
+      float crest = mix(0.36, mix(0.55, 0.48, uHere.w), here);
       // Its edge catches a little light.
       float lum = (ground + crest * wave + exp(d / 1.2) * 0.06) * mix(1.0, uExposure.x, 0.25) * full;
-      float sky = smoothstep(0.05, 0.85, simplex(vec2((when - uTime.y * 9.0) * 0.0046, lane * 0.7 + uTime.y * 0.02)) + 0.62 - 1.15 * wave) * (1.0 - 0.9 * here);
-      sky = max(sky, 1.0 - smoothstep(0.14, 0.46, lum)); // the deep shade is always blue, so green never turns to mud
-      vec3 mark = mix(leafAt(lum), skyAt(lum + 0.1 * full * smoothstep(0.12, 0.4, lum)), sky);
+      float sky = smoothstep(0.05, 0.85, simplex(vec2((when - uTime.y * 9.0) * 0.0046, lane * 0.7 + uTime.y * 0.02)) + 0.42 - 1.0 * wave) * (1.0 - 0.9 * here);
+      sky = max(sky, 1.0 - smoothstep(0.38, 0.52, lum)); // the folds are always blue, never dark green
+      vec3 mark = mix(leafAt(lum), skyAt(lum + 0.1 * full), sky);
       // While the camera is close the mark can reach the copy, and gives way to it.
       mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
       col = mix(col, mark, inside);
