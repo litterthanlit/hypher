@@ -1,6 +1,6 @@
-// The page's two photographs: long-exposure scans, grainy light with one ember in it, one on paper and one on black. They are graded to
-// a soft lime, white where the light gathers, and the brand's green for the ember. Each is exported twice, at its native size and at
-// 640 px wide for phones, in `public/marketing/visuals/`.
+// The page's two photographs: long-exposure scans, grainy light with one ember in it, one on paper and one on black. They are black and
+// white, like the hero, so that green stays the page's one small accent. Each is exported twice, at its native size and at 640 px wide for
+// phones, in `public/marketing/visuals/`.
 //
 // Every instance is decorative, so nothing here carries words.
 
