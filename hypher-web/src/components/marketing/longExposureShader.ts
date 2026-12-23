@@ -135,12 +135,12 @@ vec2 riverAt(vec2 m) {
 
 // --- Colour -----------------------------------------------------------------
 //
-// One light, colour from edge to edge: fresh green, yellow-lime, pale lime, and white only as a highlight where the work is. No black shows
-// inside the mark once it is lit, and no blue; the owner has seen both. It is brightest where the work is, so the picture reads without
-// its hues.
+// One light, in many greens: emerald, leaf, yellow-lime and pale lime, with white only as a highlight where the work is. The gaps between
+// the streamers go down to a deep blue, which is what the greens glow against. It is blue and not black: the owner has seen both. The mark
+// is brightest where the work is, so the picture reads without its hues.
 
 export const HERO_COLOURS = {
-  light: ["#050b0c", "#66b846", "#a9dc62", "#e9f5b4", "#ffffff"],
+  light: ["#081845", "#239052", "#86d048", "#def28c", "#ffffff"],
 } as const;
 
 function rampGlsl5(name: string, stops: readonly string[]): string {
@@ -495,8 +495,8 @@ void main() {
       // Where the work is there is more light, and most where it has come to the visitor. Its front and back follow the waves too.
       float apart = 35.0 - 80.0 * wave;
       float here = (1.0 - smoothstep(uHere.y - 110.0, uHere.y, when + apart)) * smoothstep(uHere.x - 40.0, uHere.x + 70.0, when + apart) * uHere.z;
-      float ground = mix(0.4, mix(0.4, 0.45, uHere.w), here);
-      float crest = mix(0.4, mix(0.58, 0.53, uHere.w), here);
+      float ground = mix(0.05, mix(0.05, 0.1, uHere.w), here);
+      float crest = mix(0.75, mix(0.94, 0.88, uHere.w), here);
       // Its edge catches a little light.
       float lum = (ground + crest * wave + exp(d / 1.2) * 0.06) * mix(1.0, uExposure.x, 0.25) * full;
       vec3 mark = leafAt(lum);

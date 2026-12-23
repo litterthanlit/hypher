@@ -206,7 +206,7 @@ describe("pass contracts", () => {
     expect(composite.src).toMatch(/mark \*= 1\.0 - dark \* min\(1\.0, \(uView\.z - 1\.0\) \* [\d.]+\) \* 0\.9\d*;/);
   });
 
-  it("composite: light passes through the mark in one colour, no black shows once it is lit, and it is brightest where the work is", () => {
+  it("composite: light passes through the mark in greens over deep blue, never black, and is brightest where the work is", () => {
     expect(composite.src).toContain("vec3 col = leafAt(light)");
     expect(composite.src).toContain("float wave = corona(when, lane);");
     // The light goes the way the work goes, from the first half to the second.
@@ -214,8 +214,11 @@ describe("pass contracts", () => {
     expect(composite.src).toContain("vec3 mark = leafAt(lum);");
     const [idle, active, yours] = /float ground = mix\(([\d.]+), mix\(([\d.]+), ([\d.]+), uHere\.w\), here\);/.exec(composite.src)!.slice(1).map(Number);
     const [idleCrest, activeCrest, yourCrest] = /float crest = mix\(([\d.]+), mix\(([\d.]+), ([\d.]+), uHere\.w\), here\);/.exec(composite.src)!.slice(1).map(Number);
-    // The ramp is at its fresh green at 0.26 and dark only below it. The folds stay well above it, so no black shows inside the lit mark.
-    for (const g of [idle, active, yours]) expect(g).toBeGreaterThanOrEqual(0.4);
+    // The gaps are deep, so the streamers stand out, and what shows there is the ramp's first stop: a blue you can see, not black.
+    for (const g of [idle, active, yours]) expect(g).toBeLessThanOrEqual(0.1);
+    const [r, g, b] = [1, 3, 5].map((at) => parseInt(HERO_COLOURS.light[0].slice(at, at + 2), 16));
+    expect(b).toBeGreaterThanOrEqual(0x40);
+    expect(b).toBeGreaterThan(2 * Math.max(r, g));
     // White starts at 0.74 on the ramp and is full at 1: at rest there is hardly any, and even the brightest crest stops short of it.
     expect(idle + idleCrest).toBeLessThanOrEqual(0.8);
     for (const top of [active + activeCrest, yours + yourCrest]) {

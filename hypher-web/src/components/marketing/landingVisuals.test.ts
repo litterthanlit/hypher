@@ -360,7 +360,7 @@ describe("the page's colours: one green accent, neutral labels, no orange and no
     expect(edge).not.toMatch(/opacity:/);
   });
 
-  it("has no blue: none of the old accents, in any spelling, in the marketing CSS or in the marketing components", () => {
+  it("keeps blue to the light in the hero: none of the old accents, in any spelling, in the marketing CSS or in the marketing components", () => {
     const retired = /#5d79df|#4056ce|#3447b8|#c4cdff|#f4f6ff|\b93, 121, 223\b|\b64, 86, 206\b|\b52, 71, 184\b|--m-accent-deep|--vc-accent|--t-indigo/i;
     expect(marketingCss).not.toMatch(retired);
     // The app's own tokens keep what they are (the app's UI is not this page's): that is the only place the old values may still be.
@@ -386,8 +386,11 @@ describe("the page's colours: one green accent, neutral labels, no orange and no
         .map(([literal]) => literal);
     expect(literals(marketingCode).length).toBeGreaterThan(100); // the scan reads something
     expect(blue(marketingCode)).toEqual([]);
+    // The hero's light is the one place for it, and its colours are in one table.
+    const heroLight = /export const HERO_COLOURS = \{[^}]*\} as const;/;
+    expect(read("./longExposureShader.ts")).toMatch(heroLight);
     for (const file of sources) {
-      expect(blue(read(`./${file}`).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")), file).toEqual([]);
+      expect(blue(read(`./${file}`).replace(heroLight, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")), file).toEqual([]);
     }
     // The scan finds what it is for.
     expect(blue("a { color: #5d79df; } b { color: rgba(64, 86, 206, 0.1); } c { color: #c4cdff; } d { color: #f4f6ff; }")).toHaveLength(4);
