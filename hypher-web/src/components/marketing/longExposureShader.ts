@@ -136,13 +136,13 @@ vec2 riverAt(vec2 m) {
 // --- Colour -----------------------------------------------------------------
 //
 // Three lights, one for each of the three who take part: the first agent, the second, and you. Yours comes only when there is something
-// for you to decide. They are the brand's own: night blue, mint, and the white of a lit floor, each from its shadow to its crest. Yours is
-// the brightest, so the picture reads without its hues.
+// for you to decide. They are green and white, like fluorescent light: the first agent's leans to aqua, the second's to lime, and yours is
+// white. Each runs from its shadow to its crest, and yours is the brightest, so the picture reads without its hues.
 
 export const HERO_COLOURS = {
-  first: ["#060a12", "#14304b", "#3f6d90", "#9cc0d6", "#eff8fc"],
-  second: ["#070d0b", "#1c4238", "#5a9e87", "#aedbc4", "#f1fbf6"],
-  yours: ["#0d0f12", "#4a5562", "#a9b8c2", "#e4eef0", "#ffffff"],
+  first: ["#04110e", "#0d4a40", "#3fa28c", "#b4ead8", "#f6fffb"],
+  second: ["#071006", "#215a22", "#6fbe52", "#c9f2a4", "#fbfff3"],
+  yours: ["#0c110e", "#47695a", "#b4dcc7", "#effcf4", "#ffffff"],
 } as const;
 
 function rampGlsl5(name: string, stops: readonly string[]): string {
@@ -463,7 +463,7 @@ void main() {
   wetLight = mix(wetLight, lightAt(uWide, mirror) * 1.7, smoothstep(24.0, 95.0, down));
   wetLight *= (1.25 * exp(-down / 58.0) + 0.12) * (0.8 + 0.4 * r1.z);
   float shown = ends * (1.0 - dark * (1.0 - LX_BIAS_FLOOR)) * (1.0 - 0.58 * dim) * (1.0 - smoothstep(36.0, 76.0, down)); // the phrases stand on the floor, over its light
-  vec3 wall = lightAt(uSoft, m) * 0.2 + lightAt(uWide, m) * 0.36;
+  vec3 wall = lightAt(uSoft, m) * 0.26 + lightAt(uWide, m) * 0.6;
   wall *= 1.0 - smoothstep(0.12, 0.4, uExposure.y); // the river lights the wall first, and the room takes over as it falls quiet
   col += mix(wall * keep, (wetLight + lightAt(uWide, m) * 0.1) * shown, onFloor);
 
@@ -487,7 +487,7 @@ void main() {
       // Where the work is there is more light, and the light says whose turn it is. Its front and back follow the waves too.
       float apart = 35.0 - 80.0 * wave;
       float here = (1.0 - smoothstep(uHere.y - 110.0, uHere.y, when + apart)) * smoothstep(uHere.x - 40.0, uHere.x + 70.0, when + apart) * uHere.z;
-      lum = 1.0 - exp(-lum * uExposure.x * mix(0.68, 2.6 + 0.9 * uHere.w, here));
+      lum = 1.0 - exp(-lum * uExposure.x * mix(0.78, 3.4 + 0.6 * uHere.w, here));
       float turned = smoothstep(0.0, 1.0, uHere.w * 1.6 - 0.6 * (1.0 - wave));
       vec3 mark = mix(agentsAt(lum, m.x), yoursAt(lum), turned * here);
       // While the camera is close the mark can reach the copy, and gives way to it.
