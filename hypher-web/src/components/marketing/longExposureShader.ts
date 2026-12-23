@@ -135,15 +135,15 @@ vec2 riverAt(vec2 m) {
 
 // --- Colour -----------------------------------------------------------------
 //
-// One light, like sun through leaves: deep green in the shade, fresh green, yellow-lime where the sun lands, then white. The hue turns as
-// it brightens, which is what keeps it alive. Measured from the trees in the owner's brand picture. It is black only where no light has
-// come yet, and it is brightest where the work is, so the picture reads without its hue.
+// One light, like sun through leaves: fresh green, yellow-lime where the sun lands, then white. The hue turns as it brightens, which is
+// what keeps it alive. After the trees in the owner's brand picture, without their dark. It is black only where no light has come yet,
+// and it is brightest where the work is, so the picture reads without its hue.
 //
-// Now and then the sky shows between the leaves: a little blue, in broad slow patches, where the mark rests. It gives way to the sun
-// where the work is.
+// The sky shows between the leaves: soft blue in the shade of the waves, in broad slow patches, where the mark rests. It is the only
+// shade there is, and it gives way to the sun where the work is.
 
 export const HERO_COLOURS = {
-  light: ["#03120e", "#0f7048", "#7cc43c", "#dcee7e", "#ffffff"],
+  light: ["#071205", "#62b63b", "#8ad046", "#def086", "#ffffff"],
   sky: ["#030d16", "#2c62ad", "#71a5e5", "#cbe2f7", "#ffffff"],
 } as const;
 
@@ -490,7 +490,7 @@ void main() {
       float crest = mix(0.5, mix(0.86, 0.64, uHere.w), here);
       // Its edge catches a little light.
       float lum = (ground + crest * wave + exp(d / 1.2) * 0.06) * mix(1.0, uExposure.x, 0.25) * full;
-      float sky = smoothstep(0.05, 0.85, simplex(vec2((when - uTime.y * 9.0) * 0.0046, lane * 0.7 + uTime.y * 0.02)) + 0.12 - 0.75 * wave) * (1.0 - 0.8 * here);
+      float sky = smoothstep(0.05, 0.85, simplex(vec2((when - uTime.y * 9.0) * 0.0046, lane * 0.7 + uTime.y * 0.02)) + 0.27 - 0.75 * wave) * (1.0 - 0.95 * here);
       vec3 mark = mix(leafAt(lum), skyAt(lum + 0.1 * full), sky);
       // While the camera is close the mark can reach the copy, and gives way to it.
       mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
