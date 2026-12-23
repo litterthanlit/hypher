@@ -206,8 +206,8 @@ describe("pass contracts", () => {
     expect(composite.src).toMatch(/mark \*= 1\.0 - dark \* min\(1\.0, \(uView\.z - 1\.0\) \* [\d.]+\) \* 0\.9\d*;/);
   });
 
-  it("composite: is one light, fresh green to white, and there is always green under the waves inside the mark", () => {
-    expect(composite.src).toContain("vec3 col = leafAt(light)");
+  it("composite: is white light tinted leaf and sky, and no black shows under the waves inside the mark", () => {
+    expect(composite.src).toContain("vec3 col = mix(leafAt(light), skyAt(light), blue)");
     // A little sky shows between the leaves, and gives way where the work is.
     expect(composite.src).toMatch(/float sky = .+ \* \(1\.0 - 0\.95 \* here\);/);
     expect(composite.src).toContain("vec3 mark = mix(leafAt(lum), skyAt(lum + 0.1 * full), sky);");

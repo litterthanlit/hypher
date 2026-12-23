@@ -135,15 +135,12 @@ vec2 riverAt(vec2 m) {
 
 // --- Colour -----------------------------------------------------------------
 //
-// One light, like sun through leaves: fresh green, yellow-lime where the sun lands, then white. The hue turns as it brightens, which is
-// what keeps it alive. After the trees in the owner's brand picture, without their dark. It is black only where no light has come yet,
-// and it is brightest where the work is, so the picture reads without its hue.
-//
-// The sky shows between the leaves: soft blue in the shade of the waves, in broad slow patches, where the mark rests. It is the only
-// shade there is, and it gives way to the sun where the work is.
+// White light with two soft tints in it, like the owner's brand pictures: leaf green, and the blue of a clear sky. White leads. The tints
+// lie in the shade of the waves, the blue in broad slow patches where the mark rests, and it gives way where the work is. It is black
+// only where no light has come yet, and it is brightest where the work is, so the picture reads without its hues.
 
 export const HERO_COLOURS = {
-  light: ["#071205", "#62b63b", "#8ad046", "#def086", "#ffffff"],
+  light: ["#080f08", "#7fbf5e", "#b4dc8c", "#eef6d6", "#ffffff"],
   sky: ["#030d16", "#2c62ad", "#71a5e5", "#cbe2f7", "#ffffff"],
 } as const;
 
@@ -449,7 +446,8 @@ void main() {
     light = wave * built * uExposure.y * keep * mix(0.3, 1.0, side) * exp(-boxAt(m, vec2(0.0), MARK) / 120.0) * 0.5;
     light = 1.0 - exp(-light); // it never burns out, so the mark is the brightest thing here
   }
-  vec3 col = leafAt(light) * smoothstep(0.0, 0.08, light);
+  float blue = smoothstep(-0.3, 0.6, simplex(vec2(m.x * 0.0035 - uTime.y * 0.03, m.y * 0.006 + 3.0)));
+  vec3 col = mix(leafAt(light), skyAt(light), blue) * smoothstep(0.0, 0.08, light);
 
   // The room. The wall takes the light that hangs in the air round the opening. The floor is black and wet: it mirrors the opening,
   // more blurred and fainter the nearer it comes, and its slow ripples bend the picture.
@@ -486,11 +484,11 @@ void main() {
       // Where the work is there is more light, and most where it has come to the visitor. Its front and back follow the waves too.
       float apart = 35.0 - 80.0 * wave;
       float here = (1.0 - smoothstep(uHere.y - 110.0, uHere.y, when + apart)) * smoothstep(uHere.x - 40.0, uHere.x + 70.0, when + apart) * uHere.z;
-      float ground = mix(0.27, mix(0.3, 0.52, uHere.w), here);
-      float crest = mix(0.5, mix(0.86, 0.64, uHere.w), here);
+      float ground = mix(0.34, mix(0.42, 0.62, uHere.w), here);
+      float crest = mix(0.56, mix(0.84, 0.6, uHere.w), here);
       // Its edge catches a little light.
       float lum = (ground + crest * wave + exp(d / 1.2) * 0.06) * mix(1.0, uExposure.x, 0.25) * full;
-      float sky = smoothstep(0.05, 0.85, simplex(vec2((when - uTime.y * 9.0) * 0.0046, lane * 0.7 + uTime.y * 0.02)) + 0.27 - 0.75 * wave) * (1.0 - 0.95 * here);
+      float sky = smoothstep(0.05, 0.85, simplex(vec2((when - uTime.y * 9.0) * 0.0046, lane * 0.7 + uTime.y * 0.02)) + 0.42 - 0.7 * wave) * (1.0 - 0.95 * here);
       vec3 mark = mix(leafAt(lum), skyAt(lum + 0.1 * full), sky);
       // While the camera is close the mark can reach the copy, and gives way to it.
       mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
