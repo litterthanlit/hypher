@@ -1,6 +1,6 @@
 # Review one pull request
 
-This [private trial](../../docs/PLAN.md#2-review-one-selected-pr) asks a fresh Codex reviewer to check a change against your original brief. Optionally have the same reviewer check a later fix. The default and ordinary Watch modes are read-only and return a local answer. Only the [explicit repair experiment](#authorize-one-neon-proposal-and-push) can send findings to Neon and push a commit.
+This [private trial](../../docs/PLAN.md#2-review-one-selected-pr) asks a fresh Codex reviewer to check a change against your original brief. Optionally have the same reviewer check a later fix. The default and ordinary Watch modes are read-only and return a local answer. The founder CLI has two separate options. [Ask the original Neon](#ask-the-original-neon) to fix and push using its own tools, or [authorize a fresh Neon proposal](#authorize-one-neon-proposal-and-push) for Hypher to validate and push. The Mac pilot includes neither sender.
 
 ## Try it
 
@@ -57,9 +57,38 @@ If interrupted, run `status REVIEW_ID` first. It also compares recorded turn IDs
 
 **Lost connection.** If GitHub gives no answer, or the new commit cannot be fetched, Hypher says so and tries again about every 15 seconds until the 15 minutes run out. It never starts a recheck on a commit GitHub has not confirmed. A finished recheck is saved first and stays unconfirmed until GitHub answers. GitHub CLI reports a lost sign-in or lost access the same way, so those are retried too. Starting a review still needs a working connection. So does an automatic push, up to the moment it is sent.
 
+## Ask the original Neon
+
+Private CLI trial on an awake Mac with Antigravity App 2.43.0, Node 22.22.3 and Codex CLI 0.161.0. Use a trusted, non-sensitive checkout. This requires local Neon and a Codex account with `gpt-6-astra`. It uses both subscriptions. Neon can use its existing project tools and may ask for permission. **The requested file limits and deadline are instructions to Neon. Hypher cannot enforce them in another app.** Only proceed if you trust that session to edit and push. A push can trigger CI or deployment.
+
+1. In the PR checkout root, check out the PR branch at its published head with no tracked edits. Leave the original local Neon conversation idle. Run the trusted copy of the reviewer, with the files you want Astra to review, including any regression tests. For example, from a separate checkout with two such changed files, run
+
+   ```sh
+   node /absolute/path/to/hypher/prototype/pr-review/cli.mjs start --pr https://github.com/OWNER/REPO/pull/NUMBER --watch --original-neon --file app.ts --file app.test.ts
+   ```
+
+2. Read the brief, scope, model and recipient suffix. Type `review` to authorize the independent review. This starts a 30-minute Watch for at most two Astra turns. No issues means no send. With findings, leave the second prompt open and note the printed review ID.
+3. Use Antigravity's [sidecar](https://antigravity.google/docs/sidecars/) mechanism to enable one helper. For a single review, create a **new**, dedicated `~/.gemini/config/sidecars/hypher-original/` folder. Save this manifest there as `sidecar.json`, replacing the absolute paths and review ID. Keep the helper and its source outside the target checkout. Use a trusted Node executable. Enable the sidecar in Antigravity. It needs the app's own `agentapi` environment and your existing GitHub CLI sign-in. Running it directly in an ordinary shell is insufficient.
+
+   ```json
+   {
+     "command": "/absolute/path/to/node",
+     "args": ["/absolute/path/to/hypher/prototype/pr-review/neon-host.mjs", "--once", "REVIEW_ID"],
+     "display_name": "Hypher original Neon",
+     "restart_policy": "never"
+   }
+   ```
+
+4. Inspect the exact message. Type `send` followed by a space and the full displayed head SHA to authorize that one request. Anything else cancels. The helper has 45 seconds to claim and send a normal, attributed message. It never uses a user turn, public callback or command supplied by an agent. The message carries the pinned assignment and filtered findings. The host can retain it. Acceptance alone says nothing about a fix.
+5. Keep the watcher running. Disable the one-shot sidecar and remove only its manifest after delivery. A long-running helper without `--once REVIEW_ID` watches all approved local requests until disabled. Cancel any pending requests before disconnecting. Cancellation cannot recall a message or stop an active Neon. If delivery is uncertain, inspect the chat and branch manually. Never resend automatically.
+
+Hypher reads local Antigravity summaries and matching workspace logs to find a unique, idle, top-level Neon with a successful paired branch push and PR creation. It records the checkout, project and conversation IDs and a fingerprint, and rechecks them before delivery. Local record formats may change. Cloud sessions, ambiguous matches and other ways of creating a PR require assisted handoff. No transcript is sent to Astra or copied into the review record.
+
+The watcher accepts one direct child on the same PR, with unchanged base and changes confined to the selection. It checks the commit independently of who pushed it. The original reviewer rechecks **only the saved findings**. The final summary shows the number fixed, GitHub checks and reported merge conflicts separately. A new defect in the fix needs a separately approved review. This version does not send the verdict back to Neon. Use `status REVIEW_ID` to check a result, or `continue REVIEW_ID` to resume a waiting Watch within its grant. Neither command can send another request.
+
 ## Authorize one Neon proposal and push
 
-**Founder CLI experiment only.** Requires a signed-in Antigravity CLI at `~/.gemini/bin/agy` (tested with 1.6.1), Git write access and a separately prepared check. Leave off both repair flags to keep Watch read-only. Use a disposable branch in a trusted repo. A push can trigger the repo's own CI or preview deployments.
+**Founder CLI experiment only.** Requires a signed-in Antigravity CLI at `~/.gemini/bin/agy` (tested with 1.6.1), Git write access and a separately prepared check. Leave off `--original-neon`, `--neon-fix` and `--check` to keep Watch read-only. Use a disposable branch in a trusted repo. A push can trigger the repo's own CI or preview deployments.
 
 ```sh
 node "$reviewer" start --pr "$pr" --watch \

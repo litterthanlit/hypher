@@ -20,6 +20,9 @@ const pending = (status) =>
   [
     'requested',
     'reviewing',
+    'neon-ready',
+    'neon-queued',
+    'neon-sending',
     'repair-ready',
     'repairing',
     'waiting',
@@ -194,6 +197,13 @@ export function openStore(root) {
     }
     return record;
   }
+  function clearMarker(id) {
+    try {
+      unlinkSync(join(root, id + '.neon'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
   return {
     create(initial) {
       const id = randomBytes(16).toString('hex');
@@ -216,13 +226,16 @@ export function openStore(root) {
           old.status === 'awaiting-ci'
             ? { status: finalStatus(old), owner: 'builder' }
             : { status: 'cancelled', owner: 'none' };
-        return write(id, { ...old, ...end, lastEvent: Date.now() }, verify);
+        const result = write(id, { ...old, ...end, lastEvent: Date.now() }, verify);
+        if (old.watch?.original) clearMarker(id);
+        return result;
       });
     },
     remove(id) {
       return locked(id, (verify) => {
         if (pending(read(id).status)) throw Error('Still pending');
         verify();
+        clearMarker(id);
         unlinkSync(file(id));
       });
     },

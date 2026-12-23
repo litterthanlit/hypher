@@ -46,6 +46,20 @@ test('updates within original scope, including a complete revert', () => {
     'file',
   );
 });
+test('original Neon recheck accepts only one direct child, never a merge or multi-commit push', () => {
+  const check = (parents) =>
+    recheckSource(
+      pin,
+      current,
+      ['file'],
+      (program, args) =>
+        args.includes('rev-list') ? parents : gitRun(raw('file'), raw('file'))(program, args),
+      false,
+      true,
+    );
+  assert.equal(check(c + ' ' + b + '\n').files.length, 1);
+  for (const other of [c + ' ' + b + ' ' + d, c + ' ' + d, '']) assert.throws(() => check(other));
+});
 test('rejects moved pins, non-fast-forward, and changes outside scope in either diff', () => {
   for (const change of [
     { repo: 'x/y' },

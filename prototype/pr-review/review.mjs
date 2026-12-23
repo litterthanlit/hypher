@@ -150,6 +150,7 @@ export async function start({
   announce = () => {},
 }) {
   const packet = checkScope(pin, source);
+  if (watch?.original) assert.ok(!watch.repair && !ask);
   if (watch) assert.equal(watch.scoped === true, !!source.selection);
   const approved = briefFor(brief.request, brief.constraints, brief.implementer);
   const reviewer = { provider: 'Codex', role: 'read-only', thread: null };
@@ -162,6 +163,7 @@ export async function start({
     reviewer,
     actions: [
       'static review',
+      ...(watch?.original ? ['one approved request to original Neon'] : []),
       ...(watch?.repair
         ? ['one Neon proposal', 'local before/after check', 'one guarded push']
         : []),
@@ -171,7 +173,7 @@ export async function start({
     turnBudget: watch ? 2 : 1,
     ...(watch && { watch, claim: { operation: 'review', head: pin.head }, recheck: null }),
     owner: 'Codex',
-    delivery: watch?.repair ? 'neon' : ask ? 'agent' : 'assisted',
+    delivery: watch?.original ? 'original' : watch?.repair ? 'neon' : ask ? 'agent' : 'assisted',
     ...(ask && { ask }),
     receipt: false,
     received: false,
@@ -218,7 +220,7 @@ export async function start({
     const { revision, lost } = look(pin, inspect);
     if (watch && evidence.findings.length) {
       // The Watch asks again before any recheck. An automatic push needs an answer now.
-      if (revision !== 'current' && (watch.repair || !lost))
+      if (revision !== 'current' && (watch.repair || watch.original || !lost))
         return store.update(id, 'reviewing', {
           revision,
           status: 'paused',
@@ -229,8 +231,8 @@ export async function start({
         revision,
         reason: lost,
         // The repair claim can never be taken from the post-push polling state.
-        status: watch.repair ? 'repair-ready' : 'waiting',
-        owner: 'Hypher',
+        status: watch.original ? 'neon-ready' : watch.repair ? 'repair-ready' : 'waiting',
+        owner: watch.original ? 'builder' : 'Hypher',
         assignment: assignment(saved),
       });
     }

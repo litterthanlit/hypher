@@ -227,13 +227,19 @@ function command(cwd, watch, thread) {
   ];
 }
 
-export async function watchModel() {
+export async function watchModel(astra = false) {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'hypher-catalog-')));
   try {
     checkSignIn(cwd);
     return await withServer(
       cwd,
-      async ({ call }) => defaultModel((await call('model/list', { includeHidden: false })).data),
+      async ({ call }) => {
+        const models = (await call('model/list', { includeHidden: false })).data;
+        if (!astra) return defaultModel(models);
+        const selected = models.find((m) => !m.hidden && m.model === 'gpt-6-astra');
+        if (!selected) rejectScope('Astra is unavailable for this Codex sign-in.');
+        return selected.model;
+      },
       15000,
     );
   } finally {

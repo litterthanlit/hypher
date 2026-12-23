@@ -2,6 +2,10 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
+import { unlinkSync } from 'node:fs';
+import { locate, outcome, queueFix, repairText } from './original-neon.mjs';
+import { checkCheckout } from './neon-host.mjs';
 import { openStore } from './store.mjs';
 import { briefFor, start, freshness, recheckNote, resample, unreadNote } from './review.mjs';
 import { review, inspectWatch } from './codex.mjs';
@@ -9,6 +13,8 @@ import { select, lookupRecord, ci, followFix, listPaths, run } from './local.mjs
 import { loadCheck, repairOnce, targetFile } from './auto.mjs';
 import { preflightPublish } from './publish.mjs';
 import { ReviewScopeError, scopeLabel } from './pages.mjs';
+
+const root = join(homedir(), '.hypher', 'reviews');
 
 function checks(ci) {
   if (ci)
@@ -52,6 +58,16 @@ function show(record, revision = record.revision) {
     if (r?.diff) console.log('Exact change in ' + r.head + ' (JSON-escaped lines)\n' + r.diff);
     if (r?.state === 'unconfirmed')
       console.log('Inspect the remote before any further action. Do not retry.');
+  } else if (record.watch?.original) {
+    console.log(
+      'Original Neon ·',
+      record.watch.original.conversation.slice(-8),
+      record.sentAt
+        ? 'Antigravity accepted the request. The push is checked separately.'
+        : record.status === 'neon-sending'
+          ? 'Send uncertain. Inspect the chat before acting.'
+          : 'No confirmed delivery.',
+    );
   } else
     console.log(
       'Assisted · no message sent or receipt returned. Intended recipient (label only) ' +
@@ -137,8 +153,9 @@ function show(record, revision = record.revision) {
     }
     console.log(recheckNote);
     console.log('Limitation — ' + record.recheck.limitation);
+    if (record.watch?.original && status === 'checked') console.log(outcome(record, revision, run));
   }
-  if (revision === 'current' && owner === 'builder')
+  if (revision === 'current' && owner === 'builder' && !record.watch?.original)
     console.log('Next — inspect the result and decide whether to share a summary manually.');
 }
 
@@ -165,13 +182,76 @@ async function follow(store, row) {
   if (!finished || result.revision !== 'current') process.exitCode = 1;
 }
 
-async function begin(store, url, { watching, paths, fix, checkPath }) {
+async function handoff(store, row, ask, inspect) {
+  const { id } = row;
+  let message;
+  try {
+    message = repairText(row);
+  } catch {
+    store.update(id, 'neon-ready', {
+      status: 'paused',
+      reason: 'Findings require a manual handoff.',
+      owner: 'builder',
+    });
+    throw new ReviewScopeError(
+      'Nothing sent. Only complete reports with up to 10 current-line findings fit this handoff. Inspect the review manually.',
+    );
+  }
+  console.log('Exact message for original Neon ·', row.watch.original.conversation.slice(-8));
+  console.log(message);
+  console.log(
+    'Neon uses its existing tools, permissions and plan. These instructions do not enforce write limits. A push can trigger CI or deployments. Cancel cannot recall a delivered message.',
+  );
+  if (
+    (await ask(
+      'Type send ' + row.pin.head + ' to authorize this one fix request and normal push.',
+    )) !==
+    'send ' + row.pin.head
+  ) {
+    store.cancel(id);
+    return;
+  }
+  const queued = queueFix({ root, store, id, inspect }, message);
+  console.log('Queued for Antigravity. Keep the local helper running.');
+  while (true) {
+    const now = store.get(id);
+    if (!['neon-queued', 'neon-sending'].includes(now.status)) return now;
+    if (Date.now() > queued.sendUntil + 15000) {
+      try {
+        return store.update(id, now.status, {
+          status: 'paused',
+          owner: 'builder',
+          reason:
+            'Delivery unconfirmed. Inspect the chat and the Antigravity helper. Never auto-resend.',
+        });
+      } catch {
+        return store.get(id);
+      } finally {
+        try {
+          unlinkSync(join(root, id + '.neon'));
+        } catch {}
+      }
+    }
+    await delay(500);
+  }
+}
+
+async function begin(store, url, { watching, paths, fix, checkPath, original }) {
   let check;
   const { inspect, pin, source, options, packet, estimate } = await select(
     url,
     watching,
     paths,
     (pin, source) => {
+      if (original) {
+        try {
+          checkCheckout(pin, run);
+        } catch {
+          throw new ReviewScopeError(
+            'Check the local branch, head, tracked changes, origin and default branch before requesting a fix.',
+          );
+        }
+      }
       if (!fix) return;
       targetFile(source, fix);
       check = loadCheck(checkPath, run('git', ['rev-parse', '--show-toplevel']).trimEnd());
@@ -183,8 +263,13 @@ async function begin(store, url, { watching, paths, fix, checkPath }) {
         );
       }
     },
+    original,
   );
   if (fix) options.repair = { path: fix, checkSha256: check.digest };
+  if (original) {
+    options.original = locate(pin);
+    options.minutes = 30;
+  }
   const io = createInterface({ input: process.stdin, terminal: false });
   const lines = io[Symbol.asyncIterator]();
   async function ask(prompt) {
@@ -197,9 +282,11 @@ async function begin(store, url, { watching, paths, fix, checkPath }) {
     const brief = briefFor(
       await ask('Original request?'),
       await ask('Constraints? Enter none if empty.'),
-      fix
-        ? 'Antigravity · fresh Gemini Neon (High)'
-        : await ask('Which implementer session would you hand this to? (local label only)'),
+      original
+        ? 'Original Neon · ' + options.original.conversation.slice(-8)
+        : fix
+          ? 'Antigravity · fresh Gemini Neon (High)'
+          : await ask('Which implementer session would you hand this to? (local label only)'),
     );
     console.log(
       '\n' +
@@ -219,7 +306,9 @@ async function begin(store, url, { watching, paths, fix, checkPath }) {
       console.log(
         'Watch — read-only Codex ' +
           options.model +
-          ' via ChatGPT. Up to two turns from your plan for 15 minutes. Keep this process and Mac awake.',
+          ' via ChatGPT. Up to two turns from your plan for ' +
+          (options.minutes ?? 15) +
+          ' minutes. Keep this process and Mac awake.',
       );
       console.log(
         'Codex retains this session including source. One automatic recheck of the full current text of these files. GitHub polling and fetching the new commit allowed.',
@@ -257,6 +346,11 @@ async function begin(store, url, { watching, paths, fix, checkPath }) {
       console.log(
         'The terminal shows the exact change before any push. The private record keeps those lines until you delete it.',
       );
+    } else if (original) {
+      console.log(
+        brief.implementer,
+        'opened this PR. Review first. A separate confirmation is required to send findings and request one fix and push.',
+      );
     } else
       console.log(
         'Assisted handoff to ' +
@@ -269,7 +363,7 @@ async function begin(store, url, { watching, paths, fix, checkPath }) {
       confirmation
     )
       return;
-    io.close();
+    if (!original) io.close();
     const result = await start({
       pin,
       source,
@@ -282,6 +376,15 @@ async function begin(store, url, { watching, paths, fix, checkPath }) {
       announce: (id) => console.log('\nRequested ' + id),
     });
     show(result);
+    if (original && result.status === 'neon-ready') {
+      const next = await handoff(store, result, ask, inspect);
+      io.close();
+      if (!next) return;
+      show(next);
+      if (next.status === 'waiting') return follow(store, next);
+      process.exitCode = 1;
+      return;
+    }
     if (check && result.status === 'repair-ready') {
       const next = await repairOnce({
         store,
@@ -318,7 +421,7 @@ async function main([action, key, url, ...rest]) {
     process.exitCode = 1;
     return;
   }
-  const store = openStore(join(homedir(), '.hypher', 'reviews'));
+  const store = openStore(root);
   if (action === 'list' && key === '--pr' && url && !rest.length) {
     const { pin, paths } = listPaths(url);
     console.log(pin.repo, '#' + pin.number, pin.head, paths.length + ' changed paths');
@@ -328,10 +431,16 @@ async function main([action, key, url, ...rest]) {
   if (action === 'start' && key === '--pr' && url) {
     const paths = [];
     let watching = false,
+      original = false,
       fix,
       checkPath;
     while (rest.length) {
       const flag = rest.shift();
+      if (flag === '--original-neon') {
+        if (original) throw new ReviewScopeError('Unknown or repeated review option.');
+        original = true;
+        continue;
+      }
       if (flag === '--watch' && !watching) {
         watching = true;
         continue;
@@ -347,7 +456,17 @@ async function main([action, key, url, ...rest]) {
       throw new ReviewScopeError(
         'A repair needs --watch, --file, --neon-fix for one selected file and --check.',
       );
-    return begin(store, url, { watching, paths: paths.length ? paths : undefined, fix, checkPath });
+    if (original && (!watching || !paths.length || fix || checkPath))
+      throw new ReviewScopeError(
+        'Original Neon needs --watch and explicit --file paths. Do not mix with automatic repair.',
+      );
+    return begin(store, url, {
+      watching,
+      paths: paths.length ? paths : undefined,
+      fix,
+      checkPath,
+      original,
+    });
   }
   if (key && url === undefined) {
     if (action === 'status') {
@@ -367,7 +486,7 @@ async function main([action, key, url, ...rest]) {
     }
   }
   console.error(
-    'Use list --pr URL, start --pr URL [--watch] [--file PATH ...] [--neon-fix PATH --check FILE], status <id>, continue <id>, cancel <id> or delete <id>.',
+    'Use list --pr URL, start --pr URL [--watch] [--file PATH ...] [--original-neon | --neon-fix PATH --check FILE], status <id>, continue <id>, cancel <id> or delete <id>.',
   );
   process.exitCode = 1;
 }
