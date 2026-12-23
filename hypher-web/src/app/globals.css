@@ -7446,12 +7446,12 @@ section.marketing-hero {
   --lx-h: max(560px, calc(100svh - var(--lx-band-h)));
   --lx-ink: #ededed;
   --lx-bg: #050505;
-  /* Where the picture's gap and its second block begin, as shares of its width: 113 and 241 of its 380 units (FIGURE in HeroFigure.tsx). */
-  --mark-gap: 29.737%;
-  --mark-to: 63.421%;
-  /* How much of the page's width the picture takes on a wide screen, and so where its second block begins on the page. */
-  --mark-share: 72%;
-  --copy-to: 45.663%;
+  /* Where the mark's bridge and its second block begin, as shares of its width: 137.02 and 278.158 of its 446 units. */
+  --mark-bridge: 30.722%;
+  --mark-to: 62.367%;
+  /* How much of the page's width the mark takes on a wide screen, and so where its second block begins on the page. */
+  --mark-share: 84%;
+  --copy-to: 52.388%;
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
@@ -7478,37 +7478,107 @@ section.marketing-hero {
 .hero-mark__box {
   position: relative;
   container-type: inline-size;
-  color: #ffffff;
+  aspect-ratio: 446 / 94;
 }
 
-.hero-mark__blocks {
-  display: block;
+.hero-mark__block,
+.hero-mark__whole {
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: auto;
+  height: 100%;
   overflow: visible;
 }
 
-/* Over the gap and no more: a piece of work comes out from behind one block and goes in behind the other. */
+/* A block brightens as work reaches it. */
+.hero-mark__light {
+  opacity: 0.6;
+}
+
+/* The mark itself, over its parts for as long as it is whole. */
+.hero-mark__whole {
+  opacity: 0;
+}
+
+/* The bridge, 25.608 to 73.389 of the mark's 94 units down. It clips, so work comes out from behind one block and goes in behind the
+ * other. */
 .hero-mark__work {
   position: absolute;
-  top: 0;
-  left: var(--mark-gap);
-  width: calc(var(--mark-to) - var(--mark-gap));
-  height: 100%;
+  top: 27.243%;
+  /* Half a pixel over each block, so no hairline shows between them. */
+  left: calc(var(--mark-bridge) - 0.5px);
+  width: calc(var(--mark-to) - var(--mark-bridge) + 1px);
+  height: 50.831%;
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+/* One piece of work: a fine line, bright at its head and gone at its tail. */
+.hero-mark__work span {
+  position: absolute;
+  left: 0;
+  height: max(1px, 0.42cqw);
+  border-radius: 1px;
+  background: linear-gradient(90deg, transparent, #ffffff 85%);
+  opacity: 0.75;
+  transform: translateX(var(--rest));
+}
+
+.hero-mark__work span[data-way="back"] {
+  background: linear-gradient(270deg, transparent, #ffffff 85%);
+}
+
+.hero-mark__work [data-depth="near"] {
+  height: max(1.5px, 0.7cqw);
+  opacity: 1;
+}
+
+.hero-mark__work [data-depth="far"] {
+  height: max(1px, 0.3cqw);
+  opacity: 0.55;
+}
+
+.hero-mark__work [data-depth="drift"] {
+  height: 1px;
+  opacity: 0.28;
+}
+
+/* The finished bridge, in lines. Each is a little taller than its share of it, so no seam shows. */
+.hero-mark__work i {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: calc(5% + 0.5px);
+  background: #ffffff;
+  transform: translateX(-101%);
 }
 
 .hero-mark__labels {
   display: grid;
-  grid-template-columns: var(--mark-gap) calc(var(--mark-to) - var(--mark-gap)) minmax(0, 1fr);
+  grid-template-columns: var(--mark-bridge) calc(var(--mark-to) - var(--mark-bridge)) minmax(0, 1fr);
   margin-top: 16px;
   font-size: 15px;
   line-height: 1.4;
   white-space: nowrap;
 }
 
-/* The visitor's place is between the two. */
-.hero-mark__labels span:nth-child(2) {
+.hero-mark__labels span {
+  grid-row: 1;
+  grid-column: 1;
+}
+
+.hero-mark__labels [data-step="decide"] {
+  grid-column: 2;
   text-align: center;
+}
+
+.hero-mark__labels [data-step="check"] {
+  grid-column: 3;
+}
+
+/* It shares its place with "One builds", and takes it when the fixes go back. */
+.hero-mark__labels [data-step="fix"] {
+  opacity: 0;
 }
 
 .hero-mark__next {
@@ -7518,30 +7588,99 @@ section.marketing-hero {
   color: #a6a6a6;
 }
 
-/* The blocks come into focus; the work fades in while they do, already moving; the words come last. */
+/* The blocks come into focus, the second just after the first, and work is already leaving while they do. From then on a turn repeats.
+ * Its parts share one clock: work out from 0 s, work back from 3.5 s, the bridge closes from 6 s and opens again at 8.4 s, and round at 9 s. */
 @media (prefers-reduced-motion: no-preference) {
-  .hero-mark__blocks {
+  .hero-mark {
+    --turn: 9s;
+    --start: 900ms;
+  }
+
+  .hero-mark__block {
+    --side: -1;
     animation:
-      hero-fade 700ms ease-out backwards,
-      hero-focus 1900ms cubic-bezier(0.45, 0, 0.15, 1) backwards;
+      hero-fade 900ms ease-out backwards,
+      hero-focus 1700ms cubic-bezier(0.22, 0.8, 0.2, 1) backwards;
+  }
+
+  .hero-mark__block[data-block="second"] {
+    --side: 1;
+    animation-delay: 260ms;
   }
 
   .hero-mark__work {
-    animation:
-      hero-fade 1100ms ease-out 800ms backwards,
-      hero-focus-work 1100ms ease-out 800ms backwards;
+    animation: hero-fade 900ms ease-out 700ms backwards;
   }
 
-  .hero-mark__work rect {
-    animation: hero-cross linear infinite;
+  .hero-mark__work span {
+    --from: -101%;
+    --to: 101cqw;
+    animation: hero-cross-mid var(--turn) cubic-bezier(0.45, 0.05, 0.3, 1) calc(var(--start) + var(--leaves)) infinite backwards;
   }
 
-  .marketing-hero__card:has(.hero-pause[data-paused="true"]) .hero-mark__work rect {
+  .hero-mark__work span[data-way="back"] {
+    --from: 101cqw;
+    --to: -101%;
+    animation-delay: calc(var(--start) + 3.5s + var(--leaves));
+  }
+
+  .hero-mark__work [data-depth="near"] {
+    animation-name: hero-cross-near;
+  }
+
+  .hero-mark__work [data-depth="far"] {
+    animation-name: hero-cross-far;
+  }
+
+  /* Always somewhere on its way, from the start. */
+  .hero-mark__work [data-depth="drift"] {
+    animation: hero-cross 8s linear calc(var(--leaves) * -1) infinite;
+  }
+
+  /* They close from both sides, and all leave for the second block: the next piece of work. */
+  .hero-mark__work i {
+    --from: -101%;
+    animation: hero-close var(--turn) linear calc(var(--start) + var(--leaves)) infinite backwards;
+  }
+
+  .hero-mark__work i[data-way="back"] {
+    --from: 101%;
+  }
+
+  .hero-mark__whole {
+    animation: hero-whole var(--turn) linear var(--start) infinite backwards;
+  }
+
+  .hero-mark__light {
+    animation: hero-light-second var(--turn) ease-in-out var(--start) infinite backwards;
+  }
+
+  [data-block="first"] .hero-mark__light {
+    animation-name: hero-light-first;
+  }
+
+  .hero-mark__labels span {
+    animation: hero-step-build var(--turn) ease-in-out var(--start) infinite backwards;
+  }
+
+  .hero-mark__labels [data-step="check"] {
+    animation-name: hero-step-check;
+  }
+
+  .hero-mark__labels [data-step="fix"] {
+    animation-name: hero-step-fix;
+  }
+
+  .hero-mark__labels [data-step="decide"] {
+    animation-name: hero-step-decide;
+  }
+
+  .marketing-hero__card:has(.hero-pause[data-paused="true"]) .hero-mark * {
     animation-play-state: paused;
   }
 
   :is(.hero-mark__labels, .hero-mark__next) {
-    animation: hero-fade 800ms ease-out 1500ms backwards;
+    animation: hero-fade 900ms ease-out 1300ms backwards;
   }
 }
 
@@ -7553,21 +7692,47 @@ section.marketing-hero {
 
 @keyframes hero-focus {
   from {
-    filter: blur(7cqw);
+    filter: blur(6cqw);
+    transform: translateX(calc(var(--side) * 2.5cqw));
   }
 
   to {
     filter: blur(0);
+    transform: none;
   }
 }
 
-@keyframes hero-focus-work {
-  from {
-    filter: blur(1cqw);
+/* Across, and then out of sight until the next turn. */
+@keyframes hero-cross-near {
+  0% {
+    transform: translateX(var(--from));
   }
 
-  to {
-    filter: blur(0);
+  20%,
+  100% {
+    transform: translateX(var(--to));
+  }
+}
+
+@keyframes hero-cross-mid {
+  0% {
+    transform: translateX(var(--from));
+  }
+
+  25%,
+  100% {
+    transform: translateX(var(--to));
+  }
+}
+
+@keyframes hero-cross-far {
+  0% {
+    transform: translateX(var(--from));
+  }
+
+  31%,
+  100% {
+    transform: translateX(var(--to));
   }
 }
 
@@ -7578,6 +7743,156 @@ section.marketing-hero {
 
   to {
     transform: translateX(var(--to));
+  }
+}
+
+@keyframes hero-close {
+  0%,
+  66% {
+    transform: translateX(var(--from));
+    animation-timing-function: cubic-bezier(0.2, 0.75, 0.2, 1);
+  }
+
+  77% {
+    transform: none;
+  }
+
+  93% {
+    transform: none;
+    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5);
+  }
+
+  100% {
+    transform: translateX(101%);
+  }
+}
+
+/* On once the last line is in, and off before the first one leaves. */
+@keyframes hero-whole {
+  0%,
+  83% {
+    opacity: 0;
+  }
+
+  85%,
+  92% {
+    opacity: 1;
+  }
+
+  93%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes hero-light-first {
+  0%,
+  100% {
+    opacity: 0.7;
+  }
+
+  16%,
+  50% {
+    opacity: 0;
+  }
+
+  62% {
+    opacity: 0.8;
+  }
+
+  82%,
+  94% {
+    opacity: 1;
+  }
+}
+
+@keyframes hero-light-second {
+  0%,
+  100% {
+    opacity: 0.7;
+  }
+
+  10% {
+    opacity: 0.2;
+  }
+
+  24%,
+  36% {
+    opacity: 0.9;
+  }
+
+  52%,
+  70% {
+    opacity: 0;
+  }
+
+  82%,
+  94% {
+    opacity: 1;
+  }
+}
+
+@keyframes hero-step-build {
+  0%,
+  16%,
+  100% {
+    opacity: 1;
+  }
+
+  24%,
+  37% {
+    opacity: 0.6;
+  }
+
+  41%,
+  81% {
+    opacity: 0;
+  }
+
+  86%,
+  94% {
+    opacity: 0.6;
+  }
+}
+
+@keyframes hero-step-check {
+  0%,
+  14%,
+  46%,
+  100% {
+    opacity: 0.6;
+  }
+
+  22%,
+  38% {
+    opacity: 1;
+  }
+}
+
+@keyframes hero-step-fix {
+  0%,
+  40%,
+  81%,
+  100% {
+    opacity: 0;
+  }
+
+  45%,
+  76% {
+    opacity: 1;
+  }
+}
+
+@keyframes hero-step-decide {
+  0%,
+  75%,
+  100% {
+    opacity: 0.6;
+  }
+
+  81%,
+  94% {
+    opacity: 1;
   }
 }
 
