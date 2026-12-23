@@ -136,12 +136,13 @@ vec2 riverAt(vec2 m) {
 // --- Colour -----------------------------------------------------------------
 //
 // Three lights, one for each of the three who take part: the first agent, the second, and you. Yours comes only when there is something
-// for you to decide. They are the brand's own three pictures, each from its shadow to its crest.
+// for you to decide. They are the brand's own: night blue, mint, and the white of a lit floor, each from its shadow to its crest. Yours is
+// the brightest, so the picture reads without its hues.
 
 export const HERO_COLOURS = {
-  first: ["#070b16", "#04395e", "#2f66a6", "#7a8bdc", "#e6eaff"],
-  second: ["#090c06", "#2b3d1a", "#648a3d", "#a9d675", "#f1f8e4"],
-  yours: ["#170709", "#8c1229", "#e03a22", "#f58a16", "#ffdcaa"],
+  first: ["#060a12", "#14304b", "#3f6d90", "#9cc0d6", "#eff8fc"],
+  second: ["#070d0b", "#1c4238", "#5a9e87", "#aedbc4", "#f1fbf6"],
+  yours: ["#0d0f12", "#4a5562", "#a9b8c2", "#e4eef0", "#ffffff"],
 } as const;
 
 function rampGlsl5(name: string, stops: readonly string[]): string {
