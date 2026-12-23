@@ -163,8 +163,9 @@ export function viewAt(time: number, mark: MarkPlace, width: number, height: num
 //
 // One photograph, exposed in front of you. At the first visible frame the water has already found the first block and is running on past
 // it. It draws the second block's outline while that is still black, then the light inside comes through the bridge and fills it. From
-// then on the mark is lit, always. On a calm loop one warm body of light gathers in its first block, is drawn through the bridge and
-// opens out into the second, where it cools to silver.
+// then on the mark is lit, always. On a calm loop one warm body of light is where the work is. It gathers in the first block, where one
+// agent builds; crosses to the second, where another finds the problems; goes back for the fix; crosses again to be checked; and comes
+// to rest in the bridge between them, where the visitor decides, and cools to silver.
 
 /** Seconds from the first visible frame. Places along the way are in mark units, and in travel time inside the mark (heroFlow.ts). */
 export const OPENING = {
@@ -180,25 +181,28 @@ export const OPENING = {
   settle: 2.6,
 } as const;
 
-/** Seconds into a turn of the loop. The first turn starts at `TURN_START`. */
+/** Seconds into a turn of the loop. The first turn starts at `TURN_START`. A crossing, either way, takes `CROSSING`. */
 export const BEATS = {
-  /** The warm light starts to gather in the block you leave. */
-  gather: 0,
-  /** It is drawn into the bridge. */
-  send: 1.4,
-  /** Its front reaches the block you start in. */
-  arrive: 2.6,
-  /** That block is full of it. */
-  land: 3.7,
+  /** The warm light gathers in the first block: one agent builds. */
+  build: 0,
+  /** It is drawn through the bridge: another finds the problems. */
+  find: 2.2,
+  /** It goes back: the first one fixes them. */
+  fix: 5.6,
+  /** It crosses again: the fix is checked. */
+  check: 9.2,
+  /** It comes to rest in the bridge: the visitor decides. */
+  decide: 12.8,
   /** It starts to cool. */
-  cool: 5.2,
+  cool: 15.4,
   /** The mark is silver again, until the next turn. */
-  calm: 7.4,
+  calm: 17,
 } as const;
+export const CROSSING = 2.3;
 export const TURN_START = 2.8;
-export const CYCLE = 9.5;
+export const CYCLE = 18.5;
 /** The frame that reduced motion holds: the warm light on its way, its front in the second block. */
-export const POSTER = TURN_START + 3;
+export const POSTER = TURN_START + BEATS.find + 1.6;
 
 /** When a drop passes each part of the mark, in travel time (heroFlow.ts): the bridge's two ends and the far edge. */
 export const PASSES = { bridge: 128, block: 204, end: 348 } as const;
@@ -220,25 +224,53 @@ function follow(track: Track, t: number): number {
   return v0;
 }
 
-/** The warm body's front and back in travel time, and how strong it is. */
+/** Where its front rests when it fills the first block. The front is ragged, so only a few threads of it are in the bridge. */
+const FILLED = 170;
+
+/** The front and the back of the warm body in travel time as it crosses to the second block, starting at `at`. */
+const headAcross = (at: number): Track => [
+  [at, FILLED],
+  [at + 1.2, PASSES.block, (u) => u * (0.45 + 0.55 * u)],
+  [at + CROSSING, 440, easeOut],
+];
+const tailAcross = (at: number): Track => [
+  [at - 0.3, -120],
+  [at + 1.2, 60, easeIn],
+  [at + CROSSING, PASSES.block - 8, easeOut],
+];
+
+/** The warm body's front and back in travel time, and how strong it is. On the way back the back goes first. */
 const HEAD: Track = [
-  [BEATS.gather, -40],
-  [BEATS.send, 108, easeOut],
-  [BEATS.arrive, PASSES.block, (u) => u * (0.45 + 0.55 * u)],
-  [BEATS.land, 440, easeOut],
+  [BEATS.build, -40],
+  [BEATS.build + 1.6, FILLED, easeOut],
+  ...headAcross(BEATS.find),
+  [BEATS.fix + 0.4, 440],
+  [BEATS.fix + 1.3, 300, easeIn],
+  [BEATS.fix + CROSSING, FILLED, easeOut],
+  ...headAcross(BEATS.check),
+  [BEATS.decide, 440],
+  [BEATS.decide + 1.6, 285],
 ];
 const TAIL: Track = [
-  [BEATS.send - 0.3, -120],
-  [BEATS.arrive, 60, easeIn],
-  [BEATS.land, PASSES.block - 8, easeOut],
+  ...tailAcross(BEATS.find),
+  [BEATS.fix, PASSES.block - 8],
+  [BEATS.fix + 1.1, 60, easeIn],
+  [BEATS.fix + CROSSING, -120, easeOut],
+  ...tailAcross(BEATS.check),
+  [BEATS.decide, PASSES.block - 8],
+  [BEATS.decide + 1.6, 95],
 ];
 const GLOW: Track = [
-  [BEATS.gather, 0],
-  [BEATS.send, 0.86],
-  [BEATS.arrive, 1],
+  [BEATS.build, 0],
+  [BEATS.build + 1.4, 0.86],
+  [BEATS.find + 1.2, 1],
   [BEATS.cool, 0.92],
   [BEATS.calm, 0],
 ];
+
+/** The five steps, in the order they happen. */
+export const STEPS = ["build", "find", "fix", "check", "decide"] as const;
+export type Step = (typeof STEPS)[number];
 
 export interface MarkFrame {
   /** Exposure of the silver in the mark: it runs a little over as the opening ends, settles at 1, and gives way to the warm body. */
@@ -252,9 +284,8 @@ export interface MarkFrame {
   /** Where it is along the mark, in mark units, for the light it throws on the water. */
   from: number;
   to: number;
-  /** How much of it is over each label, 0 to 1. */
-  save: number;
-  resume: number;
+  /** How lit each step's words are, 0 to 1. */
+  steps: Record<Step, number>;
 }
 
 const SHUTTER: Track = [[0, 1.9], [1, 1.2], [1.7, 1.25], [OPENING.settle, 1]];
@@ -285,6 +316,9 @@ export function markFrame(time: number): MarkFrame {
   const head = follow(HEAD, turn);
   const glow = follow(GLOW, turn);
   const share = (start: number, end: number) => clamp01((Math.min(head, end) - Math.max(tail, start)) / (end - start)) * glow;
+  // Each block has two steps, the second after the light has been away. Between them its share is nothing, so the change is never seen.
+  const [first, second] = [share(0, PASSES.bridge), share(PASSES.block, PASSES.end)];
+  const decided = smooth(clamp01((turn - BEATS.decide) / 1.2));
   return {
     shutter: follow(SHUTTER, t) * (1 - 0.22 * glow),
     river: follow(RIVER_LEVEL, t),
@@ -293,7 +327,12 @@ export function markFrame(time: number): MarkFrame {
     glow,
     from: placeAt(tail),
     to: placeAt(head),
-    save: share(0, PASSES.bridge),
-    resume: share(PASSES.block, PASSES.end),
+    steps: {
+      build: turn < BEATS.fix ? first : 0,
+      find: turn < BEATS.check ? second : 0,
+      fix: turn < BEATS.fix || turn >= BEATS.decide ? 0 : first,
+      check: turn < BEATS.check ? 0 : second * (1 - decided),
+      decide: decided * glow,
+    },
   };
 }

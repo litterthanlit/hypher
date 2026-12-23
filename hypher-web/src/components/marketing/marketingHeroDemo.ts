@@ -1,5 +1,5 @@
-// The sample project behind the landing page's illustrations: the hero's mark and the note under it. It is not a recording of
-// either CLI, and nothing on this page talks to Hypher.
+// The sample project behind the landing page's note. It is not a recording of either
+// CLI, and nothing on this page talks to Hypher.
 
 const FALLBACK_NOTE = "Don’t widen OAuth.";
 
@@ -9,11 +9,6 @@ export const AGENTS: Record<AgentId, { name: string; save: string; resume: strin
   "claude-code": { name: "Claude Code", save: "/hypher-save", resume: "/hypher-resume" },
   codex: { name: "Codex CLI", save: "$hypher-save", resume: "$hypher-resume" },
 };
-
-export const DEMO_DIRECTIONS: { from: AgentId; to: AgentId }[] = [
-  { from: "claude-code", to: "codex" },
-  { from: "codex", to: "claude-code" },
-];
 
 export const DEMO_TREE = {
   repository: "acme/checkout",
@@ -49,39 +44,4 @@ export function compileDemoNote(captured: string): DemoNote {
 function firstLine(note: string): string {
   const line = note.trim() || FALLBACK_NOTE;
   return line.split("\n")[0]?.slice(0, 72) ?? FALLBACK_NOTE;
-}
-
-// What the handoff in the hero carries, for the words that describe it.
-export const DEMO_CARRIED = [
-  { kind: "Decision", text: "Hash tokens at rest" },
-  { kind: "Constraint", text: "Don’t widen OAuth" },
-  { kind: "Unverified", text: "Expired-token test" },
-  { kind: "Next", text: "Run it, then open the PR" },
-] as const;
-
-const CARRIED_NOUN: Record<(typeof DEMO_CARRIED)[number]["kind"], string> = {
-  Decision: "a decision",
-  Constraint: "a constraint",
-  Unverified: "unverified work",
-  Next: "the next step",
-};
-
-/**
- * What a screen reader gets instead of the animation: one static, accurate description of the
- * illustration. It says what the picture shows and nothing the product does not do: the handoff is
- * explicit, and no code or uncommitted files travel with it.
- */
-export function heroIllustrationDescription(
-  from: AgentId = DEMO_DIRECTIONS[0].from,
-  to: AgentId = DEMO_DIRECTIONS[0].to,
-): string {
-  const source = AGENTS[from];
-  const destination = AGENTS[to];
-  const carried = DEMO_CARRIED.map((item) => `${CARRIED_NOUN[item.kind]} (${item.text})`);
-  const list = `${carried.slice(0, -1).join(", ")} and ${carried[carried.length - 1]}`;
-  return (
-    "Illustration of an explicit handoff, with sample data. Not a recording. " +
-    `In ${source.name}, ${source.save} saves the handoff to Hypher. The note carries ${list}. ` +
-    `In ${destination.name}, ${destination.resume} reads it. Code and uncommitted files do not travel with it.`
-  );
 }

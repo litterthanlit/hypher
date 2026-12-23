@@ -11,6 +11,19 @@ export const LANDING_HERO = {
   secondaryCta: "Open Hypher",
 } as const;
 
+// What the hero's picture shows: agents checking each other's work. It can't be installed yet, so it is only ever shown with the note.
+export const LANDING_NEXT = {
+  who: {
+    first: { name: "One agent", steps: { build: "Builds", fix: "Fixes" } },
+    you: { name: "You", steps: { decide: "Decide" } },
+    second: { name: "Another", steps: { find: "Finds problems", check: "Checks again" } },
+  },
+  note: "Agents checking each other’s work. We’re building this now.",
+  description:
+    "Illustration of what we are building next. Not a recording. One agent builds. Another finds the problems. The first one fixes them. " +
+    "The fix is checked again. Then you decide.",
+} as const;
+
 // One note, line by line: who puts each line in it, and how. The lines themselves are the sample note's (marketingVisuals.ts).
 export const LANDING_LOOP = {
   heading: "Git keeps the code. Hypher keeps the why.",

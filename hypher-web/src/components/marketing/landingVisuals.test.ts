@@ -304,8 +304,8 @@ describe("the page's colours: one orange accent, neutral labels, no green and no
     expect(contrast(accent, "#0a0a0a")).toBeGreaterThanOrEqual(4.5);
     // The text colours the page sets are the ink, never the bright orange.
     expect(marketingCode).not.toMatch(/(?<![\w-])(color|fill|stroke): var\(--m-accent\)/);
-    // (The hero is black, where it passes: the commands under the mark are the one text in it.)
-    expect(marketingCode.replace(/\.hero-mark__command \{[^}]*\}/, "")).not.toMatch(/(?<![\w-])color: #f7823f/i);
+    // (The hero is black, where it passes: the steps under the mark are the one text in it.)
+    expect(marketingCode.replace(/\.hero-mark__step \{[^}]*\}/, "")).not.toMatch(/(?<![\w-])color: #f7823f/i);
     // Its focus ring (3 to 1 is all it needs, and the bright orange is 2.5) is the ink too.
     expect(lastRule(".marketing-cta:focus-visible,\n.marketing-nav-link:focus-visible")).toMatch(/outline: 2px solid var\(--m-accent-ink\);/);
   });
@@ -343,7 +343,7 @@ describe("the page's colours: one orange accent, neutral labels, no green and no
       .map((m) => m[1].trim().replace(/\s+/g, " "));
     expect(withOrange.sort()).toEqual(
       [
-        ".hero-mark__command", // what a visitor types, in the light's own colour, on the hero's black
+        ".hero-mark__step", // what is being done, in the light's own colour, on the hero's black
         ".marketing-cta:focus-visible, .marketing-nav-link:focus-visible",
         ".marketing-note__row--changed::after",
         "body:has(.marketing-root)", // the page's tokens

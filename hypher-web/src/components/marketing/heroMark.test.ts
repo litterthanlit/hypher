@@ -18,10 +18,11 @@ import {
   PASSES,
   POSTER,
   sendNext,
+  STEPS,
   TURN_START,
   viewAt,
 } from "./heroMark";
-import { AGENTS } from "./marketingHeroDemo";
+import { LANDING_NEXT } from "./landingCopy";
 
 const css = readFileSync(path.resolve(__dirname, "../../app/globals.css"), "utf8");
 /** The first rule for exactly this selector. */
@@ -160,19 +161,37 @@ describe("the story", () => {
     for (const odd of [-1, Number.NaN, Number.POSITIVE_INFINITY]) expect(markFrame(odd)).toEqual(markFrame(0));
   });
 
-  it("goes one way, from the first block to the second, and never dims the mark by more than a quarter", () => {
-    const peak = (part: "save" | "resume") => turn.findIndex((f) => f[part] === Math.max(...turn.map((g) => g[part])));
-    expect(peak("save")).toBeLessThan(peak("resume"));
-    turn.slice(1).forEach((f, i) => expect(f.head).toBeGreaterThanOrEqual(turn[i].head));
+  it("goes to where the work is, step by step: build, find, fix, check, decide", () => {
+    const starts = STEPS.map((step) => BEATS[step]);
+    expect(starts).toEqual([...starts].sort((a, b) => a - b));
+    STEPS.forEach((step, i) => {
+      // Just before the light moves on, when it has had longest to settle.
+      const { steps, from, to } = markFrame(TURN_START + (starts[i + 1] ?? BEATS.cool) - 0.35);
+      expect(steps[step], step).toBeGreaterThan(0.8);
+      for (const other of STEPS) if (other !== step) expect(steps[other], `${other} during ${step}`).toBe(0);
+      if (step === "build" || step === "fix") expect((from + to) / 2, step).toBeLessThan(BRIDGE.left);
+      if (step === "find" || step === "check") expect(from, step).toBeGreaterThan(BRIDGE.right - 20);
+    });
+    // It rests over the bridge, in neither agent's block for the most part.
+    const { from, to } = markFrame(TURN_START + BEATS.cool);
+    expect((from + to) / 2).toBeGreaterThan(BRIDGE.left);
+    expect((from + to) / 2).toBeLessThan(BRIDGE.right);
+  });
+
+  it("moves without a jump, and never dims the mark by more than a quarter", () => {
+    turn.slice(1).forEach((f, i) => {
+      for (const part of ["head", "tail"] as const) expect(Math.abs(f[part] - turn[i][part]), `${part} at ${i / 30}`).toBeLessThan(20);
+      for (const step of STEPS) expect(Math.abs(f.steps[step] - turn[i].steps[step]), `${step} at ${i / 30}`).toBeLessThan(0.15);
+    });
     for (const f of turn) expect(f.shutter).toBeGreaterThan(0.75);
   });
 
   it("holds, for reduced motion, the warm light most of the way into the second block", () => {
-    const { from, to, resume, save } = markFrame(POSTER);
+    const { from, to, steps } = markFrame(POSTER);
     expect(to).toBeGreaterThan(BRIDGE.right);
     expect(from).toBeLessThan(BRIDGE.right);
     expect(to).toBeLessThanOrEqual(MARK_BOX.width);
-    expect(resume).toBeGreaterThan(save);
+    expect(steps.find).toBeGreaterThan(steps.build);
   });
 
   it("never strobes: the light comes and goes once a turn, and a turn is far longer than a second (WCAG 2.3.1)", () => {
@@ -182,7 +201,7 @@ describe("the story", () => {
   });
 });
 
-describe("sending the next handoff by hand", () => {
+describe("sending the light round by hand", () => {
   const calm = TURN_START + BEATS.calm;
 
   it("starts the next turn from the calm between two, on any turn", () => {
@@ -193,16 +212,17 @@ describe("sending the next handoff by hand", () => {
     }
   });
 
-  it("changes nothing during the opening or while a handoff is running", () => {
-    for (const t of [0, 1, TURN_START - 0.01, TURN_START, TURN_START + BEATS.arrive, calm - 0.01, calm + CYCLE - 0.01]) expect(sendNext(t)).toBe(t);
+  it("changes nothing during the opening or while a turn is running", () => {
+    for (const t of [0, 1, TURN_START - 0.01, TURN_START, TURN_START + BEATS.find, calm - 0.01, calm + CYCLE - 0.01]) expect(sendNext(t)).toBe(t);
     // So a hand that keeps tapping sends one.
     expect(sendNext(sendNext(calm + 1))).toBe(sendNext(calm + 1));
   });
 
   it("never makes the picture jump: the light is the same where it leaves and where it lands", () => {
-    for (const into of [0.05, 1, 2]) {
+    for (const into of [0.05, 0.7, 1.4]) {
       const [before, after] = [markFrame(calm + into), markFrame(sendNext(calm + into))];
-      for (const part of ["glow", "shutter", "river", "save", "resume"] as const) expect(after[part], part).toBeCloseTo(before[part], 3);
+      for (const part of ["glow", "shutter", "river"] as const) expect(after[part], part).toBeCloseTo(before[part], 3);
+      for (const step of STEPS) expect(after.steps[step], step).toBeCloseTo(before.steps[step], 3);
     }
   });
 });
@@ -217,17 +237,19 @@ describe("the mark in the page", () => {
   });
 
   it("is a picture with one description: the drawing and the labels are hidden from a screen reader, which gets the sentence", () => {
-    expect(html).toMatch(/<p class="sr-only">Illustration of an explicit handoff[^<]*Not a recording\.[^<]*<\/p>/);
+    expect(html).toMatch(/<p class="sr-only">Illustration of what we are building next[^<]*Not a recording\.[^<]*<\/p>/);
     expect(html).toMatch(/class="hero-mark__box"[^>]*aria-hidden="true"/);
     expect(html).toMatch(/class="hero-mark__labels"[^>]*aria-hidden="true"/);
-    expect(html).toContain(AGENTS["claude-code"].save);
-    expect(html).toContain(AGENTS.codex.resume);
+    // Every step has its words, and the line that says it is not finished is there to be read.
+    expect([...html.matchAll(/data-step="(\w+)"/g)].map((m) => m[1]).sort()).toEqual([...STEPS].sort());
+    expect(html).toContain(LANDING_NEXT.note);
   });
 
-  it("starts its second column where the second block starts, in the labels and in the copy", () => {
+  it("starts each column where that part of the mark starts, in the labels and in the copy", () => {
     const percent = (name: string) => Number(new RegExp(`--${name}: ([\\d.]+)%;`).exec(css)![1]);
     expect(percent("mark-to")).toBeCloseTo((BRIDGE.right / MARK_BOX.width) * 100, 2);
-    expect(rule(".hero-mark__labels")).toContain("grid-template-columns: var(--mark-to) minmax(0, 1fr);");
+    expect(rule(".hero-mark__labels")).toContain("grid-template-columns: var(--mark-bridge) calc(var(--mark-to) - var(--mark-bridge)) minmax(0, 1fr);");
+    expect(percent("mark-bridge")).toBeCloseTo((BRIDGE.left / MARK_BOX.width) * 100, 2);
     // The labels are as wide as the mark, and the copy as wide as the page, of which the mark takes a share.
     expect(percent("copy-to")).toBeCloseTo((percent("mark-share") * percent("mark-to")) / 100, 2);
     expect(css).toMatch(/\.marketing-hero__copy \{[^}]*grid-template-columns: var\(--copy-to\) minmax\(0, 1fr\);/);

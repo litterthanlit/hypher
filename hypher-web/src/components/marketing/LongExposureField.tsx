@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { MARK_BOX, markFrame, POSTER, sendNext } from "./heroMark";
+import { MARK_BOX, markFrame, POSTER, sendNext, type Step } from "./heroMark";
 import { frameDue, type Rect } from "./longExposureLayout";
 import { createLongExposureRenderer, type LongExposureRenderer } from "./longExposureRenderer";
 import { LONG_EXPOSURE_TUNING } from "./longExposureShader";
@@ -134,14 +134,14 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
   // How long the copy had been coming up by then, in seconds. It never waits for this picture, so on a slow phone it is there first.
   let lead = 0;
   let layoutKey = "";
-  // The commands under the mark take the light's colour while it is above them. In steps, so most frames change no style.
-  const commands = labels ? Array.from(labels.children).filter((el) => el instanceof HTMLElement) : [];
+  // The words under the mark take the light's colour while it is at their step. In fortieths, so most frames change no style.
+  const words = labels ? Array.from(labels.querySelectorAll<HTMLElement>("[data-step]")) : [];
   const warmth: number[] = [];
-  const warm = (values: number[]) =>
-    values.forEach((value, i) => {
-      const step = Math.round(value * 40) / 40;
-      if (step !== warmth[i]) commands[i]?.style.setProperty("--warm", String(step));
-      warmth[i] = step;
+  const warm = (steps: Record<Step, number>) =>
+    words.forEach((el, i) => {
+      const value = Math.round(steps[el.dataset.step as Step] * 40) / 40;
+      if (value !== warmth[i]) el.style.setProperty("--warm", String(value));
+      warmth[i] = value;
     });
 
   /** Seconds since the page began to bring the copy up, or long enough where it does not: it was there from the start. */
@@ -156,8 +156,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
     // Film grain re-seeds with the water (at most 30 a second), so it shimmers with it. Reduced motion always draws the fixed grain.
     if (!shown && t === 0) lead = copyShownFor();
     renderer.render({ clock: ran, story: t, copy: t + lead, grain: reduced ? 0 : Math.floor((ran * 1000) / WATER_MS), redrawWater });
-    const { save, resume } = markFrame(t);
-    warm([save, resume]);
+    warm(markFrame(t).steps);
     if (!shown) {
       shown = true;
       card.setAttribute("data-canvas", "on");
@@ -261,7 +260,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
   };
   wrap.addEventListener(SEEK_EVENT, onSeek);
 
-  // Pointing at the mark, or tapping it, sends the next handoff. It is a picture answering a hand: it says nothing new, so it has no
+  // Pointing at the mark, or tapping it, sends the light round again. It is a picture answering a hand: it says nothing new, so it has no
   // role and no place in the tab order. A finger that comes down to scroll points at nothing, so a touch counts once it is a tap.
   const send = () => {
     if (raf) story = sendNext(story);
@@ -278,7 +277,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
     renderer = null;
     shown = false;
     card.setAttribute("data-canvas", "off"); // back to the still
-    commands.forEach((el) => el.style.removeProperty("--warm"));
+    words.forEach((el) => el.style.removeProperty("--warm"));
     warmth.length = 0;
     sync();
   };
@@ -318,7 +317,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
       loseContext?.loseContext();
       canvas.remove();
       card.removeAttribute("data-canvas");
-      commands.forEach((el) => el.style.removeProperty("--warm"));
+      words.forEach((el) => el.style.removeProperty("--warm"));
     },
   };
 }

@@ -7450,6 +7450,8 @@ section.marketing-hero {
   --lx-bg: #050505;
   /* Where the mark's second block begins, as a share of the mark's width: 278.158 of its 446 units (BRIDGE.right in heroMark.ts). */
   --mark-to: 62.367%;
+  /* And where its bridge does: 137.02 of them (BRIDGE.left). */
+  --mark-bridge: 30.722%;
   /* How much of the page's width the mark takes on a wide screen, and so where its second block begins on the page. */
   --mark-share: 84%;
   --copy-to: 52.388%;
@@ -7521,13 +7523,14 @@ section.marketing-hero {
 .hero-mark__labels {
   position: relative; /* over the still, which runs on under them */
   display: grid;
-  grid-template-columns: var(--mark-to) minmax(0, 1fr);
+  grid-template-columns: var(--mark-bridge) calc(var(--mark-to) - var(--mark-bridge)) minmax(0, 1fr);
   margin-top: 16px;
 }
 
 .hero-mark__label {
   display: grid;
   gap: 3px;
+  align-content: start;
   justify-self: start;
   white-space: nowrap;
 }
@@ -7538,14 +7541,18 @@ section.marketing-hero {
     animation: hero-label 800ms ease-out 650ms both;
   }
 
-  .marketing-hero__card[data-canvas] .hero-mark__label:last-child {
+  .marketing-hero__card[data-canvas] .hero-mark__label:nth-child(n + 2) {
     animation-delay: 900ms;
+  }
+
+  .marketing-hero__card[data-canvas] .hero-mark__next {
+    animation: hero-label 800ms ease-out 1.6s both;
   }
 }
 
 /* Until then they are not there. If the script never comes, they come up with the mark. */
 @media (scripting: enabled) {
-  .marketing-hero__card:not([data-canvas]) .hero-mark__label {
+  .marketing-hero__card:not([data-canvas]) :is(.hero-mark__label, .hero-mark__next) {
     animation: hero-still 800ms ease-out 6s both;
   }
 }
@@ -7562,18 +7569,26 @@ section.marketing-hero {
   color: var(--lx-ink);
 }
 
-/* The commands stay as they are typed: they are what a visitor will type. The hero's one accent is the light being handed over, and a
- * command takes its colour while the light is in the block above it (--warm, 0 to 1, from LongExposureField). */
-.hero-mark__command {
+/* What is done at each step. The hero's one accent is the light, which is wherever the work is, and a step's words take its colour while
+ * it is there (--warm, 0 to 1, from LongExposureField). */
+.hero-mark__step {
   font-size: 13px;
   line-height: 1.3;
   color: #f7823f;
-  color: color-mix(in srgb, #f7823f calc(var(--warm, 1) * 100%), #b4b4b4);
+  color: color-mix(in srgb, #f7823f calc(var(--warm, 0) * 100%), #a6a6a6);
 }
 
-/* The still has the light in the second block, so only the second command is warm beside it. */
-.hero-mark__label:first-child {
-  --warm: 0;
+/* The still has the light in the second block the first time it gets there. */
+.hero-mark__step[data-step="find"] {
+  --warm: 1;
+}
+
+.hero-mark__next {
+  grid-column: 1 / -1;
+  margin: 12px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: #a6a6a6;
 }
 
 /* Pauses the picture (WCAG 2.2.2). Always there, and quiet: it ends the row of buttons, with its icon on the grid's right edge. */

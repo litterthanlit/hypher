@@ -2,13 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import * as copy from "./landingCopy";
-import {
-  AGENTS,
-  compileDemoNote,
-  DEMO_CARRIED,
-  DEMO_DIRECTIONS,
-  heroIllustrationDescription,
-} from "./marketingHeroDemo";
+import { AGENTS, compileDemoNote } from "./marketingHeroDemo";
 import { SAMPLE_NOTE } from "./marketingVisuals";
 
 const { LANDING_HERO, LANDING_LOOP, LANDING_TRUST, LANDING_WORKS } = copy;
@@ -24,35 +18,24 @@ describe("compileDemoNote", () => {
     expect(note.next).toBeTruthy();
   });
 
-  it("shows the switch that is recorded: out of Claude Code and into Codex, with each one's own command", () => {
-    expect(DEMO_DIRECTIONS[0]).toEqual({ from: "claude-code", to: "codex" });
+  it("names each pilot's own commands", () => {
     expect(AGENTS["claude-code"].save).toBe("/hypher-save");
     expect(AGENTS.codex.resume).toBe("$hypher-resume");
   });
 });
 
-describe("hero handoff illustration", () => {
-  it("carries a decision, a constraint, unverified work, and the next action", () => {
-    expect(DEMO_CARRIED.map((item) => item.kind)).toEqual(["Decision", "Constraint", "Unverified", "Next"]);
+describe("the hero's picture", () => {
+  const { note, description, who } = copy.LANDING_NEXT;
+
+  it("never shows the loop without saying, to everyone, that it is still being built", () => {
+    expect(note).toBe("Agents checking each other’s work. We’re building this now.");
+    expect(description).toMatch(/^Illustration of what we are building next\. Not a recording\./);
   });
 
-  it("describes the illustration once, accurately, for a screen reader", () => {
-    const text = heroIllustrationDescription();
-    expect(text).toContain("Illustration of an explicit handoff");
-    expect(text).toMatch(/not a recording/i);
-    expect(text).toContain("Claude Code, /hypher-save saves the handoff to Hypher");
-    expect(text).toContain("Codex CLI, $hypher-resume reads it");
-    for (const item of DEMO_CARRIED) expect(text).toContain(item.text);
-    // The handoff is explicit and carries no code.
-    expect(text).toMatch(/code and uncommitted files do not travel/i);
-    expect(text).not.toMatch(/sync|upload|copies|automatic|recorded/i);
-    expect(text).not.toMatch(/\d/);
-  });
-
-  it("describes the other direction too, with the other agent's commands", () => {
-    const text = heroIllustrationDescription("codex", "claude-code");
-    expect(text).toContain("Codex CLI, $hypher-save saves");
-    expect(text).toContain("Claude Code, /hypher-resume reads it");
+  it("names no agent, since none has been recorded doing it, and leaves the decision to the person", () => {
+    expect(JSON.stringify(copy.LANDING_NEXT)).not.toMatch(/Claude|Codex|Cursor|automatic/i);
+    expect(who.you.steps).toEqual({ decide: "Decide" });
+    expect(description).toMatch(/Then you decide\.$/);
   });
 });
 
@@ -103,9 +86,10 @@ describe("public landing copy", () => {
     expect(publicBlob).not.toMatch(/\d+\s?% better/i);
     expect(publicBlob).not.toMatch(/AI memory for all your chats/i);
     // Agents checking each other's work is where the product is going (docs/PRODUCT.md), not something it can be installed to do. Only
-    // the closing section may say it, and only as what is next and still being built.
-    const { LANDING_CTA, ...today } = copy;
+    // the hero's picture and the closing section may say it, and only as what is next and still being built.
+    const { LANDING_CTA, LANDING_NEXT, ...today } = copy;
     expect(JSON.stringify({ ...today, AGENTS, SAMPLE_NOTE })).not.toMatch(/second opinion|another (checks|finds)|checked again|check(s|ed)? each other|(report|hear) back when/i);
+    expect(LANDING_NEXT.note).toMatch(/ We’re building this now\.$/);
     expect(LANDING_CTA.heading).toBe("Next, your agents check each other’s work.");
     // The four lines are the loop: a fix is checked again before it counts, and the person has the last word.
     expect(LANDING_CTA.steps).toEqual([
