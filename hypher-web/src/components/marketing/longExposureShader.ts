@@ -138,9 +138,13 @@ vec2 riverAt(vec2 m) {
 // One light, like sun through leaves: deep green in the shade, fresh green, yellow-lime where the sun lands, then white. The hue turns as
 // it brightens, which is what keeps it alive. Measured from the trees in the owner's brand picture. It is black only where no light has
 // come yet, and it is brightest where the work is, so the picture reads without its hue.
+//
+// Now and then the sky shows between the leaves: a little blue, in broad slow patches, where the mark rests. It gives way to the sun
+// where the work is.
 
 export const HERO_COLOURS = {
   light: ["#03120e", "#0f7048", "#7cc43c", "#dcee7e", "#ffffff"],
+  sky: ["#030d16", "#2c62ad", "#71a5e5", "#cbe2f7", "#ffffff"],
 } as const;
 
 function rampGlsl5(name: string, stops: readonly string[]): string {
@@ -154,7 +158,7 @@ function rampGlsl5(name: string, stops: readonly string[]): string {
 `;
 }
 
-const COLOUR_GLSL = `${rampGlsl5("leafAt", HERO_COLOURS.light)}
+const COLOUR_GLSL = `${rampGlsl5("leafAt", HERO_COLOURS.light)}${rampGlsl5("skyAt", HERO_COLOURS.sky)}
 `;
 
 // --- The light of the mark --------------------------------------------------
@@ -191,7 +195,7 @@ void main() {
   float since = uTime.x - min((when - ${f(light.reached)}) / ${f(light.rush)}, ${f(mouth)} + (when - ${f(PASSES.block)}) / ${f(light.beyond)}) - ${f(light.late * 0.4)};
   float full = 1.0 - exp(-max(since, 0.0) / ${f(build)});
   float here = (1.0 - smoothstep(uHere.y - 90.0, uHere.y, when)) * smoothstep(uHere.x - 30.0, uHere.x + 60.0, when) * uHere.z;
-  vec3 light = mix(leafAt(0.42) * 0.36 * uExposure.x, mix(leafAt(0.56), leafAt(0.68), uHere.w) * 0.9, here);
+  vec3 light = mix(mix(leafAt(0.42), skyAt(0.46), 0.4) * 0.36 * uExposure.x, mix(leafAt(0.56), leafAt(0.68), uHere.w) * 0.9, here);
   light *= light; // light adds up as light does, not as screen values do
   gl_FragColor = vec4(sqrt(light * full * inside), 1.0);
 }
@@ -486,7 +490,8 @@ void main() {
       float crest = mix(0.5, mix(0.86, 0.64, uHere.w), here);
       // Its edge catches a little light.
       float lum = (ground + crest * wave + exp(d / 1.2) * 0.06) * mix(1.0, uExposure.x, 0.25) * full;
-      vec3 mark = leafAt(lum);
+      float sky = smoothstep(0.05, 0.85, simplex(vec2((when - uTime.y * 9.0) * 0.0046, lane * 0.7 + uTime.y * 0.02)) + 0.12 - 0.75 * wave) * (1.0 - 0.8 * here);
+      vec3 mark = mix(leafAt(lum), skyAt(lum + 0.1 * full), sky);
       // While the camera is close the mark can reach the copy, and gives way to it.
       mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
       col = mix(col, mark, inside);

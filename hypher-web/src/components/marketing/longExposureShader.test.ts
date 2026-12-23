@@ -208,7 +208,9 @@ describe("pass contracts", () => {
 
   it("composite: is one light, deep green to white, and there is always green under the waves inside the mark", () => {
     expect(composite.src).toContain("vec3 col = leafAt(light)");
-    expect(composite.src).toContain("vec3 mark = leafAt(lum);");
+    // A little sky shows between the leaves, and gives way where the work is.
+    expect(composite.src).toMatch(/float sky = .+ \* \(1\.0 - 0\.8 \* here\);/);
+    expect(composite.src).toContain("vec3 mark = mix(leafAt(lum), skyAt(lum + 0.1 * full), sky);");
     // Its lowest tone, once lit, is past the ramp's black, which ends at 0.26: no black shows inside.
     const [idle, active, yours] = /float ground = mix\(([\d.]+), mix\(([\d.]+), ([\d.]+), uHere\.w\), here\);/.exec(composite.src)!.slice(1).map(Number);
     expect(idle).toBeGreaterThanOrEqual(0.26);
