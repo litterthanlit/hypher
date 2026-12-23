@@ -7,8 +7,8 @@
 //              monochrome, soft-light blended and weighted by luminance (none in deep blacks, strongest in the midtones). It re-seeds
 //              thirty times a second, and is static when the renderer is handed frame 0 (the still, and reduced motion).
 //
-// The waves follow the current of heroFlow.ts. They are after Flow, in the owner's shader editor, Wavr. Their colours are HERO_COLOURS,
-// from the owner's three brand pictures.
+// The waves follow the current of heroFlow.ts. They are after Flow, and the light in the mark is after Corona, both in the owner's shader
+// editor, Wavr. Their colours are HERO_COLOURS.
 
 import { CHANNEL, CODE, RIVER } from "./heroFlow";
 import { MARK_BOX, OPENING, OUTLINE, PASSES, ROOM } from "./heroMark";
@@ -135,13 +135,12 @@ vec2 riverAt(vec2 m) {
 
 // --- Colour -----------------------------------------------------------------
 //
-// Colour from edge to edge: pale lime on the crests of the waves, leaf green as they turn, sky blue in the folds. No black shows inside
-// the mark once it is lit; the owner has seen it both ways. White is only a highlight where the work is, and that is also where the mark
-// is brightest, so the picture reads without its hues. The blue also drifts through in broad slow patches where the mark rests.
+// One light, colour from edge to edge: fresh green, yellow-lime, pale lime, and white only as a highlight where the work is. No black shows
+// inside the mark once it is lit, and no blue; the owner has seen both. It is brightest where the work is, so the picture reads without
+// its hues.
 
 export const HERO_COLOURS = {
-  light: ["#050b0c", "#5fae58", "#a2d672", "#e2f2b8", "#ffffff"],
-  sky: ["#03080f", "#2a5ea8", "#71a5e5", "#c3ddf6", "#ffffff"],
+  light: ["#050b0c", "#66b846", "#a9dc62", "#e9f5b4", "#ffffff"],
 } as const;
 
 function rampGlsl5(name: string, stops: readonly string[]): string {
@@ -155,7 +154,7 @@ function rampGlsl5(name: string, stops: readonly string[]): string {
 `;
 }
 
-const COLOUR_GLSL = `${rampGlsl5("leafAt", HERO_COLOURS.light)}${rampGlsl5("skyAt", HERO_COLOURS.sky)}
+const COLOUR_GLSL = `${rampGlsl5("leafAt", HERO_COLOURS.light)}
 `;
 
 // --- The light of the mark --------------------------------------------------
@@ -192,7 +191,7 @@ void main() {
   float since = uTime.x - min((when - ${f(light.reached)}) / ${f(light.rush)}, ${f(mouth)} + (when - ${f(PASSES.block)}) / ${f(light.beyond)}) - ${f(light.late * 0.4)};
   float full = 1.0 - exp(-max(since, 0.0) / ${f(build)});
   float here = (1.0 - smoothstep(uHere.y - 90.0, uHere.y, when)) * smoothstep(uHere.x - 30.0, uHere.x + 60.0, when) * uHere.z;
-  vec3 light = mix(mix(leafAt(0.42), skyAt(0.46), 0.4) * 0.36 * uExposure.x, mix(leafAt(0.56), leafAt(0.68), uHere.w) * 0.9, here);
+  vec3 light = mix(leafAt(0.44) * 0.36 * uExposure.x, mix(leafAt(0.56), leafAt(0.68), uHere.w) * 0.9, here);
   light *= light; // light adds up as light does, not as screen values do
   gl_FragColor = vec4(sqrt(light * full * inside), 1.0);
 }
@@ -223,8 +222,8 @@ void main() {
 
 // --- The picture ------------------------------------------------------
 //
-// The waves that open the page, the room, and the mark, which is an opening onto the same waves. Inside and outside are drawn by one
-// function, ribbons(), along the current of heroFlow.ts: only how much light there is differs.
+// The waves that open the page, ribbons(), the room, and the mark, where light passes through in streamers, corona(). Both follow the
+// current of heroFlow.ts.
 //
 // The camera is here too. A pixel is first turned into the place it has when everything is at rest, and all of the picture is read
 // there, so the current knows nothing of it. What belongs to the screen (the dark behind the copy, the header's
@@ -399,6 +398,19 @@ float ribbons(vec2 w) {
   return pow(level, 1.4) * (0.62 + 0.38 * burn);
 }
 
+// After Corona, in Wavr: light pouring along fine streamers. There they squeeze past the waist of an hourglass; here the bridge is the
+// waist, and the light passes through it from the first half to the second. along is the way it has come, lane the streamer it is on.
+float corona(float along, float lane) {
+  float t = uTime.y;
+  float x = (along - t * 30.0) * 0.003;
+  float u = lane + 0.16 * simplex(vec2(x * 0.8, lane * 0.6 + t * 0.03));
+  float lobe = smoothstep(-0.95, 0.75, simplex(vec2(x, u * 0.75)) + 0.3 * simplex(vec2(x * 1.9 + 3.1, u * 1.7)));
+  float broad = 0.5 + 0.5 * simplex(vec2(u * 2.6, x * 0.5 + t * 0.02));
+  float fine = 0.5 + 0.5 * simplex(vec2(u * 6.5 + 11.0, x * 0.7 - t * 0.02));
+  float streamers = 0.62 * smoothstep(0.1, 0.95, broad) + 0.38 * fine * fine;
+  return clamp(lobe * (0.22 + 1.05 * streamers), 0.0, 1.0);
+}
+
 float boxAt(vec2 m, vec2 lo, vec2 hi) {
   return length(max(max(lo - m, m - hi), 0.0));
 }
@@ -446,8 +458,7 @@ void main() {
     light = wave * built * uExposure.y * keep * mix(0.3, 1.0, side) * exp(-boxAt(m, vec2(0.0), MARK) / 120.0) * 0.5;
     light = 1.0 - exp(-light); // it never burns out, so the mark is the brightest thing here
   }
-  float blue = smoothstep(-0.3, 0.6, simplex(vec2(m.x * 0.0035 - uTime.y * 0.03, m.y * 0.006 + 3.0)));
-  vec3 col = mix(leafAt(light), skyAt(light), blue) * smoothstep(0.0, 0.08, light);
+  vec3 col = leafAt(light) * smoothstep(0.0, 0.08, light);
 
   // The room. The wall takes the light that hangs in the air round the opening. The floor is black and wet: it mirrors the opening,
   // more blurred and fainter the nearer it comes, and its slow ripples bend the picture.
@@ -475,7 +486,7 @@ void main() {
       float lane = pair(bytes.rg, ${f(CODE.thread.low)}, ${f(CODE.thread.span)});
       float when = pair(bytes.ba, ${f(CODE.time.low)}, ${f(CODE.time.span)});
       float reach = when - ${f(light.reached)};
-      float wave = ribbons(vec2(when, lane * 90.0));
+      float wave = corona(when, lane);
 
       // Light comes in along the waves: the crests lead, so its front is a few soft tongues.
       float since = uTime.x - min(reach / ${f(light.rush)}, ${f(mouth)} + (when - ${f(PASSES.block)}) / ${f(light.beyond)}) - (1.0 - wave) * ${f(light.late)};
@@ -484,13 +495,11 @@ void main() {
       // Where the work is there is more light, and most where it has come to the visitor. Its front and back follow the waves too.
       float apart = 35.0 - 80.0 * wave;
       float here = (1.0 - smoothstep(uHere.y - 110.0, uHere.y, when + apart)) * smoothstep(uHere.x - 40.0, uHere.x + 70.0, when + apart) * uHere.z;
-      float ground = mix(0.42, mix(0.43, 0.5, uHere.w), here);
-      float crest = mix(0.36, mix(0.55, 0.48, uHere.w), here);
+      float ground = mix(0.4, mix(0.4, 0.45, uHere.w), here);
+      float crest = mix(0.4, mix(0.58, 0.53, uHere.w), here);
       // Its edge catches a little light.
       float lum = (ground + crest * wave + exp(d / 1.2) * 0.06) * mix(1.0, uExposure.x, 0.25) * full;
-      float sky = smoothstep(0.05, 0.85, simplex(vec2((when - uTime.y * 9.0) * 0.0046, lane * 0.7 + uTime.y * 0.02)) + 0.42 - 1.0 * wave) * (1.0 - 0.9 * here);
-      sky = max(sky, 1.0 - smoothstep(0.38, 0.52, lum)); // the folds are always blue, never dark green
-      vec3 mark = mix(leafAt(lum), skyAt(lum + 0.1 * full), sky);
+      vec3 mark = leafAt(lum);
       // While the camera is close the mark can reach the copy, and gives way to it.
       mark *= 1.0 - dark * min(1.0, (uView.z - 1.0) * 4.0) * 0.92;
       col = mix(col, mark, inside);

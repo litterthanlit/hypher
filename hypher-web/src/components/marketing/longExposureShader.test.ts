@@ -206,14 +206,15 @@ describe("pass contracts", () => {
     expect(composite.src).toMatch(/mark \*= 1\.0 - dark \* min\(1\.0, \(uView\.z - 1\.0\) \* [\d.]+\) \* 0\.9\d*;/);
   });
 
-  it("composite: the mark is lime and leaf with sky blue in the folds, no black shows once it is lit, and it is brightest where the work is", () => {
-    expect(composite.src).toContain("vec3 col = mix(leafAt(light), skyAt(light), blue)");
-    // Blue gives way where the work is, except in the folds, which are always blue, never dark green.
-    expect(composite.src).toMatch(/float sky = .+ \* \(1\.0 - 0\.9 \* here\);\s*sky = max\(sky, 1\.0 - smoothstep\(0\.38, 0\.52, lum\)\);/);
-    expect(composite.src).toMatch(/vec3 mark = mix\(leafAt\(lum\), skyAt\(lum \+ .+\), sky\);/);
+  it("composite: light passes through the mark in one colour, no black shows once it is lit, and it is brightest where the work is", () => {
+    expect(composite.src).toContain("vec3 col = leafAt(light)");
+    expect(composite.src).toContain("float wave = corona(when, lane);");
+    // The light goes the way the work goes, from the first half to the second.
+    expect(composite.src).toMatch(/float x = \(along - t \* [\d.]+\) \* [\d.]+;/);
+    expect(composite.src).toContain("vec3 mark = leafAt(lum);");
     const [idle, active, yours] = /float ground = mix\(([\d.]+), mix\(([\d.]+), ([\d.]+), uHere\.w\), here\);/.exec(composite.src)!.slice(1).map(Number);
     const [idleCrest, activeCrest, yourCrest] = /float crest = mix\(([\d.]+), mix\(([\d.]+), ([\d.]+), uHere\.w\), here\);/.exec(composite.src)!.slice(1).map(Number);
-    // Both ramps are dark below 0.26. The folds stay well above it, so no black shows inside the lit mark.
+    // The ramp is at its fresh green at 0.26 and dark only below it. The folds stay well above it, so no black shows inside the lit mark.
     for (const g of [idle, active, yours]) expect(g).toBeGreaterThanOrEqual(0.4);
     // White starts at 0.74 on the ramp and is full at 1: at rest there is hardly any, and even the brightest crest stops short of it.
     expect(idle + idleCrest).toBeLessThanOrEqual(0.8);
@@ -237,8 +238,9 @@ describe("pass contracts", () => {
     expect(markFrame(OPENING.settle + 0.6).river).toBe(0);
   });
 
-  it("composite: inside and outside are the same waves, and nothing finer is laid over them", () => {
-    expect(composite.src.match(/ribbons\(/g)).toHaveLength(3); // where it is defined, outside and inside
+  it("composite: the waves are outside and the streamers inside, once each, and nothing finer is laid over them", () => {
+    expect(composite.src.match(/ribbons\(/g)).toHaveLength(2); // where it is defined, and outside
+    expect(composite.src.match(/corona\(/g)).toHaveLength(2); // where it is defined, and inside
     expect(composite.src.match(/noise\(vec2/g)).toHaveLength(3); // defined, and the floor's two slow ripples
   });
 
