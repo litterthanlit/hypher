@@ -3,9 +3,10 @@ import { HYPHER_MARK_PATH, HYPHER_MARK_VIEWBOX } from "../hypherMarkPath";
 import { LANDING_NEXT } from "./landingCopy";
 
 // The hero's picture, from the owner's storyboard: the mark's two blocks come into focus, and its bridge is the work that passes between
-// them. A turn is one exchange: work goes out, the second block lights as it lands, fixes come back, and then the lines lock into the
-// bridge and the mark is whole while you decide. Everything is SVG and CSS (globals.css, .hero-mark), so the server sends all of it.
-// Without motion it is one still moment.
+// them. It is lit like a long exposure: the work is soft light, little of it in focus, under film grain. The focus follows the turn. Work
+// goes out and the second block sharpens, fixes come back and the first one does, and then the light gathers into the bridge and the whole
+// mark is sharp while you decide. Everything is SVG and CSS (globals.css, .hero-mark), so the server sends all of it. Without motion it
+// is one still moment.
 
 /** The mark's two halves without the bridge: the supplied path (HYPHER_MARK_PATH), each closed along the side the bridge joined. */
 export const BLOCKS = {
@@ -17,49 +18,63 @@ export const BLOCKS = {
 
 export type Piece = {
   way: "out" | "back";
-  /** Nearer pieces are thicker, brighter and quicker. "drift" is the faint work that is always there. */
-  depth: "near" | "mid" | "far" | "drift";
-  /** How far down the bridge its track is, and how long it is: shares of the bridge's height and length. */
-  track: number;
+  /** How far it is from the plane of focus: a fine streak, a soft one, or a haze. */
+  focus: "sharp" | "soft" | "haze";
+  /** The middle of its track where it leaves and where it lands, down the bridge, and its size: shares of the bridge. */
+  tracks: readonly [number, number];
   length: number;
+  height: number;
   /** When it leaves, in seconds after its side starts to send, and where it is in the still picture (a share of the bridge). */
   leaves: number;
   rest: number;
 };
 
-const LENGTH = { near: 0.3, mid: 0.22, far: 0.15, drift: 0.1 } as const;
-const DEPTHS = ["near", "far", "mid", "far", "mid", "near", "far", "mid"] as const;
+const LENS = {
+  sharp: { length: 0.5, height: 0.06, spread: 0.95 },
+  soft: { length: 0.7, height: 0.24, spread: 0.9 },
+  haze: { length: 1.2, height: 0.95, spread: 0.5 },
+} as const;
 const frac = (n: number) => n - Math.floor(n);
 
-/** Scattered evenly without looking regular: steps of the golden ratio, so it is the same on every load. */
-function pieces(way: Piece["way"], count: number, depth: (i: number) => Piece["depth"], seed: number, span: number): Piece[] {
+/** Scattered evenly without looking regular: steps of irrational numbers, so it is the same on every load. */
+function pieces(way: Piece["way"], focus: Piece["focus"], count: number, seed: number): Piece[] {
+  const { length, height, spread } = LENS[focus];
+  const track = (n: number) => 0.5 + (frac(n) - 0.5) * spread;
   return Array.from({ length: count }, (_, i) => {
-    const at = depth(i);
+    const from = track(seed + i * 0.618034);
     return {
       way,
-      depth: at,
-      track: frac(seed + i * 0.618034),
-      length: LENGTH[at] * (0.8 + 0.5 * frac(seed + i * 0.754878)),
-      leaves: (span * (i + frac(seed + i * 0.569840))) / count,
-      rest: frac(seed + i * 0.414214) * 0.8,
+      focus,
+      tracks: [from, from + (track(seed + i * 0.414214) - from) * 0.35],
+      length: length * (0.7 + 0.6 * frac(seed + i * 0.754878)),
+      height: height * (0.7 + 0.6 * frac(seed + i * 0.56984)),
+      leaves: (1.6 * (i + frac(seed + i * 0.324718))) / count,
+      rest: frac(seed + i * 0.754878) * 0.9 - 0.2,
     };
   });
 }
 
-export const WORK: readonly Piece[] = [
-  ...pieces("out", 24, (i) => DEPTHS[i % DEPTHS.length], 0.12, 1.7),
-  ...pieces("back", 22, (i) => DEPTHS[(i + 3) % DEPTHS.length], 0.47, 1.5),
-  ...pieces("out", 3, () => "drift", 0.31, 8),
-  ...pieces("back", 3, () => "drift", 0.83, 8),
-];
+export const WORK: readonly Piece[] = (["out", "back"] as const).flatMap((way, i) => [
+  ...pieces(way, "haze", 5, 0.12 + i * 0.35),
+  ...pieces(way, "soft", 9, 0.31 + i * 0.35),
+  ...pieces(way, "sharp", 11, 0.07 + i * 0.35),
+]);
 
-/** How many lines the finished bridge is made of. */
-export const BARS = 20;
+/** The bridge's height as a share of its length. */
+const RATIO = (73.3887 - 25.608) / (278.158 - 137.02);
 
-const share = (n: number) => `${(n * 100).toFixed(1)}%`;
-
-function style({ track, length, leaves, rest }: Piece) {
-  return { top: share(track), width: share(length), "--rest": `${(rest * 100).toFixed(1)}cqw`, "--leaves": `${leaves.toFixed(2)}s` } as CSSProperties;
+function style({ way, tracks, length, height, leaves, rest }: Piece) {
+  const rise = (tracks[1] - tracks[0]) * RATIO;
+  const turn = Math.atan(way === "out" ? rise : -rise) * (180 / Math.PI);
+  return {
+    top: `${((tracks[0] - height / 2) * 100).toFixed(1)}%`,
+    width: `${(length * 100).toFixed(1)}%`,
+    height: `${(height * 100).toFixed(1)}%`,
+    "--rise": `${(rise * 100).toFixed(2)}cqw`,
+    "--turned": `${turn.toFixed(2)}deg`,
+    "--rest": `${(rest * 100).toFixed(1)}cqw`,
+    "--leaves": `${leaves.toFixed(2)}s`,
+  } as CSSProperties;
 }
 
 export function HeroFigure() {
@@ -70,24 +85,25 @@ export function HeroFigure() {
         {LANDING_NEXT.note}
       </p>
       <div className="hero-mark__box" aria-hidden="true">
-        {(["first", "second"] as const).map((block) => (
-          <svg key={block} className="hero-mark__block" data-block={block} viewBox={HYPHER_MARK_VIEWBOX} focusable="false">
-            <path d={BLOCKS[block]} fill="#e0e0e0" />
-            <path className="hero-mark__light" d={BLOCKS[block]} fill="#ffffff" />
-          </svg>
-        ))}
         <div className="hero-mark__work">
           {WORK.map((piece, i) => (
-            <span key={i} data-way={piece.way} data-depth={piece.depth} style={style(piece)} />
-          ))}
-          {Array.from({ length: BARS }, (_, i) => (
-            <i
-              key={i}
-              data-way={frac(i * 0.754878) < 0.5 ? "out" : "back"}
-              style={{ top: share(i / BARS), "--leaves": `${(0.5 * frac(0.3 + i * 0.618034)).toFixed(2)}s` } as CSSProperties}
-            />
+            <span key={i} data-way={piece.way} data-focus={piece.focus} style={style(piece)} />
           ))}
         </div>
+        {(["first", "second"] as const).map((block) => (
+          <div key={block} className="hero-mark__block" data-block={block}>
+            <svg viewBox={HYPHER_MARK_VIEWBOX} focusable="false">
+              <defs>
+                <linearGradient id={`hero-${block}`} x1={block === "first" ? 1 : 0} x2={block === "first" ? 0 : 1} y1="0" y2="0.5">
+                  <stop offset="0" stopColor="#ffffff" />
+                  <stop offset="0.45" stopColor="#d2d2d2" />
+                  <stop offset="1" stopColor="#8f8f8f" />
+                </linearGradient>
+              </defs>
+              <path d={BLOCKS[block]} fill={`url(#hero-${block})`} />
+            </svg>
+          </div>
+        ))}
         <svg className="hero-mark__whole" viewBox={HYPHER_MARK_VIEWBOX} focusable="false">
           <path d={HYPHER_MARK_PATH} fill="#ffffff" />
         </svg>

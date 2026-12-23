@@ -7479,10 +7479,12 @@ section.marketing-hero {
   position: relative;
   container-type: inline-size;
   aspect-ratio: 446 / 94;
+  /* Its own stacking context, so the grain blends with the picture and nothing else. */
+  isolation: isolate;
 }
 
 .hero-mark__block,
-.hero-mark__whole {
+.hero-mark__box svg {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -7490,67 +7492,79 @@ section.marketing-hero {
   overflow: visible;
 }
 
-/* A block brightens as work reaches it. */
-.hero-mark__light {
-  opacity: 0.6;
+/* Never quite sharp: the lens is on the light between them. */
+.hero-mark__block svg {
+  filter: blur(0.25cqw);
 }
 
-/* The mark itself, over its parts for as long as it is whole. */
-.hero-mark__whole {
+/* The mark itself, for as long as it is whole. */
+.hero-mark__box .hero-mark__whole {
   opacity: 0;
 }
 
-/* The bridge, 25.608 to 73.389 of the mark's 94 units down. It clips, so work comes out from behind one block and goes in behind the
- * other. */
+/* The bridge, 25.608 to 73.389 of the mark's 94 units down. It is under the blocks and clips a little way in, so light comes out from
+ * behind one and goes in behind the other, through a soft edge or a sharp one, and spills softly above and below. */
 .hero-mark__work {
   position: absolute;
   top: 27.243%;
-  /* Half a pixel over each block, so no hairline shows between them. */
-  left: calc(var(--mark-bridge) - 0.5px);
-  width: calc(var(--mark-to) - var(--mark-bridge) + 1px);
+  left: var(--mark-bridge);
+  width: calc(var(--mark-to) - var(--mark-bridge));
   height: 50.831%;
-  overflow: hidden;
   container-type: inline-size;
+  clip-path: inset(-60% -4%);
 }
 
-/* One piece of work: a fine line, bright at its head and gone at its tail. */
+/* One piece of work, as a long exposure sees it: a streak with no edge. The softness is in the gradient, so nothing is filtered. */
 .hero-mark__work span {
   position: absolute;
   left: 0;
-  height: max(1px, 0.42cqw);
-  border-radius: 1px;
-  background: linear-gradient(90deg, transparent, #ffffff 85%);
-  opacity: 0.75;
-  transform: translateX(var(--rest));
+  min-height: 3px;
+  background: radial-gradient(
+    closest-side,
+    #ffffff 0%,
+    rgba(255, 255, 255, 0.78) 18%,
+    rgba(255, 255, 255, 0.42) 40%,
+    rgba(255, 255, 255, 0.15) 64%,
+    rgba(255, 255, 255, 0.03) 86%,
+    transparent 100%
+  );
+  opacity: 0.9;
+  transform: translate(var(--rest), 0) rotate(var(--turned));
 }
 
-.hero-mark__work span[data-way="back"] {
-  background: linear-gradient(270deg, transparent, #ffffff 85%);
+.hero-mark__work [data-focus="soft"] {
+  opacity: 0.5;
 }
 
-.hero-mark__work [data-depth="near"] {
-  height: max(1.5px, 0.7cqw);
-  opacity: 1;
+.hero-mark__work [data-focus="haze"] {
+  opacity: 0.34;
 }
 
-.hero-mark__work [data-depth="far"] {
-  height: max(1px, 0.3cqw);
-  opacity: 0.55;
-}
-
-.hero-mark__work [data-depth="drift"] {
-  height: 1px;
-  opacity: 0.28;
-}
-
-/* The finished bridge, in lines. Each is a little taller than its share of it, so no seam shows. */
-.hero-mark__work i {
+/* The photographs' film grain, over the light and not the black (see .marketing-horizon::after). */
+.hero-mark__box::before,
+.hero-mark__box::after {
+  content: "";
   position: absolute;
-  left: 0;
-  width: 100%;
-  height: calc(5% + 0.5px);
-  background: #ffffff;
-  transform: translateX(-101%);
+  inset: -20% -4%;
+  pointer-events: none;
+}
+
+/* The card's own black, for the grain to blend with. */
+.hero-mark__box::before {
+  background: var(--lx-bg);
+}
+
+.hero-mark__box::after {
+  background-image: var(--lx-grain);
+  background-size: 200px 200px;
+  mix-blend-mode: overlay;
+  opacity: 0.4;
+}
+
+/* Over the black behind the grain, which reaches past the mark. */
+:is(.hero-mark__labels, .hero-mark__next) {
+  position: relative;
+  z-index: 1;
 }
 
 .hero-mark__labels {
@@ -7589,7 +7603,7 @@ section.marketing-hero {
 }
 
 /* The blocks come into focus, the second just after the first, and work is already leaving while they do. From then on a turn repeats.
- * Its parts share one clock: work out from 0 s, work back from 3.5 s, the bridge closes from 6 s and opens again at 8.4 s, and round at 9 s. */
+ * Its parts share one clock: work out from 0 s, work back from 3.5 s, the light gathers into the bridge from 6 s and lets go at 8.3 s, and round at 9 s. */
 @media (prefers-reduced-motion: no-preference) {
   .hero-mark {
     --turn: 9s;
@@ -7615,7 +7629,7 @@ section.marketing-hero {
   .hero-mark__work span {
     --from: -101%;
     --to: 101cqw;
-    animation: hero-cross-mid var(--turn) cubic-bezier(0.45, 0.05, 0.3, 1) calc(var(--start) + var(--leaves)) infinite backwards;
+    animation: hero-cross-soft var(--turn) cubic-bezier(0.45, 0.05, 0.3, 1) calc(var(--start) + var(--leaves)) infinite backwards;
   }
 
   .hero-mark__work span[data-way="back"] {
@@ -7624,39 +7638,24 @@ section.marketing-hero {
     animation-delay: calc(var(--start) + 3.5s + var(--leaves));
   }
 
-  .hero-mark__work [data-depth="near"] {
-    animation-name: hero-cross-near;
+  .hero-mark__work [data-focus="sharp"] {
+    animation-name: hero-cross-sharp;
   }
 
-  .hero-mark__work [data-depth="far"] {
-    animation-name: hero-cross-far;
-  }
-
-  /* Always somewhere on its way, from the start. */
-  .hero-mark__work [data-depth="drift"] {
-    animation: hero-cross 8s linear calc(var(--leaves) * -1) infinite;
-  }
-
-  /* They close from both sides, and all leave for the second block: the next piece of work. */
-  .hero-mark__work i {
-    --from: -101%;
-    animation: hero-close var(--turn) linear calc(var(--start) + var(--leaves)) infinite backwards;
-  }
-
-  .hero-mark__work i[data-way="back"] {
-    --from: 101%;
+  .hero-mark__work [data-focus="haze"] {
+    animation-name: hero-cross-haze;
   }
 
   .hero-mark__whole {
-    animation: hero-whole var(--turn) linear var(--start) infinite backwards;
+    animation: hero-whole var(--turn) ease-in-out var(--start) infinite backwards;
   }
 
-  .hero-mark__light {
-    animation: hero-light-second var(--turn) ease-in-out var(--start) infinite backwards;
+  .hero-mark__block svg {
+    animation: hero-pull-second var(--turn) ease-in-out var(--start) infinite backwards;
   }
 
-  [data-block="first"] .hero-mark__light {
-    animation-name: hero-light-first;
+  [data-block="first"] svg {
+    animation-name: hero-pull-first;
   }
 
   .hero-mark__labels span {
@@ -7703,132 +7702,99 @@ section.marketing-hero {
 }
 
 /* Across, and then out of sight until the next turn. */
-@keyframes hero-cross-near {
+@keyframes hero-cross-sharp {
   0% {
-    transform: translateX(var(--from));
-  }
-
-  20%,
-  100% {
-    transform: translateX(var(--to));
-  }
-}
-
-@keyframes hero-cross-mid {
-  0% {
-    transform: translateX(var(--from));
-  }
-
-  25%,
-  100% {
-    transform: translateX(var(--to));
-  }
-}
-
-@keyframes hero-cross-far {
-  0% {
-    transform: translateX(var(--from));
-  }
-
-  31%,
-  100% {
-    transform: translateX(var(--to));
-  }
-}
-
-@keyframes hero-cross {
-  from {
-    transform: translateX(var(--from));
-  }
-
-  to {
-    transform: translateX(var(--to));
-  }
-}
-
-@keyframes hero-close {
-  0%,
-  66% {
-    transform: translateX(var(--from));
-    animation-timing-function: cubic-bezier(0.2, 0.75, 0.2, 1);
-  }
-
-  77% {
-    transform: none;
-  }
-
-  93% {
-    transform: none;
-    animation-timing-function: cubic-bezier(0.6, 0, 0.9, 0.5);
-  }
-
-  100% {
-    transform: translateX(101%);
-  }
-}
-
-/* On once the last line is in, and off before the first one leaves. */
-@keyframes hero-whole {
-  0%,
-  83% {
-    opacity: 0;
-  }
-
-  85%,
-  92% {
-    opacity: 1;
-  }
-
-  93%,
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes hero-light-first {
-  0%,
-  100% {
-    opacity: 0.7;
-  }
-
-  16%,
-  50% {
-    opacity: 0;
-  }
-
-  62% {
-    opacity: 0.8;
-  }
-
-  82%,
-  94% {
-    opacity: 1;
-  }
-}
-
-@keyframes hero-light-second {
-  0%,
-  100% {
-    opacity: 0.7;
-  }
-
-  10% {
-    opacity: 0.2;
+    transform: translate(var(--from), 0) rotate(var(--turned));
   }
 
   24%,
-  36% {
-    opacity: 0.9;
+  100% {
+    transform: translate(var(--to), var(--rise)) rotate(var(--turned));
+  }
+}
+
+@keyframes hero-cross-soft {
+  0% {
+    transform: translate(var(--from), 0) rotate(var(--turned));
   }
 
-  52%,
-  70% {
+  30%,
+  100% {
+    transform: translate(var(--to), var(--rise)) rotate(var(--turned));
+  }
+}
+
+@keyframes hero-cross-haze {
+  0% {
+    transform: translate(var(--from), 0) rotate(var(--turned));
+  }
+
+  38%,
+  100% {
+    transform: translate(var(--to), var(--rise)) rotate(var(--turned));
+  }
+}
+
+/* The mark comes into focus the way the blocks did, and goes out of it into the next piece of work. */
+@keyframes hero-whole {
+  0%,
+  66% {
     opacity: 0;
+    filter: blur(3cqw);
   }
 
   82%,
-  94% {
+  92% {
     opacity: 1;
+    filter: blur(0);
+  }
+
+  100% {
+    opacity: 0;
+    filter: blur(2cqw);
+  }
+}
+
+@keyframes hero-pull-first {
+  0%,
+  12% {
+    filter: blur(0.1cqw);
+  }
+
+  28%,
+  44% {
+    filter: blur(0.9cqw);
+  }
+
+  60%,
+  100% {
+    filter: blur(0.1cqw);
+  }
+}
+
+@keyframes hero-pull-second {
+  0%,
+  8% {
+    filter: blur(0.9cqw);
+  }
+
+  24%,
+  40% {
+    filter: blur(0.1cqw);
+  }
+
+  56%,
+  68% {
+    filter: blur(0.9cqw);
+  }
+
+  82%,
+  92% {
+    filter: blur(0.1cqw);
+  }
+
+  100% {
+    filter: blur(0.9cqw);
   }
 }
 

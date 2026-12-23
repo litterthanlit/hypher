@@ -4,14 +4,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { HYPHER_MARK_PATH } from "../hypherMarkPath";
-import { BARS, BLOCKS, HeroFigure, WORK } from "./HeroFigure";
+import { BLOCKS, HeroFigure, WORK } from "./HeroFigure";
 import { LANDING_NEXT } from "./landingCopy";
 
 const css = readFileSync(path.resolve(__dirname, "../../app/globals.css"), "utf8");
 const page = readFileSync(path.resolve(__dirname, "LandingPage.tsx"), "utf8");
 const html = renderToStaticMarkup(createElement(HeroFigure));
-
-const bars = [...html.matchAll(/<i data-way="(out|back)" style="top:([\d.]+)%;--leaves:([\d.]+)s"/g)].map(([, way, top, leaves]) => ({ way, top: +top, leaves: +leaves }));
 
 describe("the mark, in its parts", () => {
   it("is the supplied mark: each block follows its outline, and the whole one is the path itself", () => {
@@ -23,47 +21,40 @@ describe("the mark, in its parts", () => {
     expect(html).toContain(`<path d="${HYPHER_MARK_PATH}"`);
   });
 
-  it("closes its bridge with lines that cover all of it, from both sides", () => {
-    expect(bars).toHaveLength(BARS);
-    const height = Number(/\.hero-mark__work i \{[^}]*height: calc\(([\d.]+)% \+ 0\.5px\)/.exec(css)![1]);
-    bars.forEach((bar, i) => expect(bar.top).toBeCloseTo(i * height, 5));
-    expect(bars.length * height).toBe(100);
-    expect(new Set(bars.map((bar) => bar.way)).size).toBe(2);
-  });
-
-  it("shows the whole mark only while every line is in, so the change from lines to mark is never seen", () => {
+  it("is whole and sharp under \"You decide\", and gone while work is passing", () => {
     const frames = (name: string) => css.slice(css.indexOf(`@keyframes ${name} {`), css.indexOf("\n}\n", css.indexOf(`@keyframes ${name} {`)));
-    const turn = Number(/--turn: (\d+)s/.exec(css)![1]);
-    const [, inAt, outAt] = /(\d+)% \{\s*transform: none;\s*\}\s*(\d+)% \{\s*transform: none;/.exec(frames("hero-close"))!.map(Number);
-    const [, onAt] = /(\d+)% \{\s*opacity: 0;/.exec(frames("hero-whole"))!.map(Number);
-    const offAt = Number(/(\d+)%,\s*100% \{\s*opacity: 0;/.exec(frames("hero-whole"))![1]);
-    const late = (Math.max(...bars.map((bar) => bar.leaves)) / turn) * 100;
-    expect(inAt + late).toBeLessThanOrEqual(onAt);
-    expect(offAt).toBeLessThanOrEqual(outAt);
+    const [, from, to] = /(\d+)%,\s*(\d+)% \{\s*opacity: 1;\s*filter: blur\(0\);/.exec(frames("hero-whole"))!.map(Number);
+    const [, saysFrom, saysTo] = /(\d+)%,\s*(\d+)% \{\s*opacity: 1;/.exec(frames("hero-step-decide"))!.map(Number);
+    expect(Math.abs(saysFrom - from)).toBeLessThanOrEqual(2);
+    expect(Math.abs(saysTo - to)).toBeLessThanOrEqual(2);
+    expect(frames("hero-whole")).toMatch(/0%,\s*66% \{\s*opacity: 0;/);
   });
 });
 
 describe("the work between the two blocks", () => {
-  it("goes out and comes back, and some of it is always there", () => {
+  it("goes out and comes back, mostly out of focus", () => {
     for (const way of ["out", "back"]) {
-      expect(WORK.filter((piece) => piece.way === way && piece.depth !== "drift").length).toBeGreaterThan(15);
-      expect(WORK.some((piece) => piece.way === way && piece.depth === "drift")).toBe(true);
+      const going = WORK.filter((piece) => piece.way === way);
+      expect(going.length).toBeGreaterThan(15);
+      expect(going.filter((piece) => piece.focus !== "sharp").length).toBeGreaterThan(going.length / 2);
     }
   });
 
-  it("stays on the bridge, and is scattered: no two pieces that leave the same way share a track", () => {
-    for (const way of ["out", "back"]) {
-      const tracks = WORK.filter((piece) => piece.way === way && piece.depth !== "drift").map((piece) => piece.track).sort((a, b) => a - b);
-      tracks.slice(1).forEach((track, i) => expect(track - tracks[i]).toBeGreaterThan(0.01));
-      expect(tracks[0]).toBeGreaterThanOrEqual(0);
-      expect(tracks.at(-1)).toBeLessThan(1);
+  it("keeps the middle of every piece on the bridge, where it leaves and where it lands", () => {
+    for (const track of WORK.flatMap((piece) => piece.tracks)) {
+      expect(track).toBeGreaterThan(0);
+      expect(track).toBeLessThan(1);
     }
+  });
+
+  it("is under the blocks, so a block out of focus still covers it", () => {
+    expect(html.indexOf("hero-mark__work")).toBeLessThan(html.indexOf("hero-mark__block"));
   });
 });
 
 describe("the picture in the page", () => {
   it("is sent whole by the server, with no canvas and no script of its own", () => {
-    expect(html.match(/data-depth=/g)).toHaveLength(WORK.length);
+    expect(html.match(/data-focus=/g)).toHaveLength(WORK.length);
     expect(html).not.toContain("canvas");
   });
 
