@@ -17,6 +17,7 @@ describe("the story the screen tells", () => {
     const { write, send, copy, read, back, fix, open, whole, fade } = STORY;
     expect(send[0]).toBeLessThan(copy[0]); // nothing is written on the other side before something has crossed
     expect(write[1]).toBeLessThan(copy[0]);
+    expect(write[1]).toBeGreaterThan(send[0]); // it flows: each part begins before the one before it has settled
     expect(copy[1]).toBeLessThanOrEqual(read[0]); // it is all there before it is read
     expect(read[1]).toBeLessThanOrEqual(back[0]);
     expect(back[0]).toBeLessThan(fix[0]);
