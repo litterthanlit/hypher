@@ -1,33 +1,6 @@
 // Pure geometry for the long-exposure hero. No DOM, no GL: the renderer and the
 // component feed numbers in, so every rule here is unit-tested.
 
-/** The artwork is a fixed 16:9 frame (the brand tool's "landscape" format); a card of any shape crops it like `background-size: cover`. */
-export const REFERENCE_ASPECT = 16 / 9;
-
-export interface CoverWindow {
-  /** Where the card's top-left corner sits in the frame, 0..1. */
-  offX: number;
-  offY: number;
-  /** How much of the frame the card shows, 0..1. */
-  sizeX: number;
-  sizeY: number;
-}
-
-/**
- * The part of the 16:9 frame a card of `aspect` (width / height) shows. This is
- * exactly `background-size: cover` with the frame anchored at `anchorX` (0 = left,
- * 1 = right) horizontally and centred vertically.
- */
-export function coverWindow(aspect: number, anchorX = 0, reference = REFERENCE_ASPECT): CoverWindow {
-  const a = Number.isFinite(aspect) && aspect > 0 ? aspect : reference;
-  if (a >= reference) {
-    const sizeY = reference / a;
-    return { offX: 0, offY: (1 - sizeY) / 2, sizeX: 1, sizeY };
-  }
-  const sizeX = a / reference;
-  return { offX: Math.min(1, Math.max(0, anchorX)) * (1 - sizeX), offY: 0, sizeX, sizeY: 1 };
-}
-
 /** Drawing-buffer size for the composite pass: DPR capped, and the pixel count kept under a budget. */
 export function canvasSize(
   cssW: number,
@@ -41,37 +14,6 @@ export function canvasSize(
   const wanted = Math.max(0.75, Math.min(devicePixelRatio || 1, maxDpr));
   const dpr = Math.min(wanted, Math.sqrt(pixelBudget / (w * h)));
   return { width: Math.max(1, Math.round(w * dpr)), height: Math.max(1, Math.round(h * dpr)), dpr };
-}
-
-/**
- * Working resolution for the field and smear passes: half the drawing buffer,
- * capped so the long side never passes `maxSide`. The smear hides the upscale,
- * which is why this can be so small.
- */
-export function workingSize(width: number, height: number, maxSide: number, minSide = 32): { w: number; h: number } {
-  const q = Math.min(0.5, maxSide / Math.max(width, height, 1));
-  return { w: Math.max(minSide, Math.round(width * q)), h: Math.max(minSide, Math.round(height * q)) };
-}
-
-/** Size of the coarse field pass: a share of the working size, never below 16 px a side. */
-export function fieldSize(work: { w: number; h: number }, scale: number): { w: number; h: number } {
-  return { w: Math.max(16, Math.round(work.w * scale)), h: Math.max(16, Math.round(work.h * scale)) };
-}
-
-/**
- * Longest shutter streak in working pixels. The brand tool measures it against
- * the width of the whole 16:9 frame (`lw * reach * streak`); a cropped card
- * sees only part of that frame, so scale back up to the full frame.
- */
-export function maxStreakPx(workH: number, win: CoverWindow, streak: number, reach: number, reference = REFERENCE_ASPECT): number {
-  const frameW = (reference * workH) / win.sizeY;
-  return frameW * reach * streak;
-}
-
-/** Loop position, 0..1, for a clock in seconds. Seamless because every noise lookup is a circle in noise space. */
-export function loopPhase(clockSeconds: number, loopSeconds: number): number {
-  const p = (clockSeconds / loopSeconds) % 1;
-  return p < 0 ? p + 1 : p;
 }
 
 /**
@@ -108,7 +50,7 @@ export interface Rect {
 export interface BiasConfig {
   /** Luminance multiplier right behind the copy: 0 = black, 1 = no darkening. */
   readonly floor: number;
-  /** Each copy box is grown by this much before it darkens the water, CSS px. */
+  /** Each copy box is grown by this much before it darkens the picture, CSS px. */
   readonly padPx: number;
   /** How far the darkening takes to fade out past a box, as a share of the card's short side. */
   readonly featherFrac: number;

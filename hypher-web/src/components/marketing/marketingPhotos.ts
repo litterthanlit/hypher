@@ -1,6 +1,5 @@
 // The page's two photographs: long-exposure scans, grainy light with one ember in it, one on paper and one on black. They are graded to
-// the hero's two colours of light: its one soft blue (`coolAt` in longExposureShader.ts), white where it gathers, and the accent's orange
-// for the ember. Each is exported twice, at its native size and at 640 px wide for phones, in `public/marketing/visuals/`.
+// a soft blue, white where the light gathers, and the accent's orange for the ember. Each is exported twice, at its native size and at 640 px wide for phones, in `public/marketing/visuals/`.
 //
 // Every instance is decorative, so nothing here carries words.
 

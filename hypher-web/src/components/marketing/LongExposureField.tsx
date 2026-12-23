@@ -6,9 +6,9 @@ import { frameDue, type Rect } from "./longExposureLayout";
 import { createLongExposureRenderer, type LongExposureRenderer } from "./longExposureRenderer";
 import { LONG_EXPOSURE_TUNING } from "./longExposureShader";
 
-// The hero's picture: a long exposure of water (a WebGL port of the brand playground's "Long Exposure" generator) with the Hypher mark
-// drawn by its current. One canvas and one shader pipeline, because they are one thing: the water runs around the mark and through it
-// (heroFlow.ts is the current, heroMark.ts the story, longExposureShader.ts the picture). Raw WebGL1, no dependencies.
+// The hero's picture: slow waves of coloured light, seen through the Hypher mark. One canvas and one shader pipeline, because they are one
+// thing: the waves run around the mark and through it (heroFlow.ts is the current, heroMark.ts the story, longExposureShader.ts the
+// picture). Raw WebGL1, no dependencies.
 //
 // It opens close on the mark, as the first light runs through it, and draws back. With no WebGL, and after a lost context, the card says
 // so in data-canvas="off" and the stylesheet shows a still of the same picture instead. The canvas draws the mark in the box of the page's
@@ -17,8 +17,8 @@ import { LONG_EXPOSURE_TUNING } from "./longExposureShader";
 // The server renders only an empty wrapper; the canvas is created in the effect, so there is nothing heavy to hydrate and a fresh GL
 // context on every mount (React strict mode mounts twice, and a lost context cannot be reused).
 
-/** The water is slow and dear, so it is drawn at half the rate of the light in the mark, which is fast and cheap. */
-const WATER_MS = 1000 / LONG_EXPOSURE_TUNING.maxFps;
+/** The film grain changes at half the rate of the picture: at the full rate it would buzz. */
+const GRAIN_MS = 1000 / LONG_EXPOSURE_TUNING.maxFps;
 const FRAME_MS = 1000 / 60;
 /** A stalled frame (a long task, a tab coming back) never moves the clocks on by more than this many seconds. */
 const MAX_STEP = 0.1;
@@ -68,7 +68,7 @@ function lineRects(el: HTMLElement, root: HTMLElement): Rect[] {
   return lines;
 }
 
-/** Where the copy sits in the card: one box per child, the headline per line so the dark water hugs the type. */
+/** Where the copy sits in the card: one box per child, the headline per line so the dark hugs the type. */
 function measureCopy(card: HTMLElement, copy: HTMLElement | null): Rect[] {
   if (!copy) return [];
   const rects: Rect[] = [];
@@ -126,9 +126,8 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
   let paused = false;
   let raf = 0;
   let lastFrame = 0;
-  let lastWater = 0;
   // Seconds since the first visible frame. The whole picture is a function of them. They advance only while frames run, so a pause never
-  // skips ahead. A visitor can send the light on, which moves the story and not the water.
+  // skips ahead. A visitor can send the light on, which moves the story and not the waves.
   let story = 0;
   let clock = 0;
   // How long the copy had been coming up by then, in seconds. It never waits for this picture, so on a slow phone it is there first.
@@ -154,12 +153,12 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
     return typeof rise?.currentTime === "number" ? rise.currentTime / 1000 : POSTER;
   }
 
-  function draw(redrawWater: boolean) {
+  function draw() {
     if (!renderer || contextLost) return;
     const [t, ran] = reduced ? [POSTER, POSTER] : [story, clock];
-    // Film grain re-seeds with the water (at most 30 a second), so it shimmers with it. Reduced motion always draws the fixed grain.
+    // Reduced motion always draws the fixed grain.
     if (!shown && t === 0) lead = copyShownFor();
-    renderer.render({ clock: ran, story: t, copy: t + lead, grain: reduced ? 0 : Math.floor((ran * 1000) / WATER_MS), redrawWater });
+    renderer.render({ clock: ran, story: t, copy: t + lead, grain: reduced ? 0 : Math.floor((ran * 1000) / GRAIN_MS) });
     if (!reduced) light(markFrame(t).steps); // a still has no steps: the stylesheet shows the first phrase in each place
     else unlight();
     if (!shown) {
@@ -193,10 +192,6 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
     return true;
   }
 
-  function redraw() {
-    draw(true);
-  }
-
   function tick(now: number) {
     raf = requestAnimationFrame(tick);
     if (!frameDue(now, lastFrame, FRAME_MS)) return;
@@ -204,16 +199,13 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
     lastFrame = now;
     story += dt;
     clock += dt;
-    const water = frameDue(now, lastWater, WATER_MS);
-    if (water) lastWater = now;
-    draw(water);
+    draw();
   }
 
   function sync() {
     const run = !contextLost && visible && !document.hidden && !reduced && !paused;
     if (run && !raf) {
       lastFrame = 0;
-      lastWater = 0;
       raf = requestAnimationFrame(tick);
     } else if (!run && raf) {
       cancelAnimationFrame(raf);
@@ -222,7 +214,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
   }
 
   function relayout() {
-    if (layout()) redraw(); // resizing clears the canvas, so draw right away, running or not
+    if (layout()) draw(); // resizing clears the canvas, so draw right away, running or not
   }
 
   const resizeObserver = new ResizeObserver(relayout);
@@ -250,7 +242,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
 
   const onReducedChange = () => {
     reduced = reducedQuery.matches;
-    redraw();
+    draw();
     sync();
   };
   reducedQuery.addEventListener("change", onReducedChange);
@@ -261,7 +253,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
     story = Number((event as CustomEvent<number>).detail) || 0;
     clock = story;
     lead = 0;
-    redraw();
+    draw();
   };
   wrap.addEventListener(SEEK_EVENT, onSeek);
 
@@ -290,13 +282,13 @@ function startLongExposure(wrap: HTMLElement, copySelector: string, markSelector
     contextLost = false;
     if (!renderer) return; // would not rebuild: stay on the still
     layoutKey = ""; // the new context has no buffers yet
-    if (layout()) redraw();
+    if (layout()) draw();
     sync();
   };
   canvas.addEventListener("webglcontextlost", onContextLost);
   canvas.addEventListener("webglcontextrestored", onContextRestored);
 
-  if (layout()) redraw();
+  if (layout()) draw();
   sync();
 
   return {

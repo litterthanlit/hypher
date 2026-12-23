@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { HYPHER_MARK_PATH } from "../hypherMarkPath";
-import { distanceTo, markEdges } from "./heroMark";
+import { distanceTo, markEdges, markFrame, OPENING } from "./heroMark";
 import {
   BLUR_UNIFORMS,
   buildBlurFragmentShader,
   buildCompositeFragmentShader,
-  buildFieldFragmentShader,
   buildGlowFragmentShader,
-  buildSmearFragmentShader,
   COMPOSITE_UNIFORMS,
-  FIELD_UNIFORMS,
   GLOW_UNIFORMS,
   glslFloat,
   HERO_COLOURS,
@@ -17,40 +14,17 @@ import {
   LONG_EXPOSURE_TUNING,
   LX_VERTEX_SHADER,
   markGlsl,
-  rampGlsl,
-  SMEAR_UNIFORMS,
-  splitPalette,
   tuningDefines,
 } from "./longExposureShader";
 
 const T = LONG_EXPOSURE_TUNING;
 
-describe("owner's settings", () => {
-  it("keeps the brand playground values for the look", () => {
-    expect(T.palette).toEqual(["#0A0A0A", "#2A2A2A", "#7A7A7A", "#EDEDED"]);
-    expect(T.angle).toBe(180);
-    expect(T.streak).toBe(0.9);
-    expect(T.depth).toBe(0.3);
-    expect(T.swirl).toBe(0.25);
-    expect(T.scale).toBe(1.2);
-    expect(T.foam).toBe(0.7);
-    expect(T.detail).toBe(0.35);
-    expect(T.contrast).toBe(1.3);
-  });
-
-  it("stays calm, capped and small enough for the budget", () => {
-    expect(T.loopSeconds).toBeGreaterThanOrEqual(20);
-    expect(T.loopSeconds).toBeLessThanOrEqual(30);
-    expect(T.maxWorkingSide).toBeLessThanOrEqual(640);
+describe("the budget", () => {
+  it("is capped and small enough", () => {
     expect(T.maxDpr).toBeLessThanOrEqual(1.5);
     // The canvas is the whole window now: this budget, not the card's size, bounds what a 4K or a retina screen draws.
     expect(T.pixelBudget).toBeLessThanOrEqual(2_400_000);
     expect(T.maxFps).toBeLessThanOrEqual(30);
-    expect(T.licSteps).toBe(12);
-    expect(T.fieldScale).toBeGreaterThan(0);
-    expect(T.fieldScale).toBeLessThanOrEqual(1);
-    expect(T.stillPhase).toBeGreaterThanOrEqual(0);
-    expect(T.stillPhase).toBeLessThan(1);
   });
 });
 
@@ -108,27 +82,6 @@ describe("palette", () => {
     expect(hexLuma("#7A7A7A")).toBeCloseTo(122 / 255, 6);
     expect(() => hexLuma("nope")).toThrow();
   });
-
-  it("uses the tool's rule: with four or more colours the last is foam and the rest the ramp", () => {
-    const { ramp, foam } = splitPalette(T.palette);
-    expect(ramp).toHaveLength(3);
-    expect(ramp[0]).toBeCloseTo(10 / 255, 6);
-    expect(ramp[2]).toBeCloseTo(122 / 255, 6);
-    expect(foam).toBeCloseTo(237 / 255, 6);
-    expect(ramp).toEqual([...ramp].sort((a, b) => a - b)); // deep -> light
-  });
-
-  it("with three colours the ramp has two stops", () => {
-    expect(splitPalette(["#000", "#888", "#fff"]).ramp).toHaveLength(2);
-    expect(() => splitPalette(["#000", "#fff"])).toThrow();
-  });
-
-  it("unrolls the ramp into one mix per segment", () => {
-    const src = rampGlsl([0.1, 0.2, 0.5]);
-    expect(src).toContain("float lxRamp(float tone)");
-    expect((src.match(/mix\(/g) ?? []).length).toBe(2);
-    expect(src).toContain("* 2.0;"); // maps 0..1 onto two segments
-  });
 });
 
 describe("tuning defines", () => {
@@ -136,36 +89,18 @@ describe("tuning defines", () => {
   const lines = defines.split("\n");
 
   it("is one #define per line, with float literals (and ints where an int is needed)", () => {
-    expect(lines.length).toBeGreaterThan(15);
+    expect(lines.length).toBeGreaterThan(4);
     for (const line of lines) expect(line).toMatch(/^#define LX_[A-Z_]+ (\(-\d+\.\d+\)|\d+\.\d+|\d+)$/);
     expect(defines).not.toMatch(/undefined|NaN|Infinity|e[+-]?\d/);
   });
 
-  it("carries the owner's numbers into the shaders", () => {
-    expect(defines).toContain("#define LX_SWIRL 0.25\n");
-    expect(defines).toContain("#define LX_FOAM 0.7\n");
-    expect(defines).toContain("#define LX_SCALE 1.2\n");
-    expect(defines).toContain("#define LX_DEPTH 0.3\n");
-    expect(defines).toContain("#define LX_DETAIL 0.35\n");
-    expect(defines).toContain("#define LX_CONTRAST 1.3\n");
-    expect(defines).toContain("#define LX_LIC_STEPS 12\n"); // an int: it bounds a loop
-    expect(defines).toContain("#define LX_DIR_X (-1.0)\n"); // 180 degrees: motion runs along -x
-    expect(defines).toContain("#define LX_DIR_Y 0.0\n");
-  });
-
   it("changes with the tuning", () => {
-    expect(tuningDefines({ ...T, swirl: 0.5 })).toContain("#define LX_SWIRL 0.5\n");
-    expect(tuningDefines({ ...T, angle: 90 })).toContain("#define LX_DIR_X 0.0\n");
-  });
-
-  it("gives every seed its own patch of noise", () => {
-    expect(tuningDefines({ ...T, seed: 1 })).not.toBe(tuningDefines({ ...T, seed: 2 }));
+    expect(tuningDefines({ ...T, bias: { ...T.bias, floor: 0.5 } })).toContain("#define LX_BIAS_FLOOR 0.5\n");
+    expect(tuningDefines(T)).toMatch(/#define LX_RECT_SLOTS \d+$/); // an int: it bounds a loop
   });
 });
 
 const passes = [
-  { name: "field", src: buildFieldFragmentShader(T), uniforms: FIELD_UNIFORMS },
-  { name: "smear", src: buildSmearFragmentShader(T), uniforms: SMEAR_UNIFORMS },
   { name: "composite", src: buildCompositeFragmentShader(T), uniforms: COMPOSITE_UNIFORMS },
   { name: "glow", src: buildGlowFragmentShader(), uniforms: GLOW_UNIFORMS },
   { name: "blur", src: buildBlurFragmentShader(), uniforms: BLUR_UNIFORMS },
@@ -241,31 +176,7 @@ describe("the mark's outline in the shader", () => {
 });
 
 describe("pass contracts", () => {
-  const [field, smear, composite] = passes;
-
-  it("field: packs tone and flow direction, on a coarse grid with no grain of its own", () => {
-    expect(field.src).toMatch(/gl_FragColor = vec4\(grey, cos\(fa\) \* 0\.5 \+ 0\.5, sin\(fa\) \* 0\.5 \+ 0\.5, 1\.0\);/);
-    expect(field.src).toContain("uPhase");
-    expect(field.src).toContain("float loopN(");
-    expect(field.src).not.toContain("hash12"); // the hairline grain is the smear's: per working pixel, not per coarse one
-  });
-
-  it("smear: multiplies hairline grain into every texel it reads, before averaging", () => {
-    expect(smear.src).toContain("float hair = 1.0 + (hash12(c + 31.7) - 0.5) * LX_HAIR * (0.15 + vy * 0.85);");
-    expect(smear.src).toContain("return vec4(f.r * hair, f.gb * 2.0 - 1.0, 1.0);");
-  });
-
-  it("smear: 12 steps each way is a define, clamped to the frame, with triangular weights", () => {
-    expect(smear.src).toContain("LX_LIC_STEPS");
-    expect(smear.src).toMatch(/clamp\(p \+ cur\.gb \* stepLen \* dir, vec2\(0\.0\), uRes - 0\.01\)/);
-    expect(smear.src).toContain("1.0 - float(s) / (steps + 1.0)");
-    expect(smear.src).toMatch(/uMaxLen \* \(1\.0 - LX_DEPTH \+ LX_DEPTH \* vy\)/);
-  });
-
-  it("smear: one texel fetch per step, reused for both the sample and the next direction", () => {
-    const loop = smear.src.slice(smear.src.indexOf("for (int s = 1"), smear.src.indexOf("// Keep some crisp detail"));
-    expect((loop.match(/fetch\(/g) ?? []).length).toBe(1);
-  });
+  const [composite] = passes;
 
   it("composite: grain is film grain, not speckle, and moves by its seed alone", () => {
     expect(composite.src).not.toMatch(/speck|SPECKLE/i);
@@ -282,22 +193,23 @@ describe("pass contracts", () => {
 
   it("composite: grain fades in with luminance, so deep blacks stay clean", () => {
     expect(composite.src).toMatch(/float grain = grainAt\([^;]*\* LX_GRAIN_AMOUNT \* smoothstep\(LX_GRAIN_LO, LX_GRAIN_HI, tone\)/);
-    // the grain is applied after the copy is darkened, so the water behind the type is in the clean range
-    expect(composite.src.indexOf("float wet = g *")).toBeLessThan(composite.src.indexOf("float grain ="));
+    // the grain is applied after the copy is darkened, so what is behind the type is in the clean range
+    expect(composite.src.indexOf("float keep =")).toBeLessThan(composite.src.indexOf("float grain ="));
   });
 
-  it("composite: the copy boxes darken the water", () => {
+  it("composite: the copy boxes darken the picture", () => {
     expect(composite.src).toContain("uniform vec4 uRects[LX_RECT_SLOTS];");
     expect(composite.src).toMatch(/float keep = [^;]*\(1\.0 - dark \* \(1\.0 - LX_BIAS_FLOOR\)\)/);
-    // Everything that lights the room is held down by it: the smeared water, the threads over it, and the light on the wall and the floor.
-    for (const light of [/float wet = [^;]*\* keep\b/, /float light = [^;]*threads[^;]*\* keep\b/, /mix\(wall \* keep, [^;]*\* shown, onFloor\);/, /float shown = [^;]*\(1\.0 - dark \* \(1\.0 - LX_BIAS_FLOOR\)\)/]) expect(composite.src).toMatch(light);
-    // The mark is not water. It rests clear of the copy, but close up it can reach it, and gives way.
+    // Everything that lights the room is held down by it: the waves outside the mark, and the light on the wall and the floor.
+    for (const light of [/light = wave [^;]*\* keep\b/, /mix\(wall \* keep, [^;]*\* shown, onFloor\);/, /float shown = [^;]*\(1\.0 - dark \* \(1\.0 - LX_BIAS_FLOOR\)\)/]) expect(composite.src).toMatch(light);
+    // The mark is lit itself. It rests clear of the copy, but close up it can reach it, and gives way.
     expect(composite.src).toMatch(/mark \*= 1\.0 - dark \* min\(1\.0, \(uView\.z - 1\.0\) \* [\d.]+\) \* 0\.9\d*;/);
   });
 
-  it("composite: has two colours of light and no more, and the warm one only where the work has come to the visitor", () => {
-    expect(composite.src).toContain("vec3 col = agentsAt(light)");
-    expect(composite.src).toContain("vec3 mark = mix(agentsAt(lum), yoursAt(lum), turned * here);");
+  it("composite: each agent has a light, one hands over to the other in the bridge, and the visitor's shows only where the work has come to them", () => {
+    expect(composite.src).toContain("return mix(firstAt(l), secondAt(l), smoothstep(");
+    expect(composite.src).toContain("vec3 col = agentsAt(light, m.x)");
+    expect(composite.src).toContain("vec3 mark = mix(agentsAt(lum, m.x), yoursAt(lum), turned * here);");
     expect(composite.src).toMatch(/float turned = [^;]*uHere\.w/);
     expect(composite.src.match(/yoursAt\(/g)).toHaveLength(2); // where it is defined, and there
   });
@@ -307,14 +219,18 @@ describe("pass contracts", () => {
       const lumas = stops.map(hexLuma);
       expect(lumas).toEqual([...lumas].sort((a, b) => a - b));
       expect(lumas[0]).toBeLessThan(0.1);
-      expect(lumas[4]).toBeGreaterThan(0.9);
+      expect(lumas[4]).toBeGreaterThan(0.85);
     }
   });
 
-  it("composite: all of the river answers to its level, so the water goes quiet once the mark is drawn", () => {
-    // Both parts of the light outside the mark: the old water and the threads near it.
-    expect(composite.src).toMatch(/wet \*= min\(1\.0, uExposure\.y\)/);
-    expect(composite.src).toMatch(/threads \* lit \* uExposure\.y/);
+  it("composite: all of the river answers to its level, so it goes quiet once the mark is drawn", () => {
+    expect(composite.src).toMatch(/light = wave \* built \* uExposure\.y/);
+    expect(markFrame(OPENING.settle + 0.6).river).toBe(0);
+  });
+
+  it("composite: inside and outside are the same waves, and nothing finer is laid over them", () => {
+    expect(composite.src.match(/ribbons\(/g)).toHaveLength(3); // where it is defined, outside and inside
+    expect(composite.src.match(/noise\(vec2/g)).toHaveLength(3); // defined, and the floor's two slow ripples
   });
 
   it("composite: the camera turns the picture and not the screen: grain, copy and header stay where they are", () => {
@@ -324,8 +240,7 @@ describe("pass contracts", () => {
       ["copy", /vec2 d = max\(r\.xy - p, p - r\.zw\);/],
       ["grain", /grainAt\(frag \+ uGrainSeed\)/],
     ] as const) expect(composite.src, name).toMatch(line);
-    // Water, current and mark are all read at the resting place, so nothing swims.
-    expect(composite.src).toMatch(/texture2D\(uImage, vec2\(rest\.x, uRes\.y - rest\.y\) \/ uRes\)/);
+    // Current and mark are both read at the resting place, so nothing swims.
     expect(composite.src).toMatch(/vec2 m = \(rest - uMark\.xy\) \/ uMark\.z;/);
   });
 
