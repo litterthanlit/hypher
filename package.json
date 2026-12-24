@@ -22,7 +22,8 @@
     "baton:harness": "node script/baton-harness.mjs",
     "test:harness": "node --test script/baton/harness.test.mjs",
     "lint:rules": "node script/lint-repo-rules.mjs",
-    "test:rules": "node --test script/lint-repo-rules.test.mjs"
+    "test:rules": "node --test script/lint-repo-rules.test.mjs script/check-docs.test.mjs script/preflight.test.mjs",
+    "preflight": "node script/preflight.mjs"
   },
   "workspaces": [
     "hypher-web",

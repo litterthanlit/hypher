@@ -55,7 +55,7 @@ The panel says when the agent has its findings. If nobody collects them within 9
 
 ### Wake Claude Code
 
-An agent that waits inside its own app stops waiting when that app closes. On the [first live agent run](../../docs/PLAN.md#agent-requested-live-run) the review was approved seven minutes after the app had quit, and nobody collected the finding.
+An agent that waits inside its own app stops waiting when that app closes. On the [first live agent run](../../docs/EVIDENCE.md#agent-requested-live-run) the review was approved seven minutes after the app had quit, and nobody collected the finding.
 
 With the switch on, Claude Code runs [pickup.mjs](pickup.mjs) through its own [hooks](https://code.claude.com/docs/en/hooks) when a turn ends and when a chat is reopened. If that chat asked for a review, the script waits for the answer and wakes the chat with the command to run. The findings still come only from that command, which records that they were collected. Each step wakes the chat once, and once more after it was closed. A chat that asked for nothing is left alone at once. Your own **Not now**, **Stop** and **Delete** never wake a chat.
 

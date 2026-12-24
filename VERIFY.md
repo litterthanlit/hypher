@@ -24,11 +24,14 @@ what a reviewer looks for afterwards.
 5. **A change must not rewrite the thing that judges it.** These files are
    checks. If your change needs to edit one, say so at the top of the pull
    request, with the reason, so a person looks at it:
-   - `.github/workflows/ci.yml`
+   - `.github/workflows/ci.yml`, `script/preflight.mjs`, `script/preflight.test.mjs`
+   - `script/lint-repo-rules.mjs`, `script/lint-repo-rules.test.mjs`
+   - `hypher-web/convex/policy.test.ts`, `hypher-web/shared/noteContract.test.ts`, `hypher-web/src/lib/publicRoutes.test.ts`, `hypher-web/sentry.shared.test.ts`
    - `script/baton/checks.mjs`, `script/baton-rehearse.mjs`, `script/baton/harness.mjs`
    - anything under `hypher-web/shared/fixtures/` or `packages/hypher-cli/test/fixtures/` (golden files; `UPDATE_GOLDEN=1` rewrites them)
    - `packages/hypher-cli/test/truthCorpus.mjs`
-   - `.audit/fix-agent-context/check-docs.sh`
+   - `.audit/fix-agent-context/check-docs.sh`, `script/check-docs.mjs`, `script/check-docs.test.mjs`
+   - the `test:`, `lint:`, `typecheck` and `baton:` scripts in any package manifest (preflight does not list these)
    - `VERIFY.md` and `REVIEW.md`
 6. **Say how it was verified, every time.** End the commit message with a
    line that starts `Verified:` and lists what you ran and what it showed.
@@ -59,14 +62,14 @@ marked †. The CLI, git helper, and Cursor suites need no install.
 | The note's wording, the first-reply line, or what a hook prints | The unit test beside it | † `npm run test:harness` (about 20 s) | `npm run baton:harness` runs a real agent. It needs an Anthropic API key and is the owner's to run. Say it was not run |
 | `extensions/cursor/` | `npm run test:cursor` | The same | None |
 | `extensions/chrome/`, `packages/core/` | † `npm run test:extension`, † `npm run test:core` | The same | None |
-| `AGENTS.md`, `docs/PRODUCT.md`, `docs/PLAN.md` | `bash .audit/fix-agent-context/check-docs.sh` | The same | None |
+| Any tracked Markdown, or an agent skill or command | `node script/check-docs.mjs` | The same | None. It checks links and structure, not whether an agent follows the text |
+| `script/lint-repo-rules.mjs`, `script/check-docs.mjs`, `script/preflight.mjs`, the workflow | † `npm run test:rules` | † `npm run preflight` | Break the thing the check guards, in a disposable checkout, and see it fail |
 | A page or component (`hypher-web/src/app`, `src/components`) | † `npm run typecheck` | † `npm run test:web` | **Nothing here opens the page.** The app needs Clerk and Convex settings an agent does not have. Write `Verified: none` for how it looks, and ask the person to look |
 
-Before a pull request, run what CI runs, so it is not the first to find out:
-the two `sync-*.mjs --check` commands, `check-docs.sh`, `npm run typecheck`,
-`npm run test:web`, `test:extension`, `test:core`, `test:git`, `test:cli`,
-`test:cursor`, `baton:false-alarms`, `baton:rehearse`, and `test:harness`.
-All of it takes about four minutes.
+Before a pull request, run † `npm run preflight` (about four minutes, or
+under three with `-- --jobs 3`). It reads the steps from `.github/workflows/ci.yml`, runs
+every one even when an earlier one fails, and names any protected file you
+changed. It uses your Node version and does not repeat CI's Node 20 and 22 jobs.
 
 ## What these checks do not prove
 

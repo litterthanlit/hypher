@@ -1,6 +1,6 @@
 # Baton Mac run reports
 
-Historical evidence for the [recorded runs](../PLAN.md#recorded-runs). These are the original observations from October 2026. Setup, behavior and future work mentioned here refer to those versions. The [original prompts and development reports](https://github.com/litterthanlit/hypher/blob/9296093cb7f981da624fee4268adfd30f5b66cb3/docs/planning/Baton-Just-Works-Goal.md) are in Git.
+Historical evidence for the [recorded runs](../EVIDENCE.md#recorded-runs). These are the original observations from October 2026. Setup, behavior and future work mentioned here refer to those versions. The [original prompts and development reports](https://github.com/litterthanlit/hypher/blob/9296093cb7f981da624fee4268adfd30f5b66cb3/docs/planning/Baton-Just-Works-Goal.md) are in Git.
 
 ## First Mac run (M0 recording)
 
