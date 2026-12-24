@@ -50,13 +50,18 @@ struct Panel: View {
                     Text(desk.stopping ? "Stopping…" : (desk.reviewing ? "Review active" : "Checking…"))
                         .font(.caption)
                 } else {
-                    Text("READ ONLY").font(.caption2.weight(.semibold)).tracking(1).foregroundStyle(
+                    Text(desk.record?.neon == true || (desk.draft.original && desk.record == nil && desk.asks.isEmpty)
+                        ? "CODEX + NEON" : "READ ONLY").font(.caption2.weight(.semibold)).tracking(1).foregroundStyle(
                         .secondary)
                 }
             }
             Divider()
             if let row = desk.record {
-                receipt(row)
+                if desk.showMessage, let offer = row.offer {
+                    confirmNeon(row, offer)
+                } else {
+                    receipt(row)
+                }
             } else if let rows = desk.history {
                 history(rows)
             } else if let preview = desk.preview {
@@ -76,6 +81,12 @@ struct Panel: View {
                     "Requires Git, Node 22 and signed-in GitHub and Codex tools. Preview fetches missing commits. Use non-sensitive changes only."
                 )
                 if let invite = desk.invite { inviting(invite) }
+                if ["stale", "conflict"].contains(desk.link) {
+                    helperRecovery.disabled(desk.busy)
+                } else if desk.link != "missing" {
+                    Button("Remove Neon helper") { desk.perform("uninstall") }.disabled(desk.busy)
+                    footnote("Turn off Hypher Pilot in Antigravity › Automations first.")
+                }
             }
             if let problem = desk.problem {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(
@@ -97,6 +108,14 @@ struct Panel: View {
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(18).frame(width: 400)
+        .task {
+            await desk.checkLink()
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { break }
+                if desk.draft.original && desk.link != "missing"
+                    && (desk.record == nil || desk.record?.offer != nil) { await desk.checkLink() }
+            }
+        }
         .confirmationDialog("Delete this local review?", isPresented: $removing) {
             Button("Delete review", role: .destructive) { desk.perform("remove") }
         } message: {
@@ -211,27 +230,128 @@ struct Panel: View {
                 Text("Choose a PR").tag("")
                 ForEach(desk.pulls) { pull in Text(verbatim: pull.label).tag(pull.url) }
             }
-            TextField("Original request", text: $desk.draft.request)
-            TextField("Constraints or “none”", text: $desk.draft.constraints)
-            TextField("Implementer label, e.g. Neon 1", text: $desk.draft.implementer)
-            footnote(
-                "Preview fetches missing commits. You share the result manually. The label doesn’t connect a chat."
-            )
-            Toggle("Watch for one fix for 15 minutes", isOn: $desk.draft.watching)
+            .onChange(of: desk.draft.url) { _, _ in desk.selectFiles() }
+            Picker("Review mode", selection: $desk.draft.original) {
+                Text("Review only").tag(false)
+                Text("Codex + Neon").tag(true)
+            }.pickerStyle(.segmented).labelsHidden()
+                .onChange(of: desk.draft.original) { _, _ in desk.selectFiles() }
+            TextField("What did you ask for?", text: $desk.draft.request, axis: .vertical)
+                .lineLimit(1...3)
+            TextField("Any limits? Enter none if empty", text: $desk.draft.constraints)
+            if desk.draft.original {
+                neonSetup
+                if !desk.paths.isEmpty { fileSelection }
+            } else {
+                TextField("Implementer label, e.g. Neon 1", text: $desk.draft.implementer)
+                footnote("Share findings manually. Preview fetches missing commits.")
+                Toggle("Watch for one fix for 15 minutes", isOn: $desk.draft.watching)
+            }
             Button("Preview access") { desk.perform("preview") }
                 .buttonStyle(.borderedProminent)
                 .disabled(
-                    [desk.draft.url, desk.draft.request, desk.draft.constraints, desk.draft.implementer]
-                        .contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }))
+                    [desk.draft.url, desk.draft.request, desk.draft.constraints]
+                        .contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                    || (desk.draft.original ? desk.link != "ready" || !(1...32).contains(desk.draft.paths?.count ?? 0)
+                        : desk.draft.implementer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
         }.textFieldStyle(.roundedBorder)
+    }
+
+    @ViewBuilder private var helperRecovery: some View {
+        if desk.link == "stale" {
+            footnote("The helper moved or setup was interrupted. Turn off Hypher Pilot in Antigravity › Automations before repairing or removing the helper.")
+            HStack {
+                Button("Repair helper") { desk.perform("repair") }.buttonStyle(.borderedProminent)
+                Button("Remove helper") { desk.perform("uninstall") }
+            }
+        } else {
+            footnote("The Neon helper files have changed. Hypher left them untouched. Check the helper folder or use Review only.")
+        }
+    }
+
+    @ViewBuilder private var neonSetup: some View {
+        switch desk.link {
+        case "ready":
+            Label("Antigravity connected", systemImage: "checkmark.circle").font(.callout.weight(.medium))
+            footnote("Preview the reviewer first. Hypher prefers Astra. Sending to the original Neon requires separate approval and starts a fresh 30-minute watch.")
+        case "stale", "conflict":
+            helperRecovery
+        case "waiting":
+            Label("Waiting for Antigravity", systemImage: "clock")
+            footnote("Open Antigravity › Automations and turn on Hypher Pilot. Leave it running. This panel updates automatically.")
+        default:
+            footnote("Connect your original Neon chat. This adds a local helper to Antigravity. You turn it on in Automations. No new keys or permissions.")
+            Button("Add Neon helper") { desk.perform("install") }
+        }
+        if !desk.draft.url.isEmpty && desk.paths.isEmpty && !desk.busy {
+            Button("Load changed files") { desk.selectFiles() }
+        }
+    }
+
+    private var fileSelection: some View {
+        let count = desk.draft.paths?.count ?? 0
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Button { desk.showFiles.toggle() } label: {
+                    Label("\(count) of \(desk.paths.count) files selected", systemImage: desk.showFiles ? "chevron.down" : "chevron.right")
+                }.buttonStyle(.borderless)
+                Spacer()
+                if desk.showFiles {
+                    Button("Clear") { desk.draft.paths = [] }.buttonStyle(.borderless)
+                    if desk.paths.count <= 32 {
+                        Button("All") { desk.draft.paths = desk.paths }.buttonStyle(.borderless)
+                    }
+                }
+            }
+            if desk.showFiles {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(desk.paths, id: \.self) { path in
+                            let selected = desk.draft.paths?.contains(path) == true
+                            Toggle(isOn: Binding(get: { desk.draft.paths?.contains(path) == true },
+                                set: { value in
+                                    if value { desk.draft.paths?.append(path) }
+                                    else { desk.draft.paths?.removeAll { $0 == path } }
+                                })) {
+                                Text(verbatim: path).font(.caption.monospaced()).lineLimit(2).help(path)
+                            }.toggleStyle(.checkbox).disabled(!selected && count >= 32)
+                        }
+                    }.padding(6)
+                }.frame(maxHeight: 115).background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+                footnote("Choose up to 32 files, including relevant tests.")
+            }
+        }
+    }
+
+    private func confirmNeon(_ row: Review, _ offer: NeonOffer) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Allow one fix and push?").font(.title3.bold())
+            Text(verbatim: row.pr + " · " + row.head.prefix(10)).font(.callout)
+            Label("Original Neon · " + offer.recipient, systemImage: "bubble.left.and.bubble.right")
+            footnote("Exact message to Antigravity")
+            details(offer.message, height: 190)
+            if desk.link != "ready" { footnote("Reconnect Antigravity to send this request.") }
+            footnote("Sending starts a fresh 30-minute window for one push and recheck. Neon uses its existing permissions and plan. File limits are instructions. A push can trigger deployment. Stop can’t undo a send.")
+            TimelineView(.explicit([.distantPast, offer.deadline])) { _ in
+                HStack {
+                    Button("Back") { desk.showMessage = false }
+                    Spacer()
+                    Button("Send & allow one push") { desk.perform("send") }
+                        .buttonStyle(.borderedProminent).disabled(!desk.canSend)
+                }
+            }
+        }
     }
 
     private func approval(_ preview: Preview) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Review access").font(.title3.bold())
+            Text(desk.draft.original ? "Approve reviewer" : "Review access").font(.title3.bold())
+            if desk.draft.original {
+                footnote("Only Codex receives the review. You’ll approve the message to Neon separately.")
+            }
             Text(verbatim: preview.disclosure)
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
-            details(preview.text, height: desk.draft.watching ? 120 : 170)
+            details(preview.text, height: desk.draft.watching || desk.draft.original ? 120 : 170)
             Label("Keep this Mac awake and Hypher running.", systemImage: "laptopcomputer")
             alertsToggle("Notify me for a decision, blocker or result")
             HStack {
@@ -298,10 +418,22 @@ struct Panel: View {
                 copyAction(desk.copyState())
             }
             footnote(desk.delivery(of: row))
+            if let offer = row.offer, !desk.reviewing {
+                TimelineView(.explicit([.distantPast, offer.deadline])) { _ in
+                    if Date() >= offer.deadline {
+                        footnote("Approval expired. Stop this review to start again.")
+                    } else if desk.link != "ready" {
+                        footnote("Open Antigravity and enable Hypher Pilot in Automations to continue.")
+                    } else {
+                        Button("Review message to Neon…") { desk.showMessage = true }
+                            .buttonStyle(.borderedProminent).disabled(!desk.canSend)
+                    }
+                }
+            }
             if !row.pending && !desk.asks.isEmpty {
                 footnote("Another agent is waiting. Choose Done to see its request.")
             }
-            if row.pending && !desk.reviewing {
+            if row.pending && !desk.reviewing && row.offer == nil {
                 footnote("Saved state only. Check Codex and stop this assignment before starting another.")
             } else if desk.reviewing {
                 footnote("Stop or disconnect ends pending work. Usage already submitted can’t be recalled.")
@@ -321,7 +453,7 @@ struct Panel: View {
                     }
                     Button("Delete…", role: .destructive) { removing = true }.disabled(desk.busy)
                 }
-                if !desk.busy {
+                if !desk.busy && row.offer == nil {
                     Button(desk.history == nil ? "Done" : "Back") {
                         if desk.history == nil {
                             desk.clear()

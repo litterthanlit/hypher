@@ -1,21 +1,24 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
+import { unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { openStore } from '../pr-review/store.mjs';
-import { briefFor, start, freshness, resample } from '../pr-review/review.mjs';
+import { briefFor, start, freshness, resample, isAstra } from '../pr-review/review.mjs';
 import { review } from '../pr-review/codex.mjs';
-import { select, lookupRecord, run, ci, followFix } from '../pr-review/local.mjs';
+import { select, lookupRecord, run, ci, followFix, listPaths } from '../pr-review/local.mjs';
 import {
-  checkedBrief,
-  found,
-  invite,
-  news,
-  openAsks,
-  readAll,
-  reviewRoot,
-  seal,
-} from './asks.mjs';
+  locate,
+  outcome,
+  queueFix,
+  repairText,
+  repairMinutes,
+} from '../pr-review/original-neon.mjs';
+import { checkCheckout } from '../pr-review/neon-host.mjs';
+import { configure, connection } from './neon-link.mjs';
+import { checkedBrief, found, invite, news, openAsks, readAll, reviewRoot, seal } from './asks.mjs';
 import { listPulls } from './picker.mjs';
 import { pickupOn, setPickup } from './pickup.mjs';
 import { receipt } from './receipt.mjs';
@@ -35,14 +38,26 @@ export function previewOf(
 ) {
   const paths = source.files.map((f) => f.path);
   const minutes = options?.minutes ?? 15;
+  const original = options?.original;
   // The short version for the approval screen. Details holds the rest.
-  const summary = `Codex reads ${paths.length} file${paths.length === 1 ? '' : 's'}${options ? ` and checks one fix within ${minutes} minutes` : ''}. The code goes to OpenAI on your ChatGPT plan. Only approve non-sensitive work.`;
+  const summary = `Codex reads ${paths.length} file${paths.length === 1 ? '' : 's'}${options ? ` and checks one fix within ${original ? repairMinutes : minutes} minutes${original ? ' of send approval' : ''}` : ''}. The code goes to OpenAI on your ChatGPT plan. Only approve non-sensitive work.`;
   const disclosure = [
+    ...(original
+      ? [
+          isAstra(options.model)
+            ? 'Astra · ' + options.model
+            : 'Astra unavailable. Approve ' +
+              options.model +
+              ' (your Codex default) only if you want it to review and recheck.',
+        ]
+      : []),
     'OpenAI processes the brief and source using your ChatGPT plan. Only use non-sensitive work.',
     scopeLabel(packet),
     ...(options
       ? [
-          `Watch allows two turns in ${minutes} minutes. Codex retains the session including source.`,
+          original
+            ? `One review. Approve sending within ${minutes} minutes of starting. One recheck within ${repairMinutes} minutes from send approval. Codex retains the session including source.`
+            : `Watch allows two turns in ${minutes} minutes. Codex retains the session including source.`,
           estimate ?? watchEstimate(pin, source),
         ]
       : ['One ephemeral turn within 3 minutes.']),
@@ -51,13 +66,17 @@ export function previewOf(
     pin.repo + ' #' + pin.number,
     'Fresh read-only Codex reviewer' +
       (options ? ' · ' + options.model + ' · May poll GitHub and fetch one new commit.' : ''),
-    `No dirty work, discussion, tests, edits${agent ? '' : ', messages'} or GitHub writes. Local evidence stays in ~/.hypher/pilot-reviews.`,
+    original
+      ? 'Review only. No findings leave for Neon until you approve the exact request.'
+      : `No dirty work, discussion, tests, edits${agent ? '' : ', messages'} or GitHub writes. Local evidence stays in ~/.hypher/pilot-reviews.`,
     ...(agent
       ? ['Findings go back to the command that asked.']
       : [
           'Request · ' + brief.request,
           'Constraints · ' + brief.constraints,
-          'Manual handoff · ' + brief.implementer + ' (label only)',
+          original
+            ? brief.implementer + ' · local Antigravity'
+            : 'Manual handoff · ' + brief.implementer + ' (label only)',
         ]),
     'Base · ' + pin.baseBranch,
     pin.base,
@@ -68,9 +87,99 @@ export function previewOf(
   ].join('\n');
   // Recompute the approval from Git at start. Even equal-length edits invalidate consent.
   const token = createHash('sha256')
-    .update(JSON.stringify([disclosure, text, packet]))
+    .update(JSON.stringify([disclosure, text, packet, ...(original ? [original] : [])]))
     .digest('hex');
   return { summary, disclosure, text, token };
+}
+
+function offer(row) {
+  const message = repairText(row);
+  const token = createHash('sha256')
+    .update(JSON.stringify([row.assignment, message]))
+    .digest('hex');
+  return {
+    message,
+    token,
+    until: row.expires,
+    recipient: row.watch.original.conversation.slice(-8),
+  };
+}
+
+// Only an explicit second click on a live, displayed offer enters this path.
+// The host owns delivery. The menu process owns the Watch and never retries.
+async function sendApproved({
+  input,
+  store,
+  root,
+  find,
+  lookup,
+  checkout,
+  ready,
+  parentAlive,
+  tick,
+  progress,
+}) {
+  const { id, token } = input;
+  const approvedAt = Date.now();
+  const row = store.get(id);
+  if (
+    !parentAlive() ||
+    row.status !== 'neon-ready' ||
+    !row.watch?.pilot ||
+    row.expires <= Date.now() ||
+    row.watch.original.folder !== process.cwd() ||
+    token !== offer(row).token
+  )
+    rejectScope('This approval is no longer current. Stop and start a fresh review.');
+  ready();
+  let queued;
+  try {
+    checkout(row.pin, run);
+    queued = queueFix(
+      {
+        root,
+        store,
+        id,
+        inspect: lookup(row),
+        locate: find,
+        sender: { app: process.ppid, bridge: process.pid },
+        approvedAt,
+        expectedAssignment: row.assignment,
+      },
+      offer(row).message,
+    );
+  } catch {
+    rejectScope(
+      'Could not confirm the PR, checkout or original conversation. Check the saved review before starting again.',
+    );
+  }
+  progress(queued);
+  let last = queued.status;
+  for (;;) {
+    const current = store.get(id);
+    if (!['neon-queued', 'neon-sending'].includes(current.status)) return current;
+    if (last !== current.status) {
+      progress(current);
+      last = current.status;
+    }
+    if (Date.now() > queued.sendUntil + 15000) {
+      try {
+        return store.update(id, current.status, {
+          status: 'paused',
+          owner: 'builder',
+          reason: 'Delivery unconfirmed. Inspect the original Neon chat before acting.',
+        });
+      } catch (error) {
+        // A concurrent completion or Stop wins. Never spin on a write failure.
+        if (store.get(id).status === current.status) throw error;
+      } finally {
+        try {
+          unlinkSync(join(root, id + '.neon'));
+        } catch {}
+      }
+    }
+    await tick(id);
+  }
 }
 
 function enter(folder) {
@@ -105,18 +214,38 @@ export async function pilot(
     review: reviewer = review,
     ci: checks = ci,
     follow = followFix,
+    connection: link = connection,
+    locate: find = locate,
+    checkout = checkCheckout,
+    lookup = lookupRecord,
+    tick = () => delay(350),
+    summary = outcome,
     parentAlive = () => true,
   } = {},
 ) {
   const { action, id } = input;
   if (action === 'list') return { pulls: listPulls(run) };
+  if (action === 'paths') return { paths: listPaths(input.url).paths, link: link(home) };
+  if (action === 'link') return { link: link(home) };
+  if (['install', 'repair', 'uninstall'].includes(action)) return { link: configure(home, action) };
+  const ready = () => {
+    if (link(home) !== 'ready')
+      rejectScope(
+        'Open Antigravity and enable Hypher Pilot in Automations. Check the connection again.',
+      );
+  };
   const root = reviewRoot(home);
   const store = openStore(root);
   const asks = openAsks(home);
   // Say what the chat that asked knows. Only its request records that.
   const show = (row, revision) => {
     const from = row.ask && found(() => asks.get(row.ask));
-    if (!from) return receipt(row, revision);
+    if (!from) {
+      const record = receipt(row, revision);
+      if (row.watch?.pilot && row.status === 'checked' && revision === 'current')
+        record.action = summary(row, revision, run);
+      return record;
+    }
     return receipt(row, revision, Date.now(), {
       wakes: !!from.chat && news(from, row) !== null && pickupOn(home),
       woken: !!from.nudged,
@@ -179,7 +308,7 @@ export async function pilot(
       ),
     };
   }
-  assert.ok(['preview', 'start', 'approve'].includes(action));
+  assert.ok(['preview', 'start', 'approve', 'send'].includes(action));
   let ask, brief, selection;
   if (action === 'approve') {
     ask = asks.open().find((row) => row.id === id);
@@ -195,10 +324,39 @@ export async function pilot(
       asks.update(id, 'requested', { status: 'cancelled', reason: reason + ' Ask again.' });
       rejectScope(reason + ' The agent has to ask again.');
     }
-  } else {
+  } else if (action !== 'send') {
     assert.equal(typeof input.watching, 'boolean');
-    brief = briefFor(input.request, input.constraints, input.implementer);
-    selection = await choose(input.url, input.watching);
+    if (input.original === true) {
+      ready();
+      const { paths } = input;
+      if (
+        !input.watching ||
+        !Array.isArray(paths) ||
+        !paths.length ||
+        paths.length > 32 ||
+        new Set(paths).size !== paths.length
+      )
+        rejectScope('Select 1–32 changed files for Codex and Neon.');
+      selection = await choose(input.url, true, paths, undefined, true);
+      const { pin, options } = selection;
+      assert.ok(typeof options.model === 'string' && options.model.length > 0);
+      try {
+        checkout(pin, run);
+      } catch {
+        rejectScope(
+          'Choose the clean checkout of this PR branch, at its published commit. Check the GitHub origin and default branch.',
+        );
+      }
+      const original = find(pin, process.cwd(), home);
+      selection.options = { ...options, minutes: 30, pilot: true, original };
+      brief = checkedBrief({
+        ...input,
+        agent: 'Original Neon · ' + original.conversation.slice(-8),
+      });
+    } else {
+      brief = briefFor(input.request, input.constraints, input.implementer);
+      selection = await choose(input.url, input.watching);
+    }
     assert.equal(!!selection.options, input.watching);
     const preview = previewOf(selection, brief);
     if (action === 'preview') return { preview };
@@ -249,25 +407,53 @@ export async function pilot(
       return row;
     },
   };
-  const row = await start({
-    ...selection,
-    watch: selection.options,
-    brief,
-    ask: ask?.id,
-    store: observed,
-    announce(key) {
-      try {
-        // One request starts one review, whoever else is looking at it.
-        if (ask) asks.update(ask.id, 'requested', { status: 'approved', review: key });
-      } catch {
-        store.cancel(key);
-        rejectScope('This request changed or was withdrawn. Nothing was sent.');
-      }
-      emit({ record: show(observed.get(key), 'unknown') });
-    },
-    review: reviewer,
-    ci: checks,
-  });
+  const row =
+    action === 'send'
+      ? await sendApproved({
+          input,
+          store: observed,
+          root,
+          find,
+          checkout,
+          lookup,
+          ready,
+          parentAlive,
+          tick,
+          progress: (r) => emit({ record: show(r, r.revision) }),
+        })
+      : await start({
+          ...selection,
+          watch: selection.options,
+          brief,
+          ask: ask?.id,
+          store: observed,
+          announce(key) {
+            try {
+              // One request starts one review, whoever else is looking at it.
+              if (ask) asks.update(ask.id, 'requested', { status: 'approved', review: key });
+            } catch {
+              store.cancel(key);
+              rejectScope('This request changed or was withdrawn. Nothing was sent.');
+            }
+            emit({ record: show(observed.get(key), 'unknown') });
+          },
+          review: reviewer,
+          ci: checks,
+        });
+  if (row.status === 'neon-ready') {
+    try {
+      const proposal = offer(row);
+      return { record: { ...show(row, row.revision), offer: proposal } };
+    } catch {
+      const paused = store.update(row.id, row.status, {
+        status: 'paused',
+        owner: 'builder',
+        reason: 'The report needs manual review. Nothing sent to Neon.',
+      });
+      return { record: show(paused, paused.revision) };
+    }
+  }
+  if (action === 'send' && row.status === 'waiting') emit({ record: show(row, row.revision) });
   const result = ['waiting', 'awaiting-ci'].includes(row.status)
     ? await follow(observed, row)
     : row;

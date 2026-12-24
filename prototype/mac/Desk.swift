@@ -6,6 +6,10 @@ final class Desk: ObservableObject {
     @Published var draft = Request(action: "preview")
     @Published var checkout: URL?
     @Published var pulls = [Pull]()
+    @Published var paths = [String]()
+    @Published var link = "missing"
+    @Published var showMessage = false
+    @Published var showFiles = false
     @Published var preview: Preview?
     @Published var record: Review? {
         didSet { copyFeedback = nil }
@@ -121,7 +125,28 @@ final class Desk: ObservableObject {
     }
 
     var busy: Bool { activity != nil || stopping }
-    var reviewing: Bool { activity == "start" }
+    var reviewing: Bool { activity == "start" || activity == "send" }
+    var canSend: Bool {
+        guard let offer = record?.offer else { return false }
+        return !busy && link == "ready" && problem == nil
+            && history == nil && checkout != nil && record?.pending == true
+            && Date() < offer.deadline
+    }
+
+    func selectFiles() {
+        guard !busy else { return }
+        paths = []
+        draft.paths = nil
+        showFiles = false
+        if draft.original && !draft.url.isEmpty { perform("paths") }
+    }
+
+    func checkLink() async {
+        guard !busy, let result = try? await bridge.run(
+            Request(action: "link"), in: nil, progress: { _ in }),
+            let state = result.link, !busy else { return }
+        link = state
+    }
     enum CopyState { case hidden, disabled, ready }
 
     func copyState(at now: Date = Date()) -> CopyState {
@@ -155,6 +180,9 @@ final class Desk: ObservableObject {
         guard !busy else { return }
         preview = nil
         record = nil
+        showMessage = false
+        showFiles = false
+        paths = []
         showEvidence = false
         draft = Request(action: "preview")
         history = nil
@@ -212,6 +240,13 @@ final class Desk: ObservableObject {
     func perform(_ action: String) {
         guard !busy else { return }
         var input = Request(action: action, id: record?.id)
+        if action == "send" {
+            guard canSend, let offer = record?.offer else { return }
+            input.token = offer.token
+            showMessage = false
+            showEvidence = false
+        }
+        if action == "paths" { input.url = draft.url }
         let ask = answering
         answering = nil
         if let ask {
@@ -224,6 +259,7 @@ final class Desk: ObservableObject {
         } else if action == "preview" || action == "start" {
             input = draft
             input.action = action
+            if draft.original { input.watching = true }
             if action == "start" {
                 guard let preview else { return }
                 input.token = preview.token
@@ -231,7 +267,7 @@ final class Desk: ObservableObject {
         }
         // The helper opens the folder of an agent's request itself.
         let asked = ask != nil || (action == "refresh" && record?.asked == true)
-        let folder = asked || ["history", "remove"].contains(action) ? nil : checkout
+        let folder = asked || ["history", "remove", "install", "repair", "uninstall"].contains(action) ? nil : checkout
         activity = action
         problem = nil
         Task {
@@ -245,11 +281,22 @@ final class Desk: ObservableObject {
                     self.present(row)
                 }
                 switch action {
+                case "paths":
+                    guard let files = result.paths, let connection = result.link else {
+                        throw BridgeError.incomplete
+                    }
+                    paths = files
+                    draft.paths = files.count <= 32 ? files : []
+                    showFiles = files.count > 32
+                    link = connection
+                case "install", "repair", "uninstall":
+                    guard let state = result.link else { throw BridgeError.incomplete }
+                    link = state
                 case "list":
                     pulls = result.pulls ?? []
                     if pulls.isEmpty { problem = "No open same-repository PRs found in the first 50." }
                 case "preview": preview = result.preview
-                case "start":
+                case "start", "send":
                     guard let row = result.record else { throw BridgeError.incomplete }
                     present(row)
                     asks.removeAll { $0.id == ask?.id }
@@ -269,6 +316,9 @@ final class Desk: ObservableObject {
                 default: break
                 }
             } catch {
+                // Stop can settle the review on its own pipe before the
+                // original request reports that it could no longer proceed.
+                if reviewing && (disconnectAfterStop || record?.pending == false) { return }
                 if case BridgeError.missingNode = error {
                     problem = "Install Node 22 in a supported location. See the pilot setup guide."
                 } else if case BridgeError.blocked(let message) = error {
@@ -279,6 +329,8 @@ final class Desk: ObservableObject {
                     case "preview":
                         problem =
                             "Check the brief and the GitHub and Codex sign-ins."
+                    case "send":
+                        problem = "Delivery unconfirmed. Stop and check the Neon chat before any new request."
                     case "start":
                         problem =
                             "Review unconfirmed. Check saved evidence and Codex before approving again. The PR or model may have changed."
@@ -287,7 +339,7 @@ final class Desk: ObservableObject {
                             "Couldn’t confirm the change. Check the private review folder and try again."
                     }
                 }
-                if alerts && action == "start" { notify("blocked") }
+                if alerts && reviewing { notify("blocked") }
             }
         }
     }

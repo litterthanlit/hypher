@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openStore } from './store.mjs';
 
@@ -216,16 +217,25 @@ test('never interrupts a slow save, and clears a nameless lock from an older ver
   const { root, store } = fixture(t);
   const [live, old, unsure] = [1, 2, 3].map(() => store.create({}).id);
   crash(root, unsure);
-  const wait = 'Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6500)';
-  const slow = finish([
+  // Hold the real writer inside serialization until all contenders finish.
+  // Counting 500 lock waits can take longer than 6.5s on a loaded Mac.
+  const slow = spawn(process.execPath, [
     ...script(
-      `openStore(root).update(id, 'requested', { status: 'reviewing', x: { toJSON() { ${wait}; } } }); console.log('saved');`,
+      `import { readFileSync, writeSync } from 'node:fs';
+       openStore(root).update(id, 'requested', { status: 'reviewing', x: { toJSON() {
+         writeSync(1, 'saving');
+         readFileSync(0);
+       } } });`,
     ),
     root,
     live,
   ]);
+  t.after(() => slow.stdin.end());
+  const saved = once(slow, 'exit');
   mkdirSync(join(root, `${old}.lock`));
-  while (!readdirSync(root).some((name) => name.startsWith(`.${live}.`))) await delay(5);
+  const [ready] = await Promise.race([once(slow.stdout, 'data'), saved]);
+  assert.equal(String(ready), 'saving');
+  assert.ok(readdirSync(root).some((name) => name.startsWith(`.${live}.`)));
   const body = `const t = Date.now(); let out; try { out = openStore(root).cancel(id).status; } catch (e) { out = e.message; } console.log(JSON.stringify([out, Date.now() - t]));`;
   const denied = "process.kill = () => { throw Object.assign(Error(), { code: 'EPERM' }); };";
   const [busy, cleared, refused] = (
@@ -239,7 +249,8 @@ test('never interrupts a slow save, and clears a nameless lock from an older ver
   assert.equal(refused[0], 'Lock busy');
   assert.equal(cleared[0], 'cancelled');
   assert.ok(cleared[1] >= 4500);
-  assert.equal(await slow, 'saved\n');
+  slow.stdin.end();
+  assert.deepEqual(await saved, [0, null]);
   assert.equal(store.get(live).status, 'reviewing');
   store.cancel(unsure);
   assert.deepEqual(readdirSync(root).sort(), [live, old, unsure].map((id) => id + '.json').sort());

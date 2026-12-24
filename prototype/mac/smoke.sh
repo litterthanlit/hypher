@@ -106,3 +106,17 @@ try {
 TEST
 codesign --verify --deep --strict "$resources/../.."
 plutil -lint "$resources/../Info.plist"
+
+# A second isolated home exercises the actual bundled sender and recheck path.
+export HOME="$tmp/neon"
+mkdir -p "$HOME/.local/bin"
+ln -s "$node" "$HOME/.local/bin/node"
+printf 'neon-smoke' > "$HOME/fixture"
+"$node" neon.fixture.cjs seed
+cp codex.fixture.cjs "$HOME/.local/bin/codex"
+for tool in agentapi gh; do
+  cp neon.fixture.cjs "$HOME/.local/bin/$tool"
+done
+chmod +x "$HOME/.local/bin/"{agentapi,codex,gh}
+xcrun swiftc -parse-as-library Bridge.swift Desk.swift NeonSmoke.swift -o "$tmp/neon-check"
+"$tmp/neon-check" "$resources" "$HOME"

@@ -86,6 +86,8 @@ export async function poll({ store, id, inspect, prepare, ci, recheck, wait = 50
         first.owner === 'Hypher' &&
         Date.now() < first.expires &&
         first.watch &&
+        (!first.watch.original ||
+          (first.delivery === 'original' && Number.isSafeInteger(first.sentAt))) &&
         first.turnBudget === 2 &&
         first.reviewer.thread &&
         first.turn &&

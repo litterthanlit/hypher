@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { plain } from '../pr-review/prose.mjs';
-import { maxFindings, recheckNote, unreadNote } from '../pr-review/review.mjs';
+import { maxFindings, recheckNote, unreadNote, isAstra } from '../pr-review/review.mjs';
 import { eligibleHead } from '../pr-review/revision.mjs';
 import { safePath, validPin } from '../pr-review/source.mjs';
 import { finalStatus } from '../pr-review/store.mjs';
@@ -8,6 +8,9 @@ import { finalStatus } from '../pr-review/store.mjs';
 const pendingStatuses = [
   'requested',
   'reviewing',
+  'neon-ready',
+  'neon-queued',
+  'neon-sending',
   'waiting',
   'claimed',
   'rechecking',
@@ -137,6 +140,12 @@ function checksLabel({ state, finished, passed, failed, unresolved, names }) {
 // chat is what Hypher knows about the chat that asked. It may be woken for this
 // review, was woken before, or has heard how the review ended.
 function deliveryLine(agent, row, { wakes, woken, heard }) {
+  if (row.watch?.pilot) {
+    if (row.sentAt)
+      return 'Antigravity accepted the request. Stopping Hypher cannot recall it or stop Neon.';
+    if (row.sender) return 'Delivery is unconfirmed. Check the original chat before asking again.';
+    return 'Nothing sent to Neon.';
+  }
   if (!agent) return 'Manual handoff only. Receipt unknown';
   if (row.status === 'cancelled' && heard) return `${agent} knows that you stopped this review.`;
   // Conductor shows nothing for a turn that it did not start itself.
@@ -161,6 +170,9 @@ export function receipt(row, revision, now = Date.now(), chat = {}) {
   const labels = {
     requested: 'Review requested',
     reviewing: 'Review in progress',
+    'neon-ready': 'Review findings ready',
+    'neon-queued': 'Contacting Antigravity',
+    'neon-sending': 'Sending to Neon',
     waiting: 'Waiting for manual fix',
     claimed: 'Recheck claimed',
     rechecking: 'Recheck in progress',
@@ -176,7 +188,13 @@ export function receipt(row, revision, now = Date.now(), chat = {}) {
   const count = findings.length;
   // The agent that asked for this review. It named itself.
   const agent = row.delivery === 'agent' ? row.brief?.implementer || 'The agent' : null;
+  const neon = row.watch?.pilot === true;
+  const reviewer = isAstra(row.watch?.model) ? 'Astra' : 'Codex';
   let status = labels[row.status] || 'Unknown status';
+  if (neon && row.status === 'neon-ready') status = problems(count) + ' found';
+  if (neon && row.status === 'waiting') status = 'Waiting for Neon’s push';
+  if (neon && ['claimed', 'rechecking'].includes(row.status))
+    status = reviewer + ' is checking the fix';
   if (agent && row.status === 'waiting')
     status = `${problems(count)} found · ${agent} is ${row.returned ? 'on it' : 'next'}`;
   if (agent && ['claimed', 'rechecking'].includes(row.status))
@@ -206,6 +224,8 @@ export function receipt(row, revision, now = Date.now(), chat = {}) {
   let notice = null;
   let action = 'Wait for the review';
   if (row.status === 'cancelled') action = 'Review stopped. Check Codex for any submitted work.';
+  else if (row.status === 'neon-ready' && revision === 'unknown')
+    action = 'No request was sent. Stop this saved review and start a new review to contact Neon.';
   else if (revision === 'retrying' && !expired)
     action = row.reason + ' Hypher keeps trying until the Watch ends.';
   else if (
@@ -219,6 +239,13 @@ export function receipt(row, revision, now = Date.now(), chat = {}) {
       revision === 'stale'
         ? 'The PR changed. Start a new review.'
         : (row.status === 'paused' && row.reason) || 'Check the evidence and PR before continuing.';
+  } else if (row.status === 'neon-ready') {
+    action = 'Review the message before allowing Neon to fix and push.';
+    notice = 'decision';
+  } else if (['neon-queued', 'neon-sending'].includes(row.status)) {
+    action = 'Keep Antigravity open while Hypher confirms delivery.';
+  } else if (row.status === 'waiting' && neon) {
+    action = reviewer + ' will recheck one push. Check the Neon chat if it needs permission.';
   } else if (row.status === 'waiting' && agent) {
     action = 'Nothing for you to do. Hypher checks the fix when it arrives.';
   } else if (row.status === 'waiting') {
@@ -235,7 +262,9 @@ export function receipt(row, revision, now = Date.now(), chat = {}) {
           ? 'GitHub checks were still running. Use Check PR to look again.'
           : agent
             ? 'Read the result, then decide whether to merge. Hypher never merges.'
-            : 'Inspect the evidence and decide what to share.';
+            : neon
+              ? 'Check the evidence. Hypher never merges.'
+              : 'Inspect the evidence and decide what to share.';
   }
   const detail = [
     ...(row.scope ? [row.scope] : []),
@@ -266,7 +295,9 @@ export function receipt(row, revision, now = Date.now(), chat = {}) {
     );
     const unsure = named(sample.names?.unconfirmed);
     if (unsure)
-      detail.push(`Unconfirmed${unsure} · GitHub shows a status there that does not prove a result.`);
+      detail.push(
+        `Unconfirmed${unsure} · GitHub shows a status there that does not prove a result.`,
+      );
   };
   ci('Original', row.ci);
   ci('Candidate', row.candidateCI);
@@ -291,7 +322,7 @@ export function receipt(row, revision, now = Date.now(), chat = {}) {
   detail.push('Static review only. Test execution unknown. Merge and release unknown.');
   const delivery = deliveryLine(agent, row, chat);
   detail.push('Delivery: ' + delivery);
-  const copy = expires && activity ? findingsText(row, revision, now) : null;
+  const copy = expires && activity && !(neon && pending) ? findingsText(row, revision, now) : null;
   return {
     id: row.id,
     pr: row.pin ? `${row.pin.repo} #${row.pin.number}` : 'Unknown',
@@ -306,6 +337,7 @@ export function receipt(row, revision, now = Date.now(), chat = {}) {
     action,
     delivery,
     asked: !!agent,
+    ...(neon && { neon: true }),
     detail: detail.join('\n'),
     findingsText: copy,
     copyUntil: copy && row.status === 'waiting' ? row.expires : null,

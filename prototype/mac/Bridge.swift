@@ -7,6 +7,11 @@ struct Pull: Decodable, Identifiable {
 struct Preview: Decodable {
     let disclosure, text, token: String
 }
+struct NeonOffer: Decodable {
+    let message, token, recipient: String
+    let until: Double
+    var deadline: Date { Date(timeIntervalSince1970: until / 1000) }
+}
 // What an agent asked for. The token binds approval to these exact fields.
 struct Ask: Decodable, Identifiable {
     let id, agent, folder, pr, request, constraints, summary, disclosure, text, token: String
@@ -16,6 +21,8 @@ struct Review: Decodable, Identifiable {
     let notice, findingsText: String?
     let pending: Bool
     let asked: Bool?
+    let neon: Bool?
+    let offer: NeonOffer?
     let copyUntil: Double?
 
     var copyDeadline: Date? {
@@ -39,10 +46,14 @@ struct Request: Encodable {
     var watching = false
     var token: String?
     var on: Bool?
+    var original = false
+    var paths: [String]?
 }
 
 struct Event: Decodable {
     let pulls: [Pull]?
+    let paths: [String]?
+    let link: String?
     let asks: [Ask]?
     let invite: String?
     let pickup: Bool?

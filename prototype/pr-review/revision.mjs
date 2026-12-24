@@ -77,7 +77,15 @@ export function updateSource(originalPin, currentPin, allowedPaths, run, scoped 
 
 // A restored file can vanish from the PR diff. A -> B still contains its new
 // contents. Keep the original file order so file numbers stay stable.
-export function recheckSource(first, next, paths, run, scoped = false) {
+export function recheckSource(first, next, paths, run, scoped = false, directOnly = false) {
+  if (directOnly) {
+    if (!eligibleHead(first, next)) fail();
+    const parents = run('git', ['--no-replace-objects', 'rev-list', '--parents', '-1', next.head]);
+    if (parents.trim() !== next.head + ' ' + first.head)
+      throw new ReviewScopeError(
+        'Expected one direct child of the reviewed commit. Inspect the push manually.',
+      );
+  }
   const result = updateSource(first, next, paths, run, scoped);
   const files = new Map(result.files.map((file) => [file.path, file]));
   if (files.size < paths.length) {
@@ -201,8 +209,7 @@ export function readCI(pin, run) {
       else if (states.has('failed')) {
         result.failed++;
         result.names.failed.push(name);
-      }
-      else if (check && states.has('passed')) result.passed++;
+      } else if (check && states.has('passed')) result.passed++;
       else {
         // A standalone legacy success may only mean a job was launched.
         // A completed check in a different context cannot confirm it.

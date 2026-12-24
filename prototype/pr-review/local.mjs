@@ -37,9 +37,9 @@ export const ci = (pin) => readCI(pin, run);
 export const lookupRecord = (r) =>
   lookup('https://github.com/' + r.pin.repo + '/pull/' + r.pin.number);
 
-export function prepare(first, next, paths, scoped = false) {
+export function prepare(first, next, paths, scoped = false, directOnly = false) {
   ensureCommits(next, run);
-  return recheckSource(first, next, paths, run, scoped);
+  return recheckSource(first, next, paths, run, scoped, directOnly);
 }
 
 export function listPaths(url) {
@@ -48,7 +48,7 @@ export function listPaths(url) {
   return { pin, paths: changedPaths(pin, run).paths };
 }
 
-export async function select(url, watching, paths = undefined, preflight) {
+export async function select(url, watching, paths = undefined, preflight, astra = false) {
   const inspect = lookup(url);
   const pin = inspect();
   ensureCommits(pin, run);
@@ -58,7 +58,7 @@ export async function select(url, watching, paths = undefined, preflight) {
   // Don't start a watch if the complete current files are already too large.
   const estimate = watching ? watchEstimate(pin, source) : undefined;
   const options = watching
-    ? { model: await watchModel(), ...(source.selection && { scoped: true }) }
+    ? { model: await watchModel(astra), ...(source.selection && { scoped: true }) }
     : undefined;
   return { inspect, pin, source, options, packet, estimate };
 }
@@ -68,7 +68,8 @@ export function followFix(store, row, progress) {
     store,
     id: row.id,
     inspect: lookupRecord(row),
-    prepare: (first, next, paths) => prepare(first, next, paths, row.watch?.scoped === true),
+    prepare: (first, next, paths) =>
+      prepare(first, next, paths, row.watch?.scoped === true, !!row.watch?.original),
     ci,
     recheck: review,
     progress,
