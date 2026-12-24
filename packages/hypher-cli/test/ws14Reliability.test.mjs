@@ -446,6 +446,8 @@ test("doctor flags Codex MCP transport conflicts in project-level and user-level
     const bin = mkdtempSync(path.join(os.tmpdir(), "hypher-codex-doc-bin-"));
     writeFileSync(path.join(bin, "codex"), '#!/bin/sh\n[ "$1" = "--version" ] && echo "codex-cli 0.161.0"\nexit 0\n');
     chmodSync(path.join(bin, "codex"), 0o755);
+    // Hide a real Claude Code on this machine: it has no hooks in the temp HOME, so doctor would report a second problem.
+    writeFileSync(path.join(bin, "claude"), "#!/bin/sh\nexit 127\n", { mode: 0o755 });
 
     const env = tempEnv({ HYPHER_API_URL: fake.url, PATH: `${bin}:${process.env.PATH}` });
     saveCredential(KEY, env);
