@@ -48,19 +48,22 @@ jobs:
         run: npm ci
 ${steps}`;
 
-function preflight(steps, { env = {}, version = "1.0.0", args = [] } = {}) {
+function preflight(steps, { env = {}, version = "1.0.0", args = [], files: extra = {} } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), "hypher-preflight-test-"));
   try {
     const files = {
       ".github/workflows/ci.yml": workflow(steps),
       "VERIFY.md": "5. **Checks.**\n   - `VERIFY.md`\n6. Next\n",
-      "package-lock.json": JSON.stringify({ packages: { "": {}, "node_modules/a": { version: "1.0.0" } } }),
+      "package.json": JSON.stringify({ name: "x", version: "1.0.0", dependencies: { a: "^1.0.0" } }),
+      "package-lock.json": JSON.stringify({ name: "x", version: "1.0.0", lockfileVersion: 3, packages: { "": { name: "x", version: "1.0.0", dependencies: { a: "^1.0.0" } }, "node_modules/a": { version: "1.0.0" } } }),
       "node_modules/.package-lock.json": JSON.stringify({ packages: { "node_modules/a": { version } } }),
+      ...extra,
     };
     for (const [file, text] of Object.entries(files)) {
       mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
       writeFileSync(path.join(dir, file), text);
     }
+    assert.equal(spawnSync("git", ["init", "-q"], { cwd: dir }).status, 0);
     const run = spawnSync(process.execPath, [path.join(ROOT, "script/preflight.mjs"), "--root", dir, ...args], { encoding: "utf8", env: { ...process.env, TMPDIR: dir, ...env } });
     return { code: run.status, out: run.stdout + run.stderr };
   } finally {
@@ -134,6 +137,16 @@ describe("running preflight", () => {
     const { code, out } = preflight(step("A", "true"), { version: "0.9.0" });
     assert.equal(code, 2, out);
     assert.match(out, /node_modules\/a is 0\.9\.0, package-lock\.json has 1\.0\.0/);
+  });
+
+  it("refuses a package.json change that the lockfile does not have, though the install still matches it", () => {
+    const { code, out } = preflight(step("A", "true"), { env: { npm_config_loglevel: "silent", npm_config_prefix: ROOT }, files: {
+      "package.json": JSON.stringify({ name: "x", version: "1.0.0", dependencies: { a: "^1.0.0", "local-dep": "file:./local-dep" } }),
+      "local-dep/package.json": JSON.stringify({ name: "local-dep", version: "1.0.0" }),
+    } });
+    assert.equal(code, 2, out);
+    assert.match(out, /package\.json and package-lock\.json disagree.*local-dep/);
+    assert.doesNotMatch(out, /ok {3}A/);
   });
 
   it("reads the protected files from VERIFY.md", () => {

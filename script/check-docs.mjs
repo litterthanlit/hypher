@@ -13,6 +13,9 @@ import { protectedPaths } from "./preflight.mjs";
 const LOADS = ["resume", "prepare_handoff", "get_project_context"];
 const SAVES = ["seal", "post_agent_event", "record_ops"];
 const TOOL_SOURCES = ["hypher-web/src/lib/mcpTools.ts", "packages/hypher-cli/src/commands/mcp.mjs"];
+const FOLLOW = String.raw`(?<!\b(?:not|never) |n['’]t )\bfollow `;
+const FOLLOW_PRODUCT = new RegExp(String.raw`${FOLLOW}(?:the product document|\[?(?:docs/)?PRODUCT\.md)`, "i");
+const FOLLOW_NOTE = new RegExp(String.raw`${FOLLOW}(?:the|a|that) (?:Hypher |stored )?(?:note|(?:Builder )?Brief)\b`, "i");
 const AGENT_TEXT = /^(AGENTS\.md|CLAUDE\.md|\.(agents|claude)\/.*\.md)$/;
 
 /** Replace fenced code with blank lines so examples are not read as headings or links. */
@@ -53,8 +56,10 @@ export function checkDocs(root) {
     if (!agents.includes(`](${link})`)) problems.push(`AGENTS.md: must link to ${link}`);
   }
   // Precedence is a safety rule: a stored note must never outrank the product document.
-  if (!agents.split("\n").some((line) => /\bnote\b/i.test(line) && /\bdisagrees?\b/i.test(line) && /follow the product document|PRODUCT\.md/i.test(line))) {
-    problems.push("AGENTS.md: must say the product document wins when a Hypher note disagrees");
+  const sentences = agents.replace(/\s+/g, " ").split(/(?<=[.!?]) /);
+  const conflict = sentences.filter((text) => /\bnote\b/i.test(text) && /\bdisagrees?\b/i.test(text));
+  if (!conflict.length || !conflict.every((text) => FOLLOW_PRODUCT.test(text)) || sentences.some((text) => FOLLOW_NOTE.test(text))) {
+    problems.push('AGENTS.md: must say the product document wins ("follow the product document") when a Hypher note disagrees, and never to follow the note');
   }
 
   const active = read("docs/PLAN.md").match(/^## Active sequence\n([\s\S]*?)(?=^## )/m)?.[1] ?? "";

@@ -12,7 +12,7 @@
  *   --base REF   compare protected files with REF (default origin/main)
  */
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,6 +124,31 @@ export function installProblem(root) {
   return null;
 }
 
+/**
+ * Ask npm whether the lockfile still matches every package.json, as CI's install step does.
+ * It runs on copies because npm 10.0.0 and older delete node_modules even with --dry-run.
+ */
+function lockProblem(root, install) {
+  if (!/^npm ci( --[\w-]+)*$/.test(install)) throw new Error(`${WORKFLOW}: the install step must be one plain "npm ci" command`);
+  const listed = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ":(glob)**/package.json", "package-lock.json", ".npmrc"], { cwd: root, encoding: "utf8" });
+  if (listed.status !== 0) throw new Error(`git ls-files failed: ${listed.stderr}`);
+  const dir = mkdtempSync(path.join(os.tmpdir(), "hypher-lockfile-"));
+  try {
+    for (const file of listed.stdout.split("\0").filter((name) => name && existsSync(path.join(root, name)))) {
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      cpSync(path.join(root, file), path.join(dir, file));
+    }
+    // Explicit, because `npm --prefix` and `npm run -s` pass their settings down through the environment.
+    const npm = spawnSync("bash", ["-c", `${install} --dry-run --loglevel error --prefix "$PWD"`], { cwd: dir, encoding: "utf8" });
+    if (npm.status === 0) return null;
+    const differences = new Set(npm.stderr.match(/\b(?:Missing|Invalid): .+/g));
+    if (differences.size) return `package.json and package-lock.json disagree. ${[...differences].join("; ")}. Run: npm install`;
+    return `npm could not check package-lock.json:\n${npm.error?.message ?? npm.stderr.trimEnd()}`;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /** The check files VERIFY.md rule 5 lists. An entry ending in "/" is a directory. */
 export function protectedPaths(verify) {
   const rule = verify.match(/^5\. [\s\S]*?(?=^6\. )/m)?.[0] ?? "";
@@ -191,6 +216,8 @@ async function main() {
   }
   const logs = mkdtempSync(path.join(os.tmpdir(), "hypher-preflight-"));
   if (options.install && !(await runStep(install, root, logs))) return 1;
+  const stale = lockProblem(root, install.run);
+  if (stale) throw new Error(stale);
   const problem = installProblem(root);
   if (problem) throw new Error(`${problem}. Run: ${install.run}`);
 
