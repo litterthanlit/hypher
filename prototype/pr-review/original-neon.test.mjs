@@ -123,9 +123,26 @@ test('HEAD needs an explicit branch mapping from Git, never a guess', () => {
     content: output.content.replace('https:', ' * [new branch] HEAD -> ' + branch + '\nhttps:'),
   });
   assert.ok(createdHere([cmd, proof('feature/box')], pin));
+  const mapped = (prefix) => ({
+    ...output,
+    content: output.content.replace('https:', prefix + ' HEAD -> feature/box\nhttps:'),
+  });
+  assert.ok(createdHere([cmd, mapped('  abc1234..1234abc  ')], pin));
+  for (const prefix of ['remote:', 'remote: * [new branch]', 'status:'])
+    assert.equal(createdHere([cmd, mapped(prefix)], pin), false, prefix);
   assert.equal(createdHere([cmd, proof('other')], pin), false);
   assert.equal(createdHere([cmd, output], pin), false);
   assert.throws(() => chooseOrigin([]), /branch.*Review only/i);
+});
+test('a command chained after PR creation cannot provide the recipient URL', () => {
+  for (const separator of [' && ', ' || ', ' ; ', '\n', ' | ']) {
+    const CommandLine =
+      command.tool_calls[0].args.CommandLine +
+      separator +
+      'echo https://github.com/demo/app/pull/12';
+    const step = { ...command, tool_calls: [{ name: 'run_command', args: { CommandLine } }] };
+    assert.equal(createdHere([step, output], pin), false, separator);
+  }
 });
 test('a command that merely mentions the push, or pushes a different branch, cannot select a recipient', () => {
   for (const CommandLine of [
@@ -332,6 +349,30 @@ test('the repair grant cannot be issued if the first approval expires during val
   };
   assert.throws(() => queueFix(deps, repairText(row)));
   assert.equal(deps.store.get(row.id).status, 'neon-ready');
+});
+test('Neon gets a push budget from receipt, even at the last allowed dispatch instant', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { row, deps, sent } = await setup(t);
+  const preview = repairText(row);
+  const grant = queueFix(deps, preview);
+  t.mock.timers.tick(44999);
+  assert.equal(deliver(deps).status, 'waiting');
+  const text = sent[0][1];
+  assert.equal(text, preview);
+  assert.match(text, /start sending within 45 seconds/i);
+  assert.match(text, /push within 25 minutes of receiving this message/i);
+  assert.match(text, /do not (?:commit or push|push or commit)/i);
+  assert.doesNotMatch(text, /deadline has passed or is uncertain/i);
+  assert.ok(Date.now() + 25 * 60000 < grant.expires);
+});
+test('a changed send cutoff cannot extend the approved dispatch limit', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { row, deps, sent } = await setup(t);
+  const grant = queueFix(deps, repairText(row));
+  deps.store.update(row.id, 'neon-queued', { sendUntil: grant.expires });
+  t.mock.timers.tick(45000);
+  assert.equal(deliver(deps).status, 'paused');
+  assert.deepEqual(sent, []);
 });
 test('source-only grants require existing checks and never request an extra file', async (t) => {
   const { row } = await setup(t);

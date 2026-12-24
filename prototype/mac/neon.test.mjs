@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import {
   existsSync,
   mkdtempSync,
@@ -370,8 +372,79 @@ function linkFixture(t) {
     mkdirSync(folder, { recursive: true });
     writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
   };
-  return { ...f, file, settings, enable, seed, legacy };
+  return { ...f, folder, file, settings, enable, seed, legacy };
 }
+test('install resumes after an interruption left just the helper directory', async (t) => {
+  const f = linkFixture(t);
+  mkdirSync(f.folder, { recursive: true });
+  assert.equal((await f.run('link')).link, 'missing');
+  assert.equal((await f.run('install')).link, 'waiting');
+});
+test('a leftover install receipt can be repaired or removed after an interruption', async (t) => {
+  const f = linkFixture(t);
+  await f.run('install');
+  const before = readFileSync(f.file);
+  rmSync(f.file);
+  assert.equal((await f.run('link')).link, 'stale');
+  assert.equal((await f.run('repair')).link, 'waiting');
+  assert.deepEqual(readFileSync(f.file), before);
+  rmSync(f.file);
+  assert.equal((await f.run('uninstall')).link, 'missing');
+  assert.equal(existsSync(f.folder), false);
+});
+test('Finder metadata survives removal and reinstallation without blocking either', async (t) => {
+  const f = linkFixture(t);
+  await f.run('install');
+  const finder = join(f.folder, '.DS_Store');
+  writeFileSync(finder, 'leave alone');
+  assert.equal((await f.run('uninstall')).link, 'missing');
+  assert.equal((await f.run('install')).link, 'waiting');
+  assert.equal(readFileSync(finder, 'utf8'), 'leave alone');
+});
+for (const stage of ['before', 'after'])
+  test(
+    'repair interrupted ' + stage + ' the manifest swap is recoverable without a missing manifest',
+    async (t) => {
+      const f = linkFixture(t);
+      f.seed();
+      const old = readFileSync(f.file);
+      const rename = fs.renameSync;
+      let interrupted = false;
+      const trap = t.mock.method(fs, 'renameSync', (from, to) => {
+        if (to !== f.file) return rename(from, to);
+        assert.deepEqual(readFileSync(f.file), old);
+        if (stage === 'after') rename(from, to);
+        interrupted = true;
+        throw Error('Interrupted');
+      });
+      syncBuiltinESMExports();
+      try {
+        await assert.rejects(f.run('repair'));
+      } finally {
+        trap.mock.restore();
+        syncBuiltinESMExports();
+      }
+      assert.ok(interrupted);
+      assert.equal(existsSync(f.file), true);
+      assert.equal((await f.run('link')).link, 'stale');
+      assert.equal((await f.run('repair')).link, 'waiting');
+      assert.equal(JSON.parse(readFileSync(f.file)).command, process.execPath);
+      assert.equal((await f.run('uninstall')).link, 'missing');
+    },
+  );
+test('recovery leaves unexpected files, invalid receipts and redirected files alone', async (t) => {
+  const f = linkFixture(t);
+  mkdirSync(f.folder, { recursive: true });
+  for (const name of ['notes', '.hypher-install', '.DS_Store', 'sidecar.json']) {
+    const path = join(f.folder, name);
+    if (name === 'notes' || name === '.hypher-install') writeFileSync(path, 'keep');
+    else symlinkSync(f.settings, path);
+    assert.equal((await f.run('link')).link, 'conflict');
+    for (const action of ['repair', 'uninstall', 'install']) await assert.rejects(f.run(action));
+    assert.ok(fs.lstatSync(path));
+    rmSync(path);
+  }
+});
 for (const action of ['repair', 'uninstall'])
   test('a stale original helper supports explicit ' + action, async (t) => {
     const f = linkFixture(t);

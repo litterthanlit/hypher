@@ -259,7 +259,7 @@ struct Panel: View {
 
     @ViewBuilder private var helperRecovery: some View {
         if desk.link == "stale" {
-            footnote("Hypher or Node moved. Turn off Hypher Pilot in Antigravity › Automations before repairing or removing the helper.")
+            footnote("The helper moved or setup was interrupted. Turn off Hypher Pilot in Antigravity › Automations before repairing or removing the helper.")
             HStack {
                 Button("Repair helper") { desk.perform("repair") }.buttonStyle(.borderedProminent)
                 Button("Remove helper") { desk.perform("uninstall") }

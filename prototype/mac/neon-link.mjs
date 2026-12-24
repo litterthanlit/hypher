@@ -10,11 +10,12 @@ import {
   readFileSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmdirSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, isAbsolute, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,13 +55,29 @@ function regular(path, directory = false) {
     (directory ? stat.isDirectory() : stat.isFile() && stat.nlink === 1)
   );
 }
-// Compare all bytes, including any extra settings. Older packaged builds did
-// not keep an install receipt. Accept only their exact generated layout.
-function installed(home) {
+function ownedText(path) {
+  if (!present(path)) return null;
+  if (!regular(path)) throw Error();
+  return readFileSync(path, 'utf8');
+}
+
+// Keep the bytes we validated so an edit made while staging a replacement
+// invalidates the operation. An incomplete pair never enables delivery.
+function installation(home) {
+  const missing = { state: 'missing', raw: null, stamp: null };
+  const conflict = { state: 'conflict' };
   try {
-    if (!present(folder(home))) return 'missing';
-    if (!regular(folder(home), true) || !regular(manifest(home))) return 'conflict';
-    const raw = readFileSync(manifest(home), 'utf8');
+    const dir = folder(home);
+    if (!present(dir)) return missing;
+    if (!regular(dir, true)) return conflict;
+    for (const name of readdirSync(dir)) {
+      if (name === 'sidecar.json' || name === '.hypher-install') continue;
+      if (name !== '.DS_Store' || !regular(join(dir, name))) return conflict;
+    }
+    const raw = ownedText(manifest(home));
+    const stamp = ownedText(receipt(home));
+    if (stamp !== null && !/^[a-f0-9]{64}(?:\n[a-f0-9]{64})?$/.test(stamp)) return conflict;
+    if (raw === null) return stamp === null ? missing : { state: 'stale', raw, stamp };
     const { command, args } = JSON.parse(raw);
     if (
       !Array.isArray(args) ||
@@ -68,11 +85,12 @@ function installed(home) {
       typeof args[0] !== 'string' ||
       raw !== render(command, args[0])
     )
-      return 'conflict';
-    if (present(receipt(home))) {
-      if (!regular(receipt(home)) || readFileSync(receipt(home), 'utf8') !== digest(raw))
-        return 'conflict';
+      return conflict;
+    if (stamp !== null) {
+      if (!stamp.split('\n').includes(digest(raw))) return conflict;
     } else if (raw !== body) {
+      // Older packaged builds did not keep a receipt. Accept only their
+      // exact generated layout, including all settings and path shapes.
       if (
         ![command, args[0]].every(
           (p) => isAbsolute(p) && normalize(p) === p && !/[\x00-\x1f]/.test(p),
@@ -80,11 +98,27 @@ function installed(home) {
         !command.endsWith('/node') ||
         !args[0].endsWith('.app/Contents/Resources/prototype/mac/neon-link.mjs')
       )
-        return 'conflict';
+        return conflict;
     }
-    return raw === body ? 'current' : 'stale';
+    const current = raw === body && !stamp?.includes('\n');
+    return { state: current ? 'current' : 'stale', raw, stamp };
   } catch {
-    return 'conflict';
+    return conflict;
+  }
+}
+const installed = (home) => installation(home).state;
+
+// Stage outside the host's discovery directory. A crash can leave only an
+// ignored private temp file, never half a manifest in Antigravity.
+function replace(home, path, previous, next) {
+  const tmp = join(reviewRoot(home), randomUUID() + '.tmp');
+  writeFileSync(tmp, next, { mode: 0o600, flag: 'wx' });
+  try {
+    if (!regular(folder(home), true) || ownedText(path) !== previous || enabled(home))
+      throw Error();
+    renameSync(tmp, path);
+  } finally {
+    if (present(tmp)) unlinkSync(tmp);
   }
 }
 function enabled(home) {
@@ -125,30 +159,35 @@ export function configure(home, action) {
   try {
     if (!regular(config(home), true)) throw Error();
     if (enabled(home)) rejectScope('Turn off Hypher Pilot in Antigravity Automations first.');
-    const state = installed(home);
+    const { state, raw, stamp } = installation(home);
     if (action === 'install' && state === 'missing') {
       const base = join(config(home), 'sidecars');
       if (!existsSync(base)) mkdirSync(base, { mode: 0o700 });
       if (!regular(base, true)) throw Error();
-      mkdirSync(folder(home), { mode: 0o700 });
+      if (!present(folder(home))) mkdirSync(folder(home), { mode: 0o700 });
     } else if (
-      (action === 'uninstall' && ['current', 'stale'].includes(state)) ||
-      (action === 'repair' && state === 'stale')
-    ) {
-      unlinkSync(manifest(home));
-      if (present(receipt(home))) unlinkSync(receipt(home));
-    } else throw Error();
+      !(action === 'uninstall' && ['current', 'stale'].includes(state)) &&
+      !(action === 'repair' && state === 'stale')
+    )
+      throw Error();
     if (action === 'uninstall') {
+      if (raw !== null) unlinkSync(manifest(home));
+      if (stamp !== null) unlinkSync(receipt(home));
       if (!readdirSync(folder(home)).length) rmdirSync(folder(home));
     } else {
-      if (!regular(folder(home), true)) throw Error();
-      writeFileSync(manifest(home), body, { mode: 0o600, flag: 'wx' });
-      writeFileSync(receipt(home), digest(body), { mode: 0o600, flag: 'wx' });
+      openStore(reviewRoot(home));
+      // A two-digest receipt covers either side of the atomic manifest swap.
+      // After an interruption only explicit repair or removal is allowed.
+      const final = digest(body);
+      const pending = raw === null ? final : digest(raw) + '\n' + final;
+      replace(home, receipt(home), stamp, pending);
+      replace(home, manifest(home), raw, body);
+      if (pending !== final) replace(home, receipt(home), pending, final);
     }
   } catch (error) {
     if (error instanceof ReviewScopeError) throw error;
     rejectScope(
-      'Check Antigravity is installed and the Hypher Pilot helper folder is unchanged. Existing files are never overwritten.',
+      'Check Antigravity is installed and the Hypher Pilot helper folder is unchanged. Edited files are left alone.',
     );
   }
   return connection(home);

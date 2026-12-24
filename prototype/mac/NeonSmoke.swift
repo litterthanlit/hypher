@@ -32,6 +32,12 @@ struct NeonSmoke {
         precondition(desk.link == "waiting" && exists(manifest))
         // A pre-upgrade installation did not write an ownership receipt.
         let installed = try Data(contentsOf: manifest)
+        let finder = manifest.deletingLastPathComponent().appendingPathComponent(".DS_Store")
+        try Data("Finder".utf8).write(to: finder)
+        await run("uninstall")
+        precondition(desk.link == "missing" && exists(finder), "Finder metadata prevented clean removal")
+        await run("install")
+        precondition(desk.link == "waiting" && exists(finder))
         await run("uninstall")
         try FileManager.default.createDirectory(at: manifest.deletingLastPathComponent(), withIntermediateDirectories: true)
         let old = String(decoding: installed, as: UTF8.self)
@@ -63,6 +69,23 @@ struct NeonSmoke {
         await run("start")
         precondition(desk.canSend && desk.record?.offer?.message.contains("Guests see") == true)
         precondition(!exists(stub) && notifications == ["decision"])
+        // Stop reached the store first. Apply its reply after Send starts but
+        // before the rejected send returns, without racing two real timers.
+        let cancelled = try await bridge.run(Request(action: "stop", id: desk.record!.id), in: nil) { _ in }
+        precondition(cancelled.record?.pending == false && cancelled.record?.status.contains("Cancelled") == true)
+        desk.perform("send")
+        precondition(desk.reviewing)
+        desk.record = cancelled.record
+        for await _ in desk.$activity.first(where: { $0 == nil }).values { break }
+        precondition(desk.problem == nil && notifications == ["decision"], "Stop was reported as a send error")
+        precondition(!exists(stub))
+        let original = desk.draft
+        await run("remove")
+        desk.draft = original
+        notifications.removeAll()
+        await run("preview")
+        await run("start")
+        precondition(desk.canSend && !exists(stub))
         desk.link = "waiting"
         precondition(!desk.canSend, "Disconnected helper must block Send")
         await desk.checkLink()

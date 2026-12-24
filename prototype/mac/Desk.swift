@@ -316,6 +316,9 @@ final class Desk: ObservableObject {
                 default: break
                 }
             } catch {
+                // Stop can settle the review on its own pipe before the
+                // original request reports that it could no longer proceed.
+                if reviewing && (disconnectAfterStop || record?.pending == false) { return }
                 if case BridgeError.missingNode = error {
                     problem = "Install Node 22 in a supported location. See the pilot setup guide."
                 } else if case BridgeError.blocked(let message) = error {
