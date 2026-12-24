@@ -19,6 +19,8 @@ export const node = isAbsolute(process.argv0) ? process.argv0 : process.execPath
 export const command = [node, script].map(quote).join(' ');
 
 const words = (value) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : value);
+export const optionalLimits = (value) =>
+  value === undefined || words(value) === '' ? 'none' : value;
 
 // Agents and people both write line breaks. Codex gets one line of each.
 export function checkedBrief({ request, constraints, agent }) {
@@ -90,10 +92,20 @@ export function openAsks(home) {
 }
 
 // Binds a click to exactly what the app showed.
-export const seal = ({ url, folder, brief, preview }) =>
+export const seal = ({ id, url, folder, brief, preview, neon, expires }) =>
   createHash('sha256')
-    .update(JSON.stringify([url, folder, brief, preview]))
+    .update(JSON.stringify([url, folder, brief, preview, ...(neon ? ['neon', id, expires] : [])]))
     .digest('hex');
+
+export function neonInvite() {
+  return `When you open a PR in this local Neon chat, prepare an independent review from the same checkout. Use the user's request and limits only. Leave out your solution, chat history, code and secrets. Replace the placeholders with JSON-escaped values on one line and run this once:
+
+${command} neon <<'JSON'
+{"pr":"https://github.com/OWNER/REPO/pull/NUMBER","request":"what the user asked for","constraints":"limits or none"}
+JSON
+
+If the request is unclear, ask the user first. Report a setup error once. On success end your turn and leave this chat idle. Never approve for the user, poll, merge or resubmit after a fix. Wait for a separately approved Hypher message before repairing anything. Check the findings independently. Stop and flag disagreements.`;
+}
 
 export function invite() {
   return `When you finish a change and have pushed it to an open GitHub pull request, ask Hypher for a second opinion before you tell me it is done. Run this from the repository folder:
@@ -112,6 +124,10 @@ const finish =
 // With wakes, Hypher can wake this chat, so the agent does not have to wait.
 export function reply(ask, row, { fixed = false, wakes = false, now = Date.now() } = {}) {
   if (!ask) return { say: 'Hypher no longer has this request. Tell the user there is no result.' };
+  if (ask.neon)
+    return {
+      say: 'End this turn. Only Hypher can send separately approved findings to the original Neon.',
+    };
   const again = (word) =>
     wakes
       ? 'Do not wait in a loop. Tell the user where this stands and end your turn. Hypher wakes this chat when there is news.'

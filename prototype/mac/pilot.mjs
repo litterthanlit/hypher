@@ -18,7 +18,18 @@ import {
 } from '../pr-review/original-neon.mjs';
 import { checkCheckout } from '../pr-review/neon-host.mjs';
 import { configure, connection } from './neon-link.mjs';
-import { checkedBrief, found, invite, news, openAsks, readAll, reviewRoot, seal } from './asks.mjs';
+import {
+  checkedBrief,
+  found,
+  invite,
+  neonInvite,
+  optionalLimits,
+  news,
+  openAsks,
+  readAll,
+  reviewRoot,
+  seal,
+} from './asks.mjs';
 import { listPulls } from './picker.mjs';
 import { pickupOn, setPickup } from './pickup.mjs';
 import { receipt } from './receipt.mjs';
@@ -26,8 +37,8 @@ import { checkScope, scopeLabel, watchEstimate, rejectScope } from '../pr-review
 
 // An agent needs longer than a person holding a finished fix.
 const agentMinutes = 60;
-export async function agentScope(choose, url) {
-  const selection = await choose(url, true);
+export async function agentScope(choose, url, neon = false) {
+  const selection = await choose(url, true, undefined, undefined, neon);
   return { ...selection, options: { ...selection.options, minutes: agentMinutes } };
 }
 
@@ -89,7 +100,16 @@ export function previewOf(
   const token = createHash('sha256')
     .update(JSON.stringify([disclosure, text, packet, ...(original ? [original] : [])]))
     .digest('hex');
-  return { summary, disclosure, text, token };
+  return {
+    summary,
+    disclosure,
+    text,
+    token,
+    ...(original && {
+      recipient:
+        brief.implementer + ' · ' + pin.repo + ' #' + pin.number + ' · ' + pin.head.slice(0, 8),
+    }),
+  };
 }
 
 function offer(row) {
@@ -192,6 +212,7 @@ function enter(folder) {
 
 const card = (ask) => ({
   id: ask.id,
+  neon: ask.neon === true,
   agent: ask.brief.implementer,
   folder: ask.folder,
   pr: ask.url.replace('https://github.com/', '').replace('/pull/', ' #'),
@@ -259,6 +280,7 @@ export async function pilot(
     return {
       asks: asks.open().map(card),
       invite: invite(),
+      neonInvite: neonInvite(),
       pickup: pickupOn(home),
       ...(last && !last.pending && { delivery: last.delivery }),
     };
@@ -309,10 +331,13 @@ export async function pilot(
     };
   }
   assert.ok(['preview', 'start', 'approve', 'send'].includes(action));
-  let ask, brief, selection;
+  // The menu has an optional limits field. Both preview and approval
+  // must use exactly the same explicit value when the field is empty.
+  input = { ...input, constraints: optionalLimits(input.constraints) };
+  let ask, brief, selection, draft;
   if (action === 'approve') {
     ask = asks.open().find((row) => row.id === id);
-    if (!ask || input.token !== seal(ask))
+    if (!ask || ask.neon || input.token !== seal(ask))
       rejectScope('This request changed or was withdrawn. Nothing was sent.');
     // The user may have corrected the agent's version of what they asked for.
     const { request, constraints } = input;
@@ -325,6 +350,18 @@ export async function pilot(
       rejectScope(reason + ' The agent has to ask again.');
     }
   } else if (action !== 'send') {
+    if (input.neonId !== undefined) {
+      draft = asks.open().find((row) => row.id === input.neonId && row.neon === true);
+      if (
+        !draft ||
+        input.neonToken !== seal(draft) ||
+        input.original !== true ||
+        input.watching !== true
+      )
+        rejectScope('This request changed or was withdrawn. Nothing was sent.');
+      enter(draft.folder);
+      input = { ...input, url: draft.url, paths: draft.preview.paths };
+    }
     assert.equal(typeof input.watching, 'boolean');
     if (input.original === true) {
       ready();
@@ -339,6 +376,8 @@ export async function pilot(
         rejectScope('Select 1–32 changed files for Codex and Neon.');
       selection = await choose(input.url, true, paths, undefined, true);
       const { pin, options } = selection;
+      if (draft && !isDeepStrictEqual(pin, draft.preview.pin))
+        rejectScope('The PR changed. Dismiss this draft and have Neon request a fresh review.');
       assert.ok(typeof options.model === 'string' && options.model.length > 0);
       try {
         checkout(pin, run);
@@ -354,11 +393,21 @@ export async function pilot(
         agent: 'Original Neon · ' + original.conversation.slice(-8),
       });
     } else {
-      brief = briefFor(input.request, input.constraints, input.implementer);
+      brief = briefFor(
+        input.request,
+        input.constraints,
+        input.implementer?.trim() || 'Unspecified',
+      );
       selection = await choose(input.url, input.watching);
     }
     assert.equal(!!selection.options, input.watching);
     const preview = previewOf(selection, brief);
+    // Two drafts can have identical words and revisions. Replacing the
+    // request must still invalidate the screen the builder approved.
+    if (draft)
+      preview.token = createHash('sha256')
+        .update(seal(draft) + preview.token)
+        .digest('hex');
     if (action === 'preview') return { preview };
     if (input.token !== preview.token)
       rejectScope('The PR or review settings changed. Preview the new scope before starting.');
@@ -431,6 +480,13 @@ export async function pilot(
             try {
               // One request starts one review, whoever else is looking at it.
               if (ask) asks.update(ask.id, 'requested', { status: 'approved', review: key });
+              // Consume the draft before dispatch. It never grants access
+              // to findings through the ordinary agent pickup command.
+              if (draft) {
+                if (Date.now() >= draft.expires) throw Error('Expired draft');
+                asks.update(draft.id, 'requested', { status: 'consumed' });
+                asks.remove(draft.id);
+              }
             } catch {
               store.cancel(key);
               rejectScope('This request changed or was withdrawn. Nothing was sent.');

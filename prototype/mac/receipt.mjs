@@ -293,6 +293,10 @@ export function receipt(row, revision, now = Date.now(), chat = {}) {
         (sample.unresolved ?? 0) +
         ' unresolved',
     );
+    if (sample.vercelCompleted)
+      detail.push(
+        'Vercel reported a completed deployment for this commit. Production and user access were not checked.',
+      );
     const unsure = named(sample.names?.unconfirmed);
     if (unsure)
       detail.push(

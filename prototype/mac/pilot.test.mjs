@@ -467,3 +467,18 @@ test('the builder can copy an assessed finding but offline history has no verifi
   assert.equal(record.copyUntil, null);
   assert.equal((await send('history')).records[0].findingsText, null);
 });
+
+test('manual review needs the goal alone and binds the default values before approval', async (t) => {
+  const { input, send, calls } = fixture(t);
+  const draft = { ...input, request: 'Keep shipping free', constraints: '   ', implementer: '' };
+  const { preview } = await send('preview', draft);
+  assert.match(preview.text, /Constraints · none/);
+  assert.match(preview.text, /Manual handoff · Unspecified/);
+  await assert.rejects(send('preview', { ...draft, request: '   ' }));
+  await assert.rejects(
+    send('start', { ...draft, token: preview.token, constraints: 'Change only tests' }),
+  );
+  assert.deepEqual(calls, []);
+  const { record } = await send('start', { ...draft, token: preview.token });
+  assert.deepEqual(calls, [record.id]);
+});

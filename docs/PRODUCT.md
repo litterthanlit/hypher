@@ -19,7 +19,9 @@ The [founder CLI](../prototype/pr-review/README.md#ask-the-original-neon) can se
 
 The Mac pilot defaults to **Review only**. In [Codex + Neon](../prototype/mac/README.md#astra-and-neon), the builder approves the named Codex reviewer (prefer Astra) and separately approves the exact findings and a request for one push from the original local Neon. Sending starts a fresh 30-minute window for one eligible commit and recheck. Hypher watches that PR and shows the recheck on the Mac. Neon uses its own permissions. The app can reject out-of-scope work for recheck, but cannot prevent Neon from making it. The [Mac test](PLAN.md#mac-original-neon-check) uses simulated hosts.
 
-An agent on the same Mac can also [ask for its own review](../prototype/mac/README.md#let-your-agent-ask). The builder approves each request, and the findings and result return to the command that asked. [Claude Code completed this flow](PLAN.md#zero-reminder-live-run). The equivalent Neon-initiated run across an app restart remains open.
+**Let the agents handle setup.** A local [Neon can prepare a review](../prototype/mac/README.md#let-neon-prepare-the-review) with the checkout, PR, goal and limits, then go idle. The builder can correct that draft. Hypher verifies the PR creator independently and keeps both approvals. The result stays in Hypher. Keep routine progress quiet and interrupt for decisions, problems and the final result.
+
+An agent on the same Mac can also [wait for its own review](../prototype/mac/README.md#let-your-agent-ask). In that mode the findings and result return to the command that asked. [Claude Code completed this flow](PLAN.md#zero-reminder-live-run). The Neon-initiated run across an app restart remains open.
 
 ## The experience to build
 

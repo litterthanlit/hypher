@@ -28,6 +28,7 @@ struct NeonSmoke {
             request: "Check a guest price", constraints: "Keep guests", original: true)
         await run("paths")
         precondition(desk.draft.paths == ["price.txt"])
+        precondition(desk.previewBlock != nil)
         await run("install")
         precondition(desk.link == "waiting" && exists(manifest))
         // A pre-upgrade installation did not write an ownership receipt.
@@ -64,7 +65,13 @@ struct NeonSmoke {
             precondition(helper.isRunning)
             await desk.checkLink()
         }
+        desk.draft.constraints = ""
+        desk.draft.request = " "
+        precondition(desk.previewBlock?.contains("check") == true)
+        desk.draft.request = "Check a guest price"
+        precondition(desk.previewBlock == nil)
         await run("preview")
+        precondition(desk.preview?.text.contains("Constraints · none") == true)
         precondition(desk.preview?.text.contains("Original Neon") == true)
         await run("start")
         precondition(desk.canSend && desk.record?.offer?.message.contains("Guests see") == true)
@@ -86,6 +93,40 @@ struct NeonSmoke {
         await run("preview")
         await run("start")
         precondition(desk.canSend && !exists(stub))
+        desk.stop()
+        for await _ in desk.$stopping.first(where: { !$0 }).values { break }
+        precondition(desk.record?.pending == false && !exists(stub))
+        await run("remove")
+        // Exercise the shipped agent command in a disposable checkout. A Neon
+        // request returns immediately, before any chat match or review.
+        let submit = Process()
+        submit.executableURL = home.appendingPathComponent(".local/bin/node")
+        submit.arguments = [resources.appendingPathComponent("prototype/mac/ask.mjs").path, "neon"]
+        submit.currentDirectoryURL = home.appendingPathComponent("repo")
+        submit.environment = ["HOME": home.path, "PATH": home.path + "/.local/bin:/usr/bin:/bin"]
+        let input = Pipe()
+        submit.standardInput = input
+        try submit.run()
+        let brief = #"{"pr":"https://github.com/demo/app/pull/4","request":"Keep guest pricing"}"#
+        try input.fileHandleForWriting.write(contentsOf: Data(brief.utf8))
+        try input.fileHandleForWriting.close()
+        submit.waitUntilExit()
+        precondition(submit.terminationStatus == 0)
+        desk.disconnect()
+        desk.alerts = true
+        await desk.checkAsks()
+        guard let ask = desk.asks.first else { fatalError("Missing request") }
+        precondition(ask.neon == true && desk.answer.request == "Keep guest pricing")
+        precondition(desk.checkout == nil && !exists(stub))
+        desk.answer.request = "Check a guest price"
+        desk.answer.constraints = ""
+        desk.previewNeon(ask)
+        for await _ in desk.$activity.first(where: { $0 == nil }).values { break }
+        precondition(desk.preview?.text.contains("Original Neon") == true, desk.problem ?? "No preview")
+        precondition(!exists(stub) && desk.record == nil)
+        notifications.removeAll()
+        await run("start")
+        precondition(desk.canSend && !exists(stub) && notifications == ["decision"])
         desk.link = "waiting"
         precondition(!desk.canSend, "Disconnected helper must block Send")
         await desk.checkLink()

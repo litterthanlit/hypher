@@ -303,3 +303,67 @@ test('GitHub check and status calls explicitly use github.com', () => {
   for (const args of requests)
     assert.deepEqual(args.slice(0, 3), ['api', '--hostname', 'github.com']);
 });
+
+test('confirms Vercel completion only from the same commit status posted by its bot', () => {
+  const reported = {
+    ...status('Vercel', 'success'),
+    id: 123,
+    description: 'Deployment has completed',
+    target_url: 'https://vercel.com/team/project/build',
+  };
+  const bot = { type: 'Bot', login: 'vercel[bot]', id: 35613825 };
+  const verified = { ...reported, creator: bot };
+  const read = (latest, checks = [check('test')], statuses = [reported]) =>
+    readCI(current, (p, args) => {
+      if (args.at(-1).includes('/statuses?')) {
+        assert.deepEqual(args, [
+          'api',
+          '--hostname',
+          'github.com',
+          `repos/${current.repo}/commits/${c}/statuses?per_page=100&page=1`,
+        ]);
+        if (latest === null) throw Error('unavailable');
+        return JSON.stringify(latest);
+      }
+      return api(checks, statuses)(p, args);
+    });
+  const result = read([verified]);
+  assert.equal(result.state, 'passed');
+  assert.equal(result.passed, 2);
+  assert.equal(result.unresolved, 0);
+  assert.equal(result.vercelCompleted, true);
+  for (const latest of [
+    [],
+    null,
+    [reported],
+    [{ ...verified, creator: { ...bot, id: 999 } }],
+    [{ ...verified, creator: { ...bot, type: 'User' } }],
+    [{ ...verified, id: 124 }],
+    [{ ...verified, state: 'pending' }, verified],
+    [{ ...verified, description: 'Deployment started' }],
+    [{ ...verified, target_url: 'https://example.com/' }],
+  ]) {
+    const unknown = read(latest);
+    assert.deepEqual(unknown.names.unconfirmed, ['Vercel']);
+    assert.equal(unknown.state, 'unknown');
+    assert.equal(unknown.passed, 1);
+  }
+  for (const change of [
+    { description: 'Deployment started' },
+    { target_url: 'https://vercel.com.example.com/a/b/c' },
+    { context: 'Vercel tests' },
+  ]) {
+    assert.equal(
+      read([{ ...verified, ...change }], undefined, [{ ...reported, ...change }]).state,
+      'unknown',
+    );
+  }
+  assert.equal(read([verified], []).state, 'unknown');
+  assert.equal(read([verified], [check('lint', 'failure')]).state, 'failed');
+  assert.equal(read([verified], [check('lint', null, 'queued')]).state, 'pending');
+  assert.equal(read([verified], [check('Vercel', 'failure')]).state, 'unknown');
+  assert.equal(
+    read([verified], undefined, [reported, status('Vercel', 'failure')]).state,
+    'unknown',
+  );
+});

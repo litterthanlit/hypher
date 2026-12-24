@@ -97,6 +97,48 @@ export function recheckSource(first, next, paths, run, scoped = false, directOnl
   return { ...result, files: paths.map((path) => files.get(path)) };
 }
 
+// GitHub's combined status pins the SHA but omits the creator. A label,
+// preview comment or success alone can just mean a job was launched. Match
+// the newest report for this context on this exact commit to Vercel's bot.
+function completedVercel(pin, statuses, run) {
+  const reports = statuses.filter((row) => row.context === 'Vercel');
+  if (reports.length !== 1) return false;
+  const [report] = reports;
+  if (
+    report.state !== 'success' ||
+    report.description !== 'Deployment has completed' ||
+    !Number.isSafeInteger(report.id) ||
+    report.id <= 0 ||
+    typeof report.target_url !== 'string' ||
+    !/^https:\/\/vercel\.com\/[\w-]+\/[\w.-]+\/[\w-]+$/.test(report.target_url)
+  )
+    return false;
+  try {
+    const history = JSON.parse(
+      run('gh', [
+        'api',
+        '--hostname',
+        'github.com',
+        `repos/${pin.repo}/commits/${pin.head}/statuses?per_page=100&page=1`,
+      ]),
+    );
+    if (!Array.isArray(history) || history.length > 100) return false;
+    const latest = history.find((row) => row.context === report.context);
+    return (
+      latest?.id === report.id &&
+      latest.state === report.state &&
+      latest.description === report.description &&
+      latest.target_url === report.target_url &&
+      latest.creator?.type === 'Bot' &&
+      latest.creator.id === 35613825 &&
+      latest.creator.login === 'vercel[bot]'
+    );
+  } catch {
+    // Missing status history shouldn't hide unrelated failures.
+    return false;
+  }
+}
+
 export function readCI(pin, run) {
   const result = {
     head: pin?.head,
@@ -197,6 +239,7 @@ export function readCI(pin, run) {
       );
     }
     let unknown = !checks.length;
+    let vercelCompleted = false;
     for (const [name, { states, check }] of groups) {
       if (
         ((states.has('passed') || states.has('status-success')) && states.has('failed')) ||
@@ -210,7 +253,10 @@ export function readCI(pin, run) {
         result.failed++;
         result.names.failed.push(name);
       } else if (check && states.has('passed')) result.passed++;
-      else {
+      else if (name === 'Vercel' && !check && completedVercel(pin, statuses, run)) {
+        vercelCompleted = true;
+        result.passed++;
+      } else {
         // A standalone legacy success may only mean a job was launched.
         // A completed check in a different context cannot confirm it.
         unknown = true;
@@ -228,6 +274,7 @@ export function readCI(pin, run) {
         : unknown || !result.passed
           ? 'unknown'
           : 'passed';
+    if (vercelCompleted) result.vercelCompleted = true;
     return result;
   } catch {
     const names = { failed: [], unconfirmed: [] };
