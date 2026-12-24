@@ -1,6 +1,6 @@
 # Completed engineering audit
 
-Use [PRODUCT.md](../docs/PRODUCT.md#what-to-do-next) for current priorities. There are no active execution scripts here.
+Use [PRODUCT.md](../docs/PRODUCT.md) for direction and [PLAN.md → Active sequence](../docs/PLAN.md#active-sequence) for the one current task. This folder contains no active plans.
 
 The [original audit index](https://github.com/litterthanlit/hypher/blob/9296093cb7f981da624fee4268adfd30f5b66cb3/plans/README.md) marked plans 001–016 done. Their [execution instructions](https://github.com/litterthanlit/hypher/tree/9296093cb7f981da624fee4268adfd30f5b66cb3/plans) are in Git. Completion did not imply release, rollout or a live test.
 

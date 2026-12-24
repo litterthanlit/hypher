@@ -1,7 +1,7 @@
 # Hypher
 
-Hypher carries a builder's decisions, reasons and unfinished work into the next coding session. The next agent checks its own working tree. Code and uncommitted changes stay in the checkout.
+We’re building Hypher for people who delegate work to cloud coding agents. The goal is to ask once, get an independent check of each fix and hear back when a decision is needed or the work is done.
 
-**[Start with PRODUCT.md](docs/PRODUCT.md)** for direction, current priorities and the [two-session pilot](docs/PRODUCT.md#two-session-test).
+**[Product direction](docs/PRODUCT.md)** · **[Current task](docs/PLAN.md#active-sequence)** · [Contributor instructions](AGENTS.md)
 
-[Setup and compatibility](docs/doors/README.md) · [What the CLI sends](packages/hypher-cli/WHAT-LEAVES.md) · [What's built and proven](docs/PLAN.md) · [Contributor instructions](AGENTS.md)
+Cloud review through Hypher is planned. The [Mac pilot](prototype/mac/README.md) is a private local build. The [project memory integrations](docs/doors/README.md) carry decisions and unfinished work across sessions. See [what the CLI sends](packages/hypher-cli/WHAT-LEAVES.md), [recorded runs](docs/PLAN.md#recorded-runs) and the [docs index](docs/README.md).

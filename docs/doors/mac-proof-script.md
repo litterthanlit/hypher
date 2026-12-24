@@ -1,6 +1,6 @@
 # Mac proof script (owner)
 
-Pilot · not yet recorded until this script has been run and recorded. It is the first time real agents run the automatic path; the rehearsal only simulates the sessions. Write down every version, time, and failure. One honest failure goes in the recording.
+**Historical continuity checklist.** The steps below describe the original Mac recording plan. See [recorded results](../PLAN.md#recorded-runs) for what passed, [current memory setup](README.md) for supported clients and [the active sequence](../PLAN.md#active-sequence) for engineering work. This checklist grants no access or permission to run a trial.
 
 ## 0. Before you start
 

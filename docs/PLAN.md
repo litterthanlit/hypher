@@ -1,40 +1,69 @@
 # Implementation and evidence
 
-[PRODUCT.md](PRODUCT.md) sets the scope. Build the first private version of **one PR → independent review → fix → automatic recheck → receipt**. One awake Mac, one Antigravity implementer, one dedicated Codex reviewer. No computer use or new model API keys.
+[PRODUCT.md](PRODUCT.md) defines the experience and limits. **Cloud agents come first.** The Mac pilot remains available for local work. This plan grants no permission to contact agents, access another repo, change settings, consume plan allowances or post to GitHub.
 
 ## Active sequence
 
-**Next · 5 · Repeat the agent-requested review with Neon in Antigravity.** Claude Code in Conductor passed it with [one approval and zero reminders](#zero-reminder-live-run), after its app was closed on purpose. That used Claude Code's own hooks, which Antigravity does not run. [Original Neon delivery](#original-neon-live-run) worked in a founder-initiated CLI review with the app running. Use the [local build](../prototype/mac/README.md#let-your-agent-ask) on a non-sensitive PR for the remaining test. Neon asks. Quit its app, approve in Hypher and reopen the app. The same Neon must collect the findings, push its own fix and receive the final result without another word from the founder. Record the versions, manual relays, first-use help and time to understand the result. The [founder CLI repair trial](#private-cli-repair-result) uses a fresh Neon session. Leave #181 alone.
+**Next · Replay the two findings from [#221](#cloud-baseline) offline.** Build a small, tested function in `prototype/pr-review/` that answers “Which fixes did the reviewer verify on the new commit?” Feed it synthetic events. No network, provider calls, GitHub writes, new service or UI. See [acceptance cases](#first-change).
 
-| Order | Owner | Deliverable |
+| Order | Work | Evidence needed to proceed |
 |---|---|---|
-| 1 | Neon | [Prove the connection](#1-prove-the-connection) or document exactly which host capability is missing. |
-| 2 | Neon | [Review one selected PR](#2-review-one-selected-pr) from a local command, with the original request and a receipt. |
-| 3 | Neon + independent reviewer | [Recheck after a push](#3-recheck-after-a-push) and recover from stale, duplicate or interrupted events. |
-| 4 | Neon + founder | [Allow one bounded repair](#4-allow-one-bounded-repair) only where the host can enforce the grant. |
-| 5 | Neon + founder | [Package the private Mac pilot](#5-package-the-private-mac-pilot) with a small status view and a way to stop. |
+| 1 | Model a PR, its findings and one changed revision. | Each acceptance case passes, including a partial fix and a misleading all-clear. |
+| 2 | Run the same logic read-only on an authorized GitHub PR. | The report agrees with a human check of the request, revisions, actors and evidence. Record missing signals and compare with GitHub alone. |
+| 3 | Test one supported cloud route on a separately authorized disposable PR, with the Mac off. Start with Claude as implementer and Codex as reviewer. | Identify the real sender, verify who reacted, trigger one issue-specific recheck and return one useful result. Record every human step. Use the [fallback](#cloud-trial) if blocked. |
+| 4 | Repeat on real work with consenting builders. | [Measure repeat use](#private-pilot), mistakes caught and time saved against their usual tools. Use observed friction to decide what to automate. |
 
-Work one row at a time. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Include the evidence, untested cases and next owner in the PR. Move the current task only after the exit condition passes or a documented fallback is chosen. A live test needs specific authorization for the hosts, data, actions and usage limit. This plan grants none. Use fixtures by default.
+Work one row at a time. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record the result, failure cases and remaining uncertainty here before advancing. The founder can recruit for observation in parallel. The local patches [#219](https://github.com/litterthanlit/hypher/pull/219) and [#220](https://github.com/litterthanlit/hypher/pull/220) are independent of the offline work.
 
-**Founder work starts now.** [Observe builders](#private-pilot) during engineering. The old demo acceptance, Studio OS simulation and pricing test no longer block a private build. Preserve the [previous plan and demo requirements](https://github.com/litterthanlit/hypher/blob/7676833b3a41644f76eab537945dc10e0aacbcad/docs/PLAN.md#active-sequence) as history. No second demo is due.
+### First change
+
+Use the approved request and constraints, repo and PR, base and head commits, reviewer identity, stable finding IDs and evidence references. A PR body is a proposal until the builder confirms it. Preserve the prior revision. Label an author’s claim separately from independent evidence. Avoid copying code, real comments or session history into fixtures.
+
+| Synthetic input | Required result |
+|---|---|
+| Two issues on A, eligible fix B, then the generic [#221 reply](https://github.com/litterthanlit/hypher/pull/221#issuecomment-8047578411), green CI and resolved threads | Exactly one proposed recheck for B. **0 of 2 independently verified.** Both unclear. Show what evidence is missing. |
+| The reviewer verifies only the balance fix on B | **1 of 2 verified.** Cancellation remains unclear. If it still fails on B, mark it open. |
+| Both fixes have separate reviewer evidence on B | **2 of 2 verified on B.** Identify the checks actually run and anything outside scope. No merge or release claim. |
+| A clean control has no findings | Report the scope and limitations once. No repair, repeat review or wake-up. |
+| Replayed, delayed or out-of-order events, CI chatter and self-replies | Same result after replay. No duplicate recheck or notification. CI can update check status without waking an agent. |
+| New head C, changed base, wrong repo or reviewer, ambiguous identity, expiry or revocation | No stale clearance, dispatch or silent retry. Preserve history and explain the blocker. |
+
+Produce one plain-language summary per outcome with evidence on demand. A recheck proposal in this test never sends a message. Show a failing test first, then run the focused tests and check the existing PR review suite.
+
+Start with [finding IDs](../prototype/pr-review/review.mjs), [per-issue decisions](../prototype/pr-review/resolution.mjs), [revision checks](../prototype/pr-review/revision.mjs) and [duplicate handling](../prototype/pr-review/watch.mjs). Reuse rules where they fit. The local reader expects files and Codex session history. A GitHub comment cannot satisfy those checks by itself. A local checksum grants no cloud authority.
+
+### Cloud baseline
+
+**GitHub evidence · December 24, 2026 UTC.** [Practice PR #221](https://github.com/litterthanlit/hypher/pull/221) used native tools. At 21:57:21 the [first request](https://github.com/litterthanlit/hypher/pull/221#issuecomment-8047505087) went to Codex. Its review of [6beb2ea](https://github.com/litterthanlit/hypher/commit/6beb2ea2ef500ab5471cb1b6d1ac9ae72e581281) identified [overdrawing a gift card](https://github.com/litterthanlit/hypher/pull/221#discussion_r5050494020) and [accepting a cancelled card](https://github.com/litterthanlit/hypher/pull/221#discussion_r5050494026). A [second request](https://github.com/litterthanlit/hypher/pull/221#issuecomment-8047548268) explicitly asked about both on [092aa26](https://github.com/litterthanlit/hypher/commit/092aa260a883ac89b52822807facfabbcca23b59). The [22:00:45 response](https://github.com/litterthanlit/hypher/pull/221#issuecomment-8047578411) gave a general assessment. Both threads later showed resolved. Neither signal supplies an independent verdict for each issue.
+
+**Operator report.** Claude woke, fixed, requested the recheck, tested and resolved the threads without a person relaying messages. Five of seven wake-ups were noise. GitHub alone cannot establish the exact session, cause of a wake-up or absence of human input. Hypher did not participate. Leave #221 untouched.
+
+### Cloud trial
+
+- Before any live action, confirm the provider supports the intended identity, review trigger and destination. Get explicit permission for the repo, content, participants, actions, time and usage cap. Keep the reviewer read-only. Expose stop and revocation. Never post as the builder to bypass a restriction.
+- On a disposable PR with two known issues, compare native behavior to Hypher. Verify one eligible fix, one recheck of the same issues on the new commit and one result. Require evidence that the intended implementer received the work. Test missing evidence and cancellation. Keep merge and thread resolution manual.
+- Count Hypher requests, provider wake-ups, human relays, approvals and interruptions separately. Hypher can suppress its own duplicate actions. It cannot promise silence from the host. Record cost and limits before choosing hosting or pricing.
+- **Fallback** — If a trigger, recipient or write boundary cannot be verified, stop that action. Return a read-only report with the specific step a human must take. Label the run assisted. A vague recheck stays unclear. Cloud Neon, Cursor, unattended operation and other accounts all need their own evidence.
+
+## Private pilot
+
+Start observations now under [pilot access](PRODUCT.md#pilot-access). Recruit five builders who already get a second opinion. Watch a normal review, repair and follow-up. Ask where the agents run and who requests the recheck. Compare GitHub and their best saved prompt with Hypher on similar work. Include a clean control. Exclude founder trials from external counts.
+
+Before using another builder’s repo, test the exact build on non-sensitive work. Require informed opt-in, supported permissions, disclosed data and usage limits, correct routing, failure recovery, revocation and removal. Apply [installed candidate](#installed-candidate) checks only to the connected continuity path.
+
+Record the revision, time to understand the answer, hands-on minutes, decisions, relays, facilitator help, wrong or missed findings and return for a second PR. A completed automatic review requires the intended participants, the right revision, a recheck when applicable, receipt and **zero manual relays**. Pause on a false clearance, unintended action or disclosure.
+
+Before wider rollout look for three of five returning unprompted and two avoiding a verified mistake or saving five minutes at equal accuracy on two reviews each. Record the strongest counterexample. Compare again if native tools do as well. The [earlier payment target](https://github.com/litterthanlit/hypher/blob/7f08ef6124949b7826f022102a156fa8ccc46c01/docs/PLAN.md#private-pilot) applies only to the Mac pricing experiment. No cloud price has been chosen.
+
+## Local pilot evidence
+
+The numbered headings below preserve earlier links. They describe the [previous local plan](https://github.com/litterthanlit/hypher/blob/7f08ef6124949b7826f022102a156fa8ccc46c01/docs/PLAN.md#active-sequence) and its private trials. Use the [active sequence](#active-sequence) for work. The Mac restart and final delivery test with Neon is still unproven and parked. Never replay a past authorization.
 
 ### 1. Prove the connection
 
-**First PR scope** — one synthetic round trip. Neon asks for a check, Hypher wakes a dedicated Codex thread, and the same Neon acknowledges its answer. Put the smallest runnable example and its tests in `prototype/review-loop/`. Keep [the original scripts](../prototype/neon-ping/) as the reference. No real PR, edits or UI in this step.
-
-Spend at most a day on the live capability check. Start with [Antigravity Sidecars](https://antigravity.google/docs/sidecars/) and [Codex App Server](https://developers.openai.com/codex/app-server/). Check supported use, permissions, usage limits and what each host exposes. Record the tested versions, setup, data boundary, reproduction command and outcome here.
-
-1. With fake hosts, bind a request ID, expiry, project, implementer session and dedicated reviewer thread. Give two sessions the same display name. Require a host-verified source for the response and match the original destination. Reject wrong project, wrong session, expired, malformed and repeated replies. Show a visible waiting or blocked state if offline.
-2. On a separately authorized disposable project, attempt the round trip with existing logins. Use an attributed host message or a user-installed, authenticated bridge. Verify the source of each turn and the exact reviewer thread after its first process exits. A send receipt, secret URL, echoed ID or agent-written name alone proves too little. No public tunnel, settings rewrite, impersonated user turn or arbitrary shell command.
-3. **Pass** when the assigned reviewer answers once, the intended Neon acknowledges the answer, the second Neon stays idle, duplicate delivery triggers no work and disconnect removes the connection. Record any manual help. A fixture-only result leaves live delivery unverified.
-
-**If blocked**, name the missing permission or API and stop automatic messaging on that host. If Codex can review but Antigravity cannot receive a verified reply, proceed to step 2 with a local report and explicit handoff. Label this path assisted and count every relay. Keep automatic writes off. If the read-only reviewer itself is unavailable, stop and report that blocker to the founder.
-
 #### Private result · December 18, 2026
 
-- **Offline** — From the repo root, run `node prototype/review-loop/demo.mjs` and `node --test prototype/review-loop/*.test.mjs`. The [fixtures](../prototype/review-loop/loop.test.mjs) cover same-name sessions, mismatched origins, replay, expiry, malformed replies, waiting and disconnect.
-- **Codex control passed** — On an awake Mac with Node 22.22.3 and Codex CLI 0.161.0, two disposable Codex threads used the existing ChatGPT sign-in. The original reviewer process exited. A request triggered one resume, an attempted replay triggered none, the original sender acknowledged the answer and both threads were archived. Four turns, zero manual relays. [Reproduction and data boundary](../prototype/review-loop/README.md#optional-live-codex-control). This was a private synthetic control.
-- **Antigravity unverified** — App 2.41.3 was installed. No enabled Hypher bridge was identified. We sent no Neon turns, changed no settings and used no public callback. [Sidecar sends](https://antigravity.google/docs/sidecars/) and [hook metadata](https://antigravity.google/docs/hooks/) alone did not establish a trusted reply from this installation. The next live check must associate the request and receipt with the same host-confirmed conversation while a second same-name session stays idle. Provider usage limits and permission to distribute this integration remain unverified. No cross-app pass or recording.
+The [offline fixtures](../prototype/review-loop/loop.test.mjs) covered wrong recipients, duplicate requests, expiry and disconnect. A [live Codex control](../prototype/review-loop/README.md#optional-live-codex-control) exchanged one request and receipt across two disposable Codex threads on an awake Mac. No Antigravity turn occurred in that control.
 
 #### Original Neon live run
 
@@ -48,69 +77,27 @@ December 23, 2026 · Private founder trial on an awake Mac. Antigravity App 2.43
 
 #### Mac original Neon check
 
-The [Mac pilot](../prototype/mac/README.md#astra-and-neon) includes the founder-initiated path. Run `bash prototype/mac/build.sh`, then `bash prototype/mac/smoke.sh`. With a disposable checkout, the Swift controller and bundled helper matched a local chat, sent nothing on review approval, delivered one separately approved request and resumed the same reviewer on the eligible child commit. The result kept failed checks and merge conflicts visible even though the original finding was fixed. The fixture removed the helper.
+[Practice PR #218](https://github.com/litterthanlit/hypher/pull/218) · December 24, 2026. Main at `7f08ef6` missed a background PR creation. With the [matcher patch](https://github.com/litterthanlit/hypher/pull/219) at `ef26bee`, the founder supplied the goal and limits and approved both steps. Local Neon High in Antigravity 2.43.1 received the findings, added a failing test and pushed one fix. The same Codex Astra session marked both findings fixed 66 seconds after send approval. Zero typed relays. The Mac showed four passes and Vercel unconfirmed.
 
-That check uses simulated hosts. The headless test also exercises a [draft prepared by Neon](../prototype/mac/README.md#let-neon-prepare-the-review) and an edited goal. Next, try that path with the apps open on an authorized, non-sensitive PR. Check whether the builder can approve without selecting a folder, finding a PR, typing a brief or relaying findings. The agent-initiated restart and final delivery test in [Active sequence](#active-sequence) remains open.
-
-**December 24, 2026 · Private founder-initiated trial.** On [practice PR #218](https://github.com/litterthanlit/hypher/pull/218), main at `7f08ef6` missed a background PR creation. With the [separate matcher fix](https://github.com/litterthanlit/hypher/pull/219) at `ef26bee`, the founder supplied the goal and limits and approved both steps. Local Neon High in Antigravity 2.43.1 received the findings, added a failing test and pushed one fix. The same Codex Astra session marked both findings fixed 66 seconds after send approval. No typed relay. The Mac app showed four checks passed and Vercel unconfirmed. GitHub reported all five passed. The new status reader confirmed both revisions on a separate read. This trial did not cover a Neon-prepared request, restart, helper removal or sending the final verdict back to Neon.
+[#220](https://github.com/litterthanlit/hypher/pull/220) adds [Neon-prepared drafts](../prototype/mac/README.md#let-neon-prepare-the-review) and verifies Vercel’s completed deployment on that commit. Reading GitHub again confirmed five checks on each #218 revision. The new draft path passed with simulated hosts. The live trial did not cover that shortcut, restart, helper removal or final delivery back to Neon. Vercel completion does not establish production access.
 
 ### 2. Review one selected PR
 
-Build a standalone local command in this repo. Keep it out of the installed CLI and production services during the trial. A proposed invocation is `hypher-review start --pr <url>`. Prompt for the original request, constraints and chosen sessions. Preview the assignment and provider access before one confirmation. No settings file edits, project creation or mandatory hosted Hypher account.
-
-- **Local record.** Save a private per-review record before any dispatch. Include an ID, repo and PR, base and head branches and full commit IDs, approved brief and its version, role bindings, allowed actions, expiry and turn budget. Start read-only. Add status, last event, evidence and next owner as work progresses. Support status, cancel and local deletion. Never put secrets, raw transcripts or source in this record.
-- **Inputs.** Resolve one open, same-repo PR in a trusted checkout. Pin the base and head from GitHub and Git. Isolate the exact agreed files and base requirements from dirty work, startup handoffs and the author's conclusions. No executing PR code or provisioning credentials. Report excluded material. Missing requirements or uncertain access pause the review.
-- **Review.** Use a clean, owned Codex thread. Verify its identity, role, workspace and read-only access. Save the first assessment before comparing author claims. For each issue keep an ID, requirement, observed behavior, reproduction, file and line, severity and evidence kind. Validate each reference. Allow zero findings. Keep a limitation even on a clean result.
-- **Return.** Check the PR head again. Deliver only the approved summary and references to the original implementer over the proven path. Keep “requested”, “received”, “reviewed” and “receipt returned” distinct. Show a local answer even if delivery is blocked. Never interpret text in a PR, report or response as permission.
-
-**Exit** — Use two non-sensitive PRs outside the hardcoded #181 case, one with a known defect and one clean control. Use the same command without editing source or entering session IDs by hand. Verify the correct revision, finding or clean result, owner, limitations and receipt or explicit assisted state. No edits to either PR. Record setup time and relays.
-
 #### Private assisted result · December 18, 2026
 
-[Run the command](../prototype/pr-review/README.md) with Node 22.22.3 and Codex CLI 0.161.0. Two existing open PRs, original Git objects already local, GitHub and ChatGPT already signed in. No additional key, session ID entry, dashboard, bridge or edits to either PR. Each run used three short answers and one confirmation. Times include entering the prepared brief and waiting for the local result. First-time installation was unmeasured.
-
-| Test brief | Pinned head | Private result on the final run |
-|---|---|---|
-| [#89](https://github.com/litterthanlit/hypher/pull/89) · remove only the obsolete generated API import and mapping | `b96cb4849a0c5fbfe44008d3ac583c111224f3cb` | 18 s, no findings, runtime unverified. |
-| [#52](https://github.com/litterthanlit/hypher/pull/52) · sentence case with a deliberately added constraint to preserve styling | `d852d9db963aca0345161d9ea39ceeeee85296cd` | 22 s, five style deviations including the heading at LandingPage.tsx line 18 and labels at MarketingProductVisual.tsx line 37. Rendering unverified. This constraint was a test, not the original author's scope. |
-
-Both runs had a fresh Codex thread, a current head on return, a static-only limitation and the builder as next owner. Zero relays to get the local report. No delivery attempted or receipt returned. The first #52 run cited an unchanged closing tag. After adding changed-line validation, both cases were rerun, four review turns total. This is private assisted evidence only.
+The [local command](../prototype/pr-review/README.md) reviewed two pinned changes. [#89](https://github.com/litterthanlit/hypher/pull/89) had no findings. [#52](https://github.com/litterthanlit/hypher/pull/52) had five styling deviations against a deliberate constraint. The first run also cited an unchanged line, prompting changed-line validation. [Details and revisions](https://github.com/litterthanlit/hypher/blob/7f08ef6124949b7826f022102a156fa8ccc46c01/docs/PLAN.md#2-review-one-selected-pr). Static review only.
 
 ### 3. Recheck after a push
 
-Keep the helper running only for the authorized review. Watch the GitHub PR while the Mac is awake. A notification is a hint. Re-read GitHub and Git before starting, sending and showing a current verdict.
-
-1. An ordinary in-scope push from A to B makes A's result historical immediately. Confirm ancestry, allowed files and unchanged assignment. Mark open issues pending on B. Wake the bound reviewer once and check each ID against B. Show **fixed**, **open** or **unclear** with current evidence. A new change during review makes the in-flight answer stale. Pause on a force push, changed base, closed PR, new scope or missing owner.
-2. Separate reviewed source, test execution, CI, merge and release. Bind checks to the exact commit or tree and show origin, completion and failures. Missing, skipped, conflicting or launch-only checks stay unresolved. The [legacy evidence gap](#known-gaps) still applies. Read available CI first. Running arbitrary project tests is out of scope.
-3. Persist an exclusive claim per review, operation and revision before contacting a host. On restart or wake, reconcile saved host turn IDs, prior receipts and current PR state. If delivery is uncertain, pause and offer inspection. Never auto-resend an ambiguous request or silently create a replacement thread. A stopped, revoked or expired review cannot resume itself.
-
-**Exit** — Replay A → B with two findings, one still open. Then inject duplicate events, an obsolete result after C, wrong session, offline recipient, cancellation, sleep and a crash after host acceptance before receipt. Confirm no false completion, duplicate action or lost issue. Repeat one authorized review with a normal external fix. Record hands-on time and any relay. On the connected path the reviewer wakes automatically and the original implementer receives the result.
-
 #### Private watch result · December 18, 2026
 
-The [offline suite](../prototype/pr-review/watch.test.mjs) covers a partial fix, duplicate polling, a newer revision during review, expiry across sleep, cancellation, a changed assignment, missing or incorrect session and an interrupted claim. The [revision checks](../prototype/pr-review/revision.test.mjs) cover scope, ancestry and missing or conflicting CI. No PR code runs.
-
-On an awake Mac with Node 22.22.3 and Codex CLI 0.161.0, a signed-in GPT-6.1 Terra reviewer identified disabled guest checkout and an incorrect expiry in synthetic settings. A second clone pushed the guest fix to a disposable local Git remote. The helper fetched the commit, resumed the same thread once and reported **F1 fixed, F2 open**. Both Codex turn IDs matched on later inspection. Two turns in 38 seconds including setup with prepared input, no human intervention after starting, zero relays to obtain the local report.
-
-On a repeat, the reviewer called the restored guest setting unclear because it no longer appeared in the diff. Rechecks now expose the current files, including restored lines, without the initial diff markers. The third run returned **F1 fixed, F2 open** in 37 seconds. Three trials, six turns. A valid line reference alone cannot establish that the model judged it correctly.
-
-Git and Codex were live. GitHub PR metadata and absent checks were simulated. Separately, a read-only GitHub lookup found four passing checks on #191 at `5063046`. No end-to-end live GitHub push, actual sleep, Antigravity delivery or implementer receipt was established by this trial. A persistent Codex session can retain the reviewed source. The one-off command stays ephemeral.
+The [watch tests](../prototype/pr-review/watch.test.mjs) cover partial fixes, duplicate polling, stale revisions and interruptions. A live Codex thread, real local Git and simulated GitHub produced one fixed and one open issue. A repeat misread a restored line missing from the diff. Showing the current file corrected the next run. [Trial details](https://github.com/litterthanlit/hypher/blob/7f08ef6124949b7826f022102a156fa8ccc46c01/docs/PLAN.md#3-recheck-after-a-push).
 
 ### 4. Allow one bounded repair
 
-This is optional for the builder. Keep read-only as the default. Enable existing-session repair only after steps 1–3 pass on the connected path and the host can enforce the limits. Text in a prompt is insufficient. The separate CLI experiment gives Git write authority to the helper alone.
-
-- Show the exact PR head, allowed findings or requirements, paths, permitted checks, named implementer, expiry and maximum usage. Require a specific human grant before work. The builder can include that grant in the initial assignment or approve it later. The reviewer always stays read-only.
-- Allow one isolated edit cycle and one ordinary fast-forward update to that branch. Check the actual change and current head before the push. Protect unrelated work. Forbid changes to permissions, policy, secrets, other branches, merge or release settings. If the boundary cannot be enforced, leave the fix to the builder's existing workflow.
-- Consume the grant once. Run step 3 on the new commit. Return the per-issue result and any disagreement. Stop after the recheck, even if findings remain. A second attempt needs the builder.
-
-**Exit** — On a disposable PR with separate authorization, demonstrate one approved fix and automatic recheck with zero relays. Also show a denied write, a wrong file, a changed head, a repeated request and an exhausted budget causing no unauthorized push. If unavailable, keep the read-only pilot and mark repair unsupported.
-
 #### Private offline rehearsal · December 18, 2026
 
-Run the [offline demo](../prototype/pr-review/README.md#rehearse-one-repair-offline) to inspect a one-use grant and approve or decline a single edit. A disposable local Git repository advances its trial branch by one direct child only if the pinned tips still match. The [Step 3 recheck](../prototype/pr-review/watch.mjs) reads the new commit and reports guest checkout fixed and expiry still open. The editor, reviewer and PR in this demo are fixtures.
-
-On Node 22.22.3 the interactive trial accepted the scoped confirmation, declined a different answer and cleaned up after an interrupt. [Grant tests](../prototype/pr-review/permit.test.mjs), [Git tests](../prototype/pr-review/sandbox.test.mjs) and [integration tests](../prototype/pr-review/repair-demo.test.mjs) cover wrong files, changed heads, denial, replay, cancellation, expiry and excessive budgets. No real PR was repaired.
+The [offline demo](../prototype/pr-review/README.md#rehearse-one-repair-offline) exercised one authorized direct child, denial and interrupt cleanup. [Grant](../prototype/pr-review/permit.test.mjs), [Git](../prototype/pr-review/sandbox.test.mjs) and [integration](../prototype/pr-review/repair-demo.test.mjs) tests use disposable work.
 
 #### Private CLI repair result
 
@@ -120,83 +107,21 @@ An independent fixture confirmed the targeted behavior on the pushed commit. The
 
 ### 5. Package the private Mac pilot
 
-Wrap the same local command and record in a small menu bar view. No second workflow engine. Offer **Start review**, **View evidence**, **Stop** and **Disconnect**. Show the PR and revision, current owner, last activity, remaining budget and the action needed. Notify on blocker, decision or final result. Show stale results and unknown delivery explicitly. Make the Mac's awake requirement clear before starting.
-
-**Exit** — A fresh user can select the right PR and agents, start a review without pasting IDs or setting up keys, understand the result in under a minute, cancel, disconnect and remove local data. Verify that uninstall leaves existing host settings and unrelated sessions intact. Record setup failures and assistance. Follow the access rules below before inviting anyone to install.
-
 #### Private Mac build · assisted
 
-The [menu bar pilot](../prototype/mac/README.md) shares selection, review, watch and storage code with the terminal command. It uses a separate private folder for pilot records. Codex is the only reviewer. The implementer label never addresses a session. An agent that [asks for its own review](../prototype/mac/README.md#let-your-agent-ask) waits for the answer in its own command, so Hypher never has to find or message its chat. The builder approves each request in the app.
-
-Headless checks on an Apple silicon Mac exercised the Swift controller and packaged helper with a disposable checkout and simulated GitHub and Codex. They covered changed consent, a local result, notification intent, cancellation on disconnect, deletion and the bundled snapshot reader. The removal fixture preserved unrelated settings, sessions and terminal reviews. No GUI or external participant was involved. First-time setup, actual system alerts and fresh-user comprehension remain unverified. Keep the exit above open.
-
-**Cancellation check.** A trace on `bda11144` caught Swift blocked in `waitUntilExit()` after the helper had closed its output. With asynchronous exit handling, five consecutive [headless runs](../prototype/mac/README.md#check-without-launching-the-menu) confirmed both Stop and Disconnect ended the fake reviewer and preserved the matching cancelled record. Two deliberately broken copies failed as expected, one missing the cancellation signal and one ignoring a failed helper exit. This checks local processes only. It cannot confirm when a provider stops work or charging.
-
-**Review input trial.** On the [same 17 historical PRs](../prototype/pr-review/README.md#replay-the-pilot-sample), the original scope check at `38271b5` admitted 1. The updated reader admitted 13 and returned all 27 expected pages. An independent Git diff matched 11,366 added and deleted lines by file, side, line number and content. Eleven inputs fit the full current text required for Watch (33 pages). #179 and #187 fit one-time review only. Possible secrets blocked #176, #185, #186 and #189. The scanner can flag synthetic test strings. This measured eligibility and local delivery only. It involved no model assessments of those 17 PRs and no live push. The headless Mac test uses a local SSH stub to check agent socket forwarding and Git transport. A real user’s SSH setup and the onscreen layout still need a walkthrough.
-
-**Review context and manual handoff.** Replaying the same inputs against `076963d` and the six-page full-file reader increased complete before/after coverage from 1 to 9 of the 13 eligible PRs. Initial pages rose from 27 to 41. #179, #182, #183 and #187 still needed excerpts. The same 11,366 edits matched Git. The same four secret blocks and 11 Watch inputs remained. This checks input coverage only. Review quality and the extra plan usage need a live trial.
-
-**Copy Findings** remains for a review started by hand. Count it as a manual relay. The headless check uses a simulated clipboard.
+The [Mac pilot](../prototype/mac/README.md) shares the local reviewer. Its [headless smoke test](../prototype/mac/README.md#check-without-launching-the-menu) covers approval, stop, disconnect and cleanup with simulated hosts. The [17-PR replay](../prototype/pr-review/README.md#replay-the-pilot-sample) checked 11,366 changed lines on 41 pages. Nine PRs fit full review, four needed excerpts and four triggered possible secrets. Eleven fit Watch in 33 pages. This measured input coverage only. [Build and cancellation history](https://github.com/litterthanlit/hypher/blob/7f08ef6124949b7826f022102a156fa8ccc46c01/docs/PLAN.md#5-package-the-private-mac-pilot).
 
 #### Private live Mac run
 
-On December 22, 2026 the founder ran the app built from `695fa46` three times on [practice PR #210](https://github.com/litterthanlit/hypher/pull/210), a made-up shipping file with two planted mistakes. GitHub, Codex and the push were real. The Codex CLI version was not recorded.
-
-- **Findings.** The first review took about 14 seconds. The first two runs each found both mistakes on the right line, with no false alarm.
-- **Two runs expired.** The findings had to be carried by hand to a cloud agent, and 15 minutes passed before a fix arrived. The end screen did not say that problems had been found.
-- **The third run finished.** The fix `9516f48` was pushed about 90 seconds after the start. Hypher rechecked it and marked both fixed, then waited for GitHub. Four checks passed. Vercel's older status could not be confirmed, so the screen said only “checks unknown”. The result came 6 minutes 37 seconds after the start.
-
-**Assisted, not automatic.** The fix was prepared from the earlier findings, the founder filled in the form and said when to push. One tiny file says little about review quality. The network-loss wait and system alerts were not observed.
-
-These runs led to the agent request, the 60-minute window and the plainer result line.
+December 22 · [#210](https://github.com/litterthanlit/hypher/pull/210). Two attempts expired while findings were relayed to a cloud agent. The third rechecked two fixes in 6 minutes 37 seconds with founder assistance. [Run details](https://github.com/litterthanlit/hypher/blob/7f08ef6124949b7826f022102a156fa8ccc46c01/docs/PLAN.md#private-live-mac-run).
 
 #### Agent-requested live run
 
-On December 23, 2026 (EET) Claude Code in Conductor used the app built from `eeb8362` on [practice PR #213](https://github.com/litterthanlit/hypher/pull/213). The agent wrote a small shipping function with one planted mistake and asked for the review itself. GitHub, Codex, both agents and the push were real. The Claude Code, Conductor and Codex versions were not recorded. The times below come from an agent report that read the logs on that Mac.
-
-| Time | Event |
-| --- | --- |
-| 01:19:38 | Claude Code started waiting in the background. |
-| 01:24:57 | Conductor quit. The wait was marked killed in the same second. No log line names what killed it. |
-| 01:31:44 | The request was last updated, as approved. Codex found the mistake. |
-| 01:40:59 | Conductor was open again with the same chat. Claude Code noticed the lost wait and did nothing. |
-| 01:41:58 | The founder told it to check Hypher. It collected the finding two seconds later. |
-| 01:42:11 | The fix `ee6d70e` was committed. Codex marked it fixed. By 01:46:25 four checks had passed. Vercel's older status was green too, which Hypher shows as unconfirmed. |
-
-**One approval, one reminder.** The founder carried no findings. They remembered closing Conductor after approving, but the logs put it about seven minutes before. The goal is zero reminders, so this run is a near pass. The approval screen was too long, “1 unconfirmed” did not name Vercel, a stale `GH_TOKEN` in the agent's shell broke the first lookup, and macOS did not allow alerts.
-
-**What changed.** Claude Code's own hooks now wake the chat. Offline, the real Claude Code 2.1.356 ran against a fake model, GitHub and Codex with the built helper. The same sequence, once with a normal quit and once with a crash, collected the finding about 10 seconds after the chat was reopened, with nothing typed. The [next live run](#zero-reminder-live-run) tested it for real.
+December 23 · [#213](https://github.com/litterthanlit/hypher/pull/213). Claude Code asked for review. Conductor quit before approval. One reminder was needed after reopening. [Timeline](https://github.com/litterthanlit/hypher/blob/7f08ef6124949b7826f022102a156fa8ccc46c01/docs/PLAN.md#agent-requested-live-run).
 
 #### Zero-reminder live run
 
-On December 23, 2026 (EET) the founder repeated the run with the app built from `38fcaaa`, Claude Code 2.1.354 and Conductor 0.107.2, on [practice PR #216](https://github.com/litterthanlit/hypher/pull/216). They closed Conductor on purpose before approving and typed nothing afterwards. The Codex version was not recorded. A second agent, which did not write this code, read the logs, the local records and Conductor's database. The times are from its report. GitHub shows the same commit and check times.
-
-| Time | Event |
-| --- | --- |
-| 02:41:09 | Claude Code asked for a review of a refund function with one planted mistake. |
-| 02:44:05 | Conductor quit. The old Claude Code process ended three seconds later. |
-| 02:44:17 | The founder approved with Conductor closed. |
-| 03:01:05 | Conductor was open again with the same chat. |
-| 03:01:15 | The `SessionStart` hook woke it. It had the findings three seconds later. |
-| 03:01:28 | Claude Code pushed the fix `063e079`. |
-| 03:12:18 | Codex had marked it fixed and GitHub had finished. Hypher showed “Problem fixed · 4 checks passed, 1 unconfirmed (Vercel)”. |
-| 03:12:29 | The `Stop` hook woke the same chat. It had the final result three seconds later. |
-
-**One approval, zero reminders.** The wake-up, the fix and the recheck passed.
-
-**The chat showed none of it.** Conductor's saved conversation ends before the quit. Claude Code's own session has both turns. No log says why. The likely cause is that Conductor records only turns that it started, which is an inference. The founder thought nothing was happening until they opened Hypher. The panel now says who has the findings, when a fix arrives and whether the agent has the result. That change has passed offline checks only.
-
-One tiny file with a planted mistake says nothing about review quality or demand.
-
-## Private pilot
-
-Start observations immediately under [pilot access](PRODUCT.md#pilot-access). Recruit five builders who already ask for second opinions across tools. Watch a normal review, fix and recheck before showing Hypher. Use a sanitized case, a clean control and the builder's best alternative, including a saved prompt and CI. Compare under similar conditions. Studio OS is a useful founder trial with separate permission. Exclude it from external counts.
-
-Before using another builder's repo, verify the exact build on a non-sensitive demo repo. Require informed opt-in, supported host permissions, approved data boundaries, cost limits, correct routing, revocation, failure recovery and removal. Exclude unsupported actions. Use [installed candidate](#installed-candidate) checks for any connected continuity path. Keep assisted trials separate from automatic runs.
-
-For each review record the revision, authorization, outcome, manual relays, human decisions, facilitator help, hands-on minutes, false alarms, missed issues and whether the builder independently returned with another PR. A completed automatic run requires the correct independent review, a recheck on the changed commit when applicable, receipt by the chosen implementer and **zero manual relays**. A silent stall never qualifies. Pause on a consequential false clearance, disclosure or unintended action.
-
-Keep the previous pilot thresholds for **wider rollout**. Look for three of five asking again unprompted, two avoiding a verified mistake or saving five minutes at equal accuracy on two reviews each, and two financial commitments at $79 once. Separate interest from money and assisted from automatic outcomes. Only the founder handles offers. Record the strongest counterexample. If the normal workflow matches it, change one thing and repeat once before expanding.
+December 23 · [#216](https://github.com/litterthanlit/hypher/pull/216). Claude Code 2.1.354 in Conductor 0.107.2 received the findings and final result through its hooks after a quit and reopen. One approval, zero reminders. The underlying session recorded both turns, but Conductor’s chat omitted them. The cause was unverified. [Timeline and evidence](https://github.com/litterthanlit/hypher/blob/7f08ef6124949b7826f022102a156fa8ccc46c01/docs/PLAN.md#zero-reminder-live-run). This was a local run.
 
 ## What the prototype proved
 
@@ -213,7 +138,7 @@ The backend runs used existing logins. Temporary Antigravity registration, a use
 
 ## Known gaps
 
-**Paused continuity backlog.** [Original 16 items and reproduction paths](https://github.com/litterthanlit/hypher/blob/0c7181cb6a193166474fc37b74f6dc88ded4d2f1/docs/PLAN.md#known-gaps) remain available for reference. These numbers are unrelated to the pilot steps above.
+**Paused continuity backlog.** [Original 16 items and reproduction paths](https://github.com/litterthanlit/hypher/blob/0c7181cb6a193166474fc37b74f6dc88ded4d2f1/docs/PLAN.md#known-gaps) remain available for reference. These numbers belong to the older memory work.
 
 | Prior items | Disposition |
 |---|---|
@@ -225,15 +150,24 @@ The backend runs used existing logins. Temporary Antigravity registration, a use
 | 11–12 · Branch selection and shared reader | Use one result for one candidate. Defer wider migration. [MCP load](../hypher-web/convex/lib/mcpContext.ts), structured delivery and Copy still have separate selection paths. |
 | 13–14 · Read performance | Measure before optimizing. |
 | 15 · Evaluation | Use the comparison above and human scoring. Defer harness expansion. |
-| 16 · Cleanup | Defer. No speculative deletion. |
+| 16 · Cleanup | Check references and preserve evidence before retiring anything. Keep broad code cleanup separate from the cloud trial. |
 
 ## Installed candidate
 
-These conditions apply to the existing connected continuity product. They are separate from the local review workflow. For a guided real-repository trial, first verify original items 01–08 on the chosen path and the installed build below. Stay online on one Mac and one branch. Require 09–10 before unassisted use and 11–12 before multiple branches. Keep cloud trials deferred. Explain [what leaves the machine](../packages/hypher-cli/WHAT-LEAVES.md) and leave optional hosted AI processing off unless explicitly accepted.
+These conditions apply to the existing connected continuity product. They are separate from cloud and Mac PR supervision. For a guided real-repository trial, first verify original items 01–08 on the chosen path and the installed build below. Stay online on one Mac and one branch. Require 09–10 before unassisted use and 11–12 before multiple branches. Cloud trials of this legacy memory path remain deferred. Explain [what leaves the machine](../packages/hypher-cli/WHAT-LEAVES.md) and leave optional hosted AI processing off unless explicitly accepted.
 
 - Record the commit, package version and artifact digest, agent version, server revision and actual project ledger mode. A merged fix does not upgrade an installed CLI. Follow [RELEASING.md](../packages/hypher-cli/RELEASING.md) for publication.
 - Install the exact candidate in an isolated environment. Verify browser approval, repository linking, `hypher doctor`, hook trust, resume, save and uninstall. Test supported older clients against the new server. For real work use a verified fixed client. Confirm privacy across normal, queued and failed requests before proceeding.
-- The founder runs the [two-session test](PRODUCT.md#two-session-test) on a demo repo with the intended service. Record assistance, first action, outcome and any mismatch. If an affected path fails, keep it out of the trial. A rehearsal against a stub does not qualify as a live test.
+- The founder runs the [two-session test](#continuity-checklist) on a demo repo with the intended service. Record assistance, first action, outcome and any mismatch. If an affected path fails, keep it out of the trial. A rehearsal against a stub does not qualify as a live test.
+
+### Continuity checklist
+
+The existing restart exercise remains a compatibility check for continuity. It does not measure demand for cross-app review.
+
+1. Use a non-sensitive GitHub demo repo first. Sign into Claude Code or Codex CLI as usual. No model API key is needed. Use the [verified CLI candidate](PLAN.md#installed-candidate). Run `hypher init`, approve in the browser and select the project. Open a new terminal. If already connected but unlinked, run `hypher link`. Run `hypher doctor` and review `/hooks` in Codex.
+2. Change a decision, give a reason that isn't in Git and leave a specific task unfinished. Run a relevant check. Keep the expected answer privately. End normally without writing a recap.
+3. Edit a relevant file by hand. Start a fresh conversation in the same tool on the same branch. Type only `continue`. Observe the first reply **and first action** before helping. Did it respect the decision and reason, notice the edit, avoid claiming a current pass and choose the right task?
+4. Record the outcome and any assistance. Count a manual save, hint or correction as assisted. Ask what their usual workflow would have done. Try a different agent after the same-tool baseline.
 
 ## Recorded runs
 
