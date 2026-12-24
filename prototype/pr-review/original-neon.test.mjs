@@ -134,6 +134,47 @@ test('HEAD needs an explicit branch mapping from Git, never a guess', () => {
   assert.equal(createdHere([cmd, output], pin), false);
   assert.throws(() => chooseOrigin([]), /branch.*Review only/i);
 });
+const prCommand = 'git push origin feature/box && gh pr create ';
+const cropped = (text) => JSON.stringify(text).slice(0, -1);
+function matchesCreate(CommandLine) {
+  const step = { ...command, tool_calls: [{ name: 'run_command', args: { CommandLine } }] };
+  return createdHere([step, output], pin);
+}
+for (const [label, line] of [
+  ['ampersand in title', prCommand + '--title "Cart & checkout"'],
+  ['semicolon in body', prCommand + '--title "Cart" --body "Adds cart; no tests yet"'],
+  ['pipe in body', prCommand + '--body "a | b"'],
+  ['multiline body', prCommand + '--body "First line\nSecond line"'],
+  ['JSON-escaped body', JSON.stringify(prCommand + '--body "Cart; checkout"')],
+  ['trailing stderr redirect', prCommand + '--fill 2>&1'],
+  ['quoted flag names', prCommand + '--body "Examples: --head other and -H other"'],
+  ['literal flag value', prCommand + "--body '--head'"],
+  ['quoted body with escapes', prCommand + '--body "Say \\"hi\\" & continue"'],
+  ['cropped quoted body', cropped(prCommand + "--body 'See --head and a | b")],
+]) {
+  test('PR creation accepts ' + label, () => assert.equal(matchesCreate(line), true));
+}
+for (const [label, line] of [
+  ['unclosed quote', prCommand + '--title "Cart'],
+  ['unclosed quote in complete JSON', JSON.stringify(prCommand + "--body 'Cart")],
+  ['substitution in double quotes', prCommand + '--body "$(other)"'],
+  ['backtick substitution', prCommand + '--title `other`'],
+  ['head flag with attached value', prCommand + '-Hother'],
+  ['quoted option name', prCommand + '"--head" other'],
+  ['cut outside a quote', cropped(prCommand + '--body "done" --dra')],
+  ['cut after an operator', cropped(prCommand + '--draft && echo "text')],
+  ['cut after a substitution', cropped(prCommand + '--body "$(other)')],
+  ['cut inside an escape', cropped(prCommand + '--body "cut\\')],
+  ['chained after closing quote', prCommand + '--title "a & b" && echo other'],
+  ['chained after redirect', prCommand + '--fill 2>&1 && echo other'],
+  ['redirect with more arguments', prCommand + '--fill 2>&1 --draft'],
+  ['redirect in place of a value', prCommand + '--body 2>&1'],
+  ['other redirection', prCommand + '--fill >file'],
+  ['head override after quoted body', prCommand + '--body "Cart" --head=other'],
+  ['short head override', prCommand + '--title "Cart" -H other'],
+]) {
+  test('PR creation rejects ' + label, () => assert.equal(matchesCreate(line), false));
+}
 test('a command chained after PR creation cannot provide the recipient URL', () => {
   for (const separator of [' && ', ' || ', ' ; ', '\n', ' | ']) {
     const CommandLine =

@@ -23,23 +23,74 @@ const neon = (step) =>
 // Analyze only recorded commands and their paired results. Never execute them.
 function commandInFolder(command, subfolder) {
   if (typeof command !== 'string') return;
-  // A long command may end in the middle of a JSON-escaped PR body.
+  // Only a missing outer JSON delimiter is evidence of a cropped record.
+  // An unclosed shell quote in a complete record is never enough.
+  let cropped = false;
   if (command.startsWith('"')) {
-    const end = command.match(/\bgh pr create\b/);
     try {
-      command = end
-        ? JSON.parse(command.slice(0, end.index) + '"') + command.slice(end.index)
-        : JSON.parse(command);
+      command = JSON.parse(command);
     } catch {
-      return;
+      try {
+        command = JSON.parse(command + '"');
+        cropped = true;
+      } catch {
+        return;
+      }
     }
   }
-  if (!subfolder) return command;
+  if (!subfolder) return { command, cropped };
   if (!/^[\w. -]+$/.test(subfolder)) return;
   for (const name of ['"' + subfolder + '"', "'" + subfolder + "'", subfolder]) {
     const prefix = 'cd ' + name + ' && ';
-    if (command.startsWith(prefix)) return command.slice(prefix.length);
+    if (command.startsWith(prefix)) return { command: command.slice(prefix.length), cropped };
   }
+}
+
+// Recognize literal arguments only. A second command could print the PR URL
+// and a head override could create the PR from a different branch.
+function simpleCreateArgs(args, cropped) {
+  let expectsText = false;
+  for (let i = 0; i < args.length;) {
+    if (/[ \t]/.test(args[i])) {
+      i++;
+      continue;
+    }
+    if (args.startsWith('2>&1', i))
+      return !cropped && !expectsText && /^[ \t]*$/.test(args.slice(i + 4));
+    const quotedText = expectsText && /['"]/.test(args[i]);
+    let quote = '';
+    let word = '';
+    while (i < args.length) {
+      const c = args[i++];
+      if (c === quote) {
+        quote = '';
+        continue;
+      }
+      if (!quote) {
+        if (c === ' ' || c === '\t') break;
+        if (c === '"' || c === "'") {
+          quote = c;
+          continue;
+        }
+        if (';&|<>()\r\n#*?{}[]'.includes(c)) return false;
+      }
+      if (quote !== "'") {
+        if (c === '$' || c === '`') return false;
+        if (c === '\\') {
+          if (i === args.length || /[\r\n]/.test(args[i])) return false;
+          word += args[i++];
+          continue;
+        }
+      }
+      word += c;
+    }
+    // Quoting a flag by itself still passes a flag to gh. Only a value
+    // belonging to a title or body option can safely contain flag text.
+    if (!quotedText && /^(?:--head(?:=|$)|-[dfw]*H)/.test(word)) return false;
+    if (quote) return cropped && (quotedText || /^--(?:title|body)=/.test(word));
+    expectsText = !expectsText && /^(?:--title|--body|-t|-b)$/.test(word);
+  }
+  return !cropped && !expectsText;
 }
 
 function success(step) {
@@ -70,11 +121,8 @@ export function createdHere(steps, pin, subfolder) {
     for (const [index, tool] of calls.entries()) {
       if (tool.name !== 'run_command') continue;
       const cmd = commandInFolder(tool.args?.CommandLine, subfolder);
-      const create = cmd?.match(/^(?:(git push [\w./ -]+) && )?gh pr create(?=\s|$)/);
-      if (!create || /(?:^|\s)(?:--head|-H)(?:=|\s)/.test(cmd)) continue;
-      // A following command could print the URL. Prefer a missed match to
-      // inferring shell quoting or routing to a different conversation.
-      if (/[;&|\r\n]/.test(cmd.slice(create[0].length))) continue;
+      const create = cmd?.command.match(/^(?:(git push [\w./ -]+) && )?gh pr create(?=[ \t]|$)/);
+      if (!create || !simpleCreateArgs(cmd.command.slice(create[0].length), cmd.cropped)) continue;
       const lines = success(steps[i + index + 1]);
       if (!lines?.includes(url)) continue;
       if (create[1]) {
@@ -85,13 +133,12 @@ export function createdHere(steps, pin, subfolder) {
       const prior = steps[i - 2];
       if (calls.length !== 1 || !neon(prior) || prior.tool_calls?.length !== 1) continue;
       const push = prior.tool_calls[0];
+      if (push.name !== 'run_command') continue;
+      const previous = commandInFolder(push.args?.CommandLine, subfolder);
       if (
-        push.name === 'run_command' &&
-        pushed(
-          commandInFolder(push.args?.CommandLine, subfolder),
-          success(steps[i - 1]),
-          pin.headBranch,
-        )
+        previous &&
+        !previous.cropped &&
+        pushed(previous.command, success(steps[i - 1]), pin.headBranch)
       )
         return true;
     }
