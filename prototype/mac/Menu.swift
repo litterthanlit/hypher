@@ -51,7 +51,7 @@ struct Panel: View {
                         .font(.caption)
                 } else {
                     Text(desk.record?.neon == true || (desk.draft.original && desk.record == nil && desk.asks.isEmpty)
-                        ? "ASTRA + NEON" : "READ ONLY").font(.caption2.weight(.semibold)).tracking(1).foregroundStyle(
+                        ? "CODEX + NEON" : "READ ONLY").font(.caption2.weight(.semibold)).tracking(1).foregroundStyle(
                         .secondary)
                 }
             }
@@ -81,7 +81,9 @@ struct Panel: View {
                     "Requires Git, Node 22 and signed-in GitHub and Codex tools. Preview fetches missing commits. Use non-sensitive changes only."
                 )
                 if let invite = desk.invite { inviting(invite) }
-                if desk.link != "missing" {
+                if ["stale", "conflict"].contains(desk.link) {
+                    helperRecovery.disabled(desk.busy)
+                } else if desk.link != "missing" {
                     Button("Remove Neon helper") { desk.perform("uninstall") }.disabled(desk.busy)
                     footnote("Turn off Hypher Pilot in Antigravity › Automations first.")
                 }
@@ -231,7 +233,7 @@ struct Panel: View {
             .onChange(of: desk.draft.url) { _, _ in desk.selectFiles() }
             Picker("Review mode", selection: $desk.draft.original) {
                 Text("Review only").tag(false)
-                Text("Astra + Neon").tag(true)
+                Text("Codex + Neon").tag(true)
             }.pickerStyle(.segmented).labelsHidden()
                 .onChange(of: desk.draft.original) { _, _ in desk.selectFiles() }
             TextField("What did you ask for?", text: $desk.draft.request, axis: .vertical)
@@ -255,11 +257,25 @@ struct Panel: View {
         }.textFieldStyle(.roundedBorder)
     }
 
+    @ViewBuilder private var helperRecovery: some View {
+        if desk.link == "stale" {
+            footnote("Hypher or Node moved. Turn off Hypher Pilot in Antigravity › Automations before repairing or removing the helper.")
+            HStack {
+                Button("Repair helper") { desk.perform("repair") }.buttonStyle(.borderedProminent)
+                Button("Remove helper") { desk.perform("uninstall") }
+            }
+        } else {
+            footnote("The Neon helper files have changed. Hypher left them untouched. Check the helper folder or use Review only.")
+        }
+    }
+
     @ViewBuilder private var neonSetup: some View {
         switch desk.link {
         case "ready":
             Label("Antigravity connected", systemImage: "checkmark.circle").font(.callout.weight(.medium))
-            footnote("Astra reviews first. You decide whether the original local Neon may fix and push once. Hypher watches for 30 minutes.")
+            footnote("Preview the reviewer first. Hypher prefers Astra. Sending to the original Neon requires separate approval and starts a fresh 30-minute watch.")
+        case "stale", "conflict":
+            helperRecovery
         case "waiting":
             Label("Waiting for Antigravity", systemImage: "clock")
             footnote("Open Antigravity › Automations and turn on Hypher Pilot. Leave it running. This panel updates automatically.")
@@ -315,7 +331,7 @@ struct Panel: View {
             footnote("Exact message to Antigravity")
             details(offer.message, height: 190)
             if desk.link != "ready" { footnote("Reconnect Antigravity to send this request.") }
-            footnote("Neon uses its existing permissions and plan. The file limits are instructions. A push can trigger CI or deployment. Stop can’t undo a send.")
+            footnote("Sending starts a fresh 30-minute window for one push and recheck. Neon uses its existing permissions and plan. File limits are instructions. A push can trigger deployment. Stop can’t undo a send.")
             TimelineView(.explicit([.distantPast, offer.deadline])) { _ in
                 HStack {
                     Button("Back") { desk.showMessage = false }
@@ -329,9 +345,9 @@ struct Panel: View {
 
     private func approval(_ preview: Preview) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(desk.draft.original ? "Review with Astra" : "Review access").font(.title3.bold())
+            Text(desk.draft.original ? "Approve reviewer" : "Review access").font(.title3.bold())
             if desk.draft.original {
-                footnote("Only Astra receives this review. You’ll approve the exact message separately if it finds an issue.")
+                footnote("Only Codex receives the review. You’ll approve the message to Neon separately.")
             }
             Text(verbatim: preview.disclosure)
                 .font(.callout).fixedSize(horizontal: false, vertical: true)

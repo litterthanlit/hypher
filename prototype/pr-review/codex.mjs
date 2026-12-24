@@ -11,6 +11,7 @@ import { withServer, defaultModel, history } from '../neon-ping/wake.mjs';
 import { checkHistory, sessionState } from './watch.mjs';
 import { resolutionSchema } from './resolution.mjs';
 import { rejectScope } from './pages.mjs';
+import { isAstra } from './review.mjs';
 
 const object = (properties) => ({
   type: 'object',
@@ -236,9 +237,16 @@ export async function watchModel(astra = false) {
       async ({ call }) => {
         const models = (await call('model/list', { includeHidden: false })).data;
         if (!astra) return defaultModel(models);
-        const selected = models.find((m) => !m.hidden && m.model === 'gpt-6-astra');
-        if (!selected) rejectScope('Astra is unavailable for this Codex sign-in.');
-        return selected.model;
+        // Selection happens before approval. The approved slug is pinned for both turns.
+        const visible = models.filter((m) => !m.hidden);
+        const preferred =
+          visible.find((m) => m.model === 'gpt-6-astra') ?? visible.find((m) => isAstra(m.model));
+        if (!preferred && !visible.some((m) => m.isDefault && m.model))
+          rejectScope('No visible reviewer is available for this Codex sign-in.');
+        const model = preferred?.model ?? defaultModel(visible);
+        if (!/^[\w][\w.-]{0,99}$/.test(model))
+          rejectScope('Check the model in your Codex sign-in.');
+        return model;
       },
       15000,
     );

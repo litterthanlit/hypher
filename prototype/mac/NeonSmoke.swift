@@ -30,6 +30,19 @@ struct NeonSmoke {
         precondition(desk.draft.paths == ["price.txt"])
         await run("install")
         precondition(desk.link == "waiting" && exists(manifest))
+        // A pre-upgrade installation did not write an ownership receipt.
+        let installed = try Data(contentsOf: manifest)
+        await run("uninstall")
+        try FileManager.default.createDirectory(at: manifest.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let old = String(decoding: installed, as: UTF8.self)
+            .replacingOccurrences(of: resources.path, with: "/Applications/Old.app/Contents/Resources")
+        precondition(Data(old.utf8) != installed)
+        try Data(old.utf8).write(to: manifest)
+        await desk.checkLink()
+        precondition(desk.link == "stale", "An old app path needs a repair option")
+        await run("repair")
+        let repaired = try Data(contentsOf: manifest)
+        precondition(desk.link == "waiting" && repaired == installed)
         // Simulate the builder enabling the dedicated manifest in Antigravity.
         struct Manifest: Decodable { let command: String; let args: [String] }
         let spec = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifest))

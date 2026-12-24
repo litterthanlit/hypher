@@ -267,7 +267,7 @@ final class Desk: ObservableObject {
         }
         // The helper opens the folder of an agent's request itself.
         let asked = ask != nil || (action == "refresh" && record?.asked == true)
-        let folder = asked || ["history", "remove", "install", "uninstall"].contains(action) ? nil : checkout
+        let folder = asked || ["history", "remove", "install", "repair", "uninstall"].contains(action) ? nil : checkout
         activity = action
         problem = nil
         Task {
@@ -289,7 +289,7 @@ final class Desk: ObservableObject {
                     draft.paths = files.count <= 32 ? files : []
                     showFiles = files.count > 32
                     link = connection
-                case "install", "uninstall":
+                case "install", "repair", "uninstall":
                     guard let state = result.link else { throw BridgeError.incomplete }
                     link = state
                 case "list":

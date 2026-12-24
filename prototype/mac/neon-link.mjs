@@ -14,8 +14,9 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, isAbsolute, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { rejectScope, ReviewScopeError } from '../pr-review/pages.mjs';
@@ -25,11 +26,11 @@ import { reviewRoot } from './asks.mjs';
 
 const id = 'hypher-pilot-neon';
 const script = fileURLToPath(import.meta.url);
-const body =
+const render = (command, entry) =>
   JSON.stringify(
     {
-      command: process.execPath,
-      args: [script, 'serve'],
+      command,
+      args: [entry, 'serve'],
       display_name: 'Hypher Pilot',
       description: 'Deliver approved review findings to the original local Neon.',
       restart_policy: 'on-failure',
@@ -37,9 +38,13 @@ const body =
     null,
     2,
   ) + '\n';
+const body = render(process.execPath, script);
 const config = (home) => join(home, '.gemini', 'config');
 const folder = (home) => join(config(home), 'sidecars', id);
 const manifest = (home) => join(folder(home), 'sidecar.json');
+const receipt = (home) => join(folder(home), '.hypher-install');
+const digest = (text) => createHash('sha256').update(text).digest('hex');
+const present = (path) => !!lstatSync(path, { throwIfNoEntry: false });
 
 function regular(path, directory = false) {
   const stat = lstatSync(path);
@@ -49,11 +54,37 @@ function regular(path, directory = false) {
     (directory ? stat.isDirectory() : stat.isFile() && stat.nlink === 1)
   );
 }
-function ours(home) {
+// Compare all bytes, including any extra settings. Older packaged builds did
+// not keep an install receipt. Accept only their exact generated layout.
+function installed(home) {
   try {
-    return regular(manifest(home)) && readFileSync(manifest(home), 'utf8') === body;
+    if (!present(folder(home))) return 'missing';
+    if (!regular(folder(home), true) || !regular(manifest(home))) return 'conflict';
+    const raw = readFileSync(manifest(home), 'utf8');
+    const { command, args } = JSON.parse(raw);
+    if (
+      !Array.isArray(args) ||
+      typeof command !== 'string' ||
+      typeof args[0] !== 'string' ||
+      raw !== render(command, args[0])
+    )
+      return 'conflict';
+    if (present(receipt(home))) {
+      if (!regular(receipt(home)) || readFileSync(receipt(home), 'utf8') !== digest(raw))
+        return 'conflict';
+    } else if (raw !== body) {
+      if (
+        ![command, args[0]].every(
+          (p) => isAbsolute(p) && normalize(p) === p && !/[\x00-\x1f]/.test(p),
+        ) ||
+        !command.endsWith('/node') ||
+        !args[0].endsWith('.app/Contents/Resources/prototype/mac/neon-link.mjs')
+      )
+        return 'conflict';
+    }
+    return raw === body ? 'current' : 'stale';
   } catch {
-    return false;
+    return 'conflict';
   }
 }
 function enabled(home) {
@@ -72,7 +103,8 @@ function alive(pid) {
   }
 }
 export function connection(home) {
-  if (!ours(home)) return 'missing';
+  const state = installed(home);
+  if (state !== 'current') return state;
   try {
     if (enabled(home)) {
       const root = reviewRoot(home);
@@ -88,21 +120,30 @@ export function connection(home) {
   }
   return 'waiting';
 }
-export function configure(home, install) {
+export function configure(home, action) {
+  if (typeof action === 'boolean') action = action ? 'install' : 'uninstall';
   try {
     if (!regular(config(home), true)) throw Error();
     if (enabled(home)) rejectScope('Turn off Hypher Pilot in Antigravity Automations first.');
-    if (install) {
+    const state = installed(home);
+    if (action === 'install' && state === 'missing') {
       const base = join(config(home), 'sidecars');
       if (!existsSync(base)) mkdirSync(base, { mode: 0o700 });
       if (!regular(base, true)) throw Error();
       mkdirSync(folder(home), { mode: 0o700 });
+    } else if (
+      (action === 'uninstall' && ['current', 'stale'].includes(state)) ||
+      (action === 'repair' && state === 'stale')
+    ) {
+      unlinkSync(manifest(home));
+      if (present(receipt(home))) unlinkSync(receipt(home));
+    } else throw Error();
+    if (action === 'uninstall') {
+      if (!readdirSync(folder(home)).length) rmdirSync(folder(home));
+    } else {
       if (!regular(folder(home), true)) throw Error();
       writeFileSync(manifest(home), body, { mode: 0o600, flag: 'wx' });
-    } else {
-      if (!ours(home)) throw Error();
-      unlinkSync(manifest(home));
-      if (!readdirSync(folder(home)).length) rmdirSync(folder(home));
+      writeFileSync(receipt(home), digest(body), { mode: 0o600, flag: 'wx' });
     }
   } catch (error) {
     if (error instanceof ReviewScopeError) throw error;
@@ -113,12 +154,22 @@ export function configure(home, install) {
   return connection(home);
 }
 
+export function activeSender(home, row) {
+  return (
+    row.watch?.pilot === true &&
+    alive(row.sender?.app) &&
+    alive(row.sender?.bridge) &&
+    installed(home) === 'current' &&
+    enabled(home)
+  );
+}
+
 async function serve(home) {
   const root = reviewRoot(home);
   const store = openStore(root);
   const pulse = join(root, 'neon-' + process.pid + '.live');
   let stopping = false;
-  const online = () => !stopping && ours(home) && enabled(home);
+  const online = () => !stopping && installed(home) === 'current' && enabled(home);
   if (!online()) return;
   process.once('SIGTERM', () => {
     stopping = true;
@@ -129,11 +180,7 @@ async function serve(home) {
       const now = new Date();
       futimesSync(file, now, now);
       drain(root, store, {
-        active: (row) =>
-          row.watch?.pilot === true &&
-          online() &&
-          alive(row.sender?.app) &&
-          alive(row.sender?.bridge),
+        active: (row) => !stopping && activeSender(home, row),
       });
       await delay(1000);
     }

@@ -64,7 +64,7 @@ function host(
       import { existsSync } from 'node:fs';
       import { review, watchModel } from ${JSON.stringify(new URL('./codex.mjs', import.meta.url).href)};
       try {
-        const report = ${watch} ? await watchModel() : await review({
+        const report = ${!!watch} ? await watchModel(${watch === 'original'}) : await review({
           id: 'a'.repeat(32),
           watch: ${JSON.stringify(model && { model })},
           packet: { pages: [${JSON.stringify(page)}], mode: 'full' },
@@ -95,6 +95,31 @@ function host(
     },
   );
 }
+
+test('original Neon prefers visible Astra versions, then a visible default for explicit preview', (t) => {
+  const catalog = (models) => {
+    const fake = readFileSync(native, 'utf8')
+      .replace(/^#!.*\n/, '')
+      .replace(
+        /'model\/list': \{[\s\S]*?\n        \},/,
+        "'model/list': " + JSON.stringify({ data: models }) + ',',
+      );
+    return host(disposable(t, fake), 'catalog', { watch: 'original' });
+  };
+  const alt = { model: 'gpt-6.1-terra', isDefault: true };
+  const astra = { model: 'gpt-6-astra' };
+  const version = { model: 'gpt-6.3-astra' };
+  for (const [models, expected] of [
+    [[alt, astra, version], astra],
+    [[alt, version], version],
+    [[alt, { ...astra, hidden: true }], alt],
+  ]) {
+    const result = catalog(models);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.ok(result.stdout.includes(JSON.stringify(expected.model)), result.stdout);
+  }
+  assert.equal(catalog([{ ...alt, hidden: true }]).status, 1);
+});
 
 test('a revision that is not confirmed never reaches Codex', (t) => {
   const home = install(t);

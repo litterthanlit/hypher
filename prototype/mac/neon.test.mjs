@@ -8,6 +8,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,7 @@ import { reviewRoot } from './asks.mjs';
 import { openStore } from '../pr-review/store.mjs';
 import { deliver } from '../pr-review/original-neon.mjs';
 import { poll } from '../pr-review/watch.mjs';
+import * as helper from './neon-link.mjs';
 
 function fixture(t) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'hypher-mac-neon-')));
@@ -185,6 +187,85 @@ test('new origin with same suffix invalidates the first approval', async (t) => 
   await assert.rejects(f.run('start', { ...f.input, token: p.token }));
   assert.deepEqual(f.turns, []);
 });
+test('a different visible default is disclosed and pinned before the first approval', async (t) => {
+  const f = fixture(t);
+  const select = f.deps.select;
+  let model = 'gpt-6.1-terra';
+  f.deps.select = async (...args) => {
+    const selection = await select(...args);
+    selection.options.model = model;
+    return selection;
+  };
+  const preview = await f.preview();
+  assert.match(preview.disclosure, /Astra unavailable.*gpt-6.1-terra/);
+  model = 'gpt-6.3-astra';
+  await assert.rejects(f.run('start', { ...f.input, token: preview.token }), /changed/);
+  assert.deepEqual(f.turns, []);
+  model = 'gpt-6.1-terra';
+  const row = await f.begin();
+  assert.doesNotMatch(row.offer.message, /from Astra/);
+  assert.equal(f.store.get(row.id).watch.model, model);
+});
+test('a restored ready review explains that the lost approval requires a new review', async (t) => {
+  const f = fixture(t);
+  const row = await f.begin();
+  assert.match(row.action, /Review the message/);
+  const saved = (await f.run('history')).records[0];
+  assert.equal(saved.offer, undefined);
+  assert.match(saved.action, /start a new review/i);
+  assert.doesNotMatch(saved.action, /review the message/i);
+  assert.equal(saved.notice, null);
+});
+test('a deleted line can reach Neon from an assessed Mac review without widening scope', async (t) => {
+  const f = fixture(t);
+  const select = f.deps.select;
+  f.deps.select = async (...args) => {
+    const choice = await select(...args);
+    choice.source.files[0] = { path: 'app.ts', before: 'guard\n', after: null };
+    return choice;
+  };
+  const review = f.deps.review;
+  f.deps.review = async (args) => {
+    const result = await review(args);
+    result.report.findings[0].side = 'before';
+    return result;
+  };
+  const row = await f.begin();
+  assert.ok(row.offer, row.action);
+  assert.match(row.offer.message, /app.ts:1 \(before\)/);
+  assert.match(row.offer.message, /run existing/i);
+  await f.send(row);
+  assert.deepEqual(f.messages, [[f.route.conversation, row.offer.message]]);
+});
+test('the Mac previews the fresh repair window and late approval can still recheck', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const f = fixture(t);
+  const preview = await f.preview();
+  assert.match(preview.disclosure, /30 minutes from send approval/i);
+  const row = await f.begin();
+  t.mock.timers.tick(row.offer.until - Date.now() - 5000);
+  const when = Date.now();
+  const follow = f.deps.follow;
+  f.deps.follow = (store, sent) => {
+    t.mock.timers.tick(10000);
+    return follow(store, sent);
+  };
+  const final = await f.send(row);
+  assert.equal(f.store.get(row.id).expires, when + 30 * 60000);
+  assert.match(final.record.status, /fixed/i);
+  assert.deepEqual(f.messages, [[f.route.conversation, row.offer.message]]);
+});
+test('slow remote checks use the approval clock, never a later send clock', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const f = fixture(t);
+  const row = await f.begin();
+  const approvedAt = Date.now();
+  f.deps.checkout = () => t.mock.timers.tick(10000);
+  await f.send(row);
+  const grant = f.store.get(row.id);
+  assert.equal(grant.expires, approvedAt + 30 * 60000);
+  assert.equal(grant.watch.approvedAt, approvedAt);
+});
 for (const [reason, change] of Object.entries({
   'PR changed': (f) => (f.deps.lookup = () => () => ({ ...f.pin, head: 'f'.repeat(40) })),
   'chat active': (f) => (f.deps.locate = () => ({ ...f.route, fingerprint: 'changed' })),
@@ -266,4 +347,93 @@ test('install refuses redirected sidecar folders', async (t) => {
   symlinkSync(f.home, join(config, 'sidecars'));
   await assert.rejects(f.run('install'), /Antigravity/);
   assert.equal(existsSync(join(f.home, 'hypher-pilot-neon')), false);
+});
+
+function linkFixture(t) {
+  const f = fixture(t);
+  delete f.deps.connection;
+  const config = join(f.home, '.gemini/config');
+  const folder = join(config, 'sidecars/hypher-pilot-neon');
+  mkdirSync(config, { recursive: true });
+  const file = join(folder, 'sidecar.json');
+  const settings = join(config, 'config.json');
+  const enable = () =>
+    writeFileSync(settings, '{"sidecars":{"hypher-pilot-neon":{"enabled":true}},"other":17}');
+  const legacy = {
+    command: '/opt/homebrew/Cellar/node/22.21.0/bin/node',
+    args: ['/Applications/Old Hypher.app/Contents/Resources/prototype/mac/neon-link.mjs', 'serve'],
+    display_name: 'Hypher Pilot',
+    description: 'Deliver approved review findings to the original local Neon.',
+    restart_policy: 'on-failure',
+  };
+  const seed = (manifest = legacy) => {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
+  };
+  return { ...f, file, settings, enable, seed, legacy };
+}
+for (const action of ['repair', 'uninstall'])
+  test('a stale original helper supports explicit ' + action, async (t) => {
+    const f = linkFixture(t);
+    f.seed();
+    assert.equal((await f.run('link')).link, 'stale');
+    await assert.rejects(f.run('install'));
+    const result = await f.run(action);
+    if (action === 'repair') {
+      assert.equal(result.link, 'waiting');
+      assert.equal(JSON.parse(readFileSync(f.file)).command, process.execPath);
+      assert.ok(JSON.parse(readFileSync(f.file)).args[0].endsWith('/mac/neon-link.mjs'));
+      await f.run('uninstall');
+    }
+    assert.equal(existsSync(f.file), false);
+  });
+test('an edited helper cannot be removed or repaired, even if its label matches', async (t) => {
+  const f = linkFixture(t);
+  f.seed({ ...f.legacy, agent_permissions: { workspace_uris: ['file:///'] } });
+  const original = readFileSync(f.file, 'utf8');
+  assert.equal((await f.run('link')).link, 'conflict');
+  for (const action of ['repair', 'install', 'uninstall']) await assert.rejects(f.run(action));
+  assert.equal(readFileSync(f.file, 'utf8'), original);
+});
+test('path-only edits to a receipted installation are protected', async (t) => {
+  const f = linkFixture(t);
+  await f.run('install');
+  f.seed();
+  assert.equal((await f.run('link')).link, 'conflict');
+  await assert.rejects(f.run('repair'));
+  await assert.rejects(f.run('uninstall'));
+  assert.deepEqual(JSON.parse(readFileSync(f.file)), f.legacy);
+});
+test('an enabled helper cannot be removed or repaired, and its settings stay intact', async (t) => {
+  const f = linkFixture(t);
+  await f.run('install');
+  f.enable();
+  const before = readFileSync(f.settings, 'utf8');
+  await assert.rejects(f.run('uninstall'), /Turn off/);
+  assert.equal(readFileSync(f.settings, 'utf8'), before);
+  assert.ok(existsSync(f.file));
+});
+test('a live PID with an old heartbeat is not a running helper', async (t) => {
+  const f = linkFixture(t);
+  await f.run('install');
+  f.enable();
+  const pulse = join(f.root, 'neon-' + process.pid + '.live');
+  writeFileSync(pulse, '');
+  assert.equal((await f.run('link')).link, 'ready');
+  const old = new Date(Date.now() - 9000);
+  utimesSync(pulse, old, old);
+  assert.equal((await f.run('link')).link, 'waiting');
+});
+test('the sidecar requires both the approving app and its bridge to be alive', async (t) => {
+  const f = linkFixture(t);
+  await f.run('install');
+  f.enable();
+  const row = { watch: { pilot: true }, sender: { app: process.pid, bridge: process.pid } };
+  const active = () => helper.activeSender(f.home, row);
+  assert.ok(active());
+  for (const key of ['app', 'bridge']) {
+    row.sender[key] = 0;
+    assert.equal(active(), false);
+    row.sender[key] = process.pid;
+  }
 });

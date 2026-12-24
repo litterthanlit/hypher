@@ -1,6 +1,6 @@
 # Hypher Pilot for Mac
 
-Private build of the [local review](../pr-review/README.md). One active assignment, one fresh read-only Codex reviewer, optional recheck. **Review only** is the default. Choose [Astra + Neon](#astra-and-neon) if you want to send findings back to the original local Neon. An agent on this Mac can also [ask for the review](#let-your-agent-ask) and hear the answer itself. If you allow it, Hypher [wakes the Claude Code chat that asked](#wake-claude-code). Hypher never merges or releases.
+Private build of the [local review](../pr-review/README.md). One active assignment, one fresh read-only Codex reviewer, optional recheck. **Review only** is the default. Choose [Codex + Neon](#astra-and-neon) if you want to send findings back to the original local Neon. An agent on this Mac can also [ask for the review](#let-your-agent-ask) and hear the answer itself. If you allow it, Hypher [wakes the Claude Code chat that asked](#wake-claude-code). Hypher never merges or releases.
 
 ## Build locally
 
@@ -19,16 +19,16 @@ Open `prototype/mac/dist/Hypher Pilot.app` on the Mac that built it. Look for th
 
 Use your own trusted, non-sensitive PR with the Mac awake, Hypher open and Antigravity running. Choose the same checkout Neon used to open the PR. It must still be on the published PR branch with no tracked edits. Leave that local Neon idle.
 
-1. **Choose folder** → select the PR → **Astra + Neon**. Once per installation, choose **Add Neon helper**. In Antigravity → **Automations**, enable **Hypher Pilot**. The panel updates when the helper connects.
-2. Describe the request and limits. Select up to 32 changed files, including relevant tests. **Preview access** shows the scope, commits and matched chat suffix. **Start review** sends the selected review to Astra using your Codex sign-in. No message goes to Neon yet.
-3. If Astra finds a problem it can share, choose **Review message to Neon**. Check the recipient, paths, findings and deadline. **Send & allow one push** asks that Neon to confirm, fix, test and push once. Choose **Stop** to decline. Antigravity may ask you for permission.
-4. Hypher watches for up to 30 minutes from the start. The same Astra checks the original findings on one eligible direct child commit. Read the result in Hypher. Check GitHub failures and conflicts separately. A recheck can miss a new bug. No automatic second repair or final message to Neon.
+1. **Choose folder** → select the PR → **Codex + Neon**. Once per installation, choose **Add Neon helper**. In Antigravity → **Automations**, enable **Hypher Pilot**. The panel updates when the helper connects.
+2. Describe the request and limits. Select up to 32 changed files, including relevant tests. Without a selected test file Neon is asked to run existing checks. **Preview access** shows the scope, commits, chat suffix and model. Hypher prefers Astra, including a versioned Astra. If unavailable, it offers your visible Codex default. Confirm the model before choosing **Start review**. A change requires a new preview.
+3. You have 30 minutes from starting the review to approve a message. If the reviewer finds a problem, choose **Review message to Neon**. Check the recipient, paths, findings and limits. A location marked **(before)** refers to a removed line. **Send & allow one push** asks Neon to confirm, fix, test and push once. Choose **Stop** to decline. Antigravity may ask for permission.
+4. Approval to send starts a fresh 30 minutes for the push and recheck, including delivery time. The same reviewer checks the original findings on one eligible direct child commit. Read the result in Hypher. Check GitHub failures and conflicts separately. A recheck can miss a new bug. No automatic second repair or final message to Neon.
 
 Neon keeps its own tools, permissions and usage limits. The selected files limit what Hypher will recheck. Neon can still make other changes. A push can trigger CI or deployment. Stop cannot withdraw a message Antigravity already accepted. If delivery is uncertain, check the chat before asking again.
 
-Hypher reads local Antigravity project records and matching chat logs to identify one idle Neon that pushed the branch and opened the PR together. This relies on a [specific creation pattern](../pr-review/README.md#ask-the-original-neon). Cloud chats, ambiguous matches and other creation patterns require a manual handoff. Use **Review only** in those cases. Only the displayed request goes to the matched chat.
+Hypher looks for a single idle local Neon that pushed the PR branch and opened the PR together or in two consecutive successful commands. A push of `HEAD` needs Git output identifying the branch. See [matching rules](../pr-review/README.md#ask-the-original-neon). Use **Review only** for cloud chats or an uncertain match. Only the displayed request goes to the matched chat. After a restart, stop any saved unsent review and start a new one. History cannot authorize a send.
 
-The helper lives at `~/.gemini/config/sidecars/hypher-pilot-neon/sidecar.json` and points to this build and Node installation. Hypher leaves Antigravity's main settings alone. Before moving the app or replacing Node, turn off **Hypher Pilot** in **Automations**, disconnect the folder, then choose **Remove Neon helper** in Hypher. Reconnect from the new location. Hypher refuses to overwrite a changed manifest.
+The helper at `~/.gemini/config/sidecars/hypher-pilot-neon/sidecar.json` points to your app and Node installation. If either moves, turn off **Hypher Pilot** in Antigravity → **Automations**. Choose **Repair helper**, then enable it again, or choose **Remove helper**. New installations keep a local checksum next to the file. Only a matching file or the original packaged manifest format qualifies. Hypher leaves conflicting files and Antigravity's main settings alone.
 
 ## Let your agent ask
 
@@ -83,7 +83,7 @@ bash prototype/mac/smoke.sh
 
 The smoke check uses an isolated home, disposable Git repositories, fake GitHub and Codex commands, a real local snapshot reader and the Swift controller. A local SSH stub checks that the bridge forwards the fixture socket name and fetches missing commits without changing refs. A small edit in a large file must allow one-time review and block Watch before model selection. The real agent command asks twice in its own process. The first request is declined. The second is corrected, approved once and its findings reach the agent. The wake switch must add its entries to a fixture settings file and restore that file exactly. It tests Copy Findings with a simulated clipboard, including failed writes, valid findings, clean and cancelled reviews, interruptions, failed Stop and Check PR requests, and clicks immediately before, at and after the Watch deadline. It checks notification requests without displaying a system notification. It cannot establish visual quality, host access, reliability during sleep or first-use comprehension.
 
-The [Neon smoke test](NeonSmoke.swift) uses a second disposable home and the bundled helper. It exercises setup, both approvals, a simulated original Neon push, automatic Astra recheck, failed checks, merge conflicts and removal. The real Antigravity app and your chats are untouched.
+The [Neon smoke test](NeonSmoke.swift) uses a second disposable home and the bundled helper. It exercises setup, recovery after the app moves, both approvals, a simulated original Neon push, automatic Astra recheck, failed checks, merge conflicts and removal. The real Antigravity app and your chats are untouched.
 
 **What counts as a successful reply?** The bridge must receive a final reply and a successful exit. The check runs two helpers at a time for 120 short requests. It must accept all 40 complete replies, reject the 40 followed by a failed exit and reject the 40 missing replies. Every case runs once.
 

@@ -6,10 +6,16 @@ import { unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { openStore } from '../pr-review/store.mjs';
-import { briefFor, start, freshness, resample } from '../pr-review/review.mjs';
+import { briefFor, start, freshness, resample, isAstra } from '../pr-review/review.mjs';
 import { review } from '../pr-review/codex.mjs';
 import { select, lookupRecord, run, ci, followFix, listPaths } from '../pr-review/local.mjs';
-import { locate, outcome, queueFix, repairText } from '../pr-review/original-neon.mjs';
+import {
+  locate,
+  outcome,
+  queueFix,
+  repairText,
+  repairMinutes,
+} from '../pr-review/original-neon.mjs';
 import { checkCheckout } from '../pr-review/neon-host.mjs';
 import { configure, connection } from './neon-link.mjs';
 import { checkedBrief, found, invite, news, openAsks, readAll, reviewRoot, seal } from './asks.mjs';
@@ -32,19 +38,30 @@ export function previewOf(
 ) {
   const paths = source.files.map((f) => f.path);
   const minutes = options?.minutes ?? 15;
+  const original = options?.original;
   // The short version for the approval screen. Details holds the rest.
-  const summary = `Codex reads ${paths.length} file${paths.length === 1 ? '' : 's'}${options ? ` and checks one fix within ${minutes} minutes` : ''}. The code goes to OpenAI on your ChatGPT plan. Only approve non-sensitive work.`;
+  const summary = `Codex reads ${paths.length} file${paths.length === 1 ? '' : 's'}${options ? ` and checks one fix within ${original ? repairMinutes : minutes} minutes${original ? ' of send approval' : ''}` : ''}. The code goes to OpenAI on your ChatGPT plan. Only approve non-sensitive work.`;
   const disclosure = [
+    ...(original
+      ? [
+          isAstra(options.model)
+            ? 'Astra · ' + options.model
+            : 'Astra unavailable. Approve ' +
+              options.model +
+              ' (your Codex default) only if you want it to review and recheck.',
+        ]
+      : []),
     'OpenAI processes the brief and source using your ChatGPT plan. Only use non-sensitive work.',
     scopeLabel(packet),
     ...(options
       ? [
-          `Watch allows two turns in ${minutes} minutes. Codex retains the session including source.`,
+          original
+            ? `One review. Approve sending within ${minutes} minutes of starting. One recheck within ${repairMinutes} minutes from send approval. Codex retains the session including source.`
+            : `Watch allows two turns in ${minutes} minutes. Codex retains the session including source.`,
           estimate ?? watchEstimate(pin, source),
         ]
       : ['One ephemeral turn within 3 minutes.']),
   ].join('\n');
-  const original = options?.original;
   const text = [
     pin.repo + ' #' + pin.number,
     'Fresh read-only Codex reviewer' +
@@ -103,6 +120,7 @@ async function sendApproved({
   progress,
 }) {
   const { id, token } = input;
+  const approvedAt = Date.now();
   const row = store.get(id);
   if (
     !parentAlive() ||
@@ -125,6 +143,8 @@ async function sendApproved({
         inspect: lookup(row),
         locate: find,
         sender: { app: process.ppid, bridge: process.pid },
+        approvedAt,
+        expectedAssignment: row.assignment,
       },
       offer(row).message,
     );
@@ -207,8 +227,7 @@ export async function pilot(
   if (action === 'list') return { pulls: listPulls(run) };
   if (action === 'paths') return { paths: listPaths(input.url).paths, link: link(home) };
   if (action === 'link') return { link: link(home) };
-  if (action === 'install' || action === 'uninstall')
-    return { link: configure(home, action === 'install') };
+  if (['install', 'repair', 'uninstall'].includes(action)) return { link: configure(home, action) };
   const ready = () => {
     if (link(home) !== 'ready')
       rejectScope(
@@ -317,10 +336,10 @@ export async function pilot(
         paths.length > 32 ||
         new Set(paths).size !== paths.length
       )
-        rejectScope('Select 1–32 changed files for Astra and Neon.');
+        rejectScope('Select 1–32 changed files for Codex and Neon.');
       selection = await choose(input.url, true, paths, undefined, true);
       const { pin, options } = selection;
-      assert.equal(options.model, 'gpt-6-astra');
+      assert.ok(typeof options.model === 'string' && options.model.length > 0);
       try {
         checkout(pin, run);
       } catch {

@@ -4,10 +4,18 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { unlinkSync } from 'node:fs';
-import { locate, outcome, queueFix, repairText } from './original-neon.mjs';
+import { locate, outcome, queueFix, repairText, repairMinutes } from './original-neon.mjs';
 import { checkCheckout } from './neon-host.mjs';
 import { openStore } from './store.mjs';
-import { briefFor, start, freshness, recheckNote, resample, unreadNote } from './review.mjs';
+import {
+  briefFor,
+  start,
+  freshness,
+  recheckNote,
+  resample,
+  unreadNote,
+  isAstra,
+} from './review.mjs';
 import { review, inspectWatch } from './codex.mjs';
 import { select, lookupRecord, ci, followFix, listPaths, run } from './local.mjs';
 import { loadCheck, repairOnce, targetFile } from './auto.mjs';
@@ -194,7 +202,7 @@ async function handoff(store, row, ask, inspect) {
       owner: 'builder',
     });
     throw new ReviewScopeError(
-      'Nothing sent. Only complete reports with up to 10 current-line findings fit this handoff. Inspect the review manually.',
+      'Nothing sent. Only complete reports with up to 10 source findings fit this handoff. Inspect the review manually.',
     );
   }
   console.log('Exact message for original Neon ·', row.watch.original.conversation.slice(-8));
@@ -211,8 +219,14 @@ async function handoff(store, row, ask, inspect) {
     store.cancel(id);
     return;
   }
-  const queued = queueFix({ root, store, id, inspect }, message);
-  console.log('Queued for Antigravity. Keep the local helper running.');
+  const queued = queueFix(
+    { root, store, id, inspect, expectedAssignment: row.assignment },
+    message,
+  );
+  console.log(
+    'Queued for Antigravity. Keep the helper running. Recheck deadline',
+    new Date(queued.expires).toISOString(),
+  );
   while (true) {
     const now = store.get(id);
     if (!['neon-queued', 'neon-sending'].includes(now.status)) return now;
@@ -303,11 +317,20 @@ async function begin(store, url, { watching, paths, fix, checkPath, original }) 
     console.log('Changes since ' + source.ancestor, ...source.files.map((f) => '\n  ' + f.path));
     console.log('Request — ' + brief.request + '\nConstraints — ' + brief.constraints);
     if (watching) {
+      if (original && !isAstra(options.model))
+        console.log(
+          'Astra unavailable. Review and recheck will use your Codex default only if you approve.',
+        );
       console.log(
         'Watch — read-only Codex ' +
           options.model +
-          ' via ChatGPT. Up to two turns from your plan for ' +
+          (original
+            ? ' via ChatGPT. One review. Approve sending within '
+            : ' via ChatGPT. Up to two turns from your plan for ') +
           (options.minutes ?? 15) +
+          (original
+            ? ' minutes of starting. Send approval starts one recheck window of ' + repairMinutes
+            : '') +
           ' minutes. Keep this process and Mac awake.',
       );
       console.log(

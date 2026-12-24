@@ -16,7 +16,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from './store.mjs';
-import { start } from './review.mjs';
+import { assignment, start } from './review.mjs';
 import { poll } from './watch.mjs';
 import { antigravity, checkCheckout, drain } from './neon-host.mjs';
 import {
@@ -85,6 +85,47 @@ test('a progress line ending in a bare carriage return precedes the PR link', ()
       pin,
     ),
   );
+});
+test('separate push and create require consecutive successful commands for the same branch and PR', () => {
+  const call = (CommandLine) => ({
+    ...command,
+    tool_calls: [{ name: 'run_command', args: { CommandLine } }],
+  });
+  const push = call('git push -u origin feature/box');
+  const ok = {
+    ...output,
+    content: 'Command exited with code 0\nCommand output:\nTo github.com:demo/app.git\n',
+  };
+  const create = call('gh pr create --draft');
+  assert.ok(createdHere([push, ok, create, output], pin));
+  for (const steps of [
+    [push, { ...ok, content: ok.content.replace('code 0', 'code 1') }, create, output],
+    [call('git push origin other'), ok, create, output],
+    [push, ok, { type: 'USER_INPUT' }, create, output],
+    [push, ok, call('echo gh pr create'), output],
+    [push, ok, create, { ...output, content: output.content.replace('12', '123') }],
+    [push, ok, call('gh pr create --head other'), output],
+  ])
+    assert.equal(createdHere(steps, pin), false);
+});
+test('HEAD needs an explicit branch mapping from Git, never a guess', () => {
+  const cmd = {
+    ...command,
+    tool_calls: [
+      {
+        name: 'run_command',
+        args: { CommandLine: 'git push -u origin HEAD && gh pr create --draft' },
+      },
+    ],
+  };
+  const proof = (branch) => ({
+    ...output,
+    content: output.content.replace('https:', ' * [new branch] HEAD -> ' + branch + '\nhttps:'),
+  });
+  assert.ok(createdHere([cmd, proof('feature/box')], pin));
+  assert.equal(createdHere([cmd, proof('other')], pin), false);
+  assert.equal(createdHere([cmd, output], pin), false);
+  assert.throws(() => chooseOrigin([]), /branch.*Review only/i);
 });
 test('a command that merely mentions the push, or pushes a different branch, cannot select a recipient', () => {
   for (const CommandLine of [
@@ -262,6 +303,56 @@ test('explicit approval, one addressed send, then only an eligible push wakes th
   await poll(checks);
   assert.equal(turns, 1);
 });
+test('a late approval grants one fresh, checksum-bound repair window with the same displayed message', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { deps, row, sent } = await setup(t);
+  const text = repairText(row);
+  t.mock.timers.tick(row.expires - Date.now() - 5000);
+  const approvedAt = Date.now();
+  const queued = queueFix(deps, text);
+  assert.equal(queued.expires, approvedAt + 30 * 60000);
+  assert.equal(queued.sendUntil, approvedAt + 45000);
+  assert.equal(queued.assignment, assignment(queued));
+  assert.notEqual(queued.assignment, row.assignment);
+  assert.match(text, /30 minutes from (?:your |builder )?approval/i);
+  assert.equal(repairText(queued), text);
+  assert.equal(deliver(deps).status, 'waiting');
+  assert.deepEqual(sent, [[route.conversation, text]]);
+  t.mock.timers.tick(10000);
+  assert.equal((await poll(deps)).status, 'waiting');
+  t.mock.timers.tick(30 * 60000);
+  assert.equal((await poll(deps)).status, 'paused');
+});
+test('the repair grant cannot be issued if the first approval expires during validation', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const { deps, row } = await setup(t);
+  deps.locate = () => {
+    t.mock.timers.tick(row.expires - Date.now() + 1);
+    return route;
+  };
+  assert.throws(() => queueFix(deps, repairText(row)));
+  assert.equal(deps.store.get(row.id).status, 'neon-ready');
+});
+test('source-only grants require existing checks and never request an extra file', async (t) => {
+  const { row } = await setup(t);
+  const plain = repairText(row);
+  assert.doesNotMatch(plain, /add focused regression coverage/i);
+  assert.match(plain, /run existing/i);
+  assert.match(plain, /only these paths may change: \["app.ts"\]/i);
+  const tests = repairText({ ...row, files: ['app.ts', 'app.test.ts'] });
+  assert.match(tests, /regression coverage.*app.test.ts/i);
+  assert.match(tests, /fail[s]? first/i);
+});
+test('a deleted guard is explicitly cited on the before side alongside current lines', async (t) => {
+  const { row } = await setup(t);
+  const previous = { ...row.evidence.findings[0], id: 'F2', line: 12, side: 'before' };
+  row.evidence.findings.push(previous);
+  const message = repairText(row);
+  assert.match(message, /app.ts:12 \(before\)/);
+  assert.match(message, /app.ts:1"/);
+  previous.side = 'unknown';
+  assert.throws(() => repairText(row));
+});
 for (const [label, change] of Object.entries({
   'changed chat': (d) => {
     d.locate = () => ({ ...route, fingerprint: 'new' });
@@ -404,6 +495,21 @@ test('local discovery requires a real summaries file and an idle, matching top-l
   });
   assert.match(result.fingerprint, /^[a-f0-9]{64}$/);
   const live = new DatabaseSync(file);
+  for (const change of [
+    "status='CASCADE_RUN_STATUS_RUNNING'",
+    'killed=1',
+    'step_count=4',
+    'nesting_depth=1',
+  ]) {
+    live.exec(
+      'SAVEPOINT one_change; UPDATE conversation_summaries SET ' + change + '; RELEASE one_change',
+    );
+    assert.throws(() => locate(pin, home, home), undefined, change);
+    live.exec(
+      "UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_IDLE',killed=0,step_count=3,nesting_depth=0",
+    );
+    assert.equal(locate(pin, home, home).conversation, conversation);
+  }
   live.exec('UPDATE conversation_summaries SET not_fully_idle=1');
   live.close();
   assert.throws(() => locate(pin, home, home));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { plain } from '../pr-review/prose.mjs';
-import { maxFindings, recheckNote, unreadNote } from '../pr-review/review.mjs';
+import { maxFindings, recheckNote, unreadNote, isAstra } from '../pr-review/review.mjs';
 import { eligibleHead } from '../pr-review/revision.mjs';
 import { safePath, validPin } from '../pr-review/source.mjs';
 import { finalStatus } from '../pr-review/store.mjs';
@@ -189,10 +189,12 @@ export function receipt(row, revision, now = Date.now(), chat = {}) {
   // The agent that asked for this review. It named itself.
   const agent = row.delivery === 'agent' ? row.brief?.implementer || 'The agent' : null;
   const neon = row.watch?.pilot === true;
+  const reviewer = isAstra(row.watch?.model) ? 'Astra' : 'Codex';
   let status = labels[row.status] || 'Unknown status';
   if (neon && row.status === 'neon-ready') status = problems(count) + ' found';
   if (neon && row.status === 'waiting') status = 'Waiting for Neon’s push';
-  if (neon && ['claimed', 'rechecking'].includes(row.status)) status = 'Astra is checking the fix';
+  if (neon && ['claimed', 'rechecking'].includes(row.status))
+    status = reviewer + ' is checking the fix';
   if (agent && row.status === 'waiting')
     status = `${problems(count)} found · ${agent} is ${row.returned ? 'on it' : 'next'}`;
   if (agent && ['claimed', 'rechecking'].includes(row.status))
@@ -222,6 +224,8 @@ export function receipt(row, revision, now = Date.now(), chat = {}) {
   let notice = null;
   let action = 'Wait for the review';
   if (row.status === 'cancelled') action = 'Review stopped. Check Codex for any submitted work.';
+  else if (row.status === 'neon-ready' && revision === 'unknown')
+    action = 'No request was sent. Stop this saved review and start a new review to contact Neon.';
   else if (revision === 'retrying' && !expired)
     action = row.reason + ' Hypher keeps trying until the Watch ends.';
   else if (
@@ -241,7 +245,7 @@ export function receipt(row, revision, now = Date.now(), chat = {}) {
   } else if (['neon-queued', 'neon-sending'].includes(row.status)) {
     action = 'Keep Antigravity open while Hypher confirms delivery.';
   } else if (row.status === 'waiting' && neon) {
-    action = 'Astra will recheck one push. Check the Neon chat if it needs permission.';
+    action = reviewer + ' will recheck one push. Check the Neon chat if it needs permission.';
   } else if (row.status === 'waiting' && agent) {
     action = 'Nothing for you to do. Hypher checks the fix when it arrives.';
   } else if (row.status === 'waiting') {
