@@ -2,8 +2,9 @@
 /**
  * Executable repository rules enforced in CI (`npm run lint:rules`).
  *
- * Replaces prose-only rules from AGENTS.md, docs/PRODUCT.md, docs/PLAN.md,
- * REVIEW.md, VERIFY.md, and hypher-web/STYLING.md with deterministic checks:
+ * The refusals in 1 and 2 are owner decisions from November 7, 2026, recorded in
+ * `git show 9296093:docs/PRODUCT.md`, "What we refuse". docs/PRODUCT.md now sets
+ * direction and no longer lists each one. Only the owner lifts a refusal.
  *   1. Refused dependencies (local SQLite/Core, canvas libs, Notion SDK, agent orchestration)
  *   2. Refused routes, extra per-tool plugins, `hypher switch`/agent spawning, MCP elicitation,
  *      and Cursor v1-only boundary
@@ -37,7 +38,7 @@ const REFUSED_PACKAGES = new Set([
   "sql.js",
   "@libsql/client",
   "drizzle-orm",
-  // Spatial canvas (refused in docs/PRODUCT.md)
+  // Spatial canvas
   "reactflow",
   "@xyflow/react",
   "tldraw",
@@ -46,9 +47,9 @@ const REFUSED_PACKAGES = new Set([
   "konva",
   "react-konva",
   "fabric",
-  // Notion import (refused in docs/PRODUCT.md)
+  // Notion import
   "@notionhq/client",
-  // Agent orchestration frameworks (refused in docs/PRODUCT.md)
+  // Agent orchestration frameworks
   "langchain",
   "@langchain/core",
   "@langchain/langgraph",
@@ -186,7 +187,7 @@ export function lintRepoRules(root) {
       if (!deps || typeof deps !== "object") continue;
       for (const name of Object.keys(deps)) {
         if (REFUSED_PACKAGES.has(name) || name.startsWith("@langchain/") || name.startsWith("@mastra/")) {
-          add("refused-dependency", relPath, `Refused dependency "${name}" in ${section} (banned by docs/PRODUCT.md & Nov 7 cuts).`);
+          add("refused-dependency", relPath, `Refused dependency "${name}" in ${section} (owner decision, Nov 7, 2026; see the header of script/lint-repo-rules.mjs).`);
         }
       }
     }
