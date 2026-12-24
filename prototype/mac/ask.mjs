@@ -8,18 +8,39 @@ import { run, select } from '../pr-review/local.mjs';
 import { ReviewScopeError, rejectScope } from '../pr-review/pages.mjs';
 import { parsePr } from '../pr-review/source.mjs';
 import { openStore } from '../pr-review/store.mjs';
-import { askLife, chatOf, checkedBrief, found, openAsks, reply, reviewRoot } from './asks.mjs';
+import {
+  askLife,
+  chatOf,
+  checkedBrief,
+  found,
+  openAsks,
+  optionalLimits,
+  reply,
+  reviewRoot,
+} from './asks.mjs';
 import { pickupOn } from './pickup.mjs';
 import { agentScope, previewOf } from './pilot.mjs';
 
-function parse(text) {
+function parse(text, neon) {
   let input;
   try {
     input = JSON.parse(text);
   } catch {
-    rejectScope('Send one JSON object with pr, request, constraints and agent.');
+    rejectScope(
+      neon
+        ? 'Send one JSON object with pr, request and optional constraints.'
+        : 'Send one JSON object with pr, request, constraints and agent.',
+    );
   }
-  const brief = checkedBrief(input ?? {});
+  const brief = checkedBrief(
+    neon
+      ? {
+          request: input?.request,
+          constraints: optionalLimits(input?.constraints),
+          agent: 'Neon',
+        }
+      : (input ?? {}),
+  );
   try {
     parsePr(input.pr);
   } catch {
@@ -28,8 +49,8 @@ function parse(text) {
   return { url: input.pr, brief };
 }
 
-export async function request(text, { home, chat, select: choose = select }) {
-  const { url, brief } = parse(text);
+export async function request(text, { home, chat, select: choose = select, neon = false }) {
+  const { url, brief } = parse(text, neon);
   let folder;
   try {
     folder = realpathSync(run('git', ['rev-parse', '--show-toplevel']).trim());
@@ -37,18 +58,37 @@ export async function request(text, { home, chat, select: choose = select }) {
     rejectScope('Run this from the folder of the repository.');
   }
   process.chdir(folder);
-  // Problems the agent can solve come back here, before the user hears about it.
-  const preview = previewOf(await agentScope(choose, url), brief, true);
+  // In Neon mode this command must end before the app can identify
+  // an idle PR creator. Store no chat identity or source in the draft.
+  const selection = await agentScope(choose, url, neon);
+  const { pin, source } = selection;
+  const preview = neon
+    ? {
+        pin,
+        paths: source.files.map((file) => file.path),
+        summary: `Codex will check ${source.files.length} changed file${source.files.length === 1 ? '' : 's'}. Preview first. You approve any message to Neon separately.`,
+        disclosure: 'Hypher checks who opened the PR when you preview access.',
+        text: [pin.headBranch, pin.head, ...source.files.map((file) => file.path)].join('\n'),
+      }
+    : previewOf(selection, brief, true);
   const asks = openAsks(home);
-  for (const old of asks.open()) if (old.url === url) asks.cancel(old.id);
-  return asks.create({ url, folder, brief, preview, chat, expires: Date.now() + askLife }).id;
+  for (const old of asks.open()) if (old.url === url && !!old.neon === neon) asks.cancel(old.id);
+  return asks.create({
+    url,
+    folder,
+    brief,
+    preview,
+    ...(neon ? { neon: true } : { chat }),
+    expires: Date.now() + askLife,
+  }).id;
 }
 
 // The user can send a different chat to check Hypher. News then goes there.
 export function adopt(id, chat, { home }) {
   const asks = openAsks(home);
   const ask = found(() => asks.get(id));
-  if (ask && chat && ask.chat !== chat) asks.update(id, ask.status, { chat, nudged: undefined });
+  if (ask && !ask.neon && chat && ask.chat !== chat)
+    asks.update(id, ask.status, { chat, nudged: undefined });
 }
 
 // Agents stop commands that run too long, often after two minutes. Come back
@@ -111,6 +151,13 @@ async function main([word, id, extra]) {
   // Like the app, use the saved GitHub sign-in. A stale token in one shell
   // would otherwise make every lookup fail.
   for (const name of ['GH_TOKEN', 'GITHUB_TOKEN']) delete env[name];
+  if (word === 'neon' && id === undefined) {
+    await request(readFileSync(0, 'utf8'), { home, neon: true });
+    process.stdout.write(
+      'Hypher has the review request. End this turn now. Do not wait, push again, or approve it yourself.\n',
+    );
+    return;
+  }
   if (extra !== undefined || (word !== undefined && !(['wait', 'fixed'].includes(word) && id)))
     rejectScope('Send the request as JSON on standard input, or use wait ID or fixed ID.');
   const asked = word ? id : await request(readFileSync(0, 'utf8'), { home, chat });

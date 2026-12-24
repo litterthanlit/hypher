@@ -10,7 +10,21 @@ final class Desk: ObservableObject {
     @Published var link = "missing"
     @Published var showMessage = false
     @Published var showFiles = false
-    @Published var preview: Preview?
+    @Published var preview: Preview? {
+        didSet { if preview == nil { prepared = nil } }
+    }
+    // Keep the exact edited draft through approval, even if a different
+    // request arrives while the preview is open.
+    private var prepared: (input: Request, folder: URL)?
+    private var reviewFolder: URL?
+    var previewIsNeon: Bool { prepared != nil || draft.original }
+    var hasReviewFolder: Bool { reviewFolder != nil || checkout != nil }
+    var showingNeon: Bool {
+        if let record { return record.neon == true }
+        if preview != nil { return previewIsNeon }
+        if let ask = asks.first { return ask.neon == true }
+        return draft.original
+    }
     @Published var record: Review? {
         didSet { copyFeedback = nil }
     }
@@ -36,6 +50,7 @@ final class Desk: ObservableObject {
     // The user's own words, filled in by the agent and open to correction.
     @Published var answer = Request(action: "approve")
     @Published var invite: String?
+    @Published var neonInvite: String?
     // Whether Hypher may wake a Claude Code chat. Lives in Claude Code's settings.
     @Published private var pickup = false
     var wakes: Bool {
@@ -89,6 +104,7 @@ final class Desk: ObservableObject {
         if let shown, let text = result.delivery { delivered[shown] = text }
         lastLook = look
         invite = result.invite
+        neonInvite = result.neonInvite
         pickup = result.pickup == true
         let known = Set(asks.map(\.id))
         asks = found
@@ -117,6 +133,16 @@ final class Desk: ObservableObject {
     }
 
     func approve(_ ask: Ask) { settle(ask, "start") }
+    func previewNeon(_ ask: Ask) {
+        guard !busy, ask.neon == true, asks.first?.id == ask.id else { return }
+        var input = answer
+        input.original = true
+        input.watching = true
+        input.neonId = ask.id
+        input.neonToken = ask.token
+        prepared = (input, URL(fileURLWithPath: ask.folder))
+        perform("preview")
+    }
     func decline(_ ask: Ask) { settle(ask, "decline") }
     private func settle(_ ask: Ask, _ action: String) {
         guard !busy else { return }
@@ -129,8 +155,20 @@ final class Desk: ObservableObject {
     var canSend: Bool {
         guard let offer = record?.offer else { return false }
         return !busy && link == "ready" && problem == nil
-            && history == nil && checkout != nil && record?.pending == true
+            && history == nil && hasReviewFolder && record?.pending == true
             && Date() < offer.deadline
+    }
+
+    var previewBlock: String? {
+        if draft.url.isEmpty { return "Choose the pull request to check." }
+        if draft.request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return "Describe what Codex should check."
+        }
+        if draft.original {
+            if link != "ready" { return "Connect Antigravity to continue." }
+            if !(1...32).contains(draft.paths?.count ?? 0) { return "Select 1–32 files to check." }
+        }
+        return nil
     }
 
     func selectFiles() {
@@ -179,6 +217,7 @@ final class Desk: ObservableObject {
     func clear() {
         guard !busy else { return }
         preview = nil
+        reviewFolder = nil
         record = nil
         showMessage = false
         showFiles = false
@@ -257,22 +296,25 @@ final class Desk: ObservableObject {
                 input.token = ask.token
             }
         } else if action == "preview" || action == "start" {
-            input = draft
+            input = prepared?.input ?? draft
             input.action = action
-            if draft.original { input.watching = true }
+            if input.original { input.watching = true }
             if action == "start" {
                 guard let preview else { return }
                 input.token = preview.token
+                reviewFolder = prepared?.folder
             }
         }
         // The helper opens the folder of an agent's request itself.
-        let asked = ask != nil || (action == "refresh" && record?.asked == true)
-        let folder = asked || ["history", "remove", "install", "repair", "uninstall"].contains(action) ? nil : checkout
+        let asked = ask != nil || input.neonId != nil || (action == "refresh" && record?.asked == true)
+        let local = ["send", "refresh"].contains(action) ? reviewFolder ?? checkout : checkout
+        let folder = asked || ["history", "remove", "install", "repair", "uninstall"].contains(action) ? nil : local
         activity = action
         problem = nil
         Task {
             defer {
                 if action == "start" { preview = nil }
+                if action == "preview" && preview == nil { prepared = nil }
                 activity = nil
                 finishStop()
             }
@@ -299,7 +341,7 @@ final class Desk: ObservableObject {
                 case "start", "send":
                     guard let row = result.record else { throw BridgeError.incomplete }
                     present(row)
-                    asks.removeAll { $0.id == ask?.id }
+                    asks.removeAll { $0.id == ask?.id || $0.id == input.neonId }
                 case "decline":
                     guard result.removed == ask?.id else { throw BridgeError.incomplete }
                     asks.removeAll { $0.id == ask?.id }
@@ -311,6 +353,7 @@ final class Desk: ObservableObject {
                     guard result.removed == record?.id else { throw BridgeError.incomplete }
                     history?.removeAll { $0.id == result.removed }
                     record = nil
+                    reviewFolder = nil
                     showEvidence = false
                     draft = Request(action: "preview")
                 default: break

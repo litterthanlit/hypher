@@ -505,3 +505,114 @@ test('the real command and the real app helper complete a handoff', async (t) =>
     /user stopped this review/,
   );
 });
+
+test('Neon leaves a private brief, goes idle and only the two separate approvals release work', async (t) => {
+  const { home, folder, deps, send, hear, shown, briefs } = fixture(t);
+  const draft = await request(JSON.stringify({ pr: url, request: 'Keep guests' }), {
+    ...deps,
+    neon: true,
+  });
+  const [card] = await shown();
+  assert.equal(card.id, draft);
+  assert.equal(card.neon, true);
+  assert.equal(card.folder, folder);
+  assert.equal(card.constraints, 'none');
+  assert.match(card.text, /app\.js/);
+  assert.doesNotMatch(JSON.stringify(openAsks(home).get(draft)), /private source/);
+  await assert.rejects(send('approve', card));
+  const options = {
+    original: true,
+    watching: true,
+    neonId: draft,
+    neonToken: card.token,
+    request: 'Guests can buy',
+    constraints: '',
+  };
+  deps.connection = () => 'ready';
+  deps.checkout = () => {};
+  let chat = 'a'.repeat(36);
+  deps.locate = () => ({
+    folder,
+    conversation: chat,
+    project: 'b'.repeat(36),
+    fingerprint: 'c'.repeat(64),
+  });
+  const first = (await send('preview', options)).preview;
+  assert.match(first.text, /Guests can buy/);
+  assert.match(first.text, /Original Neon · aaaaaaaa/);
+  assert.equal(briefs.length, 0);
+  chat = 'b'.repeat(36);
+  await assert.rejects(send('start', { ...options, token: first.token }));
+  chat = 'a'.repeat(36);
+  const { record } = await send('start', { ...options, token: first.token });
+  assert.equal(briefs.length, 1);
+  assert.equal(briefs[0].request, 'Guests can buy');
+  assert.equal(record.notice, 'decision');
+  assert.equal(record.offer.recipient, 'aaaaaaaa');
+  assert.match(record.delivery, /Nothing sent/);
+  assert.deepEqual(await shown(), []);
+  await assert.rejects(send('start', { ...options, token: first.token }));
+  assert.doesNotMatch((await hear(draft, false, 0)).text, /Guests cannot pay|push once/);
+  assert.equal(briefs.length, 1);
+});
+
+test('a Neon draft is bound to the original PR and can never fall through to ordinary pickup', async (t) => {
+  const { deps, pin, send, shown, briefs } = fixture(t);
+  const input = JSON.stringify({ pr: url, request: 'Keep guests' });
+  const neonId = await request(input, { ...deps, neon: true });
+  const [card] = await shown();
+  const options = {
+    original: true,
+    watching: true,
+    neonId,
+    neonToken: card.token,
+    request: card.request,
+  };
+  deps.connection = () => 'ready';
+  deps.checkout = () => {};
+  deps.locate = () => {
+    throw Error('must reject before inspecting any chat');
+  };
+  await assert.rejects(send('preview', { ...options, neonToken: 'wrong' }), /changed|withdrawn/);
+  await assert.rejects(
+    send('approve', { ...options, id: neonId, token: card.token }),
+    /changed|withdrawn/,
+  );
+  pin.head = fixedHead;
+  await assert.rejects(send('preview', options), /changed/);
+  assert.equal(briefs.length, 0);
+});
+
+test('a replaced Neon request cannot reuse a preview even with identical text and PR', async (t) => {
+  const { folder, deps, send, shown, briefs, hear } = fixture(t);
+  deps.connection = () => 'ready';
+  deps.checkout = () => {};
+  deps.locate = () => ({
+    folder,
+    conversation: 'a'.repeat(36),
+    project: 'b'.repeat(36),
+    fingerprint: 'c'.repeat(64),
+  });
+  const prepare = async () => {
+    const neonId = await request(
+      JSON.stringify({ pr: url, request: 'Keep guests', constraints: 'Keep cart' }),
+      { ...deps, neon: true },
+    );
+    const [card] = await shown();
+    return {
+      original: true,
+      watching: true,
+      neonId,
+      neonToken: card.token,
+      request: card.request,
+      constraints: card.constraints,
+    };
+  };
+  const old = await prepare();
+  const { preview } = await send('preview', old);
+  const next = await prepare();
+  assert.match((await hear(next.neonId, false, 0)).text, /separately approved/);
+  await assert.rejects(send('start', { ...old, token: preview.token }), /withdrawn/);
+  await assert.rejects(send('start', { ...next, token: preview.token }), /changed/);
+  assert.equal(briefs.length, 0);
+});

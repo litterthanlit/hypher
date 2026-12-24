@@ -37,7 +37,7 @@ struct HypherPilot: App {
 struct Panel: View {
     @ObservedObject var desk: Desk
     @State private var removing = false
-    @State private var invited = false
+    @State private var invited: String?
     @State private var showScope = false
 
     var body: some View {
@@ -50,8 +50,7 @@ struct Panel: View {
                     Text(desk.stopping ? "Stopping…" : (desk.reviewing ? "Review active" : "Checking…"))
                         .font(.caption)
                 } else {
-                    Text(desk.record?.neon == true || (desk.draft.original && desk.record == nil && desk.asks.isEmpty)
-                        ? "CODEX + NEON" : "READ ONLY").font(.caption2.weight(.semibold)).tracking(1).foregroundStyle(
+                    Text(desk.showingNeon ? "CODEX + NEON" : "READ ONLY").font(.caption2.weight(.semibold)).tracking(1).foregroundStyle(
                         .secondary)
                 }
             }
@@ -71,7 +70,9 @@ struct Panel: View {
             } else if desk.checkout != nil {
                 assignment.disabled(desk.busy)
             } else {
-                Text("Get a second opinion").font(.title2.bold())
+                if let invite = desk.invite { inviting(invite) }
+                Divider()
+                Text("Choose a PR manually").font(.headline)
                 Text(
                     "Choose a trusted GitHub checkout. Hypher will list open pull requests using your GitHub CLI sign-in."
                 )
@@ -80,7 +81,6 @@ struct Panel: View {
                 footnote(
                     "Requires Git, Node 22 and signed-in GitHub and Codex tools. Preview fetches missing commits. Use non-sensitive changes only."
                 )
-                if let invite = desk.invite { inviting(invite) }
                 if ["stale", "conflict"].contains(desk.link) {
                     helperRecovery.disabled(desk.busy)
                 } else if desk.link != "missing" {
@@ -112,7 +112,7 @@ struct Panel: View {
             await desk.checkLink()
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: 3_000_000_000) } catch { break }
-                if desk.draft.original && desk.link != "missing"
+                if (desk.draft.original || desk.asks.first?.neon == true) && desk.link != "missing"
                     && (desk.record == nil || desk.record?.offer != nil) { await desk.checkLink() }
             }
         }
@@ -145,48 +145,67 @@ struct Panel: View {
 
     private func inviting(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Divider()
             Text("Let your agent ask").font(.headline)
-            Text("Paste these instructions once into your agent. When it finishes a change, you only approve.")
+            Text("Give your agent these instructions once. It brings the PR and your request here for approval.")
                 .fixedSize(horizontal: false, vertical: true)
-            Button(invited ? "Copied" : "Copy instructions") {
-                NSPasteboard.general.clearContents()
-                invited = NSPasteboard.general.setString(text, forType: .string)
+            HStack {
+                if let neon = desk.neonInvite {
+                    Button(invited == "Neon" ? "Copied" : "Copy for Neon") {
+                        copyInvite(neon, for: "Neon")
+                    }.buttonStyle(.borderedProminent)
+                }
+                Button(invited == "Other" ? "Copied" : "Copy for other agents") {
+                    copyInvite(text, for: "Other")
+                }
             }
-            Toggle("Wake Claude Code when there’s an answer", isOn: $desk.wakes)
-            footnote(
-                "Claude Code then continues by itself, even after you close and reopen its app. This adds Hypher to your Claude Code settings. Turn it off to remove it."
-            )
             alertsToggle("Notify me when an agent asks or a result is ready")
+            DisclosureGroup("Claude Code settings") {
+                Toggle("Wake Claude Code when there’s an answer", isOn: $desk.wakes)
+                footnote("Adds Hypher hooks to Claude Code so it can pick up answers on restart. Turn this off to remove them.")
+            }
         }.disabled(desk.busy)
+    }
+
+    private func copyInvite(_ text: String, for agent: String) {
+        NSPasteboard.general.clearContents()
+        invited = NSPasteboard.general.setString(text, forType: .string) ? agent : nil
     }
 
     private func asking(_ ask: Ask) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(verbatim: ask.agent + " wants a second opinion").font(.title3.bold())
+                Text(verbatim: ask.neon == true ? "Review a Neon change" : ask.agent + " wants a second opinion").font(.title3.bold())
                 Text(verbatim: ask.pr).foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text("What you asked for").font(.callout.weight(.medium))
                 TextField("What you asked for", text: $desk.answer.request, axis: .vertical)
                     .lineLimit(2...5)
-                Text("Your limits").font(.callout.weight(.medium))
-                TextField("Your limits, or none", text: $desk.answer.constraints, axis: .vertical)
+                Text("Limits (optional)").font(.callout.weight(.medium))
+                TextField("Anything to leave alone?", text: $desk.answer.constraints, axis: .vertical)
                     .lineLimit(1...4)
-                footnote("Codex checks the work against this. Correct anything that’s wrong.")
+                footnote("Check the agent’s summary. Edit anything it missed.")
             }.textFieldStyle(.roundedBorder)
             Text(verbatim: ask.summary).font(.callout).fixedSize(horizontal: false, vertical: true)
+            if ask.neon == true {
+                Text(verbatim: ask.folder).font(.caption).textSelection(.enabled)
+                if desk.link != "ready" { neonSetup }
+            }
+            if desk.answer.request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                footnote("Describe what Codex should check.")
+            }
             HStack {
                 Button("Not now") { desk.decline(ask) }
                 Spacer()
                 if desk.asks.count > 1 {
                     Text("\(desk.asks.count - 1) more waiting").font(.callout).foregroundStyle(.secondary)
                 }
-                Button("Approve") { desk.approve(ask) }.buttonStyle(.borderedProminent)
-                    .disabled(
-                        [desk.answer.request, desk.answer.constraints]
-                            .contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }))
+                Button(ask.neon == true ? "Preview access" : "Approve") {
+                    if ask.neon == true { desk.previewNeon(ask) }
+                    else { desk.approve(ask) }
+                }.buttonStyle(.borderedProminent)
+                    .disabled(desk.answer.request.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        || (ask.neon == true && desk.link != "ready"))
             }
             Button(showScope ? "Hide details" : "Details") { showScope.toggle() }
                 .buttonStyle(.borderless).font(.callout)
@@ -236,24 +255,22 @@ struct Panel: View {
                 Text("Codex + Neon").tag(true)
             }.pickerStyle(.segmented).labelsHidden()
                 .onChange(of: desk.draft.original) { _, _ in desk.selectFiles() }
-            TextField("What did you ask for?", text: $desk.draft.request, axis: .vertical)
+            Text("What should work?").font(.callout.weight(.medium))
+            TextField("Example: Orders of $50 or more ship free", text: $desk.draft.request, axis: .vertical)
                 .lineLimit(1...3)
-            TextField("Any limits? Enter none if empty", text: $desk.draft.constraints)
+            TextField("Limits (optional)", text: $desk.draft.constraints)
             if desk.draft.original {
                 neonSetup
                 if !desk.paths.isEmpty { fileSelection }
             } else {
-                TextField("Implementer label, e.g. Neon 1", text: $desk.draft.implementer)
+                TextField("Agent name (optional)", text: $desk.draft.implementer)
                 footnote("Share findings manually. Preview fetches missing commits.")
                 Toggle("Watch for one fix for 15 minutes", isOn: $desk.draft.watching)
             }
+            if let reason = desk.previewBlock { footnote(reason) }
             Button("Preview access") { desk.perform("preview") }
                 .buttonStyle(.borderedProminent)
-                .disabled(
-                    [desk.draft.url, desk.draft.request, desk.draft.constraints]
-                        .contains(where: { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
-                    || (desk.draft.original ? desk.link != "ready" || !(1...32).contains(desk.draft.paths?.count ?? 0)
-                        : desk.draft.implementer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty))
+                .disabled(desk.previewBlock != nil)
         }.textFieldStyle(.roundedBorder)
     }
 
@@ -283,7 +300,7 @@ struct Panel: View {
             footnote("Connect your original Neon chat. This adds a local helper to Antigravity. You turn it on in Automations. No new keys or permissions.")
             Button("Add Neon helper") { desk.perform("install") }
         }
-        if !desk.draft.url.isEmpty && desk.paths.isEmpty && !desk.busy {
+        if desk.asks.first?.neon != true && !desk.draft.url.isEmpty && desk.paths.isEmpty && !desk.busy {
             Button("Load changed files") { desk.selectFiles() }
         }
     }
@@ -345,13 +362,16 @@ struct Panel: View {
 
     private func approval(_ preview: Preview) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(desk.draft.original ? "Approve reviewer" : "Review access").font(.title3.bold())
-            if desk.draft.original {
+            Text(desk.previewIsNeon ? "Approve reviewer" : "Review access").font(.title3.bold())
+            if desk.previewIsNeon {
+                if let recipient = preview.recipient {
+                    Text(verbatim: recipient).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+                }
                 footnote("Only Codex receives the review. You’ll approve the message to Neon separately.")
             }
             Text(verbatim: preview.disclosure)
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
-            details(preview.text, height: desk.draft.watching || desk.draft.original ? 120 : 170)
+            details(preview.text, height: desk.draft.watching || desk.previewIsNeon ? 120 : 170)
             Label("Keep this Mac awake and Hypher running.", systemImage: "laptopcomputer")
             alertsToggle("Notify me for a decision, blocker or result")
             HStack {
@@ -448,7 +468,7 @@ struct Panel: View {
                     Button("Stop", role: .destructive) { desk.stop() }.disabled(
                         desk.stopping || (desk.busy && !desk.reviewing))
                 } else {
-                    if desk.checkout != nil || row.asked == true {
+                    if desk.hasReviewFolder || row.asked == true {
                         Button("Check PR") { desk.perform("refresh") }.disabled(desk.busy)
                     }
                     Button("Delete…", role: .destructive) { removing = true }.disabled(desk.busy)

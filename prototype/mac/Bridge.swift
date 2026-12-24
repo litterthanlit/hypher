@@ -6,6 +6,7 @@ struct Pull: Decodable, Identifiable {
 }
 struct Preview: Decodable {
     let disclosure, text, token: String
+    var recipient: String?
 }
 struct NeonOffer: Decodable {
     let message, token, recipient: String
@@ -15,6 +16,7 @@ struct NeonOffer: Decodable {
 // What an agent asked for. The token binds approval to these exact fields.
 struct Ask: Decodable, Identifiable {
     let id, agent, folder, pr, request, constraints, summary, disclosure, text, token: String
+    let neon: Bool?
 }
 struct Review: Decodable, Identifiable {
     let id, pr, head, status, owner, activity, remaining, action, delivery, detail: String
@@ -48,6 +50,7 @@ struct Request: Encodable {
     var on: Bool?
     var original = false
     var paths: [String]?
+    var neonId, neonToken: String?
 }
 
 struct Event: Decodable {
@@ -56,6 +59,7 @@ struct Event: Decodable {
     let link: String?
     let asks: [Ask]?
     let invite: String?
+    let neonInvite: String?
     let pickup: Bool?
     let delivery: String?
     let records: [Review]?
