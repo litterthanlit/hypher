@@ -102,6 +102,68 @@ function success(step) {
       ?.split(/[\r\n]/)
       .map((s) => s.trim());
 }
+// Antigravity can move a long-running command to a background task. A
+// progress log or agent reply may repeat the URL. Only use the single
+// host completion tied to this exact conversation, tool result and command.
+function backgroundSuccess(steps, index, conversation, recorded) {
+  const start = steps[index];
+  if (
+    !uuid.test(conversation) ||
+    start?.type !== 'GENERIC' ||
+    start.source !== 'MODEL' ||
+    start.status !== 'RUNNING' ||
+    start.step_index !== index ||
+    typeof start.content !== 'string'
+  )
+    return;
+  const original = commandInFolder(recorded);
+  if (!original || original.cropped || /[\r\n]/.test(original.command)) return;
+  const task = conversation + '/task-' + index;
+  const [, id, description] = start.content.split('\n', 3);
+  if (
+    id !== 'Tool is running as a background task with task id: ' + task ||
+    description !== 'Task Description: ' + original.command
+  )
+    return;
+
+  let result;
+  for (let j = index + 1; j < steps.length; j++) {
+    const step = steps[j];
+    if (
+      step.type !== 'SYSTEM_MESSAGE' ||
+      step.source !== 'SYSTEM' ||
+      typeof step.content !== 'string'
+    )
+      continue;
+    const lines = step.content.trimEnd().split('\n');
+    if (!lines[3]?.includes(' sender=' + task + ' ')) continue;
+    const message = lines[3].match(
+      /^\[Message\] timestamp=\S+ sender=(\S+) priority=\S+ content=Task id "([^"]+)" finished with result:$/,
+    );
+    if (
+      result ||
+      step.status !== 'DONE' ||
+      step.step_index !== j ||
+      message?.[1] !== task ||
+      message[2] !== task ||
+      lines[2] !== '<SYSTEM_MESSAGE>' ||
+      lines.at(-1) !== '</SYSTEM_MESSAGE>' ||
+      !lines[4]?.startsWith('Duration: ') ||
+      !/^Command exited with code 0\.?$/.test(lines[5]) ||
+      lines[6] !== '' ||
+      lines[7] !== 'Command output:'
+    )
+      return;
+    result = lines
+      .slice(8, -1)
+      .join('\n')
+      .split(/[\r\n]/)
+      .map((s) => s.trim());
+    if (result.some((line) => /already exists/i.test(line))) return;
+  }
+  return result;
+}
+
 function pushed(command, lines, branch) {
   if (!lines) return false;
   const ref = /^git push (?:-u |--set-upstream )?origin ([\w./-]+)$/.exec(command)?.[1];
@@ -113,7 +175,7 @@ function pushed(command, lines, branch) {
     });
   return ref === branch;
 }
-export function createdHere(steps, pin, subfolder) {
+export function createdHere(steps, pin, subfolder, conversation) {
   const url = 'https://github.com/' + pin.repo + '/pull/' + pin.number;
   for (const [i, step] of steps.entries()) {
     if (!neon(step)) continue;
@@ -123,7 +185,12 @@ export function createdHere(steps, pin, subfolder) {
       const cmd = commandInFolder(tool.args?.CommandLine, subfolder);
       const create = cmd?.command.match(/^(?:(git push [\w./ -]+) && )?gh pr create(?=[ \t]|$)/);
       if (!create || !simpleCreateArgs(cmd.command.slice(create[0].length), cmd.cropped)) continue;
-      const lines = success(steps[i + index + 1]);
+      const at = i + index + 1;
+      const lines =
+        success(steps[at]) ??
+        (calls.length === 1
+          ? backgroundSuccess(steps, at, conversation, tool.args.CommandLine)
+          : undefined);
       if (!lines?.includes(url)) continue;
       if (create[1]) {
         if (pushed(create[1], lines, pin.headBranch)) return true;
@@ -210,7 +277,7 @@ export function locate(pin, folder = process.cwd(), home = homedir()) {
           .split('\n')
           .map((s) => JSON.parse(s));
         const subfolder = folders.includes(root) ? undefined : basename(root);
-        if (!createdHere(steps, pin, subfolder)) continue;
+        if (!createdHere(steps, pin, subfolder, conversation)) continue;
         assert.ok(
           !row.killed &&
             !row.not_fully_idle &&
