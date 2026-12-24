@@ -218,6 +218,98 @@ test('a long command can be JSON-escaped and shortened after PR creation in loca
   assert.equal(createdHere(events, pin, 'other-folder'), false);
 });
 
+// A long PR creation first returns a running tool. Antigravity later sends
+// its exit status in a system record, independently of any progress reports.
+function background(conversation) {
+  const task = conversation + '/task-1';
+  const line = prCommand + '--draft --title "Cart & checkout"';
+  const start = {
+    ...command,
+    step_index: 0,
+    tool_calls: [{ name: 'run_command', args: { CommandLine: JSON.stringify(line) } }],
+  };
+  const running = {
+    ...output,
+    status: 'RUNNING',
+    step_index: 1,
+    content: [
+      'Created At: 2026-01-01T10:00:00Z',
+      'Tool is running as a background task with task id: ' + task,
+      'Task Description: ' + line,
+      'Log output:',
+    ].join('\n'),
+  };
+  const finish = {
+    type: 'SYSTEM_MESSAGE',
+    source: 'SYSTEM',
+    status: 'DONE',
+    step_index: 4,
+    content: [
+      'The following is a <SYSTEM_MESSAGE> from the host.',
+      '',
+      '<SYSTEM_MESSAGE>',
+      '[Message] timestamp=2026-01-01T10:00:12Z sender=' +
+        task +
+        ' priority=MESSAGE_PRIORITY_HIGH content=Task id "' +
+        task +
+        '" finished with result:',
+      'Duration: 12s',
+      'Command exited with code 0.',
+      '',
+      'Command output:',
+      '\r⣽\rhttps://github.com/demo/app/pull/12\r',
+      '',
+      'Log: file:///fixture',
+      '</SYSTEM_MESSAGE>',
+    ].join('\n'),
+  };
+  return [
+    start,
+    running,
+    { ...command, step_index: 2, tool_calls: [{ name: 'manage_task', args: { TaskId: task } }] },
+    { ...output, step_index: 3, content: 'Status: DONE' },
+    finish,
+    { ...command, step_index: 5, tool_calls: [] },
+  ];
+}
+test('a background PR creation needs the host completion for the same chat and task', () => {
+  const chat = randomUUID();
+  const rows = background(chat);
+  const match = (steps) => createdHere(steps, pin, undefined, chat);
+  assert.equal(match(rows), true);
+  assert.equal(createdHere(rows, pin, undefined, randomUUID()), false);
+  assert.equal(createdHere(rows, pin), false);
+  assert.equal(match([...rows, { ...rows[4], step_index: 6 }]), false);
+  for (const [index, fields] of [
+    [1, { step_index: 2 }],
+    [1, { source: 'USER_EXPLICIT' }],
+    [1, { status: 'DONE' }],
+    [4, { source: 'MODEL' }],
+    [4, { type: 'GENERIC' }],
+    [4, { status: 'RUNNING' }],
+  ]) {
+    const changed = rows.with(index, { ...rows[index], ...fields });
+    assert.equal(match(changed), false, JSON.stringify(fields));
+  }
+  for (const [index, from, to] of [
+    [1, '/task-1', '/task-11'],
+    [1, 'Cart & checkout', 'Other'],
+    [4, 'sender=' + chat, 'sender=' + randomUUID()],
+    [4, '/task-1"', '/task-11"'],
+    [4, 'code 0.', 'code 1.\nCommand exited with code 0.'],
+    [4, '/pull/12', '/pull/123'],
+    [4, 'Command output:', 'Command output:\nA pull request already exists.'],
+    [4, '</SYSTEM_MESSAGE>', ''],
+  ]) {
+    const content = rows[index].content.replace(from, to);
+    assert.notEqual(content, rows[index].content);
+    assert.equal(match(rows.with(index, { ...rows[index], content })), false, from);
+  }
+  // A URL in the agent's progress report or a later ordinary reply cannot certify creation.
+  const progress = rows.slice(0, 4).with(3, output);
+  assert.equal(match([...progress, { ...rows[5], content: rows[4].content }]), false);
+});
+
 test('a fix verdict cannot hide conflicts, missing checks, or an out-of-date head', () => {
   const row = {
     pin,
@@ -593,6 +685,12 @@ test('local discovery requires a real summaries file and an idle, matching top-l
     assert.equal(locate(pin, home, home).conversation, conversation);
   }
   live.exec('UPDATE conversation_summaries SET not_fully_idle=1');
+  assert.throws(() => locate(pin, home, home));
+  const steps = background(conversation);
+  writeFileSync(join(logs, 'transcript.jsonl'), steps.map((e) => JSON.stringify(e)).join('\n'));
+  live.exec('UPDATE conversation_summaries SET step_count=6, not_fully_idle=0');
+  assert.equal(locate(pin, home, home).conversation, conversation);
+  live.exec("UPDATE conversation_summaries SET status='CASCADE_RUN_STATUS_RUNNING'");
   live.close();
   assert.throws(() => locate(pin, home, home));
 });
