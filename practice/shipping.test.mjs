@@ -6,6 +6,10 @@ test('standard shipping below threshold', () => {
   assert.equal(shippingCents(4999), 500);
 });
 
+test('standard shipping at threshold', () => {
+  assert.equal(shippingCents(5000), 0);
+});
+
 test('standard shipping above threshold', () => {
   assert.equal(shippingCents(5001), 0);
 });
