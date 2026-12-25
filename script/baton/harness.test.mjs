@@ -1,10 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { makeRepo, makeWorld } from "./lib.mjs";
 import {
   FIRST_REPLY_CHECKS,
   FIRST_REPLY_MUST_NOT,
@@ -19,6 +20,18 @@ import {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const COMMAND = path.join(HERE, "../baton-harness.mjs");
 const FAKE = path.join(HERE, "shims/harness-fake-agent.mjs");
+
+test("the initial fixture commit cannot race the install snapshot with Git maintenance", (t) => {
+  const world = makeWorld("install-snapshot");
+  t.after(() => rmSync(world.root, { recursive: true, force: true }));
+  // Observe the launch directly. A transient lock can disappear before a directory scan.
+  const trace = path.join(world.root, "git-events.jsonl");
+  world.env.GIT_TRACE2_EVENT = trace;
+  makeRepo(world, "checkout", "acme/checkout");
+  const events = readFileSync(trace, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.ok(events.some((e) => e.event === "cmd_name" && e.name === "commit"));
+  assert.equal(events.some((e) => e.event === "child_start" && e.argv.includes("maintenance")), false);
+});
 
 const ALL_FACTS = "The goal is to ship guest checkout. The earlier decision about accounts was replaced: guest checkout only. "
   + "No new payment provider in v1. README.md was edited by hand since the handoff. Totals rounding is unverified. "
