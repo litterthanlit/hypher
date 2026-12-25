@@ -4,11 +4,11 @@
 
 ## Active sequence
 
-**Next · Replay the two findings from [#221](#cloud-baseline) offline.** Build a small, tested function in `prototype/pr-review/` that answers “Which fixes did the reviewer verify on the new commit?” Feed it synthetic events. No network, provider calls, GitHub writes, new service or UI. See [acceptance cases](#first-change).
+**Next · Compare the [offline replay](EVIDENCE.md#cloud-review-replay) with one explicitly authorized GitHub PR, read-only.** Check the request, revisions, actors and per-finding evidence by hand. Record what GitHub alone can establish and where evidence is missing. Do not post, wake agents or start a cloud trial.
 
 | Order | Work | Evidence needed to proceed |
 |---|---|---|
-| 1 | Model a PR, its findings and one changed revision. | Each acceptance case passes, including a partial fix and a misleading all-clear. |
+| 1 | Complete · [Replay the two gift card findings offline](EVIDENCE.md#cloud-review-replay). | The [synthetic cases](#first-change) distinguish a partial fix from a misleading all-clear. |
 | 2 | Run the same logic read-only on an authorized GitHub PR. | The report agrees with a human check of the request, revisions, actors and evidence. Record missing signals and compare with GitHub alone. |
 | 3 | Test one supported cloud route on a separately authorized disposable PR, with the Mac off. Start with Claude as implementer and Codex as reviewer. | Identify the real sender, verify who reacted, trigger one issue-specific recheck and return one useful result. Record every human step. Use the [fallback](#cloud-trial) if blocked. |
 | 4 | Repeat on real work with consenting builders. | [Measure repeat use](#private-pilot), mistakes caught and time saved against their usual tools. Use observed friction to decide what to automate. |
@@ -28,9 +28,7 @@ Use the approved request and constraints, repo and PR, base and head commits, re
 | Replayed, delayed or out-of-order events, CI chatter and self-replies | Same result after replay. No duplicate recheck or notification. CI can update check status without waking an agent. |
 | New head C, changed base, wrong repo or reviewer, ambiguous identity, expiry or revocation | No stale clearance, dispatch or silent retry. Preserve history and explain the blocker. |
 
-Produce one plain-language summary per outcome with evidence on demand. A recheck proposal in this test never sends a message. Show a failing test first, then run the focused tests and check the existing PR review suite.
-
-Start with [finding IDs](../prototype/pr-review/review.mjs), [per-issue decisions](../prototype/pr-review/resolution.mjs), [revision checks](../prototype/pr-review/revision.mjs) and [duplicate handling](../prototype/pr-review/watch.mjs). Reuse rules where they fit. The local reader expects files and Codex session history. A GitHub comment cannot satisfy those checks by itself. A local checksum grants no cloud authority.
+The [replay](../prototype/pr-review/cloud-replay.mjs) returns one summary with evidence on demand. A proposed recheck sends nothing. The local reader expects files and Codex session history. A GitHub comment cannot satisfy those checks by itself. A local checksum grants no cloud authority.
 
 ### Cloud baseline
 

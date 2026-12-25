@@ -2,6 +2,22 @@
 
 Results from past trials, the runs that support public claims, and the paused continuity work. **Nothing here assigns work or authorizes a live action.** Use [PRODUCT.md](PRODUCT.md) for direction and [PLAN.md → Active sequence](PLAN.md#active-sequence) for the next task. The [cloud baseline](PLAN.md#cloud-baseline) stays in the plan because the next task tests against it.
 
+## Cloud review replay
+
+**Offline · December 25, 2026.** Run `node --test prototype/pr-review/cloud-replay.test.mjs` to see the three summaries. The [fixture](../prototype/pr-review/cloud-replay.test.mjs) models [#221](PLAN.md#cloud-baseline) with synthetic identities, commits and evidence references. It never contacts GitHub or a model.
+
+| What the reviewer established on the new commit | Independent result |
+|---|---|
+| General praise, with passing CI, an author claim and both threads resolved | 0 of 2. Both unclear. One proposed recheck. |
+| Only the balance check passed | 1 of 2. Cancellation stays unclear unless the reviewer reports that it still fails. |
+| Separate checks confirmed the balance and cancellation fixes | 2 of 2. Only those original findings were checked. |
+
+The [replay](../prototype/pr-review/cloud-replay.mjs) takes an approved brief, observations for one review and the current PR and permission state. A clean result requires a completed report from the assigned reviewer for that review and original commit. An empty list alone proves nothing.
+
+Reordering or repeating the batch gives the same report. A changed head or base, an uncertain reviewer, conflicting evidence, expiry, any revocation or an unknown event blocks clearance and further proposals. Earlier uncontested checks stay in history. The replay scans identifiers and evidence references for the same secret patterns as review text.
+
+The test supplies the identities, scope decision and structured verdicts. It cannot authenticate an actor, interpret a real comment, run the gift card checks, deliver a request or prove a release. The last two rows are controls. Neither is evidence about the real fix on #221.
+
 ## Local pilot evidence
 
 The numbered headings below preserve earlier links. They describe the [previous local plan](https://github.com/litterthanlit/hypher/blob/7f08ef6124949b7826f022102a156fa8ccc46c01/docs/PLAN.md#active-sequence) and its private trials. Use the [active sequence](PLAN.md#active-sequence) for work. The Mac restart and final delivery test with Neon is still unproven and parked. Never replay a past authorization.
