@@ -16,9 +16,7 @@ function pinOf(value) {
   return findSecretInValue(pin) ? null : pin;
 }
 
-// Keep only the approved fields. Neither a PR body nor a comment supplies a brief.
-function originalReview({ request, constraints, implementer, findings }) {
-  const brief = briefFor(request, constraints, implementer);
+function originalFindings(findings) {
   if (!Array.isArray(findings) || findings.length > maxFindings) return null;
   const ids = new Set();
   const refs = new Set();
@@ -30,7 +28,7 @@ function originalReview({ request, constraints, implementer, findings }) {
     refs.add(ref);
     originals.push({ id, label: plain(label, 120), ref });
   }
-  return { brief, originals };
+  return originals;
 }
 
 // One independent check per original finding. Never pick a winner by arrival order.
@@ -120,26 +118,36 @@ export function replayCloudReview(review, events, current) {
   });
 
   if (!pin || !identifier(id)) return stop('Confirm the original pull request and review.');
-  if (!Array.isArray(events) || events.some((event) => typeof event?.kind !== 'string'))
-    return stop('Check the review observations before continuing.');
-  const revisions = events.filter((e) => e.kind === 'revision');
+  if (!Array.isArray(events)) return stop('Check the review observations before continuing.');
+  const revisions = events.filter((e) => e?.kind === 'revision');
   const children = revisions.filter((e) => e.parent === pin.head);
-  const next = pinOf(children[0]?.pin);
-  const competing = children.some((e) => !same(pinOf(e.pin), next));
-  if (!competing && next && eligibleHead(pin, next)) history.update = next;
+  // Only an approved fix by the original implementer may enter history.
+  const authorized = children.filter(
+    (e) =>
+      identifier(implementer) &&
+      e.review === id &&
+      e.actor === implementer &&
+      e.inScope === true &&
+      eligibleHead(pin, pinOf(e.pin)),
+  );
+  // Sort by commit so arrival order never picks between competing fixes.
+  const heads = [...new Set(authorized.map((e) => e.pin.head))].sort();
+  const fixes = heads.map((head) => ({ ...pin, head }));
+  const next = fixes.length === 1 ? fixes[0] : null;
+  history.update = next;
   if (review.approved !== true) return stop('Confirm the request and limits before reviewing.');
-  if (!identifier(implementer)) return stop('Confirm the original implementer.');
 
-  let approved;
+  // Keep only the approved fields. Neither a PR body nor a comment supplies a brief.
+  let originals;
   try {
-    approved = originalReview(review);
+    originals = originalFindings(review.findings);
+    if (!originals) return stop('Confirm the original finding IDs and evidence.');
+    history.original = { ...pin, findings: originals };
+    if (!identifier(implementer)) return stop('Confirm the original implementer.');
+    history.brief = briefFor(review.request, review.constraints, implementer);
   } catch {
     return stop('Check the approved brief and finding labels.');
   }
-  if (!approved) return stop('Confirm the original finding IDs and evidence.');
-  const { brief, originals } = approved;
-  history.brief = brief;
-  history.original = { ...pin, findings: originals };
   if (!identifier(reviewer) || reviewer.toLowerCase() === implementer.toLowerCase())
     return stop('Confirm a distinct reviewer and implementer.');
   history.reviewer = reviewer;
@@ -156,35 +164,45 @@ export function replayCloudReview(review, events, current) {
     history.original.report = report.ref;
   }
 
-  if (competing) return stop('More than one proposed fix. Start a new review.');
-  if (
-    revisions.length &&
-    (!history.update ||
-      !originals.length ||
-      children.some((e) => e.review !== id || e.actor !== implementer || e.inScope !== true))
-  )
-    return stop('The update is not an approved, in-scope change by the original implementer.');
-
   const target = next ?? pin;
-  // Delayed observations on A, resolved threads and general praise cannot answer for B.
+  // Late evidence on A, resolved threads and general praise cannot answer for B.
+  // Another review's evidence always counts as a mismatch, whichever commit it names.
   const observations = events.filter(
-    (e) => ['verdict', 'claim', 'ci'].includes(e.kind) && !(next && same(pinOf(e.pin), pin)),
+    (e) =>
+      ['verdict', 'claim', 'ci'].includes(e?.kind) &&
+      !(fixes.length && e.review === id && same(pinOf(e.pin), pin)),
   );
-  const facts = observations.filter((e) => e.review === id && same(pinOf(e.pin), target));
+  const factsOn = (fix) => observations.filter((e) => e.review === id && same(pinOf(e.pin), fix));
+  const checksOn = (fix) =>
+    decisions(
+      originals,
+      factsOn(fix).filter((e) => e.kind === 'verdict' && e.actor === reviewer),
+    );
+  const facts = factsOn(target);
   const verdicts = facts.filter((e) => e.kind === 'verdict');
-  const assigned = verdicts.filter((e) => e.actor === reviewer);
   const { issues, invalid } = next
-    ? decisions(originals, assigned)
+    ? checksOn(next)
     : { issues: originals.map((f) => ({ ...f, state: 'open' })) };
   if (next) history.update = { ...next, issues };
-  if ((!next && verdicts.length) || assigned.length !== verdicts.length)
+  if (fixes.length > 1)
+    history.competing = fixes.map((fix) => ({ ...fix, issues: checksOn(fix).issues }));
+
+  if (
+    revisions.length &&
+    (!fixes.length || !originals.length || authorized.length !== children.length)
+  )
+    return stop('The update is not an approved, in-scope change by the original implementer.');
+  if (fixes.length > 1) return stop('More than one proposed fix. Start a new review.');
+  if (verdicts.some((e) => !next || e.actor !== reviewer))
     return stop('Confirm the assigned reviewer and the new revision.');
   if (invalid) return stop('The finding IDs or evidence are missing, reused or conflicting.');
 
   // A past verdict is still history, even when it cannot clear the current PR.
   // A batch belongs to one assignment. Even a misrouted stop makes permission uncertain.
-  if (current?.revoked !== false || events.some((e) => e.kind === 'revoked' || !knownKinds.has(e.kind)))
+  if (current?.revoked !== false || events.some((e) => e?.kind === 'revoked'))
     return stop('Permission is revoked or unknown.');
+  if (events.some((e) => !knownKinds.has(e?.kind)))
+    return stop('Check the review observations before continuing.');
   if (
     !Number.isSafeInteger(current.now) ||
     current.now < 0 ||
