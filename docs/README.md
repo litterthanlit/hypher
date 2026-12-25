@@ -1,15 +1,15 @@
 # Documentation
 
-**[PRODUCT.md](PRODUCT.md)** sets direction and boundaries. **[PLAN.md → Active sequence](PLAN.md#active-sequence)** is the single work queue. The rest of the plan records evidence and compatibility checks.
+**[PRODUCT.md](PRODUCT.md)** sets direction and boundaries. **[PLAN.md → Active sequence](PLAN.md#active-sequence)** is the single work queue. **[EVIDENCE.md](EVIDENCE.md)** holds past results, recorded runs and parked work.
 
 | I need to… | Read |
 |---|---|
 | Understand cloud review | [What happened on #221](PLAN.md#cloud-baseline) · [First acceptance cases](PLAN.md#first-change) · [Trial boundaries](PLAN.md#cloud-trial) |
-| Use the private local pilot | [Mac app](../prototype/mac/README.md) · [Terminal reviewer](../prototype/pr-review/README.md) · [Local results](PLAN.md#local-pilot-evidence) |
-| Try project memory | [Two-session test](PLAN.md#continuity-checklist) · [Client setup](doors/README.md) · [Data sent by the CLI](../packages/hypher-cli/WHAT-LEAVES.md) |
+| Use the private local pilot | [Mac app](../prototype/mac/README.md) · [Terminal reviewer](../prototype/pr-review/README.md) · [Local results](EVIDENCE.md#local-pilot-evidence) |
+| Try project memory | [Two-session test](EVIDENCE.md#continuity-checklist) · [Client setup](doors/README.md) · [Data sent by the CLI](../packages/hypher-cli/WHAT-LEAVES.md) |
 | Change or review the repo | [Agents](../AGENTS.md) · [Verification](../VERIFY.md) · [Review](../REVIEW.md) |
 | Understand the handoff | [Events](../hypher-web/docs/agent-handoff.md) · [Structured save and resume](../hypher-web/docs/codex-claude-handoff.md) · [Cursor](../extensions/cursor/README.md) |
-| Review risk or reproduce a check | [Injected content](planning/Injected-Context-Security-Review.md) · [Git scenarios](planning/Truth-Check-Corpus.md) · [Recorded runs](PLAN.md#recorded-runs) |
+| Review risk or reproduce a check | [Injected content](planning/Injected-Context-Security-Review.md) · [Git scenarios](planning/Truth-Check-Corpus.md) · [Recorded runs](EVIDENCE.md#recorded-runs) |
 | Change the UI or release the CLI | [Web styling](../hypher-web/STYLING.md) · [Design tokens](design-tokens.md) · [CLI releases](../packages/hypher-cli/RELEASING.md) |
 
 ## Historical references

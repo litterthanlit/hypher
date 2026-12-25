@@ -1,6 +1,6 @@
 # M2 design: the decision ledger and ops API v2
 
-> **Historical design.** The October 2026 design describes the original v1 compatibility contract, ledger operations and the reasoning behind them. The slice reports at the end include the [November 1 recording](../PLAN.md#recorded-runs).
+> **Historical design.** The October 2026 design describes the original v1 compatibility contract, ledger operations and the reasoning behind them. The slice reports at the end include the [November 1 recording](../EVIDENCE.md#recorded-runs).
 >
 > All dates, instructions and references to planned work below reflect the [original plan](https://github.com/litterthanlit/hypher/blob/9296093cb7f981da624fee4268adfd30f5b66cb3/docs/PLAN.md). For current priorities read [PRODUCT.md](../PRODUCT.md).
 

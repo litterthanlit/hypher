@@ -1,6 +1,6 @@
 # Review one pull request
 
-This [private trial](../../docs/PLAN.md#2-review-one-selected-pr) asks a fresh Codex reviewer to check a change against your original brief. Optionally have the same reviewer check a later fix. The default and ordinary Watch modes are read-only and return a local answer. The founder CLI has two separate options. [Ask the original Neon](#ask-the-original-neon) to fix and push using its own tools, or [authorize a fresh Neon proposal](#authorize-one-neon-proposal-and-push) for Hypher to validate and push. The [Mac pilot](../mac/README.md#astra-and-neon) offers the original Neon path with its own separate opt-in helper.
+This [private trial](../../docs/EVIDENCE.md#2-review-one-selected-pr) asks a fresh Codex reviewer to check a change against your original brief. Optionally have the same reviewer check a later fix. The default and ordinary Watch modes are read-only and return a local answer. The founder CLI has two separate options. [Ask the original Neon](#ask-the-original-neon) to fix and push using its own tools, or [authorize a fresh Neon proposal](#authorize-one-neon-proposal-and-push) for Hypher to validate and push. The [Mac pilot](../mac/README.md#astra-and-neon) offers the original Neon path with its own separate opt-in helper.
 
 ## Try it
 
@@ -113,7 +113,7 @@ Run `node prototype/pr-review/repair-demo.mjs` from the repo root in an interact
 2. The helper spends the single attempt before asking the fixture editor to enable guest checkout. The editor can propose just that setting. Only the helper can update the temporary branch. It checks the resulting commit and verifies both branch tips in one Git transaction.
 3. Step 3 rechecks both original issues against the new commit. Expect **F1 fixed** and **F2 open** because the expiry was outside the grant. The helper stops and removes the temporary project and private records on normal exit.
 
-This tests local enforcement only. The prompt does not authenticate a person or establish a live host's permissions. See the [separate live experiment and remaining gaps](../../docs/PLAN.md#4-allow-one-bounded-repair).
+This tests local enforcement only. The prompt does not authenticate a person or establish a live host's permissions. See the [separate live experiment and remaining gaps](../../docs/EVIDENCE.md#4-allow-one-bounded-repair).
 
 ## Scope and limits
 

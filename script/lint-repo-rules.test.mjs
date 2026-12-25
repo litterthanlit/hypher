@@ -44,6 +44,34 @@ describe("script/lint-repo-rules.mjs", () => {
     );
   });
 
+  it("rejects every refused package", () => {
+    const refused = [
+      "better-sqlite3", "sqlite3", "sql.js", "@libsql/client", "drizzle-orm",
+      "reactflow", "@xyflow/react", "tldraw", "excalidraw", "@excalidraw/excalidraw", "konva", "react-konva", "fabric",
+      "@notionhq/client",
+      "langchain", "@langchain/core", "@langchain/langgraph", "@langchain/openai", "crewai", "@mastra/core", "@mastra/memory",
+    ];
+    const packages = Object.fromEntries(refused.map((name) => [name, "1.0.0"]));
+    withTempRepo({ "package.json": JSON.stringify({ devDependencies: packages }) }, (dir) => {
+      const { violations } = lintRepoRules(dir);
+      for (const name of refused) assert.ok(violations.some((v) => v.message.includes(`"${name}"`)), name);
+    });
+  });
+
+  it("catches every kind of secret it knows", () => {
+    const tail = "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8";
+    const secrets = [
+      ["hyp_", tail], ["hct_", tail], ["hya_", tail], ["hyc_", tail], ["hdc_", tail],
+      ["ghp_", tail], ["github_pat_", tail], ["sk_live_", tail], ["rk_live_", tail], ["sk-", tail], ["sk-ant-", tail],
+      ["AKIA", "ABCDEFGHIJKLMNOP"], ["npm_", tail], ["xoxb-", tail], ["AIza", tail.slice(0, 35)],
+      ["glpat-", tail], ["hf_", tail], ["lin_api_", tail], ["-----BEGIN RSA ", "PRIVATE KEY-----"],
+    ].map((parts) => parts.join(""));
+    withTempRepo(Object.fromEntries(secrets.map((secret, i) => [`src/file${i}.ts`, `export const k = "${secret}";\n`])), (dir) => {
+      const flagged = new Set(lintRepoRules(dir).violations.filter((v) => v.rule === "no-committed-secrets").map((v) => v.file));
+      secrets.forEach((secret, i) => assert.ok(flagged.has(`src/file${i}.ts`), secret.slice(0, 11)));
+    });
+  });
+
   it("rejects refused routes, extra per-tool extensions, hypher switch, agent spawning, MCP elicitation, and Cursor ops", () => {
     withTempRepo(
       {

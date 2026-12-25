@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -36,6 +36,21 @@ function fillValue(value) {
     return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, fillValue(item)]));
   }
   return value;
+}
+
+function tempRepo() {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "hypher-fp-test-"));
+  const run = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+  run("init", "-q");
+  run("config", "user.email", "test@example.com");
+  run("config", "user.name", "Test");
+  run("config", "commit.gpgsign", "false");
+  run("remote", "add", "origin", "git@github.com:acme/widgets.git");
+  writeFileSync(path.join(dir, "a.txt"), "one\n");
+  writeFileSync(path.join(dir, ".gitignore"), "ignored.log\n");
+  run("add", "-A");
+  run("commit", "-q", "-m", "init");
+  return { dir, run };
 }
 
 describe("codex-claude handoff helper", () => {
@@ -143,8 +158,11 @@ describe("codex-claude handoff helper", () => {
     expect(trip.steps[2].note).toMatch(/unverified/);
     expect(JSON.stringify(trip)).not.toMatch(/git checkout/);
 
-    const stdout = execFileSync("node", ["tools/codex-claude-handoff.mjs", "round-trip"], {
-      cwd: webRoot,
+    // A checkout without a GitHub remote cannot print repository metadata, so use one that has it.
+    const { dir } = tempRepo();
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const stdout = execFileSync("node", [path.join(webRoot, "tools/codex-claude-handoff.mjs"), "round-trip"], {
+      cwd: dir,
       encoding: "utf8",
     });
     const printed = JSON.parse(stdout);
@@ -165,21 +183,6 @@ describe("codex-claude handoff helper", () => {
 });
 
 describe("dirty working-tree fingerprint", () => {
-  function tempRepo() {
-    const dir = mkdtempSync(path.join(os.tmpdir(), "hypher-fp-test-"));
-    const run = (...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
-    run("init", "-q");
-    run("config", "user.email", "test@example.com");
-    run("config", "user.name", "Test");
-    run("config", "commit.gpgsign", "false");
-    run("remote", "add", "origin", "git@github.com:acme/widgets.git");
-    writeFileSync(path.join(dir, "a.txt"), "one\n");
-    writeFileSync(path.join(dir, ".gitignore"), "ignored.log\n");
-    run("add", "-A");
-    run("commit", "-q", "-m", "init");
-    return { dir, run };
-  }
-
   it("fills a deterministic tree hash that tracks edits and untracked files but not ignored ones", () => {
     const { dir, run } = tempRepo();
     try {

@@ -1,6 +1,6 @@
 # Mac proof script (owner)
 
-**Historical continuity checklist.** The steps below describe the original Mac recording plan. See [recorded results](../PLAN.md#recorded-runs) for what passed, [current memory setup](README.md) for supported clients and [the active sequence](../PLAN.md#active-sequence) for engineering work. This checklist grants no access or permission to run a trial.
+**Historical continuity checklist.** The steps below describe the original Mac recording plan. See [recorded results](../EVIDENCE.md#recorded-runs) for what passed, [current memory setup](README.md) for supported clients and [the active sequence](../PLAN.md#active-sequence) for engineering work. This checklist grants no access or permission to run a trial.
 
 ## 0. Before you start
 

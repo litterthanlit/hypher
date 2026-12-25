@@ -1,6 +1,6 @@
 # Step 1 · Does the right agent answer?
 
-This experiment handles one synthetic request, one answer and one receipt on an awake Mac. It has no install hooks, listener, PR access or automatic writes. See [the assignment](../../docs/PLAN.md#1-prove-the-connection).
+This experiment handles one synthetic request, one answer and one receipt on an awake Mac. It has no install hooks, listener, PR access or automatic writes. See [the assignment](../../docs/EVIDENCE.md#1-prove-the-connection).
 
 ## Run offline
 

@@ -19,7 +19,7 @@ For a local Claude Code or Codex CLI trial, sign in to your agent as usual. Run 
 npx @litterthanlit/hypher-cli init
 ```
 
-Open a new terminal and run `hypher doctor`. If already connected, use `hypher link` for another repo. In Codex review `/hooks`. Try the [two-session test](../PLAN.md#continuity-checklist). No model API key is needed. See the individual guides for Cursor, cloud credentials and other clients.
+Open a new terminal and run `hypher doctor`. If already connected, use `hypher link` for another repo. In Codex review `/hooks`. Try the [two-session test](../EVIDENCE.md#continuity-checklist). No model API key is needed. See the individual guides for Cursor, cloud credentials and other clients.
 
 To try the Hypher source checkout, use `node packages/hypher-cli/bin/hypher.mjs init` from its root. Use `hypher uninstall` to remove the local installation.
 

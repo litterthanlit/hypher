@@ -25,7 +25,7 @@ Save from the agent that is stopping. `post_agent_event` with `kind: "handoff"`,
 
 - `source` — `codex` or `claude-code`
 - `proposal` — schema version 1: goal, constraints, decisions and reasons, agent-reported completed work, unverified work, blockers, next action, sources, and `repo` (`repository`, `branch`, `commit`, `dirty`; optional local path and dirty fingerprint)
-- `proposal.evidence` — optional, at most 8 checks the agent reports it ran, newest first. Each has `command` (one line, 300 characters at most), `exitCode` (0 to 255), `tree` (the working-tree hash at the save, 40 or 64 lowercase hex), `capturedBy` (`agent` only for now; `hook` arrives with Baton M3 and is refused until then), and `capturedAt` (milliseconds). Hypher stores them as agent reports. It never runs the command, and output and file contents never leave the machine. A proposal without `evidence` stays valid. On resume the CLI says whether each check's tree is still the working tree; the server's own text says the tree was not checked. A server older than this field rejects the unknown `evidence` key.
+- `proposal.evidence` — optional, at most 8 checks the agent reports it ran, newest first. Each has `command` (one line, 300 characters at most), `exitCode` (0 to 255), `tree` (the working-tree hash at the save, 40 or 64 lowercase hex), `capturedBy` (`agent` or `hook`; `hook` is kept only from a CLI key when a CLI checkpoint on that branch already recorded the same check, and is otherwise stored as `agent`), and `capturedAt` (milliseconds). Hypher stores them as agent reports. It never runs the command, and output and file contents never leave the machine. A proposal without `evidence` stays valid. On resume the CLI says whether each check's tree is still the working tree; the server's own text says the tree was not checked. A server older than this field rejects the unknown `evidence` key.
 - `expectedBaseRevision` — `0` for the first structured handoff, otherwise the current revision
 - `idempotencyKey` — a new key per save; an identical retry returns the original revision, while changed content under that key is rejected
 - `projectId` — the linked Hypher project (`resolve_project_for_repo` for `litterthanlit/hypher`)
@@ -59,7 +59,7 @@ Click **Allow** in the browser. There is no API key. Claude Code signs in with i
 
 The Hypher MCP server sends the save and resume steps with every connection (initialize `instructions` and the `prepare_handoff` / `post_agent_event` descriptions), including how to collect the repository snapshot with plain `git`. So in any repository, "resume from Hypher" and "save to Hypher" should be enough. That is not yet recorded. The helper script and the repo commands below still work in this repository.
 
-Headless or cloud sessions cannot open a browser. There, use a key: `claude mcp add --transport http hypher https://www.hypher.app/api/mcp --header "Authorization: Bearer $HYPHER_API_KEY"` or `codex mcp add hypher --url https://www.hypher.app/api/mcp --bearer-token-env-var HYPHER_API_KEY`. The committed cloud kit is Baton M3.
+Headless or cloud sessions cannot open a browser. There, use a key: `claude mcp add --transport http hypher https://www.hypher.app/api/mcp --header "Authorization: Bearer $HYPHER_API_KEY"` or `codex mcp add hypher --url https://www.hypher.app/api/mcp --bearer-token-env-var HYPHER_API_KEY`. `hypher init --repo` writes the committed cloud kit.
 
 ## Live run on a Mac
 

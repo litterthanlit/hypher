@@ -8,7 +8,7 @@ Build for people who delegate work to **cloud coding agents** and close their la
 
 - **Engineering** — [PLAN.md → Active sequence](PLAN.md#active-sequence) is the only work queue. Start with the one task marked **Next**. This document sets the product direction and boundaries.
 - **Founder** — [Watch five builders](PLAN.md#private-pilot) handle their own PRs. Record where their agents actually run, what they chase by hand and whether they come back.
-- **Current status** — [#221](PLAN.md#cloud-baseline) was a cloud experiment using native tools **without Hypher**. Hypher has a [private Mac pilot](PLAN.md#mac-original-neon-check). No Hypher cloud review has been demonstrated.
+- **Current status** — [#221](PLAN.md#cloud-baseline) was a cloud experiment using native tools **without Hypher**. Hypher has a [private Mac pilot](EVIDENCE.md#mac-original-neon-check). No Hypher cloud review has been demonstrated.
 
 ## The experience to build
 
@@ -47,7 +47,7 @@ Success means zero manual relays, no unnecessary Hypher interruptions and an ans
 
 Keep the [Mac pilot](../prototype/mac/README.md) working for local agents. Its helper needs an awake Mac. Codex sees the approved review pages. The original Neon keeps its own workspace permissions. Hypher can refuse an out-of-scope recheck but cannot prevent that agent from editing. The separate [fresh Neon experiment](../prototype/pr-review/README.md#authorize-one-neon-proposal-and-push) sends the selected file and stores attempted changed lines locally until deletion. Use only non-sensitive examples with explicit consent.
 
-Fix safety and correctness issues on supported paths. The [continuity backlog](PLAN.md#known-gaps) and historical experiments do not assign work.
+Fix safety and correctness issues on supported paths. The [continuity backlog](EVIDENCE.md#known-gaps) and historical experiments do not assign work.
 
 ## Pilot access
 
@@ -55,7 +55,7 @@ Follow [private pilot checks](PLAN.md#private-pilot) before installation on anot
 
 ## Two-session test
 
-For the existing memory feature, use the [continuity checklist](PLAN.md#continuity-checklist). This tests whether a fresh session can resume work. It cannot establish cloud supervision.
+For the existing memory feature, use the [continuity checklist](EVIDENCE.md#continuity-checklist). This tests whether a fresh session can resume work. It cannot establish cloud supervision.
 
 ## What we refuse
 
