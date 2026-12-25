@@ -293,6 +293,7 @@ export async function run({ flags, io }) {
   if (tools.codex.found) {
     if (!codexEntry) {
       const change = writeTrackedFile(manifest, p.codexConfig, addBridge(codexText, p.shim), "codex-config");
+      writeManifest(manifest, env);
       if (change !== "unchanged") changed.push([p.codexConfig, "+ MCP server hypher (bridge; resume, seal, acknowledge never prompt)"]);
     }
     if (codexSupportsHooks(env)) {
@@ -303,6 +304,7 @@ export async function run({ flags, io }) {
       } else {
         codexHooks = true;
         const change = writeTrackedFile(manifest, p.codexHooks, renderJson(mergeCodexHooks(hooks.value, p.shim)), "codex-hooks");
+        writeManifest(manifest, env);
         if (change !== "unchanged") changed.push([p.codexHooks, `+ hooks ${CODEX_HOOKS.map((hook) => hook.event).join(", ")}`]);
       }
     }
