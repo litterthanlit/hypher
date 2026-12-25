@@ -248,7 +248,9 @@ export function makeRepo(world, name, remote) {
   write(path.join(dir, "src/cart/totals.ts"), "export const total = (a: number, b: number) => a + b;\n");
   write(path.join(dir, ".gitignore"), "node_modules/\n.env\n");
   git(dir, ["add", "-A"], world.env);
-  git(dir, ["commit", "-q", "-m", "initial"], world.env);
+  // The install check snapshots .git too. Keep this seed commit from
+  // spawning a background writer that can add or remove maintenance.lock.
+  git(dir, ["-c", "maintenance.auto=false", "commit", "-q", "-m", "initial"], world.env);
   return dir;
 }
 
