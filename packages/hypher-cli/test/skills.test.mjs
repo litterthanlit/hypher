@@ -5,6 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import os from "node:os";
 import path from "node:path";
 import { undoTrackedFile, writeTrackedFile } from "../src/manifest.mjs";
+import { run as init } from "../src/commands/init.mjs";
+import { run as uninstall } from "../src/commands/uninstall.mjs";
+import { paths } from "../src/env.mjs";
 import { LOCAL_TOOLS } from "../src/commands/mcp.mjs";
 import { cleanSkillText, installSkills, missingSkills, SKILL_NAMES, skillText } from "../src/skills.mjs";
 
@@ -123,3 +126,54 @@ test("init upgrades an untouched managed skill and uninstall removes it", (t) =>
   undo(manifest);
   assert.equal(existsSync(saved), false);
 });
+
+function codexSetup(t) {
+  const { dir, env, file } = home(t);
+  const bin = path.join(dir, "bin");
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "codex"), '#!/bin/sh\necho "hooks stable true"\n', { mode: 0o755 });
+  Object.assign(env, { PATH: bin, HYPHER_CREDENTIAL_STORE: "none", HYPHER_API_URL: "http://127.0.0.1:1" });
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("offline"); });
+  const io = { cwd: dir, env, out() {}, err() {} };
+  const p = paths(env);
+  mkdirSync(path.dirname(p.codexConfig), { recursive: true });
+  const original = 'model = "test"\n';
+  writeFileSync(p.codexConfig, original);
+  const start = () => init({ args: [], flags: { "no-path": true, "no-browser": true }, io });
+  return { file, io, original, p, start };
+}
+
+for (const failed of ["codexHooks", "codexAgents"]) {
+  test(`uninstall restores earlier Codex files when writing ${failed} fails`, async (t) => {
+    const { io, original, p, start } = codexSetup(t);
+    // A directory at the destination prevents replacing it with a file.
+    mkdirSync(p[failed]);
+    await assert.rejects(start(), /EISDIR|ENOTDIR|EEXIST/);
+    assert.notEqual(readFileSync(p.codexConfig, "utf8"), original);
+    if (failed === "codexAgents") assert.ok(existsSync(p.codexHooks));
+    assert.equal(await uninstall({ flags: { yes: true }, io }), 0);
+    assert.equal(readFileSync(p.codexConfig, "utf8"), original);
+    if (failed === "codexAgents") assert.equal(existsSync(p.codexHooks), false);
+    assert.deepEqual(readdirSync(p[failed]), []);
+  });
+}
+
+for (const failed of SKILL_NAMES) {
+  test(`an interrupted Codex skill install at ${failed} can be undone`, async (t) => {
+    const { file, io, original, p, start } = codexSetup(t);
+    // A non-directory reliably stops the write even when tests run as root.
+    const obstacle = path.dirname(file(".agents", failed));
+    mkdirSync(path.dirname(obstacle), { recursive: true });
+    writeFileSync(obstacle, "mine");
+    await assert.rejects(start(), /ENOTDIR|EEXIST/);
+    assert.ok(existsSync(p.codexHooks));
+    assert.ok(existsSync(p.codexAgents));
+    if (failed === "hypher-resume") assert.ok(existsSync(file(".agents", "hypher-save")));
+    assert.equal(await uninstall({ flags: { yes: true }, io }), 0);
+    assert.equal(readFileSync(p.codexConfig, "utf8"), original);
+    assert.equal(existsSync(p.codexHooks), false);
+    assert.equal(existsSync(p.codexAgents), false);
+    assert.equal(existsSync(file(".agents", "hypher-save")), false);
+    assert.equal(readFileSync(obstacle, "utf8"), "mine");
+  });
+}
