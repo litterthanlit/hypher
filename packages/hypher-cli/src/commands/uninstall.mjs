@@ -138,7 +138,8 @@ export async function run({ flags, io }) {
   for (const entry of [...manifest.entries].reverse()) {
     if (entry.kind !== "file" || entry.role === "shim") continue;
     const result = undoTrackedFile(entry, CLEANERS[entry.role] ?? (() => null));
-    undone.push(`${entry.path}: ${result === "cleaned" ? "kept your edits, removed Hypher's entries" : result}`);
+    const kept = entry.role === "skill" ? "kept your customized skill" : "kept your edits, removed Hypher's entries";
+    undone.push(`${entry.path}: ${result === "cleaned" ? kept : result}`);
   }
 
   // 4. Hypher's own directory.

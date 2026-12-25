@@ -3,12 +3,13 @@
  * `$hypher-resume` in Codex. Both tools read the same SKILL.md from a folder in the home directory, so `init` writes
  * the same text to each. The skills only name the bridge's tools; saving and loading stay in one place (mcp.mjs).
  */
+import { lstatSync } from "node:fs";
 import path from "node:path";
 import { paths } from "./env.mjs";
-import { readBytes } from "./fsutil.mjs";
+import { readBytes, sha256 } from "./fsutil.mjs";
 import { writeTrackedFile } from "./manifest.mjs";
 
-/** Every skill `init` writes carries this, so a skill of the builder's own with the same name is never touched. */
+/** The marker describes the source. Only the install manifest establishes ownership. */
 export const SKILL_MARKER = "<!-- hypher:skill · added by `hypher init`, removed by `hypher uninstall` -->";
 
 const SKILLS = {
@@ -57,8 +58,14 @@ function skillFile(dir, name) {
   return path.join(dir, name, "SKILL.md");
 }
 
-function isForeign(text) {
-  return text !== undefined && !text.includes(SKILL_MARKER);
+function canInstall(manifest, file) {
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (!stat) return true;
+  if (!stat.isFile()) return false;
+  const entry = manifest.entries.find((item) => item.kind === "file" && item.path === file);
+  if (entry?.role !== "skill" || entry.editedSinceInstall) return false;
+  const bytes = readBytes(file);
+  return bytes !== null && sha256(bytes) === entry.afterSha256;
 }
 
 /**
@@ -75,7 +82,7 @@ export function installSkills(manifest, tool, env = process.env) {
   for (const name of SKILL_NAMES) {
     const file = skillFile(dir, name);
     const item = [file, `${sign}${name}`];
-    if (isForeign(readBytes(file)?.toString("utf8"))) foreign.push(item);
+    if (!canInstall(manifest, file)) foreign.push(item);
     else if (writeTrackedFile(manifest, file, skillText(name), "skill") !== "unchanged") written.push(item);
   }
   return { written, foreign };
@@ -87,7 +94,7 @@ export function missingSkills(tool, env = process.env) {
   return SKILL_NAMES.filter((name) => !readBytes(skillFile(dir, name))).map((name) => `${sign}${name}`);
 }
 
-/** An edited skill still goes with Hypher. Without the marker it is the builder's own, and stays. */
-export function cleanSkillText(text) {
-  return text.includes(SKILL_MARKER) ? "" : null;
+// undoTrackedFile handles untouched files. A customized skill belongs to the builder.
+export function cleanSkillText() {
+  return null;
 }

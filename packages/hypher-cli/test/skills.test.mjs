@@ -1,10 +1,10 @@
 // `/hypher-save` and `$hypher-save`: init writes them, never over a builder's own, and uninstall takes out exactly them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { undoTrackedFile } from "../src/manifest.mjs";
+import { undoTrackedFile, writeTrackedFile } from "../src/manifest.mjs";
 import { LOCAL_TOOLS } from "../src/commands/mcp.mjs";
 import { cleanSkillText, installSkills, missingSkills, SKILL_NAMES, skillText } from "../src/skills.mjs";
 
@@ -52,14 +52,14 @@ test("a builder's own skill with the same name is left alone by init and by unin
   assert.equal(existsSync(file(".claude", "hypher-resume")), false);
 });
 
-test("an edited skill goes with Hypher, unless the builder took its marker out", (t) => {
+test("uninstall preserves edited skills with or without the marker", (t) => {
   const { env, file } = home(t);
   const manifest = { entries: [] };
   installSkills(manifest, "claude", env);
   writeFileSync(file(".claude", "hypher-save"), `${skillText("hypher-save")}One more line.\n`);
   writeFileSync(file(".claude", "hypher-resume"), "mine now\n");
   undo(manifest);
-  assert.equal(existsSync(file(".claude", "hypher-save")), false);
+  assert.equal(readFileSync(file(".claude", "hypher-save"), "utf8"), `${skillText("hypher-save")}One more line.\n`);
   assert.equal(readFileSync(file(".claude", "hypher-resume"), "utf8"), "mine now\n");
 });
 
@@ -72,4 +72,54 @@ test("each skill has the front matter both tools need and names only tools the b
     assert.ok(named.length > 0);
     for (const tool of named) assert.ok(tools.has(tool), tool);
   }
+});
+
+test("repeat init and uninstall preserve edits even with the original marker", (t) => {
+  const { env, file } = home(t);
+  const manifest = { entries: [] };
+  installSkills(manifest, "codex", env);
+  const saved = file(".agents", "hypher-save");
+  const edited = skillText("hypher-save") + "My project instructions.\n";
+  writeFileSync(saved, edited);
+  const changes = installSkills(manifest, "codex", env);
+  assert.equal(readFileSync(saved, "utf8"), edited);
+  assert.deepEqual(changes.foreign, [[saved, "$hypher-save"]]);
+  undo(manifest);
+  assert.equal(readFileSync(saved, "utf8"), edited);
+  assert.equal(existsSync(file(".agents", "hypher-resume")), false);
+});
+
+test("a copied marker alone cannot transfer ownership to Hypher", (t) => {
+  const { env, file } = home(t);
+  const mine = file(".claude", "hypher-resume");
+  mkdirSync(path.dirname(mine), { recursive: true });
+  const copied = skillText("hypher-resume") + "My changes.\n";
+  writeFileSync(mine, copied);
+  const manifest = { entries: [] };
+  installSkills(manifest, "claude", env);
+  assert.equal(readFileSync(mine, "utf8"), copied);
+  undo(manifest);
+  assert.equal(readFileSync(mine, "utf8"), copied);
+});
+
+test("a dangling skill link is never replaced", (t) => {
+  const { env, file } = home(t);
+  const mine = file(".agents", "hypher-save");
+  mkdirSync(path.dirname(mine), { recursive: true });
+  symlinkSync("custom-skill.md", mine);
+  const manifest = { entries: [] };
+  assert.deepEqual(installSkills(manifest, "codex", env).foreign, [[mine, "$hypher-save"]]);
+  undo(manifest);
+  assert.deepEqual(readdirSync(path.dirname(mine)), ["SKILL.md"]);
+});
+
+test("init upgrades an untouched managed skill and uninstall removes it", (t) => {
+  const { env, file } = home(t);
+  const manifest = { entries: [] };
+  const saved = file(".claude", "hypher-save");
+  writeTrackedFile(manifest, saved, skillText("hypher-save") + "Old version.\n", "skill");
+  installSkills(manifest, "claude", env);
+  assert.equal(readFileSync(saved, "utf8"), skillText("hypher-save"));
+  undo(manifest);
+  assert.equal(existsSync(saved), false);
 });
