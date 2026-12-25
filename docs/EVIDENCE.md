@@ -14,7 +14,7 @@ Results from past trials, the runs that support public claims, and the paused co
 
 The [replay](../prototype/pr-review/cloud-replay.mjs) takes an approved brief, observations for one review and the current PR and permission state. A clean result requires a completed report from the assigned reviewer for that review and original commit. An empty list alone proves nothing.
 
-Reordering or repeating the batch gives the same report. A changed head or base, an uncertain reviewer, conflicting evidence, expiry, any revocation or an unknown event blocks clearance and further proposals. Earlier uncontested checks stay in history. The replay scans identifiers and evidence references for the same secret patterns as review text.
+Reordering or repeating the batch gives the same report. A changed head or base, an uncertain reviewer, conflicting evidence, expiry, any revocation or an unknown event blocks clearance and further proposals. So does evidence from another review, on either commit. Earlier uncontested checks stay in history. If two approved fixes compete, each keeps its own checks. An unauthorized or out-of-scope revision never enters history. The replay scans identifiers and evidence references for the same secret patterns as review text.
 
 The test supplies the identities, scope decision and structured verdicts. It cannot authenticate an actor, interpret a real comment, run the gift card checks, deliver a request or prove a release. The last two rows are controls. Neither is evidence about the real fix on #221.
 

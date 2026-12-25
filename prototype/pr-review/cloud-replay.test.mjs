@@ -461,3 +461,122 @@ test('each approval, timing and revision check must hold independently', () => {
     assert.equal(result.recheck, null, label);
   }
 });
+
+const rival = { ...update, head: '4'.repeat(40) };
+const states = (issues) => issues?.map(({ id, state, ref }) => [id, state, ref]);
+const bothFixed = [
+  ['F1', 'fixed', balance.ref],
+  ['F2', 'fixed', cancelled.ref],
+];
+
+function assertSameInAnyOrder(events, snapshot, label) {
+  const result = replay(events, snapshot);
+  assert.deepEqual(replay([...events].reverse(), snapshot), result, label);
+  return result;
+}
+
+test('a clean review of A never covers a later commit', () => {
+  const later = (events, pin) =>
+    replayCloudReview({ ...review, findings: [], report: receipt }, events, { ...current, pin });
+  for (const result of [later([revision], update), later([revision], original), later([], update)]) {
+    assertDenied(result);
+    assert.equal(result.history.original.report, receipt.ref);
+    assert.doesNotMatch(result.summary, /no findings/i);
+  }
+});
+
+test('an unauthorized revision blocks, stays out of history and cannot displace the approved fix', () => {
+  for (const [label, patch] of [
+    ['wrong author', { actor: 'someone-else' }],
+    ['another review', { review: 'another-review' }],
+    ['out of scope', { inScope: false }],
+    ['missing scope', { inScope: undefined }],
+    ['text scope', { inScope: 'true' }],
+    ['numeric scope', { inScope: 1 }],
+  ]) {
+    const alone = replay([{ ...revision, ...patch }, balance, cancelled]);
+    assertDenied(alone, label);
+    assert.equal(alone.history.update, null, label);
+    for (const pin of [update, rival]) {
+      const events = [revision, balance, cancelled, { ...revision, ...patch, pin }];
+      const beside = assertSameInAnyOrder(events, current, label);
+      assertBlocked(beside, label);
+      assert.deepEqual(states(beside.history.update.issues), bothFixed, label);
+      assert.equal(JSON.stringify(beside).includes(rival.head), false, label);
+    }
+  }
+});
+
+test('a fix that names another base, branch or repo cannot borrow the original one', () => {
+  for (const change of [{ base: 'b'.repeat(40) }, { headBranch: 'other' }, { repo: 'sample/other' }]) {
+    const moved = { ...revision, pin: { ...update, ...change } };
+    const result = assertSameInAnyOrder([moved, balance, cancelled], current);
+    assertDenied(result);
+    assert.equal(result.history.update, null);
+  }
+});
+
+test('competing approved fixes each keep their own checks, in any arrival order', () => {
+  const failed = { ...balance, pin: rival, state: 'open', ref: 'rival-check' };
+  const events = [revision, balance, cancelled, { ...revision, pin: rival }, failed];
+  for (const pin of [update, rival]) {
+    const result = assertSameInAnyOrder(events, { ...current, pin });
+    assertDenied(result);
+    assert.equal(result.history.update, null);
+    assert.deepEqual(
+      result.history.competing?.map(({ head, issues }) => [head, states(issues)]),
+      [
+        [update.head, bothFixed],
+        [
+          rival.head,
+          [
+            ['F1', 'open', failed.ref],
+            ['F2', 'unclear', undefined],
+          ],
+        ],
+      ],
+    );
+  }
+  // The snapshot can lag behind both pushes.
+  assertDenied(replay([revision, { ...revision, pin: rival }], { ...current, pin: original }));
+});
+
+test('an unreadable observation blocks without erasing the findings or checks', () => {
+  for (const extra of [null, {}, { review: review.id }, { kind: ['revoked'] }]) {
+    const result = assertSameInAnyOrder([revision, balance, cancelled, extra], current);
+    assertDenied(result);
+    assert.deepEqual(result.history.original.findings, review.findings);
+    assert.deepEqual(states(result.history.update?.issues), bothFixed);
+  }
+});
+
+test('a missing implementer keeps the findings but cannot authorize an update', () => {
+  for (const implementer of [undefined, '']) {
+    const events = [{ ...revision, actor: implementer }, balance];
+    const result = replayCloudReview({ ...review, implementer }, events, current);
+    assertDenied(result);
+    assert.deepEqual(result.history.original.findings, review.findings);
+    assert.equal(result.history.update, null);
+  }
+});
+
+test('evidence from another review of A blocks before and after the fix', () => {
+  for (const event of [cancelled, claim, green]) {
+    const foreign = { ...event, review: 'another-review', pin: original };
+    assertDenied(replay([foreign], { ...current, pin: original }), event.kind);
+    const result = assertSameInAnyOrder([revision, balance, cancelled, foreign], current);
+    assertBlocked(result, event.kind);
+    assert.deepEqual(states(result.history.update.issues), bothFixed, event.kind);
+  }
+});
+
+test('conflicting CI at the same point is unknown and never changes the verified count', () => {
+  const failed = { ...green, state: 'failed' };
+  for (const sequence of [undefined, 3]) {
+    const events = [revision, balance, { ...green, sequence }, { ...failed, sequence }];
+    const result = assertSameInAnyOrder(events, current);
+    assert.equal(result.ci, 'unknown');
+    assert.equal(result.verified, 1);
+  }
+  assert.equal(replay([revision, green, { ...failed, sequence: -1 }]).ci, 'unknown');
+});
