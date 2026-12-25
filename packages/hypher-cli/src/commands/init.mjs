@@ -129,10 +129,16 @@ export async function run({ flags, io }) {
   const summary = { ok: true, tools: {}, changed, link: null, key: null };
 
   const addSkills = (tool) => {
-    const { written, foreign } = installSkills(manifest, tool, env);
-    writeManifest(manifest, env);
+    // Keep an earlier skill reversible even if the next write fails.
+    let result;
+    try {
+      result = installSkills(manifest, tool, env);
+    } finally {
+      writeManifest(manifest, env);
+    }
+    const { written, foreign } = result;
     for (const [file, command] of written) changed.push([file, `+ ${command}`]);
-    for (const [file, command] of foreign) say(`  – ${command} is your own (${displayPath(file, { cwd: io.cwd, home })}), so Hypher left it alone.`);
+    for (const [file, command] of foreign) say(`  – ${command} already exists (${displayPath(file, { cwd: io.cwd, home })}), so Hypher left it alone.`);
   };
 
   say("Hypher · Baton  (Pilot · M0 switch & M2 ledger recorded; Pull the plug not yet recorded)");
@@ -305,6 +311,7 @@ export async function run({ flags, io }) {
       const change = writeTrackedFile(manifest, p.codexAgents, addBlock(agentsText, agentsBlock("codex")), "codex-agents");
       if (change !== "unchanged") changed.push([p.codexAgents, `+ Hypher block (${codexHooks ? "fallback until the hooks are trusted" : "this Codex has no hooks"})`]);
     }
+    writeManifest(manifest, env);
     addSkills("codex");
   }
 
