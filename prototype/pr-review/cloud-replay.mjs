@@ -41,13 +41,23 @@ function originalFindings(findings) {
   return originals;
 }
 
+// A numeric reference and its text form name the same record. Any other number has
+// already lost the real ID, so leave it unreadable.
+const refOf = (event) => (Number.isSafeInteger(event.ref) ? String(event.ref) : event.ref);
+
+// Every reference the reviewer did not write, on ANY commit. Build it from the whole
+// batch, before old evidence is filtered out. A CI run is a record, not a statement.
+function authoredRefs(events, reviewer) {
+  return new Set(
+    events
+      .filter((e) => e?.kind === 'claim' || (e?.kind !== 'ci' && e?.actor !== reviewer))
+      .map((e) => e && refOf(e)),
+  );
+}
+
 // One independent check per original finding. Never pick a winner by arrival order.
-function decisions(findings, facts, reviewer) {
-  const refs = new Map(findings.map(({ ref }) => [ref, null]));
-  // The same reference cannot be both an author's claim and an independent check.
-  for (const event of facts) {
-    if (event.kind === 'claim' && event.ref) refs.set(event.ref, null);
-  }
+function decisions(findings, facts, reviewer, authored) {
+  const refs = new Map([...findings.map(({ ref }) => ref), ...authored].map((ref) => [ref, null]));
   const verdicts = facts.filter((e) => e.kind === 'verdict' && e.actor === reviewer);
   const checks = new Map();
   const disputed = new Set();
@@ -99,9 +109,9 @@ function latestCI(facts) {
 
 // A trusted request consumes the one recheck. Its reply may contain no verdicts.
 // Match by reference, never by arrival order, comment text or display name.
-function recheckReceipt(events, review, next, reserved) {
+function recheckReceipt(events, review, next, reserved, authored) {
   const { requester, reviewer, id } = review;
-  if (!next || !requester) return null;
+  if (!next) return null;
   let requestRef;
   let answer;
   for (const event of events) {
@@ -113,12 +123,11 @@ function recheckReceipt(events, review, next, reserved) {
       requestRef = ref;
     } else {
       const reply = { ref, requestRef: event.requestRef };
-      if (actor !== reviewer || (answer && !same(answer, reply))) return null;
+      if (actor !== reviewer || authored.has(ref) || (answer && !same(answer, reply))) return null;
       answer = reply;
     }
   }
-  if (!requestRef || (answer && (answer.requestRef !== requestRef || answer.ref === requestRef)))
-    return null;
+  if (!requestRef || (answer && answer.requestRef !== requestRef)) return null;
   return { requester, requestRef, ...(answer && { answerRef: answer.ref }) };
 }
 
@@ -197,6 +206,7 @@ export function replayCloudReview(review, events, current) {
   if (!identifier(reviewer) || reviewer.toLowerCase() === implementer.toLowerCase())
     return stop('Confirm a distinct reviewer and implementer.');
   history.reviewer = reviewer;
+  const authored = authoredRefs(events, reviewer);
   if (!originals.length) {
     const { report } = review;
     if (
@@ -204,7 +214,8 @@ export function replayCloudReview(review, events, current) {
       report.review !== id ||
       report.actor !== reviewer ||
       !same(pinOf(report.pin), pin) ||
-      !identifier(report.ref)
+      !identifier(report.ref) ||
+      authored.has(report.ref)
     )
       return stop('Confirm the completed review on the original commit.');
     history.original.report = report.ref;
@@ -219,7 +230,7 @@ export function replayCloudReview(review, events, current) {
       !(fixes.length && e.review === id && same(pinOf(e.pin), pin)),
   );
   const factsOn = (fix) => observations.filter((e) => e.review === id && same(pinOf(e.pin), fix));
-  const checksOn = (fix) => decisions(originals, factsOn(fix), reviewer);
+  const checksOn = (fix) => decisions(originals, factsOn(fix), reviewer, authored);
   const facts = factsOn(target);
   const verdicts = facts.filter((e) => e.kind === 'verdict');
   const { issues, invalid } = next
@@ -229,6 +240,22 @@ export function replayCloudReview(review, events, current) {
   if (fixes.length > 1)
     history.competing = fixes.map((fix) => ({ ...fix, issues: checksOn(fix).issues }));
 
+  const { requester } = review;
+  const validRequester =
+    identifier(requester) && requester.toLowerCase() !== reviewer.toLowerCase();
+  const activity = events.filter((event) => recheckKinds.has(event?.kind));
+  // Evidence from the original commit is stale here, but its references stay taken.
+  const reserved = new Set([
+    ...originals.map(({ ref }) => ref),
+    ...events.filter((e) => ['verdict', 'claim', 'ci'].includes(e?.kind)).map(refOf),
+  ]);
+  const receipt =
+    activity.length && validRequester
+      ? recheckReceipt(activity, review, next, reserved, authored)
+      : null;
+  // Record a trustworthy receipt before any stop below. It never lifts one.
+  if (receipt) history.update.recheck = receipt;
+
   if (
     revisions.length &&
     (!fixes.length || !originals.length || authorized.length !== children.length)
@@ -237,23 +264,15 @@ export function replayCloudReview(review, events, current) {
   if (fixes.length > 1) return stop('More than one proposed fix. Start a new review.');
   if (verdicts.some((e) => !next || e.actor !== reviewer))
     return stop('Confirm the assigned reviewer and the new revision.');
-  if (invalid) return stop('The finding IDs or evidence are missing, reused or conflicting.');
+  // A reference that cannot be compared might be the one the reviewer cites.
+  const unreadable = [...authored].some((ref) => ref != null && !identifier(ref));
+  if (invalid || unreadable)
+    return stop('The finding IDs or evidence are missing, reused or conflicting.');
 
-  const { requester } = review;
-  if (
-    requester !== undefined &&
-    (!identifier(requester) || requester.toLowerCase() === reviewer.toLowerCase())
-  )
-    return stop('Confirm who requested the recheck.');
-  const activity = events.filter((event) => recheckKinds.has(event?.kind));
-  let recheckState = null;
-  if (activity.length) {
-    const reserved = new Set([...originals, ...facts].map(({ ref }) => ref));
-    const receipt = recheckReceipt(activity, review, next, reserved);
-    if (!receipt) return stop('Confirm the recheck request and reply before continuing.');
-    history.update.recheck = receipt;
-    recheckState = receipt.answerRef ? 'answered' : 'pending';
-  }
+  if (requester !== undefined && !validRequester) return stop('Confirm who requested the recheck.');
+  if (activity.length && !receipt)
+    return stop('Confirm the recheck request and reply before continuing.');
+  const recheckState = receipt && (receipt.answerRef ? 'answered' : 'pending');
 
   // A past verdict is still history, even when it cannot clear the current PR.
   // A batch belongs to one assignment. Even a misrouted stop makes permission uncertain.

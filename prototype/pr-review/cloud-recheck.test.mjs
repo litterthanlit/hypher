@@ -214,3 +214,262 @@ test('an implementer claim cannot double as an independent verdict or a recheck 
     assert.equal(result.history.update.issues[0].state, 'unclear');
   }
 });
+
+// Reused evidence. Every batch must give one answer reversed and duplicated.
+function settled(events, assignment, label) {
+  const result = replay(events, assignment);
+  assert.deepEqual(replay([...events, ...events].reverse(), assignment), result, label);
+  return result;
+}
+
+function assertRefused(result, label) {
+  assert.ok(result.blocked, label);
+  assert.equal(result.verified, 0, label);
+  assert.equal(result.recheck, null, label);
+}
+
+const onOriginal = { review: review.id, pin: original };
+const cancelCheck = {
+  ...check,
+  finding: 'F2',
+  check: 'Redeem a cancelled card.',
+  ref: 'cancel-test',
+};
+const earlierClaim = {
+  ...onOriginal,
+  kind: 'claim',
+  actor: review.implementer,
+  finding: 'F1',
+  ref: 'author-msg',
+};
+
+test('a claim on the original commit stays reserved when the reviewer cites it on the fix', () => {
+  const linked = { ...review, claimActor: 'account-4' };
+  for (const [label, claim, assignment] of [
+    ['implementer', earlierClaim, review],
+    ['linked account', { ...earlierClaim, actor: 'account-4' }, linked],
+    ['unlinked account', { ...earlierClaim, actor: 'account-4' }, review],
+    ['unknown account', { ...earlierClaim, actor: undefined }, review],
+    ['about the other finding', { ...earlierClaim, finding: 'F2' }, review],
+  ]) {
+    const result = settled([claim, { ...check, ref: claim.ref }, cancelCheck], assignment, label);
+    assertRefused(result, label);
+    assert.deepEqual(result.history.original.findings, review.findings, label);
+    assert.deepEqual(
+      result.history.update.issues.map(({ state, ref }) => [state, ref]),
+      [
+        ['unclear', undefined],
+        ['fixed', cancelCheck.ref],
+      ],
+      label,
+    );
+  }
+});
+
+test('an earlier claim leaves distinct reviewer evidence and the current claims alone', () => {
+  const result = settled([earlierClaim, check, cancelCheck, request, answer]);
+  assert.equal(result.blocked, null);
+  assert.equal(result.verified, 2);
+  assert.equal(result.recheckState, 'answered');
+  assert.deepEqual(result.claimed, []);
+});
+
+test('a reply receipt cannot reuse an earlier claim, on either commit', () => {
+  for (const pinned of [original, pin]) {
+    const claim = { ...earlierClaim, pin: pinned };
+    for (const events of [
+      [claim, request, { ...answer, ref: claim.ref }],
+      [claim, { ...request, ref: claim.ref }],
+    ]) {
+      const result = settled(events);
+      assertRefused(result);
+      assert.equal(result.history.update.recheck, undefined);
+    }
+  }
+});
+
+test('a reply receipt cannot reuse the reviewer’s verdict on the original commit', () => {
+  const earlier = { ...check, pin: original, state: 'open', ref: 'first-look' };
+  assertRefused(settled([earlier, request, { ...answer, ref: earlier.ref }]));
+  assert.equal(settled([earlier, request, answer]).recheckState, 'answered');
+});
+
+test('numeric and text forms of one reference are the same reference', () => {
+  for (const pinned of [original, pin]) {
+    const claim = { ...earlierClaim, pin: pinned, ref: 5050497745 };
+    assertRefused(settled([claim, { ...check, ref: '5050497745' }]));
+    assertRefused(settled([claim, request, { ...answer, ref: '5050497745' }]));
+    assert.equal(settled([claim, { ...check, ref: '5050497746' }]).verified, 1);
+  }
+});
+
+test('a reference that cannot be compared blocks instead of being ignored', () => {
+  const secret = 'hyp_' + 'x'.repeat(24);
+  const text = ['', ' author-msg', 'https://example.com/#author-msg', ['author-msg'], {}, secret];
+  // A node ID run through Number() is NaN. A larger integer is already rounded.
+  for (const ref of [...text, NaN, Infinity, 1.5, 2 ** 53]) {
+    for (const pinned of [original, pin]) {
+      const claim = { ...earlierClaim, pin: pinned, ref };
+      for (const said of [claim, { ...claim, kind: 'comment' }]) {
+        const label = `${said.kind} ${String(ref)}`;
+        const result = settled([said, check], review, label);
+        assertRefused(result, label);
+        assert.equal(result.history.update.issues[0].ref, check.ref, label);
+        assert.equal(JSON.stringify(result).includes(secret), false, label);
+      }
+    }
+    const byReviewer = { ...onFix, kind: 'comment', actor: review.reviewer, ref };
+    assert.equal(settled([byReviewer, check]).verified, 1);
+  }
+});
+
+test('nothing said by anyone but the reviewer can be cited as the reviewer’s check', () => {
+  for (const actor of [review.implementer, review.requester, 'stranger', undefined]) {
+    for (const pinned of [original, pin]) {
+      const comment = { review: review.id, pin: pinned, kind: 'comment', actor, ref: 'message-1' };
+      const label = `${actor} on ${pinned.head[0]}`;
+      const result = settled([comment, { ...check, ref: comment.ref }], review, label);
+      assertRefused(result, label);
+      assert.equal(result.history.update.issues[0].state, 'unclear', label);
+      assertRefused(settled([comment, request, { ...answer, ref: comment.ref }]), label);
+    }
+  }
+  const selfCheck = { ...check, pin: original, actor: review.implementer, ref: 'self-check' };
+  assertRefused(settled([selfCheck, { ...check, ref: selfCheck.ref }]));
+  const cited = settled([request, { ...check, ref: request.ref }]);
+  assertRefused(cited);
+  assert.equal(cited.history.update.issues[0].state, 'unclear');
+});
+
+test('a reviewer comment, a request comment and a CI run can share their own references', () => {
+  const said = { ...onFix, kind: 'comment', actor: review.reviewer, ref: check.ref };
+  const asked = { ...request, kind: 'comment' };
+  const ci = { ...onFix, kind: 'ci', state: 'passed', ref: cancelCheck.ref };
+  const result = settled([said, asked, ci, request, answer, check, cancelCheck]);
+  assert.equal(result.blocked, null);
+  assert.equal(result.verified, 2);
+});
+
+test('a clean review receipt cannot be the author’s own claim', () => {
+  const report = {
+    review: review.id,
+    actor: review.reviewer,
+    pin: original,
+    ref: 'completed-review',
+    completed: true,
+  };
+  const clean = (events) =>
+    replayCloudReview({ ...review, findings: [], report }, events, {
+      pin: original,
+      now: 50,
+      revoked: false,
+    });
+  assert.equal(clean([earlierClaim]).blocked, null);
+  const result = clean([{ ...earlierClaim, ref: report.ref }]);
+  assertRefused(result);
+  assert.doesNotMatch(result.summary, /no findings/i);
+});
+
+test('conflicting verdicts stop the review but keep a trustworthy recheck receipt', () => {
+  const conflict = { ...check, state: 'open', ref: 'second-look' };
+  const result = settled([request, answer, check, conflict]);
+  assertRefused(result);
+  assert.deepEqual(result.history.update.recheck, {
+    requester: review.requester,
+    requestRef: request.ref,
+    answerRef: answer.ref,
+  });
+  for (const events of [
+    [request, { ...answer, requestRef: 'other' }],
+    [{ ...request, actor: 'stranger' }, answer],
+    [request, { ...answer, ref: conflict.ref }],
+  ]) {
+    const untrusted = settled([...events, check, conflict]);
+    assertRefused(untrusted);
+    assert.equal(untrusted.history.update.recheck, undefined);
+  }
+  const secret = 'hyp_' + 'x'.repeat(24);
+  for (const requester of [secret, review.reviewer.toUpperCase()]) {
+    const events = [{ ...request, actor: requester }, answer, check, conflict];
+    const untrusted = settled(events, { ...review, requester });
+    assertRefused(untrusted);
+    assert.equal(untrusted.history.update.recheck, undefined);
+    assert.equal(JSON.stringify(untrusted).includes(secret), false);
+  }
+});
+
+// Neon's review removed these guards one at a time and the suite still passed.
+test('a recheck cannot be requested or answered while there is no eligible fix', () => {
+  const unscoped = { ...revision, inScope: false };
+  for (const revisions of [[], [unscoped]]) {
+    for (const activity of [
+      [{ ...request, pin: null }],
+      [
+        { ...request, pin: null },
+        { ...answer, pin: null },
+      ],
+    ]) {
+      const result = replayCloudReview(review, [...revisions, ...activity], {
+        pin: original,
+        now: 50,
+        revoked: false,
+      });
+      assertRefused(result);
+      assert.equal(result.history.update, null);
+    }
+  }
+});
+
+test('an answer that names no request is refused when no request exists', () => {
+  const { requestRef, ...orphan } = answer;
+  for (const event of [orphan, { ...orphan, requestRef: undefined }]) {
+    const result = settled([event]);
+    assertRefused(result);
+    assert.equal(result.history.update.recheck, undefined);
+  }
+});
+
+test('an authorized requester can neither submit the fix nor verify it', () => {
+  const pushed = replayCloudReview(review, [{ ...revision, actor: review.requester }, request], {
+    pin,
+    now: 50,
+    revoked: false,
+  });
+  assertRefused(pushed);
+  assert.equal(pushed.history.update, null);
+  const judged = settled([request, answer, { ...check, actor: review.requester }]);
+  assertRefused(judged);
+  assert.equal(judged.history.update.issues[0].state, 'unclear');
+});
+
+test('recheck actors must match the assignment exactly, including case', () => {
+  for (const events of [
+    [{ ...request, actor: review.requester.toUpperCase() }],
+    [{ ...request, actor: review.requester.toUpperCase() }, answer],
+    [request, { ...answer, actor: review.reviewer.toUpperCase() }],
+  ]) {
+    const result = settled(events);
+    assertRefused(result);
+    assert.equal(result.history.update.recheck, undefined);
+  }
+});
+
+test('a recheck binds the repo, number and both branches even when the commits match', () => {
+  for (const change of [
+    { repo: 'sample/other' },
+    { number: 222 },
+    { baseBranch: 'release' },
+    { headBranch: 'other' },
+  ]) {
+    const elsewhere = { ...pin, ...change };
+    const label = Object.keys(change)[0];
+    for (const events of [
+      [{ ...request, pin: elsewhere }],
+      [request, { ...answer, pin: elsewhere }],
+    ]) {
+      const result = settled(events, review, label);
+      assertRefused(result, label);
+      assert.equal(result.history.update.recheck, undefined, label);
+    }
+  }
+});
