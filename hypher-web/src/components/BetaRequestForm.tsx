@@ -47,7 +47,7 @@ function errorMessage(code: string): string {
     case "work-required":
       return "Tell us what you are building.";
     case "pain-required":
-      return "Share the workflow pain you want Hypher to solve.";
+      return "Tell us how you verify a fix.";
     case "how-found-required":
       return "Tell us how you found Hypher.";
     default:
@@ -103,11 +103,11 @@ export function BetaRequestForm() {
               Request <span className="marketing-h2__soft">received.</span>
             </h1>
             <p className="beta-request-lede">
-              Hypher is onboarding a small pilot by hand. If it looks like a fit, you will get a personal invite code and a short setup call.
+              Thanks for telling us how you review agent work. We read every request and email selected builders to arrange a short call.
             </p>
             <div className="beta-request-confirmation">
               <span>What happens next</span>
-              <p>Requests are reviewed manually. The pilot is for builders who switch between Claude Code and Codex on the same repository.</p>
+              <p>We’ll ask you to walk us through a recent pull request and show how you checked the fix. A public or practice example is fine.</p>
             </div>
             <div className="beta-request-actions">
               <Link href="/" className="marketing-cta marketing-cta--ghost">Back to homepage</Link>
@@ -131,7 +131,7 @@ export function BetaRequestForm() {
               Join <span className="marketing-h2__soft">the pilot.</span>
             </h1>
             <p className="beta-request-lede">
-              For builders who switch agents on the same repository and keep re-explaining the project. No pitch deck required.
+              Do you ask one agent to review another’s pull request? Show us how you verify fixes while we build cloud supervision.
             </p>
 
         <div className="beta-request-grid">
@@ -184,8 +184,9 @@ export function BetaRequestForm() {
         </label>
 
         <label className="beta-request-field">
-          <span>Which agents do you switch between, and what gets lost?</span>
+          <span>Which agents do you use, and do they run locally or in the cloud? How did you verify the last fix?</span>
           <textarea
+            placeholder="Leave out code, private links and credentials."
             value={form.pain}
             onChange={(event) => setField("pain", event.target.value)}
             maxLength={BETA_REQUEST_LIMITS.pain}

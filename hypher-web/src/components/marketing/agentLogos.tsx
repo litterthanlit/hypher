@@ -1,12 +1,5 @@
-// Official agent marks and GitHub mark for the landing hero preview and "Where it works" cards.
-//
-// Claude (Anthropic starburst in terracotta #D97757), ChatGPT / Codex (OpenAI hexagonal knot),
-// and Cursor (prism) are the primary kit marks.
-//
-// Gemini (Google sparkle), Grok Bot (xAI singularity slash), Muse (Meta flowing M),
-// Copilot (GitHub Copilot visor), and Windsurf (W-ribbon) are used in the hero's
-// open-standards MCP preview ("via MCP"); they are not listed as tested doors in #doors
-// or #support until tested.
+// The agents' own marks, for the "Where it works so far" cards and the sample windows. Claude, Gemini and Muse keep their makers' colours;
+// the rest are one ink by design. The page lists an agent only with its status beside it, so a mark never says more than the status does.
 //
 // "Any other agent" (MCP / CLI): our open-protocol connector glyph — two interlocking
 // diagonal arcs with symmetric terminal nodes on the 24x24 grid, drawn in currentColor.
@@ -44,9 +37,9 @@ const COPILOT_PATH =
 const WINDSURF_PATH =
   "M897.246 286.869H889.819C850.735 286.808 819.017 318.46 819.017 357.539V515.589C819.017 547.15 792.93 572.716 761.882 572.716C743.436 572.716 725.02 563.433 714.093 547.85L552.673 317.304C539.28 298.16 517.486 286.747 493.895 286.747C457.094 286.747 423.976 318.034 423.976 356.657V515.619C423.976 547.181 398.103 572.746 366.842 572.746C348.335 572.746 329.949 563.463 319.021 547.881L138.395 289.882C134.316 284.038 125.154 286.93 125.154 294.052V431.892C125.154 438.862 127.285 445.619 131.272 451.34L309.037 705.2C319.539 720.204 335.033 731.344 352.9 735.392C397.616 745.557 438.77 711.135 438.77 667.278V508.406C438.77 476.845 464.339 451.279 495.904 451.279H495.995C515.02 451.279 532.857 460.562 543.785 476.145L705.235 706.661C718.659 725.835 739.327 737.218 763.983 737.218C801.606 737.218 833.841 705.9 833.841 667.308V508.376C833.841 476.815 859.41 451.249 890.975 451.249H897.276C901.233 451.249 904.43 448.053 904.43 444.097V294.021C904.43 290.065 901.233 286.869 897.276 286.869H897.246Z";
 
-/** Official GitHub Invertocat mark on a 16x16 viewBox. */
-const GITHUB_PATH =
-  "M8 0C3.58 0 0 3.58 0 8C0 11.54 2.29 14.53 5.47 15.59C5.87 15.66 6.02 15.42 6.02 15.21C6.02 15.02 6.01 14.39 6.01 13.72C4 14.09 3.48 13.23 3.32 12.78C3.23 12.55 2.84 11.84 2.5 11.65C2.22 11.5 1.82 11.13 2.49 11.12C3.12 11.11 3.57 11.7 3.72 11.94C4.44 13.15 5.59 12.81 6.05 12.6C6.12 12.08 6.33 11.73 6.56 11.53C4.78 11.33 2.92 10.64 2.92 7.58C2.92 6.71 3.23 5.99 3.74 5.43C3.66 5.23 3.38 4.41 3.82 3.31C3.82 3.31 4.49 3.1 6.02 4.13C6.66 3.95 7.34 3.86 8.02 3.86C8.7 3.86 9.38 3.95 10.02 4.13C11.55 3.09 12.22 3.31 12.22 3.31C12.66 4.41 12.38 5.23 12.3 5.43C12.81 5.99 13.12 6.7 13.12 7.58C13.12 10.65 11.25 11.33 9.47 11.53C9.76 11.78 10.01 12.26 10.01 13.01C10.01 14.08 10 14.94 10 15.21C10 15.42 10.15 15.67 10.55 15.59C13.71 14.53 16 11.53 16 8C16 3.58 12.42 0 8 0Z";
+/** The Grok slash, on a 24x24 viewBox. Grok Build has no mark of its own. */
+const GROK_PATH =
+  "M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815";
 
 /** Interlocking diagonal protocol connector arcs + symmetric terminal nodes on the 24x24 grid. */
 const MCP_BRIDGE_PATHS = [
@@ -69,13 +62,10 @@ function Mark({ children, viewBox = "0 0 24 24", ...props }: MarkProps & { child
   );
 }
 
-/** Claude's terracotta. */
-const CLAUDE_COLOUR = "#D97757";
-
 export function ClaudeCodeLogo(props: MarkProps) {
   return (
     <Mark {...props}>
-      <path d={CLAUDE_PATH} fill={CLAUDE_COLOUR} />
+      <path d={CLAUDE_PATH} fill="#D97757" />
     </Mark>
   );
 }
@@ -96,64 +86,6 @@ export function CursorLogo(props: MarkProps) {
   );
 }
 
-export function GeminiLogo(props: MarkProps) {
-  const id = useId();
-  return (
-    <Mark viewBox="0 0 296 298" {...props}>
-      <defs>
-        <linearGradient id={id} x1="28" y1="26" x2="268" y2="272" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stopColor="#4796E3" />
-          <stop offset="52%" stopColor="#9177C7" />
-          <stop offset="100%" stopColor="#CA6673" />
-        </linearGradient>
-      </defs>
-      <path d={GEMINI_PATH} fill={`url(#${id})`} />
-    </Mark>
-  );
-}
-
-export function GrokLogo(props: MarkProps) {
-  const baseId = useId();
-  const clipId = `${baseId}-clip`;
-  const gradId = `${baseId}-grad`;
-  return (
-    <Mark {...props}>
-      <defs>
-        <clipPath id={clipId}>
-          <rect x="0" y="0" width="24" height="24" rx="5.4" />
-        </clipPath>
-        <radialGradient id={gradId} cx="58%" cy="56%" r="64%">
-          <stop offset="0%" stopColor="#f5f5f5" />
-          <stop offset="68%" stopColor="#d4d4d4" />
-          <stop offset="100%" stopColor="#9c9c9c" />
-        </radialGradient>
-      </defs>
-      <g clipPath={`url(#${clipId})`}>
-        <rect x="0" y="0" width="24" height="24" fill="#151515" />
-        <circle cx="9.5" cy="19.5" r="14.67" fill={`url(#${gradId})`} />
-        <rect
-          x="7.13"
-          y="12.65"
-          width="7.86"
-          height="3.66"
-          rx="1.83"
-          fill="#0d0d0d"
-          transform="rotate(54.9 11.06 14.48)"
-        />
-        <rect
-          x="13.85"
-          y="10.1"
-          width="7.92"
-          height="2.45"
-          rx="1.22"
-          fill="#0d0d0d"
-          transform="rotate(54.3 17.81 11.33)"
-        />
-      </g>
-    </Mark>
-  );
-}
-
 export function MuseLogo(props: MarkProps) {
   const id = useId();
   return (
@@ -170,6 +102,30 @@ export function MuseLogo(props: MarkProps) {
   );
 }
 
+export function GrokLogo(props: MarkProps) {
+  return (
+    <Mark {...props}>
+      <path fillRule="evenodd" d={GROK_PATH} />
+    </Mark>
+  );
+}
+
+export function GeminiLogo(props: MarkProps) {
+  const id = useId();
+  return (
+    <Mark viewBox="0 0 296 298" {...props}>
+      <defs>
+        <linearGradient id={id} x1="28" y1="26" x2="268" y2="272" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#4796E3" />
+          <stop offset="52%" stopColor="#9177C7" />
+          <stop offset="100%" stopColor="#CA6673" />
+        </linearGradient>
+      </defs>
+      <path d={GEMINI_PATH} fill={`url(#${id})`} />
+    </Mark>
+  );
+}
+
 export function CopilotLogo(props: MarkProps) {
   return (
     <Mark viewBox="0 0 256 208" {...props}>
@@ -182,14 +138,6 @@ export function WindsurfLogo(props: MarkProps) {
   return (
     <Mark viewBox="0 0 1024 1024" {...props}>
       <path d={WINDSURF_PATH} />
-    </Mark>
-  );
-}
-
-export function GitHubLogo(props: MarkProps) {
-  return (
-    <Mark viewBox="0 0 16 16" {...props}>
-      <path fillRule="evenodd" clipRule="evenodd" d={GITHUB_PATH} />
     </Mark>
   );
 }
@@ -212,10 +160,10 @@ const MARKS: Record<string, (props: MarkProps) => ReactNode> = {
   Cursor: CursorLogo,
   "Claude Code": ClaudeCodeLogo,
   "Codex CLI": CodexLogo,
-  Gemini: GeminiLogo,
-  Grok: GrokLogo,
-  Muse: MuseLogo,
-  Copilot: CopilotLogo,
+  "Muse Code": MuseLogo,
+  "Grok Build": GrokLogo,
+  "Gemini CLI": GeminiLogo,
+  "Copilot CLI": CopilotLogo,
   Windsurf: WindsurfLogo,
   "Any other agent": PlugGlyph,
 };

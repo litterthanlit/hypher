@@ -7,10 +7,10 @@ import { LONG_EXPOSURE_TUNING } from "./longExposureShader";
 
 // Hero background: a live WebGL port of the brand playground's "Long Exposure"
 // generator (see longExposureShader.ts), calm and seamless. Raw WebGL1, no
-// dependencies. The card behind it paints a still frame of the same shader
-// (public/marketing/long-exposure-hero.webp) as its CSS background, so the hero
-// is good before WebGL starts, with no WebGL, after a lost context and after a
-// failed compile; the canvas fades in over it once its first frame is drawn.
+// dependencies. It is faint, behind the mark (.marketing-lx in globals.css). The
+// card behind it is plain black, so the hero is good before WebGL starts, with no
+// WebGL, after a lost context and after a failed compile; the canvas fades in
+// over it once its first frame is drawn.
 //
 // The finish is film grain, not speckle: see the composite pass in longExposureShader.ts.
 // It re-seeds each drawn frame while the water runs, and stays fixed under reduced motion.
@@ -81,6 +81,11 @@ function measureCopy(card: HTMLElement, copy: HTMLElement | null): Rect[] {
     const box = boxIn(child, card);
     if (box && box.x1 > box.x0 && box.y1 > box.y0) rects.push(box);
   }
+  // The small words over and under the mark.
+  for (const words of Array.from(card.querySelectorAll<HTMLElement>(".hero-mark__next, .hero-mark__labels"))) {
+    const box = boxIn(words, card);
+    if (box) rects.push(box);
+  }
   return rects;
 }
 
@@ -100,7 +105,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
   });
   let renderer: LongExposureRenderer | null = gl ? createLongExposureRenderer(gl, canvas) : null;
   if (!gl || !renderer) {
-    // No WebGL, or it would not build: the card keeps its still image.
+    // No WebGL, or it would not build: the card stays black.
     if (gl) gl.getExtension("WEBGL_lose_context")?.loseContext();
     return () => {};
   }
@@ -115,7 +120,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
   let raf = 0;
   let lastFrame = 0;
   // The clock advances only while frames run, so a pause never skips ahead. It
-  // starts at the still frame, so the first live frame matches the image under it.
+  // starts at the still frame, which is also what reduced motion shows.
   let clock = STILL_CLOCK;
   // Film grain re-seeds on every drawn frame (at most 30 a second), so it shimmers with the water. Frame
   // 0 is the fixed grain of the still; reduced motion always draws it.
@@ -172,7 +177,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
   }
 
   function sync() {
-    const run = !contextLost && visible && !document.hidden && !reduced;
+    const run = !contextLost && visible && !document.hidden && !reduced && card.dataset.paused !== "true";
     if (run && !raf) {
       lastFrame = 0;
       anchorNow = -1;
@@ -206,6 +211,10 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
   );
   intersectionObserver.observe(wrap);
 
+  // The hero's pause button (HeroLoop.tsx) stops this too.
+  const pauseObserver = new MutationObserver(sync);
+  pauseObserver.observe(card, { attributes: true, attributeFilter: ["data-paused"] });
+
   const onVisibility = () => sync();
   document.addEventListener("visibilitychange", onVisibility);
 
@@ -221,13 +230,13 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
     contextLost = true;
     renderer = null;
     shown = false;
-    wrap.removeAttribute("data-ready"); // fades back to the still image
+    wrap.removeAttribute("data-ready"); // fades back to black
     sync();
   };
   const onContextRestored = () => {
     renderer = createLongExposureRenderer(gl, canvas);
     contextLost = false;
-    if (!renderer) return; // would not rebuild: stay on the still image
+    if (!renderer) return; // would not rebuild: stay black
     layoutKey = ""; // the new context has no buffers yet
     if (layout()) redraw();
     sync();
@@ -243,6 +252,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
     raf = 0;
     resizeObserver.disconnect();
     intersectionObserver.disconnect();
+    pauseObserver.disconnect();
     document.removeEventListener("visibilitychange", onVisibility);
     reducedQuery.removeEventListener("change", onReducedChange);
     canvas.removeEventListener("webglcontextlost", onContextLost);
