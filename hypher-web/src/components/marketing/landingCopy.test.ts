@@ -92,7 +92,7 @@ describe("public landing copy", () => {
     expect(LANDING_NEXT.note).toBe("Coming next");
     expect(hero.lede).toMatch(/^We’re building it now\. Today, /);
     expect(LANDING_CTA.heading).toBe("Already asking one agent to check another?");
-    expect(LANDING_CTA.lede).toBe("Then you’re who we’re building this for.");
+    expect(LANDING_CTA.lede).toMatch(/verify a fix.*pull request.*cloud agents/);
     // A tab or a shared link carries the headline without the page, so the description that goes with it says it too.
     for (const [file, count] of [["page", 2], ["layout", 1]] as const) {
       const source = readFileSync(path.resolve(__dirname, `../../app/${file}.tsx`), "utf8");
@@ -102,14 +102,28 @@ describe("public landing copy", () => {
     }
   });
 
-  it("says what the CLI sends and what it never does", () => {
-    // Both lists are whole (packages/hypher-cli/WHAT-LEAVES.md, "In short"). A line dropped from either makes the page say less than the truth.
+  it("names the minimum local installer version separately from the recorded switch", () => {
+    expect(LANDING_LOOP.lede).toContain("local");
+    expect(LANDING_LOOP.lede).toContain("0.5.0");
+    for (const agent of ["Claude Code", "Codex CLI"]) {
+      expect(LANDING_WORKS.items.find((item) => item.name === agent)?.body).toContain("0.5.0");
+    }
+    const setup = copy.LANDING_FAQ.items.find((item) => item.q.includes("install"))?.a;
+    expect(setup).toContain("npx @litterthanlit/hypher-cli@latest init");
+    expect(setup).toContain("hypher --version");
+  });
+
+  it("scopes collection to the CLI and warns about forwarded text", () => {
+    expect(publicBlob).not.toMatch(/never sends|every save is scanned|doesn’t take your code/i);
     expect(LANDING_TRUST.stays.items).toEqual([
-      "Source code",
+      "Source file contents",
       "Diffs and uncommitted edits",
-      "Transcripts, reasoning and command output",
-      "Secrets. Every save is scanned for them.",
+      "Transcripts and reasoning",
+      "Raw command output",
     ]);
+    const secrets = copy.LANDING_FAQ.items.find((item) => item.q.includes("secrets"))?.a;
+    expect(secrets).toMatch(/common secret patterns/);
+    expect(secrets).toMatch(/MCP.*without.*scan/);
     expect(LANDING_TRUST.leaves.items).toEqual([
       "What you capture, and the note you save",
       "Repo, branch, commit and a hash of your files",
@@ -135,7 +149,7 @@ describe("public landing copy", () => {
     for (const file of ["../../app/page.tsx", "../../app/layout.tsx"]) {
       const source = readFileSync(path.resolve(__dirname, file), "utf8");
       expect(source, file).toContain(`Hypher — ${LANDING_HERO.headline}`);
-      expect(source, file).not.toMatch(/re-explaining|never leaves/i);
+      expect(source, file).not.toMatch(/re-explaining|never leaves|doesn’t take your code/i);
     }
   });
 
@@ -144,7 +158,7 @@ describe("public landing copy", () => {
     // What is not ready is said in the same breath as what is.
     expect(answer(/today/)).toMatch(/pilot.*still being built\.$/);
     // The promise is the CLI's: what a person pastes in is stored.
-    expect(answer(/code/)).toMatch(/^The CLI never sends source code or diffs\. .*we store it/);
+    expect(answer(/code/)).toMatch(/paste.*agent.*stored/);
     expect(answer(/run my agents/)).toMatch(/^No\./);
   });
 

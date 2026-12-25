@@ -27,9 +27,9 @@ export const LANDING_NEXT = {
 export const LANDING_LOOP = {
   heading: "Git keeps the code. Hypher keeps the why.",
   soft: "Git keeps the code.",
-  lede: "One note per project. What you decided, why, and what comes next.",
+  lede: "Share what you decided, why, and what comes next. These local commands require Hypher CLI 0.5.0 or later.",
   beats: [
-    { line: "constraint", title: "You set a rule.", body: "Capture it in Hypher. One line, a screenshot or a whole chat." },
+    { line: "constraint", title: "You set a rule.", body: "Capture it in Hypher. Write the rule and why it matters." },
     { line: "decision", title: "You change your mind in Claude Code.", body: "You run /hypher-save. It saves what changed, and why." },
     { line: "next", title: "Codex picks up from there.", body: "You run $hypher-resume. It reads the note, then checks it against your files." },
   ],
@@ -38,9 +38,9 @@ export const LANDING_LOOP = {
 // A promise about Hypher and no more: Claude Code and Codex send code to their own providers, whatever Hypher does. Both lists are the
 // CLI's, from packages/hypher-cli/WHAT-LEAVES.md, and its log (`hypher status --last`) covers the CLI's own requests only.
 export const LANDING_TRUST = {
-  heading: "Hypher doesn’t take your code.",
-  soft: "take your code.",
-  lede: "The CLI sends notes, not files. Run hypher status --last to read the last thing it sent.",
+  heading: "What the CLI sends.",
+  soft: "the CLI sends.",
+  lede: "The CLI sends text you or your agent supply. Keep secrets out. Inspect the latest request with hypher status --last.",
   leaves: {
     title: "It sends",
     items: [
@@ -51,8 +51,8 @@ export const LANDING_TRUST = {
     ],
   },
   stays: {
-    title: "It never sends",
-    items: ["Source code", "Diffs and uncommitted edits", "Transcripts, reasoning and command output", "Secrets. Every save is scanned for them."],
+    title: "It skips by default",
+    items: ["Source file contents", "Diffs and uncommitted edits", "Transcripts and reasoning", "Raw command output"],
   },
 } as const;
 
@@ -65,8 +65,8 @@ export const LANDING_WORKS = {
   lede: "We recorded the switch on Claude Code 2.1.294, Codex CLI 0.161.0 and hypher-cli 0.1.2. No other versions yet.",
   items: [
     { name: "Cursor", body: "Add a token once. The plugin loads and saves for you.", status: "Supported" },
-    { name: "Claude Code", body: "You run /hypher-save and /hypher-resume.", status: "Pilot" },
-    { name: "Codex CLI", body: "You run $hypher-save and $hypher-resume.", status: "Pilot" },
+    { name: "Claude Code", body: "Use /hypher-save and /hypher-resume with local Hypher CLI 0.5.0 or later.", status: "Pilot" },
+    { name: "Codex CLI", body: "Use $hypher-save and $hypher-resume with local Hypher CLI 0.5.0 or later.", status: "Pilot" },
     { name: "Muse Code", body: "Add Hypher as an MCP server.", status: "Not tested" },
     { name: "Grok Build", body: "Add Hypher as an MCP server.", status: "Not tested" },
     { name: "Gemini CLI", body: "Add Hypher as an MCP server.", status: "Not tested" },
@@ -81,9 +81,11 @@ export const LANDING_FAQ = {
   heading: "Good questions. Honest answers.",
   soft: "Honest answers.",
   items: [
-    { q: "What is Hypher, really?", a: "One shared note for your project. You add to it. Your agents read it, and write back when you save." },
+    { q: "What is Hypher, really?", a: "Today, Hypher shares your project decisions between agents. We’re building a way to track each review finding through to a verified fix." },
     { q: "Can I use it today?", a: "Yes, in the pilot. You save in one agent and resume in the other. The loop at the top of this page is still being built." },
-    { q: "Do you see my code?", a: "The CLI never sends source code or diffs. If you paste something into Hypher yourself, we store it with your project." },
+    { q: "How do I install the local commands?", a: "Run npx @litterthanlit/hypher-cli@latest init in your repository. Check hypher --version for 0.5.0 or later. Restart Claude Code or Codex after setup." },
+    { q: "Do you see my code?", a: "The CLI skips source files by default. Code you paste or your agent includes in a note is stored with your project." },
+    { q: "What about secrets?", a: "Local saves check for common secret patterns. Other MCP calls can forward text without a local scan. Keep credentials out of anything you share." },
     { q: "Why not keep a file in the repo?", a: "You can. But a file won’t tell you which decision replaced which, who approved it, or whether the tests were run or only claimed." },
     { q: "Does Hypher run my agents?", a: "No. They run where they run now. Hypher keeps the note they share." },
   ],
@@ -92,5 +94,5 @@ export const LANDING_FAQ = {
 // Who the pilot is for (docs/PRODUCT.md): builders who already ask a second agent to review their work.
 export const LANDING_CTA = {
   heading: "Already asking one agent to check another?",
-  lede: "Then you’re who we’re building this for.",
+  lede: "Show us how you verify a fix on a real pull request. We’re especially interested in cloud agents.",
 } as const;

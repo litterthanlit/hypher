@@ -52,7 +52,7 @@ export const metadata: Metadata = {
     template: "%s — Hypher",
   },
   description:
-    "We’re building it now. Today, Hypher carries your decisions between Claude Code and Codex. It doesn’t take your code.",
+    "We’re building it now. Today, Hypher carries your decisions between Claude Code and Codex.",
   icons: {
     icon: "/hypher-logo.svg",
   },

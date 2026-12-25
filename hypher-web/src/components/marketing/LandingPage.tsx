@@ -86,7 +86,7 @@ export function LandingPage() {
         <section id="trust" className="marketing-section" aria-labelledby="trust-heading">
           <div className="marketing-wrap">
             <SectionIntro id="trust-heading" heading={LANDING_TRUST.heading} soft={LANDING_TRUST.soft} lede={LANDING_TRUST.lede} />
-            {/* What the CLI never sends is on the black panel, and its edge is the point: one list is inside it and the other is not. */}
+            {/* What the CLI skips by default is on the black panel, and its edge is the point: one list is inside it and the other is not. */}
             <div className="marketing-stage marketing-stage--edge" data-reveal>
               <MarketingPhoto where="trust" />
               <div className="marketing-edge">
