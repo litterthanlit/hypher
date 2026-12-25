@@ -580,3 +580,63 @@ test('conflicting CI at the same point is unknown and never changes the verified
   }
   assert.equal(replay([revision, green, { ...failed, sequence: -1 }]).ci, 'unknown');
 });
+
+test('a review can explicitly link a separate account for implementer claims only', () => {
+  const grant = { ...review, claimActor: 'account-3' };
+  const reply = { ...claim, actor: grant.claimActor, finding: 'F2' };
+  const events = [revision, reply, claim, reply];
+  const result = replayCloudReview(grant, events, current);
+  assert.deepEqual(result.claimed, ['F1', 'F2']);
+  assert.deepEqual(result.unattributedClaims, []);
+  assert.equal(result.verified, 0);
+  assert.deepEqual(result.recheck, replay([revision]).recheck);
+  assert.deepEqual(replayCloudReview(grant, events.reverse(), current), result);
+  assertDenied(replayCloudReview(grant, [{ ...revision, actor: grant.claimActor }], current));
+  assertBlocked(
+    replayCloudReview(grant, [revision, { ...balance, actor: grant.claimActor }], current),
+  );
+});
+
+test('unlinked claims retain only original IDs and cannot assign their own speaker', () => {
+  const stranger = 'unrecognized-account';
+  const reply = { ...claim, actor: stranger, claimActor: stranger, body: stranger };
+  const events = [
+    revision,
+    { ...reply, finding: 'F2' },
+    { ...reply, actor: undefined },
+    { ...reply, finding: stranger },
+    reply,
+  ];
+  const result = replay(events);
+  assert.deepEqual(result.unattributedClaims, ['F1', 'F2']);
+  assert.deepEqual(result.claimed, []);
+  assert.equal(JSON.stringify(result).includes(stranger), false);
+  assert.deepEqual(result.recheck, replay([revision]).recheck);
+  assert.equal(result.verified, 0);
+  const grant = { ...review, claimActor: stranger.toUpperCase() };
+  assert.deepEqual(replayCloudReview(grant, events, current), result);
+});
+
+test('linked claims are bound to the review and revision and cannot replace a verdict', () => {
+  const grant = { ...review, claimActor: 'account-3' };
+  const reply = { ...claim, actor: grant.claimActor };
+  const events = [revision, reply, { ...reply, pin: original, finding: 'F2' }, cancelled];
+  const result = replayCloudReview(grant, events, current);
+  assert.deepEqual(result.claimed, ['F1']);
+  assert.equal(result.verified, 1);
+  assert.deepEqual(result.issues, replay([revision, cancelled]).issues);
+  for (const patch of [{ review: 'other' }, { pin: rival }]) {
+    assertBlocked(replayCloudReview(grant, [revision, { ...reply, ...patch }], current));
+  }
+});
+
+test('invalid or reviewer-linked claim accounts block without dropping prior evidence', () => {
+  const secret = 'hyp_' + 'x'.repeat(24);
+  const invalid = ['', null, 3, 'a b', secret, review.reviewer, review.reviewer.toUpperCase()];
+  for (const claimActor of invalid) {
+    const result = replayCloudReview({ ...review, claimActor }, [revision, balance], current);
+    assertBlocked(result);
+    assert.deepEqual(result.history.update.issues, replay([revision, balance]).issues);
+    assert.equal(JSON.stringify(result).includes(secret), false);
+  }
+});

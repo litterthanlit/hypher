@@ -4,12 +4,12 @@
 
 ## Active sequence
 
-**Next · Compare the [offline replay](EVIDENCE.md#cloud-review-replay) with one explicitly authorized GitHub PR, read-only.** Check the request, revisions, actors and per-finding evidence by hand. Record what GitHub alone can establish and where evidence is missing. Do not post, wake agents or start a cloud trial.
+**Next · Have a person compare the [read-only result](EVIDENCE.md#read-only-comparison) with [#221](#cloud-baseline).** Confirm the request, revisions, actor limits and evidence for each finding. A live trial needs separate approval. Leave #221 untouched.
 
 | Order | Work | Evidence needed to proceed |
 |---|---|---|
 | 1 | Complete · [Replay the two gift card findings offline](EVIDENCE.md#cloud-review-replay). | The [synthetic cases](#first-change) distinguish a partial fix from a misleading all-clear. |
-| 2 | Run the same logic read-only on an authorized GitHub PR. | The report agrees with a human check of the request, revisions, actors and evidence. Record missing signals and compare with GitHub alone. |
+| 2 | [Replayed #221 read-only](EVIDENCE.md#read-only-comparison). Human comparison pending. | The report agrees with a human check of the request, revisions, actors and evidence. Record missing signals and compare with GitHub alone. |
 | 3 | Test one supported cloud route on a separately authorized disposable PR, with the Mac off. Start with Claude as implementer and Codex as reviewer. | Identify the real sender, verify who reacted, trigger one issue-specific recheck and return one useful result. Record every human step. Use the [fallback](#cloud-trial) if blocked. |
 | 4 | Repeat on real work with consenting builders. | [Measure repeat use](#private-pilot), mistakes caught and time saved against their usual tools. Use observed friction to decide what to automate. |
 
@@ -21,7 +21,7 @@ Use the approved request and constraints, repo and PR, base and head commits, re
 
 | Synthetic input | Required result |
 |---|---|
-| Two issues on A, eligible fix B, then the generic [#221 reply](https://github.com/litterthanlit/hypher/pull/221#issuecomment-8047578411), green CI and resolved threads | Exactly one proposed recheck for B. **0 of 2 independently verified.** Both unclear. Show what evidence is missing. |
+| Two issues on A, eligible fix B, general praise, green CI and resolved threads | Propose one recheck for B only until a trusted request is recorded. A linked [generic reply](https://github.com/litterthanlit/hypher/pull/221#issuecomment-8047578411) ends the attempt with **0 of 2 independently verified.** Show what evidence is missing. |
 | The reviewer verifies only the balance fix on B | **1 of 2 verified.** Cancellation remains unclear. If it still fails on B, mark it open. |
 | Both fixes have separate reviewer evidence on B | **2 of 2 verified on B.** Identify the checks actually run and anything outside scope. No merge or release claim. |
 | A clean control has no findings | Report the scope and limitations once. No repair, repeat review or wake-up. |

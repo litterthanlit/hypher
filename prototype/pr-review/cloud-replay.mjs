@@ -5,7 +5,17 @@ import { briefFor, maxFindings, recheckNote } from './review.mjs';
 import { eligibleHead } from './revision.mjs';
 import { validPin } from './source.mjs';
 
-const knownKinds = new Set(['revision', 'verdict', 'claim', 'ci', 'comment', 'resolved', 'revoked']);
+const recheckKinds = new Set(['recheck-requested', 'recheck-answered']);
+const knownKinds = new Set([
+  'revision',
+  'verdict',
+  'claim',
+  'ci',
+  'comment',
+  'resolved',
+  'revoked',
+  ...recheckKinds,
+]);
 const identifier = (value) =>
   typeof value === 'string' && /^[\w.-]{1,80}$/.test(value) && !findSecret(value);
 
@@ -32,8 +42,13 @@ function originalFindings(findings) {
 }
 
 // One independent check per original finding. Never pick a winner by arrival order.
-function decisions(findings, verdicts) {
+function decisions(findings, facts, reviewer) {
   const refs = new Map(findings.map(({ ref }) => [ref, null]));
+  // The same reference cannot be both an author's claim and an independent check.
+  for (const event of facts) {
+    if (event.kind === 'claim' && event.ref) refs.set(event.ref, null);
+  }
+  const verdicts = facts.filter((e) => e.kind === 'verdict' && e.actor === reviewer);
   const checks = new Map();
   const disputed = new Set();
   for (const { finding, state, check, ref } of verdicts) {
@@ -58,7 +73,12 @@ function decisions(findings, verdicts) {
     }
   }
   for (const id of disputed) checks.delete(id);
-  const issues = findings.map(({ id, label }) => ({ id, label, state: 'unclear', ...checks.get(id) }));
+  const issues = findings.map(({ id, label }) => ({
+    id,
+    label,
+    state: 'unclear',
+    ...checks.get(id),
+  }));
   return { issues, invalid: disputed.size > 0 };
 }
 
@@ -77,6 +97,31 @@ function latestCI(facts) {
   return ['passed', 'failed', 'pending'].includes(state) ? state : 'unknown';
 }
 
+// A trusted request consumes the one recheck. Its reply may contain no verdicts.
+// Match by reference, never by arrival order, comment text or display name.
+function recheckReceipt(events, review, next, reserved) {
+  const { requester, reviewer, id } = review;
+  if (!next || !requester) return null;
+  let requestRef;
+  let answer;
+  for (const event of events) {
+    const { actor, ref } = event;
+    if (event.review !== id || !same(pinOf(event.pin), next)) return null;
+    if (!identifier(ref) || reserved.has(ref)) return null;
+    if (event.kind === 'recheck-requested') {
+      if (actor !== requester || (requestRef && requestRef !== ref)) return null;
+      requestRef = ref;
+    } else {
+      const reply = { ref, requestRef: event.requestRef };
+      if (actor !== reviewer || (answer && !same(answer, reply))) return null;
+      answer = reply;
+    }
+  }
+  if (!requestRef || (answer && (answer.requestRef !== requestRef || answer.ref === requestRef)))
+    return null;
+  return { requester, requestRef, ...(answer && { answerRef: answer.ref }) };
+}
+
 function describe(history, issues, verified) {
   const { original, update, brief } = history;
   const revision = (update ?? original).head.slice(0, 12);
@@ -90,6 +135,7 @@ function describe(history, issues, verified) {
   const missing = labels('unclear');
   return [
     `${verified} of ${issues.length} fixes independently verified on ${revision}.`,
+    update.recheck && (update.recheck.answerRef ? 'Recheck answered.' : 'Recheck requested.'),
     open && `Still open — ${open}.`,
     missing && `Reviewer evidence is missing for ${missing}.`,
     issues.some((item) => item.check) ? recheckNote : 'Only the original findings are in scope.',
@@ -173,11 +219,7 @@ export function replayCloudReview(review, events, current) {
       !(fixes.length && e.review === id && same(pinOf(e.pin), pin)),
   );
   const factsOn = (fix) => observations.filter((e) => e.review === id && same(pinOf(e.pin), fix));
-  const checksOn = (fix) =>
-    decisions(
-      originals,
-      factsOn(fix).filter((e) => e.kind === 'verdict' && e.actor === reviewer),
-    );
+  const checksOn = (fix) => decisions(originals, factsOn(fix), reviewer);
   const facts = factsOn(target);
   const verdicts = facts.filter((e) => e.kind === 'verdict');
   const { issues, invalid } = next
@@ -196,6 +238,22 @@ export function replayCloudReview(review, events, current) {
   if (verdicts.some((e) => !next || e.actor !== reviewer))
     return stop('Confirm the assigned reviewer and the new revision.');
   if (invalid) return stop('The finding IDs or evidence are missing, reused or conflicting.');
+
+  const { requester } = review;
+  if (
+    requester !== undefined &&
+    (!identifier(requester) || requester.toLowerCase() === reviewer.toLowerCase())
+  )
+    return stop('Confirm who requested the recheck.');
+  const activity = events.filter((event) => recheckKinds.has(event?.kind));
+  let recheckState = null;
+  if (activity.length) {
+    const reserved = new Set([...originals, ...facts].map(({ ref }) => ref));
+    const receipt = recheckReceipt(activity, review, next, reserved);
+    if (!receipt) return stop('Confirm the recheck request and reply before continuing.');
+    history.update.recheck = receipt;
+    recheckState = receipt.answerRef ? 'answered' : 'pending';
+  }
 
   // A past verdict is still history, even when it cannot clear the current PR.
   // A batch belongs to one assignment. Even a misrouted stop makes permission uncertain.
@@ -216,21 +274,39 @@ export function replayCloudReview(review, events, current) {
     return stop('The evidence belongs to a different review or revision.');
 
   const verified = issues.filter((item) => item.state === 'fixed').length;
-  const claimed = originals
-    .filter((f) =>
-      facts.some((e) => e.kind === 'claim' && e.actor === implementer && e.finding === f.id),
-    )
-    .map((f) => f.id);
+  // Only the approved assignment can link a separate account for claims.
+  // It gains no authority to submit a revision or verify a fix.
+  const { claimActor } = review;
+  const claimActors = new Set([implementer]);
+  if (claimActor !== undefined) {
+    if (!identifier(claimActor) || claimActor.toLowerCase() === reviewer.toLowerCase())
+      return stop('Confirm a separate account for implementer claims.');
+    claimActors.add(claimActor);
+  }
+  const claims = facts.filter((e) => e.kind === 'claim');
+  const claimIds = (linked) =>
+    originals
+      .filter(({ id }) =>
+        claims.some((e) => e.finding === id && claimActors.has(e.actor) === linked),
+      )
+      .map(({ id }) => id);
   return {
     blocked: null,
     history,
     issues,
     verified,
-    claimed,
+    claimed: claimIds(true),
+    unattributedClaims: claimIds(false),
     ci: latestCI(facts),
+    recheckState,
     recheck:
-      next && !verdicts.length
-        ? { id: `${id}/${next.head}`, head: next.head, reviewer, findings: originals.map((f) => f.id) }
+      next && !verdicts.length && !recheckState
+        ? {
+            id: `${id}/${next.head}`,
+            head: next.head,
+            reviewer,
+            findings: originals.map((f) => f.id),
+          }
         : null,
     summary: describe(history, issues, verified),
   };

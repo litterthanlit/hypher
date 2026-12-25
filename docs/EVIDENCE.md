@@ -1,6 +1,6 @@
 # Evidence and parked work
 
-Results from past trials, the runs that support public claims, and the paused continuity work. **Nothing here assigns work or authorizes a live action.** Use [PRODUCT.md](PRODUCT.md) for direction and [PLAN.md → Active sequence](PLAN.md#active-sequence) for the next task. The [cloud baseline](PLAN.md#cloud-baseline) stays in the plan because the next task tests against it.
+Results from past trials, the runs that support public claims, and the paused continuity work. **Nothing here assigns work or authorizes a live action.** Use [PRODUCT.md](PRODUCT.md) for direction and [PLAN.md → Active sequence](PLAN.md#active-sequence) for the next task.
 
 ## Cloud review replay
 
@@ -8,7 +8,7 @@ Results from past trials, the runs that support public claims, and the paused co
 
 | What the reviewer established on the new commit | Independent result |
 |---|---|
-| General praise, with passing CI, an author claim and both threads resolved | 0 of 2. Both unclear. One proposed recheck. |
+| General praise, passing CI, an author claim and resolved threads, without a recorded request | 0 of 2. Both unclear. One proposed recheck. |
 | Only the balance check passed | 1 of 2. Cancellation stays unclear unless the reviewer reports that it still fails. |
 | Separate checks confirmed the balance and cancellation fixes | 2 of 2. Only those original findings were checked. |
 
@@ -17,6 +17,16 @@ The [replay](../prototype/pr-review/cloud-replay.mjs) takes an approved brief, o
 Reordering or repeating the batch gives the same report. A changed head or base, an uncertain reviewer, conflicting evidence, expiry, any revocation or an unknown event blocks clearance and further proposals. So does evidence from another review, on either commit. Earlier uncontested checks stay in history. If two approved fixes compete, each keeps its own checks. An unauthorized or out-of-scope revision never enters history. The replay scans identifiers and evidence references for the same secret patterns as review text.
 
 The test supplies the identities, scope decision and structured verdicts. It cannot authenticate an actor, interpret a real comment, run the gift card checks, deliver a request or prove a release. The last two rows are controls. Neither is evidence about the real fix on #221.
+
+### Read-only comparison
+
+**Private check · [#221](PLAN.md#cloud-baseline).** The request covered spending up to the available balance in whole cents, reporting the remainder and refusing expired or cancelled cards. The fix `092aa26` directly followed `6beb2ea` and changed only the two practice files. [CI passed](https://github.com/litterthanlit/hypher/actions/runs/51674354465) without running those tests.
+
+- **GitHub alone.** The owner account [asked for a recheck](https://github.com/litterthanlit/hypher/pull/221#issuecomment-8047548268) on the fix. The [reviewer answered](https://github.com/litterthanlit/hypher/pull/221#issuecomment-8047578411) without an individual verdict on either problem. The owner account also reported the fixes. A different account authored the commits. Their relationship and the underlying session remain unconfirmed.
+- **Offline replay.** An agent mapped the GitHub records and linked that request and response by hand. With no historical Hypher approval the replay stopped. With an assignment modeled only for comparison, it proposed one recheck before the request and none while pending or after the reply. Both fixes stayed unclear. Both claims remained unattributed. Explicitly linking the commenting account in a separate control credited two claims and zero checks.
+- **Independent local tests.** Both new tests failed on the original code. All four passed on the fix. Separate checks passed for 70 balance and order pairs, three cancelled-card cases and an expired card. The local reviewer control credited only the findings with supplied results, first one and then both. This covers the two original defects only.
+
+Run `node --test prototype/pr-review/cloud*.test.mjs` for the synthetic controls. The approved assignment can name a `requester` and a separate or identical `claimActor`. Each role must be explicit. Only the implementer may supply the fix and only the reviewer may verify it. Trusted `recheck-requested` and `recheck-answered` records must name the same review and fix, with a unique reference each and the answer linked to the request. Ordinary comments supply neither record. Live event collection, account linking and dispatch were not tested.
 
 ## Local pilot evidence
 
