@@ -1,8 +1,8 @@
 /**
  * `hypher init`: one command and at most one browser approval.
  * Installs a pinned copy under ~/.hypher, connects this computer, links this
- * repository when a human picks its project, and adds Claude Code and Codex
- * hooks.
+ * repository when a human picks its project, and adds hooks and the save and
+ * resume commands to Claude Code and Codex.
  * Every change goes into the manifest so `uninstall` can undo exactly it.
  */
 import { chmodSync, cpSync, existsSync, mkdirSync } from "node:fs";
@@ -22,6 +22,7 @@ import { renderJson } from "../hookConfig.mjs";
 import { addBlock, agentsBlock, alreadyUsesHypher } from "../agentsBlock.mjs";
 import { addRepositoryBlock, displayPath } from "../repoBlock.mjs";
 import { addPathBlock, manualPathLine, pathBlock, shellStartupFile } from "../shellPath.mjs";
+import { installSkills } from "../skills.mjs";
 import { installRepoKit } from "../repoKit.mjs";
 import { git, repoIdentity } from "../../vendor/hypher-git.mjs";
 
@@ -126,6 +127,13 @@ export async function run({ flags, io }) {
     createdByInit: manifest.entries.find((entry) => entry.id === "hypher-home")?.createdByInit ?? !hypherHomeExisted });
   const changed = [];
   const summary = { ok: true, tools: {}, changed, link: null, key: null };
+
+  const addSkills = (tool) => {
+    const { written, foreign } = installSkills(manifest, tool, env);
+    writeManifest(manifest, env);
+    for (const [file, command] of written) changed.push([file, `+ ${command}`]);
+    for (const [file, command] of foreign) say(`  – ${command} is your own (${displayPath(file, { cwd: io.cwd, home })}), so Hypher left it alone.`);
+  };
 
   say("Hypher · Baton  (Pilot · M0 switch & M2 ledger recorded; Pull the plug not yet recorded)");
   say("");
@@ -270,6 +278,7 @@ export async function run({ flags, io }) {
         summary.ok = false;
       }
     }
+    addSkills("claude");
   }
 
   // 5. Codex: the bridge unless a hypher entry is there, hooks where this version has them,
@@ -296,7 +305,7 @@ export async function run({ flags, io }) {
       const change = writeTrackedFile(manifest, p.codexAgents, addBlock(agentsText, agentsBlock("codex")), "codex-agents");
       if (change !== "unchanged") changed.push([p.codexAgents, `+ Hypher block (${codexHooks ? "fallback until the hooks are trusted" : "this Codex has no hooks"})`]);
     }
-    writeManifest(manifest, env);
+    addSkills("codex");
   }
 
   say("");

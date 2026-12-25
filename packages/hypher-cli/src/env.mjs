@@ -37,6 +37,7 @@ export function paths(env = process.env) {
     versionCheck: path.join(hypherHome, "state", "version-check.json"),
     claudeDir,
     claudeSettings: path.join(claudeDir, "settings.json"),
+    claudeSkills: path.join(claudeDir, "skills"),
     // Claude Code keeps user-scope MCP servers in ~/.claude.json, or inside CLAUDE_CONFIG_DIR when set.
     claudeJson: env.CLAUDE_CONFIG_DIR
       ? path.join(env.CLAUDE_CONFIG_DIR, ".claude.json")
@@ -45,6 +46,8 @@ export function paths(env = process.env) {
     codexConfig: path.join(codexHome, "config.toml"),
     codexHooks: path.join(codexHome, "hooks.json"),
     codexAgents: path.join(codexHome, "AGENTS.md"),
+    // Codex reads a person's own skills from here, not from CODEX_HOME.
+    codexSkills: path.join(home, ".agents", "skills"),
   };
 }
 

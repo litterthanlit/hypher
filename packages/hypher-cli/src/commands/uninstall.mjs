@@ -13,6 +13,7 @@ import { readManifest, undoTrackedFile } from "../manifest.mjs";
 import { cleanSettingsText } from "../claude.mjs";
 import { cleanCodexHooksText, hypherTrustKeys, readCodexHooks, removeHypherTables } from "../codex.mjs";
 import { removeBlock } from "../agentsBlock.mjs";
+import { cleanSkillText } from "../skills.mjs";
 import { removePathBlock } from "../shellPath.mjs";
 import { claudeHypherServer, claudeMcpRemove, detectTools } from "../tools.mjs";
 import { readJson, writeAtomic } from "../fsutil.mjs";
@@ -33,6 +34,7 @@ function cleaners(context) {
     "agents-md": removeBlock,
     "claude-md": removeBlock,
     "shell-path": removePathBlock,
+    skill: cleanSkillText,
     // Hypher's own files: when edited since, there is nothing of the builder's to keep.
     shim: () => null,
   };
@@ -136,7 +138,8 @@ export async function run({ flags, io }) {
   for (const entry of [...manifest.entries].reverse()) {
     if (entry.kind !== "file" || entry.role === "shim") continue;
     const result = undoTrackedFile(entry, CLEANERS[entry.role] ?? (() => null));
-    undone.push(`${entry.path}: ${result === "cleaned" ? "kept your edits, removed Hypher's entries" : result}`);
+    const kept = entry.role === "skill" ? "kept your customized skill" : "kept your edits, removed Hypher's entries";
+    undone.push(`${entry.path}: ${result === "cleaned" ? kept : result}`);
   }
 
   // 4. Hypher's own directory.
