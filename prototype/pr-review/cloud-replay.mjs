@@ -45,8 +45,8 @@ function originalFindings(findings) {
 // already lost the real ID, so leave it unreadable.
 const refOf = (event) => (Number.isSafeInteger(event.ref) ? String(event.ref) : event.ref);
 
-// Every reference the reviewer did not write, on ANY commit. Build it from the whole
-// batch, before old evidence is filtered out. A CI run is a record, not a statement.
+// Keep claims and other people's words out of reviewer evidence on every commit.
+// Check the revision of each CI run separately.
 function authoredRefs(events, reviewer) {
   return new Set(
     events
@@ -56,8 +56,8 @@ function authoredRefs(events, reviewer) {
 }
 
 // One independent check per original finding. Never pick a winner by arrival order.
-function decisions(findings, facts, reviewer, authored) {
-  const refs = new Map([...findings.map(({ ref }) => ref), ...authored].map((ref) => [ref, null]));
+function decisions(findings, facts, reviewer, excluded) {
+  const refs = new Map([...findings.map(({ ref }) => ref), ...excluded].map((ref) => [ref, null]));
   const verdicts = facts.filter((e) => e.kind === 'verdict' && e.actor === reviewer);
   const checks = new Map();
   const disputed = new Set();
@@ -93,7 +93,7 @@ function decisions(findings, facts, reviewer, authored) {
 }
 
 // Sequence is the observation order at the source, not local arrival order.
-function latestCI(facts) {
+function latestCI(facts, staleRuns) {
   let latest = -1;
   let state = 'unknown';
   for (const event of facts) {
@@ -101,20 +101,43 @@ function latestCI(facts) {
     const sequence = event.sequence ?? 0;
     if (!Number.isSafeInteger(sequence) || sequence < 0) return 'unknown';
     if (sequence < latest) continue;
-    state = sequence === latest && state !== event.state ? 'unknown' : event.state;
+    const observed = staleRuns.has(refOf(event)) ? 'unknown' : event.state;
+    state = sequence === latest && state !== observed ? 'unknown' : observed;
     latest = sequence;
   }
   return ['passed', 'failed', 'pending'].includes(state) ? state : 'unknown';
 }
 
+// One comment can both report a fix and request a recheck. All observations
+// of that comment must agree. The reference stays off limits as reviewer proof.
+function matchesRequest(events, ref, review, next, findings) {
+  const { requester, implementer, claimActor } = review;
+  for (const event of events) {
+    if (event?.kind !== 'claim' && event?.kind !== 'comment') continue;
+    if (refOf(event) !== ref) continue;
+    if (event.actor !== requester || event.review !== review.id || !same(pinOf(event.pin), next))
+      return false;
+    if (event.kind === 'claim') {
+      if (requester !== implementer && requester !== claimActor) return false;
+      if (!findings.some(({ id }) => id === event.finding)) return false;
+    }
+  }
+  return true;
+}
+
 // A trusted request consumes the one recheck. Its reply may contain no verdicts.
 // Match by reference, never by arrival order, comment text or display name.
-function recheckReceipt(events, review, next, reserved, authored) {
+function recheckReceipt(events, review, next, findings, authored) {
   const { requester, reviewer, id } = review;
   if (!next) return null;
+  const reserved = new Set([
+    ...findings.map(({ ref }) => ref),
+    ...events.filter((e) => e?.kind === 'verdict' || e?.kind === 'ci').map(refOf),
+  ]);
   let requestRef;
   let answer;
   for (const event of events) {
+    if (!recheckKinds.has(event?.kind)) continue;
     const { actor, ref } = event;
     if (event.review !== id || !same(pinOf(event.pin), next)) return null;
     if (!identifier(ref) || reserved.has(ref)) return null;
@@ -128,6 +151,7 @@ function recheckReceipt(events, review, next, reserved, authored) {
     }
   }
   if (!requestRef || (answer && answer.requestRef !== requestRef)) return null;
+  if (!matchesRequest(events, requestRef, review, next, findings)) return null;
   return { requester, requestRef, ...(answer && { answerRef: answer.ref }) };
 }
 
@@ -229,30 +253,34 @@ export function replayCloudReview(review, events, current) {
       ['verdict', 'claim', 'ci'].includes(e?.kind) &&
       !(fixes.length && e.review === id && same(pinOf(e.pin), pin)),
   );
-  const factsOn = (fix) => observations.filter((e) => e.review === id && same(pinOf(e.pin), fix));
-  const checksOn = (fix) => decisions(originals, factsOn(fix), reviewer, authored);
-  const facts = factsOn(target);
+  // A run belongs to one revision. Look across the entire batch, even when
+  // the same run ID is also reported on the fix or two candidate fixes compete.
+  const runs = events.filter((e) => e?.kind === 'ci' && e.ref != null);
+  function evidenceOn(fix) {
+    const matches = (e) => e.review === id && same(pinOf(e.pin), fix);
+    const facts = observations.filter(matches);
+    const staleRuns = new Set(runs.filter((e) => !matches(e)).map(refOf));
+    const excluded = [...authored, ...staleRuns];
+    return { facts, staleRuns, excluded };
+  }
+  const { facts, staleRuns, excluded } = evidenceOn(target);
   const verdicts = facts.filter((e) => e.kind === 'verdict');
   const { issues, invalid } = next
-    ? checksOn(next)
+    ? decisions(originals, facts, reviewer, excluded)
     : { issues: originals.map((f) => ({ ...f, state: 'open' })) };
   if (next) history.update = { ...next, issues };
   if (fixes.length > 1)
-    history.competing = fixes.map((fix) => ({ ...fix, issues: checksOn(fix).issues }));
+    history.competing = fixes.map((fix) => {
+      const { facts, excluded } = evidenceOn(fix);
+      return { ...fix, issues: decisions(originals, facts, reviewer, excluded).issues };
+    });
 
   const { requester } = review;
   const validRequester =
     identifier(requester) && requester.toLowerCase() !== reviewer.toLowerCase();
-  const activity = events.filter((event) => recheckKinds.has(event?.kind));
-  // Evidence from the original commit is stale here, but its references stay taken.
-  const reserved = new Set([
-    ...originals.map(({ ref }) => ref),
-    ...events.filter((e) => ['verdict', 'claim', 'ci'].includes(e?.kind)).map(refOf),
-  ]);
+  const hasRecheck = events.some((event) => recheckKinds.has(event?.kind));
   const receipt =
-    activity.length && validRequester
-      ? recheckReceipt(activity, review, next, reserved, authored)
-      : null;
+    hasRecheck && validRequester ? recheckReceipt(events, review, next, originals, authored) : null;
   // Record a trustworthy receipt before any stop below. It never lifts one.
   if (receipt) history.update.recheck = receipt;
 
@@ -265,12 +293,12 @@ export function replayCloudReview(review, events, current) {
   if (verdicts.some((e) => !next || e.actor !== reviewer))
     return stop('Confirm the assigned reviewer and the new revision.');
   // A reference that cannot be compared might be the one the reviewer cites.
-  const unreadable = [...authored].some((ref) => ref != null && !identifier(ref));
+  const unreadable = excluded.some((ref) => ref != null && !identifier(ref));
   if (invalid || unreadable)
     return stop('The finding IDs or evidence are missing, reused or conflicting.');
 
   if (requester !== undefined && !validRequester) return stop('Confirm who requested the recheck.');
-  if (activity.length && !receipt)
+  if (hasRecheck && !receipt)
     return stop('Confirm the recheck request and reply before continuing.');
   const recheckState = receipt && (receipt.answerRef ? 'answered' : 'pending');
 
@@ -316,7 +344,7 @@ export function replayCloudReview(review, events, current) {
     verified,
     claimed: claimIds(true),
     unattributedClaims: claimIds(false),
-    ci: latestCI(facts),
+    ci: latestCI(facts, staleRuns),
     recheckState,
     recheck:
       next && !verdicts.length && !recheckState

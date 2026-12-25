@@ -228,6 +228,59 @@ function assertRefused(result, label) {
   assert.equal(result.recheck, null, label);
 }
 
+test('one approved comment can claim both fixes and request one recheck without proving either', () => {
+  for (const assignment of [
+    { ...review, requester: review.implementer },
+    { ...review, claimActor: request.actor },
+  ]) {
+    const ask = { ...request, actor: assignment.requester };
+    const claims = ['F1', 'F2'].map((finding) => ({ ...ask, kind: 'claim', finding }));
+    const events = [{ ...ask, kind: 'comment' }, ...claims, ask];
+    const pending = settled(events, assignment);
+    assert.equal(pending.blocked, null);
+    assert.deepEqual(pending.claimed, ['F1', 'F2']);
+    assert.equal(pending.recheckState, 'pending');
+    assert.equal(pending.verified, 0);
+    assert.equal(pending.recheck, null);
+
+    const answered = settled([...events, answer, check], assignment);
+    assert.equal(answered.recheckState, 'answered');
+    assert.equal(answered.recheck, null);
+    assert.equal(answered.verified, 1);
+    assert.deepEqual(answered.issues.map((issue) => issue.state), ['fixed', 'unclear']);
+    assert.deepEqual(answered.history.update.recheck, {
+      requester: ask.actor,
+      requestRef: ask.ref,
+      answerRef: answer.ref,
+    });
+  }
+});
+
+test('every claim sharing a request must belong to that speaker, review, fix and finding list', () => {
+  const linked = { ...review, claimActor: request.actor };
+  const ask = { ...request, ref: '123' };
+  const claim = { ...ask, kind: 'claim', ref: 123, finding: 'F1' };
+  const events = [claim, ask, check];
+  assert.equal(settled(events, linked).verified, 1);
+  assertRefused(settled(events, review), 'unlinked requester');
+  for (const [label, collision] of [
+    ['other authorized speaker', { ...claim, actor: review.implementer }],
+    ['different comment author', { ...ask, kind: 'comment', actor: 'someone-else' }],
+    ['different comment revision', { ...ask, kind: 'comment', pin: original }],
+    ['earlier claim', { ...claim, pin: original }],
+    ['other branch', { ...claim, pin: { ...pin, headBranch: 'other' } }],
+    ['other review', { ...claim, review: 'other' }],
+    ['unknown finding', { ...claim, finding: 'F3' }],
+    ['CI run', { ...onFix, kind: 'ci', ref: claim.ref, state: 'passed' }],
+    ['verdict', { ...check, ref: ask.ref, finding: 'F2' }],
+    ['reply', { ...answer, requestRef: ask.ref, ref: ask.ref }],
+  ]) {
+    const result = settled([...events, collision], linked, label);
+    assertRefused(result, label);
+    assert.equal(result.history.update.recheck, undefined, label);
+  }
+});
+
 const onOriginal = { review: review.id, pin: original };
 const cancelCheck = {
   ...check,
