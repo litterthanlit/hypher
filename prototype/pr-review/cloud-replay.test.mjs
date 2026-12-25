@@ -126,15 +126,42 @@ test('each verified issue has its own check on B, with A and the original scope 
   assert.doesNotMatch(result.summary, /shipped|deployed|merged|safe to merge/i);
 });
 
+const receipt = {
+  review: review.id,
+  actor: review.reviewer,
+  pin: original,
+  ref: 'completed-review',
+  completed: true,
+};
+const clean = (report) =>
+  replayCloudReview({ ...review, findings: [], report }, [], { ...current, pin: original });
+
 test('a clean review on A reports once without proposing another turn', () => {
-  const result = replayCloudReview({ ...review, findings: [] }, [], { ...current, pin: original });
+  const result = clean(receipt);
   assert.equal(result.blocked, null);
+  assert.equal(result.history.original.report, receipt.ref);
   assert.equal(result.recheck, null);
   assert.deepEqual(result.issues, []);
   assert.match(result.summary, /no findings/i);
   assert.match(result.summary, /1111111/);
   assert.match(result.summary, /scope|request/i);
   assert.ok(result.summary.includes(review.request));
+});
+
+test('an empty list needs a completed review of A by the assigned reviewer', () => {
+  for (const report of [
+    undefined,
+    { ...receipt, completed: false },
+    { ...receipt, completed: 'false' },
+    { ...receipt, actor: review.implementer },
+    { ...receipt, pin: update },
+    { ...receipt, review: 'another-review' },
+    { ...receipt, ref: '' },
+  ]) {
+    const result = clean(report);
+    assertDenied(result);
+    assert.doesNotMatch(result.summary, /no findings/i);
+  }
 });
 
 test('duplicate, late and shuffled events give the same proposal or result', () => {
@@ -153,13 +180,71 @@ test('duplicate, late and shuffled events give the same proposal or result', () 
   }
 });
 
-function assertBlocked(result, label) {
+function assertDenied(result, label) {
   assert.match(result.blocked, /\S/, label);
   assert.equal(result.verified, 0, label);
   assert.equal(result.recheck, null, label);
+}
+
+function assertBlocked(result, label) {
+  assertDenied(result, label);
   assert.equal(result.history.original.head, original.head, label);
   assert.equal(result.history.update.head, update.head, label);
 }
+
+test('the implementer cannot self-review under a different capitalization', () => {
+  const reviewer = review.implementer.toUpperCase();
+  const proofs = [balance, cancelled].map((event) => ({ ...event, actor: reviewer }));
+  for (const events of [[revision], [revision, ...proofs]]) {
+    assertBlocked(replayCloudReview({ ...review, reviewer }, events, current));
+  }
+});
+
+test('missing reviewer or competing heads leave the original findings in history', () => {
+  const other = { ...revision, pin: { ...update, head: '4'.repeat(40) } };
+  for (const result of [
+    replayCloudReview({ ...review, reviewer: '' }, [revision], current),
+    replay([revision, other]),
+    replay([other, revision]),
+  ]) {
+    assertDenied(result);
+    assert.deepEqual(result.history.original.findings, review.findings);
+  }
+});
+
+test('a foreign verdict blocks clearance without removing valid checks from history', () => {
+  for (const actor of ['stranger', null]) {
+    const events = [revision, balance, { ...cancelled, actor }];
+    const result = replay(events);
+    assertBlocked(result);
+    assert.deepEqual(
+      result.history.update.issues?.map(({ id, state, check, ref }) => [id, state, check, ref]),
+      [
+        ['F1', 'fixed', balance.check, balance.ref],
+        ['F2', 'unclear', undefined, undefined],
+      ],
+    );
+    assert.deepEqual(replay(events.reverse()), result);
+  }
+});
+
+test('a disputed check leaves unrelated evidence intact in either order', () => {
+  const expected = replay([revision, balance]).issues;
+  for (const disputed of [
+    { ...cancelled, state: 'open', ref: 'replacement' },
+    { ...cancelled, check: '' },
+    { ...cancelled, ref: 'review-2' },
+  ]) {
+    const events = [revision, balance, cancelled, disputed];
+    const result = replay(events);
+    assertBlocked(result);
+    assert.deepEqual(result.history.update.issues, expected);
+    assert.deepEqual(replay(events.reverse()), result);
+  }
+  const shared = replay([revision, balance, { ...cancelled, ref: balance.ref }]);
+  assertBlocked(shared);
+  assert.deepEqual(shared.history.update.issues, replay([revision]).issues);
+});
 
 test('a later snapshot invalidates B even when both verdicts arrive after the change', () => {
   const changed = [
@@ -301,6 +386,44 @@ test('revocation beats a delayed update even when the snapshot has not caught up
   assert.deepEqual(replay(events), replay(events.reverse()));
 });
 
+test('unscoped, misrouted or unknown stop events block both proposals and clearance', () => {
+  for (const stop of [
+    { kind: 'revoked' },
+    { kind: 'revoked', review: 'different' },
+    { kind: 'revoke', review: review.id },
+  ]) {
+    for (const checks of [[], [balance, cancelled]]) {
+      const events = [revision, ...checks, stop];
+      const result = replay(events);
+      assertDenied(result);
+      assert.deepEqual(replay(events.reverse()), result);
+    }
+  }
+});
+
+test('secret-shaped identifiers stay out of reports, including blocked history', () => {
+  const dummy = 'hyp_' + 'x'.repeat(24);
+  const changed = (grant, patch = {}) =>
+    replayCloudReview({ ...review, ...grant }, [{ ...revision, ...patch }], {
+      ...current,
+      pin: patch.pin ?? update,
+    });
+  function denied(label, result) {
+    assert.equal(JSON.stringify(result).includes(dummy), false, label);
+    assertDenied(result, label);
+  }
+  denied('review ID', changed({ id: dummy }, { review: dummy }));
+  denied('reviewer', changed({ reviewer: dummy }));
+  denied('implementer', changed({ implementer: dummy }, { actor: dummy }));
+  denied('finding', changed({ findings: [{ ...review.findings[0], ref: dummy }] }));
+  denied('verdict', replay([revision, { ...balance, ref: dummy }]));
+  denied('receipt', clean({ ...receipt, ref: dummy }));
+  for (const field of ['repo', 'baseBranch', 'headBranch']) {
+    const pin = { ...original, [field]: field === 'repo' ? 'sample/' + dummy : dummy };
+    denied(field, changed({ pin }, { pin: { ...pin, head: update.head } }));
+  }
+});
+
 test('malformed observations, missing snapshot and simultaneous competing updates stop the replay', () => {
   for (const [extra, snapshot] of [
     [[null], current],
@@ -311,5 +434,30 @@ test('malformed observations, missing snapshot and simultaneous competing update
     assert.ok(result.blocked);
     assert.equal(result.verified, 0);
     assert.equal(result.recheck, null);
+  }
+});
+
+test('each approval, timing and revision check must hold independently', () => {
+  const rebased = { ...update, base: 'b'.repeat(40) };
+  const withoutScope = { ...revision };
+  delete withoutScope.inScope;
+  const duplicate = review.findings.map((item) => ({ ...item, id: 'F1' }));
+  const complete = [revision, balance, cancelled];
+  for (const [label, grant, events, snapshot] of [
+    ['non-boolean approval', { approved: 'false' }, complete, current],
+    ['missing time', {}, complete, { ...current, now: undefined }],
+    ['nonfinite time', {}, complete, { ...current, now: NaN }],
+    ['negative time', {}, complete, { ...current, now: -1 }],
+    ['missing expiry', { expires: undefined }, complete, current],
+    ['changed base', {}, complete.map((e) => ({ ...e, pin: rebased })), { ...current, pin: rebased }],
+    ['foreign revision', {}, [{ ...revision, review: 'another' }, balance, cancelled], current],
+    ['missing scope', {}, [withoutScope, balance, cancelled], current],
+    // Only one verdict, so an unknown F2 cannot mask duplicate F1s with distinct refs.
+    ['duplicate ID', { findings: duplicate }, [revision, balance], current],
+  ]) {
+    const result = replayCloudReview({ ...review, ...grant }, events, snapshot);
+    assert.ok(result.blocked, label);
+    assert.equal(result.verified, 0, label);
+    assert.equal(result.recheck, null, label);
   }
 });

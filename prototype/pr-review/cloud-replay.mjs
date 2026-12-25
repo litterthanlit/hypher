@@ -1,15 +1,19 @@
 import { isDeepStrictEqual as same } from 'node:util';
+import { findSecret, findSecretInValue } from '../../packages/hypher-cli/vendor/secretScan.mjs';
 import { plain } from './prose.mjs';
 import { briefFor, maxFindings, recheckNote } from './review.mjs';
 import { eligibleHead } from './revision.mjs';
 import { validPin } from './source.mjs';
 
-const identifier = (value) => typeof value === 'string' && /^[\w.-]{1,80}$/.test(value);
+const knownKinds = new Set(['revision', 'verdict', 'claim', 'ci', 'comment', 'resolved', 'revoked']);
+const identifier = (value) =>
+  typeof value === 'string' && /^[\w.-]{1,80}$/.test(value) && !findSecret(value);
 
 function pinOf(value) {
   if (!validPin(value)) return null;
   const { repo, number, baseBranch, headBranch, base, head } = value;
-  return { repo, number, baseBranch, headBranch, base, head };
+  const pin = { repo, number, baseBranch, headBranch, base, head };
+  return findSecretInValue(pin) ? null : pin;
 }
 
 // Keep only the approved fields. Neither a PR body nor a comment supplies a brief.
@@ -31,19 +35,33 @@ function originalReview({ request, constraints, implementer, findings }) {
 
 // One independent check per original finding. Never pick a winner by arrival order.
 function decisions(findings, verdicts) {
-  const refs = new Set(findings.map(({ ref }) => ref));
+  const refs = new Map(findings.map(({ ref }) => [ref, null]));
   const checks = new Map();
+  const disputed = new Set();
   for (const { finding, state, check, ref } of verdicts) {
-    if (!findings.some(({ id }) => id === finding) || !['fixed', 'open', 'unclear'].includes(state))
-      return null;
-    if (!identifier(ref)) return null;
-    const result = { state, check: plain(check, 160), ref };
-    if (same(checks.get(finding), result)) continue;
-    if (checks.has(finding) || refs.has(ref)) return null;
-    checks.set(finding, result);
-    refs.add(ref);
+    if (!findings.some(({ id }) => id === finding) || !identifier(ref)) {
+      disputed.add(finding);
+      continue;
+    }
+    // Original references are reserved. A shared check invalidates both claims.
+    if (refs.has(ref) && refs.get(ref) !== finding) {
+      disputed.add(finding);
+      if (refs.get(ref)) disputed.add(refs.get(ref));
+      continue;
+    }
+    refs.set(ref, finding);
+    try {
+      const result = { state, check: plain(check, 160), ref };
+      if (!['fixed', 'open', 'unclear'].includes(state)) disputed.add(finding);
+      if (checks.has(finding) && !same(checks.get(finding), result)) disputed.add(finding);
+      checks.set(finding, result);
+    } catch {
+      disputed.add(finding);
+    }
   }
-  return findings.map(({ id, label }) => ({ id, label, state: 'unclear', ...checks.get(id) }));
+  for (const id of disputed) checks.delete(id);
+  const issues = findings.map(({ id, label }) => ({ id, label, state: 'unclear', ...checks.get(id) }));
+  return { issues, invalid: disputed.size > 0 };
 }
 
 // Sequence is the observation order at the source, not local arrival order.
@@ -107,12 +125,10 @@ export function replayCloudReview(review, events, current) {
   const revisions = events.filter((e) => e.kind === 'revision');
   const children = revisions.filter((e) => e.parent === pin.head);
   const next = pinOf(children[0]?.pin);
-  if (children.some((e) => !same(pinOf(e.pin), next)))
-    return stop('More than one proposed fix. Start a new review.');
-  if (next && eligibleHead(pin, next)) history.update = next;
+  const competing = children.some((e) => !same(pinOf(e.pin), next));
+  if (!competing && next && eligibleHead(pin, next)) history.update = next;
   if (review.approved !== true) return stop('Confirm the request and limits before reviewing.');
-  if (!identifier(reviewer) || !identifier(implementer) || reviewer === implementer)
-    return stop('Confirm a distinct reviewer and implementer.');
+  if (!identifier(implementer)) return stop('Confirm the original implementer.');
 
   let approved;
   try {
@@ -122,10 +138,25 @@ export function replayCloudReview(review, events, current) {
   }
   if (!approved) return stop('Confirm the original finding IDs and evidence.');
   const { brief, originals } = approved;
-  history.reviewer = reviewer;
   history.brief = brief;
   history.original = { ...pin, findings: originals };
+  if (!identifier(reviewer) || reviewer.toLowerCase() === implementer.toLowerCase())
+    return stop('Confirm a distinct reviewer and implementer.');
+  history.reviewer = reviewer;
+  if (!originals.length) {
+    const { report } = review;
+    if (
+      report?.completed !== true ||
+      report.review !== id ||
+      report.actor !== reviewer ||
+      !same(pinOf(report.pin), pin) ||
+      !identifier(report.ref)
+    )
+      return stop('Confirm the completed review on the original commit.');
+    history.original.report = report.ref;
+  }
 
+  if (competing) return stop('More than one proposed fix. Start a new review.');
   if (
     revisions.length &&
     (!history.update ||
@@ -141,19 +172,18 @@ export function replayCloudReview(review, events, current) {
   );
   const facts = observations.filter((e) => e.review === id && same(pinOf(e.pin), target));
   const verdicts = facts.filter((e) => e.kind === 'verdict');
-  if (verdicts.some((e) => !next || e.actor !== reviewer))
-    return stop('Confirm the assigned reviewer and the new revision.');
-  let issues;
-  try {
-    issues = next ? decisions(originals, verdicts) : originals.map((f) => ({ ...f, state: 'open' }));
-  } catch {
-    return stop('A reviewer check is missing or unreadable.');
-  }
-  if (!issues) return stop('The finding IDs or evidence are missing, reused or conflicting.');
+  const assigned = verdicts.filter((e) => e.actor === reviewer);
+  const { issues, invalid } = next
+    ? decisions(originals, assigned)
+    : { issues: originals.map((f) => ({ ...f, state: 'open' })) };
   if (next) history.update = { ...next, issues };
+  if ((!next && verdicts.length) || assigned.length !== verdicts.length)
+    return stop('Confirm the assigned reviewer and the new revision.');
+  if (invalid) return stop('The finding IDs or evidence are missing, reused or conflicting.');
 
   // A past verdict is still history, even when it cannot clear the current PR.
-  if (current?.revoked !== false || events.some((e) => e.kind === 'revoked' && e.review === id))
+  // A batch belongs to one assignment. Even a misrouted stop makes permission uncertain.
+  if (current?.revoked !== false || events.some((e) => e.kind === 'revoked' || !knownKinds.has(e.kind)))
     return stop('Permission is revoked or unknown.');
   if (
     !Number.isSafeInteger(current.now) ||

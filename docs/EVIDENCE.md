@@ -12,7 +12,9 @@ Results from past trials, the runs that support public claims, and the paused co
 | Only the balance check passed | 1 of 2. Cancellation stays unclear unless the reviewer reports that it still fails. |
 | Separate checks confirmed the balance and cancellation fixes | 2 of 2. Only those original findings were checked. |
 
-The [replay](../prototype/pr-review/cloud-replay.mjs) takes an approved brief, a batch of observations and the current PR and permission state. Reordering or repeating the batch gives the same report. A changed head or base, an uncertain reviewer, conflicting evidence, expiry or revocation blocks clearance and further proposals. A later commit keeps earlier checks in history.
+The [replay](../prototype/pr-review/cloud-replay.mjs) takes an approved brief, observations for one review and the current PR and permission state. A clean result requires a completed report from the assigned reviewer for that review and original commit. An empty list alone proves nothing.
+
+Reordering or repeating the batch gives the same report. A changed head or base, an uncertain reviewer, conflicting evidence, expiry, any revocation or an unknown event blocks clearance and further proposals. Earlier uncontested checks stay in history. The replay scans identifiers and evidence references for the same secret patterns as review text.
 
 The test supplies the identities, scope decision and structured verdicts. It cannot authenticate an actor, interpret a real comment, run the gift card checks, deliver a request or prove a release. The last two rows are controls. Neither is evidence about the real fix on #221.
 
