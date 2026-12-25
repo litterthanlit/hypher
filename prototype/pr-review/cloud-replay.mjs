@@ -41,8 +41,9 @@ function originalFindings(findings) {
   return originals;
 }
 
-// A numeric reference and its text form name the same record.
-const refOf = (event) => (typeof event.ref === 'number' ? String(event.ref) : event.ref);
+// A numeric reference and its text form name the same record. Any other number has
+// already lost the real ID, so leave it unreadable.
+const refOf = (event) => (Number.isSafeInteger(event.ref) ? String(event.ref) : event.ref);
 
 // Every reference the reviewer did not write, on ANY commit. Build it from the whole
 // batch, before old evidence is filtered out. A CI run is a record, not a statement.
@@ -263,10 +264,8 @@ export function replayCloudReview(review, events, current) {
   if (fixes.length > 1) return stop('More than one proposed fix. Start a new review.');
   if (verdicts.some((e) => !next || e.actor !== reviewer))
     return stop('Confirm the assigned reviewer and the new revision.');
-  // A claim whose reference cannot be compared might be the reviewer's evidence.
-  const unreadable = events.some(
-    (e) => e?.kind === 'claim' && e.ref != null && !identifier(refOf(e)),
-  );
+  // A reference that cannot be compared might be the one the reviewer cites.
+  const unreadable = [...authored].some((ref) => ref != null && !identifier(ref));
   if (invalid || unreadable)
     return stop('The finding IDs or evidence are missing, reused or conflicting.');
 

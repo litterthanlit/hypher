@@ -303,22 +303,23 @@ test('numeric and text forms of one reference are the same reference', () => {
   }
 });
 
-test('a claim reference that cannot be compared blocks instead of being ignored', () => {
+test('a reference that cannot be compared blocks instead of being ignored', () => {
   const secret = 'hyp_' + 'x'.repeat(24);
-  for (const ref of [
-    '',
-    ' author-msg',
-    'https://example.com/#author-msg',
-    ['author-msg'],
-    {},
-    secret,
-  ]) {
+  const text = ['', ' author-msg', 'https://example.com/#author-msg', ['author-msg'], {}, secret];
+  // A node ID run through Number() is NaN. A larger integer is already rounded.
+  for (const ref of [...text, NaN, Infinity, 1.5, 2 ** 53]) {
     for (const pinned of [original, pin]) {
-      const result = settled([{ ...earlierClaim, pin: pinned, ref }, check]);
-      assertRefused(result, String(ref));
-      assert.equal(result.history.update.issues[0].ref, check.ref);
-      assert.equal(JSON.stringify(result).includes(secret), false);
+      const claim = { ...earlierClaim, pin: pinned, ref };
+      for (const said of [claim, { ...claim, kind: 'comment' }]) {
+        const label = `${said.kind} ${String(ref)}`;
+        const result = settled([said, check], review, label);
+        assertRefused(result, label);
+        assert.equal(result.history.update.issues[0].ref, check.ref, label);
+        assert.equal(JSON.stringify(result).includes(secret), false, label);
+      }
     }
+    const byReviewer = { ...onFix, kind: 'comment', actor: review.reviewer, ref };
+    assert.equal(settled([byReviewer, check]).verified, 1);
   }
 });
 

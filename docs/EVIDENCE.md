@@ -16,7 +16,7 @@ The [replay](../prototype/pr-review/cloud-replay.mjs) takes an approved brief, o
 
 Reordering or repeating the batch gives the same report. A changed head or base, an uncertain reviewer, conflicting evidence, expiry, any revocation or an unknown event blocks clearance and further proposals. So does evidence from another review, on either commit. Earlier uncontested checks stay in history. If two approved fixes compete, each keeps its own checks. An unauthorized or out-of-scope revision never enters history. The replay scans identifiers and evidence references for the same secret patterns as review text.
 
-An author's words never count as the reviewer's proof. A reference belonging to a claim, or to anything else not written by the reviewer, stays reserved on both commits. A verdict, a reply receipt or a clean report that cites one blocks the result. CI runs are records, so the reviewer can cite one. A claim whose reference cannot be compared also blocks. If verdicts conflict, a valid request and reply stay in history.
+An author's words never count as the reviewer's proof. A reference belonging to a claim, or to anything else not written by the reviewer, stays reserved on both commits. A verdict, a reply receipt or a clean report that cites one blocks the result. CI runs are records, so the reviewer can cite one. A reserved reference that cannot be compared also blocks. If verdicts conflict, a valid request and reply stay in history.
 
 The test supplies the identities, scope decision and structured verdicts. It cannot authenticate an actor, interpret a real comment, run the gift card checks, deliver a request or prove a release. The last two rows are controls. Neither is evidence about the real fix on #221.
 
