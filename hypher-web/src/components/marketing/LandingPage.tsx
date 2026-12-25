@@ -87,19 +87,22 @@ export function LandingPage() {
           <div className="marketing-wrap">
             <SectionIntro id="trust-heading" heading={LANDING_TRUST.heading} soft={LANDING_TRUST.soft} lede={LANDING_TRUST.lede} />
             {/* What the CLI never sends is on the black panel, and its edge is the point: one list is inside it and the other is not. */}
-            <div className="marketing-edge" data-reveal>
-              {[LANDING_TRUST.stays, LANDING_TRUST.leaves].map((side) => (
-                <div key={side.title} className="marketing-edge__side">
-                  <h3>{side.title}</h3>
-                  <ul>
-                    {side.items.map((item) => (
-                      <li key={item} className="tw-text-balance">
-                        {item}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
+            <div className="marketing-stage marketing-stage--edge" data-reveal>
+              <MarketingPhoto where="trust" />
+              <div className="marketing-edge">
+                {[LANDING_TRUST.stays, LANDING_TRUST.leaves].map((side) => (
+                  <div key={side.title} className="marketing-edge__side">
+                    <h3>{side.title}</h3>
+                    <ul>
+                      {side.items.map((item) => (
+                        <li key={item} className="tw-text-balance">
+                          {item}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </section>
@@ -140,22 +143,25 @@ export function LandingPage() {
           </div>
         </section>
 
-        <section id="pilot" className="marketing-end" aria-labelledby="final-cta-heading">
-          <div className="marketing-end__dusk" aria-hidden="true" />
-          <MarketingPhoto where="end" />
-          <div className="marketing-wrap" data-reveal>
-            <h2 id="final-cta-heading" className="tw-text-balance">
-              {LANDING_CTA.heading}
-            </h2>
-            <div className="marketing-end__side">
-              <p className="tw-text-balance">{LANDING_CTA.lede}</p>
-              <PilotActions />
+        <section id="pilot" className="marketing-section marketing-end" aria-labelledby="final-cta-heading">
+          <div className="marketing-wrap">
+            <div className="marketing-stage" data-reveal>
+              <MarketingPhoto where="end" />
+              <div className="marketing-end__panel">
+                <h2 id="final-cta-heading" className="tw-text-balance">
+                  {LANDING_CTA.heading}
+                </h2>
+                <div className="marketing-end__side">
+                  <p className="tw-text-balance">{LANDING_CTA.lede}</p>
+                  <PilotActions />
+                </div>
+              </div>
             </div>
           </div>
         </section>
       </main>
 
-      <MarketingFooter dark />
+      <MarketingFooter />
       <MarketingMotion />
     </div>
   );

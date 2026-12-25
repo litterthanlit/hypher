@@ -76,9 +76,9 @@ describe("the sample note and its three steps", () => {
 });
 
 describe("the page's outline", () => {
-  it("is one heading for each section, in order, and three or four under each list", () => {
+  it("is one heading for each section, in order, and one for each thing it lists", () => {
     const outline = [...html.matchAll(/<h([1-6])[^>]*>/g)].map((m) => m[1]).join("");
-    expect(outline).toBe("1" + "2333" + "233" + "23333" + "2" + "2");
+    expect(outline).toBe("1" + "2333" + "233" + "2" + "3".repeat(LANDING_WORKS.items.length) + "2" + "2");
   });
 
   it("sets a heading in two tones and keeps it one sentence", () => {
@@ -108,14 +108,8 @@ describe("the page's outline", () => {
     }
   });
 
-  it("ends in the hero's black, with a way to Pricing for a phone, whose header has none", () => {
-    expect(css).toMatch(/\.marketing-end \{[^}]*background: #050505;/);
-    expect(css).toMatch(/\.marketing-footer--dark \{[^}]*background: #050505;/);
-    const footer = html.slice(html.indexOf("<footer"));
-    expect(footer).toContain("marketing-footer--dark");
-    expect(footer).toContain('href="/pricing"');
-    // Every other page keeps the light one.
-    expect(renderToStaticMarkup(createElement(MarketingFooter))).not.toContain("marketing-footer--dark");
+  it("ends with a way to Pricing for a phone, whose header has none", () => {
+    expect(html.slice(html.indexOf("<footer"))).toContain('href="/pricing"');
   });
 });
 
@@ -204,9 +198,10 @@ describe("agent marks", () => {
     expect(works).toContain("<AgentMark name={item.name}");
     expect(sectionHtml("works-today").match(/<h3><svg[^>]*aria-hidden="true"/g)).toHaveLength(LANDING_WORKS.items.length);
     expect(read("./agentLogos.tsx")).toContain('aria-hidden="true"');
-    // In the page's ink: another company's colour beside ours would be a second accent.
+    // One ink, except the three whose makers' marks are in colour.
     expect(read("./agentLogos.tsx")).toContain('fill="currentColor"');
-    expect(read("./agentLogos.tsx")).not.toMatch(/#[0-9a-f]{6}\b/i);
+    const coloured = [...read("./agentLogos.tsx").matchAll(/export function (\w+)\([^]*?\n}\n/g)].filter((m) => /#[0-9a-f]{6}\b/i.test(m[0])).map((m) => m[1]);
+    expect(coloured).toEqual(["ClaudeCodeLogo", "MuseLogo", "GeminiLogo"]);
   });
 
   it("has a mark for no agent the page does not list, and our own connector for any other agent", () => {
@@ -362,11 +357,10 @@ describe("the page's colours: one green accent, neutral labels, no orange and no
     for (const ground of ["#fdfcfc", "#ffffff"]) expect(contrast(soft, ground), ground).toBeGreaterThanOrEqual(4.5);
     // The quieter half of a heading is large text: 3 to 1 is what it needs.
     expect(contrast(/color: (#[0-9a-f]{6});/.exec(lastRule(".marketing-lead__soft")!)![1], "#fdfcfc")).toBeGreaterThanOrEqual(3);
-    // The end's and the footer's, 72% of #ededed on their black.
-    for (const selector of [".marketing-end__side > p", ".marketing-footer--dark .marketing-nav-link"]) {
-      expect(rules(selector)[0], selector).toMatch(/color: rgba\(237, 237, 237, 0\.72\);/);
-    }
-    expect(contrast(over("#ededed", 0.72, "#050505"), "#050505")).toBeGreaterThanOrEqual(4.5);
+    // The closing panel's, 72% of #ededed, on the panel where the photograph behind it is at its whitest.
+    expect(rules(".marketing-end__side > p")[0]).toMatch(/color: rgba\(237, 237, 237, 0\.72\);/);
+    const panel = over("#090a0c", Number(/background: rgba\(9, 10, 12, ([\d.]+)\);/.exec(rules(".marketing-end__panel")[0])![1]), "#ffffff");
+    expect(contrast(over("#ededed", 0.72, panel), panel)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("puts what never leaves on the black card in plain white: neither list is set back", () => {
@@ -406,7 +400,8 @@ describe("the page's colours: one green accent, neutral labels, no orange and no
         .map(([literal]) => literal);
     expect(literals(marketingCode).length).toBeGreaterThan(100); // the scan reads something
     expect(blue(marketingCode)).toEqual([]);
-    for (const file of sources) {
+    // The agents' own marks and the photographs' placeholder colours are not the page's: neither colours a word or a control.
+    for (const file of sources.filter((name) => !["agentLogos.tsx", "marketingPhotos.ts"].includes(name))) {
       expect(blue(read(`./${file}`).replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "")), file).toEqual([]);
     }
     // The scan finds what it is for.
@@ -919,10 +914,8 @@ describe("the header: clear over the hero, solid after it, and the same everywhe
     expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.hypher-lockup \\{\\s*--lockup-mark: #ffffff;\\s*--lockup-word: #ffffff;\\s*\\}`));
     expect(scripting).not.toMatch(/--lockup-mark: rgba/);
     // And solid, over the light page, and the footer, are the file's own inks, not touched: a #3C3C3C mark and a black word.
-    expect(plain.match(/--lockup-mark: /g)).toHaveLength(3);
-    expect(plain.match(/--lockup-word: /g)).toHaveLength(3);
-    // The third is the landing page's black footer.
-    expect(plain).toMatch(/\.marketing-footer--dark \.hypher-lockup \{\s*--lockup-mark: #ededed;\s*--lockup-word: #ededed;/);
+    expect(plain.match(/--lockup-mark: /g)).toHaveLength(2);
+    expect(plain.match(/--lockup-word: /g)).toHaveLength(2);
     expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.marketing-nav-link \\{\\s*color: rgba\\(255, 255, 255, 0\\.8\\);\\s*\\}`));
     expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.marketing-nav-link:hover \\{\\s*color: #ffffff;\\s*\\}`));
     expect(scripting).toMatch(new RegExp(`${escape(TONE)} \\.marketing-cta--header \\{\\s*background: #ffffff;\\s*color: #0a0a0a;\\s*\\}`));

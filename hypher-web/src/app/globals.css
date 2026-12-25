@@ -7865,12 +7865,14 @@ section.marketing-hero {
   white-space: nowrap;
 }
 
-/* A photograph: grainy light with one ember. It has no edge: it fades into the field it is on. The grain hides how far the 1100 px scans
- * are stretched on a wide screen. */
+/* A photograph: grainy blue, white and black light with a sliver of ember. It fills its box, and a window, a card or a panel floats over it:
+ * no text is ever on the photograph itself. The grain hides how far the 1100 px scans are stretched on a wide screen. */
 .marketing-photo {
   position: absolute;
+  inset: 0;
   z-index: 0;
   overflow: hidden;
+  background: var(--photo-bg);
   pointer-events: none;
 }
 
@@ -7934,17 +7936,6 @@ section.marketing-hero {
   padding: 20px;
   overflow: hidden;
   border-radius: 18px;
-  background: #e9e8e6;
-}
-
-/* The light photograph is laid over grey, so its white parts keep the tile's edge. */
-.marketing-step__tile .marketing-photo {
-  inset: 0;
-  background: #dfdedb;
-}
-
-.marketing-step__tile .marketing-photo__img {
-  mix-blend-mode: multiply;
 }
 
 .mock {
@@ -8087,11 +8078,25 @@ section.marketing-hero {
   border-bottom: 0;
 }
 
+/* A photograph in a rounded frame, with cards or a panel floating over it. */
+.marketing-stage {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 40px 14px;
+  border-radius: 24px;
+}
+
+.marketing-stage--edge {
+  margin-top: 32px;
+}
+
 /* What the CLI never sends, locked on the black card, and what it sends, on the white one. */
 .marketing-edge {
+  position: relative;
+  z-index: 1;
   display: grid;
   gap: 12px;
-  margin-top: 32px;
 }
 
 .marketing-edge__side {
@@ -8189,6 +8194,7 @@ section.marketing-hero {
 
 .marketing-works__item p {
   grid-area: body;
+  align-self: start;
   margin: 0;
   font-size: 16px;
   line-height: 1.5;
@@ -8287,43 +8293,24 @@ section.marketing-hero {
   block-size: auto;
 }
 
-/* The end is the hero's black again: the light goes down here the way it came up under the hero, and the footer is the ground. */
+/* The end: the invitation, on a dark panel over the blue photograph. */
 .marketing-end {
-  position: relative;
-  isolation: isolate;
-  margin-top: 40px;
-  padding: 292px 0 56px;
-  background: #050505;
+  padding-bottom: 56px;
 }
 
-.marketing-end__dusk {
-  position: absolute;
-  inset: 0 0 auto;
+.marketing-end__panel {
+  position: relative;
   z-index: 1;
-  height: clamp(110px, 16svh, 180px);
-  pointer-events: none;
-  background:
-    linear-gradient(180deg, var(--m-bg) 0%, var(--m-bg) 6%, rgba(253, 252, 252, 0.84) 14%, rgba(253, 252, 252, 0.5) 23%, rgba(253, 252, 252, 0.16) 32%, rgba(253, 252, 252, 0) 40%),
-    radial-gradient(76vw 92% at 50% 0, var(--m-bg) 34%, rgba(253, 252, 252, 0.926) 45%, rgba(253, 252, 252, 0.741) 56%, rgba(253, 252, 252, 0.5) 67%, rgba(253, 252, 252, 0.259) 78%, rgba(253, 252, 252, 0.074) 89%, rgba(253, 252, 252, 0) 100%);
+  padding: 36px 24px 40px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 20px;
+  background: rgba(9, 10, 12, 0.9);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  backdrop-filter: blur(24px) saturate(1.2);
 }
 
-.marketing-photo--end {
-  inset: 0 0 auto;
-  height: 300px;
-  --fade: linear-gradient(180deg, transparent 12%, #000 50%, #000 70%, transparent);
-  -webkit-mask-image: var(--fade);
-  mask-image: var(--fade);
-}
-
-.marketing-end .marketing-wrap {
-  position: relative;
-  z-index: 2;
-}
-
-/* A little smaller on a phone, so it breaks once, where the sentence turns. */
 .marketing-end h2 {
-  max-width: none;
-  font-size: clamp(1.4rem, 7.5vw, 2.4rem);
+  font-size: clamp(1.4rem, 7vw, 2.4rem);
   color: #ededed;
 }
 
@@ -8358,28 +8345,9 @@ section.marketing-hero {
   color: #ededed;
 }
 
-.marketing-end .marketing-cta:focus-visible,
-.marketing-footer--dark a:focus-visible {
+.marketing-end .marketing-cta:focus-visible {
   outline: 2px solid #ededed;
   outline-offset: 3px;
-}
-
-.marketing-footer--dark {
-  border-top-color: rgba(237, 237, 237, 0.14);
-  background: #050505;
-}
-
-.marketing-footer--dark .hypher-lockup {
-  --lockup-mark: #ededed;
-  --lockup-word: #ededed;
-}
-
-.marketing-footer--dark .marketing-nav-link {
-  color: rgba(237, 237, 237, 0.72);
-}
-
-.marketing-footer--dark .marketing-nav-link:hover {
-  color: #ededed;
 }
 
 @media (min-width: 768px) {
@@ -8409,8 +8377,12 @@ section.marketing-hero {
     font-size: clamp(2.5rem, 4.1vw, 3.6rem);
   }
 
-  .marketing-end {
-    margin-top: 56px;
+  .marketing-stage {
+    padding: 56px;
+  }
+
+  .marketing-end__panel {
+    padding: 52px;
   }
 }
 
@@ -8429,9 +8401,13 @@ section.marketing-hero {
     height: 340px;
   }
 
-  .marketing-edge,
+  .marketing-stage--edge,
   .marketing-works {
     margin-top: 48px;
+  }
+
+  .marketing-works {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .marketing-edge__side {
@@ -8443,7 +8419,7 @@ section.marketing-hero {
   }
 
   .marketing-works__item {
-    padding: 28px 32px;
+    padding: 26px 28px;
   }
 
   .marketing-faq-layout {
@@ -8471,17 +8447,7 @@ section.marketing-hero {
     font-size: 18px;
   }
 
-  .marketing-end {
-    padding: 264px 0 56px;
-  }
-
-  .marketing-photo--end {
-    height: 330px;
-    /* Gone before the heading starts, 80% of the way down. */
-    --fade: linear-gradient(180deg, transparent 12%, #000 46%, #000 54%, transparent 84%);
-  }
-
-  .marketing-end .marketing-wrap {
+  .marketing-end__panel {
     display: grid;
     grid-template-columns: var(--m-split) minmax(0, 1fr);
     align-items: end;

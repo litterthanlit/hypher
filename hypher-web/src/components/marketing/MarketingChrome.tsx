@@ -83,10 +83,9 @@ export function MarketingHeader({
   );
 }
 
-/** `dark` is for a page that ends in black (the landing page's last section), so the footer is the end of it. */
-export function MarketingFooter({ dark = false }: { dark?: boolean }) {
+export function MarketingFooter() {
   return (
-    <footer className={`marketing-footer${dark ? " marketing-footer--dark" : ""}`}>
+    <footer className="marketing-footer">
       <div className="marketing-wrap marketing-footer__row">
         <MarketingBrand size="sm" />
         {/* The header has no room for Pricing on a phone. This is where a phone finds it. */}

@@ -1,10 +1,12 @@
-// The page's two photographs: long-exposure scans, grainy light with one ember in it, one on paper and one on black. They are black and
-// white, like the hero, so that green stays the page's one small accent. Each is exported twice, at its native size and at 640 px wide for
-// phones, in `public/marketing/visuals/`.
+// The photographic backdrops behind the landing page's cards: three long-exposure
+// scans (grainy blue, white and black light with a red-orange sliver). Each is cropped
+// to the scan itself, with the print margin cut off, and exported twice: at its native
+// size, and at 640 px wide for phones. Files live in `public/marketing/visuals/`.
 //
-// Every instance is decorative, so nothing here carries words.
+// A photo is only ever a backdrop. Text sits on a panel or a card floating over it, never
+// on the photo, so nothing here carries words. Every instance is decorative.
 
-export type PhotoId = "ember-paper" | "ember-black";
+export type PhotoId = "light-streak" | "dark-band" | "blue-sweep";
 
 export interface MarketingPhotoFile {
   /** Native-size file. */
@@ -15,24 +17,37 @@ export interface MarketingPhotoFile {
   height: number;
   smallWidth: number;
   smallHeight: number;
+  /** The scan's average colour: what shows for a moment before the file arrives. */
+  color: string;
 }
 
 export const MARKETING_PHOTOS: Record<PhotoId, MarketingPhotoFile> = {
-  "ember-paper": {
-    src: "/marketing/visuals/ember-paper.webp",
-    small: "/marketing/visuals/ember-paper-640.webp",
+  "light-streak": {
+    src: "/marketing/visuals/light-streak.webp",
+    small: "/marketing/visuals/light-streak-640.webp",
     width: 1055,
     height: 577,
     smallWidth: 640,
     smallHeight: 350,
+    color: "#b9cdd8",
   },
-  "ember-black": {
-    src: "/marketing/visuals/ember-black.webp",
-    small: "/marketing/visuals/ember-black-640.webp",
+  "dark-band": {
+    src: "/marketing/visuals/dark-band.webp",
+    small: "/marketing/visuals/dark-band-640.webp",
     width: 1143,
     height: 445,
     smallWidth: 640,
     smallHeight: 249,
+    color: "#3f525a",
+  },
+  "blue-sweep": {
+    src: "/marketing/visuals/blue-sweep.webp",
+    small: "/marketing/visuals/blue-sweep-640.webp",
+    width: 1085,
+    height: 594,
+    smallWidth: 640,
+    smallHeight: 350,
+    color: "#738690",
   },
 };
 
@@ -44,12 +59,13 @@ export interface PhotoPlacement {
   sizes: string;
 }
 
-// The three steps have one behind each picture, and the last closes the page.
+// The three steps read as a set, light, mid and dark. The trust cards float over the dark scan, and the closing panel over the blue one.
 export const PHOTO_PLACEMENTS = {
-  rule: { id: "ember-paper", position: "62% 50%", sizes: "(min-width: 1024px) 50vw, 150vw" },
-  change: { id: "ember-black", position: "30% 60%", sizes: "(min-width: 1024px) 60vw, 200vw" },
-  resume: { id: "ember-paper", position: "88% 40%", sizes: "(min-width: 1024px) 50vw, 150vw" },
-  end: { id: "ember-black", position: "46% 100%", sizes: "(min-width: 1024px) 100vw, 180vw" },
+  rule: { id: "light-streak", position: "72% 50%", sizes: "(min-width: 1024px) 45vw, 150vw" },
+  change: { id: "blue-sweep", position: "30% 50%", sizes: "(min-width: 1024px) 45vw, 150vw" },
+  resume: { id: "dark-band", position: "78% 50%", sizes: "(min-width: 1024px) 60vw, 200vw" },
+  trust: { id: "dark-band", position: "0% 50%", sizes: "(min-width: 1360px) 1304px, 200vw" },
+  end: { id: "blue-sweep", position: "50% 50%", sizes: "(min-width: 1360px) 1304px, 200vw" },
 } as const satisfies Record<string, PhotoPlacement>;
 
 export type PhotoPlace = keyof typeof PHOTO_PLACEMENTS;

@@ -27,8 +27,8 @@ function webpSize(file: string): { width: number; height: number } {
 describe("the photographic backdrops", () => {
   const ids = Object.keys(MARKETING_PHOTOS) as PhotoId[];
 
-  it("are two scans, one on paper and one on black, each exported twice", () => {
-    expect(ids.sort()).toEqual(["ember-black", "ember-paper"]);
+  it("are three scans, light, mid and dark, each exported twice", () => {
+    expect(ids.sort()).toEqual(["blue-sweep", "dark-band", "light-streak"]);
     for (const id of ids) {
       const photo = MARKETING_PHOTOS[id];
       for (const url of [photo.src, photo.small]) {
@@ -48,16 +48,16 @@ describe("the photographic backdrops", () => {
     }
   });
 
-  it("are small: each file is under 100 KB, the phone ones under 20 KB", () => {
+  it("are small: each file is under 150 KB, the phone ones under 30 KB", () => {
     for (const id of ids) {
       const photo = MARKETING_PHOTOS[id];
-      expect(statSync(path.join(publicDir, photo.src)).size).toBeLessThan(100 * 1024);
-      expect(statSync(path.join(publicDir, photo.small)).size).toBeLessThan(20 * 1024);
+      expect(statSync(path.join(publicDir, photo.src)).size).toBeLessThan(150 * 1024);
+      expect(statSync(path.join(publicDir, photo.small)).size).toBeLessThan(30 * 1024);
     }
   });
 
   it("hand the browser both files with their widths, so a phone takes the small one", () => {
-    const photo = MARKETING_PHOTOS["ember-black"];
+    const photo = MARKETING_PHOTOS["dark-band"];
     expect(photoSrcSet(photo)).toBe(`${photo.small} 640w, ${photo.src} ${photo.width}w`);
   });
 
@@ -81,7 +81,7 @@ describe("a photo on the page", () => {
     expect(photoComponent).toContain("width={photo.width}");
   });
 
-  it("is behind each of the three steps, and closes the page", () => {
+  it("is behind each of the three steps, the trust cards and the closing panel", () => {
     const visuals = read("./LandingVisuals.tsx");
     const placed = [...[...visuals.matchAll(/photo: "(\w+)",/g)], ...[...landingPage.matchAll(/<MarketingPhoto where="(\w+)" \/>/g)]].map((m) => m[1]);
     expect(placed).toEqual(Object.keys(PHOTO_PLACEMENTS));
@@ -92,13 +92,12 @@ describe("a photo on the page", () => {
     expect(css).toMatch(/\.marketing-photo::after \{[^}]*feTurbulence[^}]*mix-blend-mode: overlay;/);
   });
 
-  it("fades into the page where it closes it, stays inside its tile in a step, and is always under the text", () => {
-    const rule = /\.marketing-photo--end \{([^}]*)\}/.exec(css)![1];
-    expect(rule).toMatch(/--fade: linear-gradient\(180deg, transparent[^;]*, transparent\);/);
-    expect(rule).toMatch(/\n {2}mask-image: var\(--fade\);/);
-    expect(css).toMatch(/\.marketing-step__tile \{[^}]*overflow: hidden;/);
-    for (const selector of [".mock", ".marketing-end .marketing-wrap"]) {
-      expect(new RegExp(`\\n${selector.replace(/\./g, "\\.")} \\{([^}]*)\\}`).exec(css)![1], selector).toMatch(/z-index: [12];/);
+  it("stays inside its rounded frame, and always under the window, the cards or the panel that carries the text", () => {
+    for (const frame of [".marketing-step__tile", ".marketing-stage"]) {
+      expect(new RegExp(`\\n${frame.replace(/\./g, "\\.")} \\{([^}]*)\\}`).exec(css)![1], frame).toMatch(/position: relative;[^}]*overflow: hidden;/);
+    }
+    for (const selector of [".mock", ".marketing-edge", ".marketing-end__panel"]) {
+      expect(new RegExp(`\\n${selector.replace(/\./g, "\\.")} \\{([^}]*)\\}`).exec(css)![1], selector).toMatch(/z-index: 1;/);
     }
   });
 

@@ -57,7 +57,8 @@ export const LANDING_TRUST = {
 } as const;
 
 // What works, and how sure we are of it. The recorded versions come first: the Codex ↔ Claude Code switch may be claimed only
-// on them (docs/PLAN.md, "Recorded runs").
+// on them (docs/PLAN.md, "Recorded runs"). "Not tested" means the tool takes local MCP servers, and nobody has yet resumed and saved in it
+// (docs/doors/README.md, the compatibility matrix).
 export const LANDING_WORKS = {
   heading: "Where it works so far.",
   soft: "so far.",
@@ -66,6 +67,11 @@ export const LANDING_WORKS = {
     { name: "Cursor", body: "Add a token once. The plugin loads and saves for you.", status: "Supported" },
     { name: "Claude Code", body: "You run /hypher-save and /hypher-resume.", status: "Pilot" },
     { name: "Codex CLI", body: "You run $hypher-save and $hypher-resume.", status: "Pilot" },
+    { name: "Muse Code", body: "Add Hypher as an MCP server.", status: "Not tested" },
+    { name: "Grok Build", body: "Add Hypher as an MCP server.", status: "Not tested" },
+    { name: "Gemini CLI", body: "Add Hypher as an MCP server.", status: "Not tested" },
+    { name: "Copilot CLI", body: "Add Hypher as an MCP server.", status: "Not tested" },
+    { name: "Windsurf", body: "Now called Devin Desktop. Add Hypher as an MCP server.", status: "Not tested" },
     { name: "Any other agent", body: "Connect it through MCP or the CLI.", status: "Not tested" },
   ],
 } as const;

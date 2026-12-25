@@ -153,8 +153,17 @@ describe("public landing copy", () => {
       ["Cursor", "Supported"],
       ["Claude Code", "Pilot"],
       ["Codex CLI", "Pilot"],
+      ["Muse Code", "Not tested"],
+      ["Grok Build", "Not tested"],
+      ["Gemini CLI", "Not tested"],
+      ["Copilot CLI", "Not tested"],
+      ["Windsurf", "Not tested"],
       ["Any other agent", "Not tested"],
     ]);
+    // An untested agent's card says how to connect it, and nothing about how well it goes.
+    for (const { name, body: text, status } of LANDING_WORKS.items) {
+      if (status === "Not tested") expect(text, name).toMatch(/^(Now called Devin Desktop\. )?(Add Hypher as an MCP server|Connect it through MCP or the CLI)\.$/);
+    }
     const body = Object.fromEntries(LANDING_WORKS.items.map((item) => [item.name, item.body]));
     // The pilots are explicit: the visitor runs a command. Only Cursor's plugin does it alone.
     expect(body["Claude Code"]).toContain(AGENTS["claude-code"].save);
