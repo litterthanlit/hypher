@@ -62,10 +62,16 @@ describe("the story the line tells", () => {
   });
 
   it("never switches a cell", () => {
+    // Keep every sample, but avoid running an assertion for every cell in every frame.
+    let largestChange = 0;
     for (let t = 0; t < TURN; t += 1 / 60) {
       const [a, b] = [sceneAt(t), sceneAt(t + 1 / 60)];
-      for (const cell of CELLS) expect(Math.abs(cellAt(cell, a, 60, 60).bright - cellAt(cell, b, 60, 60).bright)).toBeLessThan(0.16);
+      for (const cell of CELLS) {
+        const change = Math.abs(cellAt(cell, a, 60, 60).bright - cellAt(cell, b, 60, 60).bright);
+        largestChange = Math.max(largestChange, change);
+      }
     }
+    expect(largestChange).toBeLessThan(0.16);
   });
 
   it("is the supplied mark's own outline, only begun somewhere else", () => {
