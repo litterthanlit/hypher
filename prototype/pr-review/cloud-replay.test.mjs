@@ -35,9 +35,9 @@ const revision = {
   parent: original.head,
   inScope: true,
 };
-const claim = { ...onB, kind: 'claim', actor: review.implementer, finding: 'F1' };
+const claim = { ...onB, kind: 'claim', actor: review.implementer, finding: 'F1', ref: 'author-msg' };
 const generic = { ...onB, kind: 'comment', actor: review.reviewer };
-const green = { ...onB, kind: 'ci', state: 'passed' };
+const green = { ...onB, kind: 'ci', state: 'passed', ref: 'green-run' };
 const noise = [
   generic,
   green,
@@ -169,7 +169,7 @@ test('duplicate, late and shuffled events give the same proposal or result', () 
     const events = [revision, claim, ...noise, ...checks];
     const expected = replay(events);
     const late = [
-      { ...balance, pin: original },
+      { ...balance, pin: original, ref: 'prior-balance-check' },
       { ...generic, actor: review.implementer },
     ];
     assert.deepEqual(replay([...events].reverse().concat(structuredClone(events), late)), expected);
@@ -562,7 +562,7 @@ test('a missing implementer keeps the findings but cannot authorize an update', 
 
 test('evidence from another review of A blocks before and after the fix', () => {
   for (const event of [cancelled, claim, green]) {
-    const foreign = { ...event, review: 'another-review', pin: original };
+    const foreign = { ...event, review: 'another-review', pin: original, ref: 'unrelated' };
     assertDenied(replay([foreign], { ...current, pin: original }), event.kind);
     const result = assertSameInAnyOrder([revision, balance, cancelled, foreign], current);
     assertBlocked(result, event.kind);
@@ -595,7 +595,7 @@ test('a stale run with a corrupted ID cannot be ruled out as the cited run', () 
 });
 
 test('competing fixes keep a cited run only on the revision it actually checked', () => {
-  const run = { ...green, pin: rival, ref: balance.ref };
+  const run = { ...green, pin: rival, ref: balance.ref, executed: true, finding: 'F1' };
   const events = [revision, balance, { ...revision, pin: rival }, { ...balance, pin: rival }, run];
   const result = assertSameInAnyOrder(events, current);
   assertDenied(result);
@@ -616,7 +616,7 @@ test('the same CI run ID on two commits cannot establish a passing check', () =>
 test('unrelated CI on A leaves the recheck and independent evidence on B intact', () => {
   const old = { ...green, pin: original, ref: 101, state: 'failed', sequence: 10 };
   assert.deepEqual(replay([revision, old]), replay([revision]));
-  const fresh = { ...green, ref: 102 };
+  const fresh = { ...green, ref: 102, executed: true, finding: 'F1' };
   const result = assertSameInAnyOrder([revision, old, fresh, { ...balance, ref: '102' }], current);
   assert.equal(result.blocked, null);
   assert.equal(result.verified, 1);
