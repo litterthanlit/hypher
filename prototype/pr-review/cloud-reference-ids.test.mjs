@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { replayCloudReview } from './cloud-replay.mjs';
 import {
   original,
+  onFix,
   review,
   current,
   request,
@@ -138,4 +139,71 @@ test('a rounded numeric observation leaves neither a matching text verdict nor a
     assert.ok(receipt.blocked);
     assert.equal(receipt.history.update.recheck, undefined);
   }
+});
+
+const parent = { ...onFix, kind: 'ci', ref: 50, state: 'passed' };
+const job = { ...parent, ref: 51, runRef: 50, finding: 'F1', executed: true };
+
+function disputedBalance(events, verdict = check) {
+  const result = settled([...events, verdict, cancelCheck]);
+  assert.ok(result.blocked);
+  assert.equal(result.verified, 0);
+  assert.equal(result.recheck, null);
+  assert.deepEqual(
+    result.history.update.issues.map((issue) => issue.ref),
+    [undefined, cancelCheck.ref],
+  );
+}
+
+for (const kind of ['comment', 'claim']) {
+  test(`an uncited CI job or parent sharing a ${kind} ID cannot turn green or clear a failure`, () => {
+    const failed = { ...job, sequence: 1, state: 'failed' };
+    const retry = { ...job, sequence: 2 };
+    const events = [parent, failed, retry];
+    const source = { ...claim, kind, actor: review.implementer };
+    assert.equal(settled([...events, source, check, cancelCheck]).verified, 2);
+    for (const ref of ['50', '51']) {
+      const collision = { ...source, ref };
+      assert.equal(settled([parent, job, collision]).ci, 'unknown');
+      disputedBalance([...events, collision]);
+    }
+  });
+}
+
+test('a job or parent borrowing an original finding ID cannot erase a prior failure', () => {
+  // Use F2's ID so the collision alone does not dispute the F1 verdict.
+  const ref = review.findings[1].ref;
+  for (const child of [
+    { ...job, ref },
+    { ...job, runRef: ref },
+  ]) {
+    const result = settled([
+      { ...parent, ref: child.runRef },
+      { ...child, state: 'failed', sequence: 1 },
+      { ...child, sequence: 2 },
+      check,
+    ]);
+    assert.ok(result.blocked);
+    assert.equal(result.history.update.issues[0].state, 'unclear');
+  }
+});
+
+test('rounded run and request links disqualify colliding text verdicts in history', () => {
+  for (const link of [
+    { ...job, runRef: 2 ** 53 },
+    { ...reply, requestRef: 2 ** 53 },
+  ]) {
+    disputedBalance([link], { ...check, ref: '9007199254740993' });
+  }
+});
+
+test('an uncited job with a rounded ID collision cannot clear a failed test in history', () => {
+  const rounded = { ...claim, kind: 'comment', ref: 2 ** 53 };
+  const child = { ...job, ref: '9007199254740993' };
+  disputedBalance([
+    rounded,
+    parent,
+    { ...child, state: 'failed', sequence: 1 },
+    { ...child, sequence: 2 },
+  ]);
 });

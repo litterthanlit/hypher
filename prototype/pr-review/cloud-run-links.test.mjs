@@ -199,3 +199,61 @@ test('a rerun under an unknown parent cannot clear an earlier failure for a comm
   assert.equal(result.verified, 2);
   assert.equal(result.ci, 'passed');
 });
+
+const failedJob = { ...job, state: 'failed', sequence: 1 };
+const retry = { ...job, sequence: 2 };
+const unresolved = { ...parent, state: 'failed', executed: true, finding: 'F2', sequence: 1 };
+const balancePass = { ...parent, executed: true, finding: 'F1', sequence: 2 };
+const citeParent = { ...check, ref: parent.ref };
+
+test('a run with an unresolved failure cannot prove a different finding directly', () => {
+  assert.equal(stable(unresolved, balancePass).ci, 'unknown');
+  blocked(stable(unresolved, balancePass, citeParent));
+});
+
+for (const [label, verdict] of [
+  ['citation', cited],
+  ['comment', check],
+]) {
+  test(`a parent with an unresolved failure cannot validate a child rerun for a ${label}`, () => {
+    const events = [unresolved, { ...parent, sequence: 2 }, failedJob, retry];
+    assert.equal(stable(...events).ci, 'unknown');
+    blocked(stable(...events, verdict));
+  });
+}
+
+for (const state of ['failed', 'pending']) {
+  test(`a child rerun under a ${state} parent cannot clear a failure for a comment`, () => {
+    disputedBalance({ ...parent, state }, failedJob, retry);
+  });
+}
+
+test('a later skipped child cannot hide that its retry ran under a skipped parent', () => {
+  const skipped = { ...job, sequence: 3, executed: false };
+  disputedBalance({ ...parent, executed: false }, failedJob, retry, skipped);
+});
+
+const cancelJob = { ...job, finding: 'F2' };
+const citeCancelJob = { ...cancelCheck, ref: job.ref };
+
+test('an invalid parent citation preserves child evidence for another finding', () => {
+  const result = stable(parent, citeParent, cancelJob, citeCancelJob);
+  blocked(result);
+  const [balance, cancellation] = result.history.update.issues;
+  assert.equal(balance.state, 'unclear');
+  assert.equal(cancellation.state, 'fixed');
+  assert.equal(cancellation.ref, cancelJob.ref);
+});
+
+test('a parent and its child can supply distinct checks for different findings', () => {
+  const result = stable(balancePass, citeParent, cancelJob, citeCancelJob);
+  assert.equal(result.blocked, null);
+  assert.equal(result.verified, 2);
+  assert.equal(result.ci, 'passed');
+});
+
+test('a workflow with no ID cannot become the parent of an unrelated standalone check', () => {
+  const result = stable({ ...parent, ref: undefined }, balancePass, citeParent);
+  blocked(result);
+  assert.equal(result.history.update.issues[0].state, 'fixed');
+});

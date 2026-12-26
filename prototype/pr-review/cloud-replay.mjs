@@ -97,7 +97,16 @@ function indexRecords(events, review, originals, fixes) {
     if (!byRef.has(ref)) byRef.set(ref, []);
     byRef.get(ref).push(event);
   }
-  const records = { byRef, ciRefs, originalRefs, fixes, rounded, unreadable, disputed: new Set() };
+  const records = {
+    byRef,
+    ciRefs,
+    originalRefs,
+    fixes,
+    reviewer,
+    rounded,
+    unreadable,
+    disputed: new Set(),
+  };
   for (const finding of originals) {
     const source = { ...finding, actor: reviewer, review: id, pin };
     // A resolution points at the discussion. A bad citation on the fix
@@ -142,49 +151,98 @@ function matchesRecord(records, citation, role, sources = records.byRef.get(cita
   );
 }
 
-// Compare source sequences within a run. Arrival order cannot break a tie.
-function latestObservations(runs) {
-  if (runs.every((r) => r.sequence === undefined)) return runs;
-  let latest = -1;
-  for (const { sequence } of runs) {
-    if (!Number.isSafeInteger(sequence) || sequence < 0) return [];
-    latest = Math.max(latest, sequence);
+// Every observation of an attempt must agree. Keep disputed attempts in the
+// sequence so an earlier pass cannot become the latest result by default.
+function attemptsOf(runs) {
+  const attempts = new Map();
+  const numbered = runs[0].sequence !== undefined;
+  let latest;
+  for (const run of runs) {
+    const { sequence, state, executed, finding } = run;
+    if (numbered) {
+      if (!Number.isSafeInteger(sequence) || sequence < 0) return null;
+      latest = Math.max(latest ?? -1, sequence);
+    } else if (sequence !== undefined) return null;
+    if (!attempts.has(sequence)) {
+      attempts.set(sequence, run);
+      continue;
+    }
+    const previous = attempts.get(sequence);
+    if (
+      previous &&
+      (previous.state !== state || previous.executed !== executed || previous.finding !== finding)
+    )
+      attempts.set(sequence, null);
   }
-  return runs.filter((r) => r.sequence === latest);
+  return { latest: attempts.get(latest), attempts };
 }
 
-// A newer pass supersedes a failure only for the behavior it actually retested.
-// Unordered or conflicting observations cannot establish a newer pass.
-function outstandingFailures(runs, ordered) {
+// A workflow can be cited directly and also be the parent of another check.
+// Validate its identity once. Only direct citations must agree on the finding.
+function validCIReference(records, ref) {
+  const source = records.ciRefs.get(ref);
+  if (!source || records.originalRefs.has(ref) || !usableRef(records, ref)) return false;
+  return records.byRef
+    .get(ref)
+    .every(
+      (r) =>
+        r.kind === 'ci' ||
+        (r.kind === 'verdict' &&
+          r.actor === records.reviewer &&
+          r.review === source.review &&
+          records.fixes.some((fix) => same(pinOf(r.pin), fix))),
+    );
+}
+
+// Resolve a job once for the summary, earlier failures and reviewer citations.
+function assessCheck(records, ref, runs, parents) {
+  const timeline = attemptsOf(runs);
+  const { runRef, executed, finding, state } = timeline?.latest ?? {};
+  const parent = runRef === undefined ? undefined : parents.get(runRef);
+  const skippedParent = parent?.executed === false && runs.some((r) => r.executed === true);
+  const trusted =
+    (runRef === undefined || (parent && parent.state !== 'unknown')) &&
+    !skippedParent &&
+    validCIReference(records, ref) &&
+    runs.every((r) => r.runRef === runRef) &&
+    ['passed', 'failed', 'pending'].includes(state);
+
+  const canPass = trusted && (!parent || parent.state === 'passed');
   const passes = new Map();
-  if (ordered) {
-    // Every observation of a rerun must agree that it ran and passed.
-    // Check ties at earlier sequences too, even if another finding ran later.
-    const disputed = new Map();
-    for (const { finding, state, sequence, executed } of runs) {
-      if (state === 'passed' && executed === true) continue;
-      if (!disputed.has(finding)) disputed.set(finding, new Set());
-      disputed.get(finding).add(sequence);
-    }
-    for (const { finding, sequence } of runs) {
+  if (canPass) {
+    for (const attempt of timeline.attempts.values()) {
       if (
-        sequence !== undefined &&
-        !disputed.get(finding)?.has(sequence) &&
-        sequence > (passes.get(finding) ?? -1)
+        attempt?.state !== 'passed' ||
+        attempt.executed !== true ||
+        attempt.finding === undefined ||
+        attempt.sequence === undefined
       )
-        passes.set(finding, sequence);
+        continue;
+      const previous = passes.get(attempt.finding) ?? -1;
+      if (attempt.sequence > previous) passes.set(attempt.finding, attempt.sequence);
     }
   }
-  return runs.filter(
-    (r) =>
-      r.state === 'failed' &&
-      r.executed !== false &&
-      (!passes.has(r.finding) || passes.get(r.finding) <= r.sequence),
-  );
+
+  // A plain workflow status has no test coverage. Only a scoped failure or
+  // an explicitly executed test needs a later, matching retest.
+  const failures = new Set();
+  for (const run of runs) {
+    if (run.state !== 'failed' || run.executed === false) continue;
+    if (run.finding === undefined && run.executed === undefined) continue;
+    if (passes.has(run.finding) && passes.get(run.finding) > run.sequence) continue;
+    failures.add(run.finding);
+  }
+  if (!trusted || (state === 'passed' && failures.size)) return { state: 'unknown', failures };
+
+  let proof;
+  if (executed === true && finding !== undefined) {
+    if (state === 'passed' && canPass) proof = 'fixed';
+    if (state === 'failed' && (!parent || parent.state === 'failed' || parent.state === 'passed'))
+      proof = 'open';
+  }
+  return { state, executed, finding, proof, failures };
 }
 
-// Resolve all observations on this revision once. The summary and the
-// individual verdicts must agree on which results and parent links are usable.
 function assessCI(facts, records) {
   const groups = new Map();
   for (const event of facts) {
@@ -193,69 +251,37 @@ function assessCI(facts, records) {
     groups.get(event.ref).push(event);
   }
 
-  const checks = new Map();
-  const failures = new Set();
-  for (const [ref, runs] of groups) {
-    const latest = latestObservations(runs);
-    const { state, runRef } = latest[0] ?? {};
-    const consistent =
-      usableRef(records, ref) &&
-      records.ciRefs.get(ref) &&
-      ['passed', 'failed', 'pending'].includes(state) &&
-      runs.every((r) => r.runRef === runRef) &&
-      latest.every((r) => r.state === state);
-    checks.set(ref, { latest, runRef, state: consistent ? state : 'unknown' });
-  }
-
+  // Resolve roots first. Jobs cannot become parents, even if they arrive first.
+  const parents = new Map();
   const states = new Set();
-  for (const [ref, check] of checks) {
-    if (check.runRef !== undefined) {
-      const parent = checks.get(check.runRef);
-      if (
-        !parent ||
-        parent.runRef !== undefined ||
-        parent.state === 'unknown' ||
-        (parent.latest.some((r) => r.executed === false) &&
-          check.latest.some((r) => r.executed === true))
-      )
-        check.state = 'unknown';
+  const failures = new Set();
+  const proofs = new Map();
+  for (const root of [true, false]) {
+    for (const [ref, runs] of groups) {
+      if (runs.every((r) => r.runRef === undefined) !== root) continue;
+      const check = assessCheck(records, ref, runs, parents);
+      if (root) parents.set(ref, check);
+      states.add(check.state);
+      for (const finding of check.failures) failures.add(finding);
+      if (check.proof) proofs.set(ref, check);
     }
-    const failed = outstandingFailures(groups.get(ref), check.state !== 'unknown');
-    for (const run of failed) failures.add(run.finding);
-    states.add(check.state === 'passed' && failed.length ? 'unknown' : check.state);
   }
   const state = ['failed', 'unknown', 'pending', 'passed'].find((s) => states.has(s)) ?? 'unknown';
-  return { checks, failures, state };
-}
-
-// A citation may share a run with a competing fix for the same finding.
-// Only the revision where the run was observed can use it.
-function validRunRef(records, ref, verdict) {
-  if (!usableRef(records, ref) || records.originalRefs.has(ref)) return false;
-  return (records.byRef.get(ref) ?? []).every(
-    (record) =>
-      record.kind === 'ci' ||
-      (record.kind === 'verdict' &&
-        record.actor === verdict.actor &&
-        record.review === verdict.review &&
-        record.finding === verdict.finding &&
-        records.fixes.some((fix) => same(pinOf(record.pin), fix))),
-  );
+  return { proofs, failures, state };
 }
 
 function supportsVerdict(records, verdict, ci) {
   const { ref, finding, state } = verdict;
   if (!records.ciRefs.has(ref)) return matchesRecord(records, verdict, 'verdict');
   if (verdict.edited !== undefined && verdict.edited !== false) return false;
-  if (verdict.version !== undefined || !validRunRef(records, ref, verdict)) return false;
-  const check = ci.checks.get(ref);
-  if (!check || !check.latest.every((r) => r.executed === true && r.finding === finding))
-    return false;
-  const parent = check.runRef === undefined ? undefined : ci.checks.get(check.runRef);
-  if (check.runRef !== undefined && !validRunRef(records, check.runRef, verdict)) return false;
-  if (state === 'open')
-    return check.state === 'failed' && (!parent || ['passed', 'failed'].includes(parent.state));
-  return state === 'fixed' && check.state === 'passed' && (!parent || parent.state === 'passed');
+  const check = ci.proofs.get(ref);
+  return (
+    verdict.version === undefined &&
+    check !== undefined &&
+    check.proof === state &&
+    check.finding === finding &&
+    records.byRef.get(ref).every((r) => r.kind !== 'verdict' || r.finding === finding)
+  );
 }
 
 // One independent check per original finding. Never pick a winner by arrival order.

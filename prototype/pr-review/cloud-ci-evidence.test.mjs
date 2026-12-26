@@ -311,3 +311,41 @@ test('a clear later rerun of F1 can recover from a disputed attempt', () => {
   assert.equal(result.ci, 'passed');
   assert.equal(result.recheck, null);
 });
+
+test('a disputed rerun cannot clear a failure by omitting or changing the finding', () => {
+  for (const finding of [undefined, 'F2']) {
+    const conflicting = { ...rerun, finding, executed: false };
+    rejectBalance(failed, rerun, conflicting, check);
+    rejectCitation(failed, rerun, conflicting, run);
+  }
+});
+
+test('an uncited check with conflicting coverage or execution cannot turn CI green', () => {
+  for (const conflict of [{ finding: 'F2' }, { finding: undefined }, { executed: false }]) {
+    assert.equal(replayInAnyOrder(run, { ...run, ...conflict }).ci, 'unknown');
+  }
+});
+
+const skippedLater = { ...rerun, sequence: 3, executed: false };
+
+test('a later skip cannot hide conflicting records at an intermediate attempt', () => {
+  for (const state of ['cancelled', 'failed']) {
+    const conflict = { ...rerun, state, executed: false, finding: 'F2' };
+    rejectBalance(failed, rerun, conflict, skippedLater, check);
+    assert.notEqual(replayInAnyOrder(failed, rerun, conflict, skippedLater).ci, 'passed');
+  }
+});
+
+test('a pass tied with a failure is not a newer pass even before a later skip', () => {
+  const tied = { ...failed, sequence: rerun.sequence };
+  rejectBalance(rerun, tied, skippedLater, check);
+});
+
+test('a plain workflow retry can restore green CI without proving either finding', () => {
+  const first = { ...onFix, kind: 'ci', ref: 101, sequence: 1, state: 'failed' };
+  const retry = { ...first, sequence: 2, state: 'passed' };
+  const result = replayInAnyOrder(first, retry);
+  assert.equal(result.ci, 'passed');
+  assert.equal(result.verified, 0);
+  rejectCitation(first, retry);
+});
