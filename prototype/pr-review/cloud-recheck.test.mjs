@@ -2,68 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { replayCloudReview } from './cloud-replay.mjs';
 
-const original = {
-  repo: 'sample/store',
-  number: 221,
-  baseBranch: 'main',
-  headBranch: 'gift-cards',
-  base: 'a'.repeat(40),
-  head: '1'.repeat(40),
-};
-const review = {
-  id: 'gift-card-review',
-  approved: true,
-  expires: 100,
-  pin: original,
-  request: 'Limit spending and reject cancelled cards.',
-  constraints: 'Only change redemption checks.',
-  implementer: 'agent-1',
-  requester: 'owner-2',
-  reviewer: 'reviewer-3',
-  findings: [
-    { id: 'F1', label: 'Overdraft', ref: 'finding-1' },
-    { id: 'F2', label: 'Cancelled card', ref: 'finding-2' },
-  ],
-};
-const pin = { ...original, head: '2'.repeat(40) };
-const onFix = { review: review.id, pin };
-const revision = {
-  ...onFix,
-  kind: 'revision',
-  actor: review.implementer,
-  parent: original.head,
-  inScope: true,
-};
-const request = {
-  ...onFix,
-  kind: 'recheck-requested',
-  actor: review.requester,
-  ref: 'request-1',
-};
-const answer = {
-  ...onFix,
-  kind: 'recheck-answered',
-  actor: review.reviewer,
-  ref: 'answer-1',
-  requestRef: request.ref,
-};
-const check = {
-  ...onFix,
-  kind: 'verdict',
-  actor: review.reviewer,
-  ref: 'balance-test',
-  finding: 'F1',
-  state: 'fixed',
-  check: 'Redeem more than the balance.',
-};
-
-function replay(events, assignment = review) {
-  return replayCloudReview(assignment, [revision, ...events], {
-    pin,
-    now: 50,
-    revoked: false,
-  });
-}
+import {
+  original, review, pin, onFix, revision, request, answer, check, cancelCheck, replay,
+} from './cloud-fixture.mjs';
 
 test('one recheck request consumes the proposal even while waiting for the reviewer', () => {
   const comment = { ...request, kind: 'comment' };
@@ -76,7 +17,7 @@ test('one recheck request consumes the proposal even while waiting for the revie
 });
 
 test('#221: a linked generic reply ends the recheck but verifies neither finding', () => {
-  const events = [request, answer, { ...onFix, kind: 'ci', state: 'passed' }];
+  const events = [request, answer, { ...onFix, kind: 'ci', state: 'passed', ref: 'green-run' }];
   const result = replay(events);
   assert.equal(result.blocked, null);
   assert.equal(result.recheckState, 'answered');
@@ -148,7 +89,7 @@ test('unlinked or ambiguous rechecks block both retry and clearance in any order
 });
 
 test('requesting a recheck and speaking for the implementer require separate bindings', () => {
-  const claim = { ...onFix, kind: 'claim', actor: request.actor, finding: 'F1' };
+  const claim = { ...onFix, kind: 'claim', actor: request.actor, finding: 'F1', ref: 'owner-msg' };
   const events = [claim, request, answer];
   const unlinked = replay(events);
   assert.deepEqual(unlinked.claimed, []);
@@ -282,12 +223,6 @@ test('every claim sharing a request must belong to that speaker, review, fix and
 });
 
 const onOriginal = { review: review.id, pin: original };
-const cancelCheck = {
-  ...check,
-  finding: 'F2',
-  check: 'Redeem a cancelled card.',
-  ref: 'cancel-test',
-};
 const earlierClaim = {
   ...onOriginal,
   kind: 'claim',
@@ -397,7 +332,7 @@ test('nothing said by anyone but the reviewer can be cited as the reviewer’s c
 test('a reviewer comment, a request comment and a CI run can share their own references', () => {
   const said = { ...onFix, kind: 'comment', actor: review.reviewer, ref: check.ref };
   const asked = { ...request, kind: 'comment' };
-  const ci = { ...onFix, kind: 'ci', state: 'passed', ref: cancelCheck.ref };
+  const ci = { ...onFix, kind: 'ci', state: 'passed', ref: cancelCheck.ref, executed: true, finding: 'F2' };
   const result = settled([said, asked, ci, request, answer, check, cancelCheck]);
   assert.equal(result.blocked, null);
   assert.equal(result.verified, 2);
