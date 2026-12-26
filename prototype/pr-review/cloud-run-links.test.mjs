@@ -1,0 +1,158 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { replayCloudReview } from './cloud-replay.mjs';
+import {
+  answer,
+  cancelCheck,
+  check,
+  current,
+  onFix,
+  original,
+  pin,
+  replay,
+  request,
+  review,
+  revision,
+} from './cloud-fixture.mjs';
+
+const parent = { ...onFix, kind: 'ci', ref: 101, state: 'passed' };
+const job = { ...parent, ref: 'job', runRef: '101', executed: true, finding: 'F1' };
+const cited = { ...check, ref: job.ref };
+
+function stable(...events) {
+  const result = replay(events);
+  assert.deepEqual(replay([...events, ...events].reverse()), result);
+  return result;
+}
+
+function blocked(result) {
+  assert.ok(result.blocked);
+  assert.equal(result.verified, 0);
+  assert.equal(result.recheck, null);
+}
+
+const otherParent = { ...parent, ref: 102 };
+const conflicting = { ...job, runRef: '102' };
+
+for (const [label, events] of [
+  ['missing', [job]],
+  ['on another commit', [job, { ...parent, pin: original, state: 'failed' }]],
+  ['conflicting', [job, conflicting, parent, otherParent]],
+]) {
+  test(`CI cannot report a pass when an uncited job's parent is ${label}`, () => {
+    assert.equal(stable(...events).ci, 'unknown');
+  });
+}
+
+test('the current parent failure remains visible even when the child passed', () => {
+  assert.equal(stable(job, { ...parent, state: 'failed' }).ci, 'failed');
+  assert.equal(stable(job, parent).ci, 'passed');
+});
+
+test('one cited job cannot belong to two runs even if both passed', () => {
+  const result = stable(job, conflicting, parent, otherParent, cited);
+  blocked(result);
+  assert.equal(result.history.update.issues[0].state, 'unclear');
+});
+
+test('an unreadable parent ID blocks a recheck even without a citation', () => {
+  for (const runRef of [null, 2 ** 53, ' bad', '']) blocked(stable({ ...job, runRef }));
+});
+
+test('a missing parent still reserves its ID against a request, answer or original finding', () => {
+  for (const ref of [request.ref, answer.ref]) {
+    const result = stable({ ...job, runRef: ref }, request, answer);
+    blocked(result);
+    assert.equal(result.history.update.recheck, undefined);
+  }
+  blocked(stable({ ...job, runRef: review.findings[0].ref }));
+});
+
+test('a clean report cannot borrow an absent parent run ID', () => {
+  const report = {
+    review: review.id,
+    pin: original,
+    actor: review.reviewer,
+    completed: true,
+    ref: 101,
+  };
+  const result = replayCloudReview(
+    { ...review, findings: [], report },
+    [{ ...job, pin: original }],
+    { ...current, pin: original },
+  );
+  blocked(result);
+  assert.equal(result.history.original.report, undefined);
+});
+
+test('a CI verdict cannot carry an edit or copy an unchecked version into history', () => {
+  const secret = 'hyp_' + 's'.repeat(24);
+  for (const fields of [{ edited: true }, { edited: 0 }, { version: 'v1' }, { version: secret }]) {
+    const result = stable(parent, job, { ...cited, ...fields });
+    blocked(result);
+    assert.equal(result.history.update.issues[0].state, 'unclear');
+    assert.equal(JSON.stringify(result).includes(secret), false);
+  }
+});
+
+test('a job for F2 cannot rely on a parent using the original F1 reference', () => {
+  const ref = review.findings[0].ref;
+  const result = stable(
+    { ...parent, ref },
+    { ...job, finding: 'F2', runRef: ref },
+    { ...cancelCheck, ref: job.ref },
+  );
+  blocked(result);
+  assert.equal(result.history.update.issues[1].state, 'unclear');
+});
+
+test('competing fixes that cite one test for different findings both lose that citation', () => {
+  const rival = { ...pin, head: '3'.repeat(40) };
+  const result = stable(
+    parent,
+    job,
+    cited,
+    { ...revision, pin: rival },
+    { ...cancelCheck, pin: rival, ref: job.ref },
+  );
+  blocked(result);
+  for (const fix of result.history.competing) {
+    assert.deepEqual(
+      fix.issues.map((issue) => issue.state),
+      ['unclear', 'unclear'],
+    );
+  }
+});
+
+test('a job cannot establish a fix if its parent explicitly says it never ran', () => {
+  const skipped = { ...parent, executed: false };
+  assert.equal(stable(job, skipped).ci, 'unknown');
+  blocked(stable(job, skipped, cited));
+});
+
+test('a failed child check can confirm an open issue even when its run failed', () => {
+  const failed = { ...job, state: 'failed' };
+  const open = { ...cited, state: 'open' };
+  const result = stable({ ...parent, state: 'failed' }, failed, open, cancelCheck);
+  assert.equal(result.blocked, null);
+  assert.equal(result.ci, 'failed');
+  assert.equal(result.verified, 1);
+  assert.equal(result.issues[0].state, 'open');
+  blocked(stable(failed, open));
+  blocked(stable({ ...parent, state: 'pending' }, failed, open));
+});
+
+test('a broken parent chain cannot be green, even without a citation', () => {
+  assert.equal(stable(job, { ...parent, runRef: otherParent.ref }, otherParent).ci, 'unknown');
+  assert.equal(stable({ ...job, runRef: job.ref }).ci, 'unknown');
+});
+
+test('unreadable CI references cannot enter history even if the verdict repeats the same value', () => {
+  const secret = 'hyp_' + 's'.repeat(24);
+  for (const ref of [secret, undefined, null, 2 ** 53]) {
+    const result = stable({ ...parent, ref, executed: true, finding: 'F1' }, { ...check, ref });
+    blocked(result);
+    assert.equal(result.history.update.issues[0].state, 'unclear');
+    assert.equal(JSON.stringify(result).includes(secret), false);
+  }
+});

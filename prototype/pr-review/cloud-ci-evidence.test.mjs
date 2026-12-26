@@ -21,7 +21,11 @@ function replayInAnyOrder(...events) {
 }
 
 function rejectCitation(...events) {
-  const result = replayInAnyOrder(...events, cited, cancelCheck);
+  rejectBalance(...events, cited);
+}
+
+function rejectBalance(...events) {
+  const result = replayInAnyOrder(...events, cancelCheck);
   assert.ok(result.blocked);
   assert.equal(result.verified, 0);
   assert.equal(result.recheck, null);
@@ -154,4 +158,126 @@ test('a job on another revision also reserves its parent run on that revision', 
   const olderJob = { ...run, pin: original, ref: 'job-on-original', runRef: 101 };
   rejectCitation(olderJob, run);
   assert.equal(replayInAnyOrder(olderJob, run).ci, 'unknown');
+});
+
+const failed = { ...run, ref: 102, sequence: 1, state: 'failed' };
+
+test('a different passing job cannot override an executed failure for the same finding', () => {
+  rejectCitation(failed, run);
+});
+
+test('a passing parent cannot override its failed child on the same finding', () => {
+  rejectCitation(run, { ...failed, runRef: '101' });
+});
+
+test('a reviewer comment cannot override an executed failure for the same finding', () => {
+  const comment = { ...onFix, kind: 'comment', actor: check.actor, ref: check.ref };
+  rejectBalance(failed, comment, check);
+});
+
+test('only current failures matter, and sequence numbers are local to a single check', () => {
+  const old = { ...failed, ref: 103, sequence: 9, pin: original };
+  const superseding = { ...run, ref: '102' };
+  const result = replayInAnyOrder(old, failed, superseding, run, cited, cancelCheck);
+  assert.equal(result.blocked, null);
+  assert.equal(result.verified, 2);
+  assert.equal(result.ci, 'passed');
+});
+
+test('a numbered pass cannot supersede a failure of unknown order on the same job', () => {
+  const unnumbered = { ...onFix, kind: 'ci', ref: '101', state: 'failed' };
+  rejectCitation(run, unnumbered);
+  assert.equal(replayInAnyOrder(run, unnumbered).ci, 'unknown');
+});
+
+test('a passing job cannot rely on a parent with mixed numbered and unnumbered results', () => {
+  const job = { ...run, runRef: '102' };
+  const unnumbered = { ...onFix, kind: 'ci', ref: 102, state: 'failed' };
+  const parent = { ...unnumbered, sequence: 1, state: 'passed' };
+  rejectCitation(job, unnumbered, parent);
+  assert.equal(replayInAnyOrder(job, unnumbered, parent).ci, 'unknown');
+});
+
+const stillOpen = { ...check, ref: '102', state: 'open' };
+
+test('an executed failing check can show a defect is still open without hiding a verified fix', () => {
+  const result = replayInAnyOrder(failed, stillOpen, cancelCheck);
+  assert.equal(result.blocked, null);
+  assert.equal(result.ci, 'failed');
+  assert.equal(result.verified, 1);
+  assert.equal(result.recheck, null);
+  assert.deepEqual(
+    result.issues.map((issue) => issue.state),
+    ['open', 'fixed'],
+  );
+  assert.match(result.summary, /Still open.*Overdraft/);
+});
+
+test('an open verdict needs an executed failure covering that exact finding', () => {
+  for (const change of [
+    { state: 'passed' },
+    { state: 'cancelled' },
+    { executed: false },
+    { finding: 'F3' },
+    { pin: original },
+  ]) {
+    rejectBalance({ ...failed, ...change }, stillOpen);
+  }
+});
+
+test('a failure cited for the wrong issue also disputes a fixed verdict for the issue it covers', () => {
+  const result = replayInAnyOrder({ ...failed, finding: 'F2' }, stillOpen, cancelCheck);
+  assert.ok(result.blocked);
+  assert.equal(result.verified, 0);
+  assert.equal(result.recheck, null);
+  assert.deepEqual(
+    result.history.update.issues.map((i) => i.state),
+    ['unclear', 'unclear'],
+  );
+});
+
+test('an unordered failure contradicts another verdict even when the reviewer cites a different check', () => {
+  const { sequence, ...unsequenced } = failed;
+  rejectBalance(unsequenced, { ...run, ref: failed.ref }, check);
+  rejectBalance(failed, { ...failed, state: 'passed' }, check);
+});
+
+test('a conflict explains the failed check rather than reporting both fixes verified', () => {
+  const result = replayInAnyOrder(failed, check, cancelCheck);
+  assert.match(result.blocked ?? '', /failed|failing/i);
+  assert.doesNotMatch(result.summary, /2 of 2/);
+});
+
+test('a later result can clear a failure only when it reruns that finding on the same job', () => {
+  const later = { ...run, ref: failed.ref };
+  for (const change of [{ executed: false }, { finding: 'F2' }, { finding: undefined }]) {
+    const other = { ...later, ...change };
+    rejectBalance(failed, other, check);
+    assert.notEqual(replayInAnyOrder(failed, other).ci, 'passed');
+  }
+  const oldJob = { ...failed, runRef: 201 };
+  const movedJob = { ...later, runRef: 202 };
+  rejectBalance(oldJob, movedJob, check, { ...run, ref: 201 }, { ...run, ref: 202 });
+  rejectCitation({ ...failed, runRef: 101 }, movedJob, run, { ...run, ref: 202 });
+});
+
+test('a failed workflow that never ran the check does not contradict a separate reviewer check', () => {
+  const result = replayInAnyOrder({ ...failed, executed: false }, check, cancelCheck);
+  assert.equal(result.verified, 2);
+  assert.equal(result.ci, 'failed');
+});
+
+test('a foreign verdict cannot share a CI run to enter the verified history', () => {
+  rejectCitation(run, { ...cited, actor: 'foreign' });
+  rejectCitation(run, { ...cited, review: 'foreign' });
+});
+
+test('a failed check with an unreadable ID cannot silently leave its finding fixed in history', () => {
+  for (const ref of [undefined, ' bad', 2 ** 53]) rejectBalance({ ...failed, ref }, check);
+});
+
+test('the summary names a CI failure even when it concerns a separate finding', () => {
+  const result = replayInAnyOrder({ ...failed, finding: 'F2' }, check);
+  assert.equal(result.verified, 1);
+  assert.match(result.summary, /CI.*failed/i);
 });

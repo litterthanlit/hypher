@@ -18,7 +18,9 @@ Reordering or repeating the batch gives the same report. A changed head or base,
 
 Claims never count as proof, even when the reviewer posted them. The replay compares IDs across the whole batch. A safe integer and its decimal text identify the same record. An original finding, verdict, reply or clean report cannot borrow a comment from another actor, review, repository, PR, branch or commit. An edited comment needs a matching snapshot and version. A reply to an edited request must identify that request version. Disputed evidence stays out of the verified count. Unrelated checks and a valid request and reply stay in history.
 
-A reviewer may cite a CI run or job on the exact revision. Its latest result must pass, record that the check ran and name the finding it covered. A job that names a parent run also needs that run to have passed on the same revision. A run reported on two commits has unknown status. A later pass on a different run cannot hide a failure. Passing CI alone verifies no finding.
+A reviewer citing CI must identify a check that ran for that finding on the exact revision. A pass can support “fixed” and a failure can support “still open.” A job needs a matching parent run if it names one. A missing, conflicting or stale parent leaves the job unconfirmed. A passing job cannot prove a fix if its parent failed.
+
+The replay compares results within each run or job. Mixing numbered and unnumbered results leaves their order unknown. If any current test for a finding failed, a reviewer cannot mark it fixed by citing a different pass or a comment. A later result for the same check can supersede an earlier one when the order is clear. Failures for other findings stay visible in CI without erasing independent evidence. Passing CI alone verifies no finding.
 
 The test supplies the identities, scope decision and structured verdicts. It cannot authenticate an actor, interpret a real comment, run the gift card checks, deliver a request or prove a release. The last two rows are controls. Neither is evidence about the real fix on #221.
 
@@ -38,7 +40,7 @@ Run `node --test prototype/pr-review/cloud*.test.mjs` for the synthetic controls
 
 Keep one ID when a comment both claims fixes and requests a recheck. The requester must be the implementer or the explicitly linked `claimActor`. Every claim under that ID must name an original finding. All records of the comment must agree on the speaker, review and revision. The ID can never serve as the reviewer's answer or evidence.
 
-Missing or unreadable claim and CI IDs block the replay on either revision. The future GitHub adapter must supply a complete batch with stable IDs, exact comment versions and per-finding test results. The replay cannot authenticate those inputs or detect omitted records. Live collection, account linking and dispatch were not tested.
+Missing or unreadable claim and CI IDs block the replay on either revision. Comments with unreadable IDs and edits without IDs also block it. Plain chatter without a reference supplies no evidence. The future GitHub adapter must supply a complete batch with stable IDs, exact comment versions and per-finding test results. The replay cannot authenticate those inputs or detect omitted records. Live collection, account linking and dispatch were not tested.
 
 ## Local pilot evidence
 

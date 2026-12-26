@@ -295,10 +295,14 @@ test('a reference that cannot be compared blocks instead of being ignored', () =
   const secret = 'hyp_' + 'x'.repeat(24);
   const text = ['', ' author-msg', 'https://example.com/#author-msg', ['author-msg'], {}, secret];
   // A node ID run through Number() is NaN. A larger integer is already rounded.
-  for (const ref of [...text, NaN, Infinity, 1.5, 2 ** 53]) {
+  for (const ref of [...text, NaN, Infinity, 1.5, 2 ** 53, null]) {
     for (const pinned of [original, pin]) {
       const claim = { ...earlierClaim, pin: pinned, ref };
-      for (const said of [claim, { ...claim, kind: 'comment' }]) {
+      for (const said of [
+        claim,
+        { ...claim, kind: 'comment' },
+        { review: review.id, pin: pinned, kind: 'comment', actor: review.reviewer, ref },
+      ]) {
         const label = `${said.kind} ${String(ref)}`;
         const result = settled([said, check], review, label);
         assertRefused(result, label);
@@ -306,9 +310,62 @@ test('a reference that cannot be compared blocks instead of being ignored', () =
         assert.equal(JSON.stringify(result).includes(secret), false, label);
       }
     }
-    const byReviewer = { ...onFix, kind: 'comment', actor: review.reviewer, ref };
-    assert.equal(settled([byReviewer, check]).verified, 1);
   }
+});
+
+const reviewerNote = { ...onFix, kind: 'comment', actor: review.reviewer };
+
+test('only plain chatter may omit a comment reference', () => {
+  assert.deepEqual(settled([reviewerNote, check]), replay([check]));
+  assert.deepEqual(settled([reviewerNote]), replay([]));
+  for (const fields of [{ ref: null }, { edited: true }, { version: 'v2' }]) {
+    const note = { ...reviewerNote, ...fields };
+    assertRefused(settled([note]));
+    assertRefused(settled([note, check]));
+  }
+});
+
+test('a rounded reviewer ID cannot clear a verdict, reply or clean review by its text form', () => {
+  const ref = '9007199254740992';
+  const note = { ...reviewerNote, pin: original, ref: Number(ref) };
+  assertRefused(settled([note, { ...check, ref }]));
+  assertRefused(settled([note, request, { ...answer, ref }]));
+  const report = { ...onOriginal, actor: review.reviewer, completed: true, ref };
+  const elsewhere = { ...note, pin: { ...original, number: 222 } };
+  const assignment = { ...review, findings: [], report };
+  const current = { pin: original, now: 50, revoked: false };
+  assert.equal(replayCloudReview(assignment, [], current).blocked, null);
+  assertRefused(replayCloudReview(assignment, [elsewhere], current));
+});
+
+test('a disputed original source blocks a report even before any fix is supplied', () => {
+  const note = { ...reviewerNote, pin: original, ref: review.findings[0].ref };
+  const current = { pin: original, now: 50, revoked: false };
+  assert.equal(replayCloudReview(review, [note], current).blocked, null);
+  assertRefused(replayCloudReview(review, [{ ...note, actor: review.implementer }], current));
+});
+
+test('a blocked citation of an original finding preserves unrelated verified history', () => {
+  const ref = review.findings[0].ref;
+  for (const [label, events, second] of [
+    ['another verdict', [{ ...cancelCheck, ref }], 'unclear'],
+    ['request', [cancelCheck, { ...request, ref }], 'fixed'],
+    ['reply', [cancelCheck, request, { ...answer, ref }], 'fixed'],
+  ]) {
+    const result = settled([check, ...events], review, label);
+    assertRefused(result, label);
+    const [balance, cancellation] = result.history.update.issues;
+    assert.equal(balance.state, 'fixed', label);
+    assert.equal(balance.ref, check.ref, label);
+    assert.equal(cancellation.state, second, label);
+    assert.equal(result.history.update.recheck, undefined, label);
+  }
+});
+
+test('resolving the original thread neither disputes the original nor proves a fix', () => {
+  const resolved = { ...onFix, kind: 'resolved', ref: review.findings[0].ref };
+  assert.deepEqual(settled([resolved]), replay([]));
+  assert.deepEqual(settled([resolved, check]), replay([check]));
 });
 
 test('nothing said by anyone but the reviewer can be cited as the reviewer’s check', () => {

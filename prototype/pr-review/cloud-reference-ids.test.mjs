@@ -124,3 +124,18 @@ test('mixed references cannot make a request, answer or claim double as evidence
     ['unclear', 'fixed'],
   );
 });
+
+test('a rounded numeric observation leaves neither a matching text verdict nor a receipt in history', () => {
+  const rounded = { ...check, kind: 'comment', pin: original, ref: 2 ** 53 };
+  for (const ref of ['9007199254740992', '9007199254740993']) {
+    const verdict = settled([rounded, { ...check, ref }, cancelCheck]);
+    assert.ok(verdict.blocked);
+    assert.deepEqual(
+      verdict.history.update.issues.map((i) => i.state),
+      ['unclear', 'fixed'],
+    );
+    const receipt = settled([rounded, ask, { ...reply, ref }]);
+    assert.ok(receipt.blocked);
+    assert.equal(receipt.history.update.recheck, undefined);
+  }
+});
