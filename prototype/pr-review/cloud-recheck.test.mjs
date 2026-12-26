@@ -2,68 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { replayCloudReview } from './cloud-replay.mjs';
 
-const original = {
-  repo: 'sample/store',
-  number: 221,
-  baseBranch: 'main',
-  headBranch: 'gift-cards',
-  base: 'a'.repeat(40),
-  head: '1'.repeat(40),
-};
-const review = {
-  id: 'gift-card-review',
-  approved: true,
-  expires: 100,
-  pin: original,
-  request: 'Limit spending and reject cancelled cards.',
-  constraints: 'Only change redemption checks.',
-  implementer: 'agent-1',
-  requester: 'owner-2',
-  reviewer: 'reviewer-3',
-  findings: [
-    { id: 'F1', label: 'Overdraft', ref: 'finding-1' },
-    { id: 'F2', label: 'Cancelled card', ref: 'finding-2' },
-  ],
-};
-const pin = { ...original, head: '2'.repeat(40) };
-const onFix = { review: review.id, pin };
-const revision = {
-  ...onFix,
-  kind: 'revision',
-  actor: review.implementer,
-  parent: original.head,
-  inScope: true,
-};
-const request = {
-  ...onFix,
-  kind: 'recheck-requested',
-  actor: review.requester,
-  ref: 'request-1',
-};
-const answer = {
-  ...onFix,
-  kind: 'recheck-answered',
-  actor: review.reviewer,
-  ref: 'answer-1',
-  requestRef: request.ref,
-};
-const check = {
-  ...onFix,
-  kind: 'verdict',
-  actor: review.reviewer,
-  ref: 'balance-test',
-  finding: 'F1',
-  state: 'fixed',
-  check: 'Redeem more than the balance.',
-};
-
-function replay(events, assignment = review) {
-  return replayCloudReview(assignment, [revision, ...events], {
-    pin,
-    now: 50,
-    revoked: false,
-  });
-}
+import {
+  original, review, pin, onFix, revision, request, answer, check, cancelCheck, replay,
+} from './cloud-fixture.mjs';
 
 test('one recheck request consumes the proposal even while waiting for the reviewer', () => {
   const comment = { ...request, kind: 'comment' };
@@ -76,7 +17,7 @@ test('one recheck request consumes the proposal even while waiting for the revie
 });
 
 test('#221: a linked generic reply ends the recheck but verifies neither finding', () => {
-  const events = [request, answer, { ...onFix, kind: 'ci', state: 'passed' }];
+  const events = [request, answer, { ...onFix, kind: 'ci', state: 'passed', ref: 'green-run' }];
   const result = replay(events);
   assert.equal(result.blocked, null);
   assert.equal(result.recheckState, 'answered');
@@ -148,7 +89,7 @@ test('unlinked or ambiguous rechecks block both retry and clearance in any order
 });
 
 test('requesting a recheck and speaking for the implementer require separate bindings', () => {
-  const claim = { ...onFix, kind: 'claim', actor: request.actor, finding: 'F1' };
+  const claim = { ...onFix, kind: 'claim', actor: request.actor, finding: 'F1', ref: 'owner-msg' };
   const events = [claim, request, answer];
   const unlinked = replay(events);
   assert.deepEqual(unlinked.claimed, []);
@@ -282,12 +223,6 @@ test('every claim sharing a request must belong to that speaker, review, fix and
 });
 
 const onOriginal = { review: review.id, pin: original };
-const cancelCheck = {
-  ...check,
-  finding: 'F2',
-  check: 'Redeem a cancelled card.',
-  ref: 'cancel-test',
-};
 const earlierClaim = {
   ...onOriginal,
   kind: 'claim',
@@ -360,10 +295,14 @@ test('a reference that cannot be compared blocks instead of being ignored', () =
   const secret = 'hyp_' + 'x'.repeat(24);
   const text = ['', ' author-msg', 'https://example.com/#author-msg', ['author-msg'], {}, secret];
   // A node ID run through Number() is NaN. A larger integer is already rounded.
-  for (const ref of [...text, NaN, Infinity, 1.5, 2 ** 53]) {
+  for (const ref of [...text, NaN, Infinity, 1.5, 2 ** 53, null]) {
     for (const pinned of [original, pin]) {
       const claim = { ...earlierClaim, pin: pinned, ref };
-      for (const said of [claim, { ...claim, kind: 'comment' }]) {
+      for (const said of [
+        claim,
+        { ...claim, kind: 'comment' },
+        { review: review.id, pin: pinned, kind: 'comment', actor: review.reviewer, ref },
+      ]) {
         const label = `${said.kind} ${String(ref)}`;
         const result = settled([said, check], review, label);
         assertRefused(result, label);
@@ -371,9 +310,62 @@ test('a reference that cannot be compared blocks instead of being ignored', () =
         assert.equal(JSON.stringify(result).includes(secret), false, label);
       }
     }
-    const byReviewer = { ...onFix, kind: 'comment', actor: review.reviewer, ref };
-    assert.equal(settled([byReviewer, check]).verified, 1);
   }
+});
+
+const reviewerNote = { ...onFix, kind: 'comment', actor: review.reviewer };
+
+test('only plain chatter may omit a comment reference', () => {
+  assert.deepEqual(settled([reviewerNote, check]), replay([check]));
+  assert.deepEqual(settled([reviewerNote]), replay([]));
+  for (const fields of [{ ref: null }, { edited: true }, { version: 'v2' }]) {
+    const note = { ...reviewerNote, ...fields };
+    assertRefused(settled([note]));
+    assertRefused(settled([note, check]));
+  }
+});
+
+test('a rounded reviewer ID cannot clear a verdict, reply or clean review by its text form', () => {
+  const ref = '9007199254740992';
+  const note = { ...reviewerNote, pin: original, ref: Number(ref) };
+  assertRefused(settled([note, { ...check, ref }]));
+  assertRefused(settled([note, request, { ...answer, ref }]));
+  const report = { ...onOriginal, actor: review.reviewer, completed: true, ref };
+  const elsewhere = { ...note, pin: { ...original, number: 222 } };
+  const assignment = { ...review, findings: [], report };
+  const current = { pin: original, now: 50, revoked: false };
+  assert.equal(replayCloudReview(assignment, [], current).blocked, null);
+  assertRefused(replayCloudReview(assignment, [elsewhere], current));
+});
+
+test('a disputed original source blocks a report even before any fix is supplied', () => {
+  const note = { ...reviewerNote, pin: original, ref: review.findings[0].ref };
+  const current = { pin: original, now: 50, revoked: false };
+  assert.equal(replayCloudReview(review, [note], current).blocked, null);
+  assertRefused(replayCloudReview(review, [{ ...note, actor: review.implementer }], current));
+});
+
+test('a blocked citation of an original finding preserves unrelated verified history', () => {
+  const ref = review.findings[0].ref;
+  for (const [label, events, second] of [
+    ['another verdict', [{ ...cancelCheck, ref }], 'unclear'],
+    ['request', [cancelCheck, { ...request, ref }], 'fixed'],
+    ['reply', [cancelCheck, request, { ...answer, ref }], 'fixed'],
+  ]) {
+    const result = settled([check, ...events], review, label);
+    assertRefused(result, label);
+    const [balance, cancellation] = result.history.update.issues;
+    assert.equal(balance.state, 'fixed', label);
+    assert.equal(balance.ref, check.ref, label);
+    assert.equal(cancellation.state, second, label);
+    assert.equal(result.history.update.recheck, undefined, label);
+  }
+});
+
+test('resolving the original thread neither disputes the original nor proves a fix', () => {
+  const resolved = { ...onFix, kind: 'resolved', ref: review.findings[0].ref };
+  assert.deepEqual(settled([resolved]), replay([]));
+  assert.deepEqual(settled([resolved, check]), replay([check]));
 });
 
 test('nothing said by anyone but the reviewer can be cited as the reviewer’s check', () => {
@@ -397,7 +389,7 @@ test('nothing said by anyone but the reviewer can be cited as the reviewer’s c
 test('a reviewer comment, a request comment and a CI run can share their own references', () => {
   const said = { ...onFix, kind: 'comment', actor: review.reviewer, ref: check.ref };
   const asked = { ...request, kind: 'comment' };
-  const ci = { ...onFix, kind: 'ci', state: 'passed', ref: cancelCheck.ref };
+  const ci = { ...onFix, kind: 'ci', state: 'passed', ref: cancelCheck.ref, executed: true, finding: 'F2' };
   const result = settled([said, asked, ci, request, answer, check, cancelCheck]);
   assert.equal(result.blocked, null);
   assert.equal(result.verified, 2);

@@ -31,38 +31,273 @@ function originalFindings(findings) {
   const ids = new Set();
   const refs = new Set();
   const originals = [];
-  for (const { id, label, ref } of findings) {
+  for (const { id, label, ref: raw, version, edited = false } of findings) {
+    const ref = reference(raw);
     if (typeof id !== 'string' || !/^F[1-9]\d*$/.test(id) || ids.has(id)) return null;
-    if (!identifier(ref) || refs.has(ref)) return null;
+    if (!identifier(ref) || refs.has(ref) || typeof edited !== 'boolean') return null;
+    if ((edited || version !== undefined) && !identifier(version)) return null;
     ids.add(id);
     refs.add(ref);
-    originals.push({ id, label: plain(label, 120), ref });
+    originals.push({ id, label: plain(label, 120), ref, ...(version && { version }) });
   }
   return originals;
 }
 
 // A numeric reference and its text form name the same record. Any other number has
 // already lost the real ID, so leave it unreadable.
-const refOf = (event) => (Number.isSafeInteger(event.ref) ? String(event.ref) : event.ref);
+const reference = (value) => (Number.isSafeInteger(value) ? String(value) : value);
 
-// Keep claims and other people's words out of reviewer evidence on every commit.
-// Check the revision of each CI run separately.
-function authoredRefs(events, reviewer) {
-  return new Set(
-    events
-      .filter((e) => e?.kind === 'claim' || (e?.kind !== 'ci' && e?.actor !== reviewer))
-      .map((e) => e && refOf(e)),
+function normalize(event) {
+  if (!event || typeof event !== 'object') return event;
+  return {
+    ...event,
+    ref: reference(event.ref),
+    requestRef: reference(event.requestRef),
+    runRef: reference(event.runRef),
+  };
+}
+
+// Index the entire batch before selecting a revision. Filtering first would hide
+// a reused ID on an earlier commit or on a competing fix.
+function indexRecords(events, review, originals, fixes) {
+  const { reviewer, pin, id } = review;
+  const byRef = new Map();
+  const ciRefs = new Map();
+  const rounded = new Set();
+  const originalRefs = new Set(originals.map((finding) => finding.ref));
+  let unreadable = false;
+  for (const event of events) {
+    if (!event) continue;
+    const { kind, ref, runRef } = event;
+    for (const key of [ref, runRef, event.requestRef]) {
+      if (Number.isInteger(key) && !Number.isSafeInteger(key)) rounded.add(key);
+    }
+    const required = kind === 'ci' || kind === 'claim' || kind === 'verdict';
+    if (kind === 'ci') {
+      // Even if only a job was supplied, its parent belongs to that same revision.
+      for (const key of runRef === undefined ? [ref] : [ref, runRef]) {
+        if (!identifier(key)) unreadable = true;
+        const previous = ciRefs.get(key);
+        if (previous === undefined) ciRefs.set(key, event);
+        else if (previous && !sameScope(previous, event)) ciRefs.set(key, null);
+      }
+    }
+    if (!identifier(ref)) {
+      // Plain chatter can omit an ID. A supplied but unusable ID or a lost
+      // edit reference can conceal a collision, even for the reviewer.
+      if (
+        required ||
+        ref !== undefined ||
+        event.edited !== undefined ||
+        event.version !== undefined
+      )
+        unreadable = true;
+      continue;
+    }
+    if (!byRef.has(ref)) byRef.set(ref, []);
+    byRef.get(ref).push(event);
+  }
+  const records = {
+    byRef,
+    ciRefs,
+    originalRefs,
+    fixes,
+    reviewer,
+    rounded,
+    unreadable,
+    disputed: new Set(),
+  };
+  for (const finding of originals) {
+    const source = { ...finding, actor: reviewer, review: id, pin };
+    // A resolution points at the discussion. A bad citation on the fix
+    // invalidates that citation, not the original finding it points at.
+    const sources = (byRef.get(finding.ref) ?? []).filter(
+      (s) =>
+        s.kind !== 'resolved' &&
+        !recheckKinds.has(s.kind) &&
+        !(s.kind === 'verdict' && fixes.some((fix) => same(pinOf(s.pin), fix))),
+    );
+    if (!matchesRecord(records, source, 'original', sources)) records.disputed.add(finding.id);
+  }
+  return records;
+}
+
+const sameScope = (a, b) => a.review === b.review && same(pinOf(a.pin), pinOf(b.pin));
+
+// Two distinct text IDs can round to the same number. Only use that
+// comparison to disqualify an ambiguous citation, never to establish identity.
+function usableRef(records, ref) {
+  return identifier(ref) && !(/^-?\d+$/.test(ref) && records.rounded.has(Number(ref)));
+}
+
+// An edited comment needs a matching snapshot, even when the actor and PR
+// haven't changed. A combined claim/request is the only allowed role overlap.
+function matchesRecord(records, citation, role, sources = records.byRef.get(citation.ref) ?? []) {
+  const { ref, actor, version } = citation;
+  if (!usableRef(records, ref) || records.ciRefs.has(ref)) return false;
+  if ([citation, ...sources].some((s) => s.edited !== undefined && typeof s.edited !== 'boolean'))
+    return false;
+  if (citation.edited || version !== undefined || sources.some((s) => s.edited)) {
+    if (!identifier(version) || !sources.some((s) => s.kind === 'comment')) return false;
+  }
+  return sources.every(
+    (s) =>
+      (s.kind === 'comment' ||
+        s.kind === role ||
+        (role === 'recheck-requested' && s.kind === 'claim')) &&
+      s.actor === actor &&
+      sameScope(s, citation) &&
+      s.version === version,
+  );
+}
+
+// Every observation of an attempt must agree. Keep disputed attempts in the
+// sequence so an earlier pass cannot become the latest result by default.
+function attemptsOf(runs) {
+  const attempts = new Map();
+  const numbered = runs[0].sequence !== undefined;
+  let latest;
+  for (const run of runs) {
+    const { sequence, state, executed, finding } = run;
+    if (numbered) {
+      if (!Number.isSafeInteger(sequence) || sequence < 0) return null;
+      latest = Math.max(latest ?? -1, sequence);
+    } else if (sequence !== undefined) return null;
+    if (!attempts.has(sequence)) {
+      attempts.set(sequence, run);
+      continue;
+    }
+    const previous = attempts.get(sequence);
+    if (
+      previous &&
+      (previous.state !== state || previous.executed !== executed || previous.finding !== finding)
+    )
+      attempts.set(sequence, null);
+  }
+  return { latest: attempts.get(latest), attempts };
+}
+
+// A workflow can be cited directly and also be the parent of another check.
+// Validate its identity once. Only direct citations must agree on the finding.
+function validCIReference(records, ref) {
+  const source = records.ciRefs.get(ref);
+  if (!source || records.originalRefs.has(ref) || !usableRef(records, ref)) return false;
+  return records.byRef
+    .get(ref)
+    .every(
+      (r) =>
+        r.kind === 'ci' ||
+        (r.kind === 'verdict' &&
+          r.actor === records.reviewer &&
+          r.review === source.review &&
+          records.fixes.some((fix) => same(pinOf(r.pin), fix))),
+    );
+}
+
+// Resolve a job once for the summary, earlier failures and reviewer citations.
+function assessCheck(records, ref, runs, parents) {
+  const timeline = attemptsOf(runs);
+  const { runRef, executed, finding, state } = timeline?.latest ?? {};
+  const parent = runRef === undefined ? undefined : parents.get(runRef);
+  const skippedParent = parent?.executed === false && runs.some((r) => r.executed === true);
+  const trusted =
+    (runRef === undefined || (parent && parent.state !== 'unknown')) &&
+    !skippedParent &&
+    validCIReference(records, ref) &&
+    runs.every((r) => r.runRef === runRef) &&
+    ['passed', 'failed', 'pending'].includes(state);
+
+  const canPass = trusted && (!parent || parent.state === 'passed');
+  const passes = new Map();
+  if (canPass) {
+    for (const attempt of timeline.attempts.values()) {
+      if (
+        attempt?.state !== 'passed' ||
+        attempt.executed !== true ||
+        attempt.finding === undefined ||
+        attempt.sequence === undefined
+      )
+        continue;
+      const previous = passes.get(attempt.finding) ?? -1;
+      if (attempt.sequence > previous) passes.set(attempt.finding, attempt.sequence);
+    }
+  }
+
+  // A plain workflow status has no test coverage. Only a scoped failure or
+  // an explicitly executed test needs a later, matching retest.
+  const failures = new Set();
+  for (const run of runs) {
+    if (run.state !== 'failed' || run.executed === false) continue;
+    if (run.finding === undefined && run.executed === undefined) continue;
+    if (passes.has(run.finding) && passes.get(run.finding) > run.sequence) continue;
+    failures.add(run.finding);
+  }
+  if (!trusted || (state === 'passed' && failures.size)) return { state: 'unknown', failures };
+
+  let proof;
+  if (executed === true && finding !== undefined) {
+    if (state === 'passed' && canPass) proof = 'fixed';
+    if (state === 'failed' && (!parent || parent.state === 'failed' || parent.state === 'passed'))
+      proof = 'open';
+  }
+  return { state, executed, finding, proof, failures };
+}
+
+function assessCI(facts, records) {
+  const groups = new Map();
+  for (const event of facts) {
+    if (event.kind !== 'ci') continue;
+    if (!groups.has(event.ref)) groups.set(event.ref, []);
+    groups.get(event.ref).push(event);
+  }
+
+  // Resolve roots first. Jobs cannot become parents, even if they arrive first.
+  const parents = new Map();
+  const states = new Set();
+  const failures = new Set();
+  const proofs = new Map();
+  for (const root of [true, false]) {
+    for (const [ref, runs] of groups) {
+      if (runs.every((r) => r.runRef === undefined) !== root) continue;
+      const check = assessCheck(records, ref, runs, parents);
+      if (root) parents.set(ref, check);
+      states.add(check.state);
+      for (const finding of check.failures) failures.add(finding);
+      if (check.proof) proofs.set(ref, check);
+    }
+  }
+  const state = ['failed', 'unknown', 'pending', 'passed'].find((s) => states.has(s)) ?? 'unknown';
+  return { proofs, failures, state };
+}
+
+function supportsVerdict(records, verdict, ci) {
+  const { ref, finding, state } = verdict;
+  if (!records.ciRefs.has(ref)) return matchesRecord(records, verdict, 'verdict');
+  if (verdict.edited !== undefined && verdict.edited !== false) return false;
+  const check = ci.proofs.get(ref);
+  return (
+    verdict.version === undefined &&
+    check !== undefined &&
+    check.proof === state &&
+    check.finding === finding &&
+    records.byRef.get(ref).every((r) => r.kind !== 'verdict' || r.finding === finding)
   );
 }
 
 // One independent check per original finding. Never pick a winner by arrival order.
-function decisions(findings, facts, reviewer, excluded) {
-  const refs = new Map([...findings.map(({ ref }) => ref), ...excluded].map((ref) => [ref, null]));
+function decisions(findings, facts, reviewer, records, ci) {
+  const refs = new Map(findings.map(({ ref }) => [ref, null]));
   const verdicts = facts.filter((e) => e.kind === 'verdict' && e.actor === reviewer);
   const checks = new Map();
-  const disputed = new Set();
-  for (const { finding, state, check, ref } of verdicts) {
-    if (!findings.some(({ id }) => id === finding) || !identifier(ref)) {
+  const disputed = new Set(records.disputed);
+  let contradicted = false;
+  for (const verdict of verdicts) {
+    const { finding, state, check, ref, version } = verdict;
+    if (state === 'fixed' && ci.failures.has(finding)) {
+      contradicted = true;
+      disputed.add(finding);
+    }
+    if (!findings.some(({ id }) => id === finding) || !supportsVerdict(records, verdict, ci)) {
       disputed.add(finding);
       continue;
     }
@@ -74,7 +309,7 @@ function decisions(findings, facts, reviewer, excluded) {
     }
     refs.set(ref, finding);
     try {
-      const result = { state, check: plain(check, 160), ref };
+      const result = { state, check: plain(check, 160), ref, ...(version && { version }) };
       if (!['fixed', 'open', 'unclear'].includes(state)) disputed.add(finding);
       if (checks.has(finding) && !same(checks.get(finding), result)) disputed.add(finding);
       checks.set(finding, result);
@@ -89,34 +324,15 @@ function decisions(findings, facts, reviewer, excluded) {
     state: 'unclear',
     ...checks.get(id),
   }));
-  return { issues, invalid: disputed.size > 0 };
-}
-
-// Sequence is the observation order at the source, not local arrival order.
-function latestCI(facts, staleRuns) {
-  let latest = -1;
-  let state = 'unknown';
-  for (const event of facts) {
-    if (event.kind !== 'ci') continue;
-    const sequence = event.sequence ?? 0;
-    if (!Number.isSafeInteger(sequence) || sequence < 0) return 'unknown';
-    if (sequence < latest) continue;
-    const observed = staleRuns.has(refOf(event)) ? 'unknown' : event.state;
-    state = sequence === latest && state !== observed ? 'unknown' : observed;
-    latest = sequence;
-  }
-  return ['passed', 'failed', 'pending'].includes(state) ? state : 'unknown';
+  return { issues, invalid: disputed.size > 0, contradicted };
 }
 
 // One comment can both report a fix and request a recheck. All observations
 // of that comment must agree. The reference stays off limits as reviewer proof.
-function matchesRequest(events, ref, review, next, findings) {
+function matchesRequest(records, request, review, findings) {
   const { requester, implementer, claimActor } = review;
-  for (const event of events) {
-    if (event?.kind !== 'claim' && event?.kind !== 'comment') continue;
-    if (refOf(event) !== ref) continue;
-    if (event.actor !== requester || event.review !== review.id || !same(pinOf(event.pin), next))
-      return false;
+  if (!matchesRecord(records, request, 'recheck-requested')) return false;
+  for (const event of records.byRef.get(request.ref)) {
     if (event.kind === 'claim') {
       if (requester !== implementer && requester !== claimActor) return false;
       if (!findings.some(({ id }) => id === event.finding)) return false;
@@ -127,35 +343,45 @@ function matchesRequest(events, ref, review, next, findings) {
 
 // A trusted request consumes the one recheck. Its reply may contain no verdicts.
 // Match by reference, never by arrival order, comment text or display name.
-function recheckReceipt(events, review, next, findings, authored) {
+function recheckReceipt(events, review, next, findings, records) {
   const { requester, reviewer, id } = review;
   if (!next) return null;
-  const reserved = new Set([
-    ...findings.map(({ ref }) => ref),
-    ...events.filter((e) => e?.kind === 'verdict' || e?.kind === 'ci').map(refOf),
-  ]);
-  let requestRef;
+  let request;
   let answer;
   for (const event of events) {
     if (!recheckKinds.has(event?.kind)) continue;
     const { actor, ref } = event;
     if (event.review !== id || !same(pinOf(event.pin), next)) return null;
-    if (!identifier(ref) || reserved.has(ref)) return null;
+    if (!identifier(ref) || records.originalRefs.has(ref)) return null;
     if (event.kind === 'recheck-requested') {
-      if (actor !== requester || (requestRef && requestRef !== ref)) return null;
-      requestRef = ref;
+      if (actor !== requester || (request && request.ref !== ref)) return null;
+      request = event;
     } else {
-      const reply = { ref, requestRef: event.requestRef };
-      if (actor !== reviewer || authored.has(ref) || (answer && !same(answer, reply))) return null;
+      const { requestRef, requestVersion, version } = event;
+      const reply = { ref, requestRef, requestVersion, version };
+      if (
+        actor !== reviewer ||
+        !matchesRecord(records, event, 'recheck-answered') ||
+        (answer && !same(answer, reply))
+      )
+        return null;
       answer = reply;
     }
   }
-  if (!requestRef || (answer && answer.requestRef !== requestRef)) return null;
-  if (!matchesRequest(events, requestRef, review, next, findings)) return null;
-  return { requester, requestRef, ...(answer && { answerRef: answer.ref }) };
+  if (!request) return null;
+  if (answer && (answer.requestRef !== request.ref || answer.requestVersion !== request.version))
+    return null;
+  if (!matchesRequest(records, request, review, findings)) return null;
+  return {
+    requester,
+    requestRef: request.ref,
+    ...(request.version && { requestVersion: request.version }),
+    ...(answer && { answerRef: answer.ref }),
+    ...(answer?.version && { answerVersion: answer.version }),
+  };
 }
 
-function describe(history, issues, verified) {
+function describe(history, issues, verified, ci) {
   const { original, update, brief } = history;
   const revision = (update ?? original).head.slice(0, 12);
   if (!issues.length)
@@ -170,6 +396,7 @@ function describe(history, issues, verified) {
     `${verified} of ${issues.length} fixes independently verified on ${revision}.`,
     update.recheck && (update.recheck.answerRef ? 'Recheck answered.' : 'Recheck requested.'),
     open && `Still open — ${open}.`,
+    ci === 'failed' && 'CI has a failed check.',
     missing && `Reviewer evidence is missing for ${missing}.`,
     issues.some((item) => item.check) ? recheckNote : 'Only the original findings are in scope.',
   ]
@@ -183,7 +410,7 @@ function describe(history, issues, verified) {
  * Only a structured verdict can cite a check. Never infer one from free text.
  * The output describes one report and at most one proposal, never a send queue.
  */
-export function replayCloudReview(review, events, current) {
+export function replayCloudReview(review, observationsIn, current) {
   const { id, implementer, reviewer } = review ?? {};
   const pin = pinOf(review?.pin);
   const history = { original: pin, update: null };
@@ -197,7 +424,9 @@ export function replayCloudReview(review, events, current) {
   });
 
   if (!pin || !identifier(id)) return stop('Confirm the original pull request and review.');
-  if (!Array.isArray(events)) return stop('Check the review observations before continuing.');
+  if (!Array.isArray(observationsIn))
+    return stop('Check the review observations before continuing.');
+  const events = observationsIn.map(normalize);
   const revisions = events.filter((e) => e?.kind === 'revision');
   const children = revisions.filter((e) => e.parent === pin.head);
   // Only an approved fix by the original implementer may enter history.
@@ -230,19 +459,19 @@ export function replayCloudReview(review, events, current) {
   if (!identifier(reviewer) || reviewer.toLowerCase() === implementer.toLowerCase())
     return stop('Confirm a distinct reviewer and implementer.');
   history.reviewer = reviewer;
-  const authored = authoredRefs(events, reviewer);
+  const records = indexRecords(events, review, originals, fixes);
   if (!originals.length) {
-    const { report } = review;
+    const report = normalize(review.report);
     if (
       report?.completed !== true ||
       report.review !== id ||
       report.actor !== reviewer ||
       !same(pinOf(report.pin), pin) ||
-      !identifier(report.ref) ||
-      authored.has(report.ref)
+      !matchesRecord(records, report, 'report')
     )
       return stop('Confirm the completed review on the original commit.');
     history.original.report = report.ref;
+    if (report.version) history.original.reportVersion = report.version;
   }
 
   const target = next ?? pin;
@@ -253,26 +482,19 @@ export function replayCloudReview(review, events, current) {
       ['verdict', 'claim', 'ci'].includes(e?.kind) &&
       !(fixes.length && e.review === id && same(pinOf(e.pin), pin)),
   );
-  // A run belongs to one revision. Look across the entire batch, even when
-  // the same run ID is also reported on the fix or two candidate fixes compete.
-  const runs = events.filter((e) => e?.kind === 'ci' && e.ref != null);
-  function evidenceOn(fix) {
-    const matches = (e) => e.review === id && same(pinOf(e.pin), fix);
-    const facts = observations.filter(matches);
-    const staleRuns = new Set(runs.filter((e) => !matches(e)).map(refOf));
-    const excluded = [...authored, ...staleRuns];
-    return { facts, staleRuns, excluded };
-  }
-  const { facts, staleRuns, excluded } = evidenceOn(target);
+  const matches = (e, fix) => e.review === id && same(pinOf(e.pin), fix);
+  const facts = observations.filter((e) => matches(e, target));
   const verdicts = facts.filter((e) => e.kind === 'verdict');
-  const { issues, invalid } = next
-    ? decisions(originals, facts, reviewer, excluded)
+  const ci = assessCI(facts, records);
+  const { issues, invalid, contradicted } = next
+    ? decisions(originals, facts, reviewer, records, ci)
     : { issues: originals.map((f) => ({ ...f, state: 'open' })) };
   if (next) history.update = { ...next, issues };
   if (fixes.length > 1)
     history.competing = fixes.map((fix) => {
-      const { facts, excluded } = evidenceOn(fix);
-      return { ...fix, issues: decisions(originals, facts, reviewer, excluded).issues };
+      const scoped = observations.filter((e) => matches(e, fix));
+      const evidence = assessCI(scoped, records);
+      return { ...fix, issues: decisions(originals, scoped, reviewer, records, evidence).issues };
     });
 
   const { requester } = review;
@@ -280,7 +502,7 @@ export function replayCloudReview(review, events, current) {
     identifier(requester) && requester.toLowerCase() !== reviewer.toLowerCase();
   const hasRecheck = events.some((event) => recheckKinds.has(event?.kind));
   const receipt =
-    hasRecheck && validRequester ? recheckReceipt(events, review, next, originals, authored) : null;
+    hasRecheck && validRequester ? recheckReceipt(events, review, next, originals, records) : null;
   // Record a trustworthy receipt before any stop below. It never lifts one.
   if (receipt) history.update.recheck = receipt;
 
@@ -292,9 +514,10 @@ export function replayCloudReview(review, events, current) {
   if (fixes.length > 1) return stop('More than one proposed fix. Start a new review.');
   if (verdicts.some((e) => !next || e.actor !== reviewer))
     return stop('Confirm the assigned reviewer and the new revision.');
+  if (contradicted)
+    return stop('A test failed for a finding marked fixed. Check the conflicting results.');
   // A reference that cannot be compared might be the one the reviewer cites.
-  const unreadable = excluded.some((ref) => ref != null && !identifier(ref));
-  if (invalid || unreadable)
+  if (invalid || records.unreadable || records.disputed.size)
     return stop('The finding IDs or evidence are missing, reused or conflicting.');
 
   if (requester !== undefined && !validRequester) return stop('Confirm who requested the recheck.');
@@ -344,7 +567,7 @@ export function replayCloudReview(review, events, current) {
     verified,
     claimed: claimIds(true),
     unattributedClaims: claimIds(false),
-    ci: latestCI(facts, staleRuns),
+    ci: ci.state,
     recheckState,
     recheck:
       next && !verdicts.length && !recheckState
@@ -355,6 +578,6 @@ export function replayCloudReview(review, events, current) {
             findings: originals.map((f) => f.id),
           }
         : null,
-    summary: describe(history, issues, verified),
+    summary: describe(history, issues, verified, ci.state),
   };
 }
