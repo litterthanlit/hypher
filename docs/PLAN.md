@@ -4,16 +4,57 @@
 
 ## Active sequence
 
-**Next · Have a person compare the [read-only result](EVIDENCE.md#read-only-comparison) with [#221](#cloud-baseline).** Confirm the request, revisions, actor limits and evidence for each finding. A live trial needs separate approval. Leave #221 untouched.
+**Next · Step 1 only.** The founder decides whether to merge [#230](https://github.com/litterthanlit/hypher/pull/230). After it lands, close the evidence gaps below, then wait for the founder's comparison. Leave [#221](#cloud-baseline) untouched.
 
-| Order | Work | Evidence needed to proceed |
-|---|---|---|
-| 1 | Complete · [Replay the two gift card findings offline](EVIDENCE.md#cloud-review-replay). | The [synthetic cases](#first-change) distinguish a partial fix from a misleading all-clear. |
-| 2 | [Replayed #221 read-only](EVIDENCE.md#read-only-comparison). Human comparison pending. | The report agrees with a human check of the request, revisions, actors and evidence. Record missing signals and compare with GitHub alone. |
-| 3 | Test one supported cloud route on a separately authorized disposable PR, with the Mac off. Start with Claude as implementer and Codex as reviewer. | Identify the real sender, verify who reacted, trigger one issue-specific recheck and return one useful result. Record every human step. Use the [fallback](#cloud-trial) if blocked. |
-| 4 | Repeat on real work with consenting builders. | [Measure repeat use](#private-pilot), mistakes caught and time saved against their usual tools. Use observed friction to decide what to automate. |
+Advance only after the current step passes. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record results, failures and remaining uncertainty in [EVIDENCE.md](EVIDENCE.md) before advancing. The builder approves each review and separately approves each repair, including any push. The builder alone decides whether to merge.
 
-Work one row at a time. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record the result, failure cases and remaining uncertainty in [EVIDENCE.md](EVIDENCE.md) before advancing. The founder can recruit for observation in parallel. The local patches [#219](https://github.com/litterthanlit/hypher/pull/219) and [#220](https://github.com/litterthanlit/hypher/pull/220) are independent of the offline work.
+### 1. Close the evidence gaps offline
+
+After #230 merges, work in [the replay](../prototype/pr-review/cloud-replay.mjs) and its cloud tests. Reproduce each failure before fixing it.
+
+- **Reviewer evidence.** A comment or verdict from another review, PR or commit cannot verify a finding or answer a recheck. An edited comment needs evidence of the exact version reviewed. Keep a claim separate from proof even when the reviewer posted it.
+- **Test evidence.** Reject unreadable IDs on the current commit as well as older commits. A cited run or job must have passed on the exact revision and checked the reported behavior. Failed, cancelled, pending or unknown runs cannot establish a fix. Unrelated failures belong in the checks summary.
+- **Regression tests.** Cover numeric and text IDs in both directions, missing IDs, competing revisions, cross-review collisions and contested history. For combined comments check exact identities, repo, PR, both branches and both commits. Preserve unrelated evidence. Never turn a disputed record into clearance or a second request.
+
+**Pass when** #230 and the follow-up fixes are on main, the [offline cases](#first-change) and read-only replay pass, and the founder personally confirms the [#221 comparison](EVIDENCE.md#read-only-comparison). Check the request, commits, actors and evidence for each finding. The generic reply verifies zero fixes. Independent local tests are separate evidence. An agent's review cannot replace the founder's comparison.
+
+### 2. Run one separately approved cloud trial
+
+Prepare the [trial controls](#cloud-trial) offline first. After separate founder approval, use a new disposable PR with two known issues. Claude builds, Codex reviews and the founder's Mac stays off. Hypher must coordinate the exchange. [#221](#cloud-baseline) is the native baseline.
+
+**Pass when** the original Claude session receives the findings and pushes one approved fix, then Codex rechecks each finding on that commit. Hypher returns one accurate report with evidence, no duplicate requests and zero manual relays. Record every approval and interruption. An assisted run or a generic all-clear leaves this step open.
+
+### 3. Repeat on real work
+
+Use the same Claude and Codex workflow on [real PRs with consenting builders](#private-pilot). Compare with their usual review process. Keep a clean case in the sample.
+
+**Pass when** at least three real PRs, including work from two outside builders, complete with correct routing, no manual relays and no false verification. A clean PR must end without repair. Record the time, usage, decisions and missed issues for each run. Stop on unintended access or action.
+
+### 4. Add Neon as the second reviewer
+
+Keep Claude as implementer. Give Codex and Neon the same approved brief and revision separately. Collect both reviews before either sees the other. Combine duplicates with links to the original findings. Preserve unique findings and conflicting verdicts.
+
+**Pass when** a controlled run demonstrates a duplicate, a finding unique to one reviewer and a disagreement. Both reviewers recheck the combined list on the same fix. The report retains attribution and dissent. A missing reviewer leaves coverage incomplete. Hypher never silently substitutes a reviewer.
+
+### 5. Add spending limits and decide on standing project permissions
+
+**Open founder decision** — May a one-time project approval cover future reviews or repairs, and under which limits? Keep per-action approval unless the founder explicitly changes [product policy](PRODUCT.md#product-boundaries).
+
+Enforce project usage and spending caps before dispatch. Test standing permissions offline first. If approved, add opt-in grants limited to named repositories, roles, actions and an expiry. Make each grant easy to inspect, pause and revoke.
+
+**Pass when** the founder records a decision and tests prove the chosen policy blocks unapproved work, expired or revoked grants, duplicate dispatch and spending beyond the cap. A declined standing grant keeps both manual approvals. Stop if usage cannot be bounded.
+
+### 6. Make cloud operation reliable
+
+Recover after restarts, delayed events, provider timeouts and exhausted allowances. Preserve approvals, evidence and delivery history. Show progress on demand. Notify the builder once for the outcome or when action is needed.
+
+**Pass when** interruption and restart tests produce no duplicate work, charges or reports, an uncertain delivery pauses safely, and the final acceptance test below passes.
+
+### Final acceptance test
+
+Run the [three-agent workflow](PRODUCT.md#the-experience-to-build) only at the end of step 6. With the Mac off, Astra opens a PR. Neon and Opus review independently. Hypher combines their findings and shows disagreements. Astra makes the authorized repair. Both reviewers independently recheck every original issue on the new commit. The builder receives one report with evidence, unresolved issues and checks, and decides whether to merge. Require zero manual relays, all approvals required by the chosen policy and no automatic merge.
+
+## Reference cases and trial controls
 
 ### First change
 
@@ -41,6 +82,7 @@ The [replay](../prototype/pr-review/cloud-replay.mjs) returns one summary with e
 
 ### Cloud trial
 
+- Before dispatch, test the GitHub mapping offline. Use stable user and app IDs, preserve record IDs without rounding, link jobs to runs and pin comments to their actual revision even after edits. Prove a request survives a restart and two workers cannot send it twice. Test stop, expiry and cancellation without contacting agents.
 - Before any live action, confirm the provider supports the intended identity, review trigger and destination. Get explicit permission for the repo, content, participants, actions, time and usage cap. Keep the reviewer read-only. Expose stop and revocation. Never post as the builder to bypass a restriction.
 - On a disposable PR with two known issues, compare native behavior to Hypher. Verify one eligible fix, one recheck of the same issues on the new commit and one result. Require evidence that the intended implementer received the work. Test missing evidence and cancellation. Keep merge and thread resolution manual.
 - Count Hypher requests, provider wake-ups, human relays, approvals and interruptions separately. Hypher can suppress its own duplicate actions. It cannot promise silence from the host. Record cost and limits before choosing hosting or pricing.
@@ -48,7 +90,7 @@ The [replay](../prototype/pr-review/cloud-replay.mjs) returns one summary with e
 
 ## Private pilot
 
-Start observations now under [pilot access](PRODUCT.md#pilot-access). Recruit five builders who already get a second opinion. Watch a normal review, repair and follow-up. Ask where the agents run and who requests the recheck. Compare GitHub and their best saved prompt with Hypher on similar work. Include a clean control. Exclude founder trials from external counts.
+The founder can invite five builders who already get a second opinion and observe their usual workflow under [pilot access](PRODUCT.md#pilot-access). Wait for step 3 before running Hypher on their PRs. Ask where the agents run and who requests the recheck. Compare GitHub and their best saved prompt with Hypher on similar work. Include a clean control. Exclude founder trials from external counts.
 
 Before using another builder’s repo, test the exact build on non-sensitive work. Require informed opt-in, supported permissions, disclosed data and usage limits, correct routing, failure recovery, revocation and removal. Apply [installed candidate](EVIDENCE.md#installed-candidate) checks only to the connected continuity path.
 
