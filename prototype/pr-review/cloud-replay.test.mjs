@@ -570,6 +570,59 @@ test('evidence from another review of A blocks before and after the fix', () => 
   }
 });
 
+test('a verdict on B cannot cite a CI run from A, even if B also reports that ID', () => {
+  const cited = { ...balance, ref: '101' };
+  for (const ref of [101, '101']) {
+    const old = { ...green, pin: original, ref };
+    for (const extra of [[], [green], [{ ...green, ref: cited.ref }]]) {
+      const events = [revision, old, cited, cancelled, ...extra];
+      const result = assertSameInAnyOrder(events, current);
+      assert.deepEqual(replay([...events, ...events]), result);
+      assertBlocked(result);
+      assert.deepEqual(states(result.history.update.issues), [
+        ['F1', 'unclear', undefined],
+        ['F2', 'fixed', cancelled.ref],
+      ]);
+    }
+  }
+});
+
+test('a stale run with a corrupted ID cannot be ruled out as the cited run', () => {
+  for (const ref of [NaN, 2 ** 53, ' bad-ref']) {
+    const old = { ...green, pin: original, ref };
+    assertBlocked(assertSameInAnyOrder([revision, old, balance], current));
+  }
+});
+
+test('competing fixes keep a cited run only on the revision it actually checked', () => {
+  const run = { ...green, pin: rival, ref: balance.ref };
+  const events = [revision, balance, { ...revision, pin: rival }, { ...balance, pin: rival }, run];
+  const result = assertSameInAnyOrder(events, current);
+  assertDenied(result);
+  assert.deepEqual(
+    result.history.competing.map(({ head, issues }) => [head, issues[0].state]),
+    [[update.head, 'unclear'], [rival.head, 'fixed']],
+  );
+});
+
+test('the same CI run ID on two commits cannot establish a passing check', () => {
+  const old = { ...green, pin: original, ref: 101 };
+  const ambiguous = { ...green, ref: '101' };
+  const result = assertSameInAnyOrder([revision, old, ambiguous], current);
+  assert.equal(result.ci, 'unknown');
+  assert.deepEqual(result.recheck, replay([revision]).recheck);
+});
+
+test('unrelated CI on A leaves the recheck and independent evidence on B intact', () => {
+  const old = { ...green, pin: original, ref: 101, state: 'failed', sequence: 10 };
+  assert.deepEqual(replay([revision, old]), replay([revision]));
+  const fresh = { ...green, ref: 102 };
+  const result = assertSameInAnyOrder([revision, old, fresh, { ...balance, ref: '102' }], current);
+  assert.equal(result.blocked, null);
+  assert.equal(result.verified, 1);
+  assert.equal(result.ci, 'passed');
+});
+
 test('conflicting CI at the same point is unknown and never changes the verified count', () => {
   const failed = { ...green, state: 'failed' };
   for (const sequence of [undefined, 3]) {
