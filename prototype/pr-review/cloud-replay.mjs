@@ -101,6 +101,7 @@ function indexRecords(events, review, originals, fixes) {
     byRef,
     ciRefs,
     originalRefs,
+    findingIds: new Set(originals.map((finding) => finding.id)),
     fixes,
     reviewer,
     rounded,
@@ -153,7 +154,7 @@ function matchesRecord(records, citation, role, sources = records.byRef.get(cita
 
 // Every observation of an attempt must agree. Keep disputed attempts in the
 // sequence so an earlier pass cannot become the latest result by default.
-function attemptsOf(runs) {
+function attemptsOf(runs, findingIds) {
   const attempts = new Map();
   const numbered = runs[0].sequence !== undefined;
   let latest;
@@ -163,6 +164,15 @@ function attemptsOf(runs) {
       if (!Number.isSafeInteger(sequence) || sequence < 0) return null;
       latest = Math.max(latest ?? -1, sequence);
     } else if (sequence !== undefined) return null;
+    // Omitted fields are allowed on workflow summaries. Invalid values
+    // disqualify this attempt even if another copy looks valid.
+    if (
+      (executed !== undefined && typeof executed !== 'boolean') ||
+      (finding !== undefined && !findingIds.has(finding))
+    ) {
+      attempts.set(sequence, null);
+      continue;
+    }
     if (!attempts.has(sequence)) {
       attempts.set(sequence, run);
       continue;
@@ -196,7 +206,7 @@ function validCIReference(records, ref) {
 
 // Resolve a job once for the summary, earlier failures and reviewer citations.
 function assessCheck(records, ref, runs, parents) {
-  const timeline = attemptsOf(runs);
+  const timeline = attemptsOf(runs, records.findingIds);
   const { runRef, executed, finding, state } = timeline?.latest ?? {};
   const parent = runRef === undefined ? undefined : parents.get(runRef);
   const skippedParent = parent?.executed === false && runs.some((r) => r.executed === true);
@@ -223,12 +233,12 @@ function assessCheck(records, ref, runs, parents) {
     }
   }
 
-  // A plain workflow status has no test coverage. Only a scoped failure or
-  // an explicitly executed test needs a later, matching retest.
+  // A plain workflow failure can recover on status alone unless the retry
+  // explicitly skipped execution. A test failure needs a matching retest.
   const failures = new Set();
   for (const run of runs) {
     if (run.state !== 'failed' || run.executed === false) continue;
-    if (run.finding === undefined && run.executed === undefined) continue;
+    if (run.finding === undefined && run.executed === undefined && executed !== false) continue;
     if (passes.has(run.finding) && passes.get(run.finding) > run.sequence) continue;
     failures.add(run.finding);
   }

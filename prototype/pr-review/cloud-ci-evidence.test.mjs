@@ -341,11 +341,29 @@ test('a pass tied with a failure is not a newer pass even before a later skip', 
   rejectBalance(rerun, tied, skippedLater, check);
 });
 
+test('a lone rerun missing execution evidence cannot clear a failed finding for a comment', () => {
+  const { executed, ...unconfirmed } = rerun;
+  rejectBalance(failed, unconfirmed, check);
+  assert.notEqual(replayInAnyOrder(failed, unconfirmed).ci, 'passed');
+});
+
+const first = { ...onFix, kind: 'ci', ref: 101, sequence: 1, state: 'failed' };
+const retry = { ...first, sequence: 2, state: 'passed' };
+
 test('a plain workflow retry can restore green CI without proving either finding', () => {
-  const first = { ...onFix, kind: 'ci', ref: 101, sequence: 1, state: 'failed' };
-  const retry = { ...first, sequence: 2, state: 'passed' };
   const result = replayInAnyOrder(first, retry);
   assert.equal(result.ci, 'passed');
   assert.equal(result.verified, 0);
   rejectCitation(first, retry);
+});
+
+test('a skipped workflow retry cannot restore green CI until a later pass', () => {
+  const skipped = { ...retry, executed: false };
+  const result = replayInAnyOrder(first, skipped);
+  assert.equal(result.ci, 'unknown');
+  assert.equal(result.verified, 0);
+
+  const recovered = replayInAnyOrder(first, skipped, { ...retry, sequence: 3, executed: true });
+  assert.equal(recovered.ci, 'passed');
+  assert.equal(recovered.verified, 0);
 });

@@ -257,3 +257,52 @@ test('a workflow with no ID cannot become the parent of an unrelated standalone 
   blocked(result);
   assert.equal(result.history.update.issues[0].state, 'fixed');
 });
+
+function rejectMalformedParent(...runs) {
+  const events = [...runs, failedJob, retry];
+  assert.equal(stable(...events).ci, 'unknown');
+  for (const verdict of [cited, check]) {
+    const result = stable(...events, verdict, cancelCheck);
+    blocked(result);
+    assert.deepEqual(
+      result.history.update.issues.map((issue) => issue.ref),
+      [undefined, cancelCheck.ref],
+    );
+  }
+}
+
+test('a malformed or unassigned finding cannot identify the failed test a parent reran', () => {
+  for (const finding of [null, '', 0, false, 'bad', 'F0', 'F3', {}, NaN]) {
+    rejectMalformedParent({ ...unresolved, finding }, { ...balancePass, finding });
+  }
+  const recovered = stable({ ...unresolved, finding: 'F1' }, balancePass, failedJob, retry, cited);
+  assert.equal(recovered.verified, 1);
+});
+
+test('a malformed parent execution flag cannot authorize a child rerun', () => {
+  for (const executed of ['false', 'true', 0, null, {}, NaN]) {
+    rejectMalformedParent({ ...parent, executed });
+  }
+  assert.equal(stable({ ...parent, executed: true }, failedJob, retry, cited).verified, 1);
+});
+
+test('invalid metadata disputes the entire attempt but a later clean retest can recover', () => {
+  const first = { ...balancePass, sequence: 1, state: 'failed' };
+  for (const fields of [{ executed: 'true' }, { finding: 'F3' }]) {
+    const invalid = { ...balancePass, ...fields };
+    rejectMalformedParent(first, invalid, balancePass);
+    const later = { ...balancePass, sequence: 3 };
+    const result = stable(first, invalid, balancePass, later, failedJob, retry, cited);
+    assert.equal(result.verified, 1);
+    assert.equal(result.ci, 'passed');
+  }
+});
+
+test('replaying cloned malformed parent records cannot change the verdict', () => {
+  for (const fields of [{ executed: {} }, { finding: {} }, { executed: NaN }, { finding: NaN }]) {
+    const events = [{ ...parent, ...fields }, failedJob, retry, cited, cancelCheck];
+    const result = replay(events);
+    assert.deepEqual(replay([...events, ...structuredClone(events)]), result);
+    blocked(result);
+  }
+});
