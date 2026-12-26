@@ -277,7 +277,7 @@ function assessCI(facts, records) {
     }
   }
   const state = ['failed', 'unknown', 'pending', 'passed'].find((s) => states.has(s)) ?? 'unknown';
-  return { proofs, failures, state };
+  return { proofs, failures, state, observed: groups.size > 0 };
 }
 
 function supportsVerdict(records, verdict, ci) {
@@ -407,6 +407,7 @@ function describe(history, issues, verified, ci) {
     update.recheck && (update.recheck.answerRef ? 'Recheck answered.' : 'Recheck requested.'),
     open && `Still open — ${open}.`,
     ci === 'failed' && 'CI has a failed check.',
+    ci === 'unknown' && 'CI could not be confirmed.',
     missing && `Reviewer evidence is missing for ${missing}.`,
     issues.some((item) => item.check) ? recheckNote : 'Only the original findings are in scope.',
   ]
@@ -588,6 +589,6 @@ export function replayCloudReview(review, observationsIn, current) {
             findings: originals.map((f) => f.id),
           }
         : null,
-    summary: describe(history, issues, verified, ci.state),
+    summary: describe(history, issues, verified, ci.observed ? ci.state : null),
   };
 }

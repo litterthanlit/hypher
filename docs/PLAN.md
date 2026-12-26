@@ -4,12 +4,12 @@
 
 ## Active sequence
 
-**Next · Have a person compare the [read-only result](EVIDENCE.md#read-only-comparison) with [#221](#cloud-baseline).** Confirm the request, revisions, actor limits and evidence for each finding. A live trial needs separate approval. Leave #221 untouched.
+**Next · Check [cloud trial readiness](#cloud-trial) offline.** Confirm the remaining facts in row 2 and rehearse the approval, stop and missing-proof paths with fake events before requesting live permission. Leave #221 untouched.
 
 | Order | Work | Evidence needed to proceed |
 |---|---|---|
 | 1 | Complete · [Replay the two gift card findings offline](EVIDENCE.md#cloud-review-replay). | The [synthetic cases](#first-change) distinguish a partial fix from a misleading all-clear. |
-| 2 | [Replayed #221 read-only](EVIDENCE.md#read-only-comparison). Human comparison pending. | The report agrees with a human check of the request, revisions, actors and evidence. Record missing signals and compare with GitHub alone. |
+| 2 | [Replayed #221 read-only](EVIDENCE.md#read-only-comparison). Guided founder feedback recorded. | Keep the human check of the request, revisions, limits on actor attribution and evidence per finding distinct from the founder’s preference. Record agreement or discrepancies before a live trial. |
 | 3 | Test one supported cloud route on a separately authorized disposable PR, with the Mac off. Start with Claude as implementer and Codex as reviewer. | Identify the real sender, verify who reacted, trigger one issue-specific recheck and return one useful result. Record every human step. Use the [fallback](#cloud-trial) if blocked. |
 | 4 | Repeat on real work with consenting builders. | [Measure repeat use](#private-pilot), mistakes caught and time saved against their usual tools. Use observed friction to decide what to automate. |
 
@@ -41,10 +41,47 @@ The [replay](../prototype/pr-review/cloud-replay.mjs) returns one summary with e
 
 ### Cloud trial
 
-- Before any live action, confirm the provider supports the intended identity, review trigger and destination. Get explicit permission for the repo, content, participants, actions, time and usage cap. Keep the reviewer read-only. Expose stop and revocation. Never post as the builder to bypass a restriction.
-- On a disposable PR with two known issues, compare native behavior to Hypher. Verify one eligible fix, one recheck of the same issues on the new commit and one result. Require evidence that the intended implementer received the work. Test missing evidence and cancellation. Keep merge and thread resolution manual.
-- Count Hypher requests, provider wake-ups, human relays, approvals and interruptions separately. Hypher can suppress its own duplicate actions. It cannot promise silence from the host. Record cost and limits before choosing hosting or pricing.
-- **Fallback** — If a trigger, recipient or write boundary cannot be verified, stop that action. Return a read-only report with the specific step a human must take. Label the run assisted. A vague recheck stays unclear. Cloud Neon, Cursor, unattended operation and other accounts all need their own evidence.
+**Plan only.** No permission granted. The [offline replay](../prototype/pr-review/cloud-replay.mjs) has no live collector, sender or stop controls. Leave #221 untouched. Use one new draft with synthetic gift cards, with the Mac off.
+
+#### Check the route before setup
+
+- A [manually started workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) on trusted main could use [GitHub’s job identity](https://docs.github.com/en/actions/concepts/security/github_token). [Codex](https://learn.chatgpt.com/docs/third-party/github) supports focused PR reviews. Acceptance of that sender and per-issue replies remain unproven. Never post as the builder to bypass a restriction.
+- Check native reviews, CI, previews and comment triggers before setup. If opening a draft could start an unapproved review, stop before creating it. [Claude Auto-fix](https://code.claude.com/docs/en/claude-code-on-the-web#auto-fix-pull-requests) can wake on unrelated events and reply under the owner’s account. Keep it off unless the recipient, triggers and write limits can be enforced. Any uncertain identity, access, cost or side effect requires the [assisted path](#stop-and-fallback).
+
+#### Proposed approval card
+
+Show the builder the exact brief, accounts, provider access and retention, stop link, caps and UTC expiry before setup. Show each outgoing message or bounded template before authorizing it. Bind new IDs as they become available. Verify the grant, destination, base, current head and remaining budget immediately before each action.
+
+| Single-use grant | Maximum authority |
+|---|---|
+| Setup | In `litterthanlit/hypher`, pin trusted main, base commit and a fresh practice branch. One Claude cloud session may push A and open a draft. Only `practice/trial-card.mjs` and `practice/trial-card.test.mjs` may change. |
+| Review | Bind the returned session, PR number, A, sender and independent Codex reviewer. Allow one review of A and findings only. No code writes. Give Codex the request without the author’s conclusions or the two seeded answers. Record any prior exposure. |
+| Repair | After findings, separately approve the exact handoff to that Claude session, one focused test run and one normal push of a single direct child B within scope. Confirm receipt by that session and check the actual push. Stop on disagreement or scope drift. |
+| Recheck | Allow one Codex recheck of the same issues on B only if explicitly included in review consent or separately granted. Bind the actual B hash and finding IDs before sending. |
+
+**Access.** Read PR metadata, comments, reviews, commits, paths, [checks](https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference) and [jobs](https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run) with `contents: read`, `pull-requests: read`, `checks: read` and `actions: read`. Only the isolated [comment sender](https://docs.github.com/en/rest/issues/comments#create-an-issue-comment) needs `pull-requests: write`. This grants broader access, so enforce the approved PR and message allowlist. Never execute PR code in a privileged job. No other writes, settings changes, merge, thread resolution, publishing or deployment.
+
+**Limits.** 30 minutes from setup approval including waits. At most two Codex reviews (A and B), one Claude setup, one repair wake and one result in the run summary. Allow at most one outbound request per approved action. Count native triggers too. Reserve each action before sending. Never resend on timeout, duplicate events or uncertain delivery. Use existing subscriptions and included runner minutes only. No extra keys or paid overage. Stop if caps cannot be enforced.
+
+Share only approved summaries, IDs and evidence links. Keep no separate raw payloads, code, transcripts or logs. Disclose where records persist and how to remove them.
+
+#### One recheck, even if Codex gives a generic answer
+
+Ask once, after confirming B. Use the actual IDs and full commit hash in the approved request.
+
+> Recheck F1 (balance limit) and F2 (cancelled card) on commit B. For each, report fixed, open or unclear, how you checked, expected and actual behavior, and a separate evidence link. Say which tests you ran and what you could only inspect.
+
+Score F1 against a $10 card on a $15 order (zero balance and $5 due). F2 must reject a cancelled card.
+
+- Link the complete response, including inline findings, to the assigned reviewer, request ID and version, and B. A linked “Nice work!” alone means **answered, 0 of 2 verified**. Name both missing checks. The attempt is spent. No reminders. A missing or ambiguous receipt stops dispatch. An account name cannot identify a session.
+- Require distinct evidence on B for each verdict, separate from the reply receipt. Author claims, resolved threads and green CI alone prove neither fix. Report tests only with confirmed execution and coverage. Map timeouts to failures before replay. Never turn skipped, cancelled or unreadable results into passes.
+- **Pass** requires confirmed delivery, one in-scope repair, one recheck, two independently supported verdicts (fixed or open), zero human relays and one report naming B, gaps and next action. Only two fixed verdicts earn 2 of 2. One verified and one unclear earns 1 of 2 and leaves the proof goal incomplete. Compare requests, wakes, approvals, human steps, interruptions, time and spend against [#221](#cloud-baseline). Mark unknowns.
+
+#### Stop and fallback
+
+From GitHub **Actions → trial run → [Cancel workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/cancel-a-workflow-run)**. For revocation also [disable the trial workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows). Require a durable stop for this grant, drop queued actions and reject late events, restarts and reruns. Confirm no further sends. Already dispatched work may continue. Stop active provider tasks separately, turn off Claude Auto-fix in the PR’s Changes card and verify the last push. If necessary the owner can [suspend the relevant GitHub App](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps) after checking impact on other repos. Revocation does not erase existing records.
+
+**Assisted fallback.** Return one read-only report with the blocker and exact human step, such as requesting review in GitHub or giving Claude the approved findings. After a vague recheck, list the specific cases to verify independently under fresh consent. No substitute identity or automatic retry. Record manual intervention as assisted.
 
 ## Private pilot
 
