@@ -282,6 +282,14 @@ test('the summary names a CI failure even when it concerns a separate finding', 
   assert.match(result.summary, /CI.*failed/i);
 });
 
+test('the summary flags unconfirmed CI when a malformed failure accompanies two verified fixes', () => {
+  const result = replayInAnyOrder({ ...failed, finding: null }, check, cancelCheck);
+  assert.equal(result.verified, 2);
+  assert.equal(result.ci, 'unknown');
+  assert.match(result.summary, /2 of 2/);
+  assert.match(result.summary, /CI could not be confirmed/);
+});
+
 const rerun = { ...run, ref: failed.ref };
 
 test('a rerun reported as both executed and skipped or uncertain cannot clear a failure', () => {
@@ -355,6 +363,12 @@ test('a plain workflow retry can restore green CI without proving either finding
   assert.equal(result.ci, 'passed');
   assert.equal(result.verified, 0);
   rejectCitation(first, retry);
+});
+
+test('an executed retry cannot clear an executed failure when neither names a finding', () => {
+  const result = replayInAnyOrder({ ...first, executed: true }, { ...retry, executed: true });
+  assert.equal(result.ci, 'unknown');
+  assert.equal(result.verified, 0);
 });
 
 test('a skipped workflow retry cannot restore green CI until a later pass', () => {
