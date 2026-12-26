@@ -6,7 +6,9 @@
 
 **Next · Step 1 only.** The founder decides whether to merge [#230](https://github.com/litterthanlit/hypher/pull/230). After it lands, close the evidence gaps below, then wait for the founder's comparison. Leave [#221](#cloud-baseline) untouched.
 
-Advance only after the current step passes. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record results, failures and remaining uncertainty in [EVIDENCE.md](EVIDENCE.md) before advancing. The builder approves each review and separately approves each repair, including any push. The builder alone decides whether to merge.
+Advance only after the current step passes. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record results, failures and remaining uncertainty in [EVIDENCE.md](EVIDENCE.md) before advancing. The builder must approve each review and separately approve each repair, including any push, unless the founder changes the policy in Step 5 and the builder opts in. The builder alone decides whether to merge.
+
+**Founder track, starting now.** In parallel with engineering, [observe five builders](#private-pilot) using their own tools. Only running Hypher on their PRs waits for Step 3.
 
 ### 1. Close the evidence gaps offline
 
@@ -26,23 +28,25 @@ Prepare the [trial controls](#cloud-trial) offline first. After separate founder
 
 ### 3. Repeat on real work
 
-Use the same Claude and Codex workflow on [real PRs with consenting builders](#private-pilot). Compare with their usual review process. Keep a clean case in the sample.
+Use the same implementer and single reviewer from Step 2 on [real PRs with consenting builders](#private-pilot). Compare with the workflow observed earlier. Keep a clean case in the sample.
 
 **Pass when** at least three real PRs, including work from two outside builders, complete with correct routing, no manual relays and no false verification. A clean PR must end without repair. Record the time, usage, decisions and missed issues for each run. Stop on unintended access or action.
 
-### 4. Add Neon as the second reviewer
+### 4. Test a second independent reviewer on a high-stakes change
 
-Keep Claude as implementer. Give Codex and Neon the same approved brief and revision separately. Collect both reviews before either sees the other. Combine duplicates with links to the original findings. Preserve unique findings and conflicting verdicts.
+Keep the Step 2 pairing for this trial. Add Neon as the second reviewer if its cloud route is supported and approved. Otherwise pause until the builder chooses and authorizes a supported alternative. Give both reviewers the same brief and revision separately. Collect both reviews before sharing either. Combine duplicates with links to the original findings. Preserve unique findings and conflicting verdicts. Ordinary PRs still default to one reviewer.
 
-**Pass when** a controlled run demonstrates a duplicate, a finding unique to one reviewer and a disagreement. Both reviewers recheck the combined list on the same fix. The report retains attribution and dissent. A missing reviewer leaves coverage incomplete. Hypher never silently substitutes a reviewer.
+**Pass when** a controlled run demonstrates a duplicate, a finding unique to one reviewer and an evidence-backed challenge from the implementer. Both reviewers independently recheck the combined list on the same fix. The report retains attribution and shows a disagreement as unresolved. A missing reviewer leaves coverage incomplete. Hypher never silently substitutes a reviewer.
 
-### 5. Add spending limits and decide on standing project permissions
+### 5. Set usage and spending limits
 
 **Open founder decision** — May a one-time project approval cover future reviews or repairs, and under which limits? Keep per-action approval unless the founder explicitly changes [product policy](PRODUCT.md#product-boundaries).
 
-Enforce project usage and spending caps before dispatch. Test standing permissions offline first. If approved, add opt-in grants limited to named repositories, roles, actions and an expiry. Make each grant easy to inspect, pause and revoke.
+Use existing subscriptions without extra API keys. First cap runs, wake-ups and actions per project. Count provider activity separately from requests Hypher sends. Enforce a spending cap wherever charges can accrue. Check remaining allowances before each action and pause if usage or cost cannot be bounded.
 
-**Pass when** the founder records a decision and tests prove the chosen policy blocks unapproved work, expired or revoked grants, duplicate dispatch and spending beyond the cap. A declined standing grant keeps both manual approvals. Stop if usage cannot be bounded.
+Test standing permissions offline first. If approved, limit opt-in grants to named repositories, roles, actions, allowances and an expiry. Make each grant easy to inspect, pause and revoke. “Ask once” applies only to work covered by an active grant.
+
+**Pass when** the founder records a decision and tests prove Hypher stops before it would exceed a run, wake-up, action or spending cap. Reject unapproved work, duplicate requests and expired or revoked grants. Without a standing grant, verify that each review and repair still requires separate approval.
 
 ### 6. Make cloud operation reliable
 
@@ -52,7 +56,9 @@ Recover after restarts, delayed events, provider timeouts and exhausted allowanc
 
 ### Final acceptance test
 
-Run the [three-agent workflow](PRODUCT.md#the-experience-to-build) only at the end of step 6. With the Mac off, Astra opens a PR. Neon and Opus review independently. Hypher combines their findings and shows disagreements. Astra makes the authorized repair. Both reviewers independently recheck every original issue on the new commit. The builder receives one report with evidence, unresolved issues and checks, and decides whether to merge. Require zero manual relays, all approvals required by the chosen policy and no automatic merge.
+**Our reference multi-agent test** runs only at the end of Step 6. Use the supported cloud agents and roles verified in Steps 2–6. The planned trial has Claude implementing, with Codex and Neon reviewing if those routes pass. Record the actual participants. This three-agent example sets no limit on the models, tools or roles a builder can choose in the [product workflow](PRODUCT.md#the-experience-to-build).
+
+With the Mac off, the implementer opens a PR. Two reviewers assess it independently. Hypher combines their findings and shows disagreements. The original implementer can challenge findings with evidence and makes the authorized repair. Both reviewers independently recheck every original issue on the new commit. The builder receives one report with evidence, unresolved issues and checks, and decides whether to merge. Require zero manual relays, all approvals required by the chosen policy and no automatic merge.
 
 ## Reference cases and trial controls
 
@@ -72,7 +78,7 @@ Use the approved request and constraints, repo and PR, base and head commits, re
 | Replayed, delayed or out-of-order events, CI chatter and self-replies | Same result after replay. No duplicate recheck or notification. CI can update check status without waking an agent. |
 | New head C, changed base, wrong repo or reviewer, ambiguous identity, expiry or revocation | No stale clearance, dispatch or silent retry. Preserve history and explain the blocker. |
 
-The [replay](../prototype/pr-review/cloud-replay.mjs) returns one summary with evidence on demand. A proposed recheck sends nothing. The local reader expects files and Codex session history. A GitHub comment cannot satisfy those checks by itself. A local checksum grants no cloud authority.
+The [replay](../prototype/pr-review/cloud-replay.mjs) returns one summary with evidence on demand. A proposed recheck sends nothing. The local reader expects files and reviewer session history. A GitHub comment cannot satisfy those checks by itself. A local checksum grants no cloud authority.
 
 ### Cloud baseline
 
@@ -86,11 +92,13 @@ The [replay](../prototype/pr-review/cloud-replay.mjs) returns one summary with e
 - Before any live action, confirm the provider supports the intended identity, review trigger and destination. Get explicit permission for the repo, content, participants, actions, time and usage cap. Keep the reviewer read-only. Expose stop and revocation. Never post as the builder to bypass a restriction.
 - On a disposable PR with two known issues, compare native behavior to Hypher. Verify one eligible fix, one recheck of the same issues on the new commit and one result. Require evidence that the intended implementer received the work. Test missing evidence and cancellation. Keep merge and thread resolution manual.
 - Count Hypher requests, provider wake-ups, human relays, approvals and interruptions separately. Hypher can suppress its own duplicate actions. It cannot promise silence from the host. Record cost and limits before choosing hosting or pricing.
-- **Fallback** — If a trigger, recipient or write boundary cannot be verified, stop that action. Return a read-only report with the specific step a human must take. Label the run assisted. A vague recheck stays unclear. Cloud Neon, Cursor, unattended operation and other accounts all need their own evidence.
+- **Fallback** — If a trigger, recipient or write boundary cannot be verified, stop that action. Return a read-only report with the specific step a human must take. Label the run assisted. A vague recheck stays unclear. Each new cloud provider, account and unattended workflow needs its own evidence.
 
 ## Private pilot
 
-The founder can invite five builders who already get a second opinion and observe their usual workflow under [pilot access](PRODUCT.md#pilot-access). Wait for step 3 before running Hypher on their PRs. Ask where the agents run and who requests the recheck. Compare GitHub and their best saved prompt with Hypher on similar work. Include a clean control. Exclude founder trials from external counts.
+**Starting now**, the founder can invite five builders who already get a second opinion and observe their usual workflow under [pilot access](PRODUCT.md#pilot-access). Ask where their agents run, what they relay by hand and who requests the recheck.
+
+**From Step 3**, run Hypher on consenting builders’ PRs. Compare GitHub and their best saved prompt with Hypher on similar work. Include a clean control. Exclude founder trials from external counts.
 
 Before using another builder’s repo, test the exact build on non-sensitive work. Require informed opt-in, supported permissions, disclosed data and usage limits, correct routing, failure recovery, revocation and removal. Apply [installed candidate](EVIDENCE.md#installed-candidate) checks only to the connected continuity path.
 
@@ -102,7 +110,7 @@ Before wider rollout look for three of five returning unprompted and two avoidin
 
 Kept in [EVIDENCE.md](EVIDENCE.md). None of it assigns work. Links to the old headings land here.
 
-- <a id="local-pilot-evidence"></a><a id="1-prove-the-connection"></a><a id="private-result--december-18-2026"></a><a id="original-neon-live-run"></a><a id="mac-original-neon-check"></a><a id="2-review-one-selected-pr"></a><a id="private-assisted-result--december-18-2026"></a><a id="3-recheck-after-a-push"></a><a id="private-watch-result--december-18-2026"></a><a id="4-allow-one-bounded-repair"></a><a id="private-offline-rehearsal--december-18-2026"></a><a id="private-cli-repair-result"></a><a id="5-package-the-private-mac-pilot"></a><a id="private-mac-build--assisted"></a><a id="private-live-mac-run"></a><a id="agent-requested-live-run"></a><a id="zero-reminder-live-run"></a>[Local pilot evidence](EVIDENCE.md#local-pilot-evidence) · Mac, Neon, watch and repair trials from December 2026
+- <a id="local-pilot-evidence"></a><a id="1-prove-the-connection"></a><a id="private-result--december-18-2026"></a><a id="original-neon-live-run"></a><a id="mac-original-neon-check"></a><a id="2-review-one-selected-pr"></a><a id="private-assisted-result--december-18-2026"></a><a id="3-recheck-after-a-push"></a><a id="private-watch-result--december-18-2026"></a><a id="4-allow-one-bounded-repair"></a><a id="private-offline-rehearsal--december-18-2026"></a><a id="private-cli-repair-result"></a><a id="5-package-the-private-mac-pilot"></a><a id="private-mac-build--assisted"></a><a id="private-live-mac-run"></a><a id="agent-requested-live-run"></a><a id="zero-reminder-live-run"></a>[Local pilot evidence](EVIDENCE.md#local-pilot-evidence) · Mac review, watch and repair trials from December 2026
 - <a id="what-the-prototype-proved"></a>[What the prototype proved](EVIDENCE.md#what-the-prototype-proved) · the first cross-app review and repair
 - <a id="known-gaps"></a>[Known gaps](EVIDENCE.md#known-gaps) · paused continuity backlog
 - <a id="installed-candidate"></a><a id="continuity-checklist"></a>[Installed candidate](EVIDENCE.md#installed-candidate) · checks for the connected memory product, with the [two-session test](EVIDENCE.md#continuity-checklist)
