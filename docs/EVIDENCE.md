@@ -24,6 +24,17 @@ The replay compares results within each run or job. Mixing numbered and unnumber
 
 The test supplies the identities, scope decision and structured verdicts. It cannot authenticate an actor, interpret a real comment, run the gift card checks, deliver a request or prove a release. The last two rows are controls. Neither is evidence about the real fix on #221.
 
+### Offline gift card checks
+
+From a trusted checkout on Node 22.13+ run `node prototype/pr-review/gift-card.mjs` for synthetic examples. Append `--saved <original.mjs> <fixed.mjs>` to check the exact archived practice files locally. Neither mode fetches code. The [runner](../prototype/pr-review/gift-card.mjs) checks the source and test fingerprints before executing each version in a fresh process without inherited credentials, filesystem grants or child process access. Only the pinned, dependency-free samples are supported. Node permissions alone cannot isolate arbitrary PR code.
+
+| Independent check | Saved original `6beb2ea` | Saved fix `092aa26` |
+|---|---|---|
+| F1 · A $10 card on a $15 order leaves zero balance and $5 due | Failed | Passed |
+| F2 · A cancelled card is rejected | Failed | Passed |
+
+The [report](../prototype/pr-review/gift-card/report.mjs) feeds separate check records for each finding and revision into the replay. With modeled permission, identities and a generic reply, the result was **2 of 2 independently tested, 0 of 2 confirmed by the reviewer**. The recheck was spent. This shows two specific behaviors offline. It says nothing about a live cloud run or the rest of the PR.
+
 ### Read-only comparison
 
 **Private check · [#221](PLAN.md#cloud-baseline).** The request covered spending up to the available balance in whole cents, reporting the remainder and refusing expired or cancelled cards. The fix `092aa26` directly followed `6beb2ea` and changed only the two practice files. [CI passed](https://github.com/litterthanlit/hypher/actions/runs/51674354465) without running those tests.

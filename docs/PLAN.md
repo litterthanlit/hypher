@@ -45,6 +45,10 @@ The [replay](../prototype/pr-review/cloud-replay.mjs) returns one summary with e
 
 #### Check the route before setup
 
+The [offline gift card checks](EVIDENCE.md#offline-gift-card-checks) exercise known examples. Keep independent test results separate from reviewer verdicts. Use fresh, undisclosed cases to measure discovery. Reusing these examples only tests the handoff.
+
+Before any cloud execution, pin the runner and checks from trusted main outside the author’s branch. Isolate candidate code in a disposable, read-only job without secrets, tokens, persisted checkout credentials or network access. Never run candidate code in the sender or a privileged workflow. Accept only validated, revision-bound results across that boundary. These controls are still unproven.
+
 - A [manually started workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) on trusted main could use [GitHub’s job identity](https://docs.github.com/en/actions/concepts/security/github_token). [Codex](https://learn.chatgpt.com/docs/third-party/github) supports focused PR reviews. Acceptance of that sender and per-issue replies remain unproven. Never post as the builder to bypass a restriction.
 - Check native reviews, CI, previews and comment triggers before setup. If opening a draft could start an unapproved review, stop before creating it. [Claude Auto-fix](https://code.claude.com/docs/en/claude-code-on-the-web#auto-fix-pull-requests) can wake on unrelated events and reply under the owner’s account. Keep it off unless the recipient, triggers and write limits can be enforced. Any uncertain identity, access, cost or side effect requires the [assisted path](#stop-and-fallback).
 
