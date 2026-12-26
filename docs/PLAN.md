@@ -4,7 +4,7 @@
 
 ## Active sequence
 
-**Next · Step 1 only.** The founder decides whether to merge [#230](https://github.com/litterthanlit/hypher/pull/230). After it lands, close the evidence gaps below, then wait for the founder's comparison. Leave [#221](#cloud-baseline) untouched.
+**Next · Step 1 only.** Close the remaining evidence gaps in the offline replay, then wait for the founder’s comparison. Leave [#221](#cloud-baseline) untouched.
 
 Advance only after the current step passes. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record results, failures and remaining uncertainty in [EVIDENCE.md](EVIDENCE.md) before advancing. The builder must approve each review and separately approve each repair, including any push, unless the founder changes the policy in Step 5 and the builder opts in. The builder alone decides whether to merge.
 
@@ -12,13 +12,15 @@ Advance only after the current step passes. Follow [VERIFY.md](../VERIFY.md) and
 
 ### 1. Close the evidence gaps offline
 
-After #230 merges, work in [the replay](../prototype/pr-review/cloud-replay.mjs) and its cloud tests. Reproduce each failure before fixing it.
+[#230](https://github.com/litterthanlit/hypher/pull/230) is on main. Keep its [stale CI and combined comment cases](#first-change) passing. Reproduce each remaining failure in [the replay](../prototype/pr-review/cloud-replay.mjs) and its cloud tests before fixing it.
 
-- **Reviewer evidence.** A comment or verdict from another review, PR or commit cannot verify a finding or answer a recheck. An edited comment needs evidence of the exact version reviewed. Keep a claim separate from proof even when the reviewer posted it.
+In the offline fixtures, supply the exact comment version reviewed and identify which finding each test result covers. Missing or ambiguous evidence leaves the finding unverified. Live GitHub collection belongs to Step 2 and needs separate approval.
+
+- **Reviewer evidence.** A comment or verdict from another review, PR or commit cannot verify a finding or answer a recheck. For edited comments, match the exact version reviewed. Keep a claim separate from proof even when the reviewer posted it.
 - **Test evidence.** Reject unreadable IDs on the current commit as well as older commits. A cited run or job must have passed on the exact revision and checked the reported behavior. Failed, cancelled, pending or unknown runs cannot establish a fix. Unrelated failures belong in the checks summary.
 - **Regression tests.** Cover numeric and text IDs in both directions, missing IDs, competing revisions, cross-review collisions and contested history. For combined comments check exact identities, repo, PR, both branches and both commits. Preserve unrelated evidence. Never turn a disputed record into clearance or a second request.
 
-**Pass when** #230 and the follow-up fixes are on main, the [offline cases](#first-change) and read-only replay pass, and the founder personally confirms the [#221 comparison](EVIDENCE.md#read-only-comparison). Check the request, commits, actors and evidence for each finding. The generic reply verifies zero fixes. Independent local tests are separate evidence. An agent's review cannot replace the founder's comparison.
+**Pass when** the remaining fixes are on main, the offline tests and replay of the recorded inputs pass and the founder personally confirms the [recorded read-only comparison](EVIDENCE.md#read-only-comparison) for #221. Check the request, commits, actors and evidence for each finding. The generic reply verifies zero fixes. Independent local tests are separate evidence. An agent's review cannot replace the founder's comparison.
 
 ### 2. Run one separately approved cloud trial
 
