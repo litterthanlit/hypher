@@ -281,3 +281,33 @@ test('the summary names a CI failure even when it concerns a separate finding', 
   assert.equal(result.verified, 1);
   assert.match(result.summary, /CI.*failed/i);
 });
+
+const rerun = { ...run, ref: failed.ref };
+
+test('a rerun reported as both executed and skipped or uncertain cannot clear a failure', () => {
+  for (const executed of [false, undefined, null, 'true']) {
+    const conflicting = { ...rerun, executed };
+    rejectBalance(failed, rerun, conflicting, check);
+    assert.notEqual(replayInAnyOrder(failed, rerun, conflicting).ci, 'passed');
+  }
+});
+
+test('a later pass for F2 cannot hide a contradictory F1 rerun', () => {
+  const pending = { ...rerun, state: 'pending' };
+  const other = { ...rerun, sequence: 3, finding: 'F2' };
+  rejectBalance(failed, rerun, pending, other, check);
+});
+
+test('a later failure on the same job disputes a comment even after an earlier pass', () => {
+  rejectBalance(rerun, { ...failed, sequence: 3 }, check);
+});
+
+test('a clear later rerun of F1 can recover from a disputed attempt', () => {
+  const skipped = { ...rerun, executed: false };
+  const later = { ...rerun, sequence: 3 };
+  const result = replayInAnyOrder(failed, rerun, skipped, later, check, cancelCheck);
+  assert.equal(result.blocked, null);
+  assert.equal(result.verified, 2);
+  assert.equal(result.ci, 'passed');
+  assert.equal(result.recheck, null);
+});

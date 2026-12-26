@@ -156,3 +156,46 @@ test('unreadable CI references cannot enter history even if the verdict repeats 
     assert.equal(JSON.stringify(result).includes(secret), false);
   }
 });
+
+const failedBalance = { ...parent, state: 'failed', finding: 'F1' };
+
+function disputedBalance(...events) {
+  const result = stable(...events, check, cancelCheck);
+  blocked(result);
+  assert.deepEqual(
+    result.history.update.issues.map(({ state, ref }) => [state, ref]),
+    [
+      ['unclear', undefined],
+      ['fixed', cancelCheck.ref],
+    ],
+  );
+}
+
+test('a failed check with no execution flag disputes a fixed verdict for that finding', () => {
+  disputedBalance(failedBalance);
+});
+
+test('a malformed execution flag cannot dismiss a failure', () => {
+  for (const executed of [null, 'false', 0, {}]) disputedBalance({ ...failedBalance, executed });
+});
+
+test('a failure without execution evidence cannot itself prove the issue is open', () => {
+  const open = { ...check, state: 'open', ref: failedBalance.ref };
+  for (const executed of [undefined, null, 'true', false]) {
+    const result = stable({ ...failedBalance, executed }, open);
+    blocked(result);
+    assert.equal(result.history.update.issues[0].state, 'unclear');
+  }
+  const confirmed = stable({ ...failedBalance, executed: true }, open);
+  assert.equal(confirmed.history.update.issues[0].state, 'open');
+});
+
+test('a rerun under an unknown parent cannot clear an earlier failure for a comment verdict', () => {
+  const failed = { ...job, state: 'failed', sequence: 1 };
+  const rerun = { ...job, sequence: 2 };
+  disputedBalance({ ...parent, state: 'unknown' }, failed, rerun);
+  const result = stable(parent, failed, rerun, check, cancelCheck);
+  assert.equal(result.blocked, null);
+  assert.equal(result.verified, 2);
+  assert.equal(result.ci, 'passed');
+});

@@ -158,11 +158,18 @@ function latestObservations(runs) {
 function outstandingFailures(runs, ordered) {
   const passes = new Map();
   if (ordered) {
+    // Every observation of a rerun must agree that it ran and passed.
+    // Check ties at earlier sequences too, even if another finding ran later.
+    const disputed = new Map();
     for (const { finding, state, sequence, executed } of runs) {
+      if (state === 'passed' && executed === true) continue;
+      if (!disputed.has(finding)) disputed.set(finding, new Set());
+      disputed.get(finding).add(sequence);
+    }
+    for (const { finding, sequence } of runs) {
       if (
-        executed === true &&
-        state === 'passed' &&
         sequence !== undefined &&
+        !disputed.get(finding)?.has(sequence) &&
         sequence > (passes.get(finding) ?? -1)
       )
         passes.set(finding, sequence);
@@ -171,7 +178,7 @@ function outstandingFailures(runs, ordered) {
   return runs.filter(
     (r) =>
       r.state === 'failed' &&
-      r.executed === true &&
+      r.executed !== false &&
       (!passes.has(r.finding) || passes.get(r.finding) <= r.sequence),
   );
 }
