@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { practice } from './fixture-repo.mjs';
 import { test } from 'node:test';
+import { readGiftResult } from './result.mjs';
 import { measure } from './isolated.mjs';
 
 const source = name => readFileSync(new URL('./' + name + '.mjs', import.meta.url));
@@ -13,23 +14,42 @@ const errors = { F1: 'error', F2: 'error' };
 const green = { F1: 'pass', F2: 'pass' };
 
 test('manual dispatch uses local pull refs and publishes only trusted results', t => {
-  for (const cheat of [false, true]) {
+  for (const [mode, tested] of [['fixed', 2], ['partial', 1], ['cheat', 0]]) {
+    const cheat = mode === 'cheat';
     const { cwd, env, commit } = practice(t);
     env.ORIGINAL = commit(source('broken'));
-    env.FIX = commit(cheat ? 'console.log(\'::warning::FORGED {"F1":"pass","F2":"pass"}\'); process.exit(0)' : source('fixed'));
+    const fix = mode === 'partial' ? source('fixed').toString().replace('if (cancelled)', 'if (false)') : source('fixed');
+    env.FIX = commit(cheat ? 'console.log(\'::warning::FORGED {"F1":"pass","F2":"pass"}\'); process.exit(0)' : fix);
     const summary = join(cwd, 'summary');
     const result = spawnSync(process.execPath, [fileURLToPath(new URL('./dispatch.mjs', import.meta.url))], {
       cwd, env: { ...process.env, ...env, GITHUB_STEP_SUMMARY: summary }, encoding: 'utf8',
     });
-    assert.equal(result.status, cheat ? 1 : 0, result.stderr);
-    assert.equal(result.stdout + result.stderr, '');
+    assert.equal(result.status, tested === 2 ? 0 : 1, result.stderr);
+    assert.equal(result.stderr, '');
+    assert.doesNotMatch(result.stdout, /FORGED|payWithGiftCard/);
+    const pins = { runId: 17, pr: 42, base: env.GITHUB_SHA, original: env.ORIGINAL, fix: env.FIX };
+    const meta = { run_attempt: 1, head_sha: pins.base, status: 'completed',
+      conclusion: tested === 2 ? 'success' : 'failure' };
+    const receipt = readGiftResult(pins, {
+      run: { ...meta, id: 17, repository: { full_name: env.GITHUB_REPOSITORY }, head_branch: 'main',
+        event: env.GITHUB_EVENT_NAME, path: '.github/workflows/gift-card.yml' },
+      job: { ...meta, id: 97, run_id: 17, name: 'grade' },
+      log: result.stdout,
+    });
+    assert.equal(receipt?.tested, tested);
+    assert.equal(receipt.verified, 0);
     const report = readFileSync(summary, 'utf8');
     for (const id of [env.ORIGINAL, env.FIX, env.GITHUB_SHA, 'Run 17', 'PR 42']) assert.ok(report.includes(id));
-    for (const id of ['F1', 'F2']) assert.ok(report.includes(id + ' | fail | ' + (cheat ? 'error' : 'pass')));
+    assert.ok(report.includes(receipt.summary));
+    for (const { id, before, after } of receipt.tests) {
+      assert.equal(before, 'fail');
+      assert.equal(after, cheat ? 'error' : mode === 'partial' && id === 'F2' ? 'fail' : 'pass');
+      assert.ok(report.includes(id + ' | fail | ' + after));
+    }
     assert.match(report, /0 of 2 confirmed by the reviewer/);
     assert.match(report, /fetched commits only/i);
     assert.doesNotMatch(report, /FORGED|payWithGiftCard/);
-    assert.match(report, cheat ? /0 of 2 independently tested/ : /2 of 2 independently tested/);
+    assert.ok(report.includes(tested + ' of 2 independently tested'));
   }
 });
 

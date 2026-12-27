@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { previewCloudReview } from './cloud-review-preview.mjs';
+
+const pin = {
+  repo: 'litterthanlit/hypher', number: 900, baseBranch: 'main', headBranch: 'practice/example',
+  base: 'a'.repeat(40), head: 'b'.repeat(40),
+};
+const scope = {
+  pin, files: ['practice/trial-card.mjs'], implementer: 'builder-1', session: 'claude-1',
+  sender: 'github-actions[bot]', reviewer: 'chatgpt-codex-connector[bot]',
+};
+const grant = {
+  id: 'grant-1', setupId: 'setup-1', approved: true, action: 'gift-card-first-review-v1', scope,
+  setupAt: 1000, approvedAt: 2000, expires: 1000 + 30 * 60_000,
+};
+const current = {
+  setupId: grant.setupId, createdAt: 1500, grantId: grant.id, now: 3000, stopped: false, revoked: false, connected: true,
+  scope: structuredClone(scope), identitiesConfirmed: true, open: true, draft: true,
+  main: pin.base, headRepo: pin.repo, parents: [pin.base],
+  capsEnforced: true, includedOnly: true, attempt: 1, dispatch: 'unused',
+  usage: { setups: 1, reviews: 0, repairWakes: 0, reports: 0 },
+};
+
+function refused(change = {}, changedGrant = {}) {
+  const result = previewCloudReview({ ...grant, ...changedGrant }, { ...current, ...change });
+  assert.equal(result.preview, null);
+  assert.ok(result.blocked);
+}
+
+test('first review preview binds the approved revision without copying answers, PR prose or agent output', () => {
+  const input = { ...current, body: 'private text', findings: ['overdraft', 'cancelled'] };
+  const saved = structuredClone(input);
+  const { preview, blocked } = previewCloudReview(grant, input);
+  assert.equal(blocked, null);
+  assert.equal(preview.expires, grant.expires);
+  assert.equal(preview.sender, scope.sender);
+  assert.equal(preview.reviewer, scope.reviewer);
+  assert.match(preview.message, /^@codex review /);
+  for (const value of ['litterthanlit/hypher#900', pin.base, pin.head, ...scope.files, 'evidence'])
+    assert.ok(preview.message.includes(value), value);
+  assert.doesNotMatch(preview.message, /private text|overdraft|cancelled|F1|F2|claude-1/i);
+  assert.deepEqual(input, saved);
+  const both = { ...scope, files: [...scope.files, 'practice/trial-card.test.mjs'] };
+  const withTest = previewCloudReview({ ...grant, scope: both }, { ...current, scope: both });
+  assert.ok(withTest.preview.message.includes(both.files[1]));
+});
+
+test('missing approval, wrong grant, clock errors and an extended trial never produce a request', () => {
+  for (const key of Object.keys(grant)) refused({}, { [key]: undefined });
+  for (const key of Object.keys(current)) refused({ [key]: undefined });
+  for (const invalid of [
+    { approved: 'true' }, { action: 'repair' }, { setupAt: 2100 }, { approvedAt: 3001 },
+    { expires: grant.expires + 1 }, { expires: Infinity }, { setupAt: -1 },
+  ]) refused({}, invalid);
+  refused({ now: grant.expires });
+  refused({ now: 2999.5 });
+  refused({ grantId: 'grant-2' });
+});
+
+test('stop, disconnect and uncertain or duplicate delivery suppress the preview, including native usage', () => {
+  for (const change of [
+    { stopped: true }, { revoked: true }, { connected: false }, { attempt: 2 },
+    { capsEnforced: false }, { includedOnly: false }, { identitiesConfirmed: false },
+  ]) refused(change);
+  for (const dispatch of ['reserved', 'sent', 'timed-out', 'unknown', 'cancelled']) refused({ dispatch });
+  for (const key of Object.keys(current.usage))
+    refused({ usage: { ...current.usage, [key]: current.usage[key] + 1 } });
+});
+
+test('only the exact approved draft, scope, session and participants are eligible', () => {
+  for (const change of [
+    { open: false }, { draft: false }, { headRepo: 'other/hypher' }, { main: pin.head },
+    { parents: [pin.head] }, { parents: [pin.base, pin.head] },
+  ]) refused(change);
+  for (const change of [
+    { number: pin.number + 1 }, { base: 'c'.repeat(40) }, { head: 'c'.repeat(40) },
+    { headBranch: 'practice/new' },
+  ]) refused({ scope: { ...scope, pin: { ...pin, ...change } } });
+  for (const change of [
+    { implementer: 'builder-2' }, { session: 'claude-2' },
+    { files: [...scope.files, 'practice/trial-card.test.mjs'] },
+  ]) refused({ scope: { ...scope, ...change } });
+});
+
+test('even matching inputs cannot authorize other senders, old PRs or files outside this exercise', () => {
+  for (const change of [
+    { sender: 'owner' }, { reviewer: 'other' }, { implementer: scope.reviewer.toUpperCase() },
+    { session: '' }, { files: ['practice/trial-card.test.mjs'] }, { files: [...scope.files, 'other'] },
+    ...[221, 236, 237].map(number => ({ pin: { ...pin, number } })),
+    { pin: { ...pin, head: 'short' } }, { pin: { ...pin, baseBranch: 'dev' } },
+    { pin: { ...pin, head: pin.base } }, { pin: { ...pin, headBranch: 'main' } },
+  ]) {
+    const bad = { ...scope, ...change };
+    refused({ scope: bad }, { scope: bad });
+  }
+});
+
+test('the implementer name alone cannot identify the original session, and PR numbers must fit the grader', () => {
+  for (const change of [
+    { session: scope.implementer.toUpperCase() },
+    { pin: { ...pin, number: 1_000_000_000 } },
+  ]) {
+    const bad = { ...scope, ...change };
+    refused({ scope: bad }, { scope: bad });
+  }
+});
+
+test('a later PR number alone cannot prove this draft came from the approved setup', () => {
+  refused({ setupId: 'other-setup' });
+  refused({ createdAt: grant.setupAt - 1 });
+  refused({ createdAt: grant.approvedAt + 1 });
+  refused({ createdAt: NaN });
+  refused({ setupId: grant.id }, { setupId: grant.id });
+});
