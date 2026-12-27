@@ -1,0 +1,64 @@
+name: Ask Codex once on draft 244
+run-name: One Codex request on draft 244
+
+on:
+  workflow_dispatch:
+    inputs:
+      approve:
+        description: "Send one public read-only review request on draft 244 (e7e9120). No retries."
+        type: boolean
+        default: false
+        required: true
+
+permissions: {}
+
+jobs:
+  send:
+    # GitHub assigns one first run across machines. Even a failed or
+    # cancelled dispatch consumes this experiment. Never use Re-run jobs.
+    if: >-
+      github.repository == 'litterthanlit/hypher' &&
+      github.ref == 'refs/heads/main' && github.actor_id == '168454763' &&
+      github.run_number == '1' && github.run_attempt == '1' && inputs.approve
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: write
+    outputs:
+      id: ${{ steps.request.outputs.id }}
+      sent: ${{ steps.request.outputs.sent }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Confirm the approved draft and send once
+        id: request
+        env:
+          APPROVE: ${{ toJSON(inputs.approve) }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node prototype/pr-review/cloud-wake.mjs send
+
+  observe:
+    needs: send
+    if: github.run_attempt == '1' && needs.send.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Look for a linked review for up to ten minutes
+        env:
+          APPROVE: ${{ toJSON(inputs.approve) }}
+          GITHUB_TOKEN: ${{ github.token }}
+          REQUEST_ID: ${{ needs.send.outputs.id }}
+          SENT_AT: ${{ needs.send.outputs.sent }}
+        run: node prototype/pr-review/cloud-wake.mjs observe
