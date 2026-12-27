@@ -291,16 +291,27 @@ export function openActionSafety(root) {
       });
       return { ticket };
     }),
-    // The last check. Call with a new snapshot, then send at most once.
+    // The last check here. Call with a new snapshot. If `send` comes back, the
+    // sender must compare the clock with `send.expires` again immediately
+    // before transport, then send at most once. This record cannot see a pause
+    // after it returns, and nothing can recall a request already dispatched.
     start: (ticket, request) => guarded(() => {
       const wanted = exact(request);
       const state = commit(root, (current, now) => {
         const { grantId, digest } = check(current, now, wanted, true);
         return { type: 'started', grantId, digest, ticket: sha(String(ticket)) };
       });
-      return { send: state.approvals.get(state.attempt.grantId.toLowerCase()).request };
+      const send = state.approvals.get(state.attempt.grantId.toLowerCase()).request;
+      // Saving takes time. The start stays recorded, so the attempt is spent.
+      const saved = Date.now();
+      if (saved < state.at) refuse('The clock went backwards while the start was saved. Send nothing. The attempt is spent. Do not retry.');
+      if (saved >= send.expires) refuse('The approval window closed while the start was saved. Send nothing. The attempt is spent. Do not retry.');
+      return { send };
     }),
-    // Without a GitHub comment ID the delivery is uncertain, and stays spent.
+    // Pass a comment ID only after validating the receipt: GitHub confirmed the
+    // comment, on this PR, from this sender, with this exact message. This
+    // record cannot check any of that. For a timeout, an error or an ambiguous
+    // answer pass no ID. The delivery stays unknown and the attempt stays spent.
     finish: (ticket, receipt) => guarded(() => {
       const comment = receipt?.commentId;
       const commentId = Number.isSafeInteger(comment) && comment > 0 ? comment : null;

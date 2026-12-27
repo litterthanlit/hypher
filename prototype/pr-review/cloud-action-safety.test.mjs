@@ -420,6 +420,68 @@ test('the 30-minute window closes approval, reservation and sending, but not the
   allowed(approvedOnly.safety.stop());
 });
 
+// Moves a fake clock at a chosen moment inside the durable write of `start`.
+function startWhileClockMoves(t, moment, from, to) {
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
+  const trial = fixture(t);
+  const { expires } = trial.request.grant;
+  const { ticket } = allowed(trial.safety.reserve(trial.request));
+  t.mock.timers.setTime(expires + from);
+  const move = () => t.mock.timers.setTime(expires + to);
+  let restore;
+  if (moment === 'publishing') restore = beforeNextCommit(t, move);
+  else {
+    const real = fs.fsyncSync;
+    const mocked = t.mock.method(fs, 'fsyncSync', fd => {
+      real(fd);
+      if (fs.fstatSync(fd).isDirectory()) move();
+    });
+    syncBuiltinESMExports();
+    restore = () => { mocked.mock.restore(); syncBuiltinESMExports(); };
+  }
+  const result = trial.safety.start(ticket, trial.request);
+  restore();
+  assert.equal(Date.now(), expires + to, 'the clock never moved');
+  return { ...trial, ticket, expires, result };
+}
+
+for (const moment of ['publishing', 'final sync']) {
+  test(`a start still inside the window after the ${moment} returns permission`, t => {
+    for (const [from, to] of [[-1, -1], [-5000, -1]])
+      assert.equal(allowed(startWhileClockMoves(t, moment, from, to).result).send.message.slice(0, 13), '@codex review');
+  });
+
+  test(`a deadline or clock change during the ${moment} refuses permission and spends the attempt`, t => {
+    for (const [from, to, reason] of [
+      [-1, 0, /window/i], [-1, 1999, /window/i], [-5000, -5001, /clock/i], [-1, -10 * MINUTE, /clock/i],
+    ]) {
+      const { root, request, safety, ticket, expires, result } = startWhileClockMoves(t, moment, from, to);
+      refused(result, reason);
+      assert.equal(allowed(safety.status()).attempt.status, 'started');
+      const saved = entries(root).length;
+      // A restarted process whose clock is still inside the window gets nothing.
+      const [again, fresh] = run(`const [ticket, now] = extra.split(',');
+        Date.now = () => Number(now);
+        const s = openActionSafety(root);
+        say(s.start(ticket, request)); say(s.reserve(request));`, root, request, [ticket, expires + from]).lines;
+      refused(again, /Do not retry/);
+      refused(fresh, /Do not retry/);
+      assert.equal(entries(root).length, saved);
+    }
+  });
+}
+
+test('after a start is refused at the deadline, Stop, revoke and an unknown result can still be recorded', t => {
+  const { safety, ticket } = startWhileClockMoves(t, 'publishing', -1, 2000);
+  assert.equal(allowed(safety.revoke('grant-1')).delivery, 'unknown');
+  assert.equal(allowed(safety.stop()).delivery, 'unknown');
+  assert.equal(allowed(safety.finish(ticket)).delivery, 'unknown');
+  const status = allowed(safety.status());
+  assert.equal(status.stopped, true);
+  assert.equal(status.attempt.status, 'uncertain');
+});
+
 test('an approval cannot move the window by claiming a later setup time', t => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_800_000_000_000 });
   const { safety, request } = fixture(t, { approve: false });
