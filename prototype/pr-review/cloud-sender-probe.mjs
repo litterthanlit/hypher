@@ -33,7 +33,9 @@ const FORBIDDEN_CREDENTIAL_KEYS = [
 export const TIMESTAMP_PRECISION_MS = 1000;
 
 const BOT_REFUSAL_PATTERN =
-  /create a codex account|connect (?:your account )?to github|cannot review requests from bots|bot comments are not supported|automated (?:bot )?comments? (?:are )?not supported|bots? cannot trigger/i;
+  /cannot review requests from bots|bot comments are not supported|automated (?:bot )?comments? (?:are )?not supported|bots? cannot trigger|requests from bots are not supported/i;
+const ACCOUNT_SETUP_PATTERN =
+  /create a codex account|connect (?:your account )?to github|link (?:your )?github account|codex account (?:is )?not connected/i;
 const ACCESS_ERROR_PATTERN =
   /not authorized to (?:read|access)|does not have access to this repository|missing repository permissions|cannot access this repository|environment for this repo/i;
 const QUOTA_PATTERN = /usage limits? for code reviews|reached your codex usage limits/i;
@@ -511,14 +513,29 @@ export function prepareCloudReviewSend({
   }
 
   const st = safety.status();
-  if (!isPlainObject(st) || st.blocked !== null) {
+  if (!isPlainObject(st) || !Object.hasOwn(st, 'blocked') || st.blocked !== null) {
     return fail('reservation-denied', st?.blocked ?? 'Safety store status could not be verified.');
   }
-  const grantRecord = Array.isArray(st.approvals)
-    ? st.approvals.find((a) => String(a.grantId).toLowerCase() === grant.id.toLowerCase())
-    : null;
-  if (st.stopped === true || grantRecord?.revoked === true) {
+  if (st.stopped === true) {
     return fail('stopped-or-revoked', 'Grant is stopped or revoked in safety controls.');
+  }
+  if (st.stopped !== false || !Array.isArray(st.approvals)) {
+    return fail('reservation-denied', 'Safety store status is incomplete or invalid.');
+  }
+  if (st.approvals.some((a) => !isPlainObject(a) || typeof a.grantId !== 'string')) {
+    return fail('reservation-denied', 'Safety store approval records are malformed.');
+  }
+  const grantRecords = st.approvals.filter((a) => a.grantId.toLowerCase() === grant.id.toLowerCase());
+  if (grantRecords.length > 1) {
+    return fail('reservation-denied', 'Safety store contains duplicate records for this grant.');
+  }
+  if (grantRecords.length === 1) {
+    if (grantRecords[0].revoked === true) {
+      return fail('stopped-or-revoked', 'Grant is stopped or revoked in safety controls.');
+    }
+    if (grantRecords[0].revoked !== false) {
+      return fail('reservation-denied', 'Safety store revocation state is incomplete or invalid.');
+    }
   }
 
   const message = fresh.preview.message;
@@ -732,14 +749,20 @@ export function rehearseProbeDispatch({
 
   // Re-check safety store status AFTER callback (catches stop()/revoke() after reserve).
   const liveStatus = safety.status();
-  const liveApproval = Array.isArray(liveStatus?.approvals)
-    ? liveStatus.approvals.find((a) => String(a.grantId).toLowerCase() === binding.grantId.toLowerCase())
-    : null;
+  const liveApprovals =
+    isPlainObject(liveStatus) &&
+    Array.isArray(liveStatus.approvals) &&
+    !liveStatus.approvals.some((a) => !isPlainObject(a) || typeof a.grantId !== 'string')
+      ? liveStatus.approvals.filter((a) => a.grantId.toLowerCase() === binding.grantId.toLowerCase())
+      : null;
+  const liveApproval = liveApprovals?.length === 1 ? liveApprovals[0] : null;
   if (
     !isPlainObject(liveStatus) ||
+    !Object.hasOwn(liveStatus, 'blocked') ||
     liveStatus.blocked !== null ||
-    liveStatus.stopped === true ||
-    liveApproval?.revoked === true ||
+    liveStatus.stopped !== false ||
+    liveApproval === null ||
+    liveApproval.revoked !== false ||
     liveStatus.attempt?.status !== 'reserved'
   ) {
     return abortBeforeSend(
@@ -1192,6 +1215,7 @@ export function evaluateProbeOutcome({
     findingsCount: 0,
     findings: [],
     refusalReason: null,
+    accountSetupReason: null,
     quotaReason: null,
     accessErrorReason: null,
     otherActorResponses: [],
@@ -1199,7 +1223,7 @@ export function evaluateProbeOutcome({
     retryAllowed: false,
   };
 
-  // Honor fresh #242 store status() first: missing/damaged/stopped/revoked/unreconciled halt immediately.
+  // Honor fresh #242 store status() first: missing/damaged/incomplete/stopped/revoked/unreconciled halt immediately.
   if (!isPlainObject(safetyStatus) || (Object.hasOwn(safetyStatus, 'blocked') && safetyStatus.blocked !== null)) {
     return {
       ...base,
@@ -1209,6 +1233,18 @@ export function evaluateProbeOutcome({
   }
   if (safetyStatus.stopped === true || safetyStatus.revoked === true) {
     return { ...base, status: 'revoked-or-stopped', nextAction: 'halt-and-preserve-audit-trail' };
+  }
+  if (
+    !Object.hasOwn(safetyStatus, 'blocked') ||
+    safetyStatus.blocked !== null ||
+    safetyStatus.stopped !== false ||
+    (Object.hasOwn(safetyStatus, 'revoked') && safetyStatus.revoked !== false)
+  ) {
+    return {
+      ...base,
+      status: 'safety-status-unavailable',
+      nextAction: 'reconcile-safety-store-status-do-not-trust-result',
+    };
   }
 
   if (!commentDelivered) {
@@ -1232,17 +1268,28 @@ export function evaluateProbeOutcome({
   const { binding } = receipt;
 
   // Check matching per-grant approval and attempt alignment in #242 store status().
-  const approvals = Array.isArray(safetyStatus.approvals) ? safetyStatus.approvals : null;
-  const matchingApproval = approvals
-    ? approvals.find((a) => isPlainObject(a) && typeof a.grantId === 'string' && a.grantId.toLowerCase() === binding.grantId.toLowerCase())
-    : null;
-  if (!matchingApproval) {
+  // Require exactly one case-insensitive match so duplicate/contradictory rows halt identically in both orders.
+  if (
+    !Array.isArray(safetyStatus.approvals) ||
+    safetyStatus.approvals.some((a) => !isPlainObject(a) || typeof a.grantId !== 'string')
+  ) {
     return {
       ...base,
       status: 'safety-status-mismatch',
       nextAction: 'reconcile-safety-store-status-do-not-trust-result',
     };
   }
+  const matchingApprovals = safetyStatus.approvals.filter(
+    (a) => a.grantId.toLowerCase() === binding.grantId.toLowerCase(),
+  );
+  if (matchingApprovals.length !== 1) {
+    return {
+      ...base,
+      status: 'safety-status-mismatch',
+      nextAction: 'reconcile-safety-store-status-do-not-trust-result',
+    };
+  }
+  const matchingApproval = matchingApprovals[0];
   if (matchingApproval.revoked === true) {
     return {
       ...base,
@@ -1250,7 +1297,7 @@ export function evaluateProbeOutcome({
       nextAction: 'halt-and-preserve-audit-trail',
     };
   }
-  if (!positiveInt(matchingApproval.expires)) {
+  if (matchingApproval.revoked !== false || !positiveInt(matchingApproval.expires)) {
     return {
       ...base,
       status: 'safety-status-mismatch',
@@ -1275,6 +1322,7 @@ export function evaluateProbeOutcome({
     typeof storeAttempt.grantId !== 'string' ||
     storeAttempt.grantId.toLowerCase() !== binding.grantId.toLowerCase() ||
     storeAttempt.status !== 'posted' ||
+    !positiveInt(storeAttempt.commentId) ||
     storeAttempt.commentId !== receipt.commentId
   ) {
     return {
@@ -1414,6 +1462,7 @@ export function evaluateProbeOutcome({
   let unlinkedReviewerActivity = false;
   let prHeadChanged = false;
   let refusalReason = null;
+  let accountSetupReason = null;
   let quotaReason = null;
   let accessErrorReason = null;
   let genericReply = false;
@@ -1541,6 +1590,10 @@ export function evaluateProbeOutcome({
       refusalReason = refusalReason ?? (body.trim() || 'Codex refused the bot request.');
       continue;
     }
+    if (event.classification === 'account-setup-required' || ACCOUNT_SETUP_PATTERN.test(body)) {
+      accountSetupReason = accountSetupReason ?? (body.trim() || 'Codex requested account setup or GitHub connection.');
+      continue;
+    }
     if (
       event.kind === 'comment' &&
       (/codex review summary/i.test(body) ||
@@ -1612,6 +1665,14 @@ export function evaluateProbeOutcome({
       status: 'quota-blocked',
       quotaReason,
       nextAction: 'check-subscription-quota-do-not-conclude-bot-unsupported',
+    };
+  }
+  if (accountSetupReason !== null) {
+    return {
+      ...common,
+      status: 'account-setup-required',
+      accountSetupReason,
+      nextAction: 'check-account-link-and-setup-do-not-conclude-bot-unsupported',
     };
   }
   if (accessErrorReason !== null) {

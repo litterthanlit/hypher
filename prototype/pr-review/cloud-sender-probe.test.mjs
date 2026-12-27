@@ -1150,7 +1150,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
           requestCommentId: reqId,
           createdAt: 6000,
           classification: 'refusal',
-          body: 'To use Codex here, create a Codex account and connect to GitHub.',
+          body: 'Bot comments are not supported for triggering Codex reviews.',
         },
       ],
       now: 10_000,
@@ -1931,4 +1931,270 @@ test('recheck group 5: never infers completion from negated/failed status words,
     assert.equal(ev.reviewerActivated, false);
     assert.equal(ev.botUnsupportedProven, false);
   }
+});
+
+test('follow-up 1: account-setup prompts do not prove bots are unsupported, while unambiguous bot refusal and distinct controls are preserved', () => {
+  const { fx, dispatch } = sendOnce();
+  const st = fx.safety.status();
+  const reqId = dispatch.receipt.commentId;
+
+  const makeReviewerComment = (id, body, extra = {}) => ({
+    id,
+    kind: 'comment',
+    actor: 'chatgpt-codex-connector[bot]',
+    actorType: 'Bot',
+    actorId: REVIEWER_ID,
+    repo: 'litterthanlit/hypher',
+    prNumber: 901,
+    requestCommentId: reqId,
+    createdAt: 6000,
+    body,
+    ...extra,
+  });
+
+  // Regressions: account link / setup prompts are ambiguous and must NOT set botUnsupportedProven: true
+  for (const [id, body] of [
+    ['setup-connect', 'Connect your account to GitHub.'],
+    ['setup-create', 'Create a Codex account to continue.'],
+    ['setup-combined', 'To use Codex here, create a Codex account and connect to GitHub.'],
+  ]) {
+    const ev = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: [makeReviewerComment(id, body)],
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.equal(ev.status, 'account-setup-required', body);
+    assert.equal(ev.botUnsupportedProven, false, body);
+    assert.equal(ev.reviewerActivated, false, body);
+    assert.equal(ev.issueSpecificProof, false, body);
+    assert.equal(ev.verifiedCount, 0, body);
+    assert.equal(ev.retryAllowed, false, body);
+  }
+
+  // Control (passes before & after): unambiguous bot refusal -> explicitly-refused + botUnsupportedProven: true
+  {
+    const ev = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: [makeReviewerComment('bot-refuse-1', 'Bot comments are not supported.')],
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.equal(ev.status, 'explicitly-refused');
+    assert.equal(ev.botUnsupportedProven, true);
+    assert.equal(ev.reviewerActivated, false);
+    assert.equal(ev.nextAction, 'switch-to-supported-fallback');
+  }
+
+  // Controls (pass before & after): quota, silence, failed run, generic praise, real findings
+  {
+    const quota = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: [makeReviewerComment('q-1', 'You have reached your Codex usage limits for code reviews.')],
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.equal(quota.status, 'quota-blocked');
+    assert.equal(quota.botUnsupportedProven, false);
+
+    const silence = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: [],
+      now: dispatch.receipt.createdAt + 10 * 60_000,
+      safetyStatus: st,
+    });
+    assert.equal(silence.status, 'no-response-timeout');
+    assert.equal(silence.botUnsupportedProven, false);
+
+    const failed = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: [makeReviewerComment('fail-1', 'Review could not be completed', { commitId: HEAD, statusOnly: true })],
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.equal(failed.status, 'review-failed-or-cancelled');
+    assert.equal(failed.botUnsupportedProven, false);
+
+    const praise = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: [makeReviewerComment('praise-1', 'Looks good to me!')],
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.equal(praise.status, 'accepted-generic-praise');
+    assert.equal(praise.issueSpecificProof, false);
+    assert.equal(praise.verifiedCount, 0);
+
+    const findings = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: [
+        {
+          id: 'rev-ctrl-1',
+          kind: 'review',
+          actor: 'chatgpt-codex-connector[bot]',
+          actorType: 'Bot',
+          actorId: REVIEWER_ID,
+          repo: 'litterthanlit/hypher',
+          prNumber: 901,
+          commitId: HEAD,
+          requestCommentId: reqId,
+          createdAt: 9000,
+          body: 'Codex Review: Found 1 issue.',
+          findings: [
+            {
+              id: 'P1-1',
+              path: 'practice/trial-card.mjs',
+              line: 12,
+              summary: 'Balance can go negative.',
+              evidenceRef: 'https://github.com/litterthanlit/hypher/pull/901#discussion_r1',
+            },
+          ],
+        },
+      ],
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.equal(findings.status, 'accepted-with-findings');
+    assert.equal(findings.findingsCount, 1);
+    assert.equal(findings.verifiedCount, 0);
+  }
+});
+
+test('follow-up 2: incomplete, non-boolean, or duplicate/contradictory safetyStatus records fail closed consistently in both orders', () => {
+  const { fx, transport, dispatch } = sendOnce();
+  assert.equal(transport.calls.length, 1);
+  const baseStatus = fx.safety.status();
+  const validEvents = [
+    {
+      id: 'rev-1',
+      kind: 'review',
+      actor: 'chatgpt-codex-connector[bot]',
+      actorType: 'Bot',
+      actorId: REVIEWER_ID,
+      repo: 'litterthanlit/hypher',
+      prNumber: 901,
+      commitId: HEAD,
+      requestCommentId: dispatch.receipt.commentId,
+      createdAt: 9000,
+      body: 'Codex Review: Found 1 issue.',
+      findings: [
+        {
+          id: 'P1-1',
+          path: 'practice/trial-card.mjs',
+          line: 12,
+          summary: 'Balance can go negative.',
+          evidenceRef: 'https://github.com/litterthanlit/hypher/pull/901#discussion_r1',
+        },
+      ],
+    },
+  ];
+
+  // Control (passes before & after): unmodified status -> accepted-with-findings, verifiedCount: 0
+  {
+    const ok = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: validEvents,
+      now: 10_000,
+      safetyStatus: structuredClone(baseStatus),
+    });
+    assert.equal(ok.status, 'accepted-with-findings');
+    assert.equal(ok.findingsCount, 1);
+    assert.equal(ok.verifiedCount, 0);
+  }
+
+  // Control (passes before & after): explicit stopped: true halts without claiming delivery was recalled
+  {
+    const stoppedStatus = structuredClone(baseStatus);
+    stoppedStatus.stopped = true;
+    const ev = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: validEvents,
+      now: 10_000,
+      safetyStatus: stoppedStatus,
+    });
+    assert.equal(ev.status, 'revoked-or-stopped');
+    assert.equal(ev.deliveryEvidence.commentDelivered, true);
+    assert.equal(ev.canRecallDelivery, false);
+    assert.equal(ev.verifiedCount, 0);
+  }
+
+  // Regressions: missing stopped, missing blocked, non-boolean stopped
+  for (const [label, mutate] of [
+    ['missing-stopped', (s) => { delete s.stopped; }],
+    ['missing-blocked', (s) => { delete s.blocked; }],
+    ['string-stopped', (s) => { s.stopped = 'false'; }],
+  ]) {
+    const mutated = structuredClone(baseStatus);
+    mutate(mutated);
+    const ev = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: validEvents,
+      now: 10_000,
+      safetyStatus: mutated,
+    });
+    assert.equal(ev.status, 'safety-status-unavailable', label);
+    assert.equal(ev.reviewerActivated, false, label);
+    assert.equal(ev.issueSpecificProof, false, label);
+    assert.equal(ev.verifiedCount, 0, label);
+    assert.equal(ev.deliveryEvidence.commentDelivered, true, label);
+    assert.equal(ev.canRecallDelivery, false, label);
+    assert.equal(ev.retryAllowed, false, label);
+  }
+
+  // Regressions: missing approval.revoked, string "true"/"false" revoked
+  for (const [label, mutate] of [
+    ['missing-revoked', (s) => { delete s.approvals[0].revoked; }],
+    ['string-true-revoked', (s) => { s.approvals[0].revoked = 'true'; }],
+    ['string-false-revoked', (s) => { s.approvals[0].revoked = 'false'; }],
+  ]) {
+    const mutated = structuredClone(baseStatus);
+    mutate(mutated);
+    const ev = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: validEvents,
+      now: 10_000,
+      safetyStatus: mutated,
+    });
+    assert.equal(ev.status, 'safety-status-mismatch', label);
+    assert.equal(ev.reviewerActivated, false, label);
+    assert.equal(ev.issueSpecificProof, false, label);
+    assert.equal(ev.verifiedCount, 0, label);
+    assert.equal(ev.deliveryEvidence.commentDelivered, true, label);
+    assert.equal(ev.canRecallDelivery, false, label);
+    assert.equal(ev.retryAllowed, false, label);
+  }
+
+  // Regressions: duplicate matching approval rows (case-insensitive) with conflicting revoked flag halt identically in BOTH orders
+  {
+    const rowUnrevoked = structuredClone(baseStatus.approvals[0]);
+    const rowRevoked = { ...structuredClone(baseStatus.approvals[0]), grantId: baseStatus.approvals[0].grantId.toUpperCase(), revoked: true };
+    const fwdStatus = { ...structuredClone(baseStatus), approvals: [rowUnrevoked, rowRevoked] };
+    const revStatus = { ...structuredClone(baseStatus), approvals: [rowRevoked, rowUnrevoked] };
+
+    const fwd = evaluateProbeOutcome({ receipt: dispatch.receipt, events: validEvents, now: 10_000, safetyStatus: fwdStatus });
+    const rev = evaluateProbeOutcome({ receipt: dispatch.receipt, events: validEvents, now: 10_000, safetyStatus: revStatus });
+    assert.deepEqual(fwd, rev);
+    assert.equal(fwd.status, 'safety-status-mismatch');
+    assert.equal(fwd.reviewerActivated, false);
+    assert.equal(fwd.issueSpecificProof, false);
+    assert.equal(fwd.verifiedCount, 0);
+    assert.equal(fwd.deliveryEvidence.commentDelivered, true);
+    assert.equal(fwd.canRecallDelivery, false);
+    assert.equal(fwd.retryAllowed, false);
+  }
+
+  // Regression: duplicate unrevoked matching approval rows also rejected (must have exactly one match)
+  {
+    const dupUnrevoked = {
+      ...structuredClone(baseStatus),
+      approvals: [structuredClone(baseStatus.approvals[0]), structuredClone(baseStatus.approvals[0])],
+    };
+    const ev = evaluateProbeOutcome({ receipt: dispatch.receipt, events: validEvents, now: 10_000, safetyStatus: dupUnrevoked });
+    assert.equal(ev.status, 'safety-status-mismatch');
+    assert.equal(ev.reviewerActivated, false);
+  }
+
+  // Still only 1 fake send and no retry permitted
+  assert.equal(transport.calls.length, 1);
+  assert.equal(prepareCloudReviewSend(fx).ok, false);
 });

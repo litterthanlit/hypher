@@ -6,7 +6,7 @@
 
 Can an explicitly authorized GitHub Actions bot (`github-actions[bot]` via job `GITHUB_TOKEN`) request a Codex cloud review on a fresh, disposable draft PR in `litterthanlit/hypher` using the founder's existing ChatGPT subscription (no extra API keys, Mac off), and will `chatgpt-codex-connector[bot]` actually respond?
 
-**Expected likelihood:** Medium-to-high chance of explicit refusal or silent ignore, because community reports indicate manual PR comment triggers check whether the *commenting* GitHub identity is linked to a ChatGPT/Codex account, and `github-actions[bot]` cannot link a personal ChatGPT subscription. A refusal or silent ignore is a decisive, valuable experimental result that cleanly rules out the bot-comment path.
+**Expected likelihood:** Medium-to-high chance of refusal, account-setup prompt, or silent ignore, because community reports indicate manual PR comment triggers check whether the *commenting* GitHub identity is linked to a ChatGPT/Codex account, and `github-actions[bot]` cannot link a personal ChatGPT subscription. Only an unambiguous bot-unsupported refusal rules out the bot-comment path; silence alone or an account-setup/GitHub-link prompt is inconclusive and cannot by itself prove bots are unsupported.
 
 ---
 
@@ -236,19 +236,20 @@ jobs:
 
 ## 4. Rehearsed Simulated Outcomes (Offline Matrix)
 
-All scenarios are rehearsed offline in [`cloud-sender-probe.test.mjs`](./cloud-sender-probe.test.mjs) with fake transports and synthetic events. Comment delivery is kept in a separate `deliveryEvidence` record (`canRecallDelivery: false`) and **never** equated with reviewer activation; findings **never** increment `verifiedCount` (`verifiedCount: 0`); generic praise and clean completions **never** count as issue-specific proof; access trouble and silence **never** prove bots are unsupported (`botUnsupportedProven: false`); and `evaluateProbeOutcome()` requires a fresh usable `#242` `safety.status()` matching the unrevoked grant, `'posted'` attempt, and `commentId`.
+All scenarios are rehearsed offline in [`cloud-sender-probe.test.mjs`](./cloud-sender-probe.test.mjs) with fake transports and synthetic events. Comment delivery is kept in a separate `deliveryEvidence` record (`canRecallDelivery: false`) and **never** equated with reviewer activation; findings **never** increment `verifiedCount` (`verifiedCount: 0`); generic praise and clean completions **never** count as issue-specific proof; account-setup prompts, access trouble, and silence **never** prove bots are unsupported (`botUnsupportedProven: false`); and `evaluateProbeOutcome()` requires an explicit unblocked, unstopped `#242` `safety.status()` with exactly one case-insensitive approval match (`revoked: false`), valid expiry, and the matching `'posted'` attempt and `commentId`.
 
 | Scenario | Classified status | Reviewer activated | Issue-specific proof | `botUnsupportedProven` | Retry allowed |
 |---|---|---|---|---|---|
 | Linked review on pinned head with valid PR-scoped findings (even if prose mentions "not authorized") | `accepted-with-findings` | `true` | `true` (`verifiedCount: 0`) | `false` | `false` |
 | Linked `Codex Review Summary` whose latest valid edit is `completed` (with or without PR 👍), no findings | `accepted-without-findings` | `true` | `false` (`verifiedCount: 0`) | `false` | `false` |
 | Linked reviewer generic praise (or findings pointing to wrong PR / out-of-scope file) | `accepted-generic-praise` | `true` | `false` (`verifiedCount: 0`) | `false` | `false` |
-| Linked reviewer explicitly refuses the bot / unlinked account (no valid findings) | `explicitly-refused` | `false` | `false` | `true` | `false` |
+| Linked reviewer unambiguously states bot comments are unsupported (e.g. `"Bot comments are not supported."`, no valid findings) | `explicitly-refused` | `false` | `false` | `true` | `false` |
+| Linked reviewer prompts for account creation or GitHub linking (e.g. `"Connect your account to GitHub."`, `"Create a Codex account to continue."`) | `account-setup-required` | `false` | `false` | `false` | `false` |
 | Linked reviewer reports repository read/access trouble (e.g. `"Not authorized to read this repository"`) | `access-error` | `false` | `false` | `false` | `false` |
 | Linked reviewer reports code-review usage/quota limit | `quota-blocked` | `false` | `false` | `false` | `false` |
 | Linked status summary fails or is edited to `failed` / `cancelled` (e.g. `"Review could not be completed"`, or `completed` → `cancelled` in either order) | `review-failed-or-cancelled` | `false` | `false` | `false` | `false` |
 | Linked 👀 / `running` / negated summary (e.g. `"Review has not completed yet"`) past `min(timeout, expires)` | `stalled-timeout` | `false` | `false` | `false` | `false` |
-| No linked reviewer response past `min(timeout, expires)` (or future/expired/unrelated events only) | `no-response-timeout` | `false` | `false` | `false` | `false` |
+| No linked reviewer response past `min(timeout, expires)` (or future/expired/unrelated events only; silence alone cannot rule out the bot path) | `no-response-timeout` | `false` | `false` | `false` | `false` |
 | Missing `requestCommentId` / missing numeric `actorId` / PR 👍 alone without linked completion | `inconclusive-unlinked` | `false` | `false` | `false` | `false` |
 | Another user or bot responds instead of assigned Codex bot | `other-actor-only` | `false` | `false` | `false` | `false` |
 | Conflicting payloads at same `(kind, id, version/updatedAt)`, conflicting request links (`requestCommentId` vs `triggerCommentId`), or simultaneous findings + refusal | `conflicting-events` | `false` | `false` | `false` | `false` |
@@ -256,7 +257,7 @@ All scenarios are rehearsed offline in [`cloud-sender-probe.test.mjs`](./cloud-s
 | Wrong sender, wrong numeric `authorId`, changed body, missing destination, predated timestamp, or contradicting receipt/URL/head | `sender-identity-mismatch` / `invalid-receipt` | `false` | `false` | `false` | `false` |
 | Transport error or ambiguous response (recorded as `'uncertain'` without `commentId`) | `delivery-uncertain` | `false` | `false` | `false` | `false` |
 | Failed `safety.finish()` write (attempt left `'started'` or `'uncertain'` in store) | `reconciliation-required` | `false` | `false` | `false` | `false` |
-| Missing or damaged `#242` `safety.status()`, or mismatched grant/attempt/`commentId` | `safety-status-unavailable` / `safety-status-mismatch` | `false` | `false` | `false` | `false` |
+| Missing, damaged, incomplete, non-boolean, or duplicate/mismatched `#242` `safety.status()` (identical in both row orders) | `safety-status-unavailable` / `safety-status-mismatch` | `false` | `false` | `false` | `false` |
 | Stop or per-grant revocation (`stopped: true` or `approvals[i].revoked: true`) before send, after reserve, or post-send | `stopped-or-revoked` / `revoked-or-stopped` | `false` | `false` | `false` | `false` |
 
 ---
