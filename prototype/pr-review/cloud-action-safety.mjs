@@ -309,16 +309,23 @@ export function openActionSafety(root) {
     stop: () => guarded(() =>
       account(commit(root, state => (state.stopped ? null : { type: 'stopped' })).attempt)),
     // Accepts an approval that has not arrived yet, so a late one is refused.
+    // Everything depends on the setup approval, so revoking that is Stop.
     revoke: grantId => guarded(() => {
       if (!id(grantId)) refuse('Provide the approval ID, or use Stop.');
       const key = grantId.toLowerCase();
-      const state = commit(root, current => (current.revoked.has(key) ? null : { type: 'revoked', grantId }));
-      const known = state.approvals.has(key);
-      const result = account(state.attempt?.grantId.toLowerCase() === key ? state.attempt : null);
+      const isSetup = state => state.setup.id.toLowerCase() === key;
+      const state = commit(root, current => {
+        if (isSetup(current)) return current.stopped ? null : { type: 'stopped' };
+        return current.revoked.has(key) ? null : { type: 'revoked', grantId };
+      });
+      const known = isSetup(state) || state.approvals.has(key);
+      const affected = isSetup(state) || state.attempt?.grantId.toLowerCase() === key;
+      const result = account(affected ? state.attempt : null);
       return { ...result, known, say: known ? result.say : 'No approval with this ID is recorded. It will be refused if it arrives later.' };
     }),
     // Count work that started without Hypher, such as an automatic review.
-    // Do not report the review that Hypher's own request asked for.
+    // Do not report the approved setup or the review that Hypher's own request
+    // asked for. This record already counts both.
     recordNative: (kind, eventId) => guarded(() => {
       const event = kinds.includes(kind) && id(eventId) ? `${kind}:${eventId}` : 'unidentified';
       return { usage: usageOf(commit(root, state => (state.events.has(event) ? null : { type: 'native', event }))) };

@@ -470,6 +470,21 @@ test('revoking survives a restart, blocks a delayed approval and leaves other ap
   allowed(safety.reserve(other));
 });
 
+test('revoking the setup approval stops everything approved under it', t => {
+  const { safety, request, root } = fixture(t);
+  const { ticket } = allowed(safety.reserve(request));
+  const revoked = allowed(safety.revoke('SETUP-1'));
+  assert.equal(revoked.known, true);
+  assert.equal(revoked.delivery, 'none');
+  refused(run('say(openActionSafety(root).start(extra, request));', root, request, ticket).lines[0]);
+  refused(safety.approve(requestFor(request.grant.setupAt, 'grant-2')));
+  assert.equal(allowed(safety.status()).stopped, true);
+  const sent = fixture(t);
+  const second = allowed(sent.safety.reserve(sent.request)).ticket;
+  allowed(sent.safety.start(second, sent.request));
+  assert.equal(allowed(sent.safety.revoke('setup-1')).delivery, 'unknown');
+});
+
 test('Stop and revoke admit that a started or posted request cannot be recalled', t => {
   for (const act of [s => s.stop(), s => s.revoke('grant-1')]) {
     const { safety, request } = fixture(t);
