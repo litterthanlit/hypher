@@ -4,7 +4,7 @@
 
 ## Active sequence
 
-**Next · Check [cloud trial readiness](#cloud-trial) offline.** Confirm the remaining facts in row 2. Rehearse reading per-case results and preparing one review request, including approval, stop and missing-proof paths, with fake events before requesting live permission. Leave #221 untouched.
+**Next · Check [first review readiness](../prototype/pr-review/first-cloud-review.md) offline.** GitHub graded [#240](EVIDENCE.md#partial-repair-with-the-mac-off) while the Mac was off. Hypher read the individual results offline afterward. Before asking for live permission, prove that separate machines enforce one attempt and Stop, and establish how to attribute a reply to the exact request. Keep the existing practice PRs untouched.
 
 | Order | Work | Evidence needed to proceed |
 |---|---|---|
@@ -41,13 +41,13 @@ The [replay](../prototype/pr-review/cloud-replay.mjs) returns one summary with e
 
 ### Cloud trial
 
-**Plan only.** No permission granted. The [offline replay](../prototype/pr-review/cloud-replay.mjs) has no live collector, sender or stop controls. Leave #221 untouched. Use one new draft with synthetic gift cards, with the Mac off.
+**Plan only.** No permission granted. The [first experiment](../prototype/pr-review/first-cloud-review.md) ends after one review request and observation. The repair and recheck below belong to a later, separately approved trial. The [offline replay](../prototype/pr-review/cloud-replay.mjs) has no live collector, sender or stop controls. Leave #221, #236, #237 and #240 untouched. Use a new draft with synthetic gift cards, with the Mac off.
 
 #### Check the route before setup
 
 The [offline gift card checks](EVIDENCE.md#offline-gift-card-checks) exercise known examples. Keep independent test results separate from reviewer verdicts. Use fresh, undisclosed cases to measure discovery. Reusing these examples only tests the handoff.
 
-The [manual gift card workflow](../.github/workflows/gift-card.yml) is a test-only step. [Local Docker rehearsal](EVIDENCE.md#isolated-gift-card-rehearsal) covers the test boundary. [Three hosted runs](EVIDENCE.md#hosted-gift-card-checks) graded two practice PRs. The exact hosted breakdown for #237 and operation with the Mac shut down remain unconfirmed. Dispatch only from trusted main with a fresh, approved practice PR and both full commit IDs. Never run candidate code in the sender or a privileged workflow. A test result grants no authority to send, repair or merge.
+The [manual gift card workflow](../.github/workflows/gift-card.yml) is a test-only step. [Local Docker rehearsal](EVIDENCE.md#isolated-gift-card-rehearsal) covers the test boundary. The [first three hosted runs](EVIDENCE.md#hosted-gift-card-checks) lack per-case records. On [#240](EVIDENCE.md#partial-repair-with-the-mac-off) Hypher read a partial repair from a failed job. The exact hosted breakdown for #237 remains unknown. Dispatch only from trusted main with a fresh, approved practice PR and both full commit IDs. Never run candidate code in the sender or a privileged workflow. A test result grants no authority to send, repair or merge.
 
 - A [manually started workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) on trusted main could use [GitHub’s job identity](https://docs.github.com/en/actions/concepts/security/github_token). [Codex](https://learn.chatgpt.com/docs/third-party/github) supports focused PR reviews. Acceptance of that sender and per-issue replies remain unproven. Never post as the builder to bypass a restriction.
 - Check native reviews, CI, previews and comment triggers before setup. If opening a draft could start an unapproved review, stop before creating it. [Claude Auto-fix](https://code.claude.com/docs/en/claude-code-on-the-web#auto-fix-pull-requests) can wake on unrelated events and reply under the owner’s account. Keep it off unless the recipient, triggers and write limits can be enforced. Any uncertain identity, access, cost or side effect requires the [assisted path](#stop-and-fallback).
@@ -60,7 +60,7 @@ Include this contract in the approved task before the first practice run. Use a 
 
 [Preview the request](../prototype/pr-review/cloud-review-preview.mjs) with simulated setup and review grants and a current snapshot. The [rehearsal](../prototype/pr-review/cloud-review-preview.test.mjs) checks the fresh draft, identities, exact files and revision, clock, stop state, included usage and unused first request. The v2 template includes the full practice brief even when the PR has no tests. It asks for read-only inspection without executing submitted code. A v1 approval cannot authorize it. The reviewer gets the requirements without the author’s conclusions or the seeded examples. Repo docs and commit messages may still reveal the answers, so this exercise measures the handoff. Only an initial review is modeled. It cannot grant a repair or recheck. [Reading a test result](EVIDENCE.md#reading-future-results-offline) is separate.
 
-The preview rejects overlapping role names even if the case or bot suffix differs. The bot identities are hypotheses. A live trial still requires authenticated account and session IDs and proof that the reviewer accepts the sender. No live collector or sender exists. The preview trusts its inputs and does not persist reservations or revocation. Before any live request, prove identity, enforce the caps and reserve once across restarts, or use the assisted fallback.
+Before the builder decides, `draftCloudReview` shows the proposed message, roles, files, revisions and expiry without granting permission. It uses the same checks and wording as the approved preview. The [local approval store](../prototype/pr-review/cloud-action-safety.mjs) rejects a pending request and remembers reservations and Stop across restarts on one machine. Both components trust their caller about identity, setup and PR state. No live collector or sender exists. A live experiment needs authenticated accounts and session IDs, enforceable limits and shared controls. Whether the reviewer accepts the sender is the question under test.
 
 #### Proposed approval card
 

@@ -6,7 +6,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { previewCloudReview } from './cloud-review-preview.mjs';
+import { draftCloudReview, previewCloudReview } from './cloud-review-preview.mjs';
 import { createActionSafety, openActionSafety } from './cloud-action-safety.mjs';
 
 const MINUTE = 60_000;
@@ -126,6 +126,39 @@ function beforeNextCommit(t, during) {
 }
 
 const entries = root => fs.readdirSync(root).filter(name => name.endsWith('.json')).sort();
+
+test('a practice result cannot be reused as a fresh review even with matching records', t => {
+  const { safety, request } = fixture(t, { approve: false });
+  request.grant.scope.pin.number = 240;
+  request.snapshot.scope.pin.number = 240;
+  request.message = request.message.replace('hypher#900', 'hypher#240');
+  refused(safety.approve(request));
+  assert.deepEqual(safety.status().approvals, []);
+});
+
+test('showing the proposed request spends nothing and a later Stop wins over the approved message', t => {
+  const { root, request, safety } = fixture(t, { approve: false });
+  const { approvedAt, ...pending } = { ...request.grant, approved: null };
+  const { proposal } = draftCloudReview(pending, {
+    ...request.snapshot, stopped: false, revoked: false, now: approvedAt,
+    usage: safety.status().usage, attempt: 1, dispatch: 'unused',
+  });
+  assert.equal(proposal.message, request.message);
+  const unapproved = { ...request, grant: pending, message: proposal.message };
+  refused(safety.approve(unapproved));
+  refused(safety.approve({ ...unapproved, grant: { ...pending, approvedAt } }));
+  refused(safety.reserve(unapproved));
+  assert.deepEqual(safety.status().approvals, []);
+  assert.equal(safety.status().attempt, null);
+
+  // Simulate a separate decision on the displayed message. No transport.
+  const approved = { ...request, message: proposal.message };
+  allowed(safety.approve(approved));
+  const { ticket } = allowed(safety.reserve(approved));
+  allowed(openActionSafety(root).stop());
+  refused(safety.start(ticket, approved), /stopped/i);
+  refused(openActionSafety(root).reserve(approved), /stopped/i);
+});
 
 test('one approved request goes from approval to a recorded post, and only once', t => {
   const { safety, request } = fixture(t);

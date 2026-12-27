@@ -11,25 +11,46 @@ const stop = blocked => ({ blocked, preview: null });
 
 // Offline rehearsal only. Both inputs are simulated trusted records. This does
 // not establish identity, persist a stop, reserve an action or send a request.
-// Any change to the approved message template requires a new action version.
+// Only an explicit null decision is pending. A denial or a missing field
+// must never produce a proposal. A proposal carries no grant or send ticket.
+export function draftCloudReview(pending, current) {
+  if (pending?.approved !== null || Object.hasOwn(pending, 'approvedAt'))
+    return { blocked: 'Expected a pending review decision.', proposal: null };
+  const { blocked, preview } = renderReview(pending, current, current?.now);
+  if (blocked) return { blocked, proposal: null };
+  const { pin, files, implementer, session } = pending.scope;
+  const { repo, number, baseBranch, headBranch, base, head } = pin;
+  return { blocked: null, proposal: {
+    requiresApproval: true, ...preview, implementer, session, files: [...files],
+    pin: { repo, number, baseBranch, headBranch, base, head },
+  } };
+}
+
 export function previewCloudReview(grant, current) {
-  if (grant?.action !== 'gift-card-first-review-v2' || grant.approved !== true ||
+  if (grant?.approved !== true) return stop('Approve this first review separately.');
+  return renderReview(grant, current, grant.approvedAt);
+}
+
+// Drafts use the observation time. For a grant, check the actual decision
+// time. Any change to the approved message template needs a new action version.
+function renderReview(grant, current, at) {
+  if (grant.action !== 'gift-card-first-review-v2' ||
       !id(grant.id) || current?.grantId !== grant.id || !id(grant.setupId) ||
       grant.setupId.toLowerCase() === grant.id.toLowerCase() || current.setupId !== grant.setupId)
     return stop('Approve this first review separately.');
   if (current.stopped !== false || current.revoked !== false || current.connected !== true)
     return stop('Review stopped or disconnected.');
 
-  const { setupAt, approvedAt, expires, scope } = grant;
+  const { setupAt, expires, scope } = grant;
   const { now, createdAt } = current;
-  if (![setupAt, createdAt, approvedAt, expires, now].every(Number.isSafeInteger) ||
-      setupAt < 0 || createdAt < setupAt || approvedAt < createdAt || now < approvedAt || now >= expires ||
+  if (![setupAt, createdAt, at, expires, now].every(Number.isSafeInteger) ||
+      setupAt < 0 || createdAt < setupAt || at < createdAt || now < at || now >= expires ||
       expires - setupAt > 30 * 60_000)
     return stop('Check the 30-minute window from setup approval.');
 
   const { pin, files, implementer, session, sender, reviewer } = scope ?? {};
-  // Reserve the historical baseline and both manual test controls.
-  if (!validPin(pin) || pin.repo !== 'litterthanlit/hypher' || [221, 236, 237].includes(pin.number) || pin.number > 999_999_999 ||
+  // The baseline and previous manual test PRs cannot be new review targets.
+  if (!validPin(pin) || pin.repo !== 'litterthanlit/hypher' || [221, 236, 237, 240].includes(pin.number) || pin.number > 999_999_999 ||
       pin.baseBranch !== 'main' || !pin.headBranch.startsWith('practice/') || pin.base === pin.head ||
       !(same(files, [card]) || same(files, [card, tests])) ||
       !same(scope, current.scope) || current.main !== pin.base || !same(current.parents, [pin.base]) ||
