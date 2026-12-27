@@ -5,7 +5,7 @@
 ## From your phone
 
 1. Merge only the workflow installation PR using a merge commit or squash. Leave [draft #244](https://github.com/litterthanlit/hypher/pull/244) open as a draft at `e7e9120`. Do not update either branch. No other changes to main may land first.
-2. Check that Codex is connected, automatic Codex reviews and automatic fixes are off, included review usage is available and paid overages are off. Do not start if any other reviewer has already responded on the draft. The existing CI and preview can run independently. Shut down the Mac.
+2. Keep Codex connected. For Hypher only, note the current settings and temporarily turn off **Automatic review** and **Auto security review**. Restore them after the experiment. Check that automatic fixes and paid overages are off and included review usage is available. Do not start if any other reviewer has already responded on the draft. The existing CI and preview can run independently. Shut down the Mac.
 3. Sign in as the repository owner in a phone browser. Open [Ask Codex once](https://github.com/litterthanlit/hypher/actions/workflows/codex-wake.yml). Request the desktop site if needed. Choose **Run workflow**, leave **main** selected, tick the approval for **244 · e7e9120**, then press **Run workflow** once. This approves the public request below.
 4. Open the new run. Read **Summary** after the observer finishes, up to ten minutes after delivery plus startup time. A green check only means the workflow ran. Never repeat or re-run, including on failure.
 
@@ -29,11 +29,13 @@ Please include hypher-<run-id> in the top-level review summary to identify this 
 ## How to read the result
 
 - **Review observed** requires the Codex bot's numeric ID, a formal review of that exact commit within the window and the request reference in its summary. The public reference helps correlate events. It cannot prove the internal cause of a wake-up.
-- **Inconclusive** includes a reaction alone, a reply or review without the link, setup or quota trouble, and silence. Read the actual reply on GitHub. Only an explicit rejection of requests from bots establishes refusal. No result verifies a fix.
+- **Inconclusive** includes eyes or a thumbs-up alone, a reply or review without the link, setup or quota trouble, incomplete observation and silence. Read the actual reply on GitHub. An ordinary comment may be a clean review. Only an explicit rejection of requests from bots establishes refusal. No result verifies a fix.
 - **Stopped** means the checks could not confirm the action or its result. Check the draft before drawing conclusions. A lost receipt may still mean delivery.
 
 ## Boundary
 
 The [workflow](../../.github/workflows/codex-wake.yml) accepts only the owner's first manual run and first attempt from trusted main. GitHub assigns that run number across machines. Even a skipped, cancelled or uncertain first run spends the slot. The [sender](cloud-wake.mjs) checks the active workflow, the draft, its single original commit, no prior review request and five-minute dispatch freshness. It sends once with GitHub's built-in token. The sender needs contents and Actions read access plus PR write access, which is broader than a comment. A separate observer has read-only access. Neither job checks out or executes draft code. No new key, secret, personal fallback, reply, retry, repair, merge or deployment step.
+
+The observer reports missed checks and continues after temporary read errors within the original ten minutes. Receipt validation tolerates five seconds of clock difference after the send. This never extends the approval window.
 
 The final read and post cannot be atomic. Keep the draft and main unchanged throughout. The local approval-store rehearsal in [#243](https://github.com/litterthanlit/hypher/pull/243) and [sender simulation](cloud-sender-probe.md) remain separate. This exception is limited to this one manual request, with no reusable dispatch authority.

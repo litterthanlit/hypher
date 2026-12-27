@@ -18,6 +18,10 @@ const draft = '/pulls/' + target.number;
 const thread = '/issues/' + target.number + '/comments';
 const url = 'https://github.com/' + repo + '/pull/' + target.number;
 const minute = 60_000;
+// GitHub timestamps can differ slightly from the runner's clock. This
+// tolerance only applies after sending, never to the approval window.
+const clockSlack = 5_000;
+class MissedRead extends Error {}
 
 export function requestText(runId) {
   return reviewMessage(target, [file]) +
@@ -79,21 +83,23 @@ async function send({ read, post, sha, runId, now }) {
   const comment = await post(requestText(runId));
   checkReceipt(comment, runId);
   const sentAt = Date.parse(comment.created_at);
-  check(sentAt >= Math.floor(start / 1000) * 1000 && sentAt <= now() && sentAt < approved + 30 * minute);
+  check(sentAt >= approved && sentAt >= start - clockSlack && sentAt <= now() + clockSlack &&
+    sentAt < approved + 30 * minute);
   return { id: comment.id, sentAt };
 }
 
 async function observe({ read, env, runId, now, wait, sha }) {
   const id = env.REQUEST_ID;
   const sent = Number(env.SENT_AT);
-  check(/^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) && Number.isSafeInteger(sent) && sent <= now());
+  check(/^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) && Number.isSafeInteger(sent) &&
+    sent <= now() + clockSlack);
   const receipt = '/issues/comments/' + id;
   const end = sent + 10 * minute;
   const inWindow = (user, timestamp) => reviewer(user) && Date.parse(timestamp) >= sent &&
     Date.parse(timestamp) < end && Date.parse(timestamp) <= now();
   const marker = new RegExp('\\bhypher-' + runId + '\\b');
   let answered = false, acknowledged = false, reviewed = false;
-  do {
+  async function poll() {
     const comment = await read(receipt);
     checkReceipt(comment, runId);
     check(String(comment.id) === id && Date.parse(comment.created_at) === sent);
@@ -108,10 +114,22 @@ async function observe({ read, env, runId, now, wait, sha }) {
     if (linked) return { result: 'linked', review: linked.id };
     reviewed ||= onHead.length > 0;
     answered ||= replies.some(c => inWindow(c.user, c.created_at));
-    acknowledged ||= reactions.some(r => r.content === 'eyes' && inWindow(r.user, r.created_at));
+    acknowledged ||= reactions.some(r => ['eyes', '+1'].includes(r.content) && inWindow(r.user, r.created_at));
+  }
+  let missed = 0;
+  do {
+    try {
+      const linked = await poll();
+      if (linked) return { ...linked, missed };
+    } catch (error) {
+      if (!(error instanceof MissedRead)) throw error;
+      missed++;
+    }
     const remaining = end - now();
     if (remaining <= 0) return {
-      result: reviewed ? 'unlinked' : answered ? 'activity' : acknowledged ? 'acknowledged' : 'silence',
+      result: reviewed ? 'unlinked' : answered ? 'activity' : acknowledged ? 'acknowledged' :
+        missed ? 'unavailable' : 'silence',
+      missed,
     };
     await wait(Math.min(30_000, remaining));
   } while (true);
@@ -125,14 +143,23 @@ export async function probe(mode, { env, fetch, now, wait }) {
     env.GITHUB_RUN_NUMBER === '1' && env.GITHUB_RUN_ATTEMPT === '1' && env.APPROVE === 'true' &&
     /^[1-9]\d*$/.test(runId) && /^[a-f0-9]{40}$/.test(sha) && env.GITHUB_TOKEN);
   const request = async (path, body) => {
-    const response = await fetch(api + path, {
-      method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(8000),
-      headers: { authorization: 'Bearer ' + env.GITHUB_TOKEN, 'content-type': 'application/json',
-        accept: 'application/vnd.github+json' },
-      body: body && JSON.stringify({ body }),
-    });
-    check(response.status === (body ? 201 : 200) && !response.headers.get('link')?.includes('rel="next"'));
-    return response.json();
+    const observing = mode === 'observe' && !body;
+    try {
+      const response = await fetch(api + path, {
+        method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(8000),
+        headers: { authorization: 'Bearer ' + env.GITHUB_TOKEN, 'content-type': 'application/json',
+          accept: 'application/vnd.github+json' },
+        body: body && JSON.stringify({ body }),
+      });
+      if (observing && response.status >= 500 && response.status < 600) throw new MissedRead();
+      check(response.status === (body ? 201 : 200) && !response.headers.get('link')?.includes('rel="next"'));
+      return await response.json();
+    } catch (error) {
+      if (observing && (error instanceof TypeError || ['AbortError', 'TimeoutError'].includes(error.name))) {
+        throw new MissedRead();
+      }
+      throw error;
+    }
   };
   const read = path => request(path);
   if (mode === 'send') return send({ read, post: text => request(thread, text), now, sha, runId });
@@ -143,8 +170,9 @@ export async function probe(mode, { env, fetch, now, wait }) {
 const outcomes = {
   linked: 'Codex reviewed the exact commit and echoed the request reference.',
   unlinked: 'Codex reviewed this commit without the request reference. We cannot confirm what started it.',
-  activity: 'Codex commented on the draft. Read its reply for account, access or usage messages.',
+  activity: 'Codex commented on the draft. This could be a review with no findings, a status update or an access or usage message. Read the reply on GitHub.',
   acknowledged: 'Codex acknowledged this comment. No linked review was confirmed.',
+  unavailable: 'Observation was incomplete. No linked review was confirmed.',
   silence: 'No matching Codex response observed in ten minutes. The reason is unknown.',
 };
 
@@ -166,7 +194,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const details = out.review ? '[Open review](' + url + '#pullrequestreview-' + out.review + ')' :
         '[Open draft](' + url + ')';
       summary('### ' + (out.review ? 'Review observed' : 'Inconclusive') + '\n\n' +
-        outcomes[out.result] + ' ' + details + '\n\nNo fixes verified. Do not retry.');
+        outcomes[out.result] + ' ' + details +
+        (out.missed ? '\n\nMissed checks due to temporary read errors — ' + out.missed + '.' : '') +
+        '\n\nNo fixes verified. Do not retry.');
     }
   } catch {
     const status = mode === 'observe' ? 'Observation stopped after delivery.' :

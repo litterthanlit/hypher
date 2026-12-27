@@ -95,7 +95,7 @@ test('wrong actor, repeat, changed PR, prior review or disabled workflow sends n
     f => f.data['/commits/' + main].parents[0].sha = main,
     f => f.data['/commits/' + target.head].parents.push({ sha: main }),
     f => f.data['/git/ref/heads/main'].object.sha = target.base,
-    f => f.data[run].created_at = iso(time - 31 * 60_000),
+    f => f.data[run].created_at = iso(time - 5 * 60_000),
     f => f.data[run].run_number = 2, f => f.data[run].status = 'cancelled',
     f => f.data['/actions/workflows/codex-wake.yml'].state = 'disabled_manually',
   ];
@@ -127,6 +127,7 @@ test('observation cannot write and separates a linked review, reaction, other ac
     ['unlinked', pr + '/reviews', { ...review, body: 'hypher-60010' }],
     ['activity', thread, reply], ['activity', thread, { ...reply, body: 'Bots cannot trigger a review until you link GitHub.' }],
     ['acknowledged', receipt + '/reactions', { user: codex, content: 'eyes', created_at: iso(time) }],
+    ['acknowledged', receipt + '/reactions', { user: codex, content: '+1', created_at: iso(time) }],
     ['silence', pr + '/reviews', { ...review, commit_id: main }],
     ['silence', pr + '/reviews', { ...review, user: { ...codex, id: 1 } }],
     ['silence', pr + '/reviews', { ...review, submitted_at: iso(time - 1000) }],
@@ -147,6 +148,73 @@ test('observation cannot write and separates a linked review, reaction, other ac
     change(f);
     await assert.rejects(f.run('observe'));
     assert.equal(f.posts.length, 0);
+  }
+});
+
+test('a missed read does not erase a reply or prevent a later linked review', async () => {
+  for (const fault of ['502', 'network', 'timeout']) {
+    const f = fixture();
+    const get = f.deps.fetch;
+    let reads = 0;
+    f.data[thread].push({ user: codex, created_at: iso(time), body: 'No major issues.' });
+    f.deps.fetch = async (...args) => {
+      if (++reads === 60) {
+        f.data[thread] = [];
+        if (fault === '502') return new Response(null, {status: 502});
+        if (fault === 'network') throw new TypeError('fetch failed');
+        throw new DOMException('timeout', 'TimeoutError');
+      }
+      return get(...args);
+    };
+    const out = await f.run('observe');
+    assert.equal(out.result, 'activity');
+    assert.equal(out.missed, 1);
+    assert.equal(f.deps.now(), time + 600_000);
+    assert.equal(f.posts.length, 0);
+  }
+  const f = fixture();
+  const get = f.deps.fetch;
+  f.data[pr + '/reviews'] = [{ id: 401, user: codex, submitted_at: iso(time), commit_id: target.head,
+    state: 'COMMENTED', body: 'Review hypher-6001' }];
+  f.deps.fetch = (...args) => f.deps.now() === time ? new Response(null, {status:503}) : get(...args);
+  const out = await f.run('observe');
+  assert.equal(out.result, 'linked');
+  assert.equal(out.missed, 1);
+  assert.equal(f.posts.length, 0);
+});
+
+test('lost observation is inconclusive, forbidden reads and changed receipts remain fatal', async () => {
+  const f = fixture();
+  f.deps.fetch = () => new Response(null, {status: 503});
+  assert.equal((await f.run('observe')).result, 'unavailable');
+  assert.equal(f.deps.now(), time + 600_000);
+  const denied = fixture();
+  denied.deps.fetch = () => new Response(null, {status: 403});
+  await assert.rejects(denied.run('observe'));
+  assert.equal(denied.deps.now(), time);
+  const edited = fixture();
+  edited.comment.user = owner;
+  await assert.rejects(edited.run('observe'));
+  assert.equal(edited.deps.now(), time);
+});
+
+test('small clock differences preserve verified delivery without extending the grant', async () => {
+  for (const seconds of [-2, 2]) {
+    const f = fixture();
+    f.data[run].created_at = iso(time - 20_000);
+    const created = time + seconds * 1000;
+    f.comment.created_at = f.comment.updated_at = iso(created);
+    const sent = await f.run('send');
+    assert.equal(sent.sentAt, created);
+    f.env.SENT_AT = String(sent.sentAt);
+    assert.equal((await f.run('observe')).result, 'silence');
+    assert.equal(f.posts.length, 1);
+  }
+  for (const seconds of [-60, -2, 60]) {
+    const f = fixture();
+    f.comment.created_at = f.comment.updated_at = iso(time + seconds * 1000);
+    await assert.rejects(f.run('send'));
+    assert.equal(f.posts.length, 1);
   }
 });
 
