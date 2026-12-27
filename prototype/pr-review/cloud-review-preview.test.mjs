@@ -11,7 +11,7 @@ const scope = {
   sender: 'github-actions[bot]', reviewer: 'chatgpt-codex-connector[bot]',
 };
 const grant = {
-  id: 'grant-1', setupId: 'setup-1', approved: true, action: 'gift-card-first-review-v1', scope,
+  id: 'grant-1', setupId: 'setup-1', approved: true, action: 'gift-card-first-review-v2', scope,
   setupAt: 1000, approvedAt: 2000, expires: 1000 + 30 * 60_000,
 };
 const current = {
@@ -29,7 +29,7 @@ function refused(change = {}, changedGrant = {}) {
 }
 
 test('first review preview binds the approved revision without copying answers, PR prose or agent output', () => {
-  const input = { ...current, body: 'private text', findings: ['overdraft', 'cancelled'] };
+  const input = { ...current, body: 'private text', findings: ['overdraft', 'cancelled card accepted'] };
   const saved = structuredClone(input);
   const { preview, blocked } = previewCloudReview(grant, input);
   assert.equal(blocked, null);
@@ -39,7 +39,8 @@ test('first review preview binds the approved revision without copying answers, 
   assert.match(preview.message, /^@codex review /);
   for (const value of ['litterthanlit/hypher#900', pin.base, pin.head, ...scope.files, 'evidence'])
     assert.ok(preview.message.includes(value), value);
-  assert.doesNotMatch(preview.message, /private text|overdraft|cancelled|F1|F2|claude-1/i);
+  assert.doesNotMatch(preview.message, /private text|overdraft|cancelled card accepted|F1|F2|claude-1/i);
+  assert.equal(preview.message, previewCloudReview(grant, current).preview.message);
   assert.deepEqual(input, saved);
   const both = { ...scope, files: [...scope.files, 'practice/trial-card.test.mjs'] };
   const withTest = previewCloudReview({ ...grant, scope: both }, { ...current, scope: both });
@@ -112,4 +113,41 @@ test('a later PR number alone cannot prove this draft came from the approved set
   refused({ createdAt: grant.approvedAt + 1 });
   refused({ createdAt: NaN });
   refused({ setupId: grant.id }, { setupId: grant.id });
+});
+
+test('v1 consent cannot approve the new contract', () => {
+  refused({}, { action: 'gift-card-first-review-v1' });
+});
+
+test('the first review carries the contract even without a test file and requires read-only review', () => {
+  const { message } = previewCloudReview(grant, current).preview;
+  for (const required of [
+    'synchronous payWithGiftCard(card, orderCents, now)', 'boolean cancelled', 'ISO timestamp expiresAt',
+    'now is a Date', 'safe integer cents', 'up to the available balance',
+    '{ card: { balanceCents }, stillToPayCents }', 'Reject expired cards',
+    'throw an Error with the exact message "cancelled" or "This gift card has been cancelled"',
+    'Findings only', 'Do not change code', 'Do not execute PR code',
+  ]) assert.ok(message.includes(required), required);
+  assert.doesNotMatch(message, /\$|\b(425|575|1000|1500)\b|planted|seeded|bug count/i);
+});
+
+for (const field of ['implementer', 'session']) {
+  for (const alias of ['github-actions', 'chatgpt-codex-connector']) {
+    test(`the ${field} cannot be the bot alias ${alias} even when the records match`, () => {
+      for (const value of [alias, alias.toUpperCase()]) {
+        const bad = { ...scope, [field]: value };
+        refused({ scope: bad }, { scope: bad });
+      }
+    });
+  }
+}
+
+test('even a matching draft and approval cannot authorize another repository', () => {
+  const other = { ...scope, pin: { ...pin, repo: 'other/hypher' } };
+  refused({ scope: other, headRepo: other.pin.repo }, { scope: other });
+});
+
+test('changing case cannot turn setup approval into review approval', () => {
+  const setupId = grant.id.toUpperCase();
+  refused({ setupId }, { setupId });
 });

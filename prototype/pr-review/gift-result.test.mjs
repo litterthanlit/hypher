@@ -70,3 +70,27 @@ test('unreadable, ambiguous or inconsistent evidence has no test count', () => {
     assert.equal(read({ run: { ...run, conclusion }, job: { ...job, conclusion } }), null);
   }
 });
+
+test('checkout can mention the marker without supplying or hiding a grade', () => {
+  const stamp = '2026-12-27T10:49:48.5816957Z ';
+  const checkout = stamp + 'HEAD is now at aaaaaaa Document HYPHER_GIFT_V1\r\n';
+  assert.deepEqual(read({ log: checkout + log }), read());
+  assert.equal(read({ log: checkout }), null);
+  assert.equal(read({ log: checkout.replace('aaaaaaa', 'bbbbbbb') + log }), null);
+  for (const extra of [line, 'HYPHER_GIFT_V2 unknown', 'HYPHER_GIFT_V1 truncated', ' ' + line]) {
+    assert.equal(read({ log: checkout + log + stamp + extra }), null);
+  }
+});
+
+test('invalid pins stay blocked even when every GitHub record agrees', () => {
+  // The shared evaluator independently rejects all-zero SHAs too.
+  const matching = pins => read({
+    run: { ...run, head_sha: pins.base },
+    job: { ...job, head_sha: pins.base },
+    log: `HYPHER_GIFT_V1 17 ${pins.pr} ${pins.base} ${pins.original} ${pins.fix} F1 fail pass F2 fail pass`,
+  }, pins);
+  assert.deepEqual(matching(expected), read());
+  for (const patch of [
+    { pr: 221 }, { pr: 1_000_000_000 }, { base: '0'.repeat(40) }, { original: base }, { fix: base },
+  ]) assert.equal(matching({ ...expected, ...patch }), null, JSON.stringify(patch));
+});
