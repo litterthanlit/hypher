@@ -1,0 +1,41 @@
+name: Check two practice gift card revisions
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Approved practice PR number
+        required: true
+        type: string
+      original:
+        description: Original commit directly after current main (40 hex characters)
+        required: true
+        type: string
+      fix:
+        description: Single repair commit at the PR head (40 hex characters)
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  grade:
+    if: github.repository == 'litterthanlit/hypher' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the trusted dispatch commit only
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Preload the pinned Node runtime
+        run: docker pull node@sha256:e58326d0d441090181ac150dc2078d3e2cf6a0d42e809aebba3ef5880935ffdd
+
+      - name: Grade purchases and report only the two outcomes
+        env:
+          PRACTICE_PR: ${{ inputs.pr }}
+          ORIGINAL: ${{ inputs.original }}
+          FIX: ${{ inputs.fix }}
+        run: node prototype/pr-review/gift-card/dispatch.mjs

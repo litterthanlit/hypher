@@ -24,9 +24,17 @@ export function giftReport(a, b, before, after, replies, snapshot = { ...current
   if (result.blocked) return { review: result, summary: result.blocked };
 
   const tested = tests.filter(t => t.before === 'fail' && t.after === 'pass').length;
+  const failing = tests.filter(t => t.after === 'fail').map(t => t.label).join(', ');
+  const open = result.issues.filter(i => i.state === 'open').map(i => i.label).join(', ');
   return {
     tests, tested, review: result,
-    summary: `${tested} of 2 independently tested (failed then passed). ` +
-      `${result.verified} of 2 confirmed by the reviewer. Only the two gift-card cases were checked.`,
+    summary: [
+      `${tested} of 2 independently tested cases failed on the original and passed on the update.`,
+      failing && `Still failing — ${failing}.`,
+      !failing && result.ci === 'failed' && 'Another check failed.',
+      `${result.verified} of 2 confirmed by the reviewer.`,
+      open && `Reviewer says still open — ${open}.`,
+      'Only the two gift-card cases were checked.',
+    ].filter(Boolean).join(' '),
   };
 }

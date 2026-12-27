@@ -28,6 +28,8 @@ test('separate gift-card executions prove both fixes without a reviewer verdict 
     ['F1', 'fail', 'pass'], ['F2', 'fail', 'pass'],
   ]);
   assert.match(report.summary, /2 of 2 independently tested/);
+  assert.match(report.summary, /failed on the original and passed on the update/);
+  assert.doesNotMatch(report.summary, /still open|still failing/i);
   assert.match(report.summary, /0 of 2 confirmed by the reviewer/);
 });
 
@@ -49,6 +51,22 @@ test('each finding needs its own failure then pass, errors and existing passes e
   const incomplete = giftReport(original, pin, red, { F1: 'error', F2: 'pass' });
   assert.equal(incomplete.tested, 1);
   assert.equal(incomplete.review.ci, 'unknown');
+});
+
+test('the headline distinguishes failed tests from reviewer objections', () => {
+  const failing = giftReport(original, pin, red, red);
+  assert.match(failing.summary, /Still failing — Overdraft, Cancelled card/);
+  assert.doesNotMatch(failing.summary, /still open/i);
+
+  const open = giftReport(original, pin, red, green, [request, answer, { ...check, state: 'open' }]);
+  assert.match(open.summary, /Reviewer says still open — Overdraft\./);
+  assert.doesNotMatch(open.summary, /still failing/i);
+  assert.equal(open.review.verified, 0);
+
+  const other = giftReport(original, pin, red, green, [request, answer,
+    { kind: 'ci', review: check.review, pin, ref: 'other', finding: 'F1', state: 'failed', executed: true },
+  ]);
+  assert.match(other.summary, /Another check failed/);
 });
 
 test('a reviewer must cite distinct current evidence and cannot clear a failing test', () => {
