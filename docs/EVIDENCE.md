@@ -58,7 +58,7 @@ The Actions summary identifies the run, PR and revisions at fetch time. Only two
 
 **Interpretation.** The [grader at that revision](https://github.com/litterthanlit/hypher/blob/a8ff4db7687b07f4cd997f7b864c0fb102c79eb4/prototype/pr-review/gift-card/dispatch.mjs) required both cases to fail on the original and pass on the update for a green result. The retrieved logs lacked the per-case summary. Local rehearsal of #237 showed F1 fixed and F2 still accepting cancelled cards. This fits the hosted failure, but its exact breakdown remains unconfirmed.
 
-**Mac status.** The founder reported starting the runs from a phone. Local records showed the display back on at 10:48:11 UTC, before the first dispatch, and power management activity during testing. The cause is unknown. A trial with the Mac shut down remains unproven.
+**Mac status for #236 and #237.** The founder reported starting the runs from a phone. Local records showed the display back on at 10:48:11 UTC, before the first dispatch, and power management activity during testing. The cause is unknown. These three runs do not establish that the Mac was off.
 
 ### Reading future results offline
 
@@ -66,7 +66,22 @@ The [trusted dispatch](../prototype/pr-review/gift-card/dispatch.mjs) now writes
 
 Use [readGiftResult](../prototype/pr-review/gift-card/result.mjs) with independent pins `{ runId, pr, base, original, fix }` and trusted GitHub REST data `{ run, job, log }` from that grade job. Use the raw job log, without added CLI prefixes. The reader checks the manual workflow on main, first attempt, completed job, matching revisions and consistent conclusion. It recomputes the report with zero reviewer events. Missing, ambiguous or inconsistent evidence returns `null` (unknown). The caller must authenticate the source, never accept records supplied by the PR, and recheck the current head before acting. The reader fetches nothing and grants no authority.
 
-**Rehearsed locally only.** [Docker tests](../prototype/pr-review/gift-card/rehearse.test.mjs) read back complete and partial repairs and a forged grade using simulated GitHub metadata. The [reader tests](../prototype/pr-review/gift-result.test.mjs) also cover timestamped log lines. Hosted readback still needs a separately approved run.
+**Local controls.** [Docker tests](../prototype/pr-review/gift-card/rehearse.test.mjs) read back complete and partial repairs and a forged grade using simulated GitHub metadata. The [reader tests](../prototype/pr-review/gift-result.test.mjs) also cover timestamped log lines.
+
+### Partial repair with the Mac off
+
+**GitHub evidence · December 27, 2026 UTC.** [Draft #240](https://github.com/litterthanlit/hypher/pull/240) used two consecutive commits directly after [trusted main](https://github.com/litterthanlit/hypher/commit/262cf19fb91924381388b99e8bc9d1f50f8370d1). GitHub ran the [manual workflow](https://github.com/litterthanlit/hypher/actions/runs/52169359513) on Ubuntu 24.04 from 20:48:30 to 20:48:43, attempt 1. The [grade job](https://github.com/litterthanlit/hypher/actions/runs/52169359513/job/161320579410) failed as expected.
+
+**Offline readback.** Using the pinned commits, GitHub metadata and original job log, `readGiftResult` reported **1 of 2 cases went from failing to passing, 0 of 2 confirmed by a reviewer**.
+
+| Independent check | [Original](https://github.com/litterthanlit/hypher/commit/5635b200ad55e293c78dbb274c85bb9c24047dc7) | [Update](https://github.com/litterthanlit/hypher/commit/379702f8f27776251cb67fd5e218d997daee8863) |
+|---|---|---|
+| F1 · A $10 card on a $15 order leaves zero balance and $5 due | Failed | Passed |
+| F2 · A cancelled card is rejected | Failed | Failed |
+
+The reader rejected a different PR, a different update commit, a duplicate log and a substituted green conclusion. No agent review ran or was authorized by this check.
+
+**Mac status for #240.** The founder reported starting the test from a phone. Local records put shutdown at 20:47 UTC and the next boot at 20:49:49 UTC. The entire hosted run fell between them.
 
 ### Read-only comparison
 

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { previewCloudReview } from './cloud-review-preview.mjs';
+import { draftCloudReview, previewCloudReview } from './cloud-review-preview.mjs';
 
 const pin = {
   repo: 'litterthanlit/hypher', number: 900, baseBranch: 'main', headBranch: 'practice/example',
@@ -88,7 +88,7 @@ test('even matching inputs cannot authorize other senders, old PRs or files outs
   for (const change of [
     { sender: 'owner' }, { reviewer: 'other' }, { implementer: scope.reviewer.toUpperCase() },
     { session: '' }, { files: ['practice/trial-card.test.mjs'] }, { files: [...scope.files, 'other'] },
-    ...[221, 236, 237].map(number => ({ pin: { ...pin, number } })),
+    ...[221, 236, 237, 240].map(number => ({ pin: { ...pin, number } })),
     { pin: { ...pin, head: 'short' } }, { pin: { ...pin, baseBranch: 'dev' } },
     { pin: { ...pin, head: pin.base } }, { pin: { ...pin, headBranch: 'main' } },
   ]) {
@@ -150,4 +150,53 @@ test('even a matching draft and approval cannot authorize another repository', (
 test('changing case cannot turn setup approval into review approval', () => {
   const setupId = grant.id.toUpperCase();
   refused({ setupId }, { setupId });
+});
+
+test('before consent the builder sees the exact proposed review without a usable approval', () => {
+  const { approvedAt, ...pending } = structuredClone(grant);
+  pending.approved = null;
+  const observed = { ...structuredClone(current), now: approvedAt - 1, body: 'private PR text' };
+  pending.scope.pin.extra = observed.scope.pin.extra = 'private PR text';
+  const { blocked, proposal, preview } = draftCloudReview(pending, observed);
+  assert.equal(blocked, null);
+  assert.equal(preview, undefined);
+  assert.equal(proposal.requiresApproval, true);
+  assert.deepEqual(proposal.pin, pin);
+  assert.deepEqual(proposal.files, scope.files);
+  assert.equal(proposal.implementer, scope.implementer);
+  assert.equal(proposal.session, scope.session);
+  const approved = previewCloudReview(grant, current).preview;
+  for (const key of ['message', 'sender', 'reviewer', 'expires'])
+    assert.equal(proposal[key], approved[key], key);
+  assert.doesNotMatch(JSON.stringify(proposal), /private PR text/);
+  assert.equal(previewCloudReview(pending, current).preview, null);
+  assert.equal(previewCloudReview(proposal, current).preview, null);
+  pending.scope.pin.head = 'c'.repeat(40);
+  pending.scope.files.push('unexpected');
+  assert.deepEqual(proposal.pin, pin);
+  assert.deepEqual(proposal.files, scope.files);
+});
+
+test('pending requests require a fresh eligible draft and no prior decision or attempt', () => {
+  const { approvedAt, ...pending } = { ...grant, approved: null };
+  const deny = (plan, state = current) => {
+    const result = draftCloudReview(plan, state);
+    assert.equal(result.proposal, null);
+    assert.ok(result.blocked);
+  };
+  deny(grant);
+  deny({ ...pending, approved: false });
+  deny({ ...pending, approvedAt });
+  deny({ ...pending, approved: undefined });
+  deny(pending, null);
+  for (const change of [
+    { stopped: true }, { revoked: true }, { now: grant.expires }, { now: current.createdAt - 1 },
+    { identitiesConfirmed: false }, { capsEnforced: false }, { includedOnly: false }, { connected: false },
+    { setupId: 'other' }, { dispatch: 'unknown' }, { usage: { ...current.usage, reviews: 1 } },
+    { parents: [pin.head] }, { main: pin.head }, { draft: false }, { open: false },
+  ]) deny(pending, { ...current, ...change });
+  for (const number of [221, 236, 237, 240]) {
+    const old = { ...scope, pin: { ...pin, number } };
+    deny({ ...pending, scope: old }, { ...current, scope: old });
+  }
 });
