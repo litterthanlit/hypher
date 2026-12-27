@@ -2,7 +2,7 @@
 export function payWithGiftCard(card, orderCents, now) {
   if (now >= new Date(card.expiresAt)) throw new Error('expired');
 
-  const paidCents = orderCents;
+  const paidCents = Math.min(card.balanceCents, orderCents);
   return {
     card: { ...card, balanceCents: card.balanceCents - paidCents },
     stillToPayCents: orderCents - paidCents,
