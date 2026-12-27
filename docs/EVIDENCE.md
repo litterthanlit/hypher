@@ -42,9 +42,31 @@ The [report](../prototype/pr-review/gift-card/report.mjs) feeds separate check r
 - Both synthetic cases and both saved cases failed on the original and passed on the fix. A partial fix passed only F1. A printed passing grade, extra output and a crash earned no credit. The container probe confirmed an empty environment, non-root execution, denied file reads and writes, and no external network route.
 - Each purchase runs in a new restricted container. Only the candidate module and one input go in. The host checks returned amounts or rejection against [trusted tests](../prototype/pr-review/gift-card/checks.mjs). No candidate text enters the summary. A program could still special-case known inputs. These checks cover only these examples.
 
-**Manual workflow, untested on GitHub.** The public repository must allow checkout with no granted token permissions. The host fetches the image and numbered pull ref. The original must directly follow the dispatch commit on main, and the repair must be its single child at the fetched PR head. Both revisions must change `practice/trial-card.mjs` (regular file, at most 4096 bytes). Only `practice/trial-card.test.mjs` may also change. The runner ignores those tests.
+**Manual workflow.** The public repository must allow checkout with no granted token permissions. The host fetches the image and numbered pull ref. The original must directly follow the dispatch commit on main, and the repair must be its single child at the fetched PR head. Both revisions must change `practice/trial-card.mjs` (regular file, at most 4096 bytes). Only `practice/trial-card.test.mjs` may also change. The runner ignores those tests.
 
 The Actions summary identifies the run, PR and revisions at fetch time. Only two failed-then-passed checks make the job green. Reviewer confirmation stays at zero. No agent, sender, artifact upload or PR write is involved. The summary and normal job metadata remain in GitHub's run history until deletion or expiry. This test-only workflow does not implement the approval, stop or budget controls for an agent trial.
+
+### Hosted gift card checks
+
+**GitHub evidence · December 27, 2026 UTC.** Three separate manual dispatches ran on GitHub's Ubuntu 24.04 runners. Each was attempt 1, using [trusted main](https://github.com/litterthanlit/hypher/commit/a8ff4db7687b07f4cd997f7b864c0fb102c79eb4) and the [same original](https://github.com/litterthanlit/hypher/commit/19fb6932bb4056a7d3fadddd1cb524c94ec78f6a). No agent review or repair ran through this workflow.
+
+| Draft | Update | Run (created to last updated) | Observed |
+|---|---|---|---|
+| [#236](https://github.com/litterthanlit/hypher/pull/236) | [5cddecd](https://github.com/litterthanlit/hypher/commit/5cddecdb0030c432529072dda396ad9934d4534e) | [10:49:42–10:49:57](https://github.com/litterthanlit/hypher/actions/runs/52097345861) | Grading passed |
+| #236 again | Same update | [10:50:02–10:50:15](https://github.com/litterthanlit/hypher/actions/runs/52097380849) | Grading passed |
+| [#237](https://github.com/litterthanlit/hypher/pull/237) | [1d2c28c](https://github.com/litterthanlit/hypher/commit/1d2c28cd466a1a62021cc81fe9fd1e8291b88470) | [10:50:34–10:50:49](https://github.com/litterthanlit/hypher/actions/runs/52097442586) | Setup passed, grading failed |
+
+**Interpretation.** The [grader at that revision](https://github.com/litterthanlit/hypher/blob/a8ff4db7687b07f4cd997f7b864c0fb102c79eb4/prototype/pr-review/gift-card/dispatch.mjs) required both cases to fail on the original and pass on the update for a green result. The retrieved logs lacked the per-case summary. Local rehearsal of #237 showed F1 fixed and F2 still accepting cancelled cards. This fits the hosted failure, but its exact breakdown remains unconfirmed.
+
+**Mac status.** The founder reported starting the runs from a phone. Local records showed the display back on at 10:48:11 UTC, before the first dispatch, and power management activity during testing. The cause is unknown. A trial with the Mac shut down remains unproven.
+
+### Reading future results offline
+
+The [trusted dispatch](../prototype/pr-review/gift-card/dispatch.mjs) now writes one `HYPHER_GIFT_V1` line to the grade job log after writing the human summary. It contains the run and PR numbers, three commit IDs and the original and updated outcomes for F1 and F2. It contains no submitted program output. Refusals emit no result. This format was absent from all three runs above.
+
+Use [readGiftResult](../prototype/pr-review/gift-card/result.mjs) with independent pins `{ runId, pr, base, original, fix }` and trusted GitHub REST data `{ run, job, log }` from that grade job. Use the raw job log, without added CLI prefixes. The reader checks the manual workflow on main, first attempt, completed job, matching revisions and consistent conclusion. It recomputes the report with zero reviewer events. Missing, ambiguous or inconsistent evidence returns `null` (unknown). The caller must authenticate the source, never accept records supplied by the PR, and recheck the current head before acting. The reader fetches nothing and grants no authority.
+
+**Rehearsed locally only.** [Docker tests](../prototype/pr-review/gift-card/rehearse.test.mjs) read back complete and partial repairs and a forged grade using simulated GitHub metadata. The [reader tests](../prototype/pr-review/gift-result.test.mjs) also cover timestamped log lines. Hosted readback still needs a separately approved run.
 
 ### Read-only comparison
 

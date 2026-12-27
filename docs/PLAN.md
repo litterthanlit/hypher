@@ -4,7 +4,7 @@
 
 ## Active sequence
 
-**Next · Check [cloud trial readiness](#cloud-trial) offline.** Confirm the remaining facts in row 2 and rehearse the approval, stop and missing-proof paths with fake events before requesting live permission. Leave #221 untouched.
+**Next · Check [cloud trial readiness](#cloud-trial) offline.** Confirm the remaining facts in row 2. Rehearse reading per-case results and preparing one review request, including approval, stop and missing-proof paths, with fake events before requesting live permission. Leave #221 untouched.
 
 | Order | Work | Evidence needed to proceed |
 |---|---|---|
@@ -47,7 +47,7 @@ The [replay](../prototype/pr-review/cloud-replay.mjs) returns one summary with e
 
 The [offline gift card checks](EVIDENCE.md#offline-gift-card-checks) exercise known examples. Keep independent test results separate from reviewer verdicts. Use fresh, undisclosed cases to measure discovery. Reusing these examples only tests the handoff.
 
-The [manual gift card workflow](../.github/workflows/gift-card.yml) is a test-only step. [Local Docker rehearsal](EVIDENCE.md#isolated-gift-card-rehearsal) covers the test boundary. GitHub-hosted execution still needs separate approval and verification. Dispatch only from trusted main with a fresh, approved practice PR and both full commit IDs. Never run candidate code in the sender or a privileged workflow. A test result grants no authority to send, repair or merge.
+The [manual gift card workflow](../.github/workflows/gift-card.yml) is a test-only step. [Local Docker rehearsal](EVIDENCE.md#isolated-gift-card-rehearsal) covers the test boundary. [Three hosted runs](EVIDENCE.md#hosted-gift-card-checks) graded two practice PRs. The exact hosted breakdown for #237 and operation with the Mac shut down remain unconfirmed. Dispatch only from trusted main with a fresh, approved practice PR and both full commit IDs. Never run candidate code in the sender or a privileged workflow. A test result grants no authority to send, repair or merge.
 
 - A [manually started workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) on trusted main could use [GitHub’s job identity](https://docs.github.com/en/actions/concepts/security/github_token). [Codex](https://learn.chatgpt.com/docs/third-party/github) supports focused PR reviews. Acceptance of that sender and per-issue replies remain unproven. Never post as the builder to bypass a restriction.
 - Check native reviews, CI, previews and comment triggers before setup. If opening a draft could start an unapproved review, stop before creating it. [Claude Auto-fix](https://code.claude.com/docs/en/claude-code-on-the-web#auto-fix-pull-requests) can wake on unrelated events and reply under the owner’s account. Keep it off unless the recipient, triggers and write limits can be enforced. Any uncertain identity, access, cost or side effect requires the [assisted path](#stop-and-fallback).
@@ -55,6 +55,12 @@ The [manual gift card workflow](../.github/workflows/gift-card.yml) is a test-on
 #### Practice brief
 
 Include this contract in the approved task before the first practice run. Use a single dependency-free module at `practice/trial-card.mjs`. Export a synchronous `payWithGiftCard(card, orderCents, now)`. The card has `balanceCents`, a boolean `cancelled` flag and an ISO timestamp `expiresAt`. The current time is a Date. Return `{ card: { balanceCents }, stillToPayCents }` with safe integer amounts in cents. For a cancelled card, throw an Error with the exact message `cancelled` or `This gift card has been cancelled`. Other errors or wording are inconclusive.
+
+#### Offline first-review preview
+
+[Preview the request](../prototype/pr-review/cloud-review-preview.mjs) with simulated setup and review grants and a current snapshot. The [rehearsal](../prototype/pr-review/cloud-review-preview.test.mjs) checks the fresh draft, identities, exact files and revision, clock, stop state, included usage and unused first request. The fixed template leaves the planted answers out. Only an initial review is modeled. It cannot grant a repair or recheck. [Reading a test result](EVIDENCE.md#reading-future-results-offline) is separate.
+
+The bot identities are hypotheses. No live collector or sender exists. The preview trusts its inputs and does not persist reservations or revocation. Before any live request, prove identity, enforce the caps and reserve once across restarts, or use the assisted fallback.
 
 #### Proposed approval card
 

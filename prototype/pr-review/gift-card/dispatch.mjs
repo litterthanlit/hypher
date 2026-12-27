@@ -1,6 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import { loadPair } from './pins.mjs';
 import { measure } from './isolated.mjs';
+import { resultLine } from './result.mjs';
 import { giftReport } from './report.mjs';
 
 // No reviewer events, dispatch proposals or candidate-supplied text in the summary.
@@ -17,6 +18,7 @@ try {
     ...report.tests.map(t => [t.id, t.before, t.after].join(' | ')), '',
   ];
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n'));
+  console.log(resultLine(process.env.GITHUB_RUN_ID, a.pin, b.pin, report.tests));
   if (report.tested !== 2) process.exitCode = 1;
 } catch {
   try {
