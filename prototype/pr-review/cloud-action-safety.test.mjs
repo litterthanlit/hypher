@@ -156,8 +156,8 @@ test('showing the proposed request spends nothing and a later Stop wins over the
   allowed(safety.approve(approved));
   const { ticket } = allowed(safety.reserve(approved));
   allowed(openActionSafety(root).stop());
-  refused(safety.start(ticket, approved));
-  refused(openActionSafety(root).reserve(approved));
+  refused(safety.start(ticket, approved), /stopped/i);
+  refused(openActionSafety(root).reserve(approved), /stopped/i);
 });
 
 test('one approved request goes from approval to a recorded post, and only once', t => {
