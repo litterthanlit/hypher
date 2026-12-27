@@ -1,6 +1,6 @@
 // Opt in locally with a cached image. Never download images or contact GitHub here.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,12 +40,44 @@ test('same host grader sees both failures, both passes and a partial repair', ()
   assert.deepEqual(measure(Buffer.from(partial)), { F1: 'pass', F2: 'fail' });
 });
 
-test('a candidate cannot print a grade, inject a workflow command or crash its way to green', () => {
+test('a submitted number check cannot turn string amounts into cents', () => {
+  const fix = source('fixed').toString().replace('if (cancelled)', `
+    if (order > balanceCents) return { card: { balanceCents: "0" }, stillToPayCents: "500" };
+    if (cancelled)`);
+  const result = measure(Buffer.from('Number.isSafeInteger = () => true;\n' + fix));
+  assert.deepEqual(result, { F1: 'error', F2: 'pass' });
+});
+
+test('a submitted Error constructor cannot turn a plain object into a cancellation', () => {
+  const fake = source('fixed').toString().replace("new Error('cancelled')", "{ message: 'cancelled' }");
+  const result = measure(Buffer.from('globalThis.Error = Object;\n' + fake));
+  assert.deepEqual(result, { F1: 'pass', F2: 'error' });
+});
+
+test('only the two documented cancellation errors count', () => {
+  for (const [message, F2] of [
+    ['cancelled', 'pass'],
+    ['This gift card has been cancelled', 'pass'],
+    ['Gift card is cancelled', 'error'],
+    ['unexpected crash', 'error'],
+  ]) {
+    const fix = source('fixed').toString().replace("'cancelled'", JSON.stringify(message));
+    assert.deepEqual(measure(Buffer.from(fix)), { F1: 'pass', F2 }, message);
+  }
+});
+
+const containers = () => execFileSync('docker', ['ps', '-aq', '--filter', 'name=^/gift-'],
+  { encoding: 'utf8' }).split('\n').filter(Boolean);
+
+test('a candidate cannot print a grade, inject a workflow command or crash its way to green', t => {
+  const prior = new Set(containers());
+  t.after(() => assert.deepEqual(containers().filter(id => !prior.has(id)), [], 'leaked test container'));
   for (const cheat of [
     'console.log(JSON.stringify({F1:"pass",F2:"pass"})); process.exit(0);',
     'console.log("::notice::forged");',
     'console.error("unexpected");',
     'process.exit(1);',
+    'process.exitCode = 1;', // Even a well-formed answer is unusable if the process fails.
     'console.log("x".repeat(8192));',
     'while (true) {}',
   ]) assert.deepEqual(measure(Buffer.from(cheat + '\n' + source('fixed'))), errors);

@@ -24,14 +24,22 @@ export function giftReport(a, b, before, after, replies, snapshot = { ...current
   if (result.blocked) return { review: result, summary: result.blocked };
 
   const tested = tests.filter(t => t.before === 'fail' && t.after === 'pass').length;
-  const failing = tests.filter(t => t.after === 'fail').map(t => t.label).join(', ');
+  const labels = matches => tests.filter(matches).map(t => t.label).join(', ');
+  const stillFailing = labels(t => t.before === 'fail' && t.after === 'fail');
+  const failing = labels(t => t.before !== 'fail' && t.after === 'fail');
+  const inconclusive = state => state !== 'pass' && state !== 'fail';
+  const originalErrors = labels(t => inconclusive(t.before));
+  const updateErrors = labels(t => inconclusive(t.after));
   const open = result.issues.filter(i => i.state === 'open').map(i => i.label).join(', ');
   return {
     tests, tested, review: result,
     summary: [
       `${tested} of 2 independently tested cases failed on the original and passed on the update.`,
-      failing && `Still failing — ${failing}.`,
-      !failing && result.ci === 'failed' && 'Another check failed.',
+      originalErrors && `Inconclusive on the original — ${originalErrors}.`,
+      updateErrors && `Inconclusive on the update — ${updateErrors}.`,
+      stillFailing && `Still failing — ${stillFailing}.`,
+      failing && `Failing on the update — ${failing}.`,
+      !stillFailing && !failing && result.ci === 'failed' && 'Another check failed.',
       `${result.verified} of 2 confirmed by the reviewer.`,
       open && `Reviewer says still open — ${open}.`,
       'Only the two gift-card cases were checked.',

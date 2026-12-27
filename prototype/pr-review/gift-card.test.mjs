@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { check, cancelCheck, current, pin, original, request, answer } from './cloud-fixture.mjs';
 import { giftReport } from './gift-card/report.mjs';
+import { practice } from './gift-card/fixture-repo.mjs';
 
 const cli = fileURLToPath(new URL('./gift-card.mjs', import.meta.url));
 const red = { F1: 'fail', F2: 'fail' };
@@ -51,6 +54,43 @@ test('each finding needs its own failure then pass, errors and existing passes e
   const incomplete = giftReport(original, pin, red, { F1: 'error', F2: 'pass' });
   assert.equal(incomplete.tested, 1);
   assert.equal(incomplete.review.ci, 'unknown');
+});
+
+test('the headline identifies inconclusive cases on each revision', () => {
+  const mixed = giftReport(original, pin, { ...red, F2: 'error' }, { ...green, F1: 'error' });
+  assert.match(mixed.summary, /Inconclusive on the original — Cancelled card\./);
+  assert.match(mixed.summary, /Inconclusive on the update — Overdraft\./);
+  assert.doesNotMatch(mixed.summary, /failing/i);
+  const errors = giftReport(original, pin, red, { F1: 'error', F2: 'error' });
+  assert.match(errors.summary, /Inconclusive on the update — Overdraft, Cancelled card\./);
+  assert.doesNotMatch(giftReport(original, pin, green, green).summary, /inconclusive/i);
+});
+
+test('a newly failing case is separate from one that still fails', () => {
+  const mixed = giftReport(original, pin, { ...red, F1: 'pass' }, red);
+  assert.match(mixed.summary, /Failing on the update — Overdraft\./);
+  assert.match(mixed.summary, /Still failing — Cancelled card\./);
+  assert.doesNotMatch(mixed.summary, /Another check failed/);
+});
+
+test('refused dispatches publish a fixed not-graded summary without echoing inputs', t => {
+  const { cwd, env, commit } = practice(t);
+  env.ORIGINAL = commit('original');
+  env.FIX = commit('fix');
+  commit('moved head');
+  const dispatch = fileURLToPath(new URL('./gift-card/dispatch.mjs', import.meta.url));
+  for (const [name, overrides] of [['stale', {}], ['invalid', { PRACTICE_PR: '::notice::FORGED' }]]) {
+    const path = join(cwd, name);
+    const result = spawnSync(process.execPath, [dispatch], {
+      cwd, env: { ...process.env, ...env, ...overrides, GITHUB_STEP_SUMMARY: path }, encoding: 'utf8',
+    });
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /^Practice check stopped\./);
+    assert.doesNotMatch(result.stderr, /FORGED/);
+    assert.equal(readFileSync(path, 'utf8'),
+      '### Gift cards · Not graded\n\nCheck the approved PR, commit pair and runtime.\n');
+  }
 });
 
 test('the headline distinguishes failed tests from reviewer objections', () => {

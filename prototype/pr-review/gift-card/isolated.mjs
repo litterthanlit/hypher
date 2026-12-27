@@ -34,19 +34,22 @@ function invoke(source, card, amount, date) {
   const name = 'gift-' + randomUUID();
   const frame = randomUUID();
   const input = `
+    // Capture the checks before the submission can replace global constructors.
     const write = process.stdout.write.bind(process.stdout);
+    const isSafeInteger = Number.isSafeInteger;
+    const { isNativeError } = await import('node:util/types');
     const { payWithGiftCard } = await import('data:text/javascript;base64,${source.toString('base64')}');
     let payment;
     try {
       payment = payWithGiftCard(${JSON.stringify(card)}, ${amount}, new Date('${date.toISOString()}'));
     } catch (e) {
-      if (!(e instanceof Error && (e.message === 'cancelled' || e.message === 'This gift card has been cancelled'))) throw e;
+      if (!isNativeError(e) || (e.message !== 'cancelled' && e.message !== 'This gift card has been cancelled')) throw e;
       write('${frame} cancelled');
     }
     if (payment) {
       const balance = payment.card.balanceCents;
       const due = payment.stillToPayCents;
-      if (Number.isSafeInteger(balance) && Number.isSafeInteger(due)) write('${frame} ' + balance + ' ' + due);
+      if (isSafeInteger(balance) && isSafeInteger(due)) write('${frame} ' + balance + ' ' + due);
     }
   `;
   const result = spawnSync('docker', containerArgs(name), {

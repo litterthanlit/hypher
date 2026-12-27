@@ -19,6 +19,12 @@ try {
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n'));
   if (report.tested !== 2) process.exitCode = 1;
 } catch {
+  try {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+      '### Gift cards · Not graded\n\nCheck the approved PR, commit pair and runtime.\n');
+  } catch {
+    // The summary itself may be unavailable. Never print raw exceptions.
+  }
   console.error('Practice check stopped. Verify the approved PR, commit pair and runtime.');
   process.exitCode = 1;
 }

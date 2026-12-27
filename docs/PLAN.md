@@ -52,6 +52,10 @@ The [manual gift card workflow](../.github/workflows/gift-card.yml) is a test-on
 - A [manually started workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) on trusted main could use [GitHub’s job identity](https://docs.github.com/en/actions/concepts/security/github_token). [Codex](https://learn.chatgpt.com/docs/third-party/github) supports focused PR reviews. Acceptance of that sender and per-issue replies remain unproven. Never post as the builder to bypass a restriction.
 - Check native reviews, CI, previews and comment triggers before setup. If opening a draft could start an unapproved review, stop before creating it. [Claude Auto-fix](https://code.claude.com/docs/en/claude-code-on-the-web#auto-fix-pull-requests) can wake on unrelated events and reply under the owner’s account. Keep it off unless the recipient, triggers and write limits can be enforced. Any uncertain identity, access, cost or side effect requires the [assisted path](#stop-and-fallback).
 
+#### Practice brief
+
+Include this contract in the approved task before the first practice run. Use a single dependency-free module at `practice/trial-card.mjs`. Export a synchronous `payWithGiftCard(card, orderCents, now)`. The card has `balanceCents`, a boolean `cancelled` flag and an ISO timestamp `expiresAt`. The current time is a Date. Return `{ card: { balanceCents }, stillToPayCents }` with safe integer amounts in cents. For a cancelled card, throw an Error with the exact message `cancelled` or `This gift card has been cancelled`. Other errors or wording are inconclusive.
+
 #### Proposed approval card
 
 Show the builder the exact brief, accounts, provider access and retention, stop link, caps and UTC expiry before setup. Show each outgoing message or bounded template before authorizing it. Bind new IDs as they become available. Verify the grant, destination, base, current head and remaining budget immediately before each action.
