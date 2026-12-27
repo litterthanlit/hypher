@@ -26,7 +26,10 @@ test('manual dispatch uses local pull refs and publishes only trusted results', 
     });
     assert.equal(result.status, tested === 2 ? 0 : 1, result.stderr);
     assert.equal(result.stderr, '');
-    assert.doesNotMatch(result.stdout, /FORGED|payWithGiftCard/);
+    // The full Actions log has other steps, but this process may emit only the receipt.
+    const expected = { F1: cheat ? 'error' : 'pass', F2: cheat ? 'error' : mode === 'partial' ? 'fail' : 'pass' };
+    const line = `HYPHER_GIFT_V1 17 42 ${env.GITHUB_SHA} ${env.ORIGINAL} ${env.FIX} F1 fail ${expected.F1} F2 fail ${expected.F2}`;
+    assert.ok(result.stdout === line + '\n', 'Expected exactly one result line and no other output');
     const pins = { runId: 17, pr: 42, base: env.GITHUB_SHA, original: env.ORIGINAL, fix: env.FIX };
     const meta = { run_attempt: 1, head_sha: pins.base, status: 'completed',
       conclusion: tested === 2 ? 'success' : 'failure' };
@@ -43,7 +46,7 @@ test('manual dispatch uses local pull refs and publishes only trusted results', 
     assert.ok(report.includes(receipt.summary));
     for (const { id, before, after } of receipt.tests) {
       assert.equal(before, 'fail');
-      assert.equal(after, cheat ? 'error' : mode === 'partial' && id === 'F2' ? 'fail' : 'pass');
+      assert.equal(after, expected[id]);
       assert.ok(report.includes(id + ' | fail | ' + after));
     }
     assert.match(report, /0 of 2 confirmed by the reviewer/);

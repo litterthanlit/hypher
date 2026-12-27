@@ -31,9 +31,17 @@ export function readGiftResult(expected, evidence) {
         item.status === 'completed' && item.conclusion === run.conclusion) ||
       typeof log !== 'string' || log.length > 1_048_576) return null;
 
-  const lines = log.split(/\r?\n/).filter(line => line.includes('HYPHER_GIFT_'));
+  // Checkout echoes the commit subject. Ignore only that diagnostic so a
+  // second, malformed or unsupported record still makes the grade ambiguous.
+  const lines = log.split(/\r?\n/)
+    .filter(line => line.includes('HYPHER_GIFT_'))
+    .map(line => line.replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{1,9}Z /, ''))
+    .filter(line => {
+      const checkout = /^HEAD is now at ([0-9a-f]{4,40}) /.exec(line);
+      return !checkout || !base.startsWith(checkout[1]);
+    });
   if (lines.length !== 1) return null;
-  const line = lines[0].replace(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{1,9}Z /, '');
+  const [line] = lines;
   const cases = / F1 (\w+) (\w+) F2 (\w+) (\w+)$/.exec(line);
   if (!cases) return null;
   const [, oldF1, newF1, oldF2, newF2] = cases;
