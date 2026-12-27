@@ -11,6 +11,11 @@ export const EXPECTED_REVIEWER = 'chatgpt-codex-connector[bot]';
 export const EXPECTED_GITHUB_API_VERSION = '2026-03-10';
 export const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 
+// Fields owned by PR #242's safety store (cloud-action-safety.mjs) that callers
+// must not pass inside a safety snapshot.
+const OWNED_SNAPSHOT_KEYS = ['now', 'stopped', 'revoked', 'attempt', 'dispatch', 'usage'];
+const NATIVE_KINDS = ['setups', 'reviews', 'repairWakes', 'reports'];
+
 const FORBIDDEN_CREDENTIAL_KEYS = [
   'personalToken',
   'pat',
@@ -24,17 +29,35 @@ const FORBIDDEN_CREDENTIAL_KEYS = [
   'openaiApiKey',
 ];
 
-const REFUSAL_PATTERN =
-  /create a codex account|connect to github|usage limits for code reviews|cannot review requests from bots|bot comments are not supported|not authorized/i;
+const BOT_REFUSAL_PATTERN =
+  /create a codex account|connect to github|cannot review requests from bots|bot comments are not supported|not authorized/i;
+const QUOTA_PATTERN = /usage limits? for code reviews|reached your codex usage limits/i;
+const COMPLETED_SUMMARY_PATTERN = /"status"\s*:\s*"completed"|\bstatus\s*:\s*completed\b|\bcompleted\b/i;
+const THUMBS_UP_CONTENTS = new Set(['+1', 'thumbs_up', '👍']);
+const HEX40 = /^[0-9a-f]{40}$/;
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const positiveInt = (v) => Number.isSafeInteger(v) && v > 0;
 const validId = (v) => typeof v === 'string' && /^[a-zA-Z0-9][\w.-]{0,79}$/.test(v);
+const validSha = (v) => typeof v === 'string' && HEX40.test(v) && !/^0+$/.test(v);
 const alias = (v) => (typeof v === 'string' ? v.toLowerCase().replace(/\[bot\]$/, '') : '');
 
 export function sha256Hex(text) {
   return createHash('sha256').update(String(text), 'utf8').digest('hex');
 }
+
+function deepFreeze(value) {
+  if (value && typeof value === 'object') {
+    Object.freeze(value);
+    for (const child of Object.values(value)) deepFreeze(child);
+  }
+  return value;
+}
+
+const sortedReplacer = (_, value) =>
+  isPlainObject(value)
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)))
+    : value;
 
 export function probeIdempotencyKey({ grantId, setupId, action, pin, messageSha256, attempt }) {
   const payload = JSON.stringify([
@@ -50,6 +73,38 @@ export function probeIdempotencyKey({ grantId, setupId, action, pin, messageSha2
     attempt,
   ]);
   return `probe-v1:${sha256Hex(payload)}`;
+}
+
+/**
+ * Builds a #242-compatible safety snapshot without store-owned fields
+ * (now, stopped, revoked, attempt, dispatch, usage).
+ */
+export function toSafetySnapshot(current, prSnapshot) {
+  const copy = structuredClone(current ?? {});
+  for (const key of OWNED_SNAPSHOT_KEYS) delete copy[key];
+  if (isPlainObject(prSnapshot)) {
+    copy.open = prSnapshot.open;
+    copy.draft = prSnapshot.draft;
+    copy.main = prSnapshot.main;
+    copy.headRepo = prSnapshot.headRepo;
+    copy.parents = structuredClone(prSnapshot.parents);
+    if (isPlainObject(copy.scope)) {
+      copy.scope = {
+        ...copy.scope,
+        files: structuredClone(prSnapshot.files),
+        pin: {
+          ...copy.scope.pin,
+          repo: prSnapshot.repo,
+          number: prSnapshot.number,
+          baseBranch: prSnapshot.baseBranch,
+          headBranch: prSnapshot.headBranch,
+          base: prSnapshot.base,
+          head: prSnapshot.head,
+        },
+      };
+    }
+  }
+  return copy;
 }
 
 function hasForbiddenCredentialField(obj) {
@@ -177,89 +232,198 @@ function validatePrSnapshot(prSnapshot, scope) {
 }
 
 /**
- * Offline mock of Opus's durable safety boundary (reservations, usage caps and Stop/Revoke).
- * Not a durable permission store: use only in tests and offline rehearsals.
+ * Small local in-memory fake matching PR #242's cloud-action-safety.mjs contract:
+ * approve -> reserve (returns ticket) -> start (returns authoritative send) -> finish,
+ * plus stop, revoke, recordNative and status. Not a durable store.
  */
-export function createMockSafetyBoundary(initial = {}) {
-  let stopped = initial.stopped === true;
-  let revoked = initial.revoked === true;
-  const connected = initial.connected !== false;
-  const capsRemaining = { reviews: initial.capsRemaining?.reviews ?? 1 };
-  const reservedKeys = new Set();
-  const reservedGrants = new Set();
-  const outcomes = new Map();
+export function createMockSafetyBoundary({
+  setupId = 'setup-probe-1',
+  setupAt = 1000,
+  now = () => 3000,
+  reservationExpires = undefined,
+  failFinish = false,
+  throwOnFinish = false,
+} = {}) {
+  let lastAt = setupAt;
+  let stopped = false;
+  const approvals = new Map();
+  const revoked = new Set();
+  const events = new Set();
+  let attempt = null;
   let seq = 0;
+
+  const usageOf = (ownAttempt = false) => {
+    const usage = { setups: 1, reviews: attempt && !ownAttempt ? 1 : 0, repairWakes: 0, reports: 0 };
+    for (const ev of events) {
+      const kind = ev.split(':')[0];
+      usage[kind] = (usage[kind] ?? 0) + 1;
+    }
+    return usage;
+  };
+
+  const account = (att) => {
+    const st = att?.status ?? 'none';
+    if (st === 'none' || st === 'reserved') {
+      return { delivery: 'none', say: 'The request was not sent and can no longer start.' };
+    }
+    if (st === 'posted') {
+      return { delivery: 'posted', say: `GitHub accepted comment ${att.commentId}.` };
+    }
+    return { delivery: 'unknown', say: 'Delivery is uncertain. Do not retry.' };
+  };
+
+  const check = (req, ownAttempt = false) => {
+    if (!isPlainObject(req) || !isPlainObject(req.grant) || !isPlainObject(req.snapshot) || typeof req.message !== 'string') {
+      return { blocked: 'Provide the approval, the current PR snapshot and the exact message.' };
+    }
+    if (OWNED_SNAPSHOT_KEYS.some((k) => Object.hasOwn(req.snapshot, k))) {
+      return { blocked: 'The caller cannot supply time, stop, attempt or usage state.' };
+    }
+    const t = now();
+    if (!Number.isSafeInteger(t) || t < lastAt) {
+      return { blocked: 'The clock went backwards, so expiry cannot be checked.' };
+    }
+    if (req.grant.setupId !== setupId || req.grant.setupAt !== setupAt) {
+      return { blocked: 'This approval belongs to a different setup.' };
+    }
+    const taken = Boolean(attempt) && !ownAttempt;
+    const { blocked, preview } = previewCloudReview(req.grant, {
+      ...req.snapshot,
+      now: t,
+      stopped,
+      revoked: revoked.has(String(req.grant.id).toLowerCase()),
+      attempt: taken ? 2 : 1,
+      dispatch: taken ? attempt.status : 'unused',
+      usage: usageOf(ownAttempt),
+    });
+    if (blocked) return { blocked };
+    if (preview.message !== req.message) return { blocked: 'The message is not the exact one that would be sent.' };
+    lastAt = t;
+    const digest = sha256Hex(JSON.stringify({ grant: req.grant, preview }, sortedReplacer));
+    return { blocked: null, grantId: req.grant.id, digest, request: structuredClone(preview), now: t };
+  };
 
   return {
     mockOnly: true,
-    checkStatus() {
-      return { stopped, revoked, connected, capsRemaining: { ...capsRemaining } };
+    approve(req) {
+      const c = check(structuredClone(req));
+      if (c.blocked) return { blocked: c.blocked };
+      const key = c.grantId.toLowerCase();
+      if (approvals.has(key)) return { blocked: 'This approval is already recorded.' };
+      if (stopped || revoked.has(key)) return { blocked: 'This approval can no longer be used.' };
+      approvals.set(key, { grantId: c.grantId, digest: c.digest, request: c.request });
+      return { blocked: null };
     },
     reserve(req) {
-      if (stopped || revoked || !connected) {
-        return { ok: false, reserved: false, reason: 'stopped-or-revoked' };
+      const c = check(structuredClone(req));
+      if (c.blocked) return { blocked: c.blocked };
+      if (attempt) return { blocked: 'This request was already attempted. Do not retry.' };
+      const key = c.grantId.toLowerCase();
+      if (approvals.get(key)?.digest !== c.digest) {
+        return { blocked: 'This is not exactly what was approved. Ask for a new approval.' };
       }
-      if (!Number.isSafeInteger(req.now) || !Number.isSafeInteger(req.expires) || req.now >= req.expires) {
-        return { ok: false, reserved: false, reason: 'expired' };
-      }
-      if (req.attempt !== 1 || reservedKeys.has(req.idempotencyKey) || reservedGrants.has(req.grantId)) {
-        return { ok: false, reserved: false, reason: 'already-reserved' };
-      }
-      if (capsRemaining.reviews < 1) {
-        return { ok: false, reserved: false, reason: 'cap-exceeded' };
-      }
-      capsRemaining.reviews -= 1;
-      reservedKeys.add(req.idempotencyKey);
-      reservedGrants.add(req.grantId);
+      if (stopped || revoked.has(key)) return { blocked: 'This approval can no longer be used.' };
       seq += 1;
-      return {
-        ok: true,
-        reserved: true,
-        reservationId: `mock-res-${seq}`,
-        idempotencyKey: req.idempotencyKey,
-        grantId: req.grantId,
-        messageSha256: req.messageSha256,
-        attempt: 1,
-        expires: req.expires,
-        stopped: false,
-        revoked: false,
-        capsRemaining: { ...capsRemaining },
-      };
+      const ticket = `mock-ticket-${seq}`;
+      const expires = Number.isSafeInteger(reservationExpires) ? Math.min(reservationExpires, c.request.expires) : c.request.expires;
+      attempt = { grantId: c.grantId, digest: c.digest, ticketHash: sha256Hex(ticket), status: 'reserved', expires };
+      return { blocked: null, ticket, ...(Number.isSafeInteger(reservationExpires) ? { expires } : {}) };
     },
-    recordOutcome(entry) {
-      outcomes.set(entry.reservationId, { ...entry });
-      return { ok: true };
+    start(ticket, req) {
+      const c = check(structuredClone(req), true);
+      if (c.blocked) return { blocked: c.blocked };
+      const key = c.grantId.toLowerCase();
+      if (!attempt || attempt.ticketHash !== sha256Hex(String(ticket)) || attempt.status !== 'reserved') {
+        return { blocked: 'This send was not reserved here, or has already started. Do not retry.' };
+      }
+      if (attempt.digest !== c.digest) return { blocked: 'This send was reserved for a different approval.' };
+      if (approvals.get(key)?.digest !== c.digest) return { blocked: 'This is not exactly what was approved.' };
+      if (stopped || revoked.has(key)) return { blocked: 'This approval can no longer be used.' };
+      if (Number.isSafeInteger(attempt.expires) && c.now >= attempt.expires) {
+        return { blocked: 'Reservation expired before start.' };
+      }
+      attempt.status = 'started';
+      return { blocked: null, send: structuredClone(approvals.get(key).request) };
+    },
+    finish(ticket, receipt) {
+      if (throwOnFinish) throw new Error('disk write failed ghp_' + 'f'.repeat(24));
+      if (failFinish) return { blocked: 'The safety record could not be saved.' };
+      if (!attempt || attempt.ticketHash !== sha256Hex(String(ticket)) || attempt.status !== 'started') {
+        return { blocked: 'This send was not started here, or already has a result.' };
+      }
+      const commentId = positiveInt(receipt?.commentId) ? receipt.commentId : null;
+      if (commentId === null) attempt.status = 'uncertain';
+      else Object.assign(attempt, { status: 'posted', commentId });
+      return { blocked: null, ...account(attempt) };
     },
     stop() {
       stopped = true;
+      return { blocked: null, ...account(attempt) };
     },
-    revoke() {
-      revoked = true;
+    revoke(grantId) {
+      if (!validId(grantId)) return { blocked: 'Provide the approval ID, or use Stop.' };
+      const key = grantId.toLowerCase();
+      if (key === setupId.toLowerCase()) stopped = true;
+      else revoked.add(key);
+      const known = key === setupId.toLowerCase() || approvals.has(key);
+      const affected = key === setupId.toLowerCase() || attempt?.grantId.toLowerCase() === key;
+      return { blocked: null, ...account(affected ? attempt : null), known };
     },
-    getOutcome(reservationId) {
-      return outcomes.get(reservationId) ?? null;
+    recordNative(kind, eventId) {
+      const event = NATIVE_KINDS.includes(kind) && validId(eventId) ? `${kind}:${eventId}` : 'unidentified';
+      events.add(event);
+      return { blocked: null, usage: usageOf(false) };
+    },
+    status() {
+      return {
+        blocked: null,
+        stopped,
+        approvals: [...approvals].map(([key, { grantId, request }]) => ({
+          grantId,
+          revoked: revoked.has(key),
+          expires: request.expires,
+        })),
+        attempt: attempt ? { grantId: attempt.grantId, status: attempt.status, ...(attempt.commentId ? { commentId: attempt.commentId } : {}) } : null,
+        usage: usageOf(false),
+      };
     },
   };
 }
 
-function fail(code, blocked, reservation = null) {
-  return { ok: false, blocked, code, request: null, reservation };
+function fail(code, blocked, ticket = null, reservation = null) {
+  return { ok: false, blocked, code, request: null, ticket, reservation };
+}
+
+function hasSafetyInterface(safety) {
+  return (
+    isPlainObject(safety) &&
+    typeof safety.reserve === 'function' &&
+    typeof safety.start === 'function' &&
+    typeof safety.finish === 'function' &&
+    typeof safety.status === 'function'
+  );
 }
 
 /**
  * Offline sender prototype. Consumes an approved previewCloudReview() result,
- * enforces strict repository, revision, identity and reservation guards, and
- * emits the exact proposed GitHub REST request without performing network I/O.
+ * enforces repo/PR/commit/message/identity/workflow guards, reserves once via
+ * the #242-compatible safety store, and emits an immutable proposed REST request.
  */
 export function prepareCloudReviewSend({
-  grant,
-  current,
-  approvedPreview,
-  identityEvidence,
-  prSnapshot,
+  grant: rawGrant,
+  current: rawCurrent,
+  approvedPreview: rawPreview,
+  identityEvidence: rawEvidence,
+  prSnapshot: rawPrSnapshot,
   safety,
   priorAttempts = [],
 } = {}) {
+  const grant = isPlainObject(rawGrant) ? structuredClone(rawGrant) : rawGrant;
+  const current = isPlainObject(rawCurrent) ? structuredClone(rawCurrent) : rawCurrent;
+  const approvedPreview = isPlainObject(rawPreview) ? structuredClone(rawPreview) : rawPreview;
+  const identityEvidence = isPlainObject(rawEvidence) ? structuredClone(rawEvidence) : rawEvidence;
+  const prSnapshot = isPlainObject(rawPrSnapshot) ? structuredClone(rawPrSnapshot) : rawPrSnapshot;
+
   if (
     findSecretInValue(grant) ||
     findSecretInValue(current) ||
@@ -295,18 +459,37 @@ export function prepareCloudReviewSend({
   const prCheck = validatePrSnapshot(prSnapshot, grant.scope);
   if (!prCheck.ok) return fail(prCheck.code, prCheck.blocked);
 
-  if (!isPlainObject(safety) || typeof safety.reserve !== 'function') {
-    return fail('missing-safety-boundary', 'An explicit safety reservation boundary is required.');
+  if (!hasSafetyInterface(safety)) {
+    return fail('missing-safety-boundary', 'An explicit #242-compatible safety store (reserve/start/finish/status) is required.');
   }
-  if (typeof safety.checkStatus === 'function') {
-    const status = safety.checkStatus({ grantId: grant.id, now: current.now });
-    if (!status || status.stopped !== false || status.revoked !== false || status.connected !== true) {
-      return fail('stopped-or-revoked', 'Grant is stopped, revoked or disconnected in safety controls.');
-    }
+
+  const st = safety.status();
+  if (!isPlainObject(st) || st.blocked !== null) {
+    return fail('reservation-denied', st?.blocked ?? 'Safety store status could not be verified.');
+  }
+  const grantRecord = Array.isArray(st.approvals)
+    ? st.approvals.find((a) => String(a.grantId).toLowerCase() === grant.id.toLowerCase())
+    : null;
+  if (st.stopped === true || grantRecord?.revoked === true) {
+    return fail('stopped-or-revoked', 'Grant is stopped or revoked in safety controls.');
+  }
+
+  const message = fresh.preview.message;
+  const snapshot = toSafetySnapshot(current, prSnapshot);
+  const reserved = safety.reserve({ grant, snapshot, message });
+  if (!isPlainObject(reserved) || reserved.blocked !== null || typeof reserved.ticket !== 'string' || !reserved.ticket) {
+    return fail('reservation-denied', reserved?.blocked ?? 'Safety store refused to reserve this send.');
+  }
+
+  // Honor the earliest deadline, including an earlier reservation expiry.
+  const deadlines = [grant.expires, fresh.preview.expires];
+  if (Number.isSafeInteger(reserved.expires)) deadlines.push(reserved.expires);
+  const effectiveExpires = Math.min(...deadlines);
+  if (current.now >= effectiveExpires) {
+    return fail('approval-expired', 'Approval or reservation expired before preparation completed.');
   }
 
   const { pin, files } = grant.scope;
-  const message = fresh.preview.message;
   const messageSha256 = sha256Hex(message);
   const idempotencyKey = probeIdempotencyKey({
     grantId: grant.id,
@@ -317,47 +500,31 @@ export function prepareCloudReviewSend({
     attempt: 1,
   });
 
-  const reservation = safety.reserve({
-    idempotencyKey,
+  const binding = {
     grantId: grant.id,
     setupId: grant.setupId,
     action: grant.action,
+    idempotencyKey,
+    messageSha256,
     repo: pin.repo,
-    prNumber: pin.number,
+    number: pin.number,
+    baseBranch: pin.baseBranch,
+    headBranch: pin.headBranch,
     base: pin.base,
     head: pin.head,
+    files: [...files],
     sender: fresh.preview.sender,
+    senderActorId: identityEvidence.sender.actorId,
+    senderInstallationId: identityEvidence.sender.installationId,
     reviewer: fresh.preview.reviewer,
-    messageSha256,
+    reviewerActorId: identityEvidence.reviewer.actorId,
+    reviewerInstallationId: identityEvidence.reviewer.installationId,
+    implementerActorId: identityEvidence.implementer.actorId,
+    expires: effectiveExpires,
     attempt: 1,
-    now: current.now,
-    expires: grant.expires,
-    estimatedUsage: { githubMinutes: 1, codexReviews: 1, includedOnly: true },
-  });
+  };
 
-  if (!isPlainObject(reservation) || reservation.ok !== true || reservation.reserved !== true) {
-    return fail(
-      'reservation-denied',
-      reservation?.reason ?? 'Safety boundary refused to reserve this send.',
-      reservation ?? null,
-    );
-  }
-  if (
-    !validId(reservation.reservationId) ||
-    reservation.idempotencyKey !== idempotencyKey ||
-    reservation.grantId !== grant.id ||
-    reservation.messageSha256 !== messageSha256 ||
-    reservation.attempt !== 1 ||
-    reservation.stopped !== false ||
-    reservation.revoked !== false ||
-    !Number.isSafeInteger(reservation.expires) ||
-    reservation.expires <= current.now ||
-    reservation.expires > grant.expires
-  ) {
-    return fail('invalid-reservation', 'Safety reservation did not match the exact approved send.');
-  }
-
-  const request = {
+  const request = deepFreeze({
     method: 'POST',
     url: `https://api.github.com/repos/${pin.repo}/issues/${pin.number}/comments`,
     headers: {
@@ -366,48 +533,51 @@ export function prepareCloudReviewSend({
       'X-GitHub-Api-Version': EXPECTED_GITHUB_API_VERSION,
       Authorization: 'Bearer <GITHUB_TOKEN>',
     },
-    body: {
-      body: message,
-    },
-    binding: {
-      grantId: grant.id,
-      setupId: grant.setupId,
-      action: grant.action,
-      reservationId: reservation.reservationId,
-      idempotencyKey,
-      messageSha256,
-      repo: pin.repo,
-      number: pin.number,
-      baseBranch: pin.baseBranch,
-      headBranch: pin.headBranch,
-      base: pin.base,
-      head: pin.head,
-      files: [...files],
-      sender: fresh.preview.sender,
-      reviewer: fresh.preview.reviewer,
-      expires: grant.expires,
-      attempt: 1,
-    },
-  };
+    body: { body: message },
+    binding,
+  });
 
-  return { ok: true, blocked: null, code: 'ready-dry-run', request, reservation };
+  const reservation = deepFreeze({
+    ticket: reserved.ticket,
+    grantId: grant.id,
+    idempotencyKey,
+    messageSha256,
+    expires: effectiveExpires,
+    attempt: 1,
+  });
+
+  return { ok: true, blocked: null, code: 'ready-dry-run', request, ticket: reserved.ticket, reservation };
+}
+
+function safeFinish(safety, ticket, receipt) {
+  try {
+    const res = safety.finish(ticket, receipt);
+    if (!isPlainObject(res) || res.blocked !== null) return { ok: false };
+    return { ok: true, result: res };
+  } catch {
+    return { ok: false };
+  }
 }
 
 /**
- * Rehearses one offline dispatch through an explicitly fake transport only.
- * Never treats comment delivery as reviewer activation and never retries.
+ * Rehearses the full #242 flow (reserve -> mandatory final check -> start -> one fake send -> finish).
+ * Never passes mutable request objects into callbacks, uses start()'s returned message as final
+ * authority, never copies raw exception text into stored reasons, and never retries.
  */
 export function rehearseProbeDispatch({
-  grant,
-  current,
+  grant: rawGrant,
+  current: rawCurrent,
   approvedPreview,
   identityEvidence,
   prSnapshot,
   safety,
   priorAttempts = [],
   transport,
-  preSendCheck = null,
+  preSendCheck,
 } = {}) {
+  const grant = isPlainObject(rawGrant) ? structuredClone(rawGrant) : rawGrant;
+  const current = isPlainObject(rawCurrent) ? structuredClone(rawCurrent) : rawCurrent;
+
   if (!isPlainObject(transport) || transport.offlineFake !== true || typeof transport.postComment !== 'function') {
     return {
       ok: false,
@@ -416,9 +586,12 @@ export function rehearseProbeDispatch({
       reviewerActivated: false,
       attemptSpent: false,
       retryAllowed: false,
+      outcomeWriteFailed: false,
       code: 'fake-transport-required',
       blocked: 'Offline rehearsal requires an explicit fake transport (offlineFake: true).',
+      abortReason: 'fake-transport-required',
       request: null,
+      ticket: null,
       reservation: null,
       receipt: null,
     };
@@ -441,70 +614,185 @@ export function rehearseProbeDispatch({
       reviewerActivated: false,
       attemptSpent: false,
       retryAllowed: false,
+      outcomeWriteFailed: false,
+      abortReason: prepared.code,
       receipt: null,
     };
   }
 
-  const { request, reservation } = prepared;
-  if (typeof preSendCheck === 'function') {
-    const check = preSendCheck({ request, reservation });
-    if (check?.stopped === true || check?.revoked === true) {
-      safety.recordOutcome?.({
-        reservationId: reservation.reservationId,
-        status: 'aborted-before-send',
-        retryAllowed: false,
-        reason: check.reason ?? 'stopped-or-revoked',
-      });
-      return {
-        ok: false,
-        sent: false,
-        delivery: 'aborted-before-send',
-        reviewerActivated: false,
-        attemptSpent: true,
-        retryAllowed: false,
-        code: 'stopped-or-revoked',
-        blocked: check.reason ?? 'Permission stopped or revoked before sending.',
-        request: null,
-        reservation,
-        receipt: null,
-      };
-    }
-    if (check?.prSnapshot) {
-      const recheck = validatePrSnapshot(check.prSnapshot, grant.scope);
-      if (!recheck.ok) {
-        safety.recordOutcome?.({
-          reservationId: reservation.reservationId,
-          status: 'aborted-before-send',
-          retryAllowed: false,
-          reason: recheck.code,
-        });
-        return {
-          ok: false,
-          sent: false,
-          delivery: 'aborted-before-send',
-          reviewerActivated: false,
-          attemptSpent: true,
-          retryAllowed: false,
-          code: recheck.code,
-          blocked: recheck.blocked,
-          request: null,
-          reservation,
-          receipt: null,
-        };
-      }
-    }
+  const { request: preparedRequest, ticket, reservation } = prepared;
+  const binding = preparedRequest.binding;
+
+  const abortBeforeSend = (code, blocked, abortReason, outcomeWriteFailed = false) => ({
+    ok: false,
+    sent: false,
+    delivery: 'aborted-before-send',
+    reviewerActivated: false,
+    attemptSpent: true,
+    retryAllowed: false,
+    outcomeWriteFailed,
+    code,
+    blocked,
+    abortReason,
+    request: null,
+    ticket,
+    reservation,
+    receipt: null,
+  });
+
+  if (typeof preSendCheck !== 'function') {
+    return abortBeforeSend(
+      'pre-send-check-failed',
+      'Final pre-send permission check callback is mandatory.',
+      'pre-send-check-missing',
+    );
   }
+
+  // Pass only deep-frozen cloned context — never trust any mutation made by the callback.
+  const callbackContext = deepFreeze({
+    request: structuredClone(preparedRequest),
+    reservation: structuredClone(reservation),
+  });
+
+  let check;
+  try {
+    check = preSendCheck(callbackContext);
+  } catch {
+    return abortBeforeSend(
+      'pre-send-check-failed',
+      'Final pre-send check threw an error; aborted with zero transport calls.',
+      'pre-send-check-error',
+    );
+  }
+
+  if (!isPlainObject(check)) {
+    return abortBeforeSend(
+      'pre-send-check-failed',
+      'Final pre-send check returned an incomplete result.',
+      'pre-send-check-incomplete',
+    );
+  }
+  if (check.stopped === true || check.revoked === true) {
+    return abortBeforeSend('stopped-or-revoked', 'Permission stopped or revoked before sending.', 'stopped-or-revoked');
+  }
+
+  // Re-check safety store status AFTER callback (catches stop()/revoke() after reserve).
+  const liveStatus = safety.status();
+  const liveApproval = Array.isArray(liveStatus?.approvals)
+    ? liveStatus.approvals.find((a) => String(a.grantId).toLowerCase() === binding.grantId.toLowerCase())
+    : null;
+  if (
+    !isPlainObject(liveStatus) ||
+    liveStatus.blocked !== null ||
+    liveStatus.stopped === true ||
+    liveApproval?.revoked === true ||
+    liveStatus.attempt?.status !== 'reserved'
+  ) {
+    return abortBeforeSend(
+      'stopped-or-revoked',
+      'Grant was stopped, revoked, or reservation state changed after reserve.',
+      'stopped-or-revoked',
+    );
+  }
+
+  if (check.connected === false) {
+    return abortBeforeSend('disconnected', 'Host connection was lost before sending.', 'disconnected');
+  }
+  if (
+    check.connected !== true ||
+    check.stopped !== false ||
+    check.revoked !== false ||
+    !Number.isSafeInteger(check.now) ||
+    !isPlainObject(check.prSnapshot)
+  ) {
+    return abortBeforeSend(
+      'pre-send-check-failed',
+      'Final pre-send check must explicitly confirm now, connected, stopped, revoked and fresh prSnapshot.',
+      'pre-send-check-incomplete',
+    );
+  }
+  if (check.now < current.now) {
+    return abortBeforeSend('clock-invalid', 'Clock moved backwards after reservation.', 'clock-went-backwards');
+  }
+  if (check.now >= reservation.expires) {
+    return abortBeforeSend('approval-expired', 'Approval or reservation deadline passed before sending.', 'approval-expired');
+  }
+
+  const prRecheck = validatePrSnapshot(check.prSnapshot, grant.scope);
+  if (!prRecheck.ok) {
+    return abortBeforeSend(prRecheck.code, prRecheck.blocked, prRecheck.code);
+  }
+  if (check.message !== undefined && check.message !== preparedRequest.body.body) {
+    return abortBeforeSend('message-changed', 'Pre-send message no longer matches the approved message.', 'message-changed');
+  }
+
+  const freshCurrent = {
+    ...structuredClone(current),
+    now: check.now,
+    connected: check.connected,
+    stopped: check.stopped,
+    revoked: check.revoked,
+  };
+  const repreview = previewCloudReview(grant, freshCurrent);
+  if (repreview.blocked !== null || repreview.preview?.message !== preparedRequest.body.body) {
+    return abortBeforeSend('preview-blocked', repreview.blocked ?? 'Re-verified preview no longer matches.', 'preview-blocked');
+  }
+
+  // Final #242 gate: start(ticket, freshRequest) returns the authoritative approved message.
+  const freshSnapshot = toSafetySnapshot(freshCurrent, check.prSnapshot);
+  let started;
+  try {
+    started = safety.start(ticket, { grant: structuredClone(grant), snapshot: freshSnapshot, message: preparedRequest.body.body });
+  } catch {
+    return abortBeforeSend('start-failed', 'Safety store threw during start; aborted with zero transport calls.', 'start-error');
+  }
+  if (!isPlainObject(started) || started.blocked !== null || !isPlainObject(started.send)) {
+    const postSt = safety.status();
+    const isStopped = postSt?.stopped === true;
+    return abortBeforeSend(
+      isStopped ? 'stopped-or-revoked' : 'start-denied',
+      started?.blocked ?? 'Safety store refused start.',
+      isStopped ? 'stopped-or-revoked' : 'start-denied',
+    );
+  }
+
+  // Final authority is the message returned at start().
+  const startDeadline = Number.isSafeInteger(started.send.expires)
+    ? Math.min(reservation.expires, started.send.expires)
+    : reservation.expires;
+  if (
+    started.send.message !== preparedRequest.body.body ||
+    started.send.sender !== EXPECTED_SENDER ||
+    started.send.reviewer !== EXPECTED_REVIEWER ||
+    check.now >= startDeadline
+  ) {
+    const fin = safeFinish(safety, ticket, { commentId: null });
+    return abortBeforeSend(
+      'start-mismatch',
+      'Message or deadline returned by safety.start() failed verification.',
+      'start-mismatch',
+      !fin.ok,
+    );
+  }
+
+  const finalRequest = deepFreeze({
+    method: 'POST',
+    url: `https://api.github.com/repos/${binding.repo}/issues/${binding.number}/comments`,
+    headers: {
+      Accept: 'application/vnd.github+json',
+      'Content-Type': 'application/json',
+      'X-GitHub-Api-Version': EXPECTED_GITHUB_API_VERSION,
+      Authorization: 'Bearer <GITHUB_TOKEN>',
+    },
+    body: { body: started.send.message },
+    binding: { ...binding, expires: startDeadline },
+  });
 
   let response;
   try {
-    response = transport.postComment(request);
-  } catch (error) {
-    safety.recordOutcome?.({
-      reservationId: reservation.reservationId,
-      status: 'uncertain',
-      retryAllowed: false,
-      reason: error?.message ?? 'transport-error',
-    });
+    response = transport.postComment(structuredClone(finalRequest));
+  } catch {
+    const fin = safeFinish(safety, ticket, { commentId: null });
     return {
       ok: false,
       sent: false,
@@ -512,16 +800,21 @@ export function rehearseProbeDispatch({
       reviewerActivated: false,
       attemptSpent: true,
       retryAllowed: false,
-      code: 'delivery-uncertain',
+      outcomeWriteFailed: !fin.ok,
+      code: !fin.ok ? 'outcome-write-failed' : 'delivery-uncertain',
+      abortReason: !fin.ok ? 'outcome-write-failed' : 'transport-error',
       blocked: 'Transport failed; comment delivery is uncertain. Reconcile manually and do not retry.',
-      request,
+      request: finalRequest,
+      ticket,
       reservation,
       receipt: {
         delivery: 'uncertain',
+        senderVerified: false,
+        messageVerified: false,
         commentId: null,
-        reservationId: reservation.reservationId,
-        idempotencyKey: request.binding.idempotencyKey,
-        binding: request.binding,
+        ticket,
+        idempotencyKey: binding.idempotencyKey,
+        binding: finalRequest.binding,
       },
     };
   }
@@ -533,12 +826,7 @@ export function rehearseProbeDispatch({
     !positiveInt(response.commentId) ||
     !Number.isSafeInteger(response.createdAt)
   ) {
-    safety.recordOutcome?.({
-      reservationId: reservation.reservationId,
-      status: 'uncertain',
-      retryAllowed: false,
-      reason: `ambiguous-status-${response?.status ?? 'none'}`,
-    });
+    const fin = safeFinish(safety, ticket, { commentId: null });
     return {
       ok: false,
       sent: false,
@@ -546,27 +834,56 @@ export function rehearseProbeDispatch({
       reviewerActivated: false,
       attemptSpent: true,
       retryAllowed: false,
-      code: 'delivery-uncertain',
+      outcomeWriteFailed: !fin.ok,
+      code: !fin.ok ? 'outcome-write-failed' : 'delivery-uncertain',
+      abortReason: !fin.ok ? 'outcome-write-failed' : 'ambiguous-response',
       blocked: 'GitHub response was ambiguous; treat attempt as spent and reconcile manually.',
-      request,
+      request: finalRequest,
+      ticket,
       reservation,
       receipt: {
         delivery: 'uncertain',
+        senderVerified: false,
+        messageVerified: false,
         commentId: null,
-        reservationId: reservation.reservationId,
-        idempotencyKey: request.binding.idempotencyKey,
-        binding: request.binding,
+        ticket,
+        idempotencyKey: binding.idempotencyKey,
+        binding: finalRequest.binding,
       },
     };
   }
 
-  if (response.author !== EXPECTED_SENDER || response.authorType !== 'Bot' || response.body !== request.body.body) {
-    safety.recordOutcome?.({
-      reservationId: reservation.reservationId,
-      status: 'sender-identity-mismatch',
-      commentId: response.commentId,
-      retryAllowed: false,
-    });
+  const senderOk =
+    response.author === EXPECTED_SENDER &&
+    response.authorType === 'Bot' &&
+    response.authorId === binding.senderActorId;
+  const destOk =
+    (response.repo === undefined || response.repo === binding.repo) &&
+    (response.prNumber === undefined || response.prNumber === binding.number);
+  const messageOk = response.body === finalRequest.body.body;
+
+  const fin = safeFinish(safety, ticket, { commentId: response.commentId });
+
+  const receipt = {
+    delivery: 'comment-delivered',
+    senderVerified: senderOk && destOk,
+    messageVerified: messageOk,
+    commentId: response.commentId,
+    url: response.url ?? null,
+    repo: response.repo ?? binding.repo,
+    prNumber: response.prNumber ?? binding.number,
+    head: binding.head,
+    author: response.author ?? null,
+    authorType: response.authorType ?? null,
+    authorId: positiveInt(response.authorId) ? response.authorId : null,
+    messageSha256: typeof response.body === 'string' ? sha256Hex(response.body) : null,
+    createdAt: response.createdAt,
+    ticket,
+    idempotencyKey: binding.idempotencyKey,
+    binding: finalRequest.binding,
+  };
+
+  if (!senderOk || !destOk || !messageOk) {
     return {
       ok: false,
       sent: true,
@@ -574,29 +891,35 @@ export function rehearseProbeDispatch({
       reviewerActivated: false,
       attemptSpent: true,
       retryAllowed: false,
+      outcomeWriteFailed: !fin.ok,
       code: 'sender-identity-mismatch',
-      blocked: 'Posted comment author or body did not match github-actions[bot] and the approved message.',
-      request,
+      abortReason: 'sender-identity-mismatch',
+      blocked: 'Posted comment identity, destination, or message did not match the approved send.',
+      request: finalRequest,
+      ticket,
       reservation,
-      receipt: {
-        delivery: 'comment-delivered',
-        commentId: response.commentId,
-        url: response.url ?? null,
-        author: response.author ?? null,
-        createdAt: response.createdAt,
-        reservationId: reservation.reservationId,
-        idempotencyKey: request.binding.idempotencyKey,
-        binding: request.binding,
-      },
+      receipt,
     };
   }
 
-  safety.recordOutcome?.({
-    reservationId: reservation.reservationId,
-    status: 'delivered',
-    commentId: response.commentId,
-    retryAllowed: false,
-  });
+  if (!fin.ok) {
+    return {
+      ok: false,
+      sent: true,
+      delivery: 'comment-delivered',
+      reviewerActivated: false,
+      attemptSpent: true,
+      retryAllowed: false,
+      outcomeWriteFailed: true,
+      code: 'outcome-write-failed',
+      abortReason: 'outcome-write-failed',
+      blocked: 'Comment was delivered, but writing the final outcome to safety storage failed. Reconcile manually.',
+      request: finalRequest,
+      ticket,
+      reservation,
+      receipt,
+    };
+  }
 
   // Delivering a GitHub comment proves only comment receipt, never reviewer activation.
   return {
@@ -606,40 +929,68 @@ export function rehearseProbeDispatch({
     reviewerActivated: false,
     attemptSpent: true,
     retryAllowed: false,
+    outcomeWriteFailed: false,
     code: 'comment-delivered',
+    abortReason: null,
     blocked: null,
-    request,
+    request: finalRequest,
+    ticket,
     reservation,
-    receipt: {
-      delivery: 'comment-delivered',
-      commentId: response.commentId,
-      url: response.url ?? null,
-      author: response.author,
-      createdAt: response.createdAt,
-      reservationId: reservation.reservationId,
-      idempotencyKey: request.binding.idempotencyKey,
-      binding: request.binding,
-    },
+    receipt,
   };
 }
 
-function validFinding(finding, allowedFiles) {
+function escapeRegex(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function validEvidenceRef(ref, binding) {
+  if (typeof ref !== 'string' || findSecretInValue(ref)) return false;
+  const pattern = new RegExp(
+    `^https://github\\.com/${escapeRegex(binding.repo)}/pull/${binding.number}#(?:discussion_r|pullrequestreview-|issuecomment-)[1-9][0-9]*$`,
+  );
+  return pattern.test(ref);
+}
+
+function validFinding(finding, binding) {
   return (
     isPlainObject(finding) &&
     typeof finding.id === 'string' &&
     finding.id.length > 0 &&
+    !findSecretInValue(finding) &&
     typeof finding.path === 'string' &&
-    allowedFiles.includes(finding.path) &&
+    binding.files.includes(finding.path) &&
     typeof finding.summary === 'string' &&
     finding.summary.trim().length > 0 &&
-    typeof finding.evidenceRef === 'string' &&
-    finding.evidenceRef.trim().length > 0
+    validEvidenceRef(finding.evidenceRef, binding)
+  );
+}
+
+function validBinding(b) {
+  return (
+    isPlainObject(b) &&
+    b.repo === TARGET_REPO &&
+    positiveInt(b.number) &&
+    !RESERVED_PRS.has(b.number) &&
+    validSha(b.base) &&
+    validSha(b.head) &&
+    b.base !== b.head &&
+    Array.isArray(b.files) &&
+    b.files.length > 0 &&
+    b.sender === EXPECTED_SENDER &&
+    b.reviewer === EXPECTED_REVIEWER &&
+    Number.isSafeInteger(b.expires) &&
+    typeof b.messageSha256 === 'string' &&
+    /^[0-9a-f]{64}$/.test(b.messageSha256)
   );
 }
 
 /**
  * Deterministically classifies simulated post-send GitHub events against the
- * bound comment receipt. Order-independent and duplicate-safe.
+ * bound receipt. Filters irrelevant events before deduplicating, rejects
+ * conflicts and unlinked/future/expired events, keeps delivery evidence
+ * separate from reviewer activation, keeps verifiedCount at 0, and never
+ * treats silence as proof that the bot is unsupported.
  */
 export function evaluateProbeOutcome({
   receipt,
@@ -648,109 +999,218 @@ export function evaluateProbeOutcome({
   timeoutMs = DEFAULT_TIMEOUT_MS,
   safetyStatus = null,
 } = {}) {
+  const commentDelivered =
+    receipt?.delivery === 'comment-delivered' &&
+    positiveInt(receipt?.commentId) &&
+    Number.isSafeInteger(receipt?.createdAt);
+
+  const deliveryEvidence = {
+    commentDelivered,
+    commentId: positiveInt(receipt?.commentId) ? receipt.commentId : null,
+    url: typeof receipt?.url === 'string' ? receipt.url : null,
+    author: typeof receipt?.author === 'string' ? receipt.author : null,
+    authorId: positiveInt(receipt?.authorId) ? receipt.authorId : null,
+    createdAt: Number.isSafeInteger(receipt?.createdAt) ? receipt.createdAt : null,
+    senderVerified: receipt?.senderVerified === true,
+    messageVerified: receipt?.messageVerified === true,
+  };
+
   const base = {
-    commentDelivered: receipt?.delivery === 'comment-delivered' && positiveInt(receipt?.commentId),
+    commentDelivered,
+    deliveryEvidence,
+    identityProof: 'caller-supplied-unverified',
     acknowledged: false,
     reviewerActivated: false,
     issueSpecificProof: false,
+    botUnsupportedProven: false,
     verifiedCount: 0,
     findingsCount: 0,
     findings: [],
     refusalReason: null,
+    quotaReason: null,
     otherActorResponses: [],
     ignoredCount: 0,
     retryAllowed: false,
   };
 
   if (safetyStatus?.stopped === true || safetyStatus?.revoked === true) {
-    return {
-      ...base,
-      status: 'revoked-or-stopped',
-      nextAction: 'halt-and-preserve-audit-trail',
-    };
+    return { ...base, status: 'revoked-or-stopped', nextAction: 'halt-and-preserve-audit-trail' };
   }
-  if (!base.commentDelivered || !isPlainObject(receipt?.binding)) {
+  if (!commentDelivered || !validBinding(receipt?.binding)) {
     return {
       ...base,
       commentDelivered: false,
+      deliveryEvidence: { ...deliveryEvidence, commentDelivered: false },
       status: 'delivery-uncertain',
       nextAction: 'reconcile-github-manually-do-not-retry',
     };
   }
 
   const { binding } = receipt;
-  const sorted = [...(Array.isArray(events) ? events : [])]
-    .filter((e) => isPlainObject(e))
-    .sort((a, b) => {
-      const ta = Number.isSafeInteger(a.createdAt) ? a.createdAt : -1;
-      const tb = Number.isSafeInteger(b.createdAt) ? b.createdAt : -1;
-      if (ta !== tb) return ta - tb;
-      return String(a.id ?? '').localeCompare(String(b.id ?? ''));
-    });
+  const senderMismatch =
+    receipt.senderVerified !== true ||
+    receipt.messageVerified !== true ||
+    receipt.author !== binding.sender ||
+    receipt.authorType !== 'Bot' ||
+    (positiveInt(binding.senderActorId) && receipt.authorId !== binding.senderActorId);
+  if (senderMismatch) {
+    return {
+      ...base,
+      status: 'sender-identity-mismatch',
+      nextAction: 'investigate-sender-mismatch-do-not-trust-result',
+    };
+  }
 
-  const seenIds = new Set();
-  let acknowledged = false;
-  let prHeadChanged = false;
-  let refusalReason = null;
-  let genericReply = false;
-  const findings = [];
-  const seenFindingRefs = new Set();
-  const otherActorResponses = [];
+  const receiptConflict =
+    receipt.repo !== binding.repo ||
+    receipt.prNumber !== binding.number ||
+    receipt.head !== binding.head ||
+    receipt.messageSha256 !== binding.messageSha256 ||
+    receipt.createdAt >= binding.expires;
+  if (receiptConflict) {
+    return {
+      ...base,
+      status: 'invalid-receipt',
+      nextAction: 'reconcile-receipt-mismatch-do-not-trust-result',
+    };
+  }
+
+  if (!Number.isSafeInteger(now) || now < receipt.createdAt || !positiveInt(timeoutMs)) {
+    return {
+      ...base,
+      status: 'inconclusive-unlinked',
+      nextAction: 'check-clock-and-observation-window',
+    };
+  }
+
+  const windowEnd = Math.min(receipt.createdAt + timeoutMs, binding.expires);
+  const effectiveTime = (e) =>
+    Number.isSafeInteger(e.updatedAt) ? e.updatedAt : Number.isSafeInteger(e.createdAt) ? e.createdAt : -1;
+
+  // Step 1: Filter irrelevant events BEFORE deduplication so an unrelated event
+  // sharing an ID can never shadow a relevant event regardless of input order.
   let ignoredCount = 0;
-
-  for (const event of sorted) {
-    const eventKey = event.id !== undefined ? String(event.id) : null;
-    if (eventKey !== null) {
-      if (seenIds.has(eventKey)) {
-        ignoredCount += 1;
-        continue;
-      }
-      seenIds.add(eventKey);
+  const relevant = [];
+  for (const event of Array.isArray(events) ? events : []) {
+    if (!isPlainObject(event)) {
+      ignoredCount += 1;
+      continue;
     }
-
+    const eff = effectiveTime(event);
     if (
       event.repo !== binding.repo ||
       event.prNumber !== binding.number ||
       !Number.isSafeInteger(event.createdAt) ||
-      event.createdAt < receipt.createdAt
+      event.createdAt < receipt.createdAt ||
+      (Number.isSafeInteger(event.updatedAt) && event.updatedAt < event.createdAt) ||
+      eff > now ||
+      event.kind === 'check_run' ||
+      event.kind === 'check_suite' ||
+      event.kind === 'status' ||
+      (event.actor === binding.sender && event.commentId === receipt.commentId)
     ) {
       ignoredCount += 1;
       continue;
     }
+    relevant.push(event);
+  }
 
-    if (event.kind === 'check_run' || event.kind === 'check_suite' || event.kind === 'status') {
-      ignoredCount += 1;
-      continue;
+  // Step 2: Sort deterministically and deduplicate by (kind, id, versionKey),
+  // rejecting conflicting payloads with the same key in both input orders.
+  const versionOf = (e) =>
+    e.version !== undefined ? String(e.version) : Number.isSafeInteger(e.updatedAt) ? String(e.updatedAt) : '';
+
+  relevant.sort((a, b) => {
+    const ka = String(a.kind ?? '');
+    const kb = String(b.kind ?? '');
+    if (ka !== kb) return ka.localeCompare(kb);
+    const ea = effectiveTime(a);
+    const eb = effectiveTime(b);
+    if (ea !== eb) return ea - eb;
+    if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+    const ia = String(a.id ?? '');
+    const ib = String(b.id ?? '');
+    if (ia !== ib) return ia.localeCompare(ib);
+    const va = versionOf(a);
+    const vb = versionOf(b);
+    if (va !== vb) return va.localeCompare(vb);
+    return JSON.stringify(a, sortedReplacer).localeCompare(JSON.stringify(b, sortedReplacer));
+  });
+
+  const seenByKey = new Map();
+  let conflictDetected = false;
+  const deduped = [];
+  for (const event of relevant) {
+    const rawId = event.id !== undefined ? String(event.id) : null;
+    if (rawId !== null) {
+      const key = `${String(event.kind ?? '')}:${rawId}@${versionOf(event)}`;
+      if (seenByKey.has(key)) {
+        if (same(seenByKey.get(key), event)) {
+          ignoredCount += 1;
+        } else {
+          conflictDetected = true;
+        }
+        continue;
+      }
+      seenByKey.set(key, event);
     }
+    deduped.push(event);
+  }
 
-    if (event.actor === binding.sender && event.commentId === receipt.commentId) {
-      ignoredCount += 1;
-      continue;
-    }
+  let acknowledged = false;
+  let linkedCleanCompletion = false;
+  let sawPrThumbsUp = false;
+  let unlinkedReviewerActivity = false;
+  let prHeadChanged = false;
+  let refusalReason = null;
+  let quotaReason = null;
+  let genericReply = false;
+  const findings = [];
+  const seenFindingRefs = new Set();
+  const otherActorResponses = [];
 
+  for (const event of deduped) {
     if (event.kind === 'pr_head_changed' || event.kind === 'synchronize') {
-      if (event.commitId && event.commitId !== binding.head) prHeadChanged = true;
+      if (event.commitId !== binding.head) prHeadChanged = true;
       else ignoredCount += 1;
       continue;
     }
 
-    if (event.actor !== binding.reviewer || event.actorType !== 'Bot') {
+    const eff = effectiveTime(event);
+    if (eff >= windowEnd) {
+      ignoredCount += 1;
+      continue;
+    }
+
+    const isReviewerName = event.actor === binding.reviewer && event.actorType === 'Bot';
+    const expectedReviewerId = positiveInt(binding.reviewerActorId) ? binding.reviewerActorId : null;
+    if (!isReviewerName || (expectedReviewerId !== null && event.actorId !== undefined && event.actorId !== expectedReviewerId)) {
       if (event.kind === 'comment' || event.kind === 'review') {
-        otherActorResponses.push({ id: eventKey, actor: event.actor ?? 'unknown', kind: event.kind });
+        otherActorResponses.push({
+          id: event.id !== undefined ? String(event.id) : null,
+          actor: event.actor ?? 'unknown',
+          kind: event.kind,
+        });
       }
       ignoredCount += 1;
       continue;
     }
 
-    // Event is from the assigned Codex reviewer bot on the exact repo and PR.
-    if (event.kind === 'reaction') {
-      if (event.content === 'eyes' && event.commentId === receipt.commentId) acknowledged = true;
-      else ignoredCount += 1;
+    // Missing numeric actorId when reviewerActorId is pinned makes linkage ambiguous.
+    if (expectedReviewerId !== null && event.actorId !== expectedReviewerId) {
+      unlinkedReviewerActivity = true;
       continue;
     }
 
-    if (event.kind === 'comment' && event.statusOnly === true) {
-      acknowledged = true;
+    if (event.kind === 'reaction') {
+      if (event.content === 'eyes' && event.commentId === receipt.commentId) {
+        acknowledged = true;
+      } else if (THUMBS_UP_CONTENTS.has(event.content)) {
+        // A PR thumbs-up alone cannot establish cause; it only corroborates a linked completion.
+        sawPrThumbsUp = true;
+      } else {
+        ignoredCount += 1;
+      }
       continue;
     }
 
@@ -759,20 +1219,35 @@ export function evaluateProbeOutcome({
       continue;
     }
 
-    if (event.commitId !== undefined && event.commitId !== binding.head) {
+    const linkedId = event.requestCommentId ?? event.inReplyToId ?? event.triggerCommentId;
+    if (linkedId === undefined) {
+      unlinkedReviewerActivity = true;
+      continue;
+    }
+    if (linkedId !== receipt.commentId) {
       ignoredCount += 1;
       continue;
     }
 
     const body = typeof event.body === 'string' ? event.body : '';
-    if (event.classification === 'refusal' || REFUSAL_PATTERN.test(body)) {
-      refusalReason = refusalReason ?? (body.trim() || 'Codex refused the bot request.');
+    if (event.kind === 'comment' && event.statusOnly === true) {
+      acknowledged = true;
+      if (event.commitId === binding.head && (event.reviewStatus === 'completed' || COMPLETED_SUMMARY_PATTERN.test(body))) {
+        linkedCleanCompletion = true;
+      }
       continue;
     }
 
+    if (event.commitId !== undefined && event.commitId !== binding.head) {
+      ignoredCount += 1;
+      continue;
+    }
+
+    // Extract valid pinned-head findings FIRST so review prose (e.g. "not authorized")
+    // never drops genuine findings.
     const validEventFindings =
       event.commitId === binding.head && Array.isArray(event.findings)
-        ? event.findings.filter((f) => validFinding(f, binding.files))
+        ? event.findings.filter((f) => validFinding(f, binding))
         : [];
 
     if (validEventFindings.length > 0) {
@@ -782,7 +1257,18 @@ export function evaluateProbeOutcome({
           findings.push({ id: f.id, path: f.path, line: f.line ?? null, summary: f.summary, evidenceRef: f.evidenceRef });
         }
       }
-    } else if (body.trim().length > 0) {
+      continue;
+    }
+
+    if (event.classification === 'quota-blocked' || QUOTA_PATTERN.test(body)) {
+      quotaReason = quotaReason ?? (body.trim() || 'Codex code review usage limit reached.');
+      continue;
+    }
+    if (event.classification === 'refusal' || BOT_REFUSAL_PATTERN.test(body)) {
+      refusalReason = refusalReason ?? (body.trim() || 'Codex refused the bot request.');
+      continue;
+    }
+    if (body.trim().length > 0) {
       genericReply = true;
     } else {
       ignoredCount += 1;
@@ -800,19 +1286,16 @@ export function evaluateProbeOutcome({
     return {
       ...common,
       status: 'superseded-by-pr-change',
-      reviewerActivated: findings.length > 0 || genericReply,
+      reviewerActivated: findings.length > 0 || genericReply || linkedCleanCompletion,
       issueSpecificProof: false,
       nextAction: 'stop-and-request-fresh-approval-for-new-head',
     };
   }
-  if (refusalReason !== null) {
+  if (conflictDetected || (findings.length > 0 && refusalReason !== null)) {
     return {
       ...common,
-      status: 'explicitly-refused',
-      reviewerActivated: false,
-      issueSpecificProof: false,
-      refusalReason,
-      nextAction: 'switch-to-supported-fallback',
+      status: 'conflicting-events',
+      nextAction: 'reconcile-conflicting-events-do-not-trust-result',
     };
   }
   if (findings.length > 0) {
@@ -821,9 +1304,27 @@ export function evaluateProbeOutcome({
       status: 'accepted-with-findings',
       reviewerActivated: true,
       issueSpecificProof: true,
+      verifiedCount: 0,
       findingsCount: findings.length,
       findings,
       nextAction: 'review-findings-before-repair-approval',
+    };
+  }
+  if (refusalReason !== null) {
+    return {
+      ...common,
+      status: 'explicitly-refused',
+      botUnsupportedProven: true,
+      refusalReason,
+      nextAction: 'switch-to-supported-fallback',
+    };
+  }
+  if (quotaReason !== null) {
+    return {
+      ...common,
+      status: 'quota-blocked',
+      quotaReason,
+      nextAction: 'check-subscription-quota-do-not-conclude-bot-unsupported',
     };
   }
   if (genericReply) {
@@ -836,9 +1337,18 @@ export function evaluateProbeOutcome({
       nextAction: 'assisted-fallback-or-fresh-independent-check',
     };
   }
+  if (linkedCleanCompletion) {
+    return {
+      ...common,
+      status: 'accepted-without-findings',
+      reviewerActivated: true,
+      issueSpecificProof: false,
+      verifiedCount: 0,
+      nextAction: 'assisted-fallback-or-fresh-independent-check',
+    };
+  }
 
-  const timedOut = Number.isSafeInteger(now) && now >= receipt.createdAt + timeoutMs;
-  if (!timedOut) {
+  if (now < windowEnd) {
     return {
       ...common,
       status: 'waiting',
@@ -849,25 +1359,28 @@ export function evaluateProbeOutcome({
     return {
       ...common,
       status: 'stalled-timeout',
-      reviewerActivated: false,
-      issueSpecificProof: false,
-      nextAction: 'switch-to-supported-fallback',
+      nextAction: 'inconclusive-stalled-check-codex-run-do-not-retry',
+    };
+  }
+  if (unlinkedReviewerActivity || sawPrThumbsUp) {
+    return {
+      ...common,
+      status: 'inconclusive-unlinked',
+      nextAction: 'reconcile-unlinked-reviewer-activity-manually',
     };
   }
   if (otherActorResponses.length > 0) {
     return {
       ...common,
       status: 'other-actor-only',
-      reviewerActivated: false,
-      issueSpecificProof: false,
-      nextAction: 'switch-to-supported-fallback',
+      nextAction: 'inconclusive-other-actor-only-do-not-retry',
     };
   }
+  // Silence alone does not prove that the bot is unsupported (e.g. webhook drop, connector setup).
   return {
     ...common,
-    status: 'ignored-timeout',
-    reviewerActivated: false,
-    issueSpecificProof: false,
-    nextAction: 'switch-to-supported-fallback',
+    status: 'no-response-timeout',
+    botUnsupportedProven: false,
+    nextAction: 'inconclusive-silence-check-webhooks-and-connector-do-not-retry',
   };
 }

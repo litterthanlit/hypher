@@ -56,85 +56,74 @@ Implementation: [`cloud-sender-probe.mjs`](./cloud-sender-probe.mjs) · Regressi
 
 ### What the Prototype Enforces
 
-- **Strict consumption of `previewCloudReview()`:** Recomputes `previewCloudReview(grant, current)` and requires byte-for-byte equality with `approvedPreview` (`sender`, `reviewer`, `expires`, `message`). Any altered message, expired clock, stopped/revoked flag, non-draft state, wrong repo, or reserved PR (`#221`, `#236`, `#237`, `#240`) fails closed before touching the safety boundary.
-- **Explicit identity evidence:** Requires authenticated `actorId` and `installationId` for `github-actions[bot]` (`authMode: 'github_token'`, `tokenSource: 'GITHUB_TOKEN'`, `isPersonalCredential: false`), `chatgpt-codex-connector[bot]`, and the verified implementer session. Rejects personal tokens, PATs, OAuth tokens, extra API keys, founder impersonation, and workflow runs outside `refs/heads/main` / `workflow_dispatch` / `runAttempt === 1` / minimal permissions (`pull-requests: write`, optional `contents: read`).
-- **Untrusted PR isolation:** Re-checks a fresh pre-send `prSnapshot` (repo, PR number, open, draft, base/head branches and full 40-char SHAs, single parent, exact allowed files) while strictly ignoring `prSnapshot.title` and `prSnapshot.body`. Never executes PR code.
-- **Zero real network I/O:** `prepareCloudReviewSend()` emits the exact proposed GitHub REST payload (`Authorization: 'Bearer <GITHUB_TOKEN>'` placeholder) with no network calls. `rehearseProbeDispatch()` requires an explicit fake transport (`offlineFake: true`).
+- **Strict consumption of `previewCloudReview()`:** Recomputes `previewCloudReview(grant, current)` on deep-cloned inputs and requires byte-for-byte equality with `approvedPreview` (`sender`, `reviewer`, `expires`, `message`). Any altered message, expired clock, stopped/revoked flag, non-draft state, wrong repo, or reserved PR (`#221`, `#236`, `#237`, `#240`) fails closed before reserving.
+- **Explicit identity evidence (synthetic offline only):** Requires distinct numeric `actorId` and `installationId` values for `github-actions[bot]` (`authMode: 'github_token'`, `tokenSource: 'GITHUB_TOKEN'`, `isPersonalCredential: false`), `chatgpt-codex-connector[bot]`, and the verified implementer session. Rejects personal tokens, PATs, OAuth tokens, extra API keys, founder impersonation, and workflow runs outside `refs/heads/main` / `workflow_dispatch` / `runAttempt === 1` / minimal permissions (`pull-requests: write`, optional `contents: read`). Offline tests never claim real GitHub authentication from synthetic fixtures (`identityProof: 'caller-supplied-unverified'`).
+- **Mandatory final permission check & immutability:** After reserving a ticket, `rehearseProbeDispatch()` requires a fresh `preSendCheck` confirming `now` (monotonic and before the **earliest** deadline, including any earlier reservation expiry), `connected: true`, `stopped: false`, `revoked: false`, exact PR/files/commits, and fresh `safety.status()`. Callbacks receive only deep-frozen cloned context, `safety.start(ticket, freshRequest)` supplies the authoritative outgoing message, failed/throwing checks abort with zero transport calls and bounded fixed reason codes (never raw exception strings), and failed `safety.finish()` writes are surfaced without losing spent/uncertain state.
+- **Zero real network I/O:** `prepareCloudReviewSend()` emits a deep-frozen proposed GitHub REST payload (`Authorization: 'Bearer <GITHUB_TOKEN>'` placeholder) with no network calls. `rehearseProbeDispatch()` requires an explicit fake transport (`offlineFake: true`).
 
-### Interface Contract Needed from Opus's Durable Safety Component
+### Interface Contract Matching PR #242 (`cloud-action-safety.mjs`)
 
-Opus is building durable reservations, usage limits, and Stop controls independently. `cloud-sender-probe.mjs` mocks this boundary via `createMockSafetyBoundary()` and does **not** implement a competing store. When Astra wires the sender to Opus's component, the sender requires this contract:
+Opus's safety store on PR #242 (`prototype/pr-review/cloud-action-safety.mjs`) owns durable local reservations, usage caps, and Stop/Revoke controls. `cloud-sender-probe.mjs` matches that exact interface with a small local in-memory fake (`createMockSafetyBoundary()`) so the two branches remain independently testable without a competing store or cloud storage:
 
 ```ts
-interface SafetyBoundary {
-  /** Read durable Stop/Revoke/connection and remaining cap state before reserving. */
-  checkStatus(input: { grantId: string; now: number }): {
-    stopped: boolean;
-    revoked: boolean;
-    connected: boolean;
-    capsRemaining: { reviews: number };
-  };
+// Snapshot passed to the store MUST omit store-owned fields:
+// 'now' | 'stopped' | 'revoked' | 'attempt' | 'dispatch' | 'usage'
+type SafetyRequest = {
+  grant: ReviewGrant;
+  snapshot: SafetySnapshot; // built via toSafetySnapshot(current, prSnapshot)
+  message: string;          // exact approved previewCloudReview() message
+};
+
+interface SafetyStore242 {
+  /** Record founder approval of the exact grant, snapshot, and message. */
+  approve(request: SafetyRequest): { blocked: string | null };
+
+  /** Spend the single attempt inside the job; returns a one-use ticket. */
+  reserve(request: SafetyRequest): { blocked: string | null; ticket?: string; expires?: number };
 
   /**
-   * Atomically and durably reserve one attempt BEFORE any outbound write.
-   * Must persist across restarts and reject duplicates by idempotencyKey or grantId.
-   * Must count both explicit dispatches and native triggers against capsRemaining.
+   * Final gate immediately before sending, using a fresh snapshot.
+   * Its returned `send` preview (especially `send.message`) is final authority.
    */
-  reserve(input: {
-    idempotencyKey: string;      // probe-v1:<sha256(grantId, setupId, action, pin, messageSha256, attempt)>
-    grantId: string;
-    setupId: string;
-    action: 'gift-card-first-review-v2';
-    repo: 'litterthanlit/hypher';
-    prNumber: number;
-    base: string;
-    head: string;
-    sender: 'github-actions[bot]';
-    reviewer: 'chatgpt-codex-connector[bot]';
-    messageSha256: string;
-    attempt: 1;
-    now: number;
-    expires: number;
-    estimatedUsage: { githubMinutes: number; codexReviews: number; includedOnly: true };
-  }):
-    | {
-        ok: true;
-        reserved: true;
-        reservationId: string;
-        idempotencyKey: string;  // must echo input.idempotencyKey
-        grantId: string;         // must echo input.grantId
-        messageSha256: string;   // must echo input.messageSha256
-        attempt: 1;
-        expires: number;         // <= input.expires and > input.now
-        stopped: false;
-        revoked: false;
-        capsRemaining: { reviews: number };
-      }
-    | { ok: false; reserved: false; reason: string };
+  start(
+    ticket: string,
+    request: SafetyRequest,
+  ): { blocked: string | null; send?: { sender: string; reviewer: string; expires: number; message: string } };
 
-  /** Persist final attempt state (delivered, uncertain, aborted-before-send, sender-identity-mismatch). */
-  recordOutcome(input: {
-    reservationId: string;
-    status: 'delivered' | 'uncertain' | 'aborted-before-send' | 'sender-identity-mismatch';
-    commentId?: number;
-    retryAllowed: false;
-    reason?: string;
-  }): { ok: boolean };
+  /** Record posted commentId, or { commentId: null } when delivery is uncertain. */
+  finish(
+    ticket: string,
+    receipt: { commentId: number | null },
+  ): { blocked: string | null; delivery?: 'none' | 'posted' | 'unknown'; say?: string };
+
+  stop(): { blocked: string | null; delivery?: string; say?: string };
+  revoke(grantId: string): { blocked: string | null; delivery?: string; known?: boolean; say?: string };
+  recordNative(kind: 'setups' | 'reviews' | 'repairWakes' | 'reports', eventId: string): { blocked: string | null };
+  status(): {
+    blocked: string | null;
+    stopped?: boolean;
+    approvals?: Array<{ grantId: string; revoked: boolean; expires: number }>;
+    attempt?: { grantId: string; status: string; commentId?: number } | null;
+    usage?: { setups: number; reviews: number; repairWakes: number; reports: number };
+  };
 }
 ```
 
-**Integration order for Astra:**
-1. Verify grant, fresh PR snapshot, and identity evidence; compute `approvedPreview = previewCloudReview(grant, current)`.
-2. Call `prepareCloudReviewSend({ grant, current, approvedPreview, identityEvidence, prSnapshot, safety, priorAttempts })` (which checks `safety.checkStatus` and atomically calls `safety.reserve`).
-3. Re-check Stop/Revoke and PR head immediately before the single `POST /repos/litterthanlit/hypher/issues/{pr}/comments` call.
-4. On any transport error or non-201 response, record `uncertain` on `safety.recordOutcome` and **never retry**.
-5. Feed read-only observed GitHub events into `evaluateProbeOutcome({ receipt, events, now, safetyStatus })` (and downstream into `cloud-replay.mjs` once findings/recheck exist).
+**Intended integration flow for Astra:**
+1. **`approve`** (founder consent step): Compute `approvedPreview = previewCloudReview(grant, current)` and record `safety.approve({ grant, snapshot, message })`.
+2. **`reserve`** (once, **inside** the isolated job): Run `prepareCloudReviewSend(...)` to verify inputs, identity evidence, PR snapshot, and `safety.status()`, then acquire one `ticket` via `safety.reserve({ grant, snapshot, message })`.
+3. **Mandatory fresh check + `start`**: Re-fetch live PR/files/head, connection, clock (honoring earliest deadline), and `safety.status()`, then call `safety.start(ticket, { grant, snapshot: freshSnapshot, message })`. Treat `started.send.message` as the final authoritative message.
+4. **One send (offline fake in tests)**: Post at most once via `GITHUB_TOKEN`, verifying numeric sender `authorId`, `Bot` type, destination, and returned body.
+5. **`finish`**: Call `safety.finish(ticket, { commentId })` on 201 delivery or `safety.finish(ticket, { commentId: null })` on any transport error/ambiguity; surface any failed outcome write without retrying.
+6. **Observe**: Classify read-only GitHub events with `evaluateProbeOutcome(...)` (and downstream `cloud-replay.mjs` once findings/recheck exist).
+
+> **Durability boundary (unproven):** PR #242's file-backed safety store provides single-host local persistence only. **Durable cross-machine coordination** between a GitHub-hosted runner and an external controller (e.g., founder Stop/Revoke from a phone while a runner is queued or starting) **remains unproven** and is not implemented here.
 
 ---
 
 ## 3. Proposed Minimal Isolated Manual GitHub Actions Experiment (Non-Executable Design)
 
-> **NOT EXECUTABLE.** Do **not** copy into `.github/workflows` until (a) Opus's durable reservation + Stop controls are integrated, (b) the founder explicitly approves the disposable PR and exact message, and (c) native automatic reviews and Claude Auto-fix are verified **off** on `litterthanlit/hypher`.
+> **NOT EXECUTABLE.** Do **not** copy into `.github/workflows` until (a) Opus's safety controls and cross-machine Stop/reservation coordination are integrated and proven, (b) the founder explicitly approves the disposable PR and exact message, and (c) native automatic reviews and Claude Auto-fix are verified **off** on `litterthanlit/hypher`.
 
 ### Experiment Bounds
 
@@ -148,10 +137,10 @@ interface SafetyBoundary {
 | Expected sender | `github-actions[bot]` via ephemeral job `GITHUB_TOKEN` (no PAT, no founder account, no extra API keys) |
 | Expected reviewer | `chatgpt-codex-connector[bot]` (`type: Bot`) |
 | Estimated usage | GitHub Actions: ~1 minute on free public `ubuntu-24.04` runner (\$0). Codex: 0 or 1 GitHub Code Review slot from the founder's existing ChatGPT subscription (no paid API key; non-refundable if Codex runs and stalls/gives praise). |
-| One-attempt limit | Enforced in 3 layers: `github.run_attempt == '1'`, `concurrency` group per PR with `cancel-in-progress: false`, and Opus's durable single-use `reservation_id` before POST. Zero automatic retries. |
-| Timeouts | Send job: `timeout-minutes: 2`. Observation window (read-only, separate from write job): 10 minutes. Hard trial expiry: 30 minutes from setup approval (`docs/PLAN.md#cloud-trial`). |
-| Cancellation | GitHub **Actions → workflow run → Cancel workflow** + Opus durable **Stop** control. |
-| Revocation | Disable workflow in GitHub **Actions → Disable workflow** + Opus durable **Revoke** control. Verify no further comments were posted; optionally review/suspend the ChatGPT Codex Connector app installation if broader impact is checked first. Already-dispatched remote work may finish; revocation does not erase existing comments. |
+| One-attempt limit | Enforced in 3 layers: `github.run_attempt == '1'`, `concurrency` group per PR with `cancel-in-progress: false`, and reserving once **inside** the job via `safety.reserve()` -> `safety.start(ticket, freshRequest)` -> `safety.finish(ticket, receipt)`. Zero automatic retries. |
+| Timeouts | Send job: `timeout-minutes: 2`. Observation window (read-only, separate from write job): bounded by `min(10 minutes, grant.expires)`. Hard trial expiry: 30 minutes from setup approval (`docs/PLAN.md#cloud-trial`). |
+| Cancellation | GitHub **Actions → workflow run → Cancel workflow** + durable **Stop** control. |
+| Revocation | Disable workflow in GitHub **Actions → Disable workflow** + durable **Revoke** control. Verify no further comments were posted; optionally review/suspend the ChatGPT Codex Connector app installation if broader impact is checked first. Already-dispatched remote work may finish; revocation does not erase existing comments. |
 
 ### Exact Outgoing Message (Generated by `previewCloudReview()`, v2)
 
@@ -169,9 +158,11 @@ For each problem give expected and actual behavior, a reproduction and a separat
 
 ### Proposed Workflow YAML (Non-Executable Reference Only)
 
+Reserves **once inside the job** (no preexisting `reservation_id` input). The intended flow is `approve` (before dispatch) -> `reserve` -> fresh re-check + `start` (authoritative message) -> one send -> `finish`.
+
 ```yaml
 # PROPOSED DESIGN ONLY — DO NOT PLACE IN .github/workflows WITHOUT FOUNDER APPROVAL
-# AND OPUS DURABLE RESERVATION / STOP INTEGRATION.
+# AND PROVEN CROSS-MACHINE DURABLE RESERVATION / STOP INTEGRATION.
 name: Probe one approved Codex review comment (manual)
 
 on:
@@ -195,10 +186,6 @@ on:
         type: string
       setup_id:
         description: Setup approval ID that created the disposable draft
-        required: true
-        type: string
-      reservation_id:
-        description: Durable single-use reservation ID from Opus safety boundary
         required: true
         type: string
       message_sha256:
@@ -227,7 +214,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Verify inputs, Opus reservation, live PR pins, and post one comment
+      - name: Verify inputs, reserve once, start with fresh snapshot, post once, and finish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PROBE_PR: ${{ inputs.pr }}
@@ -235,13 +222,12 @@ jobs:
           PROBE_HEAD: ${{ inputs.head }}
           PROBE_GRANT_ID: ${{ inputs.grant_id }}
           PROBE_SETUP_ID: ${{ inputs.setup_id }}
-          PROBE_RESERVATION_ID: ${{ inputs.reservation_id }}
           PROBE_MESSAGE_SHA256: ${{ inputs.message_sha256 }}
           WORKFLOW_SHA: ${{ github.sha }}
           WORKFLOW_REF: ${{ github.ref }}
           WORKFLOW_RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
-          echo "Non-executable design placeholder: wire to Astra + Opus durable safety entrypoint only after approval."
+          echo "Non-executable design placeholder: wire to Astra + durable cross-machine #242 safety entrypoint only after approval."
           exit 1
 ```
 
@@ -249,25 +235,30 @@ jobs:
 
 ## 4. Rehearsed Simulated Outcomes (Offline Matrix)
 
-All 9 scenarios are rehearsed offline in [`cloud-sender-probe.test.mjs`](./cloud-sender-probe.test.mjs) with fake transports and synthetic events. Comment delivery is **never** equated with reviewer activation, and generic praise is **never** counted as issue-specific proof.
+All scenarios are rehearsed offline in [`cloud-sender-probe.test.mjs`](./cloud-sender-probe.test.mjs) with fake transports and synthetic events. Comment delivery is kept in a separate `deliveryEvidence` record and **never** equated with reviewer activation; findings **never** increment `verifiedCount` (`verifiedCount: 0`); generic praise and clean completions **never** count as issue-specific proof; and silence **never** proves the bot is unsupported (`botUnsupportedProven: false`).
 
-| # | Simulated scenario | Classified status | Comment delivered | Reviewer activated | Issue-specific proof | Retry allowed | Next action |
-|---|---|---|---|---|---|---|---|
-| 1 | Codex accepts & returns structured findings on pinned head | `accepted-with-findings` | `true` | `true` | `true` | `false` | `review-findings-before-repair-approval` |
-| 2 | Codex accepts & posts generic praise (or out-of-scope findings only) | `accepted-generic-praise` | `true` | `true` | `false` (`verifiedCount: 0`) | `false` | `assisted-fallback-or-fresh-independent-check` |
-| 3 | Codex explicitly refuses `github-actions[bot]` | `explicitly-refused` | `true` | `false` | `false` | `false` | `switch-to-supported-fallback` |
-| 4 | Ignored silently or stalled after 👀 / Running past timeout | `ignored-timeout` / `stalled-timeout` | `true` | `false` | `false` | `false` | `switch-to-supported-fallback` |
-| 5 | Another user/bot responds instead of assigned Codex bot | `other-actor-only` | `true` | `false` | `false` | `false` | `switch-to-supported-fallback` |
-| 6 | Duplicate, reordered, self-echo, CI chatter, wrong-PR/SHA events | Identical to canonical batch (idempotent) | `true` | From valid reviewer events only | From valid findings only | `false` | Same as canonical outcome |
-| 7 | PR changes before send (or head changes after send) | `aborted-before-send` (`pr-changed`) / `superseded-by-pr-change` | `false` / `true` | `false` / stale only | `false` | `false` | `stop-and-request-fresh-approval-for-new-head` |
-| 8 | Transport error, timeout, or non-201 ambiguous response | `delivery-uncertain` | `false` | `false` | `false` | `false` | `reconcile-github-manually-do-not-retry` |
-| 9 | Permission revoked before send, mid-flight, or post-send | Blocked / `aborted-before-send` / `revoked-or-stopped` | `false` / `true` | `false` | `false` | `false` | `halt-and-preserve-audit-trail` |
+| Scenario | Classified status | Reviewer activated | Issue-specific proof | `botUnsupportedProven` | Retry allowed |
+|---|---|---|---|---|---|
+| Linked review on pinned head with valid PR-scoped findings (even if prose mentions "not authorized") | `accepted-with-findings` | `true` | `true` (`verifiedCount: 0`) | `false` | `false` |
+| Linked `Codex Review Summary` edited to `completed` (with or without PR 👍), no findings | `accepted-without-findings` | `true` | `false` (`verifiedCount: 0`) | `false` | `false` |
+| Linked reviewer generic praise (or findings pointing to wrong PR / out-of-scope file) | `accepted-generic-praise` | `true` | `false` (`verifiedCount: 0`) | `false` | `false` |
+| Linked reviewer explicitly refuses the bot / unlinked account (no valid findings) | `explicitly-refused` | `false` | `false` | `true` | `false` |
+| Linked reviewer reports code-review usage/quota limit | `quota-blocked` | `false` | `false` | `false` | `false` |
+| Linked 👀 / `running` summary only past `min(timeout, expires)` | `stalled-timeout` | `false` | `false` | `false` | `false` |
+| No linked reviewer response past `min(timeout, expires)` (or future/expired/unrelated events only) | `no-response-timeout` | `false` | `false` | `false` | `false` |
+| Missing `requestCommentId` / missing numeric `actorId` / PR 👍 alone without linked completion | `inconclusive-unlinked` | `false` | `false` | `false` | `false` |
+| Another user or bot responds instead of assigned Codex bot | `other-actor-only` | `false` | `false` | `false` | `false` |
+| Conflicting payloads at same `(kind, id, version/updatedAt)` or simultaneous findings + refusal | `conflicting-events` | `false` | `false` | `false` | `false` |
+| PR changes before send, or `synchronize` moves head after send (even sharing ID+timestamp) | `aborted-before-send` / `superseded-by-pr-change` | `false` / stale only | `false` | `false` | `false` |
+| Wrong sender, wrong numeric `authorId`, changed body, or conflicting receipt metadata | `sender-identity-mismatch` / `invalid-receipt` | `false` | `false` | `false` | `false` |
+| Transport error, ambiguous status, or failed `safety.finish()` write | `delivery-uncertain` / `outcome-write-failed` | `false` | `false` | `false` | `false` |
+| Stop or permission revocation before send, after reserve, or post-send | `stopped-or-revoked` / `revoked-or-stopped` | `false` | `false` | `false` | `false` |
 
 ---
 
 ## 5. Recommended Fallback If Bot Requests Are Unsupported
 
-If the one-shot probe confirms that `chatgpt-codex-connector[bot]` refuses or ignores `github-actions[bot]`:
+If the one-shot probe confirms (`explicitly-refused`) that `chatgpt-codex-connector[bot]` refuses `github-actions[bot]`:
 
 1. **Primary fallback (Recommended for scoped Hypher trials): Transparent founder-approved manual action (Assisted Cloud Path).**
    - Hypher runs `previewCloudReview()` offline/in the cloud, binds the exact revision and contract, and gives the founder one copy-ready approved comment plus a direct PR link (usable from a phone with the Mac off).
