@@ -35,6 +35,17 @@ From a trusted checkout on Node 22.13+ run `node prototype/pr-review/gift-card.m
 
 The [report](../prototype/pr-review/gift-card/report.mjs) feeds separate check records for each finding and revision into the replay. With modeled permission, identities and a generic reply, the result was **2 of 2 independently tested, 0 of 2 confirmed by the reviewer**. The recheck was spent. This shows two specific behaviors offline. It says nothing about a live cloud run or the rest of the PR.
 
+### Isolated gift card rehearsal
+
+**Local Docker only.** With the exact image from the [workflow](../.github/workflows/gift-card.yml) cached, run `node --test prototype/pr-review/gift-card/rehearse.test.mjs` from trusted code. This uses local Git pull refs and no image downloads. The ordinary prototype suite checks the contract without starting Docker.
+
+- Both synthetic cases and both saved cases failed on the original and passed on the fix. A partial fix passed only F1. A printed passing grade, extra output and a crash earned no credit. The container probe confirmed an empty environment, non-root execution, denied file reads and writes, and no external network route.
+- Each purchase runs in a new restricted container. Only the candidate module and one input go in. The host checks returned amounts or rejection against [trusted tests](../prototype/pr-review/gift-card/checks.mjs). No candidate text enters the summary. A program could still special-case known inputs. These checks cover only these examples.
+
+**Manual workflow, untested on GitHub.** The public repository must allow checkout with no granted token permissions. The host fetches the image and numbered pull ref. The original must directly follow the dispatch commit on main, and the repair must be its single child at the fetched PR head. Both revisions must change `practice/trial-card.mjs` (regular file, at most 4096 bytes). Only `practice/trial-card.test.mjs` may also change. The runner ignores those tests.
+
+The Actions summary identifies the run, PR and revisions at fetch time. Only two failed-then-passed checks make the job green. Reviewer confirmation stays at zero. No agent, sender, artifact upload or PR write is involved. The summary and normal job metadata remain in GitHub's run history until deletion or expiry. This test-only workflow does not implement the approval, stop or budget controls for an agent trial.
+
 ### Read-only comparison
 
 **Private check · [#221](PLAN.md#cloud-baseline).** The request covered spending up to the available balance in whole cents, reporting the remainder and refusing expired or cancelled cards. The fix `092aa26` directly followed `6beb2ea` and changed only the two practice files. [CI passed](https://github.com/litterthanlit/hypher/actions/runs/51674354465) without running those tests.
