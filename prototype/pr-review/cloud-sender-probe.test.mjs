@@ -197,11 +197,11 @@ function defaultPreSend(fx, overrides = {}) {
   });
 }
 
-function sendOnce(overrides = {}, handler = null, preSendCheck = undefined) {
+function sendOnce(overrides = {}, handler = null, preSendCheck = undefined, nowClock = () => 3500) {
   const fx = makeFixture(overrides);
   const transport = makeFakeTransport(handler);
   const check = preSendCheck === undefined ? defaultPreSend(fx) : preSendCheck;
-  const dispatch = rehearseProbeDispatch({ ...fx, transport, preSendCheck: check });
+  const dispatch = rehearseProbeDispatch({ ...fx, transport, preSendCheck: check, now: nowClock });
   return { fx, transport, dispatch };
 }
 
@@ -592,6 +592,7 @@ test('requirement 1: final permission check is mandatory, immutable, honors earl
     const dispatch = rehearseProbeDispatch({
       ...fx,
       transport,
+      now: () => 3500,
       preSendCheck(ctx) {
         try {
           if (ctx?.request?.body) ctx.request.body.body = 'TAMPERED BY CALLBACK';
@@ -612,6 +613,7 @@ test('requirement 1: final permission check is mandatory, immutable, honors earl
     const dispatch = rehearseProbeDispatch({
       ...fx,
       transport,
+      now: () => 3500,
       preSendCheck() {
         return {
           now: 3500,
@@ -635,6 +637,7 @@ test('requirement 1: final permission check is mandatory, immutable, honors earl
     const dispatch = rehearseProbeDispatch({
       ...fx,
       transport,
+      now: () => 3500,
       preSendCheck: defaultPreSend(fx),
     });
     assert.equal(dispatch.ok, false);
@@ -674,9 +677,9 @@ test('requirement 2: invalid receipts (wrong author, wrong numeric actorId, chan
     },
   ];
 
-  // Wrong author (founder-account)
+  // Wrong author (founder-account): recorded as uncertain in store, never posted, possibleCommentId preserved
   {
-    const { dispatch } = sendOnce({}, (req) => ({
+    const { fx, dispatch } = sendOnce({}, (req) => ({
       status: 201,
       commentId: 9001002,
       url: `https://github.com/${req.binding.repo}/pull/${req.binding.number}#issuecomment-9001002`,
@@ -690,20 +693,26 @@ test('requirement 2: invalid receipts (wrong author, wrong numeric actorId, chan
     }));
     assert.equal(dispatch.ok, false);
     assert.equal(dispatch.code, 'sender-identity-mismatch');
+    assert.equal(dispatch.delivery, 'uncertain');
     assert.equal(dispatch.receipt.senderVerified, false);
-    const evaluated = evaluateProbeOutcome({ receipt: dispatch.receipt, events: codexFindings, now: 10_000 });
-    assert.equal(evaluated.status, 'sender-identity-mismatch');
+    assert.equal(fx.safety.status().attempt?.status, 'uncertain');
+    const evaluated = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: codexFindings,
+      now: 10_000,
+      safetyStatus: fx.safety.status(),
+    });
+    assert.equal(evaluated.status, 'delivery-uncertain');
     assert.equal(evaluated.reviewerActivated, false);
     assert.equal(evaluated.issueSpecificProof, false);
     assert.equal(evaluated.verifiedCount, 0);
-    assert.equal(evaluated.deliveryEvidence.commentDelivered, true);
-    assert.equal(evaluated.deliveryEvidence.commentId, 9001002);
+    assert.equal(evaluated.deliveryEvidence.possibleCommentId, 9001002);
     assert.equal(evaluated.identityProof, 'caller-supplied-unverified');
   }
 
   // Right login but wrong numeric authorId
   {
-    const { dispatch } = sendOnce({}, (req) => ({
+    const { fx, dispatch } = sendOnce({}, (req) => ({
       status: 201,
       commentId: 9001002,
       url: `https://github.com/${req.binding.repo}/pull/${req.binding.number}#issuecomment-9001002`,
@@ -717,15 +726,21 @@ test('requirement 2: invalid receipts (wrong author, wrong numeric actorId, chan
     }));
     assert.equal(dispatch.ok, false);
     assert.equal(dispatch.code, 'sender-identity-mismatch');
-    const evaluated = evaluateProbeOutcome({ receipt: dispatch.receipt, events: codexFindings, now: 10_000 });
-    assert.equal(evaluated.status, 'sender-identity-mismatch');
+    assert.equal(fx.safety.status().attempt?.status, 'uncertain');
+    const evaluated = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: codexFindings,
+      now: 10_000,
+      safetyStatus: fx.safety.status(),
+    });
+    assert.equal(evaluated.status, 'delivery-uncertain');
     assert.equal(evaluated.reviewerActivated, false);
     assert.equal(evaluated.issueSpecificProof, false);
   }
 
   // Changed body with right author
   {
-    const { dispatch } = sendOnce({}, (req) => ({
+    const { fx, dispatch } = sendOnce({}, (req) => ({
       status: 201,
       commentId: 9001002,
       url: `https://github.com/${req.binding.repo}/pull/${req.binding.number}#issuecomment-9001002`,
@@ -739,16 +754,23 @@ test('requirement 2: invalid receipts (wrong author, wrong numeric actorId, chan
     }));
     assert.equal(dispatch.ok, false);
     assert.equal(dispatch.code, 'sender-identity-mismatch');
-    const evaluated = evaluateProbeOutcome({ receipt: dispatch.receipt, events: codexFindings, now: 10_000 });
-    assert.equal(evaluated.status, 'sender-identity-mismatch');
+    assert.equal(fx.safety.status().attempt?.status, 'uncertain');
+    const evaluated = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: codexFindings,
+      now: 10_000,
+      safetyStatus: fx.safety.status(),
+    });
+    assert.equal(evaluated.status, 'delivery-uncertain');
     assert.equal(evaluated.reviewerActivated, false);
     assert.equal(evaluated.issueSpecificProof, false);
   }
 
-  // Conflicting receipt metadata (repo, prNumber, head, messageSha256, createdAt >= expires)
+  // Conflicting receipt metadata even with a posted store status (repo, prNumber, head, messageSha256, createdAt >= expires, bad sender/body)
   {
-    const { dispatch } = sendOnce();
+    const { fx, dispatch } = sendOnce();
     const baseReceipt = dispatch.receipt;
+    const st = fx.safety.status();
     for (const patch of [
       { repo: 'other/hypher' },
       { prNumber: 999 },
@@ -760,16 +782,26 @@ test('requirement 2: invalid receipts (wrong author, wrong numeric actorId, chan
         receipt: { ...baseReceipt, ...patch },
         events: [{ ...codexFindings[0], requestCommentId: baseReceipt.commentId }],
         now: 10_000,
+        safetyStatus: st,
       });
       assert.equal(evaluated.status, 'invalid-receipt', JSON.stringify(patch));
       assert.equal(evaluated.reviewerActivated, false, JSON.stringify(patch));
       assert.equal(evaluated.issueSpecificProof, false, JSON.stringify(patch));
     }
+    const forgedSender = evaluateProbeOutcome({
+      receipt: { ...baseReceipt, author: 'founder-account', authorId: 12345 },
+      events: [{ ...codexFindings[0], requestCommentId: baseReceipt.commentId }],
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.equal(forgedSender.status, 'sender-identity-mismatch');
+    assert.equal(forgedSender.reviewerActivated, false);
   }
 });
 
 test('requirement 3: findings require linkage, valid PR evidenceRef and bounded window; verifiedCount stays 0; preserves all 6 response states without treating silence as bot unsupported', () => {
-  const { dispatch } = sendOnce();
+  const { fx, dispatch } = sendOnce();
+  const st = fx.safety.status();
   const reqId = dispatch.receipt.commentId;
   const linkedFinding = {
     id: 'rev-1',
@@ -803,7 +835,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
 
   // Valid linked findings: verifiedCount MUST stay 0!
   {
-    const res = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [linkedFinding], now: 10_000 });
+    const res = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [linkedFinding], now: 10_000, safetyStatus: st });
     assert.equal(res.status, 'accepted-with-findings');
     assert.equal(res.reviewerActivated, true);
     assert.equal(res.issueSpecificProof, true);
@@ -818,6 +850,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
       receipt: dispatch.receipt,
       events: [{ ...linkedFinding, createdAt: 12_000 }],
       now: 10_000,
+      safetyStatus: st,
     });
     assert.equal(res.status, 'waiting');
     assert.equal(res.reviewerActivated, false);
@@ -831,6 +864,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
       events: [{ ...linkedFinding, createdAt: dispatch.receipt.createdAt + 10 * 60_000 }],
       now: dispatch.receipt.createdAt + 10 * 60_000 + 1000,
       timeoutMs: 10 * 60_000,
+      safetyStatus: st,
     });
     assert.equal(expiredByTimeout.status, 'no-response-timeout');
     assert.equal(expiredByTimeout.reviewerActivated, false);
@@ -842,6 +876,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
       events: [{ ...linkedFinding, createdAt: dispatch.receipt.binding.expires }],
       now: dispatch.receipt.binding.expires + 1000,
       timeoutMs: 60 * 60_000,
+      safetyStatus: st,
     });
     assert.equal(expiredByAuth.status, 'no-response-timeout');
     assert.equal(expiredByAuth.reviewerActivated, false);
@@ -866,6 +901,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
         },
       ],
       now: 10_000,
+      safetyStatus: st,
     });
     assert.equal(wrongPrRef.status, 'accepted-generic-praise');
     assert.equal(wrongPrRef.issueSpecificProof, false);
@@ -878,6 +914,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
       receipt: dispatch.receipt,
       events: [{ ...linkedFinding, requestCommentId: 7777777 }],
       now: dispatch.receipt.createdAt + 10 * 60_000,
+      safetyStatus: st,
     });
     assert.equal(unrelated.status, 'no-response-timeout');
     assert.equal(unrelated.reviewerActivated, false);
@@ -891,6 +928,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
       receipt: dispatch.receipt,
       events: [unlinked],
       now: dispatch.receipt.createdAt + 10 * 60_000,
+      safetyStatus: st,
     });
     assert.equal(res.status, 'inconclusive-unlinked');
     assert.equal(res.reviewerActivated, false);
@@ -916,6 +954,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
         },
       ],
       now: dispatch.receipt.createdAt + 10 * 60_000,
+      safetyStatus: st,
     });
     assert.equal(thumbsOnly.status, 'inconclusive-unlinked');
     assert.equal(thumbsOnly.reviewerActivated, false);
@@ -971,8 +1010,8 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
         createdAt: 9600,
       },
     ];
-    const fwd = evaluateProbeOutcome({ receipt: dispatch.receipt, events, now: dispatch.receipt.createdAt + 10 * 60_000 });
-    const rev = evaluateProbeOutcome({ receipt: dispatch.receipt, events: events.toReversed(), now: dispatch.receipt.createdAt + 10 * 60_000 });
+    const fwd = evaluateProbeOutcome({ receipt: dispatch.receipt, events, now: dispatch.receipt.createdAt + 10 * 60_000, safetyStatus: st });
+    const rev = evaluateProbeOutcome({ receipt: dispatch.receipt, events: events.toReversed(), now: dispatch.receipt.createdAt + 10 * 60_000, safetyStatus: st });
     assert.deepEqual(fwd, rev);
     assert.equal(fwd.status, 'accepted-without-findings');
     assert.equal(fwd.reviewerActivated, true);
@@ -1000,6 +1039,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
         },
       ],
       now: 10_000,
+      safetyStatus: st,
     });
     assert.equal(praise.status, 'accepted-generic-praise');
     assert.equal(praise.reviewerActivated, true);
@@ -1042,6 +1082,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
         },
       ],
       now: dispatch.receipt.createdAt + 10 * 60_000,
+      safetyStatus: st,
     });
     assert.equal(stalled.status, 'stalled-timeout');
     assert.equal(stalled.acknowledged, true);
@@ -1060,6 +1101,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
         },
       ],
       now: 10_000,
+      safetyStatus: st,
     });
     assert.equal(res.status, 'accepted-with-findings');
     assert.equal(res.findingsCount, 2);
@@ -1085,6 +1127,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
         },
       ],
       now: 10_000,
+      safetyStatus: st,
     });
     assert.equal(quota.status, 'quota-blocked');
     assert.equal(quota.reviewerActivated, false);
@@ -1111,6 +1154,7 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
         },
       ],
       now: 10_000,
+      safetyStatus: st,
     });
     assert.equal(refused.status, 'explicitly-refused');
     assert.equal(refused.reviewerActivated, false);
@@ -1120,7 +1164,8 @@ test('requirement 3: findings require linkage, valid PR evidenceRef and bounded 
 });
 
 test('requirement 4: duplicate, out-of-order, colliding-ID synchronize, irrelevant-ID collision, and conflicting events are order-independent and fail closed', () => {
-  const { dispatch } = sendOnce();
+  const { fx, dispatch } = sendOnce();
+  const st = fx.safety.status();
   const reqId = dispatch.receipt.commentId;
 
   const validReview = {
@@ -1158,8 +1203,8 @@ test('requirement 4: duplicate, out-of-order, colliding-ID synchronize, irreleva
       commitId: NEXT_HEAD,
       createdAt: 8000,
     };
-    const a = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [validReview, syncEvent], now: 10_000 });
-    const b = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [syncEvent, validReview], now: 10_000 });
+    const a = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [validReview, syncEvent], now: 10_000, safetyStatus: st });
+    const b = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [syncEvent, validReview], now: 10_000, safetyStatus: st });
     assert.deepEqual(a, b);
     assert.equal(a.status, 'superseded-by-pr-change');
     assert.equal(a.issueSpecificProof, false);
@@ -1168,8 +1213,8 @@ test('requirement 4: duplicate, out-of-order, colliding-ID synchronize, irreleva
   // Irrelevant event (wrong PR) sharing the exact same id & kind is filtered BEFORE deduplicating
   {
     const wrongPrSameId = { ...validReview, prNumber: 999 };
-    const a = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [wrongPrSameId, validReview], now: 10_000 });
-    const b = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [validReview, wrongPrSameId], now: 10_000 });
+    const a = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [wrongPrSameId, validReview], now: 10_000, safetyStatus: st });
+    const b = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [validReview, wrongPrSameId], now: 10_000, safetyStatus: st });
     assert.deepEqual(a, b);
     assert.equal(a.status, 'accepted-with-findings');
     assert.equal(a.findingsCount, 1);
@@ -1198,8 +1243,8 @@ test('requirement 4: duplicate, out-of-order, colliding-ID synchronize, irreleva
       reviewStatus: 'completed',
       body: 'Codex Review Summary: {"status":"completed"}',
     };
-    const a = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [statusRunning, statusCompleted], now: 10_000 });
-    const b = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [statusCompleted, statusRunning], now: 10_000 });
+    const a = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [statusRunning, statusCompleted], now: 10_000, safetyStatus: st });
+    const b = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [statusCompleted, statusRunning], now: 10_000, safetyStatus: st });
     assert.deepEqual(a, b);
     assert.equal(a.status, 'conflicting-events');
     assert.equal(a.reviewerActivated, false);
@@ -1210,7 +1255,7 @@ test('requirement 4: duplicate, out-of-order, colliding-ID synchronize, irreleva
 test('other-actor responses, uncertain delivery and post-send revocation fail closed without retrying', () => {
   // Another actor responds
   {
-    const { dispatch } = sendOnce();
+    const { fx, dispatch } = sendOnce();
     const res = evaluateProbeOutcome({
       receipt: dispatch.receipt,
       events: [
@@ -1238,6 +1283,7 @@ test('other-actor responses, uncertain delivery and post-send revocation fail cl
         },
       ],
       now: dispatch.receipt.createdAt + 10 * 60_000,
+      safetyStatus: fx.safety.status(),
     });
     assert.equal(res.status, 'other-actor-only');
     assert.equal(res.reviewerActivated, false);
@@ -1259,7 +1305,7 @@ test('other-actor responses, uncertain delivery and post-send revocation fail cl
     assert.equal(fx.safety.status().attempt?.status, 'uncertain');
     assert.equal(prepareCloudReviewSend(fx).ok, false);
 
-    const evaluated = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [], now: 10_000 });
+    const evaluated = evaluateProbeOutcome({ receipt: dispatch.receipt, events: [], now: 10_000, safetyStatus: fx.safety.status() });
     assert.equal(evaluated.status, 'delivery-uncertain');
     assert.equal(evaluated.retryAllowed, false);
   }
@@ -1312,7 +1358,7 @@ test('requirement 5 edge cases: start() message tampering, uncertain + failed fi
       return { ...res, send: { ...res.send, message: 'TAMPERED AT START' } };
     };
     const transport = makeFakeTransport();
-    const dispatch = rehearseProbeDispatch({ ...fx, transport, preSendCheck: defaultPreSend(fx) });
+    const dispatch = rehearseProbeDispatch({ ...fx, transport, now: () => 3500, preSendCheck: defaultPreSend(fx) });
     assert.equal(dispatch.ok, false);
     assert.equal(dispatch.code, 'start-mismatch');
     assert.equal(transport.calls.length, 0);
@@ -1325,7 +1371,7 @@ test('requirement 5 edge cases: start() message tampering, uncertain + failed fi
     const transport = makeFakeTransport(() => {
       throw new Error('network reset');
     });
-    const dispatch = rehearseProbeDispatch({ ...fx, transport, preSendCheck: defaultPreSend(fx) });
+    const dispatch = rehearseProbeDispatch({ ...fx, transport, now: () => 3500, preSendCheck: defaultPreSend(fx) });
     assert.equal(dispatch.ok, false);
     assert.equal(dispatch.delivery, 'uncertain');
     assert.equal(dispatch.outcomeWriteFailed, true);
@@ -1340,6 +1386,7 @@ test('requirement 5 edge cases: start() message tampering, uncertain + failed fi
     const dispatch = rehearseProbeDispatch({
       ...fx,
       transport,
+      now: () => 3500,
       preSendCheck() {
         fx.grant.scope.pin.head = NEXT_HEAD;
         return { now: 3500, connected: true, stopped: false, revoked: false, prSnapshot: { ...fx.prSnapshot, head: NEXT_HEAD } };
@@ -1352,7 +1399,7 @@ test('requirement 5 edge cases: start() message tampering, uncertain + failed fi
 
   // Edited status comment with future updatedAt (> now) is rejected as a future event
   {
-    const { dispatch } = sendOnce();
+    const { fx, dispatch } = sendOnce();
     const res = evaluateProbeOutcome({
       receipt: dispatch.receipt,
       events: [
@@ -1374,8 +1421,514 @@ test('requirement 5 edge cases: start() message tampering, uncertain + failed fi
         },
       ],
       now: 10_000,
+      safetyStatus: fx.safety.status(),
     });
     assert.equal(res.status, 'waiting');
     assert.equal(res.reviewerActivated, false);
+  }
+});
+
+test('recheck group 1: fresh clock immediately before transport refuses post-start expiry, equality, backwards clock, and invalid deadlines while keeping on-time control', () => {
+  // Pause between safety.start() and transport: 600ms left at start(), 800ms pause -> 200ms late
+  {
+    const fx = makeFixture({ grant: { expires: 4100 } });
+    let clock = 3500; // 600ms left at preSendCheck & start()
+    fx.setClock(clock);
+    const origStart = fx.safety.start;
+    fx.safety.start = (ticket, req) => {
+      const res = origStart(ticket, req);
+      clock += 800; // 800ms pause after start() -> 4300 (200ms late!)
+      fx.setClock(clock);
+      return res;
+    };
+    const transport = makeFakeTransport();
+    const dispatch = rehearseProbeDispatch({
+      ...fx,
+      transport,
+      now: () => clock,
+      preSendCheck: () => ({ now: 3500, connected: true, stopped: false, revoked: false, prSnapshot: structuredClone(fx.prSnapshot) }),
+    });
+    assert.equal(dispatch.ok, false);
+    assert.equal(dispatch.code, 'approval-expired');
+    assert.equal(dispatch.sent, false);
+    assert.equal(transport.calls.length, 0);
+    assert.equal(fx.safety.status().attempt?.status, 'uncertain');
+    // No second attempt allowed
+    assert.equal(prepareCloudReviewSend(fx).ok, false);
+  }
+
+  // Exact equality with earliest deadline (sendNow === earliestDeadline) is refused
+  {
+    const fx = makeFixture({ grant: { expires: 4100 } });
+    let clock = 3500;
+    fx.setClock(clock);
+    const origStart = fx.safety.start;
+    fx.safety.start = (ticket, req) => {
+      const res = origStart(ticket, req);
+      clock = 4100;
+      fx.setClock(clock);
+      return res;
+    };
+    const transport = makeFakeTransport();
+    const dispatch = rehearseProbeDispatch({
+      ...fx,
+      transport,
+      now: () => clock,
+      preSendCheck: () => ({ now: 3500, connected: true, stopped: false, revoked: false, prSnapshot: structuredClone(fx.prSnapshot) }),
+    });
+    assert.equal(dispatch.ok, false);
+    assert.equal(dispatch.code, 'approval-expired');
+    assert.equal(transport.calls.length, 0);
+  }
+
+  // Clock moving backwards after start() is refused
+  {
+    const fx = makeFixture();
+    let clock = 3500;
+    fx.setClock(clock);
+    const origStart = fx.safety.start;
+    fx.safety.start = (ticket, req) => {
+      const res = origStart(ticket, req);
+      clock = 3400; // backwards relative to check.now=3500
+      return res;
+    };
+    const transport = makeFakeTransport();
+    const dispatch = rehearseProbeDispatch({
+      ...fx,
+      transport,
+      now: () => clock,
+      preSendCheck: () => ({ now: 3500, connected: true, stopped: false, revoked: false, prSnapshot: structuredClone(fx.prSnapshot) }),
+    });
+    assert.equal(dispatch.ok, false);
+    assert.equal(dispatch.code, 'clock-invalid');
+    assert.equal(transport.calls.length, 0);
+  }
+
+  // Missing/invalid started.send.expires deadline is refused
+  {
+    const fx = makeFixture();
+    const origStart = fx.safety.start;
+    fx.safety.start = (ticket, req) => {
+      const res = origStart(ticket, req);
+      return { ...res, send: { ...res.send, expires: undefined } };
+    };
+    const transport = makeFakeTransport();
+    const dispatch = rehearseProbeDispatch({
+      ...fx,
+      transport,
+      now: () => 3500,
+      preSendCheck: defaultPreSend(fx),
+    });
+    assert.equal(dispatch.ok, false);
+    assert.equal(dispatch.code, 'start-mismatch');
+    assert.equal(transport.calls.length, 0);
+  }
+
+  // On-time control succeeds with fresh clock < earliestDeadline
+  {
+    const fx = makeFixture({ grant: { expires: 5000 } });
+    let clock = 3500;
+    fx.setClock(clock);
+    const transport = makeFakeTransport();
+    const dispatch = rehearseProbeDispatch({
+      ...fx,
+      transport,
+      now: () => clock,
+      preSendCheck: () => ({ now: 3500, connected: true, stopped: false, revoked: false, prSnapshot: structuredClone(fx.prSnapshot) }),
+    });
+    assert.equal(dispatch.ok, true);
+    assert.equal(transport.calls.length, 1);
+    assert.equal(fx.safety.status().attempt?.status, 'posted');
+  }
+});
+
+test('recheck group 2: invalid/contradictory/missing-destination/predated receipts never record posted in safety store and never backfill proof', () => {
+  const cases = [
+    // Wrong numeric author
+    { name: 'wrong-numeric-author', patch: { authorId: 999999 } },
+    // Altered body
+    { name: 'altered-body', patch: { body: 'tampered body' } },
+    // Wrong PR number
+    { name: 'wrong-pr', patch: { prNumber: 999, url: 'https://github.com/litterthanlit/hypher/pull/999#issuecomment-9001001' } },
+    // Missing ALL destination evidence (no repo, no prNumber, no url)
+    { name: 'missing-destination', patch: { repo: undefined, prNumber: undefined, url: undefined } },
+    // URL contradicts commentId
+    { name: 'url-commentid-contradiction', patch: { url: 'https://github.com/litterthanlit/hypher/pull/901#issuecomment-7777777' } },
+    // Explicit contradicting head
+    { name: 'contradicting-head', patch: { head: NEXT_HEAD } },
+    // Dated before setup
+    { name: 'predates-setup', patch: { createdAt: 500 } },
+    // Dated earlier than send second floor (sendNow=3500 -> floor=3000, createdAt=2500)
+    { name: 'predates-send-second', patch: { createdAt: 2500 } },
+  ];
+
+  for (const { name, patch } of cases) {
+    const fx = makeFixture();
+    const transport = makeFakeTransport((req) => ({
+      status: 201,
+      commentId: 9001001,
+      url: `https://github.com/${req.binding.repo}/pull/${req.binding.number}#issuecomment-9001001`,
+      repo: req.binding.repo,
+      prNumber: req.binding.number,
+      author: 'github-actions[bot]',
+      authorType: 'Bot',
+      authorId: SENDER_ID,
+      body: req.body.body,
+      createdAt: 4000,
+      ...patch,
+    }));
+    const dispatch = rehearseProbeDispatch({
+      ...fx,
+      transport,
+      now: () => 3500,
+      preSendCheck: defaultPreSend(fx),
+    });
+    assert.equal(dispatch.ok, false, name);
+    assert.equal(dispatch.delivery, 'uncertain', name);
+    assert.equal(dispatch.attemptSpent, true, name);
+    assert.equal(dispatch.retryAllowed, false, name);
+    // CRITICAL: store must record 'uncertain' (no commentId), NEVER 'posted'!
+    assert.equal(fx.safety.status().attempt?.status, 'uncertain', name);
+    assert.equal(fx.safety.status().attempt?.commentId, undefined, name);
+    if (name === 'missing-destination') {
+      assert.equal(dispatch.receipt.repo, null, 'must never backfill missing repo from binding');
+      assert.equal(dispatch.receipt.prNumber, null, 'must never backfill missing prNumber from binding');
+    }
+    // No retry allowed
+    assert.equal(prepareCloudReviewSend(fx).ok, false, name);
+  }
+
+  // Positive control: PR comment omitting head AND using 1-second truncated GitHub timestamp (sendNow=3500 -> createdAt=3000) succeeds
+  {
+    const fx = makeFixture();
+    const transport = makeFakeTransport((req) => ({
+      status: 201,
+      commentId: 9001001,
+      url: `https://github.com/${req.binding.repo}/pull/${req.binding.number}#issuecomment-9001001`,
+      author: 'github-actions[bot]',
+      authorType: 'Bot',
+      authorId: SENDER_ID,
+      body: req.body.body,
+      createdAt: 3000, // 1-second truncated timestamp for sendNow=3500
+    }));
+    const dispatch = rehearseProbeDispatch({
+      ...fx,
+      transport,
+      now: () => 3500,
+      preSendCheck: defaultPreSend(fx),
+    });
+    assert.equal(dispatch.ok, true);
+    assert.equal(dispatch.receipt.head, null);
+    assert.equal(dispatch.receipt.repo, 'litterthanlit/hypher');
+    assert.equal(dispatch.receipt.prNumber, 901);
+    assert.equal(fx.safety.status().attempt?.status, 'posted');
+    assert.equal(fx.safety.status().attempt?.commentId, 9001001);
+  }
+});
+
+test('recheck group 3: evaluateProbeOutcome honors real #242 store status (per-grant revoke, failed finish / started attempt, missing/damaged/mismatched status)', () => {
+  const makeFinding = (commentId) => [
+    {
+      id: 'rev-1',
+      kind: 'review',
+      actor: 'chatgpt-codex-connector[bot]',
+      actorType: 'Bot',
+      actorId: REVIEWER_ID,
+      repo: 'litterthanlit/hypher',
+      prNumber: 901,
+      commitId: HEAD,
+      requestCommentId: commentId,
+      createdAt: 9000,
+      body: 'Codex Review: Found 1 issue.',
+      findings: [
+        {
+          id: 'P1-1',
+          path: 'practice/trial-card.mjs',
+          line: 12,
+          summary: 'Balance can go negative.',
+          evidenceRef: 'https://github.com/litterthanlit/hypher/pull/901#discussion_r1',
+        },
+      ],
+    },
+  ];
+
+  // Individual grant revoked on store (stopped === false, approvals[0].revoked === true) -> revoked-or-stopped
+  {
+    const { fx, dispatch } = sendOnce();
+    fx.safety.revoke(fx.grant.id);
+    const st = fx.safety.status();
+    assert.equal(st.stopped, false);
+    assert.equal(st.approvals[0].revoked, true);
+    const ev = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: makeFinding(dispatch.receipt.commentId),
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.equal(ev.status, 'revoked-or-stopped');
+    assert.equal(ev.reviewerActivated, false);
+    assert.equal(ev.issueSpecificProof, false);
+    assert.equal(ev.deliveryEvidence.commentDelivered, true);
+    assert.equal(ev.canRecallDelivery, false);
+  }
+
+  // Failed finish() write (returns blocked or throws) leaves store attempt as 'started' -> reconciliation-required
+  for (const safetyOptions of [{ failFinish: true }, { throwOnFinish: true }]) {
+    const fx = makeFixture({ safetyOptions });
+    const transport = makeFakeTransport();
+    const dispatch = rehearseProbeDispatch({
+      ...fx,
+      transport,
+      now: () => 3500,
+      preSendCheck: defaultPreSend(fx),
+    });
+    assert.equal(dispatch.code, 'outcome-write-failed');
+    const st = fx.safety.status();
+    assert.equal(st.attempt?.status, 'started');
+    const ev = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: makeFinding(dispatch.receipt.commentId),
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.equal(ev.status, 'reconciliation-required');
+    assert.equal(ev.reviewerActivated, false);
+    assert.equal(ev.issueSpecificProof, false);
+    assert.equal(ev.canRecallDelivery, false);
+  }
+
+  // Missing, damaged, or mismatched safetyStatus can never yield a positive result
+  {
+    const { fx, dispatch } = sendOnce();
+    const validEvents = makeFinding(dispatch.receipt.commentId);
+
+    const missing = evaluateProbeOutcome({ receipt: dispatch.receipt, events: validEvents, now: 10_000 });
+    assert.equal(missing.status, 'safety-status-unavailable');
+    assert.equal(missing.reviewerActivated, false);
+
+    const damaged = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: validEvents,
+      now: 10_000,
+      safetyStatus: { blocked: 'The safety record is missing, damaged or unreadable.' },
+    });
+    assert.equal(damaged.status, 'safety-status-unavailable');
+    assert.equal(damaged.reviewerActivated, false);
+
+    const wrongComment = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: validEvents,
+      now: 10_000,
+      safetyStatus: {
+        ...fx.safety.status(),
+        attempt: { grantId: fx.grant.id, status: 'posted', commentId: 7777777 },
+      },
+    });
+    assert.equal(wrongComment.status, 'safety-status-mismatch');
+    assert.equal(wrongComment.reviewerActivated, false);
+  }
+});
+
+test('recheck group 4: enforces required numeric identity pins and rejects conflicting request references', () => {
+  const { fx, dispatch } = sendOnce();
+  const st = fx.safety.status();
+  const baseFinding = {
+    id: 'rev-1',
+    kind: 'review',
+    actor: 'chatgpt-codex-connector[bot]',
+    actorType: 'Bot',
+    actorId: REVIEWER_ID,
+    repo: 'litterthanlit/hypher',
+    prNumber: 901,
+    commitId: HEAD,
+    requestCommentId: dispatch.receipt.commentId,
+    createdAt: 9000,
+    body: 'Codex Review: Found 1 issue.',
+    findings: [
+      {
+        id: 'P1-1',
+        path: 'practice/trial-card.mjs',
+        line: 12,
+        summary: 'Overdraft not prevented.',
+        evidenceRef: 'https://github.com/litterthanlit/hypher/pull/901#discussion_r10',
+      },
+    ],
+  };
+
+  // Stripping numeric pins from binding AND actorId from incoming event must NOT succeed
+  {
+    const strippedBinding = { ...dispatch.receipt.binding };
+    delete strippedBinding.senderActorId;
+    delete strippedBinding.reviewerActorId;
+    const strippedReceipt = { ...dispatch.receipt, binding: strippedBinding };
+    const strippedEvent = { ...baseFinding };
+    delete strippedEvent.actorId;
+    const ev = evaluateProbeOutcome({
+      receipt: strippedReceipt,
+      events: [strippedEvent],
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.notEqual(ev.status, 'accepted-with-findings');
+    assert.equal(ev.reviewerActivated, false);
+    assert.equal(ev.issueSpecificProof, false);
+  }
+
+  // Matching requestCommentId paired with conflicting triggerCommentId must be rejected
+  {
+    const ev = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: [{ ...baseFinding, triggerCommentId: 8888888 }],
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.equal(ev.status, 'conflicting-events');
+    assert.equal(ev.reviewerActivated, false);
+    assert.equal(ev.issueSpecificProof, false);
+    assert.equal(ev.verifiedCount, 0);
+  }
+
+  // Control: valid numeric pins + matching request link succeeds with verifiedCount: 0
+  {
+    const ev = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: [baseFinding],
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.equal(ev.status, 'accepted-with-findings');
+    assert.equal(ev.findingsCount, 1);
+    assert.equal(ev.verifiedCount, 0);
+  }
+});
+
+test('recheck group 5: never infers completion from negated/failed status words, respects latest status edit in both orders, and separates access trouble from bot refusal', () => {
+  const { fx, dispatch } = sendOnce();
+  const st = fx.safety.status();
+  const reqId = dispatch.receipt.commentId;
+
+  // Negated running summary: "Review has not completed yet" -> stalled-timeout (NOT accepted-without-findings!)
+  {
+    const ev = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: [
+        {
+          id: 'sum-1',
+          kind: 'comment',
+          actor: 'chatgpt-codex-connector[bot]',
+          actorType: 'Bot',
+          actorId: REVIEWER_ID,
+          repo: 'litterthanlit/hypher',
+          prNumber: 901,
+          commitId: HEAD,
+          requestCommentId: reqId,
+          createdAt: 5000,
+          statusOnly: true,
+          body: 'Review has not completed yet',
+        },
+      ],
+      now: dispatch.receipt.createdAt + 10 * 60_000,
+      safetyStatus: st,
+    });
+    assert.equal(ev.status, 'stalled-timeout');
+    assert.equal(ev.reviewerActivated, false);
+    assert.equal(ev.botUnsupportedProven, false);
+  }
+
+  // Failed summary: "Review could not be completed" -> review-failed-or-cancelled (NOT accepted-without-findings!)
+  {
+    const ev = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: [
+        {
+          id: 'sum-2',
+          kind: 'comment',
+          actor: 'chatgpt-codex-connector[bot]',
+          actorType: 'Bot',
+          actorId: REVIEWER_ID,
+          repo: 'litterthanlit/hypher',
+          prNumber: 901,
+          commitId: HEAD,
+          requestCommentId: reqId,
+          createdAt: 5000,
+          statusOnly: true,
+          body: 'Review could not be completed',
+        },
+      ],
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.equal(ev.status, 'review-failed-or-cancelled');
+    assert.equal(ev.reviewerActivated, false);
+    assert.equal(ev.botUnsupportedProven, false);
+  }
+
+  // Status edited completed -> cancelled (both input orders!) -> review-failed-or-cancelled
+  {
+    const editedEvents = [
+      {
+        id: 'sum-3',
+        kind: 'comment',
+        actor: 'chatgpt-codex-connector[bot]',
+        actorType: 'Bot',
+        actorId: REVIEWER_ID,
+        repo: 'litterthanlit/hypher',
+        prNumber: 901,
+        commitId: HEAD,
+        requestCommentId: reqId,
+        createdAt: 5000,
+        updatedAt: 7000,
+        statusOnly: true,
+        reviewStatus: 'completed',
+        body: 'Codex Review Summary: {"status":"completed"}',
+      },
+      {
+        id: 'sum-3',
+        kind: 'comment',
+        actor: 'chatgpt-codex-connector[bot]',
+        actorType: 'Bot',
+        actorId: REVIEWER_ID,
+        repo: 'litterthanlit/hypher',
+        prNumber: 901,
+        commitId: HEAD,
+        requestCommentId: reqId,
+        createdAt: 5000,
+        updatedAt: 8500,
+        statusOnly: true,
+        reviewStatus: 'cancelled',
+        body: 'Codex Review Summary: {"status":"cancelled"}',
+      },
+    ];
+    const fwd = evaluateProbeOutcome({ receipt: dispatch.receipt, events: editedEvents, now: 10_000, safetyStatus: st });
+    const rev = evaluateProbeOutcome({ receipt: dispatch.receipt, events: editedEvents.toReversed(), now: 10_000, safetyStatus: st });
+    assert.deepEqual(fwd, rev);
+    assert.equal(fwd.status, 'review-failed-or-cancelled');
+    assert.equal(fwd.reviewerActivated, false);
+  }
+
+  // Access trouble ("Not authorized to read this repository") -> access-error with botUnsupportedProven: false!
+  {
+    const ev = evaluateProbeOutcome({
+      receipt: dispatch.receipt,
+      events: [
+        {
+          id: 'acc-1',
+          kind: 'comment',
+          actor: 'chatgpt-codex-connector[bot]',
+          actorType: 'Bot',
+          actorId: REVIEWER_ID,
+          repo: 'litterthanlit/hypher',
+          prNumber: 901,
+          requestCommentId: reqId,
+          createdAt: 6000,
+          body: 'Not authorized to read this repository',
+        },
+      ],
+      now: 10_000,
+      safetyStatus: st,
+    });
+    assert.equal(ev.status, 'access-error');
+    assert.equal(ev.reviewerActivated, false);
+    assert.equal(ev.botUnsupportedProven, false);
   }
 });

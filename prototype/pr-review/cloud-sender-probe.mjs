@@ -29,18 +29,65 @@ const FORBIDDEN_CREDENTIAL_KEYS = [
   'openaiApiKey',
 ];
 
+// GitHub REST API comment timestamps have 1-second resolution (ISO-8601 whole seconds).
+export const TIMESTAMP_PRECISION_MS = 1000;
+
 const BOT_REFUSAL_PATTERN =
-  /create a codex account|connect to github|cannot review requests from bots|bot comments are not supported|not authorized/i;
+  /create a codex account|connect (?:your account )?to github|cannot review requests from bots|bot comments are not supported|automated (?:bot )?comments? (?:are )?not supported|bots? cannot trigger/i;
+const ACCESS_ERROR_PATTERN =
+  /not authorized to (?:read|access)|does not have access to this repository|missing repository permissions|cannot access this repository|environment for this repo/i;
 const QUOTA_PATTERN = /usage limits? for code reviews|reached your codex usage limits/i;
-const COMPLETED_SUMMARY_PATTERN = /"status"\s*:\s*"completed"|\bstatus\s*:\s*completed\b|\bcompleted\b/i;
+const STATUS_NEGATED_RUNNING_PATTERN = /\bnot\b[^.\n]{0,30}\bcompleted?\s+yet\b|\bin\s+progress\b|\brunning\b/i;
+const STATUS_FAILED_PATTERN =
+  /\b(?:could not|cannot|can't|unable to|failed to)\b[^.\n]{0,40}\bcompleted?\b|\b(?:failed|error|cancel(?:led|ed)?|aborted|timed?\s*out)\b/i;
+const STATUS_COMPLETED_PATTERN =
+  /"status"\s*:\s*"completed"|^\s*(?:codex review summary\s*[:\-]\s*)?(?:status\s*[:=]\s*)?completed\b/i;
 const THUMBS_UP_CONTENTS = new Set(['+1', 'thumbs_up', '👍']);
 const HEX40 = /^[0-9a-f]{40}$/;
+
+function classifyStatusComment(event, body) {
+  if (typeof event.reviewStatus === 'string') {
+    const rs = event.reviewStatus.trim().toLowerCase();
+    if (rs === 'completed') return 'completed';
+    if (['failed', 'error', 'cancelled', 'canceled', 'aborted', 'timed_out'].includes(rs)) return 'failed';
+    if (['running', 'queued', 'in_progress', 'pending'].includes(rs)) return 'running';
+    return 'unknown';
+  }
+  if (STATUS_NEGATED_RUNNING_PATTERN.test(body)) return 'running';
+  if (STATUS_FAILED_PATTERN.test(body)) return 'failed';
+  if (STATUS_COMPLETED_PATTERN.test(body)) return 'completed';
+  return 'running';
+}
+
+function parseCommentUrl(url) {
+  if (typeof url !== 'string') return null;
+  const m = /^https:\/\/github\.com\/([^/\s]+\/[^/\s]+)\/pull\/([1-9][0-9]*)#issuecomment-([1-9][0-9]*)$/.exec(url);
+  if (!m) return null;
+  const prNumber = Number(m[2]);
+  const commentId = Number(m[3]);
+  if (!Number.isSafeInteger(prNumber) || !Number.isSafeInteger(commentId)) return null;
+  return { repo: m[1], prNumber, commentId };
+}
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const positiveInt = (v) => Number.isSafeInteger(v) && v > 0;
 const validId = (v) => typeof v === 'string' && /^[a-zA-Z0-9][\w.-]{0,79}$/.test(v);
 const validSha = (v) => typeof v === 'string' && HEX40.test(v) && !/^0+$/.test(v);
 const alias = (v) => (typeof v === 'string' ? v.toLowerCase().replace(/\[bot\]$/, '') : '');
+const floorSecond = (ms) => Math.floor(ms / TIMESTAMP_PRECISION_MS) * TIMESTAMP_PRECISION_MS;
+const minReceiptTimestamp = (ts, ...floors) => {
+  const wholeSecond = ts % TIMESTAMP_PRECISION_MS === 0;
+  return Math.max(...floors.map((f) => (wholeSecond ? floorSecond(f) : f)));
+};
+function compareVersions(a, b) {
+  if (a === b) return 0;
+  const na = Number(a);
+  const nb = Number(b);
+  if (a !== '' && b !== '' && Number.isSafeInteger(na) && Number.isSafeInteger(nb)) {
+    return na - nb;
+  }
+  return a < b ? -1 : 1;
+}
 
 export function sha256Hex(text) {
   return createHash('sha256').update(String(text), 'utf8').digest('hex');
@@ -482,8 +529,11 @@ export function prepareCloudReviewSend({
   }
 
   // Honor the earliest deadline, including an earlier reservation expiry.
+  if (reserved.expires !== undefined && !positiveInt(reserved.expires)) {
+    return fail('reservation-invalid', 'Safety reservation returned an invalid expiry timestamp.');
+  }
   const deadlines = [grant.expires, fresh.preview.expires];
-  if (Number.isSafeInteger(reserved.expires)) deadlines.push(reserved.expires);
+  if (reserved.expires !== undefined) deadlines.push(reserved.expires);
   const effectiveExpires = Math.min(...deadlines);
   if (current.now >= effectiveExpires) {
     return fail('approval-expired', 'Approval or reservation expired before preparation completed.');
@@ -503,6 +553,8 @@ export function prepareCloudReviewSend({
   const binding = {
     grantId: grant.id,
     setupId: grant.setupId,
+    setupAt: grant.setupAt,
+    approvedAt: grant.approvedAt,
     action: grant.action,
     idempotencyKey,
     messageSha256,
@@ -560,9 +612,10 @@ function safeFinish(safety, ticket, receipt) {
 }
 
 /**
- * Rehearses the full #242 flow (reserve -> mandatory final check -> start -> one fake send -> finish).
+ * Rehearses the full #242 flow (reserve -> mandatory final check -> start -> fresh clock check -> one fake send -> validate receipt -> finish).
  * Never passes mutable request objects into callbacks, uses start()'s returned message as final
- * authority, never copies raw exception text into stored reasons, and never retries.
+ * authority, validates receipts before recording a commentId in finish(), never copies raw
+ * exception text into stored reasons, and never retries.
  */
 export function rehearseProbeDispatch({
   grant: rawGrant,
@@ -574,6 +627,7 @@ export function rehearseProbeDispatch({
   priorAttempts = [],
   transport,
   preSendCheck,
+  now = Date.now,
 } = {}) {
   const grant = isPlainObject(rawGrant) ? structuredClone(rawGrant) : rawGrant;
   const current = isPlainObject(rawCurrent) ? structuredClone(rawCurrent) : rawCurrent;
@@ -756,21 +810,53 @@ export function rehearseProbeDispatch({
     );
   }
 
-  // Final authority is the message returned at start().
-  const startDeadline = Number.isSafeInteger(started.send.expires)
-    ? Math.min(reservation.expires, started.send.expires)
-    : reservation.expires;
+  // Final authority is the message returned at start(). All required deadlines must be valid.
   if (
     started.send.message !== preparedRequest.body.body ||
     started.send.sender !== EXPECTED_SENDER ||
     started.send.reviewer !== EXPECTED_REVIEWER ||
-    check.now >= startDeadline
+    !positiveInt(grant.expires) ||
+    !positiveInt(reservation.expires) ||
+    !positiveInt(started.send.expires)
   ) {
     const fin = safeFinish(safety, ticket, { commentId: null });
     return abortBeforeSend(
       'start-mismatch',
-      'Message or deadline returned by safety.start() failed verification.',
+      'Message or required deadline returned by safety.start() failed verification.',
       'start-mismatch',
+      !fin.ok,
+    );
+  }
+
+  const earliestDeadline = Math.min(grant.expires, reservation.expires, started.send.expires);
+
+  // Check the actual clock immediately before transport (after safety.start()).
+  if (typeof now !== 'function') {
+    const fin = safeFinish(safety, ticket, { commentId: null });
+    return abortBeforeSend('clock-invalid', 'Clock provider must be a function.', 'clock-invalid', !fin.ok);
+  }
+  let sendNow;
+  try {
+    sendNow = now();
+  } catch {
+    const fin = safeFinish(safety, ticket, { commentId: null });
+    return abortBeforeSend('clock-invalid', 'Clock provider threw before transport.', 'clock-invalid', !fin.ok);
+  }
+  if (!Number.isSafeInteger(sendNow) || sendNow < check.now || sendNow < current.now) {
+    const fin = safeFinish(safety, ticket, { commentId: null });
+    return abortBeforeSend(
+      'clock-invalid',
+      'Fresh clock reading before transport was invalid or moved backwards.',
+      'clock-went-backwards',
+      !fin.ok,
+    );
+  }
+  if (sendNow >= earliestDeadline) {
+    const fin = safeFinish(safety, ticket, { commentId: null });
+    return abortBeforeSend(
+      'approval-expired',
+      'Earliest approval or reservation deadline elapsed before transport.',
+      'approval-expired',
       !fin.ok,
     );
   }
@@ -785,7 +871,7 @@ export function rehearseProbeDispatch({
       Authorization: 'Bearer <GITHUB_TOKEN>',
     },
     body: { body: started.send.message },
-    binding: { ...binding, expires: startDeadline },
+    binding: { ...binding, expires: earliestDeadline },
   });
 
   let response;
@@ -811,7 +897,11 @@ export function rehearseProbeDispatch({
         delivery: 'uncertain',
         senderVerified: false,
         messageVerified: false,
+        destinationVerified: false,
+        timeVerified: false,
+        outcomeWriteFailed: !fin.ok,
         commentId: null,
+        possibleCommentId: null,
         ticket,
         idempotencyKey: binding.idempotencyKey,
         binding: finalRequest.binding,
@@ -845,7 +935,11 @@ export function rehearseProbeDispatch({
         delivery: 'uncertain',
         senderVerified: false,
         messageVerified: false,
+        destinationVerified: false,
+        timeVerified: false,
+        outcomeWriteFailed: !fin.ok,
         commentId: null,
+        possibleCommentId: positiveInt(response?.commentId) ? response.commentId : null,
         ticket,
         idempotencyKey: binding.idempotencyKey,
         binding: finalRequest.binding,
@@ -853,54 +947,111 @@ export function rehearseProbeDispatch({
     };
   }
 
+  // Validate the response completely BEFORE giving finish() a comment ID.
+  // Never backfill missing destination or revision proof from expected binding values.
+  const urlParsed = response.url !== undefined ? parseCommentUrl(response.url) : null;
+  const urlValidIfPresent = response.url === undefined || urlParsed !== null;
+  const hasExplicitDest =
+    (typeof response.repo === 'string' && positiveInt(response.prNumber)) || urlParsed !== null;
+  const evidencedRepo = typeof response.repo === 'string' ? response.repo : urlParsed?.repo ?? null;
+  const evidencedPr = positiveInt(response.prNumber) ? response.prNumber : urlParsed?.prNumber ?? null;
+  const destContradiction =
+    (response.repo !== undefined && response.repo !== binding.repo) ||
+    (response.prNumber !== undefined && response.prNumber !== binding.number) ||
+    (urlParsed !== null &&
+      (urlParsed.repo !== binding.repo ||
+        urlParsed.prNumber !== binding.number ||
+        urlParsed.commentId !== response.commentId)) ||
+    (response.repo !== undefined && urlParsed !== null && response.repo !== urlParsed.repo) ||
+    (response.prNumber !== undefined && urlParsed !== null && response.prNumber !== urlParsed.prNumber);
+  const destOk =
+    urlValidIfPresent &&
+    hasExplicitDest &&
+    !destContradiction &&
+    evidencedRepo === binding.repo &&
+    evidencedPr === binding.number;
+
   const senderOk =
     response.author === EXPECTED_SENDER &&
     response.authorType === 'Bot' &&
+    positiveInt(response.authorId) &&
     response.authorId === binding.senderActorId;
-  const destOk =
-    (response.repo === undefined || response.repo === binding.repo) &&
-    (response.prNumber === undefined || response.prNumber === binding.number);
-  const messageOk = response.body === finalRequest.body.body;
+  const messageOk = typeof response.body === 'string' && response.body === finalRequest.body.body;
+  // A GitHub PR issue comment need not supply its own head, but an explicit contradicting head fails.
+  const headOk = response.head === undefined || response.head === binding.head;
+  // Account explicitly for GitHub's 1-second ISO timestamp truncation relative to millisecond timestamps.
+  const minCreatedAt = minReceiptTimestamp(response.createdAt, binding.setupAt, binding.approvedAt, sendNow);
+  const timeOk = response.createdAt >= minCreatedAt && response.createdAt < earliestDeadline;
+
+  const allValid = senderOk && destOk && messageOk && headOk && timeOk;
+
+  if (!allValid) {
+    // Finish WITHOUT a commentId so the safety store records 'uncertain', never 'posted'.
+    const fin = safeFinish(safety, ticket, { commentId: null });
+    const code = !senderOk || !messageOk ? 'sender-identity-mismatch' : 'invalid-receipt';
+    return {
+      ok: false,
+      sent: true,
+      delivery: 'uncertain',
+      reviewerActivated: false,
+      attemptSpent: true,
+      retryAllowed: false,
+      outcomeWriteFailed: !fin.ok,
+      code,
+      abortReason: code,
+      blocked: 'Posted comment response failed identity, destination, revision, message, or timestamp validation. Recorded as uncertain; do not retry.',
+      request: finalRequest,
+      ticket,
+      reservation,
+      receipt: {
+        delivery: 'uncertain',
+        senderVerified: senderOk,
+        messageVerified: messageOk,
+        destinationVerified: destOk,
+        headVerified: headOk,
+        timeVerified: timeOk,
+        outcomeWriteFailed: !fin.ok,
+        commentId: null,
+        possibleCommentId: response.commentId,
+        url: typeof response.url === 'string' ? response.url : null,
+        repo: evidencedRepo,
+        prNumber: evidencedPr,
+        head: typeof response.head === 'string' ? response.head : null,
+        author: typeof response.author === 'string' ? response.author : null,
+        authorType: typeof response.authorType === 'string' ? response.authorType : null,
+        authorId: positiveInt(response.authorId) ? response.authorId : null,
+        messageSha256: typeof response.body === 'string' ? sha256Hex(response.body) : null,
+        createdAt: response.createdAt,
+        ticket,
+        idempotencyKey: binding.idempotencyKey,
+        binding: finalRequest.binding,
+      },
+    };
+  }
 
   const fin = safeFinish(safety, ticket, { commentId: response.commentId });
-
   const receipt = {
     delivery: 'comment-delivered',
-    senderVerified: senderOk && destOk,
-    messageVerified: messageOk,
+    senderVerified: true,
+    messageVerified: true,
+    destinationVerified: true,
+    headVerified: true,
+    timeVerified: true,
+    outcomeWriteFailed: !fin.ok,
     commentId: response.commentId,
-    url: response.url ?? null,
-    repo: response.repo ?? binding.repo,
-    prNumber: response.prNumber ?? binding.number,
-    head: binding.head,
-    author: response.author ?? null,
-    authorType: response.authorType ?? null,
-    authorId: positiveInt(response.authorId) ? response.authorId : null,
-    messageSha256: typeof response.body === 'string' ? sha256Hex(response.body) : null,
+    url: typeof response.url === 'string' ? response.url : null,
+    repo: evidencedRepo,
+    prNumber: evidencedPr,
+    head: typeof response.head === 'string' ? response.head : null,
+    author: response.author,
+    authorType: response.authorType,
+    authorId: response.authorId,
+    messageSha256: sha256Hex(response.body),
     createdAt: response.createdAt,
     ticket,
     idempotencyKey: binding.idempotencyKey,
     binding: finalRequest.binding,
   };
-
-  if (!senderOk || !destOk || !messageOk) {
-    return {
-      ok: false,
-      sent: true,
-      delivery: 'comment-delivered',
-      reviewerActivated: false,
-      attemptSpent: true,
-      retryAllowed: false,
-      outcomeWriteFailed: !fin.ok,
-      code: 'sender-identity-mismatch',
-      abortReason: 'sender-identity-mismatch',
-      blocked: 'Posted comment identity, destination, or message did not match the approved send.',
-      request: finalRequest,
-      ticket,
-      reservation,
-      receipt,
-    };
-  }
 
   if (!fin.ok) {
     return {
@@ -969,6 +1120,12 @@ function validFinding(finding, binding) {
 function validBinding(b) {
   return (
     isPlainObject(b) &&
+    validId(b.grantId) &&
+    validId(b.setupId) &&
+    Number.isSafeInteger(b.setupAt) &&
+    b.setupAt >= 0 &&
+    Number.isSafeInteger(b.approvedAt) &&
+    b.approvedAt >= b.setupAt &&
     b.repo === TARGET_REPO &&
     positiveInt(b.number) &&
     !RESERVED_PRS.has(b.number) &&
@@ -979,7 +1136,11 @@ function validBinding(b) {
     b.files.length > 0 &&
     b.sender === EXPECTED_SENDER &&
     b.reviewer === EXPECTED_REVIEWER &&
+    positiveInt(b.senderActorId) &&
+    positiveInt(b.reviewerActorId) &&
+    b.senderActorId !== b.reviewerActorId &&
     Number.isSafeInteger(b.expires) &&
+    b.expires > b.approvedAt &&
     typeof b.messageSha256 === 'string' &&
     /^[0-9a-f]{64}$/.test(b.messageSha256)
   );
@@ -987,10 +1148,10 @@ function validBinding(b) {
 
 /**
  * Deterministically classifies simulated post-send GitHub events against the
- * bound receipt. Filters irrelevant events before deduplicating, rejects
- * conflicts and unlinked/future/expired events, keeps delivery evidence
- * separate from reviewer activation, keeps verifiedCount at 0, and never
- * treats silence as proof that the bot is unsupported.
+ * bound receipt and fresh #242 store status(). Enforces per-grant revocation,
+ * posted attempt/comment alignment, required numeric identity pins, non-conflicting
+ * request links, bounded windows, and latest-edit status semantics without
+ * claiming an earlier delivery can be recalled.
  */
 export function evaluateProbeOutcome({
   receipt,
@@ -1007,17 +1168,21 @@ export function evaluateProbeOutcome({
   const deliveryEvidence = {
     commentDelivered,
     commentId: positiveInt(receipt?.commentId) ? receipt.commentId : null,
+    possibleCommentId: positiveInt(receipt?.possibleCommentId) ? receipt.possibleCommentId : null,
     url: typeof receipt?.url === 'string' ? receipt.url : null,
     author: typeof receipt?.author === 'string' ? receipt.author : null,
     authorId: positiveInt(receipt?.authorId) ? receipt.authorId : null,
     createdAt: Number.isSafeInteger(receipt?.createdAt) ? receipt.createdAt : null,
     senderVerified: receipt?.senderVerified === true,
     messageVerified: receipt?.messageVerified === true,
+    destinationVerified: receipt?.destinationVerified === true,
+    timeVerified: receipt?.timeVerified === true,
   };
 
   const base = {
     commentDelivered,
     deliveryEvidence,
+    canRecallDelivery: false,
     identityProof: 'caller-supplied-unverified',
     acknowledged: false,
     reviewerActivated: false,
@@ -1028,15 +1193,25 @@ export function evaluateProbeOutcome({
     findings: [],
     refusalReason: null,
     quotaReason: null,
+    accessErrorReason: null,
     otherActorResponses: [],
     ignoredCount: 0,
     retryAllowed: false,
   };
 
-  if (safetyStatus?.stopped === true || safetyStatus?.revoked === true) {
+  // Honor fresh #242 store status() first: missing/damaged/stopped/revoked/unreconciled halt immediately.
+  if (!isPlainObject(safetyStatus) || (Object.hasOwn(safetyStatus, 'blocked') && safetyStatus.blocked !== null)) {
+    return {
+      ...base,
+      status: 'safety-status-unavailable',
+      nextAction: 'reconcile-safety-store-status-do-not-trust-result',
+    };
+  }
+  if (safetyStatus.stopped === true || safetyStatus.revoked === true) {
     return { ...base, status: 'revoked-or-stopped', nextAction: 'halt-and-preserve-audit-trail' };
   }
-  if (!commentDelivered || !validBinding(receipt?.binding)) {
+
+  if (!commentDelivered) {
     return {
       ...base,
       commentDelivered: false,
@@ -1046,13 +1221,75 @@ export function evaluateProbeOutcome({
     };
   }
 
+  if (!validBinding(receipt?.binding)) {
+    return {
+      ...base,
+      status: 'invalid-receipt',
+      nextAction: 'reconcile-receipt-mismatch-do-not-trust-result',
+    };
+  }
+
   const { binding } = receipt;
+
+  // Check matching per-grant approval and attempt alignment in #242 store status().
+  const approvals = Array.isArray(safetyStatus.approvals) ? safetyStatus.approvals : null;
+  const matchingApproval = approvals
+    ? approvals.find((a) => isPlainObject(a) && typeof a.grantId === 'string' && a.grantId.toLowerCase() === binding.grantId.toLowerCase())
+    : null;
+  if (!matchingApproval) {
+    return {
+      ...base,
+      status: 'safety-status-mismatch',
+      nextAction: 'reconcile-safety-store-status-do-not-trust-result',
+    };
+  }
+  if (matchingApproval.revoked === true) {
+    return {
+      ...base,
+      status: 'revoked-or-stopped',
+      nextAction: 'halt-and-preserve-audit-trail',
+    };
+  }
+  if (!positiveInt(matchingApproval.expires)) {
+    return {
+      ...base,
+      status: 'safety-status-mismatch',
+      nextAction: 'reconcile-safety-store-status-do-not-trust-result',
+    };
+  }
+
+  const storeAttempt = safetyStatus.attempt;
+  if (
+    receipt.outcomeWriteFailed === true ||
+    storeAttempt?.status === 'started' ||
+    storeAttempt?.status === 'uncertain'
+  ) {
+    return {
+      ...base,
+      status: 'reconciliation-required',
+      nextAction: 'reconcile-safety-store-and-github-manually-do-not-retry',
+    };
+  }
+  if (
+    !isPlainObject(storeAttempt) ||
+    typeof storeAttempt.grantId !== 'string' ||
+    storeAttempt.grantId.toLowerCase() !== binding.grantId.toLowerCase() ||
+    storeAttempt.status !== 'posted' ||
+    storeAttempt.commentId !== receipt.commentId
+  ) {
+    return {
+      ...base,
+      status: 'safety-status-mismatch',
+      nextAction: 'reconcile-safety-store-status-do-not-trust-result',
+    };
+  }
+
   const senderMismatch =
     receipt.senderVerified !== true ||
     receipt.messageVerified !== true ||
     receipt.author !== binding.sender ||
     receipt.authorType !== 'Bot' ||
-    (positiveInt(binding.senderActorId) && receipt.authorId !== binding.senderActorId);
+    receipt.authorId !== binding.senderActorId;
   if (senderMismatch) {
     return {
       ...base,
@@ -1061,12 +1298,28 @@ export function evaluateProbeOutcome({
     };
   }
 
+  const effectiveExpires = Math.min(binding.expires, matchingApproval.expires);
+  const receiptUrlParsed = receipt.url !== null && receipt.url !== undefined ? parseCommentUrl(receipt.url) : null;
+  const receiptUrlBad =
+    receipt.url !== null &&
+    receipt.url !== undefined &&
+    (receiptUrlParsed === null ||
+      receiptUrlParsed.repo !== binding.repo ||
+      receiptUrlParsed.prNumber !== binding.number ||
+      receiptUrlParsed.commentId !== receipt.commentId);
+
+  const minEvaluatedCreatedAt = minReceiptTimestamp(receipt.createdAt, binding.setupAt, binding.approvedAt);
   const receiptConflict =
+    receipt.destinationVerified === false ||
+    receipt.timeVerified === false ||
+    receipt.headVerified === false ||
     receipt.repo !== binding.repo ||
     receipt.prNumber !== binding.number ||
-    receipt.head !== binding.head ||
+    receiptUrlBad ||
+    (receipt.head !== null && receipt.head !== undefined && receipt.head !== binding.head) ||
     receipt.messageSha256 !== binding.messageSha256 ||
-    receipt.createdAt >= binding.expires;
+    receipt.createdAt < minEvaluatedCreatedAt ||
+    receipt.createdAt >= effectiveExpires;
   if (receiptConflict) {
     return {
       ...base,
@@ -1083,7 +1336,7 @@ export function evaluateProbeOutcome({
     };
   }
 
-  const windowEnd = Math.min(receipt.createdAt + timeoutMs, binding.expires);
+  const windowEnd = Math.min(receipt.createdAt + timeoutMs, effectiveExpires);
   const effectiveTime = (e) =>
     Number.isSafeInteger(e.updatedAt) ? e.updatedAt : Number.isSafeInteger(e.createdAt) ? e.createdAt : -1;
 
@@ -1131,9 +1384,8 @@ export function evaluateProbeOutcome({
     const ia = String(a.id ?? '');
     const ib = String(b.id ?? '');
     if (ia !== ib) return ia.localeCompare(ib);
-    const va = versionOf(a);
-    const vb = versionOf(b);
-    if (va !== vb) return va.localeCompare(vb);
+    const verCmp = compareVersions(versionOf(a), versionOf(b));
+    if (verCmp !== 0) return verCmp;
     return JSON.stringify(a, sortedReplacer).localeCompare(JSON.stringify(b, sortedReplacer));
   });
 
@@ -1158,16 +1410,30 @@ export function evaluateProbeOutcome({
   }
 
   let acknowledged = false;
-  let linkedCleanCompletion = false;
   let sawPrThumbsUp = false;
   let unlinkedReviewerActivity = false;
   let prHeadChanged = false;
   let refusalReason = null;
   let quotaReason = null;
+  let accessErrorReason = null;
   let genericReply = false;
   const findings = [];
   const seenFindingRefs = new Set();
   const otherActorResponses = [];
+  // Track latest valid edit per linked status comment ID (order-independent via effectiveTime).
+  const latestStatusById = new Map();
+  let anonStatusSeq = 0;
+
+  const recordStatusComment = (event, eff, body) => {
+    acknowledged = true;
+    const statusKey = event.id !== undefined ? String(event.id) : `anon-${++anonStatusSeq}`;
+    const state = classifyStatusComment(event, body);
+    const ver = versionOf(event);
+    const prev = latestStatusById.get(statusKey);
+    if (!prev || eff > prev.eff || (eff === prev.eff && compareVersions(ver, prev.ver) > 0)) {
+      latestStatusById.set(statusKey, { eff, ver, state, commitId: event.commitId });
+    }
+  };
 
   for (const event of deduped) {
     if (event.kind === 'pr_head_changed' || event.kind === 'synchronize') {
@@ -1183,8 +1449,7 @@ export function evaluateProbeOutcome({
     }
 
     const isReviewerName = event.actor === binding.reviewer && event.actorType === 'Bot';
-    const expectedReviewerId = positiveInt(binding.reviewerActorId) ? binding.reviewerActorId : null;
-    if (!isReviewerName || (expectedReviewerId !== null && event.actorId !== undefined && event.actorId !== expectedReviewerId)) {
+    if (!isReviewerName || (event.actorId !== undefined && event.actorId !== binding.reviewerActorId)) {
       if (event.kind === 'comment' || event.kind === 'review') {
         otherActorResponses.push({
           id: event.id !== undefined ? String(event.id) : null,
@@ -1196,8 +1461,8 @@ export function evaluateProbeOutcome({
       continue;
     }
 
-    // Missing numeric actorId when reviewerActorId is pinned makes linkage ambiguous.
-    if (expectedReviewerId !== null && event.actorId !== expectedReviewerId) {
+    // Numeric reviewer actorId is strictly required for these synthetic approvals.
+    if (event.actorId !== binding.reviewerActorId) {
       unlinkedReviewerActivity = true;
       continue;
     }
@@ -1219,22 +1484,27 @@ export function evaluateProbeOutcome({
       continue;
     }
 
-    const linkedId = event.requestCommentId ?? event.inReplyToId ?? event.triggerCommentId;
-    if (linkedId === undefined) {
+    // Check ALL supplied request-link fields; reject conflicting references.
+    const suppliedLinks = ['requestCommentId', 'inReplyToId', 'triggerCommentId']
+      .filter((k) => event[k] !== undefined)
+      .map((k) => event[k]);
+    if (suppliedLinks.length === 0) {
       unlinkedReviewerActivity = true;
       continue;
     }
+    if (suppliedLinks.some((v) => !positiveInt(v)) || new Set(suppliedLinks).size > 1) {
+      conflictDetected = true;
+      continue;
+    }
+    const linkedId = suppliedLinks[0];
     if (linkedId !== receipt.commentId) {
       ignoredCount += 1;
       continue;
     }
 
     const body = typeof event.body === 'string' ? event.body : '';
-    if (event.kind === 'comment' && event.statusOnly === true) {
-      acknowledged = true;
-      if (event.commitId === binding.head && (event.reviewStatus === 'completed' || COMPLETED_SUMMARY_PATTERN.test(body))) {
-        linkedCleanCompletion = true;
-      }
+    if (event.kind === 'comment' && (event.statusOnly === true || typeof event.reviewStatus === 'string')) {
+      recordStatusComment(event, eff, body);
       continue;
     }
 
@@ -1243,8 +1513,7 @@ export function evaluateProbeOutcome({
       continue;
     }
 
-    // Extract valid pinned-head findings FIRST so review prose (e.g. "not authorized")
-    // never drops genuine findings.
+    // Extract valid pinned-head findings FIRST so review prose never drops genuine findings.
     const validEventFindings =
       event.commitId === binding.head && Array.isArray(event.findings)
         ? event.findings.filter((f) => validFinding(f, binding))
@@ -1264,8 +1533,21 @@ export function evaluateProbeOutcome({
       quotaReason = quotaReason ?? (body.trim() || 'Codex code review usage limit reached.');
       continue;
     }
+    if (event.classification === 'access-error' || ACCESS_ERROR_PATTERN.test(body)) {
+      accessErrorReason = accessErrorReason ?? (body.trim() || 'Codex reported a repository access error.');
+      continue;
+    }
     if (event.classification === 'refusal' || BOT_REFUSAL_PATTERN.test(body)) {
       refusalReason = refusalReason ?? (body.trim() || 'Codex refused the bot request.');
+      continue;
+    }
+    if (
+      event.kind === 'comment' &&
+      (/codex review summary/i.test(body) ||
+        STATUS_NEGATED_RUNNING_PATTERN.test(body) ||
+        STATUS_FAILED_PATTERN.test(body))
+    ) {
+      recordStatusComment(event, eff, body);
       continue;
     }
     if (body.trim().length > 0) {
@@ -1274,6 +1556,11 @@ export function evaluateProbeOutcome({
       ignoredCount += 1;
     }
   }
+
+  const latestStatuses = [...latestStatusById.values()];
+  const statusFailedOrCancelled = latestStatuses.some((s) => s.state === 'failed');
+  const linkedCleanCompletion =
+    !statusFailedOrCancelled && latestStatuses.some((s) => s.state === 'completed' && s.commitId === binding.head);
 
   const common = {
     ...base,
@@ -1325,6 +1612,21 @@ export function evaluateProbeOutcome({
       status: 'quota-blocked',
       quotaReason,
       nextAction: 'check-subscription-quota-do-not-conclude-bot-unsupported',
+    };
+  }
+  if (accessErrorReason !== null) {
+    return {
+      ...common,
+      status: 'access-error',
+      accessErrorReason,
+      nextAction: 'check-connector-repo-permissions-do-not-conclude-bot-unsupported',
+    };
+  }
+  if (statusFailedOrCancelled) {
+    return {
+      ...common,
+      status: 'review-failed-or-cancelled',
+      nextAction: 'inspect-codex-run-failure-do-not-retry',
     };
   }
   if (genericReply) {
