@@ -4,7 +4,7 @@
 
 ## Active sequence
 
-**Next · Check [first review readiness](../prototype/pr-review/first-cloud-review.md) offline.** GitHub graded [#240](EVIDENCE.md#partial-repair-with-the-mac-off) while the Mac was off. Hypher read the individual results offline afterward. Before asking for live permission, prove that separate machines enforce one attempt and Stop, and establish how to attribute a reply to the exact request. Keep the existing practice PRs untouched.
+**Next · [One manual Codex request](../prototype/pr-review/first-cloud-review.md) with the Mac off.** Only the founder can start it. Observe whether a GitHub Actions comment leads to a review of one pinned draft. This tests the sender alone. It grants no repair, follow-up or standing permission. Keep the earlier practice PRs untouched.
 
 | Order | Work | Evidence needed to proceed |
 |---|---|---|
@@ -41,9 +41,11 @@ The [replay](../prototype/pr-review/cloud-replay.mjs) returns one summary with e
 
 ### Cloud trial
 
-**Plan only.** No permission granted. The [first experiment](../prototype/pr-review/first-cloud-review.md) ends after one review request and observation. The repair and recheck below belong to a later, separately approved trial. The [offline replay](../prototype/pr-review/cloud-replay.mjs) has no live collector, sender or stop controls. Leave #221, #236, #237 and #240 untouched. Use a new draft with synthetic gift cards, with the Mac off.
+The [first experiment](../prototype/pr-review/first-cloud-review.md) uses GitHub's first run number for one attempt and a reference in the review for attribution. It ends after read-only observation. Leave #221, #236, #237 and #240 untouched.
 
-#### Check the route before setup
+**After the experiment**, move [the local record](../prototype/pr-review/cloud-action-safety.mjs) into Convex. Share one reservation and Stop across machines. On an eligible PR use one outside reviewer, return findings to the original builder for an approved repair, recheck once and report once. Add a second reviewer after real PRs show time saved. The automation below still needs separate approval.
+
+#### Future automated trial · check the route before setup
 
 The [offline gift card checks](EVIDENCE.md#offline-gift-card-checks) exercise known examples. Keep independent test results separate from reviewer verdicts. Use fresh, undisclosed cases to measure discovery. Reusing these examples only tests the handoff.
 
