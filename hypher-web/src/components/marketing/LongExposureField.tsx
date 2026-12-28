@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { frameDue, type Rect } from "./longExposureLayout";
+import { frameDue, runsLate, type Rect } from "./longExposureLayout";
 import { createLongExposureRenderer, type LongExposureRenderer } from "./longExposureRenderer";
 import { LONG_EXPOSURE_TUNING } from "./longExposureShader";
 
@@ -15,11 +15,15 @@ import { LONG_EXPOSURE_TUNING } from "./longExposureShader";
 // The finish is film grain, not speckle: see the composite pass in longExposureShader.ts.
 // It re-seeds each drawn frame while the water runs, and stays fixed under reduced motion.
 //
+// It is drawn at the screen's own resolution. A device that cannot keep that up drops to the lighter sizes, once, and stays there.
+//
 // The server renders only an empty wrapper; the canvas is created in the
 // effect, so there is nothing heavy to hydrate and a fresh GL context on every
 // mount (React strict mode mounts twice, and a lost context cannot be reused).
 
 const FRAME_MS = 1000 / LONG_EXPOSURE_TUNING.maxFps;
+/** How many drawn frames in a row are timed before deciding that a device is too slow. */
+const TIMED_FRAMES = 60;
 const STILL_CLOCK = LONG_EXPOSURE_TUNING.stillPhase * LONG_EXPOSURE_TUNING.loopSeconds;
 
 /** A box's position inside `root`, from layout offsets (unaffected by transforms mid-animation). */
@@ -128,6 +132,8 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
   let anchorNow = -1;
   let anchorClock = clock;
   let layoutKey = "";
+  let lean = false;
+  let gaps: number[] = [];
 
   function draw(time: number) {
     if (!renderer || contextLost) return;
@@ -151,11 +157,11 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
     if (w < 1 || h < 1) return null;
     const rects = measureCopy(card, copy);
     const dpr = window.devicePixelRatio || 1;
-    const key = `${w}x${h}@${dpr}|${rects.map((r) => `${r.x0},${r.y0},${r.x1},${r.y1}`).join(";")}`;
+    const key = `${w}x${h}@${dpr}${lean ? " lean" : ""}|${rects.map((r) => `${r.x0},${r.y0},${r.x1},${r.y1}`).join(";")}`;
     if (key === layoutKey) return false;
     layoutKey = key;
     renderer.setCopyRects(rects);
-    renderer.resize(w, h, dpr);
+    renderer.resize(w, h, dpr, lean);
     return true;
   }
 
@@ -166,6 +172,14 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
   function tick(now: number) {
     raf = requestAnimationFrame(tick);
     if (!frameDue(now, lastFrame, FRAME_MS)) return;
+    if (!lean && lastFrame > 0) {
+      gaps.push(now - lastFrame);
+      if (gaps.length === TIMED_FRAMES) {
+        lean = runsLate(gaps, FRAME_MS);
+        gaps = [];
+        if (lean) layout(); // drawn again just below
+      }
+    }
     lastFrame = now;
     if (anchorNow < 0) {
       anchorNow = now;
@@ -271,7 +285,7 @@ export function LongExposureField({ copySelector = ".marketing-hero__copy" }: { 
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
-    // Build after the copy has painted: compiling three shaders can block the main thread for a moment.
+    // Build after the copy has painted: compiling four shaders can block the main thread for a moment.
     let stop: (() => void) | null = null;
     const begin = () => {
       stop = startLongExposure(wrap, copySelector);

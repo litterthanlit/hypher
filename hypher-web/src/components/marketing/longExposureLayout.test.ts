@@ -3,13 +3,16 @@ import {
   biasFeatherPx,
   biasSlots,
   canvasSize,
+  cellPx,
   coverWindow,
   fieldSize,
   frameDue,
   grainSeed,
   loopPhase,
   maxStreakPx,
+  meltAt,
   REFERENCE_ASPECT,
+  runsLate,
   UNUSED_SLOT,
   workingSize,
 } from "./longExposureLayout";
@@ -67,18 +70,22 @@ describe("canvasSize", () => {
   });
 
   it("keeps a full-window hero inside the tuned budget on a big or a dense screen", () => {
-    const { maxDpr, pixelBudget } = LONG_EXPOSURE_TUNING;
+    for (const { maxDpr, pixelBudget } of [LONG_EXPOSURE_TUNING, LONG_EXPOSURE_TUNING.lean]) {
     // [window, pixel ratio]: a 1080p monitor, a retina laptop, a 1440p monitor, a 4K screen at 1x and at 2x, an ultra-wide, a phone.
     const screens: [number, number, number][] = [[1920, 1080, 1], [1440, 900, 2], [2560, 1440, 1], [3840, 2160, 1], [3840, 2160, 2], [3440, 1440, 2], [390, 844, 3]];
-    for (const [w, h, ratio] of screens) {
-      const s = canvasSize(w, h, ratio, maxDpr, pixelBudget);
-      expect(s.dpr, `${w}x${h}@${ratio}`).toBeLessThanOrEqual(maxDpr);
-      expect(s.width * s.height, `${w}x${h}@${ratio}`).toBeLessThanOrEqual(pixelBudget * 1.001);
+      for (const [w, h, ratio] of screens) {
+        const s = canvasSize(w, h, ratio, maxDpr, pixelBudget);
+        expect(s.dpr, `${w}x${h}@${ratio}`).toBeLessThanOrEqual(maxDpr);
+        expect(s.width * s.height, `${w}x${h}@${ratio}`).toBeLessThanOrEqual(pixelBudget * 1.001);
+      }
+      // A phone, small as it is, keeps its full ratio up to the cap.
+      expect(canvasSize(390, 844, 3, maxDpr, pixelBudget).dpr).toBe(maxDpr);
     }
-    // The retina laptop draws no more than the inset card it replaced did (1376 by 803 at 1.5).
-    expect(canvasSize(1440, 900, 2, maxDpr, pixelBudget).width * canvasSize(1440, 900, 2, maxDpr, pixelBudget).height).toBeLessThanOrEqual(1376 * 803 * 1.5 * 1.5);
-    // A phone, small as it is, keeps its full ratio up to the cap.
-    expect(canvasSize(390, 844, 3, maxDpr, pixelBudget).dpr).toBe(1.5);
+  });
+
+  it("is sharp: a retina laptop gets every pixel of its screen", () => {
+    const { maxDpr, pixelBudget } = LONG_EXPOSURE_TUNING;
+    expect(canvasSize(1440, 900, 2, maxDpr, pixelBudget)).toEqual({ width: 2880, height: 1800, dpr: 2 });
   });
 });
 
@@ -154,6 +161,44 @@ describe("loopPhase", () => {
       expect(p).toBeGreaterThanOrEqual(0);
       expect(p).toBeLessThan(1);
     }
+  });
+});
+
+describe("the turn into an old screen", () => {
+  const { loopSeconds, stillPhase, melt } = LONG_EXPOSURE_TUNING;
+  const still = stillPhase * loopSeconds;
+  const at = (seconds: number) => meltAt(still + seconds, loopSeconds, stillPhase, melt.times);
+
+  it("begins as clean water, becomes a whole screen, and is clean water again when the loop closes", () => {
+    expect(at(0)).toBe(0);
+    expect(at(loopSeconds * ((melt.times[1] + melt.times[2]) / 2))).toBe(1);
+    expect(at(loopSeconds - 1e-6)).toBe(0);
+    expect(at(loopSeconds)).toBe(0);
+  });
+
+  it("never jumps, and takes seconds each way", () => {
+    let largest = 0;
+    for (let frame = 1; frame <= loopSeconds * 30; frame++) largest = Math.max(largest, Math.abs(at(frame / 30) - at((frame - 1) / 30)));
+    expect(largest).toBeGreaterThan(0);
+    expect(largest).toBeLessThan(0.01);
+    expect((melt.times[1] - melt.times[0]) * loopSeconds).toBeGreaterThan(6);
+    expect((melt.times[3] - melt.times[2]) * loopSeconds).toBeGreaterThan(6);
+  });
+
+  it("has whole-pixel cells, never too small to have a gap", () => {
+    for (const scale of [0.75, 1, 1.25, 1.5, 1.77, 2]) expect(Number.isInteger(cellPx(melt.cellPx, scale))).toBe(true);
+    expect(cellPx(6, 2)).toBe(12);
+    expect(cellPx(1, 0.75)).toBe(3);
+  });
+});
+
+describe("runsLate", () => {
+  const FRAME_MS = 1000 / 30;
+  it("is a device that is late most of the time, and not one long pause", () => {
+    expect(runsLate(Array(60).fill(70), FRAME_MS)).toBe(true);
+    expect(runsLate(Array(60).fill(33.4), FRAME_MS)).toBe(false);
+    expect(runsLate([4000, ...Array(59).fill(33.4)], FRAME_MS)).toBe(false);
+    expect(runsLate([], FRAME_MS)).toBe(false);
   });
 });
 
