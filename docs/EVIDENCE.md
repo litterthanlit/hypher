@@ -8,6 +8,14 @@ Results from past trials, the runs that support public claims, and the paused co
 
 The split example leaves all three choices open. Stop after the first round ends the request at three turns. The [controller tests](../prototype/council/council.test.mjs) cover missing and conflicting answers, duplicate events, wrong sessions, changed approvals, expiry and revocation in one process. The host supplies the roster and clock. No live agent, authenticated handoff, durable state, cross-device Stop or Mac-off Council was tested. Scripted answers cannot establish whether a discussion improves on one agent's advice.
 
+### Shared Council controls
+
+**Offline only.** The [shared rehearsal](../prototype/council/README.md#shared-controls) used the same six scripted turns with the Convex handlers in a local emulator. The complete run returned the same recommendation and dissent. Two clients requested the same turn and only one succeeded. A worker thread was terminated after its start committed but before it received confirmation. A fresh thread could not take that turn again.
+
+A second signed-in test client stopped the rehearsal after three or five answers. No later turn started. Stop before the sixth receipt prevented the local recommendation from being released. Another project owner could neither read nor stop the request. Project deletion removed the control records in a separate cleanup test.
+
+The emulator serializes mutations. The workers shared one local database that stayed up. This does not establish real cross-machine contention, database durability, phone access, live identity, real agent delivery or recovery of discussion text. The Stop control was checked through server-rendered markup and handler tests only. No live trial is authorized.
+
 ## Cloud review replay
 
 **Offline · December 25, 2026.** Run `node --test prototype/pr-review/cloud-replay.test.mjs` to see the three summaries. The [fixture](../prototype/pr-review/cloud-replay.test.mjs) models [#221](PLAN.md#cloud-baseline) with synthetic identities, commits and evidence references. It never contacts GitHub or a model.

@@ -23,6 +23,22 @@ The [example](example.mjs) supplies the content. The [controller](council.mjs) h
 
 Call `stop()`, `revoke()` or `uncertain()` to end an active rehearsal. There is no retry. A missing answer becomes an incomplete result at expiry. Stop only prevents future turns.
 
+## Shared controls
+
+From the repository root, install the locked dependencies with `npm ci --ignore-scripts --no-audit --no-fund`. Run the following in `hypher-web` without a deployment or provider account.
+
+```sh
+npm test -- convex/council.test.ts src/lib/councilRehearsal.test.mjs src/components/CouncilControls.test.tsx
+```
+
+[The shared rehearsal](shared.mjs) runs the same guest question and scripted participants. A local Convex emulator executes the [actual control handlers](../../hypher-web/convex/council.ts). No browser, hosted database or agent is needed. The standalone command above still runs entirely in memory.
+
+- **Register once.** An internal adapter must supply a trusted, owner-approved preview for an existing project. There is no public start or registration button. The owner sees the latest request in Project Pulse only if a record exists. **Stop Council** targets that exact request. Server-side revocation is also terminal.
+- **Spend before answering.** A single mutation checks the project, owner access, request, approval, participant, round, server deadline and prior turns. Start commits the turn. Only one turn can be outstanding. A lost result cannot free it. Stop prevents future starts. It cannot recall work that has already started.
+- **Accept the receipt.** The controller validates the answer locally. Only a fingerprint of the answer and ticket goes to the store. Three first-round receipts are required before the challenge. A conflicting receipt ends the request. A late Stop can withhold the final receipt and the recommendation.
+- **Data and recovery.** The record contains owner and project IDs, request ID, timestamps, state, fingerprints and up to six turn entries. It contains no question, proposals, report, session credentials or raw session IDs. Records remain until project deletion so a prior grant cannot be reused. A replacement worker can see a spent turn. It cannot reconstruct missing answers. After an unclear send, stop and require a new decision.
+- **Time.** An expired request cannot start a turn. Server time is checked on access. An idle screen can show a deadline warning until the next server update. A device clock alone cannot disable Stop.
+
 ## Limits
 
-The simulator trusts the host for identities, delivery and time. Its tickets correlate answers and carry no authority outside this instance. Closing the process loses all state. No storage, provider authentication, real usage measurement, independent model reasoning or cloud recovery is demonstrated. Do not send sensitive material. The [live prerequisites](../../docs/PLAN.md#first-council) still apply.
+The simulator trusts the host for identities, delivery and time. Its tickets correlate answers and carry no authority outside this instance. Closing the emulator loses its database. These checks do not prove cross-machine persistence, provider authentication, real usage measurement, independent model reasoning or cloud recovery. Do not send sensitive material. The [live prerequisites](../../docs/PLAN.md#first-council) still apply.

@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
+import { CouncilControls } from "./CouncilControls";
 import { api } from "../../convex/_generated/api";
 import type { Doc, Id } from "../../convex/_generated/dataModel";
 import type {
@@ -958,6 +959,8 @@ export function ProjectPulse({
           </button>
         </div>
       </header>
+
+      <CouncilControls key={project.id} projectId={project.id as Id<"objects">} />
 
       <div className="project-pulse-grid">
         <section className="project-pulse-panel">

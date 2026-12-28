@@ -18,6 +18,7 @@ import type * as beta from "../beta.js";
 import type * as captureTokens from "../captureTokens.js";
 import type * as cliDevice from "../cliDevice.js";
 import type * as connections from "../connections.js";
+import type * as council from "../council.js";
 import type * as crons from "../crons.js";
 import type * as github from "../github.js";
 import type * as githubIntegrations from "../githubIntegrations.js";
@@ -83,6 +84,7 @@ declare const fullApi: ApiFromModules<{
   captureTokens: typeof captureTokens;
   cliDevice: typeof cliDevice;
   connections: typeof connections;
+  council: typeof council;
   crons: typeof crons;
   github: typeof github;
   githubIntegrations: typeof githubIntegrations;

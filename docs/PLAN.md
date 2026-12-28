@@ -32,6 +32,8 @@ Work one stage at a time. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../RE
 
 **How to verify it.** Start with the [offline rehearsal](../prototype/council/README.md) and its [limits](EVIDENCE.md#council-rehearsal). Exercise the full exchange first with simulated participants, including a split, a changed vote, a missing response, a duplicate, a wrong session and a stop between rounds. Keep that rehearsal separate from the live result. A repeated event cannot spend a turn twice. Stop, timeout, lost authority or an unverified participant must leave one clear incomplete report and no further dispatch. An unclear send stays spent.
 
+The [shared control rehearsal](../prototype/council/README.md#shared-controls) covers local clients using an emulated database. The cross-machine gate is still open.
+
 **Before requesting live approval**, rehearse a worker crash and restart mid-round, two workers racing for one turn, and Stop from a second device. All three must pass using shared, durable state across machines. Prove at most one send per authorized turn, no retry after an uncertain send and no new sends after Stop or revocation. Missing state blocks dispatch. Demonstrate that replies belong to the approved request and sessions. The single-machine store alone cannot pass this gate.
 
 For the approved cloud trial, ask once from a phone with the Mac shut down. All three must contribute twice, each second answer addressing a peer’s idea. Require zero reminders or pasted messages and one result. Record separately whether the discussion improved on the best first answer, uncovered a risk or changed the proposed check. Agreement alone earns no credit for better judgment.
