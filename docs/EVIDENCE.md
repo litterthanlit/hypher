@@ -2,6 +2,12 @@
 
 Results from past trials, the runs that support public claims, and the paused continuity work. **Nothing here assigns work or authorizes a live action.** Use [PRODUCT.md](PRODUCT.md) for direction and [PLAN.md → Active sequence](PLAN.md#active-sequence) for the next task.
 
+## Council rehearsal
+
+**Offline simulation.** Run [the guest-access example](../prototype/council/README.md) with `node prototype/council/rehearse.mjs`. Three scripted participants give different first answers. In the challenge round, the simulated Opus switches from workspace access to project-only access after the concern about private project names. The simulated Neon still favors a bundle because a contract may end across several projects at once. The result is a 2–1 recommendation with no decision recorded. The suggested access checks were not run.
+
+The split example leaves all three choices open. Stop after the first round ends the request at three turns. The [controller tests](../prototype/council/council.test.mjs) cover missing and conflicting answers, duplicate events, wrong sessions, changed approvals, expiry and revocation in one process. The host supplies the roster and clock. No live agent, authenticated handoff, durable state, cross-device Stop or Mac-off Council was tested. Scripted answers cannot establish whether a discussion improves on one agent's advice.
+
 ## Cloud review replay
 
 **Offline · December 25, 2026.** Run `node --test prototype/pr-review/cloud-replay.test.mjs` to see the three summaries. The [fixture](../prototype/pr-review/cloud-replay.test.mjs) models [#221](PLAN.md#cloud-baseline) with synthetic identities, commits and evidence references. It never contacts GitHub or a model.
