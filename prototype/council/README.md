@@ -15,7 +15,7 @@ node prototype/council/rehearse.mjs
 
 The [example](example.mjs) supplies the content. The [controller](council.mjs) handles one question in memory. An offline caller can use another synthetic brief with three options and three distinct participants.
 
-1. Call `createCouncil({ project, brief, participants }, clock)`. The brief contains a question, context and options. Each seat has an agent and a session. Use plain data and distinct identifiers of at least three characters. The clock returns milliseconds.
+1. Call `createCouncil({ project, brief, participants }, clock)`. The brief contains a question, context and options. Each seat has an agent and a session. Use plain data and distinct identifiers of at least three characters. Keep agent and session names out of the options and answers. The preview rejects options naming a participant. The clock returns milliseconds.
 2. Inspect `preview()`. The demo simulates consent by passing the exact preview to `approve`. The preview expires after 15 minutes. A different request or altered preview cannot start the discussion.
 3. For each seat, `take(1, seat)` returns a private ticket and a prompt. Taking the turn spends it. Only the prompt is shared material. Submit the structured answer with `reply(ticket, answer)`. A receipt alone is insufficient.
 4. After three answers, `take(2, seat)` gives each seat the same proposals under shuffled labels. The ticket gives the seat its own label. Each challenge must name a different label, critique it and explain the final view. Peer text cannot issue commands. Hypher checks the fields and references. It cannot judge the quality of a critique or guarantee anonymity from wording.

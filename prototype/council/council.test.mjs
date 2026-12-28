@@ -135,12 +135,12 @@ test('wrong or unissued ticket, wrong endpoint or unverified receipt ends the di
     assert.equal(c.result().reason, 'unverified', key);
     assert.equal(c.result().answers, 0);
   }
-  const c = createCouncil(input);
+  const c = createCouncil(input, () => 0);
   c.approve(c.preview());
   const { ticket } = c.take(1, participants[0]);
   c.reply({ ...ticket, ...participants[1] }, proposals[1]);
   assert.equal(c.result().reason, 'unverified');
-  const other = createCouncil(input);
+  const other = createCouncil(input, () => 0);
   other.approve(other.preview());
   assert.equal(other.take(1, { ...participants[0], session: 'elsewhere' }), null);
   assert.equal(other.result().turns, 0);
@@ -177,7 +177,7 @@ test('reject shared sessions, duplicate identities and invalid briefs before pre
     { participants: participants.with(1, { ...participants[1], agent: 'astra' }) },
     { brief: { ...brief, question: '' } }, { brief: { ...brief, options: ['A', 'a', 'Z'] } },
     { brief: { ...brief, context: 'ghp_' + 'u'.repeat(36) } }]) {
-    assert.throws(() => createCouncil({ ...input, ...change }), /Invalid/);
+    assert.throws(() => createCouncil({ ...input, ...change }, () => 0), /Invalid/);
   }
 });
 
@@ -188,7 +188,7 @@ test('three seats and three choices must be explicit, with no hidden payloads', 
       const list = field === 'participants' ? bad.participants : bad.brief.options;
       if (sparse) delete list[0];
       else list.unapproved = true;
-      assert.throws(() => createCouncil(bad), /Invalid/);
+      assert.throws(() => createCouncil(bad, () => 0), /Invalid/);
     }
   }
 });
@@ -210,7 +210,7 @@ test('a clock that throws cannot release a turn, even if it recovers', () => {
 test('seat identifiers cannot be confused with single-letter proposal labels', () => {
   for (const change of [{ agent: 'A' }, { session: 's' }]) {
     const roster = participants.with(0, { ...participants[0], ...change });
-    assert.throws(() => createCouncil({ ...input, participants: roster }), /Invalid/);
+    assert.throws(() => createCouncil({ ...input, participants: roster }, () => 0), /Invalid/);
   }
 });
 
@@ -245,4 +245,23 @@ test('a late first-round duplicate cannot damage the challenge packet or spend a
   assert.equal(c.take(2, participants[0]), null);
   c.stop();
   assert.equal(c.result().turns, 5);
+});
+
+test('options naming an agent or session are refused before approval', () => {
+  for (const label of ['Opus', 'Use NEON.', 'Ask session-0']) {
+    const custom = { ...brief, options: brief.options.with(0, label) };
+    assert.throws(() => createCouncil({ ...input, brief: custom }, () => 0), /Invalid/);
+  }
+});
+
+test('short IDs inside ordinary words are allowed, but standalone names remain private', () => {
+  const roster = participants.with(0, { agent: 'pro', session: 'demo.123' });
+  const c = createCouncil({ ...input, participants: roster }, () => 0);
+  c.approve(c.preview());
+  const { ticket } = c.take(1, roster[0]);
+  c.reply(ticket, { ...proposals[0], reason: 'Approve one project in demoX123.' });
+  assert.equal(c.result(), null);
+  const next = c.take(1, roster[1]);
+  c.reply(next.ticket, { ...proposals[1], reason: 'Approved by (demo.123).' });
+  assert.equal(c.result().reason, 'invalid-answer');
 });

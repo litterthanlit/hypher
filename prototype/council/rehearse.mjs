@@ -44,7 +44,8 @@ function rehearse(mode) {
   if (mode === '--details') {
     console.log('\nFirst proposals');
     for (const p of result.details.proposals) {
-      console.log(`${p.agent} · ${p.choice} — ${p.reason} ${p.assumption} ${p.risk} ${p.check}`);
+      console.log(`${p.agent} · ${p.choice} — ${p.reason}`);
+      console.log(`  Assumption · ${p.assumption}\n  Risk · ${p.risk}\n  Check · ${p.check}`);
     }
     console.log('\nPeer challenges');
     for (const p of result.details.challenges) console.log(`${p.agent} challenged ${p.peer} — ${p.critique}`);

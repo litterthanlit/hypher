@@ -13,6 +13,13 @@ const fields = (value, names) => value && Object.getPrototypeOf(value) === Objec
 const line = (value, limit) => plain(value, limit) === value;
 const identifier = value => line(value, 60) && /^[a-z][a-z0-9._-]{2,}$/i.test(value);
 
+// IDs have already passed identifier(). A dot is their only regex metacharacter.
+function namesParticipant(text, participants) {
+  const ids = participants.flatMap(p => [p.agent, p.session]);
+  const alternatives = ids.map(id => id.replaceAll('.', '\\.')).join('|');
+  return new RegExp(`(?<![\\p{L}\\p{N}_])(?:${alternatives})(?![\\p{L}\\p{N}_])`, 'iu').test(text);
+}
+
 function preview(input, start) {
   try {
     const { project, brief, participants } = structuredClone(input);
@@ -24,6 +31,7 @@ function preview(input, start) {
         !triple(participants) ||
         !participants.every(p => fields(p, ['agent', 'session']) && identifier(p.agent) && identifier(p.session)) ||
         !unique(participants.map(p => p.agent)) || !unique(participants.map(p => p.session)) ||
+        brief.options.some(option => namesParticipant(option, participants)) ||
         !Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(start + 900_000)) return null;
 
     return {
@@ -56,9 +64,8 @@ function valid(answer, ticket, card) {
   if (!fields(answer, challenge ? challengeFields : proposalFields) ||
       !card.brief.options.includes(answer.choice)) return false;
   if (challenge && (!['A', 'B', 'C'].includes(answer.peer) || answer.peer === ticket.label)) return false;
-  return Object.values(answer).every(value => line(value, 160) &&
-    card.participants.every(({ agent, session }) =>
-      !value.toLowerCase().includes(agent.toLowerCase()) && !value.toLowerCase().includes(session.toLowerCase())));
+  return Object.entries(answer).every(([key, value]) =>
+    key === 'choice' || key === 'peer' || (line(value, 160) && !namesParticipant(value, card.participants)));
 }
 
 // A single, in-memory rehearsal. The caller represents a trusted host with a

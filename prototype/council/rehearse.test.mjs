@@ -23,6 +23,9 @@ test('rehearsal shows the limits, one answer, and the original contributions on 
   assert.ok(expanded.stdout.startsWith(stdout));
   assert.match(expanded.stdout, /First proposals/);
   assert.match(expanded.stdout, /Opus challenged Astra/);
+  assert.match(expanded.stdout, /Assumption · One workspace can serve several clients/);
+  assert.match(expanded.stdout, /Risk · A guest may need several invitations/);
+  assert.match(expanded.stdout, /Check · Search for a second project/);
 });
 
 test('a split leaves the decision open and Stop prevents the entire second round', () => {
