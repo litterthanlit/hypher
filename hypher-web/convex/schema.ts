@@ -186,6 +186,29 @@ export default defineSchema({
     .index("by_type", ["type"])
     .index("by_user", ["userId"]),
 
+  // One bounded permission record per Council. No prompts, replies, jobs or credentials.
+  councilControls: defineTable({
+    userId: v.string(),
+    projectId: v.id("objects"),
+    requestId: v.string(),
+    approval: v.string(),
+    seats: v.array(v.string()),
+    expires: v.number(),
+    updated: v.number(),
+    state: v.union(
+      v.literal("active"), v.literal("stopped"), v.literal("revoked"),
+      v.literal("expired"), v.literal("uncertain"), v.literal("complete"),
+    ),
+    turns: v.array(v.object({
+      seat: v.string(),
+      round: v.union(v.literal(1), v.literal(2)),
+      answer: v.union(v.null(), v.string()),
+    })),
+  })
+    .index("by_request", ["requestId"])
+    .index("by_approval", ["approval"])
+    .index("by_user_project", ["userId", "projectId"]),
+
   projectMemories: defineTable({
     userId: v.string(),
     projectId: v.id("objects"),

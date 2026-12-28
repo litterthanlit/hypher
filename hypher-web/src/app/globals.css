@@ -5690,6 +5690,25 @@ body:has(.capture-root) {
   font-size: 13px;
 }
 
+.council-controls {
+  position: static;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.council-controls > div {
+  flex: 1 1 280px;
+  line-height: 1.55;
+}
+
+.council-controls strong {
+  color: var(--text-primary);
+}
+
+.council-controls button {
+  min-height: 44px;
+}
+
 .project-pulse-needs-you-actions {
   display: flex;
   gap: 8px;
