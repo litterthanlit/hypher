@@ -106,10 +106,12 @@ it("spends the second scripted turn when the Stop window is missed", async () =>
 it("ordinary adapters and replayed jobs cannot advance a waiting run or rewrite the proof", async () => {
   const { t, status, advance, target } = await waiting();
   const row = (await t.run(({ db }) => db.query("councilControls").unique()))!;
-  const turn = { ...target, approval: row.approval, round: 1 as const };
+  const turn = {
+    ...target, approval: row.approval, round: 1 as const, attemptId: "11111111-2222-4333-8444-555555555555",
+  };
   expect(await t.mutation(internal.council.start, { ...turn, seat: row.seats[1] })).toBe(false);
   expect(await t.mutation(internal.council.finish, {
-    ...turn, seat: row.seats[0], answer: "f".repeat(64),
+    ...turn, seat: row.seats[0], answer: "f".repeat(64), usageMicros: 0,
   })).toBe(false);
   const replay = async () => {
     const before = await status();
