@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useConvexAuth, useMutation, useQueries, type RequestForQueries } from "convex/react";
 import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { api } from "../../convex/_generated/api";
@@ -9,6 +9,25 @@ import type { Id } from "../../convex/_generated/dataModel";
 type Status = NonNullable<FunctionReturnType<typeof api.council.status>>;
 type Target = FunctionArgs<typeof api.council.stop>;
 type StopState = "idle" | "pending" | "failed" | "stopped";
+type PracticeState = "idle" | "pending" | "accepted" | "declined" | "unknown";
+
+// Unlike Stop, starting is one-shot even if the response goes missing.
+export async function requestPractice(
+  lock: { current: boolean },
+  projectId: Id<"objects">,
+  begin: (args: FunctionArgs<typeof api.council.beginPractice>) => Promise<boolean>,
+  setState: (state: PracticeState) => void,
+) {
+  if (lock.current) return;
+  lock.current = true;
+  setState("pending");
+  try {
+    const accepted = await begin({ projectId, consent: "council-stop-v1" });
+    setState(accepted ? "accepted" : "declined");
+  } catch {
+    setState("unknown");
+  }
+}
 
 // The lock belongs to a single mounted project and request. Never retry a
 // stale stop against whatever discussion happens to replace it.
@@ -39,25 +58,83 @@ export function CouncilControls({ projectId }: { projectId: Id<"objects"> }) {
   // useQueries keeps a failed status subscription from taking down Project Pulse.
   const queries = useMemo(() => {
     const watch: RequestForQueries = {};
-    if (ready) watch.status = { query: api.council.status, args: { projectId } };
+    if (ready) {
+      watch.status = { query: api.council.status, args: { projectId } };
+      watch.practiceAvailable = { query: api.council.practiceAvailable, args: { projectId } };
+    }
     return watch;
   }, [ready, projectId]);
-  const status: Status | Error | null | undefined = useQueries(queries).status;
-  if (!ready || !status) return null;
+  const results = useQueries(queries);
+  const status: Status | Error | null | undefined = results.status;
+  if (!ready || status === undefined) return null;
+  if (status === null) {
+    return results.practiceAvailable === true ? <PracticeConsent key={projectId} projectId={projectId} /> : null;
+  }
   if (status instanceof Error) {
     return <p role="alert">Council status unavailable. Reload to check this project.</p>;
   }
   return <CouncilNotice key={status.requestId} projectId={projectId} status={status} />;
 }
 
+function PracticeConsent({ projectId }: { projectId: Id<"objects"> }) {
+  const begin = useMutation(api.council.beginPractice);
+  const lock = useRef(false);
+  const [action, setAction] = useState<PracticeState>("idle");
+  const description = useId();
+  return (
+    <aside className="project-pulse-needs-you council-controls" aria-label="Council rehearsal">
+      <div>
+        <p><strong>Rehearse Stop once for this project</strong></p>
+        <div id={description}>
+          <p>Test shared state with a fictional guest access question. Should guests see one project
+            or the whole workspace? No real agents. Up to 2 simulated turns, 15 minutes maximum.</p>
+          <p>Two scheduled jobs compete for the first turn. A simulated restart checks for repeats.
+            Wait for “Tap Stop now” before stopping. You have 2 minutes from that signal.
+            Stopping early ends the rehearsal without a result.</p>
+          <p>Hypher stores counts, IDs, timing, hashes and the result until you delete this project.</p>
+        </div>
+        <p role="status">
+          {action === "pending" && "Starting rehearsal…"}
+          {action === "accepted" && "Rehearsal started. Waiting for status…"}
+          {action === "declined" && "Rehearsal unavailable. Reload to check this project."}
+          {action === "unknown" && "Start unconfirmed. Check project status. Do not start again."}
+        </p>
+      </div>
+      <button type="button" className="project-pulse-btn" aria-describedby={description}
+        aria-disabled={action !== "idle"}
+        onClick={() => void requestPractice(lock, projectId, begin, setAction)}>
+        Start rehearsal
+      </button>
+    </aside>
+  );
+}
+
+function practiceProgress({ phase, checkAt }: NonNullable<Status["rehearsal"]>, state: Status["state"], elapsed: boolean) {
+  if (phase === "blocked" && state === "stopped") return "Stop blocked the second simulated turn.";
+  if (phase === "missed") return "Window missed. The second simulated turn started before Stop.";
+  if (elapsed && (phase === "waiting" || state === "active"))
+    return "Check due on this device. Reload if the result does not appear.";
+  if (phase === "waiting") {
+    const time = new Date(checkAt).toLocaleTimeString();
+    if (state === "stopped") return `Wait for the check at ${time} local time to confirm the result.`;
+    if (state === "active") return `Tap Stop now, then wait for the check at ${time} local time.`;
+  }
+  if (state === "active" && phase === "racing") return "Two scheduled jobs are racing for the first turn. Wait for the Stop prompt.";
+  if (state === "active" && phase === "restart") return "A simulated restart is checking for a repeated turn.";
+  return "Inconclusive. No confirmed check of the next turn.";
+}
+
 function CouncilNotice({ projectId, status }: { projectId: Id<"objects">; status: Status }) {
   const stop = useMutation(api.council.stop);
   const lock = useRef(false);
   const notice = useRef<HTMLDivElement>(null);
+  const description = useId();
   const returnFocus = useRef(false);
   const [action, setAction] = useState<StopState>("idle");
   const state = action === "stopped" && status.state === "active" ? "stopped" : status.state;
-  const [elapsed, setElapsed] = useState(() => Date.now() >= status.expires);
+  const waiting = status.rehearsal?.phase === "waiting";
+  const deadline = status.rehearsal?.phase === "waiting" ? status.rehearsal.checkAt : status.expires;
+  const [elapsed, setElapsed] = useState(() => Date.now() >= deadline);
 
   useEffect(() => {
     if (state !== "active" && returnFocus.current) {
@@ -68,17 +145,24 @@ function CouncilNotice({ projectId, status }: { projectId: Id<"objects">; status
 
   // The device clock is advisory. Only the server can expire a request.
   useEffect(() => {
-    if (state !== "active" || elapsed) return;
-    const timeout = setTimeout(() => setElapsed(true), Math.max(0, status.expires - Date.now()));
+    if (state !== "active" && !waiting) return;
+    const remaining = deadline - Date.now();
+    setElapsed(remaining <= 0);
+    if (remaining <= 0) return;
+    const timeout = setTimeout(() => setElapsed(true), remaining);
     return () => clearTimeout(timeout);
-  }, [elapsed, state, status.expires]);
+  }, [state, deadline, waiting]);
 
   return (
     <aside className="project-pulse-needs-you council-controls" aria-label="Council">
       <div>
-        <div ref={notice} role="status" tabIndex={-1}>
-          <p><strong>Council · {state === "active" && elapsed ? "Check deadline" : state}</strong>
-            {" · "}{status.started} of 6 turns started · {status.answered} {status.answered === 1 ? "answer" : "answers"}</p>
+        <div ref={notice} role="status" tabIndex={-1} id={description}>
+          <p>
+            <strong>{status.rehearsal ? "Council rehearsal" : "Council"} · {state === "active" && elapsed ? "Check deadline" : state}</strong>
+            {" · "}{status.started} of {status.rehearsal ? "2 simulated" : "6"} turns started
+            {" · "}{status.answered} {status.answered === 1 ? "answer" : "answers"}
+          </p>
+          {status.rehearsal && <p>{practiceProgress(status.rehearsal, state, elapsed)}</p>}
           {state === "active" && (
             <p>Stop prevents new turns. Turns already started may still finish.</p>
           )}
@@ -95,13 +179,14 @@ function CouncilNotice({ projectId, status }: { projectId: Id<"objects">; status
           type="button"
           className="project-pulse-btn"
           aria-disabled={action === "pending"}
+          aria-describedby={description}
           onBlur={() => { returnFocus.current = false; }}
           onClick={() => {
             returnFocus.current = true;
             void requestStop(lock, { projectId, requestId: status.requestId }, stop, setAction);
           }}
         >
-          {action === "pending" ? "Stopping…" : "Stop Council"}
+          {action === "pending" ? "Stopping…" : status.rehearsal ? "Stop rehearsal" : "Stop Council"}
         </button>
       )}
     </aside>

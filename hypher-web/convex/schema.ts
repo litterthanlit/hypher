@@ -1,3 +1,4 @@
+import { progress } from "./lib/councilPractice";
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import { handoffProposalValidator, repoSnapshotValidator } from "./lib/structuredHandoffValidators";
@@ -193,6 +194,10 @@ export default defineSchema({
     requestId: v.string(),
     approval: v.string(),
     seats: v.array(v.string()),
+    rehearsal: v.optional(v.object({
+      ...progress,
+      winner: v.optional(v.union(v.literal("a"), v.literal("b"))),
+    })),
     expires: v.number(),
     updated: v.number(),
     state: v.union(
@@ -205,6 +210,7 @@ export default defineSchema({
       answer: v.union(v.null(), v.string()),
     })),
   })
+    .index("by_project", ["projectId"])
     .index("by_request", ["requestId"])
     .index("by_approval", ["approval"])
     .index("by_user_project", ["userId", "projectId"]),
