@@ -53,9 +53,18 @@ export function CouncilControls({ projectId }: { projectId: Id<"objects"> }) {
 function CouncilNotice({ projectId, status }: { projectId: Id<"objects">; status: Status }) {
   const stop = useMutation(api.council.stop);
   const lock = useRef(false);
+  const notice = useRef<HTMLDivElement>(null);
+  const returnFocus = useRef(false);
   const [action, setAction] = useState<StopState>("idle");
   const state = action === "stopped" && status.state === "active" ? "stopped" : status.state;
   const [elapsed, setElapsed] = useState(() => Date.now() >= status.expires);
+
+  useEffect(() => {
+    if (state !== "active" && returnFocus.current) {
+      returnFocus.current = false;
+      notice.current?.focus();
+    }
+  }, [state]);
 
   // The device clock is advisory. Only the server can expire a request.
   useEffect(() => {
@@ -66,15 +75,17 @@ function CouncilNotice({ projectId, status }: { projectId: Id<"objects">; status
 
   return (
     <aside className="project-pulse-needs-you council-controls" aria-label="Council">
-      <div role="status">
-        <p><strong>Council · {state === "active" && elapsed ? "Check deadline" : state}</strong>
-          {" · "}{status.started} of 6 turns started · {status.answered} {status.answered === 1 ? "answer" : "answers"}</p>
-        {state === "active" && (
-          <p>Stop prevents new turns. Turns already started may still finish.</p>
-        )}
-        {state !== "active" && state !== "complete" && status.started > status.answered && (
-          <p>Turns already started may still finish.</p>
-        )}
+      <div>
+        <div ref={notice} role="status" tabIndex={-1}>
+          <p><strong>Council · {state === "active" && elapsed ? "Check deadline" : state}</strong>
+            {" · "}{status.started} of 6 turns started · {status.answered} {status.answered === 1 ? "answer" : "answers"}</p>
+          {state === "active" && (
+            <p>Stop prevents new turns. Turns already started may still finish.</p>
+          )}
+          {state !== "active" && state !== "complete" && status.started > status.answered && (
+            <p>One turn started without a recorded answer.</p>
+          )}
+        </div>
         {state === "active" && action === "failed" && (
           <p role="alert">Stop unconfirmed. Check your connection and try again.</p>
         )}
@@ -83,8 +94,12 @@ function CouncilNotice({ projectId, status }: { projectId: Id<"objects">; status
         <button
           type="button"
           className="project-pulse-btn"
-          disabled={action === "pending"}
-          onClick={() => void requestStop(lock, { projectId, requestId: status.requestId }, stop, setAction)}
+          aria-disabled={action === "pending"}
+          onBlur={() => { returnFocus.current = false; }}
+          onClick={() => {
+            returnFocus.current = true;
+            void requestStop(lock, { projectId, requestId: status.requestId }, stop, setAction);
+          }}
         >
           {action === "pending" ? "Stopping…" : "Stop Council"}
         </button>

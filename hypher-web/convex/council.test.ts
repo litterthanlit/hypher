@@ -207,3 +207,18 @@ it("a damaged first round cannot unlock the challenge", async () => {
   expect(await t.mutation(internal.council.start, { ...first, round: 2 })).toBe(false);
   expect((await status())?.state).toBe("uncertain");
 });
+
+it("a damaged active record cannot hold the project hostage past its deadline", async () => {
+  const { device, t, register, grant, first, status } = await setup();
+  expect(await register()).toBe(true);
+  await t.run(async ({ db }) => {
+    const row = await db.query("councilControls").unique();
+    await db.patch(row!._id, { seats: [first.seat] });
+  });
+  vi.setSystemTime(grant.expires);
+  expect((await status())?.state).toBe("uncertain");
+  const fresh = { ...grant, requestId: nextId, expires: Date.now() + 900_000, approval: "c".repeat(64) };
+  expect(await device().mutation(internal.council.register, fresh)).toBe(true);
+  expect(await t.mutation(internal.council.start, first)).toBe(false);
+  expect(await status()).toMatchObject({ requestId: nextId, state: "active", started: 0 });
+});

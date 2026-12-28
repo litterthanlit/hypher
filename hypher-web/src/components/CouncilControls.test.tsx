@@ -54,6 +54,13 @@ describe("Council in Project Pulse", () => {
     expect(html).not.toContain("<button");
   });
 
+  it("gives focus a status target and describes unanswered turns historically after Stop", () => {
+    const html = render({ ...active, state: "stopped" });
+    expect(html).toMatch(/role="status"[^>]*tabindex="-1"/i);
+    expect(html).toContain("One turn started without a recorded answer.");
+    expect(html).not.toContain("may still finish");
+  });
+
   it("a device clock alone cannot disable Stop", () => {
     vi.setSystemTime(active.expires);
     expect(render(active)).toContain("Stop Council");

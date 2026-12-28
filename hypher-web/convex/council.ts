@@ -66,7 +66,13 @@ export const register = internalMutation({
     if (await ctx.db.query("councilControls").withIndex("by_approval", q => q.eq("approval", approval)).first())
       return false;
     const previous = await latest(ctx, userId, projectId);
-    if (previous && previous.state === "active" && state(previous, now) !== "expired") return false;
+    if (previous?.state === "active") {
+      const prior = state(previous, now);
+      if (prior === "active") return false;
+      // Retire damaged records too. They grant no work and must not prevent
+      // the owner from approving a new, distinct discussion.
+      await ctx.db.patch(previous._id, { state: prior });
+    }
     await ctx.db.insert("councilControls", { ...args, userId, state: "active", updated: now, turns: [] });
     return true;
   },
@@ -165,7 +171,9 @@ export const uncertain = internalMutation({
   args: turn, returns: v.boolean(),
   handler: async (ctx, args) => {
     const row = await current(ctx, args);
-    if (!row || row.turns.find(matches(args))?.answer !== null) return false;
+    // Either start or finish can commit before the worker loses its reply.
+    // Close the active discussion even when this receipt is already stored.
+    if (!row || !row.turns.some(matches(args))) return false;
     await ctx.db.patch(row._id, { state: "uncertain", updated: Date.now() });
     return true;
   },

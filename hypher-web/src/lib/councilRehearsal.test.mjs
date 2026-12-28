@@ -119,3 +119,21 @@ it("a worker killed after commit cannot repeat the turn in a fresh thread", asyn
   expect(await store.uncertain(workerData)).toBe(true);
   expect((await status()).state).toBe("uncertain");
 });
+
+it.each([1, 5, 6])("lost receipt confirmation after answer %i cannot leave an active grant", async n => {
+  const { projectId, store, status } = await lab();
+  const finish = store.finish;
+  let spent;
+  store.finish = async args => {
+    const ok = await finish(args);
+    if ((await status()).answered === n) {
+      spent = args;
+      throw new Error("receipt confirmation lost");
+    }
+    return ok;
+  };
+  const outcome = await rehearseShared(projectId, store);
+  expect(outcome).toMatchObject({ status: "incomplete", reason: "uncertain", summary: null, answers: n });
+  expect(await status()).toMatchObject({ state: n === 6 ? "complete" : "uncertain", started: n, answered: n });
+  expect(await finish(spent)).toBe(false);
+});
