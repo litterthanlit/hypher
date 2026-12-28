@@ -1,9 +1,11 @@
 // A control record, never a queue. Only the owner can inspect or stop a request.
-// No public function creates a grant, starts a turn or supplies an answer.
+// Only the opt-in fixed rehearsal has a public start. It cannot reach an agent.
+import { internal } from "./_generated/api";
+import { consent, progress, script } from "./lib/councilPractice";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
-import { hasBetaAccess, requireBetaAccess, requireUserId } from "./lib/auth";
+import { isAdminUserId, hasBetaAccess, requireBetaAccess, requireUserId } from "./lib/auth";
 
 const target = { projectId: v.id("objects"), requestId: v.string() };
 const turn = {
@@ -81,6 +83,7 @@ export const register = internalMutation({
 export const status = query({
   args: { projectId: v.id("objects") },
   returns: v.union(v.null(), v.object({
+    rehearsal: v.optional(v.object(progress)),
     requestId: v.string(), started: v.number(), answered: v.number(), expires: v.number(),
     state: v.union(v.literal("active"), v.literal("stopped"), v.literal("revoked"),
       v.literal("expired"), v.literal("uncertain"), v.literal("complete")),
@@ -88,8 +91,14 @@ export const status = query({
   handler: async (ctx, { projectId }) => {
     const row = await latest(ctx, await requireUserId(ctx), projectId);
     if (!row) return null;
+    const now = Date.now();
+    const phase = row.rehearsal?.phase;
+    const overdue = phase && ["racing", "restart", "waiting"].includes(phase) && now >= row.expires;
     return {
-      requestId: row.requestId, state: state(row, Date.now()), expires: row.expires,
+      ...(row.rehearsal && { rehearsal: {
+        phase: overdue ? "inconclusive" as const : row.rehearsal.phase, checkAt: row.rehearsal.checkAt,
+      } }),
+      requestId: row.requestId, state: state(row, now), expires: row.expires,
       started: row.turns.length, answered: row.turns.filter(t => t.answer !== null).length,
     };
   },
@@ -116,10 +125,10 @@ export const revoke = mutation({
   handler: async (ctx, args) => close(ctx, await requireUserId(ctx), args, "revoked"),
 });
 
-async function current(ctx: MutationCtx, args: Turn) {
+async function current(ctx: MutationCtx, args: Turn, practice = false) {
   const row = await ctx.db.query("councilControls")
     .withIndex("by_request", q => q.eq("requestId", args.requestId)).unique();
-  if (!row || row.state !== "active" || row.projectId !== args.projectId ||
+  if (!row || !!row.rehearsal !== practice || row.state !== "active" || row.projectId !== args.projectId ||
       row.approval !== args.approval || !row.seats.includes(args.seat)) return null;
   const latestRow = await latest(ctx, row.userId, row.projectId);
   const authorized = latestRow?._id === row._id && await hasBetaAccess(ctx, row.userId);
@@ -137,35 +146,39 @@ function matches(args: Turn) {
 // reservation. A lost return stays spent. Only one turn can be in flight.
 export const start = internalMutation({
   args: turn, returns: v.boolean(),
-  handler: async (ctx, args) => {
-    const row = await current(ctx, args);
-    if (!row || row.turns.length >= 6 || row.turns.some(t => t.answer === null) ||
-        row.turns.some(matches(args)) || args.round !== (row.turns.length < 3 ? 1 : 2)) return false;
-    const entry = { seat: args.seat, round: args.round, answer: null };
-    await ctx.db.patch(row._id, { turns: [...row.turns, entry], updated: Date.now() });
-    return true;
-  },
+  handler: (ctx, args) => spend(ctx, args, false),
 });
+
+async function spend(ctx: MutationCtx, args: Turn, practice: boolean) {
+  const row = await current(ctx, args, practice);
+  if (!row || row.turns.length >= 6 || row.turns.some(t => t.answer === null) ||
+      row.turns.some(matches(args)) || args.round !== (row.turns.length < 3 ? 1 : 2)) return false;
+  const entry = { seat: args.seat, round: args.round, answer: null };
+  await ctx.db.patch(row._id, { turns: [...row.turns, entry], updated: Date.now() });
+  return true;
+}
 
 export const finish = internalMutation({
   args: { ...turn, answer: v.string() }, returns: v.boolean(),
-  handler: async (ctx, args) => {
-    const row = await current(ctx, args);
-    const entry = row?.turns.find(matches(args));
-    if (!row || !entry) return false;
-    if (!digest(args.answer) || (entry.answer !== null && entry.answer !== args.answer)) {
-      await ctx.db.patch(row._id, { state: "uncertain", updated: Date.now() });
-      return false;
-    }
-    if (entry.answer === null) {
-      entry.answer = args.answer;
-      await ctx.db.patch(row._id, {
-        turns: row.turns, updated: Date.now(), state: row.turns.length === 6 ? "complete" : "active",
-      });
-    }
-    return true;
-  },
+  handler: (ctx, args) => recordAnswer(ctx, args, false),
 });
+
+async function recordAnswer(ctx: MutationCtx, args: Turn & { answer: string }, practice: boolean) {
+  const row = await current(ctx, args, practice);
+  const entry = row?.turns.find(matches(args));
+  if (!row || !entry) return false;
+  if (!digest(args.answer) || (entry.answer !== null && entry.answer !== args.answer)) {
+    await ctx.db.patch(row._id, { state: "uncertain", updated: Date.now() });
+    return false;
+  }
+  if (entry.answer === null) {
+    entry.answer = args.answer;
+    await ctx.db.patch(row._id, {
+      turns: row.turns, updated: Date.now(), state: row.turns.length === 6 ? "complete" : "active",
+    });
+  }
+  return true;
+}
 
 export const uncertain = internalMutation({
   args: turn, returns: v.boolean(),
@@ -176,5 +189,123 @@ export const uncertain = internalMutation({
     if (!row || !row.turns.some(matches(args))) return false;
     await ctx.db.patch(row._id, { state: "uncertain", updated: Date.now() });
     return true;
+  },
+});
+
+// A single existing project must be explicitly selected on the server. It
+// must belong to this admin and have no prior Council, including stopped ones.
+function enabled(projectId: Id<"objects">, userId: string) {
+  return process.env.COUNCIL_REHEARSAL_PROJECT_ID === projectId && isAdminUserId(userId);
+}
+
+async function available(ctx: QueryCtx, userId: string, projectId: Id<"objects">) {
+  if (!enabled(projectId, userId)) return false;
+  const project = await ctx.db.get(projectId);
+  if (project?.kind !== "project" || project.userId !== userId) return false;
+  const prior = await ctx.db.query("councilControls")
+    .withIndex("by_project", q => q.eq("projectId", projectId)).first();
+  return prior === null;
+}
+
+export const practiceAvailable = query({
+  args: { projectId: v.id("objects") }, returns: v.boolean(),
+  handler: async (ctx, { projectId }) => available(ctx, await requireUserId(ctx), projectId),
+});
+
+export const beginPractice = mutation({
+  args: { projectId: v.id("objects"), consent: v.literal(consent) },
+  returns: v.boolean(),
+  handler: async (ctx, args): Promise<boolean> => {
+    const userId = await requireUserId(ctx);
+    const { projectId } = args;
+    if (!(await available(ctx, userId, projectId))) return false;
+    const updated = Date.now();
+    const expires = updated + 900_000;
+    const { requestId, approval, seats } = script(projectId, userId, expires);
+    const id = await ctx.db.insert("councilControls", {
+      projectId, userId, requestId, approval, seats, updated, expires, state: "active", turns: [],
+      rehearsal: { phase: "racing", checkAt: 0 },
+    });
+    for (const step of ["a", "b"] as const) {
+      await ctx.scheduler.runAfter(0, internal.council.practiceStep, { id, step });
+    }
+    return true;
+  },
+});
+
+// Each invocation is a separate transaction. None has a transport or a
+// provider credential. A job carries only a record ID and a fixed step.
+export const practiceStep = internalMutation({
+  args: { id: v.id("councilControls"), step: v.union(
+    v.literal("a"), v.literal("b"), v.literal("restart"), v.literal("check"),
+  ) },
+  returns: v.null(),
+  handler: async (ctx, { id, step }): Promise<null> => {
+    const row = await ctx.db.get(id);
+    if (!row?.rehearsal) return null;
+    const { rehearsal, projectId, userId, expires, turns } = row;
+    const { phase, winner, checkAt } = rehearsal;
+    const now = Date.now();
+    const race = step === "a" || step === "b";
+    if (race && (phase !== "racing" || step === winner)) return null;
+    if (step === "restart" && phase !== "restart") return null;
+    if (step === "check" && (phase !== "waiting" || now < checkAt)) return null;
+
+    const effective = state(row, now);
+    const inconclusive = async () => {
+      await ctx.db.patch(id, {
+        state: effective === "active" ? "uncertain" : effective,
+        rehearsal: { ...rehearsal, phase: "inconclusive" },
+      });
+      return null;
+    };
+    const { requestId, approval, seats, receipts } = script(projectId, userId, expires);
+    if (!enabled(projectId, userId) || (await latest(ctx, userId, projectId))?._id !== id ||
+        row.requestId !== requestId || approval !== row.approval || !consistent(row) ||
+        seats.some((seat, i) => row.seats[i] !== seat) || now >= expires ||
+        !(effective === "active" || (step === "check" && effective === "stopped"))) return inconclusive();
+
+    const first = { projectId, requestId, approval, seat: seats[0], round: 1 as const };
+    if (race && !winner) {
+      if (turns.length || !await spend(ctx, first, true)) return inconclusive();
+      await ctx.db.patch(id, { rehearsal: { ...rehearsal, winner: step } });
+      return null;
+    }
+
+    // Only the other contender can schedule the restart. Both must see the
+    // same spent turn. A repeated callback cannot stand in for its peer.
+    if (!winner || turns.length !== 1 || turns[0].seat !== first.seat) return inconclusive();
+    if (step !== "check") {
+      if (turns[0].answer !== null || await spend(ctx, first, true)) return inconclusive();
+      if (race) {
+        await ctx.db.patch(id, { rehearsal: { ...rehearsal, phase: "restart" } });
+        await ctx.scheduler.runAfter(1000, internal.council.practiceStep, { id, step: "restart" });
+        return null;
+      }
+      // Simulated restart. The known receipt represents the original turn.
+      // No new turn was issued and no lost model answer is reconstructed.
+      const due = now + 120_000;
+      if (due >= expires || !await recordAnswer(ctx, { ...first, answer: receipts[0] }, true))
+        return inconclusive();
+      // With the receipt recorded, only the duplicate-turn rule should
+      // refuse this seat. The one-outstanding-turn rule no longer applies.
+      if (await spend(ctx, first, true)) return inconclusive();
+      await ctx.db.patch(id, { rehearsal: { phase: "waiting", checkAt: due, winner } });
+      await ctx.scheduler.runAt(due, internal.council.practiceStep, { id, step: "check" });
+      return null;
+    }
+
+    // An otherwise eligible second turn must actually be denied. A tap,
+    // a missing receipt, a revoked grant or an expired window proves nothing.
+    if (turns[0].answer !== receipts[0] || checkAt <= 0 || row.updated > checkAt) return inconclusive();
+    const second = { ...first, seat: seats[1] };
+    const started = await spend(ctx, second, true);
+    if (effective === "stopped" && !started) {
+      await ctx.db.patch(id, { rehearsal: { ...rehearsal, phase: "blocked" } });
+    } else if (started && effective === "active" &&
+               await recordAnswer(ctx, { ...second, answer: receipts[1] }, true)) {
+      await ctx.db.patch(id, { state: "stopped", rehearsal: { ...rehearsal, phase: "missed" } });
+    } else return inconclusive();
+    return null;
   },
 });

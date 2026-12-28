@@ -16,6 +16,12 @@ A second signed-in test client stopped the rehearsal after three or five answers
 
 The emulator serializes mutations. The workers shared one local database that stayed up. This does not establish real cross-machine contention, database durability, phone access, live identity, real agent delivery or recovery of discussion text. The Stop control was checked through server-rendered markup and handler tests only. No live trial is authorized.
 
+### Phone Stop rehearsal
+
+**Offline only.** The [scheduled rehearsal tests](../hypher-web/convex/councilPractice.test.ts) used fake time and an in-memory Convex database. Two scheduled contenders spent one turn. A later invocation could not repeat it. A second client stopped during the two-minute window. The delayed check refused the next turn. Without Stop the second simulated turn started. An early Stop, changed receipt, revoked permission or expired request could not earn a successful result.
+
+The [phone instructions](../prototype/council/README.md#phone-stop-rehearsal) describe a future run. No deployment, device, model, physical crash or simultaneous execution on separate machines was tested. The emulator serializes mutations. The controls were checked through rendered markup and handlers only.
+
 ## Cloud review replay
 
 **Offline · December 25, 2026.** Run `node --test prototype/pr-review/cloud-replay.test.mjs` to see the three summaries. The [fixture](../prototype/pr-review/cloud-replay.test.mjs) models [#221](PLAN.md#cloud-baseline) with synthetic identities, commits and evidence references. It never contacts GitHub or a model.

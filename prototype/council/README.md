@@ -28,16 +28,42 @@ Call `stop()`, `revoke()` or `uncertain()` to end an active rehearsal. There is 
 From the repository root, install the locked dependencies with `npm ci --ignore-scripts --no-audit --no-fund`. Run the following in `hypher-web` without a deployment or provider account.
 
 ```sh
-npm test -- convex/council.test.ts src/lib/councilRehearsal.test.mjs src/components/CouncilControls.test.tsx
+npm test -- convex/council.test.ts convex/councilPractice.test.ts src/lib/councilRehearsal.test.mjs src/components/CouncilControls.test.tsx
 ```
 
 [The shared rehearsal](shared.mjs) runs the same guest question and scripted participants. A local Convex emulator executes the [actual control handlers](../../hypher-web/convex/council.ts). No browser, hosted database or agent is needed. The standalone command above still runs entirely in memory.
 
-- **Register once.** An internal adapter must supply a trusted, owner-approved preview for an existing project. There is no public start or registration button. The owner sees the latest request in Project Pulse only if a record exists. **Stop Council** targets that exact request. Server-side revocation is also terminal.
+- **Register once.** An internal adapter must supply a trusted, owner-approved preview for an existing project. Only the fixed Stop rehearsal below has a start button. It grants no discussion permission. The owner sees the latest request in Project Pulse only if a record exists. **Stop Council** targets that exact request. Server-side revocation is also terminal.
 - **Spend before answering.** A single mutation checks the project, owner access, request, approval, participant, round, server deadline and prior turns. Start commits the turn. Only one turn can be outstanding. A lost result cannot free it. Stop prevents future starts. It cannot recall work that has already started.
 - **Accept the receipt.** The controller validates the answer locally. Only a fingerprint of the answer and ticket goes to the store. Three first-round receipts are required before the challenge. A conflicting receipt ends the request. A late Stop can withhold the final receipt and the recommendation.
 - **Data and recovery.** The record contains owner and project IDs, request ID, timestamps, state, fingerprints and up to six turn entries. It contains no question, proposals, report, session credentials or raw session IDs. Records remain until project deletion so a prior grant cannot be reused. A replacement worker can see a spent turn. It cannot reconstruct missing answers. After an unclear send, stop and require a new decision.
 - **Time.** An expired request cannot start a turn. Server time is checked on access. An idle screen can show a deadline warning until the next server update. A device clock alone cannot disable Stop.
+
+## Phone Stop rehearsal
+
+**Prepared only.** This exercises shared controls with fixed guest-access receipts. It makes no model calls, sends no messages and starts no real discussion. Merging alone schedules nothing. A separate approval must cover one existing, non-sensitive project, the signed-in admin who owns it, the hosted deployment, the limits and the retention below.
+
+### Setup after approval
+
+1. Confirm the web app and its Convex deployment both contain this version. The web preview alone skips backend deployment. Use the existing sign-in. No new key, computer left running or GitHub Action is required.
+2. Select an existing admin-owned practice project with no previous Council records. Set only the hosted Convex variable `COUNCIL_REHEARSAL_PROJECT_ID` to that project's exact Convex object ID. Leave it unset outside the approved rehearsal. Do not change admin membership or use a real customer project.
+3. Allow one run in this project. A start commits a maximum 15-minute window, four scheduled mutations and up to two simulated first-round turns. No polling loop, retry or paid model usage. Ordinary hosting usage applies. Keep the existing hosting limits and do not enable overages.
+
+### On the phone
+
+1. Shut the Mac down completely. On your phone sign in to Hypher and open the approved project under **Projects**. Find **Rehearse Stop once for this project** under **Pulse**. If it is missing, check setup. Do not switch to a different project.
+2. Read the limits and tap **Start rehearsal** once. If confirmation is lost, reopen the same project to check status. Do not start again.
+3. When you see **Tap Stop now** and one answer, tap **Stop rehearsal**. You have two minutes from the server opening this window. A Stop is safe at any time, including before the prompt. An early Stop leaves the check inconclusive. Retry only an unconfirmed Stop for the same request.
+4. Wait for the displayed check time. Reopen the same project after the check to read the saved result. A stopped label alone proves only that the request ended. Look for **Stop blocked the second simulated turn** with one turn and one answer. A missed window allows the second scripted turn, then ends automatically. A late Stop, access change, missing confirmation or unexpected counts cannot establish a pass.
+5. Record the observed counts, outcome and whether the Mac was off separately. Remove the deployment variable. To abandon early, press Stop first and remove the variable. Queued checks may still wake up and read state. A removal alone cannot recall work or prove a successful Stop. A fresh attempt requires new approval.
+
+### What the result means
+
+Two independently scheduled transactions compete to start the same turn. The second contender and a later scheduled invocation must both find it already spent. The latter records a fixed receipt for the original turn and confirms that the answered turn still cannot be spent twice. It then schedules a check of the next eligible turn. Only a confirmed refusal after a timely owner Stop counts. The check uses the same turn rules as regular Council, but practice records cannot authorize regular workers.
+
+The control row retains owner, project and request IDs, timestamps, participant and receipt fingerprints, the winning job label, progress and result until project deletion. Scheduled arguments contain the row ID and step name. Platform job history may have separate retention. Removing the variable leaves the record intact. Deleting a project removes its other data too.
+
+The restart is simulated. Even a successful hosted run would not establish a physical machine boundary, recovery after a real process crash, agent identity, message delivery or quality of advice. Keep the [full cloud gate](../../docs/PLAN.md#first-council) open.
 
 ## Limits
 
