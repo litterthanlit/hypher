@@ -71,4 +71,4 @@ For the existing memory feature, use the [continuity checklist](EVIDENCE.md#cont
 
 No automatic merge, publishing, deployment or thread resolution. No public callback tunnel, GUI automation, `--as-user`, extra model key requirement or silent project creation. Never collect or pool customers’ provider credentials.
 
-Reuse the CLI, web app, Convex and integrations. Keep Council inside the builder’s workflow. Defer a general chat app, autonomous parallel edits, a new memory system and a broad provider rollout. Public claims remain limited to the [recorded runs and versions](EVIDENCE.md#recorded-runs).
+Reuse the CLI, web app, Convex and integrations. Keep Council inside the builder’s workflow. Defer a general chat app, autonomous parallel edits, a dashboard, another repo, a new memory system, canvas, imports, new billing work and a broad provider rollout. Public claims remain limited to the [recorded runs and versions](EVIDENCE.md#recorded-runs).
