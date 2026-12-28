@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useConvexAuth, useQueries } from "convex/react";
 import { getFunctionName } from "convex/server";
 import type { Id } from "../../convex/_generated/dataModel";
-import { CouncilControls, requestPractice, requestStop } from "./CouncilControls";
+import { CouncilControls, practiceButtonText, requestPractice, requestStop } from "./CouncilControls";
 
 vi.mock("convex/react", () => ({
   useConvexAuth: vi.fn(),
@@ -50,7 +50,7 @@ describe("Council in Project Pulse", () => {
     expect(html).toMatch(/counts, IDs, timing, hashes and the result until you delete this project/);
   });
 
-  it.each(["accepted", "declined", "unknown"])("sends consent just once when the start is %s", async outcome => {
+  it.each(["accepted", "declined", "unknown"] as const)("sends consent just once when the start is %s", async outcome => {
     const begin = vi.fn(async () => {
       if (outcome === "unknown") throw new Error("private");
       return outcome === "accepted";
@@ -64,6 +64,10 @@ describe("Council in Project Pulse", () => {
     expect(begin).toHaveBeenCalledTimes(1);
     expect(begin).toHaveBeenCalledWith({ projectId, consent: "council-stop-v1" });
     expect(set.mock.calls.flat()).toEqual(["pending", outcome]);
+    expect(practiceButtonText.pending).toBe("Starting…");
+    expect(practiceButtonText[outcome]).toBe({
+      accepted: "Started", declined: "Unavailable", unknown: "Start unconfirmed",
+    }[outcome]);
   });
 
   const checkAt = 120_100;

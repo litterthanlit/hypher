@@ -5785,7 +5785,12 @@ body:has(.capture-root) {
   opacity: 0.65;
 }
 
-.project-pulse-btn:hover,
+.council-controls .project-pulse-btn[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.project-pulse-btn:hover:not([aria-disabled="true"]),
 .project-pulse-inline-btn:hover:not(:disabled) {
   background: var(--bg-hover);
   border-color: var(--border-hover);

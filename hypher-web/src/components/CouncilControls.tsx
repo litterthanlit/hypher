@@ -9,7 +9,12 @@ import type { Id } from "../../convex/_generated/dataModel";
 type Status = NonNullable<FunctionReturnType<typeof api.council.status>>;
 type Target = FunctionArgs<typeof api.council.stop>;
 type StopState = "idle" | "pending" | "failed" | "stopped";
-type PracticeState = "idle" | "pending" | "accepted" | "declined" | "unknown";
+export const practiceButtonText = {
+  idle: "Start rehearsal", pending: "Starting…", accepted: "Started",
+  declined: "Unavailable", unknown: "Start unconfirmed",
+};
+type PracticeState = keyof typeof practiceButtonText;
+type StartFocus = { current: boolean };
 
 // Unlike Stop, starting is one-shot even if the response goes missing.
 export async function requestPractice(
@@ -54,6 +59,7 @@ export async function requestStop(
 
 export function CouncilControls({ projectId }: { projectId: Id<"objects"> }) {
   const { isAuthenticated, isLoading } = useConvexAuth();
+  const startFocus = useRef(false);
   const ready = isAuthenticated && !isLoading;
   // useQueries keeps a failed status subscription from taking down Project Pulse.
   const queries = useMemo(() => {
@@ -68,15 +74,15 @@ export function CouncilControls({ projectId }: { projectId: Id<"objects"> }) {
   const status: Status | Error | null | undefined = results.status;
   if (!ready || status === undefined) return null;
   if (status === null) {
-    return results.practiceAvailable === true ? <PracticeConsent key={projectId} projectId={projectId} /> : null;
+    return results.practiceAvailable === true ? <PracticeConsent key={projectId} projectId={projectId} startFocus={startFocus} /> : null;
   }
   if (status instanceof Error) {
     return <p role="alert">Council status unavailable. Reload to check this project.</p>;
   }
-  return <CouncilNotice key={status.requestId} projectId={projectId} status={status} />;
+  return <CouncilNotice key={status.requestId} projectId={projectId} status={status} startFocus={startFocus} />;
 }
 
-function PracticeConsent({ projectId }: { projectId: Id<"objects"> }) {
+function PracticeConsent({ projectId, startFocus }: { projectId: Id<"objects">; startFocus: StartFocus }) {
   const begin = useMutation(api.council.beginPractice);
   const lock = useRef(false);
   const [action, setAction] = useState<PracticeState>("idle");
@@ -102,8 +108,12 @@ function PracticeConsent({ projectId }: { projectId: Id<"objects"> }) {
       </div>
       <button type="button" className="project-pulse-btn" aria-describedby={description}
         aria-disabled={action !== "idle"}
-        onClick={() => void requestPractice(lock, projectId, begin, setAction)}>
-        Start rehearsal
+        onBlur={() => { startFocus.current = false; }}
+        onClick={event => {
+          startFocus.current = event.currentTarget === event.currentTarget.ownerDocument.activeElement;
+          void requestPractice(lock, projectId, begin, setAction);
+        }}>
+        {practiceButtonText[action]}
       </button>
     </aside>
   );
@@ -124,7 +134,9 @@ function practiceProgress({ phase, checkAt }: NonNullable<Status["rehearsal"]>, 
   return "Inconclusive. No confirmed check of the next turn.";
 }
 
-function CouncilNotice({ projectId, status }: { projectId: Id<"objects">; status: Status }) {
+function CouncilNotice({ projectId, status, startFocus }: {
+  projectId: Id<"objects">; status: Status; startFocus: StartFocus;
+}) {
   const stop = useMutation(api.council.stop);
   const lock = useRef(false);
   const notice = useRef<HTMLDivElement>(null);
@@ -135,6 +147,13 @@ function CouncilNotice({ projectId, status }: { projectId: Id<"objects">; status
   const waiting = status.rehearsal?.phase === "waiting";
   const deadline = status.rehearsal?.phase === "waiting" ? status.rehearsal.checkAt : status.expires;
   const [elapsed, setElapsed] = useState(() => Date.now() >= deadline);
+
+  useEffect(() => {
+    if (!startFocus.current) return;
+    startFocus.current = false;
+    const doc = notice.current?.ownerDocument;
+    if (doc && doc.activeElement === doc.body) notice.current?.focus();
+  }, [startFocus]);
 
   useEffect(() => {
     if (state !== "active" && returnFocus.current) {

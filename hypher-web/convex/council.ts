@@ -287,6 +287,9 @@ export const practiceStep = internalMutation({
       const due = now + 120_000;
       if (due >= expires || !await recordAnswer(ctx, { ...first, answer: receipts[0] }, true))
         return inconclusive();
+      // With the receipt recorded, only the duplicate-turn rule should
+      // refuse this seat. The one-outstanding-turn rule no longer applies.
+      if (await spend(ctx, first, true)) return inconclusive();
       await ctx.db.patch(id, { rehearsal: { phase: "waiting", checkAt: due, winner } });
       await ctx.scheduler.runAt(due, internal.council.practiceStep, { id, step: "check" });
       return null;

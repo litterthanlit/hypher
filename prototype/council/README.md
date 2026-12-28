@@ -59,7 +59,7 @@ npm test -- convex/council.test.ts convex/councilPractice.test.ts src/lib/counci
 
 ### What the result means
 
-Two independently scheduled transactions compete to start the same turn. The second contender and a later scheduled invocation must both find it already spent. The latter records a fixed receipt for the original turn and schedules a check of the next eligible turn. Only a confirmed refusal after a timely owner Stop counts. The check uses the same turn rules as regular Council, but practice records cannot authorize regular workers.
+Two independently scheduled transactions compete to start the same turn. The second contender and a later scheduled invocation must both find it already spent. The latter records a fixed receipt for the original turn and confirms that the answered turn still cannot be spent twice. It then schedules a check of the next eligible turn. Only a confirmed refusal after a timely owner Stop counts. The check uses the same turn rules as regular Council, but practice records cannot authorize regular workers.
 
 The control row retains owner, project and request IDs, timestamps, participant and receipt fingerprints, the winning job label, progress and result until project deletion. Scheduled arguments contain the row ID and step name. Platform job history may have separate retention. Removing the variable leaves the record intact. Deleting a project removes its other data too.
 

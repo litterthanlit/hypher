@@ -174,10 +174,13 @@ it("denies a repeated contender and cannot credit a restart without the second c
 });
 
 it("stops showing a pending check after expiry even if the scheduled job never returns", async () => {
-  const { target, owner, status, expires } = await waiting();
+  const { target, owner, status, expires, advance } = await waiting();
   await owner().mutation(api.council.stop, target);
   vi.setSystemTime(expires);
   expect(await status()).toMatchObject({ state: "stopped", rehearsal: { phase: "inconclusive" } });
+  // Now actually run the delayed check. It cannot turn the expired wait into proof.
+  await advance(120_000);
+  expect(await status()).toMatchObject({ state: "stopped", started: 1, rehearsal: { phase: "inconclusive" } });
 });
 
 it("a Stop after the window but before a delayed job is inconclusive", async () => {
