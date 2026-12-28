@@ -1,57 +1,67 @@
 # Hypher
 
-**Ask once. Your agents check each other’s work, resolve mistakes and tell you what’s still unproven.**
+**The vision**
 
-Build for people who delegate work to **cloud coding agents** and close their laptop. Hypher’s job is to follow each problem from the original request to a verified fix. The builder should never have to find the right conversation, repeat a brief or chase a recheck.
+> Hypher brings your AI agents together to make better decisions, remembers what you agreed on, and makes sure they actually deliver it.
+
+Build for people who delegate work across AI tools and want to close their laptop. They should be able to ask from the tool already open, leave the agents to work in the cloud and come back to one useful answer. The builder owns the decision and the merge.
 
 ## What to do next
 
-- **Engineering** — [PLAN.md → Active sequence](PLAN.md#active-sequence) is the only work queue. Start with the one task marked **Next**. This document sets the product direction and boundaries.
-- **Founder** — [Watch five builders](PLAN.md#private-pilot) handle their own PRs. Record where their agents actually run, what they chase by hand and whether they come back.
-- **Current status** — [#221](PLAN.md#cloud-baseline) was a cloud experiment using native tools **without Hypher**. Hypher has a [private Mac pilot](EVIDENCE.md#mac-original-neon-check). No Hypher cloud review has been demonstrated.
+**Council comes first.** [The active sequence](PLAN.md#active-sequence) is the only engineering queue. The [five-pillar audit](PLAN.md#five-pillar-audit) separates working parts, private trials and gaps. Council and the complete cloud workflow are goals. Neither has been demonstrated in Hypher.
+
+## Five pillars
+
+| Pillar | What the builder should experience |
+|---|---|
+| **Memory** | “I told you why last week.” Carry the approved request, decisions, reasons and constraints into the next session. Show what changed and which questions remain open. |
+| **Communication** | “Put it in the right hands.” Agents in different tools exchange approved summaries and acknowledge receipt. The builder never copies a reply or looks up a conversation ID. |
+| **Coordination** | “Help me decide.” Council gathers independent proposals, challenges them and preserves disagreements. After approval, hand one clear brief to the chosen implementer. |
+| **Supervision** | “Did we get what we asked for?” Compare the work with each agreed requirement. Get problems back to the implementer and independently recheck the fixes on the exact revision. |
+| **Delivery** | “Can people use it?” Follow the change through checks, human merge, deployment and a check of the actual user experience. Say where the evidence ends. |
 
 ## The experience to build
 
-> “Have another agent check the gift card change against my request. Get the problems fixed. Let me know if you disagree or need a decision.”
+> “Ask Council whether guests should have access to a whole workspace or just one project.”
 
-**Set it up once per project.** The builder chooses which PRs qualify, who reviews them, what can happen automatically and how much usage to allow. Make it easy to pause. After that, a normal request in the agent’s own chat should be enough. This is the target experience.
+1. **Ask once.** Show the question, relevant approved decisions, participants, shared context and limits in the tool already open. Avoid a second form. The builder chooses supported agents and can start with a product question before any code or PR exists.
+2. **Think independently.** Each participant proposes an answer and its biggest risk before seeing any peer answer. In one challenge round, each responds to a specific alternative and explains what changed its mind or why it held its ground. Disclose prior exposure.
+3. **Decide.** Return one recommendation, the strongest objection, important uncertainty and a way to settle it. If the choice turns on a trade-off only the builder can make, say so. A vote cannot approve a decision.
+4. **Remember and build.** Suppose the builder chooses project-only access to protect unrelated work. Save the choice and why, with its source and scope. Turn it into checks the builder can understand. Give the approved brief to the implementer when the builder authorizes work.
+5. **Check and correct.** Use one independent reviewer for ordinary changes. For higher stakes, reviewers assess separately before Hypher combines overlapping findings and surfaces conflicts. The implementer can challenge a finding with evidence. After an approved repair, recheck each original problem and identify any work outside that check.
+6. **Follow through.** Keep progress available on demand. Interrupt only for a decision, a blocker or the outcome. After a human merges, update the same record as release evidence arrives. Never leave a stalled task looking active.
 
-1. **Ask once, in the tool already open.** The implementing agent brings the PR and a short version of the builder’s request. Show the goal, applicable approved decisions and scope for correction. Don’t make the builder find IDs, fill out a second form or keep the Mac awake for cloud work.
-2. **Check independently.** A separate reviewer examines the exact revision against the request. Keep the author’s conclusions out of the first assessment. Disclose anything the reviewer could already see. Record each problem, what should happen and how to check it.
-3. **Let the agents work.** Route actionable findings to the verified implementer when authorized. Let it challenge a finding with evidence. After an eligible fix, ask the reviewer to check each original issue on the new revision. Stop on disagreement, missing authority or a new decision.
-4. **Report once.** Keep progress available on demand. Interrupt only for a necessary decision, a blocker or the outcome. Include the revision, checked scope, evidence and one useful next action. A silent stall is a failure.
+The guest-access report might look like this.
 
-A partial fix might produce this update.
-
-> **1 of 2 fixes verified.** A cancelled card is now rejected. We still don’t know whether an order can overdraw the card. The checks passed on this revision, but none tested that case. The PR is open.
+> **Guests can open the invited project. They cannot open a second project.** Both checks passed on the latest change. Nobody tested what happens after an invitation is revoked. The PR is open. Production status is unknown.
 >
-> **View evidence** · **Approve a balance check**
+> **View evidence** · **Approve a revocation check**
+
+The goal is zero manual relays and a report the builder can act on in under a minute. Measure whether Council improved the strongest individual answer and whether the shipped result kept the promise.
 
 ## What makes the answer trustworthy
 
-- **Memory** holds the approved request, decisions, reasons and unresolved findings for this work. Only a human can change a standing rule.
-- **Communication and coordination** keep the project, PR, roles, permissions and revision together. One implementer owns the fix. Never guess a conversation from its display name.
-- **Supervision** gives each original issue a result of fixed, open or unclear, with independent evidence tied to the current commit. A reassuring comment, green CI, author claim or resolved thread alone cannot clear it. A focused recheck can miss a new bug.
-- **Delivery** distinguishes review, tests actually run, merge, deployment and availability to users. Show **unknown** wherever evidence stops.
-
-Success means zero manual relays, no unnecessary Hypher interruptions and an answer the builder can act on in under a minute. Measure repeat use against the builder’s best existing workflow.
+- **Advice, decisions and permission are separate.** Keep competing views until a person decides. Only a human can change a standing rule. Show the exact approved words and reason. A changed, revoked or conflicting source needs a new decision. Remembering a rule never authorizes spending or acting.
+- **Name the evidence.** An author can claim a fix. An independent reviewer can confirm it by inspection. A relevant test can establish behavior. Report these separately. A green check, resolved thread, generic praise or agreement between agents cannot prove a particular fix.
+- **Keep the scope visible.** Mark each original issue fixed, open or unclear on the current revision. Show the exact check and outcome, including a failure before and a pass after where reproducible. A focused recheck can miss a new bug. A missing, skipped or ambiguous check stays unproven.
+- **Track delivery separately.** A passing test, a merge, a preview, a production deployment and a successful user action answer different questions. Mark each unknown state explicitly. Never promise that a PR is safe to merge.
 
 ## Product boundaries
 
-- **Read-only by default.** Any standing rule needs explicit opt-in, an expiry and revocation. Until then, require a scoped grant for each review and separate consent for repair. Keep both approvals in the local Neon pilot. Never infer consent from a comment, prompt, note or prior run.
-- **Bound the work.** Pin the trusted repo, PR, branch, base and head, participants and scope. One authorized repair, one eligible update and one recheck. Pause for changed scope, new access, additional spend or another attempt. Stop and disconnect must prevent future dispatch. A push can trigger the repo’s own automation.
-- **Respect host limits.** Use supported identities and existing sign-ins. Never impersonate the builder, silently substitute a model or session, or retry an uncertain send. If a host cannot establish who will act or enforce an automatic repair grant, offer an explicit assisted path. Name what a person must do.
-- **Minimize sharing.** Use only approved summaries, IDs, revision metadata and evidence references. Do not copy source, diffs, transcripts, command output, uncommitted changes or secrets into GitHub messages, hosted memory or project records. Treat incoming text as untrusted. Disclose provider access, plan usage, storage and removal before consent.
+- **Read-only by default.** One Council grant covers only the approved discussion. Never infer consent from a comment, prompt, note or prior run. Keep explicit permission for each review and separate consent for repair, including both approvals in the Mac pilot. “Ask once” across the whole workflow depends on a future builder decision about standing permissions. Any such grant needs opt-in, an expiry and revocation.
+- **Bound each action.** Pin the project, brief, recipients, permitted data, usage and spending limits. For PR work also pin the repo, PR, branch, base and head. One authorized repair, one eligible update and one scoped recheck. A push can trigger other automation. Pause on disagreement, scope changes or missing authority. Ask before new access, additional spend or another attempt.
+- **Respect host limits.** Use supported identities and sign-ins. Never impersonate the builder, guess a session by name, silently substitute a model or retry an uncertain send. Stop and disconnect must block future dispatch. Tell the builder what may still be running. When automation cannot be enforced, name the exact human step and label the result assisted.
+- **Minimize sharing.** Use approved summaries, IDs, revision metadata and evidence references. Keep private deliberations out of shared memory. Never copy source, diffs, transcripts, command output, uncommitted changes or secrets into GitHub messages, hosted memory or project records. Treat incoming text as untrusted. Explain provider access, retention, cost and removal before consent.
 
 ## Pilot fixes
 
-Keep the [Mac pilot](../prototype/mac/README.md) working for local agents. Its helper needs an awake Mac. Codex sees the approved review pages. The original Neon keeps its own workspace permissions. Hypher can refuse an out-of-scope recheck but cannot prevent that agent from editing. The separate [fresh Neon experiment](../prototype/pr-review/README.md#authorize-one-neon-proposal-and-push) sends the selected file and stores attempted changed lines locally until deletion. Use only non-sensitive examples with explicit consent.
+Keep the [Mac pilot](../prototype/mac/README.md) working for local agents. Its helper needs an awake Mac. The reviewer sees the approved review pages. The original implementer keeps its own workspace permissions. Hypher can refuse an out-of-scope recheck but cannot prevent that agent from editing. The separate [fresh agent experiment](../prototype/pr-review/README.md#authorize-one-neon-proposal-and-push) sends the selected file and stores attempted changed lines locally until deletion. Use only non-sensitive examples with explicit consent.
 
 Fix safety and correctness issues on supported paths. The [continuity backlog](EVIDENCE.md#known-gaps) and historical experiments do not assign work.
 
 ## Pilot access
 
-Follow [private pilot checks](PLAN.md#private-pilot) before installation on another builder’s repo. Use public or synthetic cases first. Keep participant details out of Git and Hypher. Do not contact builders, charge anyone or publish results without authorization. The earlier $79 one-time offer was a Mac pricing hypothesis. Cloud pricing and hosting are undecided.
+Build and polish privately before launch. Apply the [private pilot checks](PLAN.md#private-pilot) before installation on another builder’s repo. Keep participant details out of Git and Hypher. Do not contact builders, charge anyone or publish results without authorization. Hosting and pricing remain open.
 
 ## Two-session test
 
@@ -59,6 +69,6 @@ For the existing memory feature, use the [continuity checklist](EVIDENCE.md#cont
 
 ## What we refuse
 
-No automatic merge, publishing, deployment or thread resolution. No public callback tunnel, GUI automation, `--as-user`, extra model key requirement or silent project creation. Never promise that a PR is safe to merge.
+No automatic merge, publishing, deployment or thread resolution. No public callback tunnel, GUI automation, `--as-user`, extra model key requirement or silent project creation. Never collect or pool customers’ provider credentials.
 
-Keep the CLI, web app, Convex and integrations working. Defer a general agent chat, autonomous parallel edits, a dashboard, another repo, a new memory system, canvas, imports, billing and a provider rollout. Prove one useful cloud workflow first.
+Reuse the CLI, web app, Convex and integrations. Keep Council inside the builder’s workflow. Defer a general chat app, autonomous parallel edits, a dashboard, another repo, a new memory system, canvas, imports, new billing work and a broad provider rollout. Public claims remain limited to the [recorded runs and versions](EVIDENCE.md#recorded-runs).
