@@ -1,19 +1,79 @@
 # Engineering roadmap
 
-[PRODUCT.md](PRODUCT.md) defines the experience and limits. **Cloud agents come first.** The Mac pilot remains available for local work. This plan grants no permission to contact agents, access another repo, change settings, consume plan allowances or post to GitHub.
+[PRODUCT.md](PRODUCT.md) sets the destination and boundaries. Build Council first, then carry one decision all the way to a working release. This plan grants no permission to contact agents, change accounts or settings, access a repository, spend money, run a live trial or publish anything.
 
 ## Active sequence
 
-**Next · Check [first review readiness](../prototype/pr-review/first-cloud-review.md) offline.** GitHub graded [#240](EVIDENCE.md#partial-repair-with-the-mac-off) while the Mac was off. Hypher read the individual results offline afterward. Before asking for live permission, prove that separate machines enforce one attempt and Stop, and establish how to attribute a reply to the exact request. Keep the existing practice PRs untouched.
+**Next · Build one private, read-only Council from question to report.** Start with one product decision, three supported agents and two rounds. Deliver the [Council acceptance case](#first-council) before expanding the workflow. The builder can ask before a PR exists.
 
-| Order | Work | Evidence needed to proceed |
+| Stage | What to build | Pass condition |
 |---|---|---|
-| 1 | Complete · [Replay the two gift card findings offline](EVIDENCE.md#cloud-review-replay). | The [synthetic cases](#first-change) distinguish a partial fix from a misleading all-clear. |
-| 2 | [Replayed #221 read-only](EVIDENCE.md#read-only-comparison). Guided founder feedback recorded. | Keep the human check of the request, revisions, limits on actor attribution and evidence per finding distinct from the founder’s preference. Record agreement or discrepancies before a live trial. |
-| 3 | Test one supported cloud route on a separately authorized disposable PR, with the Mac off. Start with Claude as implementer and Codex as reviewer. | Identify the real sender, verify who reacted, trigger one issue-specific recheck and return one useful result. Record every human step. Use the [fallback](#cloud-trial) if blocked. |
-| 4 | Repeat on real work with consenting builders. | [Measure repeat use](#private-pilot), mistakes caught and time saved against their usual tools. Use observed friction to decide what to automate. |
+| 1 · Council | Independent proposals, one challenge round and a single recommendation. | [One cloud discussion](#first-council) finishes with the Mac off. The builder asks once, relays nothing and can see what changed and where participants disagree. |
+| 2 · Shared memory | Save the builder’s choice, reason, scope and acceptance criteria. Give the same approved version to the next authorized agent. | A fresh session in another tool acts on the right decision without a recap. A changed, revoked or conflicting rule stops the handoff. No rejected proposal becomes a rule. |
+| 3 · Implementation and supervision | Hand the brief to one authorized implementer. Use one independent reviewer, consolidate findings, route one approved repair or challenge, then recheck and report once. | On an approved cloud PR, the original implementer receives the findings and the assigned reviewer rechecks the exact update without a human relay. Each requirement and original issue has a result and evidence or an explicit gap. Repeat with independent reviewers on a higher-stakes change. |
+| 4 · Delivery | Follow the approved revision through checks, human merge, deployment and a relevant user action. | Distinguish preview from production. Match the deployed artifact to the reviewed change, including squash merges. A stale deployment, failed user check or missing signal cannot show the change as working. |
+| 5 · Reliability and polish | Make setup, permissions, recovery, notifications, support and removal work across supported tools. | Pass the [release checks](#release-checks) on a clean account, including interrupted and revoked runs. A builder can understand the report and next action in under a minute. |
+| 6 · Launch | Ship the tested experience with accurate setup instructions, limits and recovery steps. | The founder reviews evidence for the exact release, approves publication separately and confirms the first production journey. Record failures and roll back if needed. |
 
-Work one row at a time. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record the result, failure cases and remaining uncertainty in [EVIDENCE.md](EVIDENCE.md) before advancing. The founder can recruit for observation in parallel. The local patches [#219](https://github.com/litterthanlit/hypher/pull/219) and [#220](https://github.com/litterthanlit/hypher/pull/220) are independent of the offline work.
+Work one stage at a time. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record the result, failure cases and remaining uncertainty in [EVIDENCE.md](EVIDENCE.md) before advancing. Private observations can inform the work throughout. Build privately. Engineering can proceed independently of outreach and sales.
+
+## First Council
+
+**Reference question.** “Should a guest see a whole workspace or just the project they were invited to?” Use a synthetic brief with a privacy constraint and a real trade-off, such as a guest who collaborates on several projects. No source, private history or repository access is needed.
+
+1. **Start from one request.** Preview the exact brief, approved context, recipients, what each will see, usage limits, expiry and Stop control. The reference participants are Astra, Opus and Neon in three different tools. They are a test configuration. Let the builder choose supported agents.
+2. **Get three independent answers.** Start fresh, separate sessions. Send the same brief to each. Keep proposals isolated until all three have answered. Each gives a recommendation, reason, risk and a check that could disprove it.
+3. **Challenge once.** Give the same short, anonymized proposals to the same three sessions. Ask which option each now favors, what a peer missed and what changed or held up. Treat other agents’ text as material to assess. It cannot grant access or issue commands.
+4. **Return one report.** Show the recommended choice and reasons, strongest dissent, assumptions, what would settle the disagreement and the decision the builder owns. Link the short contributions on demand. A split can remain unresolved. Never turn votes into an approved decision.
+
+**First implementation.** Keep the question and both rounds together under one request ID. Use a private, owner-controlled cloud worker with supported sign-ins as the first candidate. Use provider-managed authentication. Keep credentials out of Hypher and peer sessions. Verify support for unattended use before selecting a host. The worker must identify the actual participant, session, round and brief version for every answer. A delivery receipt alone proves no answer. Keep the existing CLI focused on handoffs. Respect the [repository rules](../script/lint-repo-rules.mjs) and [backend policy](../hypher-web/convex/policy.test.ts). Review any necessary policy change explicitly before introducing new execution or storage.
+
+**Proposed trial limits.** One question, six participant turns, one report, 15 minutes, no paid overage. Measure actual usage. No additional keys, code execution by participants, edits, PR actions, implementation or release. A separate live approval must name the host, supported accounts, data retention and removal, usage and spending caps. Do not silently substitute a provider, model or session.
+
+**How to verify it.** Exercise the full exchange first with simulated participants, including a split, a changed vote, a missing response, a duplicate, a wrong session and a stop between rounds. Keep that rehearsal separate from the live result. A repeated event cannot spend a turn twice. Stop, timeout, lost authority or an unverified participant must leave one clear incomplete report and no further dispatch. An unclear send stays spent.
+
+For the approved cloud trial, ask once from a phone with the Mac shut down. All three must contribute twice, each second answer addressing a peer’s idea. Require zero reminders or pasted messages and one result. Record separately whether the discussion improved on the best first answer, uncovered a risk or changed the proposed check. Agreement alone earns no credit for better judgment.
+
+## Five-pillar audit
+
+Snapshot of [main at d2ae1de](https://github.com/litterthanlit/hypher/commit/d2ae1de5a9e3e224d0cb84468147168a63097c1c). Code, simulations and private trials have different evidentiary value. Only [recorded runs on their named versions](EVIDENCE.md#recorded-runs) support public claims.
+
+| Pillar | What exists | Gap to close |
+|---|---|---|
+| **Memory** | [CLI handoffs](../packages/hypher-cli/src/commands/mcp.mjs), [Git checks](../packages/hypher-git/index.mjs), [hosted tools](../hypher-web/src/lib/mcpTools.ts) and an [optional decision ledger](../hypher-web/shared/ledgerOps.ts). The recorded switch and parallel worktree runs passed. An interrupted switch missed a change. | Bind the exact approved decision and reason to a versioned brief. Check both legacy and ledger paths. A pinned source alone cannot prove the wording matches. |
+| **Communication** | [Hosted events](../hypher-web/convex/agentEvents.ts), [structured handoffs](../hypher-web/convex/structuredHandoffs.ts) and [tool integrations](doors/README.md#compatibility-matrix) carry context. Private Mac trials [#216](EVIDENCE.md#zero-reminder-live-run) and [#218](EVIDENCE.md#mac-original-neon-check) avoided typed relays. | Demonstrate two-way delivery to authenticated cloud sessions with the Mac off. A stored handoff cannot wake a session by itself. |
+| **Coordination** | The [local loop](../prototype/review-loop/loop.mjs) connects one reviewer and implementer. [Reservation and Stop](../prototype/pr-review/cloud-action-safety.mjs) cover one machine. The [sender](../prototype/pr-review/cloud-sender-probe.mjs) is simulated. | No Hypher Council yet. Isolate proposals, resume the same participants, preserve dissent and share one durable request and Stop state across machines. |
+| **Supervision** | [Private repair and recheck](EVIDENCE.md#original-neon-live-run) closed the original issues and missed a new defect. [Offline replay](EVIDENCE.md#cloud-review-replay) evaluates supplied records. [#240](EVIDENCE.md#partial-repair-with-the-mac-off) ran hosted gift-card checks while the Mac was off. Offline readback found one of two cases improved and zero reviewer confirmations. | Collect reliable evidence on unfamiliar changes. Test against the approved requirements, flag regressions outside a focused recheck and keep inspection separate from tests actually run. No end-to-end Hypher cloud review is proven. |
+| **Delivery** | [Revision checks](../prototype/pr-review/revision.mjs) and [Mac receipts](../prototype/mac/receipt.mjs) report GitHub checks and preview status. Hypher has its own [release checks](../hypher-web/src/lib/launchReadiness.ts) and [CLI publishing procedure](../packages/hypher-cli/RELEASING.md). | Trace the approved change to a real production release and verify the intended user action. A preview or Hypher’s own release process cannot establish this for a builder. |
+
+Reuse the [browser capture queue](../extensions/chrome/lib/capture.ts), [editor hooks](../extensions/cursor/hooks/hooks.json) and [hosted MCP endpoint](../hypher-web/src/app/api/mcp/route.ts) where they already carry project context. None grants review or repair authority. [GitHub import](../hypher-web/convex/github.ts) and the [native reviewer](../.github/workflows/claude-review.yml) operate separately from Council.
+
+## From a decision to a release
+
+Use the guest-access case across stages. The builder chooses project-only access. The next agent receives that exact rule, its reason and checks for opening the invited project, blocking another project and removing access after revocation. A fresh reviewer sees the approved intent without the author’s conclusions. A later rule change pauses work against the old brief.
+
+For ordinary changes, use a supported native review where it supplies the needed evidence. For higher stakes, keep initial assessments independent, combine duplicate findings without losing attribution and return disagreements to the builder. Recheck each original ID on the exact update. Do not claim a new regression scan unless one ran. If only one of two fixes has evidence, say so. If the member-removal case was skipped, name it even when CI is green.
+
+**Decision still open.** The founder decides whether to allow standing project permissions. Until then, keep explicit consent per review and separate consent per repair. Bind any future opt-in to a project, roles, allowed paths and actions, wake and turn counts, spend, expiry and revocation. Require shared reservation, restart recovery and Stop before unattended work. A result from one machine is insufficient.
+
+## Release checks
+
+- **End to end.** Repeat the whole path on real, authorized changes, including a clean case and a partial fix. With the Mac off, one approved decision reaches the implementer without retyping. A reviewer can challenge the result, the builder owns the merge and the final record distinguishes what was checked, shipped and observed.
+- **Safe failure.** Race two workers for one turn, stop from a second device and interrupt delivery. Prove no duplicate send, cross-project leak, stale approval or silent restart. Show work already in flight and which actions remain possible. Confirm removal and retention behavior.
+- **First use.** Check clean setup, upgrade and removal, missing permissions, expired sign-ins, quota limits, readable mobile and desktop reports, accessibility and quiet notifications. A builder can connect, decide, stop and recover without a manual relay.
+- **Operations.** Run a production build separately from [CI](../.github/workflows/ci.yml) and verify the [web and Convex release path](../hypher-web/vercel.json). Verify production configuration, privacy and deletion, provider terms, usage metering, cost ceilings, support and rollback. Validate billing and existing access before enabling any paid offer. Rehearse on non-sensitive data. Release and production actions require explicit approval.
+
+## Private pilot
+
+Build privately. Compare native reviews on five real PRs when available. Record whether a fix triggered a recheck, which issues got individual evidence, what needed pasting and where the builder intervened. Compare Council with the strongest single answer on actual decisions. Keep founder observations separate from external evidence.
+
+With permission, observe five builders who already seek a second opinion. Compare their usual tools with the same task through Hypher. Measure active time, relays, help needed, missed requirements, misleading results and unprompted return. Keep [pilot access](PRODUCT.md#pilot-access) in force. No outreach, repository access or publication follows from this plan.
+
+Before using another builder’s repo, test the exact build on non-sensitive work. Require informed opt-in, supported permissions, disclosed data and usage limits, correct routing, failure recovery, revocation and removal. Apply [installed candidate](EVIDENCE.md#installed-candidate) checks only to the connected continuity path. Pause on false clearance, unintended action or disclosure.
+
+## Parked PR experiments
+
+Council supersedes the earlier sender queue. Leave [practice #244](https://github.com/litterthanlit/hypher/pull/244) and [workflow #245](https://github.com/litterthanlit/hypher/pull/245) parked. Neither is required to build Council. The cases and safeguards below are reference material for later supervision work. They do not schedule a trial or authorize a send.
 
 ### First change
 
@@ -96,16 +156,6 @@ Score F1 against a $10 card on a $15 order (zero balance and $5 due). F2 must re
 From GitHub **Actions → trial run → [Cancel workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/cancel-a-workflow-run)**. For revocation also [disable the trial workflow](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows). Require a durable stop for this grant, drop queued actions and reject late events, restarts and reruns. Confirm no further sends. Already dispatched work may continue. Stop active provider tasks separately, turn off Claude Auto-fix in the PR’s Changes card and verify the last push. If necessary the owner can [suspend the relevant GitHub App](https://docs.github.com/en/apps/using-github-apps/reviewing-and-modifying-installed-github-apps) after checking impact on other repos. Revocation does not erase existing records.
 
 **Assisted fallback.** Return one read-only report with the blocker and exact human step, such as requesting review in GitHub or giving Claude the approved findings. After a vague recheck, list the specific cases to verify independently under fresh consent. No substitute identity or automatic retry. Record manual intervention as assisted.
-
-## Private pilot
-
-Start observations now under [pilot access](PRODUCT.md#pilot-access). Recruit five builders who already get a second opinion. Watch a normal review, repair and follow-up. Ask where the agents run and who requests the recheck. Compare GitHub and their best saved prompt with Hypher on similar work. Include a clean control. Exclude founder trials from external counts.
-
-Before using another builder’s repo, test the exact build on non-sensitive work. Require informed opt-in, supported permissions, disclosed data and usage limits, correct routing, failure recovery, revocation and removal. Apply [installed candidate](EVIDENCE.md#installed-candidate) checks only to the connected continuity path.
-
-Record the revision, time to understand the answer, hands-on minutes, decisions, relays, facilitator help, wrong or missed findings and return for a second PR. A completed automatic review requires the intended participants, the right revision, a recheck when applicable, receipt and **zero manual relays**. Pause on a false clearance, unintended action or disclosure.
-
-Before wider rollout look for three of five returning unprompted and two avoiding a verified mistake or saving five minutes at equal accuracy on two reviews each. Record the strongest counterexample. Compare again if native tools do as well. The [earlier payment target](https://github.com/litterthanlit/hypher/blob/7f08ef6124949b7826f022102a156fa8ccc46c01/docs/PLAN.md#private-pilot) applies only to the Mac pricing experiment. No cloud price has been chosen.
 
 ## Evidence
 
