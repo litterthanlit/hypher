@@ -151,7 +151,7 @@ export async function createControl(ctx: MutationCtx,
   const { projectId, requestId, approval, seats, expires } = args;
   if (!uuid(requestId) ||
       !digest(approval) || !validSeats(seats) || !Number.isSafeInteger(expires) ||
-      expires <= now || expires > now + 900_000) return false;
+      expires < now + replyWindow || expires > now + 900_000) return false;
   const project = await ctx.db.get(projectId);
   if (project?.kind !== "project" || project.userId !== userId) return false;
   if (await ctx.db.query("councilControls").withIndex("by_request", q => q.eq("requestId", requestId)).first())

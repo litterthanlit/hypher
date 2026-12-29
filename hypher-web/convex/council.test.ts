@@ -97,6 +97,26 @@ it("checks send permission up to five seconds without shortening the reply windo
   expect(await status()).toMatchObject({ state: "active", started: 2, answered: 1 });
 });
 
+it("rejects a spent attempt ID for a different seat without consuming its turn", async () => {
+  const { t, register, first, second, status } = await setup();
+  expect(await register()).toBe(true);
+  expect(await t.mutation(internal.council.start, first)).toEqual(permit());
+  expect(await t.mutation(internal.council.finish, { ...first, ...receipt })).toBe(true);
+  expect(await t.mutation(internal.council.start, { ...second, attemptId: first.attemptId })).toBe(false);
+  expect(await status()).toMatchObject({ state: "active", started: 1, answered: 1 });
+  expect(await t.mutation(internal.council.start, second)).toEqual(permit(second.attemptId));
+});
+
+it("refuses a short grant without spending the request ID or approval", async () => {
+  const { t, register, grant, first, status } = await setup();
+  grant.expires = Date.now() + 119_999;
+  expect(await register()).toBe(false);
+  expect(await status()).toBeNull();
+  grant.expires = Date.now() + 120_000;
+  expect(await register()).toBe(true);
+  expect(await t.mutation(internal.council.start, first)).toEqual(permit());
+});
+
 it("requires a full two minutes of remaining authority before starting", async () => {
   const { t, register, first, grant, status } = await setup();
   expect(await register()).toBe(true);

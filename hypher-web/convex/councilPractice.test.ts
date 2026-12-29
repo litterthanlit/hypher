@@ -64,7 +64,7 @@ it("leaves an existing discussion alone, even after Stop", async () => {
   const { owner, args, available, begin, status } = await setup();
   const target = { projectId: args.projectId, requestId: "aaaabbbb-cccc-4ddd-8eee-ffff00001111" };
   expect(await owner().run(ctx => createControl(ctx, {
-    ...target, approval: "a".repeat(64), seats: ["1", "2", "3"].map(s => s.repeat(64)), expires: Date.now() + 60_000,
+    ...target, approval: "a".repeat(64), seats: ["1", "2", "3"].map(s => s.repeat(64)), expires: Date.now() + 900_000,
   }))).toBe(true);
   expect(await owner().mutation(api.council.stop, target)).toBe(true);
   expect(await available()).toBe(false);

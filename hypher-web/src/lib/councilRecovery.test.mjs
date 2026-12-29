@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { lab } from "./councilLab.mjs";
@@ -119,19 +120,20 @@ it("negative control detects two real sends even when the ledger has only one tu
   expect(() => checkRequests(requests, [w.claim])).toThrow("duplicate send");
 });
 
-it.each(Array.from({ length: 50 }, (_, i) => i + 1))("race %i spends and sends once", async run => {
+it.each(["A", "B"])("worker %s enters first and is the only one to spend and send", async first => {
   const s = await setup();
   // Both workers have submitted a start before either mutation is issued.
-  // Alternate which enters first as convex-test serializes transactions.
+  // convex-test serializes transactions. Exercise each entry order explicitly.
   const contenders = await Promise.all([s.contend(), s.contend()]);
   const [a, b] = contenders;
   expect(new Set([process.pid, a.child.pid, b.child.pid, s.receiver.pid]).size).toBe(4);
   expect(a.claim.attemptId).not.toBe(b.claim.attemptId);
-  if (run % 2) contenders.reverse();
+  if (first === "B") contenders.reverse();
   const permits = await Promise.all(contenders.map(w => s.store.start(w.claim)));
   expect(permits.filter(Boolean)).toHaveLength(1);
   const index = permits.findIndex(Boolean);
   const winner = contenders[index];
+  expect(winner).toBe(first === "A" ? a : b);
   const loser = contenders[1 - index];
   expect(permits[1 - index]).toBe(false);
   expect(await s.store.canSend(loser.claim)).toBe(false);
@@ -237,13 +239,34 @@ it.each(["before dispatch", "after acceptance"])("the store connection breaks %s
   await abandoned(s, w, phase === "after acceptance");
 });
 
+function expectFrozen(child) {
+  // A successful kill() alone only confirms that the signal was sent.
+  const state = execFileSync("ps", ["-o", "state=", "-p", String(child.pid)], { encoding: "utf8" });
+  expect(state.trim()).toMatch(/^T/);
+}
+
+async function releaseWhileFrozen(child, result) {
+  expect(child.kill("SIGSTOP")).toBe(true);
+  expectFrozen(child);
+  // Wait for the IPC write to finish. Only the OS suspension should be
+  // holding the worker back by the time the test takes its snapshot.
+  await new Promise((resolve, reject) => {
+    child.respond(result, error => error ? reject(error) : resolve());
+  });
+  expectFrozen(child);
+}
+
 it("owner Stop while frozen before the shared recheck blocks the send", async () => {
   const s = await setup();
   const w = await s.contend();
-  await s.reserve(w);
-  expect(w.child.kill("SIGSTOP")).toBe(true);
+  const permit = await s.store.start(w.claim);
+  expect(permit).toMatchObject({ attemptId: w.claim.attemptId });
+  await releaseWhileFrozen(w.child, permit);
   expect(await s.stop(s.grant.requestId)).toBe(true);
+  checkRequests(await s.snapshot(), []);
+  expectFrozen(w.child);
   expect(w.child.kill("SIGCONT")).toBe(true);
+  expect((await w.child.next("canSend")).args).toEqual(w.claim);
   const allowed = await s.store.canSend(w.claim);
   expect(allowed).toBe(false);
   w.child.respond(allowed);
@@ -286,13 +309,13 @@ it.each(["stop", "revoke", "expiry"])("a pause AFTER the final check exposes the
   const w = await s.contend(s.first, "gap");
   await s.authorize(w);
   await w.child.next("checked"); // server and local clocks already checked
-  expect(w.child.kill("SIGSTOP")).toBe(true);
+  await releaseWhileFrozen(w.child);
   if (action === "expiry") vi.setSystemTime(Date.now() + 5_000);
   else expect(await s[action](s.grant.requestId)).toBe(true);
   expect(await s.store.canSend(w.claim)).toBe(false);
   checkRequests(await s.snapshot(), []);
+  expectFrozen(w.child);
   expect(w.child.kill("SIGCONT")).toBe(true);
-  w.child.respond();
   // No atomic fence connects that check to the receiver. A real request
   // escapes, even though a new check would now refuse it.
   await s.finish(w, action === "expiry");
