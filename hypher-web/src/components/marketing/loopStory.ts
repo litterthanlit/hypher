@@ -99,7 +99,7 @@ const chance = (n: number) => {
   return x - Math.floor(x);
 };
 /** Each part of the mark has whole cells of its own, so that every straight edge ends on one. The drawing trims those on the slant. */
-const PARTS = [
+export const PARTS = [
   { from: [0, 4.06], to: [137.02, 94], cells: [14, 9], block: 0 },
   { from: [137.02, 25.608], to: [278.158, 73.389], cells: [14, 5], block: null },
   { from: [278.158, 0], to: [446, 90.565], cells: [17, 9], block: 1 },

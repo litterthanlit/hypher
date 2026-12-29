@@ -97,9 +97,18 @@ export function cellPx(cssPx: number, bufferScale: number): number {
   return Math.max(3, Math.round(cssPx * bufferScale));
 }
 
-/** True when most of a run of drawn frames came late: this device cannot keep up, and one long pause does not count. */
-export function runsLate(gaps: readonly number[], frameMs: number): boolean {
-  return gaps.length > 0 && gaps.filter((gap) => gap > frameMs * 1.6).length > gaps.length * 0.6;
+/** How many gaps between frames are timed before judging a device, or fewer once they have taken this long: a very slow one should not wait. */
+const JUDGED = { gaps: 60, atLeast: 12, ms: 3000 } as const;
+
+/**
+ * Whether a device keeps up, from the gaps between its frames, or null while it is too soon to say. The two longest are left out, so that a pause while
+ * the page loads does not count.
+ */
+export function keepsUp(gaps: readonly number[], frameMs: number): boolean | null {
+  const total = gaps.reduce((sum, gap) => sum + gap, 0);
+  if (gaps.length < JUDGED.gaps && !(gaps.length >= JUDGED.atLeast && total > JUDGED.ms)) return null;
+  const counted = [...gaps].sort((a, b) => a - b).slice(0, -2);
+  return counted.reduce((sum, gap) => sum + gap, 0) / counted.length <= frameMs * 1.6;
 }
 
 /**

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { frameDue, runsLate, type Rect } from "./longExposureLayout";
+import { frameDue, keepsUp, type Rect } from "./longExposureLayout";
 import { createLongExposureRenderer, type LongExposureRenderer } from "./longExposureRenderer";
 import { LONG_EXPOSURE_TUNING } from "./longExposureShader";
 
@@ -22,8 +22,6 @@ import { LONG_EXPOSURE_TUNING } from "./longExposureShader";
 // mount (React strict mode mounts twice, and a lost context cannot be reused).
 
 const FRAME_MS = 1000 / LONG_EXPOSURE_TUNING.maxFps;
-/** How many drawn frames in a row are timed before deciding that a device is too slow. */
-const TIMED_FRAMES = 60;
 const STILL_CLOCK = LONG_EXPOSURE_TUNING.stillPhase * LONG_EXPOSURE_TUNING.loopSeconds;
 
 /** A box's position inside `root`, from layout offsets (unaffected by transforms mid-animation). */
@@ -174,10 +172,11 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
     if (!frameDue(now, lastFrame, FRAME_MS)) return;
     if (!lean && lastFrame > 0) {
       gaps.push(now - lastFrame);
-      if (gaps.length === TIMED_FRAMES) {
-        lean = runsLate(gaps, FRAME_MS);
-        gaps = [];
-        if (lean) layout(); // drawn again just below
+      const fine = keepsUp(gaps, FRAME_MS);
+      if (fine !== null) gaps = [];
+      if (fine === false) {
+        lean = true;
+        layout(); // drawn again just below
       }
     }
     lastFrame = now;

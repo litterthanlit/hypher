@@ -8,11 +8,11 @@ import {
   fieldSize,
   frameDue,
   grainSeed,
+  keepsUp,
   loopPhase,
   maxStreakPx,
   meltAt,
   REFERENCE_ASPECT,
-  runsLate,
   UNUSED_SLOT,
   workingSize,
 } from "./longExposureLayout";
@@ -192,13 +192,20 @@ describe("the turn into an old screen", () => {
   });
 });
 
-describe("runsLate", () => {
+describe("keepsUp", () => {
   const FRAME_MS = 1000 / 30;
-  it("is a device that is late most of the time, and not one long pause", () => {
-    expect(runsLate(Array(60).fill(70), FRAME_MS)).toBe(true);
-    expect(runsLate(Array(60).fill(33.4), FRAME_MS)).toBe(false);
-    expect(runsLate([4000, ...Array(59).fill(33.4)], FRAME_MS)).toBe(false);
-    expect(runsLate([], FRAME_MS)).toBe(false);
+  it("says no for a device that is late, whether steadily or in bursts, and within seconds when it is very slow", () => {
+    expect(keepsUp(Array(60).fill(70), FRAME_MS)).toBe(false);
+    expect(keepsUp(Array.from({ length: 60 }, (_, i) => (i % 3 ? 16 : 300)), FRAME_MS)).toBe(false);
+    expect(keepsUp(Array(12).fill(400), FRAME_MS)).toBe(false);
+  });
+
+  it("does not count one long pause, and waits until it can tell", () => {
+    expect(keepsUp(Array(60).fill(33.4), FRAME_MS)).toBe(true);
+    expect(keepsUp([4000, ...Array(59).fill(33.4)], FRAME_MS)).toBe(true);
+    expect(keepsUp([4000, ...Array(11).fill(33.4)], FRAME_MS)).toBe(true);
+    expect(keepsUp([], FRAME_MS)).toBeNull();
+    expect(keepsUp([4000, 33], FRAME_MS)).toBeNull();
   });
 });
 
