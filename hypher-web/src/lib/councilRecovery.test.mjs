@@ -390,20 +390,30 @@ it.each([false, true])("the sixth response releases a recommendation only with s
       expect(await s.status()).toMatchObject({ state: "active", started: 6, answered: 5 });
       expect(await s.stop(s.grant.requestId)).toBe(true);
       await s.incomplete("stopped", 6, 5);
+      expect((await s.row()).turns[5].usageMicros).toBeUndefined();
     }
     s.receiver.send({ type: "release" });
     last = await s.finish(w, !late);
   }
   if (stop) {
+    // The first late reply must carry the usage. A replay could otherwise
+    // fill in a missing amount and hide the loss.
+    const stopped = await s.row();
+    expect(stopped.turns[5]).toMatchObject({ answer: null, usageMicros: 42 });
     await s.submit(last, false);
+    expect(await s.row()).toEqual(stopped);
     await s.submit({ ...last, usageMicros: 99 }, false);
+    expect(await s.row()).toEqual(stopped);
     await s.incomplete("stopped", 6, 5);
-    expect((await s.row()).turns[5]).toMatchObject({ answer: null, usageMicros: 42 });
   } else {
     expect(await s.discussion.report()).toMatchObject({
       status: "complete", turns: 6, answers: 6, summary: { recommendation: "Project only", decision: null },
     });
-    // A cached local recommendation is no substitute for current shared state.
+    // A fallback status read can recover counts but never authorize a report.
+    s.store.status = vi.fn(s.status).mockRejectedValueOnce(new Error("lost status"));
+    expect(await s.discussion.report()).toEqual({
+      id: s.grant.requestId, status: "incomplete", reason: "uncertain", turns: 6, answers: 6, summary: null,
+    });
     s.store.status = async () => { throw new Error("offline"); };
     expect(await s.discussion.report()).toEqual({
       id: s.grant.requestId, status: "incomplete", reason: "uncertain", turns: null, answers: null, summary: null,

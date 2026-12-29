@@ -87,16 +87,23 @@ export function prepareShared(projectId, store) {
     return fingerprint([target.approval, ticket, answer]);
   }
 
+  async function currentStatus() {
+    let shared;
+    try { shared = await bounded(store.status()); } catch { /* No confirmation. */ }
+    return shared?.requestId === card.id ? shared : null;
+  }
+
   // Reading a stopped outcome must not prevent validation of an in-flight
   // reply for usage. Only the store can accept an answer for this grant.
   async function report(confirmed = true) {
-    let shared;
-    try { shared = await bounded(store.status()); } catch { /* No confirmation. */ }
-    const current = shared?.requestId === card.id ? shared : null;
+    let current = await currentStatus();
     if (confirmed && current?.state === 'complete' && current.started === 6 && current.answered === 6) {
       const local = c.result();
       if (local?.status === 'complete') return local;
     }
+    // Keep the rehearsal's fallback read for counts. It cannot release a
+    // recommendation or trigger another send after a lost confirmation.
+    if (confirmed && !current) current = await currentStatus();
     const terminal = ['stopped', 'revoked', 'expired'].includes(current?.state);
     return {
       id: card.id, status: 'incomplete', reason: terminal ? current.state : 'uncertain',
