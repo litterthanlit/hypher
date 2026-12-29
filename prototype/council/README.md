@@ -41,6 +41,22 @@ npm test -- convex/council.test.ts convex/councilPractice.test.ts src/lib/counci
 - **Data and recovery.** The control record holds owner, project, request and attempt IDs, timestamps, state, fingerprints and usage for up to six turns. It contains no question, proposals, report, session credentials or raw session IDs. Only the worker handling the attempt should know its ID. Owner status omits attempt IDs and usage. Records remain until project deletion. A replacement worker cannot reconstruct missing answers.
 - **Trust boundary.** These are internal calls by a trusted adapter. Matching an attempt does not authenticate a remote worker, prove a provider sent the answer or verify a bill. Separate worker authentication, spending controls and real cross-machine recovery remain unproven.
 
+## Worker recovery
+
+After the locked install above, run the [process tests](../../hypher-web/src/lib/councilRecovery.test.mjs) from the repository root on Linux or macOS with Node 24.
+
+```sh
+npm --prefix hypher-web test -- src/lib/councilRecovery.test.mjs
+```
+
+Each case creates a new synthetic grant and an in-memory Convex database. The test process forwards calls to the same Council handlers and keeps the local discussion. Separate [worker processes](recovery/worker.mjs) generate their own attempts, use the [shared permission checks](shared.mjs) and send HTTP requests over a private Unix socket.
+
+A separate [receiver](recovery/receiver.mjs) counts complete requests before replying, dropping the response or holding it. Each request carries only the request ID, round, seat fingerprint and a hash of the private attempt ID. The receiver has no store access and never deduplicates. No account, external network or model is involved.
+
+The tests synchronize on messages, use `SIGKILL` for crashes and `SIGSTOP`/`SIGCONT` for freezes, and advance a synthetic clock for deadlines. A replacement has to request a new start. The grant survives worker death while the emulator stays up. The duplicate-send control must produce two receiver entries for one recorded turn and trip the same check as the races.
+
+See the [observations and limits](../../docs/EVIDENCE.md#worker-recovery-on-one-machine), including a request that leaves **after** Stop. These tests run with the web suite and are separate from the phone rehearsal.
+
 ## Phone Stop rehearsal
 
 **Prepared only.** This exercises shared controls with fixed guest-access receipts. It makes no model calls, sends no messages and starts no real discussion. Merging alone schedules nothing. A separate approval must cover one existing, non-sensitive project, the signed-in admin who owns it, the hosted deployment, the limits and the retention below.

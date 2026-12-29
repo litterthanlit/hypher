@@ -16,6 +16,33 @@ A second signed-in test client stopped the rehearsal after three or five answers
 
 The emulator serializes mutations. The workers shared one local database that stayed up. This does not establish real cross-machine contention, database durability, phone access, live identity, real agent delivery or recovery of discussion text. The Stop control was checked through server-rendered markup and handler tests only. No live trial is authorized.
 
+### Worker recovery on one machine
+
+**Offline, December 29, 2026.** The [recovery harness](../prototype/council/README.md#worker-recovery) exercised the shared Council controls from [PR #251](https://github.com/litterthanlit/hypher/pull/251) at `dfd3bf5` on Linux with Node 24.22.3. Counts below are complete HTTP requests observed by the receiver. All participants and usage amounts were synthetic.
+
+| Scenario | Expected | Observed | Remaining uncertainty |
+|---|---|---|---|
+| 1. Two workers, one turn | One permit and one send | 50/50 fresh races had one start, one matching request and one answer | The emulator serializes mutations |
+| 2. Crash before permission arrives | A committed start stays spent | 0 sends at death. Replacement sent once if no start committed, 0 times if only the permit was lost | A missing acknowledgement alone cannot distinguish the two |
+| 3. Crash after permission, before send | Keep the turn spent | 0 sends, restart refused, stored uncertainty at 120 s | No recovery of the lost work |
+| 4. Crash after acceptance | No replay | 1 send, no answer, restart refused, stored uncertainty at 120 s | Actual usage unknown |
+| 5. Receiver drops response | No automatic retry | 1 send, connection reset, uncertain | Acceptance alone supplies no answer |
+| 6. Stop while frozen before recheck | Block dispatch | 0 sends after resume, stopped | Depends on reaching the check |
+| 7. Restart after Stop or revocation | Block the next eligible turn | 1 earlier send, 0 more for either action | Explicit owner controls only |
+| 8. Five-second permit expires | Refuse at the deadline | 0 sends for a denied check or a delayed positive check | Shared synthetic wall clock |
+| 9. Wrong worker, attempt, request or session | Reject misattributed replies | Loser, wrong attempt, request, seat and round added no answer or usage. Wrong session ended incomplete | The internal adapter must protect the winning claim |
+| 10. Replay or conflict | Count once, halt on conflict | 1 send and 1 answer. Conflicting answer or usage kept the original and ended uncertain | Only reported amounts are known |
+| 11. Shared state unavailable | Fail closed | 0 sends on lost start or recheck, 1 on lost receipt, no replay. Unreadable status withheld the report | Worker connection loss, no database crash |
+| 12. Sixth answer after Stop | Retain usage without resuming | 6 sends, 5 answers, 42 synthetic microdollars recorded once for the late reply. Still stopped, no recommendation. Uninterrupted control returned a 6-answer report | No real billing or advice quality tested |
+| Pause after the last check | Expose the gap | 0 requests before resume, 1 after Stop, revocation or permit expiry in each case | Stop cannot recall a send past the check |
+| Deliberate duplicate | Detector must fail | 2 requests for 1 recorded turn triggered the duplicate assertion | No receiver-side deduplication |
+
+**What holds locally.** A committed start spends that seat and round even if its permit is lost. Cooperative workers request a new start on restart and do not replay uncertain sends. A matching attempt can still report usage after Stop. The report requires all six local answers and shared confirmation for that request.
+
+**What remains open.** The final check and an external send cannot commit together. Stop or revocation prevents later permission, but an already checked worker may still send. In the expiry case the reply still counted inside the separate two-minute answer window. The permission query can return true more than once. In a separate control a new process deliberately given the winning claim recorded an internal receipt with **zero** receiver requests. Attempt matching cannot authenticate a worker or prove delivery. A strict bound on external effects needs cooperation at the receiving end.
+
+**Smallest hosted check to approve separately.** With the Mac off, use two identified workers on different hosts, shared durable state, a phone and an independent scripted receiver. Race one synthetic turn, kill the winner after acceptance, restart on the other host and require one request through timeout. On a fresh grant, hold an accepted response, press Stop from the phone, release it and verify usage once with no recommendation. Restart and try the same turn and the next one. On another grant, revoke before the final check and resume. Require zero further requests after each refusal, including on loss of the store connection. Keep agents and paid calls out of this check. The [live prerequisites](PLAN.md#first-council) still apply.
+
 ### Phone Stop rehearsal
 
 **Offline only.** The [scheduled rehearsal tests](../hypher-web/convex/councilPractice.test.ts) used fake time and an in-memory Convex database. Two scheduled contenders spent one turn. A later invocation could not repeat it. A second client stopped during the two-minute window. The delayed check refused the next turn. Without Stop the second simulated turn started. An early Stop, changed receipt, revoked permission or expired request could not earn a successful result.
