@@ -139,6 +139,10 @@ export function light(canvas: HTMLCanvasElement, line: SVGPathElement) {
       fit(lean);
       return made !== null;
     },
+    /** Lets the context go at once. The canvas cannot be used again. */
+    dispose() {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    },
     clear() {
       gl.clearColor(0, 0, 0, 0);
       gl.clear(gl.COLOR_BUFFER_BIT);

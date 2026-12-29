@@ -25,10 +25,11 @@ export function HeroLoop() {
     const line = box?.querySelector<SVGPathElement>(".hero-mark__line");
     const tip = box?.querySelector<SVGPathElement>(".hero-mark__tip");
     const whole = box?.querySelector<SVGPathElement>(".hero-mark__whole");
-    const canvas = box?.querySelector<HTMLCanvasElement>(".hero-mark__light");
-    if (!card || !box || !line || !tip || !whole || !canvas) return;
-    const glow = light(canvas, line);
-    let lit = glow !== null;
+    if (!card || !box || !line || !tip || !whole) return;
+    let canvas: HTMLCanvasElement | null = null;
+    let glow: ReturnType<typeof light> = null;
+    let waiting = 0;
+    let lit = false;
     let lean = false;
     let gaps: number[] = [];
     const length = line.getTotalLength();
@@ -78,7 +79,38 @@ export function HeroLoop() {
       last = now;
       frame = requestAnimationFrame(tick);
     };
+    const lost = (event: Event) => {
+      event.preventDefault(); // so that it can come back
+      lit = false;
+      show();
+    };
+    const back = () => {
+      lit = glow?.restore(lean) ?? false;
+      show();
+    };
+    const size = new ResizeObserver(() => {
+      glow?.fit(lean);
+      show();
+    });
+    // Built once, when the page is idle, and only for a visitor who will see it move. Until then the plain outline is drawn. The canvas is made
+    // here because a context that was let go cannot be had again from the same one.
+    const build = () => {
+      canvas = document.createElement("canvas");
+      canvas.className = "hero-mark__light";
+      box.prepend(canvas);
+      glow = light(canvas, line);
+      if (!glow) return;
+      canvas.addEventListener("webglcontextlost", lost);
+      canvas.addEventListener("webglcontextrestored", back);
+      glow.fit(lean);
+      lit = true;
+      size.observe(canvas);
+    };
+    const idle = typeof window.requestIdleCallback === "function";
     const run = () => {
+      if (!canvas && !waiting && (!still.matches || held)) {
+        waiting = idle ? window.requestIdleCallback(build, { timeout: 600 }) : window.setTimeout(build, 80);
+      }
       cancelAnimationFrame(frame);
       last = 0;
       show();
@@ -94,24 +126,7 @@ export function HeroLoop() {
       run();
     });
     sight.observe(box);
-    const size = new ResizeObserver(() => {
-      glow?.fit(lean);
-      show();
-    });
-    size.observe(canvas);
-    glow?.fit();
     run();
-    const lost = (event: Event) => {
-      event.preventDefault(); // so that it can come back
-      lit = false;
-      show();
-    };
-    const back = () => {
-      lit = glow?.restore(lean) ?? false;
-      show();
-    };
-    canvas.addEventListener("webglcontextlost", lost);
-    canvas.addEventListener("webglcontextrestored", back);
     box.addEventListener("hero:seek", seek);
     document.addEventListener("visibilitychange", run);
     still.addEventListener("change", run);
@@ -119,8 +134,12 @@ export function HeroLoop() {
       cancelAnimationFrame(frame);
       sight.disconnect();
       size.disconnect();
-      canvas.removeEventListener("webglcontextlost", lost);
-      canvas.removeEventListener("webglcontextrestored", back);
+      if (idle) window.cancelIdleCallback(waiting);
+      else window.clearTimeout(waiting);
+      canvas?.removeEventListener("webglcontextlost", lost);
+      canvas?.removeEventListener("webglcontextrestored", back);
+      glow?.dispose();
+      canvas?.remove();
       box.removeEventListener("hero:seek", seek);
       document.removeEventListener("visibilitychange", run);
       still.removeEventListener("change", run);

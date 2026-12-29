@@ -108,7 +108,7 @@ export function keepsUp(gaps: readonly number[], frameMs: number): boolean | nul
   const total = gaps.reduce((sum, gap) => sum + gap, 0);
   if (gaps.length < JUDGED.gaps && !(gaps.length >= JUDGED.atLeast && total > JUDGED.ms)) return null;
   const counted = [...gaps].sort((a, b) => a - b).slice(0, -2);
-  return counted.reduce((sum, gap) => sum + gap, 0) / counted.length <= frameMs * 1.6;
+  return counted.reduce((sum, gap) => sum + gap, 0) / counted.length <= frameMs * 1.25;
 }
 
 /**

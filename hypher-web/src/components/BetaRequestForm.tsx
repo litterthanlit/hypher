@@ -131,7 +131,7 @@ export function BetaRequestForm() {
               Join <span className="marketing-h2__soft">the pilot.</span>
             </h1>
             <p className="beta-request-lede">
-              Do you ask one agent to review another’s pull request? Show us how you verify fixes while we build cloud supervision.
+              Do you ask one agent to review another’s pull request? Show us how you verify fixes. Cloud supervision is planned.
             </p>
 
         <div className="beta-request-grid">

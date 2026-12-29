@@ -1,13 +1,14 @@
 // Public landing copy. Pilot messaging from docs/planning/Launch-Plan.md
 // ("Before gate 4"). Do not switch to the launch line ("Pull the plug…")
-// until the Baton proof is recorded. Every claim here must hold today, or say in the same breath that it is being built.
+// until the Baton proof is recorded. Every claim here must hold today, or say in the same breath that it is planned.
 //
 // Short on purpose. One idea a section, one sentence an idea. What the page no longer says is in docs/ and the README.
 
-// The headline is where the product is going (docs/PRODUCT.md). It can't be installed yet, so the line under it says so first.
+// The headline is where the product is going: Supervision, a later stage of docs/PLAN.md. Council is being built before it, so the line
+// under it says where we are going, and not that it is being built.
 export const LANDING_HERO = {
   headline: "Your agents check each other’s work.",
-  lede: "We’re building it now. Today, Hypher carries your decisions between Claude Code and Codex.",
+  lede: "That’s where we’re going. Today, Hypher carries your decisions between Claude Code and Codex.",
   primaryCta: "Join the pilot",
   secondaryCta: "Open Hypher",
 } as const;
@@ -15,9 +16,9 @@ export const LANDING_HERO = {
 // What the hero's picture shows: agents checking each other's work. It can't be installed yet, so it is only ever shown with the note.
 export const LANDING_NEXT = {
   steps: { build: "One builds", check: "Another checks", fix: "The first fixes", decide: "You decide" },
-  note: "Coming next",
+  note: "Where we’re going",
   description:
-    "Illustration of what we are building next. Not a recording. One agent builds. Another checks. The first one fixes what it found. " +
+    "Illustration of where we are going. Not a recording. One agent builds. Another checks. The first one fixes what it found. " +
     "The fix is checked again. Then you decide.",
 } as const;
 
@@ -27,7 +28,7 @@ export const LANDING_NEXT = {
 export const LANDING_LOOP = {
   heading: "Git keeps the code. Hypher keeps the why.",
   soft: "Git keeps the code.",
-  lede: "Share what you decided, why, and what comes next. These local commands require Hypher CLI 0.5.0 or later.",
+  lede: "Share what you decided, why, and what comes next. The local commands are new in CLI 0.5.0, not yet recorded.",
   beats: [
     { line: "constraint", title: "You set a rule.", body: "Capture it in Hypher. Write the rule and why it matters." },
     { line: "decision", title: "You change your mind in Claude Code.", body: "You run /hypher-save. It saves what changed, and why." },
@@ -65,8 +66,8 @@ export const LANDING_WORKS = {
   lede: "We recorded the switch on Claude Code 2.1.294, Codex CLI 0.161.0 and hypher-cli 0.1.2. No other versions yet.",
   items: [
     { name: "Cursor", body: "Add a token once. The plugin loads and saves for you.", status: "Supported" },
-    { name: "Claude Code", body: "Use /hypher-save and /hypher-resume with local Hypher CLI 0.5.0 or later.", status: "Pilot" },
-    { name: "Codex CLI", body: "Use $hypher-save and $hypher-resume with local Hypher CLI 0.5.0 or later.", status: "Pilot" },
+    { name: "Claude Code", body: "Use /hypher-save and /hypher-resume with local Hypher CLI 0.5.0 or later. New, not yet recorded.", status: "Pilot" },
+    { name: "Codex CLI", body: "Use $hypher-save and $hypher-resume with local Hypher CLI 0.5.0 or later. New, not yet recorded.", status: "Pilot" },
     { name: "Muse Code", body: "Add Hypher as an MCP server.", status: "Not tested" },
     { name: "Grok Build", body: "Add Hypher as an MCP server.", status: "Not tested" },
     { name: "Gemini CLI", body: "Add Hypher as an MCP server.", status: "Not tested" },
@@ -81,9 +82,9 @@ export const LANDING_FAQ = {
   heading: "Good questions. Honest answers.",
   soft: "Honest answers.",
   items: [
-    { q: "What is Hypher, really?", a: "Today, Hypher shares your project decisions between agents. We’re building a way to track each review finding through to a verified fix." },
-    { q: "Can I use it today?", a: "Yes, in the pilot. You save in one agent and resume in the other. The loop at the top of this page is still being built." },
-    { q: "How do I install the local commands?", a: "Run npx @litterthanlit/hypher-cli@latest init in your repository. Check hypher --version for 0.5.0 or later. Restart Claude Code or Codex after setup." },
+    { q: "What is Hypher, really?", a: "Today, Hypher shares your project decisions between agents. We plan to track each review finding through to a verified fix." },
+    { q: "Can I use it today?", a: "Yes, in the pilot. The 0.5.0 save and resume commands are new. We haven’t recorded them in a real session yet. The loop above isn’t built yet." },
+    { q: "How do I install the local commands?", a: "Run npx @litterthanlit/hypher-cli@latest init in your repository. In a new terminal, check hypher --version for 0.5.0 or later. Restart Claude Code or Codex." },
     { q: "Do you see my code?", a: "The CLI skips source files by default. Code you paste or your agent includes in a note is stored with your project." },
     { q: "What about secrets?", a: "Local saves check for common secret patterns. Other MCP calls can forward text without a local scan. Keep credentials out of anything you share." },
     { q: "Why not keep a file in the repo?", a: "You can. But a file won’t tell you which decision replaced which, who approved it, or whether the tests were run or only claimed." },
@@ -91,7 +92,7 @@ export const LANDING_FAQ = {
   ],
 } as const;
 
-// Who the pilot is for (docs/PRODUCT.md): builders who already ask a second agent to review their work.
+// Who the pilot's closing question is for: builders, alone or in a small team, who already ask a second agent to review their work.
 export const LANDING_CTA = {
   heading: "Already asking one agent to check another?",
   lede: "Show us how you verify a fix on a real pull request. We’re especially interested in cloud agents.",

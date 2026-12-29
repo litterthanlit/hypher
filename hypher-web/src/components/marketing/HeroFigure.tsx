@@ -13,7 +13,6 @@ export function HeroFigure() {
         {LANDING_NEXT.note}
       </p>
       <div className="hero-mark__box" aria-hidden="true">
-        <canvas className="hero-mark__light" />
         <svg viewBox={HYPHER_MARK_VIEWBOX} fill="none" focusable="false">
           <path className="hero-mark__line" d={LOOP_PATH} pathLength={1} />
           <path className="hero-mark__tip" d={LOOP_PATH} pathLength={1} />

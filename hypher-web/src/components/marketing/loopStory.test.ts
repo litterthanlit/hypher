@@ -91,7 +91,7 @@ describe("the picture in the page", () => {
   });
 
   it("has one description for a screen reader, and hides the drawing and the labels from it", () => {
-    expect(html).toMatch(/<p class="sr-only">Illustration of what we are building next[^<]*Not a recording\.[^<]*<\/p>/);
+    expect(html).toMatch(/<p class="sr-only">Illustration of where we are going[^<]*Not a recording\.[^<]*<\/p>/);
     expect(html).toMatch(/class="hero-mark__box"[^>]*aria-hidden="true"/);
     expect(html).toMatch(/class="hero-mark__labels"[^>]*aria-hidden="true"/);
   });

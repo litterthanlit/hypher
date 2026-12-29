@@ -195,7 +195,7 @@ describe("the turn into an old screen", () => {
 describe("keepsUp", () => {
   const FRAME_MS = 1000 / 30;
   it("says no for a device that is late, whether steadily or in bursts, and within seconds when it is very slow", () => {
-    expect(keepsUp(Array(60).fill(70), FRAME_MS)).toBe(false);
+    for (const gap of [45, 50, 70]) expect(keepsUp(Array(60).fill(gap), FRAME_MS), `${gap} ms`).toBe(false);
     expect(keepsUp(Array.from({ length: 60 }, (_, i) => (i % 3 ? 16 : 300)), FRAME_MS)).toBe(false);
     expect(keepsUp(Array(12).fill(400), FRAME_MS)).toBe(false);
   });

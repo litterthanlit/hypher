@@ -27,9 +27,9 @@ describe("compileDemoNote", () => {
 describe("the hero's picture", () => {
   const { note, description, steps } = copy.LANDING_NEXT;
 
-  it("never shows the loop without saying, to everyone, that it is still being built", () => {
-    expect(note).toBe("Coming next");
-    expect(description).toMatch(/^Illustration of what we are building next\. Not a recording\./);
+  it("never shows the loop without saying, to everyone, that it is not there yet", () => {
+    expect(note).toBe("Where we’re going");
+    expect(description).toMatch(/^Illustration of where we are going\. Not a recording\./);
   });
 
   it("names no agent, since none has been recorded doing it, and leaves the decision to the person", () => {
@@ -73,7 +73,7 @@ describe("public landing copy", () => {
 
   it("uses pilot messaging until the Baton proof is recorded", () => {
     expect(LANDING_HERO.headline).toBe("Your agents check each other’s work.");
-    expect(LANDING_HERO.lede).toBe("We’re building it now. Today, Hypher carries your decisions between Claude Code and Codex.");
+    expect(LANDING_HERO.lede).toBe("That’s where we’re going. Today, Hypher carries your decisions between Claude Code and Codex.");
     expect(LANDING_HERO.primaryCta).toBe("Join the pilot");
     // The Codex ↔ Claude Code switch is recorded, and claimed only on the versions it was recorded on (docs/PRODUCT.md).
     expect(LANDING_WORKS.lede).toBe("We recorded the switch on Claude Code 2.1.294, Codex CLI 0.161.0 and hypher-cli 0.1.2. No other versions yet.");
@@ -86,11 +86,13 @@ describe("public landing copy", () => {
     expect(publicBlob).not.toMatch(/\d+\s?% better/i);
     expect(publicBlob).not.toMatch(/AI memory for all your chats/i);
     // Agents checking each other's work is where the product is going (docs/PRODUCT.md), not something it can be installed to do. Only
-    // the hero and the closing section may say it, and only as something still being built.
+    // the hero and the closing section may say it, and only as something planned.
     const { LANDING_CTA, LANDING_NEXT, LANDING_HERO: hero, ...today } = copy;
     expect(JSON.stringify({ ...today, lede: hero.lede, AGENTS, SAMPLE_NOTE })).not.toMatch(/second opinion|another (checks|finds)|checked again|check(s|ed)? each other|(report|hear) back when/i);
-    expect(LANDING_NEXT.note).toBe("Coming next");
-    expect(hero.lede).toMatch(/^We’re building it now\. Today, /);
+    expect(LANDING_NEXT.note).toBe("Where we’re going");
+    // Supervision is a later stage of docs/PLAN.md, and nothing public may say that it is being built.
+    expect(publicBlob).not.toMatch(/we’re building|being built|building it now/i);
+    expect(hero.lede).toMatch(/^That’s where we’re going\. Today, /);
     expect(LANDING_CTA.heading).toBe("Already asking one agent to check another?");
     expect(LANDING_CTA.lede).toMatch(/verify a fix.*pull request.*cloud agents/);
     // A tab or a shared link carries the headline without the page, so the description that goes with it says it too.
@@ -106,11 +108,12 @@ describe("public landing copy", () => {
     expect(LANDING_LOOP.lede).toContain("local");
     expect(LANDING_LOOP.lede).toContain("0.5.0");
     for (const agent of ["Claude Code", "Codex CLI"]) {
-      expect(LANDING_WORKS.items.find((item) => item.name === agent)?.body).toContain("0.5.0");
+      expect(LANDING_WORKS.items.find((item) => item.name === agent)?.body).toMatch(/0\.5\.0 or later\. New, not yet recorded\.$/);
     }
+    expect(LANDING_LOOP.lede).toMatch(/not yet recorded\.$/);
     const setup = copy.LANDING_FAQ.items.find((item) => item.q.includes("install"))?.a;
     expect(setup).toContain("npx @litterthanlit/hypher-cli@latest init");
-    expect(setup).toContain("hypher --version");
+    expect(setup).toMatch(/In a new terminal, check hypher --version/); // the terminal it was installed from cannot find it yet
   });
 
   it("scopes collection to the CLI and warns about forwarded text", () => {
@@ -156,7 +159,7 @@ describe("public landing copy", () => {
   it("answers the questions as plainly as the rest of the page", () => {
     const answer = (q: RegExp) => copy.LANDING_FAQ.items.find((item) => q.test(item.q))!.a;
     // What is not ready is said in the same breath as what is.
-    expect(answer(/today/)).toMatch(/pilot.*still being built\.$/);
+    expect(answer(/today/)).toMatch(/pilot.*haven’t recorded.*isn’t built yet\.$/);
     // The promise is the CLI's: what a person pastes in is stored.
     expect(answer(/code/)).toMatch(/paste.*agent.*stored/);
     expect(answer(/run my agents/)).toMatch(/^No\./);
