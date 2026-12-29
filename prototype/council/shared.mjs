@@ -8,7 +8,7 @@ const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).
 
 // Limit the local wait too. This never retries or cancels an outstanding
 // mutation. Only the server can decide whether it committed.
-async function bounded(call, ms = 5000) {
+export async function bounded(call, ms = 5000) {
   let timer;
   try {
     return await Promise.race([call, new Promise((_, reject) => {

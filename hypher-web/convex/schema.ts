@@ -187,6 +187,15 @@ export default defineSchema({
     .index("by_type", ["type"])
     .index("by_user", ["userId"]),
 
+  // Only the latest preview for this owner and project. No brief or participant text.
+  councilPreviews: defineTable({
+    userId: v.string(),
+    projectId: v.id("objects"),
+    requestId: v.string(),
+    version: v.string(),
+    expires: v.number(),
+  }).index("by_user_project", ["userId", "projectId"]),
+
   // One bounded permission record per Council. No prompts, replies, jobs or credentials.
   councilControls: defineTable({
     userId: v.string(),
@@ -194,6 +203,7 @@ export default defineSchema({
     requestId: v.string(),
     approval: v.string(),
     seats: v.array(v.string()),
+    previewVersion: v.optional(v.string()),
     rehearsal: v.optional(v.object({
       ...progress,
       winner: v.optional(v.union(v.literal("a"), v.literal("b"))),
@@ -212,6 +222,7 @@ export default defineSchema({
       attemptId: v.optional(v.string()),
       issuedAt: v.optional(v.number()),
       usageMicros: v.optional(v.number()),
+      observed: v.optional(v.string()), // Digest from the independent simulated recipient.
     })),
   })
     .index("by_project", ["projectId"])

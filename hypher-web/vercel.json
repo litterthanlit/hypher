@@ -1,6 +1,6 @@
 {
   "git": {
-    "deploymentEnabled": { "codex/council-recovery": false }
+    "deploymentEnabled": { "codex/council-recovery": false, "codex/council-consent": false }
   },
   "framework": "nextjs",
   "buildCommand": "if [ \"$VERCEL_ENV\" = \"production\" ]; then npx convex deploy --cmd 'npm run build'; else npm run build; fi",

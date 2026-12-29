@@ -47,6 +47,9 @@ describe("WS-4.2 backend lifecycle, indexes, and hardening", () => {
       modifiedAt: now,
     });
     for (const projectId of [p1, p2]) {
+      await fake.seed("councilPreviews", {
+        userId, projectId, requestId: "test-" + projectId, version: "b".repeat(64), expires: now + 900_000,
+      });
       await fake.seed("councilControls", {
         userId, projectId, requestId: "test-" + projectId, approval: "a".repeat(64),
         seats: ["1", "2", "3"].map(s => s.repeat(64)), turns: [],
@@ -285,6 +288,7 @@ describe("WS-4.2 backend lifecycle, indexes, and hardening", () => {
     expect(remaining.objects.map((row: any) => row._id)).toEqual([p2, child2]);
     expect(remaining.memories).toHaveLength(1);
     expect(remaining.memories[0].projectId).toBe(p2);
+    expect(fake.rows("councilPreviews").map((row) => row.projectId)).toEqual([p2]);
     expect(fake.rows("councilControls").map((row) => row.projectId)).toEqual([p2]);
     expect(remaining.handoffs).toHaveLength(0);
     expect(remaining.deliveries).toHaveLength(0);

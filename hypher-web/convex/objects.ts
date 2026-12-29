@@ -574,6 +574,12 @@ export async function cascadeDeleteProjectStep(
   // 3. Project-scoped tables (each bounded by the remaining transaction budget)
   await deleteFrom((n) =>
     ctx.db
+      .query("councilPreviews")
+      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+      .take(n)
+  );
+  await deleteFrom((n) =>
+    ctx.db
       .query("councilControls")
       .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
       .take(n)
