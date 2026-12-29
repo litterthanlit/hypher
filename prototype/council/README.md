@@ -53,7 +53,11 @@ Each case creates a new synthetic grant and an in-memory Convex database. The te
 
 A separate [receiver](recovery/receiver.mjs) counts complete requests before replying, dropping the response or holding it. Each request carries only the request ID, round, seat fingerprint and a hash of the private attempt ID. The receiver has no store access and never deduplicates. No account, external network or model is involved.
 
-The tests synchronize on messages, use `SIGKILL` for crashes and `SIGSTOP`/`SIGCONT` for freezes, and advance a synthetic clock for deadlines. A replacement has to request a new start. The grant survives worker death while the emulator stays up. The duplicate-send control must produce two receiver entries for one recorded turn and trip the same check as the races.
+The emulator serializes mutations. The two race cases put each worker first in turn. Both require one matching request. The duplicate-send control must produce two receiver entries for one recorded turn and trip the same check.
+
+The tests use `SIGKILL` for crashes. A replacement has to request a new start. The grant survives worker death while the emulator stays up. For freezes the parent confirms suspension with `ps`, writes the pending reply to the worker while it is stopped and checks the receiver before `SIGCONT`. Only the wall clock is synthetic. The worker's monotonic clock and store-call timeout still run in real time. A five-second stall can therefore cause a permission or timeout failure.
+
+The branch exclusions in [Vercel configuration](../../hypher-web/vercel.json) prevent previews during offline development. Remove each entry when its branch is retired.
 
 See the [observations and limits](../../docs/EVIDENCE.md#worker-recovery-on-one-machine), including a request that leaves **after** Stop. These tests run with the web suite and are separate from the phone rehearsal.
 

@@ -15,7 +15,9 @@ async function read() {
 
 const { turn, ticket, answer, mode, now, receipt } = await read();
 let clock = now;
-Date.now = () => clock; // The parent advances the same synthetic wall clock at each barrier.
+// Only wall time follows the parent. reserveTurn still uses real monotonic
+// time and store-call timers, so a long process stall can lose permission.
+Date.now = () => clock;
 
 async function call(type, args) {
   if (!process.connected) throw new Error('Store disconnected');

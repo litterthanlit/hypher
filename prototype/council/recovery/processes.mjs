@@ -49,7 +49,7 @@ export async function processes(mode, cleanup) {
   function worker(job) {
     const child = spawn('./worker.mjs');
     child.send({ ...job, now: Date.now() });
-    child.respond = result => child.send({ result, now: Date.now() });
+    child.respond = (result, callback) => child.send({ result, now: Date.now() }, callback);
     child.done = async expected => {
       assert.equal((await child.next('done')).result, expected);
       assert.deepEqual(await child.exit, [0, null]);
