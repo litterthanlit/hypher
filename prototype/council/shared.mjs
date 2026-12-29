@@ -45,19 +45,65 @@ function sendWindow(attemptId) {
   };
 }
 
-export async function rehearseShared(projectId, store) {
+// Shared by the scripted rehearsal and the disposable process fixture. A
+// committed start is spent, even if its response is lost. The caller must
+// check fresh() synchronously at the point of dispatch.
+export async function reserveTurn(store, claim) {
+  const fresh = sendWindow(claim.attemptId);
+  const permit = await bounded(store.start(claim));
+  if (permit === false) return false;
+  if (!fresh(permit) || await bounded(store.canSend(claim), permit.sendUntil - Date.now()) !== true)
+    throw new Error('Permission lost');
+  return { fresh: () => fresh(permit), replyUntil: permit.replyUntil };
+}
+
+// Keep the same controller, tickets, receipt fingerprints and report gate
+// whether a turn runs here or in a disposable local process.
+export function prepareShared(projectId, store) {
   const participants = agents.map((agent, i) => ({ agent, session: 'practice-' + i }));
   const c = createCouncil({ project: 'p-' + fingerprint(projectId).slice(0, 32), brief, participants });
   const card = c.preview();
   const target = { projectId, requestId: card.id, approval: fingerprint([projectId, card]) };
   const seats = participants.map(p => fingerprint([card.id, p.agent, p.session]));
-  let pending = null;
+  const grant = { ...target, seats, expires: card.expires };
+  c.approve(card); // Synthetic consent, exactly as in the local example.
 
-  async function incomplete() {
-    c.uncertain();
+  function take(round, i) {
+    const turn = c.take(round, participants[i]);
+    if (!turn) return null;
+    let answer = proposals[i];
+    if (round === 2) {
+      const challenge = challenges[i];
+      const targetChoice = proposals['ABC'.indexOf(challenge.peer)].choice;
+      const peer = turn.prompt.proposals.find(p => p.choice === targetChoice).label;
+      answer = { ...challenge, peer };
+    }
+    return { turn: { ...target, seat: seats[i], round }, ticket: turn.ticket, answer };
+  }
+
+  function receipt(ticket, answer) {
+    c.reply(ticket, answer);
+    if (c.result()?.status === 'incomplete') throw new Error('Invalid reply');
+    return fingerprint([target.approval, ticket, answer]);
+  }
+
+  async function currentStatus() {
     let shared;
     try { shared = await bounded(store.status()); } catch { /* No confirmation. */ }
-    const current = shared?.requestId === card.id ? shared : null;
+    return shared?.requestId === card.id ? shared : null;
+  }
+
+  // Reading a stopped outcome must not prevent validation of an in-flight
+  // reply for usage. Only the store can accept an answer for this grant.
+  async function report(confirmed = true) {
+    let current = await currentStatus();
+    if (confirmed && current?.state === 'complete' && current.started === 6 && current.answered === 6) {
+      const local = c.result();
+      if (local?.status === 'complete') return local;
+    }
+    // Keep the rehearsal's fallback read for counts. It cannot release a
+    // recommendation or trigger another send after a lost confirmation.
+    if (confirmed && !current) current = await currentStatus();
     const terminal = ['stopped', 'revoked', 'expired'].includes(current?.state);
     return {
       id: card.id, status: 'incomplete', reason: terminal ? current.state : 'uncertain',
@@ -65,40 +111,35 @@ export async function rehearseShared(projectId, store) {
     };
   }
 
+  function incomplete() {
+    c.uncertain();
+    return report(false);
+  }
+
+  return { grant, take, receipt, active: () => !c.result(), report, incomplete };
+}
+
+export async function rehearseShared(projectId, store) {
+  const { grant, take, receipt, active, report, incomplete } = prepareShared(projectId, store);
+  let pending = null;
   try {
-    c.approve(card); // Synthetic consent, exactly as in the local example.
-    if (await bounded(store.register({ ...target, seats, expires: card.expires })) !== true) return incomplete();
+    if (await bounded(store.register(grant)) !== true) return incomplete();
     for (const round of [1, 2]) {
-      for (const [i, endpoint] of participants.entries()) {
-        const turn = c.take(round, endpoint);
-        if (!turn) return incomplete();
-        const claim = { ...target, seat: seats[i], round, attemptId: randomUUID() };
+      for (const i of grant.seats.keys()) {
+        const job = take(round, i);
+        if (!job) return incomplete();
+        const claim = { ...job.turn, attemptId: randomUUID() };
         pending = claim;
-        // A committed start spends this turn. Never retry a false or lost return.
-        const fresh = sendWindow(claim.attemptId);
-        const permit = await bounded(store.start(claim));
+        const permit = await reserveTurn(store, claim);
         if (permit === false) return incomplete();
-        // Recheck the spent attempt immediately before the scripted send.
-        if (!fresh(permit) || await bounded(store.canSend(claim), permit.sendUntil - Date.now()) !== true || c.result() || !fresh(permit))
-          throw new Error('Permission lost');
-        let answer = proposals[i];
-        if (round === 2) {
-          const challenge = challenges[i];
-          const targetChoice = proposals['ABC'.indexOf(challenge.peer)].choice;
-          const peer = turn.prompt.proposals.find(p => p.choice === targetChoice).label;
-          answer = { ...challenge, peer };
-        }
-        c.reply(turn.ticket, answer);
-        if (c.result()?.status === 'incomplete') throw new Error('Invalid reply');
-        const receipt = fingerprint([target.approval, turn.ticket, answer]);
-        if (await bounded(store.finish({ ...claim, answer: receipt, usageMicros: 0 }), permit.replyUntil - Date.now()) !== true)
+        if (!active() || !permit.fresh()) throw new Error('Permission lost');
+        const answer = receipt(job.ticket, job.answer);
+        if (await bounded(store.finish({ ...claim, answer, usageMicros: 0 }), permit.replyUntil - Date.now()) !== true)
           throw new Error('Receipt unconfirmed');
         pending = null;
       }
     }
-    const status = await bounded(store.status());
-    if (status?.requestId === card.id && status.state === 'complete' &&
-        status.started === 6 && status.answered === 6) return c.result();
+    return report();
   } catch {
     // A lost response might mean the mutation committed. No local fallback.
     if (pending) {

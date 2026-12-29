@@ -1,7 +1,5 @@
-import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { api, internal } from "../../convex/_generated/api";
-import schema from "../../convex/schema";
+import { lab } from "./councilLab.mjs";
 import * as council from "../../../prototype/council/council.mjs";
 import { rehearseShared } from "../../../prototype/council/shared.mjs";
 
@@ -11,31 +9,6 @@ beforeEach(() => {
   vi.stubEnv("BETA_INVITE_GATE_ENABLED", "true");
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.useRealTimers(); });
-
-async function lab() {
-  const db = convexTest(schema, {
-    "./_generated/api.js": () => import("../../convex/_generated/api"),
-    "./council.ts": () => import("../../convex/council"),
-  });
-  const userId = "demo-builder";
-  const projectId = await db.run(async ({ db }) => {
-    await db.insert("betaAccess", { userId, grantedAt: Date.now() });
-    return db.insert("objects", { kind: "project", userId, createdAt: Date.now(), modifiedAt: Date.now() });
-  });
-  const owner = db.withIdentity({ subject: userId });
-  const phone = db.withIdentity({ subject: userId });
-  const status = () => phone.query(api.council.status, { projectId });
-  const stop = requestId => phone.mutation(api.council.stop, { projectId, requestId });
-  const store = {
-    register: grant => owner.mutation(internal.council.register, grant),
-    start: args => db.mutation(internal.council.start, args),
-    canSend: args => db.query(internal.council.canSend, args),
-    finish: args => db.mutation(internal.council.finish, args),
-    uncertain: args => db.mutation(internal.council.uncertain, args),
-    status,
-  };
-  return { db, projectId, store, status, stop };
-}
 
 it("runs the real two-round controller with shared receipts and leaves all discussion text local", async () => {
   const { db, projectId, store, status } = await lab();
