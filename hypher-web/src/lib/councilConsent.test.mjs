@@ -50,6 +50,31 @@ async function open() {
   return { ...state, card, owner, target, grant, claim, observe, evidence };
 }
 
+it.each(["stopped", "complete", "active"])("checks an older roster against its recorded approval (%s)", async state => {
+  const { db, row, status, evidence, store, claim } = await open();
+  const saved = await row();
+  // Model an older release with the same approval format but different seat identities.
+  const seats = saved.seats.map(s => hash(["previous", s]));
+  const approval = hash(["approval", saved.userId, saved.projectId, saved.requestId,
+    saved.previewVersion, seats, saved.expires]);
+  const turns = state === "complete" ? [1, 2].flatMap(round => seats.map(seat => {
+    const answer = hash([seat, round]);
+    return { seat, round, answer, observed: answer, usageMicros: 0, attemptId: randomUUID(), issuedAt: saved.updated };
+  })) : [];
+  await db.run(({ db }) => db.patch(saved._id, { state, seats, approval, turns }));
+  if (state === "active") {
+    expect((await status()).state).toBe("uncertain");
+    expect(await evidence()).toBeNull();
+    expect(await store.start({ ...claim(), approval, seat: seats[0] })).toBe(false);
+    return;
+  }
+  expect((await status()).state).toBe(state);
+  expect(await evidence()).toMatchObject({ matchedReceipts: turns.length, recommendation: null });
+  await db.run(({ db }) => db.patch(saved._id, { expires: saved.expires + 1 }));
+  expect((await status()).state).toBe("uncertain");
+  expect(await evidence()).toBeNull();
+});
+
 it.each(["complete", "stop on sixth reply", "mismatched final receipt"])("gates the report on local and shared replies: %s", async outcome => {
   const { card, grant, claim, observe, evidence, status, row, bind, stop } = await open();
   expect(card).toMatchObject({

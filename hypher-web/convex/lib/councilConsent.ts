@@ -59,10 +59,14 @@ export function seatFor(version: string, endpoint: Endpoint) {
   return fingerprint("seat", version, agent, session, provider, model);
 }
 
-export function grantFor(userId: string,
-  card: Pick<Infer<typeof previewShape>, "requestId" | "projectId" | "expires" | "version">) {
+type GrantCard = Pick<Infer<typeof previewShape>, "requestId" | "projectId" | "expires" | "version">;
+
+export function approvalFor(userId: string, card: GrantCard, seats: string[]) {
+  return fingerprint("approval", userId, card.projectId, card.requestId, card.version, seats, card.expires);
+}
+
+export function grantFor(userId: string, card: GrantCard) {
   const { requestId, projectId, expires, version } = card;
   const seats = endpoints(requestId).map(p => seatFor(version, p));
-  const approval = fingerprint("approval", userId, projectId, requestId, version, seats, expires);
-  return { projectId, requestId, seats, expires, approval };
+  return { projectId, requestId, seats, expires, approval: approvalFor(userId, card, seats) };
 }

@@ -2,7 +2,8 @@
 // Only the opt-in fixed rehearsal has a public start. It cannot reach an agent.
 import { internal } from "./_generated/api";
 import {
-  briefShape, consentVersion, endpointShape, grantFor, makePreview, previewShape, seatFor, type Endpoint,
+  approvalFor, briefShape, consentVersion, endpointShape, endpoints, grantFor, makePreview, previewShape,
+  seatFor, type Endpoint,
 } from "./lib/councilConsent";
 import { consent, progress, script } from "./lib/councilPractice";
 import { convexToJson, v } from "convex/values";
@@ -41,8 +42,14 @@ function consistent(row: Control) {
   if (row.previewVersion !== undefined) {
     const version = row.previewVersion;
     if (row.rehearsal || !digest(version)) return false;
-    const grant = grantFor(row.userId, { ...row, version });
-    if (grant.approval !== row.approval || grant.seats.some((s, i) => row.seats[i] !== s)) return false;
+    // Historical approvals bind the seats that were actually reviewed. Only
+    // an active request must also match the currently supported roster.
+    if (approvalFor(row.userId, { ...row, version }, row.seats) !== row.approval) return false;
+    if (row.state === "active") {
+      const current = endpoints(row.requestId);
+      if (current.length !== row.seats.length ||
+          current.some((endpoint, i) => seatFor(version, endpoint) !== row.seats[i])) return false;
+    }
   }
   const seen = new Set<string>();
   for (const [i, t] of row.turns.entries()) {
@@ -98,12 +105,12 @@ export const preview = internalMutation({
   handler: async (ctx, { projectId, brief }) => {
     const userId = await requireBetaAccess(ctx);
     if (!await canDiscuss(ctx, userId, projectId)) return null;
-    const prior = await pending(ctx, userId, projectId);
-    if (prior) await ctx.db.delete(prior._id);
     const requestId = crypto.randomUUID();
     const expires = Date.now() + 900_000;
     const card = makePreview(userId, projectId, requestId, expires, brief);
     if (!card) return null;
+    const prior = await pending(ctx, userId, projectId);
+    if (prior) await ctx.db.delete(prior._id);
     await ctx.db.insert("councilPreviews", { userId, projectId, requestId, expires, version: card.version });
     return card;
   },

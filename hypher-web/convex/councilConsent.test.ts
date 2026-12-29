@@ -67,6 +67,18 @@ it("keeps brief text out of storage and consumes exactly one approval across two
   expect((await rows()).controls).toHaveLength(1);
 });
 
+it("keeps a valid preview when a second device submits a refused brief", async () => {
+  const { t, owner, preview, input, rows } = await setup();
+  const card = await preview();
+  const before = await rows();
+  const phone = t.withIdentity({ subject: "owner" });
+  expect(await phone.mutation(internal.council.preview, {
+    ...input, brief: { ...brief, context: "x".repeat(501) },
+  })).toBeNull();
+  expect(await rows()).toEqual(before);
+  expect(await owner.mutation(internal.council.approve, card)).toMatchObject({ requestId: card.requestId });
+});
+
 it("supersedes even an identical preview and rejects a stale approval without invalidating the new one", async () => {
   const { owner, preview, rows } = await setup();
   const stale = await preview();
