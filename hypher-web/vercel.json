@@ -2,7 +2,8 @@
   "git": {
     "deploymentEnabled": {
       "codex/council-attempts": false,
-      "codex/council-recovery": false
+      "codex/council-recovery": false,
+      "codex/council-consent": false
     }
   },
   "framework": "nextjs",

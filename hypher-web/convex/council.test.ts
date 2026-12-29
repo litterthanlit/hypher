@@ -1,3 +1,4 @@
+import { createControl } from "./council";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -40,7 +41,7 @@ async function setup() {
   const first = { ...target, approval, attemptId, seat: seats[0], round: 1 as const };
   const second = { ...first, attemptId: otherAttemptId, seat: seats[1] };
   const status = () => device().query(api.council.status, { projectId });
-  const register = () => device().mutation(internal.council.register, grant);
+  const register = () => device().run(ctx => createControl(ctx, grant));
   const row = async () => (await t.run(({ db }) => db.query("councilControls").unique()))!;
   const stored = async () => (await row()).turns[0];
   return { t, device, target, grant, first, second, status, register, otherId, accessId, row, stored };
@@ -197,10 +198,10 @@ it("a stale Stop cannot cancel a later request, and the original request cannot 
   const { register, grant, device, target, first, t, status } = await setup();
   const next = { ...grant, requestId: nextId, approval: "c".repeat(64) };
   expect(await register()).toBe(true);
-  expect(await device().mutation(internal.council.register, next)).toBe(false);
+  expect(await device().run(ctx => createControl(ctx, next))).toBe(false);
   expect(await device().mutation(api.council.stop, target)).toBe(true);
   vi.setSystemTime(Date.now() + 1);
-  expect(await device().mutation(internal.council.register, next)).toBe(true);
+  expect(await device().run(ctx => createControl(ctx, next))).toBe(true);
   expect(await device().mutation(api.council.stop, target)).toBe(false);
   expect(await t.mutation(internal.council.start, first)).toBe(false);
   expect(await status()).toMatchObject({ requestId: nextId, state: "active", started: 0 });
@@ -258,10 +259,10 @@ it("refuses malformed approvals, reused seats, invalid deadlines and cross-owner
     { expires: grant.expires + 1 },
   ];
   for (const change of invalid) {
-    expect(await device().mutation(internal.council.register, { ...grant, ...change })).toBe(false);
+    expect(await device().run(ctx => createControl(ctx, { ...grant, ...change }))).toBe(false);
   }
   const other = t.withIdentity({ subject: "other" });
-  expect(await other.mutation(internal.council.register, grant)).toBe(false);
+  expect(await other.run(ctx => createControl(ctx, grant))).toBe(false);
   expect(await status()).toBeNull();
   expect(await register()).toBe(true);
 });
@@ -323,7 +324,7 @@ it("a second request ID cannot reuse the same approval after Stop", async () => 
   const { grant, register, target, device } = await setup();
   expect(await register()).toBe(true);
   expect(await device().mutation(api.council.stop, target)).toBe(true);
-  expect(await device().mutation(internal.council.register, { ...grant, requestId: nextId })).toBe(false);
+  expect(await device().run(ctx => createControl(ctx, { ...grant, requestId: nextId }))).toBe(false);
 });
 
 it("a damaged first round cannot unlock the challenge", async () => {
@@ -347,7 +348,7 @@ it("a damaged active record cannot hold the project hostage past its deadline", 
   vi.setSystemTime(grant.expires);
   expect((await status())?.state).toBe("uncertain");
   const fresh = { ...grant, requestId: nextId, expires: Date.now() + 900_000, approval: "c".repeat(64) };
-  expect(await device().mutation(internal.council.register, fresh)).toBe(true);
+  expect(await device().run(ctx => createControl(ctx, fresh))).toBe(true);
   expect(await t.mutation(internal.council.start, first)).toBe(false);
   expect(await status()).toMatchObject({ requestId: nextId, state: "active", started: 0 });
 });
@@ -371,7 +372,7 @@ it("a late receipt stays with its original attempt after a new Council starts", 
   expect(await device().mutation(api.council.stop, target)).toBe(true);
   vi.setSystemTime(Date.now() + 1);
   const next = { ...grant, requestId: nextId, approval: "c".repeat(64) };
-  expect(await device().mutation(internal.council.register, next)).toBe(true);
+  expect(await device().run(ctx => createControl(ctx, next))).toBe(true);
   expect(await t.mutation(internal.council.finish, { ...first, ...receipt })).toBe(false);
   expect(await status()).toMatchObject({ requestId: nextId, state: "active", started: 0 });
   const old = await t.run(({ db }) => db.query("councilControls")

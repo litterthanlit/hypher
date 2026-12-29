@@ -1,8 +1,12 @@
 // A control record, never a queue. Only the owner can inspect or stop a request.
 // Only the opt-in fixed rehearsal has a public start. It cannot reach an agent.
 import { internal } from "./_generated/api";
+import {
+  approvalFor, briefShape, consentVersion, endpointShape, endpoints, grantFor, makePreview, previewShape,
+  seatFor, type Endpoint,
+} from "./lib/councilConsent";
 import { consent, progress, script } from "./lib/councilPractice";
-import { v } from "convex/values";
+import { convexToJson, v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { isAdminUserId, hasBetaAccess, requireBetaAccess, requireUserId } from "./lib/auth";
@@ -11,14 +15,14 @@ const target = { projectId: v.id("objects"), requestId: v.string() };
 const turn = {
   ...target, approval: v.string(), seat: v.string(), round: v.union(v.literal(1), v.literal(2)),
 };
-const attempt = { ...turn, attemptId: v.string() };
+const attempt = { ...turn, attemptId: v.string(), endpoint: v.optional(endpointShape) };
 const sendWindow = 5_000;
 const replyWindow = 120_000;
 const uuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(s);
 const validUsage = (value: number) => Number.isSafeInteger(value) && value >= 0;
 type Control = Doc<"councilControls">;
 type Target = Pick<Control, "projectId" | "requestId">;
-type Turn = Target & Pick<Control, "approval"> & Pick<Control["turns"][number], "seat" | "round">;
+type Turn = Target & { endpoint?: Endpoint } & Pick<Control, "approval"> & Pick<Control["turns"][number], "seat" | "round">;
 const digest = (s: string) => /^[0-9a-f]{64}$/.test(s);
 const validSeats = (seats: string[]) =>
   seats.length === 3 && new Set(seats).size === 3 && seats.every(digest);
@@ -35,9 +39,23 @@ async function latest(ctx: QueryCtx, userId: string, projectId: Id<"objects">) {
 // last entry can be awaiting a reply. Neither round can repeat a participant.
 function consistent(row: Control) {
   if (!validSeats(row.seats) || !digest(row.approval) || row.turns.length > 6) return false;
+  if (row.previewVersion !== undefined) {
+    const version = row.previewVersion;
+    if (row.rehearsal || !digest(version)) return false;
+    // Historical approvals bind the seats that were actually reviewed. Only
+    // an active request must also match the currently supported roster.
+    if (approvalFor(row.userId, { ...row, version }, row.seats) !== row.approval) return false;
+    if (row.state === "active") {
+      const current = endpoints(row.requestId);
+      if (current.length !== row.seats.length ||
+          current.some((endpoint, i) => seatFor(version, endpoint) !== row.seats[i])) return false;
+    }
+  }
   const seen = new Set<string>();
   for (const [i, t] of row.turns.entries()) {
     if (t.round !== (i < 3 ? 1 : 2) || !row.seats.includes(t.seat)) return false;
+    if (row.previewVersion && ((t.observed !== undefined && !digest(t.observed)) ||
+        (t.answer !== null && (t.answer !== t.observed || t.usageMicros !== 0)))) return false;
     const key = t.round + t.seat;
     if (seen.has(key) || (t.answer === null ? i !== row.turns.length - 1 : !digest(t.answer))) return false;
     seen.add(key);
@@ -66,36 +84,91 @@ function state(row: Control, now: number): Control["state"] {
   return "active";
 }
 
-// Trusted adapter only. It must bind the exact approved preview, including its
-// expiry, project and three sessions. No such live adapter is connected.
-export const register = internalMutation({
-  args: { ...target, approval: v.string(), seats: v.array(v.string()), expires: v.number() },
-  returns: v.boolean(),
-  handler: async (ctx, args) => {
+async function pending(ctx: QueryCtx, userId: string, projectId: Id<"objects">) {
+  return ctx.db.query("councilPreviews")
+    .withIndex("by_user_project", q => q.eq("userId", userId).eq("projectId", projectId)).unique();
+}
+
+async function canDiscuss(ctx: QueryCtx, userId: string, projectId: Id<"objects">) {
+  if (process.env.COUNCIL_REHEARSAL_PROJECT_ID === projectId) return false;
+  const project = await ctx.db.get(projectId);
+  if (project?.kind !== "project" || project.userId !== userId) return false;
+  const last = await latest(ctx, userId, projectId);
+  return !last || (!last.rehearsal && state(last, Date.now()) !== "active");
+}
+
+// No public start. The private adapter must carry the authenticated owner's
+// session for both calls. A preview grants nothing and cannot start a turn.
+export const preview = internalMutation({
+  args: { projectId: target.projectId, brief: briefShape },
+  returns: v.union(v.null(), previewShape),
+  handler: async (ctx, { projectId, brief }) => {
     const userId = await requireBetaAccess(ctx);
-    const now = Date.now();
-    const { projectId, requestId, approval, seats, expires } = args;
-    if (!uuid(requestId) ||
-        !digest(approval) || !validSeats(seats) || !Number.isSafeInteger(expires) ||
-        expires < now + replyWindow || expires > now + 900_000) return false;
-    const project = await ctx.db.get(projectId);
-    if (project?.kind !== "project" || project.userId !== userId) return false;
-    if (await ctx.db.query("councilControls").withIndex("by_request", q => q.eq("requestId", requestId)).first())
-      return false;
-    if (await ctx.db.query("councilControls").withIndex("by_approval", q => q.eq("approval", approval)).first())
-      return false;
-    const previous = await latest(ctx, userId, projectId);
-    if (previous?.state === "active") {
-      const prior = state(previous, now);
-      if (prior === "active") return false;
-      // Retire damaged records too. They grant no work and must not prevent
-      // the owner from approving a new, distinct discussion.
-      await ctx.db.patch(previous._id, { state: prior });
-    }
-    await ctx.db.insert("councilControls", { ...args, userId, state: "active", updated: now, turns: [] });
-    return true;
+    if (!await canDiscuss(ctx, userId, projectId)) return null;
+    const requestId = crypto.randomUUID();
+    const expires = Date.now() + 900_000;
+    const card = makePreview(userId, projectId, requestId, expires, brief);
+    if (!card) return null;
+    const prior = await pending(ctx, userId, projectId);
+    if (prior) await ctx.db.delete(prior._id);
+    await ctx.db.insert("councilPreviews", { userId, projectId, requestId, expires, version: card.version });
+    return card;
   },
 });
+
+export const approve = internalMutation({
+  args: { ...previewShape.fields, consent: v.literal(consentVersion) },
+  returns: v.union(v.null(), v.object({
+    ...target, approval: v.string(), seats: v.array(v.string()), expires: v.number(),
+  })),
+  handler: async (ctx, { consent: _consent, ...reviewed }) => {
+    const { projectId, requestId, brief, version } = reviewed;
+    const userId = await requireBetaAccess(ctx);
+    const row = await pending(ctx, userId, projectId);
+    if (!row || row.requestId !== requestId) return null;
+    // A changed submission consumes only this preview, never a newer one.
+    // The control insert and consumption share the same transaction.
+    await ctx.db.delete(row._id);
+    const remaining = row.expires - Date.now();
+    if (remaining < replyWindow || remaining > 900_000 || version !== row.version ||
+        !await canDiscuss(ctx, userId, projectId)) return null;
+    const card = makePreview(userId, projectId, requestId, row.expires, brief);
+    // Check exactly what was presented, including disclosures and costs.
+    // Convex serialization sorts object keys but preserves array order.
+    if (!card || card.version !== version ||
+        JSON.stringify(convexToJson(card)) !== JSON.stringify(convexToJson(reviewed))) return null;
+    const grant = grantFor(userId, card);
+    return await createControl(ctx, { ...grant, previewVersion: version }) ? grant : null;
+  },
+});
+
+// A plain helper, not a registered Convex function. Only approve calls it in
+// the application. Low-level recovery tests can still seed synthetic controls.
+export async function createControl(ctx: MutationCtx,
+  args: Pick<Control, "projectId" | "requestId" | "approval" | "seats" | "expires" | "previewVersion">) {
+  const userId = await requireBetaAccess(ctx);
+  const now = Date.now();
+  const { projectId, requestId, approval, seats, expires } = args;
+  if (!uuid(requestId) ||
+      !digest(approval) || !validSeats(seats) || !Number.isSafeInteger(expires) ||
+      expires < now + replyWindow || expires > now + 900_000) return false;
+  const project = await ctx.db.get(projectId);
+  if (project?.kind !== "project" || project.userId !== userId) return false;
+  if (await ctx.db.query("councilControls").withIndex("by_request", q => q.eq("requestId", requestId)).first())
+    return false;
+  if (await ctx.db.query("councilControls").withIndex("by_approval", q => q.eq("approval", approval)).first())
+    return false;
+  const previous = await latest(ctx, userId, projectId);
+  if (previous?.state === "active") {
+    const prior = state(previous, now);
+    if (prior === "active") return false;
+    // Retire damaged records too. They grant no work and must not prevent
+    // the owner from approving a new, distinct discussion.
+    await ctx.db.patch(previous._id, { state: prior });
+  }
+  await ctx.db.insert("councilControls", { ...args, userId, state: "active", updated: now, turns: [] });
+  return true;
+}
 
 export const status = query({
   args: { projectId: v.id("objects") },
@@ -125,7 +198,14 @@ export const status = query({
 // request just because the user had an old project screen open.
 async function close(ctx: MutationCtx, userId: string, args: Target, next: "stopped" | "revoked") {
   const row = await latest(ctx, userId, args.projectId);
-  if (!row || row.requestId !== args.requestId || row.state !== "active") return false;
+  if (!row || row.requestId !== args.requestId) {
+    // A withdrawal racing approval must win on either side of registration.
+    const draft = await pending(ctx, userId, args.projectId);
+    if (!draft || draft.requestId !== args.requestId) return false;
+    await ctx.db.delete(draft._id);
+    return true;
+  }
+  if (row.state !== "active") return false;
   const now = Date.now();
   const effective = state(row, now);
   await ctx.db.patch(row._id, { state: effective === "active" ? next : effective, updated: now });
@@ -147,6 +227,9 @@ async function bound(ctx: QueryCtx, args: Turn, practice = false) {
     .withIndex("by_request", q => q.eq("requestId", args.requestId)).unique();
   if (!row || !!row.rehearsal !== practice || row.projectId !== args.projectId ||
       row.approval !== args.approval || !row.seats.includes(args.seat)) return null;
+  if (row.previewVersion !== undefined) {
+    if (!args.endpoint || seatFor(row.previewVersion, args.endpoint) !== args.seat) return null;
+  } else if (args.endpoint) return null;
   return row;
 }
 
@@ -226,9 +309,55 @@ export const canSend = internalQuery({
   handler: async (ctx, args) => {
     const row = await bound(ctx, args);
     const entry = row?.turns.find(matches(args));
-    return !!row && entry?.attemptId === args.attemptId && entry.answer === null &&
+    return !!row && entry?.attemptId === args.attemptId && entry.answer === null && entry.observed === undefined &&
       entry.issuedAt !== undefined && Date.now() < entry.issuedAt + sendWindow &&
       await effectiveState(ctx, row) === "active";
+  },
+});
+
+// A separate signed-in owner observation is required in addition to the worker
+// receipt. Both sides are simulated locally. This never verifies a provider.
+export const observeSimulation = internalMutation({
+  args: { ...target, round: turn.round, endpoint: endpointShape, answer: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, { projectId, requestId, round, endpoint, answer }) => {
+    const row = await latest(ctx, await requireBetaAccess(ctx), projectId);
+    if (!row?.previewVersion || row.requestId !== requestId || !digest(answer) ||
+        await effectiveState(ctx, row) !== "active") return false;
+    const entry = row.turns.at(-1);
+    if (!entry || entry.round !== round || entry.seat !== seatFor(row.previewVersion, endpoint) ||
+        entry.answer !== null) return false;
+    if (entry.observed !== undefined && entry.observed !== answer) {
+      await ctx.db.patch(row._id, { state: "uncertain", updated: Date.now() });
+      return false;
+    }
+    entry.observed = answer;
+    await ctx.db.patch(row._id, { turns: row.turns, updated: Date.now() });
+    return true;
+  },
+});
+
+// An owner-facing view for the eventual interface. Counts cannot establish
+// a provider response or recover a recommendation without the local controller.
+export const evidence = internalQuery({
+  args: target,
+  returns: v.union(v.null(), v.object({
+    authorized: v.number(), simulatedReplies: v.number(), matchedReceipts: v.number(),
+    mayStillSend: v.boolean(), providerDelivery: v.literal("unverified"),
+    providerReplies: v.literal("unverified"), recommendation: v.null(),
+  })),
+  handler: async (ctx, { projectId, requestId }) => {
+    const row = await latest(ctx, await requireBetaAccess(ctx), projectId);
+    if (!row?.previewVersion || row.requestId !== requestId || !consistent(row)) return null;
+    return {
+      authorized: row.turns.length,
+      simulatedReplies: row.turns.filter(t => t.observed !== undefined).length,
+      matchedReceipts: row.turns.filter(t => t.answer !== null && t.answer === t.observed).length,
+      // Stop cannot recall an outstanding permit after the final check.
+      mayStillSend: row.turns.some(t => t.observed === undefined),
+      providerDelivery: "unverified" as const, providerReplies: "unverified" as const,
+      recommendation: null,
+    };
   },
 });
 
@@ -258,7 +387,10 @@ async function recordAnswer(ctx: MutationCtx,
     await ctx.db.patch(row._id, { turns: row.turns, state: row.state === "active" ? next : row.state });
     return false;
   }
-  if (!digest(args.answer) || (entry.answer !== null && entry.answer !== args.answer)) {
+  // A leaked winning claim alone must never release the next prompt. Late
+  // usage above is retained independently, without accepting a late answer.
+  if (!digest(args.answer) || (entry.answer !== null && entry.answer !== args.answer) ||
+      (row.previewVersion && (entry.observed !== args.answer || args.usageMicros !== 0))) {
     await ctx.db.patch(row._id, { turns: row.turns, state: "uncertain", updated: Date.now() });
     return false;
   }

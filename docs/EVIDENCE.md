@@ -43,6 +43,12 @@ The emulator serializes mutations. The workers shared one local database that st
 
 **Smallest hosted check to approve separately.** With the Mac off, use two identified workers on different hosts, shared durable state, a phone and an independent scripted receiver. Race one synthetic turn, kill the winner after acceptance, restart on the other host and require one request through timeout. On a fresh grant, hold an accepted response, press Stop from the phone, release it and verify usage once with no recommendation. Restart and try the same turn and the next one. On another grant, revoke before the final check and resume. Require zero further requests after each refusal, including on loss of the store connection. Keep agents and paid calls out of this check. The [live prerequisites](PLAN.md#first-council) still apply.
 
+### Owner consent and privacy
+
+**Offline only.** In the [consent rehearsal](../prototype/council/README.md#private-consent-rehearsal) two clients submitted the same preview. One approval succeeded. A stale card, a changed disclosure, a different owner or participant session and a shifted deadline could not grant a turn. The six scripted replies matched six owner-side observations. Only the in-memory controller produced a recommendation. No decision was saved.
+
+The earlier worker-only receipt control still reproduces on a low-level fixture. For a preview-bound discussion, the same winning claim without an owner observation left one authorized turn, zero matched replies and an uncertain outcome. Stop after the last check left a possible outstanding send. The late receipt recorded synthetic usage without accepting the reply. The two sides of the observation are simulated in one process. This cannot prove delivery to an external provider or recall a request.
+
 ### Phone Stop rehearsal
 
 **Offline only.** The [scheduled rehearsal tests](../hypher-web/convex/councilPractice.test.ts) used fake time and an in-memory Convex database. Two scheduled contenders spent one turn. A later invocation could not repeat it. A second client stopped during the two-minute window. The delayed check refused the next turn. Without Stop the second simulated turn started. An early Stop, changed receipt, revoked permission or expired request could not earn a successful result.

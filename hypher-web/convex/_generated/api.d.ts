@@ -42,6 +42,7 @@ import type * as lib_authenticatedAction from "../lib/authenticatedAction.js";
 import type * as lib_captureChecks from "../lib/captureChecks.js";
 import type * as lib_captureLedgerBridge from "../lib/captureLedgerBridge.js";
 import type * as lib_clerk from "../lib/clerk.js";
+import type * as lib_councilConsent from "../lib/councilConsent.js";
 import type * as lib_councilPractice from "../lib/councilPractice.js";
 import type * as lib_generatedApiGap from "../lib/generatedApiGap.js";
 import type * as lib_githubAgentEvents from "../lib/githubAgentEvents.js";
@@ -109,6 +110,7 @@ declare const fullApi: ApiFromModules<{
   "lib/captureChecks": typeof lib_captureChecks;
   "lib/captureLedgerBridge": typeof lib_captureLedgerBridge;
   "lib/clerk": typeof lib_clerk;
+  "lib/councilConsent": typeof lib_councilConsent;
   "lib/councilPractice": typeof lib_councilPractice;
   "lib/generatedApiGap": typeof lib_generatedApiGap;
   "lib/githubAgentEvents": typeof lib_githubAgentEvents;
