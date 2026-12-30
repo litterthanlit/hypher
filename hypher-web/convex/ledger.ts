@@ -42,6 +42,29 @@ const WENT_ON =
   + "A stale save that merges cleanly succeeds, a constraint left out of a snapshot is kept, a resume serves the caller's branch, and a save the ledger cannot take is refused with nothing written.";
 
 /**
+ * In mode `on` the ledger carries pinned decisions, so saves do not clear their `pinAwaitingSave` mark.
+ * On leaving, a pin whose ledger decision was replaced or retired stops waiting, or the next resume
+ * would bring it back as approved. A pin the ledger still holds keeps waiting until a save states it.
+ */
+async function settlePinsLeavingOn(ctx: MutationCtx, userId: string, projectId: Id<"objects">): Promise<void> {
+  const waiting = await ctx.db
+    .query("objects")
+    .withIndex("by_project_pin_awaiting", (q) => q.eq("projectId", String(projectId)).eq("pinAwaitingSave", true))
+    .collect();
+  if (!waiting.length) return;
+  const items = await ctx.db
+    .query("ledgerItems")
+    .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .collect();
+  for (const row of waiting) {
+    if (row.userId !== userId) continue;
+    const linked = items.filter((item) =>
+      item.kind === "decision" && (item.approvedVia === String(row._id) || item.sourceRefs.includes(String(row._id))));
+    if (linked.length && linked.every((item) => item.status !== "approved")) await ctx.db.patch(row._id, { pinAwaitingSave: false });
+  }
+}
+
+/**
  * Set a project's mode. Creating the row does not fold anything: the first follow-up after a save
  * (or a backfill) catches the ledger up from the saved revisions. Switching a project to `off` stops
  * new follow-ups; one already scheduled sees `off` when it runs and does nothing.
@@ -69,6 +92,7 @@ export const setMode = internalMutation({
     } else {
       await ctx.db.insert("projectLedger", emptyLedgerRow({ userId: args.userId, projectId: args.projectId, mode: args.mode, now }));
     }
+    if (previous === "on" && args.mode !== "on") await settlePinsLeavingOn(ctx, args.userId, args.projectId);
     const note = args.mode === "on" && previous !== "on" ? WENT_ON : previous === "on" && args.mode !== "on" ? LEFT_ON : undefined;
     return { ok: true, mode: args.mode, previous, ...(note ? { note } : {}) };
   },

@@ -411,9 +411,10 @@ describe("mode off: a v1 save is as it was", () => {
       return realQuery(table);
     };
     await w.save(chain()[0]);
-    // The reads a v1 save made before this slice (the head, the idempotency key) and the ledger row. Nothing else.
-    expect(tables).toEqual(["handoffs", "handoffs", "projectLedger"]);
-    expect(w.fake.lastRun.calls).toBe(4);
+    // The reads a v1 save made before this slice (the head, the idempotency key), the ledger row, and the
+    // decisions a person pinned since the last save. Nothing else.
+    expect(tables).toEqual(["handoffs", "handoffs", "projectLedger", "objects"]);
+    expect(w.fake.lastRun.calls).toBe(5);
   });
 });
 

@@ -153,6 +153,8 @@ export default defineSchema({
     linkedHandoffId: v.optional(v.string()),
     excludeFromPackets: v.optional(v.boolean()),
     pinnedAsDecision: v.optional(v.boolean()),
+    // Set by the server when a person pins a decision. Cleared by the first save that carries it.
+    pinAwaitingSave: v.optional(v.boolean()),
     convertedToTask: v.optional(v.boolean()),
     stale: v.optional(v.boolean()),
     lastSurfacedAt: v.optional(v.number()),
@@ -164,6 +166,7 @@ export default defineSchema({
     .index("by_kind", ["kind"])
     .index("by_user_project_modified", ["userId", "projectId", "modifiedAt"])
     .index("by_projectId", ["projectId"])
+    .index("by_project_pin_awaiting", ["projectId", "pinAwaitingSave"])
     .index("by_user", ["userId"]),
 
   connections: defineTable({

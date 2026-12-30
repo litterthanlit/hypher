@@ -547,6 +547,7 @@ export const seedColdStart = mutation({
         content: decision,
         captureType: "decision",
         pinnedAsDecision: true,
+        pinAwaitingSave: true,
         captureStatus: "sorted",
         tags: ["decision", "approved"],
         source: "hypher-cold-start",
