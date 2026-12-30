@@ -54,7 +54,6 @@ import type * as lib_ledgerSchedule from "../lib/ledgerSchedule.js";
 import type * as lib_ledgerValidators from "../lib/ledgerValidators.js";
 import type * as lib_mcpContext from "../lib/mcpContext.js";
 import type * as lib_projectMemoryWrite from "../lib/projectMemoryWrite.js";
-import type * as lib_projectReads from "../lib/projectReads.js";
 import type * as lib_rateLimit from "../lib/rateLimit.js";
 import type * as lib_structuredHandoffValidators from "../lib/structuredHandoffValidators.js";
 import type * as mcpApiKey from "../mcpApiKey.js";
@@ -122,7 +121,6 @@ declare const fullApi: ApiFromModules<{
   "lib/ledgerValidators": typeof lib_ledgerValidators;
   "lib/mcpContext": typeof lib_mcpContext;
   "lib/projectMemoryWrite": typeof lib_projectMemoryWrite;
-  "lib/projectReads": typeof lib_projectReads;
   "lib/rateLimit": typeof lib_rateLimit;
   "lib/structuredHandoffValidators": typeof lib_structuredHandoffValidators;
   mcpApiKey: typeof mcpApiKey;

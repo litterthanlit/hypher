@@ -12,7 +12,6 @@ import type { Id } from "./_generated/dataModel";
 import { GITHUB_LOOP_SOURCE, planGithubLoopWrites } from "./lib/githubAgentEvents";
 import { normalizeGitHubRepo } from "../shared/githubRepo";
 import { isProductWorkReceipt, PACKET_AGENT_EVENT_FETCH_LIMIT, prioritizeAgentEventsForPacket, summarizeEvent } from "../shared/projectMemoryGenerate";
-import { projectsOfUser } from "./lib/projectReads";
 import { applyReceiptForEvent } from "./lib/projectMemoryWrite";
 import { handoffProposalValidator, handoffResumeValidator, repoSnapshotValidator } from "./lib/structuredHandoffValidators";
 import { readHandoffCommand, type RepoSnapshot } from "../shared/structuredHandoff";
@@ -544,11 +543,17 @@ export const createFromSession = action({
 export const listProjectsForApiUser = internalQuery({
   args: { userId: v.string() },
   handler: async (ctx, { userId }) => {
-    return (await projectsOfUser(ctx, userId)).map((row) => ({
-      id: String(row._id),
-      name: row.name,
-      githubRepo: row.githubRepo,
-    }));
+    const rows = await ctx.db
+      .query("objects")
+      .withIndex("by_user", (q) => q.eq("userId", userId))
+      .collect();
+    return rows
+      .filter((row) => row.kind === "project")
+      .map((row) => ({
+        id: String(row._id),
+        name: row.name,
+        githubRepo: row.githubRepo,
+      }));
   },
 });
 

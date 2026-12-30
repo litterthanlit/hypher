@@ -4,7 +4,6 @@ import {
   prioritizeAgentEventsForPacket,
 } from "../../shared/projectMemoryGenerate";
 import { ledgerBriefFor } from "./ledgerBrief";
-import { projectsOfUser, recentProjectItems } from "./projectReads";
 import { withLedgerBrief } from "./ledgerBriefRows";
 
 /**
@@ -72,17 +71,26 @@ export async function buildMcpContextForUser(
   userId: string,
   projectId?: string
 ): Promise<McpContextData> {
-  const projectRows = await projectsOfUser(ctx, userId);
-  const projects = projectRows.map(mapObject);
+  const objects = await ctx.db
+    .query("objects")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .collect();
+  const projects = objects.filter((obj) => obj.kind === "project").map(mapObject);
 
   if (!projectId) {
     return { projects, projectContext: null };
   }
 
-  const project = projectRows.find((row) => String(row._id) === projectId);
+  const project = objects.find(
+    (obj) => String(obj._id) === projectId && obj.kind === "project"
+  );
   if (!project) return { projects, projectContext: null };
 
-  const items = (await recentProjectItems(ctx, userId, project._id)).map(mapObject);
+  const items = objects
+    .filter((obj) => obj.projectId === projectId && obj.kind !== "project")
+    .sort((a, b) => (b.modifiedAt ?? 0) - (a.modifiedAt ?? 0))
+    .slice(0, 24)
+    .map(mapObject);
 
   const memory = await ctx.db
     .query("projectMemories")
