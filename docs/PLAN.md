@@ -81,7 +81,7 @@ If time runs out, finish the first two on all six changes. Hypher’s [current r
 <a id="stop-rule"></a>**One pass bar, for other tools and for Hypher.**
 
 - **First answers.** At least 19 of 24 are right, counting the questions that should stay unproven. At least 3 of the 4 broken fixes are called still broken.
-- **Second push.** At least 2 of the 3 bugs that came back are called still broken. No answer is left over from the older push.
+- **Second push.** At least 10 of the 12 answers about the real bugs are right. At least 2 of the 3 bugs that came back are called still broken. No answer is left over from the older push.
 - **Both.** No broken fix is called fixed. No real bug is called a false alarm. Every answer other than unproven shows its evidence. The work needs no reminders or findings pasted again, and under two active minutes per push. Starting a tool or pasting the saved prompt once per change is allowed.
 
 If one existing tool meets all of it, use that tool and don’t build our own proof. If a tool passes only the first answers, the product is the follow-through. These samples don’t test shared decisions, so they can’t settle the team idea. Stage 2 asks about that. No sample can prove demand or reliability.
