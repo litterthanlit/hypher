@@ -193,7 +193,11 @@ async function getMcpContextForApiKey(apiKey: string, projectId?: string): Promi
   let data: ApiKeyData;
   try {
     data = await read();
-    if (!data && await fetchAction(api.mcpApiKey.recheckKey, { key: apiKey })) data = await read();
+    if (!data) {
+      const recheck = await fetchAction(api.mcpApiKey.recheckKey, { key: apiKey });
+      if (recheck === "rate-limited") throw new Error("Rate limited. Wait a minute, then try again.");
+      if (recheck === "ok") data = await read();
+    }
   } catch (err) {
     if (isMissingConvexFunctionError(err)) {
       console.warn("[api/mcp] mcpApiKey.dataForApiKey is unavailable in the configured Convex backend");

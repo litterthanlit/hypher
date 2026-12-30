@@ -285,14 +285,19 @@ describe("MCP agent-side synthesis", () => {
 
     vi.mocked(fetchQuery).mockReset().mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ projects: [{ id: "p1", name: "Hypher", kind: "project" }], projectContext: null });
-    vi.mocked(fetchAction).mockReset().mockResolvedValue(true);
+    vi.mocked(fetchAction).mockReset().mockResolvedValue("ok");
     expect(JSON.stringify(await listProjects())).toContain("Hypher");
     expect(vi.mocked(fetchAction).mock.calls).toEqual([["mcpApiKey.recheckKey", { key: "hyp_testkey" }]]);
 
     vi.mocked(fetchQuery).mockReset().mockResolvedValue(null);
-    vi.mocked(fetchAction).mockReset().mockResolvedValue(false);
+    vi.mocked(fetchAction).mockReset().mockResolvedValue("unknown");
     expect(await listProjects()).toMatchObject({ error: { code: -32001 } });
     expect(fetchQuery).toHaveBeenCalledTimes(1);
+
+    vi.mocked(fetchAction).mockReset().mockResolvedValue("rate-limited");
+    const limited = JSON.stringify(await listProjects());
+    expect(limited).toContain("Rate limited");
+    expect(limited).not.toContain("unauth");
   });
 
   it("records a structured resume through prepare_handoff and does not claim files were synced", async () => {

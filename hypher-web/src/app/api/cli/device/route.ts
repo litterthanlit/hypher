@@ -64,7 +64,11 @@ export async function POST(req: NextRequest) {
         interval: started.interval,
       }, { headers: NO_STORE });
     }
-    if (started.error === "unauthorized" && attempt === 0 && apiKey && await fetchAction(api.mcpApiKey.recheckKey, { key: apiKey })) continue;
+    if (started.error === "unauthorized" && attempt === 0 && apiKey) {
+      const recheck = await fetchAction(api.mcpApiKey.recheckKey, { key: apiKey });
+      if (recheck === "rate-limited") return error("slow_down", "Too many requests with this key. Wait a minute.", 429);
+      if (recheck === "ok") continue;
+    }
     if (started.error === "unauthorized") return error("invalid_client", "Hypher did not accept this computer's key. Run hypher init.", 401);
     if (started.error !== "collision") return error("invalid_request", started.error, 400);
   }

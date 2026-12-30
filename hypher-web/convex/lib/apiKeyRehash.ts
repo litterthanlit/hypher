@@ -12,9 +12,11 @@ export async function validateAfterRehash(
   key: string
 ): Promise<ValidateResult | null> {
   const found = await ctx.runQuery(internal.apiKeys.bcryptCandidates, { key });
-  if (!found || found.candidates.length === 0) return null;
-  const keyId = await ctx.runAction(internal.apiKeyBcrypt.match, found);
-  if (!keyId) return null;
-  await ctx.runMutation(internal.apiKeys.storeKeyHash, { keyId, key });
+  if (found) {
+    const keyId = await ctx.runAction(internal.apiKeyBcrypt.match, found);
+    if (!keyId) return null;
+    await ctx.runMutation(internal.apiKeys.storeKeyHash, { keyId, key });
+  }
+  // With no candidates the key is wrong, or another request rehashed it since the caller's first check.
   return await ctx.runQuery(internal.apiKeys.validate, { key });
 }

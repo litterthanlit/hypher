@@ -64,13 +64,16 @@ describe("POST /api/cli/device", () => {
     const { POST } = await import("./route");
 
     fetchMutation.mockResolvedValueOnce({ ok: false, error: "unauthorized" }).mockResolvedValueOnce({ ok: true, expiresIn: 600, interval: 5 });
-    fetchAction.mockResolvedValue(true);
+    fetchAction.mockResolvedValue("ok");
     expect((await POST(link())).status).toBe(200);
     expect(fetchAction.mock.calls).toEqual([["recheck", { key: "hyp_old" }]]);
 
     fetchMutation.mockReset().mockResolvedValue({ ok: false, error: "unauthorized" });
-    fetchAction.mockReset().mockResolvedValue(false);
+    fetchAction.mockReset().mockResolvedValue("unknown");
     expect((await POST(link())).status).toBe(401);
     expect(fetchMutation).toHaveBeenCalledTimes(1);
+
+    fetchAction.mockReset().mockResolvedValue("rate-limited");
+    expect((await POST(link())).status).toBe(429);
   });
 });

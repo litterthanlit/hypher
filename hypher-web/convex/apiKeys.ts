@@ -221,24 +221,22 @@ export const validate = internalQuery({
   },
 });
 
-/** Active keys stored with bcrypt only that share this key's prefix. Usually none, so a wrong key costs one read. */
+/** Active keys stored with bcrypt only that share this key's prefix, or null when there are none, which is the usual case. */
 export const bcryptCandidates = internalQuery({
   args: { key: v.string() },
-  handler: async (ctx, { key }): Promise<{ remainder: string; candidates: { keyId: Id<"apiKeys">; remainderBcrypt: string }[] }> => {
+  handler: async (ctx, { key }): Promise<{ remainder: string; candidates: { keyId: Id<"apiKeys">; remainderBcrypt: string }[] } | null> => {
     const parts = splitKey(key);
-    if (!parts) return { remainder: "", candidates: [] };
+    if (!parts) return null;
     const rows = await ctx.db
       .query("apiKeys")
       .withIndex("by_prefix", (q) => q.eq("prefix", parts.prefix))
       .collect();
-    return {
-      remainder: parts.remainder,
-      candidates: rows.flatMap((row) =>
-        row.remainderBcrypt && !row.keyHash && row.revokedAt === undefined
-          ? [{ keyId: row._id, remainderBcrypt: row.remainderBcrypt }]
-          : []
-      ),
-    };
+    const candidates = rows.flatMap((row) =>
+      row.remainderBcrypt && !row.keyHash && row.revokedAt === undefined
+        ? [{ keyId: row._id, remainderBcrypt: row.remainderBcrypt }]
+        : []
+    );
+    return candidates.length > 0 ? { remainder: parts.remainder, candidates } : null;
   },
 });
 

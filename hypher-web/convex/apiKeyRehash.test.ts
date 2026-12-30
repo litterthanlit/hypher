@@ -3,11 +3,16 @@ import { getFunctionName } from "convex/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
 import { match } from "./apiKeyBcrypt";
-import { bcryptCandidates, generateApiKey, insertApiKey, storeKeyHash, validate, validateApiKey } from "./apiKeys";
+import { bcryptCandidates, generateApiKey, insertApiKey, storeKeyHash, touch, validate, validateApiKey } from "./apiKeys";
 import { validateAfterRehash } from "./lib/apiKeyRehash";
+import { ratelimitConvex } from "./lib/rateLimit";
+import { recheckKey } from "./mcpApiKey";
+
+vi.mock("./lib/rateLimit", () => ({ ratelimitConvex: vi.fn() }));
 
 const handlerOf = (fn: unknown) => (fn as { _handler: (ctx: any, args: any) => Promise<any> })._handler;
 const FUNCTIONS: Record<string, unknown> = {
+  "apiKeys:touch": touch,
   "apiKeys:validate": validate,
   "apiKeys:bcryptCandidates": bcryptCandidates,
   "apiKeys:storeKeyHash": storeKeyHash,
@@ -19,6 +24,7 @@ let ctx: any;
 
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.mocked(ratelimitConvex).mockReset().mockResolvedValue(true);
   fake = new FakeConvex();
   bcryptRuns = 0;
   const inDatabase = async (ref: any, args: any) => await fake.run(handlerOf(FUNCTIONS[getFunctionName(ref)]), args);
@@ -58,7 +64,14 @@ describe("API key checks fit inside a Convex query", () => {
     expect(await check(key)).toBeNull();
     expect(await validateAfterRehash(ctx, key)).toMatchObject({ userId: "u1", keyId });
     expect(await check(key)).toMatchObject({ userId: "u1", keyId });
-    expect(await validateAfterRehash(ctx, key)).toBeNull();
+    expect(bcryptRuns).toBe(1);
+  });
+
+  it("accepts an older key that another request rehashed after this one's first check", async () => {
+    const { key, keyId } = await oldKey();
+    expect(await check(key)).toBeNull();
+    await validateAfterRehash(ctx, key);
+    expect(await validateAfterRehash(ctx, key)).toMatchObject({ userId: "u1", keyId });
     expect(bcryptRuns).toBe(1);
   });
 
@@ -78,5 +91,16 @@ describe("API key checks fit inside a Convex query", () => {
     const { plainKey, keyId } = await fake.run(async (db) => await insertApiKey(db as any, "u1", "mac"), {});
     await fake.run(async (db) => await db.db.patch(keyId as string, { revokedAt: 2 }), {});
     expect(await check(plainKey)).toBeNull();
+  });
+
+  it("tells a key it could not look up apart from an unknown one", async () => {
+    const { key } = await oldKey();
+    const recheck = async (value: string) => await handlerOf(recheckKey)(ctx, { key: value });
+    vi.mocked(ratelimitConvex).mockResolvedValueOnce(false);
+    expect(await recheck(key)).toBe("rate-limited");
+    expect(await check(key)).toBeNull();
+    expect(await recheck(key)).toBe("ok");
+    expect(await check(key)).not.toBeNull();
+    expect(await recheck(generateApiKey())).toBe("unknown");
   });
 });

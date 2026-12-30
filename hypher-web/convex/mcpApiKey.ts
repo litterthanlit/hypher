@@ -29,15 +29,17 @@ export const dataForApiKey = query({
 /**
  * Whether this key works, checked in an action so an older bcrypt key can be rehashed on the way.
  * Routes that read a key in a query or mutation call this once when that answers "unknown key".
+ * "rate-limited" means nobody looked: `hypher uninstall` reads a 401 as "already revoked".
  */
 export const recheckKey = action({
   args: { key: v.string() },
-  handler: async (ctx, { key }): Promise<boolean> => {
+  handler: async (ctx, { key }): Promise<"ok" | "unknown" | "rate-limited"> => {
     const checked = await runAsApiKeyUser(
       ctx,
       { apiKey: key, rateLimit: { bucket: "api-key-recheck", requests: 30, window: "1m" }, touchWhen: touchOnOk },
       async () => ({ ok: true as const })
     );
-    return checked.ok;
+    if (checked.ok) return "ok";
+    return checked.status === 429 ? "rate-limited" : "unknown";
   },
 });
