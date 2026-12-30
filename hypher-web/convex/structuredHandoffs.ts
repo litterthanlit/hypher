@@ -18,7 +18,7 @@ import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
 import { emptyLedgerRow, newProjectsStartOnLedger } from "./lib/ledgerDefaults";
 import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView } from "./lib/ledgerEngine";
 import { sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
-import { captureStandsInProject } from "./lib/captureChecks";
+import { capturePinnedAsDecision, captureStandsInProject } from "./lib/captureChecks";
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { isCheckCommand } from "../shared/checkCommand";
 import { ledgerModeOf } from "../shared/ledgerStore";
@@ -169,6 +169,110 @@ async function currentCaptureView(
     goal: visible(proposal.goal) ? proposal.goal : NO_GOAL_YET,
     nextAction: visible(proposal.nextAction) ? proposal.nextAction : NO_NEXT_ACTION_YET,
   };
+}
+
+type AwaitingPin = { captureId: Id<"objects">; decision: HandoffDecision; key: string };
+
+/** Decisions a person pinned that no save has carried yet, newest first. */
+async function awaitingPins(ctx: MutationCtx, userId: string, projectId: Id<"objects">): Promise<AwaitingPin[]> {
+  const rows = await ctx.db
+    .query("objects")
+    .withIndex("by_project_pin_awaiting", (q) => q.eq("projectId", String(projectId)).eq("pinAwaitingSave", true))
+    .collect();
+  return rows
+    .filter((row) => capturePinnedAsDecision(row, userId, projectId))
+    .sort((a, b) => b.modifiedAt - a.modifiedAt)
+    .flatMap((row) => {
+      const text = clipColdStart(row.content ?? row.name);
+      if (!text || findSecretInValue(text)) return [];
+      return [{
+        captureId: row._id,
+        key: text.toLowerCase(),
+        decision: { decision: text, reason: "Pinned by builder in Hypher", status: "approved" as const, sourceRefs: [String(row._id)] },
+      }];
+    });
+}
+
+/**
+ * Add the pins no save has carried yet, so a person's decision reaches the next agent without one.
+ * A full note gives up its oldest agent-reported decision, never an approved one. A pin that still
+ * does not fit stays waiting.
+ */
+function withAwaitingPins(proposal: HandoffProposalV1, pins: AwaitingPin[]): HandoffProposalV1 {
+  let { decisions, sources } = proposal;
+  for (const pin of pins) {
+    const same = decisions.find((item) => decisionKey(item) === pin.key);
+    if (same?.status === "approved") continue;
+    let nextDecisions = decisions.filter((item) => item !== same && item.decision !== emptyDecision.decision);
+    if (nextDecisions.length >= COLD_START_MAX_ITEMS) {
+      const oldest = nextDecisions.findIndex((item) => item.status !== "approved");
+      if (oldest < 0) continue;
+      nextDecisions = nextDecisions.filter((_, index) => index !== oldest);
+    }
+    // Pinning a replaced decision again brings it back, so nothing in the note may still claim to replace it.
+    nextDecisions = nextDecisions.map((item) => {
+      if (item.supersedes?.toLowerCase() !== pin.key) return item;
+      const { supersedes: _brought, ...rest } = item;
+      return rest;
+    });
+    nextDecisions = [...nextDecisions, { ...pin.decision, ...(same?.supersedes ? { supersedes: same.supersedes } : {}) }];
+    const cited = new Set(nextDecisions.flatMap((item) => item.sourceRefs ?? []));
+    const ref = String(pin.captureId);
+    let nextSources = sources;
+    if (!sources.some((source) => source.ref === ref)) {
+      if (sources.length >= COLD_START_MAX_ITEMS) {
+        const spare = sources.findIndex((source) => source.kind !== "capture" && !cited.has(source.ref));
+        if (spare < 0) continue;
+        nextSources = sources.filter((_, index) => index !== spare);
+      }
+      nextSources = [...nextSources, { ref, kind: "capture", sourceId: ref }];
+    }
+    decisions = nextDecisions;
+    sources = nextSources;
+  }
+  return { ...proposal, decisions, sources };
+}
+
+const decisionKey = (item: HandoffDecision) => item.decision.toLowerCase();
+
+/** What this save replaces itself. A supersession carried over from the previous save is not a new one. */
+function newlyReplaced(previous: HandoffProposalV1 | null, next: HandoffProposalV1): Set<string> {
+  const carried = new Set((previous?.decisions ?? []).map((item) => `${decisionKey(item)}\n${item.supersedes?.toLowerCase()}`));
+  return new Set(next.decisions.flatMap((item) =>
+    item.supersedes && !carried.has(`${decisionKey(item)}\n${item.supersedes.toLowerCase()}`) ? [item.supersedes.toLowerCase()] : []
+  ));
+}
+
+/**
+ * What a save is checked against. A writer may not have seen a pin made while it worked, so leaving one
+ * out is allowed and the pin keeps waiting. Replacing one takes the approval any approved decision needs.
+ * A reported decision that made room for a pin may be left out too.
+ */
+function baselineWithPins(previous: HandoffProposalV1, pins: AwaitingPin[], next: HandoffProposalV1): HandoffProposalV1 {
+  if (!pins.length) return previous;
+  const replaced = newlyReplaced(previous, next);
+  const named = pins.filter((pin) => replaced.has(pin.key));
+  const namedKeys = new Set(named.map((pin) => pin.key));
+  const kept = new Set([...withAwaitingPins(previous, pins).decisions, ...next.decisions].map(decisionKey));
+  return {
+    ...previous,
+    decisions: [
+      ...previous.decisions.filter((item) =>
+        !namedKeys.has(decisionKey(item)) && (kept.has(decisionKey(item)) || replaced.has(decisionKey(item)))),
+      ...named.map((pin) => pin.decision),
+    ],
+  };
+}
+
+/** A pin stops waiting once a save states it as approved or replaces it. */
+async function settlePins(
+  ctx: MutationCtx, pins: AwaitingPin[], previous: HandoffProposalV1 | null, saved: HandoffProposalV1
+): Promise<void> {
+  const settled = newlyReplaced(previous, saved);
+  for (const item of saved.decisions) if (item.status === "approved") settled.add(decisionKey(item));
+  for (const pin of pins) {
+    if (settled.has(pin.key)) await ctx.db.patch(pin.captureId, { pinAwaitingSave: false });
+  }
 }
 
 async function validateProposalSources(
@@ -530,7 +634,10 @@ export const commitForUser = internalMutation({
     }
     const sources = await validateProposalSources(ctx, args.userId, args.projectId, verifiedProposal);
     if (sources.error) return { ok: false, status: 400, code: "invalid", error: sources.error };
-    const previous = loaded && await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal);
+    const pins = await awaitingPins(ctx, args.userId, args.projectId);
+    const previous = loaded && baselineWithPins(
+      await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal), pins, verifiedProposal
+    );
     const transitionError = validateDecisionTransition(decisionBaseline(previous), verifiedProposal, sources.approvedSourceRefs);
     if (transitionError) return { ok: false, status: 400, code: "invalid", error: transitionError };
     const planned = commitStructuredHandoff({
@@ -589,6 +696,7 @@ export const commitForUser = internalMutation({
       ...(args.repo ? { repo: args.repo } : {}),
     });
     await ctx.db.patch(handoffId, { eventId });
+    await settlePins(ctx, pins, previous, verifiedProposal);
     // Shadow mode only: the ledger folds this save in a mutation of its own, after this one commits.
     await scheduleLedgerFollowUp(ctx, { userId: args.userId, projectId: args.projectId, revision: planned.head.revision }, ledger);
     return {
@@ -861,7 +969,8 @@ export const deliverForUser = internalMutation({
           head = { ...loaded.head, proposal: served.window };
           ledgerNote = served.note;
         } else {
-          head = { ...loaded.head, proposal: await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal) };
+          const view = await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal);
+          head = { ...loaded.head, proposal: withAwaitingPins(view, await awaitingPins(ctx, args.userId, args.projectId)) };
         }
       }
       const latestCp = await ctx.db

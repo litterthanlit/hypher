@@ -79,6 +79,21 @@ function stripUndefined<T extends Record<string, unknown>>(value: T): Partial<T>
   ) as Partial<T>;
 }
 
+/**
+ * A decision a person newly pins, or moves into another project, waits for the next agent save there.
+ * Until then `deliverForUser` adds it to the note. An omitted pin keeps the current one.
+ */
+function pinChange(
+  existing: { pinnedAsDecision?: boolean } | null,
+  pinned: boolean | undefined,
+  moved = false
+): { pinAwaitingSave?: boolean } {
+  const was = existing?.pinnedAsDecision === true;
+  const is = pinned ?? was;
+  if (is && (!was || moved)) return { pinAwaitingSave: true };
+  return was && !is ? { pinAwaitingSave: false } : {};
+}
+
 async function ingestAssignedDump(
   ctx: MutationCtx,
   args: {
@@ -100,8 +115,9 @@ async function ingestAssignedDump(
   });
 }
 
+// The web app sends these rows back to `put`, which refuses fields only the server sets.
 function toClientObject(doc: any) {
-  const { _id, _creationTime, userId, ...rest } = doc;
+  const { _id, _creationTime, userId, pinAwaitingSave, ...rest } = doc;
   return { ...rest, id: String(_id) };
 }
 
@@ -272,7 +288,7 @@ export const put = mutation({
           (data.content ?? existing.content ?? data.name ?? existing.name) !== (existing.content ?? existing.name)) {
         await invalidateColdStart(ctx, userId, targetProjectId as Id<"objects">);
       }
-      await ctx.db.patch(id, data);
+      await ctx.db.patch(id, { ...data, ...pinChange(existing, data.pinnedAsDecision, moved) });
       if (moved && targetProjectId) {
         await ingestAssignedDump(ctx, {
           userId,
@@ -305,7 +321,7 @@ export const put = mutation({
       }
       return id;
     }
-    const insertedId = await ctx.db.insert("objects", { ...data, userId });
+    const insertedId = await ctx.db.insert("objects", { ...data, ...pinChange(null, data.pinnedAsDecision), userId });
     if (data.kind !== "project" && data.projectId) {
       const now = data.modifiedAt ?? data.createdAt ?? Date.now();
       await ingestAssignedDump(ctx, {
@@ -366,6 +382,7 @@ export const assignToProject = mutation({
       captureStatus: "sorted",
       reviewedAt: timestamp,
       modifiedAt: timestamp,
+      ...pinChange(existing, undefined, existing.projectId !== projectId),
     });
     await ingestAssignedDump(ctx, {
       userId,
@@ -464,6 +481,7 @@ export const patchCaptureMetadata = mutation({
     }
     await ctx.db.patch(id, stripUndefined({
       ...patch,
+      ...pinChange(existing, patch.pinnedAsDecision),
       modifiedAt: timestamp,
     }));
     const targetProjectId = existing.projectId;

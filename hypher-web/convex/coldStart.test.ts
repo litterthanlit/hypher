@@ -15,7 +15,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
 import { buildSealProposal } from "../shared/handoffSeal";
-import { assignToProject, patchCaptureMetadata, put as putObject, remove } from "./objects";
+import { assignToProject, listForProject, patchCaptureMetadata, put as putObject, remove } from "./objects";
 import { seedColdStart } from "./ledgerHuman";
 import { setMode } from "./ledger";
 import { commitForUser, deliverForUser } from "./structuredHandoffs";
@@ -720,4 +720,163 @@ it("saves a next action without displacing the eighth pinned decision", async ()
   expect(saved.proposal.nextAction).toBe("Test checkout");
   expect(saved.proposal.decisions).toEqual(initial.proposal.decisions);
   expect(saved.proposal.sources).toEqual(initial.proposal.sources);
+});
+
+describe("A decision pinned after a save (ledger off)", () => {
+  const pinned = { pinnedAsDecision: true, captureType: "decision" };
+  const approved = (id: string, decision: string) =>
+    expect.objectContaining({ decision, status: "approved", sourceRefs: [id] });
+  const attempt = (w: Awaited<ReturnType<typeof captureSession>>, result: any, change: (proposal: any) => any) =>
+    w.fake.run(save, {
+      userId: "u1", projectId: w.fake.rows("objects")[0]._id, source: "codex", expectedBaseRevision: result.revision,
+      title: "Save", body: "Progress", idempotencyKey: "attempt-" + Math.random(), now: Date.now(), proposal: change(result.proposal),
+    });
+  const started = async () => {
+    const w = await captureSession("off");
+    await w.note("Don't widen OAuth.");
+    await w.seal(await w.read());
+    return w;
+  };
+
+  it("reaches the next agent without another save", async () => {
+    const w = await started();
+    const created = await w.note("Proof comes first", pinned);
+    const later = await w.note("Ask before spending");
+    expect(JSON.stringify((await w.read()).proposal)).not.toContain("Ask before spending");
+    await w.patch(later, pinned);
+    const { proposal, revision } = await w.read();
+    expect(revision).toBe(1);
+    expect(proposal.decisions).toContainEqual(approved(created, "Proof comes first"));
+    expect(proposal.decisions).toContainEqual(approved(later, "Ask before spending"));
+    expect(proposal.decisions).toContainEqual(expect.objectContaining({ decision: "Keep guests" }));
+  });
+
+  it("is carried by the next save and stays after it", async () => {
+    const w = await started();
+    const id = await w.note("Proof comes first", pinned);
+    await w.seal(await w.read(), false);
+    expect(w.fake.rows("objects").find(row => row._id === id)?.pinAwaitingSave).toBe(false);
+    expect((await w.read()).proposal.decisions.filter((d: any) => d.decision === "Proof comes first")).toEqual([approved(id, "Proof comes first")]);
+  });
+
+  it("is not lost when an agent that never saw it saves", async () => {
+    const w = await started();
+    const before = await w.read();
+    const id = await w.note("Proof comes first", pinned);
+    await w.seal(before, false);
+    expect((await w.read()).proposal.decisions).toContainEqual(approved(id, "Proof comes first"));
+  });
+
+  it("disappears when it is unpinned before any save", async () => {
+    const w = await started();
+    const id = await w.note("Proof comes first", pinned);
+    await w.patch(id, { pinnedAsDecision: false });
+    const result = await w.read();
+    expect(JSON.stringify(result.proposal)).not.toContain("Proof comes first");
+    await w.seal(result, false);
+  });
+
+  it("approves the same words an agent had only reported", async () => {
+    const w = await started();
+    const id = await w.note("Keep guests", pinned);
+    const result = await w.read();
+    expect(result.proposal.decisions).toEqual([approved(id, "Keep guests")]);
+    await w.seal(result, false);
+    expect((await w.read()).proposal.decisions).toEqual([approved(id, "Keep guests")]);
+  });
+
+  it("can be replaced only by another approved decision, and then stays replaced", async () => {
+    const w = await started();
+    await w.note("Council first", pinned);
+    const seen = await w.read();
+    const swap = (decision: object) => (proposal: any) => ({
+      ...proposal,
+      decisions: [...proposal.decisions.filter((d: any) => d.decision !== "Council first"), { reason: "Changed", supersedes: "Council first", ...decision }],
+    });
+    const source = seen.proposal.sources.find((s: any) => s.kind === "agent_report").ref;
+    expect(await attempt(w, seen, swap({ decision: "Agent idea", sourceRefs: [source] }))).toMatchObject({
+      ok: false, error: expect.stringContaining("requires an approved, sourced decision"),
+    });
+    const id = await w.note("Proof first", pinned);
+    const saved = await attempt(w, seen, (proposal) => ({
+      ...swap({ decision: "Proof first", status: "approved", sourceRefs: [id] })(proposal),
+      sources: [...proposal.sources, { ref: id, kind: "capture", sourceId: id }],
+    }));
+    expect(saved.ok, saved.error).toBe(true);
+    const after = await w.read();
+    expect(after.proposal.decisions.map((d: any) => d.decision)).toEqual(["Keep guests", "Proof first"]);
+    await w.seal(after, false);
+    expect((await w.read()).proposal.decisions.map((d: any) => d.decision)).toEqual(["Keep guests", "Proof first"]);
+  });
+
+  it("comes back when the person pins a replaced decision again", async () => {
+    const w = await started();
+    const old = await w.note("Council first", pinned);
+    const id = await w.note("Proof first", pinned);
+    const seen = await w.read();
+    const saved = await attempt(w, seen, (proposal) => ({
+      ...proposal,
+      decisions: [
+        ...proposal.decisions.filter((d: any) => !["Council first", "Proof first"].includes(d.decision)),
+        { decision: "Proof first", reason: "Changed", status: "approved", sourceRefs: [id], supersedes: "Council first" },
+      ],
+    }));
+    expect(saved.ok, saved.error).toBe(true);
+    const unaware = await w.read();
+    await w.patch(old, { pinnedAsDecision: false });
+    await w.patch(old, pinned);
+    await w.seal(unaware, false);
+    const result = await w.read();
+    expect(result.proposal.decisions).toContainEqual(approved(old, "Council first"));
+    expect(result.proposal.decisions.every((d: any) => !d.supersedes)).toBe(true);
+    await w.seal(result, false);
+    expect((await w.read()).proposal.decisions).toContainEqual(approved(old, "Council first"));
+  });
+
+  it("takes the place of the oldest reported decision when the note is full, and the note still saves", async () => {
+    const w = await started();
+    const full = await w.read();
+    const source = full.proposal.sources.find((s: any) => s.kind === "agent_report").ref;
+    const filled = await attempt(w, full, (proposal) => ({
+      ...proposal,
+      decisions: [...proposal.decisions, ...Array.from({ length: 7 }, (_, i) => ({ decision: "Report " + i, reason: "Because", sourceRefs: [source] }))],
+    }));
+    expect(filled.ok, filled.error).toBe(true);
+    const id = await w.note("Proof comes first", pinned);
+    const result = await w.read();
+    expect(result.proposal.decisions).toHaveLength(8);
+    expect(result.proposal.decisions).toContainEqual(approved(id, "Proof comes first"));
+    expect(JSON.stringify(result.proposal.decisions)).not.toContain("Keep guests");
+    await w.seal(result, false);
+    expect((await w.read()).proposal.decisions).toContainEqual(approved(id, "Proof comes first"));
+  });
+
+  it("follows a pinned decision moved into the project", async () => {
+    const w = await started();
+    const projectId = w.fake.rows("objects")[0]._id;
+    const id = await w.note("Proof comes first", { ...pinned, projectId: null });
+    expect(JSON.stringify((await w.read()).proposal)).not.toContain("Proof comes first");
+    await asUser(w.fake, "u1", handlerOf(assignToProject), { id, projectId, timestamp: Date.now() });
+    expect((await w.read()).proposal.decisions).toContainEqual(approved(id, "Proof comes first"));
+  });
+
+  it("keeps the server's marker out of the rows the web app sends back", async () => {
+    const w = await started();
+    const projectId = w.fake.rows("objects")[0]._id;
+    const id = await w.note("Proof comes first", pinned);
+    const rows = await asUser(w.fake, "u1", handlerOf(listForProject), { projectId });
+    const row = rows.find((item: any) => item.id === id);
+    expect(row).toMatchObject({ pinnedAsDecision: true });
+    expect(row).not.toHaveProperty("pinAwaitingSave");
+  });
+
+  it("never shows another owner's or another project's pin", async () => {
+    const w = await started();
+    const projectId = w.fake.rows("objects")[0]._id;
+    const row = { kind: "note", pinnedAsDecision: true, pinAwaitingSave: true, createdAt: 1, modifiedAt: 1 };
+    await w.fake.seed("objects", { ...row, content: "Foreign owner", projectId, userId: "u2" });
+    const other = await createLinkedProject(w.fake, "off", "acme/other");
+    await w.fake.seed("objects", { ...row, content: "Foreign project", projectId: other, userId: "u1" });
+    expect(JSON.stringify(await w.read())).not.toContain("Foreign");
+  });
 });
