@@ -448,11 +448,15 @@ async function ownedLedgerDecisions(ctx: Pick<QueryCtx, "db">, userId: string, r
       at = await item(next);
       replaces = at ?? replaces;
     }
-    // Other open suggestions for the same place: a yes to one drops them.
+    // Other open suggestions for the same place, in their newest words: a yes to one drops them.
     const rivals: Doc<"ledgerItems">[] = [];
-    for (const claim of claims) {
-      const rival = claim.itemId && !seen.has(claim.itemId) ? await item(claim.itemId) : null;
-      if (rival && rival.status !== "retired") rivals.push(rival);
+    const waiting = claims.flatMap((claim) => claim.itemId ?? []);
+    for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      const rival = await item(next);
+      if (rival?.status === "retired") waiting.push(...rival.supersededBy);
+      else if (rival) rivals.push(rival);
     }
     items.push({ item: found, replaces, rivals, shown: shownDecision(found, replaces, rivals) });
   }
@@ -511,12 +515,14 @@ export const answerDecisions = mutation({
         throw new Error(done.error ?? `Could not ${action} ${itemId}.`);
       }
     };
-    for (const { item, replaces } of owned.items) {
+    for (const { item, replaces, rivals } of owned.items) {
       if (args.answer === "reject") await act("retire", item.displayId, "The builder said no");
       else {
         await act("approve", item.displayId);
-        // The ledger retires what the approved decision itself replaced. This covers what an earlier wording of it did.
-        if (replaces) await act("retire", replaces.displayId, `Replaced by ${item.displayId}`);
+        // The ledger settles direct replacements and rivals. This covers the ones reached through other wordings.
+        for (const dropped of [...(replaces ? [replaces] : []), ...rivals]) {
+          await act("retire", dropped.displayId, `Replaced by ${item.displayId}`);
+        }
       }
     }
     return { ok: true };
