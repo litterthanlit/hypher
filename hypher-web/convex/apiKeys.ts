@@ -226,7 +226,8 @@ export const bcryptCandidates = internalQuery({
   args: { key: v.string() },
   handler: async (ctx, { key }): Promise<{ remainder: string; candidates: { keyId: Id<"apiKeys">; remainderBcrypt: string }[] } | null> => {
     const parts = splitKey(key);
-    if (!parts) return null;
+    // bcrypt repeats its input after a zero byte, so `key\0key...` would match and store the wrong hash.
+    if (!parts || key.includes("\0")) return null;
     const rows = await ctx.db
       .query("apiKeys")
       .withIndex("by_prefix", (q) => q.eq("prefix", parts.prefix))
