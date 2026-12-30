@@ -19,6 +19,7 @@ import { loadCredential } from "./credentials.mjs";
 import { paths } from "./env.mjs";
 import { readJson, sha256, writeJson } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
+import { normalizeGitHubRepo } from "../vendor/hypher-git.mjs";
 
 /** One upload a minute per repository and branch, outside the three events that always try. */
 export const UPLOAD_WINDOW_MS = 60_000;
@@ -42,6 +43,10 @@ export function cloudUnlinkedLine(repository) {
   return `Hypher: ${String(repository).slice(0, 200)} is not linked to a Hypher project, so nothing is uploaded from this session. A person links it in Settings → Integrations at hypher.app; Hypher never creates a project on its own.`;
 }
 
+export function ambiguousLinkLine(repository) {
+  return `Hypher: ${String(repository).slice(0, 200)} is linked to more than one Hypher project, so none was picked and nothing was shared. Keep one link in Settings → Integrations at hypher.app.`;
+}
+
 function cloudFile(env, name) {
   return path.join(paths(env).stateDir, "cloud", name);
 }
@@ -52,21 +57,43 @@ function readMap(file) {
 }
 
 /**
- * The project this repository is linked to. On a laptop that is the link file, as always. In cloud mode a
- * repository with no link asks Hypher whether a human linked it, and keeps the answer. A session start (`force`)
- * always asks; any other hook asks only if the last answer was neither "no project" nor a failure in the last minute,
- * so a repository nobody linked costs one request per session start, not one per edit.
+ * The account's projects linked to this repository, matched on this computer: the request carries no repository name,
+ * so opening a repository nobody linked tells Hypher nothing about it. Exact owner/repo only, never a similar name.
+ */
+async function accountLinks(client, repository) {
+  const wanted = String(repository).toLowerCase();
+  const { structured } = await client.tool("list_projects", {});
+  const projects = Array.isArray(structured.projects) ? structured.projects : [];
+  return projects
+    .filter((project) => typeof project?.id === "string" && normalizeGitHubRepo(project.githubRepo)?.toLowerCase() === wanted)
+    .map((project) => ({ projectId: project.id, projectName: project.name }));
+}
+
+/** In a cloud session a person committed the kit to this repository, so its name may be sent. */
+async function resolvedLinks(client, repository) {
+  const { structured } = await client.tool("resolve_project_for_repo", { repo: repository });
+  return structured.matched && structured.projectId ? [{ projectId: structured.projectId, projectName: structured.projectName }] : [];
+}
+
+/**
+ * The project this repository is linked to: the link file first, then the link a person made in Hypher, which is kept
+ * in the link file. One yes per repository covers every computer connected to the account.
+ *
+ * On a laptop only a session start or a resume (`force`) asks; other hooks read the link file and stay off the network.
+ * In cloud mode any hook asks if the last answer was neither "no project" nor a failure in the last minute, so a
+ * repository nobody linked costs one request per session start, not one per edit.
  * @param {NodeJS.ProcessEnv} env
  * @param {string} repository owner/repo
  * @param {{ force?: boolean, now?: number, timeoutMs?: number }} [options]
- * @returns {Promise<{ link: object | null, status: "linked" | "unlinked" | "unmatched" | "not-connected" | "unavailable" | "rejected", error?: string, unavailable?: object }>}
+ * @returns {Promise<{ link: object | null, status: "linked" | "unlinked" | "unmatched" | "ambiguous" | "not-connected" | "unavailable" | "rejected", error?: string, unavailable?: object }>}
  */
 export async function findLink(env, repository, { force = false, now = Date.now(), timeoutMs = 2_500 } = {}) {
   const known = linkFor(repository, env);
   if (known) return { link: known, status: "linked" };
-  if (!inCloud(env)) return { link: null, status: "unlinked" };
+  const cloud = inCloud(env);
+  if (!cloud && !force) return { link: null, status: "unlinked" };
   const client = createClient({ env, timeoutMs });
-  if (!client.apiKey) return { link: null, status: "not-connected" };
+  if (!client.apiKey) return { link: null, status: cloud ? "not-connected" : "unlinked" };
 
   const file = cloudFile(env, "resolve.json");
   const key = String(repository).toLowerCase();
@@ -76,6 +103,7 @@ export async function findLink(env, repository, { force = false, now = Date.now(
     if (now >= before.at && now - before.at < UNAVAILABLE_RETRY_MS) return { link: null, status: before.status };
   }
   const remember = (status) => {
+    if (!cloud) return;
     try {
       writeJson(file, { ...readMap(file), [key]: { status, at: now } }, { mode: 0o600 });
     } catch {
@@ -83,10 +111,10 @@ export async function findLink(env, repository, { force = false, now = Date.now(
     }
   };
   try {
-    const { structured } = await client.tool("resolve_project_for_repo", { repo: repository });
-    if (structured.matched && structured.projectId) {
-      const link = { projectId: structured.projectId, projectName: structured.projectName };
-      saveLink(repository, link, env);
+    const links = await (cloud ? resolvedLinks : accountLinks)(client, repository);
+    if (links.length > 1) return { link: null, status: "ambiguous" };
+    if (links.length === 1) {
+      saveLink(repository, links[0], env);
       return { link: linkFor(repository, env), status: "linked" };
     }
     remember("unmatched");

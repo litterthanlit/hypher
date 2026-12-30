@@ -221,11 +221,11 @@ Sent by `hypher link` and by cloud sessions (`CLAUDE_CODE_REMOTE=true`) when loo
 
 ### Tool `list_projects`
 
-Sent once when you run `hypher doctor` to verify that Hypher is reachable and that this computer's API key works. Sends an empty `arguments` object (`{}`).
+Sent when a session starts or an agent resumes in a GitHub repository that has no link on this computer, and by `hypher init` and `hypher doctor` there. The answer lists your account's projects and the repository each one is linked to. The CLI looks for an exact `owner/repo` match on this computer and keeps only that link, so **the name of a repository you never linked is not sent**. Once a link is found, the requests above apply to that repository. `hypher doctor` also sends it to verify that Hypher is reachable and that this computer's API key works. Sends an empty `arguments` object (`{}`).
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
-| `arguments` | Empty object `{}` | `{}` | `src/commands/doctor.mjs` |
+| `arguments` | Empty object `{}` | `{}` | `src/cloud.mjs`, `src/commands/doctor.mjs` |
 
 ## 4. With every request
 
@@ -274,7 +274,7 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 
 - `bin/hypher` and `lib/` — installed CLI shim and pinned package copy.
 - `config.json` — installed version, API base URL, and key name (never the key itself).
-- `links.json` — local mapping of `owner/repo` to Hypher `projectId` and `projectName`.
+- `links.json` — local mapping of `owner/repo` to Hypher `projectId` and `projectName`, from `hypher link` or from a link you already made in Hypher.
 - `manifest.json` — record of files and hooks `hypher init` added, used by `hypher uninstall`.
 - `credentials` — mode `0600` file holding the API key only when the credential store is `file` (otherwise the key is stored in the macOS Keychain under service `hypher-cli` / account `api-key`, Linux `libsecret` via `secret-tool`, or provided via `HYPHER_API_KEY`).
 - `state/sent.jsonl` — local log of requests sent by this CLI (never the key or pairing codes).

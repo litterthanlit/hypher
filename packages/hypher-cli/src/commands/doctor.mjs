@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { CLI_VERSION, INTEGRATIONS_URL, inCodexSandbox, paths } from "../env.mjs";
-import { linkFor, readConfig } from "../config.mjs";
+import { readConfig } from "../config.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { installedHookEvents, missingHooks } from "../claude.mjs";
@@ -146,11 +146,10 @@ export async function run({ io }) {
   } else if (!identity.repository) {
     add("–", "Repository", "no GitHub remote, so Hypher has no note for it");
   } else {
-    let link = linkFor(identity.repository, env);
-    if (!link && cloudMode(env)) {
-      link = (await findLink(env, identity.repository, { force: true, timeoutMs: 5_000 })).link;
-    }
+    const { link, status } = await findLink(env, identity.repository, { force: true, timeoutMs: 5_000 });
     if (link) add("✓", "Repository", `${identity.repository} → project "${link.projectName ?? link.projectId}"`);
+    else if (status === "ambiguous") add("✗", "Repository", `${identity.repository} is linked to more than one project; hooks send nothing here`, "keep one link in Settings → Integrations.");
+    else if (status === "unavailable" || status === "rejected") add("!", "Repository", `${identity.repository} has no link on this computer, and Hypher could not be asked for one`);
     else add("✗", "Repository", `${identity.repository} is not linked; hooks send nothing here`, "run `hypher link` here, or link it in Settings → Integrations.");
     const projectLevel = projectLevelHypherEntry(identity.root);
     if (projectLevel) {

@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLI_VERSION, API_KEYS_URL, apiBase, machineName, paths } from "../env.mjs";
 import { readConfig, writeConfig, linkFor, saveLink } from "../config.mjs";
+import { findLink } from "../cloud.mjs";
 import { credentialPromptLine, credentialStore, loadCredential, saveCredential } from "../credentials.mjs";
 import { createClient, HypherUnavailable } from "../api.mjs";
 import { runDeviceFlow } from "../device.mjs";
@@ -234,7 +235,9 @@ export async function run({ flags, io }) {
 
   // 3. This repository's project, picked by a human on the same page.
   if (repository) {
-    const known = linkFor(repository, env);
+    // A link a person already made in Hypher needs no second yes on this computer.
+    const known = linkFor(repository, env)
+      ?? (credential.apiKey && !approved ? (await findLink(env, repository, { force: true, timeoutMs: 5_000 })).link : null);
     if (known) {
       say(`  ✓ ${repository} → project "${known.projectName ?? known.projectId}"`);
       summary.link = known;

@@ -29,6 +29,10 @@ export const BRIDGE_INSTRUCTIONS = [
   "If the note says `Ledger: on`, decisions have IDs (d-3): name one in `replaces` to change it, and what you list in `seal` is added to the ledger, never replaced. Do not call `record_ops` yourself; `seal` does.",
 ].join(" ");
 
+/** Work outside a repository is ordinary, so this is an answer, not an error to retry. */
+const NOT_GIT_TEXT = "This server is not running inside a git repository, so there is no Hypher note here. If you are working in a repository somewhere else, pass `cwd` with its path. Otherwise continue without Hypher.";
+const UNLINKED_ONCE = "Continue without Hypher, and do not call `resume` or `seal` again in this session unless the person says it is linked.";
+
 const CWD_PROPERTY = {
   type: "string",
   description: "Optional. The repository directory, only if this server was not started inside it.",
@@ -201,10 +205,10 @@ export async function callLocalTool(name, args, session) {
       const full = Boolean(args?.full);
       const result = await resumeHere({ env: session.env, cwd, destination: agent, timeoutMs: 8_000, full });
       if (result.status === "not-git") {
-        return textResult("This server is not running inside a git repository. Pass `cwd` with the repository path.", true);
+        return textResult(NOT_GIT_TEXT);
       }
       const ok = ["ready", "no-handoff", "unlinked"].includes(result.status);
-      let text = result.note;
+      let text = result.status === "unlinked" ? `${result.note} ${UNLINKED_ONCE}` : result.note;
       if (result.ledger?.ok) text = `${text}\n\n${describeWholeLedger(result.ledger)}`;
       else if (result.ledger) text = `${text}\n\nHypher: the rest of the ledger could not be read just now (${result.ledger.error}).`;
       return textResult(text, !ok || Boolean(result.ledger && !result.ledger.ok));

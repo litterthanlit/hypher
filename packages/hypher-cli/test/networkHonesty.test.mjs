@@ -236,10 +236,12 @@ test("SessionStart shows the person the one line, beside the model's, for unavai
       assert.match(notConnected.systemMessage, /not connected on this computer/);
       assert.equal(notConnected.hookSpecificOutput.additionalContext, notConnected.systemMessage);
 
+      fake.state.behavior = "working";
       const unlinked = world(fake.url, { linked: false });
       const notLinked = await handleAgentHook(agent, "SessionStart", { cwd: unlinked.repo, source: "startup" }, unlinked.env);
       assert.match(notLinked.systemMessage, /is not linked to a Hypher project/);
       assert.equal(notLinked.hookSpecificOutput.additionalContext, notLinked.systemMessage);
+      fake.state.behavior = NOT_HYPHER["a proxy's 403 in plain text"];
     }
 
     // Codex's own SessionStart output schema (recorded from 0.159.2) allows exactly this key, as a string.

@@ -614,7 +614,7 @@ async function privacyCheck(ctx, sabotage) {
     refused.push(shape);
   }
 
-  // An unlinked repository sends nothing.
+  // An unlinked repository sends nothing about itself: one question at the start, with empty arguments.
   const unlinked = makeRepo(ctx.world, "unlinked", "acme/unlinked");
   const quiet = ctx.stub.requests().length;
   const unlinkedSession = newSession("unlinked");
@@ -623,8 +623,11 @@ async function privacyCheck(ctx, sabotage) {
   stop(ctx, unlinked, unlinkedSession);
   hookEvent(ctx, unlinked, unlinkedSession, "PreCompact", { trigger: "auto" });
   hookEvent(ctx, unlinked, unlinkedSession, "SessionEnd", { reason: "exit" });
-  const unlinkedRequests = ctx.stub.requests().length - quiet;
-  expect(unlinkedRequests === 0, `the unlinked repository sent ${unlinkedRequests} requests`);
+  const unlinkedSent = ctx.stub.requests().slice(quiet);
+  expect(unlinkedSent.length === 1, `the unlinked repository sent ${unlinkedSent.length} requests, not the one question at the start`);
+  const asked = JSON.parse(unlinkedSent[0].body).params;
+  expect(asked?.name === "list_projects" && JSON.stringify(asked.arguments) === "{}", `the unlinked repository sent more than the question: ${unlinkedSent[0].body}`);
+  expect(!JSON.stringify(unlinkedSent).includes("unlinked"), "the unlinked repository's name left the machine");
   const line = contextOf(start);
   expect(line.includes("hypher link") && line.split("\n").length === 1, `unlinked note should be one line pointing at hypher link: ${line}`);
 
@@ -636,7 +639,7 @@ async function privacyCheck(ctx, sabotage) {
   const closes = note.split(FRAME_CLOSE).length - 1;
   expect(closes === 1 && note.trimEnd().endsWith(FRAME_CLOSE), `frame was closed early (${closes} closing tags)`);
   expect(!/^Human:/m.test(note), "injected text started its own line");
-  return `3 canaries (tracked, untracked, transcript) · ${sent.length} requests · 0 leaks · ${refused.length}/5 secret shapes refused · unlinked repo 0 requests · frame held`;
+  return `3 canaries (tracked, untracked, transcript) · ${sent.length} requests · 0 leaks · ${refused.length}/5 secret shapes refused · unlinked repo never named · frame held`;
 }
 
 async function uninstallCheck(ctx, sabotage) {

@@ -34,7 +34,7 @@ The bridge is a stdio MCP server that starts in the repository the tool opened. 
 | Prompt | `resume`, `save` | For clients that show prompts |
 | Resource | `hypher://handoff` | The note, for clients that read resources |
 
-Every other Hypher tool (for example `prepare_handoff`, `post_agent_event`, `record_ops`, or `read_ledger`) is proxied to Hypher unchanged, with one convenience: a `read_ledger` call that names no project and no repository gets the repository and branch the bridge runs in. An agent in a project whose note says `Ledger: on` saves with `seal`, not `record_ops`: `seal` fills in the repository and revision. A client that runs servers from another directory can pass `cwd` to the three tools.
+Every other Hypher tool (for example `prepare_handoff`, `post_agent_event`, `record_ops`, or `read_ledger`) is proxied to Hypher unchanged, with one convenience: a `read_ledger` call that names no project and no repository gets the repository and branch the bridge runs in. An agent in a project whose note says `Ledger: on` saves with `seal`, not `record_ops`: `seal` fills in the repository and revision. A client that runs servers from another directory can pass `cwd` to the three tools. In a repository nobody linked, or outside Git, `resume` says so once and tells the agent to carry on without Hypher.
 
 ## 3. A plain shell
 

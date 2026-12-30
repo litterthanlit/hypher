@@ -4,7 +4,7 @@
  */
 import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } from "./api.mjs";
 import { readActiveDecisions, readWholeLedger } from "./ledger.mjs";
-import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
+import { ambiguousLinkLine, CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, filterSafeCheckpointEvidence, readLocalEvidence } from "./evidence.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
@@ -106,10 +106,10 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   if (!identity.repository) {
     return { status: "no-remote", note: "Hypher: this repository has no GitHub remote, so Hypher has no note for it." };
   }
-  // In a cloud session a repository a human linked in Hypher is linked here without a click (cloud.mjs).
+  // A repository a human linked in Hypher is linked here without a click (cloud.mjs).
   const found = await findLink(env, identity.repository, { force: true, now, timeoutMs });
   const link = found.link;
-  // A repository no human linked uploads nothing at all (and skips worktree tree hashing).
+  // Nothing about a repository no human linked is uploaded (and worktree tree hashing is skipped).
   if (!link) {
     const lightSnapshot = {
       root: identity.root,
@@ -122,8 +122,9 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       currentRepo: { repository: identity.repository, branch: identity.branch, commit: identity.commit, dirty: identity.dirty },
     };
     if (found.status === "not-connected") return { status: "not-connected", note: CLOUD_NOT_CONNECTED_LINE, snapshot: lightSnapshot };
-    if (found.status === "unavailable") return { status: "unavailable", note: HYPHER_UNAVAILABLE_LINE, snapshot: lightSnapshot, unavailable: found.unavailable };
+    if (found.status === "unavailable") return { status: "unavailable", note: inCodexSandbox(env) ? SANDBOX_LINE : HYPHER_UNAVAILABLE_LINE, snapshot: lightSnapshot, unavailable: found.unavailable };
     if (found.status === "rejected") return { status: "rejected", note: `Hypher: ${found.error}`, snapshot: lightSnapshot };
+    if (found.status === "ambiguous") return { status: "unlinked", note: ambiguousLinkLine(identity.repository), snapshot: lightSnapshot };
     return { status: "unlinked", note: inCloud(env) ? cloudUnlinkedLine(identity.repository) : renderUnlinkedLine(identity.repository), snapshot: lightSnapshot };
   }
   const snapshot = takeSnapshot(cwd, identity);

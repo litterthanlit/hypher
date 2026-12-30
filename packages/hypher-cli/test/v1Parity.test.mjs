@@ -109,6 +109,9 @@ const isDeclaredCheckpointPost = (request) => request.method === "POST" && reque
 const isDeclaredVerdictPost = (request) => request.method === "POST" && request.route === "/api/cli/verdicts"
   && typeof request.body?.receiptId === "string" && request.body.receiptId.length > 0
   && parseVerdictReport(request.body?.verdict).ok === true;
+/** Asking which repositories the account links. Its arguments are empty: a body that named the repository would not match. */
+const isDeclaredLinkLookup = (request) => request.method === "POST" && request.route === "/api/mcp"
+  && request.body?.params?.name === "list_projects" && JSON.stringify(request.body.params.arguments) === "{}";
 /** The steps where a failing upload of that checkpoint is the first thing a resume does, so its reads are not sent. */
 const READS_NOT_SENT = new Map([["resume-unavailable / bridge resume", 2]]);
 
@@ -149,6 +152,7 @@ test("off and shadow: every request, every printed line, and the state file are 
   let systemMessages = 0;
   const readySummarySteps = [];
   const verdictPostSteps = [];
+  const linkLookupSteps = [];
   const allowed = { checkpointPosts: 0, readsNotSent: 0, steps: [], queueEntries: 0 };
   for (const [index, scenario] of replayed.entries()) {
     for (const [at, step] of scenario.steps.entries()) {
@@ -157,6 +161,8 @@ test("off and shadow: every request, every printed line, and the state file are 
         step.requests = step.requests.filter((request) => !isDeclaredVerdictPost(request));
         for (const _ of verdictPosts) verdictPostSteps.push(`${scenario.scenario} / ${step.step}`);
       }
+      for (const _ of step.requests.filter(isDeclaredLinkLookup)) linkLookupSteps.push(`${scenario.scenario} / ${step.step}`);
+      step.requests = step.requests.filter((request) => !isDeclaredLinkLookup(request));
       const declared = step.requests.filter(isDeclaredCheckpointPost);
       if (declared.length) {
         assert.equal(declared.length, 1, `${scenario.scenario} / ${step.step}: more than one declared checkpoint upload`);
@@ -217,6 +223,11 @@ test("off and shadow: every request, every printed line, and the state file are 
     "hooks-stop / SessionStart hook (codex)",
     "hooks / SessionStart hook (a handoff)",
     "hooks / hook with a payload that is not JSON",
+  ]);
+  // A read with no local link asks the account for one. A seal does not, and neither does any linked repository.
+  assert.deepEqual(linkLookupSteps, [
+    "resume-elsewhere / hypher resume, not linked",
+    "resume-elsewhere / SessionStart hook, not linked",
   ]);
   // Plan 014: Stop/PreCompact/SessionEnd flush queued verdict reports.
   assert.deepEqual(verdictPostSteps, [
