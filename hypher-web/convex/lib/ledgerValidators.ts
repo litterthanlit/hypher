@@ -99,6 +99,8 @@ export const recordOpsWireValidator = v.object({
   results: v.optional(v.array(opResultValidator)),
   counts: v.optional(v.record(v.string(), v.number())),
   ask: v.optional(v.array(v.string())),
+  /** Decisions this call recorded that no person has approved. The route turns them into the approval link. */
+  awaitingApproval: v.optional(v.array(v.string())),
   transfersCode: v.optional(v.boolean()),
   checksOut: v.optional(v.boolean()),
 });

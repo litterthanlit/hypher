@@ -243,6 +243,7 @@ export function recordOpsText(answer: {
       : `Recorded revision ${answer.revision}${where}: ${parts.join(", ") || "no ops"}.`,
     ...answer.results.slice(0, RESULT_LINES_SHOWN).map((result) => `- ${resultLine(result)}`),
     ...(answer.results.length > RESULT_LINES_SHOWN ? [`- … ${answer.results.length - RESULT_LINES_SHOWN} more results in the structured answer`] : []),
+    ...answer.ask.filter((question) => !answer.results.some((result) => result.ask === question)).map((question) => `- ${question}`),
     `Use revision ${answer.revision} as baseRevision for your next record_ops call.`,
   ];
   return lines.join("\n");

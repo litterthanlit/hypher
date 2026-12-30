@@ -291,25 +291,25 @@ async function validateProposalSources(
   userId: string,
   projectId: Id<"objects">,
   proposal: HandoffProposalV1
-): Promise<{ error?: string; approvedSourceRefs: Set<string> }> {
-  const approvedSourceRefs = new Set<string>();
+): Promise<{ error?: string; pinnedWords: Map<string, string> }> {
+  const pinnedWords = new Map<string, string>();
   for (const source of proposal.sources) {
     if (source.kind === "capture") {
       let capture;
       try { capture = await ctx.db.get(source.sourceId as Id<"objects">); } catch { capture = null; }
       if (!captureStandsInProject(capture, userId, projectId)) {
-        return { error: `Capture source is unavailable in this project: ${source.ref}`, approvedSourceRefs };
+        return { error: `Capture source is unavailable in this project: ${source.ref}`, pinnedWords };
       }
-      if (capture.pinnedAsDecision) approvedSourceRefs.add(source.ref);
+      if (capture.pinnedAsDecision) pinnedWords.set(source.ref, capture.content ?? capture.name ?? "");
     } else if (source.kind === "agent_event") {
       let event;
       try { event = await ctx.db.get(source.sourceId as Id<"agentEvents">); } catch { event = null; }
       if (!event || event.userId !== userId || event.projectId !== projectId || event.status === "dismissed") {
-        return { error: `Agent event source is unavailable in this project: ${source.ref}`, approvedSourceRefs };
+        return { error: `Agent event source is unavailable in this project: ${source.ref}`, pinnedWords };
       }
     }
   }
-  return { approvedSourceRefs };
+  return { pinnedWords };
 }
 
 function invalidId(error: unknown): Wire | null {
@@ -461,7 +461,7 @@ async function commitThroughLedger(
 
   const sources = await validateProposalSources(ctx, args.userId, args.projectId, proposal);
   if (sources.error) return { ok: false, status: 400, code: "invalid", error: sources.error };
-  const transitionError = validateDecisionTransition(decisionBaseline(shown ?? loaded?.head.proposal), proposal, sources.approvedSourceRefs);
+  const transitionError = validateDecisionTransition(decisionBaseline(shown ?? loaded?.head.proposal), proposal, sources.pinnedWords);
   if (transitionError) return { ok: false, status: 400, code: "invalid", error: transitionError };
   // Key reuse and the head are decided as for any v1 save. A save that merges is not stale to this check.
   const planned = commitStructuredHandoff({
@@ -649,7 +649,7 @@ export const commitForUser = internalMutation({
     const previous = loaded && baselineWithPins(
       await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal), pins, verifiedProposal
     );
-    const transitionError = validateDecisionTransition(decisionBaseline(previous), verifiedProposal, sources.approvedSourceRefs);
+    const transitionError = validateDecisionTransition(decisionBaseline(previous), verifiedProposal, sources.pinnedWords);
     if (transitionError) return { ok: false, status: 400, code: "invalid", error: transitionError };
     const planned = commitStructuredHandoff({
       projectId: String(args.projectId),

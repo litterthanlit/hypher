@@ -1,6 +1,7 @@
 import { fetchAction } from "convex/nextjs";
 import { api } from "../../../../../convex/_generated/api";
 import { isRequestBodyTooLarge, readJsonWithLimit } from "@/lib/requestBody";
+import { withApprovalAsk } from "../../../../../shared/decisionApproval";
 import { readRecordOpsPayload } from "../../../../../shared/ledgerApi";
 
 export const runtime = "nodejs";
@@ -58,7 +59,7 @@ export async function POST(req: Request) {
         { apiKey, request: recordOps.request, ...(req.headers.get("user-agent") ? { userAgent: req.headers.get("user-agent") as string } : {}) },
         { url: CONVEX_URL }
       );
-      return Response.json(answer, { status: answer.status ?? (answer.ok ? 200 : 400), headers: CORS_HEADERS });
+      return Response.json(withApprovalAsk(answer, new URL(req.url).origin), { status: answer.status ?? (answer.ok ? 200 : 400), headers: CORS_HEADERS });
     } catch (error) {
       console.error("[agent/events record_ops]", error instanceof Error ? error.message : "request failed");
       return Response.json({ ok: false, error: "Agent event request failed" }, { status: 500, headers: CORS_HEADERS });

@@ -262,7 +262,7 @@ const TOOLS = {
       return toolResult({ ok: true, code: "saved", revision, headRevision: revision, matchedProjectId: project.id, matchedProjectName: project.name, transfersCode: false, checksOut: false },
         `Stored structured handoff revision ${revision}. Memory did not transfer code.`);
     }
-    const transition = validateDecisionTransition(head?.proposal ?? null, save.proposal, new Set());
+    const transition = validateDecisionTransition(head?.proposal ?? null, save.proposal, new Map());
     if (transition) return fail("invalid", transition);
     const planned = commitStructuredHandoff({
       projectId: project.id,

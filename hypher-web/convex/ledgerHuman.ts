@@ -25,7 +25,8 @@ import { projectForRepository } from "../shared/githubRepo";
 import { LEDGER_MAX_GOAL, LEDGER_MAX_TEXT, type LedgerOp } from "../shared/ledgerOps";
 import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
 import { findSecretInValue } from "../shared/secretScan";
-import { sha256Hex } from "../shared/structuredHandoff";
+import { APPROVAL_MAX } from "../shared/decisionApproval";
+import { saysTheSame, sha256Hex } from "../shared/structuredHandoff";
 
 type HumanWire = {
   ok: boolean;
@@ -48,6 +49,7 @@ function clip(value: string, max = LEDGER_MAX_TEXT): string {
   return `${clean.slice(0, max - 1).trimEnd()}…`;
 }
 
+/** The pin behind an approval. A source is pinned only when it says what was approved, never for merely being cited. */
 async function ensurePinnedCaptureForDecision(
   ctx: MutationCtx,
   userId: string,
@@ -62,7 +64,7 @@ async function ensurePinnedCaptureForDecision(
     } catch {
       existing = null;
     }
-    if (captureStandsInProject(existing, userId, projectId)) {
+    if (captureStandsInProject(existing, userId, projectId) && saysTheSame(item.text, existing.content ?? existing.name ?? "")) {
       if (!existing.pinnedAsDecision || existing.captureType !== "decision") {
         await ctx.db.patch(existing._id, {
           pinnedAsDecision: true,
@@ -398,6 +400,102 @@ export const retireItem = mutation({
       client: "hypher-web",
       now: Date.now(),
     });
+  },
+});
+
+/** What the person was shown. An answer to anything else is refused. */
+function shownDecision(item: Doc<"ledgerItems">, replaces: Doc<"ledgerItems"> | null): string {
+  return sha256Hex(JSON.stringify([item.displayId, item.status, item.text, item.reason ?? "", replaces?.displayId ?? "", replaces?.text ?? ""])).slice(0, 16);
+}
+
+async function ownedLedgerDecisions(ctx: Pick<QueryCtx, "db">, userId: string, rawProjectId: string, ids: string[]) {
+  let project: Doc<"objects"> | null;
+  try {
+    project = await ctx.db.get(rawProjectId as Id<"objects">);
+  } catch {
+    project = null;
+  }
+  if (!project || project.userId !== userId || project.kind !== "project" || !ids.length || ids.length > APPROVAL_MAX) return null;
+  const projectId = project._id;
+  if (ledgerModeOf(await loadLedgerRow(ctx, userId, projectId)) !== "on") return null;
+  const item = async (id: string) => await ctx.db
+    .query("ledgerItems")
+    .withIndex("by_user_project_display", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("displayId", id))
+    .first();
+  const disputes = await ctx.db
+    .query("ledgerDisputes")
+    .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .take(200);
+  const items: Array<{ item: Doc<"ledgerItems">; replaces: Doc<"ledgerItems"> | null; shown: string }> = [];
+  for (const id of new Set(ids)) {
+    const found = await item(id);
+    if (!found || found.kind !== "decision") return null;
+    // A replacement still waiting for a yes is held as a dispute on the decision it would replace.
+    const replacedId = found.supersedes ?? disputes.find((row) => row.claims.some((claim) => claim.itemId === id))?.subject;
+    const replaces = replacedId ? await item(replacedId) : null;
+    items.push({ item: found, replaces, shown: shownDecision(found, replaces) });
+  }
+  return { project, projectId, items };
+}
+
+/** The approval page: the decisions a link names, in the words an answer will cover. */
+export const getDecisions = query({
+  args: { projectId: v.string(), ids: v.array(v.string()) },
+  handler: async (ctx, args) => {
+    const userId = await requireBetaAccess(ctx);
+    const owned = await ownedLedgerDecisions(ctx, userId, args.projectId, args.ids);
+    if (!owned) return null;
+    const decisions = [];
+    for (const { item, replaces, shown } of owned.items) {
+      const op = await ctx.db
+        .query("handoffOps")
+        .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", owned.projectId).eq("seq", item.seq))
+        .first();
+      decisions.push({
+        id: item.displayId,
+        text: item.text,
+        reason: item.reason ?? null,
+        status: item.status,
+        suggestedBy: op?.origin === "agent" ? op.actor?.agent ?? null : null,
+        replaces: replaces ? { text: replaces.text, approved: Boolean(replaces.approvedVia) } : null,
+        shown,
+      });
+    }
+    return { projectName: owned.project.name ?? "Project", decisions };
+  },
+});
+
+/** One answer from the approval page, for every decision it names or for none of them. */
+export const answerDecisions = mutation({
+  args: {
+    projectId: v.string(),
+    answer: v.union(v.literal("approve"), v.literal("reject")),
+    decisions: v.array(v.object({ id: v.string(), shown: v.string() })),
+  },
+  handler: async (ctx, args): Promise<{ ok: true } | { ok: false; code: "not-found" | "changed" }> => {
+    const userId = await requireBetaAccess(ctx);
+    const owned = await ownedLedgerDecisions(ctx, userId, args.projectId, args.decisions.map((item) => item.id));
+    if (!owned) return { ok: false, code: "not-found" };
+    const shown = new Map(args.decisions.map((item) => [item.id, item.shown]));
+    if (owned.items.some(({ item, shown: now }) => item.status === "approved" || item.status === "retired" || shown.get(item.displayId) !== now)) {
+      return { ok: false, code: "changed" };
+    }
+    for (const { item } of owned.items) {
+      const done = await executeHumanItemAction(ctx, {
+        userId,
+        projectId: owned.projectId,
+        action: args.answer === "approve" ? "approve" : "retire",
+        itemId: item.displayId,
+        ...(args.answer === "reject" ? { reason: "The builder said no" } : {}),
+        client: "hypher-web",
+        now: Date.now(),
+      });
+      // Throwing rolls back the decisions already answered, so one press is never half applied.
+      if (!done.ok || done.outcomes?.some((outcome) => outcome.status === "refused")) {
+        throw new Error(done.error ?? `Could not ${args.answer} ${item.displayId}.`);
+      }
+    }
+    return { ok: true };
   },
 });
 

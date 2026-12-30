@@ -902,11 +902,11 @@ describe("A decision pinned after a save (ledger off)", () => {
         repo: { repository: "acme/oauth-app", branch: "main", commit: "abcdef1", dirty: false },
         ops: [
           { type: "decision.supersede", id: old.displayId, text: "Proof first", reason: "Changed" },
-          { type: "decision.approve", id: "$0", captureRef: kept },
         ],
       },
     });
     expect(replaced.ok, replaced.error).toBe(true);
+    await w.note("Proof first", pinned);
     expect(w.fake.rows("ledgerItems").find(row => row.text === "Council first")?.status).not.toBe("approved");
     await w.fake.run(setLedgerMode, { userId: "u1", projectId, mode: "off", now: Date.now() });
     const { proposal } = await w.read();

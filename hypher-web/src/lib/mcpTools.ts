@@ -21,6 +21,7 @@ import {
 } from "./agentEvents";
 import { normalizeGitHubRepo, projectForRepository } from "../../shared/githubRepo";
 import { describeCheckpoint, renderHandoffNote, type NoteCheckpoint } from "../../shared/handoffNote";
+import { approvalPath } from "../../shared/decisionApproval";
 import { ledgerReadText, recordOpsText, type LedgerRead, type OpResult, type RecordOpsCounts } from "../../shared/ledgerApi";
 import {
   compareRepoSnapshot,
@@ -127,7 +128,7 @@ export const HYPHER_MCP_INSTRUCTIONS = [
   "If the save is rejected as stale, resume again, merge the newer note, and save again. With the hypher CLI installed, `hypher resume` and `hypher seal --decision … --why … --next …` do all of this with no IDs.",
   "",
   "Decision ledger (only for a project whose handoff note says \"Ledger: on\", or whose read_ledger answer says the ledger is on):",
-  "Such a note lists decisions and constraints with IDs (d-7, c-3) and counts the ones it left out (\"N more\"). Send small changes with record_ops instead of rebuilding the whole proposal: baseRevision is the note's revision, repo is a fresh currentRepo, and each op is one change (decision.add, decision.supersede or decision.retire with the old ID, constraint.add, task.upsert, blocker.add, seal with the next action) — or call `seal` directly. Read everything the note left out with read_ledger, or search active and retired items (`includeRetired: true`) with search_ledger. record_ops never approves anything and never relaxes a rule the user set: a disputed item stays as it was, and the answer says what to ask the user. If the note does not say the ledger is on, or record_ops answers that it is not, ignore these two tools and save as above.",
+  "Such a note lists decisions and constraints with IDs (d-7, c-3) and counts the ones it left out (\"N more\"). Send small changes with record_ops instead of rebuilding the whole proposal: baseRevision is the note's revision, repo is a fresh currentRepo, and each op is one change (decision.add, decision.supersede or decision.retire with the old ID, constraint.add, task.upsert, blocker.add, seal with the next action) — or call `seal` directly. Read everything the note left out with read_ledger, or search active and retired items (`includeRetired: true`) with search_ledger. record_ops never approves anything and never relaxes a rule the user set: a disputed item stays as it was, and the answer says what to ask the user. When the user settles a choice in chat, record it in their words and give them the approval link from the answer. One press there approves it. Never ask them to paste a decision into Hypher. If the note does not say the ledger is on, or record_ops answers that it is not, ignore these two tools and save as above.",
 ].join("\n");
 
 const READ_ONLY: HypherMcpToolAnnotations = {
@@ -460,7 +461,7 @@ export function getHypherMcpToolDescriptors(): HypherMcpToolDescriptor[] {
                 text: { type: "string", description: "At most 280 characters." },
                 reason: { type: "string", description: "Why. At most 280 characters." },
                 sourceRefs: { type: "array", items: { type: "string" }, description: "Where it comes from: a capture id, a file path, or a label such as \"Hypher handoff revision 3\". With nothing else, it is an agent report." },
-                captureRef: { type: "string", description: "decision.approve only: the id of a capture the user pinned as a decision in Hypher. Without that pin the op is refused." },
+                captureRef: { type: "string", description: "decision.approve only: the id of a capture the user pinned as a decision in Hypher, in the same words as this decision. Otherwise the op is refused." },
                 status: { type: "string", enum: ["open", "unverified", "done"], description: "task.upsert only." },
                 command: { type: "string", description: "evidence.record: one line, a check you actually ran." },
                 exitCode: { type: "integer", minimum: 0, maximum: 255 },
@@ -1165,7 +1166,7 @@ export function formatLedgerReadResult(result: Partial<LedgerRead> & {
   headRevision?: number;
   matchedProjectId?: string | null;
   matchedProjectName?: string;
-}): HypherMcpToolResult {
+}, origin: string): HypherMcpToolResult {
   if (!result.ok) {
     return textResult(
       { ok: false, code: result.code ?? "read-failed", error: result.error ?? "read-failed", headRevision: result.headRevision, transfersCode: false, checksOut: false },
@@ -1189,7 +1190,9 @@ export function formatLedgerReadResult(result: Partial<LedgerRead> & {
   };
   return textResult(
     { ok: true, ledgerOn: true, mode: "on", matchedProjectId: result.matchedProjectId ?? null, matchedProjectName: result.matchedProjectName, ...read, transfersCode: false, checksOut: false },
-    `${ledgerReadText(read)}\nMemory does not transfer code or uncommitted files.`
+    `${ledgerReadText(read)}${result.matchedProjectId && read.items?.list.some((item) => item.kind === "decision" && item.status !== "approved" && item.status !== "retired")
+      ? `\nIf the user wants a reported decision approved, give them ${new URL(approvalPath(result.matchedProjectId, ["d-N"]), origin)} with its ID in place of d-N. They approve it there with one button.`
+      : ""}\nMemory does not transfer code or uncommitted files.`
   );
 }
 

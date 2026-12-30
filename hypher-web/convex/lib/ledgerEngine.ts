@@ -45,12 +45,14 @@ import {
 import { checkpointFromRows, checkpointRows, LEDGER_CHECKPOINT_MAX_PARTS } from "../../shared/ledgerCheckpoint";
 import { planLedgerCall } from "../../shared/ledgerCall";
 import {
+  callRefIndex,
   ledgerCallContentHash,
   ledgerCallKey,
   parseLedgerCall,
   type LedgerActor,
   type LedgerCall,
   type LedgerLogEntry,
+  type LedgerRawOp,
 } from "../../shared/ledgerOps";
 import type { ShadowComparison } from "../../shared/ledgerShadow";
 import {
@@ -84,6 +86,7 @@ import {
   parseHandoffProposal,
   parseHandoffProposalLenient,
   knownFieldsV1,
+  saysTheSame,
   type HandoffProposalV1,
   type RepoSnapshot,
   type StructuredHandoffHead,
@@ -259,6 +262,22 @@ export async function verifyPinnedCaptures(
     if (pinned) verified.add(id);
   }
   return verified;
+}
+
+/**
+ * The approvals of one call that cite a verified pin saying what their decision says. A pin on
+ * something else approves nothing, so an agent cannot borrow one for a decision of its own.
+ */
+async function approvalsInPinnedWords(ctx: Reader, ops: readonly LedgerRawOp[], state: LedgerState, verified: ReadonlySet<string>): Promise<Set<LedgerRawOp>> {
+  const matching = new Set<LedgerRawOp>();
+  for (const op of ops) {
+    if (op.type !== "decision.approve" || typeof op.id !== "string" || typeof op.captureRef !== "string" || !verified.has(op.captureRef)) continue;
+    const earlier = callRefIndex(op.id);
+    const text = earlier === null ? state.items.find((item) => item.id === op.id)?.text : ops[earlier]?.text;
+    const capture = await ctx.db.get(op.captureRef as Id<"objects">);
+    if (typeof text === "string" && saysTheSame(text, capture?.content ?? capture?.name ?? "")) matching.add(op);
+  }
+  return matching;
 }
 
 // ---- The write plan --------------------------------------------------------------------------
@@ -669,13 +688,15 @@ export async function planAppend(
   const { base } = loaded;
   const captureIds = call.ops.flatMap((op) => (op.type === "decision.approve" && typeof op.captureRef === "string" ? [op.captureRef] : []));
   const verified = await verifyPinnedCaptures(ctx, userId, projectId, captureIds);
+  const inPinnedWords = await approvalsInPinnedWords(ctx, call.ops, base.state, verified);
   const revoked = input.origin === "human" && input.revokedApprovals ? new Map(Object.entries(input.revokedApprovals)) : undefined;
+  const contextOf = input.origin === "human" ? humanContext(verified, revoked) : agentContext(verified);
   const planned = planLedgerCall({
     headRevision,
     lastSeq: base.lastSeq,
     existingKey: keyed.length ? { revision: keyed[0].revision, contentHash: keyed[0].contentHash } : null,
     call,
-    context: input.origin === "human" ? humanContext(verified, revoked) : agentContext(verified),
+    context: (op) => op.type === "decision.approve" && !inPinnedWords.has(op) ? { origin: contextOf(op).origin } : contextOf(op),
     actor: input.actor,
     at: input.now,
   });

@@ -579,7 +579,7 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
       const subject = resolveItem(b, entry, op.id, "decision");
       if (typeof subject === "string") return refused(subject);
       if (!entry.verifiedCaptureRef || entry.verifiedCaptureRef !== op.captureRef) {
-        return refused("The capture is not verified as a project-owned, active capture pinned as a decision.");
+        return refused("The capture is not verified as a project-owned, active capture pinned as a decision in the same words.");
       }
       if (subject.approvedVia) return { status: "noop", id: subject.id, note: `${subject.id} is already approved.` };
       subject.approvedVia = op.captureRef;
@@ -864,7 +864,9 @@ function snapshot(b: Builder): LedgerState {
     const amends = rec.status === "retired" ? [] : rec.amends.filter((amend) => amend.standing < bar && amend.reason !== rec.reason);
     if (rec.claims.length === 0 && amends.length === 0) continue;
     const { effective, held, winners, contested } = classify(b, rec);
-    const claims = (contested ? winners : held.length > 0 && effective.length === 0 ? held : []).map((claim) => toDisputeClaim(b, claim));
+    // A held replacement that was itself retired has its answer, so it is no longer a question for the user.
+    const open = held.filter((claim) => !isDead(b, claim));
+    const claims = (contested ? winners : effective.length === 0 ? open : []).map((claim) => toDisputeClaim(b, claim));
     for (const amend of amends) {
       claims.push({ kind: "amend", origin: amend.origin, reason: amend.reason, itemId: null, text: null, seq: amend.seq, ...(amend.by ? { by: amend.by } : {}) });
     }

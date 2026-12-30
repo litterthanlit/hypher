@@ -13,6 +13,7 @@ import {
 } from "@/lib/oauthBridge";
 import { canonicalizeOAuthResource } from "../../../../shared/oauthResources";
 import { projectForRepository } from "../../../../shared/githubRepo";
+import { withApprovalAsk } from "../../../../shared/decisionApproval";
 import { buildSealProposal, type SealInput } from "../../../../shared/handoffSeal";
 import { checkLedgerCall, describeLedgerSave, planLedgerSeal, type DecisionItem, type LedgerSealInput } from "../../../../shared/ledgerSeal";
 import { canonicalJson, parseRepoSnapshot, sha256Hex } from "../../../../shared/structuredHandoff";
@@ -367,7 +368,7 @@ function asStringList(value: unknown): string[] | undefined {
 }
 
 /** What the request says about itself, for the log: not who the caller is (that is `McpCaller`). */
-type McpRequestMeta = { supportsNoBaseline?: boolean; userAgent?: string; resolvedProjectId?: string };
+type McpRequestMeta = { origin: string; supportsNoBaseline?: boolean; userAgent?: string; resolvedProjectId?: string };
 
 type McpToolHandler = {
   /** When set and false, the call falls through to the read tools. */
@@ -646,11 +647,11 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           sealFingerprint: replayCheck.sealFingerprint,
           ...(meta.userAgent ? { userAgent: meta.userAgent } : {}),
         };
-        const recorded = await callAuthed(caller, {
+        const recorded = withApprovalAsk(await callAuthed(caller, {
           apiKey: (auth) => fetchAction(api.ledgerApi.recordOpsFromApiRequest, { ...auth, ...request }),
           oauth: (auth) => fetchAction(api.ledgerApi.recordOpsFromOAuthRequest, { ...auth, ...request }),
           session: (options) => fetchAction(api.ledgerApi.recordOpsFromSession, request, options),
-        }) as Record<string, any>;
+        }), meta.origin) as Record<string, any>;
         if (!recorded.ok) {
           return errorToolResult(recorded.code ?? "write-failed", recorded.error ?? "Could not record ledger seal.");
         }
@@ -746,17 +747,17 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         oauth: (auth) => fetchAction(api.ledgerApi.recordOpsFromOAuthRequest, { ...auth, ...request }),
         session: (options) => fetchAction(api.ledgerApi.recordOpsFromSession, request, options),
       });
-      return formatRecordOpsResult(result);
+      return formatRecordOpsResult(withApprovalAsk(result, meta.origin));
     },
   }],
   ["read_ledger", {
-    handle: async (args, caller) => {
+    handle: async (args, caller, _context, meta) => {
       const result = await callAuthed(caller, {
         apiKey: (auth) => fetchAction(api.ledgerApi.readFromApiRequest, { ...auth, query: args }),
         oauth: (auth) => fetchAction(api.ledgerApi.readFromOAuthRequest, { ...auth, query: args }),
         session: (options) => fetchAction(api.ledgerApi.readFromSession, { query: args }, options),
       });
-      return formatLedgerReadResult(result);
+      return formatLedgerReadResult(result, meta.origin);
     },
   }],
   ["search_ledger", {
@@ -908,6 +909,7 @@ export async function POST(req: NextRequest) {
         supportsNoBaseline: req.headers.get("x-hypher-no-baseline") === "1",
         userAgent: req.headers.get("user-agent") ?? undefined,
         resolvedProjectId,
+        origin: req.nextUrl?.origin ?? new URL(req.url).origin,
       }));
     }
     if (isMcpWriteTool(toolName)) {

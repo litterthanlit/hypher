@@ -770,8 +770,24 @@ export function commitStructuredHandoff(input) {
         },
     };
 }
-/** A revision is a full current snapshot; prior decisions need an explicit sourced retirement. */
-export function validateDecisionTransition(previous, next, approvedSourceRefs) {
+/**
+ * Whether a decision says what a person pinned: the same words, apart from case, spacing, a "Decision:"
+ * label, a final full stop, and the cut a long pin gets in a note. Never "close enough": "use Postgres"
+ * is inside "do not use Postgres".
+ */
+export function saysTheSame(decision, pinned) {
+    const flat = (text) => text.replace(/\s+/g, " ").trim();
+    const bare = (text) => flat(text).replace(/^decision:\s*/i, "");
+    const cut = (text) => text.length <= MAX_SHORT ? text : `${text.slice(0, MAX_SHORT - 1).trimEnd()}…`;
+    const key = (text) => bare(text).replace(/\.$/, "").toLowerCase();
+    const said = key(decision);
+    return said !== "" && [pinned, cut(flat(pinned)), cut(bare(pinned))].some((words) => key(words) === said);
+}
+/**
+ * A revision is a full current snapshot; prior decisions need an explicit sourced retirement.
+ * `pinnedWords` holds what each source a person pinned as a decision says, by its ref.
+ */
+export function validateDecisionTransition(previous, next, pinnedWords) {
     const prior = new Map((previous?.decisions ?? []).map((item) => [item.decision.toLowerCase(), item]));
     const current = new Set(next.decisions.map((item) => item.decision.toLowerCase()));
     const superseded = new Set();
@@ -780,9 +796,14 @@ export function validateDecisionTransition(previous, next, approvedSourceRefs) {
         if (oldDecision?.status === "approved" && item.status !== "approved") {
             return `Approved decision cannot be downgraded: ${item.decision}`;
         }
-        const linkedApproval = item.sourceRefs?.some((ref) => approvedSourceRefs.has(ref)) ?? false;
-        if (item.status === "approved" && !linkedApproval) {
+        const pins = item.sourceRefs?.filter((ref) => pinnedWords.has(ref)) ?? [];
+        if (item.status === "approved" && !pins.length) {
             return `Approved decision requires a linked, project-owned pinned decision capture: ${item.decision}`;
+        }
+        // An approval already on record is carried. A new one must be in the words the person pinned.
+        const linkedApproval = pins.length > 0 && (oldDecision?.status === "approved" || pins.some((ref) => saysTheSame(item.decision, pinnedWords.get(ref) ?? "")));
+        if (item.status === "approved" && !linkedApproval) {
+            return `Approved decision does not match the pinned decision it cites: ${item.decision}. Use the pinned words, or save it as reported and ask the user to approve it.`;
         }
         if (!item.supersedes)
             continue;
