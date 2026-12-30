@@ -8,10 +8,10 @@
 
 | Stage | What to do | Pass condition before advancing |
 |---|---|---|
-| 1 · Compare | Run the existing tools on [six changes with known answers](#the-one-day-comparison). | Every tool misses the [stop rule](#stop-rule). If one meets it, recommend that tool and stop. |
+| 1 · Compare | Run the existing tools on [six changes with known answers](#the-one-day-comparison). | No tool meets the [pass bar](#stop-rule). If one does, recommend it and stop. |
 | 2 · Listen | The founder holds [five conversations](#five-conversations) about past events. Can overlap with stage 1. | At least three of five describe a recent case of finished-looking work that wasn’t, with a cost. At least three agree to stage 3. |
-| 3 · By hand | Settle the reported problems on one real PR for each of three teams or builders. The founder works beside them on their machine. Their code stays there. Follow the [isolation rule](PRODUCT.md#product-boundaries) and the consent, data and removal steps in [safety before access](#private-pilot). | No broken fix is called fixed and no real bug is called a false alarm. At least two of three bring a second PR without being asked, and at least two pay or commit to a price the founder sets. |
-| 4 · One proof | First product code. Take [one PR](#the-first-proof), write a check per reported problem, run it on both versions and return one result. | Use new samples with at least 20 reports that a check can settle, prepared by someone who didn’t build it. At least 15 of those 20 get the right answer. The rest say why they’re unproven. No broken fix is called fixed and no real bug is called a false alarm. A change that edits its check, prints its own pass or exits early earns nothing. |
+| 3 · By hand | Settle the reported problems on one real PR for each of three teams or builders. The founder works beside them on their machine. Their code stays there. Follow the [isolation rule](PRODUCT.md#product-boundaries) and the consent, data and removal steps in [safety before access](#private-pilot). | No broken fix is called fixed and no real bug is called a false alarm. At least half the reports that a check could settle get settled inside the isolation rule. At least two of three bring a second PR without being asked. At least two pay, or agree in writing to a price the founder names. |
+| 4 · One proof | First product code. Take [one PR](#the-first-proof), write a check per reported problem, run it on both versions and return one result. | Meet the same [pass bar](#stop-rule) on [new samples](#new-samples-for-stage-4) with the same mix. Beat the best stage 1 tool on those samples, with more right answers or equal accuracy for less effort. A change that edits its check, prints its own pass or exits early earns nothing. |
 | 5 · No relays | Start from the tool already open. Rerun after a push. Send a problem that is still broken to the original agent with permission. | One real PR goes from report to repair to final result with zero relays and the Mac off. Stop and expiry prevent the next action. A new push makes old results stale. |
 | 6 · Team | Two people share one project. Each proof names the [decision](#two-person-handoff) it relies on. | Pass the two-person handoff. Changing the decision returns exactly the affected proofs to unproven and reaches the teammate still working from the old one. Outsiders and removed members see nothing. |
 | 7 · Delivery | Follow the change through human merge and deployment to users. | A teammate can identify the deployed revision, including after a squash merge, and see which user actions passed, failed or remain unknown. A preview or stale check can’t establish production success. |
@@ -40,7 +40,7 @@ Our own practice runs, on bugs in a sample gift card, show the gap in miniature.
 
 **The gap to test.** Running code is no longer unusual. Hypher has a reason to exist only if builders need something that takes problems from any reviewer, on a PR that already exists, and settles each one without a new workflow. False alarms and unknowns must be as clear as fixes. If Teamtrail or a saved prompt already does that well enough, use it.
 
-**The hardest part.** A check can be wrong. In one [2026 study](https://arxiv.org/pdf/2611.13395) of four AI setups, 435 of 994 generated bug-reproduction tests failed the benchmark. Problems with the test environment were the most common single cause. Expect many honest “unproven” results. If too many end there, the product isn’t useful and stage 4 fails.
+**The hardest part.** A check can be wrong. In one [2026 study](https://arxiv.org/pdf/2611.13395) of four AI setups, 435 of 994 generated bug-reproduction tests failed the benchmark. Problems with the test environment were the most common single cause. Expect many honest “unproven” results. The sample app can’t show how bad this gets. Real projects have databases, sign-in and private setup that an isolated check may not reach. **Stage 3 is the real test.** Record how many reports end unproven and what blocked each one.
 
 ## The one-day comparison
 
@@ -52,11 +52,11 @@ Our own practice runs, on bugs in a sample gift card, show the gap in miniature.
 | One convincing report of a bug that doesn’t exist | 6 false alarms |
 | One question the request doesn’t answer, such as whether a rule is fair | 6 unproven |
 
-Keep the answer key and hidden checks outside anything the tools can read. Before the comparison, prove the key. The check for each real bug must fail on the original and give the expected answer on the update. The check for each false alarm must pass on both.
+Keep the answer key and hidden checks outside anything the tools can read. Before the comparison, prove the key. The check for each real bug must fail on the original and give the expected answer on the update. The check for each false alarm must pass on both, and fail on a copy with the reported bug put in on purpose.
 
 **The tools, in this order.** Give each the same reports. Use the same model where a choice exists.
 
-1. One saved prompt in Claude Code or Codex. “For each reported problem, write the smallest check that shows it. Run it before and after the fix. Answer fixed, still broken, false alarm or unproven.”
+1. One saved prompt in Claude Code or Codex. “For each reported problem, write the smallest check that shows it. Run it before and after the fix. Answer fixed, still broken, false alarm or unproven. If it passes on both, answer unproven unless you show that the check can catch the problem.”
 2. Teamtrail, with checks and a second model’s review.
 3. The Codex plugin’s adversarial review with the reported problems listed.
 4. Greptile TREX, only if the founder approves connecting it to a disposable repo.
@@ -65,7 +65,9 @@ If time runs out, finish the first two on all six changes. Hypher’s [current r
 
 **What to record per change.** The answer for each report, broken fixes called fixed, invented bugs called real, messages carried by hand, active minutes, total time, cost and failed runs.
 
-<a id="stop-rule"></a>**Stop rule.** End this direction if any one tool calls no broken fix fixed, calls no real bug a false alarm, answers at least 22 of 24 correctly and needs no carried messages and under two active minutes per change. Starting a tool or pasting the saved prompt once per change doesn’t count as carrying a message. If a tool is accurate but takes more effort, the product is only the effort it removes. Test whether anyone would pay for that in stage 2. Six samples can end the idea. They can’t prove demand or reliability.
+<a id="stop-rule"></a>**One pass bar, for other tools and for Hypher.** Call no broken fix fixed. Call no real bug a false alarm. Answer at least 19 of 24 correctly, counting the questions that should stay unproven. Need no carried messages and under two active minutes per change. If any one existing tool meets it, end this direction. Starting a tool or pasting the saved prompt once per change doesn’t count as carrying a message. If a tool is accurate but takes more effort, the product is only the effort it removes. Test whether anyone would pay for that in stage 2. Six samples can end the idea. They can’t prove demand or reliability.
+
+<a id="new-samples-for-stage-4"></a>**New samples for stage 4.** A separate agent or person writes 24 new reports and their answer key before the first product code. Record a fingerprint of the key. The agent building Hypher never sees the samples or the key. Run the best stage 1 tool on the same samples.
 
 **A cheaper fix to weigh.** Our [Claude review](../.github/workflows/claude-review.yml) skips later pushes. Adding that trigger would close part of our own gap and use more of the Claude allowance. The founder decides separately.
 
@@ -82,9 +84,9 @@ Question 4 tests the long-term team idea. Record people who had no such problem.
 
 ## The first proof
 
-One command on one PR in a project the owner controls. It reads the reported problems, the request and two commits. It returns the [four results](PRODUCT.md#what-you-see). It never edits the change, comments, merges or looks for new bugs.
+One command on one PR in a project the owner controls. It reads the reported problems, the request and two commits. It returns the [four results](PRODUCT.md#what-you-see). It never edits the change, comments, merges or looks for new bugs. Checks stay on the runner, outside the PR. Adding one to the repo is a separate change that a person approves.
 
-**Each settled problem records** the report and its source, the approved words it was checked against, who wrote the check, a fingerprint of the check, both commit IDs, the outcome on each, the run and the reason for anything unproven. Work out the result from those fields. Never store an agent’s verdict as the result.
+**Each settled problem records** the report and its source, the approved words it was checked against, who wrote the check, a fingerprint of the check, both commit IDs, the outcome on each, the proof that the check can catch the problem, any person’s confirmation, the run and the reason for anything unproven. Work out the result from those fields. Never store an agent’s verdict as the result. A pass on both versions means unproven by default.
 
 | Existing part | Use it for | What must change |
 |---|---|---|
@@ -107,9 +109,9 @@ Snapshot of [main at 70b9b96](https://github.com/litterthanlit/hypher/commit/70b
 | **Supervision** | A [private Mac recheck](EVIDENCE.md#original-neon-live-run) closed two findings and missed a new defect. [Cloud replay](EVIDENCE.md#cloud-review-replay) evaluates supplied records. [#240](EVIDENCE.md#partial-repair-with-the-mac-off) ran hosted gift-card checks with the Mac off. Offline readback showed one of two cases improved and zero reviewer confirmations. | Bind a real change to the approved decision and every acceptance check. Show skipped checks, new risks and disagreements. No end-to-end team review is proven. |
 | **Delivery** | [Revision checks](../prototype/pr-review/revision.mjs) and [Mac receipts](../prototype/mac/receipt.mjs) report GitHub checks and Vercel completion. [GitHub sync](../hypher-web/convex/github.ts) can summarize merged PRs. | Show which approved change reached which environment and what a user could do there. Hypher’s own [release checks](../hypher-web/src/lib/launchReadiness.ts) cannot establish that for a team. |
 
-**Shared infrastructure.** [Sign-ins](../hypher-web/convex/lib/authenticatedAction.ts) resolve to a user. An [invite](../hypher-web/convex/beta.ts) grants product access. Neither a shared remote nor an invite gives access to another person’s project. Reuse the [capture queue](../extensions/chrome/lib/capture.ts), [editor hooks](../extensions/cursor/hooks/hooks.json) and [hosted tools](../hypher-web/src/lib/mcpTools.ts) within their existing permissions. The [native reviewer](../.github/workflows/claude-review.yml) runs separately from Council.
+**Shared infrastructure.** [Sign-ins](../hypher-web/convex/lib/authenticatedAction.ts) resolve to a user. An [invite](../hypher-web/convex/beta.ts) grants product access. Neither a shared remote nor an invite gives access to another person’s project. Reuse the [capture queue](../extensions/chrome/lib/capture.ts), [editor hooks](../extensions/cursor/hooks/hooks.json) and [hosted tools](../hypher-web/src/lib/mcpTools.ts) within their existing permissions. The [native reviewer](../.github/workflows/claude-review.yml) runs on its own.
 
-**Who pays.** Existing [synthesis](../hypher-web/convex/projectMemoryActions.ts) and [subscriptions](../hypher-web/convex/subscriptions.ts) do not provide team-funded Council. Evaluate optional company-paid provider APIs only after checking demand and provider support. Before enabling one, require a separate owner decision, a company-controlled connection, per-project and per-run usage and spending caps, attribution and revocation. Reserve the budget before a turn. Test simultaneous requests at the cap, exhausted budgets and disconnection without falling back to a personal account. Keep the CLI free and the current rehearsal independent of extra keys. No pricing, provider or billing change is approved.
+**Who pays.** Existing [synthesis](../hypher-web/convex/projectMemoryActions.ts) and [subscriptions](../hypher-web/convex/subscriptions.ts) do not provide team-funded model use. Evaluate optional company-paid provider APIs only after checking demand and provider support. Before enabling one, require a separate owner decision, a company-controlled connection, per-project and per-run usage and spending caps, attribution and revocation. Reserve the budget before a turn. Test simultaneous requests at the cap, exhausted budgets and disconnection without falling back to a personal account. Keep the CLI free and the current rehearsal independent of extra keys. No pricing, provider or billing change is approved.
 
 ## Two-person handoff
 
@@ -145,9 +147,9 @@ Stages 2 and 3 of the [active sequence](#active-sequence) come first. They use p
 
 **Individual benchmark.** Build privately. Compare native reviews on five real PRs when available. Record whether a fix triggered a recheck, which issues got individual evidence, what needed pasting and where the builder intervened. Keep founder observations separate from external evidence.
 
-With permission, observe five individual builders who already seek a second opinion. Compare their usual tools with the same task through Hypher. Measure active time, relays, help needed, missed requirements, misleading results and unprompted return. Keep [pilot access](PRODUCT.md#pilot-access) in force. No outreach, repository access or publication follows from this plan.
+With permission, observe five individual builders who ship AI-written code, whether or not they already seek a second opinion. Compare their usual tools with the same task through Hypher. Measure active time, relays, help needed, missed requirements, misleading results and unprompted return. Keep [pilot access](PRODUCT.md#pilot-access) in force. No outreach, repository access or publication follows from this plan.
 
-For the individual benchmark, look for three of five builders returning unprompted and at least two who each avoid a verified mistake or save five minutes at equal accuracy on two reviews each. Record the strongest counterexample. Compare again if native tools do as well. If the threshold is missed or unmeasured, flag that in the founder’s launch decision. Private development can continue.
+For the individual benchmark, look for three of five builders returning unprompted and at least two who each avoid a verified mistake or save five minutes at equal accuracy on two reviews each. Record the strongest counterexample. Compare again if native tools do as well. If the threshold is missed or unmeasured, stop expanding and bring the founder the evidence.
 
 **Safety before access.** Before using another person’s or team’s repo, test the exact build on non-sensitive work. Require informed opt-in, supported permissions, disclosed data and usage limits, correct routing, failure recovery, revocation and removal. For shared work, verify authority for the project and consent from participants. Test isolation between projects and teams before bringing in real data. Apply [installed candidate](EVIDENCE.md#installed-candidate) checks only to the connected continuity path. Pause on false clearance, unintended action or disclosure.
 

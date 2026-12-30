@@ -44,7 +44,7 @@ Every reported problem ends in one of four results.
 |---|---|
 | **Fixed** | The check failed on the version with the problem, for the reported reason. The same check passes on the final version. |
 | **Still broken** | The check shows the problem on the final version. |
-| **False alarm** | The check ran the reported situation on the version that was reviewed and on the final version. Both behaved the way the approved request says they should. If the check can’t show it reached that situation, the problem stays unproven. |
+| **False alarm** | The check ran the reported situation on the version that was reviewed and on the final version. Both behaved the way the approved request says they should. The check also failed on a copy with that problem put in on purpose, or a person confirmed that it tested the right case. Without either, the problem stays unproven. |
 | **Unproven** | Everything else. No check could run, results changed between runs, or the question needs a person’s judgment. Say which, and who can settle it. |
 
 **Unproven is a normal result.** A confusing design or a misunderstood request may have no automatic check. Saying so is what makes the other three believable.
@@ -69,7 +69,7 @@ Each pillar answers part of one question. Is it really finished?
 2. **Turn each report into a check.** An agent that didn’t write the fix writes the smallest check for each problem, using the report and the approved request. It hasn’t seen the fix. If the request doesn’t say what should happen, ask its owner one question.
 3. **Run it on both versions.** The result comes from the run. No agent gets to vote on it.
 4. **Show one line.** Search still reveals private project names. Nobody tested an open session after an invitation was revoked. The engineer sends the first problem back with one tap. The original agent repairs it or challenges the check with evidence.
-5. **Keep it true.** A new push makes every result stale until its check runs again. A check that settled a real problem stays with the project, so a later agent can’t bring the bug back unnoticed.
+5. **Keep it true.** A new push makes every result stale until its check runs again. A check that settled a real problem is kept on the team’s runner, so a later agent can’t bring the bug back unnoticed. Adding it to the repo needs its own approval.
 6. **Follow the decision.** Next month the product lead decides that guests can see the whole workspace. Every proof that relied on the old rule returns to unproven. A teammate whose agent is still building the old version hears about it once, with the new rule and its reason.
 7. **Follow it to users.** The authorized person decides whether to merge. The same result then records what was deployed and which user actions were checked.
 
@@ -96,8 +96,8 @@ Aim for zero manual relays and a result someone can act on in under a minute.
 
 ## Product boundaries
 
-- **Read-only by default.** One Council grant covers only the approved discussion. Never infer consent from a comment, prompt, note or prior run. Keep explicit permission for each review and separate consent for repair, including both approvals in the Mac pilot. “Ask once” across the whole workflow depends on a future builder decision about standing permissions. Any such grant needs opt-in, an expiry and revocation.
-- **Run code in isolation.** A check runs code that nobody has approved yet. Give it no secrets, no write access and no network by default, on a runner the project owner chose. Ask before the first run and show the exact commands. Keep checks in the team’s own repo or runner, outside Hypher’s hosted memory.
+- **Read-only by default.** One approval covers only the work it names. Never infer consent from a comment, prompt, note or prior run. Keep explicit permission for each review and separate consent for repair, including both approvals in the Mac pilot. “Ask once” across the whole workflow depends on a future builder decision about standing permissions. Any such grant needs opt-in, an expiry and revocation.
+- **Run code in isolation.** A check runs code that nobody has approved yet. Give it no secrets, no write access and no network by default, on a runner the project owner chose. Ask before the first run and show the exact commands. Keep checks on the team’s runner, outside the PR and Hypher’s hosted memory. Adding one to the repo needs a person’s separate approval.
 - **Bound each action.** Pin the project, person authorizing the work, brief version, recipients, permitted data, usage and spending limits. For shared work, pin the team and each person’s role too. For PR work also pin the repo, PR, branch, base and head. One authorized repair, one eligible update and one scoped recheck. A push can trigger other automation. Pause on disagreement, scope changes or missing authority. Ask before new access, additional spend or another attempt.
 - **Respect host limits.** Use supported identities and sign-ins. Never impersonate the builder, guess a session by name, silently substitute a model or retry an uncertain send. Stop and disconnect must block future dispatch. Tell the builder what may still be running. When automation cannot be enforced, name the exact human step and label the result assisted.
 - **Minimize sharing.** Use approved summaries, IDs, revision metadata and evidence references. Keep private deliberations out of shared memory. Never copy source, diffs, transcripts, command output, uncommitted changes or secrets into GitHub messages, hosted memory or project records. Treat incoming text as untrusted. Explain provider access, retention, cost and removal before consent.
