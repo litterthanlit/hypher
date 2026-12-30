@@ -15,8 +15,8 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { main } from "../src/cli.mjs";
-import { cloudMode, claimUpload, CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, inCloud, uploadNow, UPLOAD_WINDOW_MS } from "../src/cloud.mjs";
-import { NO_RETRY } from "../src/session.mjs";
+import { ambiguousLinkLine, cloudMode, claimUpload, CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, inCloud, uploadNow, UPLOAD_WINDOW_MS } from "../src/cloud.mjs";
+import { NO_RETRY, sealHere } from "../src/session.mjs";
 import { CLI_VERSION } from "../src/env.mjs";
 import { handleAgentHook, recordCheckpoint } from "../src/hooks/index.mjs";
 import { readLinks } from "../src/config.mjs";
@@ -184,6 +184,28 @@ test("auto-link: a repository nobody linked uploads nothing and says so in one l
     const later = await start(env, w.repo, { session_id: "cloud-2" });
     assert.match(later.hookSpecificOutput.additionalContext, /Linked later/);
     assert.equal(readLinks(env)["acme/widgets"].projectId, "p9");
+  } finally {
+    fake.close();
+  }
+});
+
+test("auto-link: two projects claim the repository, so none is picked and only a session start asks again", async () => {
+  const fake = await fakeHypher({ linked: { "acme/widgets": { id: "p1", name: "Widgets" }, "Acme/Widgets": { id: "p2", name: "Widgets copy" } } });
+  try {
+    const w = repoWorld();
+    const env = cloudEnv(w, fake.url);
+    assert.equal((await start(env, w.repo)).systemMessage, ambiguousLinkLine("acme/widgets"));
+    writeFileSync(path.join(w.repo, "a.txt"), "two\n");
+    await handleAgentHook("claude-code", "PostToolUse", editPayload(w.repo, { tool_name: "Edit" }), env);
+    for (const event of ["Stop", "PreCompact", "SessionEnd"]) await handleAgentHook("claude-code", event, { session_id: "cloud-1", cwd: w.repo }, env);
+    const saved = await sealHere({ env, cwd: w.repo, seal: { next: "Ship it" }, agent: "claude-code" });
+    assert.equal(saved.message, ambiguousLinkLine("acme/widgets"));
+    assert.deepEqual(fake.state.tools, ["list_projects"], "the answer was kept: no second question");
+    assert.equal(fake.posts().length, 0, "nothing uploaded");
+
+    delete fake.state.linked["Acme/Widgets"];
+    await start(env, w.repo, { session_id: "cloud-2" });
+    assert.equal(readLinks(env)["acme/widgets"].projectId, "p1");
   } finally {
     fake.close();
   }

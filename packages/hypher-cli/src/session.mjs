@@ -370,8 +370,8 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   const identity = readRepoIdentity(cwd);
   if (!identity) return { ok: false, code: "not-git", message: "Run this inside a git repository." };
   if (!identity.repository) return { ok: false, code: "no-remote", message: "This repository has no GitHub remote, so Hypher cannot save for it." };
-  const { link } = await findLink(env, identity.repository, { now, timeoutMs: 10_000 });
-  if (!link) return { ok: false, code: "unlinked", message: noLinkLine(env, identity.repository) };
+  const { link, status } = await findLink(env, identity.repository, { now, timeoutMs: 10_000 });
+  if (!link) return { ok: false, code: "unlinked", message: noLinkLine(env, identity.repository, status) };
   const snapshot = takeSnapshot(cwd, identity);
   if (!snapshot) return { ok: false, code: "not-git", message: "Run this inside a git repository." };
 

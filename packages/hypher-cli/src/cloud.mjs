@@ -74,8 +74,8 @@ export async function accountLinks(client, repository) {
  * in the link file. One yes per repository covers every computer connected to the account.
  *
  * On a laptop only a session start or a resume (`force`) asks; other hooks read the link file and stay off the network.
- * In cloud mode any hook asks if the last answer was neither "no project" nor a failure in the last minute, so a
- * repository nobody linked costs one request per session start, not one per edit.
+ * In cloud mode any hook asks, unless the last answer was "no project" or "more than one", or a failure in the last
+ * minute, so a repository with no usable link costs one request per session start, not one per edit.
  * @param {NodeJS.ProcessEnv} env
  * @param {string} repository owner/repo
  * @param {{ force?: boolean, now?: number, timeoutMs?: number }} [options]
@@ -93,7 +93,7 @@ export async function findLink(env, repository, { force = false, now = Date.now(
   const key = String(repository).toLowerCase();
   const before = readMap(file)[key];
   if (!force && before) {
-    if (before.status === "unmatched") return { link: null, status: "unmatched" };
+    if (["unmatched", "ambiguous"].includes(before.status)) return { link: null, status: before.status };
     if (now >= before.at && now - before.at < UNAVAILABLE_RETRY_MS) return { link: null, status: before.status };
   }
   const remember = (status) => {
@@ -106,13 +106,13 @@ export async function findLink(env, repository, { force = false, now = Date.now(
   };
   try {
     const links = await accountLinks(client, repository);
-    if (links.length > 1) return { link: null, status: "ambiguous" };
     if (links.length === 1) {
       saveLink(repository, links[0], env);
       return { link: linkFor(repository, env), status: "linked" };
     }
-    remember("unmatched");
-    return { link: null, status: "unmatched" };
+    const status = links.length ? "ambiguous" : "unmatched";
+    remember(status);
+    return { link: null, status };
   } catch (error) {
     if (error instanceof HypherUnavailable) {
       remember("unavailable");
