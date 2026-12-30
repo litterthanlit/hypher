@@ -32,7 +32,7 @@ Save from the agent that is stopping. `post_agent_event` with `kind: "handoff"`,
 
 A stale `expectedBaseRevision` is rejected. The current handoff stays. Unknown proposal keys are rejected, including anything that would carry file contents.
 
-Plain text source references are labeled agent reports. To cite a Hypher source, send `kind: "capture"` or `"agent_event"` and its project-owned `sourceId`. A changed decision names the prior decision in `supersedes` and links a source. An agent-reported change stays labeled as a report. To mark it approved, add a project-owned pinned decision capture and its ID; unverified approval is rejected. A decision the builder pins in the web app after the last save is already in the next resume as approved, with its capture as the source. Keep it in your save. Leaving it out does not remove it. Older callers without these fields still save agent-reported claims.
+Plain text source references are labeled agent reports. To cite a Hypher source, send `kind: "capture"` or `"agent_event"` and its project-owned `sourceId`. A changed decision names the prior decision in `supersedes` and links a source. An agent-reported change stays labeled as a report. To mark it approved, add a project-owned pinned decision capture and its ID; unverified approval is rejected. A decision the builder pins in the web app after the last save is in the next resume as approved, with its capture as the source. Keep it in your save. Leaving it out does not remove it. If the note already holds eight approved decisions, or eight sources that are all captures, the pin waits for room and does not show. Older callers without these fields still save agent-reported claims.
 
 Resume from the agent that is starting. `prepare_handoff` with:
 

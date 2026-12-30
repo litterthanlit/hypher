@@ -851,6 +851,70 @@ describe("A decision pinned after a save (ledger off)", () => {
     expect((await w.read()).proposal.decisions).toContainEqual(approved(id, "Proof comes first"));
   });
 
+  it("shows when every source slot is taken, keeps the other decisions, and the note still saves", async () => {
+    const w = await captureSession("off");
+    for (const word of ["Acorn", "Birch", "Cedar"]) await w.note(`Don't use ${word}.`);
+    await w.seal(await w.read());
+    const seen = await w.read();
+    const refs = Array.from({ length: 8 - seen.proposal.sources.length }, (_, i) => `older-session-${i}`);
+    const filled = await attempt(w, seen, (proposal) => ({
+      ...proposal,
+      sources: [...proposal.sources, ...refs.map((ref) => ({ ref, kind: "agent_report" }))],
+      decisions: [...proposal.decisions, ...refs.map((ref, i) => ({ decision: "Report " + i, reason: "Because", sourceRefs: [ref] }))],
+    }));
+    expect(filled.ok, filled.error).toBe(true);
+    const full = await w.read();
+    expect(full.proposal.sources).toHaveLength(8);
+    expect(full.proposal.decisions.length).toBeLessThan(8);
+    const id = await w.note("Proof comes first", pinned);
+    const result = await w.read();
+    expect(result.proposal.decisions).toContainEqual(approved(id, "Proof comes first"));
+    expect(result.proposal.sources).toHaveLength(8);
+    const words = (view: any) => view.proposal.decisions.map((d: any) => d.decision);
+    expect(words(result)).toEqual(expect.arrayContaining(words(full)));
+    await w.seal(result, false);
+    expect(words(await w.read())).toEqual(words(result));
+  });
+
+  it("shows only the new words when a saved pin is reworded and pinned again", async () => {
+    const w = await started();
+    const id = await w.note("Council first", pinned);
+    await w.seal(await w.read(), false);
+    await w.patch(id, { pinnedAsDecision: false });
+    await w.note("Proof first", { id, ...pinned });
+    const result = await w.read();
+    expect(result.proposal.decisions.map((d: any) => d.decision)).toEqual(["Keep guests", "Proof first"]);
+    await w.seal(result, false);
+    expect((await w.read()).proposal.decisions.map((d: any) => d.decision)).toEqual(["Keep guests", "Proof first"]);
+  });
+
+  it("does not bring back a decision replaced while the ledger was on", async () => {
+    const w = await captureSession("on");
+    const projectId = w.fake.rows("objects")[0]._id;
+    await w.note("Council first", pinned);
+    await w.seal(await w.read(), false);
+    const kept = await w.note("Ask before spending", pinned);
+    const old = w.fake.rows("ledgerItems").find(row => row.text === "Council first")!;
+    const replaced = await w.fake.run(recordOps, {
+      userId: "u1", projectId, source: "codex", now: Date.now(),
+      call: {
+        baseRevision: (await w.read()).revision, idempotencyKey: "replace",
+        repo: { repository: "acme/oauth-app", branch: "main", commit: "abcdef1", dirty: false },
+        ops: [
+          { type: "decision.supersede", id: old.displayId, text: "Proof first", reason: "Changed" },
+          { type: "decision.approve", id: "$0", captureRef: kept },
+        ],
+      },
+    });
+    expect(replaced.ok, replaced.error).toBe(true);
+    expect(w.fake.rows("ledgerItems").find(row => row.text === "Council first")?.status).not.toBe("approved");
+    await w.fake.run(setLedgerMode, { userId: "u1", projectId, mode: "off", now: Date.now() });
+    const { proposal } = await w.read();
+    expect(proposal.decisions.map((d: any) => d.decision)).not.toContain("Council first");
+    expect(proposal.decisions).toContainEqual(expect.objectContaining({ decision: "Proof first", status: "approved" }));
+    expect(proposal.decisions).toContainEqual(approved(kept, "Ask before spending"));
+  });
+
   it("follows a pinned decision moved into the project", async () => {
     const w = await started();
     const projectId = w.fake.rows("objects")[0]._id;

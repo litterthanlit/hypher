@@ -195,19 +195,35 @@ async function awaitingPins(ctx: MutationCtx, userId: string, projectId: Id<"obj
 
 /**
  * Add the pins no save has carried yet, so a person's decision reaches the next agent without one.
- * A full note gives up its oldest agent-reported decision, never an approved one. A pin that still
- * does not fit stays waiting.
+ * To make room, the oldest agent report stops being cited (its decisions stay), and a full decision
+ * list gives up its oldest reported decision, never an approved one. A pin that still does not fit
+ * stays waiting: eight approved decisions, or eight sources that are all the project's own.
  */
 function withAwaitingPins(proposal: HandoffProposalV1, pins: AwaitingPin[]): HandoffProposalV1 {
   let { decisions, sources } = proposal;
   for (const pin of pins) {
+    const ref = String(pin.captureId);
     const same = decisions.find((item) => decisionKey(item) === pin.key);
     if (same?.status === "approved") continue;
-    let nextDecisions = decisions.filter((item) => item !== same && item.decision !== emptyDecision.decision);
+    // The person's current words stand in for other words approved by this pin alone.
+    const reworded = (item: HandoffDecision) => item.status === "approved" && item.sourceRefs?.every((cited) => cited === ref);
+    let nextDecisions = decisions.filter((item) => item !== same && item.decision !== emptyDecision.decision && !reworded(item));
     if (nextDecisions.length >= COLD_START_MAX_ITEMS) {
       const oldest = nextDecisions.findIndex((item) => item.status !== "approved");
       if (oldest < 0) continue;
       nextDecisions = nextDecisions.filter((_, index) => index !== oldest);
+    }
+    let nextSources = sources;
+    if (!sources.some((source) => source.ref === ref)) {
+      if (sources.length >= COLD_START_MAX_ITEMS) {
+        const cited = new Set(nextDecisions.flatMap((item) => item.sourceRefs ?? []));
+        const spare = sources.find((source) => source.kind !== "capture" && !cited.has(source.ref))
+          ?? sources.find((source) => source.kind !== "capture");
+        if (!spare) continue;
+        nextSources = sources.filter((source) => source !== spare);
+        nextDecisions = nextDecisions.map((item) => withoutSource(item, spare.ref));
+      }
+      nextSources = [...nextSources, { ref, kind: "capture", sourceId: ref }];
     }
     // Pinning a replaced decision again brings it back, so nothing in the note may still claim to replace it.
     nextDecisions = nextDecisions.map((item) => {
@@ -215,22 +231,17 @@ function withAwaitingPins(proposal: HandoffProposalV1, pins: AwaitingPin[]): Han
       const { supersedes: _brought, ...rest } = item;
       return rest;
     });
-    nextDecisions = [...nextDecisions, { ...pin.decision, ...(same?.supersedes ? { supersedes: same.supersedes } : {}) }];
-    const cited = new Set(nextDecisions.flatMap((item) => item.sourceRefs ?? []));
-    const ref = String(pin.captureId);
-    let nextSources = sources;
-    if (!sources.some((source) => source.ref === ref)) {
-      if (sources.length >= COLD_START_MAX_ITEMS) {
-        const spare = sources.findIndex((source) => source.kind !== "capture" && !cited.has(source.ref));
-        if (spare < 0) continue;
-        nextSources = sources.filter((_, index) => index !== spare);
-      }
-      nextSources = [...nextSources, { ref, kind: "capture", sourceId: ref }];
-    }
-    decisions = nextDecisions;
+    decisions = [...nextDecisions, { ...pin.decision, ...(same?.supersedes ? { supersedes: same.supersedes } : {}) }];
     sources = nextSources;
   }
   return { ...proposal, decisions, sources };
+}
+
+function withoutSource(item: HandoffDecision, ref: string): HandoffDecision {
+  if (!item.sourceRefs?.includes(ref)) return item;
+  const { sourceRefs, ...rest } = item;
+  const left = sourceRefs.filter((cited) => cited !== ref);
+  return left.length ? { ...rest, sourceRefs: left } : rest;
 }
 
 const decisionKey = (item: HandoffDecision) => item.decision.toLowerCase();
