@@ -129,6 +129,18 @@ describe("one yes", () => {
     }
   });
 
+  it("says that better words for one suggestion also drop its rival", async () => {
+    const w = await start();
+    await w.agent([add("Council first")]);
+    await w.answer("approve", (await w.page(["d-1"])).decisions);
+    await w.agent(["Proof first", "Speed first"].map((text) => ({ type: "decision.supersede", id: "d-1", text, reason: "New evidence" })));
+    await w.agent([{ type: "decision.supersede", id: "d-2", text: "Proof always first", reason: "Clearer" }]);
+    const { decisions } = await w.page(["d-4"]);
+    expect(decisions[0].rivals).toEqual([{ id: "d-3", text: "Speed first" }]);
+    await w.answer("approve", decisions);
+    expect(["d-1", "d-2", "d-3", "d-4"].map((id) => w.item(id)!.status)).toEqual(["retired", "retired", "retired", "approved"]);
+  });
+
   it("says when an unapproved suggestion was already out of use, because a no does not bring it back", async () => {
     const w = await start();
     await w.agent([add("Council first")]);

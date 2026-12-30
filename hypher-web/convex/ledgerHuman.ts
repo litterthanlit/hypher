@@ -438,8 +438,11 @@ async function ownedLedgerDecisions(ctx: Pick<QueryCtx, "db">, userId: string, r
     // Better words for a waiting suggestion replace what that suggestion would have replaced.
     let replaces: Doc<"ledgerItems"> | null = null;
     const seen = new Set([id]);
+    const claims: Doc<"ledgerDisputes">["claims"] = [];
     for (let at: Doc<"ledgerItems"> | null = found; at && (at === found || (at.status === "retired" && !at.approvedVia));) {
-      const next: string | undefined = at.supersedes ?? heldOn(at.displayId)?.subject;
+      const held = heldOn(at.displayId);
+      claims.push(...(held?.claims ?? []));
+      const next: string | undefined = at.supersedes ?? held?.subject;
       if (!next || seen.has(next)) break;
       seen.add(next);
       at = await item(next);
@@ -447,7 +450,7 @@ async function ownedLedgerDecisions(ctx: Pick<QueryCtx, "db">, userId: string, r
     }
     // Other open suggestions for the same place: a yes to one drops them.
     const rivals: Doc<"ledgerItems">[] = [];
-    for (const claim of heldOn(id)?.claims ?? []) {
+    for (const claim of claims) {
       const rival = claim.itemId && !seen.has(claim.itemId) ? await item(claim.itemId) : null;
       if (rival && rival.status !== "retired") rivals.push(rival);
     }
