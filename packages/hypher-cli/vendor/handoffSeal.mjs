@@ -7,6 +7,7 @@
  * or a unique part of the text) to the exact prior text for `supersedes`.
  */
 import { HANDOFF_PROPOSAL_SCHEMA_VERSION, knownFieldsV1, parseHandoffProposal, reattachUnknownFields, } from "./structuredHandoff.mjs";
+import { noteText } from "./handoffNote.mjs";
 import { labelBranchRules } from "./branchRule.mjs";
 import { isCheckCommand } from "./checkCommand.mjs";
 export const MAX_HANDOFF_ITEMS = 8;
@@ -68,7 +69,7 @@ function resolveReference(letter, texts, reference, words) {
 }
 /** The prior constraints without the ones this save retires. */
 function withoutRetired(prior, retire) {
-    const retired = new Set();
+    const retired = new Map();
     for (const raw of retire) {
         const reference = clean(raw?.constraint);
         if (!reference)
@@ -80,13 +81,30 @@ function withoutRetired(prior, retire) {
             return found;
         if (retired.has(found.index))
             return { ok: false, error: `"${prior[found.index]}" is retired twice.` };
-        retired.add(found.index);
+        retired.set(found.index, clean(raw.why));
     }
-    return { ok: true, constraints: prior.filter((_, index) => !retired.has(index)) };
+    return {
+        ok: true,
+        constraints: prior.filter((_, index) => !retired.has(index)),
+        retired: [...retired].map(([index, why]) => ({ constraint: prior[index], why })),
+    };
 }
 /** (Exported so the ledger seal asks in the same words.) */
 export function whyRetire(reference) {
     return `Say why "${reference}" no longer holds (--why "…" right after --retire-constraint).`;
+}
+/**
+ * The words saved with a handoff that retired rules. The proposal holds only the rules that still stand, so
+ * this is where what went and why is kept. Undefined when nothing was retired, and the server writes its own.
+ */
+export function retiredRulesBody(nextAction, retired) {
+    if (!retired.length)
+        return undefined;
+    return [`Next: ${nextAction}`, ...retired.map((rule) => `Retired rule: "${rule.constraint}". Why: ${rule.why}`)].join("\n");
+}
+/** Said to the agent after a save, so a rule named by a few words is seen in full. Empty when nothing was retired. */
+export function describeRetired(retired) {
+    return retired.length ? `Retired: ${retired.map((rule) => `"${noteText(rule.constraint, 280)}"`).join(", ")}.` : "";
 }
 function mergeUnique(prior, added) {
     const seen = new Set(prior.map((item) => item.toLowerCase()));
@@ -283,5 +301,5 @@ export function buildSealProposal(input) {
     const parsed = parseHandoffProposal(sendable);
     if (!parsed.ok)
         return parsed;
-    return { ok: true, proposal: reattachUnknownFields(parsed.value, { ...prior, ...proposal }) };
+    return { ok: true, proposal: reattachUnknownFields(parsed.value, { ...prior, ...proposal }), retired: standing.retired };
 }

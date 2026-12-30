@@ -99,6 +99,7 @@ test("hypher seal removes the wrong rule, says so, and the next resume no longer
   assert.equal(sealed.code, 0, sealed.out);
   assert.match(sealed.out, new RegExp(`Retired: "${OLD_RULE}"`));
   assert.deepEqual(w.store.proposal.constraints, ["Ask before spending"]);
+  assert.match(w.calls.find((call) => call.name === "post_agent_event").args.body, /That job ended/);
   assert.doesNotMatch((await run(w, "resume")).out, new RegExp(OLD_RULE));
 });
 
@@ -142,13 +143,16 @@ for (const ledger of [false, true]) {
 
 test("mergedPulls reads merge and squash commits after the note, on this checkout or the fetched default branch", async (t) => {
   const w = await world(t);
-  const at = (words, commit = w.first) => mergedPulls(w.repo, { goal: "", blockers: [], unverified: [], nextAction: words, repo: { commit } });
+  const at = (words, commit = w.first) => mergedPulls(w.repo, { goal: "", blockers: [], unverified: [], nextAction: words, repo: { repository: "acme/checkout", commit } });
   w.commit("Merge pull request #7 from acme/a");
   const second = w.commit("Fix totals (#8)");
   w.commit("Mention #9 without merging it");
   assert.deepEqual(at("Review PRs 7, 8 and 9"), [7, 8]);
   assert.deepEqual(at("See https://github.com/acme/checkout/pull/8"), [8]);
   assert.deepEqual(at("Wait for #7"), [7]);
+  assert.deepEqual(at("Wait for Acme/Checkout#7"), [7]);
+  assert.deepEqual(at("Wait for acme/other#7"), []);
+  assert.deepEqual(at("Wait for https://github.com/acme/other/pull/7 and #8"), [8]);
   assert.deepEqual(at("Do 7 things in 8 days"), []);
   assert.deepEqual(at("Review PR 7", second), [], "merged before the note was saved");
   assert.deepEqual(at("Review PR 7", "unobserved"), []);

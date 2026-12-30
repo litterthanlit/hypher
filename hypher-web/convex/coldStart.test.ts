@@ -1000,4 +1000,26 @@ describe("Retiring a rule (ledger off)", () => {
     expect((await w.read()).proposal.constraints).toEqual([]);
     expect((await change(w, await w.read(), [])).ok).toBe(true);
   });
+
+  it("keeps the owner's rule when seven pins leave its note no room among the sources", async () => {
+    const w = await captureSession("off");
+    const id = await w.note("Don't widen OAuth.");
+    for (let i = 0; i < 7; i++) await w.note("Use option " + i, { pinnedAsDecision: true, captureType: "decision" });
+    const first = await w.read();
+    expect(first.proposal.sources.map((source: any) => source.sourceId)).not.toContain(id);
+    await w.seal(first, false);
+    const refused = await change(w, await w.read(), []);
+    expect(refused).toMatchObject({ ok: false, status: 400 });
+    expect(refused.error).toContain("widen OAuth");
+  });
+
+  it("keeps the owner's rule after a save that stopped citing its note", async () => {
+    const w = await captureSession("off");
+    await w.note("Don't widen OAuth.");
+    await w.seal(await w.read());
+    const result = await w.read();
+    const uncited = { ...result, proposal: { ...result.proposal, sources: result.proposal.sources.filter((source: any) => source.kind !== "capture") } };
+    expect((await change(w, uncited, result.proposal.constraints)).ok).toBe(true);
+    expect(await change(w, await w.read(), [])).toMatchObject({ ok: false, status: 400 });
+  });
 });

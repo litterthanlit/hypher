@@ -17,12 +17,11 @@ import { mergedPulls } from "./mergedPulls.mjs";
 import { keepHandoffTree, truthCheck } from "../vendor/hypher-git.mjs";
 import {
   HYPHER_UNAVAILABLE_LINE,
-  noteText,
   renderHandoffNote,
   renderNoHandoffNote,
   renderUnlinkedLine,
 } from "../vendor/handoffNote.mjs";
-import { buildSealProposal, CLI_UPDATE_COMMAND, readOnlyHandoffMessage } from "../vendor/handoffSeal.mjs";
+import { buildSealProposal, CLI_UPDATE_COMMAND, describeRetired, readOnlyHandoffMessage, retiredRulesBody } from "../vendor/handoffSeal.mjs";
 import { isUnobservedRepoSnapshot, parseHandoffProposalLenient } from "../vendor/structuredHandoff.mjs";
 import { composeLedgerNote } from "../vendor/ledgerNoteLocal.mjs";
 import {
@@ -409,6 +408,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
       ? { ok: false, code: "sandboxed", message: SANDBOX_LINE }
       : { ok: false, code: "not-connected", message: "This computer is not connected. Run `hypher init`." };
   }
+  const body = retiredRulesBody(built.proposal.nextAction, built.retired);
   /** One save request. Returns the server's answer, or the failure to hand back. */
   async function send(proposal) {
     const request = {
@@ -417,6 +417,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
       projectId: link.projectId,
       proposal,
       expectedBaseRevision: state.baseRevision,
+      ...(body ? { body } : {}),
     };
     // Same base and same request: same key, so a retry dedupes. A change that
     // returns to earlier content has a newer base, so it is not a duplicate.
@@ -430,9 +431,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     }
   }
   let saved = built.proposal;
-  const keptRules = new Set(saved.constraints);
-  const retiredRules = (prior?.ok ? prior.value.constraints : []).filter((rule) => !keptRules.has(rule));
-  if (retiredRules.length) lines.push(`Retired: ${retiredRules.map((rule) => `"${noteText(rule, 280)}"`).join(", ")}.`);
+  if (built.retired.length) lines.push(describeRetired(built.retired));
   if (hookEvidence.length > 0) {
     await syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidence, now });
   }

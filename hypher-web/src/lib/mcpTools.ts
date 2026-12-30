@@ -998,6 +998,8 @@ export function formatHandoffResumeResult(result: {
   checkpointChecked?: boolean;
   currentTree?: string;
   unshownDecisions?: string[];
+  /** The branch the caller is on, so the note's text can leave out rules for other branches. */
+  callerBranch?: string;
 }, legacyCheckout?: RepoSnapshot): HypherMcpToolResult {
   // Older CLIs run git against proposal.repo even before the first seal. Give only
   // that reader its own observed checkout. Keep the saved snapshot and note intact.
@@ -1040,6 +1042,7 @@ export function formatHandoffResumeResult(result: {
     checkpoint: result.checkpoint,
     currentTree: result.currentTree,
     unshownDecisions: result.unshownDecisions,
+    branch: result.callerBranch,
   };
   if (!result.ok) {
     const preserved = typeof result.preservedRevision === "number"
@@ -1099,7 +1102,7 @@ function injectCheckpointIntoLedgerText(ledgerNote: string, checkpoint: NoteChec
 function handoffPacketText(
   proposal: unknown,
   revision: number | undefined,
-  meta: { savedAt?: number; from?: string; checkpoint?: NoteCheckpoint; currentTree?: string; unshownDecisions?: string[] } = {}
+  meta: { savedAt?: number; from?: string; checkpoint?: NoteCheckpoint; currentTree?: string; unshownDecisions?: string[]; branch?: string } = {}
 ): string {
   if (proposal === undefined) return "";
   // Lenient, so a handoff with a field this server does not know still gets its note, never an empty string.
@@ -1114,6 +1117,7 @@ function handoffPacketText(
     checkpoint: meta.checkpoint ?? null,
     currentTree: meta.currentTree ?? null,
     unshownDecisions: meta.unshownDecisions,
+    branch: meta.branch,
   })}`;
 }
 

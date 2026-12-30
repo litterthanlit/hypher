@@ -17,6 +17,7 @@ import {
   type HandoffSource,
   type RepoSnapshot,
 } from "./structuredHandoff";
+import { noteText } from "./handoffNote";
 import { labelBranchRules } from "./branchRule";
 import { isCheckCommand } from "./checkCommand";
 
@@ -55,7 +56,7 @@ export type SealInput = {
   evidence?: SealEvidenceInput[];
 };
 
-type Result = { ok: true; proposal: HandoffProposalV1 } | { ok: false; error: string };
+type Result = { ok: true; proposal: HandoffProposalV1; retired: SealRetireInput[] } | { ok: false; error: string };
 
 function clean(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -117,8 +118,8 @@ function resolveReference(
 }
 
 /** The prior constraints without the ones this save retires. */
-function withoutRetired(prior: string[], retire: SealRetireInput[]): { ok: true; constraints: string[] } | { ok: false; error: string } {
-  const retired = new Set<number>();
+function withoutRetired(prior: string[], retire: SealRetireInput[]): { ok: true; constraints: string[]; retired: SealRetireInput[] } | { ok: false; error: string } {
+  const retired = new Map<number, string>();
   for (const raw of retire) {
     const reference = clean(raw?.constraint);
     if (!reference) continue;
@@ -126,14 +127,32 @@ function withoutRetired(prior: string[], retire: SealRetireInput[]): { ok: true;
     const found = resolveReference("C", prior, reference, { one: "constraint", list: "Constraints", none: "There are no constraints to retire." });
     if (!found.ok) return found;
     if (retired.has(found.index)) return { ok: false, error: `"${prior[found.index]}" is retired twice.` };
-    retired.add(found.index);
+    retired.set(found.index, clean(raw.why));
   }
-  return { ok: true, constraints: prior.filter((_, index) => !retired.has(index)) };
+  return {
+    ok: true,
+    constraints: prior.filter((_, index) => !retired.has(index)),
+    retired: [...retired].map(([index, why]) => ({ constraint: prior[index], why })),
+  };
 }
 
 /** (Exported so the ledger seal asks in the same words.) */
 export function whyRetire(reference: string): string {
   return `Say why "${reference}" no longer holds (--why "…" right after --retire-constraint).`;
+}
+
+/**
+ * The words saved with a handoff that retired rules. The proposal holds only the rules that still stand, so
+ * this is where what went and why is kept. Undefined when nothing was retired, and the server writes its own.
+ */
+export function retiredRulesBody(nextAction: string, retired: SealRetireInput[]): string | undefined {
+  if (!retired.length) return undefined;
+  return [`Next: ${nextAction}`, ...retired.map((rule) => `Retired rule: "${rule.constraint}". Why: ${rule.why}`)].join("\n");
+}
+
+/** Said to the agent after a save, so a rule named by a few words is seen in full. Empty when nothing was retired. */
+export function describeRetired(retired: SealRetireInput[]): string {
+  return retired.length ? `Retired: ${retired.map((rule) => `"${noteText(rule.constraint, 280)}"`).join(", ")}.` : "";
 }
 
 function mergeUnique(prior: string[], added: string[] | undefined): string[] {
@@ -339,5 +358,5 @@ export function buildSealProposal(input: {
   if (!sendable) return { ok: false, error: readOnlyHandoffMessage(proposal.schemaVersion) };
   const parsed = parseHandoffProposal(sendable);
   if (!parsed.ok) return parsed;
-  return { ok: true, proposal: reattachUnknownFields(parsed.value, { ...prior, ...proposal }) };
+  return { ok: true, proposal: reattachUnknownFields(parsed.value, { ...prior, ...proposal }), retired: standing.retired };
 }

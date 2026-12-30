@@ -286,7 +286,8 @@ function baselineWithPins(previous: HandoffProposalV1, pins: AwaitingPin[], next
 
 /**
  * The rules the project owner wrote that this save leaves out. An agent may retire a rule an agent
- * reported; the owner's own goes only when they delete or exclude the note it came from.
+ * reported; the owner's own goes only when they delete or exclude the note it came from. Every note in the
+ * project is read, because a save need not cite the note a rule came from.
  */
 async function droppedOwnerRules(
   ctx: MutationCtx, userId: string, projectId: Id<"objects">, previous: HandoffProposalV1, next: HandoffProposalV1
@@ -295,9 +296,8 @@ async function droppedOwnerRules(
   const dropped = previous.constraints.filter((line) => !kept.has(guidanceKey(line)));
   const owned = new Set<string>();
   if (!dropped.length) return [];
-  for (const source of previous.sources) {
-    if (source.kind !== "capture") continue;
-    const capture = await ctx.db.get(source.sourceId as Id<"objects">).catch(() => null);
+  const captures = await ctx.db.query("objects").withIndex("by_projectId", (q) => q.eq("projectId", String(projectId))).collect();
+  for (const capture of captures) {
     // A note pinned as a decision is carried, and protected, as a decision.
     if (!captureStandsInProject(capture, userId, projectId) || capture.pinnedAsDecision
       || capture.source === "agent" || capture.captureType === "agent_output") continue;
