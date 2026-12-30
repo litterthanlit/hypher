@@ -10,7 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLI_VERSION, API_KEYS_URL, apiBase, machineName, paths } from "../env.mjs";
 import { readConfig, writeConfig, linkFor, saveLink } from "../config.mjs";
-import { findLink } from "../cloud.mjs";
+import { ambiguousLinkLine, findLink } from "../cloud.mjs";
 import { credentialPromptLine, credentialStore, loadCredential, saveCredential } from "../credentials.mjs";
 import { createClient, HypherUnavailable } from "../api.mjs";
 import { runDeviceFlow } from "../device.mjs";
@@ -236,8 +236,8 @@ export async function run({ flags, io }) {
   // 3. This repository's project, picked by a human on the same page.
   if (repository) {
     // A link a person already made in Hypher needs no second yes on this computer.
-    const known = linkFor(repository, env)
-      ?? (credential.apiKey && !approved ? (await findLink(env, repository, { force: true, timeoutMs: 5_000 })).link : null);
+    const found = approved ? { link: linkFor(repository, env) } : await findLink(env, repository, { force: true, timeoutMs: 5_000 });
+    const known = found.link;
     if (known) {
       say(`  ✓ ${repository} → project "${known.projectName ?? known.projectId}"`);
       summary.link = known;
@@ -245,6 +245,10 @@ export async function run({ flags, io }) {
       saveLink(repository, { projectId: approved.link.projectId, projectName: approved.link.projectName }, env);
       say(`  ✓ ${repository} → project "${approved.link.projectName ?? approved.link.projectId}"`);
       summary.link = approved.link;
+    } else if (found.status === "ambiguous") {
+      say(`  – ${ambiguousLinkLine(repository)}`);
+    } else if (found.status === "unavailable" || found.status === "rejected") {
+      say(`  – ${repository} has no link on this computer, and Hypher could not be asked for one. Run \`hypher doctor\`.`);
     } else if (credential.apiKey) {
       say(`  – ${repository} is not linked. Run \`hypher link\` here to pick its project.`);
     }

@@ -14,7 +14,7 @@ import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { CLI_VERSION } from "../env.mjs";
 import { describeWholeLedger } from "../ledger.mjs";
-import { detectAgent, resumeHere, sealHere } from "../session.mjs";
+import { detectAgent, forAgent, resumeHere, sealHere } from "../session.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 import { acknowledgeHere } from "./ack.mjs";
 import { evidenceInput } from "./seal.mjs";
@@ -31,7 +31,6 @@ export const BRIDGE_INSTRUCTIONS = [
 
 /** Work outside a repository is ordinary, so this is an answer, not an error to retry. */
 const NOT_GIT_TEXT = "This server is not running inside a git repository, so there is no Hypher note here. If you are working in a repository somewhere else, pass `cwd` with its path. Otherwise continue without Hypher.";
-const UNLINKED_ONCE = "Continue without Hypher, and do not call `resume` or `seal` again in this session unless the person says it is linked.";
 
 const CWD_PROPERTY = {
   type: "string",
@@ -207,8 +206,8 @@ export async function callLocalTool(name, args, session) {
       if (result.status === "not-git") {
         return textResult(NOT_GIT_TEXT);
       }
-      const ok = ["ready", "no-handoff", "unlinked"].includes(result.status);
-      let text = result.status === "unlinked" ? `${result.note} ${UNLINKED_ONCE}` : result.note;
+      const ok = ["ready", "no-handoff", "unlinked", "no-remote"].includes(result.status);
+      let text = forAgent(result);
       if (result.ledger?.ok) text = `${text}\n\n${describeWholeLedger(result.ledger)}`;
       else if (result.ledger) text = `${text}\n\nHypher: the rest of the ledger could not be read just now (${result.ledger.error}).`;
       return textResult(text, !ok || Boolean(result.ledger && !result.ledger.ok));

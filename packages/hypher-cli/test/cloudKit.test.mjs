@@ -16,6 +16,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { main } from "../src/cli.mjs";
 import { cloudMode, claimUpload, CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, inCloud, uploadNow, UPLOAD_WINDOW_MS } from "../src/cloud.mjs";
+import { NO_RETRY } from "../src/session.mjs";
 import { CLI_VERSION } from "../src/env.mjs";
 import { handleAgentHook, recordCheckpoint } from "../src/hooks/index.mjs";
 import { readLinks } from "../src/config.mjs";
@@ -32,7 +33,7 @@ const SECRET_LOOKING = `ghp_${"Wq9".repeat(12)}`;
 
 /**
  * A fake Hypher that answers like the real one for a project with no handoff. `linked` maps owner/repo to a project
- * (what a human linked in Settings → Integrations); `resolve_project_for_repo` answers from it, and nothing here can
+ * (what a human linked in Settings → Integrations); `list_projects` answers from it, and nothing here can
  * make a project.
  */
 async function fakeHypher({ linked = { "acme/widgets": { id: "p1", name: "Widgets" } } } = {}) {
@@ -56,12 +57,9 @@ async function fakeHypher({ linked = { "acme/widgets": { id: "p1", name: "Widget
         const message = JSON.parse(raw);
         const name = message.params?.name;
         state.tools.push(name);
-        if (name === "resolve_project_for_repo") {
-          const project = state.linked[String(message.params.arguments.repo).toLowerCase()];
-          const structured = project
-            ? { matched: true, repo: message.params.arguments.repo, projectId: project.id, projectName: project.name }
-            : { matched: false, repo: message.params.arguments.repo, projectId: null };
-          return json(200, { jsonrpc: "2.0", id: message.id, result: { structuredContent: structured, content: [{ type: "text", text: "resolved" }] } });
+        if (name === "list_projects") {
+          const projects = Object.entries(state.linked).map(([githubRepo, project]) => ({ ...project, githubRepo }));
+          return json(200, { jsonrpc: "2.0", id: message.id, result: { structuredContent: { projects }, content: [{ type: "text", text: "listed" }] } });
         }
         return json(200, { jsonrpc: "2.0", id: message.id, result: { structuredContent: { ok: false, code: "no-handoff", error: "No structured handoff is stored for this project." }, content: [{ type: "text", text: "none" }] } });
       }
@@ -151,9 +149,9 @@ test("auto-link: a repository a human linked is linked without a click, and the 
     const note = output.hookSpecificOutput.additionalContext;
     assert.match(note, /Widgets/, "the note is for the linked project");
     assert.ok(!("systemMessage" in output), "nothing to tell the person when it works");
-    assert.deepEqual(fake.state.tools.filter((name) => name === "resolve_project_for_repo").length, 1);
+    assert.deepEqual(fake.state.tools.filter((name) => name === "list_projects").length, 1);
     assert.ok(fake.state.tools.includes("prepare_handoff"));
-    assert.deepEqual(fake.state.tools.filter((name) => !["resolve_project_for_repo", "prepare_handoff"].includes(name)), [], "no other tool was called: Hypher never makes a project");
+    assert.deepEqual(fake.state.tools.filter((name) => !["list_projects", "prepare_handoff"].includes(name)), [], "no other tool was called: Hypher never makes a project");
     assert.ok(fake.state.requests.every((request) => request.authorization === `Bearer ${KEY}`), "the key from HYPHER_API_KEY signs every request");
   } finally {
     fake.close();
@@ -166,11 +164,11 @@ test("auto-link: a repository nobody linked uploads nothing and says so in one l
     const w = repoWorld();
     const env = cloudEnv(w, fake.url);
     const output = await start(env, w.repo);
-    assert.equal(output.hookSpecificOutput.additionalContext, cloudUnlinkedLine("acme/widgets"));
+    assert.equal(output.hookSpecificOutput.additionalContext, `${cloudUnlinkedLine("acme/widgets")} ${NO_RETRY}`);
     assert.equal(output.systemMessage, cloudUnlinkedLine("acme/widgets"), "the person sees it too");
     assert.equal(output.hookSpecificOutput.additionalContext.split("\n").length, 1, "one line");
     assert.deepEqual(readLinks(env), {});
-    assert.deepEqual(fake.state.tools, ["resolve_project_for_repo"], "it asked once, and asked for nothing else");
+    assert.deepEqual(fake.state.tools, ["list_projects"], "it asked once, and asked for nothing else");
 
     // Work in the session: nothing is recorded or uploaded, and Hypher is not asked again for every edit.
     writeFileSync(path.join(w.repo, "a.txt"), "two\n");

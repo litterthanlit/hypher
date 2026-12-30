@@ -14,7 +14,7 @@ import path from "node:path";
 import { createClient, HypherRejected, HypherUnavailable } from "../src/api.mjs";
 import { saveLink } from "../src/config.mjs";
 import { enqueue, flushOutbox, listOutbox } from "../src/outbox.mjs";
-import { resumeHere } from "../src/session.mjs";
+import { NO_RETRY, resumeHere } from "../src/session.mjs";
 import { handleAgentHook } from "../src/hooks/index.mjs";
 import { main } from "../src/cli.mjs";
 import { HYPHER_UNAVAILABLE_LINE } from "../vendor/handoffNote.mjs";
@@ -240,7 +240,7 @@ test("SessionStart shows the person the one line, beside the model's, for unavai
       const unlinked = world(fake.url, { linked: false });
       const notLinked = await handleAgentHook(agent, "SessionStart", { cwd: unlinked.repo, source: "startup" }, unlinked.env);
       assert.match(notLinked.systemMessage, /is not linked to a Hypher project/);
-      assert.equal(notLinked.hookSpecificOutput.additionalContext, notLinked.systemMessage);
+      assert.equal(notLinked.hookSpecificOutput.additionalContext, `${notLinked.systemMessage} ${NO_RETRY}`);
       fake.state.behavior = NOT_HYPHER["a proxy's 403 in plain text"];
     }
 

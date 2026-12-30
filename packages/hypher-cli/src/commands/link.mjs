@@ -3,6 +3,7 @@
  * project in the browser; Hypher never creates one on its own.
  */
 import { createClient, HypherUnavailable } from "../api.mjs";
+import { accountLinks, ambiguousLinkLine } from "../cloud.mjs";
 import { linkFor, saveLink } from "../config.mjs";
 import { runDeviceFlow } from "../device.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
@@ -46,10 +47,12 @@ export async function run({ flags, io }) {
   }
   try {
     // Already linked in Hypher (for example in Settings → Integrations)? Then no click is needed.
-    const resolved = await client.tool("resolve_project_for_repo", { repo: identity.repository });
-    if (resolved.structured.matched && resolved.structured.projectId) {
-      return linked(io, identity, { projectId: resolved.structured.projectId, projectName: resolved.structured.projectName });
+    const links = await accountLinks(client, identity.repository);
+    if (links.length > 1) {
+      io.out(`✗ ${ambiguousLinkLine(identity.repository)}`);
+      return 1;
     }
+    if (links.length === 1) return linked(io, identity, links[0]);
     const known = linkFor(identity.repository, io.env);
     if (known) io.out(`${identity.repository} was linked to "${known.projectName}" on this computer, but Hypher no longer has that link.`);
     const flow = await runDeviceFlow(client, { purpose: "link", repository: identity.repository, io, noBrowser: flags["no-browser"] });

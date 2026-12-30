@@ -16,10 +16,18 @@ import { readLinks, saveLink } from "../src/config.mjs";
 import { saveCredential } from "../src/credentials.mjs";
 import { handleAgentHook } from "../src/hooks/index.mjs";
 import { listOutbox } from "../src/outbox.mjs";
+import { SANDBOX_LINE } from "../src/env.mjs";
+import { normalizeGitHubRepo } from "../vendor/hypher-git.mjs";
 import { hideOtherAgents } from "./claudeOnly.mjs";
 
 const KEY = `hyp_${"0f1e2d3c4b5a6978".repeat(4)}`;
 const ACME = { id: "p1", name: "Widgets", githubRepo: "acme/widgets" };
+
+/** The real server's check: the project is this account's and its repository is the one being opened. */
+function accepts(projects, { projectId, currentRepo }) {
+  const project = projects.find((item) => item.id === projectId);
+  return normalizeGitHubRepo(project?.githubRepo)?.toLowerCase() === currentRepo.repository.toLowerCase();
+}
 
 async function fakeHypher(t, projects, { status = 200 } = {}) {
   const state = { projects, bodies: [], tools: [], status };
@@ -30,10 +38,13 @@ async function fakeHypher(t, projects, { status = 200 } = {}) {
       state.bodies.push(`${req.url} ${raw}`);
       const message = req.url === "/api/mcp" ? JSON.parse(raw) : null;
       if (message) state.tools.push(message.params?.name);
-      const structured = message?.params?.name === "list_projects"
+      const tool = message?.params?.name;
+      const structured = tool === "list_projects"
         ? { projects: state.projects }
+        : tool === "prepare_handoff" && (state.refuse || !accepts(state.projects, message.params.arguments))
+        ? { ok: false, code: "wrong-project", error: "Destination repository does not match the linked project." }
         : { ok: false, code: "no-handoff", error: "No structured handoff is stored for this project." };
-      res.writeHead(state.status, { "content-type": "application/json" });
+      res.writeHead(tool === "list_projects" ? state.listStatus ?? state.status : state.status, { "content-type": "application/json" });
       res.end(JSON.stringify(message ? { jsonrpc: "2.0", id: message.id, result: { structuredContent: structured, content: [] } } : { ok: true, checkpoint: null }));
     });
   });
@@ -115,16 +126,35 @@ test("a repository nobody linked: Hypher never learns its name, and nothing is r
   assert.match(contextOf(await start("claude-code", w)), /Linked later/, "one yes in Hypher is enough");
 });
 
+test("the first line of a session tells the agent to stop asking, and says it again after a compaction", async (t) => {
+  const hypher = await fakeHypher(t, []);
+  const stop = /do not call `resume` or `seal` again in this session/;
+  for (const agent of ["claude-code", "codex"]) {
+    for (const source of ["startup", "compact"]) {
+      const w = laptop(hypher.url);
+      const output = await handleAgentHook(agent, "SessionStart", { cwd: w.repo, source }, w.env);
+      assert.match(contextOf(output), stop, `${agent} ${source}`);
+      assert.doesNotMatch(output.systemMessage, stop, "the person reads the plain line");
+    }
+  }
+  const local = laptop(hypher.url);
+  local.git("remote", "remove", "origin");
+  assert.match(contextOf(await start("codex", local)), /no GitHub remote.*do not call `resume`/);
+  const asked = await callLocalTool("resume", {}, { env: local.env, cwd: local.repo, agent: () => "codex" });
+  assert.equal(asked.isError, undefined);
+  assert.match(asked.content[0].text, stop);
+});
+
 test("two projects claim the repository: none is picked", async (t) => {
   const hypher = await fakeHypher(t, [ACME, { ...ACME, id: "p2", name: "Widgets copy" }]);
   const w = laptop(hypher.url);
-  assert.equal(contextOf(await start("codex", w)), ambiguousLinkLine("acme/widgets"));
+  assert.equal((await start("codex", w)).systemMessage, ambiguousLinkLine("acme/widgets"));
   assert.deepEqual(readLinks(w.env), {});
   assert.match(await cli(["doctor"], w), /linked to more than one project/);
 });
 
 test("a link chosen on this computer wins over the account's", async (t) => {
-  const hypher = await fakeHypher(t, [ACME]);
+  const hypher = await fakeHypher(t, [ACME, { ...ACME, id: "p-local", name: "Local" }]);
   const w = laptop(hypher.url);
   saveLink("acme/widgets", { projectId: "p-local", projectName: "Local" }, w.env);
   await start("codex", w);
@@ -141,7 +171,9 @@ test("Hypher down, or no key: nothing is linked, and the line is true", async (t
 
   const asked = hypher.bodies.length;
   const noKey = laptop(hypher.url, { key: false });
-  assert.match(contextOf(await start("codex", noKey)), /is not linked/);
+  const said = async (over) => contextOf(await handleAgentHook("codex", "SessionStart", { cwd: noKey.repo, source: "startup" }, { ...noKey.env, ...over }));
+  assert.equal(await said({}), "Hypher is not connected on this computer; starting without it. Run `hypher init` in a terminal.");
+  assert.equal(await said({ CODEX_SANDBOX: "seatbelt" }), SANDBOX_LINE);
   assert.equal(hypher.bodies.length, asked, "no key, no request");
 });
 
@@ -169,4 +201,47 @@ test("the bridge: an unlinked repository and a folder outside git each get one c
   hypher.projects.push(ACME);
   const inside = await callLocalTool("resume", { cwd: w.repo }, { ...session, cwd: w.root });
   assert.match(inside.content[0].text, /Widgets/, "a bridge started outside the repository reaches it through cwd");
+});
+
+test("init and link never pick between two projects that claim the repository", async (t) => {
+  const hypher = await fakeHypher(t, [ACME, { ...ACME, id: "p2", name: "Widgets copy" }]);
+  for (const args of [["init", "--yes", "--no-path"], ["link", "--no-browser"]]) {
+    const w = laptop(hypher.url);
+    assert.match(await cli(args, w), /linked to more than one Hypher project/, args[0]);
+    assert.deepEqual(readLinks(w.env), {}, args[0]);
+  }
+  hypher.projects = [ACME];
+  const w = laptop(hypher.url);
+  assert.match(await cli(["link", "--no-browser"], w), /Widgets/);
+  assert.equal(readLinks(w.env)["acme/widgets"].projectId, "p1");
+  assert.ok(hypher.tools.every((name) => ["list_projects", "prepare_handoff"].includes(name)), "nothing asks the server to choose");
+});
+
+test("a link changed in Hypher is followed at the next start, and a removed one stops the hooks", async (t) => {
+  const hypher = await fakeHypher(t, [ACME]);
+  const w = laptop(hypher.url);
+  await start("claude-code", w);
+  hypher.projects = [{ ...ACME, githubRepo: "acme/other" }, { ...ACME, id: "p2", name: "Moved" }];
+  assert.match(contextOf(await start("claude-code", w)), /Moved/);
+  assert.equal(readLinks(w.env)["acme/widgets"].projectId, "p2");
+
+  hypher.projects = [{ ...ACME, githubRepo: "acme/other" }];
+  assert.match(contextOf(await start("claude-code", w)), /is not linked/);
+  assert.deepEqual(readLinks(w.env), {});
+  const sent = hypher.bodies.length;
+  writeFileSync(path.join(w.repo, "a.txt"), "three\n");
+  for (const event of ["PostToolUse", "Stop", "SessionEnd"]) await handleAgentHook("claude-code", event, { cwd: w.repo, tool_name: "Edit" }, w.env);
+  assert.equal(hypher.bodies.length, sent);
+});
+
+test("a refusal while the account still names the project keeps the link, and so does an account that cannot be asked", async (t) => {
+  const hypher = await fakeHypher(t, [ACME]);
+  const w = laptop(hypher.url);
+  await start("codex", w);
+  hypher.refuse = true;
+  assert.match(contextOf(await start("codex", w)), /does not match/);
+  assert.equal(readLinks(w.env)["acme/widgets"].projectId, "p1");
+  hypher.listStatus = 503;
+  await start("codex", w);
+  assert.equal(readLinks(w.env)["acme/widgets"].projectId, "p1");
 });

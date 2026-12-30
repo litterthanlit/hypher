@@ -70,7 +70,7 @@ test("an unlinked repository records and uploads nothing", async () => {
   assert.equal(await handleClaudeHook("SessionEnd", { cwd: repo }, env), null);
   assert.equal(listOutbox(env).length, 0);
   const start = await handleClaudeHook("SessionStart", { cwd: repo, source: "startup" }, env);
-  assert.match(start.hookSpecificOutput.additionalContext, /hypher link/);
+  assert.match(start.hookSpecificOutput.additionalContext, /not connected on this computer/, "no key: it cannot say whether the account links it");
 });
 
 test("secret-shaped file names are withheld from checkpoints", async () => {

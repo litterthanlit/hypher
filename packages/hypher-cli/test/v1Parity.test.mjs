@@ -50,6 +50,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { NO_RETRY } from "../src/session.mjs";
 import { readFileSync } from "node:fs";
 import { recordV1Parity } from "./v1Parity.mjs";
 import { SANDBOX_LINE } from "../src/env.mjs";
@@ -92,6 +93,11 @@ function stripDeclaredSystemMessage(line) {
   if (output.systemMessage === context && allowedSystemMessage(context)) {
     const { systemMessage: _gone, ...rest } = output;
     return { line: JSON.stringify(rest), kind: "failure" };
+  }
+  // Declared with it: where nobody linked the repository, the agent's copy also says to stop asking. That exact sentence only.
+  if (UNLINKED.test(output.systemMessage) && context === `${output.systemMessage} ${NO_RETRY}`) {
+    const { systemMessage, ...rest } = output;
+    return { line: JSON.stringify({ ...rest, hookSpecificOutput: { ...rest.hookSpecificOutput, additionalContext: systemMessage } }), kind: "failure" };
   }
   const revisionMatch = context.match(READY_HEADER);
   if (revisionMatch && output.systemMessage === handoffSummary({ note: context, revision: Number(revisionMatch[1]) })) {
@@ -224,8 +230,12 @@ test("off and shadow: every request, every printed line, and the state file are 
     "hooks / SessionStart hook (a handoff)",
     "hooks / hook with a payload that is not JSON",
   ]);
-  // A read with no local link asks the account for one. A seal does not, and neither does any linked repository.
+  // A read with no local link asks the account for one, and so does a read whose link Hypher refused. A seal does not.
   assert.deepEqual(linkLookupSteps, [
+    "resume-rejected / hypher resume",
+    "resume-rejected / hypher resume --json",
+    "resume-rejected / SessionStart hook (claude-code)",
+    "resume-rejected / bridge resume",
     "resume-elsewhere / hypher resume, not linked",
     "resume-elsewhere / SessionStart hook, not linked",
   ]);

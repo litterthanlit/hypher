@@ -24,7 +24,7 @@ import { CHECKPOINT_MAX_EVIDENCE, extractBashEvidence, readLocalEvidence, record
 import { handoffSummary } from "../handoffSummary.mjs";
 import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
 import { flushVerdicts } from "../verdictReports.mjs";
-import { resumeHere } from "../session.mjs";
+import { forAgent, resumeHere } from "../session.mjs";
 import { claimCheckpoint, toolKind } from "../throttle.mjs";
 import { recordStartOutcome } from "../startOutcome.mjs";
 import { readRepoIdentity, takeSnapshot } from "../snapshot.mjs";
@@ -155,7 +155,7 @@ async function sessionStart(agent, env, input) {
   // After the note is read and rendered, so the note never names its own checkpoint. Queued, not uploaded:
   // the next session on this computer sends it.
   if (agent === "claude-code") await recordStartCheckpoint(env, result.snapshot, agent);
-  const output = { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: result.note } };
+  const output = { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: forAgent(result) } };
   // The person sees these three too: the model alone may never mention that Hypher is not there.
   if (PERSON_SEES.has(result.status)) return { systemMessage: result.note, ...output };
   // A handoff was loaded: the person is shown a few lines of it, by Hypher, whatever the agent then says.

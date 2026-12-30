@@ -46,3 +46,8 @@ export function saveLink(repository, link, env = process.env) {
   links[linkKey(repository)] = { ...link, linkedAt: link.linkedAt ?? Date.now() };
   writeJson(paths(env).links, links);
 }
+
+export function removeLink(repository, env = process.env) {
+  const { [linkKey(repository)]: _gone, ...links } = readLinks(env);
+  writeJson(paths(env).links, links);
+}

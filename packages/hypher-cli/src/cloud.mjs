@@ -4,7 +4,7 @@
  * `HYPHER_API_KEY` (a container has no Keychain). Three things differ from a laptop, and nothing else does:
  *
  * - No link file exists in a fresh container. A repository a human linked in Hypher is linked here without a click
- *   (`resolve_project_for_repo`, as `hypher link` already does when Hypher knows the repository), and the answer is
+ *   (`findLink`, as on a laptop), and the answer is
  *   kept in the container's `~/.hypher`. A repository nobody linked uploads nothing and says so in one line. Hypher
  *   never creates a project.
  * - The container's disk dies with the session, so a checkpoint uploads at once instead of at the next session: at
@@ -14,7 +14,7 @@
  */
 import path from "node:path";
 import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } from "./api.mjs";
-import { linkFor, saveLink } from "./config.mjs";
+import { linkFor, removeLink, saveLink } from "./config.mjs";
 import { loadCredential } from "./credentials.mjs";
 import { paths } from "./env.mjs";
 import { readJson, sha256, writeJson } from "./fsutil.mjs";
@@ -57,22 +57,16 @@ function readMap(file) {
 }
 
 /**
- * The account's projects linked to this repository, matched on this computer: the request carries no repository name,
- * so opening a repository nobody linked tells Hypher nothing about it. Exact owner/repo only, never a similar name.
+ * The account's links for this repository: exact owner/repo only, never a similar name. Matched on this computer, so
+ * the request carries no repository name and opening a repository nobody linked tells Hypher nothing about it.
  */
-async function accountLinks(client, repository) {
+export async function accountLinks(client, repository) {
   const wanted = String(repository).toLowerCase();
   const { structured } = await client.tool("list_projects", {});
   const projects = Array.isArray(structured.projects) ? structured.projects : [];
   return projects
     .filter((project) => typeof project?.id === "string" && normalizeGitHubRepo(project.githubRepo)?.toLowerCase() === wanted)
     .map((project) => ({ projectId: project.id, projectName: project.name }));
-}
-
-/** In a cloud session a person committed the kit to this repository, so its name may be sent. */
-async function resolvedLinks(client, repository) {
-  const { structured } = await client.tool("resolve_project_for_repo", { repo: repository });
-  return structured.matched && structured.projectId ? [{ projectId: structured.projectId, projectName: structured.projectName }] : [];
 }
 
 /**
@@ -93,7 +87,7 @@ export async function findLink(env, repository, { force = false, now = Date.now(
   const cloud = inCloud(env);
   if (!cloud && !force) return { link: null, status: "unlinked" };
   const client = createClient({ env, timeoutMs });
-  if (!client.apiKey) return { link: null, status: cloud ? "not-connected" : "unlinked" };
+  if (!client.apiKey) return { link: null, status: "not-connected" };
 
   const file = cloudFile(env, "resolve.json");
   const key = String(repository).toLowerCase();
@@ -111,7 +105,7 @@ export async function findLink(env, repository, { force = false, now = Date.now(
     }
   };
   try {
-    const links = await (cloud ? resolvedLinks : accountLinks)(client, repository);
+    const links = await accountLinks(client, repository);
     if (links.length > 1) return { link: null, status: "ambiguous" };
     if (links.length === 1) {
       saveLink(repository, links[0], env);
@@ -130,6 +124,22 @@ export async function findLink(env, repository, { force = false, now = Date.now(
     }
     throw error;
   }
+}
+
+/**
+ * Hypher refused this link: its project now belongs to another repository, or is gone. Ask the account again and
+ * return the new link. With none (or two), the old one goes too, so hooks stop sending. A null `link` with status
+ * "linked" means the account still names the same project, so the refusal was about something else.
+ */
+export async function refreshLink(env, repository, refused, { timeoutMs = 2_500 } = {}) {
+  const links = await accountLinks(createClient({ env, timeoutMs }), repository);
+  if (links.some((link) => link.projectId === refused.projectId)) return { link: null, status: "linked" };
+  if (links.length === 1) {
+    saveLink(repository, links[0], env);
+    return { link: links[0], status: "linked" };
+  }
+  removeLink(repository, env);
+  return { link: null, status: links.length ? "ambiguous" : "unlinked" };
 }
 
 function uploadWindowFile(env) {
