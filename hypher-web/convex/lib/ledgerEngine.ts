@@ -71,7 +71,7 @@ import {
   type OpRow,
   type OutcomeRow,
 } from "../../shared/ledgerStore";
-import { approvalCaptureIds, stepV1Row, stepV1Save } from "../../shared/ledgerSync";
+import { approvalCaptureIds, stepV1Row, stepV1Save, v1CallKey } from "../../shared/ledgerSync";
 import { windowRowDoc } from "./handoffRows";
 import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "../../shared/ledgerApi";
 import { renderLedgerNote } from "../../shared/ledgerNote";
@@ -1280,8 +1280,9 @@ export const LEDGER_ON_CHECKS = 20;
  * Why a project may not be switched to mode `on` now; an empty list means it may. The ledger must be at
  * the revision of the newest saved handoff (behind, and ahead, are both refused), the newest shadow
  * checks must be clean (no difference, none failed), at least one must exist for a project that has
- * saves, and the ledger must be able to take a call (its checkpoint readable, or its log replayable
- * within limits). Switching to `shadow` or `off` is never checked.
+ * saves, the ledger must be able to take a call (its checkpoint readable, or its log replayable
+ * within limits), and it must hold every decision a person pinned, because in `on` only the ledger
+ * carries them to the next agent. Switching to `shadow` or `off` is never checked.
  */
 export async function reasonsNotToSwitchOn(ctx: Reader, userId: string, projectId: Id<"objects">, ledger: LedgerRow | null): Promise<string[]> {
   const reasons: string[] = [];
@@ -1300,6 +1301,57 @@ export async function reasonsNotToSwitchOn(ctx: Reader, userId: string, projectI
   if (differs.length) reasons.push(`The ledger and the saved snapshot differ at revision ${differs.join(", ")}. Read status.`);
   if (newest >= 1 && checks.length === 0) reasons.push("No shadow comparison has been recorded for this project. Set the mode to shadow, make a save, and read status.");
   const loaded = await loadBase(ctx, userId, projectId, ledger);
-  if (!loaded.ok) reasons.push(`The ledger cannot take a call now: ${sentence(loaded.error)}`);
+  if (!loaded.ok) {
+    reasons.push(`The ledger cannot take a call now: ${sentence(loaded.error)}`);
+    return reasons;
+  }
+  const inLedger = new Set(loaded.base.state.items.flatMap((item) => (item.kind === "decision" ? [item.approvedVia, ...item.sourceRefs] : [])));
+  const waiting = await ctx.db
+    .query("objects")
+    .withIndex("by_project_pin_awaiting", (q) => q.eq("projectId", String(projectId)).eq("pinAwaitingSave", true))
+    .collect();
+  const unsaved = waiting.filter((row) => capturePinnedAsDecision(row, userId, projectId) && !inLedger.has(String(row._id)));
+  if (unsaved.length) {
+    reasons.push(`${unsaved.length} pinned decision${unsaved.length === 1 ? " is" : "s are"} in no saved handoff, so the ledger does not hold ${unsaved.length === 1 ? "it" : "them"} and agents would stop seeing ${unsaved.length === 1 ? "it" : "them"}. Resume, save, and let the ledger catch up.`);
+  }
   return reasons;
+}
+
+/** The most saved handoffs `clearDerivedLedger` reads to prove none was written in mode `on`. */
+const REBUILD_MAX_HANDOFFS = 200;
+
+/**
+ * Delete a project's ledger rows so a backfill can fold its saved handoffs again from nothing, for a
+ * ledger folded by code that got a revision wrong. Only a ledger that is wholly derived may go: every
+ * log entry stands for a saved v1 revision, and no saved row is a window written in mode `on`. Anything
+ * else (a person's approval, an agent's own op) exists in the log alone and would be lost. Returns why
+ * it refused, with nothing deleted, or null.
+ */
+export async function clearDerivedLedger(ctx: MutationCtx, userId: string, projectId: Id<"objects">, ledger: LedgerRow | null): Promise<string | null> {
+  if (ledgerModeOf(ledger) !== "off") return "Set the mode to off first, so that no save feeds the ledger while it is rebuilt.";
+  const log = await ctx.db
+    .query("handoffOps")
+    .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .take(LEDGER_MAX_LOG_ENTRIES + 1);
+  if (log.length > LEDGER_MAX_LOG_ENTRIES) return `The ledger log holds more than ${LEDGER_MAX_LOG_ENTRIES} ops, which is more than one rebuild may delete.`;
+  if (log.some((row) => row.origin !== "agent" || row.idempotencyKey !== v1CallKey(row.revision))) {
+    return "The ledger holds ops that no saved handoff can give back, because the project was in mode on. Rebuilding would lose them.";
+  }
+  const saved = await ctx.db
+    .query("handoffs")
+    .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .take(REBUILD_MAX_HANDOFFS + 1);
+  if (saved.length > REBUILD_MAX_HANDOFFS) return `The project has more than ${REBUILD_MAX_HANDOFFS} saved handoffs, which is more than one rebuild checks.`;
+  if (saved.some((row) => row.submitted !== undefined)) {
+    return "Some saved handoffs were written in mode on. They are windows of the ledger, not snapshots, so it cannot be rebuilt from them.";
+  }
+  const cache = await Promise.all([
+    ctx.db.query("ledgerItems").withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId)).collect(),
+    ctx.db.query("workstreams").withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId)).collect(),
+    ctx.db.query("ledgerDisputes").withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId)).collect(),
+    ctx.db.query("ledgerCheckpoints").withIndex("by_user_project_key", (q) => q.eq("userId", userId).eq("projectId", projectId)).collect(),
+    ctx.db.query("ledgerShadowChecks").withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId)).collect(),
+  ]);
+  for (const row of [...log, ...cache.flat(), ...(ledger ? [ledger] : [])]) await ctx.db.delete(row._id);
+  return null;
 }

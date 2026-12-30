@@ -231,6 +231,9 @@ const taskList = (status: string): "completed" | "unverified" => (status === "do
  * - A constraint missing from the snapshot is kept: a v1 snapshot cannot say "retire". When the
  *   missing one is human-sourced, the omission is sent as a `constraint.retire`, so the fold files
  *   the dispute and the constraint stays.
+ * - With `snapshotIsWhole` the newest snapshot is all an agent is shown, so a constraint it left out is
+ *   gone and every such omission is a `constraint.retire`. A source a carried decision newly cites is a
+ *   `decision.add` of the same words, which the fold merges: sources only ever go up.
  * - Tasks, unverified work, and blockers the caller saw and removed are removed; ones others added
  *   since stay. Lines outside the window were never shown and are never touched.
  * - Goal and next action apply to the writer's branch. A changed goal moves the branch's old lists
@@ -245,6 +248,8 @@ export function planV1Save(input: {
   headRevision: number;
   snapshot: HandoffProposalV1;
   state: LedgerState;
+  /** The snapshot replaced the one before it, as it does while the ledger is `off` or in `shadow`. */
+  snapshotIsWhole?: boolean;
 }): V1SaveResult {
   const { base, snapshot, state, baseRevision, headRevision } = input;
   const invalid = (error: string): V1SaveResult => ({ ok: false, status: 400, code: "invalid", error, headRevision });
@@ -284,6 +289,11 @@ export function planV1Save(input: {
           ops.push({ type: "decision.amend", id: current.id, reason: decision.reason });
         }
       }
+      if (input.snapshotIsWhole && current && current.status !== "retired" && current.reason) {
+        const cited = new Set([...current.sourceRefs, current.approvedVia]);
+        const added = (ledgerRefs(snapshot, decision) ?? []).filter((ref) => !cited.has(ref));
+        if (added.length) ops.push({ type: "decision.add", text: current.text, reason: current.reason, sourceRefs: added });
+      }
       continue;
     }
     if (decision.supersedes) {
@@ -317,7 +327,7 @@ export function planV1Save(input: {
     }
   }
 
-  // Constraints. An omission is not a retirement, except that a human-sourced one files a dispute.
+  // Constraints. In mode `on` an omission is not a retirement, except that a human-sourced one files a dispute.
   const baseConstraints = base.proposal.constraints.map((text, at) => ({ text, id: index.constraints[at] ?? "" }));
   const baseConstraintKeys = new Set(baseConstraints.map((entry) => lower(entry.text)));
   const snapshotConstraintKeys = new Set(snapshot.constraints.map(lower));
@@ -327,8 +337,11 @@ export function planV1Save(input: {
   for (const entry of baseConstraints) {
     if (snapshotConstraintKeys.has(lower(entry.text))) continue;
     const current = entry.id ? findItem(state, entry.id) : undefined;
-    if (current && current.status !== "retired" && current.origin === "human") {
+    if (!current || current.status === "retired") continue;
+    if (current.origin === "human") {
       ops.push({ type: "constraint.retire", id: current.id, reason: "Left out of a v1 snapshot; an agent cannot relax a human-sourced constraint." });
+    } else if (input.snapshotIsWhole) {
+      ops.push({ type: "constraint.retire", id: current.id, reason: "Left out of a later save while the ledger was not on." });
     }
   }
 
