@@ -2,13 +2,14 @@
 /**
  * The ledger note as the CLI shows it (M2 slice 6). For a project whose ledger is on, the server renders the
  * whole budgeted note (`renderLedgerNote`) and hands it to the CLI as a field of `prepare_handoff`. The server
- * cannot see the working tree and does not know which tools this reader has, so the CLI changes four things in
+ * cannot see the working tree and does not know which tools this reader has, so the CLI changes five things in
  * it and nothing else:
  *
  *  1. the server's "Tree: not checked here" line becomes the CLI's own truth-check verdict;
  *  2. the server's tools line (it names `record_ops`) becomes the CLI's (it names `seal`);
  *  3. the checkpoint line goes right before `Next:`, where the v1 note has it;
- *  4. the acknowledge hint goes on the `Next:` line, where the v1 note has it.
+ *  4. the acknowledge hint goes on the `Next:` line, where the v1 note has it;
+ *  5. the pull requests that merged since the note was saved are named right before `Constraints:`.
  *
  * No server text is dropped or reworded. A line is found by the start of its text (`LEDGER_NOTE_ANCHORS`),
  * and `ledgerNoteLocal.test.ts` renders the server's real note to hold those starts to what the server
@@ -21,7 +22,7 @@
  *
  * Pure TypeScript with no database, network, Node, Convex, or Next.js; vendored into the CLI.
  */
-import { describeCheckpoint, describeVerdict, NOTE_CHAR_LIMIT, NOTE_FIRST_REPLY, NOTE_FIRST_REPLY_QUIET, NOTE_FRAME_CLOSE, NOTE_FRAME_OPEN, NOTE_PREAMBLE, noteText, } from "./handoffNote.mjs";
+import { describeCheckpoint, describeMergedPulls, describeVerdict, NOTE_CHAR_LIMIT, NOTE_FIRST_REPLY, NOTE_FIRST_REPLY_QUIET, NOTE_FRAME_CLOSE, NOTE_FRAME_OPEN, NOTE_PREAMBLE, noteText, OLD_NOTE_PREFIX, } from "./handoffNote.mjs";
 /** How the CLI finds the server's lines: the start of each. Held to `renderLedgerNote` by a test. */
 export const LEDGER_NOTE_ANCHORS = {
     tree: "Tree: ",
@@ -60,7 +61,8 @@ function place(input, body, tier, withCheckpoint) {
     };
     const find = (prefix) => out.slice(0, above()).findIndex((line) => line.startsWith(prefix));
     const hasDisputes = out.some((line) => line.startsWith("Disputes ("));
-    if (input.quietSameTool && !hasDisputes && !input.notice && !input.checkpoint) {
+    const merged = describeMergedPulls(input.mergedPulls);
+    if (input.quietSameTool && !hasDisputes && !merged && find(OLD_NOTE_PREFIX) < 0 && !input.notice && !input.checkpoint) {
         const firstReplyAt = out.slice(0, above()).indexOf(NOTE_FIRST_REPLY);
         if (firstReplyAt >= 0)
             out[firstReplyAt] = NOTE_FIRST_REPLY_QUIET;
@@ -81,6 +83,10 @@ function place(input, body, tier, withCheckpoint) {
         out[toolsAt] = tier.tools;
     else
         out.splice(treeAt >= 0 ? treeAt + 1 : edge, 0, tier.tools);
+    if (merged) {
+        const constraintsAt = above();
+        out.splice(constraintsAt < out.length ? constraintsAt : edge, 0, merged);
+    }
     if (input.notice) {
         const preamble = out.indexOf(NOTE_PREAMBLE);
         out.splice(preamble >= 0 ? preamble + 1 : edge, 0, noteText(input.notice, 500));

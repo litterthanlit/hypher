@@ -3,7 +3,7 @@
  * `hypher seal`, and (later) the MCP tools all come through here.
  */
 import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } from "./api.mjs";
-import { readActiveDecisions, readWholeLedger } from "./ledger.mjs";
+import { readActiveItems, readWholeLedger } from "./ledger.mjs";
 import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, filterSafeCheckpointEvidence, readLocalEvidence } from "./evidence.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
@@ -13,9 +13,11 @@ import { handoffTreeOf, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
+import { mergedPulls } from "./mergedPulls.mjs";
 import { keepHandoffTree, truthCheck } from "../vendor/hypher-git.mjs";
 import {
   HYPHER_UNAVAILABLE_LINE,
+  noteText,
   renderHandoffNote,
   renderNoHandoffNote,
   renderUnlinkedLine,
@@ -223,9 +225,10 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     && verdict?.kind === "identical"
     && !shownCheckpoint
     && !notice;
+  const merged = mergedPulls(snapshot.root, proposal);
   const ackHint = prepared.receiptId ? ACK_HINT : null;
   const note = ledgerNote
-    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, quietSameTool })
+    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, quietSameTool, mergedPulls: merged })
     : renderHandoffNote({
       proposal,
       revision: prepared.revision,
@@ -242,6 +245,9 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       moreHint: MORE_HINT,
       full,
       quietSameTool,
+      branch: snapshot.branch,
+      mergedPulls: merged,
+      unshownDecisions: Array.isArray(prepared.unshownDecisions) ? prepared.unshownDecisions.filter((item) => typeof item === "string") : [],
     });
   // A resume of a branch with no workstream yet is shown the most recently active one, labeled by its branch
   // (the window's `repo.branch`). An unanchored cold start has no branch yet.
@@ -424,6 +430,9 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     }
   }
   let saved = built.proposal;
+  const keptRules = new Set(saved.constraints);
+  const retiredRules = (prior?.ok ? prior.value.constraints : []).filter((rule) => !keptRules.has(rule));
+  if (retiredRules.length) lines.push(`Retired: ${retiredRules.map((rule) => `"${noteText(rule, 280)}"`).join(", ")}.`);
   if (hookEvidence.length > 0) {
     await syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidence, now });
   }
@@ -536,7 +545,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   const refused = (code, message) => ({ result: { ok: false, code, message } });
   const unavailable = () => (inCodexSandbox(env)
     ? refused("sandboxed", SANDBOX_LINE)
-    : refused("unavailable", "Hypher could not load the decisions. No save request was sent. Run `hypher doctor`, then seal again."));
+    : refused("unavailable", "Hypher could not read the ledger. No save request was sent. Run `hypher doctor`, then seal again."));
   const notConnected = () => (inCodexSandbox(env)
     ? refused("sandboxed", SANDBOX_LINE)
     : refused("not-connected", "This computer is not connected. Run `hypher init`."));
@@ -551,24 +560,29 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   const hookEvidence = snapshot.tree ? readLocalEvidence(env, snapshot.root, snapshot.branch, { now, limit: 8 }) : [];
   // The branch this session resumed on had no workstream, so it was shown another one's; the goal is carried onto it.
   const labeled = Boolean(state.ledger.labeledBranch || state.ledger.carryGoal) && (state.ledger.branch ?? snapshot.branch) === snapshot.branch;
-  const input = { seal: toSeal, prior: prior?.ok ? prior.value : null, labeled, sessionRef, tree: snapshot.tree, now, hookEvidence };
+  const input = { seal: toSeal, prior: prior?.ok ? prior.value : null, labeled, sessionRef, tree: snapshot.tree, now, hookEvidence, branch: snapshot.branch };
   const client = createClient({ env, timeoutMs: 10_000 });
 
   let planned = planLedgerSeal(input);
-  if (!planned.ok && planned.needsDecisions) {
-    // A decision is replaced by its words: its ID is read once from the ledger.
+  // A decision replaced, or a constraint retired, by its words: its ID is read once from the ledger.
+  for (const need of [
+    { asks: "needsDecisions", kind: "decision", verb: "replace", id: "d-3", give: (list) => ({ decisions: list.items, decisionsComplete: list.complete }) },
+    { asks: "needsConstraints", kind: "constraint", verb: "retire", id: "c-3", give: (list) => ({ constraintItems: list.items, constraintsComplete: list.complete }) },
+  ]) {
+    if (planned.ok || !planned[need.asks]) continue;
     if (!client.apiKey) return notConnected();
-    let decisions;
+    let list;
     try {
-      decisions = await readActiveDecisions(client, { projectId: link.projectId, branch: snapshot.branch });
+      list = await readActiveItems(client, { projectId: link.projectId, branch: snapshot.branch, kind: need.kind });
     } catch (error) {
       if (error instanceof HypherUnavailable) return unavailable();
       throw error;
     }
-    if (!decisions.ok) {
-      return refused("rejected", `Hypher could not list the decisions to find the one to replace (${decisions.error}). Nothing was sent. Name it by its ID (d-3) and seal again.`);
+    if (!list.ok) {
+      return refused("rejected", `Hypher could not list the ${need.kind}s to find the one to ${need.verb} (${list.error}). Nothing was sent. Name it by its ID (${need.id}) and seal again.`);
     }
-    planned = planLedgerSeal({ ...input, decisions: decisions.items, decisionsComplete: decisions.complete });
+    Object.assign(input, need.give(list));
+    planned = planLedgerSeal(input);
   }
   if (!planned.ok) return refused("invalid", planned.error);
   // Carry the working-tree hash on clean ledger seals too so shallow clones on the same tree match without false stops.

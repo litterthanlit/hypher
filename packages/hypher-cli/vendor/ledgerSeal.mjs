@@ -17,11 +17,12 @@
  *
  * Lists are additive. A ledger holds more than one save's worth, so leaving a line out of `completed`,
  * `unverified`, `open`, or `blockers` removes nothing. A task is closed by listing it under `completed`,
- * a decision is replaced by naming its ID, and anything else is a raw op (`ops`), for example
+ * a decision is replaced by naming its ID, a constraint leaves through `retireConstraints`, and anything else is a raw op (`ops`), for example
  * `decision.retire`, `blocker.resolve`, or `task.drop`.
  */
 import { noteText } from "./handoffNote.mjs";
-import { evidenceFromSeal } from "./handoffSeal.mjs";
+import { labelBranchRules } from "./branchRule.mjs";
+import { evidenceFromSeal, whyRetire } from "./handoffSeal.mjs";
 import { LEDGER_MAX_TEXT, parseLedgerCall } from "./ledgerOps.mjs";
 /** A body larger than this does not fit `/api/mcp` (`MAX_BODY_BYTES` in the route). */
 export const LEDGER_CALL_MAX_BYTES = 25_000;
@@ -41,6 +42,8 @@ function short(text, max = 60) {
 }
 const DISPLAY_ID = /^d-[1-9]\d{0,8}$/i;
 const WINDOW_NUMBER = /^D\d+$/i;
+const CONSTRAINT_ID = /^c-[1-9]\d{0,8}$/i;
+const CONSTRAINT_WINDOW_NUMBER = /^C\d+$/i;
 /** The numbering of the old note (D1, D2…), which a project with a ledger no longer has. */
 export function windowNumberHint(ref) {
     return `${ref} is a number from the old note, and decisions in this project have IDs like d-3. Use the ID shown in the note ("d-3: …"), or part of the old decision's words.`;
@@ -50,7 +53,7 @@ export function windowNumberHint(ref) {
  * characters or more). `items` is newest first, as the read route lists them. When the list was cut at
  * its page size, a miss says so and points at the ID.
  */
-export function resolveDecisionText(items, reference, complete = true) {
+export function resolveDecisionText(items, reference, complete = true, noun = "decision") {
     const ref = reference.trim();
     const wanted = lower(ref);
     const exact = items.find((item) => lower(item.text.trim()) === wanted);
@@ -61,9 +64,9 @@ export function resolveDecisionText(items, reference, complete = true) {
         return { ok: true, id: partial[0].id };
     const list = (rows) => rows.slice(0, 8).map((item) => `${item.id} "${short(item.text, 50)}"`).join(", ") + (rows.length > 8 ? `, and ${rows.length - 8} more` : "");
     if (partial.length > 1)
-        return { ok: false, error: `"${short(ref, 50)}" matches ${partial.length} decisions (${list(partial)}); use the decision's ID, for example ${partial[0].id}.` };
-    const cut = complete ? "" : " Only the newest decisions were checked; use the decision's ID (`hypher resume --full` lists them).";
-    return { ok: false, error: `No active decision matches "${short(ref, 50)}".${items.length ? ` Decisions: ${list(items)}.` : " There are no decisions to replace."}${cut}` };
+        return { ok: false, error: `"${short(ref, 50)}" matches ${partial.length} ${noun}s (${list(partial)}); use the ${noun}'s ID, for example ${partial[0].id}.` };
+    const cut = complete ? "" : ` Only the newest ${noun}s were checked; use the ${noun}'s ID (\`hypher resume --full\` lists them).`;
+    return { ok: false, error: `No active ${noun} matches "${short(ref, 50)}".${items.length ? ` ${noun === "decision" ? "Decisions" : "Constraints"}: ${list(items)}.` : ` There are no ${noun}s to ${noun === "decision" ? "replace" : "retire"}.`}${cut}` };
 }
 function fail(error) {
     return { ok: false, error };
@@ -111,6 +114,22 @@ export function planLedgerSeal(input) {
     }
     if (needsLookup && !input.decisions)
         return { ok: false, needsDecisions: true };
+    const retire = (seal.retireConstraints ?? []).flatMap((raw) => {
+        const constraint = clean(raw?.constraint);
+        return constraint ? [{ constraint, why: clean(raw.why) }] : [];
+    });
+    for (const { constraint, why } of retire) {
+        if (!why)
+            return fail(whyRetire(constraint));
+        if (CONSTRAINT_WINDOW_NUMBER.test(constraint)) {
+            return fail(`${constraint} is a number from the old note, and constraints in this project have IDs like c-3. Use the ID shown in the note ("c-3: …"), or part of the constraint's words.`);
+        }
+    }
+    if (retire.some(({ constraint }) => !CONSTRAINT_ID.test(constraint)) && !input.constraintItems)
+        return { ok: false, needsConstraints: true };
+    const branchRules = labelBranchRules(cleanList(seal.branchRules), input.branch);
+    if (!branchRules.ok)
+        return branchRules;
     const ops = [];
     const labels = [];
     const push = (op, label) => {
@@ -152,9 +171,24 @@ export function planLedgerSeal(input) {
             push({ type: "decision.add", text, reason, sourceRefs: [sessionRef] }, label);
         }
     }
-    // Constraints are only added. One the window already holds is not sent again.
+    // The ledger keeps a person's constraint and files the retirement as a question; an agent's goes.
+    const retired = new Set();
+    for (const { constraint, why } of retire) {
+        let id = lower(constraint);
+        if (!CONSTRAINT_ID.test(constraint)) {
+            const found = resolveDecisionText(input.constraintItems ?? [], constraint, input.constraintsComplete ?? true, "constraint");
+            if (!found.ok)
+                return found;
+            id = found.id;
+        }
+        if (retired.has(id))
+            return fail(`${id} is retired twice.`);
+        retired.add(id);
+        push({ type: "constraint.retire", id, reason: why }, `retirement of ${id}`);
+    }
+    // One the window already holds is not sent again.
     const constraints = new Set((prior?.constraints ?? []).map((item) => lower(item.trim())));
-    for (const text of cleanList(seal.constraints)) {
+    for (const text of [...cleanList(seal.constraints), ...branchRules.constraints]) {
         if (constraints.has(lower(text)))
             continue;
         constraints.add(lower(text));

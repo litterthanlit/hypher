@@ -47,6 +47,9 @@
  *
  * A lost save response now gets one identical replay. The CLI records an unresolved
  * outcome on the branch and blocks the next bridge seal until resume.
+ *
+ * An EIGHTH difference is declared: a save can now retire a constraint, so the refusal of one too many no longer says
+ * constraints are only added. It names the flag and lists the constraints. Only that sentence of that step differs.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -286,6 +289,12 @@ test("off and shadow: every request, every printed line, and the state file are 
           expected.text = [warning];
           expected.requests = [];
         }
+      }
+      if (label === "seal-too-many / hypher seal, a ninth constraint after eight") {
+        const onlyAdded = "Constraints are only added here; ask the builder which one to retire.";
+        assert.ok(expected.stdout[0].endsWith(onlyAdded));
+        expected.stdout[0] = expected.stdout[0].replace(onlyAdded,
+          'Retire one that no longer holds (--retire-constraint "C1" --why "…"), or ask the builder which one can go. Constraints: C1 "No new payment provider in v1".');
       }
       assert.deepEqual(replayed[index].steps[at], expected, label);
     }

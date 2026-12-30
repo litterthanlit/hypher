@@ -575,7 +575,21 @@ export function getHypherMcpToolDescriptors(): HypherMcpToolDescriptor[] {
               additionalProperties: false,
             },
           },
-          constraints: { type: "array", items: { type: "string" }, description: "New constraints, if any." },
+          constraints: { type: "array", items: { type: "string" }, description: "New rules every agent on this project must follow, if any. A rule for this job only goes in branchRules." },
+          branchRules: { type: "array", items: { type: "string" }, description: "Rules for this branch's job only. Agents on other branches are not shown them." },
+          retireConstraints: {
+            type: "array",
+            description: "Constraints that no longer hold, each with why. A rule the user wrote stays until they remove it.",
+            items: {
+              type: "object",
+              properties: {
+                constraint: { type: "string", description: "Its words, or a unique part of them (or c-3 when Ledger: on)." },
+                why: { type: "string" },
+              },
+              required: ["constraint", "why"],
+              additionalProperties: false,
+            },
+          },
           completed: { type: "array", items: { type: "string" }, description: "Work finished in this session." },
           unverified: { type: "array", items: { type: "string" }, description: "Work that still needs checking." },
           open: { type: "array", items: { type: "string" }, description: "Only when Ledger: on. Tasks that remain open." },
@@ -983,6 +997,7 @@ export function formatHandoffResumeResult(result: {
   checkpoint?: NoteCheckpoint;
   checkpointChecked?: boolean;
   currentTree?: string;
+  unshownDecisions?: string[];
 }, legacyCheckout?: RepoSnapshot): HypherMcpToolResult {
   // Older CLIs run git against proposal.repo even before the first seal. Give only
   // that reader its own observed checkout. Keep the saved snapshot and note intact.
@@ -1014,6 +1029,7 @@ export function formatHandoffResumeResult(result: {
     // that, without reading prose: an installed CLI never updates itself, so what it keys on has to be
     // a field, not a sentence. Undefined for every other project, so the key is not in the answer.
     ledgerNote: result.ledgerNote,
+    ...(result.unshownDecisions?.length ? { unshownDecisions: result.unshownDecisions } : {}),
     ...(result.checkpoint || result.checkpointChecked ? { checkpoint: result.checkpoint ?? null } : {}),
     transfersCode: false as const,
     checksOut: false as const,
@@ -1023,6 +1039,7 @@ export function formatHandoffResumeResult(result: {
     from: result.sourceAgent,
     checkpoint: result.checkpoint,
     currentTree: result.currentTree,
+    unshownDecisions: result.unshownDecisions,
   };
   if (!result.ok) {
     const preserved = typeof result.preservedRevision === "number"
@@ -1082,7 +1099,7 @@ function injectCheckpointIntoLedgerText(ledgerNote: string, checkpoint: NoteChec
 function handoffPacketText(
   proposal: unknown,
   revision: number | undefined,
-  meta: { savedAt?: number; from?: string; checkpoint?: NoteCheckpoint; currentTree?: string } = {}
+  meta: { savedAt?: number; from?: string; checkpoint?: NoteCheckpoint; currentTree?: string; unshownDecisions?: string[] } = {}
 ): string {
   if (proposal === undefined) return "";
   // Lenient, so a handoff with a field this server does not know still gets its note, never an empty string.
@@ -1096,6 +1113,7 @@ function handoffPacketText(
     from: meta.from,
     checkpoint: meta.checkpoint ?? null,
     currentTree: meta.currentTree ?? null,
+    unshownDecisions: meta.unshownDecisions,
   })}`;
 }
 

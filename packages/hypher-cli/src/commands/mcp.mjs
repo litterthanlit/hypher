@@ -17,7 +17,7 @@ import { describeWholeLedger } from "../ledger.mjs";
 import { detectAgent, resumeHere, sealHere } from "../session.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 import { acknowledgeHere } from "./ack.mjs";
-import { evidenceInput } from "./seal.mjs";
+import { evidenceInput, retireInput } from "./seal.mjs";
 
 const SUPPORTED_PROTOCOLS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
 
@@ -71,7 +71,20 @@ export const LOCAL_TOOLS = [
             required: ["decision", "why"],
           },
         },
-        constraints: LIST("New constraints, if any."),
+        constraints: LIST("New rules every agent on this project must follow, if any. A rule for this job only goes in branchRules."),
+        branchRules: LIST("Rules for this branch's job only. Agents on other branches are not shown them."),
+        retireConstraints: {
+          type: "array",
+          description: "Constraints in the note that no longer hold, each with why. A rule the user wrote stays until they remove it.",
+          items: {
+            type: "object",
+            properties: {
+              constraint: { type: "string", description: "Its words from the note, or a unique part of them. When the note says Ledger: on, its ID (c-3) works too." },
+              why: { type: "string" },
+            },
+            required: ["constraint", "why"],
+          },
+        },
         completed: LIST("Work you finished (reported, not verified). With a decision ledger, listing a task here closes it."),
         unverified: LIST("Work that still needs checking."),
         open: LIST("Only when the note says Ledger: on. Tasks that are still open: started or planned, not done and not waiting to be checked."),
@@ -217,6 +230,8 @@ export async function callLocalTool(name, args, session) {
           ? args.decisions.map((item) => ({ decision: item?.decision, why: item?.why ?? item?.reason, replaces: item?.replaces }))
           : [],
         constraints: asList(args?.constraints),
+        branchRules: asList(args?.branchRules),
+        retireConstraints: retireInput(args?.retireConstraints),
         completed: asList(args?.completed),
         unverified: asList(args?.unverified),
         blockers: asList(args?.blockers),

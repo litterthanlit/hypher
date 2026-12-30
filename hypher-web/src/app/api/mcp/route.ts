@@ -522,6 +522,13 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         ...(typeof args.goal === "string" ? { goal: args.goal } : {}),
         decisions,
         constraints: asStringList(args.constraints),
+        branchRules: asStringList(args.branchRules),
+        ...(Array.isArray(args.retireConstraints) ? {
+          retireConstraints: args.retireConstraints.map((item: any) => ({
+            constraint: typeof item?.constraint === "string" ? item.constraint : "",
+            why: typeof item?.why === "string" ? item.why : "",
+          })),
+        } : {}),
         completed: asStringList(args.completed),
         unverified: asStringList(args.unverified),
         open: asStringList(args.open),
@@ -607,16 +614,16 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         const decisionItems: DecisionItem[] = allItems
           .filter((item: any) => item?.kind === "decision" && typeof item.id === "string" && typeof item.text === "string")
           .map((item: any) => ({ id: item.id, text: item.text }));
-        const constraintTexts: string[] = allItems
-          .filter((item: any) => item?.kind === "constraint" && typeof item.text === "string")
-          .map((item: any) => item.text);
+        const constraintItems: DecisionItem[] = allItems
+          .filter((item: any) => item?.kind === "constraint" && typeof item.id === "string" && typeof item.text === "string")
+          .map((item: any) => ({ id: item.id, text: item.text }));
         const wsList = Array.isArray(ledgerRead.workstreams?.list) ? ledgerRead.workstreams.list : [];
         const currentWs = wsList.find((ws: any) => ws?.branch === repo.branch);
         const fallbackWs = wsList[0];
         const prior = {
           goal: String((currentWs ?? fallbackWs)?.goal ?? ""),
           decisions: decisionItems.map((d) => ({ decision: d.text, reason: "", sourceRefs: [] })),
-          constraints: constraintTexts,
+          constraints: constraintItems.map((item) => item.text),
         };
         const planned = planLedgerSeal({
           seal: sealInput,
@@ -627,6 +634,9 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           now,
           decisions: decisionItems,
           decisionsComplete: !ledgerRead.items?.next,
+          constraintItems,
+          constraintsComplete: !ledgerRead.items?.next,
+          branch: repo.branch,
         });
         if (!planned.ok) {
           return errorToolResult("invalid", "error" in planned ? planned.error : "Could not resolve decision reference.");

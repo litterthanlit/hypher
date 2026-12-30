@@ -944,3 +944,60 @@ describe("A decision pinned after a save (ledger off)", () => {
     expect(JSON.stringify(await w.read())).not.toContain("Foreign");
   });
 });
+
+describe("Approved decisions past the eighth (ledger off)", () => {
+  const pinned = { pinnedAsDecision: true, captureType: "decision" };
+  const text = (result: any) => formatHandoffResumeResult(result).content[0].text;
+
+  it("reach the agent when eight are already saved, and never break a save", async () => {
+    const w = await captureSession("off");
+    for (let i = 0; i < 8; i++) await w.note("Use option " + i, pinned);
+    await w.seal(await w.read(), false);
+    expect(await w.read()).not.toHaveProperty("unshownDecisions");
+    await w.note("Proof comes first", pinned);
+    const result = await w.read();
+    expect(result.proposal.decisions).toHaveLength(8);
+    expect(result.unshownDecisions).toEqual(["Proof comes first"]);
+    expect(formatHandoffResumeResult(result).structuredContent).toMatchObject({ unshownDecisions: ["Proof comes first"] });
+    expect(text(result)).toMatch(/Also approved.*Proof comes first/);
+    await w.seal(result, false);
+    expect((await w.read()).unshownDecisions).toEqual(["Proof comes first"]);
+  });
+
+  it("reach the first agent, before any save", async () => {
+    const w = await captureSession("off");
+    for (let i = 0; i < 9; i++) await w.note("Use option " + i, pinned);
+    const result = await w.read();
+    const shown = result.proposal.decisions.map((d: any) => d.decision);
+    expect(result.unshownDecisions).toHaveLength(1);
+    expect([...shown, ...result.unshownDecisions].sort()).toEqual(Array.from({ length: 9 }, (_, i) => "Use option " + i));
+    expect(text(result)).toMatch(/Also approved/);
+  });
+});
+
+describe("Retiring a rule (ledger off)", () => {
+  const change = (w: Awaited<ReturnType<typeof captureSession>>, result: any, constraints: string[]) =>
+    w.fake.run(save, {
+      userId: "u1", projectId: w.fake.rows("objects")[0]._id, source: "codex", expectedBaseRevision: result.revision,
+      title: "Save", body: "Progress", idempotencyKey: "retire-" + Math.random(), now: Date.now(), proposal: { ...result.proposal, constraints },
+    });
+
+  it("lets a save drop an agent's rule but never the owner's, until the owner removes it", async () => {
+    const w = await captureSession("off");
+    const id = await w.note("Don't widen OAuth.");
+    await w.seal(await w.read());
+    const [owned] = (await w.read()).proposal.constraints;
+    expect((await change(w, await w.read(), [owned, "Small cleanups only"])).ok).toBe(true);
+
+    const refused = await change(w, await w.read(), ["Small cleanups only"]);
+    expect(refused).toMatchObject({ ok: false, status: 400 });
+    expect(refused.error).toContain(owned);
+    expect((await w.read()).proposal.constraints).toEqual([owned, "Small cleanups only"]);
+
+    expect((await change(w, await w.read(), [owned])).ok).toBe(true);
+    expect((await w.read()).proposal.constraints).toEqual([owned]);
+    await w.patch(id, { excludeFromPackets: true });
+    expect((await w.read()).proposal.constraints).toEqual([]);
+    expect((await change(w, await w.read(), [])).ok).toBe(true);
+  });
+});

@@ -86,6 +86,7 @@ type Wire = {
     evidence?: HandoffProposalV1["evidence"];
   };
   currentTree?: string;
+  unshownDecisions?: string[];
 };
 
 function withoutEmpty(value: Wire): Wire {
@@ -197,10 +198,12 @@ async function awaitingPins(ctx: MutationCtx, userId: string, projectId: Id<"obj
  * Add the pins no save has carried yet, so a person's decision reaches the next agent without one.
  * To make room, the oldest agent report stops being cited (its decisions stay), and a full decision
  * list gives up its oldest reported decision, never an approved one. A pin that still does not fit
- * stays waiting: eight approved decisions, or eight sources that are all the project's own.
+ * stays waiting (eight approved decisions, or eight sources that are all the project's own) and is
+ * returned in `unshown`, so the note can still say it.
  */
-function withAwaitingPins(proposal: HandoffProposalV1, pins: AwaitingPin[]): HandoffProposalV1 {
+function withAwaitingPins(proposal: HandoffProposalV1, pins: AwaitingPin[]): { proposal: HandoffProposalV1; unshown: string[] } {
   let { decisions, sources } = proposal;
+  const unshown: string[] = [];
   for (const pin of pins) {
     const ref = String(pin.captureId);
     const same = decisions.find((item) => decisionKey(item) === pin.key);
@@ -210,7 +213,10 @@ function withAwaitingPins(proposal: HandoffProposalV1, pins: AwaitingPin[]): Han
     let nextDecisions = decisions.filter((item) => item !== same && item.decision !== emptyDecision.decision && !reworded(item));
     if (nextDecisions.length >= COLD_START_MAX_ITEMS) {
       const oldest = nextDecisions.findIndex((item) => item.status !== "approved");
-      if (oldest < 0) continue;
+      if (oldest < 0) {
+        unshown.push(pin.decision.decision);
+        continue;
+      }
       nextDecisions = nextDecisions.filter((_, index) => index !== oldest);
     }
     let nextSources = sources;
@@ -219,7 +225,10 @@ function withAwaitingPins(proposal: HandoffProposalV1, pins: AwaitingPin[]): Han
         const cited = new Set(nextDecisions.flatMap((item) => item.sourceRefs ?? []));
         const spare = sources.find((source) => source.kind !== "capture" && !cited.has(source.ref))
           ?? sources.find((source) => source.kind !== "capture");
-        if (!spare) continue;
+        if (!spare) {
+          unshown.push(pin.decision.decision);
+          continue;
+        }
         nextSources = sources.filter((source) => source !== spare);
         nextDecisions = nextDecisions.map((item) => withoutSource(item, spare.ref));
       }
@@ -234,7 +243,7 @@ function withAwaitingPins(proposal: HandoffProposalV1, pins: AwaitingPin[]): Han
     decisions = [...nextDecisions, { ...pin.decision, ...(same?.supersedes ? { supersedes: same.supersedes } : {}) }];
     sources = nextSources;
   }
-  return { ...proposal, decisions, sources };
+  return { proposal: { ...proposal, decisions, sources }, unshown };
 }
 
 function withoutSource(item: HandoffDecision, ref: string): HandoffDecision {
@@ -264,7 +273,7 @@ function baselineWithPins(previous: HandoffProposalV1, pins: AwaitingPin[], next
   const replaced = newlyReplaced(previous, next);
   const named = pins.filter((pin) => replaced.has(pin.key));
   const namedKeys = new Set(named.map((pin) => pin.key));
-  const kept = new Set([...withAwaitingPins(previous, pins).decisions, ...next.decisions].map(decisionKey));
+  const kept = new Set([...withAwaitingPins(previous, pins).proposal.decisions, ...next.decisions].map(decisionKey));
   return {
     ...previous,
     decisions: [
@@ -273,6 +282,29 @@ function baselineWithPins(previous: HandoffProposalV1, pins: AwaitingPin[], next
       ...named.map((pin) => pin.decision),
     ],
   };
+}
+
+/**
+ * The rules the project owner wrote that this save leaves out. An agent may retire a rule an agent
+ * reported; the owner's own goes only when they delete or exclude the note it came from.
+ */
+async function droppedOwnerRules(
+  ctx: MutationCtx, userId: string, projectId: Id<"objects">, previous: HandoffProposalV1, next: HandoffProposalV1
+): Promise<string[]> {
+  const kept = new Set(next.constraints.map(guidanceKey));
+  const dropped = previous.constraints.filter((line) => !kept.has(guidanceKey(line)));
+  const owned = new Set<string>();
+  if (!dropped.length) return [];
+  for (const source of previous.sources) {
+    if (source.kind !== "capture") continue;
+    const capture = await ctx.db.get(source.sourceId as Id<"objects">).catch(() => null);
+    // A note pinned as a decision is carried, and protected, as a decision.
+    if (!captureStandsInProject(capture, userId, projectId) || capture.pinnedAsDecision
+      || capture.source === "agent" || capture.captureType === "agent_output") continue;
+    const stated = new Set(captureGuidanceKeys(capture.content ?? capture.name ?? ""));
+    for (const line of dropped) if (stated.has(guidanceKey(line))) owned.add(line);
+  }
+  return [...owned];
 }
 
 /** A pin stops waiting once a save states it as approved or replaces it. */
@@ -651,6 +683,10 @@ export const commitForUser = internalMutation({
     );
     const transitionError = validateDecisionTransition(decisionBaseline(previous), verifiedProposal, sources.approvedSourceRefs);
     if (transitionError) return { ok: false, status: 400, code: "invalid", error: transitionError };
+    const ownerRules = previous ? await droppedOwnerRules(ctx, args.userId, args.projectId, previous, verifiedProposal) : [];
+    if (ownerRules.length) {
+      return { ok: false, status: 400, code: "invalid", error: `The project owner wrote these rules, so a save cannot remove them: ${ownerRules.map((rule) => `"${rule}"`).join(", ")}. Keep them word for word, or ask the owner to delete them in Hypher.` };
+    }
     const planned = commitStructuredHandoff({
       projectId: String(args.projectId),
       headRevision: loaded?.head.revision ?? 0,
@@ -761,7 +797,7 @@ function uniqueColdStartList(items: Array<string | undefined | null>, max = COLD
 async function loadColdStartMemoryProposal(
   ctx: Pick<MutationCtx, "db">,
   input: { userId: string; projectId: Id<"objects">; projectName: string; githubRepo?: string }
-): Promise<{ proposal: HandoffProposalV1; savedAt: number } | null> {
+): Promise<{ proposal: HandoffProposalV1; savedAt: number; unshown: string[] } | null> {
   const stored = await ctx.db
     .query("projectMemories")
     .withIndex("by_user_project", (q) => q.eq("userId", input.userId).eq("projectId", input.projectId))
@@ -809,6 +845,7 @@ async function loadColdStartMemoryProposal(
   const decisionKeys = new Set<string>();
   const sources: HandoffSource[] = [];
   const sourceRefsSeen = new Set<string>();
+  const unshown: string[] = [];
 
   for (const cap of activeCaptures) {
     if (cap.pinnedAsDecision !== true) continue;
@@ -817,6 +854,10 @@ async function loadColdStartMemoryProposal(
     const key = text.toLowerCase();
     if (decisionKeys.has(key)) continue;
     decisionKeys.add(key);
+    if (decisions.length >= COLD_START_MAX_ITEMS) {
+      unshown.push(text);
+      continue;
+    }
     const capId = String(cap._id);
     decisions.push({
       decision: text,
@@ -828,7 +869,6 @@ async function loadColdStartMemoryProposal(
       sourceRefsSeen.add(capId);
       sources.push({ ref: capId, kind: "capture", sourceId: capId });
     }
-    if (decisions.length >= COLD_START_MAX_ITEMS) break;
   }
 
   for (const raw of memory.importantDecisions ?? []) {
@@ -908,6 +948,7 @@ async function loadColdStartMemoryProposal(
   return {
     proposal: parsed.value,
     savedAt,
+    unshown,
   };
 }
 
@@ -946,6 +987,7 @@ export const deliverForUser = internalMutation({
     let head = loaded?.head ?? null;
     let ledgerNote: string | undefined;
     let ledgerOn = false;
+    let unshown: string[] = [];
     // Only a genuine Git tree hash (`tree:<40|64 hex>`) can match check evidence; never substitute a commit SHA.
     const treeMatch = /^tree:([0-9a-f]{40}|[0-9a-f]{64})$/i.exec(args.currentRepo.dirtyFingerprint?.trim() ?? "");
     const currentTree = treeMatch ? treeMatch[1].toLowerCase() : undefined;
@@ -981,7 +1023,9 @@ export const deliverForUser = internalMutation({
           ledgerNote = served.note;
         } else {
           const view = await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal);
-          head = { ...loaded.head, proposal: withAwaitingPins(view, await awaitingPins(ctx, args.userId, args.projectId)) };
+          const withPins = withAwaitingPins(view, await awaitingPins(ctx, args.userId, args.projectId));
+          head = { ...loaded.head, proposal: withPins.proposal };
+          unshown = withPins.unshown;
         }
       }
       const latestCp = await ctx.db
@@ -1052,6 +1096,7 @@ export const deliverForUser = internalMutation({
           sourceAgent: "human",
           savedAt: coldStart.savedAt,
           proposal: coldStart.proposal,
+          ...(coldStart.unshown.length ? { unshownDecisions: coldStart.unshown } : {}),
           repoSnapshot: coldStart.proposal.repo,
           repoMatch: comparison.match,
           warning: comparison.warning,
@@ -1121,6 +1166,7 @@ export const deliverForUser = internalMutation({
       ledgerNote: planned.ok ? ledgerNote : undefined,
       checkpoint: planned.ok ? checkpoint : undefined,
       currentTree: planned.ok ? currentTree : undefined,
+      unshownDecisions: planned.ok && unshown.length ? unshown : undefined,
     });
   },
 });
