@@ -6,8 +6,8 @@
  * disagree. A difference is a `diff` unless it is one the design chose on purpose; those are listed as
  * `expected`, so they stay visible and do not hide a real one:
  *
- * - a check, or a person's constraint, that the snapshot left out and the ledger keeps (evidence only
- *   accumulates, and an agent cannot relax what a person wrote);
+ * - a check the snapshot left out, because evidence only accumulates, and a constraint it left out that
+ *   the ledger keeps, because a person wrote it or it was past the window the writer was shown;
  * - a source a later snapshot stopped citing for a decision it carries, because sources only accumulate;
  * - an approval whose capture is not pinned now, which the ledger keeps as an agent report;
  * - the ledger remembering which decision a replacement replaced after the snapshot stopped saying so.
@@ -72,6 +72,8 @@ export function compareShadow(input: {
   snapshot: HandoffProposalV1;
   window: HandoffProposalV1;
   downgraded?: ReadonlySet<string>;
+  /** Every source the ledger holds for a decision, by its lowercased words. The window has room for eight in all. */
+  heldRefs?: ReadonlyMap<string, readonly string[]>;
 }): ShadowComparison {
   const { snapshot, window } = input;
   const downgraded = input.downgraded ?? new Set<string>();
@@ -132,7 +134,8 @@ export function compareShadow(input: {
     const savedRefs = citedRefs(snapshot, saved);
     const shownRefs = citedRefs(window, shown);
     if (savedRefs.join("\n") !== shownRefs.join("\n")) {
-      if (savedRefs.every((ref) => shownRefs.includes(ref))) expected.push(`decision ${name}: the ledger keeps a source the saved snapshot no longer cites`);
+      const held = new Set([...shownRefs, ...(input.heldRefs?.get(id) ?? [])]);
+      if (savedRefs.every((ref) => held.has(ref))) expected.push(`decision ${name}: the ledger keeps a source the saved snapshot no longer cites`);
       else diffs.push(`decision ${name}: sources differ (ledger ${shownRefs.length}, saved ${savedRefs.length})`);
     }
   }

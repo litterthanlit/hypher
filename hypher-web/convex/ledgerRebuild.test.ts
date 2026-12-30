@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activeItems } from "../shared/ledgerFold";
 import { proposal, repo, repoAt, world, type World } from "../shared/ledgerWorld";
+import * as ledgerSync from "../shared/ledgerSync";
 import type { HandoffProposalV1 } from "../shared/structuredHandoff";
+
+vi.mock("../shared/ledgerSync", async (original) => ({ ...(await original<typeof import("../shared/ledgerSync")>()) }));
 
 beforeEach(() => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -64,13 +67,70 @@ describe("turning the ledger on for a project that saved with it off", () => {
     await w.backfill();
     const refused = await w.setMode("on");
     expect(refused).toMatchObject({ ok: false, mode: "shadow" });
-    expect(refused.reasons).toEqual([expect.stringContaining("1 pinned decision is in no saved handoff")]);
+    expect(refused.reasons).toEqual([expect.stringContaining(`agents would stop seeing them as approved: ${late}.`)]);
     const view = shown(await w.resume());
     expect(view.decisions.map((item) => item.decision)).toContain("Approval takes one yes");
     expect(await w.save(view, { base: 5, key: "s-5" })).toMatchObject({ ok: true, revision: 6 });
     await w.drain();
     expect(await w.setMode("on")).toMatchObject({ ok: true });
     expect(activeItems(w.state(), "decision").filter((item) => item.status === "approved").map((item) => item.approvedVia).sort()).toEqual([capture, late].sort());
+  });
+});
+
+describe("what the switch refuses", () => {
+  it("counts a pin as held only by the approval it gave, not by a decision that cites it or once did", async () => {
+    const w = await world();
+    const cited = await pin(w, "Use Postgres", { pinnedAsDecision: false });
+    const sources = [{ ref: "note", kind: "capture" as const, sourceId: cited }];
+    expect(await w.save(proposal({ decisions: [{ decision: "Use Postgres", reason: "Agent read it", sourceRefs: ["note"] }], sources }), { base: 0, key: "c-0" })).toMatchObject({ ok: true });
+    await w.backfill();
+    const patch = (fields: Record<string, unknown>) => w.fake.run((ctx: any) => ctx.db.patch(cited, fields), {});
+    await patch({ pinnedAsDecision: true, pinAwaitingSave: true });
+    expect((await w.setMode("on")).reasons).toEqual([expect.stringContaining(cited)]);
+
+    // A save states it as approved, a later one replaces it, and the person pins it again.
+    const approved = { decision: "Use Postgres", reason: "Agent read it", status: "approved" as const, sourceRefs: ["note"] };
+    expect(await w.save(proposal({ decisions: [approved], sources }), { base: 1, key: "c-1" })).toMatchObject({ ok: true });
+    const newer = { ref: "newer", kind: "capture" as const, sourceId: await pin(w, "Use SQLite") };
+    expect(await w.save(proposal({ decisions: [{ decision: "Use SQLite", reason: "Changed", status: "approved", supersedes: "Use Postgres", sourceRefs: ["newer"] }], sources: [newer] }), { base: 2, key: "c-2" })).toMatchObject({ ok: true });
+    await w.backfill();
+    expect(await w.setMode("on")).toMatchObject({ ok: true });
+    await w.setMode("off");
+    await patch({ pinAwaitingSave: true });
+    expect((await w.setMode("on")).reasons).toEqual([expect.stringContaining(cited)]);
+  });
+
+  it("does not wait for a pin that no agent is shown", async () => {
+    const { w } = await savedWhileOff();
+    await pin(w, "   ", { pinAwaitingSave: true });
+    await pin(w, `Use the key ghp_${"a1B2".repeat(9)}`, { pinAwaitingSave: true });
+    await w.backfill();
+    expect(await w.setMode("on")).toMatchObject({ ok: true });
+  });
+
+  it("names a dropped rule that an older fold kept, though every check is clean, and a rebuild clears it", async () => {
+    const w = await world();
+    await w.save(proposal({ constraints: ["Cleanup only", "Keep it private"] }), { base: 0, key: "r-0" });
+    await w.save(proposal({ constraints: ["Keep it private"] }), { base: 1, key: "r-1" });
+    await w.save(proposal({ constraints: ["Keep it private"], nextAction: "Ship it" }), { base: 2, key: "r-2" });
+    const step = ledgerSync.stepV1Save;
+    vi.spyOn(ledgerSync, "stepV1Row").mockImplementation((input) => step(input) as ReturnType<typeof ledgerSync.stepV1Row>);
+    await w.backfill();
+    vi.mocked(ledgerSync.stepV1Row).mockRestore();
+    expect(await w.status()).toMatchObject({ clean: 3, differs: 0, failed: 0 });
+    expect((await w.setMode("on")).reasons).toEqual([expect.stringMatching(/bring back constraints.*c-1\..*rebuildProject/)]);
+    expect(await w.rebuild()).toMatchObject({ ok: true, clean: 3 });
+    expect(await w.setMode("on")).toMatchObject({ ok: true });
+  });
+
+  it("lets a project go back to on when its ledger holds more constraints than a save shows", async () => {
+    const w = await world();
+    await w.save(proposal({ constraints: Array.from({ length: 8 }, (_, at) => `Rule ${at}`) }), { base: 0, key: "m-0" });
+    await w.backfill();
+    expect(await w.setMode("on")).toMatchObject({ ok: true });
+    expect(await w.append({ baseRevision: 1, repo, ops: [{ type: "constraint.add", text: "Rule 8" }] })).toMatchObject({ ok: true });
+    await w.setMode("off");
+    expect(await w.setMode("on")).toMatchObject({ ok: true });
   });
 });
 

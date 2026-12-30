@@ -14,7 +14,7 @@ import { foldLedgerFrom, type LedgerCheckpoint, type LedgerOutcomeRecord, type L
 import { ledgerCallContentHash, parseLedgerOp, type LedgerCall, type LedgerLogEntry, type LedgerOp } from "./ledgerOps";
 import { compareShadow, type ShadowComparison } from "./ledgerShadow";
 import { agentContext } from "./ledgerStore";
-import { workstreamOf } from "./ledgerFold";
+import { activeItems, workstreamOf } from "./ledgerFold";
 import { buildV1Window, planV1Save, type LedgerWindow } from "./ledgerV1";
 import type { HandoffProposalV1, RepoSnapshot } from "./structuredHandoff";
 
@@ -242,6 +242,7 @@ export function stepV1Save(input: {
     return { ok: false, kind: "fold", error: error instanceof Error ? error.message : String(error) };
   }
   const window = buildV1Window({ state: next, repo: row.proposal.repo });
+  const heldRefs = new Map(activeItems(next, "decision").map((item) => [item.text.trim().toLowerCase(), item.sourceRefs]));
   return {
     ok: true,
     entries,
@@ -249,7 +250,7 @@ export function stepV1Save(input: {
     checkpoint,
     outcomes,
     call,
-    comparison: compareShadow({ snapshot: row.proposal, window: window.proposal, downgraded: prepared.downgraded }),
+    comparison: compareShadow({ snapshot: row.proposal, window: window.proposal, downgraded: prepared.downgraded, heldRefs }),
     window,
   };
 }

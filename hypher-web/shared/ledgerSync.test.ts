@@ -127,6 +127,15 @@ describe("stepV1Row", () => {
     expect(state.items).toMatchObject([{ id: "d-1", status: "approved", approvedVia: "cap_1", sourceRefs: ["cap_1", "chat"] }]);
   });
 
+  it("stays clean when a decision has cited more sources over its life than the window has room for", () => {
+    const { steps, state } = walk(Array.from({ length: 12 }, (_, at) => proposal({
+      decisions: [{ decision: "Keep guest checkout", reason: "User said so", sourceRefs: [`chat-${at}`] }],
+      sources: [{ ref: `chat-${at}`, kind: "agent_report" }],
+    })));
+    expect(steps.flatMap((step) => step.comparison.diffs)).toEqual([]);
+    expect(state.items[0].sourceRefs).toHaveLength(12);
+  });
+
   it("makes a reason edited in place one decision.amend, and the comparison is clean", () => {
     const { steps, state } = walk([proposal(), proposal({ decisions: [{ decision: "Keep guest checkout", reason: "A better reason" }] })]);
     expect(steps[1].entries.map((entry) => entry.op)).toEqual([{ type: "decision.amend", id: "d-1", reason: "A better reason" }]);

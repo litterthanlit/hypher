@@ -53,7 +53,7 @@ import { planLedgerCall } from "../../hypher-web/shared/ledgerCall.ts";
 import { foldLedger, latestWorkstream, workstreamOf } from "../../hypher-web/shared/ledgerFold.ts";
 import { ledgerCallKey, parseLedgerCall } from "../../hypher-web/shared/ledgerOps.ts";
 import { renderLedgerNote } from "../../hypher-web/shared/ledgerNote.ts";
-import { stepV1Save } from "../../hypher-web/shared/ledgerSync.ts";
+import { stepV1Row, stepV1Save } from "../../hypher-web/shared/ledgerSync.ts";
 import { agentContext, outcomeRow } from "../../hypher-web/shared/ledgerStore.ts";
 import { buildV1Window } from "../../hypher-web/shared/ledgerV1.ts";
 import { isNewerCheckpoint, parseCheckpoint } from "../../hypher-web/shared/handoffCheckpoint.ts";
@@ -585,7 +585,7 @@ const ADMIN = {
       let prev = null;
       const rows = state.handoffs.filter((row) => row.projectId === project.id).sort((a, b) => a.revision - b.revision);
       for (const row of rows) {
-        const step = stepV1Save({ log, state: folded, prev, row: { revision: row.revision, source: row.source, savedAt: row.savedAt, proposal: row.proposal }, verifiedCaptures: new Set() });
+        const step = stepV1Row({ log, state: folded, prev, row: { revision: row.revision, source: row.source, savedAt: row.savedAt, proposal: row.proposal }, verifiedCaptures: new Set() });
         if (!step.ok) return { ok: false, error: `revision ${row.revision} could not be folded: ${step.error}` };
         log = [...log, ...step.entries];
         folded = step.state;

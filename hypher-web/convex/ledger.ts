@@ -72,7 +72,8 @@ async function settlePinsLeavingOn(ctx: MutationCtx, userId: string, projectId: 
  *
  * Switching to `on` is refused, with every reason in the answer, unless the ledger is at the revision
  * of the newest saved handoff (behind, and ahead, are both refused), the newest shadow checks are
- * clean and none failed, the ledger can take a call now, and it holds every decision a person pinned. Switching to `shadow` or `off` always
+ * clean and none failed, the ledger can take a call now, it holds the approval of every decision a person
+ * pinned, and it would bring back no constraint a later save dropped. Switching to `shadow` or `off` always
  * works, and says what a v1 reader sees in the rows saved while the mode was `on`.
  */
 export const setMode = internalMutation({
