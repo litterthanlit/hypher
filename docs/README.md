@@ -4,7 +4,8 @@
 
 | I need to… | Read |
 |---|---|
-| Rehearse Council offline | [Guest-access example](../prototype/council/README.md) · [First Council](PLAN.md#first-council) · [What the rehearsal proves](EVIDENCE.md#council-rehearsal) |
+| Understand the proof-first plan | [What a builder sees](PRODUCT.md#what-you-see) · [Rivals and risks](PLAN.md#why-proof-and-what-could-end-it) · [The one-day comparison](PLAN.md#the-one-day-comparison) |
+| Look up Council, now parked | [Guest-access example](../prototype/council/README.md) · [Why it’s parked](PLAN.md#first-council) · [What the rehearsal proves](EVIDENCE.md#council-rehearsal) |
 | Understand cloud review | [What happened on #221](PLAN.md#cloud-baseline) · [First acceptance cases](PLAN.md#first-change) · [Trial boundaries](PLAN.md#cloud-trial) |
 | Use the private local pilot | [Mac app](../prototype/mac/README.md) · [Terminal reviewer](../prototype/pr-review/README.md) · [Local results](EVIDENCE.md#local-pilot-evidence) |
 | Try project memory | [Two-session test](EVIDENCE.md#continuity-checklist) · [Client setup](doors/README.md) · [Data sent by the CLI](../packages/hypher-cli/WHAT-LEAVES.md) |
