@@ -16,6 +16,7 @@ import type * as apiKeyBcrypt from "../apiKeyBcrypt.js";
 import type * as apiKeys from "../apiKeys.js";
 import type * as authz from "../authz.js";
 import type * as beta from "../beta.js";
+import type * as betaInvites from "../betaInvites.js";
 import type * as captureTokens from "../captureTokens.js";
 import type * as cliDevice from "../cliDevice.js";
 import type * as connections from "../connections.js";
@@ -85,6 +86,7 @@ declare const fullApi: ApiFromModules<{
   apiKeys: typeof apiKeys;
   authz: typeof authz;
   beta: typeof beta;
+  betaInvites: typeof betaInvites;
   captureTokens: typeof captureTokens;
   cliDevice: typeof cliDevice;
   connections: typeof connections;
