@@ -1,11 +1,12 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const fetchAction = vi.fn();
 const fetchMutation = vi.fn();
 const ratelimitUser = vi.fn();
 
-vi.mock("convex/nextjs", () => ({ fetchMutation }));
-vi.mock("../../../../../convex/_generated/api", () => ({ api: { cliDevice: { start: "start" } } }));
+vi.mock("convex/nextjs", () => ({ fetchAction, fetchMutation }));
+vi.mock("../../../../../convex/_generated/api", () => ({ api: { cliDevice: { start: "start" }, mcpApiKey: { recheckKey: "recheck" } } }));
 vi.mock("@/lib/rateLimit", () => ({ ratelimitUser }));
 
 function startRequest(body: unknown, headers: Record<string, string> = {}) {
@@ -19,6 +20,7 @@ function startRequest(body: unknown, headers: Record<string, string> = {}) {
 describe("POST /api/cli/device", () => {
   beforeEach(() => {
     vi.resetModules();
+    fetchAction.mockReset();
     fetchMutation.mockReset();
     ratelimitUser.mockReset();
     process.env.HYPHER_CLI_DEVICE_SECRET = "secret";
@@ -54,5 +56,24 @@ describe("POST /api/cli/device", () => {
     const { POST } = await import("./route");
     const response = await POST(startRequest({ purpose: "link", repository: "acme/checkout" }));
     expect(response.status).toBe(401);
+  });
+
+  it("rechecks a key it does not know once, so an older key can still link", async () => {
+    ratelimitUser.mockResolvedValue(true);
+    const link = () => startRequest({ purpose: "link", repository: "acme/checkout" }, { authorization: "Bearer hyp_old" });
+    const { POST } = await import("./route");
+
+    fetchMutation.mockResolvedValueOnce({ ok: false, error: "unauthorized" }).mockResolvedValueOnce({ ok: true, expiresIn: 600, interval: 5 });
+    fetchAction.mockResolvedValue("ok");
+    expect((await POST(link())).status).toBe(200);
+    expect(fetchAction.mock.calls).toEqual([["recheck", { key: "hyp_old" }]]);
+
+    fetchMutation.mockReset().mockResolvedValue({ ok: false, error: "unauthorized" });
+    fetchAction.mockReset().mockResolvedValue("unknown");
+    expect((await POST(link())).status).toBe(401);
+    expect(fetchMutation).toHaveBeenCalledTimes(1);
+
+    fetchAction.mockReset().mockResolvedValue("rate-limited");
+    expect((await POST(link())).status).toBe(429);
   });
 });

@@ -16,7 +16,7 @@ vi.mock("../../../../convex/_generated/api", () => ({
     objects: { list: "objects.list" },
     oauth: { validateAccessToken: "oauth.validateAccessToken" },
     oauthContext: { dataForToken: "oauthContext.dataForToken" },
-    mcpApiKey: { dataForApiKey: "mcpApiKey.dataForApiKey" },
+    mcpApiKey: { dataForApiKey: "mcpApiKey.dataForApiKey", recheckKey: "mcpApiKey.recheckKey" },
     projectMemoryMcp: {
       writeCompiledFromApiRequest: "projectMemoryMcp.writeCompiledFromApiRequest",
       writeCompiledFromOAuthRequest: "projectMemoryMcp.writeCompiledFromOAuthRequest",
@@ -272,6 +272,32 @@ describe("MCP agent-side synthesis", () => {
     expect(body.result?.structuredContent?.needsSynthesis).toBe(true);
     expect(body.result?.structuredContent?.prompt).toContain("PROJECT_MEMORY_INPUT_JSON");
     expect(body.result?.structuredContent?.prompt).toContain("Don't widen OAuth");
+  });
+
+  it("rechecks an unknown hyp_ key once, then answers or refuses", async () => {
+    const { fetchAction, fetchQuery } = await import("convex/nextjs");
+    const { POST } = await import("./route");
+    const listProjects = async () => await (await POST(new NextRequest("https://www.hypher.app/api/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: "Bearer hyp_testkey" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_projects", arguments: {} } }),
+    }))).json();
+
+    vi.mocked(fetchQuery).mockReset().mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ projects: [{ id: "p1", name: "Hypher", kind: "project" }], projectContext: null });
+    vi.mocked(fetchAction).mockReset().mockResolvedValue("ok");
+    expect(JSON.stringify(await listProjects())).toContain("Hypher");
+    expect(vi.mocked(fetchAction).mock.calls).toEqual([["mcpApiKey.recheckKey", { key: "hyp_testkey" }]]);
+
+    vi.mocked(fetchQuery).mockReset().mockResolvedValue(null);
+    vi.mocked(fetchAction).mockReset().mockResolvedValue("unknown");
+    expect(await listProjects()).toMatchObject({ error: { code: -32001 } });
+    expect(fetchQuery).toHaveBeenCalledTimes(1);
+
+    vi.mocked(fetchAction).mockReset().mockResolvedValue("rate-limited");
+    const limited = JSON.stringify(await listProjects());
+    expect(limited).toContain("Rate limited");
+    expect(limited).not.toContain("unauth");
   });
 
   it("records a structured resume through prepare_handoff and does not claim files were synced", async () => {

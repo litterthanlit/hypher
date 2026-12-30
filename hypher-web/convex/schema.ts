@@ -653,7 +653,9 @@ export default defineSchema({
     revokedAt: v.optional(v.number()),
     /** First 8 characters of the plaintext key (display + lookup) */
     prefix: v.optional(v.string()),
-    /** bcrypt hash of the remainder (after prefix), cost 10 */
+    /** SHA-256 of the whole plaintext key */
+    keyHash: v.optional(v.string()),
+    /** @deprecated bcrypt of the remainder (after prefix); read once to fill `keyHash`, see lib/apiKeyRehash.ts */
     remainderBcrypt: v.optional(v.string()),
     /** Old salt-less hash of the full key — accepted until rotated (see LEGACY_HASH_SUNSET_MS) */
     legacyFullKeyHash: v.optional(v.string()),
@@ -662,6 +664,7 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_key", ["key"])
     .index("by_prefix", ["prefix"])
+    .index("by_key_hash", ["keyHash"])
     .index("by_legacy_full", ["legacyFullKeyHash"]),
 
   /**

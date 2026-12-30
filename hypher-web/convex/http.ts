@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import { enforceApiKeyRateLimit } from "./httpRateLimit";
 import { ratelimitConvex } from "./lib/rateLimit";
 import { apiKeyProbeRateLimitKey } from "./apiKeys";
+import { validateAfterRehash } from "./lib/apiKeyRehash";
 import { normalizeCaptureInput, prepareCaptureObject } from "../shared/capture";
 import { findSecret } from "../shared/secretScan";
 
@@ -157,7 +158,7 @@ async function validateCaptureAuth(
     };
   }
 
-  const validated = await ctx.runQuery(_internal.apiKeys.validate, { key: bearer });
+  const validated = await ctx.runQuery(_internal.apiKeys.validate, { key: bearer }) ?? await validateAfterRehash(ctx, bearer);
   if (!validated) {
     return { ok: false, status: 401, error: "Unauthorized", corsHeaders: withCors({}) };
   }

@@ -188,12 +188,16 @@ function isHypherApiKey(token: string | null): token is string {
 }
 
 async function getMcpContextForApiKey(apiKey: string, projectId?: string): Promise<HypherMcpContext | null> {
-  let data: { projects: Project[]; projectContext: HypherMcpProjectContext | null } | null;
+  type ApiKeyData = { projects: Project[]; projectContext: HypherMcpProjectContext | null } | null;
+  const read = async () => await fetchQuery(api.mcpApiKey.dataForApiKey, { key: apiKey, projectId }) as ApiKeyData;
+  let data: ApiKeyData;
   try {
-    data = await fetchQuery(api.mcpApiKey.dataForApiKey, {
-      key: apiKey,
-      projectId,
-    }) as { projects: Project[]; projectContext: HypherMcpProjectContext | null } | null;
+    data = await read();
+    if (!data) {
+      const recheck = await fetchAction(api.mcpApiKey.recheckKey, { key: apiKey });
+      if (recheck === "rate-limited") throw new Error("Rate limited. Wait a minute, then try again.");
+      if (recheck === "ok") data = await read();
+    }
   } catch (err) {
     if (isMissingConvexFunctionError(err)) {
       console.warn("[api/mcp] mcpApiKey.dataForApiKey is unavailable in the configured Convex backend");
