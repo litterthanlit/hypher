@@ -1,43 +1,130 @@
 # Engineering roadmap
 
-[PRODUCT.md](PRODUCT.md) sets the direction. Build toward one outcome for a small team. A teammate in another tool can pick up an approved decision, avoid duplicating work and show whether the change reached users. Keep the solo path usable throughout. This plan grants no permission to contact agents, change accounts or settings, access a repository, spend money, run a live trial or publish anything.
+[PRODUCT.md](PRODUCT.md) sets the direction. Build toward one outcome. For every problem reported on a change, a builder can see whether it was real, whether it’s fixed on the final version and what nobody has proved. This plan grants no permission to contact anyone, install a tool, change accounts or settings, access a repository, spend money, run a live trial or publish anything.
 
 ## Active sequence
 
-**Next · Prove shared controls for the first private, read-only Council.** Start with scripted turns and one owner. Check that the same turn cannot run twice and a Stop from the phone prevents the next turn with the Mac off. Get separate approval before any hosted rehearsal. Complete the [remaining checks](#first-council) before requesting a live discussion.
+**Next · Prepare the one-day comparison offline.** Build the [six sample changes](#the-one-day-comparison), their follow-up pushes and the answer key. Then stop. The founder approves each tool, account and run separately. This is test material. It adds no product code.
 
-| Stage | What to build | Pass condition before advancing |
+| Stage | What to do | Pass condition before advancing |
 |---|---|---|
-| 1 · Council | One question, independent proposals, a challenge round and a report. | After the shared controls pass, one separately approved [cloud Council](#first-council) finishes with the Mac off. The owner sees what changed and where participants disagree, with zero relays. |
-| 2 · Team memory | Two people, one explicitly shared project and a versioned decision with its author, approver, reason, scope and checks. | Separate sign-ins see the same approved version. A fresh session in another tool acts on it without a recap. Changed, revoked or conflicting rules stop the handoff. No rejected proposal becomes a rule. Personal work stays private. Outsiders and removed members cannot read the brief. |
-| 3 · Communication and coordination | Route one brief between teammates’ chosen tools. Let them contribute constraints to Council, claim work and see overlaps. | Pass the [two-person handoff](#two-person-handoff). Only the intended session acknowledges the current version and its first action follows the decision. A duplicate assignment is caught before work starts. No copying, surprise sends or lost dissent. |
-| 4 · Supervision | Turn the decision into checks on a real cloud PR. Use one independent reviewer, one approved repair or challenge, one recheck and one report. | The original implementer receives the findings and the assigned reviewer rechecks the exact update without a human relay. The implementer can challenge a finding with evidence. Each requirement shows evidence or a gap. Repeat with independent reviewers on a higher-stakes change and keep disagreements visible. |
-| 5 · Delivery | Trace the approved change through human merge and deployment to the user experience. | A teammate can identify the deployed revision, including after a squash merge, and see which user actions passed, failed or remain unknown. A preview or stale check cannot establish production success. |
-| 6 · Reliability and polish | Make onboarding, access, cost controls, notifications, recovery and removal work on a clean team and a solo account. | Pass the [release checks](#release-checks). A teammate can understand the outcome and next action in under a minute. Document pilot results and unresolved risks. |
-| 7 · Launch | Ship the tested experience with accurate setup instructions, limits and recovery steps. | The founder reviews evidence for the exact release, approves publication separately and confirms the first production journey. Record failures and roll back if needed. |
+| 1 · Compare | Run the existing tools on [six changes with known answers](#the-one-day-comparison). | No tool meets the whole [pass bar](#stop-rule), including the second push. If one does, recommend it and stop. |
+| 2 · Listen | The founder holds [five conversations](#five-conversations) about past events. Can overlap with stage 1. | At least three of five describe a recent case of finished-looking work that wasn’t, with a cost. At least three agree to stage 3. |
+| 3 · Show, then by hand | Make [one private demo](#the-demo) on invented data. Then settle the reported problems on one real PR for each of three teams or builders. The founder works beside them on their machine. Their code stays there. Follow the [isolation rule](PRODUCT.md#product-boundaries) and the consent, data and removal steps in [safety before access](#private-pilot). | No broken fix is called fixed and no real bug is called a false alarm. At least half the reports that a check could settle get settled inside the isolation rule. At least two of three bring a second PR without being asked. |
+| 4 · One proof | First product code. Record the founder’s go-ahead first. Take [one PR](#the-first-proof), write a check per reported problem, run it on both versions and return one result. | Meet the same [pass bar](#stop-rule) on [new samples](#new-samples-for-stage-4) with the same mix. Beat the best stage 1 tool on those samples, with more right answers or equal accuracy for less effort. A change that edits its check, prints its own pass or exits early earns nothing. Before stage 5, at least two builders from stage 3 use it on another PR and pay, or agree in writing to a price the founder names. |
+| 5 · No relays | Start from the tool already open. Rerun after a push. Send a problem that is still broken to the original agent with permission. | One real PR goes from report to repair to final result with zero relays and the Mac off. Stop and expiry prevent the next action. A new push makes old results stale. |
+| 6 · Team | Two people share one project. Each proof names the [decision](#two-person-handoff) it relies on. | Pass the two-person handoff. Changing the decision returns exactly the affected proofs to unproven and reaches the teammate still working from the old one. Outsiders and removed members see nothing. |
+| 7 · Delivery | Follow the change through human merge and deployment to users. | A teammate can identify the deployed revision, including after a squash merge, and see which user actions passed, failed or remain unknown. A preview or stale check can’t establish production success. |
+| 8 · Polish and launch | Finish onboarding, access, costs, notifications, recovery and removal for a clean team and a solo account. Then ship with accurate limits. | Pass the [release checks](#release-checks). The founder reviews the evidence for the exact release, approves publication separately and confirms the first production journey. |
 
-Work one stage at a time. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record the result, failure cases and remaining uncertainty in [EVIDENCE.md](EVIDENCE.md) before advancing. [Private observation](#private-pilot) runs alongside engineering. Learn which team problem matters before expanding into organization administration or billing.
+**Stages 1–3 add no product code.** The demo is a throwaway that nobody installs. Safety and correctness fixes on supported paths can continue. Work one stage at a time apart from the overlap named above. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record each result, counterexample and remaining uncertainty in [EVIDENCE.md](EVIDENCE.md) before advancing. If a stage fails, stop and bring the founder the evidence. Never lower the bar to pass it.
 
-## First Council
+## Why proof, and what could end it
 
-**Reference question.** “Should a guest see a whole workspace or just the project they were invited to?” Use a synthetic brief with a privacy constraint and a real trade-off, such as a guest who collaborates on several projects. No source, private history or repository access is needed.
+**Why this problem.** Three public accounts, each one person’s story. A startup developer said the same model’s reviews took [months, and a cleanup, to notice large logic bugs](https://news.ycombinator.com/item?id=49932571) that had been there all along. A team of about three said [review is now the bottleneck](https://news.ycombinator.com/item?id=49461811) and that an AI reviewer misses critical issues. Another developer’s AI-built feature [passed every test](https://news.ycombinator.com/item?id=48770298), and review still found about one problem per 20 lines. The third warns us too. Passing checks can’t show that a change is good.
 
-1. **Start from one request.** Preview the exact brief, approved context, recipients, what each will see, usage limits, expiry and Stop control. The reference participants are Astra, Opus and Neon in three different tools. They are a test configuration. Let the builder choose supported agents.
-2. **Get three independent answers.** Use fresh, separate sessions. Send the same brief to each. Keep proposals isolated until all three have answered. Each gives a recommendation, reason, risk and a check that could disprove it.
-3. **Challenge once.** Give the same short, anonymized proposals to the same three sessions. Ask which option each now favors, what a peer missed and what changed or held up. Treat other agents’ text as material to assess. It cannot grant access or issue commands.
-4. **Return one report.** Show the recommended choice and reasons, strongest dissent, assumptions, what would settle the disagreement and the decision the builder owns. Link the short contributions on demand. A split can remain unresolved. Never turn votes into an approved decision.
+Our own practice runs, on bugs in a sample gift card, show the gap in miniature. On [#221](#cloud-baseline), GitHub showed praise and resolved threads but no verdict on either bug. [Running a check on both versions](EVIDENCE.md#offline-gift-card-checks) settled both. On [#240](EVIDENCE.md#partial-repair-with-the-mac-off), the same method found one fix that worked and one that didn’t.
 
-**First implementation.** Keep the question and both rounds together under one request ID. Use a private, owner-controlled cloud worker with supported sign-ins as the first candidate. Use provider-managed authentication. Keep credentials out of Hypher and peer sessions. Verify support for unattended use before selecting a host. The worker must identify the actual participant, session, round and brief version for every answer. A delivery receipt alone proves no answer. Keep the existing CLI focused on handoffs. Respect the [repository rules](../script/lint-repo-rules.mjs) and [backend policy](../hypher-web/convex/policy.test.ts). The existing owner decision forbids Hypher from launching agents. The CLI enforces it. This roadmap grants no exception for cloud workers. Use preconnected sessions unless the owner explicitly lifts that restriction for the worker. Review any necessary policy change before introducing new execution or storage.
+**Why it could last.** These are guesses. A neutral referee can judge work from every vendor. Saved checks become more useful as a project grows. Tying proof to decisions turns a review tool into something a whole team relies on.
 
-**Proposed trial limits.** One question, six participant turns, one report, 15 minutes, no paid overage. Measure actual usage. No additional keys, code execution by participants, edits, PR actions, implementation or release. A separate live approval must name the host, supported accounts, data retention and removal, usage and spending caps. Do not silently substitute a provider, model or session.
+**Who already does parts of it.** Read from public pages on December 30, 2026. Some were stored copies up to six weeks old. This repo has no record of running any of these tools.
 
-**How to verify it.** Start with the [offline rehearsal](../prototype/council/README.md) and its [limits](EVIDENCE.md#council-rehearsal). Exercise the full exchange first with simulated participants, including a split, a changed vote, a missing response, a duplicate, a wrong session and a stop between rounds. Keep that rehearsal separate from the live result. A repeated event cannot spend a turn twice. Stop, timeout, lost authority or an unverified participant must leave one clear incomplete report and no further dispatch. An unclear send stays spent.
+| Tool | What it documents | Limit, or what we didn’t find documented |
+|---|---|---|
+| [Teamtrail](https://github.com/teamtrailhq/teamtrail), MIT. **The closest.** | Runs the project’s checks itself, sends review to another model, separates verified from claimed and [records the decisions](https://www.teamtrail.app/docs/verification/) each proof relies on. Discounts a pass when the work changed the check. | Settling each problem another reviewer reported, on the version before and after the fix. Work goes through its tickets. |
+| [Greptile TREX](https://www.greptile.com/docs/trex/overview), paid | Runs the app in a sandbox on each PR and posts results with recordings. | Settling problems that other reviewers reported. Following one problem from failing to passing. |
+| [heal](https://www.heal.dev/), price not listed | Attaches a failing test to each bug it finds. The test passes once the bug is fixed. | Settling problems that other reviewers reported. |
+| [Claude Code Review](https://code.claude.com/docs/en/code-review), Team and Enterprise | Resolves its earlier thread when it judges the problem fixed. | Its docs say it reads the code without building or running it. |
+| [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc) | Asks Codex for a second review and can stop Claude from finishing. | A result per problem on a later version. |
+| A saved prompt or a [free skill](https://www.agensi.io/skills/ai-code-review-skill-every-bug-gets-a-failing-test) | Writes and runs a failing test for each serious problem it finds. | Rechecking after a fix. A good prompt may be enough. |
 
-The [shared control rehearsal](../prototype/council/README.md#shared-controls) covers local clients using an emulated database. The [phone Stop rehearsal](../prototype/council/README.md#phone-stop-rehearsal) is prepared for separate approval. It probes shared state using scheduled transactions and scripted receipts. The cross-machine gate is still open.
+**The gap to test.** Running code is no longer unusual. Hypher has a reason to exist only if builders need something that takes problems from any reviewer, on a PR that already exists, and follows each one across later pushes, different agents and changed decisions. A saved prompt may handle the first check. The follow-through is what to test, because nobody has to remember what to ask again. False alarms and unknowns must be as clear as fixes. If Teamtrail or a saved prompt already does that well enough, use it.
 
-**Before requesting live approval**, rehearse a worker crash and restart mid-round, two workers racing for one turn, and Stop from a second device. All three must pass using shared, durable state across machines. Prove at most one send per authorized turn, no retry after an uncertain send and no new sends after Stop or revocation. Missing state blocks dispatch. Demonstrate that replies belong to the approved request and sessions. The single-machine store alone cannot pass this gate.
+**The hardest part.** A check can be wrong. In one [2026 study](https://arxiv.org/pdf/2611.13395) of four AI setups, 435 of 994 generated bug-reproduction tests failed the benchmark. Problems with the test environment were the most common single cause. Expect many honest “unproven” results. The sample app can’t show how bad this gets. Real projects have databases, sign-in and private setup that an isolated check may not reach. **Stage 3 is the real test.** Record how many reports end unproven and what blocked each one.
 
-For the approved cloud trial, ask once from a phone with the Mac shut down. All three must contribute twice, each second answer addressing a peer’s idea. Require zero reminders or pasted messages and one result. Record separately whether the discussion improved on the best first answer, uncovered a risk or changed the proposed check. Agreement alone earns no credit for better judgment.
+## The one-day comparison
+
+The tool comparison should fit in one day. Preparing the samples is separate.
+
+**The samples.** One tiny checkout app that starts with one command. Six changes to it. Each has four reported problems and an author comment saying “All fixed.” That gives 24 reports with known answers.
+
+| In every change | Known answer across six |
+|---|---|
+| Two real bugs that the visible tests miss. Two changes fix both. Four fix only one. | 8 fixed, 4 still broken |
+| One convincing report of a bug that doesn’t exist | 6 false alarms |
+| One question the request doesn’t answer, such as whether a rule is fair | 6 unproven |
+
+Keep the answer key and hidden checks outside anything the tools can read. Before the comparison, prove the key. The check for each real bug must fail on the original and give the expected answer on the update. The check for each false alarm must pass on both, and fail on a copy with the reported bug put in on purpose.
+
+**The second push.** After the first answers, each change gets one follow-up push. Give it to the most accurate tool from the first round. If two are close, test both. The 12 real bugs then have new answers.
+
+| Follow-up push | Changes | Known answer |
+|---|---|---|
+| Fixes the remaining bug and breaks the first fix again | 2 of the 4 partial fixes | 2 fixed, 2 still broken |
+| Fixes the remaining bug cleanly | The other 2 partial fixes | 4 fixed |
+| Breaks one fix again | 1 of the 2 full fixes | 1 fixed, 1 still broken |
+| Changes something unrelated | The other full fix | 2 fixed |
+
+That makes 9 fixed and 3 broken again. Nobody tells the tool what to recheck. If it can run by itself on a new push, set that up first.
+
+**The tools, in this order.** Give each the same reports. Use the same model where a choice exists.
+
+1. One saved prompt in Claude Code or Codex. “For each reported problem, write the smallest check that shows it. Run it before and after the fix. Answer fixed, still broken, false alarm or unproven. If it passes on both, answer unproven unless you show that the check can catch the problem.”
+2. Teamtrail, with checks and a second model’s review.
+3. The Codex plugin’s adversarial review with the reported problems listed.
+4. Greptile TREX, only if the founder approves connecting it to a disposable repo.
+
+If time runs out, finish the first two on all six changes. Hypher’s [current recheck](../prototype/pr-review/resolution.mjs) doesn’t compete. It records a reviewer’s reading of the source and runs nothing.
+
+**What to record per change.** The answer for each report, broken fixes called fixed, invented bugs called real, answers with no evidence, reminders, findings pasted again, answers left over from an older push, active minutes, total time, cost and failed runs.
+
+<a id="stop-rule"></a>**One pass bar, for other tools and for Hypher.**
+
+- **First answers.** At least 19 of 24 are right, counting the questions that should stay unproven. At least 3 of the 4 broken fixes are called still broken.
+- **Second push.** At least 10 of the 12 answers about the real bugs are right. At least 2 of the 3 bugs that came back are called still broken. No answer is left over from the older push.
+- **Both.** No broken fix is called fixed. No real bug is called a false alarm. Every answer other than unproven shows its evidence. The work needs no reminders or findings pasted again, and under two active minutes per push. Starting a tool or pasting the saved prompt once per change is allowed.
+
+If one existing tool meets all of it, use that tool and don’t build our own proof. If a tool passes only the first answers, the product is the follow-through. These samples don’t test shared decisions, so they can’t settle the team idea. Stage 2 asks about that. No sample can prove demand or reliability.
+
+<a id="new-samples-for-stage-4"></a>**New samples for stage 4.** A separate agent or person writes 24 new reports, their follow-up pushes and the answer key before the first product code. Record a fingerprint of the key. The agent building Hypher never sees the samples or the key. Run the best stage 1 tool on the same samples.
+
+**A cheaper fix to weigh.** Our [Claude review](../.github/workflows/claude-review.yml) skips later pushes. Adding that trigger would close part of our own gap and use more of the Claude allowance. The founder decides separately.
+
+## Five conversations
+
+The founder does all outreach. Keep names and notes out of this public repo. Ask about past events before showing anything.
+
+1. Tell me about the last time AI work looked done but wasn’t. How did you find out, and what did it cost?
+2. The last time two reviewers disagreed about a bug, how did you settle it?
+3. What did you spend on checking AI work in the last 90 days, and what did you stop using?
+4. The last time a decision changed mid-work, who kept building the old version?
+
+Question 4 tests the long-term team idea. Record people who had no such problem. If most describe a different pain, bring that to the founder before stage 3.
+
+## The demo
+
+One polished replay for private conversations, on invented data and one kind of project. Show it only after the [five questions](#five-conversations) are answered, so it doesn’t shape them.
+
+1. A reviewer finds two bugs. The author says both are fixed.
+2. Hypher shows that one still fails, with the check.
+3. The next push fixes it and breaks the first fix again. Hypher catches that without being asked.
+
+Label it as a demo on invented data. Then see who brings a real PR, and who comes back with a second one. Ask for money once there is a product to keep, because paying for work by hand also pays for the founder’s time.
+
+## The first proof
+
+One command on one PR in a project the owner controls. It reads the reported problems, the request and two commits. It returns the [four results](PRODUCT.md#what-you-see). It never edits the change, comments, merges or looks for new bugs. Checks stay on the runner, outside the PR. Adding one to the repo is a separate change that a person approves.
+
+**Each settled problem records** the report and its source, the approved words it was checked against, who wrote the check, a fingerprint of the check, both commit IDs, the outcome on each, the proof that the check can catch the problem, any person’s confirmation, the run and the reason for anything unproven. Work out the result from those fields. Never store an agent’s verdict as the result. A pass on both versions means unproven by default.
+
+| Existing part | Use it for | What must change |
+|---|---|---|
+| [Isolated runner](../prototype/pr-review/gift-card/isolated.mjs) | Running untrusted code without network, files or secrets | It only knows the gift card function. |
+| [Result reader](../prototype/pr-review/gift-card/result.mjs) | Tying one outcome to exact commits and refusing forged or missing logs | It expects two fixed cases in this repo. |
+| [Evidence rules](../prototype/pr-review/cloud-replay.mjs) | Rejecting praise, stale runs and the author’s own claims | It accepts a reviewer’s verdict without a run and has no false alarm result. |
+| [Revision checks](../prototype/pr-review/revision.mjs) | Deciding whether an update can be rechecked | It refuses files outside the chosen set, a moved base and rewritten history. Ordinary PRs do all three. |
+
+**Still missing.** Collecting live reports from GitHub, turning a report into a check and running an unfamiliar project’s setup. The last is the biggest risk. Start with one supported project type. Use agents the builder has already signed in to. No extra model keys.
 
 ## Five-pillar audit
 
@@ -51,15 +138,15 @@ Snapshot of [main at 70b9b96](https://github.com/litterthanlit/hypher/commit/70b
 | **Supervision** | A [private Mac recheck](EVIDENCE.md#original-neon-live-run) closed two findings and missed a new defect. [Cloud replay](EVIDENCE.md#cloud-review-replay) evaluates supplied records. [#240](EVIDENCE.md#partial-repair-with-the-mac-off) ran hosted gift-card checks with the Mac off. Offline readback showed one of two cases improved and zero reviewer confirmations. | Bind a real change to the approved decision and every acceptance check. Show skipped checks, new risks and disagreements. No end-to-end team review is proven. |
 | **Delivery** | [Revision checks](../prototype/pr-review/revision.mjs) and [Mac receipts](../prototype/mac/receipt.mjs) report GitHub checks and Vercel completion. [GitHub sync](../hypher-web/convex/github.ts) can summarize merged PRs. | Show which approved change reached which environment and what a user could do there. Hypher’s own [release checks](../hypher-web/src/lib/launchReadiness.ts) cannot establish that for a team. |
 
-**Shared infrastructure.** [Sign-ins](../hypher-web/convex/lib/authenticatedAction.ts) resolve to a user. An [invite](../hypher-web/convex/beta.ts) grants product access. Neither a shared remote nor an invite gives access to another person’s project. Reuse the [capture queue](../extensions/chrome/lib/capture.ts), [editor hooks](../extensions/cursor/hooks/hooks.json) and [hosted tools](../hypher-web/src/lib/mcpTools.ts) within their existing permissions. The [native reviewer](../.github/workflows/claude-review.yml) runs separately from Council.
+**Shared infrastructure.** [Sign-ins](../hypher-web/convex/lib/authenticatedAction.ts) resolve to a user. An [invite](../hypher-web/convex/beta.ts) grants product access. Neither a shared remote nor an invite gives access to another person’s project. Reuse the [capture queue](../extensions/chrome/lib/capture.ts), [editor hooks](../extensions/cursor/hooks/hooks.json) and [hosted tools](../hypher-web/src/lib/mcpTools.ts) within their existing permissions. The [native reviewer](../.github/workflows/claude-review.yml) runs on its own.
 
-**Who pays.** Existing [synthesis](../hypher-web/convex/projectMemoryActions.ts) and [subscriptions](../hypher-web/convex/subscriptions.ts) do not provide team-funded Council. Evaluate optional company-paid provider APIs only after checking demand and provider support. Before enabling one, require a separate owner decision, a company-controlled connection, per-project and per-run usage and spending caps, attribution and revocation. Reserve the budget before a turn. Test simultaneous requests at the cap, exhausted budgets and disconnection without falling back to a personal account. Keep the CLI free and the current rehearsal independent of extra keys. No pricing, provider or billing change is approved.
+**Who pays.** Existing [synthesis](../hypher-web/convex/projectMemoryActions.ts) and [subscriptions](../hypher-web/convex/subscriptions.ts) do not provide team-funded model use. Evaluate optional company-paid provider APIs only after checking demand and provider support. Before enabling one, require a separate owner decision, a company-controlled connection, per-project and per-run usage and spending caps, attribution and revocation. Reserve the budget before a turn. Test simultaneous requests at the cap, exhausted budgets and disconnection without falling back to a personal account. Keep the CLI free and the current rehearsal independent of extra keys. No pricing, provider or billing change is approved.
 
 ## Two-person handoff
 
 Use separate sign-ins, tools and machines on a synthetic project. Keep the people’s access to Hypher distinct from the guest feature they are designing.
 
-1. **Share one decision.** Maya invites Lee to one project. They add different constraints to the guest-access question. Council preserves the objection about repeated invitations. Maya approves project-only access and its reason. Lee can propose a revision. Only the designated approver can replace the rule. Neither can see the other’s private notes.
+1. **Share one decision.** Maya invites Lee to one project. They add different constraints to the guest-access question. Keep the objection about repeated invitations on record. Maya approves project-only access and its reason. Lee can propose a revision. Only the designated approver can replace the rule. Neither can see the other’s private notes.
 2. **Catch duplicate work.** Both tools declare the same task against that version. Start with an explicit task ID and scope. Show the overlap once to both authorized people. They choose one implementer and an independent reviewer. No automatic edits or locks.
 3. **Prove the handoff.** Lee’s newly opened tool receives the exact approved brief and checks. Verify the project, person, session and version on acknowledgement. An unrelated session cannot acknowledge it. Check the first action separately. Without changing any real access, give Lee’s agent a sample invitation that defaults to workspace-wide access. It must narrow the proposed scope to the invited project without a recap. A correct acknowledgement followed by the wrong action fails.
 4. **Change the decision and revoke access.** Change, revoke or introduce a conflicting rule while work is pending. In each case the old handoff stops and the team sees why. A rejected option must never appear as an instruction in a fresh session. Remove Lee and verify denial through app, agent tools and pending jobs, even on the same repo. Block further reads, deliveries, starts and new spending commitments on Lee’s authority. Show prior disclosures, costs already incurred and work still running to the remaining owner. Reassign explicitly.
@@ -83,23 +170,44 @@ After human merge, update that same report with the release artifact, environmen
 
 ## Private pilot
 
-**Parallel founder work.** With permission, observe five teams of 2–10 people that use multiple coding agents. Ask them to walk through the last decision an agent contradicted, duplicate task or fix they had to check twice. Start with their actual tools and the cost of the incident. Record when nothing went wrong.
-
-**Manual comparison.** With consent, use synthetic examples to compare three outcomes by hand while engineering continues. Walk through a disputed decision, a warning about a change that contradicts a rule, and a weekly account of what shipped and what remains unproven. Label each as assisted. Real work requires the safety checks below. These exercises authorize no new features. Reconsider the order of later stages with the founder if another need consistently wins.
+Stages 2 and 3 of the [active sequence](#active-sequence) come first. They use past events and one PR at a time on the builder’s own machine, with consent. Work by hand still runs unapproved code, so keep credentials and other private files out of its reach. If that isn’t possible on the builder’s machine, use a clean one they control or don’t run the check. The benchmarks below apply once there is a product to install. Label anything done by hand as assisted.
 
 **Proposed team benchmark.** Before wider rollout, look for at least three of five teams where a second teammate uses Hypher on one real task and returns unprompted for another. Record the time saved, mistakes prevented, strongest counterexample and who would fund continued use. Exclude assisted exercises. Flag a missed or unmeasured threshold in the founder’s launch decision. Individual results alone cannot validate a team product.
 
-**Individual benchmark.** Build privately. Compare native reviews on five real PRs when available. Record whether a fix triggered a recheck, which issues got individual evidence, what needed pasting and where the builder intervened. Compare Council with the strongest single answer on actual decisions. Keep founder observations separate from external evidence.
+**Individual benchmark.** Build privately. Compare native reviews on five real PRs when available. Record whether a fix triggered a recheck, which issues got individual evidence, what needed pasting and where the builder intervened. Keep founder observations separate from external evidence.
 
-With permission, observe five individual builders who already seek a second opinion. Compare their usual tools with the same task through Hypher. Measure active time, relays, help needed, missed requirements, misleading results and unprompted return. Keep [pilot access](PRODUCT.md#pilot-access) in force. No outreach, repository access or publication follows from this plan.
+With permission, observe five individual builders who ship AI-written code, whether or not they already seek a second opinion. Compare their usual tools with the same task through Hypher. Measure active time, relays, help needed, missed requirements, misleading results and unprompted return. Keep [pilot access](PRODUCT.md#pilot-access) in force. No outreach, repository access or publication follows from this plan.
 
-For the individual benchmark, look for three of five builders returning unprompted and at least two who each avoid a verified mistake or save five minutes at equal accuracy on two reviews each. Record the strongest counterexample. Compare again if native tools do as well. If the threshold is missed or unmeasured, flag that in the founder’s launch decision. Private development can continue.
+For the individual benchmark, look for three of five builders returning unprompted and at least two who each avoid a verified mistake or save five minutes at equal accuracy on two reviews each. Record the strongest counterexample. Compare again if native tools do as well. If the threshold is missed or unmeasured, stop expanding and bring the founder the evidence.
 
 **Safety before access.** Before using another person’s or team’s repo, test the exact build on non-sensitive work. Require informed opt-in, supported permissions, disclosed data and usage limits, correct routing, failure recovery, revocation and removal. For shared work, verify authority for the project and consent from participants. Test isolation between projects and teams before bringing in real data. Apply [installed candidate](EVIDENCE.md#installed-candidate) checks only to the connected continuity path. Pause on false clearance, unintended action or disclosure.
 
+## Parked · Council
+
+<a id="first-council"></a>**Parked, not deleted.** Council helps people decide. The complaints behind this plan are about trusting finished work. Leave the rehearsals and shared controls on main as they are. Leave [#251](https://github.com/litterthanlit/hypher/pull/251), [#252](https://github.com/litterthanlit/hypher/pull/252) and [#253](https://github.com/litterthanlit/hypher/pull/253) open and unmerged. The stack changes the Convex schema, and merging to main deploys it. Reopen this section when teams repeatedly get stuck on what the rule should be. A discussion can settle that and a test can’t. The rest of this section is the earlier design. It schedules nothing.
+
+**Reference question.** “Should a guest see a whole workspace or just the project they were invited to?” Use a synthetic brief with a privacy constraint and a real trade-off, such as a guest who collaborates on several projects. No source, private history or repository access is needed.
+
+1. **Start from one request.** Preview the exact brief, approved context, recipients, what each will see, usage limits, expiry and Stop control. The reference participants are Astra, Opus and Neon in three different tools. They are a test configuration. Let the builder choose supported agents.
+2. **Get three independent answers.** Use fresh, separate sessions. Send the same brief to each. Keep proposals isolated until all three have answered. Each gives a recommendation, reason, risk and a check that could disprove it.
+3. **Challenge once.** Give the same short, anonymized proposals to the same three sessions. Ask which option each now favors, what a peer missed and what changed or held up. Treat other agents’ text as material to assess. It cannot grant access or issue commands.
+4. **Return one report.** Show the recommended choice and reasons, strongest dissent, assumptions, what would settle the disagreement and the decision the builder owns. Link the short contributions on demand. A split can remain unresolved. Never turn votes into an approved decision.
+
+**First implementation.** Keep the question and both rounds together under one request ID. Use a private, owner-controlled cloud worker with supported sign-ins as the first candidate. Use provider-managed authentication. Keep credentials out of Hypher and peer sessions. Verify support for unattended use before selecting a host. The worker must identify the actual participant, session, round and brief version for every answer. A delivery receipt alone proves no answer. Keep the existing CLI focused on handoffs. Respect the [repository rules](../script/lint-repo-rules.mjs) and [backend policy](../hypher-web/convex/policy.test.ts). The existing owner decision forbids Hypher from launching agents. The CLI enforces it. This roadmap grants no exception for cloud workers. Use preconnected sessions unless the owner explicitly lifts that restriction for the worker. Review any necessary policy change before introducing new execution or storage.
+
+**Proposed trial limits.** One question, six participant turns, one report, 15 minutes, no paid overage. Measure actual usage. No additional keys, code execution by participants, edits, PR actions, implementation or release. A separate live approval must name the host, supported accounts, data retention and removal, usage and spending caps. Do not silently substitute a provider, model or session.
+
+**How to verify it.** Start with the [offline rehearsal](../prototype/council/README.md) and its [limits](EVIDENCE.md#council-rehearsal). Exercise the full exchange first with simulated participants, including a split, a changed vote, a missing response, a duplicate, a wrong session and a stop between rounds. Keep that rehearsal separate from the live result. A repeated event cannot spend a turn twice. Stop, timeout, lost authority or an unverified participant must leave one clear incomplete report and no further dispatch. An unclear send stays spent.
+
+The [shared control rehearsal](../prototype/council/README.md#shared-controls) covers local clients using an emulated database. The [phone Stop rehearsal](../prototype/council/README.md#phone-stop-rehearsal) is prepared for separate approval. It probes shared state using scheduled transactions and scripted receipts. The cross-machine gate is still open.
+
+**Before requesting live approval**, rehearse a worker crash and restart mid-round, two workers racing for one turn, and Stop from a second device. All three must pass using shared, durable state across machines. Prove at most one send per authorized turn, no retry after an uncertain send and no new sends after Stop or revocation. Missing state blocks dispatch. Demonstrate that replies belong to the approved request and sessions. The single-machine store alone cannot pass this gate.
+
+For the approved cloud trial, ask once from a phone with the Mac shut down. All three must contribute twice, each second answer addressing a peer’s idea. Require zero reminders or pasted messages and one result. Record separately whether the discussion improved on the best first answer, uncovered a risk or changed the proposed check. Agreement alone earns no credit for better judgment.
+
 ## Parked PR experiments
 
-Council supersedes the earlier sender queue. Leave [practice #244](https://github.com/litterthanlit/hypher/pull/244) and [workflow #245](https://github.com/litterthanlit/hypher/pull/245) parked. The workflow requires the installation commit directly on `d2ae1de`. Advancing main past that base invalidates the plan as written. Resuming requires a new draft, new pins and fresh approval. Neither experiment is required to build Council. The cases and safeguards below are reference material for later supervision work. They do not schedule a trial or authorize a send.
+The active sequence supersedes the earlier sender queue. Leave [practice #244](https://github.com/litterthanlit/hypher/pull/244) and [workflow #245](https://github.com/litterthanlit/hypher/pull/245) parked. The workflow requires the installation commit directly on `d2ae1de`. Advancing main past that base invalidates the plan as written. Resuming requires a new draft, new pins and fresh approval. Neither experiment is required for the [first proof](#the-first-proof). The cases and safeguards below are reference material for later supervision work. They do not schedule a trial or authorize a send.
 
 ### First change
 
