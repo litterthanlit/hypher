@@ -12,6 +12,7 @@ import { internal } from "../_generated/api";
 import type { ActionCtx } from "../_generated/server";
 import { apiKeyProbeRateLimitKey } from "../apiKeys";
 import { requireActionBetaAccess } from "./actionAuth";
+import { validateAfterRehash } from "./apiKeyRehash";
 import { hasOAuthServerSecret } from "./oauthServerSecret";
 import { ratelimitConvex } from "./rateLimit";
 
@@ -24,7 +25,7 @@ export type RateLimitRule = { bucket: string; requests: number; window: string }
 /** Every API-key request is first limited by key prefix, before the key is checked. */
 const API_KEY_PROBE_LIMIT: RateLimitRule = { bucket: "api-key-validation", requests: 30, window: "1m" };
 
-type AuthedActionCtx = Pick<ActionCtx, "runQuery" | "runMutation" | "auth">;
+type AuthedActionCtx = Pick<ActionCtx, "runQuery" | "runMutation" | "runAction" | "auth">;
 
 type TouchableResult = { ok: boolean; code?: string };
 
@@ -45,7 +46,7 @@ export async function runAsApiKeyUser<R extends TouchableResult>(
   fn: (userId: string) => Promise<R>
 ): Promise<R | AuthDenied> {
   if (!await allowed(apiKeyProbeRateLimitKey(opts.apiKey), API_KEY_PROBE_LIMIT)) return { ...RATE_LIMITED };
-  const key = await ctx.runQuery(internal.apiKeys.validate, { key: opts.apiKey });
+  const key = await ctx.runQuery(internal.apiKeys.validate, { key: opts.apiKey }) ?? await validateAfterRehash(ctx, opts.apiKey);
   if (!key) return { ...UNAUTHORIZED };
   if (!await allowed(key.rateLimitKey, opts.rateLimit)) return { ...RATE_LIMITED };
   const result = await fn(key.userId);

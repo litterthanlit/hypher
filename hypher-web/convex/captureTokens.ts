@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { hasBetaAccess, requireBetaAccess } from "./lib/auth";
 import { apiKeyProbeRateLimitKey } from "./apiKeys";
+import { validateAfterRehash } from "./lib/apiKeyRehash";
 import { ratelimitConvex } from "./lib/rateLimit";
 import type { Id } from "./_generated/dataModel";
 
@@ -223,7 +224,7 @@ export const mintWithApiKey = action({
     if (!(await allowApiKeyProbe(apiKey))) {
       return { ok: false, status: 429, error: "Rate limited" };
     }
-    const validated = await ctx.runQuery(_internal.apiKeys.validate, { key: apiKey });
+    const validated = await ctx.runQuery(_internal.apiKeys.validate, { key: apiKey }) ?? await validateAfterRehash(ctx, apiKey);
     if (!validated) return { ok: false, status: 401, error: "Invalid API key" };
     try {
       const token = await ctx.runMutation(_internal.captureTokens.mintForValidatedApiKey, {
@@ -318,7 +319,7 @@ export const revokeWithApiKey = action({
     if (!(await allowApiKeyProbe(apiKey))) {
       return { ok: false, status: 429, error: "Rate limited" };
     }
-    const validated = await ctx.runQuery(_internal.apiKeys.validate, { key: apiKey });
+    const validated = await ctx.runQuery(_internal.apiKeys.validate, { key: apiKey }) ?? await validateAfterRehash(ctx, apiKey);
     if (!validated) return { ok: false, status: 401, error: "Invalid API key" };
     const tokenIdHash = await hashCaptureTokenId(tokenId);
     const result = await ctx.runMutation(_internal.captureTokens.revokeForApiUser, {

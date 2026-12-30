@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchMutation } from "convex/nextjs";
+import { fetchAction, fetchMutation } from "convex/nextjs";
 import { api } from "../../../../../convex/_generated/api";
 import { DEVICE_START_LIMIT, generateDeviceCode, generateUserCode, parseDeviceStart } from "../../../../../shared/cliDevice";
 import { ratelimitUser } from "@/lib/rateLimit";
@@ -64,6 +64,7 @@ export async function POST(req: NextRequest) {
         interval: started.interval,
       }, { headers: NO_STORE });
     }
+    if (started.error === "unauthorized" && attempt === 0 && apiKey && await fetchAction(api.mcpApiKey.recheckKey, { key: apiKey })) continue;
     if (started.error === "unauthorized") return error("invalid_client", "Hypher did not accept this computer's key. Run hypher init.", 401);
     if (started.error !== "collision") return error("invalid_request", started.error, 400);
   }

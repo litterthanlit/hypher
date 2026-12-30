@@ -1,6 +1,7 @@
-import { query } from "./_generated/server";
+import { action, query } from "./_generated/server";
 import { v } from "convex/values";
 import { validateApiKey } from "./apiKeys";
+import { runAsApiKeyUser, touchOnOk } from "./lib/authenticatedAction";
 import { buildMcpContextForUser } from "./lib/mcpContext";
 
 /**
@@ -22,5 +23,21 @@ export const dataForApiKey = query({
     const validated = await validateApiKey(ctx, args.key);
     if (!validated) return null;
     return await buildMcpContextForUser(ctx, validated.userId, args.projectId);
+  },
+});
+
+/**
+ * Whether this key works, checked in an action so an older bcrypt key can be rehashed on the way.
+ * Routes that read a key in a query or mutation call this once when that answers "unknown key".
+ */
+export const recheckKey = action({
+  args: { key: v.string() },
+  handler: async (ctx, { key }): Promise<boolean> => {
+    const checked = await runAsApiKeyUser(
+      ctx,
+      { apiKey: key, rateLimit: { bucket: "api-key-recheck", requests: 30, window: "1m" }, touchWhen: touchOnOk },
+      async () => ({ ok: true as const })
+    );
+    return checked.ok;
   },
 });

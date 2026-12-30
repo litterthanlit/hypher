@@ -8,7 +8,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { hasBetaAccess, requireBetaAccess } from "./lib/auth";
 import type { Id } from "./_generated/dataModel";
-import bcrypt from "bcryptjs";
+import { sha256Hex } from "../shared/structuredHandoff";
 
 /**
  * 30-day sunset for legacy salt-less hashes (manual enforcement).
@@ -18,7 +18,6 @@ import bcrypt from "bcryptjs";
  */
 export const LEGACY_HASH_SUNSET_MS = 30 * 24 * 60 * 60 * 1000;
 
-const BCRYPT_COST = 10;
 const PREFIX_LEN = 8;
 const PROBE_PREFIX_LEN = 10;
 
@@ -74,7 +73,11 @@ export function isLegacyKeyValidationAllowed(
   return now - row.createdAt <= LEGACY_HASH_SUNSET_MS;
 }
 
-/** Store a new named key for a user; the plaintext is returned once and never stored. */
+/**
+ * Store a new named key for a user; the plaintext is returned once and never stored.
+ * SHA-256 is enough because a key is 256 random bits. bcrypt does not fit here: Convex stops a query
+ * or mutation after one second of computing, and key checks that ran one compare hit that limit in production.
+ */
 export async function insertApiKey(
   ctx: MutationCtx,
   userId: string,
@@ -84,13 +87,11 @@ export async function insertApiKey(
   const parts = splitKey(plainKey);
   if (!parts) throw new Error("Invalid generated key");
 
-  const remainderBcrypt = bcrypt.hashSync(parts.remainder, BCRYPT_COST);
-
   const keyId = await ctx.db.insert("apiKeys", {
     userId,
     name,
     prefix: parts.prefix,
-    remainderBcrypt,
+    keyHash: sha256Hex(plainKey),
     createdAt: Date.now(),
   });
   return { plainKey, keyId };
@@ -150,7 +151,7 @@ export type ValidateResult = {
  * Validate a plaintext `hyp_` API key against the current + legacy hash schemes.
  * Pure query-context reads so it can be reused by both `validate` (internalQuery)
  * and the MCP read-context query. Returns null for unknown, revoked, sunsetted,
- * or non-beta keys.
+ * or non-beta keys, and for bcrypt keys `validateAfterRehash` has not seen yet.
  */
 export async function validateApiKey(
   ctx: QueryCtx,
@@ -158,23 +159,14 @@ export async function validateApiKey(
 ): Promise<ValidateResult | null> {
   const parts = splitKey(key);
   if (parts) {
-    const candidates = await ctx.db
+    const row = await ctx.db
       .query("apiKeys")
-      .withIndex("by_prefix", (q) => q.eq("prefix", parts.prefix))
-      .collect();
-
-    for (const row of candidates) {
-      if (row.revokedAt !== undefined) continue;
-      if (!row.remainderBcrypt) continue;
-      if (bcrypt.compareSync(parts.remainder, row.remainderBcrypt)) {
-        if (!row.prefix) continue;
-        if (!(await hasBetaAccess(ctx, row.userId))) return null;
-        return {
-          userId: row.userId,
-          keyId: row._id,
-          rateLimitKey: row.prefix,
-        };
-      }
+      .withIndex("by_key_hash", (q) => q.eq("keyHash", sha256Hex(key)))
+      .first();
+    if (row) {
+      if (row.revokedAt !== undefined) return null;
+      if (!(await hasBetaAccess(ctx, row.userId))) return null;
+      return { userId: row.userId, keyId: row._id, rateLimitKey: parts.prefix };
     }
   }
 
@@ -226,6 +218,35 @@ export const validate = internalQuery({
   args: { key: v.string() },
   handler: async (ctx, { key }): Promise<ValidateResult | null> => {
     return await validateApiKey(ctx, key);
+  },
+});
+
+/** Active keys stored with bcrypt only that share this key's prefix. Usually none, so a wrong key costs one read. */
+export const bcryptCandidates = internalQuery({
+  args: { key: v.string() },
+  handler: async (ctx, { key }): Promise<{ remainder: string; candidates: { keyId: Id<"apiKeys">; remainderBcrypt: string }[] }> => {
+    const parts = splitKey(key);
+    if (!parts) return { remainder: "", candidates: [] };
+    const rows = await ctx.db
+      .query("apiKeys")
+      .withIndex("by_prefix", (q) => q.eq("prefix", parts.prefix))
+      .collect();
+    return {
+      remainder: parts.remainder,
+      candidates: rows.flatMap((row) =>
+        row.remainderBcrypt && !row.keyHash && row.revokedAt === undefined
+          ? [{ keyId: row._id, remainderBcrypt: row.remainderBcrypt }]
+          : []
+      ),
+    };
+  },
+});
+
+/** Call only after bcrypt matched this key to this row. */
+export const storeKeyHash = internalMutation({
+  args: { keyId: v.id("apiKeys"), key: v.string() },
+  handler: async (ctx, { keyId, key }) => {
+    await ctx.db.patch(keyId, { keyHash: sha256Hex(key) });
   },
 });
 
