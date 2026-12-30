@@ -10,9 +10,9 @@
 |---|---|---|
 | 1 · Compare | Run the existing tools on [six changes with known answers](#the-one-day-comparison). | Every tool misses the [stop rule](#stop-rule). If one meets it, recommend that tool and stop. |
 | 2 · Listen | The founder holds [five conversations](#five-conversations) about past events. Can overlap with stage 1. | At least three of five describe a recent case of finished-looking work that wasn’t, with a cost. At least three agree to stage 3. |
-| 3 · By hand | Settle the reported problems on one real PR for each of three teams or builders. The founder works beside them on their machine. Their code stays there. | No broken fix is called fixed. At least two of three bring a second PR without being asked, and at least two pay or commit to a price the founder sets. |
-| 4 · One proof | First product code. Take [one PR](#the-first-proof), write a check per reported problem, run it on both versions and return one result. | On at least 20 new sample reports, prepared by someone who didn’t build it, no broken fix is called fixed. A change that edits its check, prints its own pass or exits early earns nothing. Results that can’t be settled say why. |
-| 5 · No relays | Start from the tool already open. Rerun after a push. Send an unsettled problem to the original agent with permission. | One real PR goes from report to repair to final result with zero relays and the Mac off. Stop and expiry prevent the next action. A new push makes old results stale. |
+| 3 · By hand | Settle the reported problems on one real PR for each of three teams or builders. The founder works beside them on their machine. Their code stays there. Follow the [isolation rule](PRODUCT.md#product-boundaries) and the consent, data and removal steps in [safety before access](#private-pilot). | No broken fix is called fixed and no real bug is called a false alarm. At least two of three bring a second PR without being asked, and at least two pay or commit to a price the founder sets. |
+| 4 · One proof | First product code. Take [one PR](#the-first-proof), write a check per reported problem, run it on both versions and return one result. | Use new samples with at least 20 reports that a check can settle, prepared by someone who didn’t build it. At least 15 of those 20 get the right answer. The rest say why they’re unproven. No broken fix is called fixed and no real bug is called a false alarm. A change that edits its check, prints its own pass or exits early earns nothing. |
+| 5 · No relays | Start from the tool already open. Rerun after a push. Send a problem that is still broken to the original agent with permission. | One real PR goes from report to repair to final result with zero relays and the Mac off. Stop and expiry prevent the next action. A new push makes old results stale. |
 | 6 · Team | Two people share one project. Each proof names the [decision](#two-person-handoff) it relies on. | Pass the two-person handoff. Changing the decision returns exactly the affected proofs to unproven and reaches the teammate still working from the old one. Outsiders and removed members see nothing. |
 | 7 · Delivery | Follow the change through human merge and deployment to users. | A teammate can identify the deployed revision, including after a squash merge, and see which user actions passed, failed or remain unknown. A preview or stale check can’t establish production success. |
 | 8 · Polish and launch | Finish onboarding, access, costs, notifications, recovery and removal for a clean team and a solo account. Then ship with accurate limits. | Pass the [release checks](#release-checks). The founder reviews the evidence for the exact release, approves publication separately and confirms the first production journey. |
@@ -40,7 +40,7 @@ Our own practice runs, on bugs in a sample gift card, show the gap in miniature.
 
 **The gap to test.** Running code is no longer unusual. Hypher has a reason to exist only if builders need something that takes problems from any reviewer, on a PR that already exists, and settles each one without a new workflow. False alarms and unknowns must be as clear as fixes. If Teamtrail or a saved prompt already does that well enough, use it.
 
-**The hardest part.** A check can be wrong. In one [2026 study](https://arxiv.org/pdf/2611.13395) of four AI setups, 435 of 994 generated bug-reproduction tests failed the benchmark. Problems with the test environment were the most common single cause. Expect many honest “unproven” results. If most reports end there, the product isn’t useful and stage 4 fails.
+**The hardest part.** A check can be wrong. In one [2026 study](https://arxiv.org/pdf/2611.13395) of four AI setups, 435 of 994 generated bug-reproduction tests failed the benchmark. Problems with the test environment were the most common single cause. Expect many honest “unproven” results. If too many end there, the product isn’t useful and stage 4 fails.
 
 ## The one-day comparison
 
@@ -65,7 +65,7 @@ If time runs out, finish the first two on all six changes. Hypher’s [current r
 
 **What to record per change.** The answer for each report, broken fixes called fixed, invented bugs called real, messages carried by hand, active minutes, total time, cost and failed runs.
 
-<a id="stop-rule"></a>**Stop rule.** End this direction if any one tool calls no broken fix fixed, answers at least 22 of 24 correctly and needs no carried messages and under two active minutes per change. Starting a tool or pasting the saved prompt once per change doesn’t count as carrying a message. If a tool is accurate but takes more effort, the product is only the effort it removes. Test whether anyone would pay for that in stage 2. Six samples can end the idea. They can’t prove demand or reliability.
+<a id="stop-rule"></a>**Stop rule.** End this direction if any one tool calls no broken fix fixed, calls no real bug a false alarm, answers at least 22 of 24 correctly and needs no carried messages and under two active minutes per change. Starting a tool or pasting the saved prompt once per change doesn’t count as carrying a message. If a tool is accurate but takes more effort, the product is only the effort it removes. Test whether anyone would pay for that in stage 2. Six samples can end the idea. They can’t prove demand or reliability.
 
 **A cheaper fix to weigh.** Our [Claude review](../.github/workflows/claude-review.yml) skips later pushes. Adding that trigger would close part of our own gap and use more of the Claude allowance. The founder decides separately.
 
@@ -91,7 +91,7 @@ One command on one PR in a project the owner controls. It reads the reported pro
 | [Isolated runner](../prototype/pr-review/gift-card/isolated.mjs) | Running untrusted code without network, files or secrets | It only knows the gift card function. |
 | [Result reader](../prototype/pr-review/gift-card/result.mjs) | Tying one outcome to exact commits and refusing forged or missing logs | It expects two fixed cases in this repo. |
 | [Evidence rules](../prototype/pr-review/cloud-replay.mjs) | Rejecting praise, stale runs and the author’s own claims | It accepts a reviewer’s verdict without a run and has no false alarm result. |
-| [Revision checks](../prototype/pr-review/revision.mjs) | Noticing a new push | Nothing yet. |
+| [Revision checks](../prototype/pr-review/revision.mjs) | Deciding whether an update can be rechecked | It refuses files outside the chosen set, a moved base and rewritten history. Ordinary PRs do all three. |
 
 **Still missing.** Collecting live reports from GitHub, turning a report into a check and running an unfamiliar project’s setup. The last is the biggest risk. Start with one supported project type. Use agents the builder has already signed in to. No extra model keys.
 
@@ -139,7 +139,7 @@ After human merge, update that same report with the release artifact, environmen
 
 ## Private pilot
 
-Stages 2 and 3 of the [active sequence](#active-sequence) come first. They use past events and one PR at a time on the builder’s own machine, with consent. The benchmarks below apply once there is a product to install. Label anything done by hand as assisted.
+Stages 2 and 3 of the [active sequence](#active-sequence) come first. They use past events and one PR at a time on the builder’s own machine, with consent. Work by hand still runs unapproved code, so keep credentials and other private files out of its reach. If that isn’t possible on the builder’s machine, use a clean one they control or don’t run the check. The benchmarks below apply once there is a product to install. Label anything done by hand as assisted.
 
 **Proposed team benchmark.** Before wider rollout, look for at least three of five teams where a second teammate uses Hypher on one real task and returns unprompted for another. Record the time saved, mistakes prevented, strongest counterexample and who would fund continued use. Exclude assisted exercises. Flag a missed or unmeasured threshold in the founder’s launch decision. Individual results alone cannot validate a team product.
 

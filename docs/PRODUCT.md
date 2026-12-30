@@ -44,7 +44,7 @@ Every reported problem ends in one of four results.
 |---|---|
 | **Fixed** | The check failed on the version with the problem, for the reported reason. The same check passes on the final version. |
 | **Still broken** | The check shows the problem on the final version. |
-| **False alarm** | The check ran the reported situation on the version that was reviewed. It behaved the way the approved request says it should. If the check can’t show it reached that situation, the problem stays unproven. |
+| **False alarm** | The check ran the reported situation on the version that was reviewed and on the final version. Both behaved the way the approved request says they should. If the check can’t show it reached that situation, the problem stays unproven. |
 | **Unproven** | Everything else. No check could run, results changed between runs, or the question needs a person’s judgment. Say which, and who can settle it. |
 
 **Unproven is a normal result.** A confusing design or a misunderstood request may have no automatic check. Saying so is what makes the other three believable.
@@ -56,7 +56,7 @@ Each pillar answers part of one question. Is it really finished?
 | Pillar | What a teammate should be able to ask |
 |---|---|
 | **Supervision** | “Is each problem really fixed?” Settle every report on the exact revision. This comes first. |
-| **Communication** | “Did the right person get it?” Send an unsettled problem to the agent that can fix it. Distinguish delivery, acknowledgement and action. |
+| **Communication** | “Did the right person get it?” Send a problem that is still broken to the agent that can fix it. Distinguish delivery, acknowledgement and action. |
 | **Memory** | “Finished according to what?” See the current decision, who approved it, the reason, scope, source and what it replaced. |
 | **Coordination** | “Who’s doing it?” Assign one owner, keep dissent visible and flag overlapping work. |
 | **Delivery** | “Can our users do it yet?” Follow the change through human merge, deployment and a real user check. |
