@@ -404,8 +404,11 @@ export const retireItem = mutation({
 });
 
 /** What the person was shown. An answer to anything else is refused. */
-function shownDecision(item: Doc<"ledgerItems">, replaces: Doc<"ledgerItems"> | null): string {
-  return sha256Hex(JSON.stringify([item.displayId, item.status, item.text, item.reason ?? "", replaces?.displayId ?? "", replaces?.text ?? ""])).slice(0, 16);
+function shownDecision(item: Doc<"ledgerItems">, replaces: Doc<"ledgerItems"> | null, rivals: Doc<"ledgerItems">[]): string {
+  return sha256Hex(JSON.stringify([
+    item.displayId, item.status, item.text, item.reason ?? "",
+    replaces?.displayId ?? "", replaces?.status ?? "", replaces?.text ?? "", rivals.map((rival) => rival.displayId),
+  ])).slice(0, 16);
 }
 
 async function ownedLedgerDecisions(ctx: Pick<QueryCtx, "db">, userId: string, rawProjectId: string, ids: string[]) {
@@ -425,15 +428,30 @@ async function ownedLedgerDecisions(ctx: Pick<QueryCtx, "db">, userId: string, r
   const disputes = await ctx.db
     .query("ledgerDisputes")
     .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
-    .take(200);
-  const items: Array<{ item: Doc<"ledgerItems">; replaces: Doc<"ledgerItems"> | null; shown: string }> = [];
+    .collect();
+  const heldOn = (id: string) => disputes.find((row) => row.claims.some((claim) => claim.itemId === id));
+  const items: Array<{ item: Doc<"ledgerItems">; replaces: Doc<"ledgerItems"> | null; rivals: Doc<"ledgerItems">[]; shown: string }> = [];
   for (const id of new Set(ids)) {
     const found = await item(id);
     if (!found || found.kind !== "decision") return null;
     // A replacement still waiting for a yes is held as a dispute on the decision it would replace.
-    const replacedId = found.supersedes ?? disputes.find((row) => row.claims.some((claim) => claim.itemId === id))?.subject;
-    const replaces = replacedId ? await item(replacedId) : null;
-    items.push({ item: found, replaces, shown: shownDecision(found, replaces) });
+    // Better words for a waiting suggestion replace what that suggestion would have replaced.
+    let replaces: Doc<"ledgerItems"> | null = null;
+    const seen = new Set([id]);
+    for (let at: Doc<"ledgerItems"> | null = found; at && (at === found || (at.status === "retired" && !at.approvedVia));) {
+      const next: string | undefined = at.supersedes ?? heldOn(at.displayId)?.subject;
+      if (!next || seen.has(next)) break;
+      seen.add(next);
+      at = await item(next);
+      replaces = at ?? replaces;
+    }
+    // Other open suggestions for the same place: a yes to one drops them.
+    const rivals: Doc<"ledgerItems">[] = [];
+    for (const claim of heldOn(id)?.claims ?? []) {
+      const rival = claim.itemId && !seen.has(claim.itemId) ? await item(claim.itemId) : null;
+      if (rival && rival.status !== "retired") rivals.push(rival);
+    }
+    items.push({ item: found, replaces, rivals, shown: shownDecision(found, replaces, rivals) });
   }
   return { project, projectId, items };
 }
@@ -446,7 +464,7 @@ export const getDecisions = query({
     const owned = await ownedLedgerDecisions(ctx, userId, args.projectId, args.ids);
     if (!owned) return null;
     const decisions = [];
-    for (const { item, replaces, shown } of owned.items) {
+    for (const { item, replaces, rivals, shown } of owned.items) {
       const op = await ctx.db
         .query("handoffOps")
         .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", owned.projectId).eq("seq", item.seq))
@@ -457,7 +475,8 @@ export const getDecisions = query({
         reason: item.reason ?? null,
         status: item.status,
         suggestedBy: op?.origin === "agent" ? op.actor?.agent ?? null : null,
-        replaces: replaces ? { text: replaces.text, approved: Boolean(replaces.approvedVia) } : null,
+        replaces: replaces ? { text: replaces.text, approved: Boolean(replaces.approvedVia), inUse: replaces.status !== "retired" } : null,
+        rivals: rivals.map((rival) => ({ id: rival.displayId, text: rival.text })),
         shown,
       });
     }
@@ -480,19 +499,21 @@ export const answerDecisions = mutation({
     if (owned.items.some(({ item, shown: now }) => item.status === "approved" || item.status === "retired" || shown.get(item.displayId) !== now)) {
       return { ok: false, code: "changed" };
     }
-    for (const { item } of owned.items) {
+    const act = async (action: "approve" | "retire", itemId: string, reason?: string) => {
       const done = await executeHumanItemAction(ctx, {
-        userId,
-        projectId: owned.projectId,
-        action: args.answer === "approve" ? "approve" : "retire",
-        itemId: item.displayId,
-        ...(args.answer === "reject" ? { reason: "The builder said no" } : {}),
-        client: "hypher-web",
-        now: Date.now(),
+        userId, projectId: owned.projectId, action, itemId, ...(reason ? { reason } : {}), client: "hypher-web", now: Date.now(),
       });
       // Throwing rolls back the decisions already answered, so one press is never half applied.
       if (!done.ok || done.outcomes?.some((outcome) => outcome.status === "refused")) {
-        throw new Error(done.error ?? `Could not ${args.answer} ${item.displayId}.`);
+        throw new Error(done.error ?? `Could not ${action} ${itemId}.`);
+      }
+    };
+    for (const { item, replaces } of owned.items) {
+      if (args.answer === "reject") await act("retire", item.displayId, "The builder said no");
+      else {
+        await act("approve", item.displayId);
+        // The ledger retires what the approved decision itself replaced. This covers what an earlier wording of it did.
+        if (replaces) await act("retire", replaces.displayId, `Replaced by ${item.displayId}`);
       }
     }
     return { ok: true };

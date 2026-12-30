@@ -29,6 +29,7 @@ import {
   reattachUnknownFields,
   validateDecisionTransition,
 } from "../../hypher-web/shared/structuredHandoff.ts";
+import { withApprovalAsk } from "../../hypher-web/shared/decisionApproval.ts";
 import { renderHandoffNote } from "../../hypher-web/shared/handoffNote.ts";
 import {
   formatHandoffResumeResult,
@@ -74,6 +75,8 @@ const { values } = parseArgs({ options: { port: { type: "string" }, state: { typ
 const STATE_FILE = values.state;
 const LOG_FILE = values.log;
 const USER = "u1";
+/** Where the server's links point. Nothing here opens them. */
+const SITE = "https://www.hypher.app";
 
 function sha256(text) {
   return createHash("sha256").update(text).digest("hex");
@@ -391,13 +394,18 @@ const TOOLS = {
     const outcomes = folded.outcomes.filter((record) => record.revision === revision).sort((a, b) => a.index - b.index);
     const disputes = new Map(folded.disputes.map((dispute) => [dispute.subject, dispute]));
     const { results, counts, ask } = describeResults(call.ops, outcomes.map((record) => outcomeRow(record.outcome)), disputes);
-    return formatRecordOpsResult({
+    const awaitingApproval = [...new Set(results.flatMap(({ type, id }) => {
+      const item = type === "decision.add" || type === "decision.supersede" ? folded.items.find((entry) => entry.id === id) : null;
+      return item && item.status !== "approved" && item.status !== "retired" ? [item.id] : [];
+    }))];
+    return formatRecordOpsResult(withApprovalAsk({
       ok: true, code: planned.replay ? "already-recorded" : "recorded", replay: planned.replay, revision, headRevision: planned.replay ? headRevision : revision,
       idempotencyKey: planned.idempotencyKey, matchedProjectId: project.id, matchedProjectName: project.name, branch: call.repo.branch, results, counts, ask,
-    });
+      ...(awaitingApproval.length ? { awaitingApproval } : {}),
+    }, SITE));
   },
   read_ledger(args, key) {
-    return formatLedgerReadResult(readLedger(args, key));
+    return formatLedgerReadResult(readLedger(args, key), SITE);
   },
 };
 

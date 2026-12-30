@@ -265,6 +265,36 @@ export async function verifyPinnedCaptures(
 }
 
 /**
+ * The pins that approved a decision which was since replaced or retired, and back no active one. An
+ * agent may not approve with them again: that would undo the person's newer decision with their older one.
+ */
+function spentPins(state: LedgerState): Set<string> {
+  const refs = (active: boolean) => state.items.flatMap((item) => (item.approvedVia && (item.status !== "retired") === active ? [item.approvedVia] : []));
+  const inUse = new Set(refs(true));
+  return new Set(refs(false).filter((ref) => !inUse.has(ref)));
+}
+
+/**
+ * The snapshot with the pin that says each approved decision listed first, because the ledger records
+ * the first one as what approved it.
+ */
+async function matchingPinFirst(ctx: Reader, snapshot: HandoffProposalV1, usable: ReadonlySet<string>): Promise<HandoffProposalV1> {
+  const decisions = [];
+  for (const decision of snapshot.decisions) {
+    let match: string | undefined;
+    if (decision.status === "approved" && (decision.sourceRefs?.length ?? 0) > 1) {
+      for (const ref of decision.sourceRefs ?? []) {
+        const id = snapshot.sources.find((source) => source.ref === ref && source.kind === "capture")?.sourceId;
+        const capture = id && usable.has(id) ? await ctx.db.get(id as Id<"objects">) : null;
+        if (capture && saysTheSame(decision.decision, capture.content ?? capture.name ?? "")) { match = ref; break; }
+      }
+    }
+    decisions.push(match ? { ...decision, sourceRefs: [match, ...(decision.sourceRefs ?? []).filter((ref) => ref !== match)] } : decision);
+  }
+  return { ...snapshot, decisions };
+}
+
+/**
  * The approvals of one call that cite a verified pin saying what their decision says. A pin on
  * something else approves nothing, so an agent cannot borrow one for a decision of its own.
  */
@@ -688,6 +718,7 @@ export async function planAppend(
   const { base } = loaded;
   const captureIds = call.ops.flatMap((op) => (op.type === "decision.approve" && typeof op.captureRef === "string" ? [op.captureRef] : []));
   const verified = await verifyPinnedCaptures(ctx, userId, projectId, captureIds);
+  if (input.origin !== "human") for (const ref of spentPins(base.state)) verified.delete(ref);
   const inPinnedWords = await approvalsInPinnedWords(ctx, call.ops, base.state, verified);
   const revoked = input.origin === "human" && input.revokedApprovals ? new Map(Object.entries(input.revokedApprovals)) : undefined;
   const contextOf = input.origin === "human" ? humanContext(verified, revoked) : agentContext(verified);
@@ -1138,12 +1169,14 @@ export async function planV1Commit(
   if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error);
   const { base } = loaded;
   const verified = await verifyPinnedCaptures(ctx, userId, projectId, approvalCaptureIds(input.snapshot));
+  for (const ref of spentPins(base.state)) verified.delete(ref);
+  const snapshot = await matchingPinFirst(ctx, input.snapshot, verified);
   const revision = headRevision + 1;
   const step = stepV1Save({
     checkpoint: base.checkpoint,
     state: base.state,
     prev: input.shown,
-    row: { revision, source: input.source, savedAt: input.now, proposal: input.snapshot },
+    row: { revision, source: input.source, savedAt: input.now, proposal: snapshot },
     verifiedCaptures: verified,
     baseRevision: input.baseRevision,
   });

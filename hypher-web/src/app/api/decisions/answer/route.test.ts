@@ -63,7 +63,7 @@ describe("the buttons on /approve", () => {
 });
 
 describe("/approve", () => {
-  const decision = { id: "d-1", text: "Proof <b>first</b>", reason: "Evidence", status: "reported", suggestedBy: "codex", replaces: { text: "Council first", approved: true }, shown: "aa" };
+  const decision = { id: "d-1", text: "Proof <b>first</b>", reason: "Evidence", status: "reported", suggestedBy: "codex", replaces: { text: "Council first", approved: true, inUse: true }, rivals: [] as Array<{ id: string; text: string }>, shown: "aa" };
   const render = async (decisions: unknown[] | null, problem?: string, ids = "d-1") => {
     fetchQuery.mockResolvedValue(decisions && { projectName: "Hypher", decisions });
     const { default: Page } = await import("../../../approve/[projectId]/[ids]/page");
@@ -87,6 +87,34 @@ describe("/approve", () => {
     expect(done).not.toContain("<button");
     expect(await render(null)).toContain("Nothing to approve here");
     expect(await render([decision], undefined, "not-an-id")).toContain("Nothing to approve here");
+  });
+
+  it("asks which of two rivals, with no way to approve both", async () => {
+    const html = await render([
+      { ...decision, rivals: [{ id: "d-2", text: "Speed first" }] },
+      { ...decision, id: "d-2", text: "Speed first", shown: "bb", rivals: [{ id: "d-1", text: "Proof first" }] },
+    ]);
+    expect(html).toContain("Which decision do you approve?");
+    expect(html).toContain("A yes to this drops: Speed first");
+    expect(html.match(/value="approve"/g)).toHaveLength(2);
+    expect(html).not.toContain("approve all");
+    for (const form of html.split("<form").slice(1).filter((part) => part.includes('value="approve"'))) {
+      expect(form.split("</form>")[0].match(/name="decision"/g)).toHaveLength(1);
+    }
+  });
+
+  it("does not say nothing was approved after a second press on an approved decision", async () => {
+    const html = await render([{ ...decision, status: "approved" }], "changed");
+    expect(html).toContain("already answered");
+    expect(html).not.toContain("nothing was approved");
+  });
+
+  it("never renders inside another site", async () => {
+    const config = (await import("../../../../../next.config")).default as { headers: () => Promise<Array<{ source: string; headers: Array<{ key: string; value: string }> }>> };
+    const rules = await config.headers();
+    for (const source of ["/connect", "/approve/:path*"]) {
+      expect(rules.find((rule) => rule.source === source)?.headers).toContainEqual({ key: "X-Frame-Options", value: "DENY" });
+    }
   });
 
   it("prints only its own words for a problem in the address", async () => {

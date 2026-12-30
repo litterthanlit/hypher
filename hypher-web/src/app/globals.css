@@ -13775,11 +13775,16 @@ section.marketing-hero {
   color: var(--text-primary);
 }
 
+.approve-list form {
+  margin-top: 18px;
+}
+
 .oauth-consent-page .approve-list .approve-meta {
   color: var(--text-tertiary);
 }
 
 @media (pointer: coarse), (max-width: 768px) {
+  .approve-list form button,
   .approve-list ~ form button {
     min-height: 44px;
   }

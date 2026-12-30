@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalPath, parseApprovalIds } from "../shared/decisionApproval";
+import { approvalPath, parseApprovalIds, withApprovalAsk } from "../shared/decisionApproval";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
 import { saysTheSame } from "../shared/structuredHandoff";
 import { proposal } from "../shared/ledgerWorld";
@@ -20,13 +20,12 @@ async function start(mode: "on" | "off" = "on") {
   if (mode === "on") await fake.run(handlerOf(setMode), { userId: "u1", projectId, mode: "on", now: 10 });
   const as = (userId: string | null, fn: unknown, args: Record<string, unknown>) =>
     fake.run((ctx) => handlerOf(fn)({ ...ctx, auth: { getUserIdentity: async () => (userId ? { subject: userId } : null) } }, args), {});
-  let base = 0;
   const agent = async (ops: unknown[]) => {
+    const base: number = fake.rows("projectLedger")[0]?.revision ?? 0;
     const result = await fake.run(handlerOf(recordOpsForUser), {
       userId: "u1", projectId, source: "codex", now: 20 + base,
       call: { baseRevision: base, idempotencyKey: `k-${fake.rows("handoffOps").length}-${JSON.stringify(ops).length}`, repo: REPO, ops },
     });
-    if (result.ok) base = result.revision;
     return result;
   };
   const page = (ids: string[], userId = "u1") => as(userId, getDecisions, { projectId, ids });
@@ -84,7 +83,7 @@ describe("one yes", () => {
     expect(change.awaitingApproval).toEqual(["d-2"]);
     expect(w.item("d-1")!.status).toBe("approved");
     const shown = await w.page(["d-2"]);
-    expect(shown.decisions[0].replaces).toEqual({ text: "Council first", approved: true });
+    expect(shown.decisions[0].replaces).toEqual({ text: "Council first", approved: true, inUse: true });
     expect(await w.answer("approve", shown.decisions)).toEqual({ ok: true });
     expect(w.item("d-1")!.status).toBe("retired");
     expect(w.item("d-2")!.status).toBe("approved");
@@ -101,6 +100,45 @@ describe("one yes", () => {
     expect(w.fake.rows("ledgerDisputes")).toEqual([]);
   });
 
+  it("lets the person pick one of two replacements, and drops the other", async () => {
+    const w = await start();
+    await w.agent([add("Council first")]);
+    await w.answer("approve", (await w.page(["d-1"])).decisions);
+    const split = await w.agent(["Proof first", "Speed first"].map((text) => ({ type: "decision.supersede", id: "d-1", text, reason: "New evidence" })));
+    expect(split.awaitingApproval).toEqual(["d-2", "d-3"]);
+    const { decisions } = await w.page(["d-2", "d-3"]);
+    expect(decisions.map((item: any) => item.rivals)).toEqual([[{ id: "d-3", text: "Speed first" }], [{ id: "d-2", text: "Proof first" }]]);
+    expect(await w.answer("approve", [decisions[1]])).toEqual({ ok: true });
+    expect(["d-1", "d-2", "d-3"].map((id) => w.item(id)!.status)).toEqual(["retired", "retired", "approved"]);
+  });
+
+  it("carries a replacement through better words: the yes still replaces the approved decision, and a no still ends it", async () => {
+    for (const choice of ["approve", "reject"] as const) {
+      const w = await start();
+      await w.agent([add("Council first")]);
+      await w.answer("approve", (await w.page(["d-1"])).decisions);
+      await w.agent([{ type: "decision.supersede", id: "d-1", text: "Proof first", reason: "New evidence" }]);
+      await w.agent([{ type: "decision.supersede", id: "d-2", text: "Proof always first", reason: "Clearer" }]);
+      expect(w.fake.rows("ledgerDisputes")).toHaveLength(1);
+      const { decisions } = await w.page(["d-3"]);
+      expect(decisions[0].replaces).toEqual({ text: "Council first", approved: true, inUse: true });
+      expect(await w.answer(choice, decisions)).toEqual({ ok: true });
+      expect(w.item("d-1")!.status).toBe(choice === "approve" ? "retired" : "approved");
+      expect(w.item("d-3")!.status).toBe(choice === "approve" ? "approved" : "retired");
+      expect(w.fake.rows("ledgerDisputes")).toEqual([]);
+    }
+  });
+
+  it("says when an unapproved suggestion was already out of use, because a no does not bring it back", async () => {
+    const w = await start();
+    await w.agent([add("Council first")]);
+    await w.agent([{ type: "decision.supersede", id: "d-1", text: "Proof first", reason: "New evidence" }]);
+    const { decisions } = await w.page(["d-2"]);
+    expect(decisions[0].replaces).toEqual({ text: "Council first", approved: false, inUse: false });
+    await w.answer("reject", decisions);
+    expect(["d-1", "d-2"].map((id) => w.item(id)!.status)).toEqual(["retired", "retired"]);
+  });
+
   it("changes nothing when what was shown is no longer what is there, even for the other decisions in the same press", async () => {
     const w = await start();
     await w.agent([add("Proof comes first"), add("Ship weekly")]);
@@ -113,6 +151,17 @@ describe("one yes", () => {
     const fresh = (await w.page(["d-1"])).decisions;
     await w.answer("approve", fresh);
     expect(await w.answer("reject", fresh)).toEqual({ ok: false, code: "changed" });
+    expect(w.item("d-1")!.status).toBe("approved");
+  });
+
+  it("asks again when the decision to replace was approved after the page opened", async () => {
+    const w = await start();
+    await w.as("u1", put, { projectId: w.projectId, kind: "note", content: "Council first", captureType: "decision", createdAt: 11, modifiedAt: 11 });
+    await w.agent([{ type: "decision.supersede", id: "d-1", text: "Proof first", reason: "New evidence" }]);
+    const old = (await w.page(["d-2"])).decisions;
+    expect(old[0].replaces).toEqual({ text: "Council first", approved: false, inUse: true });
+    expect(await w.answer("approve", (await w.page(["d-1"])).decisions)).toEqual({ ok: true });
+    expect(await w.answer("approve", old)).toEqual({ ok: false, code: "changed" });
     expect(w.item("d-1")!.status).toBe("approved");
   });
 
@@ -144,6 +193,41 @@ describe("an agent cannot pass off its own decision", () => {
     // Approving the agent's words does not turn the note it cited into a decision that says them.
     await w.answer("approve", (await w.page([id])).decisions);
     expect(w.item(id)!.approvedVia).not.toBe(pin);
+  });
+
+  it("is refused when it cites the pin of a decision the person has since replaced", async () => {
+    const w = await start();
+    const old = await w.pin("Council first");
+    await w.agent([{ type: "decision.supersede", id: "d-1", text: "Proof first", reason: "New evidence" }]);
+    await w.answer("approve", (await w.page(["d-2"])).decisions);
+    const back = [{ type: "decision.supersede", id: "d-2", text: "Council first", reason: "Changed back" }, { type: "decision.approve", id: "$0", captureRef: old }];
+    const tried = await w.agent(back);
+    expect(tried.results[1].status).toBe("refused");
+    expect(w.item("d-2")!.status).toBe("approved");
+
+    const head = w.fake.rows("projectLedger")[0].revision;
+    const saved = await w.save({
+      decisions: [{ decision: "Council first", reason: "Changed back", status: "approved", sourceRefs: ["owner"], supersedes: "Proof first" }],
+      sources: [{ ref: "owner", kind: "capture", sourceId: old }],
+    }, head);
+    // The save goes through, but the borrowed approval does not: the words wait for a yes like any suggestion.
+    expect(saved.ok).toBe(true);
+    expect(w.fake.rows("ledgerItems").filter((row) => row.text === "Council first" && row.status === "approved")).toEqual([]);
+    expect(w.item("d-2")!.status).toBe("approved");
+  });
+
+  it("records the pin that says the decision, not another one cited before it", async () => {
+    const w = await start();
+    // Seeded, not pinned through the app, so that the save is what approves the words.
+    const seedPin = (content: string) => w.fake.seed("objects", {
+      userId: "u1", projectId: w.projectId, kind: "note", content, captureType: "decision", pinnedAsDecision: true, createdAt: 11, modifiedAt: 11,
+    });
+    const [a, b] = [await seedPin("Ship weekly"), await seedPin("Keep guest checkout")];
+    expect(await w.save({
+      decisions: [{ decision: "Keep guest checkout", reason: "The owner said so", status: "approved", sourceRefs: ["a", "b"] }],
+      sources: [{ ref: "a", kind: "capture", sourceId: a }, { ref: "b", kind: "capture", sourceId: b }],
+    }, 0)).toMatchObject({ ok: true });
+    expect(w.fake.rows("ledgerItems").find((row) => row.text === "Keep guest checkout")!.approvedVia).toBe(b);
   });
 
   it("is refused in an ordinary save too, in both modes, while the pinned words pass and an older approval carries", async () => {
@@ -178,6 +262,13 @@ describe("saysTheSame", () => {
   ])("%s / %s", (decision, pinned, same) => {
     expect(saysTheSame(decision, pinned)).toBe(same);
   });
+});
+
+it("gives one link per ten decisions, so none is left out", () => {
+  const awaitingApproval = Array.from({ length: 12 }, (_, i) => `d-${i + 1}`);
+  const { ask } = withApprovalAsk({ ok: true, matchedProjectId: "p1", awaitingApproval, ask: ["First"] }, "https://www.hypher.app");
+  expect(ask).toHaveLength(3);
+  expect(ask![2]).toContain("Approve d-11, d-12? https://www.hypher.app/approve/p1/d-11,d-12 ");
 });
 
 it("builds a link that reads back, and refuses anything that is not a list of decisions", () => {

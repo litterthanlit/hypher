@@ -837,6 +837,21 @@ function claimOrder(a: DisputeClaim, b: DisputeClaim): number {
   return key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0;
 }
 
+/**
+ * A held replacement a person or a standing claim retired has its answer, so it is no longer a question for
+ * the user. One that only gave way to better words is still open while those words are.
+ */
+function isAnswered(b: Builder, claim: Claim): boolean {
+  const seen = new Set<string>();
+  const settled = (id: string): boolean => {
+    const rec = b.items.get(id);
+    if (!rec || seen.has(id)) return true;
+    seen.add(id);
+    return rec.ownRetired && rec.supersededBy.every(settled);
+  };
+  return claim.kind === "supersede" && claim.replacementId !== null && settled(claim.replacementId);
+}
+
 function snapshot(b: Builder): LedgerState {
   const items: LedgerItem[] = [];
   const disputes: LedgerDispute[] = [];
@@ -864,8 +879,7 @@ function snapshot(b: Builder): LedgerState {
     const amends = rec.status === "retired" ? [] : rec.amends.filter((amend) => amend.standing < bar && amend.reason !== rec.reason);
     if (rec.claims.length === 0 && amends.length === 0) continue;
     const { effective, held, winners, contested } = classify(b, rec);
-    // A held replacement that was itself retired has its answer, so it is no longer a question for the user.
-    const open = held.filter((claim) => !isDead(b, claim));
+    const open = held.filter((claim) => !isAnswered(b, claim));
     const claims = (contested ? winners : effective.length === 0 ? open : []).map((claim) => toDisputeClaim(b, claim));
     for (const amend of amends) {
       claims.push({ kind: "amend", origin: amend.origin, reason: amend.reason, itemId: null, text: null, seq: amend.seq, ...(amend.by ? { by: amend.by } : {}) });
