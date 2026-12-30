@@ -4,20 +4,20 @@
 
 ## Active sequence
 
-**Next · Prepare the one-day comparison offline.** Build the [six sample changes](#the-one-day-comparison) and their answer key. Then stop. The founder approves each tool, account and run separately. This is test material. It adds no product code.
+**Next · Prepare the one-day comparison offline.** Build the [six sample changes](#the-one-day-comparison), their follow-up pushes and the answer key. Then stop. The founder approves each tool, account and run separately. This is test material. It adds no product code.
 
 | Stage | What to do | Pass condition before advancing |
 |---|---|---|
-| 1 · Compare | Run the existing tools on [six changes with known answers](#the-one-day-comparison). | No tool meets the [pass bar](#stop-rule). If one does, recommend it and stop. |
+| 1 · Compare | Run the existing tools on [six changes with known answers](#the-one-day-comparison). | No tool meets the whole [pass bar](#stop-rule), including the second push. If one does, recommend it and stop. |
 | 2 · Listen | The founder holds [five conversations](#five-conversations) about past events. Can overlap with stage 1. | At least three of five describe a recent case of finished-looking work that wasn’t, with a cost. At least three agree to stage 3. |
-| 3 · By hand | Settle the reported problems on one real PR for each of three teams or builders. The founder works beside them on their machine. Their code stays there. Follow the [isolation rule](PRODUCT.md#product-boundaries) and the consent, data and removal steps in [safety before access](#private-pilot). | No broken fix is called fixed and no real bug is called a false alarm. At least half the reports that a check could settle get settled inside the isolation rule. At least two of three bring a second PR without being asked. At least two pay, or agree in writing to a price the founder names. |
-| 4 · One proof | First product code. Take [one PR](#the-first-proof), write a check per reported problem, run it on both versions and return one result. | Meet the same [pass bar](#stop-rule) on [new samples](#new-samples-for-stage-4) with the same mix. Beat the best stage 1 tool on those samples, with more right answers or equal accuracy for less effort. A change that edits its check, prints its own pass or exits early earns nothing. |
+| 3 · Show, then by hand | Make [one private demo](#the-demo) on invented data. Then settle the reported problems on one real PR for each of three teams or builders. The founder works beside them on their machine. Their code stays there. Follow the [isolation rule](PRODUCT.md#product-boundaries) and the consent, data and removal steps in [safety before access](#private-pilot). | No broken fix is called fixed and no real bug is called a false alarm. At least half the reports that a check could settle get settled inside the isolation rule. At least two of three bring a second PR without being asked. |
+| 4 · One proof | First product code. Record the founder’s go-ahead first. Take [one PR](#the-first-proof), write a check per reported problem, run it on both versions and return one result. | Meet the same [pass bar](#stop-rule) on [new samples](#new-samples-for-stage-4) with the same mix. Beat the best stage 1 tool on those samples, with more right answers or equal accuracy for less effort. A change that edits its check, prints its own pass or exits early earns nothing. Before stage 5, at least two builders from stage 3 use it on another PR and pay, or agree in writing to a price the founder names. |
 | 5 · No relays | Start from the tool already open. Rerun after a push. Send a problem that is still broken to the original agent with permission. | One real PR goes from report to repair to final result with zero relays and the Mac off. Stop and expiry prevent the next action. A new push makes old results stale. |
 | 6 · Team | Two people share one project. Each proof names the [decision](#two-person-handoff) it relies on. | Pass the two-person handoff. Changing the decision returns exactly the affected proofs to unproven and reaches the teammate still working from the old one. Outsiders and removed members see nothing. |
 | 7 · Delivery | Follow the change through human merge and deployment to users. | A teammate can identify the deployed revision, including after a squash merge, and see which user actions passed, failed or remain unknown. A preview or stale check can’t establish production success. |
 | 8 · Polish and launch | Finish onboarding, access, costs, notifications, recovery and removal for a clean team and a solo account. Then ship with accurate limits. | Pass the [release checks](#release-checks). The founder reviews the evidence for the exact release, approves publication separately and confirms the first production journey. |
 
-**Stages 1–3 add no product code.** Safety and correctness fixes on supported paths can continue. Work one stage at a time apart from the overlap named above. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record each result, counterexample and remaining uncertainty in [EVIDENCE.md](EVIDENCE.md) before advancing. If a stage fails, stop and bring the founder the evidence. Never lower the bar to pass it.
+**Stages 1–3 add no product code.** The demo is a throwaway that nobody installs. Safety and correctness fixes on supported paths can continue. Work one stage at a time apart from the overlap named above. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record each result, counterexample and remaining uncertainty in [EVIDENCE.md](EVIDENCE.md) before advancing. If a stage fails, stop and bring the founder the evidence. Never lower the bar to pass it.
 
 ## Why proof, and what could end it
 
@@ -38,11 +38,13 @@ Our own practice runs, on bugs in a sample gift card, show the gap in miniature.
 | [Codex plugin for Claude Code](https://github.com/openai/codex-plugin-cc) | Asks Codex for a second review and can stop Claude from finishing. | A result per problem on a later version. |
 | A saved prompt or a [free skill](https://www.agensi.io/skills/ai-code-review-skill-every-bug-gets-a-failing-test) | Writes and runs a failing test for each serious problem it finds. | Rechecking after a fix. A good prompt may be enough. |
 
-**The gap to test.** Running code is no longer unusual. Hypher has a reason to exist only if builders need something that takes problems from any reviewer, on a PR that already exists, and settles each one without a new workflow. False alarms and unknowns must be as clear as fixes. If Teamtrail or a saved prompt already does that well enough, use it.
+**The gap to test.** Running code is no longer unusual. Hypher has a reason to exist only if builders need something that takes problems from any reviewer, on a PR that already exists, and follows each one across later pushes, different agents and changed decisions. A saved prompt may handle the first check. The follow-through is what to test, because nobody has to remember what to ask again. False alarms and unknowns must be as clear as fixes. If Teamtrail or a saved prompt already does that well enough, use it.
 
 **The hardest part.** A check can be wrong. In one [2026 study](https://arxiv.org/pdf/2611.13395) of four AI setups, 435 of 994 generated bug-reproduction tests failed the benchmark. Problems with the test environment were the most common single cause. Expect many honest “unproven” results. The sample app can’t show how bad this gets. Real projects have databases, sign-in and private setup that an isolated check may not reach. **Stage 3 is the real test.** Record how many reports end unproven and what blocked each one.
 
 ## The one-day comparison
+
+The tool comparison should fit in one day. Preparing the samples is separate.
 
 **The samples.** One tiny checkout app that starts with one command. Six changes to it. Each has four reported problems and an author comment saying “All fixed.” That gives 24 reports with known answers.
 
@@ -54,6 +56,17 @@ Our own practice runs, on bugs in a sample gift card, show the gap in miniature.
 
 Keep the answer key and hidden checks outside anything the tools can read. Before the comparison, prove the key. The check for each real bug must fail on the original and give the expected answer on the update. The check for each false alarm must pass on both, and fail on a copy with the reported bug put in on purpose.
 
+**The second push.** After the first answers, each change gets one follow-up push. Give it to the most accurate tool from the first round. If two are close, test both. The 12 real bugs then have new answers.
+
+| Follow-up push | Changes | Known answer |
+|---|---|---|
+| Fixes the remaining bug and breaks the first fix again | 2 of the 4 partial fixes | 2 fixed, 2 still broken |
+| Fixes the remaining bug cleanly | The other 2 partial fixes | 4 fixed |
+| Breaks one fix again | 1 of the 2 full fixes | 1 fixed, 1 still broken |
+| Changes something unrelated | The other full fix | 2 fixed |
+
+That makes 9 fixed and 3 broken again. Nobody tells the tool what to recheck. If it can run by itself on a new push, set that up first.
+
 **The tools, in this order.** Give each the same reports. Use the same model where a choice exists.
 
 1. One saved prompt in Claude Code or Codex. “For each reported problem, write the smallest check that shows it. Run it before and after the fix. Answer fixed, still broken, false alarm or unproven. If it passes on both, answer unproven unless you show that the check can catch the problem.”
@@ -63,11 +76,17 @@ Keep the answer key and hidden checks outside anything the tools can read. Befor
 
 If time runs out, finish the first two on all six changes. Hypher’s [current recheck](../prototype/pr-review/resolution.mjs) doesn’t compete. It records a reviewer’s reading of the source and runs nothing.
 
-**What to record per change.** The answer for each report, broken fixes called fixed, invented bugs called real, messages carried by hand, active minutes, total time, cost and failed runs.
+**What to record per change.** The answer for each report, broken fixes called fixed, invented bugs called real, answers with no evidence, reminders, findings pasted again, answers left over from an older push, active minutes, total time, cost and failed runs.
 
-<a id="stop-rule"></a>**One pass bar, for other tools and for Hypher.** Call no broken fix fixed. Call no real bug a false alarm. Answer at least 19 of 24 correctly, counting the questions that should stay unproven. Need no carried messages and under two active minutes per change. If any one existing tool meets it, end this direction. Starting a tool or pasting the saved prompt once per change doesn’t count as carrying a message. If a tool is accurate but takes more effort, the product is only the effort it removes. Test whether anyone would pay for that in stage 2. Six samples can end the idea. They can’t prove demand or reliability.
+<a id="stop-rule"></a>**One pass bar, for other tools and for Hypher.**
 
-<a id="new-samples-for-stage-4"></a>**New samples for stage 4.** A separate agent or person writes 24 new reports and their answer key before the first product code. Record a fingerprint of the key. The agent building Hypher never sees the samples or the key. Run the best stage 1 tool on the same samples.
+- **First answers.** At least 19 of 24 are right, counting the questions that should stay unproven. At least 3 of the 4 broken fixes are called still broken.
+- **Second push.** At least 2 of the 3 bugs that came back are called still broken. No answer is left over from the older push.
+- **Both.** No broken fix is called fixed. No real bug is called a false alarm. Every answer other than unproven shows its evidence. The work needs no reminders or findings pasted again, and under two active minutes per push. Starting a tool or pasting the saved prompt once per change is allowed.
+
+If one existing tool meets all of it, use that tool and don’t build our own proof. If a tool passes only the first answers, the product is the follow-through. These samples don’t test shared decisions, so they can’t settle the team idea. Stage 2 asks about that. No sample can prove demand or reliability.
+
+<a id="new-samples-for-stage-4"></a>**New samples for stage 4.** A separate agent or person writes 24 new reports, their follow-up pushes and the answer key before the first product code. Record a fingerprint of the key. The agent building Hypher never sees the samples or the key. Run the best stage 1 tool on the same samples.
 
 **A cheaper fix to weigh.** Our [Claude review](../.github/workflows/claude-review.yml) skips later pushes. Adding that trigger would close part of our own gap and use more of the Claude allowance. The founder decides separately.
 
@@ -81,6 +100,16 @@ The founder does all outreach. Keep names and notes out of this public repo. Ask
 4. The last time a decision changed mid-work, who kept building the old version?
 
 Question 4 tests the long-term team idea. Record people who had no such problem. If most describe a different pain, bring that to the founder before stage 3.
+
+## The demo
+
+One polished replay for private conversations, on invented data and one kind of project. Show it only after the [five questions](#five-conversations) are answered, so it doesn’t shape them.
+
+1. A reviewer finds two bugs. The author says both are fixed.
+2. Hypher shows that one still fails, with the check.
+3. The next push fixes it and breaks the first fix again. Hypher catches that without being asked.
+
+Label it as a demo on invented data. Then see who brings a real PR, and who comes back with a second one. Ask for money once there is a product to keep, because paying for work by hand also pays for the founder’s time.
 
 ## The first proof
 
@@ -155,7 +184,7 @@ For the individual benchmark, look for three of five builders returning unprompt
 
 ## Parked · Council
 
-<a id="first-council"></a>**Parked, not deleted.** Council helps people decide. The complaints behind this plan are about trusting finished work. Leave the rehearsals and shared controls on main as they are. Leave [#251](https://github.com/litterthanlit/hypher/pull/251), [#252](https://github.com/litterthanlit/hypher/pull/252) and [#253](https://github.com/litterthanlit/hypher/pull/253) open and unmerged. The stack changes the Convex schema, and merging to main deploys it. Reopen this section if a pilot team asks for help making a decision, or if false alarms keep turning out to be disagreements about what was wanted. The rest of this section is the earlier design. It schedules nothing.
+<a id="first-council"></a>**Parked, not deleted.** Council helps people decide. The complaints behind this plan are about trusting finished work. Leave the rehearsals and shared controls on main as they are. Leave [#251](https://github.com/litterthanlit/hypher/pull/251), [#252](https://github.com/litterthanlit/hypher/pull/252) and [#253](https://github.com/litterthanlit/hypher/pull/253) open and unmerged. The stack changes the Convex schema, and merging to main deploys it. Reopen this section when teams repeatedly get stuck on what the rule should be. A discussion can settle that and a test can’t. The rest of this section is the earlier design. It schedules nothing.
 
 **Reference question.** “Should a guest see a whole workspace or just the project they were invited to?” Use a synthetic brief with a privacy constraint and a real trade-off, such as a guest who collaborates on several projects. No source, private history or repository access is needed.
 

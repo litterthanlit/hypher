@@ -12,11 +12,11 @@ Hypher should settle each reported problem by running a check. You see which pro
 
 Proof is where that starts. Serve teams of **2–10 people** building one product across different AI tools, and keep it just as useful for a solo builder.
 
-**This is a hypothesis, and it isn’t built.** No outside builder has confirmed it and nobody has paid. Free tools already do parts of it. The [plan](PLAN.md#active-sequence) tests both before any product code.
+**This is a hypothesis, and it isn’t built.** No outside builder has confirmed it and nobody has paid. Free tools already do parts of it. The [plan](PLAN.md#active-sequence) tests the need and the free tools before any product code, and payment before the team version.
 
 ## What to do next
 
-**Proof comes first. Council is [parked](PLAN.md#first-council).** Compare the tools that exist, listen to builders, then settle real problems by hand. Build only if a gap remains that people would pay to close.
+**Proof comes first. Council is [parked](PLAN.md#first-council).** Compare the tools that exist, listen to builders, then settle real problems by hand. Build only if a gap remains and builders come back with a second PR.
 
 The [active sequence](PLAN.md#active-sequence) is the only engineering queue. The [five-pillar audit](PLAN.md#five-pillar-audit) separates working parts, private trials and gaps. Today’s project controls belong to one account. The team size, main problem and willingness to pay are hypotheses.
 
@@ -44,7 +44,7 @@ Every reported problem ends in one of four results.
 |---|---|
 | **Fixed** | The check failed on the version with the problem, for the reported reason. The same check passes on the final version. |
 | **Still broken** | The check shows the problem on the final version. |
-| **False alarm** | The check ran the reported situation on the version that was reviewed and on the final version. Both behaved the way the approved request says they should. The check also failed on a copy with that problem put in on purpose, or a person confirmed that it tested the right case. Without either, the problem stays unproven. |
+| **False alarm** | The check ran the reported situation on the version that was reviewed and on the final version. Both behaved the way the approved request says they should. The check also failed on a copy with that problem put in on purpose. If a person instead confirmed that it tested the right case, show **False alarm, confirmed by a person** and count it separately. Without either, the problem stays unproven. |
 | **Unproven** | Everything else. No check could run, results changed between runs, or the question needs a person’s judgment. Say which, and who can settle it. |
 
 **Unproven is a normal result.** A confusing design or a misunderstood request may have no automatic check. Saying so is what makes the other three believable.
@@ -69,7 +69,7 @@ Each pillar answers part of one question. Is it really finished?
 2. **Turn each report into a check.** An agent that didn’t write the fix writes the smallest check for each problem, using the report and the approved request. It hasn’t seen the fix. If the request doesn’t say what should happen, ask its owner one question.
 3. **Run it on both versions.** The result comes from the run. No agent gets to vote on it.
 4. **Show one line.** Search still reveals private project names. Nobody tested an open session after an invitation was revoked. The engineer sends the first problem back with one tap. The original agent repairs it or challenges the check with evidence.
-5. **Keep it true.** A new push makes every result stale until its check runs again. A check that settled a real problem is kept on the team’s runner, so a later agent can’t bring the bug back unnoticed. Adding it to the repo needs its own approval.
+5. **Keep it true.** A new push makes every result stale until its check runs again. Hypher reruns them without being asked and catches a first fix that breaks again. A check that settled a real problem is kept on the team’s runner, so a later agent can’t bring the bug back unnoticed. Adding it to the repo needs its own approval.
 6. **Follow the decision.** Next month the product lead decides that guests can see the whole workspace. Every proof that relied on the old rule returns to unproven. A teammate whose agent is still building the old version hears about it once, with the new rule and its reason.
 7. **Follow it to users.** The authorized person decides whether to merge. The same result then records what was deployed and which user actions were checked.
 
