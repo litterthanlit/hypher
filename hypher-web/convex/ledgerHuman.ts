@@ -21,6 +21,7 @@ import { ensureHumanLedgerOn, latestRepoForProject } from "./lib/captureLedgerBr
 import { ledgerBriefFor } from "./lib/ledgerBrief";
 import { appendAndStore, loadLedgerRow } from "./lib/ledgerEngine";
 import { ingestDumpIntoMemory } from "./lib/projectMemoryWrite";
+import { projectsOfUser } from "./lib/projectReads";
 import { projectForRepository } from "../shared/githubRepo";
 import { LEDGER_MAX_GOAL, LEDGER_MAX_TEXT, type LedgerOp } from "../shared/ledgerOps";
 import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
@@ -710,11 +711,7 @@ async function runLedgerSearch(
       projects = [single];
     }
   } else {
-    const all = await ctx.db
-      .query("objects")
-      .withIndex("by_user", (q) => q.eq("userId", input.userId))
-      .collect();
-    projects = all.filter((o) => o.kind === "project");
+    projects = await projectsOfUser(ctx, input.userId);
   }
 
   const projectBuckets: LedgerSearchMatch[][] = [];

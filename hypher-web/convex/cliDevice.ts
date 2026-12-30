@@ -10,6 +10,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { insertApiKey, validateApiKey } from "./apiKeys";
 import { requireBetaAccess } from "./lib/auth";
+import { projectsOfUser } from "./lib/projectReads";
 
 const _internal = internal as any;
 import { loadLedgerRow } from "./lib/ledgerEngine";
@@ -52,8 +53,8 @@ async function grantByUserCode(ctx: MutationCtx | Parameters<typeof validateApiK
 async function linkedProject(ctx: MutationCtx | Parameters<typeof validateApiKey>[0], userId: string, repository: string | undefined) {
   const wanted = repository ? normalizeGitHubRepo(repository)?.toLowerCase() : null;
   if (!wanted) return null;
-  const projects = await ctx.db.query("objects").withIndex("by_user", (q) => q.eq("userId", userId)).collect();
-  return projects.find((row) => row.kind === "project" && row.githubRepo
+  const projects = await projectsOfUser(ctx, userId);
+  return projects.find((row) => row.githubRepo
     && normalizeGitHubRepo(row.githubRepo)?.toLowerCase() === wanted) ?? null;
 }
 
@@ -228,8 +229,8 @@ export const getForApproval = query({
     const linked = !unusable && !isLedgerAction && row.repository ? await linkedProject(ctx, userId, row.repository) : null;
     const needsProject = !unusable && !isLedgerAction && Boolean(row.repository) && !linked;
     const projects = needsProject
-      ? (await ctx.db.query("objects").withIndex("by_user", (q) => q.eq("userId", userId)).collect())
-        .filter((item) => item.kind === "project" && !item.githubRepo)
+      ? (await projectsOfUser(ctx, userId))
+        .filter((item) => !item.githubRepo)
         .map((item) => ({ id: String(item._id), name: item.name ?? "Untitled project" }))
       : [];
     return {

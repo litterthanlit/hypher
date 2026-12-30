@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { v } from "convex/values";
 import { requireBetaAccess } from "./lib/auth";
+import { recentProjectItems } from "./lib/projectReads";
 import { applyReceiptForEvent, persistSilentMemory, snapshotFromDoc } from "./lib/projectMemoryWrite";
 import { PACKET_AGENT_EVENT_FETCH_LIMIT, prioritizeAgentEventsForPacket } from "../shared/projectMemoryGenerate";
 
@@ -105,19 +106,6 @@ export const getForProject = query({
     return row ? mapMemory(row) : null;
   },
 });
-
-async function recentProjectItems(ctx: QueryCtx, userId: string, projectId: Id<"objects">) {
-  const rows = ctx.db.query("objects")
-    .withIndex("by_user_project_modified", (q) => q.eq("userId", userId).eq("projectId", projectId))
-    .order("desc");
-  const items: Doc<"objects">[] = [];
-  for await (const row of rows) {
-    if (row.kind === "project") continue;
-    items.push(row);
-    if (items.length === 24) break;
-  }
-  return items;
-}
 
 export const generationInput = query({
   args: { projectId: v.id("objects") },

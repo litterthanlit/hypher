@@ -164,7 +164,8 @@ export default defineSchema({
     .index("by_kind", ["kind"])
     .index("by_user_project_modified", ["userId", "projectId", "modifiedAt"])
     .index("by_projectId", ["projectId"])
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_user_kind", ["userId", "kind"]),
 
   connections: defineTable({
     userId: v.optional(v.string()),
