@@ -8,11 +8,14 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { runAsApiKeyUser, touchOnOk } from "./lib/authenticatedAction";
+import { agentSightings } from "./lib/ledgerEngine";
 import { projectForRepository } from "../shared/githubRepo";
 import { isNewerCheckpoint, parseCheckpoint, type HandoffCheckpoint } from "../shared/handoffCheckpoint";
-import { leaveTrail } from "../shared/otherWork";
+import { agentsNow, leaveTrail, SAME_BRANCH_MS, type AgentSighting } from "../shared/otherWork";
 
 const CHECKPOINT_LIMIT = { bucket: "handoff-checkpoint", requests: 240, window: "1h" };
+/** Its own budget, so looking for other agents can never use up the uploads. */
+const LOOK_LIMIT = { bucket: "handoff-others", requests: 600, window: "1h" };
 
 type CheckpointWire = {
   ok: boolean;
@@ -115,6 +118,32 @@ export const latestFromApiRequest = action({
         userId, projectId: projectId as Id<"objects">, branch: args.branch.slice(0, 200),
       });
       return { ok: true, status: 200, checkpoint };
+    }
+  ),
+});
+
+export const agentsNowForUser = internalQuery({
+  args: { userId: v.string(), projectId: v.id("objects"), branch: v.string(), agent: v.string(), now: v.number() },
+  handler: async (ctx, args): Promise<AgentSighting[]> => agentsNow({
+    reader: { branch: args.branch, agent: args.agent },
+    sightings: await agentSightings(ctx, args.userId, args.projectId, args.now, args.now - SAME_BRANCH_MS),
+    now: args.now,
+  }),
+});
+
+/** A working agent asks who else is on its branch, and which files others changed on theirs. */
+export const agentsNowFromApiRequest = action({
+  args: { apiKey: v.string(), repository: v.string(), branch: v.string(), agent: v.string() },
+  handler: async (ctx, args): Promise<{ ok: boolean; status: number; code?: string; error?: string; others?: AgentSighting[] }> => await runAsApiKeyUser(
+    ctx,
+    { apiKey: args.apiKey, rateLimit: LOOK_LIMIT, touchWhen: () => false },
+    async (userId) => {
+      const projectId = await linkedProjectId(ctx, userId, args.repository);
+      if (!projectId) return { ok: false, status: 400, code: "unmatched", error: `No Hypher project is linked to ${args.repository}.` };
+      const others: AgentSighting[] = await ctx.runQuery(internal.handoffCheckpoints.agentsNowForUser, {
+        userId, projectId: projectId as Id<"objects">, branch: args.branch.slice(0, 200), agent: args.agent.slice(0, 40), now: Date.now(),
+      });
+      return { ok: true, status: 200, others };
     }
   ),
 });

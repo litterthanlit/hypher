@@ -68,12 +68,13 @@ The server refuses any key outside this list and independently enforces the safe
 
 ### `GET /api/cli/checkpoints`
 
-Sent during `resume` (including `SessionStart`) only when an older server omits the branch checkpoint field from the handoff response. Sends no request body.
+Sent during `resume` (including `SessionStart`) only when an older server omits the branch checkpoint field from the handoff response. Also sent with `agent` by the `PostToolUse` hook, at most once a minute per worktree and only after a file changed, to ask which other agents are at work (`src/others.mjs`). The answer names their branches, times, and changed files, and the CLI compares those files with yours on this computer. Your file names are not in this request. Sends no request body.
 
 | Query parameter | What it is | Example | Source |
 |---|---|---|---|
 | `repository` | GitHub `owner/repo` | `"acme/widgets"` | `git remote get-url origin` |
 | `branch` | Current git branch name | `"main"` | `git rev-parse --abbrev-ref HEAD` |
+| `agent` | Agent name, only when asking who else is at work | `"claude-code"` | Hook caller argument |
 
 ### `GET /api/cli/ledger`
 
@@ -274,7 +275,7 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `state/last-start.json` — timing and status of the newest session start (never a response body or key).
 - `state/outbox/`, `state/outbox-meta.json`, and `state/uploaded/` — queued checkpoints, flush timestamps, and last uploaded checkpoint per branch.
 - `state/evidence/` — mode `0600` per-worktree buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).
-- `state/worktrees/` — per-worktree revision, receipt ID, last handoff snapshot, and branch seal baseline.
+- `state/worktrees/` — per-worktree revision, receipt ID, last handoff snapshot, branch seal baseline, this session's changed file names, and which other agents it was told about.
 - `state/cursor/` — one small file per Cursor chat, written by the plugin (repository, branch, commit, project ID, and whether a handoff was saved). Removed after about a day.
 - `state/saves/` — per-worktree time of the last seal Hypher accepted. The Cursor plugin reads it.
 - `state/throttle/` — per-worktree timestamps for the `PostToolUse` 10 s / 60 s windows.

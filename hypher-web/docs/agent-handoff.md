@@ -79,7 +79,16 @@ Both lines are for the agent. They tell it to raise the matter with the user onl
 
 An agent is seen when it saves, when its hooks send a checkpoint, or when it loads a handoff. Every accepted write counts as a save, also one that keeps the goal and next action; the resume reads the newest 20, and a person's approval is not an agent. A receipt in mode `on` now keeps the branch, which every resume already sent. A checkpoint row now carries `recent`: which agents wrote to that branch in the 24 hours before its last checkpoint arrived, and which files they named in the 2 hours before it. The lists stay until that branch's next checkpoint arrives. Without them, one agent's checkpoint would hide the other's. The note still drops an agent 24 hours after it was seen. No new data leaves the computer. A branch or agent name that looks like a secret is never shown to another agent. Entries leave the list by age alone, so a merged branch can stay for up to a day.
 
-The lines inform and never block. They cannot help an agent that is already running, because it reads the note only when it starts or resumes. An agent that does not use Hypher is never listed. A client that gives no name is stored as `agent`, which can be the reader itself, so it is left out on the reader's branch and shown as "an agent" elsewhere. A reader that gives no name is told about named agents on its branch, with a note that one may be its own earlier session. Hypher records an agent's name and not its session, so it cannot show two sessions of the same agent on one branch, and an entry can be the reader's own earlier session.
+The lines inform and never block. An agent reads the note only when it starts or resumes, so the next section covers one that is already running. An agent that does not use Hypher is never listed. A client that gives no name is stored as `agent`, which can be the reader itself, so it is left out on the reader's branch and shown as "an agent" elsewhere. A reader that gives no name is told about named agents on its branch, with a note that one may be its own earlier session. Hypher records an agent's name and not its session, so it cannot show two sessions of the same agent on one branch, and an entry can be the reader's own earlier session.
+
+### Telling an agent that is already running
+
+An experiment, built and tested offline only. It works in every ledger mode and needs a CLI release. `GET /api/cli/checkpoints` with `agent` answers `others`: another agent seen on that branch whose session has not ended, and the files changed on other branches, in the last 2 hours. The CLI's `PostToolUse` hook asks at most once a minute after a file changed, compares the file names on the computer, and gives the agent one or two sentences when something is new (`packages/hypher-cli/src/others.mjs`). An agent has to edit before it can push, so the words arrive first. Nothing is blocked.
+
+- Codex is never told, because its hooks run only at a start and a turn end. Claude Code can be told about Codex.
+- A Mac sends its checkpoints at a turn end once they are five minutes old, so others can learn of its edits late.
+- Two sessions of the same agent on one branch look like one.
+- Overlap means the same file name. Two agents fixing one bug in different files are not told, and two different jobs in one file are.
 
 ## Decision ledger: `record_ops` and `read_ledger` (M2 slice 5)
 

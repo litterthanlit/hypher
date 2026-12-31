@@ -8,7 +8,8 @@
  *
  * Claude Code alone (Codex parity is M4) also records a checkpoint after the note is read at SessionStart, and
  * after a tool ran (PostToolUse: a file edit at most every 10 seconds, a command at most every 60), so a session
- * killed in the middle of a turn still leaves one. PostToolUse reads only `cwd`, `tool_name`, and `session_id` from its payload:
+ * killed in the middle of a turn still leaves one. At most once a minute that same hook asks who else is at work, and
+ * speaks only when someone may be repeating this job (others.mjs). PostToolUse reads only `cwd`, `tool_name`, and `session_id` from its payload:
  * the rest is the tool's input, which can be file contents, and is never looked at.
  *
  * In a Claude Code cloud session (cloud.mjs: `CLAUDE_CODE_REMOTE=true`, key from `HYPHER_API_KEY`) the container's
@@ -23,6 +24,7 @@ import { loadCredential } from "../credentials.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, extractBashEvidence, readLocalEvidence, recordLocalEvidence } from "../evidence.mjs";
 import { savedElsewhere } from "../ledger.mjs";
 import { hypherWorked, noticeFor, unsavedNotice } from "../notices.mjs";
+import { lookForOthers } from "../others.mjs";
 import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
 import { flushVerdicts } from "../verdictReports.mjs";
 import { forAgent, KEEPS_SEAL_BASELINE, resumeHere } from "../session.mjs";
@@ -228,12 +230,22 @@ async function stop(agent, env, input, now = Date.now()) {
 }
 
 /** Told once after the first change since the last save, while the agent is still working, so Stop has nothing to say. */
-function remindOnce(env, snapshot, sessionId, event) {
+function remindOnce(env, snapshot, sessionId) {
   const state = readWorktreeState(env, snapshot.root);
   const base = baselineFor(state, sessionId, snapshot.branch);
   if (!base || base.reminded || base.untaught || !hasUnsavedWork(snapshot, base) || !canSaveHere(env, state)) return null;
   updateWorktreeState(env, snapshot.root, (current) => withSessionBaseline(current, sessionId, { ...base, reminded: true }));
-  return { hookSpecificOutput: { hookEventName: event, additionalContext: SAVE_REMINDER } };
+  return SAVE_REMINDER;
+}
+
+/** Upload and look side by side, so an edit waits for the slower of the two and not for both. A hook can say one text. */
+async function uploadAndTell(env, snapshot, agent, sessionId, event, now) {
+  const [others] = await Promise.all([
+    lookForOthers(env, snapshot, agent, now).catch(() => null),
+    cloudMode(env) ? uploadNow(env, snapshot, { now }) : null,
+  ]);
+  const text = [others, remindOnce(env, snapshot, sessionId)].filter(Boolean).join("\n");
+  return text ? { hookSpecificOutput: { hookEventName: event, additionalContext: text } } : null;
 }
 
 /**
@@ -255,8 +267,7 @@ async function postToolUse(agent, env, input, now = Date.now(), event = "PostToo
       recordLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { ...extracted, tree: found.snapshot.tree }, now);
       const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
       recordCheckpoint(env, found.snapshot, event, now, agent, recent);
-      if (cloudMode(env)) await uploadNow(env, found.snapshot, { now });
-      return null;
+      return await uploadAndTell(env, found.snapshot, agent, input.session_id, event, now);
     }
     // Failed non-check commands (e.g. a typoed ls or curl) do not record a checkpoint.
     if (event === "PostToolUseFailure") return null;
@@ -272,8 +283,7 @@ async function postToolUse(agent, env, input, now = Date.now(), event = "PostToo
   const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
   recordCheckpoint(env, found.snapshot, "PostToolUse", now, agent, recent);
   // In a cloud session the checkpoint leaves at once, at most once a minute; on a laptop the next session sends it.
-  if (cloudMode(env)) await uploadNow(env, found.snapshot, { now });
-  return remindOnce(env, found.snapshot, input.session_id, event);
+  return await uploadAndTell(env, found.snapshot, agent, input.session_id, event, now);
 }
 
 async function checkpointAndUpload(agent, env, input, event, now = Date.now()) {
