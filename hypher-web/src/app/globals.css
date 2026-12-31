@@ -1447,6 +1447,10 @@ body:has(.capture-root) {
   color: var(--text-secondary);
 }
 
+.integrations-cli-card details > * + * {
+  margin-top: 10px;
+}
+
 .integrations-cli-pair {
   display: grid;
   gap: 8px;
