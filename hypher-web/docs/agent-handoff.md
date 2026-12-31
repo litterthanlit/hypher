@@ -44,13 +44,16 @@ ledger being **on**. The [connection flow](../convex/cliDevice.ts) can create
 and link a project before it has a ledger. The [first structured save](../convex/structuredHandoffs.ts)
 or a [qualifying human entry](../convex/lib/captureLedgerBridge.ts) checks
 the [Convex default](../convex/lib/ledgerDefaults.ts) when there is no ledger
-row and no prior handoff.
+row. A structured save checks for an earlier
+[handoff with a revision](../shared/structuredHandoff.ts). A human entry counts
+any handoff row, including a [Copy brief](../convex/handoffs.ts) without a revision.
 
 | Starting state | What happens |
 |---|---|
 | No history or mode, default exactly `on` | Starts a ledger. Saved branches have their own goals and next steps. Project decisions and rules are shared. |
 | No history or mode, default missing or any other value | Stays off. Agents get one project handoff without the ledger approval link. |
-| Existing handoff or explicit mode | Keeps the existing behavior. Changing the default leaves these projects alone. In `shadow`, writes are compared while readers still get the single handoff. |
+| Only older briefs without revisions, no mode, default exactly `on` | A human entry leaves the ledger off. The first structured save can still turn it on. |
+| Existing structured handoff or explicit mode | Keeps the existing behavior. Changing the default leaves these projects alone. In `shadow`, writes are compared while readers still get the single handoff. |
 
 On a [branch without a saved note](../shared/ledgerNote.ts), the agent can
 see the most recently active work, labeled with its branch. After both
@@ -76,8 +79,17 @@ Connecting the CLI grants no decision approval.
    missing, leave the live behavior unverified. A fresh save or approval
    is a separate live test.
 
-The older maintenance procedures below change project state. They are
-outside this check.
+For steps 1 and 2, run only these reads from `hypher-web/` after confirming
+the linked project's default production deployment serves the site. Replace
+the placeholders with the owner's user ID and the existing test project's ID.
+Keep the results private.
+
+```sh
+npx convex env get HYPHER_NEW_PROJECT_LEDGER_MODE --prod
+npx convex run --prod ledger:status '{"userId":"user_…","projectId":"…"}'
+```
+
+The maintenance procedures below include writes. They are outside this check.
 
 ## Decision ledger shadow mode (M2 slice 3, owner steps)
 
