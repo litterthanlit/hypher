@@ -77,7 +77,7 @@ Sent during `resume` (including `SessionStart`) only when an older server omits 
 
 ### `GET /api/cli/ledger`
 
-Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100), or when `hypher seal --retire-constraint "<words>"` looks up active constraint IDs (`kind=constraint`). Sends no request body.
+Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100), or when `hypher seal --retire-constraint` is given words, or comes with new rules, and looks up active constraints (`kind=constraint`). Sends no request body.
 
 | Query parameter | What it is | Example | Source |
 |---|---|---|---|

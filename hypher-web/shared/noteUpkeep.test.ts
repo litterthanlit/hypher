@@ -75,6 +75,18 @@ describe("retiring a rule, ledger on", () => {
     expect(byWords.ok && byWords.ops[0]).toEqual({ type: "constraint.retire", id: "c-4", reason: "Done" });
   });
 
+  it("does not retire a rule the same save keeps, by its words or its ID", () => {
+    const both = (constraint: string, rule: string, constraintItems?: { id: string; text: string }[]) => planLedgerSeal({
+      seal: { nextAction: "Next", retireConstraints: [{ constraint, why: "Done" }], constraints: [rule] },
+      prior: { goal: "Goal", decisions: [], constraints: ["Small cleanup only"] }, labeled: false, sessionRef: "s", now: NOW, constraintItems,
+    });
+    const items = [{ id: "c-4", text: "Small cleanup only" }];
+    expect(both("cleanup", "small cleanup only", items)).toMatchObject({ ok: false, error: expect.stringMatching(/retire and keep/) });
+    expect(both("c-4", "small cleanup only")).toEqual({ ok: false, needsConstraints: true });
+    expect(both("C-4", "small cleanup only", items)).toMatchObject({ ok: false, error: expect.stringMatching(/retire and keep/) });
+    expect(both("c-4", "Ask before spending", items)).toMatchObject({ ok: true, ops: [{ type: "constraint.retire" }, { type: "constraint.add" }, { type: "seal" }] });
+  });
+
   it("refuses the old note's numbering and a rule with no reason", () => {
     expect(plan([{ constraint: "C2", why: "Done" }])).toMatchObject({ ok: false, error: expect.stringContaining("c-3") });
     expect(plan([{ constraint: "c-2", why: "" }])).toMatchObject({ ok: false, error: expect.stringMatching(/Say why/) });

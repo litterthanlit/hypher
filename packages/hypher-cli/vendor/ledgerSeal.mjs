@@ -127,11 +127,14 @@ export function planLedgerSeal(input) {
             return fail(`${constraint} is a number from the old note, and constraints in this project have IDs like c-3. Use the ID shown in the note ("c-3: …"), or part of the constraint's words.`);
         }
     }
-    if (retire.some(({ constraint }) => !CONSTRAINT_ID.test(constraint)) && !input.constraintItems)
-        return { ok: false, needsConstraints: true };
     const branchRules = labelBranchRules(cleanList(seal.branchRules), input.branch);
     if (!branchRules.ok)
         return branchRules;
+    const stated = [...cleanList(seal.constraints), ...branchRules.constraints];
+    // An ID alone does not say which words it stands for, and a save may not retire a rule it also states.
+    const needsWords = retire.length > 0 && (stated.length > 0 || retire.some(({ constraint }) => !CONSTRAINT_ID.test(constraint)));
+    if (needsWords && !input.constraintItems)
+        return { ok: false, needsConstraints: true };
     const ops = [];
     const labels = [];
     const push = (op, label) => {
@@ -186,11 +189,14 @@ export function planLedgerSeal(input) {
         if (retired.has(id))
             return fail(`${id} is retired twice.`);
         retired.add(id);
+        const words = input.constraintItems?.find((item) => lower(item.id) === id)?.text.trim();
+        if (words && stated.some((text) => lower(text) === lower(words)))
+            return fail(`Cannot retire and keep "${words}" in the same save.`);
         push({ type: "constraint.retire", id, reason: why }, `retirement of ${id}`);
     }
     // One the window already holds is not sent again.
     const constraints = new Set((prior?.constraints ?? []).map((item) => lower(item.trim())));
-    for (const text of [...cleanList(seal.constraints), ...branchRules.constraints]) {
+    for (const text of stated) {
         if (constraints.has(lower(text)))
             continue;
         constraints.add(lower(text));
