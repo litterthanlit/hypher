@@ -132,3 +132,40 @@ test("a lead's check cannot hide a missing worker or a skipped read", () => {
     { branch: "trial", agent: "claude", reason: "no report" },
   ]);
 });
+
+test("only the requested roster contributes words, counts and direct reads", () => {
+  const result = summarize([stream("trial", [
+    task(line("helped unrelated", "prior-agent", "read")), task(line("none", "worker", "shared")),
+  ])], ["trial=" + head + ":worker"]);
+  assert.deepEqual(result.observations, { helped: 0, missing: 0, friction: 0, none: 1 });
+  assert.doesNotMatch(JSON.stringify(result), /prior-agent|unrelated/);
+  assert.deepEqual(result.gaps, [{ branch: "trial", reason: "no direct read reported" }]);
+});
+
+test("an unattributed snapshot or a different repo cannot establish coverage", () => {
+  for (const repository of [undefined, "", "another/project"]) {
+    const row = stream("trial", [task(line("helped unrelated"))]);
+    row.repo.repository = repository;
+    const result = summarize([row]);
+    assert.deepEqual(result.reports, []);
+    assert.deepEqual(result.gaps, [{ branch: "trial", reason: "unconfirmed repository" }]);
+  }
+});
+
+test("even explicit linked review in CI exits quietly before trying a connection", () => {
+  const result = spawnSync(process.execPath, ["prototype/hypher-feedback/review.mjs", "--linked"], {
+    encoding: "utf8", env: { CI: "true", HYPHER_API_URL: "invalid", HOME: "/dev/null" },
+  });
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout + result.stderr, "");
+});
+
+test("guidance protects a full handoff and never holds an agent for a report", () => {
+  const guide = read("docs/hypher-feedback.md");
+  assert.match(guide, /50 operations/);
+  assert.match(guide, /[Ss]kip.*full snapshot/);
+  assert.match(guide, /[Nn]ever wait/);
+  assert.match(guide, /sent\.jsonl/);
+  assert.match(guide, /handoffOps/);
+  assert.doesNotMatch(read("AGENTS.md"), /Surface repeated friction/);
+});

@@ -18,10 +18,8 @@ Save changed work in one handoff, with `seal` or `post_agent_event`. Include the
 
 ## Use Hypher to build Hypher
 
-Check the note against the actual work and use relevant decisions, checks and other agents' plans before acting. When delegating, pass the relevant context and ask each worker what helped, what was missing or what got in the way. Workers return observations to the lead. Only the lead saves the shared handoff.
+Use relevant decisions and checks after comparing the note with the work. Pass that context to workers. Invite a short private observation with their results. Never wait for one, chase a reply or mention it in chat or GitHub.
 
-At the end of a work assignment, include one **Hypher check** per participant in the existing handoff's `completed` list using [the short format](docs/hypher-feedback.md). Record the effect on the work, including no effect. Keep it out of chat and public PRs. Never prompt the builder, make a second save or invent a decision for this. Respect read-only and offline limits.
-
-Before saving, compare reports with the workers you assigned. In private project updates, [check coverage](docs/hypher-feedback.md#private-review) against the branches and people involved. Surface repeated friction, a concrete win or a consequential gap once. Silence is unknown.
+Only the lead may include an optional **Hypher check** per participant in the normal ledger save for this repo. Follow [the limits and example](docs/hypher-feedback.md). Skip it if uncertain. No extra save, prompt, hook, decision or gate. Work and its handoff always come first.
 
 [Setup and compatibility](docs/doors/README.md) · [Technical references](docs/README.md)

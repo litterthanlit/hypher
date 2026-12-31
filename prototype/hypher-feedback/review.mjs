@@ -1,4 +1,4 @@
-// Private contributor tool. No hooks, files, extra resume receipts or writes.
+// Private contributor tool. Only --linked queries the ledger. The CLI logs requests.
 import { pathToFileURL } from "node:url";
 import { findSecret } from "../../packages/hypher-cli/src/secrets.mjs";
 import { LEDGER_MAX_TEXT } from "../../packages/hypher-cli/vendor/ledgerOps.mjs";
@@ -78,13 +78,15 @@ export function summarize(rows, targets = []) {
     const row = notes.get(branch);
     const gap = reason => gaps.push({ branch, reason });
     if (!row) { gap("no note"); continue; }
+    if (row.repo?.repository !== repository) { gap("unconfirmed repository"); continue; }
     if (!sha.test(head) || row.repo?.branch !== branch || row.repo.commit !== head) {
       gap("different head");
       continue;
     }
     if (row.repo.dirty !== false) gap("dirty at save");
     const texts = new Set(row.tasks.filter(t => t.status === "done").map(t => t.text));
-    const found = [...texts].map(text => parse(text, head)).filter(Boolean);
+    const found = [...texts].map(text => parse(text, head))
+      .filter(report => report && (!agents.length || agents.includes(report.agent)));
     if (!found.length) gap("no report");
     else if (!found.some(r => r.use === "ack" || r.use === "read")) gap("no direct read reported");
     for (const agent of agents) {
@@ -107,6 +109,7 @@ async function main([mode, ...targets]) {
     console.log("For a private review in a trusted checkout, use node prototype/hypher-feedback/review.mjs --linked [branch=fullSHA[:agent,...] ...]");
     return;
   }
+  if (process.env.CI || process.env.GITHUB_ACTIONS) return;
   targets.forEach(target);
   const { createClient } = await import("../../packages/hypher-cli/src/api.mjs");
   const client = createClient();
