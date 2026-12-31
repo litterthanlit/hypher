@@ -124,7 +124,7 @@ describe("ledger fold: provenance and approval", () => {
     const sim = new LedgerSim();
     sim.accept([decisionAdd("Use Postgres")]);
     expect(sim.accept([decisionApprove("d-1", "cap_1")])).toEqual([
-      { status: "refused", reason: "The capture is not verified as a project-owned, active capture pinned as a decision." },
+      { status: "refused", reason: "The capture is not verified as a project-owned, active capture pinned as a decision in the same words." },
     ]);
     // Verified for a different capture than the one named.
     expect(sim.accept([decisionApprove("d-1", "cap_1")], { context: () => ({ origin: "agent", verifiedCaptureRef: "cap_2" }) })[0]).toMatchObject({ status: "refused" });

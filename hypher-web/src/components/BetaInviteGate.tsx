@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { useMutation } from "convex/react";
+import { useAction } from "convex/react";
 import { UserButton } from "@clerk/nextjs";
 import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
@@ -9,7 +9,7 @@ import { MarketingBrand } from "@/components/marketing/MarketingBrand";
 import { normalizeInviteCode } from "@/lib/beta";
 
 export function BetaInviteGate() {
-  const redeemInvite = useMutation((api as any).beta.redeemInviteCode);
+  const redeemInvite = useAction(api.betaInvites.redeemInviteCode);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -34,15 +34,15 @@ export function BetaInviteGate() {
         params.delete("invite");
         window.history.replaceState({}, "", params.toString() ? `/app?${params}` : "/app");
       } else {
-        const message =
-          result.error === "expired"
-            ? "That invite has expired."
-            : result.error === "revoked"
-              ? "That invite was revoked."
-              : result.error === "exhausted"
-                ? "That invite has already been used."
-                : "That invite code does not look right.";
-        toast.error(message);
+        const messages = {
+          expired: "That invite has expired.",
+          revoked: "That invite was revoked.",
+          exhausted: "That invite has already been used.",
+          "rate-limited": "Too many attempts. Try again in a minute.",
+          "temporarily-unavailable": "We couldn’t check your invite. Try again in a moment.",
+          "invalid-code": "That invite code does not look right.",
+        };
+        toast.error(messages[result.error]);
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not redeem invite.");

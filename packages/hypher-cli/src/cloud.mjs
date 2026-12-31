@@ -4,7 +4,7 @@
  * `HYPHER_API_KEY` (a container has no Keychain). Three things differ from a laptop, and nothing else does:
  *
  * - No link file exists in a fresh container. A repository a human linked in Hypher is linked here without a click
- *   (`resolve_project_for_repo`, as `hypher link` already does when Hypher knows the repository), and the answer is
+ *   (`findLink`, as on a laptop), and the answer is
  *   kept in the container's `~/.hypher`. A repository nobody linked uploads nothing and says so in one line. Hypher
  *   never creates a project.
  * - The container's disk dies with the session, so a checkpoint uploads at once instead of at the next session: at
@@ -14,11 +14,12 @@
  */
 import path from "node:path";
 import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } from "./api.mjs";
-import { linkFor, saveLink } from "./config.mjs";
+import { linkFor, removeLink, saveLink } from "./config.mjs";
 import { loadCredential } from "./credentials.mjs";
 import { paths } from "./env.mjs";
 import { readJson, sha256, writeJson } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
+import { normalizeGitHubRepo } from "../vendor/hypher-git.mjs";
 
 /** One upload a minute per repository and branch, outside the three events that always try. */
 export const UPLOAD_WINDOW_MS = 60_000;
@@ -38,8 +39,13 @@ export function cloudMode(env = process.env) {
 export const CLOUD_NOT_CONNECTED_LINE =
   "Hypher is not connected in this cloud session; starting without it. Add HYPHER_API_KEY (a Hypher API key) to the cloud environment.";
 
-export function cloudUnlinkedLine(repository) {
+export function cloudUnlinkedLine(repository, status) {
+  if (status === "ambiguous") return ambiguousLinkLine(repository);
   return `Hypher: ${String(repository).slice(0, 200)} is not linked to a Hypher project, so nothing is uploaded from this session. A person links it in Settings → Integrations at hypher.app; Hypher never creates a project on its own.`;
+}
+
+export function ambiguousLinkLine(repository) {
+  return `Hypher: ${String(repository).slice(0, 200)} is linked to more than one Hypher project, so none was picked and nothing was shared. Keep one link in Settings → Integrations at hypher.app.`;
 }
 
 function cloudFile(env, name) {
@@ -51,20 +57,71 @@ function readMap(file) {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 
+/** Only an actual project list can establish that a previous link has been removed. */
+export async function accountProjects(client) {
+  const { structured } = await client.tool("list_projects", {});
+  const projects = structured.projects;
+  if (!Array.isArray(projects) || projects.some((project) => typeof project?.id !== "string" || !project.id ||
+    (project.githubRepo != null && typeof project.githubRepo !== "string"))) {
+    throw new HypherUnavailable(client.base, "Hypher did not return a project list.");
+  }
+  return projects;
+}
+
+function remember(env, repository, status, now) {
+  if (!inCloud(env)) return;
+  const file = cloudFile(env, "resolve.json");
+  try {
+    writeJson(file, { ...readMap(file), [repository.toLowerCase()]: { status, at: now } }, { mode: 0o600 });
+  } catch {
+    // Only saves a request; never fail a hook over it.
+  }
+}
+
+/** Match on this computer. A prior automatic match is not a human choice between competing projects. */
+export function reconcileLink(env, repository, projects, now = Date.now()) {
+  const known = linkFor(repository, env);
+  const wanted = repository.toLowerCase();
+  const links = projects
+    .filter((project) => normalizeGitHubRepo(project.githubRepo)?.toLowerCase() === wanted)
+    .map((project) => ({ projectId: project.id, projectName: project.name }));
+  const selected = links.find((link) => link.projectId === known?.projectId);
+  if (selected && known.source !== "account") return { link: selected, status: "linked", multiple: links.length > 1 };
+  if (links.length === 1) {
+    if (!selected || known.projectName !== selected.projectName) saveLink(repository, { ...links[0], source: "account" }, env);
+    return { link: linkFor(repository, env), status: "linked" };
+  }
+  if (known) removeLink(repository, env);
+  const status = links.length ? "ambiguous" : "unmatched";
+  remember(env, repository, status, now);
+  return { link: null, status };
+}
+
 /**
- * The project this repository is linked to. On a laptop that is the link file, as always. In cloud mode a
- * repository with no link asks Hypher whether a human linked it, and keeps the answer. A session start (`force`)
- * always asks; any other hook asks only if the last answer was neither "no project" nor a failure in the last minute,
- * so a repository nobody linked costs one request per session start, not one per edit.
+ * The project this repository is linked to: the link file first, then the link a person made in Hypher, which is kept
+ * in the link file. One yes per repository covers every computer connected to the account.
+ *
+ * On a laptop only a session start or a resume (`force`) asks; other hooks read the link file and stay off the network.
+ * In cloud mode any hook asks, unless the last answer was "no project" or "more than one", or a failure in the last
+ * minute, so a repository with no usable link costs one request per session start, not one per edit.
+ *
+ * A server refusal is different from a normal lookup. Bypass both caches and
+ * return a replacement only when the account actually names a different project.
  * @param {NodeJS.ProcessEnv} env
  * @param {string} repository owner/repo
- * @param {{ force?: boolean, now?: number, timeoutMs?: number }} [options]
- * @returns {Promise<{ link: object | null, status: "linked" | "unlinked" | "unmatched" | "not-connected" | "unavailable" | "rejected", error?: string, unavailable?: object }>}
+ * @param {{ force?: boolean, now?: number, timeoutMs?: number, refused?: { projectId: string } }} [options]
+ * @returns {Promise<{ link: object | null, status: "linked" | "unlinked" | "unmatched" | "ambiguous" | "not-connected" | "unavailable" | "rejected", error?: string, unavailable?: object }>}
  */
-export async function findLink(env, repository, { force = false, now = Date.now(), timeoutMs = 2_500 } = {}) {
+export async function findLink(env, repository, { force = false, now = Date.now(), timeoutMs = 2_500, refused } = {}) {
+  if (refused) {
+    const projects = await accountProjects(createClient({ env, timeoutMs }));
+    const fresh = reconcileLink(env, repository, projects, now);
+    return fresh.link?.projectId === refused.projectId ? { link: null, status: "linked" } : fresh;
+  }
   const known = linkFor(repository, env);
   if (known) return { link: known, status: "linked" };
-  if (!inCloud(env)) return { link: null, status: "unlinked" };
+  const cloud = inCloud(env);
+  if (!cloud && !force) return { link: null, status: "unlinked" };
   const client = createClient({ env, timeoutMs });
   if (!client.apiKey) return { link: null, status: "not-connected" };
 
@@ -72,32 +129,18 @@ export async function findLink(env, repository, { force = false, now = Date.now(
   const key = String(repository).toLowerCase();
   const before = readMap(file)[key];
   if (!force && before) {
-    if (before.status === "unmatched") return { link: null, status: "unmatched" };
+    if (["unmatched", "ambiguous"].includes(before.status)) return { link: null, status: before.status };
     if (now >= before.at && now - before.at < UNAVAILABLE_RETRY_MS) return { link: null, status: before.status };
   }
-  const remember = (status) => {
-    try {
-      writeJson(file, { ...readMap(file), [key]: { status, at: now } }, { mode: 0o600 });
-    } catch {
-      // Only saves a request; never fail a hook over it.
-    }
-  };
   try {
-    const { structured } = await client.tool("resolve_project_for_repo", { repo: repository });
-    if (structured.matched && structured.projectId) {
-      const link = { projectId: structured.projectId, projectName: structured.projectName };
-      saveLink(repository, link, env);
-      return { link: linkFor(repository, env), status: "linked" };
-    }
-    remember("unmatched");
-    return { link: null, status: "unmatched" };
+    return reconcileLink(env, repository, await accountProjects(client), now);
   } catch (error) {
     if (error instanceof HypherUnavailable) {
-      remember("unavailable");
+      remember(env, repository, "unavailable", now);
       return { link: null, status: "unavailable", unavailable: describeUnavailable(error) };
     }
     if (error instanceof HypherRejected) {
-      remember("rejected");
+      remember(env, repository, "rejected", now);
       return { link: null, status: "rejected", error: error.message, httpStatus: error.status };
     }
     throw error;

@@ -11,9 +11,10 @@ import {
   oauthConsentServerSecret,
   sha256Base64url,
 } from "@/lib/oauthBridge";
+import { withApprovalAsk } from "../../../../shared/decisionApproval";
 import { canonicalizeOAuthResource } from "../../../../shared/oauthResources";
 import { projectForRepository } from "../../../../shared/githubRepo";
-import { buildSealProposal, type SealInput } from "../../../../shared/handoffSeal";
+import { buildSealProposal, describeRetired, retiredRulesBody, type SealInput } from "../../../../shared/handoffSeal";
 import { checkLedgerCall, describeLedgerSave, planLedgerSeal, type DecisionItem, type LedgerSealInput } from "../../../../shared/ledgerSeal";
 import { canonicalJson, parseRepoSnapshot, sha256Hex } from "../../../../shared/structuredHandoff";
 import { PACKET_AGENT_EVENT_FETCH_LIMIT, prioritizeAgentEventsForPacket } from "../../../../shared/projectMemoryGenerate";
@@ -367,7 +368,7 @@ function asStringList(value: unknown): string[] | undefined {
 }
 
 /** What the request says about itself, for the log: not who the caller is (that is `McpCaller`). */
-type McpRequestMeta = { supportsNoBaseline?: boolean; userAgent?: string; resolvedProjectId?: string };
+type McpRequestMeta = { origin: string; supportsNoBaseline?: boolean; userAgent?: string; resolvedProjectId?: string };
 
 type McpToolHandler = {
   /** When set and false, the call falls through to the read tools. */
@@ -413,6 +414,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         {
           ...result,
           resolvedProjectId: meta.resolvedProjectId,
+          callerBranch: parsed.currentRepo.branch,
           checkpointChecked: meta.userAgent?.startsWith("hypher-cli/") && parsed.result === "prepared",
         },
         !meta.supportsNoBaseline && meta.userAgent?.startsWith("hypher-cli/") ? parsed.currentRepo : undefined,
@@ -437,7 +439,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         oauth: (auth) => fetchAction(api.structuredHandoffs.resumeFromOAuthRequest, { ...auth, ...resumeArgs }),
         session: (options) => fetchAction(api.structuredHandoffs.resumeFromSession, resumeArgs, options),
       });
-      return formatHandoffResumeResult({ ...result, resolvedProjectId: parsed.projectId });
+      return formatHandoffResumeResult({ ...result, resolvedProjectId: parsed.projectId, callerBranch: parsed.currentRepo.branch });
     },
   }],
   ["acknowledge", {
@@ -522,6 +524,13 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         ...(typeof args.goal === "string" ? { goal: args.goal } : {}),
         decisions,
         constraints: asStringList(args.constraints),
+        branchRules: asStringList(args.branchRules),
+        ...(Array.isArray(args.retireConstraints) ? {
+          retireConstraints: args.retireConstraints.map((item: any) => ({
+            constraint: typeof item?.constraint === "string" ? item.constraint : "",
+            why: typeof item?.why === "string" ? item.why : "",
+          })),
+        } : {}),
         completed: asStringList(args.completed),
         unverified: asStringList(args.unverified),
         open: asStringList(args.open),
@@ -607,16 +616,16 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         const decisionItems: DecisionItem[] = allItems
           .filter((item: any) => item?.kind === "decision" && typeof item.id === "string" && typeof item.text === "string")
           .map((item: any) => ({ id: item.id, text: item.text }));
-        const constraintTexts: string[] = allItems
-          .filter((item: any) => item?.kind === "constraint" && typeof item.text === "string")
-          .map((item: any) => item.text);
+        const constraintItems: DecisionItem[] = allItems
+          .filter((item: any) => item?.kind === "constraint" && typeof item.id === "string" && typeof item.text === "string")
+          .map((item: any) => ({ id: item.id, text: item.text }));
         const wsList = Array.isArray(ledgerRead.workstreams?.list) ? ledgerRead.workstreams.list : [];
         const currentWs = wsList.find((ws: any) => ws?.branch === repo.branch);
         const fallbackWs = wsList[0];
         const prior = {
           goal: String((currentWs ?? fallbackWs)?.goal ?? ""),
           decisions: decisionItems.map((d) => ({ decision: d.text, reason: "", sourceRefs: [] })),
-          constraints: constraintTexts,
+          constraints: constraintItems.map((item) => item.text),
         };
         const planned = planLedgerSeal({
           seal: sealInput,
@@ -627,6 +636,9 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           now,
           decisions: decisionItems,
           decisionsComplete: !ledgerRead.items?.next,
+          constraintItems,
+          constraintsComplete: !ledgerRead.items?.next,
+          branch: repo.branch,
         });
         if (!planned.ok) {
           return errorToolResult("invalid", "error" in planned ? planned.error : "Could not resolve decision reference.");
@@ -646,11 +658,11 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           sealFingerprint: replayCheck.sealFingerprint,
           ...(meta.userAgent ? { userAgent: meta.userAgent } : {}),
         };
-        const recorded = await callAuthed(caller, {
+        const recorded = withApprovalAsk(await callAuthed(caller, {
           apiKey: (auth) => fetchAction(api.ledgerApi.recordOpsFromApiRequest, { ...auth, ...request }),
           oauth: (auth) => fetchAction(api.ledgerApi.recordOpsFromOAuthRequest, { ...auth, ...request }),
           session: (options) => fetchAction(api.ledgerApi.recordOpsFromSession, request, options),
-        }) as Record<string, any>;
+        }), meta.origin) as Record<string, any>;
         if (!recorded.ok) {
           return errorToolResult(recorded.code ?? "write-failed", recorded.error ?? "Could not record ledger seal.");
         }
@@ -701,11 +713,13 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
       });
       if (!built.ok) return errorToolResult("invalid", built.error);
 
+      const body = retiredRulesBody(built.proposal.nextAction, built.retired);
       const parsedEvent = parsePostAgentEventArgs({
         kind: "handoff",
         source,
         projectId: project.id,
         proposal: built.proposal,
+        ...(body ? { body } : {}),
         expectedBaseRevision: baseRevision,
         idempotencyKey: replayCheck.idempotencyKey,
       });
@@ -731,7 +745,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         content: [
           {
             type: "text",
-            text: `Saved handoff revision ${writeResult.revision} for ${writeResult.matchedProjectName ?? project.name} (${repo.branch}). Memory did not transfer code.`,
+            text: `Saved handoff revision ${writeResult.revision} for ${writeResult.matchedProjectName ?? project.name} (${repo.branch}).${built.retired.length ? ` ${describeRetired(built.retired)}` : ""} Memory did not transfer code.`,
           },
         ],
       };
@@ -746,17 +760,17 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         oauth: (auth) => fetchAction(api.ledgerApi.recordOpsFromOAuthRequest, { ...auth, ...request }),
         session: (options) => fetchAction(api.ledgerApi.recordOpsFromSession, request, options),
       });
-      return formatRecordOpsResult(result);
+      return formatRecordOpsResult(withApprovalAsk(result, meta.origin));
     },
   }],
   ["read_ledger", {
-    handle: async (args, caller) => {
+    handle: async (args, caller, _context, meta) => {
       const result = await callAuthed(caller, {
         apiKey: (auth) => fetchAction(api.ledgerApi.readFromApiRequest, { ...auth, query: args }),
         oauth: (auth) => fetchAction(api.ledgerApi.readFromOAuthRequest, { ...auth, query: args }),
         session: (options) => fetchAction(api.ledgerApi.readFromSession, { query: args }, options),
       });
-      return formatLedgerReadResult(result);
+      return formatLedgerReadResult(result, meta.origin);
     },
   }],
   ["search_ledger", {
@@ -908,6 +922,7 @@ export async function POST(req: NextRequest) {
         supportsNoBaseline: req.headers.get("x-hypher-no-baseline") === "1",
         userAgent: req.headers.get("user-agent") ?? undefined,
         resolvedProjectId,
+        origin: req.nextUrl?.origin ?? new URL(req.url).origin,
       }));
     }
     if (isMcpWriteTool(toolName)) {

@@ -13776,6 +13776,54 @@ section.marketing-hero {
   color: var(--text-secondary);
 }
 
+/* /approve: the decision is the largest thing on the page. */
+.oauth-consent-page .approve-project {
+  margin: 0 0 6px;
+  color: var(--text-tertiary);
+}
+
+.approve-list {
+  margin: 0 0 28px;
+  padding: 0;
+  list-style: none;
+}
+
+.approve-list li {
+  padding: 24px 0;
+  border-top: 1px solid var(--border-default);
+}
+
+.approve-list li:last-child {
+  padding-bottom: 0;
+}
+
+.oauth-consent-page .approve-list p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.oauth-consent-page .approve-list .approve-text {
+  margin-bottom: 14px;
+  font-size: 22px;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.approve-list form {
+  margin-top: 18px;
+}
+
+.oauth-consent-page .approve-list .approve-meta {
+  color: var(--text-tertiary);
+}
+
+@media (pointer: coarse), (max-width: 768px) {
+  .approve-list form button,
+  .approve-list ~ form button {
+    min-height: 44px;
+  }
+}
+
 .connect-note {
   margin-top: 18px;
   font-size: 12px;

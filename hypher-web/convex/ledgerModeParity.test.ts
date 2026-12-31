@@ -25,7 +25,7 @@ type Answer = [label: string, answer: unknown];
 
 /** The calls, in an order that touches every v1 path. Returns each answer with what it was. */
 async function sequence(w: World): Promise<Answer[]> {
-  const pinned = await w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: w.projectId, pinnedAsDecision: true });
+  const pinned = await w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: w.projectId, content: "Ship behind a flag", pinnedAsDecision: true });
   const loose = await w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: w.projectId });
   const out: Answer[] = [];
   const step = async (label: string, run: Promise<unknown>) => {

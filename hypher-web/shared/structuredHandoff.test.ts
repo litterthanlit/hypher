@@ -256,22 +256,22 @@ describe("handoff proposal validation", () => {
   it("requires sourced approval to supersede an approved decision", () => {
     const previous = proposal({ decisions: [{ decision: "Keep guest checkout", reason: "User chose it", status: "approved", sourceRefs: ["capture-1"] }] });
     const unsourced = proposal({ decisions: [{ decision: "Require accounts", reason: "Agent suggestion" }] });
-    expect(validateDecisionTransition(previous, unsourced, new Set())).toMatch(/cannot disappear/);
+    expect(validateDecisionTransition(previous, unsourced, new Map())).toMatch(/cannot disappear/);
     const changed = proposal({ decisions: [{ decision: "Require accounts", reason: "User changed it", status: "approved", sourceRefs: ["capture-2"], supersedes: "Keep guest checkout" }] });
-    expect(validateDecisionTransition(previous, changed, new Set(["capture-2"]))).toBeNull();
-    expect(validateDecisionTransition(previous, changed, new Set())).toMatch(/requires a linked/);
+    expect(validateDecisionTransition(previous, changed, new Map([["capture-2", changed.decisions[0]!.decision]]))).toBeNull();
+    expect(validateDecisionTransition(previous, changed, new Map())).toMatch(/requires a linked/);
   });
 
   it("keeps an earlier agent-reported decision visible until sourced supersession", () => {
     const previous = proposal({ decisions: [{ decision: "Use a queue", reason: "Agent report" }] });
     const replacement = proposal({ decisions: [{ decision: "Use direct calls", reason: "Agent report" }] });
-    expect(validateDecisionTransition(previous, replacement, new Set())).toMatch(/cannot disappear/);
-    expect(validateDecisionTransition(previous, proposal({ decisions: [...previous.decisions, ...replacement.decisions] }), new Set())).toBeNull();
+    expect(validateDecisionTransition(previous, replacement, new Map())).toMatch(/cannot disappear/);
+    expect(validateDecisionTransition(previous, proposal({ decisions: [...previous.decisions, ...replacement.decisions] }), new Map())).toBeNull();
     const reportedChange = proposal({ decisions: [{ decision: "Use direct calls", reason: "New agent report", status: "reported", sourceRefs: ["session"], supersedes: "Use a queue" }],
       sources: [{ ref: "session", kind: "agent_report" }] });
-    expect(validateDecisionTransition(previous, reportedChange, new Set())).toBeNull();
+    expect(validateDecisionTransition(previous, reportedChange, new Map())).toBeNull();
     expect(renderHandoffPacket(reportedChange)).toContain("Agent-reported: Use direct calls");
-    expect(validateDecisionTransition(previous, proposal({ ...reportedChange, decisions: [{ ...reportedChange.decisions[0]!, sourceRefs: [] }] }), new Set()))
+    expect(validateDecisionTransition(previous, proposal({ ...reportedChange, decisions: [{ ...reportedChange.decisions[0]!, sourceRefs: [] }] }), new Map()))
       .toMatch(/requires a linked source/);
   });
 
@@ -279,14 +279,14 @@ describe("handoff proposal validation", () => {
     const first = proposal({ decisions: [{ decision: "Use a queue", reason: "Agent report" }] });
     const second = proposal({ decisions: [{ decision: "Use direct calls", reason: "Simpler", sourceRefs: ["session"], supersedes: "Use a queue" }],
       sources: [{ ref: "session", kind: "agent_report" }] });
-    expect(validateDecisionTransition(first, second, new Set())).toBeNull();
+    expect(validateDecisionTransition(first, second, new Map())).toBeNull();
     const third = proposal({ decisions: [...second.decisions, { decision: "Retry twice", reason: "Flaky network", sourceRefs: ["session"] }],
       sources: second.sources });
-    expect(validateDecisionTransition(second, third, new Set())).toBeNull();
+    expect(validateDecisionTransition(second, third, new Map())).toBeNull();
     const revived = proposal({ decisions: [...second.decisions, { decision: "Use a queue", reason: "Back again" }], sources: second.sources });
-    expect(validateDecisionTransition(second, revived, new Set())).toMatch(/Invalid decision supersession/);
+    expect(validateDecisionTransition(second, revived, new Map())).toMatch(/Invalid decision supersession/);
     const reTargeted = proposal({ decisions: [{ ...second.decisions[0]!, supersedes: "Something else" }], sources: second.sources });
-    expect(validateDecisionTransition(second, reTargeted, new Set())).toMatch(/Invalid decision supersession/);
+    expect(validateDecisionTransition(second, reTargeted, new Map())).toMatch(/Invalid decision supersession/);
   });
 
   it("rejects duplicate decisions and downgrading an approved decision", () => {
@@ -295,7 +295,7 @@ describe("handoff proposal validation", () => {
       { decision: "keep guest checkout", reason: "Second" },
     ] }))).toMatchObject({ ok: false, error: "decisions.decision must be unique" });
     const previous = proposal({ decisions: [{ decision: "Keep guest checkout", reason: "User choice", status: "approved", sourceRefs: ["capture-1"] }] });
-    expect(validateDecisionTransition(previous, proposal({ decisions: [{ decision: "Keep guest checkout", reason: "Agent report" }] }), new Set()))
+    expect(validateDecisionTransition(previous, proposal({ decisions: [{ decision: "Keep guest checkout", reason: "Agent report" }] }), new Map()))
       .toMatch(/cannot be downgraded/);
   });
 

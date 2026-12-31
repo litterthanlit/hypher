@@ -257,7 +257,8 @@ describe("bridgeCaptureToLedger", () => {
       now: 26,
     }), {});
 
-    // Editing the decision text supersedes d-1 with d-2 (only 1 active decision!).
+    // Editing the decision text supersedes d-1 with d-2 (only 1 active decision!). `put` saves the words first.
+    fake.edit(noteId, { content: "Use Postgres 16 with pgvector" });
     await fake.run((ctx) => bridgeCaptureToLedger(ctx, {
       userId: "u1",
       projectId,

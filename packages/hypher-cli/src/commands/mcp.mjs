@@ -14,10 +14,10 @@ import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { CLI_VERSION } from "../env.mjs";
 import { describeWholeLedger } from "../ledger.mjs";
-import { detectAgent, resumeHere, sealHere } from "../session.mjs";
+import { detectAgent, forAgent, resumeHere, sealHere } from "../session.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 import { acknowledgeHere } from "./ack.mjs";
-import { evidenceInput } from "./seal.mjs";
+import { evidenceInput, retireInput } from "./seal.mjs";
 
 const SUPPORTED_PROTOCOLS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
 
@@ -28,6 +28,9 @@ export const BRIDGE_INSTRUCTIONS = [
   "No project id, revision, idempotency key, or placeholder is needed: the bridge takes them from the git repository and from the handoff this session read.",
   "If the note says `Ledger: on`, decisions have IDs (d-3): name one in `replaces` to change it, and what you list in `seal` is added to the ledger, never replaced. Do not call `record_ops` yourself; `seal` does.",
 ].join(" ");
+
+/** Work outside a repository is ordinary, so this is an answer, not an error to retry. */
+const NOT_GIT_TEXT = "This server is not running inside a git repository, so there is no Hypher note here. If you are working in a repository somewhere else, pass `cwd` with its path. Otherwise continue without Hypher.";
 
 const CWD_PROPERTY = {
   type: "string",
@@ -71,7 +74,20 @@ export const LOCAL_TOOLS = [
             required: ["decision", "why"],
           },
         },
-        constraints: LIST("New constraints, if any."),
+        constraints: LIST("New rules every agent on this project must follow, if any. A rule for this job only goes in branchRules."),
+        branchRules: LIST("Rules for this branch's job only. Agents on other branches are not shown them."),
+        retireConstraints: {
+          type: "array",
+          description: "Constraints in the note that no longer hold, each with why. A rule the user wrote stays until they remove it.",
+          items: {
+            type: "object",
+            properties: {
+              constraint: { type: "string", description: "Its words from the note, or a unique part of them. When the note says Ledger: on, its ID (c-3) works too." },
+              why: { type: "string" },
+            },
+            required: ["constraint", "why"],
+          },
+        },
         completed: LIST("Work you finished (reported, not verified). With a decision ledger, listing a task here closes it."),
         unverified: LIST("Work that still needs checking."),
         open: LIST("Only when the note says Ledger: on. Tasks that are still open: started or planned, not done and not waiting to be checked."),
@@ -201,10 +217,10 @@ export async function callLocalTool(name, args, session) {
       const full = Boolean(args?.full);
       const result = await resumeHere({ env: session.env, cwd, destination: agent, timeoutMs: 8_000, full });
       if (result.status === "not-git") {
-        return textResult("This server is not running inside a git repository. Pass `cwd` with the repository path.", true);
+        return textResult(NOT_GIT_TEXT);
       }
-      const ok = ["ready", "no-handoff", "unlinked"].includes(result.status);
-      let text = result.note;
+      const ok = ["ready", "no-handoff", "unlinked", "no-remote"].includes(result.status);
+      let text = forAgent(result);
       if (result.ledger?.ok) text = `${text}\n\n${describeWholeLedger(result.ledger)}`;
       else if (result.ledger) text = `${text}\n\nHypher: the rest of the ledger could not be read just now (${result.ledger.error}).`;
       return textResult(text, !ok || Boolean(result.ledger && !result.ledger.ok));
@@ -217,6 +233,8 @@ export async function callLocalTool(name, args, session) {
           ? args.decisions.map((item) => ({ decision: item?.decision, why: item?.why ?? item?.reason, replaces: item?.replaces }))
           : [],
         constraints: asList(args?.constraints),
+        branchRules: asList(args?.branchRules),
+        retireConstraints: retireInput(args?.retireConstraints),
         completed: asList(args?.completed),
         unverified: asList(args?.unverified),
         blockers: asList(args?.blockers),

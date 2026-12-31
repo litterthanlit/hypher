@@ -29,6 +29,7 @@ import {
   reattachUnknownFields,
   validateDecisionTransition,
 } from "../../hypher-web/shared/structuredHandoff.ts";
+import { withApprovalAsk } from "../../hypher-web/shared/decisionApproval.ts";
 import { renderHandoffNote } from "../../hypher-web/shared/handoffNote.ts";
 import {
   formatHandoffResumeResult,
@@ -53,7 +54,7 @@ import { planLedgerCall } from "../../hypher-web/shared/ledgerCall.ts";
 import { foldLedger, latestWorkstream, workstreamOf } from "../../hypher-web/shared/ledgerFold.ts";
 import { ledgerCallKey, parseLedgerCall } from "../../hypher-web/shared/ledgerOps.ts";
 import { renderLedgerNote } from "../../hypher-web/shared/ledgerNote.ts";
-import { stepV1Save } from "../../hypher-web/shared/ledgerSync.ts";
+import { stepV1Row, stepV1Save } from "../../hypher-web/shared/ledgerSync.ts";
 import { agentContext, outcomeRow } from "../../hypher-web/shared/ledgerStore.ts";
 import { buildV1Window } from "../../hypher-web/shared/ledgerV1.ts";
 import { isNewerCheckpoint, parseCheckpoint } from "../../hypher-web/shared/handoffCheckpoint.ts";
@@ -74,6 +75,8 @@ const { values } = parseArgs({ options: { port: { type: "string" }, state: { typ
 const STATE_FILE = values.state;
 const LOG_FILE = values.log;
 const USER = "u1";
+/** Where the server's links point. Nothing here opens them. */
+const SITE = "https://www.hypher.app";
 
 function sha256(text) {
   return createHash("sha256").update(text).digest("hex");
@@ -262,7 +265,7 @@ const TOOLS = {
       return toolResult({ ok: true, code: "saved", revision, headRevision: revision, matchedProjectId: project.id, matchedProjectName: project.name, transfersCode: false, checksOut: false },
         `Stored structured handoff revision ${revision}. Memory did not transfer code.`);
     }
-    const transition = validateDecisionTransition(head?.proposal ?? null, save.proposal, new Set());
+    const transition = validateDecisionTransition(head?.proposal ?? null, save.proposal, new Map());
     if (transition) return fail("invalid", transition);
     const planned = commitStructuredHandoff({
       projectId: project.id,
@@ -391,13 +394,18 @@ const TOOLS = {
     const outcomes = folded.outcomes.filter((record) => record.revision === revision).sort((a, b) => a.index - b.index);
     const disputes = new Map(folded.disputes.map((dispute) => [dispute.subject, dispute]));
     const { results, counts, ask } = describeResults(call.ops, outcomes.map((record) => outcomeRow(record.outcome)), disputes);
-    return formatRecordOpsResult({
+    const awaitingApproval = [...new Set(results.flatMap(({ type, id }) => {
+      const item = type === "decision.add" || type === "decision.supersede" ? folded.items.find((entry) => entry.id === id) : null;
+      return item && item.status !== "approved" && item.status !== "retired" ? [item.id] : [];
+    }))];
+    return formatRecordOpsResult(withApprovalAsk({
       ok: true, code: planned.replay ? "already-recorded" : "recorded", replay: planned.replay, revision, headRevision: planned.replay ? headRevision : revision,
       idempotencyKey: planned.idempotencyKey, matchedProjectId: project.id, matchedProjectName: project.name, branch: call.repo.branch, results, counts, ask,
-    });
+      ...(awaitingApproval.length ? { awaitingApproval } : {}),
+    }, SITE));
   },
   read_ledger(args, key) {
-    return formatLedgerReadResult(readLedger(args, key));
+    return formatLedgerReadResult(readLedger(args, key), SITE);
   },
 };
 
@@ -585,7 +593,7 @@ const ADMIN = {
       let prev = null;
       const rows = state.handoffs.filter((row) => row.projectId === project.id).sort((a, b) => a.revision - b.revision);
       for (const row of rows) {
-        const step = stepV1Save({ log, state: folded, prev, row: { revision: row.revision, source: row.source, savedAt: row.savedAt, proposal: row.proposal }, verifiedCaptures: new Set() });
+        const step = stepV1Row({ log, state: folded, prev, row: { revision: row.revision, source: row.source, savedAt: row.savedAt, proposal: row.proposal }, verifiedCaptures: new Set() });
         if (!step.ok) return { ok: false, error: `revision ${row.revision} could not be folded: ${step.error}` };
         log = [...log, ...step.entries];
         folded = step.state;

@@ -2,6 +2,7 @@ import { fetchQuery } from "convex/nextjs";
 import { api } from "../../../convex/_generated/api";
 import { NEW_PROJECT_CHOICE, normalizeUserCode, suggestedProjectName } from "../../../shared/cliDevice";
 import { requireBetaAccess, ServerAuthError } from "@/lib/serverAuth";
+import { REPOSITORY_SHARING_NOTICE } from "@/lib/agentCliSetup";
 
 // One title for both requests the page approves: connecting a computer and linking a repository.
 export const metadata = { title: "Approve in Hypher" };
@@ -131,6 +132,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
           <code>{commandName}</code> there.
           {isLedgerAction || linking ? "" : " It gets its own API key, named for this computer, for its hooks. Hypher never reads your code."}
         </p>
+        {!isLedgerAction && <p>{REPOSITORY_SHARING_NOTICE}</p>}
         {isLedgerAction ? (
           <div className="connect-ledger-preview">
             {request.projectName ? <p>Project: <strong>{request.projectName}</strong></p> : null}

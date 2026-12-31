@@ -16,11 +16,12 @@
  *
  * Lists are additive. A ledger holds more than one save's worth, so leaving a line out of `completed`,
  * `unverified`, `open`, or `blockers` removes nothing. A task is closed by listing it under `completed`,
- * a decision is replaced by naming its ID, and anything else is a raw op (`ops`), for example
+ * a decision is replaced by naming its ID, a constraint leaves through `retireConstraints`, and anything else is a raw op (`ops`), for example
  * `decision.retire`, `blocker.resolve`, or `task.drop`.
  */
 import { noteText } from "./handoffNote";
-import { evidenceFromSeal, type SealInput } from "./handoffSeal";
+import { labelBranchRules } from "./branchRule";
+import { evidenceFromSeal, whyRetire, type SealInput } from "./handoffSeal";
 import { LEDGER_MAX_TEXT, parseLedgerCall, type LedgerRawOp } from "./ledgerOps";
 import type { HandoffEvidence, HandoffProposalRead, RepoSnapshot } from "./structuredHandoff";
 
@@ -37,12 +38,13 @@ export type LedgerSealInput = SealInput & {
   ops?: unknown[];
 };
 
-/** An active decision as the read route lists it. */
+/** An active decision, or constraint, as the read route lists it. */
 export type DecisionItem = { id: string; text: string };
 
 export type LedgerSealPlan =
   | { ok: true; ops: LedgerRawOp[]; labels: string[] }
   | { ok: false; needsDecisions: true }
+  | { ok: false; needsConstraints: true }
   | { ok: false; error: string };
 
 const lower = (value: string) => value.toLowerCase();
@@ -63,6 +65,8 @@ function short(text: string, max = 60): string {
 
 const DISPLAY_ID = /^d-[1-9]\d{0,8}$/i;
 const WINDOW_NUMBER = /^D\d+$/i;
+const CONSTRAINT_ID = /^c-[1-9]\d{0,8}$/i;
+const CONSTRAINT_WINDOW_NUMBER = /^C\d+$/i;
 
 /** The numbering of the old note (D1, D2…), which a project with a ledger no longer has. */
 export function windowNumberHint(ref: string): string {
@@ -72,23 +76,25 @@ export function windowNumberHint(ref: string): string {
 /**
  * The active decision a text names: the exact text, or a unique case-insensitive part of it (three
  * characters or more). `items` is newest first, as the read route lists them. When the list was cut at
- * its page size, a miss says so and points at the ID.
+ * its page size, a partial match cannot be known to be unique. Ask for the ID instead.
  */
 export function resolveDecisionText(
   items: DecisionItem[],
   reference: string,
-  complete = true
+  complete = true,
+  noun: "decision" | "constraint" = "decision"
 ): { ok: true; id: string } | { ok: false; error: string } {
   const ref = reference.trim();
   const wanted = lower(ref);
   const exact = items.find((item) => lower(item.text.trim()) === wanted);
   if (exact) return { ok: true, id: exact.id };
   const partial = wanted.length >= 3 ? items.filter((item) => lower(item.text).includes(wanted)) : [];
-  if (partial.length === 1) return { ok: true, id: partial[0].id };
+  if (partial.length === 1 && complete) return { ok: true, id: partial[0].id };
   const list = (rows: DecisionItem[]) => rows.slice(0, 8).map((item) => `${item.id} "${short(item.text, 50)}"`).join(", ") + (rows.length > 8 ? `, and ${rows.length - 8} more` : "");
-  if (partial.length > 1) return { ok: false, error: `"${short(ref, 50)}" matches ${partial.length} decisions (${list(partial)}); use the decision's ID, for example ${partial[0].id}.` };
-  const cut = complete ? "" : " Only the newest decisions were checked; use the decision's ID (`hypher resume --full` lists them).";
-  return { ok: false, error: `No active decision matches "${short(ref, 50)}".${items.length ? ` Decisions: ${list(items)}.` : " There are no decisions to replace."}${cut}` };
+  if (partial.length > 1) return { ok: false, error: `"${short(ref, 50)}" matches ${partial.length} ${noun}s (${list(partial)}); use the ${noun}'s ID, for example ${partial[0].id}.` };
+  const cut = complete ? "" : ` Only the newest ${noun}s were checked; use the ${noun}'s ID (\`hypher resume --full\` lists them).`;
+  if (partial.length === 1) return { ok: false, error: `"${short(ref, 50)}" might also match an older ${noun}.${cut}` };
+  return { ok: false, error: `No active ${noun} matches "${short(ref, 50)}".${items.length ? ` ${noun === "decision" ? "Decisions" : "Constraints"}: ${list(items)}.` : ` There are no ${noun}s to ${noun === "decision" ? "replace" : "retire"}.`}${cut}` };
 }
 
 function fail(error: string): { ok: false; error: string } {
@@ -116,6 +122,11 @@ export function planLedgerSeal(input: {
   now: number;
   decisions?: DecisionItem[] | null;
   decisionsComplete?: boolean;
+  /** Resolve words to IDs, or check a retirement against rules explicitly kept in this save. */
+  constraintItems?: DecisionItem[] | null;
+  constraintsComplete?: boolean;
+  /** The branch of the save, which a branch rule is labeled with. */
+  branch?: string;
   /** Hook-captured checks from the local evidence buffer (never from agent input). */
   hookEvidence?: HandoffEvidence[];
 }): LedgerSealPlan {
@@ -143,6 +154,23 @@ export function planLedgerSeal(input: {
     needsLookup = true;
   }
   if (needsLookup && !input.decisions) return { ok: false, needsDecisions: true };
+
+  const retire = (seal.retireConstraints ?? []).flatMap((raw) => {
+    const constraint = clean(raw?.constraint);
+    return constraint ? [{ constraint, why: clean(raw.why) }] : [];
+  });
+  for (const { constraint, why } of retire) {
+    if (!why) return fail(whyRetire(constraint));
+    if (CONSTRAINT_WINDOW_NUMBER.test(constraint)) {
+      return fail(`${constraint} is a number from the old note, and constraints in this project have IDs like c-3. Use the ID shown in the note ("c-3: …"), or part of the constraint's words.`);
+    }
+  }
+  const branchRules = labelBranchRules(cleanList(seal.branchRules), input.branch);
+  if (!branchRules.ok) return branchRules;
+  const stated = [...cleanList(seal.constraints), ...branchRules.constraints];
+  // An ID alone does not say which words it stands for, and a save may not retire a rule it also states.
+  const needsWords = retire.length > 0 && (stated.length > 0 || retire.some(({ constraint }) => !CONSTRAINT_ID.test(constraint)));
+  if (needsWords && !input.constraintItems) return { ok: false, needsConstraints: true };
 
   const ops: LedgerRawOp[] = [];
   const labels: string[] = [];
@@ -181,9 +209,26 @@ export function planLedgerSeal(input: {
     }
   }
 
-  // Constraints are only added. One the window already holds is not sent again.
+  // The ledger keeps a person's constraint and files the retirement as a question; an agent's goes.
+  const retired = new Set<string>();
+  for (const { constraint, why } of retire) {
+    let id = lower(constraint);
+    if (!CONSTRAINT_ID.test(constraint)) {
+      const found = resolveDecisionText(input.constraintItems ?? [], constraint, input.constraintsComplete ?? true, "constraint");
+      if (!found.ok) return found;
+      id = found.id;
+    }
+    if (retired.has(id)) return fail(`${id} is retired twice.`);
+    retired.add(id);
+    const words = input.constraintItems?.find((item) => lower(item.id) === id)?.text.trim();
+    if (stated.length && !words) return fail(`Cannot check ${id} against the rules in this save. Check the ID or retire it separately.`);
+    if (words && stated.some((text) => lower(text) === lower(words))) return fail(`Cannot retire and keep "${words}" in the same save.`);
+    push({ type: "constraint.retire", id, reason: why }, `retirement of ${id}`);
+  }
+
+  // One the window already holds is not sent again.
   const constraints = new Set((prior?.constraints ?? []).map((item) => lower(item.trim())));
-  for (const text of cleanList(seal.constraints)) {
+  for (const text of stated) {
     if (constraints.has(lower(text))) continue;
     constraints.add(lower(text));
     push({ type: "constraint.add", text }, `constraint "${short(text)}"`);

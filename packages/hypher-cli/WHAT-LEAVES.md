@@ -77,12 +77,12 @@ Sent during `resume` (including `SessionStart`) only when an older server omits 
 
 ### `GET /api/cli/ledger`
 
-Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100). Sends no request body.
+Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100), or when `hypher seal --retire-constraint` is given words, or comes with new rules, and looks up active constraints (`kind=constraint`). Sends no request body.
 
 | Query parameter | What it is | Example | Source |
 |---|---|---|---|
 | `section` | Ledger section requested by the CLI (`items`, `disputes`, or `workstreams`) | `"items"` | `src/ledger.mjs` |
-| `kind` | Optional item filter (`decision` when resolving `--replaces` by words) | `"decision"` | `src/ledger.mjs` |
+| `kind` | Optional item filter (`decision` when resolving `--replaces` by words, `constraint` for `--retire-constraint`) | `"decision"` | `src/ledger.mjs` |
 | `limit` | Page size (`100` by default) | `"100"` | `src/ledger.mjs` |
 | `cursor` | Pagination cursor returned by the previous page | `"cursor-1"` | Previous server response |
 | `projectId` | Linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
@@ -144,6 +144,7 @@ Sent on `hypher seal` (and the MCP bridge's `seal` tool) for projects not using 
 | `arguments.projectId` | Linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
 | `arguments.expectedBaseRevision` | Revision this session read before saving | `1` | `~/.hypher/state/worktrees/<hash>.json` |
 | `arguments.idempotencyKey` | `"seal-<sha256 prefix>"` derived from base revision and request body | `"seal-0123456789abcdef0123456789abcdef01234567"` | `src/session.mjs` |
+| `arguments.body` | Only when the save retires a rule: the next action, each retired rule, and why it went | `"Next: Ship\nRetired rule: \"Small cleanups only\". Why: That job ended"` | Seal input + prior handoff (`vendor/handoffSeal.mjs`) |
 | `arguments.proposal.schemaVersion` | Schema version (`1`) | `1` | `vendor/structuredHandoff.mjs` |
 | `arguments.proposal.goal` | One-sentence work goal | `"Ship widgets"` | Seal input or prior handoff |
 | `arguments.proposal.constraints[]` | Active constraints | `"No network in unit tests"` | Seal input + prior handoff |
@@ -211,21 +212,13 @@ Sent when the agent or builder runs `hypher ack` or calls the MCP bridge's `ackn
 | `arguments.revision` | Revision that was read | `1` | `~/.hypher/state/worktrees/<hash>.json` |
 | `arguments.destination` | Resuming agent name | `"claude-code"` | `~/.hypher/state/worktrees/<hash>.json` |
 
-### Tool `resolve_project_for_repo`
-
-Sent by `hypher link` and by cloud sessions (`CLAUDE_CODE_REMOTE=true`) when looking up whether a human already linked this repository in Hypher.
-
-| Field | What it is | Example | Source |
-|---|---|---|---|
-| `arguments.repo` | GitHub `owner/repo` | `"acme/widgets"` | `git remote get-url origin` |
-
 ### Tool `list_projects`
 
-Sent once when you run `hypher doctor`, or `hypher init` on a computer that already has a key, to verify that Hypher is reachable and that the key works. Sends an empty `arguments` object (`{}`).
+Sent when a session starts or an agent resumes in a GitHub repository that has no link on this computer, by `hypher init` and `hypher doctor` there, by `hypher link`, and again when Hypher refuses a saved link. The answer lists your account's projects and the repository each one is linked to. The CLI looks for an exact `owner/repo` match on this computer and keeps only that link, so **this lookup does not send the name of a repository you never linked**. `hypher link` sends it afterwards, when it opens the browser page where you pick the project, and a bare `read_ledger` call sends it too. Once a link is found, the requests above apply to that repository. `hypher doctor`, and `hypher init` on a computer that already has a key, also send it to verify that Hypher is reachable and that the key works. Sends an empty `arguments` object (`{}`).
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
-| `arguments` | Empty object `{}` | `{}` | `src/commands/doctor.mjs`, `src/commands/init.mjs` |
+| `arguments` | Empty object `{}` | `{}` | `src/cloud.mjs`, `src/commands/doctor.mjs`, `src/commands/init.mjs` |
 
 ## 4. With every request
 
@@ -274,7 +267,7 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 
 - `bin/hypher` and `lib/` — installed CLI shim and pinned package copy.
 - `config.json` — installed version, API base URL, and key name (never the key itself).
-- `links.json` — local mapping of `owner/repo` to Hypher `projectId` and `projectName`.
+- `links.json` — local mapping of `owner/repo` to Hypher `projectId` and `projectName`, from `hypher link` or from a link you already made in Hypher.
 - `manifest.json` — record of files and hooks `hypher init` added, used by `hypher uninstall`.
 - `credentials` — mode `0600` file holding the API key only when the credential store is `file` (otherwise the key is stored in the macOS Keychain under service `hypher-cli` / account `api-key`, Linux `libsecret` via `secret-tool`, or provided via `HYPHER_API_KEY`).
 - `state/sent.jsonl` — local log of requests sent by this CLI (never the key or pairing codes).

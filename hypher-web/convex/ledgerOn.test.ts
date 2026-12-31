@@ -234,7 +234,7 @@ describe("mode on: a v1 save goes through the ledger", () => {
 
   it("approves a decision through the capture a person pinned, and keeps it approved in the window", async () => {
     const w = await onProject();
-    const pinned = await w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: w.projectId, pinnedAsDecision: true });
+    const pinned = await w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: w.projectId, content: "Ship behind a flag", pinnedAsDecision: true });
     const claude = new Cli(w, "claude-code", "main");
     await claude.resume();
     const saved = await claude.seal((view) => ({

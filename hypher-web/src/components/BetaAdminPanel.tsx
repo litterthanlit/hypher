@@ -2,9 +2,10 @@
 
 import { useCallback, useState } from "react";
 import Link from "next/link";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { api } from "../../convex/_generated/api";
+import type { Id } from "../../convex/_generated/dataModel";
 import {
   BETA_FEEDBACK_STATUSES,
   BETA_REQUEST_STATUSES,
@@ -27,7 +28,7 @@ type InviteRow = {
 };
 
 type RequestRow = {
-  id: string;
+  id: Id<"betaRequests">;
   name: string;
   email: string;
   role: string;
@@ -89,9 +90,9 @@ export function BetaAdminPanel() {
   const inviteRows = useQuery((api as any).beta.listInvites, gateState?.isAdmin ? {} : "skip") as InviteRow[] | undefined;
   const feedbackRows = useQuery((api as any).beta.listFeedback, gateState?.isAdmin ? {} : "skip") as FeedbackRow[] | undefined;
 
-  const createInvite = useMutation((api as any).beta.createInvite);
+  const createInvite = useAction(api.betaInvites.createInvite);
   const revokeInvite = useMutation((api as any).beta.revokeInvite);
-  const approveRequest = useMutation((api as any).beta.approveRequest);
+  const approveRequest = useAction(api.betaInvites.approveRequest);
   const updateRequestReview = useMutation((api as any).beta.updateRequestReview);
   const updateRequestStatus = useMutation((api as any).beta.updateRequestStatus);
   const updateFeedbackStatus = useMutation((api as any).beta.updateFeedbackStatus);

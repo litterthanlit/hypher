@@ -35,7 +35,7 @@ describe("buildSealProposal", () => {
     expect(built.proposal.decisions.map((item) => item.decision)).toEqual(["Stripe only", "Guest checkout only"]);
     expect(built.proposal.decisions[1].supersedes).toBe("Accounts required in v1");
     expect(built.proposal.sources.map((item) => item.ref)).toEqual(["codex session 1", "claude session 2"]);
-    expect(validateDecisionTransition(prior, built.proposal, new Set())).toBeNull();
+    expect(validateDecisionTransition(prior, built.proposal, new Map())).toBeNull();
   });
 
   it("a new goal starts fresh lists; the same goal carries them; decisions and constraints always carry", () => {
@@ -60,7 +60,7 @@ describe("buildSealProposal", () => {
     expect(moved.proposal.unverified).toEqual(["Format choice inferred"]);
     expect(moved.proposal.decisions.map((item) => item.decision)).toEqual(["Accounts required in v1", "Stripe only", "Plain list"]);
     expect(moved.proposal.constraints).toEqual(["No new provider"]);
-    expect(validateDecisionTransition(prior, moved.proposal, new Set())).toBeNull();
+    expect(validateDecisionTransition(prior, moved.proposal, new Map())).toBeNull();
   });
 
   it("resolves D-numbers, exact text, and unique parts; rejects ambiguity with the list", () => {

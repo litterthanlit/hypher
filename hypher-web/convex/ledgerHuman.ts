@@ -25,7 +25,8 @@ import { projectForRepository } from "../shared/githubRepo";
 import { LEDGER_MAX_GOAL, LEDGER_MAX_TEXT, type LedgerOp } from "../shared/ledgerOps";
 import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
 import { findSecretInValue } from "../shared/secretScan";
-import { sha256Hex } from "../shared/structuredHandoff";
+import { APPROVAL_MAX } from "../shared/decisionApproval";
+import { saysTheSame, sha256Hex } from "../shared/structuredHandoff";
 
 type HumanWire = {
   ok: boolean;
@@ -48,6 +49,7 @@ function clip(value: string, max = LEDGER_MAX_TEXT): string {
   return `${clean.slice(0, max - 1).trimEnd()}…`;
 }
 
+/** The pin behind an approval. A source is pinned only when it says what was approved, never for merely being cited. */
 async function ensurePinnedCaptureForDecision(
   ctx: MutationCtx,
   userId: string,
@@ -62,7 +64,7 @@ async function ensurePinnedCaptureForDecision(
     } catch {
       existing = null;
     }
-    if (captureStandsInProject(existing, userId, projectId)) {
+    if (captureStandsInProject(existing, userId, projectId) && saysTheSame(item.text, existing.content ?? existing.name ?? "")) {
       if (!existing.pinnedAsDecision || existing.captureType !== "decision") {
         await ctx.db.patch(existing._id, {
           pinnedAsDecision: true,
@@ -95,7 +97,8 @@ export async function executeHumanItemAction(
   input: {
     userId: string;
     projectId: Id<"objects">;
-    action: "approve" | "retire";
+    /** `dismiss` drops what was asked of the item and held back, and leaves the item as it is. */
+    action: "approve" | "retire" | "dismiss";
     itemId: string;
     reason?: string;
     branch?: string;
@@ -155,6 +158,8 @@ export async function executeHumanItemAction(
     } else {
       return { ok: false, status: 400, code: "invalid", error: `Cannot approve item of kind ${item.kind}.`, ...matched };
     }
+  } else if (input.action === "dismiss") {
+    ops.push({ type: "dispute.dismiss", id: itemId, reason: clip(input.reason?.trim() || "Dismissed by builder") });
   } else {
     if (item.status === "retired") {
       return { ok: true, status: 200, code: "already-retired", revision: ledger.revision, itemId, action: "retire", ...matched };
@@ -212,7 +217,7 @@ export async function executeHumanItemAction(
   return {
     ok: true,
     status: 200,
-    code: input.action === "approve" ? "approved" : "retired",
+    code: input.action === "approve" ? "approved" : input.action === "retire" ? "retired" : "dismissed",
     revision: stored.result.revision,
     itemId,
     action: input.action,
@@ -398,6 +403,153 @@ export const retireItem = mutation({
       client: "hypher-web",
       now: Date.now(),
     });
+  },
+});
+
+/** What the person was shown. An answer to anything else is refused. */
+function shownDecision(item: Doc<"ledgerItems">, replaces: Doc<"ledgerItems"> | null, rivals: Doc<"ledgerItems">[]): string {
+  return sha256Hex(JSON.stringify([
+    item.displayId, item.status, item.text, item.reason ?? "",
+    replaces?.displayId ?? "", replaces?.status ?? "", replaces?.text ?? "", rivals.map((rival) => rival.displayId),
+  ])).slice(0, 16);
+}
+
+async function ownedLedgerDecisions(ctx: Pick<QueryCtx, "db">, userId: string, rawProjectId: string, ids: string[]) {
+  let project: Doc<"objects"> | null;
+  try {
+    project = await ctx.db.get(rawProjectId as Id<"objects">);
+  } catch {
+    project = null;
+  }
+  if (!project || project.userId !== userId || project.kind !== "project" || !ids.length || ids.length > APPROVAL_MAX) return null;
+  const projectId = project._id;
+  if (ledgerModeOf(await loadLedgerRow(ctx, userId, projectId)) !== "on") return null;
+  const item = async (id: string) => await ctx.db
+    .query("ledgerItems")
+    .withIndex("by_user_project_display", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("displayId", id))
+    .first();
+  const disputes = await ctx.db
+    .query("ledgerDisputes")
+    .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .collect();
+  // Replacing a decision with words already on record is held as a retirement that names no replacement.
+  // The op that asked for it does.
+  const merged = new Map<number, string>();
+  for (const { seq } of disputes.flatMap((row) => row.claims.filter((claim) => claim.kind === "retire" && !claim.itemId))) {
+    const op = await ctx.db
+      .query("handoffOps")
+      .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("seq", seq))
+      .first();
+    if (op?.type === "decision.supersede" && op.outcome?.id) merged.set(seq, op.outcome.id);
+  }
+  const claimant = (claim: Doc<"ledgerDisputes">["claims"][number]) => claim.itemId ?? merged.get(claim.seq);
+  const heldOn = (id: string) => disputes.filter((row) => row.claims.some((claim) => claimant(claim) === id));
+  const items: Array<{ item: Doc<"ledgerItems">; replaces: Doc<"ledgerItems"> | null; rivals: Doc<"ledgerItems">[]; dismiss: string | null; shown: string }> = [];
+  for (const id of new Set(ids)) {
+    const found = await item(id);
+    if (!found || found.kind !== "decision") return null;
+    // A replacement still waiting for a yes is held as a dispute on the decision it would replace.
+    // Better words for a waiting suggestion replace what that suggestion would have replaced.
+    let replaces: Doc<"ledgerItems"> | null = null;
+    let dismiss: string | null = null;
+    const seen = new Set([id]);
+    const claims: Doc<"ledgerDisputes">["claims"] = [];
+    for (let at: Doc<"ledgerItems"> | null = found; at && (at === found || (at.status === "retired" && !at.approvedVia));) {
+      const [held, other] = heldOn(at.displayId);
+      // One prompt shows one replacement. Never choose between two originals on the owner's behalf.
+      if (other || (held && at.supersedes && held.subject !== at.supersedes)) return null;
+      claims.push(...(held?.claims ?? []));
+      const asked = at.displayId;
+      // Dismissing also drops a held change of reason, which is another question, so that one stays open.
+      if (held?.claims.some((claim) => !claim.itemId && claimant(claim) === asked) && held.claims.every((claim) => claim.kind !== "amend")) {
+        dismiss = held.subject;
+      }
+      const next: string | undefined = at.supersedes ?? held?.subject;
+      if (!next || seen.has(next)) break;
+      seen.add(next);
+      at = await item(next);
+      replaces = at ?? replaces;
+    }
+    // Other open suggestions for the same place, in their newest words: a yes to one drops them.
+    const rivals: Doc<"ledgerItems">[] = [];
+    const waiting = claims.flatMap((claim) => claimant(claim) ?? []);
+    for (let next = waiting.shift(); next !== undefined; next = waiting.shift()) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      const rival = await item(next);
+      if (rival?.status === "retired") waiting.push(...rival.supersededBy);
+      else if (rival && !rival.approvedVia) rivals.push(rival);
+    }
+    items.push({ item: found, replaces, rivals, dismiss, shown: shownDecision(found, replaces, rivals) });
+  }
+  return { project, projectId, items };
+}
+
+/** The approval page: the decisions a link names, in the words an answer will cover. */
+export const getDecisions = query({
+  args: { projectId: v.string(), ids: v.array(v.string()) },
+  handler: async (ctx, args) => {
+    const userId = await requireBetaAccess(ctx);
+    const owned = await ownedLedgerDecisions(ctx, userId, args.projectId, args.ids);
+    if (!owned) return null;
+    const decisions = [];
+    for (const { item, replaces, rivals, shown } of owned.items) {
+      const op = await ctx.db
+        .query("handoffOps")
+        .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", owned.projectId).eq("seq", item.seq))
+        .first();
+      decisions.push({
+        id: item.displayId,
+        text: item.text,
+        reason: item.reason ?? null,
+        status: item.status,
+        suggestedBy: op?.origin === "agent" ? op.actor?.agent ?? null : null,
+        replaces: replaces ? { text: replaces.text, approved: Boolean(replaces.approvedVia), inUse: replaces.status !== "retired" } : null,
+        rivals: rivals.map((rival) => ({ id: rival.displayId, text: rival.text })),
+        shown,
+      });
+    }
+    return { projectName: owned.project.name ?? "Project", decisions };
+  },
+});
+
+/** One answer from the approval page, for every decision it names or for none of them. */
+export const answerDecisions = mutation({
+  args: {
+    projectId: v.string(),
+    answer: v.union(v.literal("approve"), v.literal("reject")),
+    decisions: v.array(v.object({ id: v.string(), shown: v.string() })),
+  },
+  handler: async (ctx, args): Promise<{ ok: true } | { ok: false; code: "not-found" | "changed" }> => {
+    const userId = await requireBetaAccess(ctx);
+    const owned = await ownedLedgerDecisions(ctx, userId, args.projectId, args.decisions.map((item) => item.id));
+    if (!owned) return { ok: false, code: "not-found" };
+    const shown = new Map(args.decisions.map((item) => [item.id, item.shown]));
+    if (owned.items.some(({ item, shown: now }) => item.status === "approved" || item.status === "retired" || shown.get(item.displayId) !== now)) {
+      return { ok: false, code: "changed" };
+    }
+    const act = async (action: "approve" | "retire" | "dismiss", itemId: string, reason?: string) => {
+      const done = await executeHumanItemAction(ctx, {
+        userId, projectId: owned.projectId, action, itemId, ...(reason ? { reason } : {}), client: "hypher-web", now: Date.now(),
+      });
+      // Throwing rolls back the decisions already answered, so one press is never half applied.
+      if (!done.ok || done.outcomes?.some((outcome) => outcome.status === "refused")) {
+        throw new Error(done.error ?? `Could not ${action} ${itemId}.`);
+      }
+    };
+    for (const { item, replaces, rivals, dismiss } of owned.items) {
+      if (args.answer === "reject") {
+        await act("retire", item.displayId, "The builder said no");
+        if (dismiss) await act("dismiss", dismiss, "The builder said no");
+      } else {
+        await act("approve", item.displayId);
+        // The ledger settles direct replacements and rivals. This covers the ones reached through other wordings.
+        for (const dropped of [...(replaces ? [replaces] : []), ...rivals]) {
+          await act("retire", dropped.displayId, `Replaced by ${item.displayId}`);
+        }
+      }
+    }
+    return { ok: true };
   },
 });
 

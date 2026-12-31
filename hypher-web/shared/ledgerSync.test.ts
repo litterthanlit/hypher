@@ -105,11 +105,35 @@ describe("stepV1Row", () => {
     expect(state.items.filter((item) => item.status === "approved")).toHaveLength(8);
   });
 
-  it("keeps a constraint a later snapshot left out, and says so as a difference the design chose", () => {
-    const { steps, state } = walk([proposal({ constraints: ["Keep it small"] }), proposal({ constraints: [] })]);
-    expect(steps[1].comparison).toMatchObject({ diffCount: 0, expectedCount: 1 });
-    expect(steps[1].comparison.expected[0]).toContain("kept by the ledger");
-    expect(state.items.find((item) => item.kind === "constraint")?.status).toBe("reported");
+  it("retires a constraint a later snapshot left out, because agents stopped seeing it with that save", () => {
+    const { steps, state } = walk([proposal({ constraints: ["Keep it small", "Stay offline"] }), proposal({ constraints: ["Stay offline"] }), proposal({ constraints: ["Stay offline", "Keep it small"] })]);
+    expect(steps.map((step) => step.comparison)).toEqual(steps.map(() => ({ diffs: [], diffCount: 0, expected: [], expectedCount: 0 })));
+    expect(steps[1].entries.map((entry) => entry.op)).toMatchObject([{ type: "constraint.retire", id: "c-1" }]);
+    // Said again later, it is a new constraint.
+    expect(state.items.filter((item) => item.kind === "constraint").map((item) => [item.id, item.text, item.status])).toEqual([
+      ["c-1", "Keep it small", "retired"], ["c-2", "Stay offline", "reported"], ["c-3", "Keep it small", "reported"],
+    ]);
+  });
+
+  it("keeps a source a later snapshot adds to a carried decision, and one it stops citing", () => {
+    const pinned = (refs: string[]) => proposal({
+      decisions: [{ decision: "Use Postgres", reason: "Team knows it", status: "approved", sourceRefs: refs }],
+      sources: [{ ref: "pin", kind: "capture", sourceId: "cap_1" }, ...refs.filter((ref) => ref !== "pin").map((ref) => ({ ref, kind: "agent_report" as const }))],
+    });
+    const { steps, state } = walk([pinned(["pin"]), pinned(["pin", "chat"]), pinned(["pin"])], new Set(["cap_1"]));
+    expect(steps[1].comparison).toEqual({ diffs: [], diffCount: 0, expected: [], expectedCount: 0 });
+    expect(steps[2].comparison).toMatchObject({ diffCount: 0, expectedCount: 1 });
+    expect(steps[2].comparison.expected[0]).toContain("keeps a source the saved snapshot no longer cites");
+    expect(state.items).toMatchObject([{ id: "d-1", status: "approved", approvedVia: "cap_1", sourceRefs: ["cap_1", "chat"] }]);
+  });
+
+  it("stays clean when a decision has cited more sources over its life than the window has room for", () => {
+    const { steps, state } = walk(Array.from({ length: 12 }, (_, at) => proposal({
+      decisions: [{ decision: "Keep guest checkout", reason: "User said so", sourceRefs: [`chat-${at}`] }],
+      sources: [{ ref: `chat-${at}`, kind: "agent_report" }],
+    })));
+    expect(steps.flatMap((step) => step.comparison.diffs)).toEqual([]);
+    expect(state.items[0].sourceRefs).toHaveLength(12);
   });
 
   it("makes a reason edited in place one decision.amend, and the comparison is clean", () => {

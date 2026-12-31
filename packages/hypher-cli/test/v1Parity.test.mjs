@@ -47,9 +47,13 @@
  *
  * A lost save response now gets one identical replay. The CLI records an unresolved
  * outcome on the branch and blocks the next bridge seal until resume.
+ *
+ * An EIGHTH difference is declared: a save can now retire a constraint, so the refusal of one too many no longer says
+ * constraints are only added. It names the flag and lists the constraints. Only that sentence of that step differs.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { NO_RETRY } from "../src/session.mjs";
 import { readFileSync } from "node:fs";
 import { recordV1Parity } from "./v1Parity.mjs";
 import { SANDBOX_LINE } from "../src/env.mjs";
@@ -93,6 +97,11 @@ function stripDeclaredSystemMessage(line) {
     const { systemMessage: _gone, ...rest } = output;
     return { line: JSON.stringify(rest), kind: "failure" };
   }
+  // Declared with it: where nobody linked the repository, the agent's copy also says to stop asking. That exact sentence only.
+  if (UNLINKED.test(output.systemMessage) && context === `${output.systemMessage} ${NO_RETRY}`) {
+    const { systemMessage, ...rest } = output;
+    return { line: JSON.stringify({ ...rest, hookSpecificOutput: { ...rest.hookSpecificOutput, additionalContext: systemMessage } }), kind: "failure" };
+  }
   const revisionMatch = context.match(READY_HEADER);
   if (revisionMatch && output.systemMessage === handoffSummary({ note: context, revision: Number(revisionMatch[1]) })) {
     const { systemMessage: _gone, ...rest } = output;
@@ -109,6 +118,9 @@ const isDeclaredCheckpointPost = (request) => request.method === "POST" && reque
 const isDeclaredVerdictPost = (request) => request.method === "POST" && request.route === "/api/cli/verdicts"
   && typeof request.body?.receiptId === "string" && request.body.receiptId.length > 0
   && parseVerdictReport(request.body?.verdict).ok === true;
+/** Asking which repositories the account links. Its arguments are empty: a body that named the repository would not match. */
+const isDeclaredLinkLookup = (request) => request.method === "POST" && request.route === "/api/mcp"
+  && request.body?.params?.name === "list_projects" && JSON.stringify(request.body.params.arguments) === "{}";
 /** The steps where a failing upload of that checkpoint is the first thing a resume does, so its reads are not sent. */
 const READS_NOT_SENT = new Map([["resume-unavailable / bridge resume", 2]]);
 
@@ -149,6 +161,7 @@ test("off and shadow: every request, every printed line, and the state file are 
   let systemMessages = 0;
   const readySummarySteps = [];
   const verdictPostSteps = [];
+  const linkLookupSteps = [];
   const allowed = { checkpointPosts: 0, readsNotSent: 0, steps: [], queueEntries: 0 };
   for (const [index, scenario] of replayed.entries()) {
     for (const [at, step] of scenario.steps.entries()) {
@@ -157,6 +170,8 @@ test("off and shadow: every request, every printed line, and the state file are 
         step.requests = step.requests.filter((request) => !isDeclaredVerdictPost(request));
         for (const _ of verdictPosts) verdictPostSteps.push(`${scenario.scenario} / ${step.step}`);
       }
+      for (const _ of step.requests.filter(isDeclaredLinkLookup)) linkLookupSteps.push(`${scenario.scenario} / ${step.step}`);
+      step.requests = step.requests.filter((request) => !isDeclaredLinkLookup(request));
       const declared = step.requests.filter(isDeclaredCheckpointPost);
       if (declared.length) {
         assert.equal(declared.length, 1, `${scenario.scenario} / ${step.step}: more than one declared checkpoint upload`);
@@ -217,6 +232,15 @@ test("off and shadow: every request, every printed line, and the state file are 
     "hooks-stop / SessionStart hook (codex)",
     "hooks / SessionStart hook (a handoff)",
     "hooks / hook with a payload that is not JSON",
+  ]);
+  // A read with no local link asks the account for one, and so does a read whose link Hypher refused. A seal does not.
+  assert.deepEqual(linkLookupSteps, [
+    "resume-rejected / hypher resume",
+    "resume-rejected / hypher resume --json",
+    "resume-rejected / SessionStart hook (claude-code)",
+    "resume-rejected / bridge resume",
+    "resume-elsewhere / hypher resume, not linked",
+    "resume-elsewhere / SessionStart hook, not linked",
   ]);
   // Plan 014: Stop/PreCompact/SessionEnd flush queued verdict reports.
   assert.deepEqual(verdictPostSteps, [
@@ -286,6 +310,12 @@ test("off and shadow: every request, every printed line, and the state file are 
           expected.text = [warning];
           expected.requests = [];
         }
+      }
+      if (label === "seal-too-many / hypher seal, a ninth constraint after eight") {
+        const onlyAdded = "Constraints are only added here; ask the builder which one to retire.";
+        assert.ok(expected.stdout[0].endsWith(onlyAdded));
+        expected.stdout[0] = expected.stdout[0].replace(onlyAdded,
+          'Retire one that no longer holds (--retire-constraint "C1" --why "…"), or ask the builder which one can go. Constraints: C1 "No new payment provider in v1".');
       }
       assert.deepEqual(replayed[index].steps[at], expected, label);
     }

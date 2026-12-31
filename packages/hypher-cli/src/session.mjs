@@ -3,7 +3,7 @@
  * `hypher seal`, and (later) the MCP tools all come through here.
  */
 import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } from "./api.mjs";
-import { readActiveDecisions, readWholeLedger } from "./ledger.mjs";
+import { readActiveItems, readWholeLedger } from "./ledger.mjs";
 import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, filterSafeCheckpointEvidence, readLocalEvidence } from "./evidence.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
@@ -13,6 +13,7 @@ import { handoffTreeOf, hasNoCommits, NO_COMMITS_LINE, readRepoIdentity, takeSna
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
+import { mergedPulls } from "./mergedPulls.mjs";
 import { keepHandoffTree, truthCheck } from "../vendor/hypher-git.mjs";
 import {
   HYPHER_UNAVAILABLE_LINE,
@@ -20,7 +21,7 @@ import {
   renderNoHandoffNote,
   renderUnlinkedLine,
 } from "../vendor/handoffNote.mjs";
-import { buildSealProposal, CLI_UPDATE_COMMAND, readOnlyHandoffMessage } from "../vendor/handoffSeal.mjs";
+import { buildSealProposal, CLI_UPDATE_COMMAND, describeRetired, readOnlyHandoffMessage, retiredRulesBody } from "../vendor/handoffSeal.mjs";
 import { isUnobservedRepoSnapshot, parseHandoffProposalLenient } from "../vendor/structuredHandoff.mjs";
 import { composeLedgerNote } from "../vendor/ledgerNoteLocal.mjs";
 import {
@@ -36,6 +37,21 @@ export const ACK_HINT = "call the `acknowledge` tool of the `hypher` MCP server,
 /** What a cut list in the note says to do: `--full` prints the rest (mismatch 8 of the M2 design). */
 export const MORE_HINT = "run `hypher resume --full`";
 const NOT_CONNECTED_LINE = "Hypher is not connected on this computer; starting without it. Run `hypher init` in a terminal.";
+
+function noLinkLine(env, repository, status) {
+  if (status === "ambiguous" || inCloud(env)) return cloudUnlinkedLine(repository, status);
+  return renderUnlinkedLine(repository);
+}
+
+export const NO_RETRY = "Continue without Hypher, and do not call `resume` or `seal` again in this session unless the person says it is linked.";
+
+/**
+ * The note as an agent reads it. Where there is nothing to load, it also says to stop asking: repository instructions
+ * tell agents to resume, and one audited session obeyed 25 times. The person sees the plain line.
+ */
+export function forAgent({ status, note }) {
+  return status === "unlinked" || status === "no-remote" ? `${note} ${NO_RETRY}` : note;
+}
 
 /** Said at the top of the note when the handoff is newer than this copy of Hypher can save over. */
 export function readOnlyNotice(version) {
@@ -111,10 +127,10 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   if (!identity.repository) {
     return { status: "no-remote", note: "Hypher: this repository has no GitHub remote, so Hypher has no note for it." };
   }
-  // In a cloud session a repository a human linked in Hypher is linked here without a click (cloud.mjs).
+  // A repository a human linked in Hypher is linked here without a click (cloud.mjs).
   const found = await findLink(env, identity.repository, { force: true, now, timeoutMs });
-  const link = found.link;
-  // A repository no human linked uploads nothing at all (and skips worktree tree hashing).
+  let link = found.link;
+  // Nothing about a repository no human linked is uploaded (and worktree tree hashing is skipped).
   if (!link) {
     const lightSnapshot = {
       root: identity.root,
@@ -126,10 +142,13 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       changedFiles: [],
       currentRepo: { repository: identity.repository, branch: identity.branch, commit: identity.commit, dirty: identity.dirty },
     };
-    if (found.status === "not-connected") return { status: "not-connected", note: CLOUD_NOT_CONNECTED_LINE, snapshot: lightSnapshot };
-    if (found.status === "unavailable") return { status: "unavailable", note: HYPHER_UNAVAILABLE_LINE, snapshot: lightSnapshot, unavailable: found.unavailable };
+    if (found.status === "not-connected") {
+      if (inCodexSandbox(env)) return { status: "sandboxed", note: SANDBOX_LINE, snapshot: lightSnapshot };
+      return { status: "not-connected", note: inCloud(env) ? CLOUD_NOT_CONNECTED_LINE : NOT_CONNECTED_LINE, snapshot: lightSnapshot };
+    }
+    if (found.status === "unavailable") return { status: "unavailable", note: inCodexSandbox(env) ? SANDBOX_LINE : HYPHER_UNAVAILABLE_LINE, snapshot: lightSnapshot, unavailable: found.unavailable };
     if (found.status === "rejected") return { ...refusal(found.httpStatus, found.error), snapshot: lightSnapshot };
-    return { status: "unlinked", note: inCloud(env) ? cloudUnlinkedLine(identity.repository) : renderUnlinkedLine(identity.repository), snapshot: lightSnapshot };
+    return { status: "unlinked", note: noLinkLine(env, identity.repository, found.status), snapshot: lightSnapshot };
   }
   const snapshot = takeSnapshot(cwd, identity);
   if (!snapshot) return { status: "not-git", note: "" };
@@ -160,8 +179,17 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     const currentRepo = snapshot.tree
       ? { ...snapshot.currentRepo, dirtyFingerprint: `tree:${snapshot.tree}` }
       : snapshot.currentRepo;
-    const resume = await client.tool("prepare_handoff", { projectId: link.projectId, destination, currentRepo });
-    prepared = resume.structured;
+    const prepare = async () => (await client.tool("prepare_handoff", { projectId: link.projectId, destination, currentRepo })).structured;
+    prepared = await prepare();
+    if (prepared.code === "wrong-project") {
+      const fresh = await findLink(env, identity.repository, { refused: link, now, timeoutMs });
+      if (fresh.link) {
+        link = fresh.link;
+        prepared = await prepare();
+      } else if (fresh.status !== "linked") {
+        return { status: "unlinked", note: noLinkLine(env, identity.repository, fresh.status), snapshot };
+      }
+    }
     // The server compares against this branch's last seal. Null means it
     // checked and found nothing newer. Only older servers omit the field.
     if (Object.hasOwn(prepared, "checkpoint")) {
@@ -229,9 +257,10 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     && verdict?.kind === "identical"
     && !shownCheckpoint
     && !notice;
+  const merged = mergedPulls(snapshot.root, proposal);
   const ackHint = prepared.receiptId ? ACK_HINT : null;
   const note = ledgerNote
-    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, quietSameTool })
+    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, quietSameTool, mergedPulls: merged })
     : renderHandoffNote({
       proposal,
       revision: prepared.revision,
@@ -248,6 +277,9 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       moreHint: MORE_HINT,
       full,
       quietSameTool,
+      branch: snapshot.branch,
+      mergedPulls: merged,
+      unshownDecisions: Array.isArray(prepared.unshownDecisions) ? prepared.unshownDecisions.filter((item) => typeof item === "string") : [],
     });
   // A resume of a branch with no workstream yet is shown the most recently active one, labeled by its branch
   // (the window's `repo.branch`). An unanchored cold start has no branch yet.
@@ -353,8 +385,8 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
       : { ok: false, code: "not-git", message: "Run this inside a git repository." };
   }
   if (!identity.repository) return { ok: false, code: "no-remote", message: "This repository has no GitHub remote, so Hypher cannot save for it." };
-  const { link } = await findLink(env, identity.repository, { now, timeoutMs: 10_000 });
-  if (!link) return { ok: false, code: "unlinked", message: inCloud(env) ? cloudUnlinkedLine(identity.repository) : renderUnlinkedLine(identity.repository) };
+  const { link, status } = await findLink(env, identity.repository, { now, timeoutMs: 10_000 });
+  if (!link) return { ok: false, code: "unlinked", message: noLinkLine(env, identity.repository, status) };
   const snapshot = takeSnapshot(cwd, identity);
   if (!snapshot) return { ok: false, code: "not-git", message: "Run this inside a git repository." };
 
@@ -413,6 +445,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
       ? { ok: false, code: "sandboxed", message: SANDBOX_LINE }
       : { ok: false, code: "not-connected", message: "This computer is not connected. Run `hypher init`." };
   }
+  const body = retiredRulesBody(built.proposal.nextAction, built.retired);
   /** One save request. Returns the server's answer, or the failure to hand back. */
   async function send(proposal) {
     const request = {
@@ -421,6 +454,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
       projectId: link.projectId,
       proposal,
       expectedBaseRevision: state.baseRevision,
+      ...(body ? { body } : {}),
     };
     // Same base and same request: same key, so a retry dedupes. A change that
     // returns to earlier content has a newer base, so it is not a duplicate.
@@ -434,6 +468,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     }
   }
   let saved = built.proposal;
+  if (built.retired.length) lines.push(describeRetired(built.retired));
   if (hookEvidence.length > 0) {
     await syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidence, now });
   }
@@ -546,7 +581,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   const refused = (code, message) => ({ result: { ok: false, code, message } });
   const unavailable = () => (inCodexSandbox(env)
     ? refused("sandboxed", SANDBOX_LINE)
-    : refused("unavailable", "Hypher could not load the decisions. No save request was sent. Run `hypher doctor`, then seal again."));
+    : refused("unavailable", "Hypher could not read the ledger. No save request was sent. Run `hypher doctor`, then seal again."));
   const notConnected = () => (inCodexSandbox(env)
     ? refused("sandboxed", SANDBOX_LINE)
     : refused("not-connected", "This computer is not connected. Run `hypher init`."));
@@ -561,24 +596,29 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   const hookEvidence = snapshot.tree ? readLocalEvidence(env, snapshot.root, snapshot.branch, { now, limit: 8 }) : [];
   // The branch this session resumed on had no workstream, so it was shown another one's; the goal is carried onto it.
   const labeled = Boolean(state.ledger.labeledBranch || state.ledger.carryGoal) && (state.ledger.branch ?? snapshot.branch) === snapshot.branch;
-  const input = { seal: toSeal, prior: prior?.ok ? prior.value : null, labeled, sessionRef, tree: snapshot.tree, now, hookEvidence };
+  const input = { seal: toSeal, prior: prior?.ok ? prior.value : null, labeled, sessionRef, tree: snapshot.tree, now, hookEvidence, branch: snapshot.branch };
   const client = createClient({ env, timeoutMs: 10_000 });
 
   let planned = planLedgerSeal(input);
-  if (!planned.ok && planned.needsDecisions) {
-    // A decision is replaced by its words: its ID is read once from the ledger.
+  // Read once per kind to resolve words, or compare retired IDs with rules kept in this save.
+  for (const need of [
+    { asks: "needsDecisions", kind: "decision", verb: "replace", id: "d-3", give: (list) => ({ decisions: list.items, decisionsComplete: list.complete }) },
+    { asks: "needsConstraints", kind: "constraint", verb: "retire", id: "c-3", give: (list) => ({ constraintItems: list.items, constraintsComplete: list.complete }) },
+  ]) {
+    if (planned.ok || !planned[need.asks]) continue;
     if (!client.apiKey) return notConnected();
-    let decisions;
+    let list;
     try {
-      decisions = await readActiveDecisions(client, { projectId: link.projectId, branch: snapshot.branch });
+      list = await readActiveItems(client, { projectId: link.projectId, branch: snapshot.branch, kind: need.kind });
     } catch (error) {
       if (error instanceof HypherUnavailable) return unavailable();
       throw error;
     }
-    if (!decisions.ok) {
-      return refused("rejected", `Hypher could not list the decisions to find the one to replace (${decisions.error}). Nothing was sent. Name it by its ID (d-3) and seal again.`);
+    if (!list.ok) {
+      return refused("rejected", `Hypher could not list the ${need.kind}s to find the one to ${need.verb} (${list.error}). Nothing was sent. Name it by its ID (${need.id}) and seal again.`);
     }
-    planned = planLedgerSeal({ ...input, decisions: decisions.items, decisionsComplete: decisions.complete });
+    Object.assign(input, need.give(list));
+    planned = planLedgerSeal(input);
   }
   if (!planned.ok) return refused("invalid", planned.error);
   // Carry the working-tree hash on clean ledger seals too so shallow clones on the same tree match without false stops.
