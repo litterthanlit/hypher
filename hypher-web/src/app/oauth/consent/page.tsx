@@ -53,7 +53,7 @@ export default async function OAuthConsentPage({
         <section className="oauth-consent-panel">
           <h1>Private beta access required</h1>
           <p role="alert">
-            Your account does not have Hypher beta access yet. Open <a href="/beta/request">/beta/request</a> to request access, then try connecting again.
+            Your account does not have Hypher beta access yet. <a href="/beta/request">Request access</a>, or <a href="/app">enter your invite code</a> if you have one. Then try connecting again.
           </p>
         </section>
       </main>

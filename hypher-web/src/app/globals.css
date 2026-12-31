@@ -13117,6 +13117,7 @@ section.marketing-hero {
   padding: 6px 10px;
   border-radius: var(--radius-control);
   cursor: pointer;
+  text-decoration: none;
 }
 
 .capture-text-btn:hover {
@@ -13126,6 +13127,39 @@ section.marketing-hero {
 
 .home-projects-section-mock {
   max-width: 880px;
+}
+
+/* A person with no projects yet: the one command that connects their agents. */
+.first-project-setup {
+  display: grid;
+  gap: 16px;
+  max-width: 560px;
+  font-size: var(--type-body);
+  line-height: 1.6;
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+
+.first-project-setup h3 {
+  font-size: var(--type-lead);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.first-project-setup .integrations-snippet pre {
+  font-size: var(--type-small);
+}
+
+.first-project-setup__more {
+  font-size: var(--type-small);
+}
+
+.first-project-setup a,
+.beta-gate-note a,
+.oauth-consent-panel p a {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .home-projects-add {

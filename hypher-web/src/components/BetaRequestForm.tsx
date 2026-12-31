@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { MarketingFooter, MarketingHeader } from "@/components/marketing/MarketingChrome";
-import { useMutation } from "convex/react";
+import { useAction } from "convex/react";
 import type { FormEvent } from "react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
@@ -50,13 +50,15 @@ function errorMessage(code: string): string {
       return "Share the workflow pain you want Hypher to solve.";
     case "how-found-required":
       return "Tell us how you found Hypher.";
+    case "rate-limited":
+      return "Too many requests for this email. Try again in an hour.";
     default:
       return "Could not submit the request.";
   }
 }
 
 export function BetaRequestForm() {
-  const submitRequest = useMutation((api as any).beta.submitRequest);
+  const submitRequest = useAction(api.beta.submitRequest);
   const [form, setForm] = useState<BetaRequestInput>(initialForm);
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);
