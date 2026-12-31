@@ -46,6 +46,9 @@ export function paths(env = process.env) {
     codexConfig: path.join(codexHome, "config.toml"),
     codexHooks: path.join(codexHome, "hooks.json"),
     codexAgents: path.join(codexHome, "AGENTS.md"),
+    cursorMcp: path.join(home, ".cursor", "mcp.json"),
+    // Cursor loads a plugin from a real folder here. A link to a folder elsewhere is skipped.
+    cursorPlugin: path.join(home, ".cursor", "plugins", "local", "hypher"),
     // Codex reads a person's own skills from here, not from CODEX_HOME.
     codexSkills: path.join(home, ".agents", "skills"),
   };

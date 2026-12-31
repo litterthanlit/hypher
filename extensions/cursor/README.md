@@ -6,22 +6,26 @@ Make Hypher native in Cursor: connect your account, start a session with the Bui
 
 Hypher is the project memory / control plane. Cursor is the execution environment. This plugin is the bridge.
 
-## Install (local dogfood)
+## Install
 
-1. Copy or symlink this folder to Cursor's local plugin directory:
+**With the CLI (built after 0.5.0, not released).** `npx @litterthanlit/hypher-cli init` writes this plugin into `~/.cursor/plugins/local/hypher` when it finds Cursor. Restart Cursor once. The plugin uses the key `init` stored, so Cursor needs no second sign-in. It has not been tried in a live Cursor session. What `init` writes is in the [Cursor door](../../docs/doors/cursor.md).
+
+**By hand, from this repo (until that release).**
+
+1. Copy this folder into Cursor's local plugin directory. Run this from `extensions/cursor`:
 
    ```bash
    mkdir -p ~/.cursor/plugins/local
-   ln -s "$PWD" ~/.cursor/plugins/local/hypher
+   cp -R "$PWD" ~/.cursor/plugins/local/hypher
    ```
 
-   Run that from `extensions/cursor` in this repo.
+   Copy it, don't link it. [Cursor skips a link](https://docs.grok.com/build/agents-window/plugins.md) to a folder outside its plugin directory. If you linked it before, delete the link first.
 
 2. Reload Cursor. Confirm **Hypher** appears under Customize → Plugins.
 3. Enable the plugin. Cursor should connect to `https://www.hypher.app/api/mcp` and open Hypher OAuth.
 4. Sign in with your existing Hypher / Clerk account and authorize Cursor.
 
-Until marketplace review lands, this local path is the supported install.
+`hypher init` leaves a folder you copied yourself alone. To move to the CLI's copy, delete yours and run `init` again.
 
 ## Connect from Hypher
 
@@ -33,13 +37,15 @@ When the plugin is enabled and this repo is linked, start and end are automatic:
 
 | When | What happens |
 | --- | --- |
-| Start | `sessionStart` hook — resolve `owner/repo`, load the Builder Brief once |
+| Start | `sessionStart` hook — match `owner/repo` against your linked projects on this computer, load the Builder Brief once |
 | During | Stay in Cursor. Use `get_current_state` / `get_next_move` if stuck |
 | End | `sessionEnd` hook — one `handoff` to Agent Inbox / Project Pulse |
 
 `/hypher-brief` and `/hypher-handoff` stay as manual overrides (reload the brief, or write back before the window closes).
 
 Hooks live at `hooks/hooks.json` and run `scripts/session-start.mjs` / `scripts/session-end.mjs` via `${CURSOR_PLUGIN_ROOT}`. Default is once in, one handoff out.
+
+Cursor's staff confirmed on October 9, 2026 that its Agents Window [drops the text a start hook returns](https://forum.cursor.com/t/agents-window-ignores-sessionstart-additional-context-claude-code-project-hooks-no-longer-load-3-24-9/174143). There the always-applied rule below asks the agent to load memory itself.
 
 ### Cloud / background agents (no hooks)
 
@@ -61,6 +67,7 @@ The `sessionEnd` hook process cannot see Cursor's stored MCP OAuth token. Automa
 
 ## Troubleshooting
 
+- **The plugin does not appear.** Check that `~/.cursor/plugins/local/hypher` is a real folder, not a link, then restart Cursor. If the hooks never run, turn on **Include Third-Party Plugins, Skills, and Other Configs** in Cursor's settings.
 - **Tools do not appear.** Confirm the plugin is enabled and MCP logs show `https://www.hypher.app/api/mcp`.
 - **OAuth fails on redirect_uri.** Hypher allowlists `http://localhost:8787/callback`, `cursor://anysphere.cursor-mcp/oauth/callback`, and `https://www.cursor.com/agents/mcp/oauth/callback`.
 - **`resolve_project_for_repo` is unmatched.** Create a project in Hypher if needed, then bind `owner/repo` on [Integrations](https://hypher.app/app/settings/integrations). The plugin will not auto-mint.

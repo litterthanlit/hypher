@@ -22,6 +22,7 @@ import {
   projectLevelCodexHypherEntry,
   readCodexHooks,
 } from "../codex.mjs";
+import { cursorPluginState } from "../cursor.mjs";
 import { hasBlock } from "../agentsBlock.mjs";
 import { accountProjects, cloudMode, reconcileLink } from "../cloud.mjs";
 import { inspectRepoKit } from "../repoKit.mjs";
@@ -132,6 +133,15 @@ export async function run({ io }) {
     }
   } else {
     add("–", "Codex", "not found");
+  }
+
+  if (tools.cursor.found) {
+    const plugin = cursorPluginState(env);
+    if (plugin === "folder") add("✓", "Cursor", "Hypher plugin installed (Cursor lists it under Customize)");
+    else if (plugin === "none") add("!", "Cursor", "Hypher plugin not installed", "run `hypher init`, then restart Cursor.");
+    else add("!", "Cursor", `${p.cursorPlugin} is a link, and Cursor no longer loads linked plugins`, "delete that link, run `hypher init`, then restart Cursor.");
+  } else {
+    add("–", "Cursor", "not found");
   }
 
   const commandsMissing = [

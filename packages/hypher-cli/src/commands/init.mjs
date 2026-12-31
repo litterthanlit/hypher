@@ -2,7 +2,7 @@
  * `hypher init`: one command and at most one browser approval.
  * Installs a pinned copy under ~/.hypher, connects this computer, links this
  * repository when a human picks its project, and adds hooks and the save and
- * resume commands to Claude Code and Codex.
+ * resume commands to Claude Code and Codex, and the Hypher plugin to Cursor.
  * Every change goes into the manifest so `uninstall` can undo exactly it.
  */
 import { chmodSync, cpSync, existsSync, mkdirSync } from "node:fs";
@@ -24,7 +24,10 @@ import { addBlock, agentsBlock, alreadyUsesHypher } from "../agentsBlock.mjs";
 import { addRepositoryBlock, displayPath } from "../repoBlock.mjs";
 import { addPathBlock, manualPathLine, pathBlock, shellStartupFile } from "../shellPath.mjs";
 import { installSkills } from "../skills.mjs";
-import { installRepoKit } from "../repoKit.mjs";
+import { installCursorPlugin } from "../cursor.mjs";
+import { inspectRepoKit, installRepoKit } from "../repoKit.mjs";
+import { compareSemver } from "../versionCheck.mjs";
+import { run as link } from "./link.mjs";
 import { git, repoIdentity } from "../../vendor/hypher-git.mjs";
 
 const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -59,8 +62,9 @@ export function installPinnedCopy(env, manifest) {
 
 /**
  * `hypher init --repo`: write the repo kit (repoKit.mjs) into the repository you are in, so Claude Code cloud sessions
- * run Hypher's hooks. Needs no sign-in and touches nothing outside the repository. Never commits and never pushes:
- * it prints what to commit.
+ * run Hypher's hooks. Never commits and never pushes: it prints what to commit. Writing the kit needs no sign-in and
+ * touches nothing outside the repository. In a terminal on a connected computer it then runs `hypher link`, because
+ * a cloud session loads nothing until a person has picked this repository's project.
  */
 async function runRepo({ flags, io }) {
   const identity = repoIdentity(io.cwd);
@@ -98,10 +102,17 @@ async function runRepo({ flags, io }) {
   say("  In the Claude Code cloud environment for this repository, add a variable:");
   say("    HYPHER_API_KEY = a Hypher API key (Settings → API keys, named for that environment, revoked when you are done)");
   say(`  ${API_KEYS_URL}`);
-  say(`  Hypher uploads nothing until a person has linked ${identity.repository ?? "this repository"} to a project in Settings → Integrations.${identity.repository ? "" : " (This repository has no GitHub remote, so it cannot be linked.)"}`);
+  const linkNow = Boolean(identity.repository && io.isTTY && !flags.json && loadCredential(io.env).apiKey);
+  if (!identity.repository) say("  This repository has no GitHub remote, so it cannot be linked, and Hypher uploads nothing.");
+  else if (!linkNow) say(`  Hypher uploads nothing until a person has linked ${identity.repository} to a project. Run \`hypher link\` here, once.`);
   say("  Undo: hypher uninstall --repo");
   if (flags.json) {
     io.out(JSON.stringify({ ok: true, version: CLI_VERSION, alreadySetUp: done.changes.length === 0, changed: done.changes.map(([file, what]) => ({ file, what })), commit: toCommit, env: ["HYPHER_API_KEY"] }));
+  }
+  if (linkNow) {
+    say("");
+    // The kit is written either way, so a link nobody approved is not a failed command: link says what happened.
+    await link({ flags, io });
   }
   return 0;
 }
@@ -142,7 +153,7 @@ export async function run({ flags, io }) {
     for (const [file, command] of foreign) say(`  – ${command} already exists (${displayPath(file, { cwd: io.cwd, home })}), so Hypher left it alone.`);
   };
 
-  say("Hypher · Baton  (Pilot · M0 switch & M2 ledger recorded; Pull the plug not yet recorded)");
+  say("Setting up Hypher (pilot)");
   say("");
 
   const tools = detectTools(env);
@@ -154,7 +165,7 @@ export async function run({ flags, io }) {
     tools.claude.found ? `found${isSignInEntry(claudeEntry) ? " · Hypher sign-in kept" : ""}` : "not found"}`);
   say(`  ${tools.codex.found ? "✓" : "–"} ${pad(`Codex${tools.codex.version ? ` ${tools.codex.version}` : ""}`, 24)}${
     tools.codex.found ? `found${codexEntry?.kind === "sign-in" ? " · Hypher sign-in kept" : ""}` : "not found"}`);
-  say(`  ${tools.cursor.found ? "✓" : "–"} ${pad("Cursor", 24)}${tools.cursor.found ? "found (use the Cursor plugin)" : "not found"}`);
+  say(`  ${tools.cursor.found ? "✓" : "–"} ${pad("Cursor", 24)}${tools.cursor.found ? "found" : "not found"}`);
   say("");
 
   // 1. Pinned copy, so nothing calls npx at session start.
@@ -267,6 +278,18 @@ export async function run({ flags, io }) {
       }
     }
   }
+  const repoFilesChanged = changed.some(([file]) => identity.root && file.startsWith(`${identity.root}/`));
+  // A cloud kit an older CLI wrote moves to this version, so updating takes one command. A newer pin stays.
+  let kitUpdated = false;
+  const pinned = identity.root ? inspectRepoKit(identity.root).version : null;
+  if (pinned && compareSemver(CLI_VERSION, pinned) === 1) {
+    const kit = installRepoKit(identity.root, CLI_VERSION);
+    if (!kit.ok) say(`  – Cloud kit left at ${pinned}: ${kit.error}`);
+    else {
+      kitUpdated = kit.changes.length > 0;
+      for (const [file, what] of kit.changes) changed.push([path.join(identity.root, file), what]);
+    }
+  }
 
   // 4. Claude Code: hooks, and the bridge only when M0a's sign-in is absent.
   if (tools.claude.found) {
@@ -324,6 +347,23 @@ export async function run({ flags, io }) {
     addSkills("codex");
   }
 
+  // 6. Cursor: Hypher's plugin, in its own folder. None of the person's Cursor files change.
+  let cursorChanged = false;
+  if (tools.cursor.found) {
+    let plugin;
+    try {
+      plugin = installCursorPlugin(manifest, env);
+    } finally {
+      writeManifest(manifest, env);
+    }
+    const shown = displayPath(p.cursorPlugin, { cwd: io.cwd, home });
+    cursorChanged = plugin.status === "installed" || plugin.status === "updated";
+    if (cursorChanged) changed.push([p.cursorPlugin, `${plugin.status === "installed" ? "+" : "updated:"} Hypher plugin (loads the note, records the end, uses this computer's key)`]);
+    if (plugin.status === "foreign") say(`  – Cursor already has a Hypher plugin at ${shown}, so Hypher left it alone.`);
+    if (plugin.status === "skipped-link") say(`  ! ${shown} is a link, and Cursor no longer loads linked plugins. Delete that link, then run \`hypher init\` again.`);
+    for (const file of plugin.kept) say(`  – You edited ${displayPath(file, { cwd: io.cwd, home })}, so Hypher kept your copy.`);
+  }
+
   say("");
   if (changed.length) {
     say("  Changed");
@@ -332,7 +372,10 @@ export async function run({ flags, io }) {
     say("  Already set up. Nothing changed.");
   }
   say("");
-  say("  Any other agent: add this MCP server, or run `hypher resume` in its terminal.");
+  if (repoFilesChanged) say("  The Hypher lines in this repository tell other agents how to use it. Commit them to share that with your team. Hypher also works if you don't.");
+  if (kitUpdated) say(`  The cloud kit here moved from ${pinned} to ${CLI_VERSION}. Commit it so cloud sessions use it.`);
+  say("  Any other agent with a terminal: nothing to paste. In a linked repository, AGENTS.md tells it what to run.");
+  say("  An agent without a terminal needs this MCP server:");
   say(`    "hypher": { "command": "${p.shim}", "args": ["mcp"] }`);
   say("");
   const humanSteps = [];
@@ -343,6 +386,11 @@ export async function run({ flags, io }) {
       say(`  ${CODEX_TRUST_LINE}`);
       humanSteps.push(CODEX_TRUST_LINE);
     }
+  }
+  if (cursorChanged) {
+    const line = "Cursor: restart it once to load Hypher. Cursor may ask before an agent's first Hypher call.";
+    say(`  ${line}`);
+    humanSteps.push(line);
   }
   say("  Undo everything: hypher uninstall");
   const ms = Date.now() - started;

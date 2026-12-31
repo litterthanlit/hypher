@@ -14,6 +14,7 @@ import { cleanSettingsText } from "../claude.mjs";
 import { cleanCodexHooksText, hypherTrustKeys, readCodexHooks, removeHypherTables } from "../codex.mjs";
 import { removeBlock } from "../agentsBlock.mjs";
 import { cleanSkillText } from "../skills.mjs";
+import { CURSOR_ROLE } from "../cursor.mjs";
 import { removePathBlock } from "../shellPath.mjs";
 import { claudeHypherServer, claudeMcpRemove, detectTools } from "../tools.mjs";
 import { readJson, writeAtomic } from "../fsutil.mjs";
@@ -35,6 +36,8 @@ function cleaners(context) {
     "claude-md": removeBlock,
     "shell-path": removePathBlock,
     skill: cleanSkillText,
+    // One the builder changed is theirs, as with a skill.
+    [CURSOR_ROLE]: () => null,
     // Hypher's own files: when edited since, there is nothing of the builder's to keep.
     shim: () => null,
   };
@@ -135,12 +138,20 @@ export async function run({ flags, io }) {
   }
 
   // 3. Tracked files, newest install first.
+  const plugin = [];
   for (const entry of [...manifest.entries].reverse()) {
     if (entry.kind !== "file" || entry.role === "shim") continue;
     const result = undoTrackedFile(entry, CLEANERS[entry.role] ?? (() => null));
+    if (entry.role === CURSOR_ROLE) {
+      if (result === "cleaned") undone.push(`${entry.path}: kept your edited copy`);
+      plugin.push(result);
+      continue;
+    }
     const kept = entry.role === "skill" ? "kept your customized skill" : "kept your edits, removed Hypher's entries";
     undone.push(`${entry.path}: ${result === "cleaned" ? kept : result}`);
   }
+
+  if (plugin.length) undone.push(`${p.cursorPlugin}: removed the Cursor plugin (restart Cursor to unload it)`);
 
   // 4. Hypher's own directory.
   const home = manifest.entries.find((entry) => entry.kind === "hypher-home");

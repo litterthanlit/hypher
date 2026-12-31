@@ -284,12 +284,24 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 
 This page covers only `@litterthanlit/hypher-cli`, its hooks, and `hypher mcp`. It does not cover:
 
-- the Cursor plugin (`extensions/cursor`),
+- the Cursor plugin installed another way (`extensions/cursor`); [section 10](#10-the-cursor-plugin-init-installs) covers the copy `hypher init` installs,
 - the browser extension (`hypher-extension`),
 - the Hypher web app (`hypher-web`),
 - the standalone repo helper `hypher-web/tools/codex-claude-handoff.mjs` (which calls `handoffRepoSnapshot` and includes `worktreePath`), or
 - any agent connected directly to Hypher's `/api/mcp` server without this CLI (that agent sends whatever arguments it chooses, and the server accepts `repo.worktreePath` if supplied).
 
-## 10. This page and the code
+## 10. The Cursor plugin `init` installs
 
-`packages/hypher-cli/test/whatLeaves.test.mjs` fails whenever this CLI sends a route, MCP tool, or request field that this page does not list, and this page ships inside `@litterthanlit/hypher-cli` beside the exact version of the code it describes.
+Built after 0.5.0, not released. When `hypher init` finds Cursor, it installs a plugin whose two hooks send their own requests. These go straight to Hypher, so they are **not** in `sent.jsonl`. The agent's own tool calls go through `hypher mcp` and are.
+
+| When | Request | What it carries |
+|---|---|---|
+| A chat starts | `list_projects` | Nothing about the repository. The match is made on this computer |
+| A chat starts in a linked repository | `get_project_context` | The project's ID |
+| A chat of 5 seconds or more ends in a linked repository | One handoff to Hypher's agent events | `owner/repo`, branch, commit, project name, why and how long the chat ran, and up to 30 changed file names with their git status. A name that looks like a secret becomes `[file name withheld]` |
+
+In a repository nobody linked, only `list_projects` is sent. File contents, diffs and command output are never sent. When a chat ends, the hook reads the end of Cursor's transcript on this computer, only to see whether the agent already saved a handoff. The transcript is never sent.
+
+## 11. This page and the code
+
+`packages/hypher-cli/test/whatLeaves.test.mjs` fails whenever this CLI sends a route, MCP tool, or request field that this page does not list. It does not check section 10. This page ships inside `@litterthanlit/hypher-cli` beside the exact version of the code it describes.

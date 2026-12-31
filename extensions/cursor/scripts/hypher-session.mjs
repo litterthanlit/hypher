@@ -221,6 +221,7 @@ export function buildLoadOnceInstruction(git) {
     "Hypher session start (automatic via Cursor plugin hook).",
     "",
     "Load project memory once now, then work in Cursor. Do not reload the full Builder Brief every turn.",
+    "If the hypher MCP server has a resume tool, call that once with cwd set to this workspace folder, and skip steps 1 to 3.",
     "",
     "1. Call resolve_project_for_repo with this workspace git remote:",
     `   repo: ${remote || "(no origin remote)"}`,
@@ -343,42 +344,42 @@ export async function postHandoffEvent({ endpoint, token, payload, fetchImpl = f
   return text;
 }
 
+/**
+ * The one project linked to this repository, or null. Matched here from the account's own list, so Hypher never
+ * learns the name of a repository nobody linked. Two projects claiming it are not guessed between.
+ */
+export async function linkedProject({ mcpUrl: url, token, git, fetchImpl = fetch }) {
+  const wanted = normalizeGitHubRepo(git.repo || git.remote)?.toLowerCase();
+  if (!wanted) return null;
+  const payload = await callMcpTool({ url, token, name: "list_projects", args: {}, fetchImpl });
+  const projects = extractStructured(payload)?.projects;
+  if (!Array.isArray(projects)) throw new Error("mcp list_projects returned no project list");
+  const links = projects.filter((project) => project?.id && normalizeGitHubRepo(project.githubRepo)?.toLowerCase() === wanted);
+  if (links.length !== 1) return null;
+  return { projectId: String(links[0].id), projectName: String(links[0].name ?? "").trim() };
+}
+
 export async function loadBriefForRepo({ mcpUrl: url, token, git, fetchImpl = fetch }) {
   const repoArg = git.remote || git.repo;
   if (!repoArg || !token) return { ok: false, reason: "missing-repo-or-token" };
 
-  const resolvedPayload = await callMcpTool({
-    url,
-    token,
-    name: "resolve_project_for_repo",
-    args: git.branch ? { repo: repoArg, branch: git.branch } : { repo: repoArg },
-    fetchImpl,
-  });
-  const resolved = extractStructured(resolvedPayload);
-  if (!resolved?.matched || !resolved.projectId) {
-    return {
-      ok: true,
-      matched: false,
-      repo: git.repo || repoArg,
-      integrationsUrl: resolved?.integrationsUrl || INTEGRATIONS_URL,
-    };
-  }
+  const linked = await linkedProject({ mcpUrl: url, token, git, fetchImpl });
+  if (!linked) return { ok: true, matched: false, repo: git.repo || repoArg, integrationsUrl: INTEGRATIONS_URL };
 
   const briefPayload = await callMcpTool({
     url,
     token,
     name: "get_project_context",
-    args: { projectId: String(resolved.projectId) },
+    args: { projectId: linked.projectId },
     fetchImpl,
   });
   const brief = extractBrief(briefPayload);
-  if (!brief) return { ok: false, reason: "empty-brief", matched: true, projectId: resolved.projectId };
+  if (!brief) return { ok: false, reason: "empty-brief", matched: true, projectId: linked.projectId };
 
   return {
     ok: true,
     matched: true,
-    projectId: String(resolved.projectId),
-    projectName: typeof resolved.projectName === "string" ? resolved.projectName : "",
+    ...linked,
     brief,
   };
 }
@@ -574,24 +575,11 @@ export async function runSessionEnd({
 
   if (matchedFlag !== "1" && matchedFlag !== true && mcpToken) {
     try {
-      const resolvedPayload = await callMcpTool({
-        url: mcpUrl(env),
-        token: mcpToken,
-        name: "resolve_project_for_repo",
-        args: identity.branch
-          ? { repo: identity.remote || identity.repo, branch: identity.branch }
-          : { repo: identity.remote || identity.repo },
-        fetchImpl,
-      });
-      const resolved = extractStructured(resolvedPayload);
-      if (resolved?.matched && resolved.projectId) {
-        matchedFlag = "1";
-        projectId = String(resolved.projectId);
-        if (typeof resolved.projectName === "string" && resolved.projectName.trim()) {
-          projectName = resolved.projectName.trim();
-        }
-      } else {
-        matchedFlag = "0";
+      const linked = await linkedProject({ mcpUrl: mcpUrl(env), token: mcpToken, git: identity, fetchImpl });
+      matchedFlag = linked ? "1" : "0";
+      if (linked) {
+        projectId = linked.projectId;
+        projectName = linked.projectName || projectName;
       }
     } catch {
       // Fail closed: never post local filenames for an unverified repo.
