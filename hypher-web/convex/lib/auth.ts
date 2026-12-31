@@ -3,7 +3,7 @@ import type { DataModel } from "../_generated/dataModel";
 
 type Ctx = GenericQueryCtx<DataModel> | GenericMutationCtx<DataModel>;
 
-export async function requireUserId(ctx: Ctx): Promise<string> {
+export async function requireUserId(ctx: Pick<Ctx, "auth">): Promise<string> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) {
     throw new Error("Unauthorized");
@@ -43,7 +43,7 @@ export async function requireBetaAccess(ctx: Ctx): Promise<string> {
   return userId;
 }
 
-export async function requireAdmin(ctx: Ctx): Promise<string> {
+export async function requireAdmin(ctx: Pick<Ctx, "auth">): Promise<string> {
   const userId = await requireUserId(ctx);
   if (!isAdminUserId(userId)) {
     throw new Error("Admin access required");
