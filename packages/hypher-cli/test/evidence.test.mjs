@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { quietRules } from "../src/hooks/index.mjs";
 import { saveCredential } from "../src/credentials.mjs";
 import { saveLink } from "../src/config.mjs";
 import { main } from "../src/cli.mjs";
@@ -329,10 +330,8 @@ test("evidence carries forward on the same goal and is dropped when the goal cha
   }
 });
 
-test("the Stop hook's seal request asks for the checks with their exit codes, and the notes it leaves AGENTS.md alone", () => {
-  const source = readFileSync(new URL("../src/hooks/index.mjs", import.meta.url), "utf8");
-  assert.match(source, /and the checks you ran with their exit codes/);
-  assert.match(source, /Report only checks you ran/);
+test("the session start asks for the checks with their exit codes, and init's AGENTS.md block stays as it was", () => {
+  for (const cloud of [false, true]) assert.match(quietRules({ firstHandoff: false, cloud }), /only checks you ran, with their exit codes/);
   const block = readFileSync(new URL("../src/agentsBlock.mjs", import.meta.url), "utf8");
   assert.equal(/evidence/i.test(block), false, "init's AGENTS.md blocks are unchanged, so no builder has to re-init");
 });

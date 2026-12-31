@@ -20,7 +20,7 @@ const KEY = `hyp_${"0123456789abcdef".repeat(4)}`;
 const OLD_RULE = "One small cleanup PR only";
 
 /** A linked repository on main and a Hypher that keeps one handoff. With `ledger`, it serves a ledger note and lists `rules`. */
-async function world(t, { ledger = false, rules = [], extra = {} } = {}) {
+async function world(t, { ledger = false, rules = [], extra = {}, saved = {} } = {}) {
   const root = mkdtempSync(path.join(os.tmpdir(), "hypher-upkeep-"));
   const repo = path.join(root, "repo");
   mkdirSync(repo);
@@ -67,7 +67,7 @@ async function world(t, { ledger = false, rules = [], extra = {} } = {}) {
         if (!parsed.ok) return answer({ ok: false, code: "invalid", error: parsed.error });
         store.proposal = parsed.value;
         store.revision += 1;
-        return answer({ ok: true, code: "saved", revision: store.revision });
+        return answer({ ok: true, code: "saved", revision: store.revision, ...saved });
       }
       if (name === "record_ops") return answer({ ok: true, code: "recorded", revision: 2, results: [] });
       return res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, error: { code: -32000, message: "unknown" } }));
@@ -198,4 +198,11 @@ test("--why explains the decision or the retired rule before it; JSON and the br
   assert.deepEqual(w.store.proposal.constraints, ["Only on branch main: Stay offline"]);
   const { properties } = LOCAL_TOOLS.find((tool) => tool.name === "seal").inputSchema;
   assert.ok(properties.branchRules && properties.retireConstraints);
+});
+
+test("a save that puts the first decision on a new project's ledger passes on the server's approval question", async (t) => {
+  const ask = ["Approve d-1? https://www.hypher.app/approve/p1/d-1 shows the exact words with one button."];
+  const w = await world(t, { saved: { ask } });
+  await run(w, "resume");
+  assert.match((await run(w, "seal", "--next", "Release it")).out, /Ask the user: Approve d-1\? https:\/\/www\.hypher\.app\/approve\/p1\/d-1/);
 });

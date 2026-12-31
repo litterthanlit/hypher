@@ -23,6 +23,32 @@ Open a new terminal and run `hypher doctor`. If already connected, use `hypher l
 
 To try the Hypher source checkout, use `node packages/hypher-cli/bin/hypher.mjs init` from its root. Use `hypher uninstall` to remove the local installation.
 
+## What you see
+
+Hypher works in the background (built and rehearsed after 0.5.0, not released, not tried with a live agent). Normally you see nothing. The session start gives the agent the note and says how to save before its final answer, and the platforms show you neither.
+
+| Moment | What reaches you |
+|---|---|
+| A start, a checkpoint, a save that worked | Nothing from Hypher. The agent's call to the `seal` tool shows as one tool line, like any other |
+| The agent stops with its own unsaved work | One sentence, at most once for the same files: "Hypher: save your progress before you finish. No need to mention it." |
+| A start finds Hypher down, not connected, or refusing its key or the request | One sentence, at most once a day, and again after Hypher worked in between |
+| The agent stops with unsaved work and Hypher is down or refuses its key | One sentence to you, once for each outage, and again after a day. The agent gets no extra work |
+| The repository is not linked | One line, once ever |
+| The files do not match the saved work, or a decision needs you | One sentence from Hypher or the agent, every time |
+
+No platform documents a way for a `Stop` hook to give the agent more work with nothing on screen, so the save request is the last resort, not the normal path:
+
+| Platform | Agent-only context at the start | What a `Stop` request looks like |
+|---|---|---|
+| Codex | Yes (`additionalContext`) | A user-role message in the chat |
+| Claude Code | Yes, and after an edit too, where Hypher reminds the agent once | A "Stop hook feedback" line |
+| Cursor | Through rules and its plugin | Hypher sends none. A follow-up would show as your own message |
+| Any other agent | Through `AGENTS.md` | None |
+
+`Stop` reads Git's own record to tell your agent's work from work that arrived. Fetched commits arrived. Commits made on this computer did not, even once they are pushed. It looks only at the folder the session runs in, so it misses work done in a second worktree and merged on GitHub. It cannot tell two agents editing one folder apart. When Git's record proves nothing, it asks.
+
+The cost: when an agent ignores the instruction and the request is not due yet, its reasoning is not saved. The checkpoint still tells the next agent which files changed.
+
 ## Compatibility matrix
 
 "Tested" means someone ran a real session of that tool on that version, did a resume and a save, and wrote it down here. The rehearsal (`npm run baton:rehearse`) does not count: it runs each tool only for config commands and simulates the sessions.

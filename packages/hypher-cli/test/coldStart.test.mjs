@@ -22,6 +22,7 @@ import { main } from "../src/cli.mjs";
 import { saveLink } from "../src/config.mjs";
 import { CLI_VERSION, paths } from "../src/env.mjs";
 import { handleAgentHook } from "../src/hooks/index.mjs";
+import { UNREACHABLE_NOTICE } from "../src/notices.mjs";
 import { listOutbox } from "../src/outbox.mjs";
 import { describeCause, readStartOutcome, startOutcomeLine } from "../src/startOutcome.mjs";
 import { installRoute } from "../src/commands/status.mjs";
@@ -167,7 +168,7 @@ test("a laptop: the same slow answer is 'unavailable' after 2.5 seconds, with no
     const output = await start(env, w.repo);
     const took = Date.now() - began;
     assert.match(output.hookSpecificOutput.additionalContext, UNAVAILABLE);
-    assert.equal(output.systemMessage, output.hookSpecificOutput.additionalContext);
+    assert.equal(output.systemMessage, UNREACHABLE_NOTICE);
     assert.ok(took < 3_800, `the laptop start waited ${took} ms: it must give up at 2.5 s`);
     assert.equal(fake.state.counts.prepare_handoff, 1, "a laptop never retries");
     assert.deepEqual(readStartOutcome(env), { ...readStartOutcome(env), result: "unavailable", retried: false, cause: { kind: "timeout", timeoutMs: 2_500 } });

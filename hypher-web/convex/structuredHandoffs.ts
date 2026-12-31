@@ -1,4 +1,4 @@
-import { action, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { action, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -62,6 +62,7 @@ type Wire = {
   handoffId?: string;
   matchedProjectId?: string | null;
   matchedProjectName?: string;
+  awaitingApproval?: string[];
   needsReview?: boolean;
   revision?: number;
   headRevision?: number;
@@ -424,7 +425,7 @@ function unreadableHead(found: Extract<LoadedHead, { kind: "unreadable" }>, effe
  * so that is not a state it reaches.)
  */
 async function readLedgerRow(
-  ctx: MutationCtx,
+  ctx: QueryCtx | MutationCtx,
   userId: string,
   projectId: Id<"objects">
 ): Promise<{ row: Awaited<ReturnType<typeof loadLedgerRow>> } | undefined> {
@@ -463,6 +464,27 @@ async function lastHandedRevision(
     read.filter((row) => row.destination === name).sort((a, b) => b.createdAt - a.createdAt)[0];
   const mine = newestFor(destination) ?? newestFor(UNNAMED_DESTINATION);
   return mine ? mine.revision : null;
+}
+
+/**
+ * The decisions one save put on the ledger that nobody has approved yet, for the approval link. Only
+ * while the mode is `on`: a ledger in `shadow`, or switched back to `off`, keeps its items, but the
+ * link would open nothing.
+ */
+async function decisionsAwaitingApproval(
+  ctx: QueryCtx | MutationCtx,
+  input: { userId: string; projectId: Id<"objects">; revision: number }
+): Promise<{ awaitingApproval?: string[] }> {
+  const ledger = await readLedgerRow(ctx, input.userId, input.projectId);
+  if (!ledger?.row || ledgerModeOf(ledger.row) !== "on") return {};
+  const items = await ctx.db
+    .query("ledgerItems")
+    .withIndex("by_user_project_seq", (q) => q.eq("userId", input.userId).eq("projectId", input.projectId))
+    .collect();
+  const ids = items
+    .filter((item) => item.kind === "decision" && item.revision === input.revision && item.status !== "approved" && item.status !== "retired")
+    .map((item) => item.displayId);
+  return ids.length ? { awaitingApproval: ids } : {};
 }
 
 /**
@@ -585,6 +607,7 @@ async function commitThroughLedger(
   await ctx.db.patch(handoffId, { eventId });
   await applyPlan(ctx, onLedger.plan);
   return {
+    ...await decisionsAwaitingApproval(ctx, { userId: args.userId, projectId: args.projectId, revision: planned.head.revision }),
     ok: true,
     status: 200,
     code: "saved",
@@ -676,6 +699,7 @@ export const commitForUser = internalMutation({
       .first();
     if (existing?.requestFingerprint === fingerprint && typeof existing.revision === "number") {
       return withoutEmpty({
+        ...await decisionsAwaitingApproval(ctx, { userId: args.userId, projectId: args.projectId, revision: existing.revision }),
         ok: true, status: 200, code: "already-saved",
         handoffId: String(existing._id), eventId: existing.eventId ? String(existing.eventId) : undefined,
         revision: existing.revision, headRevision: loaded?.head.revision ?? existing.revision,
@@ -1039,6 +1063,7 @@ export const deliverForUser = internalMutation({
             ledger: ledger.row,
             head: loaded.head,
             branch: args.currentRepo.branch,
+            agent: args.destination,
             now: args.now,
             currentTree,
           });
@@ -1165,6 +1190,9 @@ export const deliverForUser = internalMutation({
       destination: planned.receipt.destination,
       result: planned.receipt.result,
       createdAt: args.now,
+      // Only where the note reads it back, so every other project stores the row it always did. Other agents
+      // are shown both names, so neither may hold a secret; without a branch the note skips the row.
+      ...(ledgerOn && !findSecretInValue({ branch: args.currentRepo.branch, destination: args.destination }) ? { branch: args.currentRepo.branch } : {}),
       ...(planned.receipt.reason ? { reason: planned.receipt.reason } : {}),
       ...(planned.receipt.repoWarning ? { repoWarning: planned.receipt.repoWarning } : {}),
     });
@@ -1337,6 +1365,7 @@ export const lookupSealReplayForUser = internalQuery({
       : (typeof existing.revision === "number" ? existing.revision : 0);
     if (existing.sealFingerprint === args.sealFingerprint && typeof existing.revision === "number") {
       return withoutEmpty({
+        ...await decisionsAwaitingApproval(ctx, { userId: args.userId, projectId: args.projectId, revision: existing.revision }),
         ok: true,
         status: 200,
         code: "already-saved",

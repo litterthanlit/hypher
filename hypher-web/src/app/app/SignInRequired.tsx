@@ -1,17 +1,19 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { getUnsignedAppSignInHref } from "@/lib/activation";
+import { getAppReturnPath, getUnsignedAppSignInHref } from "@/lib/activation";
 import { MarketingBrand } from "@/components/marketing/MarketingBrand";
 
 export function SignInRequired() {
   const router = useRouter();
-  const href = getUnsignedAppSignInHref("/app");
+  const [href, setHref] = useState(() => getUnsignedAppSignInHref("/app"));
 
   useEffect(() => {
-    router.replace(href);
-  }, [href, router]);
+    const next = getUnsignedAppSignInHref(getAppReturnPath(window.location.search));
+    setHref(next);
+    router.replace(next);
+  }, [router]);
 
   return (
     <div className="marketing-root beta-gate-root">

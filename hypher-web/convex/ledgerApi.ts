@@ -26,6 +26,7 @@ import { ledgerReadWireValidator, recordOpsWireValidator } from "./lib/ledgerVal
 import { sameLinkedRepo } from "./lib/handoffRows";
 import { projectForRepository } from "../shared/githubRepo";
 import { actorFor, buildLedgerRead, describeResults, ledgerEventSummary, ledgerNotOnMessage, readLedgerQuery, readRecordOpsRequest, type LedgerReadQuery } from "../shared/ledgerApi";
+import { lastSaveOf } from "../shared/ledgerSync";
 import { parseLedgerCall } from "../shared/ledgerOps";
 import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
 
@@ -238,6 +239,9 @@ export const recordOpsFromSession = action({
 
 // ---- The read route --------------------------------------------------------------------------
 
+/** How far back the newest save of a branch is looked for. Not found only means that an agent is asked to save once more. */
+const LAST_SAVE_OPS = 200;
+
 /**
  * The ledger as one reader should see it: for a project in mode `on`, the budgeted note for the
  * reader's branch and the structured items, disputes, and workstreams, paged. For any other mode, a
@@ -271,7 +275,18 @@ export const readForUser = internalQuery({
       { revision: plan.revision, now: args.now, from: plan.head.source, savedAt: plan.head.savedAt, fallbackBranch: plan.head.branch },
       query
     );
-    return { ok: true, status: 200, code: "ledger", ledgerOn: true, mode: "on", ...matched, ...read, transfersCode: false, checksOut: false };
+    // The Stop hook asks this before it asks an agent for a save, so it is answered only beside the workstreams.
+    const lastSave = query.section === "workstreams" && query.branch
+      ? lastSaveOf(
+        await ctx.db
+          .query("handoffOps")
+          .withIndex("by_user_project_seq", (q) => q.eq("userId", args.userId).eq("projectId", args.projectId))
+          .order("desc")
+          .take(LAST_SAVE_OPS),
+        query.branch
+      )
+      : undefined;
+    return { ok: true, status: 200, code: "ledger", ledgerOn: true, mode: "on", ...matched, ...read, ...(lastSave ? { lastSave } : {}), transfersCode: false, checksOut: false };
   },
 });
 

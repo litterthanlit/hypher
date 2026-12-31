@@ -6,6 +6,8 @@
 
 **Next · Prepare the one-day comparison offline.** Build the [six sample changes](#the-one-day-comparison), their follow-up pushes and the answer key. Then stop. The founder approves each tool, account and run separately. This is test material. It adds no product code.
 
+**Approved outside this sequence · Agents see each other's work.** On December 31, 2026 the founder approved merging this one experiment ([#267](https://github.com/litterthanlit/hypher/pull/267)). With the decision ledger on, the note an agent loads at a start says which other agents are at work. It informs and never blocks. Anything further needs its own approval.
+
 | Stage | What to do | Pass condition before advancing |
 |---|---|---|
 | 1 · Compare | Run the existing tools on [six changes with known answers](#the-one-day-comparison). | No tool meets the whole [pass bar](#stop-rule), including the second push. If one does, recommend it and stop. |

@@ -34,6 +34,7 @@ import {
   type LedgerItem,
   type LedgerState,
 } from "./ledgerFold";
+import { describeOtherWork, MAX_BRANCHES, type OtherWork } from "./otherWork";
 
 /** The v1 note's budget, so the two notes cannot drift apart. */
 export const LEDGER_NOTE_BUDGET = NOTE_BUDGET;
@@ -60,6 +61,10 @@ export type LedgerNoteInput = {
    * rendered without it (the CLI's, today) is as it was.
    */
   ledgerTools?: string | null;
+  /** Other agents seen in this project, for a reader who is about to start (`findOtherWork`). */
+  otherWork?: OtherWork;
+  /** How many of `otherWork.branches` to list. */
+  otherBranches?: number;
   /** True when the served note came from web captures/cold start before any Git checkout was observed. */
   unanchored?: boolean;
 };
@@ -174,6 +179,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
   ].filter(Boolean).join(" · ");
   const all = pieces(state, max, input.branch, ws?.branch);
   const old = unanchored ? null : describeOldNote(ws?.lastSealAt ?? input.savedAt, input.now);
+  const others = input.otherWork ? describeOtherWork(input.otherWork, { now: input.now, max, listLimit, shownJob: exact ? undefined : ws?.branch, branches: input.otherBranches }) : [];
 
   /** The note with the first `take` pieces of each group, and a line for what is left. */
   const assemble = (take: { constraints: number; disputes: number; decisions: number }): { lines: string[]; left: number } => {
@@ -196,6 +202,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
         ? [`Workstream: branch ${branchLabel}, the most recently active; ${noteText(input.branch, 200)} has no workstream yet.`]
         : []),
       ...(old ? [old] : []),
+      ...others,
       `Constraints: ${all.constraints.slice(0, take.constraints).map((piece) => piece.text).join(" ") || "none recorded."}${hiddenRulesNote(all.hiddenRules)}`,
       ...(left.constraints.length ? [moreLine(left.constraints, "active constraint", hint)] : []),
       ...(all.disputes.length
@@ -225,8 +232,25 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
  * taken in priority order (constraints with human-sourced first, open disputes, approved decisions,
  * then reported decisions newest first) and the first one that does not fit ends the list; each group
  * with pieces left over gets one line that counts them and names where to read the rest.
+ *
+ * What other agents are doing gets only the room that is left: it is listed as far as it takes no rule,
+ * dispute, or decision out of the note and shortens none. One line is not optional, an agent that may be
+ * working on this branch right now.
  */
 export function renderLedgerNote(input: LedgerNoteInput): string {
+  const { otherWork, ...rest } = input;
+  if (!otherWork) return fitLedgerNote(rest).text;
+  const { active, handedOff, branches } = otherWork;
+  const memory = fitLedgerNote({ ...rest, otherWork: { active, handedOff: [], branches: [] } });
+  for (const otherBranches of [MAX_BRANCHES, 3, 1, 0]) {
+    const fitted = fitLedgerNote({ ...rest, otherWork: { active, handedOff, branches: otherBranches ? branches : [] }, otherBranches });
+    if (fitted.shown === memory.shown) return fitted.text;
+  }
+  return memory.text;
+}
+
+/** `shown` says how much memory made it in: the text limits, and how many rules, disputes, and decisions. */
+function fitLedgerNote(input: LedgerNoteInput): { text: string; shown: string } {
   type FitScore = { constraints: number; disputes: number; decisions: number };
   const isBetterFit = (candidate: FitScore, best: FitScore | null): boolean => {
     if (!best) return true;
@@ -235,7 +259,7 @@ export function renderLedgerNote(input: LedgerNoteInput): string {
     return candidate.decisions > best.decisions;
   };
 
-  let bestText: string | null = null;
+  let best: { text: string; shown: string } | null = null;
   let bestScore: FitScore | null = null;
 
   for (const [max, listLimit] of [[600, 8], [200, 8], [120, 4], [80, 2]] as const) {
@@ -264,13 +288,15 @@ export function renderLedgerNote(input: LedgerNoteInput): string {
     const shellStarved =
       built.left > 0 &&
       ((totalItems > 0 && takenItems === 0) || shellLength > Math.floor(LEDGER_NOTE_BUDGET / 2));
-    if (!shellStarved) return rendered;
+    const fitted = { text: rendered, shown: [max, take.constraints, take.disputes, take.decisions].join() };
+    if (!shellStarved) return fitted;
     if (isBetterFit(take, bestScore)) {
       bestScore = { ...take };
-      bestText = rendered;
+      best = fitted;
     }
   }
-  if (bestText !== null) return bestText;
+  if (best) return best;
   const { assemble } = build(input, 60, 1);
-  return frame(assemble({ constraints: 0, disputes: 0, decisions: 0 }).lines).slice(0, NOTE_CHAR_LIMIT - NOTE_FRAME_CLOSE.length - 1) + `\n${NOTE_FRAME_CLOSE}`;
+  const cut = frame(assemble({ constraints: 0, disputes: 0, decisions: 0 }).lines).slice(0, NOTE_CHAR_LIMIT - NOTE_FRAME_CLOSE.length - 1);
+  return { text: `${cut}\n${NOTE_FRAME_CLOSE}`, shown: `cut at ${cut.length}` };
 }

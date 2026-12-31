@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { inviteLink } from "./beta";
 import {
   asQueryList,
   getAppAccessState,
   getAppGateQueryArgs,
+  getAppReturnPath,
   getUnsignedAppSignInHref,
   shouldSkipAuthedConvexQuery,
 } from "./activation";
@@ -140,5 +142,20 @@ describe("empty workspace query results", () => {
     expect(asQueryList(null)).toEqual([]);
     expect(asQueryList([])).toEqual([]);
     expect(asQueryList([{ id: "p1" }])).toEqual([{ id: "p1" }]);
+  });
+});
+
+describe("an invite link opened while signed out", () => {
+  it("comes back from sign-in with the code still in the address", () => {
+    const opened = new URL(inviteLink("https://hypher.test", "hyph-ab12"));
+    const back = new URL(getUnsignedAppSignInHref(getAppReturnPath(opened.search)), "https://hypher.test").searchParams.get("redirect_url");
+    expect(back).toBe("/app?invite=HYPH-AB12");
+  });
+
+  it("carries nothing else, and stays on /app without a code", () => {
+    expect(getAppReturnPath("?invite=A&next=//evil.test")).toBe("/app?invite=A");
+    expect(getAppReturnPath("?invite=A%26next%3D%2F%2Fevil.test")).toBe("/app?invite=A%26NEXT%3D%2F%2FEVIL.TEST");
+    expect(getAppReturnPath("?next=//evil.test")).toBe("/app");
+    expect(getAppReturnPath("?invite=%20")).toBe("/app");
   });
 });

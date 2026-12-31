@@ -4,6 +4,7 @@
  * or app code, so it is never bundled. Every call is a whole mutation: it commits or it rolls back.
  */
 import { appendCall, backfillProject, rebuildProject, setMode, shadowFollowUp, status } from "../convex/ledger";
+import { readForUser } from "../convex/ledgerApi";
 import { acknowledgeForUser, commitForUser, deliverForUser } from "../convex/structuredHandoffs";
 import { FakeConvex } from "./ledgerFakeConvex";
 import { foldLedger } from "./ledgerFold";
@@ -23,6 +24,7 @@ export const handlers = {
   backfill: handlerOf(backfillProject),
   rebuild: handlerOf(rebuildProject),
   status: handlerOf(status),
+  read: handlerOf(readForUser),
 };
 const scheduled = { "ledger:shadowFollowUp": handlers.followUp, "ledger:backfillProject": handlers.backfill };
 

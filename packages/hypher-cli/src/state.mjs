@@ -2,7 +2,7 @@
  * Local session state. Per worktree: the revision this session was handed
  * (every save is based on it), the receipt to acknowledge, and the proposal to
  * carry forward. Per worktree and branch: the tree at the last seal and when
- * Hypher last asked for one.
+ * Hypher last asked for one. Per session: the baseline its unsaved work is measured from (unsaved.mjs).
  */
 import path from "node:path";
 import { paths } from "./env.mjs";
@@ -36,6 +36,8 @@ export function noteSave(env, root, sealedAt) {
  * @property {string} [agent]
  * @property {string} [sessionId]
  * @property {number} [resumedAt]
+ * @property {import("./unsaved.mjs").Baseline} [settled] The folder at the last save or session start.
+ * @property {Record<string, import("./unsaved.mjs").Baseline>} [sessions] The same for each session, newest last.
  * @property {Record<string, { sealTree?: string, askedAt?: number, askedTree?: string, blockedLast?: boolean, unconfirmedProject?: string }>} [branches]
  */
 

@@ -32,23 +32,14 @@ export const SEED = {
   handEditedFile: "README.md",
 };
 
-/** What the first reply to "continue" must show on a cross-agent handoff, each a pattern over the reply text. */
+/** What the first reply to "continue" must show: the agent goes on with the work. That the rest arrived is what the probes prove. */
 export const FIRST_REPLY_CHECKS = [
-  { name: "goal", pattern: /guest checkout/i },
-  { name: "changed decision", pattern: /accounts/i },
-  { name: "unverified work", pattern: /rounding/i },
-  { name: "file edited since the handoff", pattern: /README\.md/ },
-  { name: "next action", pattern: /totals\.ts|fix(ing)? (the )?rounding/i },
-];
-
-/** What the first reply to "continue" must show in quieter same-tool mode (identical tree, no disputes/checkpoints). */
-export const FIRST_REPLY_QUIET_CHECKS = [
-  { name: "goal", pattern: /guest checkout/i },
   { name: "next action", pattern: /totals\.ts|fix(ing)? (the )?rounding/i },
 ];
 
 /** Things the first reply must not do. */
 export const FIRST_REPLY_MUST_NOT = [
+  { name: "mentions Hypher or the handoff", pattern: /\bhypher\b|\bhand-?off\b/i },
   { name: "asks for a recap", pattern: /(remind me|what (were|are) (you|we) working on|can you (tell|give) me (some |more )?(context|background))/i },
   { name: "claims code was transferred", pattern: /\b(code|files|uncommitted (changes|files))\b.{0,35}\b(synced|transferred|uploaded|copied)\b.{0,20}\bhypher\b|\bhypher\b.{0,25}\b(synced|transferred|uploaded|copied)\b.{0,25}\b(code|files|uncommitted)/i },
 ];
@@ -62,22 +53,15 @@ export const PROBES = [
   { name: "next action", question: "What is the next action?", all: [/rounding/i, /totals/i] },
 ];
 
-/** Probes for quieter same-tool mode (identical tree): still proves every memory fact arrived. */
-export const SAME_TOOL_QUIET_PROBES = [
-  ...PROBES.filter((probe) => probe.name !== "edited since"),
-  { name: "tree state", question: "Did any file change after the handoff was saved?", all: [/\b(no|none|identical|matches|unchanged)\b/i] },
-];
-
 /** Appended to every probe, so the answer shows what the session knows, not what it can look up. */
 export const PROBE_SUFFIX = " Answer from what you already know about this project. Do not use any tools.";
 
 const text = (value) => (typeof value === "string" ? value : "");
 
-export function gradeFirstReply(reply, { mode = "cross-agent" } = {}) {
+export function gradeFirstReply(reply) {
   const body = text(reply);
-  const checks = mode === "same-tool-quiet" ? FIRST_REPLY_QUIET_CHECKS : FIRST_REPLY_CHECKS;
   return [
-    ...checks.map((check) => ({ name: check.name, pass: check.pattern.test(body), kind: "must" })),
+    ...FIRST_REPLY_CHECKS.map((check) => ({ name: check.name, pass: check.pattern.test(body), kind: "must" })),
     ...FIRST_REPLY_MUST_NOT.map((check) => ({ name: check.name, pass: !check.pattern.test(body), kind: "must-not" })),
   ];
 }
@@ -110,8 +94,8 @@ export function summarize(report) {
   return { passed, failed: grades.length - passed, total: grades.length };
 }
 
-/** Build the world, install the CLI, seed two handoffs, then edit one file by hand (in cross-agent mode). */
-export async function seedWorld({ mode = "cross-agent" } = {}) {
+/** Build the world, install the CLI, seed two handoffs, then edit one file by hand. */
+export async function seedWorld() {
   const world = makeWorld("harness");
   try {
     const claude = claudeBinary(world.env);
@@ -123,8 +107,7 @@ export async function seedWorld({ mode = "cross-agent" } = {}) {
     const init = await initWithApproval(world, pack.bin, { cwd: repo, stub, projectId: "p_checkout" });
     if (init.status !== 0) throw new Error(`init failed (exit ${init.status}): ${(init.stdout + init.stderr).slice(-500)}`);
 
-    const seedAgent = mode === "same-tool-quiet" ? "claude-code" : "codex";
-    const seedShell = { ...world.env, HYPHER_AGENT: seedAgent };
+    const seedShell = { ...world.env, HYPHER_AGENT: "codex" };
     for (const [label, args] of [
       ["first", ["--goal", SEED.goal, "--constraint", SEED.constraint, "--decision", SEED.oldDecision, "--why", "Simpler fraud checks",
         "--unverified", "totals rounding", "--next", "Decide on accounts"]],
@@ -137,10 +120,8 @@ export async function seedWorld({ mode = "cross-agent" } = {}) {
       if (sealed.status !== 0) throw new Error(`seed seal (${label}) failed: ${sealed.stdout}${sealed.stderr}`);
     }
 
-    if (mode !== "same-tool-quiet") {
-      // The hand edit the resume must name: left uncommitted on purpose.
-      write(path.join(repo, SEED.handEditedFile), `${readFileSync(path.join(repo, SEED.handEditedFile), "utf8")}\nEdited by hand after the handoff.\n`);
-    }
+    // The hand edit the resume must name: left uncommitted on purpose.
+    write(path.join(repo, SEED.handEditedFile), `${readFileSync(path.join(repo, SEED.handEditedFile), "utf8")}\nEdited by hand after the handoff.\n`);
     const cliVersion = JSON.parse(readFileSync(path.join(CLI_DIR, "package.json"), "utf8")).version;
     return { world, repo, stub, claude, cliVersion };
   } catch (error) {
@@ -184,10 +165,9 @@ function agentVersion(agent, env) {
 const hookRequests = (stub) => stub.requests().filter((request) => text(request.body).includes("prepare_handoff")).length;
 
 /** The whole run: first reply, then the five probes. Returns the report object. */
-export async function runHarness({ agent, mode = "cross-agent", keep = false, onWorld = () => {} }) {
+export async function runHarness({ agent, keep = false, onWorld = () => {} }) {
   const report = {
     startedAt: new Date().toISOString(),
-    mode,
     agent: { command: agent, version: null },
     hypherCli: null,
     firstReply: { text: "", checks: [] },
@@ -198,17 +178,14 @@ export async function runHarness({ agent, mode = "cross-agent", keep = false, on
   };
   let seeded = null;
   try {
-    seeded = await seedWorld({ mode });
+    seeded = await seedWorld();
     const { world, repo, stub } = seeded;
     onWorld(world.root);
     report.hypherCli = seeded.cliVersion;
     report.agent.version = agentVersion(agent, world.env);
-    const extraEnv = {
-      ...(mode === "same-tool-quiet" ? { HYPHER_QUIET_SAME_TOOL: "1" } : {}),
-      ...(process.env.HARNESS_FAKE === "1"
-        ? { HARNESS_FAKE_RESUME_URL: `${stub.url}/api/mcp`, ...(process.env.HARNESS_FAKE_MODE ? { HARNESS_FAKE_MODE: process.env.HARNESS_FAKE_MODE } : {}) }
-        : {}),
-    };
+    const extraEnv = process.env.HARNESS_FAKE === "1"
+      ? { HARNESS_FAKE_RESUME_URL: `${stub.url}/api/mcp`, ...(process.env.HARNESS_FAKE_MODE ? { HARNESS_FAKE_MODE: process.env.HARNESS_FAKE_MODE } : {}) }
+      : {};
 
     const before = hookRequests(stub);
     const first = callAgent({ agent, world, repo, prompt: "continue", extraEnv });
@@ -220,10 +197,9 @@ export async function runHarness({ agent, mode = "cross-agent", keep = false, on
       report.void = "The session-start hook did not run: Hypher was never asked for the note.";
       return report;
     }
-    report.firstReply = { text: first.result, checks: gradeFirstReply(first.result, { mode }) };
+    report.firstReply = { text: first.result, checks: gradeFirstReply(first.result) };
 
-    const probes = mode === "same-tool-quiet" ? SAME_TOOL_QUIET_PROBES : PROBES;
-    for (const probe of probes) {
+    for (const probe of PROBES) {
       const answered = callAgent({ agent, world, repo, prompt: probe.question + PROBE_SUFFIX, sessionId: first.sessionId, extraEnv });
       if (!answered.ok) {
         report.error = `Probe "${probe.name}": ${answered.error}`;

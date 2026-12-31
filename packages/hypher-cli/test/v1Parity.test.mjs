@@ -29,10 +29,7 @@
  * seal baseline instead of moving it. No recorded scenario sends either source (the check below reads the scenario file for
  * it), so no scenario's seal requests change; the new behaviour is tested in sealBaseline.test.mjs.
  *
- * A FIFTH difference is declared (Plan 010): a SessionStart hook whose status is `"ready"` gains a `systemMessage` showing
- * `handoffSummary({ note, revision })` derived directly from the `additionalContext` note. The check below removes `systemMessage`
- * on `"ready"` outputs only when it matches `handoffSummary` byte-for-byte for the note's own revision, and asserts the exact
- * recorded steps where it appears.
+ * The FIFTH difference (Plan 010, a `systemMessage` summary at every start) was withdrawn: a start that works shows nothing.
  *
  * A SIXTH difference is declared (Plan 014): a Stop, PreCompact, or SessionEnd hook flushes queued truth-check verdict reports
  * via `POST /api/cli/verdicts`, whose body carries `{ receiptId, verdict }` validated by the server's own `parseVerdictReport`
@@ -50,6 +47,12 @@
  *
  * An EIGHTH difference is declared: a save can now retire a constraint, so the refusal of one too many no longer says
  * constraints are only added. It names the flag and lists the constraints. Only that sentence of that step differs.
+ *
+ * A NINTH difference is declared: Hypher works in the background. In the notes, the first-reply line and the line after "no
+ * handoff" have new words. A SessionStart hook's context ends with `quietRules`, wherever a save is possible. The Stop
+ * request is one short sentence, and the person's copy of "Hypher unavailable" is in plain words. Before it asks, it reads
+ * whether the same files were saved through another door, and stays silent when they were or when Hypher is down. A start that Hypher refused shows the person one plain line. The state file gains `settled` and `sessions`. Each is turned back into the old words
+ * below, only as an exact match, and the steps are listed.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -57,8 +60,9 @@ import { NO_RETRY } from "../src/session.mjs";
 import { readFileSync } from "node:fs";
 import { recordV1Parity } from "./v1Parity.mjs";
 import { SANDBOX_LINE } from "../src/env.mjs";
-import { HYPHER_UNAVAILABLE_LINE } from "../vendor/handoffNote.mjs";
-import { handoffSummary } from "../src/handoffSummary.mjs";
+import { HYPHER_UNAVAILABLE_LINE, NOTE_FIRST_REPLY, renderNoHandoffNote } from "../vendor/handoffNote.mjs";
+import { quietRules, SAVE_REQUEST } from "../src/hooks/index.mjs";
+import { REJECTED_NOTICE, UNREACHABLE_NOTICE } from "../src/notices.mjs";
 import { register } from "node:module";
 import { PINNED_NOW } from "./v1Parity.mjs";
 
@@ -80,7 +84,27 @@ test("the golden is a recording of 0.1.8 from a named commit", () => {
 const NOT_CONNECTED = "Hypher is not connected on this computer; starting without it. Run `hypher init` in a terminal.";
 const UNLINKED = /^Hypher: [^\n]+ is not linked to a Hypher project, so nothing was shared\. To link it, run `hypher link` in a terminal\.$/;
 const allowedSystemMessage = (line) => line === HYPHER_UNAVAILABLE_LINE || line === SANDBOX_LINE || line === NOT_CONNECTED || UNLINKED.test(line);
-const READY_HEADER = /^Hypher handoff [^\n]* · revision (\d+)/m;
+
+const NO_HANDOFF_NEXT = renderNoHandoffNote({ repository: "r" }).split("\n").find((line) => line.startsWith("Next: "));
+/** What 0.1.8 said where the ninth difference has new words, read from the recording. */
+const recorded = (pattern) => JSON.stringify(GOLDEN.scenarios).match(pattern)[0];
+const OLD_WORDS = [
+  [NOTE_FIRST_REPLY, recorded(/Hypher: in your first reply, before other work[^"\\]*/)],
+  [NO_HANDOFF_NEXT, recorded(/Next: work as usual\. When the tree changes[^"\\]*/)],
+];
+
+const inJson = (text) => JSON.stringify(text).slice(1, -1);
+/** The ninth difference taken out of one printed line. */
+function withOldWords(line, quietSteps, label) {
+  let old = line;
+  for (const firstHandoff of [false, true]) {
+    const rules = `\\n${inJson(quietRules({ firstHandoff, cloud: false }))}`;
+    if (old.includes(rules)) quietSteps.push(label);
+    old = old.replace(rules, "");
+  }
+  for (const [now, then] of OLD_WORDS) old = old.split(now).join(then).split(inJson(now)).join(inJson(then));
+  return old;
+}
 
 /** Remove a declared `systemMessage` from a hook output line; any other line comes back as it was. */
 function stripDeclaredSystemMessage(line) {
@@ -93,19 +117,19 @@ function stripDeclaredSystemMessage(line) {
   if (!output || typeof output !== "object" || !("systemMessage" in output)) return { line, kind: null };
   const context = output.hookSpecificOutput?.additionalContext;
   if (output.hookSpecificOutput?.hookEventName !== "SessionStart" || typeof context !== "string") return { line, kind: null };
-  if (output.systemMessage === context && allowedSystemMessage(context)) {
+  if ((output.systemMessage === context && allowedSystemMessage(context)) || (output.systemMessage === UNREACHABLE_NOTICE && context === HYPHER_UNAVAILABLE_LINE)) {
     const { systemMessage: _gone, ...rest } = output;
     return { line: JSON.stringify(rest), kind: "failure" };
+  }
+  // The ninth difference: a refused start says so to the person, whose copy leaves the reason to the agent's.
+  if (output.systemMessage === REJECTED_NOTICE && /^Hypher: .+ Run `hypher doctor`\.$/.test(context)) {
+    const { systemMessage: _gone, ...rest } = output;
+    return { line: JSON.stringify(rest), kind: "refused" };
   }
   // Declared with it: where nobody linked the repository, the agent's copy also says to stop asking. That exact sentence only.
   if (UNLINKED.test(output.systemMessage) && context === `${output.systemMessage} ${NO_RETRY}`) {
     const { systemMessage, ...rest } = output;
     return { line: JSON.stringify({ ...rest, hookSpecificOutput: { ...rest.hookSpecificOutput, additionalContext: systemMessage } }), kind: "failure" };
-  }
-  const revisionMatch = context.match(READY_HEADER);
-  if (revisionMatch && output.systemMessage === handoffSummary({ note: context, revision: Number(revisionMatch[1]) })) {
-    const { systemMessage: _gone, ...rest } = output;
-    return { line: JSON.stringify(rest), kind: "ready" };
   }
   return { line, kind: null };
 }
@@ -159,7 +183,9 @@ test("off and shadow: every request, every printed line, and the state file are 
   const EMPTY_EVIDENCE_EMBEDDED = /(\\nBlockers: [^\n"\\]+)\\nEvidence: none recorded \(nothing was run at this tree\)\.(?=\\n(?:Last checkpoint:|Sources:))/g;
   let emptyEvidenceLines = 0;
   let systemMessages = 0;
-  const readySummarySteps = [];
+  const refusedStarts = [];
+  const quietSteps = [];
+  const saveRequestSteps = [];
   const verdictPostSteps = [];
   const linkLookupSteps = [];
   const allowed = { checkpointPosts: 0, readsNotSent: 0, steps: [], queueEntries: 0 };
@@ -194,7 +220,7 @@ test("off and shadow: every request, every printed line, and the state file are 
       const stripLines = (lines) => {
         const cleaned = [];
         for (let i = 0; i < lines.length; i += 1) {
-          const line = lines[i];
+          const line = withOldWords(lines[i], quietSteps, `${scenario.scenario} / ${step.step}`);
           if (
             line === EMPTY_EVIDENCE
             && i > 0
@@ -206,7 +232,7 @@ test("off and shadow: every request, every printed line, and the state file are 
           }
           const stripped = stripDeclaredSystemMessage(line);
           if (stripped.kind === "failure") systemMessages += 1;
-          if (stripped.kind === "ready") readySummarySteps.push(`${scenario.scenario} / ${step.step}`);
+          if (stripped.kind === "refused") refusedStarts.push(`${scenario.scenario} / ${step.step}`);
           cleaned.push(
             stripped.line.replace(EMPTY_EVIDENCE_EMBEDDED, (_match, blockers) => {
               emptyEvidenceLines += 1;
@@ -223,13 +249,15 @@ test("off and shadow: every request, every printed line, and the state file are 
   assert.ok(emptyEvidenceLines > 0, "expected M3b empty-evidence line in notes without recorded checks");
   // Exactly the three recorded SessionStart hooks where Hypher is not there: it answers 503, nothing listens, the repository is not linked.
   assert.equal(systemMessages, 3, "the declared systemMessage appeared in a different number of places");
-  // Plan 010: ready SessionStart hooks carry handoffSummary(note, revision).
-  assert.deepEqual(readySummarySteps, [
+  assert.deepEqual(refusedStarts, ["resume-rejected / SessionStart hook (claude-code)"]);
+  // Every SessionStart hook after which a save is possible, and no other step.
+  assert.deepEqual(quietSteps, [
+    "resume-none / SessionStart hook (claude-code)",
     "resume-ready / SessionStart hook (claude-code)",
     "resume-ready / SessionStart hook (codex) after a hand edit",
-    "resume-read-only / SessionStart hook (claude-code)",
     "resume-cut / SessionStart hook (claude-code)",
     "hooks-stop / SessionStart hook (codex)",
+    "hooks / SessionStart hook (nothing saved)",
     "hooks / SessionStart hook (a handoff)",
     "hooks / hook with a payload that is not JSON",
   ]);
@@ -280,6 +308,7 @@ test("off and shadow: every request, every printed line, and the state file are 
   ]);
   for (const [index, scenario] of GOLDEN.scenarios.entries()) {
     assert.equal(replayed[index].steps.length, scenario.steps.length, `${scenario.scenario}: number of steps`);
+    let before = null;
     for (const [at, step] of scenario.steps.entries()) {
       const label = `${scenario.scenario} / ${step.step}`;
       const expected = structuredClone(step);
@@ -317,7 +346,27 @@ test("off and shadow: every request, every printed line, and the state file are 
         expected.stdout[0] = expected.stdout[0].replace(onlyAdded,
           'Retire one that no longer holds (--retire-constraint "C1" --why "…"), or ask the builder which one can go. Constraints: C1 "No new payment provider in v1".');
       }
-      assert.deepEqual(replayed[index].steps[at], expected, label);
+      const actual = replayed[index].steps[at];
+      if (Array.isArray(actual.state)) {
+        const known = actual.state.map(({ settled: _settled, sessions: _sessions, ...rest }) => rest).filter((file) => file.repository || file.branches);
+        actual.state = JSON.stringify(known) === JSON.stringify(before) ? "unchanged" : known;
+        before = known;
+      }
+      if (expected.stdout?.[0]?.startsWith('{"decision":"block"')) {
+        saveRequestSteps.push(label);
+        expected.stdout[0] = JSON.stringify({ decision: "block", reason: SAVE_REQUEST });
+        // It first asks whether these files were saved through another door. The question names the project and the branch.
+        const [question, ...others] = actual.requests;
+        assert.equal(`${question.method} ${question.route}`, "GET /api/cli/ledger?section=workstreams&limit=1&projectId=p_widgets&branch=main", label);
+        actual.requests = others;
+      }
+      // With no session start before it, the first Stop now keeps its starting point in `settled` or `sessions`.
+      if (label === "resume-unavailable / Stop hook (claude-code)") delete expected.state[0].branches.main.sealTree;
+      assert.deepEqual(actual, expected, label);
     }
   }
+  assert.deepEqual(saveRequestSteps, [
+    "hooks-stop / Stop hook (codex), tree changed, a handoff exists",
+    "hooks / Stop hook, tree changed, first handoff",
+  ]);
 });
