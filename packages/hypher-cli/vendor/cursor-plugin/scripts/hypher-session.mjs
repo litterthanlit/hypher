@@ -254,6 +254,19 @@ export function buildUnmatchedInstruction(git) {
   ].join("\n");
 }
 
+/** The person can fix this one, so the agent says it once. The bridge may know which project they picked. */
+export function buildAmbiguousInstruction(git) {
+  const repo = sanitizeInline(git.repo || git.remote || "", 300) || "this workspace";
+  return [
+    "Hypher session start (automatic via Cursor plugin hook).",
+    "",
+    `More than one Hypher project is linked to ${repo}, so none was picked and no note was loaded.`,
+    "If the hypher MCP server has a resume tool, call it once with cwd set to this workspace folder. If it loads a note, use that and say nothing about this.",
+    `Otherwise tell the builder once, in one line, to keep one link for ${repo} at ${INTEGRATIONS_URL}. Then carry on without Hypher.`,
+    "Do not pick a project yourself, and do not invent project status.",
+  ].join("\n");
+}
+
 export function buildNoRepoInstruction() {
   return [
     "Hypher session start (automatic via Cursor plugin hook).",
@@ -349,18 +362,19 @@ export async function postHandoffEvent({ endpoint, token, payload, fetchImpl = f
 }
 
 /**
- * The one project linked to this repository, or null. Matched here from the account's own list, so Hypher never
- * learns the name of a repository nobody linked. Two projects claiming it are not guessed between.
+ * The one project linked to this repository. Matched here from the account's own list, so Hypher never learns the name
+ * of a repository nobody linked. Two projects claiming it are not guessed between.
+ * @returns {Promise<{ status: "linked", projectId: string, projectName: string } | { status: "none" | "ambiguous" }>}
  */
 export async function linkedProject({ mcpUrl: url, token, git, fetchImpl = fetch }) {
   const wanted = normalizeGitHubRepo(git.repo || git.remote)?.toLowerCase();
-  if (!wanted) return null;
+  if (!wanted) return { status: "none" };
   const payload = await callMcpTool({ url, token, name: "list_projects", args: {}, fetchImpl });
   const projects = extractStructured(payload)?.projects;
   if (!Array.isArray(projects)) throw new Error("mcp list_projects returned no project list");
   const links = projects.filter((project) => project?.id && normalizeGitHubRepo(project.githubRepo)?.toLowerCase() === wanted);
-  if (links.length !== 1) return null;
-  return { projectId: String(links[0].id), projectName: String(links[0].name ?? "").trim() };
+  if (links.length !== 1) return { status: links.length ? "ambiguous" : "none" };
+  return { status: "linked", projectId: String(links[0].id), projectName: String(links[0].name ?? "").trim() };
 }
 
 export async function loadBriefForRepo({ mcpUrl: url, token, git, fetchImpl = fetch }) {
@@ -368,7 +382,9 @@ export async function loadBriefForRepo({ mcpUrl: url, token, git, fetchImpl = fe
   if (!repoArg || !token) return { ok: false, reason: "missing-repo-or-token" };
 
   const linked = await linkedProject({ mcpUrl: url, token, git, fetchImpl });
-  if (!linked) return { ok: true, matched: false, repo: git.repo || repoArg, integrationsUrl: INTEGRATIONS_URL };
+  if (linked.status !== "linked") {
+    return { ok: true, matched: false, ambiguous: linked.status === "ambiguous", repo: git.repo || repoArg, integrationsUrl: INTEGRATIONS_URL };
+  }
 
   const briefPayload = await callMcpTool({
     url,
@@ -383,7 +399,8 @@ export async function loadBriefForRepo({ mcpUrl: url, token, git, fetchImpl = fe
   return {
     ok: true,
     matched: true,
-    ...linked,
+    projectId: linked.projectId,
+    projectName: linked.projectName,
     brief,
   };
 }
@@ -427,7 +444,7 @@ export async function runSessionStart({
         extraEnv.HYPHER_HOOK_PROJECT_ID = loaded.projectId;
         if (loaded.projectName) extraEnv.HYPHER_HOOK_PROJECT_NAME = loaded.projectName;
       } else if (loaded.ok && loaded.matched === false) {
-        additionalContext = buildUnmatchedInstruction(identity);
+        additionalContext = loaded.ambiguous ? buildAmbiguousInstruction(identity) : buildUnmatchedInstruction(identity);
         extraEnv.HYPHER_HOOK_MATCHED = "0";
       }
     } catch {
@@ -605,8 +622,8 @@ export async function runSessionEnd({
   if (matchedFlag !== "1" && matchedFlag !== true && mcpToken) {
     try {
       const linked = await linkedProject({ mcpUrl: mcpUrl(env), token: mcpToken, git: identity, fetchImpl });
-      matchedFlag = linked ? "1" : "0";
-      if (linked) {
+      matchedFlag = linked.status === "linked" ? "1" : "0";
+      if (linked.status === "linked") {
         projectId = linked.projectId;
         projectName = linked.projectName || projectName;
       }

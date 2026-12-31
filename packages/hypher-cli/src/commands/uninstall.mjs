@@ -14,7 +14,7 @@ import { cleanSettingsText } from "../claude.mjs";
 import { cleanCodexHooksText, hypherTrustKeys, readCodexHooks, removeHypherTables } from "../codex.mjs";
 import { removeBlock } from "../agentsBlock.mjs";
 import { cleanSkillText } from "../skills.mjs";
-import { CURSOR_ROLE } from "../cursor.mjs";
+import { CURSOR_ROLE, throughCursorLink } from "../cursor.mjs";
 import { removePathBlock } from "../shellPath.mjs";
 import { claudeHypherServer, claudeMcpRemove, detectTools } from "../tools.mjs";
 import { readJson, writeAtomic } from "../fsutil.mjs";
@@ -141,7 +141,8 @@ export async function run({ flags, io }) {
   const plugin = [];
   for (const entry of [...manifest.entries].reverse()) {
     if (entry.kind !== "file" || entry.role === "shim") continue;
-    const result = undoTrackedFile(entry, CLEANERS[entry.role] ?? (() => null));
+    const linked = entry.role === CURSOR_ROLE && throughCursorLink(entry.path, env);
+    const result = linked ? "linked" : undoTrackedFile(entry, CLEANERS[entry.role] ?? (() => null));
     if (entry.role === CURSOR_ROLE) {
       if (result === "cleaned") undone.push(`${entry.path}: kept your edited copy`);
       plugin.push(result);
@@ -151,7 +152,8 @@ export async function run({ flags, io }) {
     undone.push(`${entry.path}: ${result === "cleaned" ? kept : result}`);
   }
 
-  if (plugin.length) {
+  if (plugin.includes("linked")) undone.push(`${p.cursorPlugin}: left alone what you replaced with a link`);
+  if (plugin.some((result) => result !== "linked")) {
     undone.push(plugin.includes("cleaned")
       ? `${p.cursorPlugin}: removed the Cursor plugin, and left the files you edited there (restart Cursor to unload it)`
       : `${p.cursorPlugin}: removed the Cursor plugin (restart Cursor to unload it)`);

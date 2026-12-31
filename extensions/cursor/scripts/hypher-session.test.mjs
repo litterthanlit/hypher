@@ -224,15 +224,24 @@ test("sessionStart unmatched MCP result points at Integrations", async () => {
   assert.equal(out.env.HYPHER_HOOK_MATCHED, "0");
 });
 
-test("two projects claiming one repository are not guessed between", async () => {
+test("two projects claiming one repository: none is guessed, and the agent says so instead of 'not linked'", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hypher-hook-"));
   const project = (id) => ({ id, name: id, githubRepo: "acme/widgets" });
-  const linked = await linkedProject({
-    mcpUrl: "https://www.hypher.app/api/mcp",
-    token: "t",
-    git: { repo: "acme/widgets" },
-    fetchImpl: mcpFetch({ list_projects: () => jsonResponse({ result: { structuredContent: { projects: [project("p1"), project("p2")] } } }) }),
-  });
-  assert.equal(linked, null);
+  const called = [];
+  const fetchImpl = async (url, init) => {
+    called.push(JSON.parse(init.body).params?.name ?? url);
+    return jsonResponse({ result: { structuredContent: { projects: [project("p1"), project("p2")] } } });
+  };
+  const env = { CURSOR_PROJECT_DIR: dir, HYPHER_HOOK_MARKER_DIR: dir, HYPHER_ACCESS_TOKEN: "t" };
+  const git = { cwd: dir, remote: "https://github.com/acme/widgets.git", repo: "acme/widgets", branch: "main", commitSha: "1", changedFiles: [] };
+  assert.deepEqual(await linkedProject({ mcpUrl: "https://www.hypher.app/api/mcp", token: "t", git, fetchImpl }), { status: "ambiguous" });
+  const out = await runSessionStart({ input: { session_id: "two" }, env, git, fetchImpl });
+  assert.match(out.additional_context, /More than one Hypher project is linked to acme\/widgets/);
+  assert.match(out.additional_context, /keep one link/);
+  assert.doesNotMatch(out.additional_context, /No Hypher project is linked|do not mention it/);
+  const end = await runSessionEnd({ input: { session_id: "two", duration_ms: 60_000 }, env, git, fetchImpl });
+  assert.equal(end.skipped, "unmatched");
+  assert.deepEqual([...new Set(called)], ["list_projects"], "nothing was loaded from or posted to either project");
 });
 
 test("handoff payload is one cursor handoff with git metadata, not a brief", () => {

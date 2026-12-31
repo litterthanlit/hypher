@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -11,7 +12,7 @@ import { Readable } from "node:stream";
 import { main } from "../src/cli.mjs";
 import { saveCredential } from "../src/credentials.mjs";
 import { CLI_VERSION, paths } from "../src/env.mjs";
-import { kitPinnedVersion, kitScript, KIT_SCRIPT } from "../src/repoKit.mjs";
+import { kitPinnedVersion, kitRecordFile, kitScript, KIT_SCRIPT } from "../src/repoKit.mjs";
 import { hideOtherAgents } from "./claudeOnly.mjs";
 
 const KEY = `hyp_${"0123456789abcdef".repeat(4)}`;
@@ -45,8 +46,8 @@ async function fakeHypher(t, projects = [{ id: "p1", name: "Widgets", githubRepo
   return hypher;
 }
 
-/** The environment Cursor gives the plugin's hooks. */
-const cursorEnv = (c) => ({ ...c.env, CURSOR_PROJECT_DIR: c.repo, HYPHER_MCP_URL: `${c.hypher.url}/api/mcp`, HYPHER_ENDPOINT: `${c.hypher.url}/events` });
+/** The environment Cursor gives the plugin's hooks: none of the variables `init` was run with. */
+const cursorEnv = ({ env: { HYPHER_API_URL: _url, HYPHER_HOME: _home, ...env }, repo }) => ({ ...env, CURSOR_PROJECT_DIR: repo });
 const pluginHooks = (c) => JSON.parse(read(path.join(c.plugin, "hooks", "hooks.json"))).hooks;
 
 /** A connected computer with Cursor, no other agent, and a repository. */
@@ -165,6 +166,27 @@ test("a plugin folder or link the person made is left alone, and nothing is writ
   assert.equal(read(path.join(checkout, "mcp.json")), "mine\n", "uninstall deleted through the link");
   assert.ok(lstatSync(c.plugin).isSymbolicLink());
 
+  // The link reaches files with the very bytes Hypher installed, as a checkout of this repository has.
+  const same = await computer(t);
+  await same.run(["init", "--no-path"]);
+  const moved = path.join(same.root, "checkout");
+  cpSync(same.plugin, moved, { recursive: true });
+  const all = files(moved);
+  rmSync(same.plugin, { recursive: true });
+  symlinkSync(moved, same.plugin);
+  assert.match((await same.run(["uninstall", "--yes"])).text, /left alone what you replaced with a link/);
+  assert.deepEqual(files(moved), all, "uninstall deleted the person's files through the link");
+
+  const inner = await computer(t);
+  await inner.run(["init", "--no-path"]);
+  const rules = path.join(inner.root, "rules");
+  cpSync(path.join(inner.plugin, "rules"), rules, { recursive: true });
+  rmSync(path.join(inner.plugin, "rules"), { recursive: true });
+  symlinkSync(rules, path.join(inner.plugin, "rules"));
+  await inner.run(["init", "--no-path"]);
+  await inner.run(["uninstall", "--yes"]);
+  assert.deepEqual(files(rules), ["use-hypher-context.mdc"]);
+
   const own = await computer(t);
   cpSync(fileURLToPath(new URL("../../../extensions/cursor", import.meta.url)), own.plugin, { recursive: true });
   const before = files(own.plugin);
@@ -193,6 +215,40 @@ test("an edited plugin file survives an update and uninstall; a hypher server al
   assert.ok(existsSync(path.join(c.plugin, "hooks", "hooks.json")));
   assert.equal(read(rule), "my rule\n");
   assert.equal(read(path.join(c.home, ".cursor", "mcp.json")), mine);
+});
+
+test("a later init removes what the plugin no longer needs, and uninstall still leaves nothing", async (t) => {
+  const c = await computer(t);
+  await c.run(["init", "--no-path"]);
+  const own = path.join(c.home, ".cursor", "mcp.json");
+  writeFileSync(own, JSON.stringify({ mcpServers: { hypher: { url: "https://www.hypher.app/api/mcp" } } }));
+  // A skill an older version shipped, recorded first, so it also holds the folders init made.
+  const { manifest: file } = paths(c.env);
+  const manifest = JSON.parse(read(file));
+  const entries = manifest.entries.filter((entry) => entry.role === "cursor-plugin");
+  const skill = path.join(c.plugin, "skills", "thicken-note", "SKILL.md");
+  const old = path.join(c.plugin, "skills", "old.md");
+  writeFileSync(old, read(skill));
+  manifest.entries.unshift({ ...entries.find((entry) => entry.path === skill), path: old, createdDirs: entries[0].createdDirs });
+  entries[0].createdDirs = [];
+  writeFileSync(file, JSON.stringify(manifest));
+
+  assert.match((await c.run(["init", "--no-path"])).text, /updated: Hypher plugin/);
+  assert.equal(existsSync(path.join(c.plugin, "mcp.json")), false, "two hypher servers in Cursor");
+  assert.equal(existsSync(old), false);
+  assert.match((await c.run(["init", "--no-path"])).text, /Nothing changed/);
+  await c.run(["uninstall", "--yes"]);
+  assert.deepEqual(readdirSync(path.join(c.home, ".cursor")), ["mcp.json"]);
+});
+
+test("with a custom HYPHER_HOME, a Cursor that never saw it still finds the key and the server", async (t) => {
+  const c = await computer(t, { connected: false });
+  c.env.HYPHER_HOME = path.join(c.root, "elsewhere it's");
+  assert.equal(saveCredential(KEY, c.env).ok, true);
+  assert.equal((await c.run(["init", "--no-path"])).code, 0);
+  assert.match(await runHook(pluginHooks(c).sessionStart[0].command, { session_id: "h" }, cursorEnv(c)), /Round half up\./);
+  assert.equal(JSON.parse(read(path.join(c.plugin, "mcp.json"))).mcpServers.hypher.env.HYPHER_HOME, c.env.HYPHER_HOME);
+  assert.match((await c.run(["doctor"])).text, /✓ Cursor/);
 });
 
 test("Cursor importing Claude Code's hook: quiet only in a chat the plugin already has", async (t) => {
@@ -234,7 +290,7 @@ test("a chat that sealed gets no second record; a chat whose seal was refused st
     await during?.();
     c.hypher.requests.length = 0;
     await runHook(sessionEnd[0].command, { session_id: id, duration_ms: 60_000 }, cursorEnv(c));
-    return c.hypher.requests.filter((request) => request.url === "/events").length;
+    return c.hypher.requests.filter((request) => request.url === "/api/agent/events").length;
   };
   c.hypher.answers.prepare_handoff = { ok: false, code: "no-handoff", checkpoint: null };
   c.hypher.answers.post_agent_event = { ok: true, code: "saved", revision: 1 };
@@ -278,6 +334,22 @@ test("init moves an older cloud kit to this version and leaves a newer one", asy
   const moved = await c.run(["init", "--no-path"]);
   assert.equal(pin(), CLI_VERSION);
   assert.match(moved.text, /cloud kit here moved from 0\.3\.1 to/);
+
+  // Edited by the person, or by an older version this one can't recognize in a fresh clone: left alone, out loud.
+  const edited = `${kitScript("0.3.1")}echo mine\n`;
+  writeFileSync(path.join(c.repo, KIT_SCRIPT), edited);
+  assert.match((await c.run(["init", "--no-path"])).text, /Cloud kit left at 0\.3\.1: .*may hold your own edits.*hypher init --repo/);
+  assert.equal(read(path.join(c.repo, KIT_SCRIPT)), edited);
+
+  // Older text than this version would write, but recorded here as Hypher's own.
+  const record = kitRecordFile(c.repo);
+  const recorded = JSON.parse(read(record));
+  const entry = recorded.entries.find((item) => item.role === "repo-script");
+  Object.assign(entry, { afterSha256: createHash("sha256").update(edited).digest("hex"), editedSinceInstall: undefined });
+  writeFileSync(record, JSON.stringify(recorded));
+  await c.run(["init", "--no-path"]);
+  assert.equal(pin(), CLI_VERSION);
+
   writeFileSync(path.join(c.repo, KIT_SCRIPT), kitScript("99.0.0"));
   assert.match((await c.run(["init", "--no-path"])).text, /Nothing changed/);
   assert.equal(pin(), "99.0.0");

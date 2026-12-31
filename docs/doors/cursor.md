@@ -16,7 +16,7 @@ Run `npx @litterthanlit/hypher-cli init`, approve in the browser, and restart Cu
 | `hooks/hooks.json`, `scripts/hook.sh` | The two hooks, run with the Node that ran `init`, because an app opened from the Dock often has no `node` on its PATH |
 | `mcp.json` | The local bridge, which uses the key `init` stored. Left out when your `~/.cursor/mcp.json` already has a `hypher` server |
 
-No file in it holds the key. A plugin folder or link you made yourself is left alone, and so is a file you edited. `hypher doctor` says when the plugin last ran, or that it has not been seen running yet. `hypher uninstall` removes the folder, except files you edited.
+No file in it holds the key. A plugin folder or link you made yourself is left alone, and so is a file you edited. `hypher doctor` says when the plugin last ran, or that it has not been seen running yet. `hypher uninstall` removes the folder, except files you edited or replaced with a link.
 
 Cursor also imports the Claude Code hooks in `~/.claude/settings.json`. Those stay silent only in a chat where the plugin's own start hook has really run. If Cursor has not restarted, or plugins are turned off, the Claude Code hooks keep working there. If Cursor runs them before the plugin's hook, a chat can get the note twice.
 

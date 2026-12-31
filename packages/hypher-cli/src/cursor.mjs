@@ -10,10 +10,11 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, statSync, utimesSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { paths } from "./env.mjs";
+import { readConfig } from "./config.mjs";
+import { apiBase, paths } from "./env.mjs";
 import { readJson } from "./fsutil.mjs";
 import { renderJson } from "./hookConfig.mjs";
-import { writeTrackedFile } from "./manifest.mjs";
+import { undoTrackedFile, writeTrackedFile } from "./manifest.mjs";
 import { canInstall } from "./skills.mjs";
 
 export const CURSOR_ROLE = "cursor-plugin";
@@ -31,10 +32,14 @@ const SCRIPT_MODULES = {
 
 const quote = (text) => `'${text.replaceAll("'", `'\\''`)}'`;
 
+/** A Cursor opened from the Dock has none of the variables `init` saw, so the script carries what they led to. */
 const hookScript = (env) => [
   "#!/bin/sh",
   "# Runs one of Hypher's Cursor hooks. Installed by `hypher init`; removed by `hypher uninstall`.",
   `export HYPHER_HOOK_MARKER_DIR=${quote(paths(env).cursorChats)} HYPHER_HOOK_SAVES_DIR=${quote(paths(env).savesDir)}`,
+  `export HYPHER_HOME=${quote(path.resolve(paths(env).hypherHome))}`,
+  `[ -n "$HYPHER_MCP_URL" ] || export HYPHER_MCP_URL=${quote(`${apiBase(env, readConfig(env))}/api/mcp`)}`,
+  `[ -n "$HYPHER_ENDPOINT" ] || export HYPHER_ENDPOINT=${quote(`${apiBase(env, readConfig(env))}/api/agent/events`)}`,
   `node_bin="${process.execPath}"`,
   '[ -x "$node_bin" ] || node_bin=node',
   'exec "$node_bin" "$(dirname "$0")/$1.mjs"',
@@ -54,7 +59,8 @@ function pluginFiles(env) {
   files["hooks/hooks.json"] = renderJson({ version: 1, hooks: { sessionStart: hook("session-start"), sessionEnd: hook("session-end") } });
   // A `hypher` server the person already added to Cursor stays the only one.
   if (!cursorHypherServer(env)) {
-    files["mcp.json"] = renderJson({ mcpServers: { hypher: { type: "stdio", command: paths(env).shim, args: ["mcp"] } } });
+    const home = env.HYPHER_HOME ? { env: { HYPHER_HOME: path.resolve(env.HYPHER_HOME) } } : {};
+    files["mcp.json"] = renderJson({ mcpServers: { hypher: { type: "stdio", command: paths(env).shim, args: ["mcp"], ...home } } });
   }
   return files;
 }
@@ -82,6 +88,33 @@ export function cursorPluginState(env = process.env) {
 }
 
 /**
+ * True when a plugin file's path goes through a link inside the plugin folder, or the folder is one itself. What it
+ * reaches is the person's, even when the bytes are the ones Hypher wrote: never write or delete there.
+ */
+export function throughCursorLink(file, env = process.env) {
+  const root = path.dirname(paths(env).cursorPlugin);
+  for (let at = file; at !== root && at !== path.dirname(at); at = path.dirname(at)) {
+    if (lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink()) return true;
+  }
+  return false;
+}
+
+/** Remove what an earlier install wrote and this one no longer includes. An edited file stays, and stays recorded. */
+function dropUnwanted(manifest, wanted, env, kept) {
+  const dir = paths(env).cursorPlugin;
+  const gone = [];
+  for (const entry of manifest.entries.filter((item) => item.role === CURSOR_ROLE && !wanted.has(path.relative(dir, item.path)))) {
+    if (throughCursorLink(entry.path, env) || undoTrackedFile(entry, () => null) === "cleaned") kept.push(entry.path);
+    else gone.push(entry);
+  }
+  manifest.entries = manifest.entries.filter((entry) => !gone.includes(entry));
+  // Uninstall still has to remove the folders those files were the first in.
+  const first = manifest.entries.find((entry) => entry.role === CURSOR_ROLE);
+  if (first) first.createdDirs = [...new Set([...(first.createdDirs ?? []), ...gone.flatMap((entry) => entry.createdDirs ?? [])])].sort((a, b) => b.length - a.length);
+  return gone.length > 0;
+}
+
+/**
  * Install or update the plugin. A folder or link Hypher did not make is left alone, and so is a file edited since.
  * @param {{ entries: any[] }} manifest
  * @returns {{ status: "installed" | "updated" | "unchanged" | "foreign" | "skipped-link", kept: string[] }}
@@ -94,9 +127,11 @@ export function installCursorPlugin(manifest, env = process.env) {
   if (state === "folder" && !ours) return { status: "foreign", kept: [] };
   const kept = [];
   let changed = false;
-  for (const [rel, bytes] of Object.entries(pluginFiles(env))) {
+  const wanted = pluginFiles(env);
+  if (dropUnwanted(manifest, new Set(Object.keys(wanted)), env, kept)) changed = true;
+  for (const [rel, bytes] of Object.entries(wanted)) {
     const file = path.join(dir, rel);
-    if (!canInstall(manifest, file, CURSOR_ROLE)) kept.push(file);
+    if (throughCursorLink(file, env) || !canInstall(manifest, file, CURSOR_ROLE)) kept.push(file);
     else if (writeTrackedFile(manifest, file, bytes, CURSOR_ROLE) !== "unchanged") changed = true;
   }
   return { status: changed ? (state === "folder" ? "updated" : "installed") : "unchanged", kept };

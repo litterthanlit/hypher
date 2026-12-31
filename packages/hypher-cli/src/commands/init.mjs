@@ -25,7 +25,7 @@ import { addRepositoryBlock, displayPath } from "../repoBlock.mjs";
 import { addPathBlock, manualPathLine, pathBlock, shellStartupFile } from "../shellPath.mjs";
 import { installSkills } from "../skills.mjs";
 import { installCursorPlugin } from "../cursor.mjs";
-import { inspectRepoKit, installRepoKit } from "../repoKit.mjs";
+import { KIT_SCRIPT, inspectRepoKit, installRepoKit, kitScriptUntouched } from "../repoKit.mjs";
 import { compareSemver } from "../versionCheck.mjs";
 import { run as link } from "./link.mjs";
 import { git, repoIdentity } from "../../vendor/hypher-git.mjs";
@@ -397,7 +397,10 @@ export async function run({ flags, io }) {
   // A cloud kit an older CLI wrote moves to this version, so updating takes one command. A newer pin stays.
   let kitUpdated = false;
   const pinned = identity.root ? inspectRepoKit(identity.root).version : null;
-  if (pinned && compareSemver(CLI_VERSION, pinned) === 1) {
+  const kitIsOld = pinned && compareSemver(CLI_VERSION, pinned) === 1;
+  if (kitIsOld && !kitScriptUntouched(identity.root)) {
+    say(`  – Cloud kit left at ${pinned}: ${KIT_SCRIPT} may hold your own edits. To replace it, run \`hypher init --repo\`.`);
+  } else if (kitIsOld) {
     const kit = installRepoKit(identity.root, CLI_VERSION);
     if (!kit.ok) say(`  – Cloud kit left at ${pinned}: ${kit.error}`);
     else {

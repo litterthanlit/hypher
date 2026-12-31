@@ -302,8 +302,23 @@ Built after 0.5.0, not released. When `hypher init` finds Cursor, it installs a 
 | A chat starts in a linked repository | `get_project_context` | The project's ID |
 | A chat of 5 seconds or more ends in a linked repository | One handoff to Hypher's agent events | `owner/repo`, branch, commit, project name, why and how long the chat ran, and up to 30 changed file names with their git status. A name that looks like a secret becomes `[file name withheld]` |
 
-In a repository nobody linked, only `list_projects` is sent. File contents, diffs and command output are never sent. When a chat ends, the hook sends no handoff if the agent already saved one. To know that, it reads the CLI's own record of accepted saves, and the end of Cursor's transcript, both on this computer. The transcript is never sent.
+In a repository nobody linked, or one linked to two projects, only `list_projects` is sent. File contents, diffs and command output are never sent. When a chat ends, the hook sends no handoff if the agent already saved one. To know that, it reads the CLI's own record of accepted saves, and the end of Cursor's transcript, both on this computer. The transcript is never sent.
+
+### `POST /api/agent/events`
+
+The handoff a Cursor chat ends with. When the hook has a sign-in token instead of a key, the same fields go through the `post_agent_event` tool, with the project's ID.
+
+| Field | What it is | Example |
+|---|---|---|
+| `source` | Always `cursor` | `"cursor"` |
+| `kind` | Always `handoff` | `"handoff"` |
+| `title` | A fixed sentence with the repository name | `"Cursor session ended (acme/widgets)"` |
+| `body` | Repository, branch, commit, why and how long the chat ran, changed file names | `"Branch: main"` |
+| `repo` | GitHub `owner/repo` | `"acme/widgets"` |
+| `branch` | Current git branch name | `"main"` |
+| `commitSha` | Current `HEAD` commit SHA | `"0000000000000000000000000000000000000001"` |
+| `project` | The linked project's name | `"Widgets"` |
 
 ## 11. This page and the code
 
-`packages/hypher-cli/test/whatLeaves.test.mjs` fails whenever this CLI sends a route, MCP tool, or request field that this page does not list. It does not check section 10. This page ships inside `@litterthanlit/hypher-cli` beside the exact version of the code it describes.
+`packages/hypher-cli/test/whatLeaves.test.mjs` fails whenever this CLI sends a route, MCP tool, or request field that this page does not list. For section 10 it checks only that the route is listed. This page ships inside `@litterthanlit/hypher-cli` beside the exact version of the code it describes.
