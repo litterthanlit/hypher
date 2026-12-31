@@ -355,6 +355,8 @@ export default defineSchema({
     handoffId: v.id("handoffs"),
     revision: v.number(),
     destination: v.string(),
+    /** The branch the agent was on. Mode `on` only, so the next agent can be told who else is at work (shared/otherWork.ts). */
+    branch: v.optional(v.string()),
     result: v.union(v.literal("prepared"), v.literal("acknowledged"), v.literal("delivered"), v.literal("failed")),
     acknowledgedAt: v.optional(v.number()),
     reason: v.optional(v.string()),

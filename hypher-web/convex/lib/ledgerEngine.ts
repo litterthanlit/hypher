@@ -78,6 +78,7 @@ import { approvalCaptureIds, stepV1Row, stepV1Save, v1CallKey } from "../../shar
 import { windowRowDoc } from "./handoffRows";
 import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "../../shared/ledgerApi";
 import { renderLedgerNote } from "../../shared/ledgerNote";
+import { findOtherWork, OTHER_WORK_MS, type AgentSighting } from "../../shared/otherWork";
 import { capturePinnedAsDecision } from "./captureChecks";
 import { findSecretInValue } from "../../shared/secretScan";
 import { buildV1Window } from "../../shared/ledgerV1";
@@ -1300,6 +1301,28 @@ export type V1ResumePlan =
       note: string;
     };
 
+/** How many of the newest checkpoints, and of the newest loads, a resume reads to find other agents. */
+const SIGHTINGS_READ = 40;
+
+/** Where agents were last seen, saves aside: the newest checkpoint of each branch, and who loaded a handoff on which branch. */
+async function agentSightings(ctx: Reader, userId: string, projectId: Id<"objects">, now: number): Promise<AgentSighting[]> {
+  const checkpoints = await ctx.db
+    .query("handoffCheckpoints")
+    .withIndex("by_user_project_receivedAt", (q) => q.eq("userId", userId).eq("projectId", projectId).gt("receivedAt", now - OTHER_WORK_MS))
+    .order("desc")
+    .take(SIGHTINGS_READ);
+  const loads = await ctx.db
+    .query("handoffDeliveries")
+    .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .order("desc")
+    .take(SIGHTINGS_READ);
+  return [
+    // A laptop can send a checkpoint hours after it was captured, and its clock can run ahead.
+    ...checkpoints.map((row) => ({ branch: row.branch, agent: row.source, at: Math.min(row.capturedAt, row.receivedAt), files: row.changedFiles })),
+    ...loads.flatMap((row) => (row.branch && row.result !== "failed" ? [{ branch: row.branch, agent: row.destination, at: row.createdAt }] : [])),
+  ];
+}
+
 /**
  * What a v1 resume serves in a project whose ledger mode is `on`: the ledger's window for the caller's
  * branch. A branch with no workstream yet gets the most recently active one, labeled with its branch
@@ -1314,6 +1337,8 @@ export async function planV1Resume(
     ledger: LedgerRow;
     head: StructuredHandoffHead;
     branch: string;
+    /** The agent that is resuming, so the note can name the others. */
+    agent: string;
     now: number;
     currentTree?: string | null;
   }
@@ -1340,6 +1365,12 @@ export async function planV1Resume(
     readHint: LEDGER_READ_HINT,
     ledgerTools: LEDGER_TOOLS_LINE,
     unanchored: isUnobservedRepoSnapshot(repo),
+    otherWork: findOtherWork({
+      reader: { branch: input.branch, agent: input.agent },
+      saved: state.workstreams.filter((ws) => ws.repo && !isUnobservedRepoSnapshot(ws.repo)),
+      sightings: await agentSightings(ctx, userId, projectId, input.now),
+      now: input.now,
+    }),
     ...(input.currentTree ? { currentTree: input.currentTree } : {}),
   });
   return {

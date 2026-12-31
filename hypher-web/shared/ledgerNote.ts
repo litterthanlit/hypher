@@ -34,6 +34,7 @@ import {
   type LedgerItem,
   type LedgerState,
 } from "./ledgerFold";
+import { describeOtherWork, type OtherWork } from "./otherWork";
 
 /** The v1 note's budget, so the two notes cannot drift apart. */
 export const LEDGER_NOTE_BUDGET = NOTE_BUDGET;
@@ -60,6 +61,8 @@ export type LedgerNoteInput = {
    * rendered without it (the CLI's, today) is as it was.
    */
   ledgerTools?: string | null;
+  /** Other agents seen in this project, for a reader who is about to start (`findOtherWork`). */
+  otherWork?: OtherWork;
   /** True when the served note came from web captures/cold start before any Git checkout was observed. */
   unanchored?: boolean;
 };
@@ -174,6 +177,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
   ].filter(Boolean).join(" · ");
   const all = pieces(state, max, input.branch, ws?.branch);
   const old = unanchored ? null : describeOldNote(ws?.lastSealAt ?? input.savedAt, input.now);
+  const others = input.otherWork ? describeOtherWork(input.otherWork, { now: input.now, max, listLimit, shownJob: exact ? undefined : ws?.branch }) : [];
 
   /** The note with the first `take` pieces of each group, and a line for what is left. */
   const assemble = (take: { constraints: number; disputes: number; decisions: number }): { lines: string[]; left: number } => {
@@ -196,6 +200,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
         ? [`Workstream: branch ${branchLabel}, the most recently active; ${noteText(input.branch, 200)} has no workstream yet.`]
         : []),
       ...(old ? [old] : []),
+      ...others,
       `Constraints: ${all.constraints.slice(0, take.constraints).map((piece) => piece.text).join(" ") || "none recorded."}${hiddenRulesNote(all.hiddenRules)}`,
       ...(left.constraints.length ? [moreLine(left.constraints, "active constraint", hint)] : []),
       ...(all.disputes.length

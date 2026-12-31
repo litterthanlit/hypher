@@ -68,6 +68,17 @@ To go back, run `setMode` to `shadow` (the ledger keeps following saves) or `off
 
 A refused save or resume in `on` carries a `code`: `ledger-out-of-step` (the ledger and the saved rows are at different revisions), `corrupt-log`, `ledger-full` (a replay of more than 4,000 ops), `too-large`, `ops-refused`, `fold-failed`, or `window-invalid`. Read the error, then `status`, and set `shadow` if the project must keep saving while it is looked at.
 
+### Other agents at work
+
+An experiment, built and tested offline only. In mode `on`, the note a resume serves can hold two more lines, written by `shared/otherWork.ts`:
+
+- `Same branch:` another agent was seen on the reader's branch in the last 2 hours. It asks the reader to fetch, read the newest commits and tell the user before repeating a job.
+- `Other work:` up to five other branches where an agent was seen in the last 24 hours, newest first, each with its saved goal and next action. A branch nobody saved shows up to three changed file names instead. If the Goal and Next in the note belong to one of those branches, the line says so.
+
+An agent is seen when it saves, when its hooks send a checkpoint, or when it loads a handoff. For the last one, a receipt in mode `on` now keeps the branch, which every resume already sent. No new data leaves the computer. Entries leave the list by age alone, so a merged branch can stay for up to a day.
+
+The lines inform and never block. They cannot help an agent that is already running, because it reads the note only when it starts or resumes. An agent that does not use Hypher is never listed. Hypher records an agent's name and not its session, so it cannot show two sessions of the same agent on one branch, and an entry can be the reader's own earlier session.
+
 ## Decision ledger: `record_ops` and `read_ledger` (M2 slice 5)
 
 Built and unit-tested through the real route handlers and the real Convex handlers on the strict in-memory database; not deployed, not run on `hypher-demo`, not recorded. Both work only for a project whose ledger mode is `on` (see the section above). Everything an agent does today is unchanged: it still resumes with `prepare_handoff` and saves with `post_agent_event` (a proposal) or `hypher seal`. The CLI moves to `record_ops` in slice 6.
