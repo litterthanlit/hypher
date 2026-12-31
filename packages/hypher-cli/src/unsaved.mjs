@@ -19,6 +19,7 @@ const MAX_FETCHES = 500;
 
 const SWITCHED = /^checkout: moving from /;
 const TOOK_IN = /^(?:(?:pull|merge)\b.*: (?:Fast-forward|Merge made by )|reset: moving to )/;
+const MERGED_CLEANLY = /: Merge made by /;
 const REBASE = /^(?:pull|rebase)\b.*\((start|finish)\)/;
 
 /** HEAD's moves in this worktree, newest first. Each line names the commit, the time, and what moved it. */
@@ -66,11 +67,14 @@ function fetchedValues(root) {
 /**
  * True when every commit that differs between the two sides had already been fetched when the step happened. An agent's
  * own commits reach the remote by its own push, so being on the remote now proves nothing. A rebase copies commits, so
- * there the copies of a patch cancel out. A merge commit's own content came from its parents.
+ * there the copies of a patch cancel out. A merge commit can hold a conflict someone resolved here, so one that came in
+ * must have been fetched too, unless this step made it: Git makes one itself only when there was no conflict.
  */
-function wasFetched(root, { before, after, at, rebased }, fetched) {
+function wasFetched(root, { before, after, at, rebased, what }, fetched) {
   const known = [...new Set(fetched.filter((value) => value.at <= at).map((value) => value.commit))];
-  return git(root, ["rev-list", "--max-count=1", "--no-merges", ...(rebased ? ["--cherry-pick"] : []), `${before}...${after}`, "--not", ...known]) === "";
+  const unknown = (...options) => git(root, ["rev-list", "--max-count=2", ...options, ...(rebased ? ["--cherry-pick"] : []), `${before}...${after}`, "--not", ...known]);
+  const cameIn = unknown("--right-only");
+  return unknown("--left-only", "--no-merges") === "" && (cameIn === "" || (cameIn === after && MERGED_CLEANLY.test(what)));
 }
 
 /** The paths whose content differs between two trees or commits. */

@@ -81,7 +81,7 @@ async function world(t, { key = true } = {}) {
   assert.ok(linkFor("acme/widgets", env));
   const hook = (event, session = "s1", more = {}, agent = "codex") => handleAgentHook(agent, event, { cwd: repo, session_id: session, ...more }, env);
   return {
-    server, env, root, repo, git,
+    server, env, root, repo, git, theirs,
     edit: (name, text) => writeFileSync(path.join(repo, name), text),
     /** Someone else's work reaches GitHub. */
     othersPush(name = "theirs.txt") {
@@ -340,6 +340,23 @@ test("work an agent committed elsewhere and brought in is asked about, also when
   mergeSide(pushed);
   pushed.git("push", "-q", "origin", "main");
   asks(await pushed.stop("s1"), "merged here, then pushed");
+
+  // Two fetched branches that conflict. Only the resolution is this agent's.
+  const resolved = await world(t);
+  resolved.othersPush("a.txt");
+  resolved.theirs("checkout", "-q", "-b", "other", "HEAD~1");
+  writeFileSync(path.join(resolved.root, "elsewhere", "a.txt"), "other\n");
+  resolved.theirs("commit", "-qam", "other");
+  resolved.theirs("push", "-q", "origin", "other");
+  resolved.git("fetch", "-q", "origin");
+  await resolved.start("s1");
+  const side = path.join(resolved.root, "side");
+  resolved.git("worktree", "add", "-q", "-b", "side", side, "origin/main");
+  assert.throws(() => resolved.git("-C", side, "merge", "-q", "origin/other"), "a conflict");
+  writeFileSync(path.join(side, "a.txt"), "in neither branch\n");
+  resolved.git("-C", side, "commit", "-qam", "resolve");
+  resolved.git("merge", "-q", "side");
+  asks(await resolved.stop("s1"), "a conflict resolved in another worktree");
 
   const left = await world(t);
   await left.start("s1");
