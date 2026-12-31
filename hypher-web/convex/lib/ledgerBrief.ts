@@ -1,7 +1,6 @@
 import type { QueryCtx } from "../_generated/server";
 import type { Id } from "../_generated/dataModel";
-import { latestWorkstream } from "../../shared/ledgerFold";
-import { renderLedgerNote } from "../../shared/ledgerNote";
+import { renderLedgerNote, type BranchSave } from "../../shared/ledgerNote";
 import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "../../shared/ledgerApi";
 import { ledgerModeOf } from "../../shared/ledgerStore";
 import { loadLedgerRow, planLedgerRead } from "./ledgerEngine";
@@ -23,21 +22,20 @@ export async function ledgerBriefFor(
   projectId: Id<"objects">,
   now: number,
   selectedBranch?: string
-): Promise<{ note: string } | { problem: string } | null> {
+): Promise<{ note: string; branch: string; branchSave: BranchSave | null } | { problem: string } | null> {
   const ledger = await loadLedgerRow(ctx, userId, projectId);
   if (!ledger || ledgerModeOf(ledger) !== "on") return null;
-  const plan = await planLedgerRead(ctx, { userId, projectId, ledger });
+  const plan = await planLedgerRead(ctx, { userId, projectId, ledger, branch: selectedBranch });
   if (plan.kind === "refused") return { problem: plan.reason ?? plan.error };
-  const branch = plan.state.workstreams.find(ws => ws.branch === selectedBranch)?.branch
-    ?? latestWorkstream(plan.state)?.branch ?? plan.head.branch;
   return {
+    branch: plan.branch,
+    branchSave: plan.branchSave,
     note: renderLedgerNote({
       state: plan.state,
-      branch,
+      branch: plan.branch,
       revision: plan.revision,
       now,
-      from: plan.head.source,
-      savedAt: plan.head.savedAt,
+      branchSave: plan.branchSave,
       readHint: LEDGER_READ_HINT,
       ledgerTools: LEDGER_TOOLS_LINE,
     }),

@@ -11,7 +11,7 @@
 import { noteText } from "./handoffNote";
 import type { LedgerDispute, LedgerItem, LedgerState, LedgerWorkstream } from "./ledgerFold";
 import { latestWorkstream } from "./ledgerFold";
-import { renderLedgerNote } from "./ledgerNote";
+import { renderLedgerNote, type BranchSave } from "./ledgerNote";
 import type { OutcomeRow } from "./ledgerStore";
 
 /** What the "N more" lines of the note say to do, so an agent that sees a shortened list knows where the rest is. */
@@ -455,7 +455,7 @@ export type LedgerRead = {
  */
 export function buildLedgerRead(
   state: LedgerState,
-  meta: { revision: number; now: number; from?: string; savedAt?: number; fallbackBranch: string },
+  meta: { revision: number; now: number; branchSave?: BranchSave | null; from?: string; savedAt?: number; fallbackBranch: string },
   query: LedgerReadQuery
 ): LedgerRead {
   const latest = latestWorkstream(state);
@@ -476,6 +476,7 @@ export function buildLedgerRead(
       branch,
       revision: meta.revision,
       now: meta.now,
+      branchSave: meta.branchSave,
       from: meta.from,
       savedAt: meta.savedAt,
       readHint: LEDGER_READ_HINT,

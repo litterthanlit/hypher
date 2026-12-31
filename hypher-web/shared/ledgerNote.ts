@@ -39,13 +39,17 @@ import { describeOtherWork, MAX_BRANCHES, type OtherWork } from "./otherWork";
 /** The v1 note's budget, so the two notes cannot drift apart. */
 export const LEDGER_NOTE_BUDGET = NOTE_BUDGET;
 
+export type BranchSave = { at: number; agent?: string };
+
 export type LedgerNoteInput = {
   state: LedgerState;
   /** The reader's branch. With no workstream there, the most recently active one is shown, labeled. */
   branch: string;
   revision: number;
   now: number;
-  /** The project's newest save, on any branch. The header shows the save of the job it presents when the ledger knows it. */
+  /** The server supplies the save of the job shown. Null means no known save on that branch. */
+  branchSave?: BranchSave | null;
+  /** For callers with only the folded state and the project head. */
   from?: string;
   savedAt?: number;
   /** The local truth check. Absent on the server, which cannot see the working tree. */
@@ -170,14 +174,14 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
             .map((claim, index) => `${index + 1}) ${noteText(claim.text, max)}${claim.by ? ` (${noteText(claim.by, 40)})` : ""}`)
             .join(" ")}${claims.length > claimCap ? ` (${claims.length - claimCap} more${hint ? `: ${hint}` : ""})` : ""}.`;
   const unanchored = input.unanchored === true;
-  // The caller knows only the project's newest save. If that wrote to the job shown, it is the job's last save, seal or
-  // not. If it was another branch's, the closest the ledger keeps is this job's last seal.
-  const newestIsHere = ws?.lastRevision === input.revision;
-  const sealedAt = unanchored || newestIsHere ? null : (ws?.lastSealAt ?? null);
-  const savedAt = sealedAt ?? input.savedAt;
-  const from = sealedAt === null || sealedAt === input.savedAt
-    ? input.from
-    : claims.reduce((last, claim) => (claim.seq > last.seq ? claim : last), claims[0])?.by;
+  let { savedAt, from } = input;
+  if (input.branchSave !== undefined) {
+    savedAt = input.branchSave?.at;
+    from = input.branchSave?.agent;
+  } else if (!unanchored && ws?.lastSealAt != null && ws.lastRevision !== input.revision) {
+    savedAt = ws.lastSealAt;
+    from = claims.reduce((last, claim) => (claim.seq > last.seq ? claim : last), claims[0])?.by;
+  }
   const header = [
     "Hypher handoff",
     from ? `from ${noteText(from, 40)}` : null,
@@ -187,7 +191,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
     input.checkpoint ? `checkpoint ${formatAge(input.now - input.checkpoint.capturedAt)} ago` : null,
   ].filter(Boolean).join(" · ");
   const all = pieces(state, max, input.branch, ws?.branch);
-  const old = unanchored ? null : describeOldNote(ws?.lastSealAt ?? input.savedAt, input.now);
+  const old = unanchored ? null : describeOldNote(savedAt, input.now);
   const others = input.otherWork ? describeOtherWork(input.otherWork, { now: input.now, max, listLimit, shownJob: exact ? undefined : ws?.branch, branches: input.otherBranches }) : [];
 
   /** The note with the first `take` pieces of each group, and a line for what is left. */

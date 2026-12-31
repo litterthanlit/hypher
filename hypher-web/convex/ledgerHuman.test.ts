@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PulseWritebackStatus } from "../src/components/ProjectPulse";
+import { LedgerBriefView, PulseWritebackStatus } from "../src/components/ProjectPulse";
 import { recordForUser } from "./handoffVerdicts";
 import { patchCaptureMetadata, put } from "./objects";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
@@ -323,6 +323,44 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
     expect(view.disputes).toHaveLength(0);
     expect(view.items.find((i: any) => i.id === "d-1")?.status).toBe("approved");
     expect(view.items.find((i: any) => i.id === "d-2")?.status).toBe("retired");
+  });
+
+  it("shows Pulse and Copy the selected branch's save and compares its checkpoint to that same save", async () => {
+    const fake = new FakeConvex();
+    const projectId = await seedProject(fake);
+    const now = Date.now();
+    const save = (branch: string, agent: string, revision: number, at: number, op: unknown) =>
+      fake.run(recordOps, {
+        userId: "u1", projectId, source: agent, now: at,
+        call: { repo: { ...REPO, branch }, baseRevision: revision, ops: [op] },
+      });
+    const checkpoint = (branch: string, at: number) => fake.seed("handoffCheckpoints", {
+      ...REPO, branch, projectId, userId: "u1", treeHash: "t1", source: "cursor", event: "Stop",
+      changedFiles: ["app.ts"], receivedAt: at, capturedAt: at,
+    });
+    await save("main", "codex", 0, now - 86_400_000, { type: "seal", goal: "Ship", nextAction: "Test" });
+    await save("main", "cursor", 1, now - 120_000, { type: "task.upsert", text: "Totals", status: "done" });
+    await checkpoint("main", now - 90_000);
+    await save("side", "claude-code", 2, now - 60_000, { type: "seal", nextAction: "Review" });
+    await checkpoint("side", now - 30_000);
+
+    const view = await asUser(fake, "u1", getLedgerForProject, { projectId, branch: "main" });
+    const html = renderToStaticMarkup(createElement(LedgerBriefView, {
+      ledger: view, selectedBranch: "main", onSelectBranch: vi.fn(), busyId: null,
+      onApprove: vi.fn(), onRetire: vi.fn(), onResolveDispute: vi.fn(),
+    }));
+    expect(view.renderedBrief).toContain("from cursor · main");
+    expect.soft(html).toContain("saved by cursor · 2m ago");
+    const warning = (ledger: typeof view) => renderToStaticMarkup(createElement(PulseWritebackStatus, {
+      latestDelivery: null, latestCheckpoint: ledger.latestCheckpoint, latestHandoffAt: now,
+    }));
+    expect.soft(warning(view)).toContain("Unsealed checkpoint (cursor · main");
+    await save("main", "cursor", 3, now, { type: "seal", nextAction: "Review totals" });
+    const updated = await asUser(fake, "u1", getLedgerForProject, { projectId, branch: "main" });
+    expect(warning(updated)).not.toContain("Unsealed checkpoint");
+    const defaultView = await asUser(fake, "u1", getLedgerForProject, { projectId });
+    expect(defaultView.renderedBrief).toContain("from cursor · main");
+    expect(warning(defaultView)).not.toContain("Unsealed checkpoint");
   });
 
   it("returns latestDelivery verdict and latestCheckpoint in getForProject", async () => {

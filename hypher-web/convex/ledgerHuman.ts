@@ -18,6 +18,7 @@ import { requireBetaAccess } from "./lib/auth";
 import { runAsApiKeyUser, runAsOAuthUser, runAsSessionUser, touchOnOk } from "./lib/authenticatedAction";
 import { captureStandsInProject } from "./lib/captureChecks";
 import { ensureHumanLedgerOn, latestRepoForProject } from "./lib/captureLedgerBridge";
+import { checkpointAfterSave, lastAgentSave } from "./lib/handoffRows";
 import { ledgerBriefFor } from "./lib/ledgerBrief";
 import { appendAndStore, loadLedgerRow } from "./lib/ledgerEngine";
 import { ingestDumpIntoMemory } from "./lib/projectMemoryWrite";
@@ -244,11 +245,14 @@ export const getForProject = query({
     const ledger = await loadLedgerRow(ctx, userId, projectId);
     const mode = ledgerModeOf(ledger);
 
-    const deliveryRows = await ctx.db
-      .query("handoffDeliveries")
-      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .order("desc")
-      .take(10);
+    const [deliveryRows, brief] = await Promise.all([
+      ctx.db.query("handoffDeliveries")
+        .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+        .order("desc")
+        .take(10),
+      mode === "on" ? ledgerBriefFor(ctx, userId, projectId, Date.now(), branch) : null,
+    ]);
+    const shown = brief && "note" in brief ? brief : null;
     const latestDeliveryRow = deliveryRows.sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
 
     let latestCheckpoint: {
@@ -262,11 +266,13 @@ export const getForProject = query({
       event: string;
       source: string;
     } | null = null;
-    const newest = await ctx.db
-      .query("handoffCheckpoints")
-      .withIndex("by_user_project_receivedAt", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .order("desc")
-      .first();
+    // Before the first branch save Pulse can still show the project's newest crash checkpoint.
+    const checkpointBranch = mode === "on" ? branch ?? (shown?.branchSave ? shown.branch : undefined) : undefined;
+    const newest = checkpointBranch
+      ? await ctx.db.query("handoffCheckpoints").withIndex("by_user_project_branch", (q) =>
+        q.eq("userId", userId).eq("projectId", projectId).eq("branch", checkpointBranch)).first()
+      : await ctx.db.query("handoffCheckpoints").withIndex("by_user_project_receivedAt", (q) =>
+        q.eq("userId", userId).eq("projectId", projectId)).order("desc").first();
     if (newest) {
       latestCheckpoint = {
         branch: newest.branch,
@@ -305,7 +311,7 @@ export const getForProject = query({
       };
     }
 
-    const [allItems, workstreams, disputes, brief] = await Promise.all([
+    const [allItems, workstreams, disputes] = await Promise.all([
       ctx.db
         .query("ledgerItems")
         .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId))
@@ -320,9 +326,11 @@ export const getForProject = query({
         .query("ledgerDisputes")
         .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
         .take(50),
-      ledgerBriefFor(ctx, userId, projectId, Date.now(), branch),
     ]);
 
+    const checkpointSave = !latestCheckpoint ? null : latestCheckpoint.branch === shown?.branch
+      ? shown.branchSave
+      : await lastAgentSave(ctx, userId, projectId, latestCheckpoint.branch, ledger.revision);
     const sortedAllItems = [...allItems].sort((a, b) => b.seq - a.seq);
     const activeItems = sortedAllItems.filter((row) => row.status !== "retired").slice(0, 200);
     const retiredItems = sortedAllItems
@@ -375,8 +383,10 @@ export const getForProject = query({
           .filter((d) => d.claims.length > 0);
       })(),
       latestDelivery,
-      latestCheckpoint,
-      renderedBrief: brief && "note" in brief ? brief.note : null,
+      latestCheckpoint: latestCheckpoint && { ...latestCheckpoint, unsealed: checkpointAfterSave(latestCheckpoint, checkpointSave?.at) },
+      renderedBrief: shown?.note ?? null,
+      briefBranch: shown?.branch ?? null,
+      branchSave: shown?.branchSave ?? null,
     };
   },
 });
