@@ -5,7 +5,7 @@ import { handlers, proposal, repoAt, world, type World } from "../shared/ledgerW
 import { NO_GOAL_YET } from "../shared/ledgerV1";
 import { describeVerdict } from "../shared/handoffNote";
 import { UNOBSERVED_GIT_REF } from "../shared/structuredHandoff";
-import { snapshotForGeneratedUpsert } from "../shared/projectMemoryGenerate";
+import { compileHeuristicMemory, snapshotForGeneratedUpsert } from "../shared/projectMemoryGenerate";
 import { LedgerBriefView } from "../src/components/ProjectPulse";
 import { buildMcpToolResult } from "../src/lib/mcpTools";
 import { buildMcpContextForUser } from "./lib/mcpContext";
@@ -338,6 +338,39 @@ describe("closing a finished branch", () => {
     expect(JSON.stringify(rebuilt)).toContain("Other active task");
   });
 
+  it.each(["capture", "receipt"])("keeps owner edits through a later %s and a branch close", async kind => {
+    const w = await seeded();
+    const owner = {
+      summary: "Independent checkout identity.", currentGoal: "Build the shared cart.",
+      activeTasks: ["Write the shared help text."], blockers: ["Waiting for a package."],
+      openQuestions: ["Does the owner need the export?"],
+    };
+    await web(w, updateManual, { updatedAt: Date.now(), ...owner });
+    if (kind === "capture") {
+      await note(w, "Unrelated design note");
+    } else {
+      const event = w.fake.rows("agentEvents").find(event => event.title === old.goal)!;
+      expect(await internal(w, applyReceipt, {
+        eventId: event._id, title: event.title, body: event.body, kind: event.kind, source: event.source,
+        suggestedActions: event.suggestedActions, now: Date.now(),
+      })).toEqual({ applied: true });
+    }
+    const expected = {
+      ...(kind === "capture" ? { summary: owner.summary } : {}),
+      currentGoal: owner.currentGoal, activeTasks: expect.arrayContaining(owner.activeTasks),
+      blockers: owner.blockers, openQuestions: owner.openQuestions,
+    };
+    const before = w.fake.rows("projectMemories")[0];
+    expect(before.model).toBe(kind === "capture" ? "generate+dump" : "generate+receipt");
+    expect(before).toMatchObject(expected);
+    expect(await close(w, 2)).toMatchObject({ ok: true });
+    expect(w.fake.rows("projectMemories")[0]).toMatchObject(expected);
+    for (const input of [(await hosted(w))("get_synthesis_input"), await internal(w, generationInputForUser)]) {
+      expect.soft(JSON.stringify(input)).not.toContain("Retired");
+      expect.soft(JSON.stringify(input)).toContain(owner.currentGoal);
+    }
+  });
+
   it.each(["blocker", "next action"])("shows the owner's new %s after the last branch closes", async kind => {
     const w = await seeded();
     await close(w, 2);
@@ -349,6 +382,71 @@ describe("closing a finished branch", () => {
     expect.soft(fresh.ledgerNote).not.toContain("Retired");
     expect.soft((await web(w, getForProject)).workstreams.map((ws: any) => ws.branch)).toEqual([UNOBSERVED_GIT_REF]);
     expect((await w.resume({ currentRepo: repo })).proposal.goal).toBe(NO_GOAL_YET);
+  });
+
+  it("retires generated receipt fields alongside preserved owner text", async () => {
+    const w = await project();
+    await w.save(old, { base: 0, title: "Retired receipt", body: "Current goal: Retired focus. Direction: Retired delivery." });
+    const [event] = w.fake.rows("agentEvents");
+    await internal(w, applyReceipt, {
+      eventId: event._id, title: event.title, body: event.body, kind: event.kind, source: event.source,
+      suggestedActions: event.suggestedActions, now: Date.now(),
+    });
+    await web(w, updateManual, { updatedAt: Date.now(), openQuestions: ["Preserve this question?"] });
+    expect(await close(w, 1)).toMatchObject({ ok: true });
+    const after = JSON.stringify(await internal(w, generationInputForUser));
+    expect(after).toContain("Preserve this question?");
+    expect(after).not.toContain("Retired");
+  });
+
+  it.each(["goal", "nextAction"])("retires a clipped seed %s without deleting independent user entries", async field => {
+    const w = await project();
+    await web(w, seedColdStart, { [field]: "Retired seed ".repeat(30) });
+    await w.save(old, { base: 1 });
+    await note(w, "Unrelated design note");
+    await web(w, updateManual, { updatedAt: Date.now(), openQuestions: ["Preserve this question?"] });
+    expect(await close(w, 2)).toMatchObject({ ok: true });
+    const after = JSON.stringify(await internal(w, generationInputForUser));
+    expect(after).toContain("Preserve this question?");
+    expect(after).not.toContain("Retired");
+  });
+
+  it("does not mistake an owner summary that starts with the seed for a generated copy", async () => {
+    const w = await seeded();
+    const summary = "Goal: Retired seedling research continues across projects.";
+    await web(w, updateManual, { updatedAt: Date.now(), summary });
+    await close(w, 2);
+    expect(w.fake.rows("projectMemories")[0].summary).toBe(summary);
+  });
+
+  it("keeps the same goal and action supported by an open branch and its initial seed", async () => {
+    const w = await project();
+    const { goal, nextAction } = proposal();
+    await web(w, seedColdStart, { goal, nextAction });
+    await w.save(proposal(), { base: 1 });
+    await w.save(proposal({ repo }), { base: 2 });
+    await web(w, updateManual, {
+      updatedAt: Date.now(), summary: goal, activeTasks: [nextAction],
+      acceptedCrystallizedSuggestions: [{ kind: "open_action", sourceType: "capture", text: nextAction, createdAt: 1 }],
+    });
+    expect(await close(w, 3)).toMatchObject({ ok: true });
+    const memory = w.fake.rows("projectMemories")[0];
+    expect(memory).toMatchObject({ coldStartSeed: { goal, nextAction }, currentGoal: goal, summary: goal, activeTasks: [nextAction] });
+    expect((await internal(w, generationInputForUser)).memory.acceptedCrystallizedSuggestions).toHaveLength(1);
+  });
+
+  it.each([true, undefined])("removes scheduled receipt copies with agentSave %s", async marker => {
+    const w = await project();
+    await w.save(old, { base: 0, title: "Retired receipt", body: "Current goal: Retired focus. Direction: Retired delivery." });
+    w.fake.edit(w.handoffs()[0]._id, { agentSave: marker });
+    const input = await internal(w, generationInputForUser);
+    const now = Date.now();
+    const generated = compileHeuristicMemory({ projectName: input.project.name, items: [], events: input.events, now });
+    await internal(w, upsertGeneratedForUser, {
+      snapshot: snapshotForGeneratedUpsert(w.projectId, generated, now), generatedAt: now, model: "heuristic",
+    });
+    expect(await close(w, 1)).toMatchObject({ ok: true });
+    expect(JSON.stringify(await internal(w, generationInputForUser))).not.toContain("Retired");
   });
 
   it("keeps old work out of hosted context and synthesis input after closure", async () => {

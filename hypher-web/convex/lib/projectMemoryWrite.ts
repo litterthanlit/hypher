@@ -6,14 +6,14 @@ import {
   asProjectMemoryTargetTool,
   compileHeuristicMemory,
   mergeAcceptedNextActions,
+  PACKET_AGENT_EVENT_FETCH_LIMIT,
   type SilentMemorySnapshot,
 } from "../../shared/projectMemoryGenerate";
 
 const _internal = internal as any;
 
-/** A generated summary can quote a finished job anywhere, including after an unrelated dump.
- * In the closing transaction invalidate that derived text and keep work still attested by
- * an open branch. Decisions, constraints, original captures, events and the ledger stay intact. */
+/** Retire copies of finished work without discarding independent owner edits. A later dump or
+ * receipt can change the model name while carrying those edits into the next snapshot. */
 export async function retireDerivedWork(ctx: MutationCtx, finished: Doc<"workstreams">) {
   const { userId, projectId, branch } = finished;
   const memory = await ctx.db.query("projectMemories")
@@ -24,16 +24,54 @@ export async function retireDerivedWork(ctx: MutationCtx, finished: Doc<"workstr
       q.eq("userId", userId).eq("projectId", projectId).eq("closed", undefined)).collect();
   const goals = new Set(open.flatMap(ws => (ws.goals ?? []).map(goal => goal.text)));
   const next = new Set(open.flatMap(ws => ws.nextActions.map(action => action.text)));
-  const tasks = new Set(open.flatMap(ws => ws.tasks.map(task => task.text)));
-  const blockers = new Set(open.flatMap(ws => ws.blockers.map(blocker => blocker.text)));
+  const active = new Set([...goals, ...next, ...open.flatMap(ws => [...ws.tasks, ...ws.blockers].map(row => row.text))]);
   const seed = memory.coldStartSeed;
   const activeSeed = {
     ...(seed?.goal && goals.has(seed.goal) ? { goal: seed.goal } : {}),
     ...(seed?.nextAction && next.has(seed.nextAction) ? { nextAction: seed.nextAction } : {}),
   };
   const retired = new Set([...(finished.goals ?? []), ...finished.nextActions, ...finished.tasks, ...finished.blockers].map(row => row.text));
-  if (seed?.goal && !activeSeed.goal) retired.add(seed.goal);
-  if (seed?.nextAction && !activeSeed.nextAction) retired.add(seed.nextAction);
+  const retiredGoal = seed?.goal && !activeSeed.goal ? seed.goal : undefined;
+  const retiredAction = seed?.nextAction && !activeSeed.nextAction ? seed.nextAction : undefined;
+  for (const [label, value] of [["Goal", retiredGoal], ["Next", retiredAction]]) {
+    if (!value) continue;
+    retired.add(value);
+    // The compiler clips the seed headline and the stored goal to different lengths.
+    const derived = compileHeuristicMemory({
+      projectName: "Project", items: [{ content: `${label}: ${value}` }],
+      existing: { currentGoal: value }, now: memory.generatedAt,
+    });
+    if (label === "Goal") retired.add(derived.summary);
+    if (derived.currentGoal) retired.add(derived.currentGoal);
+    if (derived.activeTasks.length) for (const action of derived.nextActions) retired.add(action.title);
+  }
+  // Scheduled synthesis also uses branch events, even without an accepted receipt.
+  // Match their generated values, including focus and direction extracted from the body.
+  const retireReceipt = (event: Doc<"agentEvents">) => {
+    if (event.userId !== userId || event.projectId !== projectId || event.branch !== branch) return;
+    const derived = applyReceiptToMemory({ event, now: event.createdAt });
+    if (!derived.applied) return;
+    const { summary, currentGoal, currentDirection, activeTasks } = derived.memory;
+    for (const text of [summary, currentGoal, currentDirection, ...activeTasks]) if (text) retired.add(text);
+  };
+  const branchSaves = (marker: true | undefined) => ctx.db.query("handoffs")
+    .withIndex("by_user_project_branch_save", q =>
+      q.eq("userId", userId).eq("projectId", projectId).eq("proposal.repo.branch", branch).eq("agentSave", marker))
+    .order("desc");
+  const saves = await branchSaves(true).take(PACKET_AGENT_EVENT_FETCH_LIMIT);
+  // Fill the same budget with pre-marker handoffs without scanning human-only updates.
+  const remaining = PACKET_AGENT_EVENT_FETCH_LIMIT - saves.length;
+  if (remaining > 0) saves.push(...await branchSaves(undefined).take(remaining));
+  for (const save of saves) {
+    const event = save.eventId && await ctx.db.get(save.eventId);
+    if (event) retireReceipt(event);
+  }
+  const keep = (text: string) => {
+    if (active.has(text)) return true;
+    if (retired.has(text) || retired.has(text.replace(/[.!?]$/, ""))) return false;
+    // The initial web seed can share its headline with the next labelled field.
+    return !retiredGoal || !["Constraint", "Decision"].some(label => text.startsWith(`Goal: ${retiredGoal} ${label}: `));
+  };
   // Keep the accepted entries as history. Both receipts and handoff-derived suggestions
   // have source IDs, pointing to different tables. Shared decisions and rules still stand.
   const accepted = [];
@@ -43,32 +81,28 @@ export async function retireDerivedWork(ctx: MutationCtx, finished: Doc<"workstr
       const row = id ? await ctx.db.get(id) : null;
       const sourceBranch = row && row.userId === userId && row.projectId === projectId
         ? ("kind" in row ? row.branch : row.proposal?.repo.branch) : undefined;
-      if (sourceBranch === branch || (!sourceBranch && retired.has(item.text))) {
+      if (sourceBranch === branch || (!sourceBranch && !keep(item.text))) {
         retired.add(item.text);
+        if (row && "kind" in row && !saves.some(save => save.eventId === row._id)) retireReceipt(row);
         accepted.push({ ...item, status: "stale" as const });
         continue;
       }
     }
     accepted.push(item);
   }
-  // Manual edits and accepted actions may have no other copy. Keep independent owner text,
-  // including when it predates the close. Invalidate auto-generated prose instead of dating it anew.
-  const manual = memory.model === "manual" || memory.model.endsWith("+manual");
-  const keepManual = (text: string) => manual && !retired.has(text.replace(/[.!?]$/, "")) && !retired.has(text)
-    && !(seed?.goal && !activeSeed.goal && text.startsWith(`Goal: ${seed.goal}`));
   await ctx.db.patch(memory._id, {
     coldStartSeed: Object.keys(activeSeed).length ? activeSeed : undefined,
-    currentGoal: memory.currentGoal && (goals.has(memory.currentGoal) || keepManual(memory.currentGoal)) ? memory.currentGoal : activeSeed.goal,
-    activeTasks: memory.activeTasks?.filter(text => tasks.has(text) || next.has(text) || keepManual(text)),
-    blockers: memory.blockers?.filter(text => blockers.has(text) || keepManual(text)),
-    nextActions: memory.nextActions.filter(action => next.has(action.title) || (action.status === "accepted" && !retired.has(action.title))),
+    currentGoal: memory.currentGoal && keep(memory.currentGoal) ? memory.currentGoal : activeSeed.goal,
+    activeTasks: memory.activeTasks?.filter(keep),
+    blockers: memory.blockers?.filter(keep),
+    nextActions: memory.nextActions.filter(action => next.has(action.title) || (action.status === "accepted" && keep(action.title))),
     acceptedCrystallizedSuggestions: accepted,
-    summary: keepManual(memory.summary) ? memory.summary : "",
-    currentDirection: keepManual(memory.currentDirection) ? memory.currentDirection : "",
-    recentChanges: memory.recentChanges.filter(keepManual),
-    handoffNotes: memory.handoffNotes?.filter(keepManual),
-    openQuestions: memory.openQuestions.filter(keepManual),
-    staleAssumptions: memory.staleAssumptions?.filter(keepManual),
+    summary: keep(memory.summary) ? memory.summary : "",
+    currentDirection: keep(memory.currentDirection) ? memory.currentDirection : "",
+    recentChanges: memory.recentChanges.filter(keep),
+    handoffNotes: memory.handoffNotes?.filter(keep),
+    openQuestions: memory.openQuestions.filter(keep),
+    staleAssumptions: memory.staleAssumptions?.filter(keep),
   });
 }
 
