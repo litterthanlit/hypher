@@ -70,6 +70,8 @@ export const structuredHandoffWireValidator = v.object({
   handoffId: v.optional(v.string()),
   matchedProjectId: v.optional(v.union(v.string(), v.null())),
   matchedProjectName: v.optional(v.string()),
+  /** Ledger on only: the decisions this save added that nobody has approved yet. */
+  awaitingApproval: v.optional(v.array(v.string())),
   needsReview: v.optional(v.boolean()),
   revision: v.optional(v.number()),
   headRevision: v.optional(v.number()),

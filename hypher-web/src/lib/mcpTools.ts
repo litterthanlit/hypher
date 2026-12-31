@@ -930,6 +930,8 @@ export function formatAgentEventWriteResult(result: {
   handoffId?: string;
   matchedProjectId?: string | null;
   matchedProjectName?: string;
+  awaitingApproval?: string[];
+  ask?: string[];
   needsReview?: boolean;
   revision?: number;
   headRevision?: number;
@@ -964,13 +966,14 @@ export function formatAgentEventWriteResult(result: {
       handoffId: result.handoffId,
       matchedProjectId: result.matchedProjectId ?? null,
       matchedProjectName: result.matchedProjectName,
+      ...(result.awaitingApproval ? { awaitingApproval: result.awaitingApproval, ask: result.ask } : {}),
       needsReview: result.needsReview ?? false,
       revision: result.revision,
       headRevision: result.headRevision,
       transfersCode: false,
       checksOut: false,
     },
-    `${destination}${revisionLine}`
+    `${destination}${revisionLine}${(result.ask ?? []).map((question) => `\nAsk the user: ${question}`).join("")}`
   );
 }
 

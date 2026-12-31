@@ -29,8 +29,8 @@ export function approvalAsk(origin: string, projectId: string, ids: readonly str
 
 type RecordedDecisions = { ok: boolean; matchedProjectId?: string | null; awaitingApproval?: string[]; ask?: string[] };
 
-/** A `record_ops` answer with the approval link, one per ten decisions, added to what to ask the user. The route calls this: only it knows the site's address. */
-export function withApprovalAsk<T extends RecordedDecisions>(answer: T, origin: string): T {
+/** A save's answer with the approval link, one per ten decisions, added to what to ask the user. The route calls this: only it knows the site's address. */
+export function withApprovalAsk<T extends RecordedDecisions>(answer: T, origin: string): T & Pick<RecordedDecisions, "ask"> {
   if (!answer.ok || !answer.matchedProjectId || !answer.awaitingApproval?.length) return answer;
   const { matchedProjectId, awaitingApproval } = answer;
   const links: string[] = [];
