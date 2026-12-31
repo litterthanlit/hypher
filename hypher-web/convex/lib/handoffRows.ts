@@ -51,8 +51,9 @@ function hasAgent(source: string | undefined): boolean {
 /** Use server arrival time. Allow five minutes of clock skew, but not a late upload from an offline machine. */
 export function checkpointAfterSave(
   checkpoint: Pick<Doc<"handoffCheckpoints">, "receivedAt" | "capturedAt">,
-  savedAt: number | null | undefined
+  save: BranchSave | null
 ): boolean {
+  const savedAt = save?.at ?? save?.possibleAt;
   return savedAt == null || (checkpoint.receivedAt > savedAt && checkpoint.capturedAt > savedAt - 5 * 60_000);
 }
 
@@ -84,7 +85,8 @@ export async function lastAgentSave(
   // even for old projects with many human edits. If the history is unclear, omit the date.
   let scanned = 0;
   for await (const row of rows(undefined, saved?.revision ?? 0)) {
-    if (++scanned > 20) return null;
+    // The first unclassified row bounds older saves. Only checkpoints after it are certainly newer.
+    if (++scanned > 20) return { possibleAt: row.generatedAt };
     if (!hasAgent(row.sourceAgent)) continue;
     const key = row.idempotencyKey;
     if (!row.submitted && key) {

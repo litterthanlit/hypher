@@ -363,6 +363,39 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
     expect(warning(defaultView)).not.toContain("Unsealed checkpoint");
   });
 
+  it.each([false, true])("shows a first crash without a branch tab (main has a covered checkpoint: %s)", async (covered) => {
+    const fake = new FakeConvex();
+    const projectId = await seedProject(fake);
+    const checkpoint = (branch: string, at: number) => fake.seed("handoffCheckpoints", {
+      ...REPO, branch, projectId, userId: "u1", treeHash: "t1", source: "cursor", event: "Stop",
+      changedFiles: ["app.ts"], receivedAt: at, capturedAt: at,
+    });
+    const pulse = (branch?: string) => asUser(fake, "u1", getLedgerForProject, { projectId, branch });
+    const main = covered ? await checkpoint("main", 10) : null;
+    await checkpoint("fresh", 20);
+    await fake.run(recordOps, {
+      userId: "u1", projectId, source: "codex", now: 30,
+      call: { repo: REPO, baseRevision: 0, ops: [{ type: "seal", goal: "Ship", nextAction: "Test" }] },
+    });
+    const view = await pulse();
+    expect(view.workstreams.map((ws: { branch: string }) => ws.branch)).toEqual(["main"]);
+    expect.soft(view.latestCheckpoint).toMatchObject({ branch: "fresh", unsealed: true });
+    const selected = (await pulse("main")).latestCheckpoint;
+    if (covered) expect(selected).toMatchObject({ branch: "main", unsealed: false });
+    else expect(selected).toBeNull();
+
+    // A project decision can save fresh without giving it a workstream.
+    await fake.run(recordOps, {
+      userId: "u1", projectId, source: "cursor", now: 40,
+      call: { repo: { ...REPO, branch: "fresh" }, baseRevision: 1, ops: [{ type: "constraint.add", text: "No new dependencies" }] },
+    });
+    expect((await pulse()).latestCheckpoint?.unsealed).toBe(false);
+    if (main) fake.edit(main, { receivedAt: 50, capturedAt: 50 });
+    else await checkpoint("main", 50);
+    await checkpoint("newer", 60);
+    expect((await pulse()).latestCheckpoint).toMatchObject({ branch: "main", unsealed: true });
+  });
+
   it("returns latestDelivery verdict and latestCheckpoint in getForProject", async () => {
     const fake = new FakeConvex();
     const projectId = await seedProject(fake, "on");

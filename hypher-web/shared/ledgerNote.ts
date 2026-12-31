@@ -39,7 +39,10 @@ import { describeOtherWork, MAX_BRANCHES, type OtherWork } from "./otherWork";
 /** The v1 note's budget, so the two notes cannot drift apart. */
 export const LEDGER_NOTE_BUDGET = NOTE_BUDGET;
 
-export type BranchSave = { at: number; agent?: string };
+/** A capped history lookup can bound the last possible save without knowing its date or author. */
+export type BranchSave =
+  | { at: number; agent?: string; possibleAt?: never }
+  | { possibleAt: number; at?: never; agent?: never };
 
 export type LedgerNoteInput = {
   state: LedgerState;
@@ -49,7 +52,7 @@ export type LedgerNoteInput = {
   now: number;
   /** The server supplies the save of the job shown. Null means no known save on that branch. */
   branchSave?: BranchSave | null;
-  /** For callers with only the folded state and the project head. */
+  /** Explicit metadata for older direct callers. Never infer the save from a goal change. */
   from?: string;
   savedAt?: number;
   /** The local truth check. Absent on the server, which cannot see the working tree. */
@@ -174,14 +177,8 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
             .map((claim, index) => `${index + 1}) ${noteText(claim.text, max)}${claim.by ? ` (${noteText(claim.by, 40)})` : ""}`)
             .join(" ")}${claims.length > claimCap ? ` (${claims.length - claimCap} more${hint ? `: ${hint}` : ""})` : ""}.`;
   const unanchored = input.unanchored === true;
-  let { savedAt, from } = input;
-  if (input.branchSave !== undefined) {
-    savedAt = input.branchSave?.at;
-    from = input.branchSave?.agent;
-  } else if (!unanchored && ws?.lastSealAt != null && ws.lastRevision !== input.revision) {
-    savedAt = ws.lastSealAt;
-    from = claims.reduce((last, claim) => (claim.seq > last.seq ? claim : last), claims[0])?.by;
-  }
+  const savedAt = input.branchSave === undefined ? input.savedAt : input.branchSave?.at;
+  const from = input.branchSave === undefined ? input.from : input.branchSave?.agent;
   const header = [
     "Hypher handoff",
     from ? `from ${noteText(from, 40)}` : null,

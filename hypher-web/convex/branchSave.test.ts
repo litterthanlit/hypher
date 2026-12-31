@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { handlers, proposal, repoAt, world, type World } from "../shared/ledgerWorld";
 import type { Id } from "./_generated/dataModel";
-import { executeHumanItemAction } from "./ledgerHuman";
+import { executeHumanItemAction, getForProject } from "./ledgerHuman";
+import { lastAgentSave } from "./lib/handoffRows";
 import { ledgerBriefFor } from "./lib/ledgerBrief";
 
 const DAY = 86_400_000;
@@ -112,6 +113,39 @@ describe("the last agent save of the branch shown", () => {
     await record(w, "main", "observer", RECENT + 1, { type: "evidence.record", command: "npm test", exitCode: 0, tree: "a".repeat(40), capturedAt: RECENT });
     if (legacy) for (const row of w.handoffs()) w.fake.edit(row._id, { agentSave: undefined });
     expect(await w.resume({ now: NOW })).toMatchObject({ sourceAgent: "cursor", savedAt: OLD + 1 });
+  });
+
+  it("bounds old history without inventing a date or reviving a checkpoint covered by a possible save", async () => {
+    const w = await started();
+    await w.fake.seed("betaAccess", { userId: "u1", grantedAt: 1 });
+    const pulseHandler = (getForProject as unknown as { _handler: typeof handlers.read })._handler;
+    const pulse = () => w.fake.run((ctx) => pulseHandler({
+      ...ctx, auth: { getUserIdentity: async () => ({ subject: "u1" }) },
+    }, { projectId: w.projectId }), {});
+    for (let i = 0; i < 20; i++) {
+      await record(w, "main", "observer", RECENT + i, {
+        type: "evidence.record", command: "npm test", exitCode: 0, tree: "a".repeat(40), capturedAt: RECENT + i,
+      });
+    }
+    for (const row of w.handoffs()) w.fake.edit(row._id, { agentSave: undefined });
+    const checkpoint = await w.fake.seed("handoffCheckpoints", {
+      ...repoAt(), userId: "u1", projectId: w.projectId, capturedAt: OLD - 1, receivedAt: OLD - 1,
+      source: "cursor", treeHash: "a".repeat(40), event: "Stop", changedFiles: ["app.ts"],
+    });
+    await w.fake.run((ctx) => lastAgentSave(ctx, "u1", w.projectId as Id<"objects">, "main", 21), {});
+    expect(w.fake.lastRun.reads.handoffOps).toBe(20);
+    const old = await w.resume({ now: NOW });
+    expect.soft(old.checkpoint).toBeUndefined();
+    expect(old.savedAt).toBeUndefined();
+    expect(old.sourceAgent).toBeUndefined();
+    expect(header(old.ledgerNote)).toBe("Hypher handoff · main · revision 21");
+    expect(old.ledgerNote).not.toContain("Old note:");
+    expect.soft((await pulse()).latestCheckpoint.unsealed).toBe(false);
+
+    // The checkpoint predates all 20 checks, but is newer than every possible save.
+    w.fake.edit(checkpoint, { capturedAt: OLD + 1, receivedAt: OLD + 1 });
+    expect((await w.resume({ now: NOW })).checkpoint).toMatchObject({ capturedAt: OLD + 1 });
+    expect((await pulse()).latestCheckpoint.unsealed).toBe(true);
   });
 
   it("checks a new branch's own checkpoint even while showing a borrowed goal", async () => {

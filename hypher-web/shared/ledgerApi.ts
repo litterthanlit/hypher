@@ -455,7 +455,7 @@ export type LedgerRead = {
  */
 export function buildLedgerRead(
   state: LedgerState,
-  meta: { revision: number; now: number; branchSave?: BranchSave | null; from?: string; savedAt?: number; fallbackBranch: string },
+  meta: { revision: number; now: number; branchSave?: BranchSave | null; fallbackBranch: string },
   query: LedgerReadQuery
 ): LedgerRead {
   const latest = latestWorkstream(state);
@@ -477,8 +477,6 @@ export function buildLedgerRead(
       revision: meta.revision,
       now: meta.now,
       branchSave: meta.branchSave,
-      from: meta.from,
-      savedAt: meta.savedAt,
       readHint: LEDGER_READ_HINT,
       ledgerTools: LEDGER_TOOLS_LINE,
     });

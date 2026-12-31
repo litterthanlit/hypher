@@ -268,11 +268,21 @@ export const getForProject = query({
     } | null = null;
     // Before the first branch save Pulse can still show the project's newest crash checkpoint.
     const checkpointBranch = mode === "on" ? branch ?? (shown?.branchSave ? shown.branch : undefined) : undefined;
-    const newest = checkpointBranch
+    const newestInProject = () => ctx.db.query("handoffCheckpoints").withIndex("by_user_project_receivedAt", (q) =>
+      q.eq("userId", userId).eq("projectId", projectId)).order("desc").first();
+    let newest = checkpointBranch
       ? await ctx.db.query("handoffCheckpoints").withIndex("by_user_project_branch", (q) =>
         q.eq("userId", userId).eq("projectId", projectId).eq("branch", checkpointBranch)).first()
-      : await ctx.db.query("handoffCheckpoints").withIndex("by_user_project_receivedAt", (q) =>
-        q.eq("userId", userId).eq("projectId", projectId)).order("desc").first();
+      : await newestInProject();
+    // A crash before the first save leaves a checkpoint but no workstream tab to select.
+    if (!branch && checkpointBranch && shown && (!newest || !checkpointAfterSave(newest, shown.branchSave))) {
+      const other = await newestInProject();
+      if (other && other.branch !== checkpointBranch) {
+        const workstream = await ctx.db.query("workstreams").withIndex("by_user_project_branch", (q) =>
+          q.eq("userId", userId).eq("projectId", projectId).eq("branch", other.branch)).first();
+        if (!workstream) newest = other;
+      }
+    }
     if (newest) {
       latestCheckpoint = {
         branch: newest.branch,
@@ -383,10 +393,10 @@ export const getForProject = query({
           .filter((d) => d.claims.length > 0);
       })(),
       latestDelivery,
-      latestCheckpoint: latestCheckpoint && { ...latestCheckpoint, unsealed: checkpointAfterSave(latestCheckpoint, checkpointSave?.at) },
+      latestCheckpoint: latestCheckpoint && { ...latestCheckpoint, unsealed: checkpointAfterSave(latestCheckpoint, checkpointSave) },
       renderedBrief: shown?.note ?? null,
       briefBranch: shown?.branch ?? null,
-      branchSave: shown?.branchSave ?? null,
+      branchSave: shown?.branchSave?.at !== undefined ? shown.branchSave : null,
     };
   },
 });

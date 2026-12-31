@@ -23,6 +23,7 @@ import { API_CAPTURE_SOURCE, capturePinnedAsDecision, captureStandsInProject, ma
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { isCheckCommand } from "../shared/checkCommand";
 import { ledgerModeOf } from "../shared/ledgerStore";
+import type { BranchSave } from "../shared/ledgerNote";
 import { NO_DECISION_YET, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../shared/ledgerV1";
 import { compileHeuristicMemory, expandConstraintLines, isSkeletonSummary, splitSentences } from "../shared/projectMemoryGenerate";
 import { findSecretInValue } from "../shared/secretScan";
@@ -1097,15 +1098,14 @@ export const deliverForUser = internalMutation({
         .first();
       if (latestCp) {
         // Compare against the last save on this branch (not another branch's later save).
-        let branchSavedAt: number | null = null;
+        let branchSave: BranchSave | null = null;
         if (ledgerView && head) {
           // A branch can already have a decision-only save while it still borrows another branch's goal.
-          const own = head.proposal.repo.branch === args.currentRepo.branch ? ledgerView.branchSave
+          branchSave = head.proposal.repo.branch === args.currentRepo.branch ? ledgerView.branchSave
             : await lastAgentSave(ctx, args.userId, args.projectId, args.currentRepo.branch, head.revision);
-          branchSavedAt = own?.at ?? null;
         } else if (loaded) {
           if (loaded.head.proposal.repo.branch === args.currentRepo.branch) {
-            branchSavedAt = loaded.head.savedAt;
+            branchSave = { at: loaded.head.savedAt };
           } else {
             const history = await ctx.db
               .query("handoffs")
@@ -1117,10 +1117,10 @@ export const deliverForUser = internalMutation({
             const branchRow = history.find(
               (row) => row.schemaVersion === 1 && row.proposal?.repo?.branch === args.currentRepo.branch
             );
-            branchSavedAt = typeof branchRow?.generatedAt === "number" ? branchRow.generatedAt : null;
+            if (typeof branchRow?.generatedAt === "number") branchSave = { at: branchRow.generatedAt };
           }
         }
-        if (checkpointAfterSave(latestCp, branchSavedAt)) {
+        if (checkpointAfterSave(latestCp, branchSave)) {
           checkpoint = {
             capturedAt: latestCp.capturedAt,
             source: latestCp.source,

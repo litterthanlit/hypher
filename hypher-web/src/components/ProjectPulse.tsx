@@ -314,7 +314,7 @@ export function LedgerBriefView({
             <span>branch {activeWorkstream.branch}</span>
           </>
         ) : null}
-        {save ? (
+        {save?.at !== undefined ? (
           <>
             <span aria-hidden>·</span>
             <span>saved{save.agent ? ` by ${save.agent} ·` : ""} {timeAgo(save.at)}</span>
