@@ -54,7 +54,11 @@ export function windowNextAction(ws: LedgerWorkstream | undefined): string {
   const claims = ws?.nextActions ?? [];
   if (claims.length === 0) return NO_NEXT_ACTION_YET;
   if (claims.length === 1) return claims[0].text;
-  const joined = `${claims.length} next actions were recorded and not settled; ask the user which comes first: ${claims
+  return listedNextActions(claims, "next actions. Ask only about conflicts or priorities the user must decide.");
+}
+
+function listedNextActions(claims: LedgerWorkstream["nextActions"], guidance: string): string {
+  const joined = `${claims.length} ${guidance} ${claims
     .map((claim, index) => `${index + 1}) ${claim.text}`)
     .join(" ")}`;
   return joined.length > LEDGER_MAX_TEXT ? `${joined.slice(0, LEDGER_MAX_TEXT - 1)}…` : joined;
@@ -357,7 +361,11 @@ export function planV1Save(input: {
   if (nextChanged) {
     const shownNow = windowNextAction(ws);
     if (shownNow !== base.proposal.nextAction && shownNow !== snapshot.nextAction) {
-      conflicts.push("the next action was changed since you saw it");
+      // Older v1 snapshots stored the question alongside the list. A copy change alone
+      // must not strand those readers. Refuse this exception after another write here.
+      const sameLegacyList = ws && ws.nextActions.length > 1 && ws.lastRevision <= baseRevision
+        && base.proposal.nextAction === listedNextActions(ws.nextActions, "next actions were recorded and not settled; ask the user which comes first:");
+      if (!sameLegacyList) conflicts.push("the next action was changed since you saw it");
     }
   }
   if (goalChanged || nextChanged) {

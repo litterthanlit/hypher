@@ -529,7 +529,7 @@ describe("section F through record_ops: the note, rebasing, retries, and branche
     await record("claude-code", [{ type: "seal", nextAction: "Fix the cart total" }], { baseRevision: 3 }, "main");
     expect(workstreamOf(r.w.state(), "main")?.nextActions.map((claim) => claim.text)).toEqual(["Add the e2e test", "Fix the cart total"]);
     const brief = await mcp("read_ledger", { repository: "litterthanlit/hypher", branch: "main" });
-    expect(brief.structured.note).toContain("2 next actions were recorded on main and none has settled it; ask the user which comes first: 1) Add the e2e test (codex) 2) Fix the cart total (claude-code).");
+    expect(brief.structured.note).toContain("2 next actions on main. Ask only about conflicts or priorities the user must decide. 1) Add the e2e test (codex) 2) Fix the cart total (claude-code).");
     // The other branch is untouched.
     expect(workstreamOf(r.w.state(), "feature/side")?.nextActions.map((claim) => claim.text)).toEqual(["Try the side idea"]);
 
