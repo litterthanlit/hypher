@@ -186,9 +186,12 @@ describe("an old note", () => {
 
   it("ledger on: goes by the last save of the job shown, not by a newer save on another branch", () => {
     const sim = new LedgerSim();
-    sim.accept([decisionAdd("Stripe only"), seal("Review PR 92", "Clean up")], { branch: "main", at: NOW - 94 * DAY });
+    sim.accept([decisionAdd("Stripe only"), seal("Review PR 92", "Clean up")], { branch: "main", at: NOW - 94 * DAY, actor: { agent: "cursor", client: "test" } });
     sim.accept([seal("Test", "Fix invites")], { branch: "codex/invites", at: NOW - 60_000 });
-    const server = (branch: string) => renderLedgerNote({ state: sim.state(), branch, revision: 2, now: NOW, savedAt: NOW - 60_000 });
+    const server = (branch: string) => renderLedgerNote({ state: sim.state(), branch, revision: 2, now: NOW, from: "codex", savedAt: NOW - 60_000 });
+    expect(line(server("main"), "Hypher handoff")).toBe("Hypher handoff · from cursor · main · revision 2 · saved 94 days ago");
+    expect(line(server("codex/invites"), "Hypher handoff")).toBe("Hypher handoff · from codex · codex/invites · revision 2 · saved 60 s ago");
+    expect(line(server("new/branch"), "Hypher handoff")).toBe("Hypher handoff · from codex · new/branch · revision 2 · saved 60 s ago");
     expect(line(server("main"), "Old note:")).toMatch(/saved 94 days ago/);
     expect(server("codex/invites")).not.toContain("Old note:");
     const local = composeLedgerNote({ serverNote: server("main"), verdict: { kind: "identical", stop: false }, now: NOW, quietSameTool: true });
