@@ -30,6 +30,7 @@ describe("the home page before the first project", () => {
     expect(html).toContain("npx @litterthanlit/hypher-cli init");
     expect(html).toContain('href="/app/settings/integrations"');
     expect(html).toContain("/hooks");
+    expect(html).toContain(">Pilot<");
     expect(html.indexOf("hypher-cli init")).toBeLessThan(html.indexOf("<textarea"));
     expect(html.match(/<h1/g)).toHaveLength(1);
   });

@@ -6,6 +6,7 @@ import Link from "next/link";
 import type { CaptureResult, Project, ProjectSuggestion, AnyObject } from "@/types";
 import { getDisplayName } from "@/types";
 import { mergeCaptureDraft } from "@/lib/fileIngest";
+import { mayFocusNote } from "@/lib/noteFocus";
 import { FirstProjectSetup } from "./FirstProjectSetup";
 import { HypherMark } from "./HypherMark";
 import { ProjectAssignPopup } from "./ProjectAssignPopup";
@@ -78,10 +79,9 @@ export function CaptureHome({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const appliedDraftNonceRef = useRef<number | null>(null);
+  const noteSavedRef = useRef(false);
 
   const firstRun = projectsLoaded && projects.length === 0;
-  // On the first run the setup command comes before the note box, so the cursor stays out of the box.
-  const readyForNote = projectsLoaded && !firstRun;
   const HeroTitle = firstRun ? "h2" : "h1";
 
   const sortedProjects = useMemo(
@@ -124,8 +124,13 @@ export function CaptureHome({
   }, []);
 
   useEffect(() => {
-    if (readyForNote && step === "idle") inputRef.current?.focus();
-  }, [readyForNote, step]);
+    const active = document.activeElement;
+    const focusElsewhere = active !== null && active !== document.body && active !== inputRef.current;
+    const choosingProject = step !== "idle";
+    if (mayFocusNote({ choosingProject, firstRun, projectsLoaded, noteSaved: noteSavedRef.current, focusElsewhere })) {
+      inputRef.current?.focus();
+    }
+  }, [firstRun, projectsLoaded, step]);
 
   const handleSubmit = useCallback(async () => {
     const trimmed = text.trim();
@@ -139,6 +144,7 @@ export function CaptureHome({
     const result = await onCapture(trimmed, null);
     setCapturedNoteId(result.noteId);
     setAiSuggestions(result.suggestions);
+    noteSavedRef.current = true;
     setStep("assigning");
     setText("");
   }, [onCapture, targetProject, text]);

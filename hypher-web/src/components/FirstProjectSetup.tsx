@@ -9,6 +9,7 @@ export function FirstProjectSetup() {
   const { copied, copy } = useCopySnippet();
   return (
     <section className="first-project-setup" aria-labelledby="first-project-setup-title">
+      <p className="home-hero-eyebrow">Pilot</p>
       <h1 id="first-project-setup-title" className="home-hero-title-mock">Connect your agents</h1>
       <p>
         Run this in the folder of a GitHub project, then click Approve in the browser. That makes your first project
