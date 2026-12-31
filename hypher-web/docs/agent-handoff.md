@@ -72,12 +72,14 @@ A refused save or resume in `on` carries a `code`: `ledger-out-of-step` (the led
 
 An experiment, built and tested offline only. In mode `on`, the note a resume serves can hold two more lines, written by `shared/otherWork.ts`:
 
-- `Same branch:` another agent was seen on the reader's branch in the last 2 hours. It asks the reader to fetch, read the newest commits and tell the user before repeating a job.
+- `Same branch:` another agent was seen on the reader's branch in the last 2 hours. If it saved and then stopped, or its session ended, that is an ordinary handoff: the line only says to fetch before a push. If it was active 2 minutes or more after its save, or never saved, it may still be working: the line asks the reader to read the newest commits first.
 - `Other work:` up to five other branches where an agent was seen in the last 24 hours, newest first, each with its saved goal and next action. A branch nobody saved shows up to three changed file names instead. If the Goal and Next in the note belong to one of those branches, the line says so.
+
+Both lines are for the agent. They tell it to raise the matter with the user only when the work really overlaps. They get the room that rules, disputes, and decisions leave, so in a full note fewer branches are listed, or none. Only the line about an agent that may still be working on the branch always stays.
 
 An agent is seen when it saves, when its hooks send a checkpoint, or when it loads a handoff. For the last one, a receipt in mode `on` now keeps the branch, which every resume already sent. No new data leaves the computer. Entries leave the list by age alone, so a merged branch can stay for up to a day.
 
-The lines inform and never block. They cannot help an agent that is already running, because it reads the note only when it starts or resumes. An agent that does not use Hypher is never listed. Hypher records an agent's name and not its session, so it cannot show two sessions of the same agent on one branch, and an entry can be the reader's own earlier session.
+The lines inform and never block. They cannot help an agent that is already running, because it reads the note only when it starts or resumes. An agent that does not use Hypher is never listed. A client that gives no name is stored as `agent`, which can be the reader itself, so it is left out on the reader's branch and shown as "an agent" elsewhere. Hypher records an agent's name and not its session, so it cannot show two sessions of the same agent on one branch, and an entry can be the reader's own earlier session.
 
 ## Decision ledger: `record_ops` and `read_ledger` (M2 slice 5)
 

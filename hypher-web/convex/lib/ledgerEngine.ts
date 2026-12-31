@@ -1303,6 +1303,8 @@ export type V1ResumePlan =
 
 /** How many of the newest checkpoints, and of the newest loads, a resume reads to find other agents. */
 const SIGHTINGS_READ = 40;
+/** More, because one agent's repeated starts each leave a receipt and would push the others out. */
+const LOADS_READ = 200;
 
 /** Where agents were last seen, saves aside: the newest checkpoint of each branch, and who loaded a handoff on which branch. */
 async function agentSightings(ctx: Reader, userId: string, projectId: Id<"objects">, now: number): Promise<AgentSighting[]> {
@@ -1315,10 +1317,10 @@ async function agentSightings(ctx: Reader, userId: string, projectId: Id<"object
     .query("handoffDeliveries")
     .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
     .order("desc")
-    .take(SIGHTINGS_READ);
+    .take(LOADS_READ);
   return [
     // A laptop can send a checkpoint hours after it was captured, and its clock can run ahead.
-    ...checkpoints.map((row) => ({ branch: row.branch, agent: row.source, at: Math.min(row.capturedAt, row.receivedAt), files: row.changedFiles })),
+    ...checkpoints.map((row) => ({ branch: row.branch, agent: row.source, at: Math.min(row.capturedAt, row.receivedAt), files: row.changedFiles, ...(row.event === "SessionEnd" ? { left: true as const } : {}) })),
     ...loads.flatMap((row) => (row.branch && row.result !== "failed" ? [{ branch: row.branch, agent: row.destination, at: row.createdAt }] : [])),
   ];
 }

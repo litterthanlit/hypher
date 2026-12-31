@@ -7,6 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordForUser } from "../convex/handoffCheckpoints";
 import { NOTE_CHAR_LIMIT } from "./handoffNote";
+import type { LedgerState } from "./ledgerFold";
+import { LEDGER_NOTE_BUDGET, renderLedgerNote } from "./ledgerNote";
 import { proposal, repoAt, world, type World } from "./ledgerWorld";
 import { describeOtherWork, findOtherWork, OTHER_WORK_MS, OTHER_WORK_PREFIX, SAME_BRANCH_MS, SAME_BRANCH_PREFIX } from "./otherWork";
 
@@ -39,11 +41,11 @@ async function save(w: World, agent: string, branch: string, clock: string, goal
   expect(saved).toMatchObject({ ok: true });
 }
 
-const checkpoint = (w: World, agent: string, branch: string, capturedAt: number, changedFiles: string[], receivedAt = capturedAt) =>
+const checkpoint = (w: World, agent: string, branch: string, capturedAt: number, changedFiles: string[], receivedAt = capturedAt, event = "Stop") =>
   w.fake.run((recordForUser as any)._handler, {
     userId: "u1",
     projectId: w.projectId,
-    checkpoint: { repository: "litterthanlit/hypher", branch, commit: "a".repeat(40), treeHash: "b".repeat(40), dirty: true, changedFiles, source: agent, event: "Stop", capturedAt },
+    checkpoint: { repository: "litterthanlit/hypher", branch, commit: "a".repeat(40), treeHash: "b".repeat(40), dirty: true, changedFiles, source: agent, event, capturedAt },
     now: receivedAt,
   });
 
@@ -59,9 +61,9 @@ describe("December 31, pull request 259", () => {
 
   it("tells the Mac agent, starting on the branch, that the cloud agent was just there", async () => {
     const w = await cloudAgentWasHere();
-    const here = line(await resume(w, "codex", PR_259, "00:15:00"), SAME_BRANCH_PREFIX);
-    expect(here).toContain("claude-code seen 44 min ago on this branch");
-    expect(here).toContain("fetch and read the newest commits");
+    expect(line(await resume(w, "codex", PR_259, "00:15:00"), SAME_BRANCH_PREFIX)).toBe(
+      "Same branch: claude-code saved 44 min ago. Fetch before you push. No need to mention this."
+    );
   });
 
   it("tells the Mac agent, starting on main, which branch has that job", async () => {
@@ -76,7 +78,7 @@ describe("December 31, pull request 259", () => {
   it("tells the cloud agent, starting again after the 00:28 comment, that the Mac agent loaded the branch and saved nothing", async () => {
     const w = await cloudAgentWasHere();
     await resume(w, "codex", PR_259, "00:15:00");
-    expect(line(await resume(w, "claude-code", PR_259, "00:28:30"), SAME_BRANCH_PREFIX)).toContain("codex seen 14 min ago on this branch");
+    expect(line(await resume(w, "claude-code", PR_259, "00:28:30"), SAME_BRANCH_PREFIX)).toContain("codex seen 14 min ago and may still be working. Before you edit or push, fetch and read the newest commits.");
   });
 
   it("does not show an agent that never reached Hypher, which is what the cloud agent was that night", async () => {
@@ -85,6 +87,89 @@ describe("December 31, pull request 259", () => {
     expect(answer.ledgerNote).not.toContain(SAME_BRANCH_PREFIX);
     expect(line(answer, OTHER_WORK_PREFIX)).not.toContain(PR_259);
     expect(line(answer, OTHER_WORK_PREFIX)).toContain("Agents that do not use Hypher are not listed");
+  });
+});
+
+describe("switching agents, which is what Hypher is for", () => {
+  const FETCH_ONLY = /^Same branch: codex saved .+ ago\. Fetch before you push\. No need to mention this\.$/;
+
+  it("asks for nothing but a fetch after an ordinary save, though the save's own turn ends after it", async () => {
+    const w = await project("on", "codex");
+    expect(line(await resume(w, "claude-code", "main", "23:01:00"), SAME_BRANCH_PREFIX)).toMatch(FETCH_ONLY);
+    await checkpoint(w, "codex", "main", at("23:01:30"), []);
+    expect(line(await resume(w, "claude-code", "main", "23:10:00"), SAME_BRANCH_PREFIX)).toMatch(FETCH_ONLY);
+  });
+
+  it("warns when the other agent went on after its save, until its session ends", async () => {
+    const w = await project("on", "codex");
+    await checkpoint(w, "codex", "main", at("23:05:00"), ["a.ts"]);
+    expect(line(await resume(w, "claude-code", "main", "23:06:00"), SAME_BRANCH_PREFIX)).toContain("codex seen 60 s ago and may still be working");
+    await checkpoint(w, "codex", "main", at("23:07:00"), ["a.ts"], at("23:07:00"), "SessionEnd");
+    expect(line(await resume(w, "claude-code", "main", "23:08:00"), SAME_BRANCH_PREFIX)).toMatch(FETCH_ONLY);
+  });
+
+  it("never asks the agent to raise it with the user unless the work overlaps", async () => {
+    const w = await project("on", "codex");
+    await checkpoint(w, "codex", "main", at("23:05:00"), ["a.ts"]);
+    await save(w, "codex", "fix/checkout", "23:06:00", "Fix checkout", "Round the total");
+    const note = (await resume(w, "claude-code", "main", "23:07:00")).ledgerNote as string;
+    expect(line({ ledgerNote: note }, SAME_BRANCH_PREFIX)).toContain("Mention this to the user only if they already do your job.");
+    expect(line({ ledgerNote: note }, OTHER_WORK_PREFIX)).toContain("Mention this to the user only if your task overlaps one of these.");
+  });
+
+  it("does not take a client that gave no name for someone else on the reader's branch", async () => {
+    const w = await project("on", "claude-code");
+    expect(line(await resume(w, "agent", "main", "23:05:00"), SAME_BRANCH_PREFIX)).toBe("");
+    expect(line(await resume(w, "claude-code", "main", "23:06:00"), SAME_BRANCH_PREFIX)).toBe("");
+    await resume(w, "agent", "fix/checkout", "23:07:00");
+    expect(line(await resume(w, "claude-code", "main", "23:08:00"), OTHER_WORK_PREFIX)).toContain("fix/checkout (an agent seen 60 s ago)");
+  });
+
+  it("still sees an agent that only loaded a handoff, behind 41 newer loads by the reader", async () => {
+    const w = await project();
+    await resume(w, "codex", "fix/checkout", "23:01:00");
+    for (let n = 0; n < 41; n += 1) await resume(w, "claude-code", "main", at("23:02:00") + n * MINUTE);
+    expect(line(await resume(w, "claude-code", "main", "23:45:00"), OTHER_WORK_PREFIX)).toContain("fix/checkout (codex seen 44 min ago)");
+  });
+});
+
+describe("a full note", () => {
+  const now = at("23:59:00");
+  const item = (kind: "constraint" | "decision", seq: number) => ({
+    id: `${kind[0]}-${seq}`, kind, text: `${"t".repeat(150)}${seq}`, reason: "r".repeat(100), status: "active", origin: "agent",
+    sourceRefs: [], supersededBy: [], disputedWith: [], branch: "main", seq, revision: seq,
+  });
+  const note = (rules: number, decisions: number, active: boolean) => {
+    const items = [...Array.from({ length: rules }, (_, n) => item("constraint", n + 1)), ...Array.from({ length: decisions }, (_, n) => item("decision", n + 20))];
+    const saved = Array.from({ length: 6 }, (_, n) => ({
+      branch: `feature/some-branch-${n}`, lastSealAt: now - MINUTE, goals: [{ text: "g".repeat(160), seq: 1 }], nextActions: [{ text: "n".repeat(120), seq: 1, by: "codex" }],
+    }));
+    const base = { state: { items, disputes: [], workstreams: [] } as unknown as LedgerState, branch: "main", revision: 3, now };
+    const otherWork = findOtherWork({
+      reader: { branch: "main", agent: "claude-code" }, saved: saved as never, now,
+      sightings: active ? [{ branch: "main", agent: "codex", at: now - MINUTE }] : [],
+    });
+    return { alone: renderLedgerNote(base), withOthers: renderLedgerNote({ ...base, otherWork }) };
+  };
+  const memoryIn = (text: string) => text.match(/\b[cd]-\d+: t+\d+/g) ?? [];
+  const branchesIn = (text: string) => (text.match(/some-branch-\d/g) ?? []).length;
+
+  it("lists other branches only in the room that rules and decisions leave", () => {
+    const listed = [0, 5, 10, 15, 20, 25].map((decisions) => {
+      const { alone, withOthers } = note(12, decisions, false);
+      expect(memoryIn(withOthers)).toEqual(memoryIn(alone));
+      expect(withOthers.length).toBeLessThanOrEqual(LEDGER_NOTE_BUDGET);
+      return branchesIn(withOthers);
+    });
+    expect(listed[0]).toBe(5);
+    expect(listed.at(-1)).toBe(0);
+    expect(new Set(listed).size).toBeGreaterThan(2);
+  });
+
+  it("keeps the one line about an agent that may be working on this branch", () => {
+    const { withOthers } = note(12, 25, true);
+    expect(withOthers).toContain("Same branch: codex seen 60 s ago and may still be working");
+    expect(withOthers.length).toBeLessThanOrEqual(LEDGER_NOTE_BUDGET);
   });
 });
 
@@ -102,7 +187,7 @@ describe("what a resume says about other work", () => {
     await save(w, "codex", "fix/checkout", "23:10:00", "Fix checkout", "Round the total");
     const fresh = await resume(w, "claude-code", "feat/new", "23:15:00");
     expect(fresh.ledgerNote).toContain("Goal: Fix checkout");
-    expect(line(fresh, OTHER_WORK_PREFIX)).toContain("The Goal and Next below belong to fix/checkout: ask the user");
+    expect(line(fresh, OTHER_WORK_PREFIX)).toContain("The Goal and Next below belong to fix/checkout: leave them unless the user asks");
     expect(line(await resume(w, "claude-code", "main", "23:16:00"), OTHER_WORK_PREFIX)).not.toContain("belong to");
   });
 
@@ -118,7 +203,7 @@ describe("what a resume says about other work", () => {
     const w = await project();
     await save(w, "codex", "fix/checkout", "23:10:00", "Fix checkout", "Round the total");
     const saved = at("23:10:00");
-    expect(line(await resume(w, "claude-code", "fix/checkout", saved + SAME_BRANCH_MS - 1), SAME_BRANCH_PREFIX)).toContain("codex seen");
+    expect(line(await resume(w, "claude-code", "fix/checkout", saved + SAME_BRANCH_MS - 1), SAME_BRANCH_PREFIX)).toContain("codex saved");
     expect(line(await resume(w, "cursor", "fix/checkout", saved + SAME_BRANCH_MS * 2), SAME_BRANCH_PREFIX)).toBe("");
     const quiet = await project();
     await save(quiet, "codex", "fix/checkout", "23:10:00", "Fix checkout", "Round the total");
@@ -157,7 +242,7 @@ describe("the lines themselves", () => {
 
   it("does not call two checkouts on no branch the same branch", () => {
     const work = findOtherWork({ reader: { branch: "HEAD", agent: "codex" }, saved: [], sightings: [seen("HEAD", "claude-code"), seen("HEAD", "codex")], now });
-    expect(work.sameBranch).toEqual([]);
+    expect(work).toMatchObject({ active: [], handedOff: [] });
     expect(work.branches).toMatchObject([{ branch: "HEAD", agents: [{ agent: "claude-code" }] }]);
   });
 

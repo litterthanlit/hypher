@@ -15,12 +15,16 @@ export const SAME_BRANCH_MS = 2 * 60 * 60_000;
 export const SAME_BRANCH_PREFIX = "Same branch: ";
 export const OTHER_WORK_PREFIX = "Other work: ";
 
-const MAX_BRANCHES = 5;
+/** Saving is itself a command followed by a turn end, so only activity this long after a save shows the agent went on. */
+export const AFTER_SAVE_MS = 2 * 60_000;
+
+export const MAX_BRANCHES = 5;
 const MAX_FILES = 3;
 /** What git reports for a checkout that is on no branch. Several can exist at once, so it is never "the same branch". */
 const DETACHED = "HEAD";
 
-export type AgentSighting = { branch: string; agent: string; at: number; files?: string[] };
+/** `saved`: a handoff was written then. `left`: the agent's session ended then. Neither is set for any other activity. */
+export type AgentSighting = { branch: string; agent: string; at: number; files?: string[]; saved?: true; left?: true };
 
 export type OtherBranch = {
   branch: string;
@@ -32,10 +36,18 @@ export type OtherBranch = {
   files: string[];
 };
 
-export type OtherWork = { sameBranch: Array<{ agent: string; at: number }>; branches: OtherBranch[] };
+export type OtherWork = {
+  /** Seen on the reader's branch and not known to have stopped: a possible conflict. */
+  active: Array<{ agent: string; at: number }>;
+  /** Saved on the reader's branch and did nothing since: an ordinary handoff. */
+  handedOff: Array<{ agent: string; at: number }>;
+  branches: OtherBranch[];
+};
 
 type SavedWork = Pick<LedgerWorkstream, "branch" | "goals" | "nextActions" | "lastSealAt">;
 
+/** What a hosted client is stored as when it does not give its name. It can be anyone, the reader included. */
+const isUnnamed = (agent: string) => ["", "agent"].includes(agent.trim().toLowerCase());
 const sameAgent = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const newestOf = <T extends { seq: number }>(claims: T[]) => claims.reduce<T | undefined>((best, claim) => (!best || claim.seq > best.seq ? claim : best), undefined);
 
@@ -47,8 +59,10 @@ export function findOtherWork(input: {
 }): OtherWork {
   const { reader, now } = input;
   const saves = input.saved.flatMap((work): AgentSighting[] =>
-    work.lastSealAt === null ? [] : [{ branch: work.branch, agent: newestOf(work.nextActions)?.by ?? "an agent", at: work.lastSealAt }]);
-  const isReader = (seen: AgentSighting) => seen.branch === reader.branch && sameAgent(seen.agent, reader.agent);
+    work.lastSealAt === null ? [] : [{ branch: work.branch, agent: newestOf(work.nextActions)?.by ?? "agent", at: work.lastSealAt, saved: true }]);
+  // Without both names, the one seen on the reader's branch may be the reader.
+  const isReader = (seen: AgentSighting) =>
+    seen.branch === reader.branch && (sameAgent(seen.agent, reader.agent) || isUnnamed(seen.agent) || isUnnamed(reader.agent));
 
   const byBranch = new Map<string, AgentSighting[]>();
   for (const seen of [...saves, ...input.sightings].sort((a, b) => b.at - a.at)) {
@@ -58,18 +72,26 @@ export function findOtherWork(input: {
 
   const agentsIn = (seen: AgentSighting[]) =>
     seen.filter((item, index) => seen.findIndex((other) => sameAgent(other.agent, item.agent)) === index).map(({ agent, at }) => ({ agent, at }));
-  const here = reader.branch === DETACHED ? [] : byBranch.get(reader.branch) ?? [];
+  const here = (reader.branch === DETACHED ? [] : byBranch.get(reader.branch) ?? []).filter((seen) => now - seen.at < SAME_BRANCH_MS);
+  const active: OtherWork["active"] = [];
+  const handedOff: OtherWork["handedOff"] = [];
+  for (const { agent, at } of agentsIn(here)) {
+    const seen = here.filter((item) => sameAgent(item.agent, agent));
+    const save = seen.find((item) => item.saved);
+    if (!seen[0].left && (!save || at - save.at >= AFTER_SAVE_MS)) active.push({ agent, at });
+    else if (save) handedOff.push({ agent, at: save.at });
+  }
   const branches = [...byBranch].filter(([branch]) => branch === DETACHED || branch !== reader.branch).map(([branch, seen]): OtherBranch => {
     const work = input.saved.find((item) => item.branch === branch);
     const goal = newestOf(work?.goals ?? [])?.text;
     const next = newestOf(work?.nextActions ?? [])?.text;
     return { branch, agents: agentsIn(seen), goal, next, files: goal ? [] : seen.find((item) => item.files?.length)?.files ?? [] };
   });
-  return { sameBranch: agentsIn(here.filter((seen) => now - seen.at < SAME_BRANCH_MS)), branches };
+  return { active, handedOff, branches };
 }
 
-const seenAgo = (agents: OtherBranch["agents"], now: number) =>
-  agents.map(({ agent, at }) => `${noteText(agent, 40)} seen ${formatAge(now - at)} ago`).join(", ");
+const ago = (agents: OtherBranch["agents"], verb: "seen" | "saved", now: number) =>
+  agents.map(({ agent, at }) => `${isUnnamed(agent) ? "an agent" : noteText(agent, 40)} ${verb} ${formatAge(now - at)} ago`).join(", ");
 
 function describeBranch(work: OtherBranch, now: number, max: number): string {
   const job = work.goal
@@ -77,26 +99,28 @@ function describeBranch(work: OtherBranch, now: number, max: number): string {
     : work.files.length
       ? `no goal saved, changed ${work.files.slice(0, MAX_FILES).map((file) => noteText(file, 80)).join(", ")}${work.files.length > MAX_FILES ? `, and ${work.files.length - MAX_FILES} more` : ""}`
       : "no goal saved";
-  return `${work.branch === DETACHED ? "a checkout on no branch" : noteText(work.branch, 120)} (${seenAgo(work.agents, now)}): ${job}`;
+  return `${work.branch === DETACHED ? "a checkout on no branch" : noteText(work.branch, 120)} (${ago(work.agents, "seen", now)}): ${job}`;
 }
 
 /**
  * The lines for the note; none when nobody else was seen. `shownJob` is the branch whose goal and next
  * action the note shows, which is another branch's when the reader's has no save yet.
  */
-export function describeOtherWork(work: OtherWork, options: { now: number; max: number; listLimit: number; shownJob?: string }): string[] {
+export function describeOtherWork(work: OtherWork, options: { now: number; max: number; listLimit: number; shownJob?: string; branches?: number }): string[] {
   const { now, max } = options;
   const lines: string[] = [];
-  if (work.sameBranch.length) {
-    lines.push(`${SAME_BRANCH_PREFIX}${seenAgo(work.sameBranch, now)} on this branch and may still be working. Before you edit or push, fetch and read the newest commits, and tell the user if you would be doing the same job. If the user moved the job to you, carry on.`);
+  if (work.active.length) {
+    lines.push(`${SAME_BRANCH_PREFIX}${ago(work.active, "seen", now)} and may still be working. Before you edit or push, fetch and read the newest commits. Mention this to the user only if they already do your job.`);
+  } else if (work.handedOff.length) {
+    lines.push(`${SAME_BRANCH_PREFIX}${ago(work.handedOff, "saved", now)}. Fetch before you push. No need to mention this.`);
   }
   if (work.branches.length) {
-    const shown = work.branches.slice(0, Math.min(MAX_BRANCHES, options.listLimit));
+    const shown = work.branches.slice(0, Math.min(options.branches ?? MAX_BRANCHES, options.listLimit));
     const more = work.branches.length - shown.length;
     const borrowed = work.branches.some((item) => item.branch === options.shownJob && item.branch !== DETACHED)
-      ? ` The Goal and Next below belong to ${noteText(options.shownJob, 120)}: ask the user before you take them on.`
+      ? ` The Goal and Next below belong to ${noteText(options.shownJob, 120)}: leave them unless the user asks for them.`
       : "";
-    lines.push(`${OTHER_WORK_PREFIX}${shown.map((item) => describeBranch(item, now, max)).join("; ")}${more ? `; and ${more} more` : ""}.${borrowed} If your task overlaps one of these, tell the user before you start. One may be your own earlier session. Agents that do not use Hypher are not listed.`);
+    lines.push(`${OTHER_WORK_PREFIX}${shown.map((item) => describeBranch(item, now, max)).join("; ")}${more ? `; and ${more} more` : ""}.${borrowed} Mention this to the user only if your task overlaps one of these. One may be your own earlier session. Agents that do not use Hypher are not listed.`);
   }
   return lines;
 }
