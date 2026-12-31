@@ -1,6 +1,4 @@
-import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
-import { action, internalMutation, mutation, query } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import type { MutationCtx } from "./_generated/server";
 import { v } from "convex/values";
 import bcrypt from "bcryptjs";
@@ -321,58 +319,50 @@ export const revokeInvite = mutation({
   },
 });
 
-const requestArgs = {
-  name: v.string(),
-  email: v.string(),
-  role: v.string(),
-  work: v.string(),
-  pain: v.string(),
-  link: v.optional(v.string()),
-  howFound: v.string(),
-  website: v.optional(v.string()),
-};
-
-type SubmitRequestResult =
-  | { ok: true; duplicate: boolean; requestId: Id<"betaRequests">; status: BetaRequestStatus }
-  | { ok: false; error: string };
-
-// An action, because the rate limiter calls Upstash and Convex refuses fetch in a mutation.
-export const submitRequest = action({
-  args: requestArgs,
-  handler: async (ctx, args): Promise<SubmitRequestResult> => {
+export const submitRequest = mutation({
+  args: {
+    name: v.string(),
+    email: v.string(),
+    role: v.string(),
+    work: v.string(),
+    pain: v.string(),
+    link: v.optional(v.string()),
+    howFound: v.string(),
+    website: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
     const normalized = normalizeRequestInput(args);
-    if (!normalized.ok) return { ok: false, error: normalized.error };
+    if (!normalized.ok) return { ok: false as const, error: normalized.error };
 
     const allowed = await ratelimitConvex(
       normalized.request.emailNorm,
       "beta-request",
       { requests: 3, window: "1h" }
     );
-    if (!allowed) return { ok: false, error: "rate-limited" };
-    return await ctx.runMutation(internal.beta.saveRequest, normalized.request);
-  },
-});
+    if (!allowed) return { ok: false as const, error: "rate-limited" as const };
 
-const { website: _website, ...savedRequestArgs } = requestArgs;
-
-export const saveRequest = internalMutation({
-  args: { ...savedRequestArgs, emailNorm: v.string() },
-  handler: async (ctx, request): Promise<SubmitRequestResult> => {
     const existing = await ctx.db
       .query("betaRequests")
-      .withIndex("by_email", (q) => q.eq("emailNorm", request.emailNorm))
+      .withIndex("by_email", (q) => q.eq("emailNorm", normalized.request.emailNorm))
       .collect();
     const active = existing.find((row) => row.status !== "archived");
-    if (active) return { ok: true, duplicate: true, requestId: active._id, status: active.status };
+    if (active) {
+      return {
+        ok: true as const,
+        duplicate: true as const,
+        requestId: active._id,
+        status: active.status,
+      };
+    }
 
     const now = Date.now();
     const requestId = await ctx.db.insert("betaRequests", {
-      ...request,
+      ...normalized.request,
       status: "pending",
       createdAt: now,
       updatedAt: now,
     });
-    return { ok: true, duplicate: false, requestId, status: "pending" };
+    return { ok: true as const, duplicate: false as const, requestId, status: "pending" as const };
   },
 });
 

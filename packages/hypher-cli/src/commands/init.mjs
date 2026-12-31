@@ -113,15 +113,16 @@ async function runRepo({ flags, io }) {
 async function checkedCredential(env, keyName) {
   const credential = loadCredential(env);
   if (!credential.apiKey) return { ...credential, ok: true };
+  const connected = `Connected · key "${keyName ?? "Hypher CLI"}" (${credential.source})`;
   try {
     await createClient({ env, timeoutMs: 5_000 }).tool("list_projects", {});
   } catch (error) {
     if (!(error instanceof HypherRejected || error instanceof HypherUnavailable)) throw error;
-    if (error.status !== 401) return { ...credential, ok: true, line: `– Key kept (${credential.source}) · could not check it with Hypher. Run \`hypher doctor\` later.` };
+    if (error.status !== 401) return { ...credential, ok: true, line: `– ${connected} · could not check it with Hypher now. Run \`hypher doctor\` later.` };
     if (credential.source === "HYPHER_API_KEY") return { ...credential, ok: false, line: `✗ ${error.message}` };
     return { ...credential, apiKey: null, ok: true, line: "– Hypher no longer accepts the key on this computer. Approve once to replace it." };
   }
-  return { ...credential, ok: true, line: `✓ Connected · key "${keyName ?? "Hypher CLI"}" (${credential.source})` };
+  return { ...credential, ok: true, line: `✓ ${connected}` };
 }
 
 /**

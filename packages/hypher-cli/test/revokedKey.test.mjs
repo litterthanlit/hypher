@@ -88,7 +88,7 @@ test("init keeps the stored key when Hypher is down or the key still works, and 
   const box = laptop(off.url);
   const offline = await run(["init", "--no-browser"], box);
   assert.equal(offline.code, 0);
-  assert.match(offline.text, /Key kept.*could not check it/);
+  assert.match(offline.text, /– Connected.*could not check it with Hypher now/);
   assert.doesNotMatch(offline.text, /✓ Connected/);
   assert.equal(loadCredential(box.env).apiKey, OLD);
   assert.ok(!off.requests.includes("/api/cli/device"));
