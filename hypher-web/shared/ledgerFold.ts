@@ -317,13 +317,8 @@ function settleReason(rec: ItemRec): void {
   rec.reason = rec.amends.find((amend) => amend.standing === bar)?.reason ?? rec.baseReason;
 }
 
-/** Read the status of an item and of the replacements proposed for it off its set of claims. */
+/** Read the status of an item and of the replacements proposed for it off its set of claims. Settle those replacements first. */
 function settle(b: Builder, subject: ItemRec): void {
-  // Read the later words afresh first: what this item last decided about them must not decide it again.
-  for (const claim of subject.claims) {
-    const replacement = claim.replacementId ? b.items.get(claim.replacementId) : undefined;
-    if (replacement?.ownRetired) settle(b, replacement);
-  }
   settleReason(subject);
   const { effective, live, winners, contested } = classify(b, subject);
   subject.ownRetired = effective.length > 0;
@@ -363,15 +358,27 @@ function settle(b: Builder, subject: ItemRec): void {
   refreshStatus(subject);
 }
 
-/** Settle an item, then the item it was proposed to replace, and so on up: a replacement's state decides its parent's. */
+/**
+ * Settle everything proposed, step by step, for the item that `id` was first proposed to replace. Each item is
+ * read once and after its replacements: their state decides its own, and what it last decided about them must
+ * not decide it again.
+ */
 function settleUp(b: Builder, id: string): void {
-  const seen = new Set<string>();
-  let rec = b.items.get(id);
-  while (rec && !seen.has(rec.id)) {
-    seen.add(rec.id);
-    settle(b, rec);
-    rec = rec.claimOn ? b.items.get(rec.claimOn) : undefined;
+  let top = b.items.get(id);
+  if (!top) return;
+  const above = new Set<ItemRec>();
+  while (!above.has(top)) {
+    above.add(top);
+    top = (top.claimOn && b.items.get(top.claimOn)) || top;
   }
+  const tree = new Set([top]);
+  for (const item of tree) {
+    for (const claim of item.claims) {
+      const replacement = claim.replacementId ? b.items.get(claim.replacementId) : undefined;
+      if (replacement) tree.add(replacement);
+    }
+  }
+  for (const item of [...tree].reverse()) settle(b, item);
 }
 
 function newItem(
@@ -1153,7 +1160,7 @@ export function foldLedgerFrom(from: LedgerCheckpoint | null, entries: readonly 
 export function upgradeCheckpoint(cp: LedgerCheckpoint): LedgerCheckpoint | null {
   if (cp.foldVersion < LEDGER_CHECKPOINT_READABLE_SINCE || cp.foldVersion > LEDGER_FOLD_VERSION) return null;
   const b = builderFrom(cp);
-  for (const item of [...b.items.values()].reverse()) if (item.claims.length) settleUp(b, item.id);
+  for (const item of b.items.values()) if (item.claims.length && !item.claimOn) settleUp(b, item.id);
   return checkpointOf(b);
 }
 

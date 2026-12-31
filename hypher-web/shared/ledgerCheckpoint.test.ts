@@ -60,6 +60,18 @@ describe("a checkpoint of the fold before", () => {
     expect(stateOfCheckpoint(upgraded).items.map((item) => [item.id, item.status])).toEqual([["d-1", "retired"], ["d-2", "retired"], ["d-3", "approved"]]);
   });
 
+  // Settling a replacement again for every item above it took minutes here, which this test's time limit catches.
+  it("is read again at once when a decision was reworded 200 times", () => {
+    const log = Array.from({ length: 200 }, (_, at): LedgerLogEntry => ({
+      seq: at + 1, revision: at + 1, index: 0, baseRevision: at, branch: "main", origin: "agent",
+      op: at === 0 ? decisionAdd("Words 1") : decisionSupersede(`d-${at}`, `Words ${at + 1}`),
+    }));
+    const now = foldLedgerFrom(null, log).checkpoint;
+    const upgraded = upgradeCheckpoint({ ...now, foldVersion: 2 });
+    expect(upgraded).toEqual(now);
+    expect(stateOfCheckpoint(upgraded).items.filter((item) => item.status !== "retired").map((item) => item.id)).toEqual(["d-200"]);
+  });
+
   it("is not read when it is older than the records this fold knows, or newer than this fold", () => {
     const cp = foldLedgerFrom(null, reworded().log).checkpoint;
     expect(upgradeCheckpoint({ ...cp, foldVersion: 1 })).toBeNull();
