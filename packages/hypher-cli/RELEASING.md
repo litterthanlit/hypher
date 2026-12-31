@@ -56,7 +56,7 @@ New permanent wire behavior, all in [WHAT-LEAVES.md](WHAT-LEAVES.md):
 - A save that retires a rule adds `body` to `post_agent_event`, or sends `constraint.retire` to `record_ops` when the ledger is on.
 - The Cursor plugin's two hooks send their own requests, which are not in `sent.jsonl`.
 
-**0.6.1** has the same code as 0.6.0 and replaces it. 0.6.0 was staged on December 31, 2026, before its automatic review arrived. The review found that the packaged [WHAT-LEAVES.md](WHAT-LEAVES.md) left out when the bridge's `seal` tool sends `prepare_handoff`, and when a cloud session sends `list_projects`. Reject the staged 0.6.0 on npmjs.com instead of approving it.
+**0.6.1** replaces 0.6.0 and adds [#282](https://github.com/litterthanlit/hypher/pull/282): `hypher approve` and `hypher retire` report a change only when the server's receipt confirms it, and a save no longer tells the agent to put every approval link to the user. Merge #282 first. 0.6.0 was staged on December 31, 2026, before its automatic review arrived. The review found that the packaged [WHAT-LEAVES.md](WHAT-LEAVES.md) left out when the bridge's `seal` tool sends `prepare_handoff`, and when a cloud session sends `list_projects`. Reject the staged 0.6.0 on npmjs.com instead of approving it.
 
 Mark a release pull request ready and read its automatic review before merging and tagging it. The review does not run on a draft.
 
