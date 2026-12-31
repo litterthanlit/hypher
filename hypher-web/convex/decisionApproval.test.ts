@@ -114,6 +114,19 @@ describe("one yes", () => {
     expect(w.fake.rows("ledgerDisputes")).toEqual([]);
   });
 
+  it("does not offer one yes for a suggestion that would replace two approved decisions", async () => {
+    const w = await start();
+    await w.agent([add("Council first"), add("Proof first"), add("Speed first")]);
+    await w.answer("approve", (await w.page(["d-1", "d-3"])).decisions);
+    await w.agent([{ type: "decision.supersede", id: "d-1", text: "Proof first", reason: "New evidence" }]);
+    const shown = await w.page(["d-2"]);
+    await w.agent([{ type: "decision.supersede", id: "d-3", text: "Proof first", reason: "Also replace this" }]);
+    expect(await w.page(["d-2"])).toBeNull();
+    expect((await w.answer("approve", shown.decisions)).ok).toBe(false);
+    expect(w.item("d-1")!.status).toBe("approved");
+    expect(w.item("d-3")!.status).toBe("approved");
+  });
+
   it("keeps a held change of reason open when a no settles the replacement", async () => {
     const w = await start();
     await w.agent([add("Council first")]);

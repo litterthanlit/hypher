@@ -443,7 +443,7 @@ async function ownedLedgerDecisions(ctx: Pick<QueryCtx, "db">, userId: string, r
     if (op?.type === "decision.supersede" && op.outcome?.id) merged.set(seq, op.outcome.id);
   }
   const claimant = (claim: Doc<"ledgerDisputes">["claims"][number]) => claim.itemId ?? merged.get(claim.seq);
-  const heldOn = (id: string) => disputes.find((row) => row.claims.some((claim) => claimant(claim) === id));
+  const heldOn = (id: string) => disputes.filter((row) => row.claims.some((claim) => claimant(claim) === id));
   const items: Array<{ item: Doc<"ledgerItems">; replaces: Doc<"ledgerItems"> | null; rivals: Doc<"ledgerItems">[]; dismiss: string | null; shown: string }> = [];
   for (const id of new Set(ids)) {
     const found = await item(id);
@@ -455,7 +455,9 @@ async function ownedLedgerDecisions(ctx: Pick<QueryCtx, "db">, userId: string, r
     const seen = new Set([id]);
     const claims: Doc<"ledgerDisputes">["claims"] = [];
     for (let at: Doc<"ledgerItems"> | null = found; at && (at === found || (at.status === "retired" && !at.approvedVia));) {
-      const held = heldOn(at.displayId);
+      const [held, other] = heldOn(at.displayId);
+      // One prompt shows one replacement. Never choose between two originals on the owner's behalf.
+      if (other || (held && at.supersedes && held.subject !== at.supersedes)) return null;
       claims.push(...(held?.claims ?? []));
       const asked = at.displayId;
       // Dismissing also drops a held change of reason, which is another question, so that one stays open.
