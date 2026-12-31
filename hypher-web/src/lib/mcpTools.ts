@@ -1318,7 +1318,7 @@ function existingFromProjectMemory(memory?: ProjectMemory | null): ExistingSilen
     staleAssumptions: memory.staleAssumptions ?? [],
     handoffNotes: memory.handoffNotes ?? [],
     nextActions: memory.nextActions,
-    acceptedCrystallizedSuggestions: memory.acceptedCrystallizedSuggestions,
+    acceptedCrystallizedSuggestions: memory.acceptedCrystallizedSuggestions?.filter(item => !item.status || item.status === "active"),
   };
 }
 
@@ -1326,12 +1326,9 @@ function synthesisInputTool(args: JsonObject, context: HypherMcpContext): Hypher
   const projectContext = requireProjectContext(args, context);
   const { project, memory, captures, agentEvents } = projectContext;
   const closures = latestStructuredHandoff(projectContext.handoffs)?.ledgerClosures ?? [];
-  // An older aggregate can repeat the finished job in its summary, tasks and next actions.
-  // Keep the shared rules and decisions. The stored memory and event history stay intact.
-  const existing = memory && closures.some(close => memory.generatedAt <= close.at)
-    ? { importantDecisions: memory.importantDecisions, constraints: memory.constraints, acceptedCrystallizedSuggestions: memory.acceptedCrystallizedSuggestions }
-    : existingFromProjectMemory(memory);
-  const events = agentEvents.filter(event => !closures.some(close => event.branch === close.branch && event.createdAt <= close.at));
+  const existing = existingFromProjectMemory(memory);
+  const events = agentEvents.filter(event => !closures.some(close =>
+    event.branch === close.branch && (close.closed || event.createdAt <= close.at)));
   const items = captures
     .filter((item) => item.kind !== "project")
     .slice()
@@ -1368,15 +1365,21 @@ function synthesisInputTool(args: JsonObject, context: HypherMcpContext): Hypher
   const instruction = built.needsSynthesis
     ? "Compile this into strict project-memory JSON on your model, then call write_project_memory with projectId and that JSON. Hypher stores the note and does not host the model. Do not use MCP sampling."
     : "Identity is already compiled. Skip write_project_memory unless the builder asked to rebuild.";
+  // An agent may be compiling a previous prompt when a branch closes.
+  const lastCloseRevision = closures.reduce((revision, close) => Math.max(revision, close.revision), 0);
+  const prompt = lastCloseRevision
+    ? `Include "lastCloseRevision": ${lastCloseRevision} in the top-level memory JSON.\n${built.prompt}`
+    : built.prompt;
   return textResult(
     {
       projectId: project.id,
       identityKind: built.identityKind,
       needsSynthesis: built.needsSynthesis,
       generationInput: built.generationInput,
-      prompt: built.prompt,
+      ...(lastCloseRevision ? { lastCloseRevision } : {}),
+      prompt,
     },
-    `${instruction}\n\n${built.prompt}`
+    `${instruction}\n\n${prompt}`
   );
 }
 

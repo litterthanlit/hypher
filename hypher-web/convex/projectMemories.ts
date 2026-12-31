@@ -334,6 +334,13 @@ export const applyReceipt = internalMutation({
   },
 });
 
+function branchClosures(ctx: Pick<QueryCtx, "db">, userId: string, projectId: Id<"objects">) {
+  return ctx.db.query("workstreams")
+    .withIndex("by_user_project_lastClose", q =>
+      q.eq("userId", userId).eq("projectId", projectId).gt("lastClose.revision", 0))
+    .order("desc");
+}
+
 export const generationInputForUser = internalQuery({
   args: { userId: v.string(), projectId: v.id("objects") },
   handler: async (ctx, { userId, projectId }) => {
@@ -356,7 +363,13 @@ export const generationInputForUser = internalQuery({
       .query("agentEvents")
       .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
       .collect();
-    const events = prioritizeAgentEventsForPacket(eventRows, PACKET_AGENT_EVENT_FETCH_LIMIT)
+    const closures = await branchClosures(ctx, userId, projectId).collect();
+    const byBranch = new Map(closures.map(ws => [ws.branch, ws]));
+    const liveEvents = eventRows.filter(event => {
+      const ws = event.branch ? byBranch.get(event.branch) : undefined;
+      return !ws?.closed && (!ws?.lastClose || event.createdAt > ws.lastClose.at);
+    });
+    const events = prioritizeAgentEventsForPacket(liveEvents, PACKET_AGENT_EVENT_FETCH_LIMIT)
       .map((event) => ({
         id: String(event._id),
         kind: event.kind,
@@ -371,6 +384,8 @@ export const generationInputForUser = internalQuery({
       .query("projectMemories")
       .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
       .unique();
+    const memory = snapshotFromDoc(memoryRow);
+    if (memory) memory.acceptedCrystallizedSuggestions = memory.acceptedCrystallizedSuggestions.filter(item => !item.status || item.status === "active");
 
     return {
       project: {
@@ -382,7 +397,8 @@ export const generationInputForUser = internalQuery({
       },
       items,
       events,
-      memory: snapshotFromDoc(memoryRow),
+      memory,
+      lastCloseRevision: closures[0]?.lastClose?.revision,
     };
   },
 });
@@ -391,6 +407,7 @@ export const upsertGeneratedForUser = internalMutation({
   args: {
     userId: v.string(),
     projectId: v.id("objects"),
+    lastCloseRevision: v.optional(v.number()),
     snapshot: v.object({
       summary: v.string(),
       currentGoal: v.optional(v.string()),
@@ -413,6 +430,9 @@ export const upsertGeneratedForUser = internalMutation({
     if (!project || project.userId !== args.userId || project.kind !== "project") {
       throw new Error("Invalid project");
     }
+    // A generation may have read the old job before the owner closed it, then finished later.
+    const latest = await branchClosures(ctx, args.userId, args.projectId).first();
+    if (args.lastCloseRevision !== latest?.lastClose?.revision) return false;
     const existingDoc = await ctx.db
       .query("projectMemories")
       .withIndex("by_user_project", (q) => q.eq("userId", args.userId).eq("projectId", args.projectId))
@@ -429,5 +449,6 @@ export const upsertGeneratedForUser = internalMutation({
         acceptedCrystallizedSuggestions: existing?.acceptedCrystallizedSuggestions ?? [],
       },
     });
+    return true;
   },
 });

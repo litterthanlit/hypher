@@ -1,5 +1,5 @@
 import type { MutationCtx } from "../_generated/server";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { internal } from "../_generated/api";
 import {
   applyReceiptToMemory,
@@ -10,6 +10,67 @@ import {
 } from "../../shared/projectMemoryGenerate";
 
 const _internal = internal as any;
+
+/** A generated summary can quote a finished job anywhere, including after an unrelated dump.
+ * In the closing transaction invalidate that derived text and keep work still attested by
+ * an open branch. Decisions, constraints, original captures, events and the ledger stay intact. */
+export async function retireDerivedWork(ctx: MutationCtx, finished: Doc<"workstreams">) {
+  const { userId, projectId, branch } = finished;
+  const memory = await ctx.db.query("projectMemories")
+    .withIndex("by_user_project", q => q.eq("userId", userId).eq("projectId", projectId)).unique();
+  if (!memory) return;
+  const open = await ctx.db.query("workstreams")
+    .withIndex("by_user_project_closed_lastRevision", q =>
+      q.eq("userId", userId).eq("projectId", projectId).eq("closed", undefined)).collect();
+  const goals = new Set(open.flatMap(ws => (ws.goals ?? []).map(goal => goal.text)));
+  const next = new Set(open.flatMap(ws => ws.nextActions.map(action => action.text)));
+  const tasks = new Set(open.flatMap(ws => ws.tasks.map(task => task.text)));
+  const blockers = new Set(open.flatMap(ws => ws.blockers.map(blocker => blocker.text)));
+  const seed = memory.coldStartSeed;
+  const activeSeed = {
+    ...(seed?.goal && goals.has(seed.goal) ? { goal: seed.goal } : {}),
+    ...(seed?.nextAction && next.has(seed.nextAction) ? { nextAction: seed.nextAction } : {}),
+  };
+  const retired = new Set([...(finished.goals ?? []), ...finished.nextActions, ...finished.tasks, ...finished.blockers].map(row => row.text));
+  if (seed?.goal && !activeSeed.goal) retired.add(seed.goal);
+  if (seed?.nextAction && !activeSeed.nextAction) retired.add(seed.nextAction);
+  // Keep the accepted entries as history. Both receipts and handoff-derived suggestions
+  // have source IDs, pointing to different tables. Shared decisions and rules still stand.
+  const accepted = [];
+  for (const item of memory.acceptedCrystallizedSuggestions ?? []) {
+    if ((!item.status || item.status === "active") && ["handoff_note", "current_task", "open_action"].includes(item.kind)) {
+      const id = item.sourceId && (ctx.db.normalizeId("agentEvents", item.sourceId) ?? ctx.db.normalizeId("handoffs", item.sourceId));
+      const row = id ? await ctx.db.get(id) : null;
+      const sourceBranch = row && row.userId === userId && row.projectId === projectId
+        ? ("kind" in row ? row.branch : row.proposal?.repo.branch) : undefined;
+      if (sourceBranch === branch || (!sourceBranch && retired.has(item.text))) {
+        retired.add(item.text);
+        accepted.push({ ...item, status: "stale" as const });
+        continue;
+      }
+    }
+    accepted.push(item);
+  }
+  // Manual edits and accepted actions may have no other copy. Keep independent owner text,
+  // including when it predates the close. Invalidate auto-generated prose instead of dating it anew.
+  const manual = memory.model === "manual" || memory.model.endsWith("+manual");
+  const keepManual = (text: string) => manual && !retired.has(text.replace(/[.!?]$/, "")) && !retired.has(text)
+    && !(seed?.goal && !activeSeed.goal && text.startsWith(`Goal: ${seed.goal}`));
+  await ctx.db.patch(memory._id, {
+    coldStartSeed: Object.keys(activeSeed).length ? activeSeed : undefined,
+    currentGoal: memory.currentGoal && (goals.has(memory.currentGoal) || keepManual(memory.currentGoal)) ? memory.currentGoal : activeSeed.goal,
+    activeTasks: memory.activeTasks?.filter(text => tasks.has(text) || next.has(text) || keepManual(text)),
+    blockers: memory.blockers?.filter(text => blockers.has(text) || keepManual(text)),
+    nextActions: memory.nextActions.filter(action => next.has(action.title) || (action.status === "accepted" && !retired.has(action.title))),
+    acceptedCrystallizedSuggestions: accepted,
+    summary: keepManual(memory.summary) ? memory.summary : "",
+    currentDirection: keepManual(memory.currentDirection) ? memory.currentDirection : "",
+    recentChanges: memory.recentChanges.filter(keepManual),
+    handoffNotes: memory.handoffNotes?.filter(keepManual),
+    openQuestions: memory.openQuestions.filter(keepManual),
+    staleAssumptions: memory.staleAssumptions?.filter(keepManual),
+  });
+}
 
 type StoredCrystallized = {
   kind: "decision" | "constraint" | "do_not_do" | "current_task" | "open_action" | "acceptance_criterion" | "agent_warning" | "handoff_note";
@@ -38,11 +99,11 @@ function storedCrystallized(items: SilentMemorySnapshot["acceptedCrystallizedSug
       kind: item.kind as StoredCrystallized["kind"],
       text: item.text,
       sourceType: item.sourceType as StoredCrystallized["sourceType"],
-      sourceId: item.sourceId,
-      suggestionId: item.suggestionId,
+      ...(item.sourceId !== undefined ? { sourceId: item.sourceId } : {}),
+      ...(item.suggestionId !== undefined ? { suggestionId: item.suggestionId } : {}),
       createdAt: item.createdAt,
       status,
-      updatedAt: item.updatedAt,
+      ...(item.updatedAt !== undefined ? { updatedAt: item.updatedAt } : {}),
     });
   }
   return result;
@@ -228,6 +289,17 @@ export async function applyReceiptForEvent(
   const project = await ctx.db.get(args.projectId);
   if (!project || project.userId !== args.userId || project.kind !== "project") {
     return false;
+  }
+  // The event and receipt can arrive in separate transactions, with a branch close between them.
+  const id = ctx.db.normalizeId("agentEvents", args.eventId);
+  const event = id && await ctx.db.get(id);
+  if (!event || event.userId !== args.userId || event.projectId !== args.projectId) return false;
+  const branch = event.branch;
+  if (branch) {
+    const ws = await ctx.db.query("workstreams")
+      .withIndex("by_user_project_branch", q =>
+        q.eq("userId", args.userId).eq("projectId", args.projectId).eq("branch", branch)).unique();
+    if (ws?.closed || (ws?.lastClose && event.createdAt <= ws.lastClose.at)) return false;
   }
   const existingDoc = await ctx.db
     .query("projectMemories")

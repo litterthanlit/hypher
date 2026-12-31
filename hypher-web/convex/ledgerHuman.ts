@@ -21,7 +21,7 @@ import { ensureHumanLedgerOn, latestRepoForProject } from "./lib/captureLedgerBr
 import { checkpointAfterSave, lastAgentSave, sameLinkedRepo } from "./lib/handoffRows";
 import { ledgerBriefFor } from "./lib/ledgerBrief";
 import { appendAndStore, loadLedgerRow } from "./lib/ledgerEngine";
-import { ingestDumpIntoMemory } from "./lib/projectMemoryWrite";
+import { ingestDumpIntoMemory, retireDerivedWork } from "./lib/projectMemoryWrite";
 import { projectForRepository } from "../shared/githubRepo";
 import { LEDGER_MAX_GOAL, LEDGER_MAX_TEXT, type LedgerOp } from "../shared/ledgerOps";
 import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
@@ -425,6 +425,7 @@ export const closeBranch = mutation({
       userId, projectId, now: Date.now(), origin: "human", actor: { agent: "human", client: "hypher-web" },
       call: { baseRevision: expectedRevision, repo: ws.repo, ops: [{ type: "workstream.close" }] },
     });
+    if (result.ok) await retireDerivedWork(ctx, ws);
     return result.ok ? { ok: true, status: 200, revision: result.revision } : result;
   },
 });

@@ -5,11 +5,15 @@ import { handlers, proposal, repoAt, world, type World } from "../shared/ledgerW
 import { NO_GOAL_YET } from "../shared/ledgerV1";
 import { describeVerdict } from "../shared/handoffNote";
 import { UNOBSERVED_GIT_REF } from "../shared/structuredHandoff";
+import { snapshotForGeneratedUpsert } from "../shared/projectMemoryGenerate";
 import { LedgerBriefView } from "../src/components/ProjectPulse";
 import { buildMcpToolResult } from "../src/lib/mcpTools";
 import { buildMcpContextForUser } from "./lib/mcpContext";
 import { approveItem, closeBranch, getForProject, searchLedger, seedColdStart } from "./ledgerHuman";
 import { latestForUser } from "./handoffCheckpoints";
+import { put } from "./objects";
+import { applyReceipt, generationInputForUser, updateManual, upsertGeneratedForUser } from "./projectMemories";
+import { persistAgentCompiledMemoryForUser } from "./projectMemoryMcp";
 
 const branch = "feat/finished";
 const repo = repoAt(branch);
@@ -33,6 +37,23 @@ function web(w: World, fn: unknown, args = {}, user = "u1") {
 
 function close(w: World, expectedRevision: number, name = branch, user = "u1") {
   return web(w, closeBranch, { branch: name, expectedRevision }, user);
+}
+
+function internal(w: World, fn: unknown, args = {}) {
+  const run = (fn as { _handler: (ctx: any, args: any) => Promise<any> })._handler;
+  return w.fake.run(run, { userId: "u1", projectId: w.projectId, ...args });
+}
+
+function note(w: World, content: string) {
+  const now = Date.now() + 1000;
+  return web(w, put, { kind: "note", content, createdAt: now, modifiedAt: now });
+}
+
+async function seeded() {
+  const w = await project();
+  await web(w, seedColdStart, { goal: "Retired seed", nextAction: "Retired plan", constraint: "Keep it local" });
+  expect(await w.save(old, { base: 1, title: old.goal, body: old.nextAction })).toMatchObject({ ok: true, revision: 2 });
+  return w;
 }
 
 function read(w: World, query: object) {
@@ -173,6 +194,161 @@ describe("closing a finished branch", () => {
     expect(resume.ledgerNote).not.toContain("Retired");
     expect((await web(w, getForProject)).latestCheckpoint).toBeNull();
     expect(await w.fake.run((latestForUser as any)._handler, scope)).toBeNull();
+  });
+
+  it("keeps closed work out of both synthesis paths after an unrelated capture", async () => {
+    const w = await seeded();
+    expect(await close(w, 2)).toMatchObject({ ok: true });
+    await note(w, "Unrelated design note");
+    for (const input of [(await hosted(w))("get_synthesis_input"), await internal(w, generationInputForUser)]) {
+      const body = JSON.stringify(input);
+      expect.soft(body).not.toContain("Retired");
+      expect.soft(body).toContain("Unrelated design note");
+      expect.soft(body).toContain("Keep it local");
+    }
+    expect(w.fake.rows("agentEvents").some(event => event.title === old.goal)).toBe(true);
+    expect(w.handoffs()[0].proposal.goal).toBe("Retired seed");
+  });
+
+  it("rejects a late receipt and generation started before the close but accepts a new receipt", async () => {
+    const w = await seeded();
+    const before = await internal(w, generationInputForUser);
+    const event = before.events.find((event: any) => event.title === old.goal);
+    expect(event).toBeDefined();
+    await close(w, 2);
+    const now = Date.now() + 1000;
+    const receipt = { eventId: event.id, title: event.title, body: event.body, source: event.source, kind: event.kind, now };
+    expect.soft(await internal(w, applyReceipt, receipt)).toEqual({ applied: false });
+    const snapshot = snapshotForGeneratedUpsert(w.projectId, before.memory, now);
+    expect.soft(await internal(w, upsertGeneratedForUser, { snapshot, generatedAt: now, model: "heuristic" })).toBe(false);
+    const title = "Fresh update";
+    await w.save(proposal(), { base: 3, title, now });
+    const fresh = w.fake.rows("agentEvents").find(event => event.title === title)!;
+    expect(await internal(w, applyReceipt, { ...receipt, eventId: fresh._id, title, body: fresh.body })).toEqual({ applied: true });
+    const after = await internal(w, generationInputForUser);
+    expect(JSON.stringify(after)).not.toContain("Retired");
+    expect(JSON.stringify(after.memory)).toContain(title);
+    expect(await internal(w, upsertGeneratedForUser, {
+      snapshot: snapshotForGeneratedUpsert(w.projectId, after.memory, now), generatedAt: now,
+      model: "heuristic", lastCloseRevision: after.lastCloseRevision,
+    })).toBe(true);
+  });
+
+  it("keeps an independent seed and continuing work when another branch closes", async () => {
+    const w = await project();
+    await web(w, seedColdStart, { goal: "Independent goal", nextAction: "Independent plan" });
+    await w.save(proposal(), { base: 1, title: "Continuing work" });
+    await w.save(old, { base: 2, title: old.goal });
+    await close(w, 3);
+    for (const input of [(await hosted(w))("get_synthesis_input"), await internal(w, generationInputForUser)]) {
+      const body = JSON.stringify(input);
+      expect.soft(body).toContain("Independent goal");
+      expect.soft(body).toContain("Continuing work");
+      expect.soft(body).not.toContain("Retired");
+    }
+  });
+
+  it("removes derived copies of old receipts but keeps new work on the same branch", async () => {
+    const w = await seeded();
+    const saved = w.fake.rows("agentEvents").find(event => event.title === old.goal)!;
+    const receipt = {
+      eventId: saved._id, title: saved.title, body: saved.body, kind: saved.kind, source: saved.source, now: saved.createdAt,
+    };
+    expect(await internal(w, applyReceipt, receipt)).toEqual({ applied: true });
+    await close(w, 2);
+    const now = Date.now() + 1000;
+    expect(await w.save(proposal({ repo }), { base: 3, title: "Continuing work", now })).toMatchObject({ ok: true });
+    expect.soft(await internal(w, applyReceipt, { ...receipt, now })).toEqual({ applied: false });
+    for (const input of [(await hosted(w))("get_synthesis_input"), await internal(w, generationInputForUser)]) {
+      const body = JSON.stringify(input);
+      expect.soft(body).toContain("Continuing work");
+      expect.soft(body).not.toContain("Retired");
+    }
+  });
+
+  it("does not accept an agent compilation read before the close but submitted afterwards", async () => {
+    const w = await seeded();
+    const before = (await hosted(w))("get_synthesis_input").structuredContent;
+    await close(w, 2);
+    await note(w, "The project is a checkout service.");
+    const after = (await hosted(w))("get_synthesis_input").structuredContent;
+    const write = (compiled: object) => persistAgentCompiledMemoryForUser({
+      runQuery: async (_fn, args) => args.projectId ? internal(w, generationInputForUser) : [{ id: w.projectId }],
+      runMutation: async (_fn, args) => internal(w, upsertGeneratedForUser, args),
+    }, { userId: "u1", projectId: w.projectId, compiledJson: JSON.stringify(compiled) });
+    const stale = {
+      summary: "Retired launch in progress.", currentGoal: old.goal, currentDirection: old.nextAction,
+      recentChanges: [], openQuestions: [], blockers: old.blockers,
+      nextActions: [{ title: old.nextAction, rationale: "Finishes the retired work." }],
+    };
+    expect(before.lastCloseRevision).toBeUndefined();
+    expect.soft(await write(stale)).toMatchObject({ ok: false, status: 409 });
+    expect.soft(JSON.stringify((await hosted(w))("get_synthesis_input"))).not.toContain("Retired");
+    expect.soft(after.lastCloseRevision).toBe(3);
+    expect.soft(after.prompt).toContain('"lastCloseRevision": 3');
+    expect(await write({
+      lastCloseRevision: after.lastCloseRevision, summary: "A checkout service.", currentDirection: "Support guest checkout.",
+      recentChanges: [], openQuestions: [], nextActions: [{ title: "Check totals", rationale: "Verify rounding." }],
+    })).toMatchObject({ ok: true });
+    expect(JSON.stringify(await internal(w, generationInputForUser))).toContain("A checkout service.");
+  });
+
+  it("keeps approved and manual sources, retiring only work from the finished job", async () => {
+    const w = await project();
+    expect(await w.save(proposal(), { base: 0, title: "Continuing work" })).toMatchObject({ ok: true });
+    expect(await w.save(old, { base: 1, title: old.goal })).toMatchObject({ ok: true });
+    expect(await web(w, seedColdStart, { decision: "Use local data", constraint: "Keep it local" })).toMatchObject({ ok: true });
+    const [active, retired] = w.fake.rows("agentEvents");
+    await internal(w, applyReceipt, {
+      eventId: retired._id, title: retired.title, body: retired.body, kind: retired.kind, source: retired.source, now: retired.createdAt,
+    });
+    const memory = w.fake.rows("projectMemories")[0];
+    const action = { ...memory.nextActions[0], id: "owner-next", title: "Owner action", status: "accepted" };
+    w.fake.edit(memory._id, { nextActions: [...memory.nextActions, action] });
+    const source = { sourceType: "handoff", createdAt: 1002, sourceId: retired._id };
+    await web(w, updateManual, {
+      updatedAt: 1003, summary: "Independent checkout identity", currentGoal: "Owner project goal",
+      openQuestions: ["Owner question"], activeTasks: ["Owner task"], blockers: ["Owner blocker"],
+      acceptedCrystallizedSuggestions: [
+        ...memory.acceptedCrystallizedSuggestions,
+        { ...source, kind: "current_task", text: "Retired focus" },
+        { ...source, kind: "open_action", sourceType: "returned_agent_output", sourceId: w.handoffs()[1]._id, text: "Retired action" },
+        { ...source, kind: "current_task", sourceId: active._id, text: "Other active task" },
+        { ...source, kind: "decision", text: "Keep shared decision" },
+        { ...source, kind: "constraint", text: "Keep shared rule" },
+      ],
+    });
+    await close(w, 3);
+    for (const input of [(await hosted(w))("get_synthesis_input"), await internal(w, generationInputForUser)]) {
+      const body = JSON.stringify(input);
+      expect.soft(body).not.toContain("Retired");
+      for (const kept of ["Independent checkout identity", "Owner project goal", "Owner question", "Owner task",
+        "Owner blocker", "Owner action", "Other active task", "Keep shared decision", "Keep shared rule", "Use local data"]) {
+        expect.soft(body).toContain(kept);
+      }
+    }
+    expect(w.fake.rows("projectMemories")[0].acceptedCrystallizedSuggestions).toHaveLength(6);
+    expect(w.fake.rows("objects").some(row => row.pinnedAsDecision && row.content === "Use local data")).toBe(true);
+    expect((await w.resume({ currentRepo: repoAt() })).proposal.decisions).toContainEqual(
+      expect.objectContaining({ decision: "Use local data", status: "approved" }),
+    );
+    await note(w, "Unrelated design note");
+    const rebuilt = (await hosted(w))("get_synthesis_input");
+    expect(JSON.stringify(rebuilt)).not.toContain("Retired");
+    expect(JSON.stringify(rebuilt)).toContain("Other active task");
+  });
+
+  it.each(["blocker", "next action"])("shows the owner's new %s after the last branch closes", async kind => {
+    const w = await seeded();
+    await close(w, 2);
+    const text = "Waiting on a reply";
+    if (kind === "blocker") await note(w, "Blocker: " + text);
+    else await web(w, seedColdStart, { nextAction: text });
+    const fresh = await w.resume({ currentRepo: repoAt("new") });
+    expect.soft(fresh.ledgerNote).toContain(text);
+    expect.soft(fresh.ledgerNote).not.toContain("Retired");
+    expect.soft((await web(w, getForProject)).workstreams.map((ws: any) => ws.branch)).toEqual([UNOBSERVED_GIT_REF]);
+    expect((await w.resume({ currentRepo: repo })).proposal.goal).toBe(NO_GOAL_YET);
   });
 
   it("keeps old work out of hosted context and synthesis input after closure", async () => {

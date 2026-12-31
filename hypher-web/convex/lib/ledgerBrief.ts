@@ -37,7 +37,7 @@ export async function ledgerBriefFor(
   };
   return {
     closed,
-    closures: plan.state.workstreams.flatMap(ws => ws.lastClose ? [{ branch: ws.branch, at: ws.lastClose.at, closed: isClosed(ws) }] : []),
+    closures: plan.state.workstreams.flatMap(ws => ws.lastClose ? [{ branch: ws.branch, ...ws.lastClose, closed: isClosed(ws) }] : []),
     ...(closed.size ? { fallback: buildV1Window({ state: plan.state, repo }).proposal } : {}),
     branch: plan.branch,
     branchSave: plan.branchSave,
@@ -58,6 +58,6 @@ export type LedgerBrief = {
   branch: string;
   branchSave: BranchSave | null;
   closed: Set<string>;
-  closures: Array<{ branch: string; at: number; closed: boolean }>;
+  closures: Array<{ branch: string; at: number; revision: number; closed: boolean }>;
   fallback?: HandoffProposalV1;
 };

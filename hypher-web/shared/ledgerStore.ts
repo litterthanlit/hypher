@@ -252,6 +252,7 @@ export function itemRow(item: LedgerItem): ItemRow {
 export type WorkstreamRow = {
   branch: string;
   closed?: boolean;
+  lastClose?: LedgerWorkstream["lastClose"];
   /** The goal when exactly one stands. */
   goal?: string;
   /** Every goal that stands: more than one means writers disagreed and none has settled it. */
@@ -275,6 +276,7 @@ export function workstreamRow(ws: LedgerWorkstream): WorkstreamRow {
   return compact<WorkstreamRow>({
     branch: ws.branch,
     closed: isClosed(ws) || undefined,
+    lastClose: ws.lastClose,
     goal: ws.goal,
     goals: ws.goals.map((claim) => compact<WorkstreamRow["goals"][number]>({ text: claim.text, revision: claim.revision, seq: claim.seq, origin: claim.origin, by: claim.by })),
     nextActions: ws.nextActions.map((claim) => compact<WorkstreamRow["nextActions"][number]>({ text: claim.text, revision: claim.revision, seq: claim.seq, origin: claim.origin, by: claim.by })),

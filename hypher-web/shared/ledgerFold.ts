@@ -1211,8 +1211,11 @@ export function workstreamOf(state: LedgerState, branch: string): LedgerWorkstre
   return state.workstreams.find((ws) => ws.branch === branch);
 }
 
-export function isClosed(ws: Pick<LedgerWorkstream, "lastClose" | "goals"> | undefined): boolean {
-  return Boolean(ws?.lastClose && !ws.goals.length);
+export function isClosed(ws: Pick<LedgerWorkstream, "lastClose" | "goals" | "repo" | "lastRevision"> | undefined): boolean {
+  if (!ws?.lastClose || ws.goals.length) return false;
+  // The owner's next action or blocker can start fresh web context without a goal.
+  // Named branches still require an explicit goal and the close revision remains a stale-write guard.
+  return !(ws.repo && isUnobservedRepoSnapshot(ws.repo) && ws.lastRevision > ws.lastClose.revision);
 }
 
 /** Which kind of work a branch with none of its own is shown first; `latestWorkstream` says why. */

@@ -286,6 +286,7 @@ export function LedgerBriefView({
   selectedBranch,
   onSelectBranch,
   onCloseBranch,
+  newWork,
   busyId,
   onApprove,
   onRetire,
@@ -295,6 +296,7 @@ export function LedgerBriefView({
   selectedBranch: string | null;
   onSelectBranch: (branch: string) => void;
   onCloseBranch?: (branch: string) => void;
+  newWork?: React.ComponentProps<typeof ColdStartBriefForm>;
   busyId: string | null;
   onApprove: (itemId: string) => void;
   onRetire: (itemId: string) => void;
@@ -320,8 +322,13 @@ export function LedgerBriefView({
                 type="button"
                 className="project-pulse-inline-btn"
                 disabled={busyId !== null}
-                title="Stop sharing this branch’s goal and tasks. Keep decisions, history and the Git branch."
-                onClick={() => onCloseBranch(activeWorkstream.branch)}
+                aria-haspopup="dialog"
+                aria-label={`Close branch ${activeWorkstream.branch}`}
+                onClick={() => {
+                  if (window.confirm(
+                    `Close ${activeWorkstream.branch}?\n\nNew agents will stop seeing this branch’s goal, tasks, blockers, checks and next steps. Decisions, history and the Git branch stay intact.`
+                  )) onCloseBranch(activeWorkstream.branch);
+                }}
               >
                 Close branch
               </button>
@@ -554,6 +561,7 @@ export function LedgerBriefView({
       </dl>
 
       {activeWorkstream?.repo ? <PulseTree repo={activeWorkstream.repo} /> : null}
+      {!activeWorkstream && newWork ? <ColdStartBriefForm {...newWork} afterClose /> : null}
     </div>
   );
 }
@@ -561,8 +569,10 @@ export function LedgerBriefView({
 export function ColdStartBriefForm({
   busy,
   onSubmit,
+  afterClose,
 }: {
   busy: boolean;
+  afterClose?: boolean;
   onSubmit: (values: { goal: string; constraint: string; decision: string; nextAction: string }) => Promise<boolean>;
 }) {
   const [goal, setGoal] = useState("");
@@ -587,7 +597,8 @@ export function ColdStartBriefForm({
   return (
     <form className="pulse-cold-start" onSubmit={(e) => void handleSubmit(e)}>
       <p className="project-pulse-muted">
-        No brief yet. Seed the starting lines so your first agent session starts warm:
+        {afterClose ? "No active branch. Give the next agent a goal or a next action." :
+          "No brief yet. Seed the starting lines so your first agent session starts warm:"}
       </p>
       <label className="pulse-cold-start-field">
         <span>Goal</span>
@@ -610,7 +621,7 @@ export function ColdStartBriefForm({
         />
       </label>
       <label className="pulse-cold-start-field">
-        <span>First decision</span>
+        <span>{afterClose ? "Decision" : "First decision"}</span>
         <input
           type="text"
           value={decision}
@@ -635,7 +646,7 @@ export function ColdStartBriefForm({
           className="project-pulse-inline-btn project-pulse-inline-btn--primary"
           disabled={!hasAny || busy}
         >
-          {busy ? "Saving…" : "Seed brief"}
+          {busy ? "Saving…" : afterClose ? "Start new work" : "Seed brief"}
         </button>
       </div>
     </form>
@@ -1077,6 +1088,7 @@ export function ProjectPulse({
               selectedBranch={selectedBranch}
               onSelectBranch={branch => setSelection({ projectId: project.id, branch })}
               onCloseBranch={branch => void handleCloseBranch(branch)}
+              newWork={{ busy: coldStartBusy, onSubmit: handleSeedColdStart }}
               busyId={busyLedgerId}
               onApprove={(id) => void handleApproveLedgerItem(id)}
               onRetire={(id) => void handleRetireLedgerItem(id)}
