@@ -282,11 +282,18 @@ async function matchingPinFirst(ctx: Reader, snapshot: HandoffProposalV1, usable
   const decisions = [];
   for (const decision of snapshot.decisions) {
     let match: string | undefined;
-    if (decision.status === "approved" && (decision.sourceRefs?.length ?? 0) > 1) {
+    if (decision.status === "approved") {
       for (const ref of decision.sourceRefs ?? []) {
         const id = snapshot.sources.find((source) => source.ref === ref && source.kind === "capture")?.sourceId;
         const capture = id && usable.has(id) ? await ctx.db.get(id as Id<"objects">) : null;
         if (capture && saysTheSame(decision.decision, capture.content ?? capture.name ?? "")) { match = ref; break; }
+      }
+      // The matching pin may already have been spent. Never let the v1 adapter fall
+      // back to a different pin from the same list. Carried approvals need no new op.
+      if (!match) {
+        const { status: _status, ...reported } = decision;
+        decisions.push(reported);
+        continue;
       }
     }
     decisions.push(match ? { ...decision, sourceRefs: [match, ...(decision.sourceRefs ?? []).filter((ref) => ref !== match)] } : decision);

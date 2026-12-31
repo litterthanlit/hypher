@@ -230,6 +230,74 @@ describe("an agent cannot pass off its own decision", () => {
     expect(w.item("d-2")!.status).toBe("approved");
   });
 
+  it("does not substitute a different pin when only the spent one matches the words", async () => {
+    const w = await start();
+    const old = await w.pin("Council first");
+    await w.agent([{ type: "decision.supersede", id: "d-1", text: "Proof first", reason: "New evidence" }]);
+    await w.answer("approve", (await w.page(["d-2"])).decisions);
+    const current = w.item("d-2")!.approvedVia;
+    const saved = await w.save({
+      decisions: [{ decision: "Council first", reason: "Changed back", status: "approved", sourceRefs: ["old", "new"], supersedes: "Proof first" }],
+      sources: [{ ref: "old", kind: "capture", sourceId: old }, { ref: "new", kind: "capture", sourceId: current }],
+    }, w.fake.rows("projectLedger")[0].revision);
+    expect(saved.ok).toBe(true);
+    expect(w.item("d-2")!.status).toBe("approved");
+    expect(w.fake.rows("ledgerItems").filter((row) => row.text === "Council first" && row.status === "approved")).toEqual([]);
+  });
+
+  it.each(["off", "shadow"])("keeps a replaced pin for backfill but refuses reuse with the ledger %s", async (mode) => {
+    const w = await start("off");
+    if (mode === "shadow") await w.fake.run(handlerOf(setMode), { userId: "u1", projectId: w.projectId, mode, now: 10 });
+    const cite = (decision: string, sourceId: string, supersedes?: string) => ({
+      decisions: [{ decision, status: "approved" as const, sourceRefs: ["owner"], reason: "A choice", ...(supersedes ? { supersedes } : {}) }],
+      sources: [{ ref: "owner", kind: "capture" as const, sourceId }],
+    });
+    const old = await w.pin("Council first");
+    expect(await w.save(cite("Council first", old), 0)).toMatchObject({ ok: true });
+    const next = await w.pin("Proof first");
+    const replacement = cite("Proof first", next, "Council first");
+    expect(await w.save(replacement, 1)).toMatchObject({ ok: true });
+    expect(await w.save(replacement, 2)).toMatchObject({ ok: true });
+    expect(w.fake.rows("objects").find((row) => row._id === old)?.pinnedAsDecision).toBe(true);
+    const before = w.fake.dump();
+    expect(await w.save(cite("Council first", old, "Proof first"), 3)).toMatchObject({ ok: false, code: "invalid" });
+    expect(w.fake.dump()).toEqual(before);
+    const fresh = await w.pin("Council first");
+    expect(await w.save(cite("Council first", fresh, "Proof first"), 3)).toMatchObject({ ok: true });
+  });
+
+  it("keeps the original source of a carried approval, even after switching the ledger off", async () => {
+    const w = await start();
+    await w.agent([add("Council first")]);
+    await w.answer("approve", (await w.page(["d-1"])).decisions);
+    const old = w.item("d-1")!.approvedVia;
+    await w.agent([{ type: "decision.supersede", id: "d-1", text: "Proof first", reason: "New evidence" }]);
+    await w.answer("approve", (await w.page(["d-2"])).decisions);
+    await w.fake.run(handlerOf(setMode), { userId: "u1", projectId: w.projectId, mode: "off", now: 60 });
+    const head = await w.resume();
+    const switched = head.proposal.sources.map((source: any) => source.kind === "capture" ? { ...source, sourceId: old } : source);
+    expect(await w.save({ ...head.proposal, sources: switched }, head.revision)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await w.save(head.proposal, head.revision)).toMatchObject({ ok: true });
+  });
+
+  it("remembers a supersession of a legacy pin saved before pinAwaitingSave existed", async () => {
+    const w = await start("off");
+    const old = await w.fake.seed("objects", {
+      userId: "u1", projectId: w.projectId, kind: "note", content: "Council first", captureType: "decision", pinnedAsDecision: true, createdAt: 1, modifiedAt: 1,
+    });
+    const first = {
+      decisions: [{ decision: "Council first", status: "approved" as const, sourceRefs: ["owner"], reason: "A choice" }],
+      sources: [{ ref: "owner", kind: "capture" as const, sourceId: old }],
+    };
+    expect(await w.save(first, 0)).toMatchObject({ ok: true });
+    const current = await w.pin("Proof first");
+    expect(await w.save({
+      decisions: [{ decision: "Proof first", status: "approved", sourceRefs: ["new"], reason: "Changed", supersedes: "Council first" }],
+      sources: [{ ref: "new", kind: "capture", sourceId: current }],
+    }, 1)).toMatchObject({ ok: true });
+    expect(await w.save({ ...first, decisions: [{ ...first.decisions[0], supersedes: "Proof first" }] }, 2)).toMatchObject({ ok: false, code: "invalid" });
+  });
+
   it("records the pin that says the decision, not another one cited before it", async () => {
     const w = await start();
     // Seeded, not pinned through the app, so that the save is what approves the words.

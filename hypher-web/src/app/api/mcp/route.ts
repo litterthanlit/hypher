@@ -11,9 +11,9 @@ import {
   oauthConsentServerSecret,
   sha256Base64url,
 } from "@/lib/oauthBridge";
+import { withApprovalAsk } from "../../../../shared/decisionApproval";
 import { canonicalizeOAuthResource } from "../../../../shared/oauthResources";
 import { projectForRepository } from "../../../../shared/githubRepo";
-import { withApprovalAsk } from "../../../../shared/decisionApproval";
 import { buildSealProposal, type SealInput } from "../../../../shared/handoffSeal";
 import { checkLedgerCall, describeLedgerSave, planLedgerSeal, type DecisionItem, type LedgerSealInput } from "../../../../shared/ledgerSeal";
 import { canonicalJson, parseRepoSnapshot, sha256Hex } from "../../../../shared/structuredHandoff";

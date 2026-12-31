@@ -787,7 +787,7 @@ export function saysTheSame(decision, pinned) {
  * A revision is a full current snapshot; prior decisions need an explicit sourced retirement.
  * `pinnedWords` holds what each source a person pinned as a decision says, by its ref.
  */
-export function validateDecisionTransition(previous, next, pinnedWords) {
+export function validateDecisionTransition(previous, next, pinnedWords, settledPins) {
     const prior = new Map((previous?.decisions ?? []).map((item) => [item.decision.toLowerCase(), item]));
     const current = new Set(next.decisions.map((item) => item.decision.toLowerCase()));
     const superseded = new Set();
@@ -800,8 +800,18 @@ export function validateDecisionTransition(previous, next, pinnedWords) {
         if (item.status === "approved" && !pins.length) {
             return `Approved decision requires a linked, project-owned pinned decision capture: ${item.decision}`;
         }
-        // An approval already on record is carried. A new one must be in the words the person pinned.
-        const linkedApproval = pins.length > 0 && (oldDecision?.status === "approved" || pins.some((ref) => saysTheSame(item.decision, pinnedWords.get(ref) ?? "")));
+        // Off the ledger, a settled pin can carry the same approval, never authorize a new
+        // one. Compare capture IDs: the labels belong to the writer and can be reassigned.
+        const carried = oldDecision?.status === "approved" &&
+            (!item.supersedes || item.supersedes.toLowerCase() === oldDecision.supersedes?.toLowerCase()) &&
+            pins.some((ref) => {
+                const id = next.sources.find((source) => source.ref === ref && source.kind === "capture")?.sourceId;
+                return id && previous?.sources.some((source) => source.kind === "capture" && source.sourceId === id && oldDecision.sourceRefs?.includes(source.ref));
+            });
+        const linkedApproval = carried || pins.some((ref) => !settledPins?.has(ref) && saysTheSame(item.decision, pinnedWords.get(ref) ?? ""));
+        if (item.status === "approved" && !linkedApproval && pins.some((ref) => settledPins?.has(ref))) {
+            return `This pin has already been used. Ask the owner to pin the decision again: ${item.decision}`;
+        }
         if (item.status === "approved" && !linkedApproval) {
             return `Approved decision does not match the pinned decision it cites: ${item.decision}. Use the pinned words, or save it as reported and ask the user to approve it.`;
         }
