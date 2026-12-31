@@ -10,12 +10,13 @@ import {
   checkpointRows,
   checkpointSummary,
   LEDGER_CHECKPOINT_MAX_BYTES,
+  LEDGER_CHECKPOINT_BRANCH_PARTS,
   LEDGER_CHECKPOINT_MAX_PARTS,
   LEDGER_CHECKPOINT_PART_BYTES,
   LEDGER_CHECKPOINT_RECORDS_PER_PART,
   type CheckpointRow,
 } from "./ledgerCheckpoint";
-import { foldLedger, foldLedgerFrom, LEDGER_FOLD_VERSION, stateOfCheckpoint, type LedgerCheckpoint, type LedgerState } from "./ledgerFold";
+import { foldLedger, foldLedgerFrom, LEDGER_FOLD_VERSION, stateOfCheckpoint, upgradeCheckpoint, type LedgerCheckpoint, type LedgerState } from "./ledgerFold";
 import type { LedgerLogEntry } from "./ledgerOps";
 import {
   constraintAdd,
@@ -29,6 +30,54 @@ import {
   randomLedger,
   seal,
 } from "./ledgerTestKit";
+
+describe("a checkpoint of the fold before", () => {
+  /** A person approved d-1, an agent proposed d-2 for it and then better words d-3, and the person approved d-3. */
+  function reworded() {
+    const sim = new LedgerSim();
+    const approve = (id: string, ref: string) => sim.accept([decisionApprove(id, ref)], { context: () => ({ origin: "human", verifiedCaptureRef: ref }) });
+    sim.accept([decisionAdd("Use Postgres")]);
+    approve("d-1", "cap_1");
+    sim.accept([decisionSupersede("d-1", "Use SQLite")]);
+    sim.accept([decisionSupersede("d-2", "Use Turso")]);
+    approve("d-3", "cap_2");
+    return sim;
+  }
+  /** What version 2 left of that log: the first approval stands beside the second, which contradicts it. */
+  function leftByVersion2(cp: LedgerCheckpoint): LedgerCheckpoint {
+    const before: Record<string, object> = {
+      "d-1": { ownRetired: false, ownRetiredReason: null, supersededBy: [], status: "approved" },
+      "d-2": { supersedes: null, roleLost: false, lostReason: null, roleDisputed: true, disputedWith: ["d-1"] },
+    };
+    return { ...cp, foldVersion: 2, items: cp.items.map((item) => ({ ...item, ...before[item.id] })) };
+  }
+
+  it("is read again by the rules of now, under the same numbers", () => {
+    const sim = reworded();
+    const now = foldLedgerFrom(null, sim.log).checkpoint;
+    const upgraded = upgradeCheckpoint(leftByVersion2(now));
+    expect(upgraded).toEqual(now);
+    expect(stateOfCheckpoint(upgraded).items.map((item) => [item.id, item.status])).toEqual([["d-1", "retired"], ["d-2", "retired"], ["d-3", "approved"]]);
+  });
+
+  // Settling a replacement again for every item above it took minutes here, which this test's time limit catches.
+  it("is read again at once when a decision was reworded 200 times", () => {
+    const log = Array.from({ length: 200 }, (_, at): LedgerLogEntry => ({
+      seq: at + 1, revision: at + 1, index: 0, baseRevision: at, branch: "main", origin: "agent",
+      op: at === 0 ? decisionAdd("Words 1") : decisionSupersede(`d-${at}`, `Words ${at + 1}`),
+    }));
+    const now = foldLedgerFrom(null, log).checkpoint;
+    const upgraded = upgradeCheckpoint({ ...now, foldVersion: 2 });
+    expect(upgraded).toEqual(now);
+    expect(stateOfCheckpoint(upgraded).items.filter((item) => item.status !== "retired").map((item) => item.id)).toEqual(["d-200"]);
+  });
+
+  it("is not read when it is older than the records this fold knows, or newer than this fold", () => {
+    const cp = foldLedgerFrom(null, reworded().log).checkpoint;
+    expect(upgradeCheckpoint({ ...cp, foldVersion: 1 })).toBeNull();
+    expect(upgradeCheckpoint({ ...cp, foldVersion: LEDGER_FOLD_VERSION + 1 })).toBeNull();
+  });
+});
 
 /** What continuing must equal: everything of the whole fold, with outcomes only for the entries folded after the cut. */
 function expectSameAsWhole(log: readonly LedgerLogEntry[], cut: number, label: string) {
@@ -297,12 +346,26 @@ describe("a checkpoint as rows", () => {
 
   it("refuses more parts than it keeps", () => {
     const checkpoint = foldLedgerFrom(null, ledgerOfSize(1)).checkpoint;
-    const workstreams = Array.from({ length: LEDGER_CHECKPOINT_MAX_PARTS + 1 }, (_, at) => ({
-      branch: `b${at}`, goals: [], goalLog: [], goalTexts: [], nextActions: [], evidence: [], staleEvidence: [], repo: null, lastSeq: 1, lastRevision: 1, lastSealAt: null,
+    // One task in each block of IDs, so each takes a part of its own.
+    const tasks = Array.from({ length: LEDGER_CHECKPOINT_MAX_PARTS + 1 }, (_, at) => ({
+      id: `t-${at * LEDGER_CHECKPOINT_RECORDS_PER_PART + 1}`, text: "Task", status: "open" as const, seq: 1, branch: "main", state: "active" as const, revision: 1,
     }));
-    const result = checkpointRows({ ...checkpoint, items: [], workstreams });
+    const result = checkpointRows({ ...checkpoint, items: [], tasks });
     expect(result).toMatchObject({ ok: false });
     if (!result.ok) expect(result.error).toContain(`over the ${LEDGER_CHECKPOINT_MAX_PARTS}`);
+  });
+
+  it("never runs out of parts because a project has many branches, and reads back what it wrote", () => {
+    const checkpoint = foldLedgerFrom(null, ledgerOfSize(1)).checkpoint;
+    for (const count of [LEDGER_CHECKPOINT_BRANCH_PARTS, LEDGER_CHECKPOINT_BRANCH_PARTS + 1, 2_000]) {
+      const workstreams = Array.from({ length: count }, (_, at) => ({
+        branch: `feat/${String(at).padStart(5, "0")}`, goals: [], goalLog: [], goalTexts: [], nextActions: [], evidence: [], staleEvidence: [], repo: null, lastSeq: 1, lastRevision: 1, lastSealAt: null,
+      }));
+      const written = checkpointRows({ ...checkpoint, workstreams });
+      if (!written.ok) throw new Error(written.error);
+      expect(written.rows.filter((row) => row.key.startsWith("w:")).length).toBeLessThanOrEqual(LEDGER_CHECKPOINT_BRANCH_PARTS);
+      expect(checkpointFromRows(written.rows)).toEqual({ ok: true, checkpoint: { ...checkpoint, workstreams } });
+    }
   });
 });
 

@@ -124,7 +124,9 @@ export function parseCheckpoint(value: unknown, now: number):
   return {
     ok: true,
     value: {
-      repository, branch, commit, treeHash, dirty: body.dirty, changedFiles, source, event, capturedAt,
+      repository, branch, commit, treeHash, dirty: body.dirty, changedFiles, source, event,
+      // A clock that runs ahead must not outrank the checkpoints other machines send in the meantime.
+      capturedAt: Math.min(capturedAt, now),
       ...(evidence ? { evidence } : {}),
     },
   };

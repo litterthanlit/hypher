@@ -22,6 +22,7 @@
  */
 import { detectAgent, sealHere } from "../session.mjs";
 import { readWorktreeState } from "../state.mjs";
+import { sealDecisions, sealRetirements } from "../../vendor/handoffSeal.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 
 /** `--evidence "<command>=<exit code>"`: split at the last `=`, so a command may hold its own. */
@@ -35,11 +36,6 @@ export function parseEvidenceFlag(value) {
     return { error: `--evidence "${command}": the exit code "${code}" must be a whole number from 0 to 255.` };
   }
   return { evidence: { command, exitCode: Number(code) } };
-}
-
-/** The rules to retire, from JSON or MCP arguments: only `constraint` and `why` are read. */
-export function retireInput(value) {
-  return Array.isArray(value) ? value.map((item) => ({ constraint: item?.constraint, why: item?.why ?? item?.reason })) : undefined;
 }
 
 /** The evidence array from JSON or MCP arguments: only `command` and `exitCode` are read. */
@@ -95,11 +91,10 @@ export function sealFromJson(parsed) {
     seal: {
       goal: parsed.goal,
       nextAction: parsed.nextAction ?? parsed.next,
-      decisions: (Array.isArray(parsed.decisions) ? parsed.decisions : [])
-        .map((item) => ({ decision: item?.decision, why: item?.why ?? item?.reason, replaces: item?.replaces })),
+      decisions: sealDecisions(parsed.decisions),
       constraints: list(parsed.constraints),
       branchRules: list(parsed.branchRules),
-      retireConstraints: retireInput(parsed.retireConstraints),
+      retireConstraints: sealRetirements(parsed.retireConstraints),
       completed: list(parsed.completed),
       unverified: list(parsed.unverified),
       blockers: list(parsed.blockers),

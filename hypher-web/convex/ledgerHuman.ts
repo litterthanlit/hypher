@@ -49,14 +49,17 @@ function clip(value: string, max = LEDGER_MAX_TEXT): string {
   return `${clean.slice(0, max - 1).trimEnd()}…`;
 }
 
-/** The pin behind an approval. A source is pinned only when it says what was approved, never for merely being cited. */
+/**
+ * The pin behind an approval. A source is pinned only when it says what was approved, never for merely being cited.
+ * A mutation that returns a refusal still commits its writes, so the caller calls `undo` when nothing was approved.
+ */
 async function ensurePinnedCaptureForDecision(
   ctx: MutationCtx,
   userId: string,
   projectId: Id<"objects">,
   item: { displayId: string; text: string; sourceRefs: string[] },
   now: number
-): Promise<string> {
+): Promise<{ ref: string; undo: () => Promise<void> }> {
   for (const ref of item.sourceRefs) {
     let existing: Doc<"objects"> | null = null;
     try {
@@ -65,14 +68,14 @@ async function ensurePinnedCaptureForDecision(
       existing = null;
     }
     if (captureStandsInProject(existing, userId, projectId) && saysTheSame(item.text, existing.content ?? existing.name ?? "")) {
-      if (!existing.pinnedAsDecision || existing.captureType !== "decision") {
-        await ctx.db.patch(existing._id, {
-          pinnedAsDecision: true,
-          captureType: "decision",
-          modifiedAt: now,
-        });
-      }
-      return String(existing._id);
+      const { _id, pinnedAsDecision, captureType, modifiedAt } = existing;
+      if (pinnedAsDecision && captureType === "decision") return { ref: String(_id), undo: async () => {} };
+      await ctx.db.patch(_id, {
+        pinnedAsDecision: true,
+        captureType: "decision",
+        modifiedAt: now,
+      });
+      return { ref: String(_id), undo: () => ctx.db.patch(_id, { pinnedAsDecision, captureType, modifiedAt }) };
     }
   }
   const created = await ctx.db.insert("objects", {
@@ -89,7 +92,7 @@ async function ensurePinnedCaptureForDecision(
     createdAt: now,
     modifiedAt: now,
   });
-  return String(created);
+  return { ref: String(created), undo: () => ctx.db.delete(created) };
 }
 
 export async function executeHumanItemAction(
@@ -136,6 +139,7 @@ export async function executeHumanItemAction(
   }
 
   const ops: LedgerOp[] = [];
+  let undoPin = async () => {};
   if (input.action === "approve") {
     if (item.status === "retired") {
       return { ok: false, status: 409, code: "retired", error: `${itemId} is retired and cannot be approved.`, ...matched };
@@ -144,8 +148,9 @@ export async function executeHumanItemAction(
       if (item.status === "approved") {
         return { ok: true, status: 200, code: "already-approved", revision: ledger.revision, itemId, action: "approve", ...matched };
       }
-      const captureRef = await ensurePinnedCaptureForDecision(ctx, input.userId, input.projectId, item, input.now);
-      ops.push({ type: "decision.approve", id: itemId, captureRef });
+      const pin = await ensurePinnedCaptureForDecision(ctx, input.userId, input.projectId, item, input.now);
+      undoPin = pin.undo;
+      ops.push({ type: "decision.approve", id: itemId, captureRef: pin.ref });
     } else if (item.kind === "constraint") {
       if (item.origin === "human") {
         return { ok: true, status: 200, code: "already-human", revision: ledger.revision, itemId, action: "approve", ...matched };
@@ -193,6 +198,7 @@ export async function executeHumanItemAction(
   });
 
   if (!stored.result.ok) {
+    await undoPin();
     return {
       ok: false,
       status: stored.result.status,
@@ -456,15 +462,21 @@ async function ownedLedgerDecisions(ctx: Pick<QueryCtx, "db">, userId: string, r
     const claims: Doc<"ledgerDisputes">["claims"] = [];
     for (let at: Doc<"ledgerItems"> | null = found; at && (at === found || (at.status === "retired" && !at.approvedVia));) {
       const [held, other] = heldOn(at.displayId);
+      // The question names the newest words, which may have taken the place of earlier suggestions for it.
+      const named = held?.claims.some((claim) => claim.itemId === at!.displayId) ?? false;
       // One prompt shows one replacement. Never choose between two originals on the owner's behalf.
-      if (other || (held && at.supersedes && held.subject !== at.supersedes)) return null;
+      if (other || (held && at.supersedes && held.subject !== at.supersedes && !named)) return null;
+      for (let mid = named ? at.supersedes : undefined; mid && mid !== held!.subject && !seen.has(mid); mid = (await item(mid))?.supersedes) {
+        seen.add(mid);
+        if (heldOn(mid).some((row) => row.subject !== held!.subject)) return null;
+      }
       claims.push(...(held?.claims ?? []));
       const asked = at.displayId;
       // Dismissing also drops a held change of reason, which is another question, so that one stays open.
       if (held?.claims.some((claim) => !claim.itemId && claimant(claim) === asked) && held.claims.every((claim) => claim.kind !== "amend")) {
         dismiss = held.subject;
       }
-      const next: string | undefined = at.supersedes ?? held?.subject;
+      const next: string | undefined = named ? held!.subject : at.supersedes ?? held?.subject;
       if (!next || seen.has(next)) break;
       seen.add(next);
       at = await item(next);
@@ -689,10 +701,10 @@ export const seedColdStart = mutation({
       nextAction ? `Next: ${nextAction}` : "",
     ].filter(Boolean);
 
-    // Always persist human captures + memory dump so projects in any mode get warm immediately.
-    let decisionCaptureId: string | null = null;
+    // The captures come first because the ledger cites them; the memory is warmed once the save stands.
+    let decisionCaptureId: Id<"objects"> | undefined;
     if (decision) {
-      const id = await ctx.db.insert("objects", {
+      decisionCaptureId = await ctx.db.insert("objects", {
         userId,
         kind: "note",
         projectId: String(args.projectId),
@@ -706,7 +718,6 @@ export const seedColdStart = mutation({
         createdAt: now,
         modifiedAt: now,
       });
-      decisionCaptureId = String(id);
     }
     let constraintCaptureId: Id<"objects"> | undefined;
     if (constraint) {
@@ -723,33 +734,36 @@ export const seedColdStart = mutation({
         modifiedAt: now,
       });
     }
-    await ingestDumpIntoMemory(ctx, {
-      userId,
-      projectId: args.projectId,
-      content: summaryLines.join("\n"),
-      now,
-    });
-    const memDoc = await ctx.db
-      .query("projectMemories")
-      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", args.projectId))
-      .first();
-    if (memDoc) {
-      const nextConstraints = constraint
-        ? [constraint, ...(memDoc.constraints ?? []).filter((c) => c.toLowerCase() !== constraint.toLowerCase() && c.toLowerCase() !== `constraint: ${constraint.toLowerCase()}`)]
-        : memDoc.constraints;
-      await ctx.db.patch(memDoc._id, {
-        coldStartSeed: {
-          ...memDoc.coldStartSeed,
-          ...(goal ? { goal } : {}),
-          ...(nextAction ? { nextAction } : {}),
-        },
-        ...(goal ? { currentGoal: goal } : {}),
-        ...(constraint ? { constraints: nextConstraints } : {}),
+    const warmMemory = async () => {
+      await ingestDumpIntoMemory(ctx, {
+        userId,
+        projectId: args.projectId,
+        content: summaryLines.join("\n"),
+        now,
       });
-    }
+      const memDoc = await ctx.db
+        .query("projectMemories")
+        .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", args.projectId))
+        .first();
+      if (memDoc) {
+        const nextConstraints = constraint
+          ? [constraint, ...(memDoc.constraints ?? []).filter((c) => c.toLowerCase() !== constraint.toLowerCase() && c.toLowerCase() !== `constraint: ${constraint.toLowerCase()}`)]
+          : memDoc.constraints;
+        await ctx.db.patch(memDoc._id, {
+          coldStartSeed: {
+            ...memDoc.coldStartSeed,
+            ...(goal ? { goal } : {}),
+            ...(nextAction ? { nextAction } : {}),
+          },
+          ...(goal ? { currentGoal: goal } : {}),
+          ...(constraint ? { constraints: nextConstraints } : {}),
+        });
+      }
+    };
 
     const ledger = await ensureHumanLedgerOn(ctx, userId, args.projectId, now);
     if (!ledger) {
+      await warmMemory();
       return { ok: true, status: 200, code: "seeded-memory", action: "seed_cold_start" };
     }
 
@@ -763,10 +777,10 @@ export const seedColdStart = mutation({
         type: "decision.add",
         text: decision,
         reason: "Initial decision set by builder",
-        ...(decisionCaptureId ? { sourceRefs: [decisionCaptureId] } : {}),
+        ...(decisionCaptureId ? { sourceRefs: [String(decisionCaptureId)] } : {}),
       });
       if (decisionCaptureId) {
-        ops.push({ type: "decision.approve", id: `$${idx}`, captureRef: decisionCaptureId });
+        ops.push({ type: "decision.approve", id: `$${idx}`, captureRef: String(decisionCaptureId) });
       }
     }
     if (goal || nextAction) {
@@ -794,8 +808,12 @@ export const seedColdStart = mutation({
     });
 
     if (!stored.result.ok) {
+      // A refusal still commits, so nothing of this seed may stay behind.
+      if (decisionCaptureId) await ctx.db.delete(decisionCaptureId);
+      if (constraintCaptureId) await ctx.db.delete(constraintCaptureId);
       return { ok: false, status: stored.result.status, code: stored.result.code, error: stored.result.error };
     }
+    await warmMemory();
     return {
       ok: true,
       status: 200,

@@ -262,8 +262,10 @@ export const approve = mutation({
     newProjectName: v.optional(v.string()),
     now: v.number(),
   },
-  handler: async (ctx, args): Promise<{ ok: true } | { ok: false; error: string }> => {
+  handler: async (ctx, input): Promise<{ ok: true } | { ok: false; error: string }> => {
     const userId = await requireBetaAccess(ctx);
+    // A signed-in browser can call this itself, so its clock may not bring an expired code back.
+    const args = { ...input, now: Math.max(input.now, Date.now()) };
     const code = normalizeUserCode(args.userCode);
     const row = code ? await grantByUserCode(ctx, code) : null;
     const isLedgerAction = row?.purpose === "approve" || row?.purpose === "retire";

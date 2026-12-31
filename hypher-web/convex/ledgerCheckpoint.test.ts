@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendCall, backfillProject, setMode, shadowFollowUp, status } from "./ledger";
 import { commitForUser } from "./structuredHandoffs";
-import { checkpointRows, LEDGER_CHECKPOINT_MAX_PARTS } from "../shared/ledgerCheckpoint";
+import { CHECKPOINT_META_KEY, checkpointRows } from "../shared/ledgerCheckpoint";
 import { foldLedgerFrom, LEDGER_FOLD_VERSION } from "../shared/ledgerFold";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
 import { cacheRows, entryOfRow, LEDGER_MAX_LOG_ENTRIES, LEDGER_SHADOW_CHECKS_KEPT, LEDGER_SHADOW_PRUNE_BATCH, opRow, type OpRow } from "../shared/ledgerStore";
@@ -119,6 +119,18 @@ const proposal = (overrides: Partial<HandoffProposalV1> = {}): HandoffProposalV1
   repo,
   ...overrides,
 });
+
+/** The most branches a checkpoint may hold in this file's tests; past it, storing is refused by name. */
+const bound = vi.hoisted(() => ({ branches: Infinity }));
+vi.mock("../shared/ledgerCheckpoint", async (original) => {
+  const real = await original<typeof import("../shared/ledgerCheckpoint")>();
+  return {
+    ...real,
+    checkpointRows: (cp: Parameters<typeof real.checkpointRows>[0]) =>
+      cp.workstreams.length > bound.branches ? { ok: false as const, error: "the checkpoint is over the bound" } : real.checkpointRows(cp),
+  };
+});
+afterEach(() => { bound.branches = Infinity; });
 
 describe("a call continues from the checkpoint", () => {
   it("reads rows in proportion to what it adds, not to the log, and ends where a full replay ends", async () => {
@@ -470,11 +482,11 @@ describe("a cache that is found inconsistent is replayed, and one that is not is
 
 describe("what a log longer than a replay can take does", () => {
   /** A ledger of `count` single-op calls with a checkpoint, the way real calls leave it, without making each call. */
-  async function checkpointed(count: number) {
+  async function checkpointed(count: number, decisions = count) {
     const w = await world();
     const entries = [];
     for (let at = 1; at <= count; at += 1) {
-      entries.push({ seq: at, revision: at, baseRevision: at - 1, index: 0, op: { type: "decision.add", text: `Decision ${at}: ${"d".repeat(40)}`, reason: "Because it was agreed." }, origin: "agent" as const, branch: "main", repo, at: 1 });
+      entries.push({ seq: at, revision: at, baseRevision: at - 1, index: 0, op: { type: "decision.add", text: `Decision ${at % decisions}: ${"d".repeat(40)}`, reason: "Because it was agreed." }, origin: "agent" as const, branch: "main", repo, at: 1 });
     }
     for (const entry of entries) await w.fake.seed("handoffOps", { userId: "u1", projectId: w.projectId, ...opRow(entry, { idempotencyKey: `seed-${entry.seq}`, contentHash: "seed" }) });
     const folded = foldLedgerFrom(null, entries);
@@ -494,6 +506,19 @@ describe("what a log longer than a replay can take does", () => {
     expect(w.ledgerRow().opSeq).toBe(LEDGER_MAX_LOG_ENTRIES + 501);
   }, 120_000);
 
+  it("goes on from the checkpoint of the fold before, however long the log, and folds none of it again", async () => {
+    const w = await checkpointed(LEDGER_MAX_LOG_ENTRIES + 500, 40);
+    w.fake.edit(w.ledgerRow()._id, { foldVersion: LEDGER_FOLD_VERSION - 1 });
+    const meta = w.fake.rows("ledgerCheckpoints").find((row) => row.key === CHECKPOINT_META_KEY)!;
+    w.fake.edit(meta._id, { payload: JSON.stringify({ ...JSON.parse(meta.payload as string), foldVersion: LEDGER_FOLD_VERSION - 1 }) });
+    const next = { baseRevision: LEDGER_MAX_LOG_ENTRIES + 500, repo, ops: [{ type: "decision.add", text: "The one after the update", reason: "r" }] };
+    expect(await w.append(next)).toMatchObject({ ok: true, revision: LEDGER_MAX_LOG_ENTRIES + 501 });
+    expect(w.fake.lastRun.reads.handoffOps ?? 0).toBeLessThanOrEqual(1);
+    expect(w.ledgerRow()).toMatchObject({ foldVersion: LEDGER_FOLD_VERSION, opSeq: LEDGER_MAX_LOG_ENTRIES + 501 });
+    expect((await w.status()).checkpoint).toMatchObject({ current: true });
+    expect(await w.append({ ...next, baseRevision: LEDGER_MAX_LOG_ENTRIES + 501, ops: [{ type: "decision.add", text: "And another", reason: "r" }] })).toMatchObject({ ok: true });
+  }, 120_000);
+
   it("refuses a replay of it by name, writes nothing, and says what to do about it", async () => {
     const w = await checkpointed(LEDGER_MAX_LOG_ENTRIES + 500);
     w.forceReplay();
@@ -509,18 +534,19 @@ describe("what a log longer than a replay can take does", () => {
 describe("a state too big to checkpoint", () => {
   it("is refused by name, before anything is written, and the call before it is not affected", async () => {
     const w = await world();
-    // One workstream is one checkpoint part; a project on this many branches fills them all.
-    for (let at = 0; at < LEDGER_CHECKPOINT_MAX_PARTS; at += 1) {
+    // Stands in for a state past the bound, which would take thousands of calls to reach.
+    bound.branches = 3;
+    for (let at = 0; at < bound.branches; at += 1) {
       const result = await w.append({ baseRevision: at, repo: { ...repo, branch: `feat/${at}` }, ops: [{ type: "seal", nextAction: `Next ${at}` }] });
       if (!result.ok) throw new Error(`call ${at} refused: ${result.error}`);
     }
     const before = w.fake.dump();
-    const refused = await w.append({ baseRevision: LEDGER_CHECKPOINT_MAX_PARTS, repo: { ...repo, branch: "feat/one-too-many" }, ops: [{ type: "seal", nextAction: "Too many" }] });
+    const refused = await w.append({ baseRevision: bound.branches, repo: { ...repo, branch: "feat/one-too-many" }, ops: [{ type: "seal", nextAction: "Too many" }] });
     expect(refused).toMatchObject({ ok: false, status: 409, code: "too-large" });
-    expect(refused.error).toContain(`over the ${LEDGER_CHECKPOINT_MAX_PARTS}`);
+    expect(refused.error).toContain(`over the bound`);
     expect(w.fake.dump()).toEqual(before);
     // The same project still takes a call on a branch it has.
-    expect(await w.append({ baseRevision: LEDGER_CHECKPOINT_MAX_PARTS, repo: { ...repo, branch: "feat/0" }, ops: [{ type: "seal", nextAction: "Again" }] })).toMatchObject({ ok: true });
+    expect(await w.append({ baseRevision: bound.branches, repo: { ...repo, branch: "feat/0" }, ops: [{ type: "seal", nextAction: "Again" }] })).toMatchObject({ ok: true });
   }, 120_000);
 });
 

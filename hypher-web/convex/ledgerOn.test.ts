@@ -15,7 +15,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseHandoffProposal as parseHandoffProposalOf016 } from "../../packages/hypher-cli/test/fixtures/cli-0.1.6/structuredHandoff.mjs";
 import { parseHandoffProposal as parseHandoffProposalOfCli, parseHandoffProposalLenient as parseLenientOfCli } from "../../packages/hypher-cli/vendor/structuredHandoff.mjs";
 import { activeItems, findItem, foldLedger, workstreamOf } from "../shared/ledgerFold";
-import { LEDGER_CHECKPOINT_MAX_PARTS } from "../shared/ledgerCheckpoint";
 import { LEDGER_MAX_LOG_ENTRIES, opRow } from "../shared/ledgerStore";
 import { NO_GOAL_YET, V1_WINDOW_MAX } from "../shared/ledgerV1";
 import { parseHandoffProposal, parseHandoffProposalLenient, type HandoffProposalV1 } from "../shared/structuredHandoff";
@@ -95,6 +94,18 @@ function expectReadable(stored: unknown) {
 const newest = (w: World) => w.handoffs().at(-1) as Record<string, any>;
 const decisionTexts = (w: World) => activeItems(w.state(), "decision").map((item) => item.text);
 const constraintTexts = (w: World) => activeItems(w.state(), "constraint").map((item) => item.text);
+
+/** The most branches a checkpoint may hold in this file's tests; past it, storing is refused by name. */
+const bound = vi.hoisted(() => ({ branches: Infinity }));
+vi.mock("../shared/ledgerCheckpoint", async (original) => {
+  const real = await original<typeof import("../shared/ledgerCheckpoint")>();
+  return {
+    ...real,
+    checkpointRows: (cp: Parameters<typeof real.checkpointRows>[0]) =>
+      cp.workstreams.length > bound.branches ? { ok: false as const, error: "the checkpoint is over the bound" } : real.checkpointRows(cp),
+  };
+});
+afterEach(() => { bound.branches = Infinity; });
 
 describe("the read route says at which files a branch was last saved", () => {
   const lastSave = async (w: World, branch = "main") => {
@@ -671,8 +682,9 @@ describe("mode on: a save the ledger cannot take writes nothing", () => {
   it("refuses a state too big to checkpoint by name, writes nothing, and still takes a save on a branch it has", async () => {
     const w = await world();
     expect(await w.setMode("on")).toMatchObject({ ok: true });
-    // One workstream is one checkpoint part; a project on this many branches fills them all.
-    for (let at = 0; at < LEDGER_CHECKPOINT_MAX_PARTS; at += 1) {
+    // Stands in for a state past the bound, which would take thousands of calls to reach.
+    bound.branches = 3;
+    for (let at = 0; at < bound.branches; at += 1) {
       const filled = await w.append({ baseRevision: at, repo: repoAt(`feat/${at}`), ops: [{ type: "seal", nextAction: `Next ${at}` }] });
       if (!filled.ok) throw new Error(`call ${at} refused: ${filled.error}`);
     }

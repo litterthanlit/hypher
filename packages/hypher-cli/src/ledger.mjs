@@ -5,7 +5,7 @@
  * before it asks for a save. For a project whose ledger is not on, the route says so.
  */
 import { HypherUnavailable } from "./api.mjs";
-import { noteText } from "../vendor/handoffNote.mjs";
+import { NOTE_FRAME_CLOSE, NOTE_FRAME_OPEN, NOTE_PREAMBLE, noteText } from "../vendor/handoffNote.mjs";
 
 export const LEDGER_PAGE_LIMIT = 100;
 /** Pages read for one list before `--full` stops and says so. A page is 100 rows. */
@@ -69,6 +69,20 @@ export async function savedElsewhere(client, { projectId, snapshot }) {
     if (error instanceof HypherUnavailable) return "unreachable";
     throw error;
   }
+}
+
+/**
+ * Whether a branch has a save of its own. The server lists the reader's branch first. Throws `HypherUnavailable`
+ * when Hypher cannot be reached.
+ * @returns {Promise<{ ok: true, saved: boolean } | { ok: false, error: string }>}
+ */
+export async function branchHasSave(client, { projectId, branch }) {
+  const answer = await client.send("GET", ledgerRoute({ projectId, branch, section: "workstreams", limit: 1 }));
+  const list = answer.json?.workstreams?.list;
+  // A ledger that is off has one note for every branch, and the save that follows says so.
+  if (answer.ok && answer.json?.ok === true && answer.json.ledgerOn === false) return { ok: true, saved: false };
+  if (!answer.ok || answer.json?.ok !== true || !Array.isArray(list)) return { ok: false, error: refusal(answer) };
+  return { ok: true, saved: list.some((ws) => ws?.branch === branch) };
 }
 
 /** Every page of one list, newest first, until `next` is null or the cap. */
@@ -153,5 +167,6 @@ export function describeWholeLedger(ledger) {
   if (ledger.cut.length) {
     out.push("", `Hypher: stopped after ${MAX_FULL_PAGES} pages of ${ledger.cut.join(" and ")}. Name an ID, or ask for a list with the \`read_ledger\` tool.`);
   }
-  return out.join("\n");
+  // Agents wrote these lines too, so they are framed as data like the note they follow.
+  return [NOTE_FRAME_OPEN, NOTE_PREAMBLE, ...out, NOTE_FRAME_CLOSE].join("\n");
 }

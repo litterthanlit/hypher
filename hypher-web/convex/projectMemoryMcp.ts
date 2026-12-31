@@ -1,5 +1,6 @@
 import { action } from "./_generated/server";
 import { v } from "convex/values";
+import { findSecret } from "../shared/secretScan";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import {
@@ -72,6 +73,10 @@ export async function persistAgentCompiledMemoryForUser(
   }
   if (compiledJson.length > PROJECT_MEMORY_COMPILED_JSON_MAX) {
     return { ok: false, status: 400, error: "compiled-json-too-large" };
+  }
+  const secret = findSecret(compiledJson);
+  if (secret) {
+    return { ok: false, status: 400, error: `The memory looks like it holds ${secret.name}. Remove it; Hypher never stores secrets.` };
   }
 
   const projects = await ctx.runQuery(internal.agentEvents.listProjectsForApiUser, {

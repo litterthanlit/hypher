@@ -16,6 +16,7 @@ import { applyReceiptForEvent } from "./lib/projectMemoryWrite";
 import { handoffProposalValidator, handoffResumeValidator, repoSnapshotValidator } from "./lib/structuredHandoffValidators";
 import { readHandoffCommand, type RepoSnapshot } from "../shared/structuredHandoff";
 import { projectForRepository } from "../shared/githubRepo";
+import { findSecretInValue } from "../shared/secretScan";
 
 const eventKind = v.union(
   v.literal("handoff"),
@@ -429,6 +430,10 @@ async function persistAgentEventForUser(
   const parsed = validateAgentEventPayload(payload);
   if (!parsed.ok) {
     return { ok: false, status: 400, error: parsed.error };
+  }
+  const secret = findSecretInValue(parsed.value);
+  if (secret) {
+    return { ok: false, status: 400, code: "secret", error: `${secret.field} looks like ${secret.shape}. Remove it; Hypher never stores secrets.` };
   }
 
   const projects = await ctx.runQuery(internal.agentEvents.listProjectsForApiUser, {

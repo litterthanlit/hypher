@@ -12,7 +12,7 @@
  *
  * - `d:0`, `d:1`, ...  decisions, 50 per part by ID number (`d-1` to `d-50` is `d:0`);
  * - `c:n`, `t:n`, `b:n`  constraints, tasks, blockers, the same way;
- * - `w:<branch>`  one workstream.
+ * - `w:<branch>`  one workstream, or `w:#n`, the workstreams that share a part once there are many.
  *
  * A record always lands in the same part, so a call that touches three items rewrites three parts,
  * not the checkpoint. `meta` is rewritten every time (its `opSeq` moves) and lists every part with its
@@ -39,6 +39,9 @@ export const LEDGER_CHECKPOINT_PART_BYTES = 600_000;
 export const LEDGER_CHECKPOINT_MAX_BYTES = 6_000_000;
 /** Parts, not counting `meta`. Eight thousand records is far past the byte bound, so this is a guard against runaway rows. */
 export const LEDGER_CHECKPOINT_MAX_PARTS = 400;
+
+/** Branches with a part each. With more, they share this many parts. */
+export const LEDGER_CHECKPOINT_BRANCH_PARTS = 100;
 
 export const CHECKPOINT_META_KEY = "meta";
 
@@ -69,6 +72,13 @@ function listKey(kind: "d" | "c" | "t" | "b", id: string): string {
   return `${kind}:${Math.floor((idNumber(id) - 1) / LEDGER_CHECKPOINT_RECORDS_PER_PART)}`;
 }
 
+/** The shared part a branch lives in: a fixed function of its name, so a save rewrites one part, not all. */
+function branchBucket(branch: string): number {
+  let hash = 2_166_136_261;
+  for (let at = 0; at < branch.length; at += 1) hash = Math.imul(hash ^ branch.charCodeAt(at), 16_777_619) >>> 0;
+  return hash % LEDGER_CHECKPOINT_BRANCH_PARTS;
+}
+
 /** Plain `JSON.stringify` order would do, but a canonical text means two equal checkpoints are equal rows. */
 function text(value: unknown): string {
   return canonicalJson(value);
@@ -92,7 +102,17 @@ export function checkpointRows(
   for (const blocker of cp.blockers) put(listKey("b", blocker.id), blocker);
   const rows: CheckpointRow[] = [];
   for (const [key, records] of lists) rows.push({ key, payload: text(records) });
-  for (const ws of cp.workstreams) rows.push({ key: `w:${ws.branch}`, payload: text([ws]) });
+  // One part per branch while there are few, so a save rewrites little. Past that, branches share parts:
+  // a project that opens many branches must not run out of parts, because then nothing could be saved.
+  const shared = cp.workstreams.length > LEDGER_CHECKPOINT_BRANCH_PARTS;
+  const branches = new Map<string, unknown[]>();
+  for (const ws of cp.workstreams) {
+    const key = shared ? `w:#${branchBucket(ws.branch)}` : `w:${ws.branch}`;
+    const list = branches.get(key);
+    if (list) list.push(ws);
+    else branches.set(key, [ws]);
+  }
+  for (const [key, records] of branches) rows.push({ key, payload: text(records) });
   rows.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   if (rows.length > LEDGER_CHECKPOINT_MAX_PARTS) {
     return { ok: false, error: `the checkpoint would take ${rows.length} parts, over the ${LEDGER_CHECKPOINT_MAX_PARTS} this ledger keeps` };
