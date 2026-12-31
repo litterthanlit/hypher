@@ -563,7 +563,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   const client = createClient({ env, timeoutMs: 10_000 });
 
   let planned = planLedgerSeal(input);
-  // A decision replaced, or a constraint retired, by its words: its ID is read once from the ledger.
+  // Read once per kind to resolve words, or compare retired IDs with rules kept in this save.
   for (const need of [
     { asks: "needsDecisions", kind: "decision", verb: "replace", id: "d-3", give: (list) => ({ decisions: list.items, decisionsComplete: list.complete }) },
     { asks: "needsConstraints", kind: "constraint", verb: "retire", id: "c-3", give: (list) => ({ constraintItems: list.items, constraintsComplete: list.complete }) },

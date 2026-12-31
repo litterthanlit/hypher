@@ -118,6 +118,17 @@ test("a rule for one branch is left out of the note on main once main has saved 
   assert.match((await run(w, "resume")).out, /Only on branch codex\/invites: No production access/);
 });
 
+test("a ledger retirement by ID cannot silently remove a rule explicitly kept in the same save", async (t) => {
+  const w = await world(t, { ledger: true, rules: [{ id: "c-4", text: OLD_RULE }] });
+  await resumeHere({ env: w.env, cwd: w.repo, destination: "codex" });
+  const seal = { nextAction: "Next", retireConstraints: [{ constraint: "c-4", why: "Done" }], constraints: [OLD_RULE] };
+  const result = await sealHere({ env: w.env, cwd: w.repo, seal, agent: "codex" });
+  assert.equal(result.ok, false);
+  assert.match(result.message, /retire and keep/);
+  assert.deepEqual(w.calls.filter((call) => call.name === "read" && call.kind).map((call) => call.kind), ["constraint"]);
+  assert.equal(w.calls.some((call) => call.name === "record_ops"), false);
+});
+
 test("with the ledger on, a rule named by its words is looked up once and retired by its ID", async (t) => {
   const w = await world(t, { ledger: true, rules: [{ id: "c-4", text: OLD_RULE }] });
   await resumeHere({ env: w.env, cwd: w.repo, destination: "codex" });

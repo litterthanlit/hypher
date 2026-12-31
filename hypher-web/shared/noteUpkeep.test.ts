@@ -103,6 +103,21 @@ describe("retiring a rule, ledger on", () => {
     expect(resolve("c-104")).toMatchObject({ ok: true });
   });
 
+  it("checks explicitly kept rules before deduplication, including branch labels and IDs", () => {
+    const text = "Only on branch main: No production access";
+    const input = {
+      seal: { nextAction: "Next", retireConstraints: [{ constraint: "C-4", why: "Done" }], branchRules: ["No production access"] },
+      branch: "main", prior: saved({ constraints: [text] }), labeled: false, sessionRef: "s", now: NOW,
+    };
+    expect(planLedgerSeal(input)).toEqual({ ok: false, needsConstraints: true });
+    const known = { ...input, constraintItems: [{ id: "c-4", text }] };
+    expect(planLedgerSeal(known)).toMatchObject({ ok: false, error: expect.stringMatching(/retire and keep/) });
+    const byText = { nextAction: "Next", retireConstraints: [{ constraint: "production", why: "Done" }], constraints: [text.toUpperCase()] };
+    expect(planLedgerSeal({ ...known, seal: byText, prior: null })).toMatchObject({ ok: false, error: expect.stringMatching(/retire and keep/) });
+    expect(planLedgerSeal({ ...input, constraintItems: [], constraintsComplete: false })).toMatchObject({ ok: false, error: expect.stringContaining("c-4") });
+    expect(planLedgerSeal({ ...known, branch: "feature" })).toMatchObject({ ok: true });
+  });
+
   it("an agent's rule goes, and a person's rule stays and becomes a question", () => {
     const sim = new LedgerSim();
     sim.accept([constraintAdd("Small cleanup only"), seal("Next", "Goal")]);

@@ -122,7 +122,7 @@ export function planLedgerSeal(input: {
   now: number;
   decisions?: DecisionItem[] | null;
   decisionsComplete?: boolean;
-  /** The active constraints, needed only when one is retired by its words (`needsConstraints`). */
+  /** Resolve words to IDs, or check a retirement against rules explicitly kept in this save. */
   constraintItems?: DecisionItem[] | null;
   constraintsComplete?: boolean;
   /** The branch of the save, which a branch rule is labeled with. */
@@ -221,6 +221,7 @@ export function planLedgerSeal(input: {
     if (retired.has(id)) return fail(`${id} is retired twice.`);
     retired.add(id);
     const words = input.constraintItems?.find((item) => lower(item.id) === id)?.text.trim();
+    if (stated.length && !words) return fail(`Cannot check ${id} against the rules in this save. Check the ID or retire it separately.`);
     if (words && stated.some((text) => lower(text) === lower(words))) return fail(`Cannot retire and keep "${words}" in the same save.`);
     push({ type: "constraint.retire", id, reason: why }, `retirement of ${id}`);
   }
