@@ -274,6 +274,18 @@ function spentPins(state: LedgerState): Set<string> {
   return new Set(refs(false).filter((ref) => !inUse.has(ref)));
 }
 
+/** The approved decision this suggestion was proposed to replace, directly or as better words for another suggestion. */
+function approvedAncestor(checkpoint: LedgerCheckpoint, id: string): string | null {
+  const seen = new Set<string>();
+  for (let at = checkpoint.items.find((item) => item.id === id); at?.claimOn && !seen.has(at.id);) {
+    seen.add(at.id);
+    const parent = at.claimOn;
+    at = checkpoint.items.find((item) => item.id === parent);
+    if (at?.status === "approved") return at.id;
+  }
+  return null;
+}
+
 /**
  * The snapshot with the pin that says each approved decision listed first, because the ledger records
  * the first one as what approved it.
@@ -762,6 +774,13 @@ export async function planAppend(
     const ref = callRefIndex(op.id);
     const earlier = ref === null ? null : outcomes[ref]?.outcome;
     const subject = earlier && "id" in earlier ? earlier.id : op.id;
+    // Rewording a waiting replacement with words already on record would drop what it waits to replace.
+    if (subject && base.state.items.find((item) => item.id === subject)?.status !== "retired") {
+      const waitsOn = approvedAncestor(folded.checkpoint, subject);
+      if (waitsOn && waitsOn !== outcome.id && approvedAncestor(folded.checkpoint, outcome.id) !== waitsOn) {
+        return refuse(409, "pending-replacement", `${subject} is waiting to replace ${waitsOn}, and ${outcome.id} already says these words. Supersede ${waitsOn} with them instead. Nothing was saved.`, headRevision);
+      }
+    }
     const claims = folded.state.disputes.find((row) => row.subject === subject)?.claims;
     if (!claims || claims.some((claim) => claim.itemId === outcome.id)) continue;
     const held = claims.find((claim) => claim.kind === "retire");
