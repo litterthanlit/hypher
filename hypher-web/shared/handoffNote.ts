@@ -64,7 +64,7 @@ export type NoteCheckpoint = {
 
 const MAX_FILES_SHOWN = 20;
 
-export const APPROVAL_GUIDANCE = "Share this link only if the user needs to decide.";
+export const APPROVAL_GUIDANCE = "Share this link only if the user made the choice in chat or needs to decide.";
 
 /** An optional approval link and a dispute can arrive together in the same list. */
 export function saveQuestionLine(question: string): string {

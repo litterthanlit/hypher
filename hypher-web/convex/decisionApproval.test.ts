@@ -504,6 +504,8 @@ it("gives one link per ten decisions, so none is left out", () => {
   const { ask } = withApprovalAsk({ ok: true, matchedProjectId: "p1", awaitingApproval, ask: ["First"] }, "https://www.hypher.app");
   expect(ask).toHaveLength(3);
   for (const link of ask!.slice(1)) {
+    expect(link.startsWith("Share this link only if the user made the choice in chat or needs to decide. Approve ")).toBe(true);
+    expect(link.slice(0, 600)).toContain("For implementation details you chose, say nothing.");
     expect(link.slice(0, 600)).toContain("Only report approval after Hypher confirms it.");
     expect(link).toContain("Every decision on the link is included.");
   }

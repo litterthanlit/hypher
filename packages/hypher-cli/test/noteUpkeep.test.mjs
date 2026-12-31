@@ -205,7 +205,7 @@ test("a first save keeps an older server’s approval link conditional and a rea
   const w = await world(t, { saved: { ask } });
   await run(w, "resume");
   const { out } = await run(w, "seal", "--next", "Release it");
-  assert.ok(out.includes("Share this link only if the user needs to decide. " + ask[0]));
+  assert.ok(out.includes("Share this link only if the user made the choice in chat or needs to decide. " + ask[0]));
   assert.doesNotMatch(out, /Ask the user: Approve/);
   assert.match(out, /Ask the user: Which rule stands\?/);
 });

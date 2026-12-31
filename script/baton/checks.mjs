@@ -1421,8 +1421,8 @@ async function parallelCheck(ctx, sabotage) {
     // What each agent is told.
     expect(/Ask the user: Claims on d-1 disagree/.test(b.stdout), `B was not told to ask the user: ${b.stdout}`);
     expect(!/Claims on|stays in force/.test(a.stdout), `A, whose replacement stood alone, was told of a disagreement: ${a.stdout}`);
-    expect(!a.stdout.includes("Ask the user: Approve"), "An optional link was turned into an instruction to interrupt the user");
-    expect(/Share this link only if the user needs to decide\. Approve d-\d+/.test(a.stdout) && a.stdout.includes(`/approve/${projectId}/d-`), `A was not given the approval link: ${a.stdout}`);
+    expect(!/^Ask the user:/m.test(a.stdout), `An optional link was turned into an instruction to interrupt the user: ${a.stdout}`);
+    expect(/^Share this link only if the user made the choice in chat or needs to decide\. Approve d-\d+/m.test(a.stdout) && a.stdout.includes(`/approve/${projectId}/d-`), `A was not given the approval link: ${a.stdout}`);
     expect(/Other changes landed since this session read the ledger/.test(b.stdout), `B was not told other changes landed: ${b.stdout}`);
 
     // The next resume of each session: its own next action, and the dispute.

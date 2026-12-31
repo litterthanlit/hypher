@@ -156,10 +156,10 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
     };
     const sealed = await mcp("seal", firstSeal);
     expect(sealed.structured).toMatchObject({ ok: true, revision: 1, awaitingApproval: ["d-1"] });
-    expect(sealed.text).toMatch(/Share this link only if the user needs to decide\. Approve d-1\? https:\/\/www\.hypher\.app\/approve\/[^/ ]+\/d-1 shows the exact words/);
+    expect(sealed.text).toMatch(/Share this link only if the user made the choice in chat or needs to decide\. Approve d-1\? https:\/\/www\.hypher\.app\/approve\/[^/ ]+\/d-1 shows the exact words/);
     const again = await mcp("seal", { ...firstSeal, expectedBaseRevision: 0 });
     expect(again.structured, "the first answer may have been lost").toMatchObject({ ok: true, replay: true, revision: 1, awaitingApproval: ["d-1"] });
-    expect(again.text).toContain("Share this link only if the user needs to decide. Approve d-1?");
+    expect(again.text).toContain("Share this link only if the user made the choice in chat or needs to decide. Approve d-1?");
 
     holder.current = await routeWorld();
     const posted = await mcp("post_agent_event", {
@@ -171,9 +171,9 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
     expect(posted.structured).toMatchObject({ ok: true, awaitingApproval: ["d-1"] });
     expect(posted.text).toContain("/d-1 shows the exact words");
     for (const result of [sealed, again, posted]) {
-      expect(result.structured.ask[0]).toMatch(/^Share this link only if the user needs to decide\./);
+      expect(result.structured.ask[0]).toMatch(/^Share this link only if the user made the choice in chat or needs to decide\./);
       expect(result.text).not.toContain("Ask the user:");
-      expect(result.text).toContain("For a choice about how to build it, say nothing.");
+      expect(result.text).toContain("For implementation details you chose, say nothing.");
     }
   });
 

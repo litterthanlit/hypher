@@ -128,7 +128,7 @@ describe("a seal in a project whose ledger is on", () => {
     // The condition travels with the link, even to older CLIs that add their own prompt.
     expect(text.split("\n")).toEqual([
       'Saved ledger revision 2 for "Hypher" (branch main): 8 applied. Memory did not transfer code.',
-      expect.stringMatching(/^Share this link only if the user needs to decide\. Approve d-3\? https:\/\/www\.hypher\.app\/approve\/[^ ]+\/d-3 shows the exact words with one button\./),
+      expect.stringMatching(/^Share this link only if the user made the choice in chat or needs to decide\. Approve d-3\? https:\/\/www\.hypher\.app\/approve\/[^ ]+\/d-3 shows the exact words with one button\./),
     ]);
 
     const state = r.w.state();
@@ -180,7 +180,7 @@ describe("a seal in a project whose ledger is on", () => {
       decisions: [{ decision: "Tax is computed on the server", why: "Rates change" }, { decision: "Round at the cart total", why: "No drift" }, { decision: "Guest checkout only", why: "Accounts block the pilot (A)", replaces: "d-1" }],
     }, { agent: "claude-code", branch: "feat/a", base: 1, labeled: true });
     expect(a.answer.structured).toMatchObject({ revision: 2, counts: { applied: 4 } });
-    expect(a.text.split("\n").slice(1)).toEqual([expect.stringContaining("Share this link only if the user needs to decide. Approve d-3, d-4, d-5?")]);
+    expect(a.text.split("\n").slice(1)).toEqual([expect.stringContaining("Share this link only if the user made the choice in chat or needs to decide. Approve d-3, d-4, d-5?")]);
 
     const b = await cliSeal({
       nextAction: "B: write the receipt email",

@@ -26,8 +26,8 @@ export function approvalAsk(origin: string, projectId: string, ids: readonly str
   const names = ids.join(", ");
   return `${APPROVAL_GUIDANCE} Approve ${names}? ${new URL(approvalPath(projectId, ids), origin)} shows the exact words with one button. `
     + "Only report approval after Hypher confirms it. Every decision on the link is included. "
-    + "For a choice about how to build it, say nothing. It is already saved. "
-    + "For a choice about what to build, cost or a commitment, share the link once at the end of your reply. Never ask the user to paste anything.";
+    + "For implementation details you chose, say nothing. They are already saved. "
+    + "For a user choice, including what to build, cost or a commitment, share the link once at the end of your reply. Never ask the user to paste anything.";
 }
 
 type RecordedDecisions = { ok: boolean; matchedProjectId?: string | null; awaitingApproval?: string[]; ask?: string[] };

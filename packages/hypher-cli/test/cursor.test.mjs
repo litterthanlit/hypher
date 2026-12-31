@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -156,7 +156,8 @@ test("a plugin folder or link the person made is left alone, and nothing is writ
   assert.deepEqual(files(checkout), ["mcp.json"]);
 
   // Following the advice works. Then a link put where Hypher's folder was is not written through either.
-  rmSync(c.plugin);
+  assert.ok(lstatSync(c.plugin).isSymbolicLink());
+  unlinkSync(c.plugin);
   assert.match((await c.run(["init", "--no-path"])).text, /\+ Hypher plugin/);
   rmSync(c.plugin, { recursive: true });
   symlinkSync(checkout, c.plugin);

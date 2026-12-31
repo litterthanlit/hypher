@@ -24,7 +24,7 @@ export const NOTE_FIRST_REPLY = "Hypher: this note is background for you. Use it
 export const HYPHER_UNAVAILABLE_LINE = "Hypher unavailable; starting without it. Run `hypher doctor`.";
 export const EMPTY_EVIDENCE_LINE = "Evidence: none recorded (nothing was run at this tree).";
 const MAX_FILES_SHOWN = 20;
-export const APPROVAL_GUIDANCE = "Share this link only if the user needs to decide.";
+export const APPROVAL_GUIDANCE = "Share this link only if the user made the choice in chat or needs to decide.";
 /** An optional approval link and a dispute can arrive together in the same list. */
 export function saveQuestionLine(question) {
     if (question.startsWith(APPROVAL_GUIDANCE))
