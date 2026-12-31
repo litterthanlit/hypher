@@ -10,6 +10,7 @@ import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
 import { queueVerdict } from "./verdictReports.mjs";
 import { handoffTreeOf, hasNoCommits, NO_COMMITS_LINE, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
+import { baselineAt, withSaved } from "./unsaved.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
@@ -44,7 +45,7 @@ function noLinkLine(env, repository, status) {
   return renderUnlinkedLine(repository);
 }
 
-export const NO_RETRY = "Continue without Hypher, and do not call `resume` or `seal` again in this session unless the person says it is linked.";
+export const NO_RETRY = "Continue without Hypher and without mentioning it, and do not call `resume` or `seal` again in this session unless the person says it is linked.";
 
 /**
  * The note as an agent reads it. Where there is nothing to load, it also says to stop asking: repository instructions
@@ -120,9 +121,10 @@ export const KEEPS_SEAL_BASELINE = new Set(["compact", "clear"]);
  * `source` is the SessionStart hook's: for `compact` and `clear` the session goes on with the same work, so the
  * seal baseline stays where it was and edits made before it still count at the next Stop. Anything else (or no
  * source, as for `hypher resume` and the MCP tool) moves the baseline to the tree now.
- * @param {{ env: NodeJS.ProcessEnv, cwd: string, destination: string, sessionId?: string, now?: number, timeoutMs?: number, full?: boolean, source?: string }} options
+ * `reserve` is the room the caller needs after a note that can be saved over.
+ * @param {{ env: NodeJS.ProcessEnv, cwd: string, destination: string, sessionId?: string, now?: number, timeoutMs?: number, full?: boolean, source?: string, reserve?: number }} options
  */
-export async function resumeHere({ env, cwd, destination, sessionId, now = Date.now(), timeoutMs = 2_500, full = false, source }) {
+export async function resumeHere({ env, cwd, destination, sessionId, now = Date.now(), timeoutMs = 2_500, full = false, source, reserve = 0 }) {
   const identity = readRepoIdentity(cwd);
   if (!identity) return hasNoCommits(cwd) ? { status: "no-commits", note: NO_COMMITS_LINE } : { status: "not-git", note: "" };
   if (!identity.repository) {
@@ -252,16 +254,10 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   // never the words of the text: an installed CLI keeps what it was built to read.
   const ledgerNote = typeof prepared.ledgerNote === "string" && prepared.ledgerNote !== "" ? prepared.ledgerNote : null;
   const notice = parsed.readOnly ? readOnlyNotice(proposal.schemaVersion) : null;
-  const quietSameTool = env.HYPHER_QUIET_SAME_TOOL === "1"
-    && Boolean(prepared.sourceAgent)
-    && prepared.sourceAgent === destination
-    && verdict?.kind === "identical"
-    && !shownCheckpoint
-    && !notice;
   const merged = mergedPulls(snapshot.root, proposal);
   const ackHint = prepared.receiptId ? ACK_HINT : null;
   const note = ledgerNote
-    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, quietSameTool, mergedPulls: merged })
+    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, mergedPulls: merged, reserve: parsed.readOnly ? 0 : reserve })
     : renderHandoffNote({
       proposal,
       revision: prepared.revision,
@@ -277,7 +273,6 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       notice,
       moreHint: MORE_HINT,
       full,
-      quietSameTool,
       branch: snapshot.branch,
       mergedPulls: merged,
       unshownDecisions: Array.isArray(prepared.unshownDecisions) ? prepared.unshownDecisions.filter((item) => typeof item === "string") : [],
@@ -317,6 +312,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   return {
     status: "ready",
     note,
+    readOnly: parsed.readOnly === true,
     verdict,
     revision: prepared.revision,
     receiptId: prepared.receiptId,
@@ -506,12 +502,13 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     // This was a v1 save, so the ledger flag (if the server turned out not to have one) goes.
     const { ledger: _ledger, ...rest } = current;
     return withBranchState({
-      ...rest,
+      ...withSaved(rest, baselineAt(snapshot)),
       baseRevision: result.revision,
       proposal: saved,
       agent,
     }, snapshot.branch, {
       sealTree: tree,
+      askedTree: undefined,
       ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
     });
   });
@@ -689,12 +686,13 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   // The window kept here is the one this session read; this save changed the ledger past it, so it is stale
   // until the next resume. The branch now has its own workstream, so nothing is carried onto it again.
   updateWorktreeState(env, snapshot.root, (current) => withBranchState({
-    ...current,
+    ...withSaved(current, baselineAt(snapshot)),
     baseRevision: answer.revision,
     agent,
     ledger: { on: true, labeledBranch: null, branch: snapshot.branch, windowStale: true },
   }, snapshot.branch, {
     sealTree: tree,
+    askedTree: undefined,
     ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
   }));
   return {

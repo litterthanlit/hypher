@@ -100,12 +100,12 @@ test("init keeps the stored key when Hypher is down or the key still works, and 
   assert.ok(!on.requests.includes("/api/cli/device"));
 });
 
-test("a session start tells the person about a refused key, also while a checkpoint waits", async (t) => {
+test("a session start tells the person about a refused key once, and the agent every time, also while a checkpoint waits", async (t) => {
   const box = laptop((await hypher(t)).url);
   for (const waiting of [0, 1]) {
     assert.equal(listOutbox(box.env).length, waiting);
     const output = await start(box);
-    assert.equal(output.systemMessage, REFUSED);
+    assert.equal(output.systemMessage, waiting ? undefined : REFUSED, "the person is told once a day");
     assert.equal(output.hookSpecificOutput.additionalContext, REFUSED);
   }
 });

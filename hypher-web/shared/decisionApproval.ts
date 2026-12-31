@@ -23,7 +23,8 @@ export function parseApprovalIds(raw: string): string[] | null {
 export function approvalAsk(origin: string, projectId: string, ids: readonly string[]): string {
   const names = ids.join(", ");
   return `Approve ${names}? ${new URL(approvalPath(projectId, ids), origin)} shows the exact words with one button. `
-    + "Give the user this link once, at the end of your reply, and only for a choice that is theirs to make. "
+    + "Most decisions need no yes: they are saved, and other agents see them. Give the user this link only when the choice is theirs to make, such as what to build, "
+    + "what it costs, or a promise to someone, and then once, at the end of your reply. For a choice about how to build it, say nothing. "
     + `Never ask them to paste anything, and do not call ${names} approved until they press it.`;
 }
 

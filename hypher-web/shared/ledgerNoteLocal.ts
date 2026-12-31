@@ -26,13 +26,10 @@ import {
   describeMergedPulls,
   describeVerdict,
   NOTE_CHAR_LIMIT,
-  NOTE_FIRST_REPLY,
-  NOTE_FIRST_REPLY_QUIET,
   NOTE_FRAME_CLOSE,
   NOTE_FRAME_OPEN,
   NOTE_PREAMBLE,
   noteText,
-  OLD_NOTE_PREFIX,
   type NoteCheckpoint,
   type NoteVerdict,
 } from "./handoffNote";
@@ -67,12 +64,8 @@ export type LedgerNoteLocalInput = {
   notice?: string | null;
   /** Pull requests this note names that merged since it was saved, from the local git history. */
   mergedPulls?: number[];
-  /**
-   * Use the quieter one-line first-reply prompt when resuming on the same tool with an identical tree,
-   * no newer unsealed checkpoint, no notice, and no open disputes in the ledger note. An old note, or one
-   * whose pull request has merged, never gets it.
-   */
-  quietSameTool?: boolean;
+  /** Characters to leave free under the cap, for what the caller adds after the note. */
+  reserve?: number;
 };
 
 const TIERS = [
@@ -105,12 +98,7 @@ function place(input: LedgerNoteLocalInput, body: string[], tier: (typeof TIERS)
   };
   const find = (prefix: string) => out.slice(0, above()).findIndex((line) => line.startsWith(prefix));
 
-  const hasDisputes = out.some((line) => line.startsWith("Disputes ("));
   const merged = describeMergedPulls(input.mergedPulls);
-  if (input.quietSameTool && !hasDisputes && !merged && find(OLD_NOTE_PREFIX) < 0 && !input.notice && !input.checkpoint) {
-    const firstReplyAt = out.slice(0, above()).indexOf(NOTE_FIRST_REPLY);
-    if (firstReplyAt >= 0) out[firstReplyAt] = NOTE_FIRST_REPLY_QUIET;
-  }
 
   let treeAt = find(LEDGER_NOTE_ANCHORS.tree);
   if (input.verdict) {
@@ -159,16 +147,17 @@ function place(input: LedgerNoteLocalInput, body: string[], tier: (typeof TIERS)
   return out;
 }
 
-/** The server's ledger note with the CLI's four changes, under `NOTE_CHAR_LIMIT`. */
+/** The server's ledger note with the CLI's four changes, under `NOTE_CHAR_LIMIT` less the caller's `reserve`. */
 export function composeLedgerNote(input: LedgerNoteLocalInput): string {
   const body = bodyOf(input.serverNote);
+  const limit = NOTE_CHAR_LIMIT - (input.reserve ?? 0);
   for (const tier of TIERS) {
     const note = frame(place(input, body, tier, true));
-    if (note.length <= NOTE_CHAR_LIMIT) return note;
+    if (note.length <= limit) return note;
   }
   // Still too long: the checkpoint line goes, then, as the v1 note does, the end is cut and the frame closed.
   const last = TIERS[TIERS.length - 1];
   const without = frame(place(input, body, last, false));
-  if (without.length <= NOTE_CHAR_LIMIT) return without;
-  return `${without.slice(0, NOTE_CHAR_LIMIT - NOTE_FRAME_CLOSE.length - 1)}\n${NOTE_FRAME_CLOSE}`;
+  if (without.length <= limit) return without;
+  return `${without.slice(0, limit - NOTE_FRAME_CLOSE.length - 1)}\n${NOTE_FRAME_CLOSE}`;
 }

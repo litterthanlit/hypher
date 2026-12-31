@@ -22,7 +22,7 @@
  *
  * Pure TypeScript with no database, network, Node, Convex, or Next.js; vendored into the CLI.
  */
-import { describeCheckpoint, describeMergedPulls, describeVerdict, NOTE_CHAR_LIMIT, NOTE_FIRST_REPLY, NOTE_FIRST_REPLY_QUIET, NOTE_FRAME_CLOSE, NOTE_FRAME_OPEN, NOTE_PREAMBLE, noteText, OLD_NOTE_PREFIX, } from "./handoffNote.mjs";
+import { describeCheckpoint, describeMergedPulls, describeVerdict, NOTE_CHAR_LIMIT, NOTE_FRAME_CLOSE, NOTE_FRAME_OPEN, NOTE_PREAMBLE, noteText, } from "./handoffNote.mjs";
 /** How the CLI finds the server's lines: the start of each. Held to `renderLedgerNote` by a test. */
 export const LEDGER_NOTE_ANCHORS = {
     tree: "Tree: ",
@@ -60,13 +60,7 @@ function place(input, body, tier, withCheckpoint) {
         return at >= 0 ? at : out.length;
     };
     const find = (prefix) => out.slice(0, above()).findIndex((line) => line.startsWith(prefix));
-    const hasDisputes = out.some((line) => line.startsWith("Disputes ("));
     const merged = describeMergedPulls(input.mergedPulls);
-    if (input.quietSameTool && !hasDisputes && !merged && find(OLD_NOTE_PREFIX) < 0 && !input.notice && !input.checkpoint) {
-        const firstReplyAt = out.slice(0, above()).indexOf(NOTE_FIRST_REPLY);
-        if (firstReplyAt >= 0)
-            out[firstReplyAt] = NOTE_FIRST_REPLY_QUIET;
-    }
     let treeAt = find(LEDGER_NOTE_ANCHORS.tree);
     if (input.verdict) {
         const verdict = describeVerdict(input.verdict, tier.files);
@@ -117,18 +111,19 @@ function place(input, body, tier, withCheckpoint) {
     }
     return out;
 }
-/** The server's ledger note with the CLI's four changes, under `NOTE_CHAR_LIMIT`. */
+/** The server's ledger note with the CLI's four changes, under `NOTE_CHAR_LIMIT` less the caller's `reserve`. */
 export function composeLedgerNote(input) {
     const body = bodyOf(input.serverNote);
+    const limit = NOTE_CHAR_LIMIT - (input.reserve ?? 0);
     for (const tier of TIERS) {
         const note = frame(place(input, body, tier, true));
-        if (note.length <= NOTE_CHAR_LIMIT)
+        if (note.length <= limit)
             return note;
     }
     // Still too long: the checkpoint line goes, then, as the v1 note does, the end is cut and the frame closed.
     const last = TIERS[TIERS.length - 1];
     const without = frame(place(input, body, last, false));
-    if (without.length <= NOTE_CHAR_LIMIT)
+    if (without.length <= limit)
         return without;
-    return `${without.slice(0, NOTE_CHAR_LIMIT - NOTE_FRAME_CLOSE.length - 1)}\n${NOTE_FRAME_CLOSE}`;
+    return `${without.slice(0, limit - NOTE_FRAME_CLOSE.length - 1)}\n${NOTE_FRAME_CLOSE}`;
 }
