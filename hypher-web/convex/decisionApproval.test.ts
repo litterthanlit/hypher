@@ -100,6 +100,46 @@ describe("one yes", () => {
     expect(w.fake.rows("ledgerDisputes")).toEqual([]);
   });
 
+  it.each(["approve", "reject"] as const)("shows what a suggestion already on record would replace, and %s settles it", async (choice) => {
+    const w = await start();
+    await w.agent([add("Council first")]);
+    await w.answer("approve", (await w.page(["d-1"])).decisions);
+    await w.agent([add("Proof first")]);
+    const change = await w.agent([{ type: "decision.supersede", id: "d-1", text: "Proof first", reason: "New evidence" }]);
+    expect(change.awaitingApproval).toEqual(["d-2"]);
+    const { decisions } = await w.page(["d-2"]);
+    expect(decisions[0].replaces).toEqual({ text: "Council first", approved: true, inUse: true });
+    expect(await w.answer(choice, decisions)).toEqual({ ok: true });
+    expect(["d-1", "d-2"].map((id) => w.item(id)!.status)).toEqual(choice === "approve" ? ["retired", "approved"] : ["approved", "retired"]);
+    expect(w.fake.rows("ledgerDisputes")).toEqual([]);
+  });
+
+  it("keeps a held change of reason open when a no settles the replacement", async () => {
+    const w = await start();
+    await w.agent([add("Council first")]);
+    await w.answer("approve", (await w.page(["d-1"])).decisions);
+    await w.agent([add("Proof first"), { type: "decision.amend", id: "d-1", reason: "A sharper reason" }]);
+    await w.agent([{ type: "decision.supersede", id: "d-1", text: "Proof first", reason: "New evidence" }]);
+    expect(await w.answer("reject", (await w.page(["d-2"])).decisions)).toEqual({ ok: true });
+    expect(w.item("d-1")!.status).toBe("approved");
+    expect(w.fake.rows("ledgerDisputes")[0].claims).toContainEqual(expect.objectContaining({ kind: "amend", reason: "A sharper reason" }));
+  });
+
+  it("counts a suggestion already on record as a rival, but never an approved decision", async () => {
+    for (const approved of [false, true]) {
+      const w = await start();
+      await w.agent([add("Council first")]);
+      await w.answer("approve", (await w.page(["d-1"])).decisions);
+      await w.agent([add("Proof first")]);
+      if (approved) await w.answer("approve", (await w.page(["d-2"])).decisions);
+      await w.agent(["Proof first", "Speed first"].map((text) => ({ type: "decision.supersede", id: "d-1", text, reason: "New evidence" })));
+      const { decisions } = await w.page(["d-3"]);
+      expect(decisions[0].rivals).toEqual(approved ? [] : [{ id: "d-2", text: "Proof first" }]);
+      expect(await w.answer("approve", decisions)).toEqual({ ok: true });
+      expect(["d-1", "d-2", "d-3"].map((id) => w.item(id)!.status)).toEqual(["retired", approved ? "approved" : "retired", "approved"]);
+    }
+  });
+
   it("lets the person pick one of two replacements, and drops the other", async () => {
     const w = await start();
     await w.agent([add("Council first")]);
