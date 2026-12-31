@@ -23,7 +23,7 @@ All requests go to `https://www.hypher.app` by default (or `HYPHER_API_URL`, whi
 
 ### `POST /api/cli/device`
 
-Sent once when you run `hypher init` (without a key), `hypher link` (with a key), or `hypher approve` / `hypher retire` (with a key) to start browser confirmation on `/connect`.
+Sent once when you run `hypher init` (without a key, or with one Hypher no longer accepts), `hypher link` (with a key), or `hypher approve` / `hypher retire` (with a key) to start browser confirmation on `/connect`.
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -221,11 +221,11 @@ Sent by `hypher link` and by cloud sessions (`CLAUDE_CODE_REMOTE=true`) when loo
 
 ### Tool `list_projects`
 
-Sent once when you run `hypher doctor` to verify that Hypher is reachable and that this computer's API key works. Sends an empty `arguments` object (`{}`).
+Sent once when you run `hypher doctor`, or `hypher init` on a computer that already has a key, to verify that Hypher is reachable and that the key works. Sends an empty `arguments` object (`{}`).
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
-| `arguments` | Empty object `{}` | `{}` | `src/commands/doctor.mjs` |
+| `arguments` | Empty object `{}` | `{}` | `src/commands/doctor.mjs`, `src/commands/init.mjs` |
 
 ## 4. With every request
 

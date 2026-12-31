@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { CLI_VERSION, API_KEYS_URL, apiBase, machineName, paths } from "../env.mjs";
 import { readConfig, writeConfig, linkFor, saveLink } from "../config.mjs";
 import { credentialPromptLine, credentialStore, loadCredential, saveCredential } from "../credentials.mjs";
-import { createClient, HypherUnavailable } from "../api.mjs";
+import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { runDeviceFlow } from "../device.mjs";
 import { readManifest, recordEntry, writeManifest, writeTrackedFile } from "../manifest.mjs";
 import { mergeClaudeHooks, renderSettings, installedHookEvents } from "../claude.mjs";
@@ -106,6 +106,25 @@ async function runRepo({ flags, io }) {
 }
 
 /**
+ * The stored key, unless Hypher refuses it: then there is no key, and init asks for a new one. Only a 401 counts,
+ * so a computer that is offline keeps the key it has.
+ */
+async function workingCredential(env, say) {
+  const credential = loadCredential(env);
+  if (!credential.apiKey) return credential;
+  try {
+    await createClient({ env, timeoutMs: 5_000 }).tool("list_projects", {});
+  } catch (error) {
+    if (error instanceof HypherRejected && error.status === 401) {
+      say("  – Hypher no longer accepts the key on this computer. Approve once to replace it.");
+      return { ...credential, apiKey: null };
+    }
+    if (!(error instanceof HypherRejected || error instanceof HypherUnavailable)) throw error;
+  }
+  return credential;
+}
+
+/**
  * `--yes` never asks in the terminal (today init asks nothing there; the one
  * approval is in the browser). `--json` prints one JSON summary on stdout.
  * @param {{ args: string[], flags: Record<string, any>, io: any }} input
@@ -185,7 +204,7 @@ export async function run({ flags, io }) {
   const client = createClient({ env });
   const identity = repoIdentity(io.cwd);
   const repository = identity.repository;
-  let credential = loadCredential(env);
+  let credential = await workingCredential(env, say);
   let approved = null;
   if (credential.apiKey) {
     say(`  ✓ Connected · key "${config.keyName ?? "Hypher CLI"}" (${credential.source})`);

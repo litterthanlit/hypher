@@ -98,7 +98,7 @@ function sealRequest(firstHandoff, ledgerOn = false, cloud = false) {
 }
 
 /** The resume statuses whose one line is also shown to the person (`systemMessage`), not only given to the model. */
-const PERSON_SEES = new Set(["unavailable", "not-connected", "unlinked"]);
+const PERSON_SEES = new Set(["unavailable", "not-connected", "unlinked", "key-refused"]);
 
 /** The SessionStart checkpoint, from the snapshot the read already took. It never fails a session start. */
 async function recordStartCheckpoint(env, snapshot, agent) {
@@ -156,7 +156,7 @@ async function sessionStart(agent, env, input) {
   // the next session on this computer sends it.
   if (agent === "claude-code") await recordStartCheckpoint(env, result.snapshot, agent);
   const output = { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: result.note } };
-  // The person sees these three too: the model alone may never mention that Hypher is not there.
+  // The person sees these too: the model alone may never mention that Hypher is not there.
   if (PERSON_SEES.has(result.status)) return { systemMessage: result.note, ...output };
   // A handoff was loaded: the person is shown a few lines of it, by Hypher, whatever the agent then says.
   if (result.status === "ready") return { systemMessage: handoffSummary({ note: result.note, revision: result.revision }), ...output };

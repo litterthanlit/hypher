@@ -98,7 +98,7 @@ export async function findLink(env, repository, { force = false, now = Date.now(
     }
     if (error instanceof HypherRejected) {
       remember("rejected");
-      return { link: null, status: "rejected", error: error.message };
+      return { link: null, status: "rejected", error: error.message, httpStatus: error.status };
     }
     throw error;
   }

@@ -207,7 +207,9 @@ export async function run({ io }) {
         add("✗", "Hypher unavailable", unavailableDetail(client.base, error),
           `${error.answer && error.answer.status < 500 ? `something between this computer and ${hostOf(client.base)} (a proxy, VPN, or firewall) is answering for Hypher: allow ${hostOf(client.base)}, then` : "check your network, VPN, or proxy, then"} run \`hypher doctor\` again. Sessions start without Hypher until then, and queued checkpoints are kept.`);
       } else if (error instanceof HypherRejected) {
-        add("✗", "Hypher reachable", error.message, "run `hypher init` to connect this computer again.");
+        add("✗", "Hypher reachable", error.message, credential.source === "HYPHER_API_KEY"
+          ? "put a new key in HYPHER_API_KEY, then run `hypher doctor` again."
+          : "run `hypher init` to connect this computer again.");
       } else {
         throw error;
       }
