@@ -180,7 +180,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
     input.checkpoint ? `checkpoint ${formatAge(input.now - input.checkpoint.capturedAt)} ago` : null,
   ].filter(Boolean).join(" · ");
   const all = pieces(state, max, input.branch, ws?.branch);
-  const old = unanchored ? null : describeOldNote(savedAt, input.now);
+  const old = unanchored ? null : describeOldNote(ws?.lastSealAt ?? input.savedAt, input.now);
 
   /** The note with the first `take` pieces of each group, and a line for what is left. */
   const assemble = (take: { constraints: number; disputes: number; decisions: number }): { lines: string[]; left: number } => {
