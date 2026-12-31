@@ -13117,6 +13117,7 @@ section.marketing-hero {
   padding: 6px 10px;
   border-radius: var(--radius-control);
   cursor: pointer;
+  text-decoration: none;
 }
 
 .capture-text-btn:hover {
@@ -13126,6 +13127,13 @@ section.marketing-hero {
 
 .home-projects-section-mock {
   max-width: 880px;
+}
+
+.beta-gate-note a,
+.oauth-consent-panel p a {
+  color: var(--text-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .home-projects-add {

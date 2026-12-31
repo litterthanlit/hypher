@@ -30,7 +30,7 @@ import { recordStartOutcome } from "../startOutcome.mjs";
 import { readRepoIdentity, takeSnapshot } from "../snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "../state.mjs";
 import { findSecret } from "../secrets.mjs";
-import { git } from "../../vendor/hypher-git.mjs";
+import { git, repoIdentity } from "../../vendor/hypher-git.mjs";
 
 export const ASK_AGAIN_AFTER_MS = 15 * 60_000;
 const HOOK_TIMEOUT_MS = 2_500;
@@ -98,7 +98,7 @@ function sealRequest(firstHandoff, ledgerOn = false, cloud = false) {
 }
 
 /** The resume statuses whose one line is also shown to the person (`systemMessage`), not only given to the model. */
-const PERSON_SEES = new Set(["unavailable", "not-connected", "unlinked"]);
+const PERSON_SEES = new Set(["unavailable", "not-connected", "unlinked", "key-refused"]);
 
 /** The SessionStart checkpoint, from the snapshot the read already took. It never fails a session start. */
 async function recordStartCheckpoint(env, snapshot, agent) {
@@ -151,12 +151,13 @@ async function sessionStart(agent, env, input) {
     result = await attempt();
   }
   if (result.status === "not-git" || !result.note) return null;
+  if (result.status === "no-commits" && !linkFor(repoIdentity(input.cwd || process.cwd()).repository, env)) return null;
   recordStartOutcome(env, { at: began, status: result.status, elapsedMs: Date.now() - began, retried, cause: result.unavailable, firstCause });
   // After the note is read and rendered, so the note never names its own checkpoint. Queued, not uploaded:
   // the next session on this computer sends it.
   if (agent === "claude-code") await recordStartCheckpoint(env, result.snapshot, agent);
   const output = { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: forAgent(result) } };
-  // The person sees these three too: the model alone may never mention that Hypher is not there.
+  // The person sees these too: the model alone may never mention that Hypher is not there.
   if (PERSON_SEES.has(result.status)) return { systemMessage: result.note, ...output };
   // A handoff was loaded: the person is shown a few lines of it, by Hypher, whatever the agent then says.
   if (result.status === "ready") return { systemMessage: handoffSummary({ note: result.note, revision: result.revision }), ...output };

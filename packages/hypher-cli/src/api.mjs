@@ -5,7 +5,7 @@
  */
 import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { apiBase, CLI_VERSION, paths } from "./env.mjs";
+import { API_KEYS_URL, apiBase, CLI_VERSION, paths } from "./env.mjs";
 import { readConfig } from "./config.mjs";
 import { loadCredential } from "./credentials.mjs";
 import { recordLatestVersionHeader } from "./versionCheck.mjs";
@@ -144,7 +144,8 @@ function logSent(env, entry) {
 export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = {}) {
   const config = readConfig(env);
   const base = apiBase(env, config);
-  const key = apiKey === undefined ? loadCredential(env).apiKey : apiKey;
+  const credential = apiKey === undefined ? loadCredential(env) : { apiKey, source: "" };
+  const key = credential.apiKey;
   // Why the last request found Hypher unavailable, for a caller that only learns "unavailable" from a helper (the outbox).
   let lastUnavailable = null;
   const unavailable = (error) => {
@@ -204,7 +205,13 @@ export function createClient({ env = process.env, apiKey, timeoutMs = 4_000 } = 
   /** Raw JSON-RPC to /api/mcp; returns the parsed response body. */
   async function mcpRaw(message, options) {
     const { status, json } = await send("POST", "/api/mcp", { body: message, ...options });
-    if (status === 401) throw new HypherRejected(401, { error: "Hypher did not accept this computer's key. Run `hypher init` again." });
+    if (status === 401) {
+      throw new HypherRejected(401, {
+        error: credential.source === "HYPHER_API_KEY"
+          ? `Hypher did not accept the key in HYPHER_API_KEY. Replace it with a new one from ${API_KEYS_URL}`
+          : "Hypher did not accept this computer's key. Run `hypher init` again.",
+      });
+    }
     return json;
   }
 
