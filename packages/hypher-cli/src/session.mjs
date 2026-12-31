@@ -37,6 +37,21 @@ export const ACK_HINT = "call the `acknowledge` tool of the `hypher` MCP server,
 export const MORE_HINT = "run `hypher resume --full`";
 const NOT_CONNECTED_LINE = "Hypher is not connected on this computer; starting without it. Run `hypher init` in a terminal.";
 
+function noLinkLine(env, repository, status) {
+  if (status === "ambiguous" || inCloud(env)) return cloudUnlinkedLine(repository, status);
+  return renderUnlinkedLine(repository);
+}
+
+export const NO_RETRY = "Continue without Hypher, and do not call `resume` or `seal` again in this session unless the person says it is linked.";
+
+/**
+ * The note as an agent reads it. Where there is nothing to load, it also says to stop asking: repository instructions
+ * tell agents to resume, and one audited session obeyed 25 times. The person sees the plain line.
+ */
+export function forAgent({ status, note }) {
+  return status === "unlinked" || status === "no-remote" ? `${note} ${NO_RETRY}` : note;
+}
+
 /** Said at the top of the note when the handoff is newer than this copy of Hypher can save over. */
 export function readOnlyNotice(version) {
   return `Hypher: this handoff is read-only here. It is format version ${version}, newer than this copy of Hypher can save over, so a save would be refused and nothing would be sent. Use the note as it is. To save again, run \`${CLI_UPDATE_COMMAND}\` in a terminal.`;
@@ -106,10 +121,10 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   if (!identity.repository) {
     return { status: "no-remote", note: "Hypher: this repository has no GitHub remote, so Hypher has no note for it." };
   }
-  // In a cloud session a repository a human linked in Hypher is linked here without a click (cloud.mjs).
+  // A repository a human linked in Hypher is linked here without a click (cloud.mjs).
   const found = await findLink(env, identity.repository, { force: true, now, timeoutMs });
-  const link = found.link;
-  // A repository no human linked uploads nothing at all (and skips worktree tree hashing).
+  let link = found.link;
+  // Nothing about a repository no human linked is uploaded (and worktree tree hashing is skipped).
   if (!link) {
     const lightSnapshot = {
       root: identity.root,
@@ -121,10 +136,13 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       changedFiles: [],
       currentRepo: { repository: identity.repository, branch: identity.branch, commit: identity.commit, dirty: identity.dirty },
     };
-    if (found.status === "not-connected") return { status: "not-connected", note: CLOUD_NOT_CONNECTED_LINE, snapshot: lightSnapshot };
-    if (found.status === "unavailable") return { status: "unavailable", note: HYPHER_UNAVAILABLE_LINE, snapshot: lightSnapshot, unavailable: found.unavailable };
+    if (found.status === "not-connected") {
+      if (inCodexSandbox(env)) return { status: "sandboxed", note: SANDBOX_LINE, snapshot: lightSnapshot };
+      return { status: "not-connected", note: inCloud(env) ? CLOUD_NOT_CONNECTED_LINE : NOT_CONNECTED_LINE, snapshot: lightSnapshot };
+    }
+    if (found.status === "unavailable") return { status: "unavailable", note: inCodexSandbox(env) ? SANDBOX_LINE : HYPHER_UNAVAILABLE_LINE, snapshot: lightSnapshot, unavailable: found.unavailable };
     if (found.status === "rejected") return { status: "rejected", note: `Hypher: ${found.error}`, snapshot: lightSnapshot };
-    return { status: "unlinked", note: inCloud(env) ? cloudUnlinkedLine(identity.repository) : renderUnlinkedLine(identity.repository), snapshot: lightSnapshot };
+    return { status: "unlinked", note: noLinkLine(env, identity.repository, found.status), snapshot: lightSnapshot };
   }
   const snapshot = takeSnapshot(cwd, identity);
   if (!snapshot) return { status: "not-git", note: "" };
@@ -154,8 +172,17 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     const currentRepo = snapshot.tree
       ? { ...snapshot.currentRepo, dirtyFingerprint: `tree:${snapshot.tree}` }
       : snapshot.currentRepo;
-    const resume = await client.tool("prepare_handoff", { projectId: link.projectId, destination, currentRepo });
-    prepared = resume.structured;
+    const prepare = async () => (await client.tool("prepare_handoff", { projectId: link.projectId, destination, currentRepo })).structured;
+    prepared = await prepare();
+    if (prepared.code === "wrong-project") {
+      const fresh = await findLink(env, identity.repository, { refused: link, now, timeoutMs });
+      if (fresh.link) {
+        link = fresh.link;
+        prepared = await prepare();
+      } else if (fresh.status !== "linked") {
+        return { status: "unlinked", note: noLinkLine(env, identity.repository, fresh.status), snapshot };
+      }
+    }
     // The server compares against this branch's last seal. Null means it
     // checked and found nothing newer. Only older servers omit the field.
     if (Object.hasOwn(prepared, "checkpoint")) {
@@ -343,8 +370,8 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   const identity = readRepoIdentity(cwd);
   if (!identity) return { ok: false, code: "not-git", message: "Run this inside a git repository." };
   if (!identity.repository) return { ok: false, code: "no-remote", message: "This repository has no GitHub remote, so Hypher cannot save for it." };
-  const { link } = await findLink(env, identity.repository, { now, timeoutMs: 10_000 });
-  if (!link) return { ok: false, code: "unlinked", message: inCloud(env) ? cloudUnlinkedLine(identity.repository) : renderUnlinkedLine(identity.repository) };
+  const { link, status } = await findLink(env, identity.repository, { now, timeoutMs: 10_000 });
+  if (!link) return { ok: false, code: "unlinked", message: noLinkLine(env, identity.repository, status) };
   const snapshot = takeSnapshot(cwd, identity);
   if (!snapshot) return { ok: false, code: "not-git", message: "Run this inside a git repository." };
 

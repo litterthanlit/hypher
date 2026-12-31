@@ -25,7 +25,7 @@ export function writeConfig(config, env = process.env) {
   writeJson(paths(env).config, config);
 }
 
-/** @returns {Record<string, { projectId: string, projectName?: string, linkedAt: number }>} */
+/** @returns {Record<string, { projectId: string, projectName?: string, linkedAt: number, source?: "account" }>} */
 export function readLinks(env = process.env) {
   const links = readJson(paths(env).links, {});
   return links && typeof links === "object" ? links : {};
@@ -44,5 +44,10 @@ export function linkFor(repository, env = process.env) {
 export function saveLink(repository, link, env = process.env) {
   const links = readLinks(env);
   links[linkKey(repository)] = { ...link, linkedAt: link.linkedAt ?? Date.now() };
+  writeJson(paths(env).links, links);
+}
+
+export function removeLink(repository, env = process.env) {
+  const { [linkKey(repository)]: _gone, ...links } = readLinks(env);
   writeJson(paths(env).links, links);
 }

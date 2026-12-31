@@ -211,21 +211,13 @@ Sent when the agent or builder runs `hypher ack` or calls the MCP bridge's `ackn
 | `arguments.revision` | Revision that was read | `1` | `~/.hypher/state/worktrees/<hash>.json` |
 | `arguments.destination` | Resuming agent name | `"claude-code"` | `~/.hypher/state/worktrees/<hash>.json` |
 
-### Tool `resolve_project_for_repo`
-
-Sent by `hypher link` and by cloud sessions (`CLAUDE_CODE_REMOTE=true`) when looking up whether a human already linked this repository in Hypher.
-
-| Field | What it is | Example | Source |
-|---|---|---|---|
-| `arguments.repo` | GitHub `owner/repo` | `"acme/widgets"` | `git remote get-url origin` |
-
 ### Tool `list_projects`
 
-Sent once when you run `hypher doctor` to verify that Hypher is reachable and that this computer's API key works. Sends an empty `arguments` object (`{}`).
+Sent when a session starts or an agent resumes in a GitHub repository that has no link on this computer, by `hypher init` and `hypher doctor` there, by `hypher link`, and again when Hypher refuses a saved link. The answer lists your account's projects and the repository each one is linked to. The CLI looks for an exact `owner/repo` match on this computer and keeps only that link, so **this lookup does not send the name of a repository you never linked**. `hypher link` sends it afterwards, when it opens the browser page where you pick the project, and a bare `read_ledger` call sends it too. Once a link is found, the requests above apply to that repository. `hypher doctor` also sends it to verify that Hypher is reachable and that this computer's API key works. Sends an empty `arguments` object (`{}`).
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
-| `arguments` | Empty object `{}` | `{}` | `src/commands/doctor.mjs` |
+| `arguments` | Empty object `{}` | `{}` | `src/cloud.mjs`, `src/commands/doctor.mjs` |
 
 ## 4. With every request
 
@@ -274,7 +266,7 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 
 - `bin/hypher` and `lib/` — installed CLI shim and pinned package copy.
 - `config.json` — installed version, API base URL, and key name (never the key itself).
-- `links.json` — local mapping of `owner/repo` to Hypher `projectId` and `projectName`.
+- `links.json` — local mapping of `owner/repo` to Hypher `projectId` and `projectName`, from `hypher link` or from a link you already made in Hypher.
 - `manifest.json` — record of files and hooks `hypher init` added, used by `hypher uninstall`.
 - `credentials` — mode `0600` file holding the API key only when the credential store is `file` (otherwise the key is stored in the macOS Keychain under service `hypher-cli` / account `api-key`, Linux `libsecret` via `secret-tool`, or provided via `HYPHER_API_KEY`).
 - `state/sent.jsonl` — local log of requests sent by this CLI (never the key or pairing codes).

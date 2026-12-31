@@ -438,7 +438,8 @@ test("doctor flags Codex MCP transport conflicts in project-level and user-level
   const { dir } = makeRepo("git@github.com:acme/codex-conflict.git");
   const fake = await fakeServer((req, res) => {
     if (req.body?.params?.name === "list_projects") {
-      return jsonRes(res, 200, { jsonrpc: "2.0", id: req.body.id, result: { structuredContent: { projects: [] } } });
+      const projects = [{ id: "p1", name: "CodexConflict", githubRepo: "acme/codex-conflict" }];
+      return jsonRes(res, 200, { jsonrpc: "2.0", id: req.body.id, result: { structuredContent: { projects } } });
     }
     return jsonRes(res, 200, { ok: true });
   });
