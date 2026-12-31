@@ -33,6 +33,9 @@ export function paths(env = process.env) {
     sessionsDir: path.join(hypherHome, "state", "sessions"),
     repoStateDir: path.join(hypherHome, "state", "repos"),
     sentLog: path.join(hypherHome, "state", "sent.jsonl"),
+    // One marker per Cursor chat, written by the Cursor plugin's start hook (cursor.mjs).
+    cursorChats: path.join(hypherHome, "state", "cursor"),
+    savesDir: path.join(hypherHome, "state", "saves"),
     lastStart: path.join(hypherHome, "state", "last-start.json"),
     versionCheck: path.join(hypherHome, "state", "version-check.json"),
     claudeDir,

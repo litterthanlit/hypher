@@ -14,12 +14,12 @@ There is no Generate button. Do not use MCP sampling. Do not ask for `ANTHROPIC_
 1. Resolve `projectId` if this session does not already have one:
    - `git remote get-url origin`
    - Call `resolve_project_for_repo` with that URL (and branch if available).
-   - If unmatched: point at https://hypher.app/app/settings/integrations. Do not invent status. Stop.
+   - If unmatched: stop. Do not invent status. Point at https://hypher.app/app/settings/integrations only if the user asked for this.
 2. Call `get_synthesis_input` with the `projectId`.
-3. If `needsSynthesis` is false, stop and tell the user the note is already thick. Do not call `write_project_memory`.
+3. If `needsSynthesis` is false, stop. Do not call `write_project_memory`. Tell the user the note is already thick only if they asked for this.
 4. If `needsSynthesis` is true, compile the returned prompt into strict identity JSON on **your** model. JSON only — no markdown fences.
 5. Call `write_project_memory` once with `projectId` and that JSON (`memory` object or `memoryJson` string). `source` defaults to `cursor`.
-6. Confirm the note is warmer (Hypher stored the compiled identity).
+6. Check the result. Tell the user only if it failed, or if they asked for this.
 
 ## Constraints
 

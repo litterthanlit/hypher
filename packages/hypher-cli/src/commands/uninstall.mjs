@@ -151,7 +151,11 @@ export async function run({ flags, io }) {
     undone.push(`${entry.path}: ${result === "cleaned" ? kept : result}`);
   }
 
-  if (plugin.length) undone.push(`${p.cursorPlugin}: removed the Cursor plugin (restart Cursor to unload it)`);
+  if (plugin.length) {
+    undone.push(plugin.includes("cleaned")
+      ? `${p.cursorPlugin}: removed the Cursor plugin, and left the files you edited there (restart Cursor to unload it)`
+      : `${p.cursorPlugin}: removed the Cursor plugin (restart Cursor to unload it)`);
+  }
 
   // 4. Hypher's own directory.
   const home = manifest.entries.find((entry) => entry.kind === "hypher-home");

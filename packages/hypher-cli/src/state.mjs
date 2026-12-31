@@ -8,8 +8,19 @@ import path from "node:path";
 import { paths } from "./env.mjs";
 import { readJson, sha256, writeJson } from "./fsutil.mjs";
 
+const worktreeName = (root) => `${sha256(String(root)).slice(0, 20)}.json`;
+
 function worktreeFile(env, root) {
-  return path.join(paths(env).stateDir, "worktrees", `${sha256(String(root)).slice(0, 20)}.json`);
+  return path.join(paths(env).stateDir, "worktrees", worktreeName(root));
+}
+
+/** Record when Hypher last accepted a seal from this worktree. The Cursor plugin's end hook reads it (hypher-session.mjs). */
+export function noteSave(env, root, sealedAt) {
+  try {
+    writeJson(path.join(paths(env).savesDir, worktreeName(root)), { sealedAt }, { mode: 0o600 });
+  } catch {
+    // Hypher has the save. Without this record a Cursor chat only gets a second one.
+  }
 }
 
 /**

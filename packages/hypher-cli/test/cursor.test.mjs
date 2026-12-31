@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Readable } from "node:stream";
 import { main } from "../src/cli.mjs";
 import { saveCredential } from "../src/credentials.mjs";
@@ -19,6 +20,11 @@ const GIT = path.dirname(execFileSync("sh", ["-c", "command -v git"], { encoding
 /** A Hypher with one linked project. Records each request; a device request is approved at the first poll. */
 async function fakeHypher(t, projects = [{ id: "p1", name: "Widgets", githubRepo: "acme/widgets" }]) {
   const requests = [];
+  const answers = {
+    list_projects: { projects },
+    get_project_context: { projectId: "p1", context: "# Builder Brief: Widgets\nRound half up." },
+  };
+  const hypher = { url: "", requests, answers, delayMs: 0 };
   const server = createServer((req, res) => {
     const chunks = [];
     req.on("data", (chunk) => chunks.push(chunk));
@@ -26,21 +32,22 @@ async function fakeHypher(t, projects = [{ id: "p1", name: "Widgets", githubRepo
       const raw = Buffer.concat(chunks).toString("utf8");
       const body = raw ? JSON.parse(raw) : {};
       requests.push({ url: req.url, raw, tool: body.params?.name, auth: req.headers.authorization });
-      const answers = {
-        list_projects: { projects },
-        get_project_context: { projectId: "p1", context: "# Builder Brief: Widgets\nRound half up." },
-      };
       let answer = { result: { structuredContent: answers[body.params?.name] ?? {} } };
       if (req.url === "/api/cli/device") answer = { deviceCode: "dev", userCode: "KQ7-M2P", verificationUri: "http://127.0.0.1/connect", interval: 0.01 };
       if (req.url === "/api/cli/device/token") answer = { status: "approved", link: { projectId: "p2", projectName: "Picked" } };
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(answer));
+      setTimeout(() => res.end(JSON.stringify(answer)), hypher.delayMs);
     });
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());
-  return { url: `http://127.0.0.1:${server.address().port}`, requests };
+  hypher.url = `http://127.0.0.1:${server.address().port}`;
+  return hypher;
 }
+
+/** The environment Cursor gives the plugin's hooks. */
+const cursorEnv = (c) => ({ ...c.env, CURSOR_PROJECT_DIR: c.repo, HYPHER_MCP_URL: `${c.hypher.url}/api/mcp`, HYPHER_ENDPOINT: `${c.hypher.url}/events` });
+const pluginHooks = (c) => JSON.parse(read(path.join(c.plugin, "hooks", "hooks.json"))).hooks;
 
 /** A connected computer with Cursor, no other agent, and a repository. */
 async function computer(t, options = {}) {
@@ -98,7 +105,8 @@ test("init installs a Cursor plugin that loads the note and runs the bridge with
     const found = execFileSync("sh", ["-c", `command -v ${tool} || true`], { encoding: "utf8" }).trim();
     if (found) symlinkSync(found, path.join(bare, tool));
   }
-  const hookEnv = { ...c.env, PATH: bare, CURSOR_PROJECT_DIR: c.repo, HYPHER_MCP_URL: `${c.hypher.url}/api/mcp`, HYPHER_HOOK_MARKER_DIR: path.join(c.root, "markers") };
+  const hookEnv = { ...cursorEnv(c), PATH: bare };
+  assert.match((await c.run(["doctor"])).text, /! Cursor\s+Hypher plugin installed, not seen running yet/);
   const { hooks } = JSON.parse(read(path.join(c.plugin, "hooks", "hooks.json")));
   c.hypher.requests.length = 0;
   const started = JSON.parse(await runHook(hooks.sessionStart[0].command, { session_id: "s1", cursor_version: "3.31.15" }, hookEnv));
@@ -114,7 +122,7 @@ test("init installs a Cursor plugin that loads the note and runs the bridge with
   assert.equal(reply.id, 1);
   assert.ok(reply.result.serverInfo);
 
-  assert.match((await c.run(["doctor"])).text, /✓ Cursor\s+Hypher plugin installed/);
+  assert.match((await c.run(["doctor"])).text, /✓ Cursor\s+Hypher plugin installed · last ran/);
   assert.match((await c.run(["init", "--no-path"])).text, /Already set up\. Nothing changed\./);
   const gone = await c.run(["uninstall", "--yes"]);
   assert.match(gone.text, /removed the Cursor plugin/);
@@ -126,7 +134,7 @@ test("a repository nobody linked: the installed plugin names it to nobody", asyn
   await c.run(["init", "--no-path"]);
   const { hooks } = JSON.parse(read(path.join(c.plugin, "hooks", "hooks.json")));
   c.hypher.requests.length = 0;
-  const env = { ...c.env, CURSOR_PROJECT_DIR: c.repo, HYPHER_MCP_URL: `${c.hypher.url}/api/mcp`, HYPHER_ENDPOINT: `${c.hypher.url}/events`, HYPHER_HOOK_MARKER_DIR: path.join(c.root, "markers") };
+  const env = cursorEnv(c);
   assert.match(await runHook(hooks.sessionStart[0].command, { session_id: "s1" }, env), /No Hypher project is linked/);
   assert.equal(await runHook(hooks.sessionEnd[0].command, { session_id: "s1", duration_ms: 60_000 }, env), "{}\n");
   assert.deepEqual([...new Set(c.hypher.requests.map((request) => request.tool))], ["list_projects"]);
@@ -158,11 +166,12 @@ test("a plugin folder or link the person made is left alone, and nothing is writ
   assert.ok(lstatSync(c.plugin).isSymbolicLink());
 
   const own = await computer(t);
-  mkdirSync(own.plugin, { recursive: true });
-  writeFileSync(path.join(own.plugin, "mcp.json"), "mine\n");
+  cpSync(fileURLToPath(new URL("../../../extensions/cursor", import.meta.url)), own.plugin, { recursive: true });
+  const before = files(own.plugin);
   assert.match((await own.run(["init", "--no-path"])).text, /already has a Hypher plugin/);
+  assert.match((await own.run(["doctor"])).text, /– Cursor\s+Hypher plugin copied by hand/);
   await own.run(["uninstall", "--yes"]);
-  assert.deepEqual(files(own.plugin), ["mcp.json"]);
+  assert.deepEqual(files(own.plugin), before);
 });
 
 test("an edited plugin file survives an update and uninstall; a hypher server already in Cursor stays the only one", async (t) => {
@@ -175,19 +184,68 @@ test("an edited plugin file survives an update and uninstall; a hypher server al
   writeFileSync(rule, "my rule\n");
   assert.match((await c.run(["init", "--no-path"])).text, /You edited .*use-hypher-context\.mdc/);
   assert.equal(read(rule), "my rule\n");
-  await c.run(["uninstall", "--yes"]);
+  assert.match((await c.run(["uninstall", "--yes"])).text, /removed the Cursor plugin, and left the files you edited there/);
   assert.deepEqual(files(c.plugin), [path.join("rules", "use-hypher-context.mdc")]);
+  assert.match((await c.run(["doctor"])).text, /! Cursor\s.*leftover files, not a working plugin/);
+  // The next install works around the kept file. It is not somebody else's plugin.
+  assert.equal(saveCredential(KEY, c.env).ok, true);
+  assert.match((await c.run(["init", "--no-path"])).text, /\+ Hypher plugin/);
+  assert.ok(existsSync(path.join(c.plugin, "hooks", "hooks.json")));
+  assert.equal(read(rule), "my rule\n");
   assert.equal(read(path.join(c.home, ".cursor", "mcp.json")), mine);
 });
 
-test("Cursor importing Claude Code's hook gets one note, from the plugin", async (t) => {
+test("Cursor importing Claude Code's hook: quiet only in a chat the plugin already has", async (t) => {
   const c = await computer(t);
-  const start = (extra) => c.run(["hook", "claude-code", "SessionStart"], { stdin: JSON.stringify({ cwd: c.repo, session_id: "s", source: "startup", ...extra }) });
-  const cursor = { cursor_version: "3.31.15" };
-  assert.notEqual((await start(cursor)).text, "", "without the plugin the imported hook is all Cursor has");
+  const imported = async (event, chat, extra = { cursor_version: "3.31.15" }) =>
+    (await c.run(["hook", "claude-code", event], { stdin: JSON.stringify({ cwd: c.repo, session_id: chat, source: "startup", ...extra }) })).text;
+  assert.notEqual(await imported("SessionStart", "a"), "", "no plugin: the imported hook is all Cursor has");
   await c.run(["init", "--no-path"]);
-  assert.equal((await start(cursor)).text, "");
-  assert.notEqual((await start({})).text, "", "Claude Code itself still gets its note");
+  assert.notEqual(await imported("SessionStart", "a"), "", "installed, but Cursor never loaded it");
+
+  // Cursor starts both hooks together, and the plugin's is the slower one to start.
+  const [quiet, plugin] = await Promise.all([imported("SessionStart", "b"), runHook(pluginHooks(c).sessionStart[0].command, { session_id: "b" }, cursorEnv(c))]);
+  assert.match(plugin, /Round half up\./);
+  assert.equal(quiet, "");
+  const queued = () => (existsSync(paths(c.env).outboxDir) ? readdirSync(paths(c.env).outboxDir).length : 0);
+  const before = queued();
+  await imported("Stop", "b");
+  assert.equal(queued(), before, "Cursor's work was recorded as Claude Code's");
+
+  assert.notEqual(await imported("SessionStart", "c"), "", "the plugin was turned off after chat b");
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(path.join(paths(c.env).cursorChats, "b.json"), old, old);
+  assert.notEqual(await imported("SessionStart", "b"), "", "chat b reopened with the plugin turned off");
+
+  // A slow Hypher delays the plugin's note, not the sign that the plugin has the chat.
+  c.hypher.delayMs = 2_500;
+  const slow = runHook(pluginHooks(c).sessionStart[0].command, { session_id: "d" }, cursorEnv(c));
+  assert.equal(await imported("SessionStart", "d"), "");
+  await slow;
+  assert.notEqual(await imported("SessionStart", "b", {}), "", "Claude Code itself still gets its note");
+});
+
+test("a chat that sealed gets no second record; a chat whose seal was refused still gets one", async (t) => {
+  const c = await computer(t);
+  await c.run(["init", "--no-path"]);
+  const { sessionStart, sessionEnd } = pluginHooks(c);
+  const chat = async (id, during) => {
+    await runHook(sessionStart[0].command, { session_id: id }, cursorEnv(c));
+    await during?.();
+    c.hypher.requests.length = 0;
+    await runHook(sessionEnd[0].command, { session_id: id, duration_ms: 60_000 }, cursorEnv(c));
+    return c.hypher.requests.filter((request) => request.url === "/events").length;
+  };
+  c.hypher.answers.prepare_handoff = { ok: false, code: "no-handoff", checkpoint: null };
+  c.hypher.answers.post_agent_event = { ok: true, code: "saved", revision: 1 };
+  const seal = async () => {
+    await c.run(["resume"]);
+    return (await c.run(["seal", "--next", "Add a test", "--goal", "Round totals", "--decision", "Round half up", "--why", "Receipts"])).code;
+  };
+  assert.equal(await chat("s1", async () => assert.equal(await seal(), 0)), 0);
+  assert.equal(await chat("s2"), 1, "an earlier chat's seal does not cover this one");
+  c.hypher.answers.post_agent_event = { ok: false, code: "rejected", error: "no" };
+  assert.equal(await chat("s3", async () => assert.notEqual(await seal(), 0)), 1);
 });
 
 test("init --repo links the repository in the same command, only in a terminal on a connected computer", async (t) => {

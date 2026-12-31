@@ -53,7 +53,7 @@ Cursor cloud agents, background agents, and other MCP clients do **not** fire `s
 
 For these environments, connect with a Hypher **API key** (see Auth) so the agent can both read the brief and post the handoff with a single credential and no browser OAuth step.
 
-If the repo is not linked, Hypher will not invent status. Connect `owner/repo` on the Integrations page, then start a new chat or run `/hypher-brief`.
+If the repo is not linked, Hypher will not invent status, and the agent carries on without mentioning it. To link it, connect `owner/repo` on the Integrations page, or run `/hypher-brief` and the agent will walk you through it. With a linked repo the agent stays quiet too, unless a save failed, the note conflicts with the code, or a decision needs you.
 
 ## Auth
 

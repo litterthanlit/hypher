@@ -43,7 +43,7 @@ export async function run({ args, io }) {
   const payload = await readPayload(io.stdin);
   try {
     if (!HOOK_AGENTS.includes(agent)) return 0;
-    if (agent === "claude-code" && cursorPluginCovers(payload, io.env)) return 0;
+    if (agent === "claude-code" && (await cursorPluginCovers(event, payload, io.env))) return 0;
     const output = await handleAgentHook(agent, event, payload, io.env);
     if (output) io.stdout.write(`${JSON.stringify(output)}\n`);
   } catch (error) {

@@ -275,6 +275,8 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `state/outbox/`, `state/outbox-meta.json`, and `state/uploaded/` — queued checkpoints, flush timestamps, and last uploaded checkpoint per branch.
 - `state/evidence/` — mode `0600` per-worktree buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).
 - `state/worktrees/` — per-worktree revision, receipt ID, last handoff snapshot, and branch seal baseline.
+- `state/cursor/` — one small file per Cursor chat, written by the plugin (repository, branch, commit, project ID, and whether a handoff was saved). Removed after about a day.
+- `state/saves/` — per-worktree time of the last seal Hypher accepted. The Cursor plugin reads it.
 - `state/throttle/` — per-worktree timestamps for the `PostToolUse` 10 s / 60 s windows.
 - `state/verdicts/` — queued truth-check verdict reports waiting for the next `Stop`/`PreCompact`/`SessionEnd` flush.
 - `state/cloud/` — cloud session repository-link cache and checkpoint upload throttle.
@@ -300,7 +302,7 @@ Built after 0.5.0, not released. When `hypher init` finds Cursor, it installs a 
 | A chat starts in a linked repository | `get_project_context` | The project's ID |
 | A chat of 5 seconds or more ends in a linked repository | One handoff to Hypher's agent events | `owner/repo`, branch, commit, project name, why and how long the chat ran, and up to 30 changed file names with their git status. A name that looks like a secret becomes `[file name withheld]` |
 
-In a repository nobody linked, only `list_projects` is sent. File contents, diffs and command output are never sent. When a chat ends, the hook reads the end of Cursor's transcript on this computer, only to see whether the agent already saved a handoff. The transcript is never sent.
+In a repository nobody linked, only `list_projects` is sent. File contents, diffs and command output are never sent. When a chat ends, the hook sends no handoff if the agent already saved one. To know that, it reads the CLI's own record of accepted saves, and the end of Cursor's transcript, both on this computer. The transcript is never sent.
 
 ## 11. This page and the code
 
