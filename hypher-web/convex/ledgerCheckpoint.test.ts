@@ -267,7 +267,7 @@ describe("the shadow follow-up continues from the checkpoint", () => {
       await w.drain();
     }
     expect(w.checks()).toHaveLength(25);
-    // Every difference is one the design chose (a constraint kept after the snapshot left it out), and none is a reason edit.
+    // No save differs, reason edits included.
     expect(w.checks().every((check) => check.result === "clean")).toBe(true);
     const ops = w.fake.rows("handoffOps").length;
     expect(ops).toBeGreaterThan(150);

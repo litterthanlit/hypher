@@ -14,7 +14,7 @@ import { foldLedgerFrom, type LedgerCheckpoint, type LedgerOutcomeRecord, type L
 import { ledgerCallContentHash, parseLedgerOp, type LedgerCall, type LedgerLogEntry, type LedgerOp } from "./ledgerOps";
 import { compareShadow, type ShadowComparison } from "./ledgerShadow";
 import { agentContext } from "./ledgerStore";
-import { workstreamOf } from "./ledgerFold";
+import { activeItems, workstreamOf } from "./ledgerFold";
 import { buildV1Window, planV1Save, type LedgerWindow } from "./ledgerV1";
 import type { HandoffProposalV1, RepoSnapshot } from "./structuredHandoff";
 
@@ -162,6 +162,8 @@ export function stepV1Save(input: {
    * mode `on`). `prev` is then the view it was shown. Default: the revision before this row.
    */
   baseRevision?: number;
+  /** The row was saved while the ledger was not `on`, so a constraint it left out is gone (see `planV1Save`). */
+  snapshotIsWhole?: boolean;
 }): V1SaveStepResult {
   const { state, row } = input;
   const headRevision = row.revision - 1;
@@ -184,6 +186,7 @@ export function stepV1Save(input: {
     headRevision,
     snapshot: prepared.snapshot,
     state,
+    snapshotIsWhole: input.snapshotIsWhole,
   });
   if (!plan.ok) return { ok: false, kind: "plan", error: plan.error, status: plan.status, code: plan.code, headRevision: plan.headRevision };
 
@@ -239,6 +242,7 @@ export function stepV1Save(input: {
     return { ok: false, kind: "fold", error: error instanceof Error ? error.message : String(error) };
   }
   const window = buildV1Window({ state: next, repo: row.proposal.repo });
+  const heldRefs = new Map(activeItems(next, "decision").map((item) => [item.text.trim().toLowerCase(), item.sourceRefs]));
   return {
     ok: true,
     entries,
@@ -246,13 +250,16 @@ export function stepV1Save(input: {
     checkpoint,
     outcomes,
     call,
-    comparison: compareShadow({ snapshot: row.proposal, window: window.proposal, downgraded: prepared.downgraded }),
+    comparison: compareShadow({ snapshot: row.proposal, window: window.proposal, downgraded: prepared.downgraded, heldRefs }),
     window,
   };
 }
 
-/** `stepV1Save` as the shadow follow-up and the backfill use it: a refusal is its kind and its error. */
-export function stepV1Row(input: Parameters<typeof stepV1Save>[0]): V1StepResult {
-  const result = stepV1Save(input);
+/**
+ * `stepV1Save` as the shadow follow-up and the backfill use it. They only see rows saved while the
+ * ledger was `off` or in `shadow`, so each snapshot is whole. A refusal is its kind and its error.
+ */
+export function stepV1Row(input: Omit<Parameters<typeof stepV1Save>[0], "snapshotIsWhole">): V1StepResult {
+  const result = stepV1Save({ ...input, snapshotIsWhole: true });
   return result.ok ? result : { ok: false, kind: result.kind, error: result.error };
 }

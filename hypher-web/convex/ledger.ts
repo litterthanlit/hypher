@@ -21,6 +21,7 @@ import { ledgerActorValidator } from "./lib/ledgerValidators";
 import {
   appendAndStore,
   applyPlan,
+  clearDerivedLedger,
   loadLedgerRow,
   ownedProject,
   planSync,
@@ -71,7 +72,8 @@ async function settlePinsLeavingOn(ctx: MutationCtx, userId: string, projectId: 
  *
  * Switching to `on` is refused, with every reason in the answer, unless the ledger is at the revision
  * of the newest saved handoff (behind, and ahead, are both refused), the newest shadow checks are
- * clean and none failed, and the ledger can take a call now. Switching to `shadow` or `off` always
+ * clean and none failed, the ledger can take a call now, it holds the approval of every decision a person
+ * pinned, and it would bring back no constraint a later save dropped. Switching to `shadow` or `off` always
  * works, and says what a v1 reader sees in the rows saved while the mode was `on`.
  */
 export const setMode = internalMutation({
@@ -203,6 +205,25 @@ export const backfillProject = internalMutation({
     }
     const result = await runSync(ctx, { userId: args.userId, projectId: args.projectId, maxRows: args.maxRows, now: args.now ?? Date.now() });
     if (result.more) await ctx.scheduler.runAfter(0, internal.ledger.backfillProject, { userId: args.userId, projectId: args.projectId, maxRows: args.maxRows });
+    return result;
+  },
+});
+
+/**
+ * Throw away a project's ledger and fold its saved handoffs again from the first one. For a project in
+ * mode `off` whose shadow checks differ because older code folded a revision wrong: `backfillProject`
+ * only folds what is new, so without this a fixed fold never reaches the revisions already folded. The
+ * saved handoffs are not touched. Refused, with nothing changed, if the ledger holds anything they
+ * cannot give back.
+ */
+export const rebuildProject = internalMutation({
+  args: { userId: v.string(), projectId: v.id("objects"), now: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<SyncResult | { ok: false; error: string }> => {
+    if (!(await ownedProject(ctx, args.userId, args.projectId))) return { ok: false, error: "project-not-found" };
+    const refused = await clearDerivedLedger(ctx, args.userId, args.projectId, await loadLedgerRow(ctx, args.userId, args.projectId));
+    if (refused) return { ok: false, error: `Not rebuilt, and nothing changed. ${refused}` };
+    const result = await runSync(ctx, { userId: args.userId, projectId: args.projectId, now: args.now ?? Date.now() });
+    if (result.more) await ctx.scheduler.runAfter(0, internal.ledger.backfillProject, { userId: args.userId, projectId: args.projectId });
     return result;
   },
 });
