@@ -20,6 +20,7 @@ export const AFTER_SAVE_MS = 2 * 60_000;
 
 export const MAX_BRANCHES = 5;
 const MAX_FILES = 3;
+const MAX_CLAIMS = 3;
 /** What git reports for a checkout that is on no branch. Several can exist at once, so it is never "the same branch". */
 const DETACHED = "HEAD";
 
@@ -30,17 +31,18 @@ export type OtherBranch = {
   branch: string;
   /** Newest first. */
   agents: Array<{ agent: string; at: number }>;
-  goal?: string;
-  next?: string;
+  /** More than one of either when writers disagreed and nobody has settled it. */
+  goals: string[];
+  next: string[];
   /** Only for a branch with no saved goal, where file names are the one clue to the job. */
   files: string[];
 };
 
 export type OtherWork = {
-  /** Seen on the reader's branch and not known to have stopped: a possible conflict. */
-  active: Array<{ agent: string; at: number }>;
-  /** Saved on the reader's branch and did nothing since: an ordinary handoff. */
-  handedOff: Array<{ agent: string; at: number }>;
+  /** Seen on the reader's branch and not known to have stopped: a possible conflict. `maybeReader`: the reader gave no name, so it can be this one. */
+  active: Array<{ agent: string; at: number; maybeReader?: true }>;
+  /** Saved on the reader's branch and did nothing since, or ended its session there: an ordinary handoff. */
+  handedOff: Array<{ agent: string; at: number; left?: true }>;
   branches: OtherBranch[];
 };
 
@@ -58,11 +60,11 @@ export function findOtherWork(input: {
   now: number;
 }): OtherWork {
   const { reader, now } = input;
+  // Only a changed goal or next action moves `lastSealAt`. The sightings hold the newest saves of any kind; this covers older ones.
   const saves = input.saved.flatMap((work): AgentSighting[] =>
     work.lastSealAt === null ? [] : [{ branch: work.branch, agent: newestOf(work.nextActions)?.by ?? "agent", at: work.lastSealAt, saved: true }]);
-  // Without both names, the one seen on the reader's branch may be the reader.
-  const isReader = (seen: AgentSighting) =>
-    seen.branch === reader.branch && (sameAgent(seen.agent, reader.agent) || isUnnamed(seen.agent) || isUnnamed(reader.agent));
+  // One without a name, seen on the reader's branch, may be the reader.
+  const isReader = (seen: AgentSighting) => seen.branch === reader.branch && (sameAgent(seen.agent, reader.agent) || isUnnamed(seen.agent));
 
   const byBranch = new Map<string, AgentSighting[]>();
   for (const seen of [...saves, ...input.sightings].sort((a, b) => b.at - a.at)) {
@@ -78,24 +80,64 @@ export function findOtherWork(input: {
   for (const { agent, at } of agentsIn(here)) {
     const seen = here.filter((item) => sameAgent(item.agent, agent));
     const save = seen.find((item) => item.saved);
-    if (!seen[0].left && (!save || at - save.at >= AFTER_SAVE_MS)) active.push({ agent, at });
+    if (!seen[0].left && (!save || at - save.at >= AFTER_SAVE_MS)) active.push({ agent, at, ...(isUnnamed(reader.agent) ? { maybeReader: true as const } : {}) });
     else if (save) handedOff.push({ agent, at: save.at });
+    else handedOff.push({ agent, at, left: true });
   }
   const branches = [...byBranch].filter(([branch]) => branch === DETACHED || branch !== reader.branch).map(([branch, seen]): OtherBranch => {
     const work = input.saved.find((item) => item.branch === branch);
-    const goal = newestOf(work?.goals ?? [])?.text;
-    const next = newestOf(work?.nextActions ?? [])?.text;
-    return { branch, agents: agentsIn(seen), goal, next, files: goal ? [] : seen.find((item) => item.files?.length)?.files ?? [] };
+    const goals = (work?.goals ?? []).map((claim) => claim.text);
+    const next = (work?.nextActions ?? []).map((claim) => claim.text);
+    return { branch, agents: agentsIn(seen), goals, next, files: goals.length ? [] : seen.find((item) => item.files?.length)?.files ?? [] };
   });
   return { active, handedOff, branches };
 }
 
-const ago = (agents: OtherBranch["agents"], verb: "seen" | "saved", now: number) =>
+/** What a branch's checkpoints leave behind when the next one replaces them. */
+export type BranchTrail = { agents: Array<{ agent: string; at: number; left?: true }>; files: Array<{ file: string; at: number }> };
+
+type TrailSource = { source: string; event: string; capturedAt: number; changedFiles: string[] };
+
+const MAX_TRAIL_AGENTS = 10;
+const MAX_TRAIL_FILES = 200;
+
+/**
+ * One checkpoint row is kept per branch, and its file names come from uncommitted changes. So a second agent's
+ * checkpoint hides the first agent, and a commit empties the list minutes after the edit. The trail keeps both
+ * for as long as they are used here. A late upload adds to it without becoming the newest checkpoint.
+ */
+export function leaveTrail(before: (TrailSource & { recent?: BranchTrail }) | null, next: TrailSource, now: number): BranchTrail {
+  const stamp = (row: TrailSource): BranchTrail => {
+    const at = Math.min(row.capturedAt, now);
+    return { agents: [{ agent: row.source, at, ...(row.event === "SessionEnd" ? { left: true as const } : {}) }], files: row.changedFiles.map((file) => ({ file, at })) };
+  };
+  const trails = [stamp(next), ...(before ? [before.recent ?? stamp(before)] : [])];
+  const newestFirst = <T extends { at: number }>(items: T[], keyOf: (item: T) => string, keepMs: number, max: number): T[] => {
+    const seen = new Set<string>();
+    return items
+      .filter((item) => now - item.at < keepMs)
+      .sort((a, b) => b.at - a.at)
+      .filter((item) => !seen.has(keyOf(item)) && seen.add(keyOf(item)))
+      .slice(0, max);
+  };
+  return {
+    agents: newestFirst(trails.flatMap((trail) => trail.agents), (item) => item.agent.trim().toLowerCase(), OTHER_WORK_MS, MAX_TRAIL_AGENTS),
+    files: newestFirst(trails.flatMap((trail) => trail.files), (item) => item.file, SAME_BRANCH_MS, MAX_TRAIL_FILES),
+  };
+}
+
+const ago = (agents: OtherBranch["agents"], verb: "seen" | "saved" | "left", now: number) =>
   agents.map(({ agent, at }) => `${isUnnamed(agent) ? "an agent" : noteText(agent, 40)} ${verb} ${formatAge(now - at)} ago`).join(", ");
 
+/** Every claim that stands, because picking one of several would hide the job the reader may be about to repeat. */
+const claimed = (name: string, texts: string[], max: number) => {
+  const quoted = texts.slice(0, MAX_CLAIMS).map((text) => `"${noteText(text, max)}"`).join(", ");
+  return texts.length === 1 ? `${name} ${quoted}` : `${texts.length} ${name === "next" ? "next actions" : `${name}s`}, not settled: ${quoted}${texts.length > MAX_CLAIMS ? `, and ${texts.length - MAX_CLAIMS} more` : ""}`;
+};
+
 function describeBranch(work: OtherBranch, now: number, max: number): string {
-  const job = work.goal
-    ? `goal "${noteText(work.goal, Math.min(max, 160))}"${work.next ? `, next "${noteText(work.next, Math.min(max, 120))}"` : ""}`
+  const job = work.goals.length
+    ? `${claimed("goal", work.goals, Math.min(max, 160))}${work.next.length ? `, ${claimed("next", work.next, Math.min(max, 120))}` : ""}`
     : work.files.length
       ? `no goal saved, changed ${work.files.slice(0, MAX_FILES).map((file) => noteText(file, 80)).join(", ")}${work.files.length > MAX_FILES ? `, and ${work.files.length - MAX_FILES} more` : ""}`
       : "no goal saved";
@@ -110,9 +152,9 @@ export function describeOtherWork(work: OtherWork, options: { now: number; max: 
   const { now, max } = options;
   const lines: string[] = [];
   if (work.active.length) {
-    lines.push(`${SAME_BRANCH_PREFIX}${ago(work.active, "seen", now)} and may still be working. Before you edit or push, fetch and read the newest commits. Mention this to the user only if they already do your job.`);
+    lines.push(`${SAME_BRANCH_PREFIX}${ago(work.active, "seen", now)} and may still be working.${work.active[0].maybeReader ? " This may be your own earlier session." : ""} Before you edit or push, fetch and read the newest commits. Mention this to the user only if they already do your job.`);
   } else if (work.handedOff.length) {
-    lines.push(`${SAME_BRANCH_PREFIX}${ago(work.handedOff, "saved", now)}. Fetch before you push. No need to mention this.`);
+    lines.push(`${SAME_BRANCH_PREFIX}${work.handedOff.map((item) => ago([item], item.left ? "left" : "saved", now)).join(", ")}. Fetch before you push. No need to mention this.`);
   }
   if (work.branches.length) {
     const shown = work.branches.slice(0, Math.min(options.branches ?? MAX_BRANCHES, options.listLimit));

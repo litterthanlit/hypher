@@ -119,7 +119,7 @@ describe("switching agents, which is what Hypher is for", () => {
 
   it("does not take a client that gave no name for someone else on the reader's branch", async () => {
     const w = await project("on", "claude-code");
-    expect(line(await resume(w, "agent", "main", "23:05:00"), SAME_BRANCH_PREFIX)).toBe("");
+    expect(line(await resume(w, "agent", "main", "23:05:00"), SAME_BRANCH_PREFIX)).toBe("Same branch: claude-code saved 5 min ago. Fetch before you push. No need to mention this.");
     expect(line(await resume(w, "claude-code", "main", "23:06:00"), SAME_BRANCH_PREFIX)).toBe("");
     await resume(w, "agent", "fix/checkout", "23:07:00");
     expect(line(await resume(w, "claude-code", "main", "23:08:00"), OTHER_WORK_PREFIX)).toContain("fix/checkout (an agent seen 60 s ago)");
@@ -130,6 +130,81 @@ describe("switching agents, which is what Hypher is for", () => {
     await resume(w, "codex", "fix/checkout", "23:01:00");
     for (let n = 0; n < 41; n += 1) await resume(w, "claude-code", "main", at("23:02:00") + n * MINUTE);
     expect(line(await resume(w, "claude-code", "main", "23:45:00"), OTHER_WORK_PREFIX)).toContain("fix/checkout (codex seen 44 min ago)");
+  });
+});
+
+describe("the review of pull request 267", () => {
+  const HANDED_OFF = /^Same branch: codex saved (\S+ \S+) ago\. Fetch before you push\. No need to mention this\.$/;
+  const STILL_HERE = "codex seen";
+
+  it("counts a save that keeps the goal and next action", async () => {
+    const w = await project("on", "codex");
+    const read = await resume(w, "codex", "main", "23:30:00");
+    expect(await w.save({ ...read.proposal, completed: ["Totals round"] }, { source: "codex", base: read.revision, key: "same-goal", now: at("23:40:00") })).toMatchObject({ ok: true });
+    expect(line(await resume(w, "claude-code", "main", "23:45:00"), SAME_BRANCH_PREFIX).match(HANDED_OFF)?.[1]).toBe("5 min");
+  });
+
+  it("counts a ledger write with no seal, and never takes a person's approval for an agent", async () => {
+    const w = await project("on", "codex");
+    const write = (agent: string, key: string, now: number, revision: number) => w.append(
+      { repo: repoAt("main"), idempotencyKey: key, baseRevision: revision, ops: [{ type: "constraint.add", text: `Rule ${key}` }] },
+      { actor: { agent, client: "test" }, now }
+    );
+    const read = await resume(w, "codex", "main", "23:30:00");
+    expect(await write("codex", "k-1", at("23:40:00"), read.revision)).toMatchObject({ ok: true });
+    expect(await write("human", "k-2", at("23:42:00"), read.revision + 1)).toMatchObject({ ok: true });
+    const told = line(await resume(w, "claude-code", "main", "23:45:00"), SAME_BRANCH_PREFIX);
+    expect(told.match(HANDED_OFF)?.[1]).toBe("5 min");
+    expect(line(await resume(w, "claude-code", "fix/checkout", "23:45:00"), OTHER_WORK_PREFIX)).not.toContain("human");
+  });
+
+  it("still warns after the reader's own checkpoint replaced the other agent's", async () => {
+    const w = await project("on", "codex");
+    await checkpoint(w, "codex", "main", at("23:20:00"), ["a.ts"]);
+    expect(line(await resume(w, "claude-code", "main", "23:25:00"), SAME_BRANCH_PREFIX)).toContain(STILL_HERE);
+    await checkpoint(w, "claude-code", "main", at("23:30:00"), ["b.ts"]);
+    expect(line(await resume(w, "claude-code", "main", "23:31:00"), SAME_BRANCH_PREFIX)).toContain("codex seen 11 min ago and may still be working");
+    expect(w.fake.rows("handoffCheckpoints")).toMatchObject([{ source: "claude-code", changedFiles: ["b.ts"] }]);
+  });
+
+  it("remembers that the other agent's session ended, and counts a late upload without making it the newest", async () => {
+    const w = await project("on", "claude-code");
+    await resume(w, "codex", "main", "23:10:00");
+    await checkpoint(w, "claude-code", "main", at("23:30:00"), ["b.ts"]);
+    await checkpoint(w, "codex", "main", at("23:20:00"), [], at("23:32:00"), "SessionEnd");
+    expect(w.fake.rows("handoffCheckpoints")).toMatchObject([{ source: "claude-code", capturedAt: at("23:30:00") }]);
+    expect(line(await resume(w, "claude-code", "main", "23:35:00"), SAME_BRANCH_PREFIX)).toBe("Same branch: codex left 15 min ago. Fetch before you push. No need to mention this.");
+  });
+
+  it("keeps a secret in a branch or client name out of the receipt's branch and the next agent's note", async () => {
+    const w = await project();
+    const secret = `ghp_${"a".repeat(36)}`;
+    await resume(w, "codex", `fix/${secret}`, "23:04:00");
+    await resume(w, secret, "fix/checkout", "23:05:00");
+    expect(w.fake.rows("handoffDeliveries").map((row) => row.branch)).toEqual([undefined, undefined]);
+    await checkpoint(w, "codex", `docs/${secret}`, at("23:05:30"), ["a.ts"]);
+    expect((await resume(w, "claude-code", "main", "23:06:00")).ledgerNote).not.toContain("ghp_");
+  });
+
+  it("tells a reader that gave no name about a named agent, which may be itself", async () => {
+    const w = await project("on", "codex");
+    await checkpoint(w, "codex", "main", at("23:05:00"), ["a.ts"]);
+    expect(line(await resume(w, "agent", "main", "23:06:00"), SAME_BRANCH_PREFIX)).toContain("codex seen 60 s ago and may still be working. This may be your own earlier session.");
+    expect(line(await resume(w, "claude-code", "main", "23:07:00"), SAME_BRANCH_PREFIX)).not.toContain("your own");
+  });
+
+  it("says which goals and next actions nobody has settled", async () => {
+    const w = await project();
+    const read = await resume(w, "codex", "fix/totals", "23:04:00");
+    const write = (agent: string, goal: string, nextAction: string, clock: string) => w.append(
+      { repo: repoAt("fix/totals"), idempotencyKey: goal, baseRevision: read.revision, ops: [{ type: "seal", goal, nextAction }] },
+      { actor: { agent, client: "test" }, now: at(clock) }
+    );
+    expect(await write("codex", "Fix checkout", "Round the total", "23:05:00")).toMatchObject({ ok: true });
+    expect(await write("cursor", "Fix billing", "Send the receipt", "23:06:00")).toMatchObject({ ok: true });
+    expect(line(await resume(w, "claude-code", "main", "23:07:00"), OTHER_WORK_PREFIX)).toContain(
+      '2 goals, not settled: "Fix billing", "Fix checkout", 2 next actions, not settled: "Round the total", "Send the receipt"'
+    );
   });
 });
 

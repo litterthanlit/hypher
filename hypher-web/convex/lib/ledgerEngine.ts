@@ -78,7 +78,7 @@ import { approvalCaptureIds, stepV1Row, stepV1Save, v1CallKey } from "../../shar
 import { windowRowDoc } from "./handoffRows";
 import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "../../shared/ledgerApi";
 import { renderLedgerNote } from "../../shared/ledgerNote";
-import { findOtherWork, OTHER_WORK_MS, type AgentSighting } from "../../shared/otherWork";
+import { findOtherWork, leaveTrail, OTHER_WORK_MS, type AgentSighting } from "../../shared/otherWork";
 import { capturePinnedAsDecision } from "./captureChecks";
 import { findSecretInValue } from "../../shared/secretScan";
 import { buildV1Window } from "../../shared/ledgerV1";
@@ -1305,8 +1305,12 @@ export type V1ResumePlan =
 const SIGHTINGS_READ = 40;
 /** More, because one agent's repeated starts each leave a receipt and would push the others out. */
 const LOADS_READ = 200;
+/** Fewer, because each row holds a whole handoff. */
+const SAVES_READ = 20;
+/** The writers that are not agents: a person's approval on the web, and an internal call that names nobody. */
+const NOT_AGENTS = new Set(["human", "ledger"]);
 
-/** Where agents were last seen, saves aside: the newest checkpoint of each branch, and who loaded a handoff on which branch. */
+/** Where agents were last seen: the newest saves, which every accepted write adds a row for, each branch's checkpoints, and who loaded a handoff where. */
 async function agentSightings(ctx: Reader, userId: string, projectId: Id<"objects">, now: number): Promise<AgentSighting[]> {
   const checkpoints = await ctx.db
     .query("handoffCheckpoints")
@@ -1318,11 +1322,24 @@ async function agentSightings(ctx: Reader, userId: string, projectId: Id<"object
     .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
     .order("desc")
     .take(LOADS_READ);
+  const saves = await ctx.db
+    .query("handoffs")
+    .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId).gt("revision", 0))
+    .order("desc")
+    .take(SAVES_READ);
   return [
+    ...saves.flatMap(({ sourceAgent, proposal, generatedAt }) =>
+      sourceAgent && proposal && !NOT_AGENTS.has(sourceAgent) && !isUnobservedRepoSnapshot(proposal.repo)
+        ? [{ branch: proposal.repo.branch, agent: sourceAgent, at: generatedAt, saved: true as const }]
+        : []),
     // A laptop can send a checkpoint hours after it was captured, and its clock can run ahead.
-    ...checkpoints.map((row) => ({ branch: row.branch, agent: row.source, at: Math.min(row.capturedAt, row.receivedAt), files: row.changedFiles, ...(row.event === "SessionEnd" ? { left: true as const } : {}) })),
+    ...checkpoints.flatMap((row) => {
+      const { agents, files } = row.recent ?? leaveTrail(null, row, row.receivedAt);
+      return agents.map((seen) => ({ branch: row.branch, files: files.map((item) => item.file), ...seen }));
+    }),
     ...loads.flatMap((row) => (row.branch && row.result !== "failed" ? [{ branch: row.branch, agent: row.destination, at: row.createdAt }] : [])),
-  ];
+    // A checkpoint's branch and agent name were stored without a secret scan, and here they reach other agents.
+  ].filter(({ branch, agent }) => !findSecretInValue({ branch, agent }));
 }
 
 /**
