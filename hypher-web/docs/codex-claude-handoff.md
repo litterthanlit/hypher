@@ -34,6 +34,8 @@ A stale `expectedBaseRevision` is rejected. The current handoff stays. Unknown p
 
 Plain text source references are labeled agent reports. To cite a Hypher source, send `kind: "capture"` or `"agent_event"` and its project-owned `sourceId`. A changed decision names the prior decision in `supersedes` and links a source. An agent-reported change stays labeled as a report. To mark it approved, add a project-owned pinned decision capture and its ID; unverified approval is rejected. A decision the builder pins in the web app after the last save is in the next resume as approved, with its capture as the source. Keep it in your save. Leaving it out does not remove it. If the note already holds eight approved decisions, or eight sources that are all captures, the pin waits for room and does not show. Older callers without these fields still save agent-reported claims.
 
+For a new approval, use the words the builder pinned. An unrelated pin cannot approve a decision. If the builder has since replaced the decision, ask them to pin it again before bringing it back. A save can still carry an existing approval and its original source.
+
 Resume from the agent that is starting. `prepare_handoff` with:
 
 - `projectId` and the same `destinationProjectId`

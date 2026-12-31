@@ -34,6 +34,7 @@ import {
   parseHandoffProposal,
   planHandoffDelivery,
   renderHandoffPacket,
+  saysTheSame,
   UNOBSERVED_GIT_REF,
   validateDecisionTransition,
   type HandoffDecision,
@@ -277,12 +278,30 @@ function baselineWithPins(previous: HandoffProposalV1, pins: AwaitingPin[], next
 
 /** A pin stops waiting once a save states it as approved or replaces it. */
 async function settlePins(
-  ctx: MutationCtx, pins: AwaitingPin[], previous: HandoffProposalV1 | null, saved: HandoffProposalV1
+  ctx: MutationCtx, userId: string, projectId: Id<"objects">, pins: AwaitingPin[], previous: HandoffProposalV1 | null, saved: HandoffProposalV1
 ): Promise<void> {
-  const settled = newlyReplaced(previous, saved);
-  for (const item of saved.decisions) if (item.status === "approved") settled.add(decisionKey(item));
+  const replaced = newlyReplaced(previous, saved);
+  const approved = saved.decisions.filter((item) => item.status === "approved");
+  const settled = new Set([...replaced, ...approved.map(decisionKey)]);
   for (const pin of pins) {
     if (settled.has(pin.key)) await ctx.db.patch(pin.captureId, { pinAwaitingSave: false });
+  }
+  // Also cover pins from before the waiting marker and approvals with normalized
+  // punctuation or spacing. Other notes merely cited alongside them stay available.
+  for (const proposal of [previous, saved]) {
+    if (!proposal) continue;
+    const relevant = proposal === saved ? approved : proposal.decisions.filter((item) =>
+      item.status === "approved" && replaced.has(decisionKey(item)));
+    for (const source of proposal.sources) {
+      if (source.kind !== "capture" || !source.sourceId) continue;
+      const cited = relevant.filter((item) => item.sourceRefs?.includes(source.ref));
+      if (!cited.length) continue;
+      const capture = await ctx.db.get(source.sourceId as Id<"objects">);
+      if (!captureStandsInProject(capture, userId, projectId) || !capture.pinnedAsDecision || capture.pinAwaitingSave === false) continue;
+      if (cited.some((item) => saysTheSame(item.decision, capture.content ?? capture.name ?? ""))) {
+        await ctx.db.patch(capture._id, { pinAwaitingSave: false });
+      }
+    }
   }
 }
 
@@ -291,25 +310,32 @@ async function validateProposalSources(
   userId: string,
   projectId: Id<"objects">,
   proposal: HandoffProposalV1
-): Promise<{ error?: string; approvedSourceRefs: Set<string> }> {
-  const approvedSourceRefs = new Set<string>();
+): Promise<{ error?: string; pinnedWords: Map<string, string>; settled?: Set<string> }> {
+  const pinnedWords = new Map<string, string>();
+  const settled = new Set<string>();
   for (const source of proposal.sources) {
     if (source.kind === "capture") {
       let capture;
       try { capture = await ctx.db.get(source.sourceId as Id<"objects">); } catch { capture = null; }
       if (!captureStandsInProject(capture, userId, projectId)) {
-        return { error: `Capture source is unavailable in this project: ${source.ref}`, approvedSourceRefs };
+        return { error: `Capture source is unavailable in this project: ${source.ref}`, pinnedWords };
       }
-      if (capture.pinnedAsDecision) approvedSourceRefs.add(source.ref);
+      if (capture.pinnedAsDecision) {
+        pinnedWords.set(source.ref, capture.content ?? capture.name ?? "");
+        // The pin stays intact for historical backfill. Re-pinning sets pinAwaitingSave to true.
+        if (capture.pinAwaitingSave === false || (capture.pinAwaitingSave !== true && capture.source === "hypher-approval")) {
+          settled.add(source.ref);
+        }
+      }
     } else if (source.kind === "agent_event") {
       let event;
       try { event = await ctx.db.get(source.sourceId as Id<"agentEvents">); } catch { event = null; }
       if (!event || event.userId !== userId || event.projectId !== projectId || event.status === "dismissed") {
-        return { error: `Agent event source is unavailable in this project: ${source.ref}`, approvedSourceRefs };
+        return { error: `Agent event source is unavailable in this project: ${source.ref}`, pinnedWords };
       }
     }
   }
-  return { approvedSourceRefs };
+  return { pinnedWords, settled };
 }
 
 function invalidId(error: unknown): Wire | null {
@@ -461,7 +487,7 @@ async function commitThroughLedger(
 
   const sources = await validateProposalSources(ctx, args.userId, args.projectId, proposal);
   if (sources.error) return { ok: false, status: 400, code: "invalid", error: sources.error };
-  const transitionError = validateDecisionTransition(decisionBaseline(shown ?? loaded?.head.proposal), proposal, sources.approvedSourceRefs);
+  const transitionError = validateDecisionTransition(decisionBaseline(shown ?? loaded?.head.proposal), proposal, sources.pinnedWords);
   if (transitionError) return { ok: false, status: 400, code: "invalid", error: transitionError };
   // Key reuse and the head are decided as for any v1 save. A save that merges is not stale to this check.
   const planned = commitStructuredHandoff({
@@ -649,7 +675,7 @@ export const commitForUser = internalMutation({
     const previous = loaded && baselineWithPins(
       await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal), pins, verifiedProposal
     );
-    const transitionError = validateDecisionTransition(decisionBaseline(previous), verifiedProposal, sources.approvedSourceRefs);
+    const transitionError = validateDecisionTransition(decisionBaseline(previous), verifiedProposal, sources.pinnedWords, sources.settled);
     if (transitionError) return { ok: false, status: 400, code: "invalid", error: transitionError };
     const planned = commitStructuredHandoff({
       projectId: String(args.projectId),
@@ -707,7 +733,7 @@ export const commitForUser = internalMutation({
       ...(args.repo ? { repo: args.repo } : {}),
     });
     await ctx.db.patch(handoffId, { eventId });
-    await settlePins(ctx, pins, previous, verifiedProposal);
+    await settlePins(ctx, args.userId, args.projectId, pins, previous, verifiedProposal);
     // Shadow mode only: the ledger folds this save in a mutation of its own, after this one commits.
     await scheduleLedgerFollowUp(ctx, { userId: args.userId, projectId: args.projectId, revision: planned.head.revision }, ledger);
     return {

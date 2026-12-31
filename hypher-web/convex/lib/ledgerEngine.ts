@@ -46,12 +46,14 @@ import {
 import { checkpointFromRows, checkpointRows, LEDGER_CHECKPOINT_MAX_PARTS } from "../../shared/ledgerCheckpoint";
 import { planLedgerCall } from "../../shared/ledgerCall";
 import {
+  callRefIndex,
   ledgerCallContentHash,
   ledgerCallKey,
   parseLedgerCall,
   type LedgerActor,
   type LedgerCall,
   type LedgerLogEntry,
+  type LedgerRawOp,
 } from "../../shared/ledgerOps";
 import type { ShadowComparison } from "../../shared/ledgerShadow";
 import {
@@ -86,6 +88,7 @@ import {
   parseHandoffProposal,
   parseHandoffProposalLenient,
   knownFieldsV1,
+  saysTheSame,
   type HandoffProposalV1,
   type RepoSnapshot,
   type StructuredHandoffHead,
@@ -261,6 +264,76 @@ export async function verifyPinnedCaptures(
     if (pinned) verified.add(id);
   }
   return verified;
+}
+
+/**
+ * The pins that approved a decision which was since replaced or retired, and back no active one. An
+ * agent may not approve with them again: that would undo the person's newer decision with their older one.
+ */
+function spentPins(state: LedgerState): Set<string> {
+  const refs = (active: boolean) => state.items.flatMap((item) => (item.approvedVia && (item.status !== "retired") === active ? [item.approvedVia] : []));
+  const inUse = new Set(refs(true));
+  return new Set(refs(false).filter((ref) => !inUse.has(ref)));
+}
+
+/** In force as the person's own decision, approved or written by them, so an agent's replacement waits for their answer. */
+const heldByPerson = (item: { status: string; origin: string }) =>
+  item.status === "approved" || (item.origin === "human" && item.status !== "retired");
+
+/** The person's decision this suggestion was proposed to replace, directly or as better words for another suggestion. */
+function heldAncestor(checkpoint: LedgerCheckpoint, id: string, merged: ReadonlyMap<string, string>): string | null {
+  const seen = new Set<string>();
+  for (let at = checkpoint.items.find((item) => item.id === id); at && !seen.has(at.id);) {
+    seen.add(at.id);
+    const parent = at.claimOn ?? merged.get(at.id);
+    if (!parent) break;
+    at = checkpoint.items.find((item) => item.id === parent);
+    if (at && heldByPerson(at)) return at.id;
+  }
+  return null;
+}
+
+/**
+ * The snapshot with the pin that says each approved decision listed first, because the ledger records
+ * the first one as what approved it.
+ */
+async function matchingPinFirst(ctx: Reader, snapshot: HandoffProposalV1, usable: ReadonlySet<string>): Promise<HandoffProposalV1> {
+  const decisions = [];
+  for (const decision of snapshot.decisions) {
+    let match: string | undefined;
+    if (decision.status === "approved") {
+      for (const ref of decision.sourceRefs ?? []) {
+        const id = snapshot.sources.find((source) => source.ref === ref && source.kind === "capture")?.sourceId;
+        const capture = id && usable.has(id) ? await ctx.db.get(id as Id<"objects">) : null;
+        if (capture && saysTheSame(decision.decision, capture.content ?? capture.name ?? "")) { match = ref; break; }
+      }
+      // The matching pin may already have been spent. Never let the v1 adapter fall
+      // back to a different pin from the same list. Carried approvals need no new op.
+      if (!match) {
+        const { status: _status, ...reported } = decision;
+        decisions.push(reported);
+        continue;
+      }
+    }
+    decisions.push(match ? { ...decision, sourceRefs: [match, ...(decision.sourceRefs ?? []).filter((ref) => ref !== match)] } : decision);
+  }
+  return { ...snapshot, decisions };
+}
+
+/**
+ * The approvals of one call that cite a verified pin saying what their decision says. A pin on
+ * something else approves nothing, so an agent cannot borrow one for a decision of its own.
+ */
+async function approvalsInPinnedWords(ctx: Reader, ops: readonly LedgerRawOp[], state: LedgerState, verified: ReadonlySet<string>): Promise<Set<LedgerRawOp>> {
+  const matching = new Set<LedgerRawOp>();
+  for (const op of ops) {
+    if (op.type !== "decision.approve" || typeof op.id !== "string" || typeof op.captureRef !== "string" || !verified.has(op.captureRef)) continue;
+    const earlier = callRefIndex(op.id);
+    const text = earlier === null ? state.items.find((item) => item.id === op.id)?.text : ops[earlier]?.text;
+    const capture = await ctx.db.get(op.captureRef as Id<"objects">);
+    if (typeof text === "string" && saysTheSame(text, capture?.content ?? capture?.name ?? "")) matching.add(op);
+  }
+  return matching;
 }
 
 // ---- The write plan --------------------------------------------------------------------------
@@ -671,13 +744,16 @@ export async function planAppend(
   const { base } = loaded;
   const captureIds = call.ops.flatMap((op) => (op.type === "decision.approve" && typeof op.captureRef === "string" ? [op.captureRef] : []));
   const verified = await verifyPinnedCaptures(ctx, userId, projectId, captureIds);
+  if (input.origin !== "human") for (const ref of spentPins(base.state)) verified.delete(ref);
+  const inPinnedWords = await approvalsInPinnedWords(ctx, call.ops, base.state, verified);
   const revoked = input.origin === "human" && input.revokedApprovals ? new Map(Object.entries(input.revokedApprovals)) : undefined;
+  const contextOf = input.origin === "human" ? humanContext(verified, revoked) : agentContext(verified);
   const planned = planLedgerCall({
     headRevision,
     lastSeq: base.lastSeq,
     existingKey: keyed.length ? { revision: keyed[0].revision, contentHash: keyed[0].contentHash } : null,
     call,
-    context: input.origin === "human" ? humanContext(verified, revoked) : agentContext(verified),
+    context: (op) => op.type === "decision.approve" && !inPinnedWords.has(op) ? { origin: contextOf(op).origin } : contextOf(op),
     actor: input.actor,
     at: input.now,
   });
@@ -696,6 +772,45 @@ export async function planAppend(
   }
   const outcomes = folded.state.outcomes;
   const outcomeBySeq = new Map(outcomes.map((record) => [record.seq, record.outcome]));
+  // A replacement that reused an existing suggestion has no claimOn link.
+  // As on the approval page, its held retirement's original op names the suggestion.
+  const mergedParents = new Map<string, string>();
+  const heldOutcome = async (seq: number) => outcomeBySeq.get(seq) ?? (await ctx.db.query("handoffOps")
+    .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("seq", seq))
+    .first())?.outcome;
+  if (onMode && outcomes.some(({ index, outcome }) => outcome.status === "merged" && call.ops[index]?.type === "decision.supersede")) {
+    for (const dispute of folded.state.disputes) {
+      for (const claim of dispute.claims) {
+        if (claim.kind !== "retire" || claim.itemId) continue;
+        const first = await heldOutcome(claim.seq);
+        if (first?.status === "disputed" && first.id) mergedParents.set(first.id, dispute.subject);
+      }
+    }
+  }
+  // The fold coalesces retirements of equal standing. A second supersede
+  // reusing different existing words would therefore lose its target and
+  // invite approval as a standalone decision. Refuse before writing the call.
+  if (onMode) for (const { index, outcome } of outcomes) {
+    const op = call.ops[index];
+    if (outcome.status !== "merged" || op?.type !== "decision.supersede" || typeof op.id !== "string") continue;
+    const ref = callRefIndex(op.id);
+    const earlier = ref === null ? null : outcomes[ref]?.outcome;
+    const subject = earlier && "id" in earlier ? earlier.id : op.id;
+    // Rewording a waiting replacement with words already on record would drop what it waits to replace.
+    if (subject && base.state.items.find((item) => item.id === subject)?.status !== "retired") {
+      const waitsOn = heldAncestor(folded.checkpoint, subject, mergedParents);
+      if (waitsOn && waitsOn !== outcome.id && heldAncestor(folded.checkpoint, outcome.id, mergedParents) !== waitsOn) {
+        return refuse(409, "pending-replacement", `${subject} is waiting to replace ${waitsOn}, and ${outcome.id} already says these words. Supersede ${waitsOn} with them instead. Nothing was saved.`, headRevision);
+      }
+    }
+    const claims = folded.state.disputes.find((row) => row.subject === subject)?.claims;
+    if (!claims || claims.some((claim) => claim.itemId === outcome.id)) continue;
+    const held = claims.find((claim) => claim.kind === "retire");
+    if (!held || !folded.state.items.some((item) => item.id === subject && heldByPerson(item))) continue;
+    const first = await heldOutcome(held.seq);
+    if (first?.status === "disputed" && first.id === outcome.id) continue;
+    return refuse(409, "pending-replacement", `Resolve the pending change to ${subject} before reusing a different suggestion. Nothing was saved.`, headRevision);
+  }
   let cache: Awaited<ReturnType<typeof planCacheFor>>;
   let checkpoint: CacheWrites<CheckpointDoc>;
   try {
@@ -1119,12 +1234,14 @@ export async function planV1Commit(
   if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error);
   const { base } = loaded;
   const verified = await verifyPinnedCaptures(ctx, userId, projectId, approvalCaptureIds(input.snapshot));
+  for (const ref of spentPins(base.state)) verified.delete(ref);
+  const snapshot = await matchingPinFirst(ctx, input.snapshot, verified);
   const revision = headRevision + 1;
   const step = stepV1Save({
     checkpoint: base.checkpoint,
     state: base.state,
     prev: input.shown,
-    row: { revision, source: input.source, savedAt: input.now, proposal: input.snapshot },
+    row: { revision, source: input.source, savedAt: input.now, proposal: snapshot },
     verifiedCaptures: verified,
     baseRevision: input.baseRevision,
   });
