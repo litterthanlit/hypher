@@ -6,14 +6,11 @@ import Link from "next/link";
 import type { CaptureResult, Project, ProjectSuggestion, AnyObject } from "@/types";
 import { getDisplayName } from "@/types";
 import { mergeCaptureDraft } from "@/lib/fileIngest";
-import { FirstProjectSetup } from "./FirstProjectSetup";
 import { HypherMark } from "./HypherMark";
 import { ProjectAssignPopup } from "./ProjectAssignPopup";
 
 interface Props {
   projects: Project[];
-  /** False until the first project list arrives, so a returning person never sees the first-run setup flash by. */
-  projectsLoaded: boolean;
   allObjects: AnyObject[];
   targetProject?: Project | null;
   onClearTargetProject?: () => void;
@@ -51,7 +48,6 @@ function formatRelative(ms: number): string {
 
 export function CaptureHome({
   projects,
-  projectsLoaded,
   allObjects,
   targetProject,
   onClearTargetProject,
@@ -318,7 +314,13 @@ export function CaptureHome({
             ) : null}
           </div>
 
-          {projectsLoaded && projects.length === 0 && step === "idle" ? <FirstProjectSetup /> : (
+          {projects.length === 0 && step === "idle" ? (
+            <div className="capture-clusters-empty">
+              <p className="capture-clusters-empty-sub">
+                Save something above, then put it on a project. The brief fills from there.
+              </p>
+            </div>
+          ) : (
             <ul className="home-project-list">
               {sortedProjects.map((p, index) => (
                 <li key={p.id}>

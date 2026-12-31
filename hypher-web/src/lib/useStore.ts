@@ -793,7 +793,6 @@ export function useStore(options: UseStoreOptions = {}) {
     hasFullObjectSubscription: rawAllObjects !== undefined,
     objects,
     projects,
-    projectsLoaded: rawProjects !== undefined,
     notes,
     artifacts,
     connections,

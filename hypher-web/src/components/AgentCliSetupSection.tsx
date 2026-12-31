@@ -23,7 +23,7 @@ const COPY_LABELS: Record<string, string> = {
   "any-shell": "Shell commands",
 };
 
-export function Snippet({
+function Snippet({
   id,
   label,
   text,
@@ -56,21 +56,6 @@ export function Snippet({
   );
 }
 
-/** Copy to the clipboard, and say which snippet was copied for a moment. */
-export function useCopySnippet() {
-  const [copied, setCopied] = useState<string | null>(null);
-  const copy = useCallback(async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(id);
-      window.setTimeout(() => setCopied((current) => (current === id ? null : current)), 1600);
-    } catch {
-      toast.error("Could not copy. Select the text instead.");
-    }
-  }, []);
-  return { copied, copy };
-}
-
 export function AgentCliSetupSection({
   connections,
   apiKeys,
@@ -81,7 +66,17 @@ export function AgentCliSetupSection({
   /** Whether `@litterthanlit/hypher-cli` is on npm. Until it is, nothing here offers a `hypher` command to run. */
   published?: boolean;
 }) {
-  const { copied, copy } = useCopySnippet();
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const copy = useCallback(async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(id);
+      window.setTimeout(() => setCopied((current) => (current === id ? null : current)), 1600);
+    } catch {
+      toast.error("Could not copy. Select the text instead.");
+    }
+  }, []);
 
   // Recomputed whenever the connection list changes, so "last used" stays current enough.
   const statuses = useMemo(() => {
