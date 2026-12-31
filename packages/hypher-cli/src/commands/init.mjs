@@ -12,7 +12,7 @@ import { CLI_VERSION, API_KEYS_URL, apiBase, machineName, paths } from "../env.m
 import { readConfig, writeConfig, linkFor, saveLink } from "../config.mjs";
 import { ambiguousLinkLine, findLink } from "../cloud.mjs";
 import { credentialPromptLine, credentialStore, deleteCredential, loadCredential, saveCredential } from "../credentials.mjs";
-import { createClient, HypherUnavailable } from "../api.mjs";
+import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { runDeviceFlow } from "../device.mjs";
 import { readManifest, recordEntry, writeManifest, writeTrackedFile } from "../manifest.mjs";
 import { mergeClaudeHooks, renderSettings, installedHookEvents } from "../claude.mjs";
@@ -185,6 +185,26 @@ async function runRepo({ flags, io }) {
 }
 
 /**
+ * This computer's key after asking Hypher about it, and what to tell the person. `apiKey` is null when init should
+ * ask for a new one: there is none, or Hypher answered 401 to the stored one. A refused HYPHER_API_KEY starts no
+ * approval, because a stored key is read first and would hide the variable for good. Offline, the key stays.
+ */
+async function checkedCredential(env, keyName) {
+  const credential = loadCredential(env);
+  if (!credential.apiKey) return { ...credential, ok: true };
+  const connected = `Connected · key "${keyName ?? "Hypher CLI"}" (${credential.source})`;
+  try {
+    await createClient({ env, timeoutMs: 5_000 }).tool("list_projects", {});
+  } catch (error) {
+    if (!(error instanceof HypherRejected || error instanceof HypherUnavailable)) throw error;
+    if (error.status !== 401) return { ...credential, ok: true, line: `– ${connected} · could not check it with Hypher now. Run \`hypher doctor\` later.` };
+    if (credential.source === "HYPHER_API_KEY") return { ...credential, ok: false, line: `✗ ${error.message}` };
+    return { ...credential, apiKey: null, ok: true, line: "– Hypher no longer accepts the key on this computer. Approve once to replace it." };
+  }
+  return { ...credential, ok: true, line: `✓ ${connected}` };
+}
+
+/**
  * `--yes` never asks in the terminal (today init asks nothing there; the one
  * approval is in the browser). `--json` prints one JSON summary on stdout.
  * @param {{ args: string[], flags: Record<string, any>, io: any }} input
@@ -223,15 +243,15 @@ export async function run({ flags, io }) {
   const config = { ...(readConfig(env) ?? {}) };
   const identity = repoIdentity(io.cwd);
   const repository = identity.repository;
-  let credential = loadCredential(env);
+  let credential = await checkedCredential(env, config.keyName);
   let approved = null;
+  if (credential.line) say(`  ${credential.line}`);
+  if (!credential.ok) summary.ok = false;
   const homeProblem = credential.apiKey ? null : hypherHomeProblem(p.hypherHome);
-  if (credential.apiKey) {
-    say(`  ✓ Connected · key "${config.keyName ?? "Hypher CLI"}" (${credential.source})`);
-  } else if (homeProblem) {
+  if (homeProblem) {
     say(`  ✗ Hypher cannot write to ${displayPath(p.hypherHome, { cwd: io.cwd, home })} (${homeProblem}). Fix that, then run \`hypher init\` again.`);
     summary.ok = false;
-  } else {
+  } else if (!credential.apiKey) {
     const client = createClient({ env });
     const store = credentialStore(env);
     try {
@@ -439,6 +459,8 @@ export async function run({ flags, io }) {
       humanSteps.push(CODEX_TRUST_LINE);
     }
   }
+  if (changed.length) say("  Next: open a new terminal, and restart Claude Code or Codex if one is open, so they load Hypher.");
+  if (!identity.root) say("  No repository was linked, because this folder is not one. In a git repository, run `hypher link`.");
   say("  Undo everything: hypher uninstall");
   const ms = Date.now() - started;
   say(`  Done in ${(ms / 1000).toFixed(1)} s${approvalMs ? ` (${((ms - approvalMs) / 1000).toFixed(1)} s without the wait for your approval)` : ""}.`);
