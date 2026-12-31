@@ -1310,8 +1310,24 @@ const SAVES_READ = 20;
 /** The writers that are not agents: a person's approval on the web, and an internal call that names nobody. */
 const NOT_AGENTS = new Set(["human", "ledger"]);
 
-/** Where agents were last seen: the newest saves, which every accepted write adds a row for, each branch's checkpoints, and who loaded a handoff where. */
-async function agentSightings(ctx: Reader, userId: string, projectId: Id<"objects">, now: number): Promise<AgentSighting[]> {
+/** A branch or agent name can be stored without a secret scan, and a sighting reaches other agents. */
+const showable = ({ branch, agent }: AgentSighting) => !findSecretInValue({ branch, agent });
+
+/** The newest saves. Every accepted write adds a row, also one that keeps the goal and next action. */
+async function saveSightings(ctx: Reader, userId: string, projectId: Id<"objects">): Promise<AgentSighting[]> {
+  const rows = await ctx.db
+    .query("handoffs")
+    .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId).gt("revision", 0))
+    .order("desc")
+    .take(SAVES_READ);
+  return rows.flatMap(({ sourceAgent, proposal, generatedAt }) =>
+    sourceAgent && proposal && !NOT_AGENTS.has(sourceAgent) && !isUnobservedRepoSnapshot(proposal.repo)
+      ? [{ branch: proposal.repo.branch, agent: sourceAgent, at: generatedAt, saved: true as const }]
+      : []).filter(showable);
+}
+
+/** Where agents were last seen, saves aside: each branch's checkpoints, and who loaded a handoff where. `filesSince` leaves out files named earlier. */
+export async function agentSightings(ctx: Reader, userId: string, projectId: Id<"objects">, now: number, filesSince = 0): Promise<AgentSighting[]> {
   const checkpoints = await ctx.db
     .query("handoffCheckpoints")
     .withIndex("by_user_project_receivedAt", (q) => q.eq("userId", userId).eq("projectId", projectId).gt("receivedAt", now - OTHER_WORK_MS))
@@ -1322,24 +1338,15 @@ async function agentSightings(ctx: Reader, userId: string, projectId: Id<"object
     .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
     .order("desc")
     .take(LOADS_READ);
-  const saves = await ctx.db
-    .query("handoffs")
-    .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId).gt("revision", 0))
-    .order("desc")
-    .take(SAVES_READ);
   return [
-    ...saves.flatMap(({ sourceAgent, proposal, generatedAt }) =>
-      sourceAgent && proposal && !NOT_AGENTS.has(sourceAgent) && !isUnobservedRepoSnapshot(proposal.repo)
-        ? [{ branch: proposal.repo.branch, agent: sourceAgent, at: generatedAt, saved: true as const }]
-        : []),
     // A laptop can send a checkpoint hours after it was captured, and its clock can run ahead.
     ...checkpoints.flatMap((row) => {
       const { agents, files } = row.recent ?? leaveTrail(null, row, row.receivedAt);
-      return agents.map((seen) => ({ branch: row.branch, files: files.map((item) => item.file), ...seen }));
+      const named = files.filter((item) => item.at > filesSince).map((item) => item.file);
+      return agents.map((seen) => ({ branch: row.branch, files: named, ...seen }));
     }),
     ...loads.flatMap((row) => (row.branch && row.result !== "failed" ? [{ branch: row.branch, agent: row.destination, at: row.createdAt }] : [])),
-    // A checkpoint's branch and agent name were stored without a secret scan, and here they reach other agents.
-  ].filter(({ branch, agent }) => !findSecretInValue({ branch, agent }));
+  ].filter(showable);
 }
 
 /**
@@ -1387,7 +1394,7 @@ export async function planV1Resume(
     otherWork: findOtherWork({
       reader: { branch: input.branch, agent: input.agent },
       saved: state.workstreams.filter((ws) => ws.repo && !isUnobservedRepoSnapshot(ws.repo)),
-      sightings: await agentSightings(ctx, userId, projectId, input.now),
+      sightings: [...await saveSightings(ctx, userId, projectId), ...await agentSightings(ctx, userId, projectId, input.now)],
       now: input.now,
     }),
     ...(input.currentTree ? { currentTree: input.currentTree } : {}),

@@ -126,6 +126,33 @@ export function leaveTrail(before: (TrailSource & { recent?: BranchTrail }) | nu
   };
 }
 
+const MAX_NOW = 20;
+
+/**
+ * Who a working agent might be repeating, newest first: another agent on its branch, or anyone who changed files on
+ * another branch, in the last 2 hours. The reader's computer compares the file names, so it never has to send its own.
+ */
+export function agentsNow(input: { reader: { branch: string; agent: string }; sightings: AgentSighting[]; now: number }): AgentSighting[] {
+  const { reader, now } = input;
+  const newest = new Map<string, AgentSighting>();
+  for (const item of [...input.sightings].sort((a, b) => b.at - a.at)) {
+    const key = JSON.stringify([item.branch, item.agent.trim().toLowerCase()]);
+    const seen = newest.get(key);
+    // Only the newest sign of each agent on each branch counts, so one that has left is not brought back by an older one.
+    if (!seen) newest.set(key, item);
+    // Loading a note names no files, and does not undo the ones changed before it.
+    else if (!seen.files?.length && item.files?.length) newest.set(key, { ...seen, files: item.files });
+  }
+  return [...newest.values()]
+    .flatMap((item): AgentSighting[] => {
+      if (now - item.at >= SAME_BRANCH_MS) return [];
+      if (item.branch !== reader.branch) return item.files?.length ? [item] : [];
+      const maybeReader = sameAgent(item.agent, reader.agent) || isUnnamed(item.agent) || isUnnamed(reader.agent);
+      return item.branch === DETACHED || item.left || maybeReader ? [] : [{ branch: item.branch, agent: item.agent, at: item.at }];
+    })
+    .slice(0, MAX_NOW);
+}
+
 const ago = (agents: OtherBranch["agents"], verb: "seen" | "saved" | "left", now: number) =>
   agents.map(({ agent, at }) => `${isUnnamed(agent) ? "an agent" : noteText(agent, 40)} ${verb} ${formatAge(now - at)} ago`).join(", ");
 
