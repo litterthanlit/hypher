@@ -28,6 +28,11 @@ export function ProjectAssignPopup({
   const inputRef = useRef<HTMLInputElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  // It opens under the note box, which can sit low on the page. Without this, saving looks like nothing happened.
+  useEffect(() => {
+    containerRef.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+
   useEffect(() => {
     if (creatingProject) inputRef.current?.focus();
   }, [creatingProject]);

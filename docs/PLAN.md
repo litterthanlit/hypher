@@ -19,7 +19,7 @@
 | 7 · Delivery | Follow the change through human merge and deployment to users. | A teammate can identify the deployed revision, including after a squash merge, and see which user actions passed, failed or remain unknown. A preview or stale check can’t establish production success. |
 | 8 · Polish and launch | Finish onboarding, access, costs, notifications, recovery and removal for a clean team and a solo account. Then ship with accurate limits. | Pass the [release checks](#release-checks). The founder reviews the evidence for the exact release, approves publication separately and confirms the first production journey. |
 
-**Stages 1–3 add no product code.** The demo is a throwaway that nobody installs. Safety and correctness fixes on supported paths can continue. Work one stage at a time apart from the overlap named above. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record each result, counterexample and remaining uncertainty in [EVIDENCE.md](EVIDENCE.md) before advancing. If a stage fails, stop and bring the founder the evidence. Never lower the bar to pass it.
+**Stages 1–3 add no product code.** The demo is a throwaway that nobody installs. Safety and correctness fixes on supported paths can continue. The founder approved one exception on December 31, 2026: an account with no projects shows the one setup command first. The rest of onboarding stays in stage 8. Work one stage at a time apart from the overlap named above. Follow [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Record each result, counterexample and remaining uncertainty in [EVIDENCE.md](EVIDENCE.md) before advancing. If a stage fails, stop and bring the founder the evidence. Never lower the bar to pass it.
 
 ## Why proof, and what could end it
 
