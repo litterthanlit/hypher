@@ -132,7 +132,7 @@ function codexSetup(t) {
   const bin = path.join(dir, "bin");
   mkdirSync(bin);
   writeFileSync(path.join(bin, "codex"), '#!/bin/sh\necho "hooks stable true"\n', { mode: 0o755 });
-  Object.assign(env, { PATH: bin, HYPHER_CREDENTIAL_STORE: "none", HYPHER_API_URL: "http://127.0.0.1:1" });
+  Object.assign(env, { PATH: bin, HYPHER_CREDENTIAL_STORE: "none", HYPHER_API_KEY: `hyp_${"a".repeat(32)}`, HYPHER_API_URL: "http://127.0.0.1:1" });
   t.mock.method(globalThis, "fetch", async () => { throw new Error("offline"); });
   const io = { cwd: dir, env, out() {}, err() {} };
   const p = paths(env);
