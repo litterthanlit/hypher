@@ -47,7 +47,7 @@ export const approveRequest = action({
 
 type RedeemResult =
   | { ok: true; alreadyHadAccess: boolean }
-  | { ok: false; error: "invalid-code" | "revoked" | "expired" | "exhausted" | "rate-limited" };
+  | { ok: false; error: "invalid-code" | "revoked" | "expired" | "exhausted" | "rate-limited" | "temporarily-unavailable" };
 
 export const redeemInviteCode = action({
   args: { code: v.string() },
@@ -58,8 +58,13 @@ export const redeemInviteCode = action({
     if (candidates === null) return { ok: true, alreadyHadAccess: true };
     if (!parts || parts.remainder.length !== 9) return { ok: false, error: "invalid-code" };
 
-    if (!await ratelimitConvex(userId, "beta-redeem", { requests: 5, window: "1m" })) {
-      return { ok: false, error: "rate-limited" };
+    try {
+      if (!await ratelimitConvex(userId, "beta-redeem", { requests: 5, window: "1m" })) {
+        return { ok: false, error: "rate-limited" };
+      }
+    } catch {
+      console.error("Beta redemption limit unavailable");
+      return { ok: false, error: "temporarily-unavailable" };
     }
     for (const candidate of candidates) {
       if (await bcrypt.compare(parts.remainder, candidate.remainderBcrypt)) {

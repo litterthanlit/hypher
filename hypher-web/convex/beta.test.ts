@@ -47,6 +47,47 @@ function setup() {
   return { t, admin, user, request, oldInvite };
 }
 
+const application = {
+  name: " Test ", email: " Test@Example.COM ", role: "Builder", work: "Test", pain: "Test", howFound: "Test",
+};
+
+it("limits public requests in an action and saves one normalized request per active email", async () => {
+  const { t } = setup();
+  expect(beta.submitRequest.isAction).toBe(true);
+  expect(beta.saveRequest.isInternal).toBe(true);
+  const first = await t.action(api.beta.submitRequest, application);
+  expect(first).toMatchObject({ ok: true, duplicate: false, status: "pending" });
+  const second = await t.action(api.beta.submitRequest, { ...application, email: "test@example.com" });
+  expect(second).toEqual({ ...first, duplicate: true });
+  expect(ratelimitConvex).toHaveBeenCalledTimes(2);
+  expect(ratelimitConvex).toHaveBeenCalledWith("test@example.com", "beta-request", { requests: 3, window: "1h" });
+  const rows = await t.run(({ db }) => db.query("betaRequests").collect());
+  expect(rows).toMatchObject([{ name: "Test", email: "Test@Example.COM", emailNorm: "test@example.com" }]);
+});
+
+it("rejects invalid applications before the limiter and denied applications before the write", async () => {
+  const { t } = setup();
+  expect(await t.action(api.beta.submitRequest, { ...application, website: "bot" }))
+    .toEqual({ ok: false, error: "bot-field" });
+  expect(ratelimitConvex).not.toHaveBeenCalled();
+  vi.mocked(ratelimitConvex).mockResolvedValueOnce(false);
+  expect(await t.action(api.beta.submitRequest, application)).toEqual({ ok: false, error: "rate-limited" });
+  expect(await t.run(({ db }) => db.query("betaRequests").collect())).toEqual([]);
+});
+
+it("returns a retryable error without redeeming or submitting if the configured limiter fails", async () => {
+  const { t, user, oldInvite } = setup();
+  await oldInvite();
+  const compare = vi.spyOn(bcrypt, "compare");
+  vi.mocked(ratelimitConvex).mockRejectedValue(new Error("private provider details"));
+  const unavailable = { ok: false, error: "temporarily-unavailable" };
+  expect(await user.action(api.betaInvites.redeemInviteCode, { code })).toEqual(unavailable);
+  expect(await t.action(api.beta.submitRequest, application)).toEqual(unavailable);
+  expect(compare).not.toHaveBeenCalled();
+  expect(await t.run(({ db }) => db.query("betaRequests").collect())).toEqual([]);
+  expect(await user.query(api.beta.getGateState)).toMatchObject({ hasAccess: false });
+});
+
 it("creates a cost-10 invite without synchronous bcrypt in the mutation", async () => {
   const { t, admin, user } = setup();
   const hash = vi.spyOn(bcrypt, "hashSync");

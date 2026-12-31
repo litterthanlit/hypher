@@ -39,6 +39,7 @@ export function BetaInviteGate() {
           revoked: "That invite was revoked.",
           exhausted: "That invite has already been used.",
           "rate-limited": "Too many attempts. Try again in a minute.",
+          "temporarily-unavailable": "We couldn’t check your invite. Try again in a moment.",
           "invalid-code": "That invite code does not look right.",
         };
         toast.error(messages[result.error]);

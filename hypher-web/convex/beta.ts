@@ -1,4 +1,6 @@
-import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { action, internalMutation, internalQuery, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { isAdminUserId as isAdmin, requireUserId } from "./lib/auth";
@@ -271,31 +273,47 @@ export const revokeInvite = mutation({
   },
 });
 
-export const submitRequest = mutation({
-  args: {
-    name: v.string(),
-    email: v.string(),
-    role: v.string(),
-    work: v.string(),
-    pain: v.string(),
-    link: v.optional(v.string()),
-    howFound: v.string(),
-    website: v.optional(v.string()),
-  },
-  handler: async (ctx, args) => {
+const requestFields = {
+  name: v.string(),
+  email: v.string(),
+  role: v.string(),
+  work: v.string(),
+  pain: v.string(),
+  link: v.optional(v.string()),
+  howFound: v.string(),
+};
+
+type SubmitResult =
+  | { ok: false; error: string }
+  | { ok: true; duplicate: boolean; requestId: Id<"betaRequests">; status: BetaRequestStatus };
+
+// Upstash needs network access. Only the deduplication and insert belong
+// in the transaction, where a retry must not consume another limit slot.
+export const submitRequest = action({
+  args: { ...requestFields, website: v.optional(v.string()) },
+  handler: async (ctx, args): Promise<SubmitResult> => {
     const normalized = normalizeRequestInput(args);
-    if (!normalized.ok) return { ok: false as const, error: normalized.error };
+    if (!normalized.ok) return normalized;
 
-    const allowed = await ratelimitConvex(
-      normalized.request.emailNorm,
-      "beta-request",
-      { requests: 3, window: "1h" }
-    );
-    if (!allowed) return { ok: false as const, error: "rate-limited" as const };
+    try {
+      const allowed = await ratelimitConvex(
+        normalized.request.emailNorm, "beta-request", { requests: 3, window: "1h" }
+      );
+      if (!allowed) return { ok: false, error: "rate-limited" };
+    } catch {
+      console.error("Beta request limit unavailable");
+      return { ok: false, error: "temporarily-unavailable" };
+    }
+    return await ctx.runMutation(internal.beta.saveRequest, normalized.request);
+  },
+});
 
+export const saveRequest = internalMutation({
+  args: { ...requestFields, emailNorm: v.string() },
+  handler: async (ctx, request) => {
     const existing = await ctx.db
       .query("betaRequests")
-      .withIndex("by_email", (q) => q.eq("emailNorm", normalized.request.emailNorm))
+      .withIndex("by_email", (q) => q.eq("emailNorm", request.emailNorm))
       .collect();
     const active = existing.find((row) => row.status !== "archived");
     if (active) {
@@ -309,7 +327,7 @@ export const submitRequest = mutation({
 
     const now = Date.now();
     const requestId = await ctx.db.insert("betaRequests", {
-      ...normalized.request,
+      ...request,
       status: "pending",
       createdAt: now,
       updatedAt: now,
