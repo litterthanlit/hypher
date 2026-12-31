@@ -127,6 +127,24 @@ describe("one yes", () => {
     expect(w.item("d-3")!.status).toBe("approved");
   });
 
+  it.each([false, true])("refuses a second merged replacement the ledger cannot keep (same call: %s)", async (sameCall) => {
+    const w = await start();
+    await w.agent([add("Council first"), add("Proof first"), add("Speed first")]);
+    await w.answer("approve", (await w.page(["d-1"])).decisions);
+    const replace = (text: string) => ({ type: "decision.supersede", id: "d-1", text, reason: "New evidence" });
+    if (!sameCall) await w.agent([replace("Proof first")]);
+    const before = w.fake.dump();
+    const result = await w.agent(sameCall ? [replace("Proof first"), replace("Speed first")] : [replace("Speed first")]);
+    expect(result).toMatchObject({ ok: false, status: 409, error: expect.stringContaining("d-1") });
+    expect(w.fake.dump()).toEqual(before);
+    if (!sameCall) {
+      expect((await w.agent([replace("Proof first")])).ok).toBe(true);
+      expect(await w.answer("reject", (await w.page(["d-2"])).decisions)).toEqual({ ok: true });
+      expect((await w.agent([replace("Speed first")])).awaitingApproval).toEqual(["d-3"]);
+      expect((await w.page(["d-3"])).decisions[0].replaces.text).toBe("Council first");
+    }
+  });
+
   it("keeps a held change of reason open when a no settles the replacement", async () => {
     const w = await start();
     await w.agent([add("Council first")]);

@@ -753,6 +753,25 @@ export async function planAppend(
   }
   const outcomes = folded.state.outcomes;
   const outcomeBySeq = new Map(outcomes.map((record) => [record.seq, record.outcome]));
+  // The fold coalesces retirements of equal standing. A second supersede
+  // reusing different existing words would therefore lose its target and
+  // invite approval as a standalone decision. Refuse before writing the call.
+  if (onMode) for (const { index, outcome } of outcomes) {
+    const op = call.ops[index];
+    if (outcome.status !== "merged" || op?.type !== "decision.supersede" || typeof op.id !== "string") continue;
+    const ref = callRefIndex(op.id);
+    const earlier = ref === null ? null : outcomes[ref]?.outcome;
+    const subject = earlier && "id" in earlier ? earlier.id : op.id;
+    const claims = folded.state.disputes.find((row) => row.subject === subject)?.claims;
+    if (!claims || claims.some((claim) => claim.itemId === outcome.id)) continue;
+    const held = claims.find((claim) => claim.kind === "retire");
+    if (!held || !folded.state.items.some((item) => item.id === subject && item.status === "approved")) continue;
+    const first = outcomeBySeq.get(held.seq) ?? (await ctx.db.query("handoffOps")
+      .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("seq", held.seq))
+      .first())?.outcome;
+    if (first?.status === "disputed" && first.id === outcome.id) continue;
+    return refuse(409, "pending-replacement", `Resolve the pending change to ${subject} before reusing a different suggestion. Nothing was saved.`, headRevision);
+  }
   let cache: Awaited<ReturnType<typeof planCacheFor>>;
   let checkpoint: CacheWrites<CheckpointDoc>;
   try {
