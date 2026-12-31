@@ -68,6 +68,10 @@ a file by hand. Observe a fresh agent before helping it. Try the same tool,
 then switch tools. Record any prompt, manual save, wrong assumption or
 missing step. Keep rehearsals separate from real sessions.
 
+<a id="pilot-fixes"></a>Safety and correctness fixes on supported paths can
+continue while the roadmap is in progress. Preserve the existing pilot
+safeguards and keep any live action subject to separate consent.
+
 ## Pilot access
 
 Follow [private pilot checks](PLAN.md#private-pilot) before anyone else

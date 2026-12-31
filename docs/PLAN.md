@@ -8,7 +8,7 @@ A decision takes one yes. Keep routine bookkeeping out of chat.
 ## Active sequence
 
 **Next · Check the contributor logbook in [#276](https://github.com/litterthanlit/hypher/pull/276).**
-Use the existing draft. Make clear what a report saves and who can read it.
+Use the existing PR. Make clear what a report saves and who can read it.
 A missing report must never delay work, block a save or prompt the builder.
 
 | Order | Work | How to tell it worked |
@@ -21,8 +21,13 @@ A missing report must never delay work, block a save or prompt the builder.
 | 6 | New project defaults | Trace creation, separate branch notes and one-yes approval in the code. Document what the owner must check in production. Leave behavior and settings alone. |
 | 7 | First run | On a clean local copy, install, connect, save, resume in a fresh session and approve. Fix concrete failures and confusing steps. Record what was simulated. |
 
-Work in order. The shared code in steps 3–6 depends on [#274](https://github.com/litterthanlit/hypher/pull/274)
-being on main. Keep each change small and independently reviewable. Follow
+Work in order. [#274](https://github.com/litterthanlit/hypher/pull/274) is on main,
+so steps 3–6 can use its shared code. Safety and correctness fixes on
+supported paths can continue outside this queue. The startup notice in
+[#267](https://github.com/litterthanlit/hypher/pull/267) informs agents and
+never blocks work. Extending it needs separate approval.
+
+Keep each change small and independently reviewable. Follow
 [VERIFY.md](../VERIFY.md) and [REVIEW.md](../REVIEW.md). Reproduce bugs with
 a failing test before fixing them. Check the final version and address review
 findings. Advance the queue when the owner accepts the work.
@@ -57,6 +62,12 @@ live trials, production changes, publication or spending. Keep participant
 information private. Stop on unintended disclosure, unsafe recovery or an
 action without authority. No permission follows from a past trial or this plan.
 
+<a id="known-gaps"></a>**Pilot limits still apply.** Keep a guided first trial
+on one Mac and one branch. Step 3 addresses part of [items 09–10](EVIDENCE.md#known-gaps)
+(retry and recovery). Verify both before unassisted use. Steps 4–5 address
+part of items 11–12 (branch selection across readers). Verify both before
+a multi-branch trial. Local tests alone clear none of these gates.
+
 ## Release checks
 
 Check a clean install, upgrade, older clients and uninstall. Verify setup,
@@ -68,8 +79,10 @@ Both require an owner's decision.
 ## Parked work
 
 <a id="first-council"></a>**Council** stays parked. The [guest-access rehearsal](../prototype/council/README.md)
-and [old trial conditions](https://github.com/litterthanlit/hypher/blob/577bfdc5f5ad38795e62b9eef0155ce073ee4d5b/docs/PLAN.md#first-council)
-are references only. Leave the existing drafts and controls alone.
+is for reference. The [old trial conditions](https://github.com/litterthanlit/hypher/blob/577bfdc5f5ad38795e62b9eef0155ce073ee4d5b/docs/PLAN.md#first-council)
+still apply before any live run. Keep [#251](https://github.com/litterthanlit/hypher/pull/251),
+[#252](https://github.com/litterthanlit/hypher/pull/252) and [#253](https://github.com/litterthanlit/hypher/pull/253)
+open and unmerged. They change the Convex schema, which deploys on merge to main.
 
 ## Parked PR experiments
 

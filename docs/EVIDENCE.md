@@ -1,6 +1,6 @@
 # Evidence and parked work
 
-Results from past trials, the runs that support public claims, and the paused continuity work. **Nothing here assigns work or authorizes a live action.** Use [PRODUCT.md](PRODUCT.md) for direction and [PLAN.md → Active sequence](PLAN.md#active-sequence) for the next task.
+Recorded runs, historical trials and open continuity checks. **Nothing here assigns work or authorizes a live action.** Use [PRODUCT.md](PRODUCT.md) for direction and [PLAN.md → Active sequence](PLAN.md#active-sequence) for the next task.
 
 ## Council rehearsal
 
@@ -206,18 +206,18 @@ The backend runs used existing logins. Temporary Antigravity registration, a use
 
 ## Known gaps
 
-**Paused continuity backlog.** [Original 16 items and reproduction paths](https://github.com/litterthanlit/hypher/blob/0c7181cb6a193166474fc37b74f6dc88ded4d2f1/docs/PLAN.md#known-gaps) remain available for reference. These numbers belong to the older memory work.
+**Continuity checks.** [Original 16 items and reproduction paths](https://github.com/litterthanlit/hypher/blob/0c7181cb6a193166474fc37b74f6dc88ded4d2f1/docs/PLAN.md#known-gaps) remain available for reference. The numbers below refer to that list. The [current queue](PLAN.md#active-sequence) addresses some of these gaps. Each pilot condition still needs its own evidence.
 
 | Prior items | Disposition |
 |---|---|
 | 01 · Safe evidence and logs | Merged in #179. Release and installation are separate. Existing stored data was not scrubbed. |
 | 02–04 · Eligibility, exact approvals, revocation | Preserve these safety requirements. A removed source cannot authorize a review. Recheck both legacy and ledger modes for affected connected paths. |
-| 05 · Honest checks | First correctness concern for supervision. [Extraction](../packages/hypher-cli/src/evidence.mjs) can treat a background launch as exit zero. A command can skip tests. Require completion and preserve conflicting results. |
+| 05 · Honest checks | [Extraction](../packages/hypher-cli/src/evidence.mjs) can treat a background launch as exit zero. A command can skip tests. Require completion and preserve conflicting results. |
 | 06–08 · Summaries, drafts, repeated saves | Pause hosted expansion. Apply project isolation and correct capture to the selected workflow. |
-| 09–10 · Retry identity and recovery | Defer connected save expansion. Retain session isolation. |
-| 11–12 · Branch selection and shared reader | Use one result for one candidate. Defer wider migration. [MCP load](../hypher-web/convex/lib/mcpContext.ts), structured delivery and Copy still have separate selection paths. |
+| 09–10 · Retry identity and recovery | Step 3 covers session isolation. Verify retry identity and interrupted saves before unassisted work. |
+| 11–12 · Branch selection and shared reader | Steps 4–5 cover note age and closed branches. Verify selection across all readers before multi-branch trials. [MCP load](../hypher-web/convex/lib/mcpContext.ts), structured delivery and Copy still have separate selection paths. |
 | 13–14 · Read performance | Measure before optimizing. |
-| 15 · Evaluation | Use the comparison above and human scoring. Defer harness expansion. |
+| 15 · Evaluation | Observe the next agent’s first action with the [continuity checklist](#continuity-checklist). |
 | 16 · Cleanup | Check references and preserve evidence before retiring anything. Keep broad code cleanup separate from the cloud trial. |
 
 ## Installed candidate
@@ -230,7 +230,7 @@ These conditions apply to the existing connected continuity product. They are se
 
 ### Continuity checklist
 
-The existing restart exercise remains a compatibility check for continuity. It does not measure demand for cross-app review.
+Use this restart exercise to check the first action after a handoff. A repeatable rehearsal and a real agent run answer different questions.
 
 1. Use a non-sensitive GitHub demo repo first. Sign into Claude Code or Codex CLI as usual. No model API key is needed. Use the [verified CLI candidate](#installed-candidate). Run `hypher init`, approve in the browser and select the project. Open a new terminal. If already connected but unlinked, run `hypher link`. Run `hypher doctor` and review `/hooks` in Codex.
 2. Change a decision, give a reason that isn't in Git and leave a specific task unfinished. Run a relevant check. Keep the expected answer privately. End normally without writing a recap.
