@@ -728,9 +728,12 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   if (tree) keepHandoffTree(snapshot.root, { branch: snapshot.branch, tree, commit: snapshot.commit });
   // The window kept here is the one this session read; this save changed the ledger past it, so it is stale
   // until the next resume. The branch now has its own workstream, so nothing is carried onto it again.
+  // Only the goal is kept up to date: a new branch made from here starts from it.
+  const goal = checked.args.ops.findLast((op) => op.type === "seal" && op.goal)?.goal;
   updateWorktreeState(env, snapshot.root, (current) => withBranchState({
     ...withSaved(current, baselineAt(snapshot)),
     baseRevision: answer.revision,
+    ...(goal && current.proposal ? { proposal: { ...current.proposal, goal } } : {}),
     agent,
     ledger: {
       on: true,

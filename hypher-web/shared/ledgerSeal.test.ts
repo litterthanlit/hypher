@@ -182,6 +182,22 @@ describe("decisions", () => {
     expect(resolveDecisionText(items, "us")).toMatchObject({ ok: false });
   });
 
+  it("tells < > from the ‹ › the note shows for them, and asks for the ID when the note shows two alike", () => {
+    const items = [{ id: "d-2", text: "Render ‹tag› literally" }, { id: "d-1", text: "Render <tag> literally" }];
+    expect(resolveDecisionText(items, "render <tag> literally")).toEqual({ ok: true, id: "d-1" });
+    expect(resolveDecisionText([items[1]], "Render ‹tag› literally")).toEqual({ ok: true, id: "d-1" });
+    const alike = resolveDecisionText(items, "Render ‹tag› literally");
+    expect(alike.ok === false && alike.error).toContain("matches 2 decisions (d-2");
+  });
+
+  it("does not take a decision or a rule in < > for one on record in ‹ ›", () => {
+    const prior = { goal: "Ship", decisions: [{ decision: "Render ‹tag› literally", reason: "Quoted", sourceRefs: [] }], constraints: ["Never print ‹b›"] };
+    const sent = (tag: string, rule: string) =>
+      opsOf(plan({ decisions: [{ decision: `Render ${tag} literally`, why: "HTML" }], constraints: [`Never print ${rule}`] }, { prior })).map((op) => op.type);
+    expect(sent("<tag>", "<b>")).toEqual(["decision.add", "constraint.add", "seal"]);
+    expect(sent("‹tag›", "‹b›")).toEqual(["seal"]);
+  });
+
   it("refuses to replace one decision twice in a seal", () => {
     const result = plan({ decisions: [{ decision: "A", why: "x", replaces: "d-1" }, { decision: "B", why: "y", replaces: "d-1" }] });
     expect(errorOf(result)).toBe("d-1 is replaced twice.");

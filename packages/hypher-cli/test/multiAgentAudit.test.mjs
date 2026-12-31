@@ -557,6 +557,14 @@ test("P20: after a branch switch, a save waits until the note of a branch that h
     const firstSave = await sealHere({ env: w.env, cwd: w.repo, agent: "claude-code", seal: { nextAction: "Wire invoices" } });
     assert.equal(firstSave.ok, true, firstSave.message);
     assert.deepEqual(sentOps.find((op) => op.type === "seal"), { type: "seal", goal: "Auth OAuth flow", nextAction: "Wire invoices" });
+
+    // 5) A goal this session changed is the one the next new branch starts from, not the one it read first
+    const changed = await sealHere({ env: w.env, cwd: w.repo, agent: "claude-code", seal: { goal: "Invoices by email", nextAction: "Pick a sender" } });
+    assert.equal(changed.ok, true, changed.message);
+    w.git("checkout", "-qb", "feat/receipts");
+    const next = await sealHere({ env: w.env, cwd: w.repo, agent: "claude-code", seal: { nextAction: "Draft the receipt" } });
+    assert.equal(next.ok, true, next.message);
+    assert.deepEqual(sentOps.filter((op) => op.type === "seal").at(-1), { type: "seal", goal: "Invoices by email", nextAction: "Draft the receipt" });
   } finally {
     w.cleanup();
     await srv.close();

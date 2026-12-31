@@ -28,8 +28,15 @@ import { LEDGER_MAX_TEXT, parseLedgerCall } from "./ledgerOps.mjs";
 export const LEDGER_CALL_MAX_BYTES = 25_000;
 /** The code of the answer a server gives for a project whose ledger is not on (`ledgerNotOnMessage` in ledgerApi.ts). */
 export const LEDGER_NOT_ON_CODE = "ledger-not-on";
-/** Text as it is compared: any case, and as the note writes it, because an agent copies ‹ and › back for < and >. */
+/** Text as the note shows it, in any case: the note writes ‹ and › for < and >, and an agent copies them back. */
 const lower = (value) => value.toLowerCase().replace(/</g, "‹").replace(/>/g, "›");
+const COPIED = /[‹›]/;
+/** True when `text` is what the ledger holds as `stored`: in the same words or, with ‹ or ›, copied from the note. */
+function names(text, stored) {
+    const a = text.trim();
+    const b = stored.trim();
+    return a.toLowerCase() === b.toLowerCase() || (COPIED.test(a) && lower(a) === lower(b));
+}
 function clean(value) {
     return typeof value === "string" ? value.trim() : "";
 }
@@ -51,15 +58,15 @@ export function windowNumberHint(ref) {
 }
 /**
  * The active decision a text names: the exact text, or a unique case-insensitive part of it (three
- * characters or more). `items` is newest first, as the read route lists them. When the list was cut at
+ * characters or more). Two that the note shows alike need the ID. `items` is newest first, as the read route lists them. When the list was cut at
  * its page size, a partial match cannot be known to be unique. Ask for the ID instead.
  */
 export function resolveDecisionText(items, reference, complete = true, noun = "decision") {
     const ref = reference.trim();
     const wanted = lower(ref);
-    const exact = items.find((item) => lower(item.text.trim()) === wanted);
-    if (exact)
-        return { ok: true, id: exact.id };
+    const exact = items.filter((item) => names(ref, item.text));
+    if (exact.length === 1 || (exact.length && !COPIED.test(ref)))
+        return { ok: true, id: exact[0].id };
     const partial = wanted.length >= 3 ? items.filter((item) => lower(item.text).includes(wanted)) : [];
     if (partial.length === 1 && complete)
         return { ok: true, id: partial[0].id };
@@ -150,7 +157,7 @@ export function planLedgerSeal(input) {
     // Decisions. A restatement of one the window already holds changes nothing, as in v1. The session's label is the
     // source of each, cut to the length a source may have (v1 cuts it the same way).
     const sessionRef = clean(input.sessionRef).slice(0, LEDGER_MAX_TEXT);
-    const known = new Set((prior?.decisions ?? []).map((item) => lower(item.decision.trim())));
+    const known = (prior?.decisions ?? []).map((item) => item.decision);
     const replaced = new Set();
     for (const raw of seal.decisions ?? []) {
         const text = clean(raw?.decision);
@@ -176,9 +183,9 @@ export function planLedgerSeal(input) {
             push({ type: "decision.supersede", id, text, reason, sourceRefs: [sessionRef] }, label);
         }
         else {
-            if (known.has(lower(text)))
+            if (known.some((stored) => names(text, stored)))
                 continue;
-            known.add(lower(text));
+            known.push(text);
             push({ type: "decision.add", text, reason, sourceRefs: [sessionRef] }, label);
         }
     }
@@ -198,16 +205,16 @@ export function planLedgerSeal(input) {
         const words = input.constraintItems?.find((item) => lower(item.id) === id)?.text.trim();
         if (stated.length && !words)
             return fail(`Cannot check ${id} against the rules in this save. Check the ID or retire it separately.`);
-        if (words && stated.some((text) => lower(text) === lower(words)))
+        if (words && stated.some((text) => names(text, words)))
             return fail(`Cannot retire and keep "${words}" in the same save.`);
         push({ type: "constraint.retire", id, reason: why }, `retirement of ${id}`);
     }
     // One the window already holds is not sent again.
-    const constraints = new Set((prior?.constraints ?? []).map((item) => lower(item.trim())));
+    const constraints = [...(prior?.constraints ?? [])];
     for (const text of stated) {
-        if (constraints.has(lower(text)))
+        if (constraints.some((stored) => names(text, stored)))
             continue;
-        constraints.add(lower(text));
+        constraints.push(text);
         push({ type: "constraint.add", text }, `constraint "${short(text)}"`);
     }
     // The seal. On a branch with no workstream the goal of the one the note showed is carried, so the new
