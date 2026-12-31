@@ -19,7 +19,7 @@ import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
 import { emptyLedgerRow, newProjectsStartOnLedger } from "./lib/ledgerDefaults";
 import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView } from "./lib/ledgerEngine";
 import { sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
-import { capturePinnedAsDecision, captureStandsInProject, mayBeAgentWritten } from "./lib/captureChecks";
+import { API_CAPTURE_SOURCE, capturePinnedAsDecision, captureStandsInProject, mayBeAgentWritten } from "./lib/captureChecks";
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { isCheckCommand } from "../shared/checkCommand";
 import { ledgerModeOf } from "../shared/ledgerStore";
@@ -450,7 +450,8 @@ const UNNAMED_DESTINATION = "agent";
  * The revision last handed to this agent for this project: its newest
  * receipt. An agent that resumed without a name has no receipt of its own, so
  * the newest unnamed receipt stands in. A receipt in the agent's own name
- * always wins, and a stale base is still refused by the caller.
+ * always wins, and a stale base is still refused by the caller. A branch made after the resume has no
+ * receipt and nothing saved that a newer save could lose, so what was read on any branch stands.
  */
 async function lastHandedRevision(
   ctx: MutationCtx,
@@ -464,11 +465,18 @@ async function lastHandedRevision(
     .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
     .collect();
   // Two sessions of one agent share a name. A load that is known to be on another branch was the other session's.
-  const read = receipts.filter((row) => (row.result === "prepared" || row.result === "acknowledged") && (!row.branch || row.branch === branch));
-  const newestFor = (name: string) =>
-    read.filter((row) => row.destination === name).sort((a, b) => b.createdAt - a.createdAt)[0];
-  const mine = newestFor(destination) ?? newestFor(UNNAMED_DESTINATION);
-  return mine ? mine.revision : null;
+  const read = receipts.filter((row) => row.result === "prepared" || row.result === "acknowledged");
+  const newestIn = (rows: typeof read) => {
+    const newestFor = (name: string) => rows.filter((row) => row.destination === name).sort((a, b) => b.createdAt - a.createdAt)[0];
+    return newestFor(destination) ?? newestFor(UNNAMED_DESTINATION);
+  };
+  const here = newestIn(read.filter((row) => !row.branch || row.branch === branch));
+  if (here) return here.revision;
+  const saved = await ctx.db
+    .query("workstreams")
+    .withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("branch", branch))
+    .first();
+  return saved ? null : newestIn(read)?.revision ?? null;
 }
 
 /**
@@ -870,8 +878,7 @@ async function loadColdStartMemoryProposal(
   const activeCaptures = captures
     .filter((doc) =>
       captureStandsInProject(doc, input.userId, projectIdStr)
-      && doc.captureType !== "agent_output"
-      && doc.source !== "agent"
+      && (!mayBeAgentWritten(doc) || (doc.source === API_CAPTURE_SOURCE && doc.pinnedAsDecision === true))
     )
     .sort((a, b) => (b.modifiedAt ?? b.createdAt ?? 0) - (a.modifiedAt ?? a.createdAt ?? 0));
 

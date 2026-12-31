@@ -34,10 +34,15 @@ import {
  * 3: a proposal that better words replaced still stands for them on the item it was made for, so
  * approving the later words retires that item, and the open question names the later words; a check is
  * dated no later than the server heard of it; a task finished meanwhile is not reopened by a writer
- * that had not seen it finished, and is found when its text was copied from the note (‹ for <).
- * No change here gives a new item, task, or blocker another number than version 2 did.
+ * that had not seen it finished.
+ *
+ * A changed fold can number a log's items otherwise than before: here, a text stated again after its item
+ * was retired is a new item, where version 2 still had the old one. Later ops name items by number, so
+ * a project goes on from its checkpoint (`upgradeCheckpoint`) and its old log is not folded again.
  */
 export const LEDGER_FOLD_VERSION = 3;
+/** The oldest fold whose checkpoints hold the same records as this one's, so this fold can go on from them. */
+export const LEDGER_CHECKPOINT_READABLE_SINCE = 2;
 
 export type ItemKind = "decision" | "constraint";
 export type ItemStatus = "reported" | "approved" | "disputed" | "retired";
@@ -274,11 +279,6 @@ function byIdNumber(a: string, b: string): number {
 
 function lower(text: string): string {
   return text.toLowerCase();
-}
-
-/** Text as an agent may copy it from the note, which writes ‹ and › for < and > (`noteText`). */
-function asInNote(text: string): string {
-  return lower(text).replace(/</g, "‹").replace(/>/g, "›");
 }
 
 /** A replacement that its own claims retired, with no words in its place, does not compete for the item it replaced. */
@@ -727,9 +727,9 @@ function logGoals(ws: WsRec, revision: number): void {
   else if (!last || last.goals.join(",") !== goals.join(",")) ws.goalLog.push({ revision, goals });
 }
 
-function activeTaskByText(b: Builder, branch: string, text: string, form: (text: string) => string): TaskRec | undefined {
+function activeTaskByText(b: Builder, branch: string, text: string): TaskRec | undefined {
   for (const task of b.tasks.values()) {
-    if (task.branch === branch && task.state === "active" && form(task.text) === form(text)) return task;
+    if (task.branch === branch && task.state === "active" && lower(task.text) === lower(text)) return task;
   }
   return undefined;
 }
@@ -757,12 +757,7 @@ function applyWorkstreamOp(b: Builder, entry: LedgerLogEntry, op: LedgerOp): OpO
         return { status: "applied", id: task.id };
       }
       ensureWorkstream(b, entry);
-      let same = activeTaskByText(b, entry.branch, op.text, lower);
-      if (!same) {
-        same = activeTaskByText(b, entry.branch, op.text, asInNote);
-        // The number an older fold gave this line stays spent, so a replay moves no other task's number.
-        if (same) b.counters.t += 1;
-      }
+      const same = activeTaskByText(b, entry.branch, op.text);
       if (same) {
         if (undoesUnseenDone(same, op.status, entry)) return { status: "noop", id: same.id, note: `${same.id} was marked done by a call you had not seen; it stays done.` };
         same.status = op.status;
@@ -1151,6 +1146,17 @@ export function foldLedgerFrom(from: LedgerCheckpoint | null, entries: readonly 
   return { state: snapshot(b), checkpoint: checkpointOf(b) };
 }
 
+/**
+ * A checkpoint an older fold left, as this fold goes on from it: the same records under the same numbers,
+ * with every item's status read again off its claims by this fold's rules. Null when its records differ.
+ */
+export function upgradeCheckpoint(cp: LedgerCheckpoint): LedgerCheckpoint | null {
+  if (cp.foldVersion < LEDGER_CHECKPOINT_READABLE_SINCE || cp.foldVersion > LEDGER_FOLD_VERSION) return null;
+  const b = builderFrom(cp);
+  for (const item of [...b.items.values()].reverse()) if (item.claims.length) settleUp(b, item.id);
+  return checkpointOf(b);
+}
+
 /** The state a checkpoint stands for, with no outcomes. */
 export function stateOfCheckpoint(cp: LedgerCheckpoint | null): LedgerState {
   if (cp) assertKnown(cp.foldVersion);
@@ -1170,16 +1176,21 @@ export function workstreamOf(state: LedgerState, branch: string): LedgerWorkstre
   return state.workstreams.find((ws) => ws.branch === branch);
 }
 
+/** Which kind of work a branch with none of its own is shown first; `latestWorkstream` says why. */
+export function workstreamRank(ws: { branch: string; repo?: { commit: string; branch: string } | null }): number {
+  return ws.repo && isUnobservedRepoSnapshot(ws.repo) ? 0 : ws.branch === "HEAD" ? 1 : 2;
+}
+
 /**
  * The workstream with the latest activity, for a branch that has none yet (the ledger plus this one, labeled).
  * A named branch comes before work saved with no branch checked out (`HEAD`), which every detached
  * checkout shares, and either comes before what was only written on the web.
  */
 export function latestWorkstream(state: LedgerState): LedgerWorkstream | undefined {
-  const rank = (ws: LedgerWorkstream) => (ws.repo && isUnobservedRepoSnapshot(ws.repo) ? 0 : ws.branch === "HEAD" ? 1 : 2);
   let latest: LedgerWorkstream | undefined;
   for (const ws of state.workstreams) {
-    if (!latest || rank(ws) > rank(latest) || (rank(ws) === rank(latest) && ws.lastSeq > latest.lastSeq)) latest = ws;
+    const over = latest ? workstreamRank(ws) - workstreamRank(latest) : 1;
+    if (over > 0 || (over === 0 && latest && ws.lastSeq > latest.lastSeq)) latest = ws;
   }
   return latest;
 }

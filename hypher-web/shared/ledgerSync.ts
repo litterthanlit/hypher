@@ -226,6 +226,7 @@ export function stepV1Save(input: {
       context: agentContext(input.verifiedCaptures),
       actor: { agent: row.source.slice(0, MAX_ACTOR) },
       at: row.savedAt,
+      tasks: state.workstreams.find((ws) => ws.branch === row.proposal.repo.branch)?.tasks,
     });
     if (!planned.ok) return { ok: false, kind: "ops", error: planned.error };
     entries = planned.replay ? [] : planned.entries;

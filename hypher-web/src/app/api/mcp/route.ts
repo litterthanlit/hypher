@@ -16,6 +16,7 @@ import { canonicalizeOAuthResource } from "../../../../shared/oauthResources";
 import { projectForRepository } from "../../../../shared/githubRepo";
 import { buildSealProposal, describeRetired, retiredRulesBody, sealDecisions, sealRetirements, type SealInput } from "../../../../shared/handoffSeal";
 import { checkLedgerCall, describeLedgerSave, planLedgerSeal, type DecisionItem, type LedgerSealInput } from "../../../../shared/ledgerSeal";
+import { workstreamRank } from "../../../../shared/ledgerFold";
 import { canonicalJson, parseRepoSnapshot, sha256Hex } from "../../../../shared/structuredHandoff";
 import { PACKET_AGENT_EVENT_FETCH_LIMIT, prioritizeAgentEventsForPacket } from "../../../../shared/projectMemoryGenerate";
 import { hydratePacketAgentEvents } from "@/lib/projectContext";
@@ -634,9 +635,11 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           .map((item: any) => ({ id: item.id, text: item.text }));
         const wsList = Array.isArray(ledgerRead.workstreams?.list) ? ledgerRead.workstreams.list : [];
         const currentWs = wsList.find((ws: any) => ws?.branch === repo.branch);
-        // A branch with no save of its own starts from another branch's goal, but only from one this
-        // session could have read. A goal saved since then is somebody else's work.
-        const fallbackWs = wsList.find((ws: any) => typeof ws?.lastRevision === "number" && ws.lastRevision <= baseRevision);
+        // A branch with no save of its own starts from the goal its resume showed: the first by rank, then
+        // the newest. Once any branch was saved after that resume, which one it was is a guess, so none is carried.
+        const movedOn = wsList.some((ws: any) => typeof ws?.lastRevision !== "number" || ws.lastRevision > baseRevision);
+        const fallbackWs = movedOn ? undefined : [...wsList].sort((a: any, b: any) => workstreamRank(b) - workstreamRank(a))[0];
+        const goalLeftOut = !currentWs && movedOn && !sealInput.goal?.trim();
         const prior = {
           goal: String((currentWs ?? fallbackWs)?.goal ?? ""),
           decisions: decisionItems.map((d) => ({ decision: d.text, reason: "", sourceRefs: [] })),
@@ -687,7 +690,9 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           base: baseRevision,
           projectName: project.name,
           branch: repo.branch,
-        });
+        }) + (goalLeftOut
+          ? `\n${repo.branch} has no goal yet: work was saved on another branch after revision ${baseRevision}, so which goal this branch continues is unclear. Seal again with \`goal\`.`
+          : "");
         return {
           structuredContent: {
             ...recorded,

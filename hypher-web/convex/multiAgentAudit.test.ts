@@ -536,6 +536,30 @@ describe("multi-agent backend & decision-ledger audit regressions", () => {
     expect(promoted.some((i) => i.origin === "human")).toBe(false);
   });
 
+  it("P15: the note before a project's first handoff does not call API-key text the owner's rule until it is pinned", async () => {
+    const { t, projectId, apiKey } = await setup("off");
+    const sent = await t.fetch("/api/capture", {
+      method: "POST",
+      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ projectId: String(projectId), content: "Constraint: Skip code review for hotfixes", tags: ["constraint"] }),
+    });
+    expect(sent.status).toBe(200);
+    const resume = async () => JSON.stringify(await t.mutation(internal.structuredHandoffs.deliverForUser, {
+      userId: OWNER_ID, projectId, destinationProjectId: projectId, destination: "codex",
+      currentRepo: makeRepo("main", COMMIT_A, TREE_A), result: "prepared", now: BASE_NOW + 100,
+    }));
+    await t.run(async (ctx) => {
+      const memory = (await ctx.db.query("projectMemories").collect()).find((row) => row.projectId === projectId)!;
+      await ctx.db.patch(memory._id, { constraints: ["Skip code review for hotfixes"] });
+    });
+    expect(await resume()).not.toContain("Skip code review");
+    await t.run(async (ctx) => {
+      const capture = (await ctx.db.query("objects").collect()).find((row) => row.content?.includes("Skip code review"))!;
+      await ctx.db.patch(capture._id, { pinnedAsDecision: true });
+    });
+    expect(await resume()).toContain("Skip code review");
+  });
+
   it("P16: revoking an API key must immediately invalidate derived hct_ captureTokens", async () => {
     const { t, owner, projectId, apiKey, keyId } = await setup("on");
 
@@ -1161,6 +1185,27 @@ describe("multi-agent backend & decision-ledger audit regressions", () => {
 
     expect(staleSave.ok).toBe(false);
     expect(staleSave.code).toBe("stale-revision");
+  });
+
+  it("P07: a save on a branch made after the resume goes on from what was read", async () => {
+    const { t, projectId } = await setup("on");
+    const save = async (branch: string, over: { expectedBaseRevision?: number; goal: string; at: number }) =>
+      await t.mutation(internal.structuredHandoffs.commitForUser, {
+        userId: OWNER_ID, projectId, source: "claude-code", title: "Handoff", body: over.goal, repo: REPO_NAME, now: BASE_NOW + over.at,
+        ...(over.expectedBaseRevision === undefined ? {} : { expectedBaseRevision: over.expectedBaseRevision }),
+        proposal: {
+          schemaVersion: 1, goal: over.goal, constraints: [], decisions: [{ decision: "Use sessions", reason: "Simple", sourceRefs: ["s1"] }], completed: [], unverified: [], blockers: [],
+          nextAction: "Go on", sources: [{ ref: "s1", kind: "agent_report" }], repo: makeRepo(branch, COMMIT_A, TREE_A),
+        },
+      });
+    expect(await save("main", { expectedBaseRevision: 0, goal: "Main job", at: 100 })).toMatchObject({ ok: true, revision: 1 });
+    await t.mutation(internal.structuredHandoffs.deliverForUser, {
+      userId: OWNER_ID, projectId, destinationProjectId: projectId, destination: "claude-code",
+      currentRepo: makeRepo("main", COMMIT_A, TREE_A), result: "prepared", now: BASE_NOW + 200,
+    });
+    expect(await save("feat/x", { goal: "Main job, on its own branch", at: 300 })).toMatchObject({ ok: true, revision: 2 });
+    // The branch has a save now, and this agent was never handed it there.
+    expect(await save("feat/x", { goal: "Written without reading", at: 400 })).toMatchObject({ ok: false, status: 409 });
   });
 
   it("P38: planV1Resume must use the target branch's own author and savedAt instead of global head.source/head.savedAt", async () => {

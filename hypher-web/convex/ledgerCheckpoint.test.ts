@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendCall, backfillProject, setMode, shadowFollowUp, status } from "./ledger";
 import { commitForUser } from "./structuredHandoffs";
-import { checkpointRows } from "../shared/ledgerCheckpoint";
+import { CHECKPOINT_META_KEY, checkpointRows } from "../shared/ledgerCheckpoint";
 import { foldLedgerFrom, LEDGER_FOLD_VERSION } from "../shared/ledgerFold";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
 import { cacheRows, entryOfRow, LEDGER_MAX_LOG_ENTRIES, LEDGER_SHADOW_CHECKS_KEPT, LEDGER_SHADOW_PRUNE_BATCH, opRow, type OpRow } from "../shared/ledgerStore";
@@ -482,11 +482,11 @@ describe("a cache that is found inconsistent is replayed, and one that is not is
 
 describe("what a log longer than a replay can take does", () => {
   /** A ledger of `count` single-op calls with a checkpoint, the way real calls leave it, without making each call. */
-  async function checkpointed(count: number) {
+  async function checkpointed(count: number, decisions = count) {
     const w = await world();
     const entries = [];
     for (let at = 1; at <= count; at += 1) {
-      entries.push({ seq: at, revision: at, baseRevision: at - 1, index: 0, op: { type: "decision.add", text: `Decision ${at}: ${"d".repeat(40)}`, reason: "Because it was agreed." }, origin: "agent" as const, branch: "main", repo, at: 1 });
+      entries.push({ seq: at, revision: at, baseRevision: at - 1, index: 0, op: { type: "decision.add", text: `Decision ${at % decisions}: ${"d".repeat(40)}`, reason: "Because it was agreed." }, origin: "agent" as const, branch: "main", repo, at: 1 });
     }
     for (const entry of entries) await w.fake.seed("handoffOps", { userId: "u1", projectId: w.projectId, ...opRow(entry, { idempotencyKey: `seed-${entry.seq}`, contentHash: "seed" }) });
     const folded = foldLedgerFrom(null, entries);
@@ -504,6 +504,19 @@ describe("what a log longer than a replay can take does", () => {
     expect(w.fake.lastRun.reads.handoffOps ?? 0).toBeLessThanOrEqual(1);
     expect(w.fake.rows("handoffOps")).toHaveLength(LEDGER_MAX_LOG_ENTRIES + 501);
     expect(w.ledgerRow().opSeq).toBe(LEDGER_MAX_LOG_ENTRIES + 501);
+  }, 120_000);
+
+  it("goes on from the checkpoint of the fold before, however long the log, and folds none of it again", async () => {
+    const w = await checkpointed(LEDGER_MAX_LOG_ENTRIES + 500, 40);
+    w.fake.edit(w.ledgerRow()._id, { foldVersion: LEDGER_FOLD_VERSION - 1 });
+    const meta = w.fake.rows("ledgerCheckpoints").find((row) => row.key === CHECKPOINT_META_KEY)!;
+    w.fake.edit(meta._id, { payload: JSON.stringify({ ...JSON.parse(meta.payload as string), foldVersion: LEDGER_FOLD_VERSION - 1 }) });
+    const next = { baseRevision: LEDGER_MAX_LOG_ENTRIES + 500, repo, ops: [{ type: "decision.add", text: "The one after the update", reason: "r" }] };
+    expect(await w.append(next)).toMatchObject({ ok: true, revision: LEDGER_MAX_LOG_ENTRIES + 501 });
+    expect(w.fake.lastRun.reads.handoffOps ?? 0).toBeLessThanOrEqual(1);
+    expect(w.ledgerRow()).toMatchObject({ foldVersion: LEDGER_FOLD_VERSION, opSeq: LEDGER_MAX_LOG_ENTRIES + 501 });
+    expect((await w.status()).checkpoint).toMatchObject({ current: true });
+    expect(await w.append({ ...next, baseRevision: LEDGER_MAX_LOG_ENTRIES + 501, ops: [{ type: "decision.add", text: "And another", reason: "r" }] })).toMatchObject({ ok: true });
   }, 120_000);
 
   it("refuses a replay of it by name, writes nothing, and says what to do about it", async () => {

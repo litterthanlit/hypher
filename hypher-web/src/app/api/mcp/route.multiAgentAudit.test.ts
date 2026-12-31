@@ -217,6 +217,28 @@ describe("multi-agent MCP route audit regressions", () => {
     expect((daveSeal.text.match(/Memory did not transfer code\./g) ?? []).length).toBe(1);
   });
 
+  it("P06: a new branch never takes the goal of a branch its session was not shown", async () => {
+    const r = await setupOnProject(proposal({ goal: "Old job", repo: repoAt("old") }));
+    const seal = async (branch: string, base: number, over: Record<string, unknown>) =>
+      await callMcp("seal", { source: "codex", expectedBaseRevision: base, currentRepo: currentRepo(branch), nextAction: `Next on ${branch}`, ...over });
+    await seal("main", 1, { goal: "Main job" });
+    expect((await callMcp("resume", { destination: "codex", currentRepo: currentRepo("feat/new") })).text).toContain("Main job");
+    await seal("main", 2, { goal: "Main job, later" });
+
+    const late = await seal("feat/new", 2, {});
+    expect(late.structured.ok).toBe(true);
+    expect(workstreamOf(r.w.state(), "feat/new")?.goal).toBeNull();
+    expect(late.text).toContain("feat/new has no goal yet");
+  });
+
+  it("P06: a new branch takes the goal its resume showed, not a newer one saved with no branch checked out", async () => {
+    const r = await setupOnProject(proposal({ goal: "Main job", repo: repoAt("main") }));
+    await callMcp("seal", { source: "codex", expectedBaseRevision: 1, currentRepo: currentRepo("HEAD"), goal: "Detached bisect", nextAction: "Bisect on" });
+    expect((await callMcp("resume", { destination: "codex", currentRepo: currentRepo("feat/new") })).text).toContain("Goal: Main job");
+    await callMcp("seal", { source: "codex", expectedBaseRevision: 2, currentRepo: currentRepo("feat/new"), nextAction: "Go on" });
+    expect(workstreamOf(r.w.state(), "feat/new")?.goal).toBe("Main job");
+  });
+
   it("P12: get_current_state and get_next_move must return the requested branch's goal and next step even after 6+ saves on another branch", async () => {
     const r = await setupOnProject();
 

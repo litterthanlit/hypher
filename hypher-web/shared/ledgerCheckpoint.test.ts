@@ -16,7 +16,7 @@ import {
   LEDGER_CHECKPOINT_RECORDS_PER_PART,
   type CheckpointRow,
 } from "./ledgerCheckpoint";
-import { foldLedger, foldLedgerFrom, LEDGER_FOLD_VERSION, stateOfCheckpoint, type LedgerCheckpoint, type LedgerState } from "./ledgerFold";
+import { foldLedger, foldLedgerFrom, LEDGER_FOLD_VERSION, stateOfCheckpoint, upgradeCheckpoint, type LedgerCheckpoint, type LedgerState } from "./ledgerFold";
 import type { LedgerLogEntry } from "./ledgerOps";
 import {
   constraintAdd,
@@ -30,6 +30,42 @@ import {
   randomLedger,
   seal,
 } from "./ledgerTestKit";
+
+describe("a checkpoint of the fold before", () => {
+  /** A person approved d-1, an agent proposed d-2 for it and then better words d-3, and the person approved d-3. */
+  function reworded() {
+    const sim = new LedgerSim();
+    const approve = (id: string, ref: string) => sim.accept([decisionApprove(id, ref)], { context: () => ({ origin: "human", verifiedCaptureRef: ref }) });
+    sim.accept([decisionAdd("Use Postgres")]);
+    approve("d-1", "cap_1");
+    sim.accept([decisionSupersede("d-1", "Use SQLite")]);
+    sim.accept([decisionSupersede("d-2", "Use Turso")]);
+    approve("d-3", "cap_2");
+    return sim;
+  }
+  /** What version 2 left of that log: the first approval stands beside the second, which contradicts it. */
+  function leftByVersion2(cp: LedgerCheckpoint): LedgerCheckpoint {
+    const before: Record<string, object> = {
+      "d-1": { ownRetired: false, ownRetiredReason: null, supersededBy: [], status: "approved" },
+      "d-2": { supersedes: null, roleLost: false, lostReason: null, roleDisputed: true, disputedWith: ["d-1"] },
+    };
+    return { ...cp, foldVersion: 2, items: cp.items.map((item) => ({ ...item, ...before[item.id] })) };
+  }
+
+  it("is read again by the rules of now, under the same numbers", () => {
+    const sim = reworded();
+    const now = foldLedgerFrom(null, sim.log).checkpoint;
+    const upgraded = upgradeCheckpoint(leftByVersion2(now));
+    expect(upgraded).toEqual(now);
+    expect(stateOfCheckpoint(upgraded).items.map((item) => [item.id, item.status])).toEqual([["d-1", "retired"], ["d-2", "retired"], ["d-3", "approved"]]);
+  });
+
+  it("is not read when it is older than the records this fold knows, or newer than this fold", () => {
+    const cp = foldLedgerFrom(null, reworded().log).checkpoint;
+    expect(upgradeCheckpoint({ ...cp, foldVersion: 1 })).toBeNull();
+    expect(upgradeCheckpoint({ ...cp, foldVersion: LEDGER_FOLD_VERSION + 1 })).toBeNull();
+  });
+});
 
 /** What continuing must equal: everything of the whole fold, with outcomes only for the entries folded after the cut. */
 function expectSameAsWhole(log: readonly LedgerLogEntry[], cut: number, label: string) {
