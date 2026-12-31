@@ -72,6 +72,11 @@ export const latestForUser = internalQuery({
       .withIndex("by_user_project_branch", (q) => q.eq("userId", args.userId).eq("projectId", args.projectId).eq("branch", args.branch))
       .first();
     if (!row) return null;
+    // Installed clients can ask for a checkpoint separately after a resume.
+    const ws = await ctx.db.query("workstreams")
+      .withIndex("by_user_project_branch", q => q.eq("userId", args.userId).eq("projectId", args.projectId).eq("branch", args.branch))
+      .first();
+    if (ws?.closed) return null;
     return {
       repository: row.repository, branch: row.branch, commit: row.commit, treeHash: row.treeHash, dirty: row.dirty,
       changedFiles: row.changedFiles, source: row.source, event: row.event, capturedAt: row.capturedAt, receivedAt: row.receivedAt,

@@ -1096,7 +1096,7 @@ export const deliverForUser = internalMutation({
           q.eq("userId", args.userId).eq("projectId", args.projectId).eq("branch", args.currentRepo.branch)
         )
         .first();
-      if (latestCp) {
+      if (latestCp && !ledgerView?.branchClosed) {
         // Compare against the last save on this branch (not another branch's later save).
         let branchSave: BranchSave | null = null;
         if (ledgerView && head) {

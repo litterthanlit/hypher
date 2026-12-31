@@ -37,6 +37,7 @@ export const LEDGER_OP_TYPES = [
     "blocker.resolve",
     "evidence.record",
     "dispute.dismiss",
+    "workstream.close",
     "seal",
 ];
 function fail(error) {
@@ -313,6 +314,10 @@ function parseKnown(type, value, field) {
                 reason = parsedReason.value;
             }
             return { ok: true, value: { type, id: cleanedId, ...(reason ? { reason } : {}) } };
+        }
+        case "workstream.close": {
+            const extra = noExtra(["type"]);
+            return extra ? fail(extra) : { ok: true, value: { type } };
         }
         case "seal": {
             const extra = noExtra(["type", "goal", "nextAction"]);

@@ -285,6 +285,7 @@ export function LedgerBriefView({
   ledger,
   selectedBranch,
   onSelectBranch,
+  onCloseBranch,
   busyId,
   onApprove,
   onRetire,
@@ -293,6 +294,7 @@ export function LedgerBriefView({
   ledger: PulseLedgerData;
   selectedBranch: string | null;
   onSelectBranch: (branch: string) => void;
+  onCloseBranch?: (branch: string) => void;
   busyId: string | null;
   onApprove: (itemId: string) => void;
   onRetire: (itemId: string) => void;
@@ -301,7 +303,8 @@ export function LedgerBriefView({
   const activeConstraints = ledger.items.filter((i) => i.kind === "constraint" && i.status !== "retired");
   const activeDecisions = ledger.items.filter((i) => i.kind === "decision" && i.status !== "retired");
   const activeWorkstream =
-    ledger.workstreams.find((w) => w.branch === (selectedBranch ?? ledger.briefBranch)) ?? ledger.workstreams[0] ?? null;
+    ledger.workstreams.find((w) => w.branch === selectedBranch) ??
+    ledger.workstreams.find((w) => w.branch === ledger.briefBranch) ?? ledger.workstreams[0] ?? null;
   const save = activeWorkstream?.branch === ledger.briefBranch ? ledger.branchSave : null;
 
   return (
@@ -312,6 +315,17 @@ export function LedgerBriefView({
           <>
             <span aria-hidden>·</span>
             <span>branch {activeWorkstream.branch}</span>
+            {onCloseBranch && activeWorkstream.repo && activeWorkstream.branch !== "HEAD" ? (
+              <button
+                type="button"
+                className="project-pulse-inline-btn"
+                disabled={busyId !== null}
+                title="Stop sharing this branch’s goal and tasks. Keep decisions, history and the Git branch."
+                onClick={() => onCloseBranch(activeWorkstream.branch)}
+              >
+                Close branch
+              </button>
+            ) : null}
           </>
         ) : null}
         {save?.at !== undefined ? (
@@ -721,6 +735,8 @@ export function ProjectPulse({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const approveLedgerItem = useMutation((api as any).ledgerHuman.approveItem);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const closeLedgerBranch = useMutation((api as any).ledgerHuman.closeBranch);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const retireLedgerItem = useMutation((api as any).ledgerHuman.retireItem);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const resolveLedgerDispute = useMutation((api as any).ledgerHuman.resolveDispute);
@@ -745,7 +761,7 @@ export function ProjectPulse({
   );
 
   const hasLedgerBrief = Boolean(
-    ledger && ledger.mode === "on" && (ledger.items.length > 0 || ledger.workstreams.length > 0)
+    ledger && ledger.mode === "on" && (ledger.revision > 0 || ledger.items.length > 0 || ledger.workstreams.length > 0)
   );
 
   // Never offer the project-wide fallback while a branch brief is loading.
@@ -838,6 +854,23 @@ export function ProjectPulse({
     } catch (err) {
       console.error("[ProjectPulse] toggle pin", err);
       toast.error("Could not update capture");
+    }
+  };
+
+  const handleCloseBranch = async (branch: string) => {
+    if (!ledger) return;
+    setBusyLedgerId("close-branch");
+    try {
+      const res = await closeLedgerBranch({ projectId: project.id as Id<"objects">, branch, expectedRevision: ledger.revision });
+      if (!res?.ok) toast.error(res?.error ?? "Could not close branch");
+      else {
+        setSelection(null);
+        toast.success(`Closed ${branch} in Hypher. Decisions and history kept.`);
+      }
+    } catch {
+      toast.error("Could not close branch");
+    } finally {
+      setBusyLedgerId(null);
     }
   };
 
@@ -1043,6 +1076,7 @@ export function ProjectPulse({
               ledger={ledger}
               selectedBranch={selectedBranch}
               onSelectBranch={branch => setSelection({ projectId: project.id, branch })}
+              onCloseBranch={branch => void handleCloseBranch(branch)}
               busyId={busyLedgerId}
               onApprove={(id) => void handleApproveLedgerItem(id)}
               onRetire={(id) => void handleRetireLedgerItem(id)}

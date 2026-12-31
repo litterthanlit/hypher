@@ -27,6 +27,7 @@ import {
 } from "./handoffNote";
 import {
   activeItems,
+  isClosed,
   latestWorkstream,
   workstreamOf,
   type DisputeClaim,
@@ -34,6 +35,7 @@ import {
   type LedgerItem,
   type LedgerState,
 } from "./ledgerFold";
+import { NO_ACTIVE_WORK } from "./ledgerV1";
 import { describeOtherWork, MAX_BRANCHES, type OtherWork } from "./otherWork";
 
 /** The v1 note's budget, so the two notes cannot drift apart. */
@@ -168,7 +170,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
             .map((goal, index) => `${index + 1}) ${noteText(goal.text, max)}${goal.by ? ` (${noteText(goal.by, 40)})` : ""}`)
             .join(" ")}${goals.length > claimCap ? ` (${goals.length - claimCap} more${hint ? `: ${hint}` : ""})` : ""}.`;
   const nextText =
-    claims.length === 0
+    isClosed(ws) || (!ws && state.workstreams.length > 0) ? NO_ACTIVE_WORK : claims.length === 0
       ? "none recorded; ask the user what to do next."
       : claims.length === 1
         ? `${noteText(claims[0].text, max)}${/[.!?…]$/.test(noteText(claims[0].text, max)) ? "" : "."}`
@@ -205,7 +207,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
       input.verdict
         ? describeVerdict(input.verdict)
         : unanchored
-          ? "Tree: no Git baseline recorded yet (project context came from Hypher web before the first handoff); inspect the working tree before continuing."
+          ? describeVerdict({ kind: "no-baseline", stop: false })
           : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
       ...(input.ledgerTools ? [noteText(input.ledgerTools, 320)] : []),
       ...(!exact && ws && !unanchored

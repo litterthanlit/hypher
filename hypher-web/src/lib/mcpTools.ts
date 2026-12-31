@@ -26,6 +26,7 @@ import { ledgerReadText, recordOpsText, type LedgerRead, type OpResult, type Rec
 import {
   compareRepoSnapshot,
   isUnobservedRepoSnapshot,
+  UNOBSERVED_GIT_REF,
   type RepoSnapshot,
   HANDOFF_PROPOSAL_JSON_SCHEMA,
   parseHandoffProposalLenient,
@@ -34,6 +35,7 @@ import {
   readHandoffCommand,
   renderHandoffPacket,
 } from "../../shared/structuredHandoff";
+import { NO_ACTIVE_WORK, NO_GOAL_YET } from "../../shared/ledgerV1";
 
 type JsonObject = Record<string, unknown>;
 
@@ -1227,6 +1229,7 @@ export function formatLedgerReadResult(result: Partial<LedgerRead> & {
   const read: LedgerRead = {
     revision: result.revision ?? 0,
     branch: result.branch ?? "",
+    ...(result.branchClosed ? { branchClosed: true } : {}),
     counts: result.counts ?? { decisions: 0, constraints: 0, retired: 0, disputes: 0, workstreams: 0 },
     ...(result.note ? { note: result.note } : {}),
     ...(result.items ? { items: result.items } : {}),
@@ -1322,6 +1325,13 @@ function existingFromProjectMemory(memory?: ProjectMemory | null): ExistingSilen
 function synthesisInputTool(args: JsonObject, context: HypherMcpContext): HypherMcpToolResult {
   const projectContext = requireProjectContext(args, context);
   const { project, memory, captures, agentEvents } = projectContext;
+  const closures = latestStructuredHandoff(projectContext.handoffs)?.ledgerClosures ?? [];
+  // An older aggregate can repeat the finished job in its summary, tasks and next actions.
+  // Keep the shared rules and decisions. The stored memory and event history stay intact.
+  const existing = memory && closures.some(close => memory.generatedAt <= close.at)
+    ? { importantDecisions: memory.importantDecisions, constraints: memory.constraints, acceptedCrystallizedSuggestions: memory.acceptedCrystallizedSuggestions }
+    : existingFromProjectMemory(memory);
+  const events = agentEvents.filter(event => !closures.some(close => event.branch === close.branch && event.createdAt <= close.at));
   const items = captures
     .filter((item) => item.kind !== "project")
     .slice()
@@ -1342,7 +1352,7 @@ function synthesisInputTool(args: JsonObject, context: HypherMcpContext): Hypher
       blockers: project.blockers,
     },
     items,
-    events: agentEvents.map((event) => ({
+    events: events.map((event) => ({
       id: event.id,
       kind: event.kind,
       source: event.source,
@@ -1351,7 +1361,7 @@ function synthesisInputTool(args: JsonObject, context: HypherMcpContext): Hypher
       suggestedActions: event.suggestedActions,
       createdAt: event.createdAt,
     })),
-    existing: existingFromProjectMemory(memory),
+    existing,
     identityMemory: memory ? { summary: memory.summary, model: memory.model } : null,
     now: memory?.generatedAt ?? project.modifiedAt ?? 0,
   });
@@ -1417,11 +1427,21 @@ export function formatWriteProjectMemoryResult(result: {
 export function latestStructuredHandoff(handoffs: Handoff[] | undefined, branch?: string): Handoff | null {
   const rows = (handoffs ?? []).filter((item) => item.proposal && typeof item.revision === "number");
   rows.sort((a, b) => (b.revision ?? 0) - (a.revision ?? 0));
+  const latest = rows[0];
   if (branch) {
+    // The close receipt can be older than every recent handoff. An exact lookup must still
+    // return this branch's empty job, even when the project default has moved on.
+    if (latest?.proposal && latest.ledgerClosures?.some(close => close.branch === branch && close.closed)) {
+      return { ...latest, proposal: {
+        ...latest.proposal, goal: NO_GOAL_YET, nextAction: NO_ACTIVE_WORK,
+        completed: [], unverified: [], blockers: [], evidence: [],
+        repo: { repository: latest.proposal.repo.repository, branch, commit: UNOBSERVED_GIT_REF, dirty: false },
+      } };
+    }
     const matched = rows.find((item) => item.proposal?.repo?.branch === branch);
     if (matched) return matched;
   }
-  return rows[0] ?? null;
+  return latest?.ledgerFallback ? { ...latest, proposal: latest.ledgerFallback } : latest ?? null;
 }
 
 function handoffTool(args: JsonObject, context: HypherMcpContext): HypherMcpToolResult {

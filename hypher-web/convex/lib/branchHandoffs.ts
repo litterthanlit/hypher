@@ -20,7 +20,7 @@ export async function handoffsOfOtherBranches(
   const held = new Set(rows.map((row) => row.proposal?.repo.branch));
   const branches = await ctx.db
     .query("workstreams")
-    .withIndex("by_user_project_lastRevision", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .withIndex("by_user_project_closed_lastRevision", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("closed", undefined))
     .order("desc")
     .take(BRANCH_LIMIT);
   const found = await Promise.all(branches.filter(({ branch }) => !held.has(branch)).map(({ lastRevision }) =>

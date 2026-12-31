@@ -121,7 +121,7 @@ export function describeVerdict(verdict, maxFiles = MAX_FILES_SHOWN) {
         case "wrong-repository":
             return `Tree: this checkout is ${noteText(verdict.current?.repository ?? "unknown", 200)}, not the repository the handoff recorded. ${STOP}`;
         case "no-baseline":
-            return "Tree: no Git baseline recorded yet (project context came from Hypher web before the first handoff); inspect the working tree before continuing.";
+            return "Tree: no Git baseline recorded yet for this note. Inspect the working tree before continuing.";
     }
 }
 /**
@@ -209,7 +209,7 @@ function sections(input, max, listLimit) {
         input.verdict
             ? describeVerdict(input.verdict)
             : unanchored
-                ? "Tree: no Git baseline recorded yet (project context came from Hypher web before the first handoff); inspect the working tree before continuing."
+                ? describeVerdict({ kind: "no-baseline", stop: false })
                 : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
         ...outdated,
         `Constraints: ${joinItems(limit(rules.shown), "none recorded.", max)}${more(rules.shown)}${hiddenRulesNote(rules.hidden)}`,

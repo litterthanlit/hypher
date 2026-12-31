@@ -17,7 +17,7 @@
  * the fold carries between two ops, and the ops after it, and gives exactly the state that folding the
  * whole log gives. The checkpoint holds the claims and the internal fields the cache rows leave out.
  */
-import { isUnobservedRepoSnapshot, type RepoSnapshot } from "./structuredHandoff";
+import { isUnobservedRepoSnapshot, UNOBSERVED_GIT_REF, type RepoSnapshot } from "./structuredHandoff";
 import {
   callRefIndex,
   parseLedgerOp,
@@ -105,6 +105,8 @@ export type GoalClaim = NextActionClaim;
 
 export type LedgerWorkstream = {
   branch: string;
+  /** Kept after reuse too, so writers from the previous job cannot revive it. */
+  lastClose?: { revision: number; at: number };
   /** The goal when exactly one stands; null for none, and for several nobody has settled (see `goals`). */
   goal: string | null;
   /** In a fixed order that does not depend on arrival: by text. */
@@ -206,6 +208,7 @@ type BlockerRec = LedgerBlocker & { branch: string; state: "active" | "stale" | 
 type EvidenceRec = LedgerEvidence & { revision: number };
 type WsRec = {
   branch: string;
+  lastClose?: LedgerWorkstream["lastClose"];
   goals: GoalClaim[];
   /**
    * The goals that stood after each goal change, as indexes into `goalTexts` (sorted), for the writer
@@ -746,8 +749,32 @@ function undoesUnseenDone(task: TaskRec, status: TaskStatus, entry: LedgerLogEnt
   return task.state === "active" && task.status === "done" && status !== "done" && isUnseen(entry, task.revision);
 }
 
+function finishWork(b: Builder, ws: WsRec, entry: LedgerLogEntry) {
+  markStale(b, ws, entry);
+  ws.goals = [];
+  ws.nextActions = [];
+  ws.lastSealAt = null;
+  ws.lastClose = { revision: entry.revision, at: entry.at ?? 0 };
+  logGoals(ws, entry.revision);
+}
+
 function applyWorkstreamOp(b: Builder, entry: LedgerLogEntry, op: LedgerOp): OpOutcome {
   switch (op.type) {
+    case "workstream.close": {
+      const prior = b.workstreams.get(entry.branch);
+      if (entry.origin !== "human" || !prior || prior.lastRevision > entry.baseRevision) {
+        return refused("Closing a branch requires the owner's current view.");
+      }
+      // Initial web context gets the project started. It must not become the next job again
+      // when the owner finishes the last real branch. A later web goal can start afresh.
+      const initial = b.workstreams.get(UNOBSERVED_GIT_REF);
+      if (initial && isUnobservedRepoSnapshot(initial.repo) && initial.lastRevision < prior.lastRevision &&
+          ![...b.workstreams.values()].some(ws => ws !== prior && ws !== initial && !isClosed(ws))) {
+        finishWork(b, initial, entry);
+      }
+      finishWork(b, ensureWorkstream(b, entry), entry);
+      return { status: "applied" };
+    }
     case "task.upsert": {
       if (op.id) {
         const task = b.tasks.get(op.id);
@@ -970,6 +997,7 @@ function snapshot(b: Builder): LedgerState {
           .map(({ command, exitCode, tree, capturedBy, capturedAt, seq }) => ({ command, exitCode, tree, capturedBy, capturedAt, seq }));
       return {
         branch: ws.branch,
+        ...(ws.lastClose ? { lastClose: ws.lastClose } : {}),
         goal: ws.goals.length === 1 ? ws.goals[0].text : null,
         goals: ws.goals.map((claim) => ({ ...claim })),
         nextActions: ws.nextActions.map((claim) => ({ ...claim })),
@@ -1183,6 +1211,10 @@ export function workstreamOf(state: LedgerState, branch: string): LedgerWorkstre
   return state.workstreams.find((ws) => ws.branch === branch);
 }
 
+export function isClosed(ws: Pick<LedgerWorkstream, "lastClose" | "goals"> | undefined): boolean {
+  return Boolean(ws?.lastClose && !ws.goals.length);
+}
+
 /** Which kind of work a branch with none of its own is shown first; `latestWorkstream` says why. */
 export function workstreamRank(ws: { branch: string; repo?: { commit: string; branch: string } | null }): number {
   return ws.repo && isUnobservedRepoSnapshot(ws.repo) ? 0 : ws.branch === "HEAD" ? 1 : 2;
@@ -1196,6 +1228,7 @@ export function workstreamRank(ws: { branch: string; repo?: { commit: string; br
 export function latestWorkstream(state: LedgerState): LedgerWorkstream | undefined {
   let latest: LedgerWorkstream | undefined;
   for (const ws of state.workstreams) {
+    if (isClosed(ws)) continue;
     const over = latest ? workstreamRank(ws) - workstreamRank(latest) : 1;
     if (over > 0 || (over === 0 && latest && ws.lastSeq > latest.lastSeq)) latest = ws;
   }

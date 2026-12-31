@@ -109,6 +109,7 @@ export const ledgerReadWireValidator = v.object({
   matchedProjectName: v.optional(v.string()),
   revision: v.optional(v.number()),
   branch: v.optional(v.string()),
+  branchClosed: v.optional(v.boolean()),
   counts: v.optional(v.record(v.string(), v.number())),
   note: v.optional(v.string()),
   items: v.optional(v.any()),

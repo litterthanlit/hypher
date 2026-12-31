@@ -204,6 +204,10 @@ export interface Handoff {
    * handoffs (M2 slice 5): the budgeted ledger note, which the Brief shows in place of this row's window.
    */
   ledgerNote?: string;
+  /** Current project window when the newest revision closed a branch. */
+  ledgerFallback?: HandoffProposalV1;
+  /** Cutoffs for old handoff events when rebuilding the brief. */
+  ledgerClosures?: Array<{ branch: string; at: number; closed: boolean }>;
   /** The ledger is on and cannot be read now: why. The Brief says so and keeps this row's window, labeled. */
   ledgerProblem?: string;
 }

@@ -10,6 +10,7 @@
  */
 import type { LedgerOpContext } from "./ledgerCall";
 import type { LedgerDispute, LedgerItem, LedgerState, LedgerWorkstream, OpOutcome } from "./ledgerFold";
+import { isClosed } from "./ledgerFold";
 import type { LedgerActor, LedgerLogEntry, LedgerRawOp } from "./ledgerOps";
 import { canonicalJson, type RepoSnapshot } from "./structuredHandoff";
 
@@ -250,6 +251,7 @@ export function itemRow(item: LedgerItem): ItemRow {
 
 export type WorkstreamRow = {
   branch: string;
+  closed?: boolean;
   /** The goal when exactly one stands. */
   goal?: string;
   /** Every goal that stands: more than one means writers disagreed and none has settled it. */
@@ -272,6 +274,7 @@ export type WorkstreamRow = {
 export function workstreamRow(ws: LedgerWorkstream): WorkstreamRow {
   return compact<WorkstreamRow>({
     branch: ws.branch,
+    closed: isClosed(ws) || undefined,
     goal: ws.goal,
     goals: ws.goals.map((claim) => compact<WorkstreamRow["goals"][number]>({ text: claim.text, revision: claim.revision, seq: claim.seq, origin: claim.origin, by: claim.by })),
     nextActions: ws.nextActions.map((claim) => compact<WorkstreamRow["nextActions"][number]>({ text: claim.text, revision: claim.revision, seq: claim.seq, origin: claim.origin, by: claim.by })),
