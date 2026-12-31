@@ -6,11 +6,14 @@ import Link from "next/link";
 import type { CaptureResult, Project, ProjectSuggestion, AnyObject } from "@/types";
 import { getDisplayName } from "@/types";
 import { mergeCaptureDraft } from "@/lib/fileIngest";
+import { FirstProjectSetup } from "./FirstProjectSetup";
 import { HypherMark } from "./HypherMark";
 import { ProjectAssignPopup } from "./ProjectAssignPopup";
 
 interface Props {
   projects: Project[];
+  /** False until the first project list arrives, so a returning person never sees the first-run setup flash by. */
+  projectsLoaded: boolean;
   allObjects: AnyObject[];
   targetProject?: Project | null;
   onClearTargetProject?: () => void;
@@ -48,6 +51,7 @@ function formatRelative(ms: number): string {
 
 export function CaptureHome({
   projects,
+  projectsLoaded,
   allObjects,
   targetProject,
   onClearTargetProject,
@@ -75,6 +79,11 @@ export function CaptureHome({
   const fileRef = useRef<HTMLInputElement>(null);
   const appliedDraftNonceRef = useRef<number | null>(null);
 
+  const firstRun = projectsLoaded && projects.length === 0;
+  // On the first run the setup command comes before the note box, so the cursor stays out of the box.
+  const readyForNote = projectsLoaded && !firstRun;
+  const HeroTitle = firstRun ? "h2" : "h1";
+
   const sortedProjects = useMemo(
     () => [...projects].sort((a, b) => b.modifiedAt - a.modifiedAt),
     [projects]
@@ -87,10 +96,6 @@ export function CaptureHome({
         .sort((a, b) => b.modifiedAt - a.modifiedAt),
     [allObjects]
   );
-
-  useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
 
   useEffect(() => {
     if (!stagedDraft?.text || appliedDraftNonceRef.current === stagedDraft.nonce) return;
@@ -119,8 +124,8 @@ export function CaptureHome({
   }, []);
 
   useEffect(() => {
-    if (step === "idle") inputRef.current?.focus();
-  }, [step]);
+    if (readyForNote && step === "idle") inputRef.current?.focus();
+  }, [readyForNote, step]);
 
   const handleSubmit = useCallback(async () => {
     const trimmed = text.trim();
@@ -231,6 +236,8 @@ export function CaptureHome({
       </header>
 
       <main className="capture-home-mock__main">
+        {firstRun ? <FirstProjectSetup /> : null}
+
         <section className="home-hero-mock">
           <p className="home-hero-eyebrow">
             {targetProject ? (
@@ -246,7 +253,7 @@ export function CaptureHome({
               "Dump"
             )}
           </p>
-          <h1 className="home-hero-title-mock">Give them the context they don&apos;t have.</h1>
+          <HeroTitle className="home-hero-title-mock">Give them the context they don&apos;t have.</HeroTitle>
           <p className="home-hero-subtitle-mock">A decision, a don&apos;t, a rant, a next move. Hypher turns it into the brief they read.</p>
           <div className="home-hero-glass">
           <div className={`home-input-shell-mock ${isDragNear ? "is-drag" : ""}`}>

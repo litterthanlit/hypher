@@ -344,6 +344,7 @@ export function HypherApp({ gateState }: { gateState: BetaGateState }) {
       <div className="capture-root" onDrop={handleDrop} onDragOver={handleDragOver} onDragLeave={handleDragLeave}>
         <CaptureHome
           projects={store.projects}
+          projectsLoaded={store.projectsLoaded}
           allObjects={store.objects}
           targetProject={targetProject}
           onClearTargetProject={() => setCaptureTargetProjectId(null)}
