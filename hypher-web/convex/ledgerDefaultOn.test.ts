@@ -81,6 +81,19 @@ describe("new projects start on the ledger when the deployment says so", () => {
     expect(await w.save(first(), { source: "codex", base: 0, key: "k-1" })).not.toHaveProperty("awaitingApproval");
   });
 
+  it.each(["shadow", "off"] as const)("asks nothing on a retry once the ledger is filled but set to %s", async (mode) => {
+    const w = await world();
+    await w.setMode("shadow");
+    const args = [first(), { source: "codex", base: 0, key: "k-1" }] as const;
+    await w.save(...args);
+    await w.drain();
+    expect(w.fake.rows("ledgerItems").some((row) => row.kind === "decision"), "the follow-up filled the ledger").toBe(true);
+    if (mode === "off") await w.setMode("off");
+    const retry = await w.save(...args);
+    expect(retry).toMatchObject({ ok: true, code: "already-saved" });
+    expect(retry).not.toHaveProperty("awaitingApproval");
+  });
+
   it("keeps a constraint that a later save leaves out, which is what the ledger is for", async () => {
     process.env.HYPHER_NEW_PROJECT_LEDGER_MODE = "on";
     const w = await world();

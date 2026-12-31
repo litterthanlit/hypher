@@ -147,15 +147,19 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
   it("asks for a yes on the very first save of a new project, through seal and through post_agent_event", async () => {
     vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
     holder.current = await routeWorld();
-    const sealed = await mcp("seal", {
+    const firstSeal = {
       source: "claude-code",
       currentRepo: { ...repoAt("main"), dirty: true, dirtyFingerprint: `tree:${TREE_A}` },
       goal: "Let students hold a seat",
       decisions: [{ decision: "Hold a seat for 15 minutes", why: "Long enough to pay" }],
       nextAction: "Release it",
-    });
+    };
+    const sealed = await mcp("seal", firstSeal);
     expect(sealed.structured).toMatchObject({ ok: true, revision: 1, awaitingApproval: ["d-1"] });
     expect(sealed.text).toMatch(/Ask the user: Approve d-1\? https:\/\/www\.hypher\.app\/approve\/[^/ ]+\/d-1 shows the exact words/);
+    const again = await mcp("seal", { ...firstSeal, expectedBaseRevision: 0 });
+    expect(again.structured, "the first answer may have been lost").toMatchObject({ ok: true, replay: true, revision: 1, awaitingApproval: ["d-1"] });
+    expect(again.text).toContain("Ask the user: Approve d-1?");
 
     holder.current = await routeWorld();
     const posted = await mcp("post_agent_event", {

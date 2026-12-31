@@ -21,9 +21,16 @@ describe("agentUpdateText", () => {
   it("does not call a held or refused change saved", () => {
     const event = stored([["decision.supersede", "disputed", "d-3", "d-1"], ["decision.add", "refused"]]);
     expect(agentUpdateText(event, [{ id: "d-3", text: "Use Redis" }])).toEqual({
-      title: "1 change waits for your answer",
+      title: "1 change waits for your answer. 1 change was not saved",
       body: "Changed decision: Use Redis (waiting for your answer)\nNew decision (not saved)",
     });
+  });
+
+  it("never calls an update with only refused changes nothing new", () => {
+    expect(agentUpdateText(stored([["decision.retire", "refused"], ["idea.defer", "unsupported"]])).title).toBe("2 changes were not saved");
+    expect(agentUpdateText(stored([["task.upsert", "applied", "t-1"], ["constraint.add", "refused"]])).title).toBe("Saved 1 task. 1 change was not saved");
+    expect(agentUpdateText(stored(Array.from({ length: 25 }, () => ["constraint.add", "refused"] as [string, string]))).title).toBe("25 changes were not saved");
+    expect(agentUpdateText(stored([["decision.add", "merged", "d-1"]])).title).toBe("Nothing new to save");
   });
 
   it("says so when the list was cut", () => {

@@ -41,12 +41,14 @@ export function agentUpdateText(
   const words = new Map(items.map((item) => [item.id, item.text]));
   const saved = new Map<string, number>();
   const lines: string[] = [];
-  let waiting = 0;
-  let more = 0;
+  // The stored title counts every change; the body lists only the first 20.
+  const count = (status: string) => Number(new RegExp(`\\b(\\d+) ${status}\\b`).exec(event.title)?.[1] ?? 0);
+  const waiting = count("disputed");
+  const unsaved = count("refused") + count("unsupported");
   for (const raw of event.body.split("\n").slice(1)) {
     const extra = MORE.exec(raw);
     if (extra) {
-      more = Number(extra[1]);
+      const more = Number(extra[1]);
       lines.push(`${more} more ${more === 1 ? "change" : "changes"}`);
       continue;
     }
@@ -58,16 +60,17 @@ export function agentUpdateText(
     }
     const [, , status, id] = match;
     if (status === "applied") saved.set(op.noun, (saved.get(op.noun) ?? 0) + 1);
-    if (status === "disputed") waiting += 1;
     const text = id ? words.get(id) : undefined;
     lines.push(`${op.line}${text ? `: ${text}` : ""}${ENDING[status] ?? ""}`);
   }
-  const parts = [...saved].map(([noun, count]) =>
-    noun === "next step" ? "the next step" : `${count} ${noun}${count === 1 ? "" : "s"}`
+  const parts = [...saved].map(([noun, n]) =>
+    noun === "next step" ? "the next step" : `${n} ${noun}${n === 1 ? "" : "s"}`
   );
-  if (more) parts.push("more");
+  const listed = [...saved.values()].reduce((sum, n) => sum + n, 0);
+  if (count("applied") > listed) parts.push("more");
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
   const ask = waiting ? `${waiting} ${waiting === 1 ? "change waits" : "changes wait"} for your answer` : "";
-  const title = [list ? `Saved ${list}` : "", ask].filter(Boolean).join(". ") || "Nothing new to save";
+  const refused = unsaved ? `${unsaved} ${unsaved === 1 ? "change was" : "changes were"} not saved` : "";
+  const title = [list ? `Saved ${list}` : "", ask, refused].filter(Boolean).join(". ") || "Nothing new to save";
   return { title, body: lines.join("\n") };
 }
