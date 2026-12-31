@@ -9,6 +9,9 @@ import { localAgentKindForClientId } from "../../shared/oauthClients";
 
 export const HYPHER_MCP_URL = "https://www.hypher.app/api/mcp";
 
+export const REPOSITORY_SHARING_NOTICE =
+  "Repository links apply to every connected computer. When you work in a linked repository, Hypher hooks can automatically share the branch, commit and changed file names with your project. The hooks omit file contents.";
+
 export const AGENT_CLI_PILOT_NOTE =
   "Pilot · Codex ↔ Claude Code switch (Oct 8, 2026) and parallel decision ledger (Nov 1, 2026) are recorded on named Mac versions. Automatic crash recovery (Pull the plug), same-tool checks, and other tools are not yet recorded.";
 
