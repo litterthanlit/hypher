@@ -222,7 +222,7 @@ test("3. every field sent in a real session lifecycle is documented in its secti
   const commit = git("rev-parse", "HEAD");
   const server = await fakeHypher(commit);
   try {
-    const env = { HOME: home, PATH: process.env.PATH, HYPHER_CREDENTIAL_STORE: "file", HYPHER_API_URL: server.url };
+    const env = { HOME: home, PATH: process.env.PATH, HYPHER_CREDENTIAL_STORE: "file", HYPHER_API_URL: server.url, CLAUDE_CODE_SESSION_ID: "s1" };
     saveCredential(KEY, env);
     saveLink("acme/widgets", { projectId: "p1", projectName: "Widgets" }, env);
 
@@ -457,6 +457,7 @@ test("5. serialized routine checkpoints (<=3), pre-seal sync (<=8), ledger reads
   saveCredential(KEY, env);
   saveLink("acme/widgets", { projectId: "p1", projectName: "Widgets" }, env);
 
+  env.CLAUDE_CODE_SESSION_ID = "test-host-session";
   // Resume in ledger mode, capture 6 safe checks, flush a routine checkpoint (<=3), then seal (pre-seal sync sends 6 <= 8 + record_ops).
   assert.equal((await resumeHere({ env, cwd: repo, destination: "claude-code" })).status, "ready");
   const checks = ["npm test", "npm run lint", "npm run typecheck", "npx vitest run", "pytest", "cargo test"];
@@ -520,6 +521,8 @@ test("5. serialized routine checkpoints (<=3), pre-seal sync (<=8), ledger reads
 
   const recordOpsReq = wireRequests.find((r) => r.method === "POST" && r.url === "/api/mcp" && r.body?.params?.name === "record_ops");
   assert.ok(recordOpsReq, "expected serialized record_ops request");
+  assert.match(recordOpsReq.body.params.arguments.idempotencyKey, /^seal-[0-9a-f]{40}$/);
+  assert.doesNotMatch(JSON.stringify(wireRequests), /test-host-session/);
   const recordOpsAllowed = sections.get("record_ops");
   assert.ok(recordOpsAllowed, "Missing record_ops section in WHAT-LEAVES.md");
   const undocumentedOpsFields = [...flattenPaths(recordOpsReq.body.params.arguments, "arguments")]
@@ -532,3 +535,10 @@ test("5. serialized routine checkpoints (<=3), pre-seal sync (<=8), ledger reads
   }
 });
 
+
+test("the two bridge seal paths that trigger a read are disclosed for preparation and checkpoint flushes", () => {
+  const page = readPage();
+  const lines = page.split("\n").filter(line => line.includes("bridge") && line.includes("seal") && line.includes("local read"));
+  assert.equal(lines.length, 2);
+  for (const line of lines) assert.match(line, /unread|out of date/);
+});

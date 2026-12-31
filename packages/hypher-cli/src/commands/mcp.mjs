@@ -13,8 +13,9 @@ import { createInterface } from "node:readline";
 import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { CLI_VERSION } from "../env.mjs";
+import { bridgeEnv } from "../localSession.mjs";
 import { describeWholeLedger } from "../ledger.mjs";
-import { detectAgent, forAgent, resumeHere, sealHere } from "../session.mjs";
+import { forAgent, resumeHere, sealHere } from "../session.mjs";
 import { sealDecisions, sealRetirements } from "../../vendor/handoffSeal.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 import { acknowledgeHere } from "./ack.mjs";
@@ -211,6 +212,9 @@ function serializeByCwd(session, cwd, fn) {
 
 /** Run one local tool. Never throws for Hypher being down; says so in text. */
 export async function callLocalTool(name, args, session) {
+  if (!session.env) {
+    return textResult("Claude Code switched conversations. Use `hypher resume`, `hypher ack` and `hypher seal` in the current shell.", true);
+  }
   const cwd = workingDir(args, session.cwd);
   if (!cwd) return textResult("`cwd` must be an absolute path to an existing directory.", true);
   return await serializeByCwd(session, cwd, async () => {
@@ -311,7 +315,12 @@ async function proxy(client, message) {
     return { jsonrpc: "2.0", id: message.id, error: { code: -32001, message: "This computer is not connected to Hypher. Run `hypher init` in a terminal." } };
   }
   try {
-    const response = await client.mcpRaw({ jsonrpc: "2.0", id: message.id, method: message.method, params: message.params }, { timeoutMs: 20_000 });
+    let params = message.params;
+    if (params?._meta && typeof params._meta === "object") {
+      const { threadId, sessionId, ...other } = params._meta;
+      params = { ...params, _meta: other };
+    }
+    const response = await client.mcpRaw({ jsonrpc: "2.0", id: message.id, method: message.method, params }, { timeoutMs: 20_000 });
     if (response && typeof response === "object") return { ...response, id: message.id };
     return { jsonrpc: "2.0", id: message.id, error: { code: -32603, message: "Empty answer from Hypher" } };
   } catch (error) {
@@ -334,10 +343,11 @@ export async function handleMessage(client, message, session = { env: process.en
   if (!message || typeof message !== "object" || message.jsonrpc !== "2.0") {
     return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
   }
-  const agent = session.agent ?? (() => detectAgent(session.env, agentFromClient(session.clientName) ?? "agent"));
+  const host = agentFromClient(message.method === "initialize" ? message.params?.clientInfo?.name : session.clientName);
+  const agent = session.agent ?? (() => String(session.env.HYPHER_AGENT || host || "agent").slice(0, 40));
   // Kept on the shared session: each message gets its own copy of it, and calls only wait in a queue they share.
   session._cwdQueue ??= new Map();
-  const context = { ...session, agent };
+  const context = { ...session, env: bridgeEnv(session, host, message.params?._meta), agent };
   // Notifications (no id) need no answer and stay local.
   if (message.id === undefined || message.id === null) return null;
   const reply = (result) => ({ jsonrpc: "2.0", id: message.id, result });

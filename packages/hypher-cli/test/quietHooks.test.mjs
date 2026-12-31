@@ -92,14 +92,15 @@ async function world(t, { key = true } = {}) {
       theirs("push", "-q", "origin", "main");
     },
     start: (session, source = "startup", agent) => hook("SessionStart", session, { source }, agent),
-    stop: (session, more) => hook("Stop", session, more),
+    stop: (session, more, agent) => hook("Stop", session, more, agent),
     edited: (session, agent = "claude-code") => hook("PostToolUse", session, { tool_name: "Edit" }, agent),
-    save: async () => {
-      const saved = await sealHere({ env, cwd: repo, agent: "codex", seal: { goal: "Ship it", nextAction: "Go on", decisions: [{ decision: "Guest checkout only", why: "Accounts block the pilot" }] } });
+    save: async (id = "s1", agent = "codex") => {
+      const session = agent === "codex" ? { CODEX_THREAD_ID: id } : { CLAUDE_CODE_SESSION_ID: id };
+      const saved = await sealHere({ env: { ...env, ...session }, cwd: repo, agent, seal: { goal: "Ship it", nextAction: "Go on", decisions: [{ decision: "Guest checkout only", why: "Accounts block the pilot" }] } });
       assert.equal(saved.ok, true, saved.message);
     },
     /** As if the last request was more than 15 minutes ago. */
-    later: () => updateWorktreeState(env, repo, (state) => withBranchState(state, git("branch", "--show-current"), { askedAt: Date.now() - ASK_AGAIN_AFTER_MS - 1 })),
+    later: (id = "s1") => updateWorktreeState({ ...env, CODEX_THREAD_ID: id }, repo, (state) => withBranchState(state, git("branch", "--show-current"), { askedAt: Date.now() - ASK_AGAIN_AFTER_MS - 1 })),
   };
 }
 
@@ -115,7 +116,7 @@ test("December 31: an agent saves, another pulls main in the same folder, and th
   w.git("add", "-A");
   w.git("commit", "-qm", "benchmark");
   w.git("push", "-q", "origin", "main");
-  await w.save();
+  await w.save("astra");
   silent(await w.stop("astra"), "saved");
   w.othersPush();
   w.git("pull", "-q", "--ff-only", "origin", "main");
@@ -192,14 +193,60 @@ test("a second agent starting in the same folder does not hide the first agent's
   asks(await w.stop("first"));
 });
 
-test("one save settles every session in the folder", async (t) => {
+for (const saver of ["first", "second"]) {
+  test(`shared checkout: only ${saver} is settled even when the server reports the exact same files`, async (t) => {
+    const w = await world(t);
+    const other = saver === "first" ? "second" : "first";
+    await w.start("first");
+    await w.start("second");
+    w.edit("a.txt", "two\n");
+    w.edit("b.txt", "three\n");
+    w.git("add", "-A");
+    w.git("commit", "-qm", "both changes");
+    await w.save(saver);
+    w.server.lastSave = { branch: "main", commit: w.git("rev-parse", "HEAD"), dirty: false };
+    silent(await w.stop(saver), "the owner saved");
+    asks(await w.stop(other), "the other agent never saved its reasoning");
+    silent(await w.stop(other), "only once");
+  });
+}
+
+test("shared checkout: session reminders and checkpoint ownership are independent", async (t) => {
   const w = await world(t);
   await w.start("first");
   await w.start("second");
-  w.edit("a.txt", "two\n");
-  await w.save();
-  silent(await w.stop("first"));
-  silent(await w.stop("second"));
+  w.edit("a.txt", "local");
+  asks(await w.stop("first"));
+  asks(await w.stop("second"));
+  assert.equal(listOutbox(w.env).length, 2);
+  await w.save("first");
+  assert.equal(listOutbox(w.env).length, 1, "the other session's queued Stop survives");
+  assert.doesNotMatch(JSON.stringify(listOutbox(w.env)[0].item.body), /first|second/);
+});
+
+test("shared checkout: a shell with no session ID cannot spend a named session's read", async (t) => {
+  const w = await world(t);
+  await w.start("first");
+  w.edit("a.txt", "local");
+  const result = await sealHere({ env: w.env, cwd: w.repo, agent: "codex", seal: {
+    goal: "Anonymous", nextAction: "Test", decisions: [{ decision: "Use cents", why: "Exact totals" }],
+  } });
+  assert.equal(result.code, "no-base");
+  assert.equal(w.server.revision, 0);
+  asks(await w.stop("first"));
+});
+
+test("shared checkout: same ID in two hosts and an edit throttle cannot hide a change", async (t) => {
+  const w = await world(t);
+  await w.start("a", "startup", "claude-code");
+  await w.start("b", "startup", "claude-code");
+  await w.start("a");
+  w.edit("a.txt", "first");
+  assert.ok(await w.edited("a"));
+  w.edit("a.txt", "second");
+  assert.ok(await w.edited("b"));
+  await w.save("a", "claude-code");
+  asks(await w.stop("a"), "the Codex reader is independent of the Claude Code writer");
 });
 
 // ---------------------------------------------------------------- how often, and when not at all
@@ -413,7 +460,7 @@ test("Claude Code is reminded to save only when it can save and was told how", a
     w.server.status = status;
     await w.start("s1", "startup", "claude-code");
     w.server.status = 200;
-    silent(await w.stop("s1"), `nothing to save, ${status}`);
+    silent(await w.stop("s1", {}, "claude-code"), `nothing to save, ${status}`);
     silent(await reminded(w), `the start failed with ${status}`);
     await w.start("s2", "startup", "claude-code");
     assert.ok(await reminded(w, "s2"), "the next start worked");
@@ -421,7 +468,7 @@ test("Claude Code is reminded to save only when it can save and was told how", a
 
   const newer = await world(t);
   await newer.start("s0");
-  await newer.save();
+  await newer.save("s0");
   newer.server.proposal = { ...newer.server.proposal, schemaVersion: 99 };
   await newer.start("s1", "startup", "claude-code");
   silent(await reminded(newer), "a newer format");
@@ -457,30 +504,32 @@ test("no request the agent cannot act on: no key, Hypher down, or a note this ve
 
   const newer = await world(t);
   await newer.start("s0");
-  await newer.save();
+  await newer.save("s0");
   await newer.start("s1");
   newer.edit("a.txt", "two\n");
-  updateWorktreeState(newer.env, newer.repo, (state) => ({ ...state, proposal: { ...state.proposal, schemaVersion: 99 } }));
+  updateWorktreeState({ ...newer.env, CODEX_THREAD_ID: "s1" }, newer.repo, (state) => ({ ...state, proposal: { ...state.proposal, schemaVersion: 99 } }));
   silent(await newer.stop("s1"), "a newer format");
 });
 
-test("a save made through another door is recognised by its files, and only then", async (t) => {
+test("a legacy hook without an ID needs its own save even when the server files match", async (t) => {
   const w = await world(t);
-  await w.start("s1");
+  await w.start(null);
   w.edit("a.txt", "two\n");
   w.git("commit", "-qam", "two");
   const commit = w.git("rev-parse", "HEAD");
   const saved = (over) => { w.server.lastSave = { branch: "main", commit, dirty: false, ...over }; };
 
   saved({ commit: "0".repeat(40) });
-  asks(await w.stop("s1"), "saved at other files");
-  await w.stop("s1");
+  asks(await w.stop(null), "saved at other files");
+  await w.stop(null);
   updateWorktreeState(w.env, w.repo, (state) => withBranchState(state, "main", { askedAt: 0, askedTree: undefined, blockedLast: false }));
   saved({});
-  silent(await w.stop("s1"), "saved at exactly these files");
+  asks(await w.stop(null), "the same files do not establish which session saved");
+  await w.save(null);
+  silent(await w.stop(null), "its own save does");
   assert.deepEqual([...w.server.reads.at(-1).keys()].sort(), ["branch", "limit", "projectId", "section"], "names and nothing else are sent");
   w.server.lastSave = null;
-  silent(await w.stop("s1"), "and remembered, with no second look");
+  silent(await w.stop(null), "and remembered, with no second look");
 });
 
 test("a save of this branch made through another door does not cover a commit left on another branch", async (t) => {
@@ -504,6 +553,7 @@ test("a save of this branch made through another door does not cover a commit le
   w.git("add", "-A");
   w.git("commit", "-qm", "mine");
   savedHere(w);
+  await w.save("s2");
   silent(await w.stop("s2"), "main's save covers the second session");
   asks(await w.stop("s1"), "but not the first session's commit on side");
   silent(await w.stop("s1"), "never twice in a row");
@@ -511,7 +561,9 @@ test("a save of this branch made through another door does not cover a commit le
   w.edit("b.txt", "more\n");
   w.git("commit", "-qam", "more");
   savedHere(w);
-  silent(await w.stop("s1"), "asked about side once, so main's next save is enough");
+  asks(await w.stop("s1"), "the second session cannot settle the first on main either");
+  await w.save();
+  silent(await w.stop("s1"), "the first session saved");
 
   const moved = await world(t);
   await moved.start("s1");
@@ -531,7 +583,9 @@ test("a save of this branch made through another door does not cover a commit le
   back.git("checkout", "-q", "side");
   back.git("rebase", "-q", "main");
   back.server.lastSave = { branch: "side", commit: back.git("rev-parse", "HEAD"), dirty: false };
-  silent(await back.stop("s1"), "nothing is left behind once the commit was rebased here");
+  asks(await back.stop("s1"), "a rebase and a match still do not identify the writer");
+  await back.save();
+  silent(await back.stop("s1"), "the writer has now saved the rebased commit");
 });
 
 // ---------------------------------------------------------------- what the agent is told, and what the person sees
@@ -539,7 +593,7 @@ test("a save of this branch made through another door does not cover a commit le
 test("a full ledger note keeps the saving instructions, with many changed files, a checkpoint and the acknowledge hint", async (t) => {
   const w = await world(t);
   await w.start("s0");
-  await w.save();
+  await w.save("s0");
   for (let index = 0; index < 20; index += 1) w.edit(`a-rather-long-file-name-that-takes-room-in-the-note-${index}.txt`, "mine\n");
   const { note } = JSON.parse(readFileSync(new URL("./fixtures/server-ledger-note.json", import.meta.url), "utf8"));
   // The server fills its note up to 9,000 characters.
@@ -572,7 +626,7 @@ test("the start tells the agent how to save quietly, and shows the person nothin
     assert.match(context, /with their exit codes/);
     assert.match(context, /Do not mention Hypher/);
   }
-  await w.save();
+  await w.save("codex-1");
   const next = await w.start("later");
   assert.equal("systemMessage" in next, false);
   assert.match(next.hookSpecificOutput.additionalContext, /Ship it/);
@@ -600,7 +654,7 @@ test("Claude Code is reminded once while it works, not for files that arrived, a
   assert.match(told.hookSpecificOutput.additionalContext, /not saved yet/);
   w.edit("a.txt", "three\n");
   silent(await edited("s1"), "once");
-  await w.save();
+  await w.save("s1", "claude-code");
   silent(await edited("s1"), "saved");
   w.edit("a.txt", "four\n");
   assert.match((await edited("s1")).hookSpecificOutput.additionalContext, /not saved yet/);
@@ -640,7 +694,7 @@ test("a start that Hypher refuses is shown to the person once a day", async (t) 
 test("files that do not match the saved handoff are said in one plain sentence", async (t) => {
   const w = await world(t);
   await w.start("s0");
-  await w.save();
+  await w.save("s0");
   w.server.proposal = { ...w.server.proposal, repo: { ...w.server.proposal.repo, commit: "f".repeat(40), dirty: true, dirtyFingerprint: `tree:${"e".repeat(40)}` } };
   const start = await w.start("s1");
   assert.equal(start.systemMessage, "Hypher: this copy of the code doesn't match the last saved work. Your agent will explain before it continues.", start.hookSpecificOutput.additionalContext);

@@ -6,11 +6,12 @@ import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } 
 import { branchHasSave, readActiveItems, readWholeLedger } from "./ledger.mjs";
 import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, filterSafeCheckpointEvidence, readLocalEvidence } from "./evidence.mjs";
-import { canonicalJson, sha256 } from "./fsutil.mjs";
+import { canonicalJson } from "./fsutil.mjs";
+import { localSession, saveKey } from "./localSession.mjs";
 import { dropCheckpoints, flushOutbox } from "./outbox.mjs";
 import { queueVerdict } from "./verdictReports.mjs";
 import { handoffTreeOf, hasNoCommits, NO_COMMITS_LINE, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
-import { baselineAt, withSaved } from "./unsaved.mjs";
+import { baselineAt, withSessionBaseline } from "./unsaved.mjs";
 import { branchState, noteSave, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
@@ -67,9 +68,12 @@ function refusal(httpStatus, message) {
 
 /** The agent running this command, from its environment. */
 export function detectAgent(env, fallback) {
+  const host = localSession(env)?.[0];
+  if (host === "cursor") return host;
   if (env.HYPHER_AGENT) return String(env.HYPHER_AGENT).slice(0, 40);
+  if (host) return host === "shell" ? "agent" : host;
   if (env.CLAUDECODE === "1" || env.CLAUDE_CODE_ENTRYPOINT) return "claude-code";
-  if (env.CODEX_SANDBOX || env.CODEX_MANAGED_BY_NPM || env.CODEX_THREAD_ID) return "codex";
+  if (env.CODEX_SANDBOX || env.CODEX_MANAGED_BY_NPM) return "codex";
   return fallback ?? "agent";
 }
 
@@ -348,8 +352,7 @@ const SAVE_UNKNOWN = {
   message: "Hypher could not confirm the save. It may have succeeded. Run `hypher resume` on this branch and check the handoff before saving again.",
 };
 
-// Retry only the original tool arguments. V1 includes the key, and the ledger
-// derives it from the frozen base, branch and ops. Rebuilding would change
+// Retry only the original arguments and key. Rebuilding would change
 // session and evidence timestamps. After uncertainty, only a confirmed revision
 // is conclusive: even an explicit refusal of the retry cannot undo the first call.
 async function sendSave(client, tool, args, env, snapshot) {
@@ -477,7 +480,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     };
     // Same base and same request: same key, so a retry dedupes. A change that
     // returns to earlier content has a newer base, so it is not a duplicate.
-    const idempotencyKey = `seal-${sha256(`${state.baseRevision}\n${canonicalJson(request)}`).slice(0, 40)}`;
+    const idempotencyKey = saveKey(env, state.baseRevision + "\n" + canonicalJson(request));
     try {
       const result = await sendSave(client, "post_agent_event", { ...request, idempotencyKey }, env, snapshot);
       return result ? { result } : { failure: SAVE_UNKNOWN };
@@ -525,7 +528,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     // This was a v1 save, so the ledger flag (if the server turned out not to have one) goes.
     const { ledger: _ledger, ...rest } = current;
     return withBranchState({
-      ...withSaved(rest, baselineAt(snapshot)),
+      ...withSessionBaseline(rest, baselineAt(snapshot)),
       baseRevision: result.revision,
       proposal: saved,
       agent,
@@ -666,14 +669,15 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   const ledgerRepo = snapshot.tree
     ? { ...snapshot.currentRepo, dirtyFingerprint: `tree:${snapshot.tree}` }
     : snapshot.currentRepo;
-  const checked = checkLedgerCall({
+  const request = {
     source: agent,
     projectId: link.projectId,
     baseRevision: state.baseRevision,
     repo: ledgerRepo,
     ops: planned.ops,
-    labels: planned.labels,
-  });
+  };
+  const keyFor = (args) => localSession(env) ? { idempotencyKey: saveKey(env, canonicalJson(args)) } : {};
+  const checked = checkLedgerCall({ ...request, ...keyFor(request), labels: planned.labels });
   if (!checked.ok) return refused("invalid", checked.error);
   if (!client.apiKey) return notConnected();
 
@@ -681,8 +685,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
     await syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidence, now });
   }
 
-  // No idempotency key: the server makes one from the base, the branch, and the ops, and the checks and the session
-  // label are stamped to the minute, so a retry within the minute is the same call and replays.
+  // The legacy manual shell leaves the key to the server. A scoped call has its own retry key.
   const sendOps = async (args) => {
     try {
       const answer = await sendSave(client, "record_ops", args, env, snapshot);
@@ -708,7 +711,8 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
         return rest;
       }),
     };
-    call = await sendOps(downgradedArgs);
+    const { idempotencyKey: _old, ...downgraded } = downgradedArgs;
+    call = await sendOps({ ...downgraded, ...keyFor(downgraded) });
     if (call.early) return call.early;
     lines.push(HOOK_EVIDENCE_DOWNGRADE_LINE);
   }
@@ -731,7 +735,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   // Only the goal is kept up to date: a new branch made from here starts from it.
   const goal = checked.args.ops.findLast((op) => op.type === "seal" && op.goal)?.goal;
   updateWorktreeState(env, snapshot.root, (current) => withBranchState({
-    ...withSaved(current, baselineAt(snapshot)),
+    ...withSessionBaseline(current, baselineAt(snapshot)),
     baseRevision: answer.revision,
     ...(goal && current.proposal ? { proposal: { ...current.proposal, goal } } : {}),
     agent,

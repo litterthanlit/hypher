@@ -16,6 +16,7 @@ import path from "node:path";
 import { saveLink } from "../src/config.mjs";
 import { saveCredential } from "../src/credentials.mjs";
 import { handleAgentHook, SAVE_REQUEST } from "../src/hooks/index.mjs";
+import { hookEnv } from "../src/localSession.mjs";
 import { resumeHere } from "../src/session.mjs";
 import { branchState, readWorktreeState } from "../src/state.mjs";
 import { composeLedgerNote } from "../vendor/ledgerNoteLocal.mjs";
@@ -90,8 +91,8 @@ function world(url) {
   return { env, repo, commit: git("rev-parse", "HEAD") };
 }
 
-const start = (agent, env, repo, source) => handleAgentHook(agent, "SessionStart", { cwd: repo, source, session_id: `s-${source}` }, env);
-const stop = (agent, env, repo) => handleAgentHook(agent, "Stop", { cwd: repo }, env);
+const start = (agent, env, repo, source) => handleAgentHook(agent, "SessionStart", { cwd: repo, source, session_id: "reader" }, env);
+const stop = (agent, env, repo) => handleAgentHook(agent, "Stop", { cwd: repo, session_id: "reader" }, env);
 
 // ---------------------------------------------------------------- the seal baseline
 
@@ -107,13 +108,13 @@ for (const handoff of [false, true]) {
           fake.state.commit = commit;
           const begun = await start(agent, env, repo, "startup");
           assert.ok(begun.hookSpecificOutput.additionalContext.length > 0);
-          const baseline = branchState(readWorktreeState(env, repo), "main").sealTree;
+          const baseline = branchState(readWorktreeState(hookEnv(env, agent, "reader"), repo), "main").sealTree;
           assert.ok(baseline, "the start recorded a baseline");
 
           writeFileSync(path.join(repo, "a.txt"), "two, edited before the compaction\n");
           const again = await start(agent, env, repo, source);
           assert.ok(again.hookSpecificOutput.additionalContext.includes(handoff ? "Ship guest checkout" : "no handoff saved yet"), "the note is rendered as before");
-          assert.equal(branchState(readWorktreeState(env, repo), "main").sealTree, baseline, "the baseline did not move");
+          assert.equal(branchState(readWorktreeState(hookEnv(env, agent, "reader"), repo), "main").sealTree, baseline, "the baseline did not move");
 
           const asked = await stop(agent, env, repo);
           assert.equal(asked?.decision, "block", "Stop asks for a seal");
@@ -131,11 +132,11 @@ for (const handoff of [false, true]) {
           const { env, repo, commit } = world(fake.url);
           fake.state.commit = commit;
           await start(agent, env, repo, "startup");
-          const baseline = branchState(readWorktreeState(env, repo), "main").sealTree;
+          const baseline = branchState(readWorktreeState(hookEnv(env, agent, "reader"), repo), "main").sealTree;
 
           writeFileSync(path.join(repo, "a.txt"), "two, edited\n");
           await start(agent, env, repo, source);
-          assert.notEqual(branchState(readWorktreeState(env, repo), "main").sealTree, baseline, "the baseline moved");
+          assert.notEqual(branchState(readWorktreeState(hookEnv(env, agent, "reader"), repo), "main").sealTree, baseline, "the baseline moved");
           assert.equal(await stop(agent, env, repo), null, "no seal request: the edits are the new baseline");
         } finally {
           fake.close();
@@ -149,10 +150,10 @@ test("a compact start with no baseline recorded yet takes the tree now, as every
   const fake = await fakeHypher();
   try {
     const { env, repo } = world(fake.url);
-    assert.equal(readWorktreeState(env, repo), null);
+    assert.equal(readWorktreeState(hookEnv(env, "claude-code", "reader"), repo), null);
     writeFileSync(path.join(repo, "a.txt"), "two\n");
     await start("claude-code", env, repo, "compact");
-    assert.ok(branchState(readWorktreeState(env, repo), "main").sealTree, "a baseline exists");
+    assert.ok(branchState(readWorktreeState(hookEnv(env, "claude-code", "reader"), repo), "main").sealTree, "a baseline exists");
     assert.equal(await stop("claude-code", env, repo), null);
   } finally {
     fake.close();
@@ -164,11 +165,11 @@ test("the baseline is kept per branch: a compact start on a branch with no basel
   try {
     const { env, repo } = world(fake.url);
     await start("claude-code", env, repo, "startup");
-    const onMain = branchState(readWorktreeState(env, repo), "main").sealTree;
+    const onMain = branchState(readWorktreeState(hookEnv(env, "claude-code", "reader"), repo), "main").sealTree;
     execFileSync("git", ["checkout", "-q", "-b", "side"], { cwd: repo });
     writeFileSync(path.join(repo, "a.txt"), "side\n");
     await start("claude-code", env, repo, "compact");
-    const state = readWorktreeState(env, repo);
+    const state = readWorktreeState(hookEnv(env, "claude-code", "reader"), repo);
     assert.equal(branchState(state, "main").sealTree, onMain);
     assert.notEqual(branchState(state, "side").sealTree, onMain);
     assert.ok(branchState(state, "side").sealTree);

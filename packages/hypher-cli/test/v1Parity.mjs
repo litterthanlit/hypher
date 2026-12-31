@@ -200,6 +200,8 @@ function makeWorld(label, hypher, { link = true, connect = true, remote = REMOTE
     HYPHER_CREDENTIAL_STORE: "file",
     HYPHER_API_URL: hypher.url,
     HYPHER_AGENT: "codex",
+    // The CLI, local bridge and Claude hooks here belong to one synthetic session.
+    CLAUDE_CODE_SESSION_ID: "parity-session",
     ...extraEnv,
   };
   if (connect) saveCredential(KEY, env);

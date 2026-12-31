@@ -48,23 +48,13 @@ export async function readActiveItems(client, { projectId, branch, kind }) {
   };
 }
 
-/**
- * Whether these exact files were already saved on this branch through any door: Hypher's hosted tools, another computer,
- * or another checkout. Those saves never touch this computer's state. With `unreachable` or `refused` (the key), a save
- * would fail now. A project whose ledger is off, or an older server, cannot say, so it answers `unsaved`.
- * @returns {Promise<"saved" | "unsaved" | "unreachable" | "refused">}
- */
-export async function savedElsewhere(client, { projectId, snapshot }) {
+/** Check reachability before a Stop request. A matching server tree cannot identify the writer. */
+export async function saveAvailability(client, { projectId, branch }) {
   try {
-    const answer = await client.send("GET", ledgerRoute({ projectId, branch: snapshot.branch, section: "workstreams", limit: 1 }));
+    const answer = await client.send("GET", ledgerRoute({ projectId, branch, section: "workstreams", limit: 1 }));
     if (answer.status === 401) return "refused";
     if (answer.status === 429 || answer.status >= 500) return "unreachable";
-    // Not the workstream's own files: those also move when an agent only records a check.
-    const save = answer.json?.lastSave;
-    if (save?.branch !== snapshot.branch) return "unsaved";
-    const { commit, dirty, dirtyFingerprint } = save;
-    const same = dirtyFingerprint ? dirtyFingerprint === `tree:${snapshot.tree}` : dirty === false && !snapshot.dirty && commit === snapshot.commit;
-    return same ? "saved" : "unsaved";
+    return "available";
   } catch (error) {
     if (error instanceof HypherUnavailable) return "unreachable";
     throw error;

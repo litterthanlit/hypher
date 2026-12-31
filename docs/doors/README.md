@@ -45,7 +45,23 @@ No platform documents a way for a `Stop` hook to give the agent more work with n
 | Cursor | Through rules and its plugin | Hypher sends none. A follow-up would show as your own message |
 | Any other agent | Through `AGENTS.md` | None |
 
-`Stop` reads Git's own record to tell your agent's work from work that arrived. Fetched commits arrived. Commits made on this computer did not, even once they are pushed. It looks only at the folder the session runs in, so it misses work done in a second worktree and merged on GitHub. It cannot tell two agents editing one folder apart. When Git's record proves nothing, it asks.
+`Stop` reads Git's own record to tell your agent's work from work that arrived. Fetched commits arrived. Commits made on this computer did not, even once they are pushed. It looks only at the folder the session runs in, so it misses work done in a second worktree and merged on GitHub. When Git gives no clear answer, it asks.
+
+### Two agents in the same folder
+
+In this source tree, a hook and a save with the same host and session ID share
+a baseline, receipt and checks. Another session's save leaves yours alone,
+even when both agents see the same files. Git cannot tell who typed an edit.
+A save through a different connection can leave one extra reminder.
+
+This depends on the host. A bridge with no ID keeps a separate record per
+connection. Manual commands without an ID share one record in the checkout.
+A shell that inherits multiple host IDs uses a separate record.
+When Claude Code [switches sessions](https://code.claude.com/docs/en/hooks#sessionend),
+an existing [bridge can keep its old ID](https://code.claude.com/docs/en/env-vars).
+After Hypher sees that switch it directs the agent to the current shell.
+Resume in the same session and tool you use to save.
+Separate worktrees keep independent edits apart even without session IDs.
 
 The cost: when an agent ignores the instruction and the request is not due yet, its reasoning is not saved. The checkpoint still tells the next agent which files changed.
 

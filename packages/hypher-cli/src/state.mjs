@@ -1,23 +1,22 @@
 /**
- * Local session state. Per worktree: the revision this session was handed
- * (every save is based on it), the receipt to acknowledge, and the proposal to
- * carry forward. Per worktree and branch: the tree at the last seal and when
- * Hypher last asked for one. Per session: the baseline its unsaved work is measured from (unsaved.mjs).
+ * One state file per local checkout and session. A save is based on the
+ * revision that reader saw, even when another session read or saved later.
  */
 import path from "node:path";
 import { paths } from "./env.mjs";
-import { readJson, sha256, writeJson } from "./fsutil.mjs";
+import { readJson, writeJson } from "./fsutil.mjs";
+import { localKey, localSession } from "./localSession.mjs";
 
-const worktreeName = (root) => `${sha256(String(root)).slice(0, 20)}.json`;
+const worktreeName = (env, root) => `${localKey(env, root)}.json`;
 
 function worktreeFile(env, root) {
-  return path.join(paths(env).stateDir, "worktrees", worktreeName(root));
+  return path.join(paths(env).stateDir, "worktrees", worktreeName(env, root));
 }
 
 /** Record when Hypher last accepted a seal from this worktree. The Cursor plugin's end hook reads it (hypher-session.mjs). */
 export function noteSave(env, root, sealedAt) {
   try {
-    writeJson(path.join(paths(env).savesDir, worktreeName(root)), { sealedAt }, { mode: 0o600 });
+    writeJson(path.join(paths(env).savesDir, worktreeName(env, root)), { sealedAt }, { mode: 0o600 });
   } catch {
     // Hypher has the save. Without this record a Cursor chat only gets a second one.
   }
@@ -37,13 +36,15 @@ export function noteSave(env, root, sealedAt) {
  * @property {string} [sessionId]
  * @property {number} [resumedAt]
  * @property {import("./unsaved.mjs").Baseline} [settled] The folder at the last save or session start.
- * @property {Record<string, import("./unsaved.mjs").Baseline>} [sessions] The same for each session, newest last.
  * @property {Record<string, { sealTree?: string, askedAt?: number, askedTree?: string, blockedLast?: boolean, unconfirmedProject?: string }>} [branches]
  */
 
 /** @returns {WorktreeState | null} */
 export function readWorktreeState(env, root) {
-  return root ? readJson(worktreeFile(env, root)) : null;
+  const state = root ? readJson(worktreeFile(env, root)) : null;
+  // Older releases kept several sessions in the manual shell's file. Its last reader is ambiguous.
+  if (!localSession(env) && (state?.sessionId || Object.keys(state?.sessions ?? {}).length)) return null;
+  return state;
 }
 
 export function writeWorktreeState(env, root, state) {

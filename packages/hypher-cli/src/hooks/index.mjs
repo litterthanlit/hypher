@@ -1,7 +1,7 @@
 /**
  * Agent hooks, for Claude Code and Codex alike (both send the same payload shape). The person should not notice them:
  * SessionStart gives the agent the note and says how to save quietly, and Stop, PreCompact, and SessionEnd record a
- * checkpoint in silence. Stop speaks only when this session changed something and nobody saved why (unsaved.mjs), at
+ * checkpoint in silence. Stop asks about work this session has not saved (unsaved.mjs), at
  * most once for the same files, in one short sentence, because every platform shows that sentence in the conversation.
  * Hooks never acknowledge, never block twice in a row, and never block on Hypher being down. In a repository no human
  * linked they record and upload nothing.
@@ -21,7 +21,8 @@ import { linkFor } from "../config.mjs";
 import { cloudMode, findLink, uploadNow } from "../cloud.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, extractBashEvidence, readLocalEvidence, recordLocalEvidence } from "../evidence.mjs";
-import { savedElsewhere } from "../ledger.mjs";
+import { hookEnv, noteSessionSwitch } from "../localSession.mjs";
+import { saveAvailability } from "../ledger.mjs";
 import { hypherWorked, noticeFor, unsavedNotice } from "../notices.mjs";
 import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
 import { flushVerdicts } from "../verdictReports.mjs";
@@ -31,7 +32,7 @@ import { recordStartOutcome } from "../startOutcome.mjs";
 import { readRepoIdentity, takeSnapshot } from "../snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "../state.mjs";
 import { findSecret } from "../secrets.mjs";
-import { baselineAt, baselineFor, hasUnsavedWork, savedHereCovers, withSavedElsewhere, withSessionBaseline } from "../unsaved.mjs";
+import { baselineAt, baselineFor, hasUnsavedWork, withSessionBaseline } from "../unsaved.mjs";
 import { NOTE_CHAR_LIMIT } from "../../vendor/handoffNote.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 import { parseHandoffProposalLenient } from "../../vendor/structuredHandoff.mjs";
@@ -169,14 +170,14 @@ async function sessionStart(agent, env, input) {
   return notice ? { systemMessage: notice, ...output } : output;
 }
 
-/** A start or a resume begins at the files as they are now. After `compact` or `clear` the same work goes on. */
-function beginSession(env, snapshot, { session_id: sessionId, source }, canSave) {
+/** A start or a resume begins at the files as they are now. Compaction or clearing keeps the baseline only within the same session. */
+function beginSession(env, snapshot, { source }, canSave) {
   if (!snapshot?.repository || !snapshot.tree || !linkFor(snapshot.repository, env)) return;
   const base = baselineAt(snapshot);
   updateWorktreeState(env, snapshot.root, (state) => {
     const goesOn = KEEPS_SEAL_BASELINE.has(source);
-    const from = (goesOn && baselineFor(state, sessionId, snapshot.branch)) || base;
-    return withSessionBaseline({ ...state, settled: (goesOn && state.settled) || base }, sessionId, { ...from, untaught: !canSave });
+    const from = (goesOn && baselineFor(state, snapshot.branch)) || base;
+    return withSessionBaseline(state, { ...from, untaught: !canSave });
   });
 }
 
@@ -202,38 +203,34 @@ async function stop(agent, env, input, now = Date.now()) {
   };
   // Never block twice in a row: the version's flag when it sends one, else local state.
   if (input.stop_hook_active === true || branch.blockedLast) return pass();
-  const base = baselineFor(state, input.session_id, snapshot.branch);
+  const base = baselineFor(state, snapshot.branch);
   if (!base || !hasUnsavedWork(snapshot, base)) {
     const settled = baselineAt(snapshot);
-    return pass((current) => withSessionBaseline(current, input.session_id, settled));
+    return pass((current) => withSessionBaseline(current, settled));
   }
   const askedRecently = typeof branch.askedAt === "number" && now >= branch.askedAt && now - branch.askedAt < ASK_AGAIN_AFTER_MS;
   if (askedRecently || branch.askedTree === snapshot.tree) return pass();
   // A request the agent cannot act on is only noise. The checkpoint above still tells the next agent what changed.
   if (!canSaveHere(env, state)) return pass();
-  const elsewhere = await savedElsewhere(client, { projectId: found.link.projectId, snapshot });
-  if (elsewhere === "unreachable" || elsewhere === "refused") {
+  const availability = await saveAvailability(client, { projectId: found.link.projectId, branch: snapshot.branch });
+  if (availability !== "available") {
     pass();
-    const notice = unsavedNotice(env, elsewhere, loadCredential(env).source, now);
+    const notice = unsavedNotice(env, availability, loadCredential(env).source, now);
     return notice && { systemMessage: notice };
   }
   hypherWorked(env);
-  if (elsewhere === "saved" && savedHereCovers(snapshot, base)) return pass((current) => withSavedElsewhere(current, snapshot));
-  const { commit, move } = baselineAt(snapshot);
   updateWorktreeState(env, snapshot.root, (current) => withBranchState(
-    withSessionBaseline(current, input.session_id, { ...base, asked: { commit, move } }),
-    snapshot.branch,
-    { askedAt: now, askedTree: snapshot.tree, blockedLast: true },
+    current, snapshot.branch, { askedAt: now, askedTree: snapshot.tree, blockedLast: true },
   ));
   return { decision: "block", reason: SAVE_REQUEST };
 }
 
 /** Told once after the first change since the last save, while the agent is still working, so Stop has nothing to say. */
-function remindOnce(env, snapshot, sessionId, event) {
+function remindOnce(env, snapshot, event) {
   const state = readWorktreeState(env, snapshot.root);
-  const base = baselineFor(state, sessionId, snapshot.branch);
+  const base = baselineFor(state, snapshot.branch);
   if (!base || base.reminded || base.untaught || !hasUnsavedWork(snapshot, base) || !canSaveHere(env, state)) return null;
-  updateWorktreeState(env, snapshot.root, (current) => withSessionBaseline(current, sessionId, { ...base, reminded: true }));
+  updateWorktreeState(env, snapshot.root, (current) => withSessionBaseline(current, { ...base, reminded: true }));
   return { hookSpecificOutput: { hookEventName: event, additionalContext: SAVE_REMINDER } };
 }
 
@@ -274,12 +271,15 @@ async function postToolUse(agent, env, input, now = Date.now(), event = "PostToo
   recordCheckpoint(env, found.snapshot, "PostToolUse", now, agent, recent);
   // In a cloud session the checkpoint leaves at once, at most once a minute; on a laptop the next session sends it.
   if (cloudMode(env)) await uploadNow(env, found.snapshot, { now });
-  return remindOnce(env, found.snapshot, input.session_id, event);
+  return remindOnce(env, found.snapshot, event);
 }
 
 async function checkpointAndUpload(agent, env, input, event, now = Date.now()) {
   const found = await linkedSnapshot(env, input.cwd || process.cwd());
   if (!found) return null;
+  if (agent === "claude-code" && event === "SessionEnd" && ["clear", "resume"].includes(input.reason)) {
+    noteSessionSwitch(env, input.session_id ?? env.CLAUDE_CODE_SESSION_ID);
+  }
   const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
   recordCheckpoint(env, found.snapshot, event, now, agent, recent);
   if (cloudMode(env)) await uploadNow(env, found.snapshot, { always: true, now });
@@ -298,6 +298,7 @@ export const HOOK_AGENTS = ["claude-code", "codex"];
  * @param {NodeJS.ProcessEnv} env
  */
 export async function handleAgentHook(agent, event, input, env) {
+  env = hookEnv(env, agent, input.session_id);
   switch (event) {
     case "SessionStart":
       return await sessionStart(agent, env, input);

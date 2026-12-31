@@ -1,5 +1,5 @@
 /**
- * Whether this session did work nobody has saved. The Stop hook speaks only then.
+ * Whether this session did work it has not saved. The Stop hook speaks only then.
  *
  * A folder's files also change when someone else's work arrives: a pull, a merge, a branch switch. On December 31, 2026
  * one agent pulled main in a folder where another had just saved, and Hypher told the second one its work was unsaved.
@@ -10,17 +10,15 @@
 import { branchState } from "./state.mjs";
 import { git } from "../vendor/hypher-git.mjs";
 
-/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean, untaught?: boolean, asked?: { commit: string, move: string | null } }} Baseline `untaught`: this session's start could not say how to save. `asked`: where HEAD was when Stop last asked. */
+/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean, untaught?: boolean }} Baseline `untaught`: this session's start could not say how to save. */
 
 const MAX_MOVES = 100;
-const MAX_SESSIONS = 12;
 /** How many recorded values of the remote branches are looked at. */
 const MAX_FETCHES = 500;
 
 const SWITCHED = /^checkout: moving from /;
 const TOOK_IN = /^(?:(?:pull|merge)\b.*: (?:Fast-forward|Merge made by )|reset: moving to )/;
 const MERGED_CLEANLY = /: Merge made by /;
-const RESET = /^reset: moving to /;
 const REBASE = /^(?:pull|rebase)\b.*\((start|finish)\)/;
 
 /** HEAD's moves in this worktree, newest first. Each line names the commit, the time, and what moved it. */
@@ -78,23 +76,6 @@ function wasFetched(root, { before, after, at, rebased, what }, fetched) {
   return unknown("--left-only", "--no-merges") === "" && (cameIn === "" || (cameIn === after && MERGED_CLEANLY.test(what)));
 }
 
-/**
- * True when this session left a commit of its own on another branch, which a save of the files here says nothing about,
- * and Stop has not asked since. A commit whose copy is on this branch, as after a rebase, is not left behind.
- */
-function leftWorkBehind(root, base, now) {
-  const from = base.asked ?? base;
-  const steps = from.move && from.commit ? stepsSince(root, from) : null;
-  if (!steps) return true;
-  const left = steps.filter(({ before, what }) => SWITCHED.test(what)
-    || (RESET.test(what) && git(root, ["for-each-ref", "--count=1", "--contains", before, "refs/heads"]) !== ""));
-  const fetched = left.length > 0 ? fetchedValues(root) : [];
-  return left.some(({ before, at }) => {
-    const known = fetched.filter((value) => value.at <= at).map((value) => value.commit);
-    return git(root, ["rev-list", "--max-count=1", "--right-only", "--cherry-pick", `${now.commit}...${before}`, "--not", from.commit, ...new Set(known)]) !== "";
-  });
-}
-
 /** The paths whose content differs between two trees or commits. */
 function changed(root, from, to) {
   const out = git(root, ["diff-tree", "-r", "-z", "--no-renames", "--name-only", from, to]);
@@ -143,36 +124,17 @@ export function baselineAt(snapshot) {
   return { tree: snapshot.tree, commit: snapshot.commit, move: moves(snapshot.root)[0] ?? null };
 }
 
-/** This session's baseline, else the folder's, else the branch tree an older Hypher recorded. */
-export function baselineFor(state, sessionId, branch) {
+/** The baseline in this session's file, with the older branch-only format as a fallback. */
+export function baselineFor(state, branch) {
   const tree = branchState(state, branch).sealTree;
-  return (sessionId && state?.sessions?.[sessionId]) || state?.settled || (tree ? { tree } : null);
+  return state?.settled || (tree ? { tree } : null);
 }
 
-/** A new baseline does not teach a session how to save; only a new start does, and it says so either way. */
-const keepUntaught = (old, base) => (old?.untaught && base.untaught === undefined ? { ...base, untaught: true } : base);
-
-/** Give one session its own baseline, so another agent starting in the same folder does not move it. */
-export function withSessionBaseline(state, sessionId, base) {
-  if (!sessionId) return { ...state, settled: base };
-  const { [sessionId]: old, ...others } = state.sessions ?? {};
-  return { ...state, sessions: Object.fromEntries([...Object.entries(others), [sessionId, keepUntaught(old, base)]].slice(-MAX_SESSIONS)) };
+/** Only a start teaches the agent how to save. */
+export function withSessionBaseline(state, base) {
+  const settled = state.settled?.untaught && base.untaught === undefined ? { ...base, untaught: true } : base;
+  return { ...state, settled };
 }
-
-/** A save covers the whole folder, so it settles every session in it. */
-export function withSaved(state, base) {
-  return { ...state, settled: base, sessions: Object.fromEntries(Object.entries(state.sessions ?? {}).map(([id, old]) => [id, keepUntaught(old, base)])) };
-}
-
-/** A save seen on the server covers the files here. A session keeps its baseline while it has a commit elsewhere. */
-export function withSavedElsewhere(state, snapshot) {
-  const settled = baselineAt(snapshot);
-  const settle = (old) => (old && leftWorkBehind(snapshot.root, old, snapshot) ? old : keepUntaught(old, settled));
-  return { ...state, settled: settle(state.settled), sessions: Object.fromEntries(Object.entries(state.sessions ?? {}).map(([id, old]) => [id, settle(old)])) };
-}
-
-/** Whether a save of the files here, made through another door, covers everything this session did. */
-export const savedHereCovers = (snapshot, base) => snapshot.tree !== base.tree && !leftWorkBehind(snapshot.root, base, snapshot);
 
 export function hasUnsavedWork(snapshot, base) {
   if (snapshot.tree !== base.tree) return !onlyArrived(snapshot.root, base, snapshot);

@@ -551,16 +551,18 @@ export function transcriptHasHandoff(transcriptPath) {
 }
 
 /**
- * True when the CLI, through `seal` or `hypher seal`, saved a handoff from this checkout since the chat started. It
+ * True when the CLI, through `seal` or `hypher seal`, saved a handoff from this chat since it started. It
  * reads the CLI's own record of a save Hypher accepted, so a refused save does not count. `hypher init` sets the folder.
  */
-export function sealedSince(cwd, startedAt, env = process.env) {
+export function sealedSince(cwd, startedAt, env = process.env, sessionId = env.HYPHER_HOOK_SESSION_ID) {
   const dir = String(env.HYPHER_HOOK_SAVES_DIR ?? "").trim();
-  if (!dir || !cwd || !Number.isFinite(startedAt)) return false;
+  if (!dir || !cwd || !sessionId || !Number.isFinite(startedAt)) return false;
   const root = runGit(cwd, ["rev-parse", "--show-toplevel"]);
   if (!root) return false;
   try {
-    const name = createHash("sha256").update(root).digest("hex").slice(0, 20);
+    // Same local key as the CLI. A checkout-wide marker cannot identify a named chat.
+    const key = JSON.stringify([root, "cursor", sessionId]);
+    const name = createHash("sha256").update(key).digest("hex").slice(0, 20);
     return JSON.parse(readFileSync(join(dir, `${name}.json`), "utf8")).sealedAt >= startedAt;
   } catch {
     return false;
@@ -604,7 +606,7 @@ export async function runSessionEnd({
   }
 
   const detected = git ?? detectGitIdentity(env.CURSOR_PROJECT_DIR || env.CLAUDE_PROJECT_DIR || process.cwd());
-  if (sealedSince(detected.cwd, marker?.startedAt ?? Date.now() - Number(input.duration_ms), env)) {
+  if (sealedSince(detected.cwd, marker?.startedAt ?? Date.now() - Number(input.duration_ms), env, sessionId)) {
     if (sessionId) writeMarker(sessionId, { ...(marker ?? {}), phase: "end", posted: true, skip: "agent-already-saved" }, env);
     return { skipped: "agent-already-saved" };
   }

@@ -294,14 +294,18 @@ test("a chat that sealed gets no second record; a chat whose seal was refused st
   };
   c.hypher.answers.prepare_handoff = { ok: false, code: "no-handoff", checkpoint: null };
   c.hypher.answers.post_agent_event = { ok: true, code: "saved", revision: 1 };
-  const seal = async () => {
+  const seal = async (id) => {
+    if (id) c.env.HYPHER_HOOK_SESSION_ID = id;
+    else delete c.env.HYPHER_HOOK_SESSION_ID;
     await c.run(["resume"]);
     return (await c.run(["seal", "--next", "Add a test", "--goal", "Round totals", "--decision", "Round half up", "--why", "Receipts"])).code;
   };
-  assert.equal(await chat("s1", async () => assert.equal(await seal(), 0)), 0);
+  assert.equal(await chat("s1", async () => assert.equal(await seal("s1"), 0)), 0);
+  assert.equal(await chat("other", async () => assert.equal(await seal("s1"), 0)), 1, "a concurrent chat saved");
+  assert.equal(await chat(undefined, async () => assert.equal(await seal(), 0)), 1, "a manual save has no chat owner");
   assert.equal(await chat("s2"), 1, "an earlier chat's seal does not cover this one");
   c.hypher.answers.post_agent_event = { ok: false, code: "rejected", error: "no" };
-  assert.equal(await chat("s3", async () => assert.notEqual(await seal(), 0)), 1);
+  assert.equal(await chat("s3", async () => assert.notEqual(await seal("s3"), 0)), 1);
 });
 
 test("init --repo links the repository in the same command, only in a terminal on a connected computer", async (t) => {
