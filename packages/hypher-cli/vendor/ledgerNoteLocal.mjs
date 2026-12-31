@@ -111,18 +111,19 @@ function place(input, body, tier, withCheckpoint) {
     }
     return out;
 }
-/** The server's ledger note with the CLI's four changes, under `NOTE_CHAR_LIMIT`. */
+/** The server's ledger note with the CLI's four changes, under `NOTE_CHAR_LIMIT` less the caller's `reserve`. */
 export function composeLedgerNote(input) {
     const body = bodyOf(input.serverNote);
+    const limit = NOTE_CHAR_LIMIT - (input.reserve ?? 0);
     for (const tier of TIERS) {
         const note = frame(place(input, body, tier, true));
-        if (note.length <= NOTE_CHAR_LIMIT)
+        if (note.length <= limit)
             return note;
     }
     // Still too long: the checkpoint line goes, then, as the v1 note does, the end is cut and the frame closed.
     const last = TIERS[TIERS.length - 1];
     const without = frame(place(input, body, last, false));
-    if (without.length <= NOTE_CHAR_LIMIT)
+    if (without.length <= limit)
         return without;
-    return `${without.slice(0, NOTE_CHAR_LIMIT - NOTE_FRAME_CLOSE.length - 1)}\n${NOTE_FRAME_CLOSE}`;
+    return `${without.slice(0, limit - NOTE_FRAME_CLOSE.length - 1)}\n${NOTE_FRAME_CLOSE}`;
 }

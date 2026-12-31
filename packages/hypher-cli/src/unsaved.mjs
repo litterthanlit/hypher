@@ -10,7 +10,7 @@
 import { branchState } from "./state.mjs";
 import { git } from "../vendor/hypher-git.mjs";
 
-/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean }} Baseline */
+/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean, untaught?: boolean }} Baseline `untaught`: this session's start could not say how to save. */
 
 const MAX_MOVES = 100;
 const MAX_SESSIONS = 12;
@@ -127,16 +127,19 @@ export function baselineFor(state, sessionId, branch) {
   return (sessionId && state?.sessions?.[sessionId]) || state?.settled || (tree ? { tree } : null);
 }
 
+/** A new baseline does not teach a session how to save; only a new start does, and it says so either way. */
+const keepUntaught = (old, base) => (old?.untaught && base.untaught === undefined ? { ...base, untaught: true } : base);
+
 /** Give one session its own baseline, so another agent starting in the same folder does not move it. */
 export function withSessionBaseline(state, sessionId, base) {
   if (!sessionId) return { ...state, settled: base };
-  const { [sessionId]: _old, ...others } = state.sessions ?? {};
-  return { ...state, sessions: Object.fromEntries([...Object.entries(others), [sessionId, base]].slice(-MAX_SESSIONS)) };
+  const { [sessionId]: old, ...others } = state.sessions ?? {};
+  return { ...state, sessions: Object.fromEntries([...Object.entries(others), [sessionId, keepUntaught(old, base)]].slice(-MAX_SESSIONS)) };
 }
 
 /** A save covers the whole folder, so it settles every session in it. */
 export function withSaved(state, base) {
-  return { ...state, settled: base, sessions: Object.fromEntries(Object.keys(state.sessions ?? {}).map((id) => [id, base])) };
+  return { ...state, settled: base, sessions: Object.fromEntries(Object.entries(state.sessions ?? {}).map(([id, old]) => [id, keepUntaught(old, base)])) };
 }
 
 export function hasUnsavedWork(snapshot, base) {

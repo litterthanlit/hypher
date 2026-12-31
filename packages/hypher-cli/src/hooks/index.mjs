@@ -142,6 +142,7 @@ async function sessionStart(agent, env, input) {
     // Claude Code and Codex send the same names. After `compact` or `clear` the work goes on, so the seal baseline stays.
     source: typeof input.source === "string" ? input.source : undefined,
     timeoutMs: cloud ? CLOUD_START_TIMEOUT_MS : HOOK_TIMEOUT_MS,
+    reserve: quietRules({ firstHandoff: false, cloud }).length + 1,
   });
   let result = await attempt();
   let retried = false;
@@ -158,8 +159,8 @@ async function sessionStart(agent, env, input) {
   // After the note is read and rendered, so the note never names its own checkpoint. Queued, not uploaded:
   // the next session on this computer sends it.
   if (agent === "claude-code") await recordStartCheckpoint(env, result.snapshot, agent);
-  beginSession(env, result.snapshot, input);
   const canSave = (result.status === "ready" && !result.readOnly) || result.status === "no-handoff";
+  beginSession(env, result.snapshot, input, canSave);
   const context = canSave ? `${result.note}\n${quietRules({ firstHandoff: result.status === "no-handoff", cloud })}` : forAgent(result);
   // Claude Code replaces a longer context with a file path, so a note that fills it goes alone.
   const output = { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context.length > NOTE_CHAR_LIMIT ? forAgent(result) : context } };
@@ -168,14 +169,18 @@ async function sessionStart(agent, env, input) {
 }
 
 /** A start or a resume begins at the files as they are now. After `compact` or `clear` the same work goes on. */
-function beginSession(env, snapshot, { session_id: sessionId, source }) {
+function beginSession(env, snapshot, { session_id: sessionId, source }, canSave) {
   if (!snapshot?.repository || !snapshot.tree || !linkFor(snapshot.repository, env)) return;
   const base = baselineAt(snapshot);
   updateWorktreeState(env, snapshot.root, (state) => {
-    if (!KEEPS_SEAL_BASELINE.has(source)) return withSessionBaseline({ ...state, settled: base }, sessionId, base);
-    return withSessionBaseline({ ...state, settled: state.settled ?? base }, sessionId, baselineFor(state, sessionId, snapshot.branch) ?? base);
+    const goesOn = KEEPS_SEAL_BASELINE.has(source);
+    const from = (goesOn && baselineFor(state, sessionId, snapshot.branch)) || base;
+    return withSessionBaseline({ ...state, settled: (goesOn && state.settled) || base }, sessionId, { ...from, untaught: !canSave });
   });
 }
+
+/** False when a save would be refused before it is sent: no key, or a note only a newer Hypher can save over. */
+const canSaveHere = (env, state) => Boolean(loadCredential(env).apiKey) && !parseHandoffProposalLenient(state?.proposal).readOnly;
 
 async function stop(agent, env, input, now = Date.now()) {
   const found = await linkedSnapshot(env, input.cwd || process.cwd());
@@ -204,16 +209,16 @@ async function stop(agent, env, input, now = Date.now()) {
   const askedRecently = typeof branch.askedAt === "number" && now - branch.askedAt < ASK_AGAIN_AFTER_MS;
   if (askedRecently || branch.askedTree === snapshot.tree) return pass();
   // A request the agent cannot act on is only noise. The checkpoint above still tells the next agent what changed.
-  const credential = loadCredential(env);
-  if (!credential.apiKey || parseHandoffProposalLenient(state.proposal).readOnly) return pass();
+  if (!canSaveHere(env, state)) return pass();
   const elsewhere = await savedElsewhere(client, { projectId: found.link.projectId, snapshot });
   if (elsewhere === "unreachable" || elsewhere === "refused") {
     pass();
-    const notice = unsavedNotice(env, elsewhere, credential.source, now);
+    const notice = unsavedNotice(env, elsewhere, loadCredential(env).source, now);
     return notice && { systemMessage: notice };
   }
   hypherWorked(env);
-  if (elsewhere === "saved") {
+  // With the files as they were, the unsaved work is a commit on another branch, and this branch's save says nothing of it.
+  if (elsewhere === "saved" && snapshot.tree !== base.tree) {
     const settled = baselineAt(snapshot);
     return pass((current) => withSaved(current, settled));
   }
@@ -227,7 +232,7 @@ async function stop(agent, env, input, now = Date.now()) {
 function remindOnce(env, snapshot, sessionId, event) {
   const state = readWorktreeState(env, snapshot.root);
   const base = baselineFor(state, sessionId, snapshot.branch);
-  if (!base || base.reminded || !hasUnsavedWork(snapshot, base)) return null;
+  if (!base || base.reminded || base.untaught || !hasUnsavedWork(snapshot, base) || !canSaveHere(env, state)) return null;
   updateWorktreeState(env, snapshot.root, (current) => withSessionBaseline(current, sessionId, { ...base, reminded: true }));
   return { hookSpecificOutput: { hookEventName: event, additionalContext: SAVE_REMINDER } };
 }

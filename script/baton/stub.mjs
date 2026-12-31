@@ -54,7 +54,7 @@ import { planLedgerCall } from "../../hypher-web/shared/ledgerCall.ts";
 import { foldLedger, latestWorkstream, workstreamOf } from "../../hypher-web/shared/ledgerFold.ts";
 import { ledgerCallKey, parseLedgerCall } from "../../hypher-web/shared/ledgerOps.ts";
 import { renderLedgerNote } from "../../hypher-web/shared/ledgerNote.ts";
-import { stepV1Row, stepV1Save } from "../../hypher-web/shared/ledgerSync.ts";
+import { lastSaveOf, stepV1Row, stepV1Save, v1CallKey } from "../../hypher-web/shared/ledgerSync.ts";
 import { agentContext, outcomeRow } from "../../hypher-web/shared/ledgerStore.ts";
 import { buildV1Window } from "../../hypher-web/shared/ledgerV1.ts";
 import { isNewerCheckpoint, parseCheckpoint } from "../../hypher-web/shared/handoffCheckpoint.ts";
@@ -174,7 +174,12 @@ function readLedger(query, key) {
     { revision: head?.revision ?? 0, now: Date.now(), from: head?.source, savedAt: head?.savedAt, fallbackBranch: head?.proposal.repo.branch ?? "main" },
     wanted
   );
-  return { ok: true, status: 200, code: "ledger", ledgerOn: true, mode: "on", ...matched, ...read, transfersCode: false, checksOut: false };
+  // The log here keeps no call keys: a revision that `record_ops` did not write is a v1 save.
+  const { log, keys } = ledgerOf(project);
+  const byOps = new Map(Object.entries(keys).map(([name, call]) => [call.revision, name]));
+  const newestFirst = [...log].reverse().map((entry) => ({ ...entry, type: entry.op.type, idempotencyKey: byOps.get(entry.revision) ?? v1CallKey(entry.revision) }));
+  const lastSave = wanted.section === "workstreams" && wanted.branch ? lastSaveOf(newestFirst, wanted.branch) : undefined;
+  return { ok: true, status: 200, code: "ledger", ledgerOn: true, mode: "on", ...matched, ...read, ...(lastSave ? { lastSave } : {}), transfersCode: false, checksOut: false };
 }
 
 /** Zero-argument calls: the project comes from the repository (stage 4 on the server). */

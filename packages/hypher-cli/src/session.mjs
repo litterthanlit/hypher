@@ -120,9 +120,10 @@ export const KEEPS_SEAL_BASELINE = new Set(["compact", "clear"]);
  * `source` is the SessionStart hook's: for `compact` and `clear` the session goes on with the same work, so the
  * seal baseline stays where it was and edits made before it still count at the next Stop. Anything else (or no
  * source, as for `hypher resume` and the MCP tool) moves the baseline to the tree now.
- * @param {{ env: NodeJS.ProcessEnv, cwd: string, destination: string, sessionId?: string, now?: number, timeoutMs?: number, full?: boolean, source?: string }} options
+ * `reserve` is the room the caller needs after a note that can be saved over.
+ * @param {{ env: NodeJS.ProcessEnv, cwd: string, destination: string, sessionId?: string, now?: number, timeoutMs?: number, full?: boolean, source?: string, reserve?: number }} options
  */
-export async function resumeHere({ env, cwd, destination, sessionId, now = Date.now(), timeoutMs = 2_500, full = false, source }) {
+export async function resumeHere({ env, cwd, destination, sessionId, now = Date.now(), timeoutMs = 2_500, full = false, source, reserve = 0 }) {
   const identity = readRepoIdentity(cwd);
   if (!identity) return hasNoCommits(cwd) ? { status: "no-commits", note: NO_COMMITS_LINE } : { status: "not-git", note: "" };
   if (!identity.repository) {
@@ -255,7 +256,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   const merged = mergedPulls(snapshot.root, proposal);
   const ackHint = prepared.receiptId ? ACK_HINT : null;
   const note = ledgerNote
-    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, mergedPulls: merged })
+    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, mergedPulls: merged, reserve: parsed.readOnly ? 0 : reserve })
     : renderHandoffNote({
       proposal,
       revision: prepared.revision,
@@ -505,6 +506,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
       agent,
     }, snapshot.branch, {
       sealTree: tree,
+      askedTree: undefined,
       ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
     });
   });
@@ -688,6 +690,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
     ledger: { on: true, labeledBranch: null, branch: snapshot.branch, windowStale: true },
   }, snapshot.branch, {
     sealTree: tree,
+    askedTree: undefined,
     ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
   }));
   return {

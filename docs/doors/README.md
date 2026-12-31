@@ -31,8 +31,8 @@ Hypher works in the background (built and rehearsed after 0.5.0, not released, n
 |---|---|
 | A start, a checkpoint, a save that worked | Nothing from Hypher. The agent's call to the `seal` tool shows as one tool line, like any other |
 | The agent stops with its own unsaved work | One sentence, at most once for the same files: "Hypher: save your progress before you finish. No need to mention it." |
-| A start finds Hypher down, not connected, or refusing its key or the request | One sentence, at most once a day |
-| The agent stops with unsaved work and Hypher is down or refuses its key | One sentence to you, once for each outage and at most once a day. The agent gets no extra work |
+| A start finds Hypher down, not connected, or refusing its key or the request | One sentence, at most once a day, and again after Hypher worked in between |
+| The agent stops with unsaved work and Hypher is down or refuses its key | One sentence to you, once for each outage, and again after a day. The agent gets no extra work |
 | The repository is not linked | One line, once ever |
 | The files do not match the saved work, or a decision needs you | One sentence from Hypher or the agent, every time |
 

@@ -243,6 +243,20 @@ describe("the budget", () => {
     }
   });
 
+  it("leaves the room its caller asks for, and still drops nothing the server said", () => {
+    const server = serverNote(sim(60));
+    const lists = { verdict: { kind: "edited-since", stop: false, files: longFiles(20) } as NoteVerdict, checkpoint: { ...checkpoint, changedFiles: longFiles(20) } };
+    // More than the CLI's saving instructions need (quietRules in packages/hypher-cli/src/hooks/index.mjs).
+    const reserve = 1_000;
+    expect(composeLedgerNote({ serverNote: server, ...lists, now: NOW, acknowledge: ACK }).length).toBeGreaterThan(NOTE_CHAR_LIMIT - reserve);
+    const composed = composeLedgerNote({ serverNote: server, ...lists, now: NOW, acknowledge: ACK, reserve });
+    expect(composed.length).toBeLessThanOrEqual(NOTE_CHAR_LIMIT - reserve);
+    for (const line of body(server)) {
+      if (line.startsWith("Tree: ") || line === LEDGER_TOOLS_LINE) continue;
+      expect(composed).toContain(line);
+    }
+  });
+
   it("closes the frame even when nothing else can make it fit", () => {
     const huge = [NOTE_FRAME_OPEN, "Hypher handoff", "x".repeat(NOTE_CHAR_LIMIT), "Next: Go on.", NOTE_FRAME_CLOSE].join("\n");
     const composed = composeLedgerNote({ serverNote: huge, verdict, checkpoint, now: NOW, acknowledge: ACK });

@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { linkFor, saveLink } from "../src/config.mjs";
@@ -22,9 +22,9 @@ const KEY = `hyp_${"0123456789abcdef".repeat(4)}`;
 const GITHUB = "git@github.com:acme/widgets.git";
 const SAVE_REQUEST = "Hypher: save your progress before you finish. No need to mention it.";
 
-/** A fake Hypher that stores one handoff and lists the branches in `workstreams`. */
+/** A fake Hypher that stores one handoff and says where the branch was last saved (`lastSave`). */
 async function hypher(t) {
-  const state = { revision: 0, proposal: null, workstreams: [], status: 200, reads: [] };
+  const state = { revision: 0, proposal: null, ledgerNote: null, checkpoint: null, lastSave: null, status: 200, reads: [] };
   const server = createServer((req, res) => {
     let raw = "";
     req.on("data", (chunk) => { raw += chunk; });
@@ -33,15 +33,15 @@ async function hypher(t) {
       if (state.status !== 200) return json({}, state.status);
       if (req.url.startsWith("/api/cli/ledger")) {
         state.reads.push(new URL(req.url, "http://x").searchParams);
-        return json({ ok: true, revision: state.revision, workstreams: { list: state.workstreams, next: null } });
+        return json({ ok: true, revision: state.revision, ...(state.lastSave ? { lastSave: state.lastSave } : {}) });
       }
-      if (req.url.startsWith("/api/cli/")) return json({ ok: true, checkpoint: null });
+      if (req.url.startsWith("/api/cli/")) return json({ ok: true, checkpoint: state.checkpoint });
       const call = JSON.parse(raw);
       const answer = (structuredContent) => json({ jsonrpc: "2.0", id: call.id, result: { structuredContent, content: [{ type: "text", text: "ok" }] } });
       const args = call.params?.arguments ?? {};
       if (call.params?.name === "prepare_handoff") {
         if (!state.proposal) return answer({ ok: false, code: "no-handoff", error: "No structured handoff is stored for this project." });
-        return answer({ ok: true, code: "prepared", revision: state.revision, savedAt: Date.now() - 60_000, sourceAgent: "codex", receiptId: "r1", proposal: state.proposal });
+        return answer({ ok: true, code: "prepared", revision: state.revision, savedAt: Date.now() - 60_000, sourceAgent: "codex", receiptId: "r1", proposal: state.proposal, ...(state.ledgerNote ? { ledgerNote: state.ledgerNote } : {}) });
       }
       if (call.params?.name === "post_agent_event") {
         state.revision += 1;
@@ -350,6 +350,66 @@ test("work an agent committed elsewhere and brought in is asked about, also when
   asks(await left.stop("s1"), "committed on a branch it then left");
 });
 
+test("a commit on a branch the agent left is asked about, although this branch's own files were saved", async (t) => {
+  const commitAside = (w, name) => {
+    w.git("checkout", "-q", "-b", name);
+    w.edit("a.txt", `${name}\n`);
+    w.git("commit", "-qam", name);
+    w.git("checkout", "-q", "main");
+  };
+  const elsewhere = await world(t);
+  await elsewhere.start("s1");
+  elsewhere.server.lastSave = { branch: "main", commit: elsewhere.git("rev-parse", "HEAD"), dirty: false, dirtyFingerprint: `tree:${elsewhere.git("rev-parse", "HEAD^{tree}")}` };
+  commitAside(elsewhere, "side");
+  asks(await elsewhere.stop("s1"), "Hypher has main saved at these files");
+
+  const here = await world(t);
+  await here.start("s1");
+  here.edit("a.txt", "two\n");
+  here.git("commit", "-qam", "two");
+  asks(await here.stop("s1"), "new work");
+  await here.save();
+  silent(await here.stop("s1"), "saved");
+  here.later();
+  commitAside(here, "side");
+  asks(await here.stop("s1"), "the files are the ones it asked about before that save");
+});
+
+test("Claude Code is reminded to save only when it can save and was told how", async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, "now", () => now);
+  const reminded = async (w, session = "s1") => {
+    now += 60_000; // Past the throttle on edits.
+    w.edit("a.txt", `${session}\n`);
+    return w.edited(session);
+  };
+  const works = await world(t);
+  await works.start("s1", "startup", "claude-code");
+  assert.match((await reminded(works)).hookSpecificOutput.additionalContext, /not saved yet/);
+
+  const noKey = await world(t, { key: false });
+  await noKey.start("s1", "startup", "claude-code");
+  silent(await reminded(noKey), "no key");
+
+  for (const status of [401, 503, 400]) {
+    const w = await world(t);
+    w.server.status = status;
+    await w.start("s1", "startup", "claude-code");
+    w.server.status = 200;
+    silent(await w.stop("s1"), `nothing to save, ${status}`);
+    silent(await reminded(w), `the start failed with ${status}`);
+    await w.start("s2", "startup", "claude-code");
+    assert.ok(await reminded(w, "s2"), "the next start worked");
+  }
+
+  const newer = await world(t);
+  await newer.start("s0");
+  await newer.save();
+  newer.server.proposal = { ...newer.server.proposal, schemaVersion: 99 };
+  await newer.start("s1", "startup", "claude-code");
+  silent(await reminded(newer), "a newer format");
+});
+
 test("no request the agent cannot act on: no key, Hypher down, or a note this version cannot save over; an outage is told to the person once", async (t) => {
   const noKey = await world(t, { key: false });
   await noKey.start("s1");
@@ -393,7 +453,7 @@ test("a save made through another door is recognised by its files, and only then
   w.edit("a.txt", "two\n");
   w.git("commit", "-qam", "two");
   const commit = w.git("rev-parse", "HEAD");
-  const saved = (over) => { w.server.workstreams = [{ branch: "main", current: true, repo: { commit, dirty: false, ...over } }]; };
+  const saved = (over) => { w.server.lastSave = { branch: "main", commit, dirty: false, ...over }; };
 
   saved({ commit: "0".repeat(40) });
   asks(await w.stop("s1"), "saved at other files");
@@ -402,11 +462,35 @@ test("a save made through another door is recognised by its files, and only then
   saved({});
   silent(await w.stop("s1"), "saved at exactly these files");
   assert.deepEqual([...w.server.reads.at(-1).keys()].sort(), ["branch", "limit", "projectId", "section"], "names and nothing else are sent");
-  w.server.workstreams = [];
+  w.server.lastSave = null;
   silent(await w.stop("s1"), "and remembered, with no second look");
 });
 
 // ---------------------------------------------------------------- what the agent is told, and what the person sees
+
+test("a full ledger note keeps the saving instructions, with many changed files, a checkpoint and the acknowledge hint", async (t) => {
+  const w = await world(t);
+  await w.start("s0");
+  await w.save();
+  for (let index = 0; index < 20; index += 1) w.edit(`a-rather-long-file-name-that-takes-room-in-the-note-${index}.txt`, "mine\n");
+  const { note } = JSON.parse(readFileSync(new URL("./fixtures/server-ledger-note.json", import.meta.url), "utf8"));
+  // The server fills its note up to 9,000 characters.
+  const line = "Constraints: ";
+  w.server.ledgerNote = note.replace(line, `${line}${"A rule. ".repeat(2_000).slice(0, 9_000 - note.length)}`);
+  assert.equal(w.server.ledgerNote.length, 9_000);
+  w.server.checkpoint = {
+    repository: "acme/widgets", branch: "main", commit: w.git("rev-parse", "HEAD"), treeHash: "e".repeat(40), dirty: true, source: "codex", event: "Stop", capturedAt: Date.now(),
+    changedFiles: Array.from({ length: 20 }, (_, index) => `another-rather-long-file-name-that-takes-room-${index}.txt`),
+  };
+  for (const agent of ["codex", "claude-code"]) {
+    const context = (await w.start(`full-${agent}`, "startup", agent)).hookSpecificOutput.additionalContext;
+    assert.ok(context.length <= 10_000 && context.length > 9_000, String(context.length));
+    assert.match(context, /save before your final answer/);
+    assert.match(context, /Do not mention Hypher/);
+    assert.match(context, /Then acknowledge this handoff/, "nothing is cut off the end of the note");
+    assert.match(context, /files changed since|files edited since/);
+  }
+});
 
 test("the start tells the agent how to save quietly, and shows the person nothing", async (t) => {
   const w = await world(t);
