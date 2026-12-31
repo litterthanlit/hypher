@@ -11,6 +11,7 @@ import {
   BETA_REQUEST_STATUSES,
   type BetaFeedbackStatus,
   type BetaRequestStatus,
+  inviteLink,
 } from "@/lib/beta";
 
 type AdminTab = "requests" | "invites" | "feedback";
@@ -71,7 +72,7 @@ type ApprovedInvite = {
   requestId: string;
   name: string;
   email: string;
-  code: string;
+  link: string;
 };
 
 function formatDate(ts?: number): string {
@@ -102,7 +103,7 @@ export function BetaAdminPanel() {
   const [maxRedemptions, setMaxRedemptions] = useState(1);
   const [expiresInDays, setExpiresInDays] = useState(30);
   const [creating, setCreating] = useState(false);
-  const [newCode, setNewCode] = useState<string | null>(null);
+  const [newLink, setNewLink] = useState<string | null>(null);
   const [approvedInvite, setApprovedInvite] = useState<ApprovedInvite | null>(null);
 
   const handleCreate = useCallback(async () => {
@@ -116,9 +117,10 @@ export function BetaAdminPanel() {
         maxRedemptions,
         ...(expiresAt ? { expiresAt } : {}),
       });
-      setNewCode(result.code);
-      await navigator.clipboard.writeText(result.code);
-      toast.success("Invite created and copied.");
+      const link = inviteLink(window.location.origin, result.code);
+      setNewLink(link);
+      await navigator.clipboard.writeText(link);
+      toast.success("Invite link created and copied.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not create invite.");
     } finally {
@@ -139,11 +141,11 @@ export function BetaAdminPanel() {
         requestId: request.id,
         name: request.name,
         email: request.email,
-        code: result.code,
+        link: inviteLink(window.location.origin, result.code),
       };
       setApprovedInvite(next);
-      await navigator.clipboard.writeText(result.code);
-      toast.success("Request approved and invite copied.");
+      await navigator.clipboard.writeText(next.link);
+      toast.success("Request approved and invite link copied.");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not approve request.");
     }
@@ -215,9 +217,9 @@ export function BetaAdminPanel() {
 
         {approvedInvite ? (
           <div className="beta-new-code beta-approved-code">
-            <span>Send this invite to {approvedInvite.name} ({approvedInvite.email}):</span>
-            <code>{approvedInvite.code}</code>
-            <button type="button" className="api-key-dismiss-btn" onClick={() => void navigator.clipboard.writeText(approvedInvite.code)}>
+            <span>Send this link to {approvedInvite.name} ({approvedInvite.email}):</span>
+            <code>{approvedInvite.link}</code>
+            <button type="button" className="api-key-dismiss-btn" onClick={() => void navigator.clipboard.writeText(approvedInvite.link)}>
               Copy
             </button>
             <button type="button" className="api-key-dismiss-btn" onClick={() => setApprovedInvite(null)}>
@@ -281,11 +283,11 @@ export function BetaAdminPanel() {
                   {creating ? "Creating..." : "Create"}
                 </button>
               </div>
-              {newCode ? (
+              {newLink ? (
                 <div className="beta-new-code">
                   <span>Copy this now:</span>
-                  <code>{newCode}</code>
-                  <button type="button" className="api-key-dismiss-btn" onClick={() => void navigator.clipboard.writeText(newCode)}>
+                  <code>{newLink}</code>
+                  <button type="button" className="api-key-dismiss-btn" onClick={() => void navigator.clipboard.writeText(newLink)}>
                     Copy
                   </button>
                 </div>
@@ -454,7 +456,7 @@ function RequestAdminRow({
         </button>
         {row.status !== "approved" ? (
           <button type="button" className="api-key-copy-btn" onClick={() => void onApprove(row)}>
-            Approve + copy invite
+            Approve + copy invite link
           </button>
         ) : null}
         {BETA_REQUEST_STATUSES.filter((status) => status !== "approved" && status !== row.status).map((status) => (

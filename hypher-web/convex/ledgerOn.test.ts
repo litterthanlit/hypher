@@ -96,6 +96,36 @@ const newest = (w: World) => w.handoffs().at(-1) as Record<string, any>;
 const decisionTexts = (w: World) => activeItems(w.state(), "decision").map((item) => item.text);
 const constraintTexts = (w: World) => activeItems(w.state(), "constraint").map((item) => item.text);
 
+describe("the read route says at which files a branch was last saved", () => {
+  const lastSave = async (w: World, branch = "main") => {
+    const read = await w.fake.run(handlers.read, { userId: "u1", projectId: w.projectId, query: { section: "workstreams", limit: 1, branch }, now: 9_000 });
+    expect(read.ok).toBe(true);
+    return read.lastSave?.commit;
+  };
+  const head = (w: World) => w.ledgerRow().revision;
+  const record = async (w: World, commit: string, ops: unknown[]) => {
+    expect(await w.append({ baseRevision: head(w), repo: repoAt("main", commit), ops })).toMatchObject({ ok: true });
+  };
+  const check = { type: "evidence.record", command: "npm test", exitCode: 0, tree: "e".repeat(40), capturedAt: 600 };
+
+  it("counts a seal, and a v1 save that kept the goal and the next action, but not a check recorded alone", async () => {
+    const w = await onProject();
+    await record(w, "checked1", [check]);
+    expect(await lastSave(w), "a check after the save").toBe("abc123");
+    await record(w, "sealed1", [{ type: "seal", nextAction: "Ship it" }, { ...check, capturedAt: 601 }]);
+    expect(await lastSave(w)).toBe("sealed1");
+    await record(w, "checked2", [{ ...check, capturedAt: 602 }]);
+    expect(await lastSave(w)).toBe("sealed1");
+
+    const cli = new Cli(w, "claude-code", "main", "kept001");
+    await cli.resume();
+    expect(await cli.seal((view) => ({ decisions: [...view.decisions, { decision: "Use Postgres", reason: "The team knows it", sourceRefs: ["claude-session"] }], sources: [...view.sources, { ref: "claude-session", kind: "agent_report" }] }))).toMatchObject({ ok: true });
+    expect(w.fake.rows("handoffOps").filter((row) => row.revision === head(w)).map((row) => row.type), "no seal op").toEqual(["decision.add"]);
+    expect(await lastSave(w)).toBe("kept001");
+    expect(await lastSave(w, "feature")).toBeUndefined();
+  });
+});
+
 describe("mode on: a v1 save goes through the ledger", () => {
   it("diffs the snapshot into ops, folds them in the same transaction, and stores the writer's window", async () => {
     const w = await onProject();

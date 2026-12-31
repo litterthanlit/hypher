@@ -59,6 +59,11 @@ export function normalizeInviteCode(input: string): string {
   return input.replace(/\s+/g, "").trim().toUpperCase();
 }
 
+/** What an admin sends: the code is already filled in when the person arrives, also when they must sign in first. */
+export function inviteLink(origin: string, code: string): string {
+  return new URL(`/app?invite=${encodeURIComponent(normalizeInviteCode(code))}`, origin).toString();
+}
+
 export function normalizeBetaRequestEmail(input: string): string {
   return input.trim().toLowerCase();
 }

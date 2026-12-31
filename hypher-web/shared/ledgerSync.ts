@@ -58,6 +58,17 @@ export function v1CallKey(revision: number): string {
 }
 
 /**
+ * The files the newest save of a branch was made at. A save is a call with a `seal`, or a v1 save, which carries no
+ * `seal` when the goal and the next action stayed the same. Recording a check alone is not a save.
+ */
+export function lastSaveOf(
+  newestFirst: ReadonlyArray<{ type: string; branch: string; revision: number; idempotencyKey: string; repo?: RepoSnapshot }>,
+  branch: string
+): RepoSnapshot | undefined {
+  return newestFirst.find((op) => op.branch === branch && (op.type === "seal" || op.idempotencyKey === v1CallKey(op.revision)))?.repo;
+}
+
+/**
  * The view the caller was shown, as the diff needs it. Decisions and constraints belong to the project,
  * so they are the previous snapshot's. Goal, next action, tasks, blockers, and evidence belong to a
  * branch: when the previous snapshot was saved on the same branch it is the base as it stands; when it

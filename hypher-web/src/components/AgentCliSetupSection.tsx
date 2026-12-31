@@ -13,6 +13,7 @@ import {
   agentConnectionStatus,
   cliInstallerStatus,
   formatLastUsed,
+  installerConnected,
   type ApiKeyConnectionRow,
   type OAuthConnectionRow,
 } from "@/lib/agentCliSetup";
@@ -131,14 +132,10 @@ export function AgentCliSetupSection({
         </article>
         {AGENT_CLI_DOORS.map((door) => {
           const status = statuses?.[door.id];
-          return (
-            <article key={door.id} className="integrations-cli-card" aria-labelledby={`cli-${door.id}`}>
-              <header className="integrations-cli-head">
-                <h5 id={`cli-${door.id}`}>{door.name}</h5>
-                <span className="integrations-cli-status" data-connected={status ? "true" : "false"}>
-                  {statuses === undefined ? "Checking…" : status ?? "Not connected"}
-                </span>
-              </header>
+          // The page can't see which agents the installer found, so it says how to check instead of "Connected".
+          const viaInstaller = published && !status && installerConnected(apiKeys);
+          const setup = (
+            <>
               <ol className="integrations-cli-steps">
                 <li>Run this once in Terminal.</li>
                 <li>{door.signIn}</li>
@@ -159,6 +156,30 @@ export function AgentCliSetupSection({
                   <code>{door.connect}</code>
                 </pre>
               </div>
+            </>
+          );
+          return (
+            <article key={door.id} className="integrations-cli-card" aria-labelledby={`cli-${door.id}`}>
+              <header className="integrations-cli-head">
+                <h5 id={`cli-${door.id}`}>{door.name}</h5>
+                <span className="integrations-cli-status" data-connected={status ? "true" : "false"}>
+                  {statuses === undefined ? "Checking…" : status ?? (viaInstaller ? "Through the installer" : "Not connected")}
+                </span>
+              </header>
+              {viaInstaller ? (
+                <>
+                  <p className="integrations-cli-summary">
+                    Nothing to paste. The installer adds Hypher to {door.name} when it finds it on your computer. If you
+                    added {door.name} later, run the installer again. To check, run hypher doctor.
+                  </p>
+                  <details className="integrations-cli-summary">
+                    <summary>Connect {door.name} without the installer</summary>
+                    {setup}
+                  </details>
+                </>
+              ) : (
+                setup
+              )}
               <dl className="integrations-cli-commands">
                 <div>
                   <dt>When you stop, say</dt>

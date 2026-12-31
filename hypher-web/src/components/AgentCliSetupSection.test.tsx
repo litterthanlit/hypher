@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { keyNameFor } from "../../shared/cliDevice";
 import { AgentCliSetupSection } from "./AgentCliSetupSection";
 
 describe("AgentCliSetupSection", () => {
@@ -49,5 +50,38 @@ describe("AgentCliSetupSection", () => {
     );
     expect(html).toContain('data-connected="true"');
     expect(html).toContain("Connected · 1 key · last used");
+  });
+
+  describe("after hypher init connected a computer", () => {
+    const now = Date.now();
+    const installed = { name: keyNameFor("builder-mac"), createdAt: now };
+    const card = (props: Partial<Parameters<typeof AgentCliSetupSection>[0]>, id: string) => {
+      const html = renderToStaticMarkup(<AgentCliSetupSection connections={[]} published {...props} />);
+      return html.match(new RegExp(`<article[^>]*aria-labelledby="cli-${id}".*?</article>`, "s"))![0];
+    };
+
+    it.each(["claude-code", "codex"])("does not ask for a second setup of %s", (id) => {
+      const html = card({ apiKeys: [installed] }, id);
+      expect(html).toContain("Nothing to paste.");
+      expect(html).not.toContain("Not connected");
+      // Folded away, not removed. Never "Connected": the page cannot see which agents the installer found.
+      expect(html.indexOf("mcp add")).toBeGreaterThan(html.indexOf("<details"));
+      expect(html).toContain('data-connected="false"');
+    });
+
+    it.each([
+      ["no key", []],
+      ["a revoked installer key", [{ ...installed, revokedAt: now }]],
+      ["a key made by hand for a cloud session", [{ ...installed, name: "Claude cloud" }]],
+    ])("still shows the setup with %s", (_label, apiKeys) => {
+      const html = card({ apiKeys }, "codex");
+      expect(html).toContain("Not connected");
+      expect(html).not.toContain("<details");
+    });
+
+    it("keeps a real sign-in as Connected", () => {
+      const connections = [{ clientId: "hypher-codex", expiresAt: now + 60_000 }];
+      expect(card({ apiKeys: [installed], connections }, "codex")).toContain("Connected · not used yet");
+    });
   });
 });

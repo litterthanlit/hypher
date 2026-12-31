@@ -1,8 +1,8 @@
 /**
  * Reading the decision ledger (M2 slice 6): `GET /api/cli/ledger`, the one route that lists every
  * item, dispute, and workstream of a project whose ledger is on. `hypher resume --full` prints what it
- * returns, and `seal` reads the active decisions once when a decision is replaced by its words.
- * Only a project in mode `on` ever reaches this; for any other the route says the ledger is not on.
+ * returns, `seal` reads the active decisions once when a decision is replaced by its words, and `Stop` looks here
+ * before it asks for a save. For a project whose ledger is not on, the route says so.
  */
 import { HypherUnavailable } from "./api.mjs";
 import { noteText } from "../vendor/handoffNote.mjs";
@@ -46,6 +46,29 @@ export async function readActiveItems(client, { projectId, branch, kind }) {
     items: page.list.filter((item) => typeof item?.id === "string" && typeof item.text === "string").map((item) => ({ id: item.id, text: item.text })),
     complete: page.next === null || page.next === undefined,
   };
+}
+
+/**
+ * Whether these exact files were already saved on this branch through any door: Hypher's hosted tools, another computer,
+ * or another checkout. Those saves never touch this computer's state. With `unreachable` or `refused` (the key), a save
+ * would fail now. A project whose ledger is off, or an older server, cannot say, so it answers `unsaved`.
+ * @returns {Promise<"saved" | "unsaved" | "unreachable" | "refused">}
+ */
+export async function savedElsewhere(client, { projectId, snapshot }) {
+  try {
+    const answer = await client.send("GET", ledgerRoute({ projectId, branch: snapshot.branch, section: "workstreams", limit: 1 }));
+    if (answer.status === 401) return "refused";
+    if (answer.status === 429 || answer.status >= 500) return "unreachable";
+    // Not the workstream's own files: those also move when an agent only records a check.
+    const save = answer.json?.lastSave;
+    if (save?.branch !== snapshot.branch) return "unsaved";
+    const { commit, dirty, dirtyFingerprint } = save;
+    const same = dirtyFingerprint ? dirtyFingerprint === `tree:${snapshot.tree}` : dirty === false && !snapshot.dirty && commit === snapshot.commit;
+    return same ? "saved" : "unsaved";
+  } catch (error) {
+    if (error instanceof HypherUnavailable) return "unreachable";
+    throw error;
+  }
 }
 
 /** Every page of one list, newest first, until `next` is null or the cap. */

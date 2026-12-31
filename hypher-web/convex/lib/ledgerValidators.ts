@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { repoSnapshotValidator } from "./structuredHandoffValidators";
 
 /**
  * Validators for the decision ledger tables (M2). Op types, statuses, origins, and the mode are plain
@@ -125,6 +126,8 @@ export const ledgerReadWireValidator = v.object({
   items: v.optional(v.any()),
   disputes: v.optional(v.any()),
   workstreams: v.optional(v.any()),
+  /** The files the branch's newest save was made at, when `section` is `workstreams`. */
+  lastSave: v.optional(repoSnapshotValidator),
   transfersCode: v.optional(v.boolean()),
   checksOut: v.optional(v.boolean()),
 });

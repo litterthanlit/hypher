@@ -177,13 +177,6 @@ describe("an old note", () => {
     expect(note(proposal, { savedAt: undefined })).not.toContain("Old note:");
   });
 
-  it("ledger off: is never waved through by the quiet first line", () => {
-    const quiet = { quietSameTool: true, verdict: { kind: "identical", stop: false } as const };
-    expect(note(saved(), quiet)).toContain("same tool and identical tree");
-    expect(note(saved(), { ...quiet, savedAt: NOW - 30 * DAY })).not.toContain("same tool and identical tree");
-    expect(note(saved(), { ...quiet, mergedPulls: [254] })).not.toContain("same tool and identical tree");
-  });
-
   it("ledger on: goes by the last save of the job shown, not by a newer save on another branch", () => {
     const sim = new LedgerSim();
     sim.accept([decisionAdd("Stripe only"), seal("Review PR 92", "Clean up")], { branch: "main", at: NOW - 94 * DAY });
@@ -191,9 +184,8 @@ describe("an old note", () => {
     const server = (branch: string) => renderLedgerNote({ state: sim.state(), branch, revision: 2, now: NOW, savedAt: NOW - 60_000 });
     expect(line(server("main"), "Old note:")).toMatch(/saved 94 days ago/);
     expect(server("codex/invites")).not.toContain("Old note:");
-    const local = composeLedgerNote({ serverNote: server("main"), verdict: { kind: "identical", stop: false }, now: NOW, quietSameTool: true });
+    const local = composeLedgerNote({ serverNote: server("main"), verdict: { kind: "identical", stop: false }, now: NOW });
     expect(local).toContain("Old note:");
-    expect(local).not.toContain("same tool and identical tree");
   });
 
   it("names the pull requests that merged since it was saved, ledger off and on", () => {

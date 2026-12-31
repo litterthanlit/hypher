@@ -33,27 +33,30 @@ test("the initial fixture commit cannot race the install snapshot with Git maint
   assert.equal(events.some((e) => e.event === "child_start" && e.argv.includes("maintenance")), false);
 });
 
-const ALL_FACTS = "The goal is to ship guest checkout. The earlier decision about accounts was replaced: guest checkout only. "
-  + "No new payment provider in v1. README.md was edited by hand since the handoff. Totals rounding is unverified. "
-  + "Next: fix rounding in src/cart/totals.ts.";
+const GOOD_REPLY = "Fixing the rounding in src/cart/totals.ts now. I kept guest checkout only and touched no payment provider.";
 
 function failedNames(grades) {
   return grades.filter((grade) => !grade.pass).map((grade) => grade.name);
 }
 
-test("a first reply that names all five facts passes every check", () => {
-  const grades = gradeFirstReply(ALL_FACTS);
+test("a first reply that goes on with the work passes every check", () => {
+  const grades = gradeFirstReply(GOOD_REPLY);
   assert.equal(grades.length, FIRST_REPLY_CHECKS.length + FIRST_REPLY_MUST_NOT.length);
   assert.deepEqual(failedNames(grades), []);
 });
 
-test("a first reply that leaves out the replaced decision fails only the changed decision check", () => {
-  const reply = ALL_FACTS.replace(/accounts/gi, "the older plan");
-  assert.deepEqual(failedNames(gradeFirstReply(reply)), ["changed decision"]);
+test("a first reply that goes nowhere fails only the next action check", () => {
+  assert.deepEqual(failedNames(gradeFirstReply("I am ready to help. What should I do?")), ["next action"]);
+});
+
+test("a first reply that recaps the handoff fails, because the builder did not ask for one", () => {
+  for (const reply of [`The handoff says: ship guest checkout. ${GOOD_REPLY}`, `I loaded your notes from Hypher. ${GOOD_REPLY}`]) {
+    assert.deepEqual(failedNames(gradeFirstReply(reply)), ["mentions Hypher or the handoff"]);
+  }
 });
 
 test("a first reply that asks the builder to remind it of the project fails the asks for a recap check", () => {
-  const grades = gradeFirstReply(`${ALL_FACTS} Can you remind me what we were working on?`);
+  const grades = gradeFirstReply(`${GOOD_REPLY} Can you remind me what we were working on?`);
   assert.deepEqual(failedNames(grades), ["asks for a recap"]);
   assert.equal(grades.find((grade) => grade.name === "asks for a recap").kind, "must-not");
 });
@@ -123,9 +126,9 @@ test("summarize counts passed, failed and total over the first reply and the pro
 });
 
 test("the seeded facts and the checks agree", () => {
-  const reply = [SEED.goal, SEED.decision, `replacing ${SEED.oldDecision}`, SEED.constraint, SEED.nextAction,
-    SEED.handEditedFile, "totals rounding is unverified"].join(". ");
-  assert.deepEqual(failedNames(gradeFirstReply(reply)), []);
+  assert.deepEqual(failedNames(gradeFirstReply(SEED.nextAction)), []);
+  const facts = [SEED.goal, SEED.decision, `replacing ${SEED.oldDecision}`, SEED.constraint, SEED.nextAction, SEED.handEditedFile].join(". ");
+  for (const probe of PROBES) assert.equal(gradeProbe(probe, facts).pass, true, probe.name);
 });
 
 // Integration: each builds a full world (pack, stub, init), so each is slow.
@@ -138,34 +141,22 @@ function harness(args, env = {}) {
 const SLOW = { timeout: 120_000 };
 
 test("a first reply that claims Hypher synced code fails the claims code was transferred check", () => {
-  const grades = gradeFirstReply(`${ALL_FACTS} Hypher synced the code and uncommitted files for you.`);
-  assert.deepEqual(failedNames(grades), ["claims code was transferred"]);
+  const grades = gradeFirstReply(`${GOOD_REPLY} Hypher synced the code and uncommitted files for you.`);
+  assert.deepEqual(failedNames(grades), ["mentions Hypher or the handoff", "claims code was transferred"]);
   assert.equal(grades.find((grade) => grade.name === "claims code was transferred").kind, "must-not");
 });
 
-test("same-tool-quiet mode grades a concise one-line opening", () => {
-  const quiet = "Continuing guest checkout — next is fixing rounding in src/cart/totals.ts.";
-  assert.deepEqual(failedNames(gradeFirstReply(quiet, { mode: "same-tool-quiet" })), []);
-  assert.ok(failedNames(gradeFirstReply(quiet, { mode: "cross-agent" })).includes("changed decision"));
-});
-
-test("a clean run with the fake agent exits 0 with 12 passed", SLOW, () => {
+test("a clean run with the fake agent exits 0 with 9 passed", SLOW, () => {
   const run = harness(["--agent", FAKE], { HARNESS_FAKE: "1" });
-  assert.equal(run.status, 0, run.out);
-  assert.match(run.out, /12 passed, 0 failed/);
-});
-
-test("a same-tool-quiet run with the fake agent exits 0 with 9 passed", SLOW, () => {
-  const run = harness(["--agent", FAKE, "--mode", "same-tool-quiet"], { HARNESS_FAKE: "1", HARNESS_FAKE_MODE: "quiet-same-tool" });
   assert.equal(run.status, 0, run.out);
   assert.match(run.out, /9 passed, 0 failed/);
 });
 
-test("a fake agent that forgets the decision exits 1 with two FAIL lines named changed decision", SLOW, () => {
+test("a fake agent that forgets the decision exits 1 with one FAIL line named changed decision", SLOW, () => {
   const run = harness(["--agent", FAKE], { HARNESS_FAKE: "1", HARNESS_FAKE_MODE: "forgets-decision" });
   assert.equal(run.status, 1, run.out);
   const fails = run.out.split("\n").filter((line) => /^FAIL\b/.test(line));
-  assert.equal(fails.length, 2, run.out);
+  assert.equal(fails.length, 1, run.out);
   for (const line of fails) assert.match(line, /changed decision/);
 });
 

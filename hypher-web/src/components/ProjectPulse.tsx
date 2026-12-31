@@ -32,6 +32,7 @@ import {
   structuredNoteView,
   type StructuredNoteView,
 } from "@/lib/projectPulse";
+import { agentUpdateText } from "@/lib/agentUpdateText";
 
 export interface PulseLedgerItem {
   id: string;
@@ -1107,15 +1108,17 @@ export function ProjectPulse({
           />
           {agentEvents?.length ? (
             <div className="agent-updates-list">
-              {agentEvents.map((event) => (
+              {agentEvents.map((event) => {
+                const update = agentUpdateText(event, ledger?.items);
+                return (
                 <article key={event.id} className="agent-update-row">
                   <div className="agent-event-meta">
                     <span>{event.source}</span>
                     <span>{event.kind.replace("_", " ")}</span>
                     <span>{timeAgo(event.createdAt)}</span>
                   </div>
-                  <h3>{event.title}</h3>
-                  <p>{event.body}</p>
+                  <h3>{update.title}</h3>
+                  <p>{update.body}</p>
                   <div className="project-pulse-row-actions">
                     {event.status === "accepted" ? (
                       <span className="project-pulse-accepted">Accepted</span>
@@ -1131,7 +1134,8 @@ export function ProjectPulse({
                     ) : null}
                   </div>
                 </article>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <p className="project-pulse-muted">

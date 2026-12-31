@@ -6,7 +6,9 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { paths } from "../env.mjs";
+import { cursorPluginCovers } from "../cursor.mjs";
 import { HOOK_AGENTS, handleAgentHook } from "../hooks/index.mjs";
+import { UNREACHABLE_NOTICE } from "../notices.mjs";
 import { HYPHER_UNAVAILABLE_LINE } from "../../vendor/handoffNote.mjs";
 
 const STDIN_TIMEOUT_MS = 2_000;
@@ -42,12 +44,13 @@ export async function run({ args, io }) {
   const payload = await readPayload(io.stdin);
   try {
     if (!HOOK_AGENTS.includes(agent)) return 0;
+    if (agent === "claude-code" && (await cursorPluginCovers(event, payload, io.env))) return 0;
     const output = await handleAgentHook(agent, event, payload, io.env);
     if (output) io.stdout.write(`${JSON.stringify(output)}\n`);
   } catch (error) {
     logError(io.env, event, error);
     if (event === "SessionStart") {
-      io.stdout.write(`${JSON.stringify({ systemMessage: HYPHER_UNAVAILABLE_LINE, hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: HYPHER_UNAVAILABLE_LINE } })}\n`);
+      io.stdout.write(`${JSON.stringify({ systemMessage: UNREACHABLE_NOTICE, hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: HYPHER_UNAVAILABLE_LINE } })}\n`);
     }
   } finally {
     // A client that keeps stdin open must not keep this hook alive.

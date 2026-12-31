@@ -47,7 +47,7 @@ Polled without an API key while waiting for you to click Approve in the browser 
 
 Sent when the outbox flushes: at `SessionStart` or any other resume (including the MCP bridge's `seal` tool when nothing was resumed here yet), `PreCompact`, `SessionEnd`, throttled at `Stop`, before a `seal` that carries hook-captured evidence (`syncHookEvidenceCheckpoint` in `src/session.mjs`), and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands bypass the 60 s throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `PreCompact`, and `SessionEnd`.
 
-The server refuses any key outside this list and independently enforces the safe check-command allowlist (`hypher-web/shared/handoffCheckpoint.ts` + `hypher-web/shared/checkCommand.ts`). It keeps only the latest checkpoint per repository and branch. At most **200** file names (`MAX_FILES = 200` in `src/hooks/index.mjs`) are included; any file name that matches a secret shape is replaced with `[file name withheld]`. Routine hook checkpoints attach at most **3** recent allowlisted check summaries (`CHECKPOINT_MAX_EVIDENCE = 3` in `src/evidence.mjs`); pre-seal sync (`syncHookEvidenceCheckpoint` in `src/session.mjs`) attaches at most **8** (`SEAL_MAX_HOOK_EVIDENCE = 8`, matching the server limit, and falling back to 3 on older servers). Previously queued evidence is revalidated before upload and unsafe entries are dropped without rewriting commands; command output (`stdout`, `stderr`, raw `error` text) is never read or sent.
+The server refuses any key outside this list and independently enforces the safe check-command allowlist (`hypher-web/shared/handoffCheckpoint.ts` + `hypher-web/shared/checkCommand.ts`). It keeps only the latest checkpoint per repository and branch, plus two lists from earlier ones on that branch: which agents sent one in the 24 hours before the branch's last checkpoint arrived, and which files they named in the 2 hours before it. Both lists stay until that branch's next checkpoint arrives, however long that takes. At most **200** file names (`MAX_FILES = 200` in `src/hooks/index.mjs`) are included; any file name that matches a secret shape is replaced with `[file name withheld]`. Routine hook checkpoints attach at most **3** recent allowlisted check summaries (`CHECKPOINT_MAX_EVIDENCE = 3` in `src/evidence.mjs`); pre-seal sync (`syncHookEvidenceCheckpoint` in `src/session.mjs`) attaches at most **8** (`SEAL_MAX_HOOK_EVIDENCE = 8`, matching the server limit, and falling back to 3 on older servers). Previously queued evidence is revalidated before upload and unsafe entries are dropped without rewriting commands; command output (`stdout`, `stderr`, raw `error` text) is never read or sent.
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -77,13 +77,13 @@ Sent during `resume` (including `SessionStart`) only when an older server omits 
 
 ### `GET /api/cli/ledger`
 
-Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100), or when `hypher seal --retire-constraint` is given words, or comes with new rules, and looks up active constraints (`kind=constraint`). Sends no request body.
+Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100), or when `hypher seal --retire-constraint` is given words, or comes with new rules, and looks up active constraints (`kind=constraint`). The `Stop` hook also sends it before it asks an agent for a save (`section=workstreams`, `limit=1`), to learn whether these files were already saved through another door; the comparison happens on this computer. Sends no request body.
 
 | Query parameter | What it is | Example | Source |
 |---|---|---|---|
 | `section` | Ledger section requested by the CLI (`items`, `disputes`, or `workstreams`) | `"items"` | `src/ledger.mjs` |
 | `kind` | Optional item filter (`decision` when resolving `--replaces` by words, `constraint` for `--retire-constraint`) | `"decision"` | `src/ledger.mjs` |
-| `limit` | Page size (`100` by default) | `"100"` | `src/ledger.mjs` |
+| `limit` | Page size (`100` by default, `1` at `Stop`) | `"100"` | `src/ledger.mjs` |
 | `cursor` | Pagination cursor returned by the previous page | `"cursor-1"` | Previous server response |
 | `projectId` | Linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
 | `branch` | Current git branch name | `"main"` | `git rev-parse --abbrev-ref HEAD` |
@@ -275,6 +275,8 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `state/outbox/`, `state/outbox-meta.json`, and `state/uploaded/` — queued checkpoints, flush timestamps, and last uploaded checkpoint per branch.
 - `state/evidence/` — mode `0600` per-worktree buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).
 - `state/worktrees/` — per-worktree revision, receipt ID, last handoff snapshot, and branch seal baseline.
+- `state/cursor/` — one small file per Cursor chat, written by the plugin (repository, branch, commit, project ID, and whether a handoff was saved). Removed after about a day.
+- `state/saves/` — per-worktree time of the last seal Hypher accepted. The Cursor plugin reads it.
 - `state/throttle/` — per-worktree timestamps for the `PostToolUse` 10 s / 60 s windows.
 - `state/verdicts/` — queued truth-check verdict reports waiting for the next `Stop`/`PreCompact`/`SessionEnd` flush.
 - `state/cloud/` — cloud session repository-link cache and checkpoint upload throttle.
@@ -284,12 +286,39 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 
 This page covers only `@litterthanlit/hypher-cli`, its hooks, and `hypher mcp`. It does not cover:
 
-- the Cursor plugin (`extensions/cursor`),
+- the Cursor plugin installed another way (`extensions/cursor`); [section 10](#10-the-cursor-plugin-init-installs) covers the copy `hypher init` installs,
 - the browser extension (`hypher-extension`),
 - the Hypher web app (`hypher-web`),
 - the standalone repo helper `hypher-web/tools/codex-claude-handoff.mjs` (which calls `handoffRepoSnapshot` and includes `worktreePath`), or
 - any agent connected directly to Hypher's `/api/mcp` server without this CLI (that agent sends whatever arguments it chooses, and the server accepts `repo.worktreePath` if supplied).
 
-## 10. This page and the code
+## 10. The Cursor plugin `init` installs
 
-`packages/hypher-cli/test/whatLeaves.test.mjs` fails whenever this CLI sends a route, MCP tool, or request field that this page does not list, and this page ships inside `@litterthanlit/hypher-cli` beside the exact version of the code it describes.
+From 0.6.0. When `hypher init` finds Cursor, it installs a plugin whose two hooks send their own requests. These go straight to Hypher, so they are **not** in `sent.jsonl`. The agent's own tool calls go through `hypher mcp` and are.
+
+| When | Request | What it carries |
+|---|---|---|
+| A chat starts | `list_projects` | Nothing about the repository. The match is made on this computer |
+| A chat starts in a linked repository | `get_project_context` | The project's ID |
+| A chat of 5 seconds or more ends in a linked repository | One handoff to Hypher's agent events | `owner/repo`, branch, commit, project name, why and how long the chat ran, and up to 30 changed file names with their git status. A name that looks like a secret becomes `[file name withheld]` |
+
+In a repository nobody linked, or one linked to two projects, only `list_projects` is sent. File contents, diffs and command output are never sent. When a chat ends, the hook sends no handoff if the agent already saved one. To know that, it reads the CLI's own record of accepted saves, and the end of Cursor's transcript, both on this computer. The transcript is never sent.
+
+### `POST /api/agent/events`
+
+The handoff a Cursor chat ends with. When the hook has a sign-in token instead of a key, the same fields go through the `post_agent_event` tool, with the project's ID.
+
+| Field | What it is | Example |
+|---|---|---|
+| `source` | Always `cursor` | `"cursor"` |
+| `kind` | Always `handoff` | `"handoff"` |
+| `title` | A fixed sentence with the repository name | `"Cursor session ended (acme/widgets)"` |
+| `body` | Repository, branch, commit, why and how long the chat ran, changed file names | `"Branch: main"` |
+| `repo` | GitHub `owner/repo` | `"acme/widgets"` |
+| `branch` | Current git branch name | `"main"` |
+| `commitSha` | Current `HEAD` commit SHA | `"0000000000000000000000000000000000000001"` |
+| `project` | The linked project's name | `"Widgets"` |
+
+## 11. This page and the code
+
+`packages/hypher-cli/test/whatLeaves.test.mjs` fails whenever this CLI sends a route, MCP tool, or request field that this page does not list. For section 10 it checks only that the route is listed. This page ships inside `@litterthanlit/hypher-cli` beside the exact version of the code it describes.

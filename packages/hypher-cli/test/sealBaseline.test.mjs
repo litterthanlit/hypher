@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { saveLink } from "../src/config.mjs";
 import { saveCredential } from "../src/credentials.mjs";
-import { handleAgentHook } from "../src/hooks/index.mjs";
+import { handleAgentHook, SAVE_REQUEST } from "../src/hooks/index.mjs";
 import { resumeHere } from "../src/session.mjs";
 import { branchState, readWorktreeState } from "../src/state.mjs";
 import { composeLedgerNote } from "../vendor/ledgerNoteLocal.mjs";
@@ -117,7 +117,7 @@ for (const handoff of [false, true]) {
 
           const asked = await stop(agent, env, repo);
           assert.equal(asked?.decision, "block", "Stop asks for a seal");
-          assert.match(asked.reason, /hypher seal/);
+          assert.equal(asked.reason, SAVE_REQUEST);
         } finally {
           fake.close();
         }

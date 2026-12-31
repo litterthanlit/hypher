@@ -5,6 +5,7 @@
 // This is a pilot path: the live switch is not recorded, so never label
 // either door as supported here.
 
+import { keyNameFor } from "../../shared/cliDevice";
 import { localAgentKindForClientId } from "../../shared/oauthClients";
 
 export const HYPHER_MCP_URL = "https://www.hypher.app/api/mcp";
@@ -132,6 +133,11 @@ export interface ApiKeyConnectionRow {
   createdAt: number;
   lastUsed?: number;
   revokedAt?: number;
+}
+
+/** True when `hypher init` connected a computer. A key made by hand, for a cloud session, says nothing about one. */
+export function installerConnected(apiKeys: ApiKeyConnectionRow[] | undefined): boolean {
+  return (apiKeys ?? []).some((key) => key.revokedAt === undefined && key.name.startsWith(keyNameFor("")));
 }
 
 export function cliInstallerStatus(

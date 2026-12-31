@@ -570,25 +570,6 @@ test("SessionStart in a project whose ledger is on asks for nothing extra and in
   } finally { await w.hypher.close(); }
 });
 
-test("the Stop hook names IDs only when the ledger flag is on", async () => {
-  const reasonOf = async (on) => {
-    const w = await world({ on });
-    try {
-      await handleAgentHook("claude-code", "SessionStart", { cwd: w.repo, session_id: "s1" }, w.env);
-      writeFileSync(path.join(w.repo, "a.txt"), `changed ${on}\n`);
-      const stop = await handleAgentHook("claude-code", "Stop", { cwd: w.repo, session_id: "s1" }, w.env);
-      return stop.reason;
-    } finally { await w.hypher.close(); }
-  };
-  const ledger = await reasonOf(true);
-  const plain = await reasonOf(false);
-  assert.match(ledger, /--replaces d-3 names the earlier decision it replaces, by the ID in the note/);
-  assert.match(ledger, /added to the ledger, never replaced/);
-  assert.ok(!ledger.includes("D1"));
-  assert.match(plain, /--replaces D1 names one it replaces/);
-  assert.ok(!plain.includes("d-3") && !plain.includes("ledger"));
-});
-
 // ---- resume --full -----------------------------------------------------------------------------------------
 
 test("resume --full in a project whose ledger is on prints the note, then every item, dispute, and workstream, one line each, in pages", async () => {

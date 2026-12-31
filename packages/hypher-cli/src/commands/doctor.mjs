@@ -22,6 +22,7 @@ import {
   projectLevelCodexHypherEntry,
   readCodexHooks,
 } from "../codex.mjs";
+import { cursorPluginFromInit, cursorPluginLastRan, cursorPluginState } from "../cursor.mjs";
 import { hasBlock } from "../agentsBlock.mjs";
 import { accountProjects, cloudMode, reconcileLink } from "../cloud.mjs";
 import { inspectRepoKit } from "../repoKit.mjs";
@@ -132,6 +133,19 @@ export async function run({ io }) {
     }
   } else {
     add("–", "Codex", "not found");
+  }
+
+  if (tools.cursor.found) {
+    const plugin = cursorPluginState(env);
+    const ranAt = cursorPluginLastRan(env);
+    if (plugin === "folder" && !cursorPluginFromInit(env)) add("–", "Cursor", "Hypher plugin copied by hand, so doctor cannot tell whether it runs");
+    else if (plugin === "folder" && ranAt) add("✓", "Cursor", `Hypher plugin installed · last ran ${new Date(ranAt).toISOString().slice(0, 16).replace("T", " ")} UTC`);
+    else if (plugin === "folder") add("!", "Cursor", "Hypher plugin installed, not seen running yet", "restart Cursor and start a chat. If this stays, check that Hypher is on under Customize → Plugins.");
+    else if (plugin === "leftover") add("!", "Cursor", `${p.cursorPlugin} holds leftover files, not a working plugin`, "run `hypher init`, then restart Cursor.");
+    else if (plugin === "none") add("!", "Cursor", "Hypher plugin not installed", "run `hypher init`, then restart Cursor.");
+    else add("!", "Cursor", `${p.cursorPlugin} is a link, and Cursor no longer loads linked plugins`, "delete that link, run `hypher init`, then restart Cursor.");
+  } else {
+    add("–", "Cursor", "not found");
   }
 
   const commandsMissing = [

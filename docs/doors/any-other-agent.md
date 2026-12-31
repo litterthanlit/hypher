@@ -18,7 +18,9 @@ Commit the block so every teammate's agent sees it. `hypher uninstall` removes i
 
 ## 2. The MCP server
 
-`init` prints one entry with the bridge's absolute path. Paste it where the tool keeps its MCP servers:
+Skip this if the agent has a terminal. The `AGENTS.md` block already tells it to run `hypher resume` and `hypher seal`, so there is nothing to paste.
+
+An agent without a terminal needs the server. `init` prints one entry with the bridge's absolute path. Put it where the tool keeps its MCP servers:
 
 ```json
 "hypher": { "command": "/Users/you/.hypher/bin/hypher", "args": ["mcp"] }
@@ -57,7 +59,7 @@ hypher seal '{"nextAction":"…","ops":[{"type":"decision.retire","id":"d-2","re
 ## Trying a tool
 
 1. Install on a Mac with a linked repository.
-2. Paste the printed entry into the tool, or skip it if the tool has a terminal and reads `AGENTS.md`.
+2. If the tool has no terminal, or does not read `AGENTS.md`, paste the printed entry into it.
 3. Start a session, check that its first answer names the handoff's next action, then make a change and save.
 4. Open Claude Code or Codex in the same repository and check that it resumes from that save.
 5. Add a row to the matrix: tool, version, date, the tier it reached, and what failed.

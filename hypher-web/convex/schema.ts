@@ -355,6 +355,8 @@ export default defineSchema({
     handoffId: v.id("handoffs"),
     revision: v.number(),
     destination: v.string(),
+    /** The branch the agent was on. Mode `on` only, so the next agent can be told who else is at work (shared/otherWork.ts). */
+    branch: v.optional(v.string()),
     result: v.union(v.literal("prepared"), v.literal("acknowledged"), v.literal("delivered"), v.literal("failed")),
     acknowledgedAt: v.optional(v.number()),
     reason: v.optional(v.string()),
@@ -407,6 +409,13 @@ export default defineSchema({
       ),
     ),
     receivedAt: v.number(),
+    /** Agents and file names from this branch's earlier checkpoints, kept for hours (shared/otherWork.ts). */
+    recent: v.optional(
+      v.object({
+        agents: v.array(v.object({ agent: v.string(), at: v.number(), left: v.optional(v.literal(true)) })),
+        files: v.array(v.object({ file: v.string(), at: v.number() })),
+      }),
+    ),
   })
     .index("by_user_project_branch", ["userId", "projectId", "branch"])
     .index("by_user_project_receivedAt", ["userId", "projectId", "receivedAt"]),

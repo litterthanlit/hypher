@@ -16,6 +16,7 @@ import { saveLink } from "../src/config.mjs";
 import { enqueue, flushOutbox, listOutbox } from "../src/outbox.mjs";
 import { NO_RETRY, resumeHere } from "../src/session.mjs";
 import { handleAgentHook } from "../src/hooks/index.mjs";
+import { UNREACHABLE_NOTICE } from "../src/notices.mjs";
 import { main } from "../src/cli.mjs";
 import { HYPHER_UNAVAILABLE_LINE } from "../vendor/handoffNote.mjs";
 
@@ -224,14 +225,14 @@ test("Hypher's JSON 401 and 429 still keep the item and are still unavailable to
   }
 });
 
-test("SessionStart shows the person the one line, beside the model's, for unavailable, not connected, and unlinked only", async () => {
+test("SessionStart shows the person the one line, and the model its own, for unavailable, not connected, and unlinked only", async () => {
   const fake = await fakeServer(NOT_HYPHER["a proxy's 403 in plain text"]);
   try {
     for (const agent of ["claude-code", "codex"]) {
       const blocked = world(fake.url);
       const out = await handleAgentHook(agent, "SessionStart", { cwd: blocked.repo, source: "startup" }, blocked.env);
-      assert.equal(out.systemMessage, HYPHER_UNAVAILABLE_LINE, agent);
-      assert.equal(out.hookSpecificOutput.additionalContext, out.systemMessage);
+      assert.equal(out.systemMessage, UNREACHABLE_NOTICE, agent);
+      assert.equal(out.hookSpecificOutput.additionalContext, HYPHER_UNAVAILABLE_LINE);
       assert.equal(out.hookSpecificOutput.hookEventName, "SessionStart");
 
       const noKey = world(fake.url, { key: false });
@@ -244,6 +245,9 @@ test("SessionStart shows the person the one line, beside the model's, for unavai
       const notLinked = await handleAgentHook(agent, "SessionStart", { cwd: unlinked.repo, source: "startup" }, unlinked.env);
       assert.match(notLinked.systemMessage, /is not linked to a Hypher project/);
       assert.equal(notLinked.hookSpecificOutput.additionalContext, `${notLinked.systemMessage} ${NO_RETRY}`);
+      const laterStart = await handleAgentHook(agent, "SessionStart", { cwd: unlinked.repo, source: "startup" }, unlinked.env);
+      assert.equal("systemMessage" in laterStart, false, "an unlinked repository is mentioned once ever");
+      assert.equal(laterStart.hookSpecificOutput.additionalContext, notLinked.hookSpecificOutput.additionalContext);
       fake.state.behavior = NOT_HYPHER["a proxy's 403 in plain text"];
     }
 
