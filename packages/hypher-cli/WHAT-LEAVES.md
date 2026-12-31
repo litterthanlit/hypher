@@ -106,7 +106,7 @@ Sent best-effort at `Stop`, `PreCompact`, and `SessionEnd` (up to 5 queued repor
 
 ### `DELETE /api/cli/key`
 
-Sent once when you run `hypher uninstall` to revoke this computer's CLI API key on Hypher. Sends no request body.
+Sent once when you run `hypher uninstall` to revoke this computer's CLI API key on Hypher. Also sent once by `hypher init` when you approved but the new key could not be saved on this computer. Sends no request body.
 
 ### `POST /api/mcp`
 

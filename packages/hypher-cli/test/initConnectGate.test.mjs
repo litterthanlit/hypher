@@ -12,7 +12,7 @@ import os from "node:os";
 import path from "node:path";
 import { main } from "../src/cli.mjs";
 import { paths } from "../src/env.mjs";
-import { saveCredential } from "../src/credentials.mjs";
+import { loadCredential, saveCredential } from "../src/credentials.mjs";
 
 const KEY = `hyp_${"a1b2c3d4e5f60718".repeat(4)}`;
 
@@ -175,6 +175,11 @@ async function startDeviceServer(t, { initialMode = "cancel" } = {}) {
         return;
       }
       if (req.url === "/api/cli/key" && req.method === "DELETE") {
+        if (state.revokeFails) {
+          res.writeHead(500, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "down" }));
+          return;
+        }
         state.revokes += 1;
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: true }));
@@ -307,4 +312,119 @@ test("pre-existing user files inside ~/.hypher survive init and uninstall", asyn
   assert.equal(removed.code, 0, removed.stdout + removed.stderr);
   assert.equal(readFileSync(customFile, "utf8"), "keep me\n", "uninstall must keep pre-existing files in ~/.hypher");
   assert.equal(existsSync(w.p.shim), false, "uninstall still removes Hypher's own files");
+});
+
+/** Finish the install, then uninstall: the key must be revoked and everything put back, however the first try ended. */
+async function assertRetryThenUninstallIsClean(w, server) {
+  const retried = await runCli(["init", "--no-browser"], w.env, w.repo);
+  assert.equal(retried.code, 0, retried.stdout + retried.stderr);
+  assert.match(retried.stdout, /Connected · key "Hypher CLI · test-laptop"/);
+
+  const removed = await runCli(["uninstall", "--yes"], w.env, w.repo);
+  assert.equal(removed.code, 0, removed.stdout + removed.stderr);
+  assert.match(removed.stdout, /revoked key "Hypher CLI · test-laptop"/);
+  assert.match(removed.stdout, /deleted the credential/);
+  assert.equal(server.state.revokes, 1, "uninstall should revoke the key");
+  assert.equal(existsSync(w.p.hypherHome), false, "uninstall should remove ~/.hypher completely");
+  for (const [file, content] of Object.entries(w.originals)) {
+    assert.equal(readFileSync(file, "utf8"), content, `uninstall should restore ${file} byte-for-byte`);
+  }
+}
+
+test("an install stopped right after approval still lets uninstall revoke the key", async (t) => {
+  const server = await startDeviceServer(t, { initialMode: "approve" });
+  const w = makeWorld(t, { url: server.url });
+
+  // The process ends the moment "Approved" is printed.
+  await assert.rejects(
+    main(["init", "--no-browser"], {
+      env: w.env,
+      cwd: w.repo,
+      isTTY: false,
+      stdout: { write: (chunk) => { if (String(chunk).includes("✓ Approved")) throw new Error("stopped"); } },
+      stderr: { write() {} },
+    }),
+    /stopped/,
+  );
+  await assertRetryThenUninstallIsClean(w, server);
+});
+
+test("an install that cannot copy its files after approval still lets uninstall revoke the key", async (t) => {
+  const server = await startDeviceServer(t, { initialMode: "approve" });
+  const w = makeWorld(t, { url: server.url });
+  let blocked = false;
+  await assert.rejects(
+    main(["init", "--no-browser"], {
+      env: w.env,
+      cwd: w.repo,
+      isTTY: false,
+      stdout: {
+        write: (chunk) => {
+          if (!blocked && String(chunk).includes("Approve")) {
+            mkdirSync(w.p.hypherHome, { recursive: true });
+            writeFileSync(w.p.libDir, "in the way\n");
+            blocked = true;
+          }
+        },
+      },
+      stderr: { write() {} },
+    }),
+    { code: "EEXIST" },
+  );
+  assert.equal(blocked, true);
+  rmSync(w.p.libDir);
+  await assertRetryThenUninstallIsClean(w, server);
+});
+
+test("init does not ask for approval when ~/.hypher cannot be written", async (t) => {
+  const server = await startDeviceServer(t, { initialMode: "approve" });
+  const w = makeWorld(t, { url: server.url });
+  writeFileSync(w.p.hypherHome, "in the way\n");
+
+  const res = await runCli(["init", "--no-browser", "--json"], w.env, w.repo);
+  assert.equal(res.code, 1);
+  assert.equal(server.state.starts, 0, "no approval should be asked for");
+  assert.match(res.stderr, /cannot write to/);
+  assert.match(res.stderr, /Nothing was installed/i);
+  const parsed = JSON.parse(res.stdout);
+  assert.equal(parsed.ok, false);
+  assert.deepEqual(parsed.changed, []);
+  assert.equal(readFileSync(w.p.hypherHome, "utf8"), "in the way\n");
+  for (const [file, content] of Object.entries(w.originals)) assert.equal(readFileSync(file, "utf8"), content);
+});
+
+for (const [name, blocked] of [["key", "credentials"], ["install record", "manifest"]]) {
+  test(`when the ${name} cannot be saved after approval, init revokes the key and exits cleanly`, async (t) => {
+    const server = await startDeviceServer(t, { initialMode: "approve" });
+    const w = makeWorld(t, { url: server.url });
+    // A directory where the file goes: ~/.hypher is writable, but this one write fails.
+    mkdirSync(w.p[blocked], { recursive: true });
+
+    const res = await runCli(["init", "--no-browser", "--json"], w.env, w.repo);
+    assert.equal(res.code, 1);
+    assert.equal(server.state.revokes, 1, "the new key should be revoked");
+    const parsed = JSON.parse(res.stdout);
+    assert.equal(parsed.ok, false);
+    assert.equal(parsed.key, null);
+    assert.deepEqual(parsed.changed, []);
+    assert.deepEqual(parsed.humanSteps, []);
+    assert.match(res.stderr, /Nothing was installed/i);
+    assert.doesNotMatch(res.stdout + res.stderr, new RegExp(KEY));
+    assert.equal(loadCredential(w.env).apiKey, null, "the revoked key should not stay on this computer");
+    for (const [file, content] of Object.entries(w.originals)) assert.equal(readFileSync(file, "utf8"), content);
+    assert.equal(existsSync(w.p.shim), false);
+  });
+}
+
+test("when a key that could not be saved cannot be revoked either, init says how to revoke it by hand", async (t) => {
+  const server = await startDeviceServer(t, { initialMode: "approve" });
+  server.state.revokeFails = true;
+  const w = makeWorld(t, { url: server.url, store: "none" });
+
+  const res = await runCli(["init", "--no-browser", "--json"], w.env, w.repo);
+  assert.equal(res.code, 1);
+  const parsed = JSON.parse(res.stdout);
+  assert.equal(parsed.humanSteps.length, 1);
+  assert.match(parsed.humanSteps[0], /Hypher CLI · test-laptop.*settings\/api-keys/);
+  assert.match(res.stderr, /settings\/api-keys/);
 });

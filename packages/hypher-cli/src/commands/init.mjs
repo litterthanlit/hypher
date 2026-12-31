@@ -5,12 +5,12 @@
  * resume commands to Claude Code and Codex.
  * Every change goes into the manifest so `uninstall` can undo exactly it.
  */
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLI_VERSION, API_KEYS_URL, apiBase, machineName, paths } from "../env.mjs";
 import { readConfig, writeConfig, linkFor, saveLink } from "../config.mjs";
-import { credentialPromptLine, credentialStore, loadCredential, saveCredential } from "../credentials.mjs";
+import { credentialPromptLine, credentialStore, deleteCredential, loadCredential, saveCredential } from "../credentials.mjs";
 import { createClient, HypherUnavailable } from "../api.mjs";
 import { runDeviceFlow } from "../device.mjs";
 import { readManifest, recordEntry, writeManifest, writeTrackedFile } from "../manifest.mjs";
@@ -43,6 +43,61 @@ function hypherHomeHasOtherFiles(hypherHome) {
     return !(state.length === 0 || (state.length === 1 && state[0] === "sent.jsonl"));
   } catch {
     return true;
+  }
+}
+
+/** Why ~/.hypher cannot be written, or null. Asked before the browser step, so nobody approves a key that has nowhere to go. */
+function hypherHomeProblem(hypherHome) {
+  const probe = path.join(hypherHome, `.write-check.${process.pid}`);
+  try {
+    mkdirSync(hypherHome, { recursive: true });
+    writeFileSync(probe, "");
+    rmSync(probe);
+    return null;
+  } catch (error) {
+    return error.code ?? "unknown error";
+  }
+}
+
+/** Add ~/.hypher itself to the manifest. The first answer to "did init create it?" is the one kept. */
+function recordHypherHome(manifest, hypherHome, owned) {
+  recordEntry(manifest, { kind: "hypher-home", id: "hypher-home", path: hypherHome,
+    createdByInit: manifest.entries.find((entry) => entry.id === "hypher-home")?.createdByInit ?? owned });
+}
+
+/**
+ * Save the approved key and, at once, the manifest entries `uninstall` needs to revoke it. Nothing may run between
+ * the two: a key without its entries is one `uninstall` never revokes.
+ * @returns {{ ok: true } | { ok: false, error: string }}
+ */
+function keepConnection(approved, config, hypherHomeOwned, env) {
+  let saved = null;
+  try {
+    saved = saveCredential(approved.apiKey, env);
+    if (!saved.ok) return { ok: false, error: saved.error };
+    const manifest = readManifest(env);
+    recordHypherHome(manifest, paths(env).hypherHome, hypherHomeOwned);
+    recordEntry(manifest, { kind: "credential", id: "credential", store: saved.store });
+    recordEntry(manifest, { kind: "api-key", id: "api-key", keyId: approved.keyId, keyName: approved.keyName });
+    writeManifest(manifest, env);
+    config.keyId = approved.keyId;
+    config.keyName = approved.keyName;
+    config.credentialStore = saved.store;
+    writeConfig(config, env);
+    return { ok: true };
+  } catch (error) {
+    if (saved?.ok) deleteCredential(env);
+    return { ok: false, error: `Could not save the key on this computer (${error.code ?? "unknown error"}).` };
+  }
+}
+
+/** Take back a key this computer could not keep. True only when Hypher confirms it. */
+async function revokeKey(apiKey, env) {
+  try {
+    return (await createClient({ env, apiKey: apiKey ?? null }).send("DELETE", "/api/cli/key")).ok;
+  } catch (error) {
+    if (!(error instanceof HypherUnavailable)) throw error;
+    return false;
   }
 }
 
@@ -160,9 +215,13 @@ export async function run({ flags, io }) {
   const repository = identity.repository;
   let credential = loadCredential(env);
   let approved = null;
-  let savedCredential = null;
+  const humanSteps = [];
+  const homeProblem = credential.apiKey ? null : hypherHomeProblem(p.hypherHome);
   if (credential.apiKey) {
     say(`  ✓ Connected · key "${config.keyName ?? "Hypher CLI"}" (${credential.source})`);
+  } else if (homeProblem) {
+    say(`  ✗ Hypher cannot write to ${displayPath(p.hypherHome, { cwd: io.cwd, home })} (${homeProblem}). Fix that, then run \`hypher init\` again.`);
+    summary.ok = false;
   } else {
     const client = createClient({ env });
     const store = credentialStore(env);
@@ -182,16 +241,19 @@ export async function run({ flags, io }) {
         const promptLine = credentialPromptLine(store);
         if (promptLine) say(`  ${promptLine}`);
         if (promptLine) summary.keychain = promptLine;
-        const saved = saveCredential(flow.result.apiKey, env);
-        if (!saved.ok) {
-          say(`  ✗ ${saved.error}`);
+        const kept = keepConnection(flow.result, config, hypherHomeOwned, env);
+        if (!kept.ok) {
+          say(`  ✗ ${kept.error}`);
           summary.ok = false;
+          if (await revokeKey(flow.result.apiKey, env)) {
+            say("  The new key was revoked.");
+          } else {
+            const step = `Revoke the key "${flow.result.keyName ?? "Hypher CLI"}" in Settings → API keys: ${API_KEYS_URL}`;
+            say(`  Hypher could not take the new key back. ${step}`);
+            humanSteps.push(step);
+          }
         } else {
           approved = flow.result;
-          savedCredential = saved;
-          config.keyId = approved.keyId;
-          config.keyName = approved.keyName;
-          config.credentialStore = saved.store;
           summary.key = approved.keyName;
           credential = loadCredential(env);
           say(`  ✓ Approved · key "${approved.keyName}" (revoke in Settings → API keys: ${API_KEYS_URL})`);
@@ -214,7 +276,7 @@ export async function run({ flags, io }) {
         alreadySetUp: false,
         changed: [],
         mcpEntry: { hypher: { command: p.shim, args: ["mcp"] } },
-        humanSteps: [],
+        humanSteps,
         ms,
         approvalMs,
       }));
@@ -224,12 +286,7 @@ export async function run({ flags, io }) {
 
   mkdirSync(p.hypherHome, { recursive: true });
   const manifest = readManifest(env);
-  recordEntry(manifest, { kind: "hypher-home", id: "hypher-home", path: p.hypherHome,
-    createdByInit: manifest.entries.find((entry) => entry.id === "hypher-home")?.createdByInit ?? hypherHomeOwned });
-  if (savedCredential && approved) {
-    recordEntry(manifest, { kind: "credential", id: "credential", store: savedCredential.store });
-    recordEntry(manifest, { kind: "api-key", id: "api-key", keyId: approved.keyId, keyName: approved.keyName });
-  }
+  recordHypherHome(manifest, p.hypherHome, hypherHomeOwned);
 
   const addSkills = (tool) => {
     // Keep an earlier skill reversible even if the next write fails.
@@ -364,7 +421,6 @@ export async function run({ flags, io }) {
   say("  Any other agent: add this MCP server, or run `hypher resume` in its terminal.");
   say(`    "hypher": { "command": "${p.shim}", "args": ["mcp"] }`);
   say("");
-  const humanSteps = [];
   if (codexHooks) {
     const trust = await codexHookTrust(env, io.cwd);
     if (trust.known && trust.trusted) say("  ✓ Codex trusts Hypher's hooks.");
