@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PulseWritebackStatus } from "../src/components/ProjectPulse";
@@ -66,6 +66,8 @@ async function seedProject(fake: FakeConvex, mode: "off" | "on" = "on") {
   }
   return projectId;
 }
+
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe("ledgerHuman (WS-3.2 / D2)", () => {
   it("refuses non-allowlisted hook ops before downgrading provenance and keeps explicit agent reports", async () => {
@@ -135,6 +137,7 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
     expect(beforeBrowserClick.items.find((i: any) => i.id === "c-1")?.origin).toBe("agent");
 
     // Only once the signed-in builder clicks Approve in the browser does c-1 become origin "human".
+    vi.spyOn(Date, "now").mockReturnValue(30);
     const browserApproved = await asUser(fake, "u1", deviceApprove, { userCode: "KQ7-M2P", now: 30 });
     expect(browserApproved.ok).toBe(true);
     const polled = await fake.run(devicePoll, { serverSecret: "test-device-secret", deviceCodeHash: "hash_c1", now: 35 });

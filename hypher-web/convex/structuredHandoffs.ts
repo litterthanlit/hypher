@@ -14,11 +14,12 @@ import {
   repoSnapshotValidator,
   structuredHandoffWireValidator,
 } from "./lib/structuredHandoffValidators";
+import { answerForKey } from "./lib/ledgerAnswer";
 import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
 import { emptyLedgerRow, newProjectsStartOnLedger } from "./lib/ledgerDefaults";
 import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView } from "./lib/ledgerEngine";
 import { sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
-import { capturePinnedAsDecision, captureStandsInProject } from "./lib/captureChecks";
+import { capturePinnedAsDecision, captureStandsInProject, mayBeAgentWritten } from "./lib/captureChecks";
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { isCheckCommand } from "../shared/checkCommand";
 import { ledgerModeOf } from "../shared/ledgerStore";
@@ -89,6 +90,9 @@ type Wire = {
   currentTree?: string;
   unshownDecisions?: string[];
 };
+
+/** How far a writer's clock may run behind the server's. */
+const CHECKPOINT_CLOCK_SLACK_MS = 5 * 60_000;
 
 function withoutEmpty(value: Wire): Wire {
   const entries = Object.entries(value).filter(([, item]) => item !== undefined);
@@ -300,8 +304,7 @@ async function droppedOwnerRules(
   const captures = await ctx.db.query("objects").withIndex("by_projectId", (q) => q.eq("projectId", String(projectId))).collect();
   for (const capture of captures) {
     // A note pinned as a decision is carried, and protected, as a decision.
-    if (!captureStandsInProject(capture, userId, projectId) || capture.pinnedAsDecision
-      || capture.source === "agent" || capture.captureType === "agent_output") continue;
+    if (!captureStandsInProject(capture, userId, projectId) || capture.pinnedAsDecision || mayBeAgentWritten(capture)) continue;
     const stated = new Set(captureGuidanceKeys(capture.content ?? capture.name ?? ""));
     for (const line of dropped) if (stated.has(guidanceKey(line))) owned.add(line);
   }
@@ -674,7 +677,9 @@ export const commitForUser = internalMutation({
         q.eq("userId", args.userId).eq("projectId", args.projectId).eq("idempotencyKey", idempotencyKey)
       )
       .first();
-    if (existing?.requestFingerprint === fingerprint && typeof existing.revision === "number") {
+    // The same seal sent twice at once: the two builds differ only in when they were stamped.
+    const sameSeal = Boolean(args.sealFingerprint) && existing?.sealFingerprint === args.sealFingerprint;
+    if ((existing?.requestFingerprint === fingerprint || sameSeal) && typeof existing?.revision === "number") {
       return withoutEmpty({
         ok: true, status: 200, code: "already-saved",
         handoffId: String(existing._id), eventId: existing.eventId ? String(existing.eventId) : undefined,
@@ -1088,8 +1093,9 @@ export const deliverForUser = internalMutation({
             branchSavedAt = typeof branchRow?.generatedAt === "number" ? branchRow.generatedAt : null;
           }
         }
-        // Both timestamps come from the server. Keep the client clock for display only.
-        if (branchSavedAt === null || latestCp.receivedAt > branchSavedAt) {
+        // The arrival time decides, because it is the server's own. The writer's clock may be a little off, but
+        // a checkpoint taken well before the save only waited on a machine that was offline.
+        if (branchSavedAt === null || (latestCp.receivedAt > branchSavedAt && latestCp.capturedAt > branchSavedAt - CHECKPOINT_CLOCK_SLACK_MS)) {
           checkpoint = {
             capturedAt: latestCp.capturedAt,
             source: latestCp.source,
@@ -1349,6 +1355,7 @@ export const lookupSealReplayForUser = internalQuery({
         needsReview: false,
         transfersCode: false,
         checksOut: false,
+        ...(await answerForKey(ctx, { userId: args.userId, projectId: args.projectId }, args.idempotencyKey)),
       });
     }
     return withoutEmpty({

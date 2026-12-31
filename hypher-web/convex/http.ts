@@ -6,7 +6,8 @@ import { ratelimitConvex } from "./lib/rateLimit";
 import { apiKeyProbeRateLimitKey } from "./apiKeys";
 import { validateAfterRehash } from "./lib/apiKeyRehash";
 import { normalizeCaptureInput, prepareCaptureObject } from "../shared/capture";
-import { findSecret } from "../shared/secretScan";
+import { findSecretInValue } from "../shared/secretScan";
+import { API_CAPTURE_SOURCE } from "./lib/captureChecks";
 
 // typegen pending convex dev
 const _internal = internal as any;
@@ -114,6 +115,8 @@ async function validateCaptureAuth(
       tokenId: any;
       rateLimitKey: string;
       scopedProjectId: string | null;
+      /** Minted with an API key, not by a signed-in person. */
+      viaApiKey: boolean;
       corsHeaders: Record<string, string>;
     }
   | { ok: false; status: number; error: string; corsHeaders: Record<string, string> }
@@ -154,6 +157,7 @@ async function validateCaptureAuth(
       tokenId: validated.tokenId,
       rateLimitKey: validated.rateLimitKey,
       scopedProjectId: validated.projectId ?? null,
+      viaApiKey: Boolean(validated.viaApiKey),
       corsHeaders,
     };
   }
@@ -251,11 +255,11 @@ http.route({
         }
       );
     }
-    const secretShape = findSecret(input.content);
-    if (secretShape) {
+    const secret = findSecretInValue({ content: input.content, tags: body.tags });
+    if (secret) {
       return new Response(
         JSON.stringify({
-          error: `content looks like ${secretShape.name}. Remove it; Hypher never stores secrets.`,
+          error: `${secret.field} looks like ${secret.shape}. Remove it; Hypher never stores secrets.`,
         }),
         {
           status: 400,
@@ -294,6 +298,8 @@ http.route({
       modifiedAt: capture.modifiedAt,
       projectId: capture.projectId,
       tags: capture.tags,
+      // Whoever holds an API key may be an agent, so this text never counts as the owner's own words.
+      ...(auth.authType === "apiKey" || auth.viaApiKey ? { source: API_CAPTURE_SOURCE } : {}),
     });
 
     if (auth.authType === "apiKey") {

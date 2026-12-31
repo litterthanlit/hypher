@@ -72,8 +72,11 @@ function withoutRetired(prior, retire) {
     const retired = new Map();
     for (const raw of retire) {
         const reference = clean(raw?.constraint);
-        if (!reference)
+        if (!reference) {
+            if (clean(raw?.why))
+                return { ok: false, error: namelessRetirement(clean(raw.why)) };
             continue;
+        }
         if (!clean(raw.why))
             return { ok: false, error: whyRetire(reference) };
         const found = resolveReference("C", prior, reference, { one: "constraint", list: "Constraints", none: "There are no constraints to retire." });
@@ -92,6 +95,31 @@ function withoutRetired(prior, retire) {
 /** (Exported so the ledger seal asks in the same words.) */
 export function whyRetire(reference) {
     return `Say why "${reference}" no longer holds (--why "…" right after --retire-constraint).`;
+}
+/**
+ * The decisions, and the rules to retire, as an agent sends them in JSON or as tool arguments. `record_ops`
+ * calls the same things `text`, `reason` and `id`, so those names are read too: an entry under the
+ * other tool's names was once dropped while the save said "Saved".
+ */
+export function sealDecisions(value) {
+    return (Array.isArray(value) ? value : []).map((item) => ({
+        decision: clean(item?.decision) || clean(item?.text),
+        why: clean(item?.why) || clean(item?.reason),
+        ...(clean(item?.replaces) ? { replaces: clean(item.replaces) } : {}),
+    }));
+}
+export function sealRetirements(value) {
+    return Array.isArray(value) ? value.map((item) => ({
+        constraint: clean(item?.constraint) || clean(item?.id) || clean(item?.text),
+        why: clean(item?.why) || clean(item?.reason),
+    })) : undefined;
+}
+/** An entry with a reason and no words is a decision the agent thinks it saved. Say so; never drop it. */
+export function namelessDecision(hint) {
+    return `A decision has no words (its reason is "${noteText(hint, 80)}"). Send it as { "decision": "…", "why": "…" } (in a shell, --decision "…" --why "…"). Nothing was saved.`;
+}
+export function namelessRetirement(why) {
+    return `A rule to retire is not named (its reason is "${noteText(why, 80)}"). Send it as { "constraint": "c-3, or its words", "why": "…" } (in a shell, --retire-constraint "…" --why "…"). Nothing was saved.`;
 }
 /**
  * The words saved with a handoff that retired rules. The proposal holds only the rules that still stand, so
@@ -194,8 +222,11 @@ export function buildSealProposal(input) {
     for (const raw of seal.decisions ?? []) {
         const decision = clean(raw.decision);
         const reason = clean(raw.why);
-        if (!decision)
+        if (!decision) {
+            if (reason || clean(raw.replaces))
+                return { ok: false, error: namelessDecision(reason || clean(raw.replaces)) };
             continue;
+        }
         if (!reason)
             return { ok: false, error: `Say why for "${decision}" (--why "…" right after --decision).` };
         const entry = { decision, reason, sourceRefs: [sessionSource.ref] };
@@ -270,8 +301,12 @@ export function buildSealProposal(input) {
     const hooked = (input.hookEvidence ?? []).filter((item) => item.capturedBy === "hook");
     const seenCommands = new Set();
     const fresh = [];
+    // The hook's record wins over an agent's report of the same check, but only about the same files.
+    const rerun = new Set(reported.items.map((item) => item.command));
     for (const item of [...hooked, ...reported.items]) {
         if (seenCommands.has(item.command))
+            continue;
+        if (item.capturedBy === "hook" && rerun.has(item.command) && input.tree && item.tree !== input.tree)
             continue;
         seenCommands.add(item.command);
         fresh.push(item);

@@ -14,7 +14,7 @@ import {
 import { withApprovalAsk } from "../../../../shared/decisionApproval";
 import { canonicalizeOAuthResource } from "../../../../shared/oauthResources";
 import { projectForRepository } from "../../../../shared/githubRepo";
-import { buildSealProposal, describeRetired, retiredRulesBody, type SealInput } from "../../../../shared/handoffSeal";
+import { buildSealProposal, describeRetired, retiredRulesBody, sealDecisions, sealRetirements, type SealInput } from "../../../../shared/handoffSeal";
 import { checkLedgerCall, describeLedgerSave, planLedgerSeal, type DecisionItem, type LedgerSealInput } from "../../../../shared/ledgerSeal";
 import { canonicalJson, parseRepoSnapshot, sha256Hex } from "../../../../shared/structuredHandoff";
 import { PACKET_AGENT_EVENT_FETCH_LIMIT, prioritizeAgentEventsForPacket } from "../../../../shared/projectMemoryGenerate";
@@ -503,13 +503,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
       const tree = treeMatch ? treeMatch[1].toLowerCase() : null;
       const now = Date.now();
       const sessionRef = `${source} cloud session on ${repo.branch}`;
-      const decisions = Array.isArray(args.decisions)
-        ? args.decisions.map((item: any) => ({
-            decision: typeof item?.decision === "string" ? item.decision : "",
-            why: typeof item?.why === "string" ? item.why : typeof item?.reason === "string" ? item.reason : "",
-            ...(typeof item?.replaces === "string" ? { replaces: item.replaces } : {}),
-          }))
-        : [];
+      const decisions = sealDecisions(args.decisions);
       const evidence = Array.isArray(args.evidence)
         ? args.evidence.map((item: any) => ({ command: item?.command, exitCode: item?.exitCode }))
         : undefined;
@@ -525,12 +519,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         decisions,
         constraints: asStringList(args.constraints),
         branchRules: asStringList(args.branchRules),
-        ...(Array.isArray(args.retireConstraints) ? {
-          retireConstraints: args.retireConstraints.map((item: any) => ({
-            constraint: typeof item?.constraint === "string" ? item.constraint : "",
-            why: typeof item?.why === "string" ? item.why : "",
-          })),
-        } : {}),
+        ...(Array.isArray(args.retireConstraints) ? { retireConstraints: sealRetirements(args.retireConstraints) } : {}),
         completed: asStringList(args.completed),
         unverified: asStringList(args.unverified),
         open: asStringList(args.open),
@@ -539,11 +528,15 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         ...(evidence !== undefined ? { evidence } : {}),
       };
 
-      const ledgerRead = await callAuthed(caller, {
-        apiKey: (auth) => fetchAction(api.ledgerApi.readFromApiRequest, { ...auth, query: { projectId: project.id, branch: repo.branch, section: "all", limit: 100 } }),
-        oauth: (auth) => fetchAction(api.ledgerApi.readFromOAuthRequest, { ...auth, query: { projectId: project.id, branch: repo.branch, section: "all", limit: 100 } }),
-        session: (options) => fetchAction(api.ledgerApi.readFromSession, { query: { projectId: project.id, branch: repo.branch, section: "all", limit: 100 } }, options),
-      }) as Record<string, any>;
+      const readLedger = async (section: "all" | "items", cursor?: string) => {
+        const query = { projectId: project.id, branch: repo.branch, section, ...(section === "items" ? { limit: 100 } : {}), ...(cursor ? { cursor } : {}) };
+        return await callAuthed(caller, {
+          apiKey: (auth) => fetchAction(api.ledgerApi.readFromApiRequest, { ...auth, query }),
+          oauth: (auth) => fetchAction(api.ledgerApi.readFromOAuthRequest, { ...auth, query }),
+          session: (options) => fetchAction(api.ledgerApi.readFromSession, { query }, options),
+        }) as Record<string, any>;
+      };
+      const ledgerRead = await readLedger("all");
 
       // Fail closed: only write via v1 when read explicitly confirms the ledger is off.
       if (!ledgerRead || ledgerRead.ok !== true || typeof ledgerRead.ledgerOn !== "boolean") {
@@ -573,11 +566,20 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           };
         }
         if (replay.code === "already-saved" && typeof replay.revision === "number") {
+          // The first answer may never have arrived, so a retry says everything it said: what was held, and what to ask.
+          const recorded = withApprovalAsk({
+            ok: true,
+            revision: replay.revision,
+            matchedProjectId: replay.matchedProjectId ?? project.id,
+            ...(replay.results ? { results: replay.results, counts: replay.counts } : {}),
+            ...(replay.ask ? { ask: replay.ask } : {}),
+            ...(replay.awaitingApproval ? { awaitingApproval: replay.awaitingApproval } : {}),
+          }, meta.origin);
           return {
             done: true as const,
             result: {
               structuredContent: {
-                ok: true,
+                ...recorded,
                 code: ledgerMode ? "already-recorded" : "already-saved",
                 replay: true,
                 revision: replay.revision,
@@ -591,7 +593,15 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
               content: [
                 {
                   type: "text" as const,
-                  text: `Already saved handoff revision ${replay.revision} for ${replay.matchedProjectName ?? project.name} (${repo.branch}). Memory did not transfer code.`,
+                  text: ledgerMode && replay.results
+                    ? describeLedgerSave({
+                        answer: { ...recorded, replay: true } as never,
+                        labels: [],
+                        base: baseRevision,
+                        projectName: replay.matchedProjectName ?? project.name,
+                        branch: repo.branch,
+                      })
+                    : `Already saved handoff revision ${replay.revision} for ${replay.matchedProjectName ?? project.name} (${repo.branch}). Memory did not transfer code.`,
                 },
               ],
             },
@@ -612,7 +622,15 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         const replayCheck = await checkReplay(baseRevision, true);
         if (replayCheck.done) return replayCheck.result;
 
-        const allItems = Array.isArray(ledgerRead.items?.list) ? ledgerRead.items.list : [];
+        // The overview holds one short page of items. A reference by text needs them all.
+        const allItems = Array.isArray(ledgerRead.items?.list) ? [...ledgerRead.items.list] : [];
+        let nextItems: string | null = ledgerRead.items?.next ?? null;
+        for (let page = 0; nextItems && page < 10; page += 1) {
+          const more = await readLedger("items", nextItems);
+          if (more?.ok !== true || !Array.isArray(more.items?.list)) break;
+          allItems.push(...more.items.list);
+          nextItems = more.items.next ?? null;
+        }
         const decisionItems: DecisionItem[] = allItems
           .filter((item: any) => item?.kind === "decision" && typeof item.id === "string" && typeof item.text === "string")
           .map((item: any) => ({ id: item.id, text: item.text }));
@@ -621,7 +639,9 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           .map((item: any) => ({ id: item.id, text: item.text }));
         const wsList = Array.isArray(ledgerRead.workstreams?.list) ? ledgerRead.workstreams.list : [];
         const currentWs = wsList.find((ws: any) => ws?.branch === repo.branch);
-        const fallbackWs = wsList[0];
+        // A branch with no save of its own starts from another branch's goal, but only from one this
+        // session could have read. A goal saved since then is somebody else's work.
+        const fallbackWs = wsList.find((ws: any) => typeof ws?.lastRevision === "number" && ws.lastRevision <= baseRevision);
         const prior = {
           goal: String((currentWs ?? fallbackWs)?.goal ?? ""),
           decisions: decisionItems.map((d) => ({ decision: d.text, reason: "", sourceRefs: [] })),
@@ -635,9 +655,9 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           tree,
           now,
           decisions: decisionItems,
-          decisionsComplete: !ledgerRead.items?.next,
+          decisionsComplete: !nextItems,
           constraintItems,
-          constraintsComplete: !ledgerRead.items?.next,
+          constraintsComplete: !nextItems,
           branch: repo.branch,
         });
         if (!planned.ok) {
@@ -666,13 +686,13 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         if (!recorded.ok) {
           return errorToolResult(recorded.code ?? "write-failed", recorded.error ?? "Could not record ledger seal.");
         }
-        const text = `${describeLedgerSave({
+        const text = describeLedgerSave({
           answer: recorded as never,
           labels: planned.labels,
           base: baseRevision,
           projectName: project.name,
           branch: repo.branch,
-        })} Memory did not transfer code.`;
+        });
         return {
           structuredContent: {
             ...recorded,

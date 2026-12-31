@@ -1,6 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireBetaAccess } from "./lib/auth";
+import { handoffsOfOtherBranches } from "./lib/branchHandoffs";
 import { ledgerBriefFor } from "./lib/ledgerBrief";
 import { withLedgerBrief } from "./lib/ledgerBriefRows";
 
@@ -72,6 +73,7 @@ export const listForProject = query({
     for (const row of latestStructured) {
       if (!selected.some((item) => item._id === row._id)) selected.push(row);
     }
+    if (withLedgerNote) selected.push(...(await handoffsOfOtherBranches(ctx, userId, projectId, selected)));
     const handoffs = selected.map(toClientHandoff);
     if (!withLedgerNote || !latestStructured[0]) return handoffs;
     return withLedgerBrief(handoffs, String(latestStructured[0]._id), await ledgerBriefFor(ctx, userId, projectId, Date.now()));

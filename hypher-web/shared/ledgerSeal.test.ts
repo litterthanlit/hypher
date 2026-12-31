@@ -107,7 +107,12 @@ describe("the ops of a seal, in the order of the v1 diff", () => {
 
   it("says why for a decision, and skips an empty one", () => {
     expect(errorOf(plan({ decisions: [{ decision: "Receipts are emailed", why: "" }] }))).toBe('Say why for "Receipts are emailed" (--why "…" right after --decision).');
-    expect(opsOf(plan({ decisions: [{ decision: "  ", why: "x" }] }))).toHaveLength(1);
+    expect(opsOf(plan({ decisions: [{ decision: "  ", why: "" }] }))).toHaveLength(1);
+  });
+
+  it("refuses a reason that has no words to go with, because the save would say the decision was kept", () => {
+    expect(errorOf(plan({ decisions: [{ decision: "  ", why: "Fewer moving parts" }] }))).toContain('its reason is "Fewer moving parts"');
+    expect(errorOf(plan({ retireConstraints: [{ constraint: "", why: "No longer true" }] }))).toContain('its reason is "No longer true"');
   });
 });
 

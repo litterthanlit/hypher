@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { opResultValidator } from "./ledgerValidators";
 
 export const repoSnapshotValidator = v.object({
   repository: v.optional(v.string()),
@@ -92,4 +93,9 @@ export const structuredHandoffWireValidator = v.object({
   currentTree: v.optional(v.string()),
   /** Decisions a person approved that the proposal's list of eight has no room for. Ledger off only. */
   unshownDecisions: v.optional(v.array(v.string())),
+  /** A retried seal in mode `on` only: what became of each op, as the first answer said it (`recordOpsWireValidator`). */
+  results: v.optional(v.array(opResultValidator)),
+  counts: v.optional(v.record(v.string(), v.number())),
+  ask: v.optional(v.array(v.string())),
+  awaitingApproval: v.optional(v.array(v.string())),
 });

@@ -31,8 +31,13 @@ import {
  * Bump when the fold changes meaning. A fixed fold is replayed from the log, never patched.
  * 2 (slice 4a): `decision.amend`; concurrent goal changes on a branch are held side by side, as next
  * actions are; an add of a text that a call its writer had not seen retired merges into that item.
+ * 3: a proposal that better words replaced still stands for them on the item it was made for, so
+ * approving the later words retires that item, and the open question names the later words; a check is
+ * dated no later than the server heard of it; a task finished meanwhile is not reopened by a writer
+ * that had not seen it finished, and is found when its text was copied from the note (‹ for <).
+ * No change here gives a new item, task, or blocker another number than version 2 did.
  */
-export const LEDGER_FOLD_VERSION = 2;
+export const LEDGER_FOLD_VERSION = 3;
 
 export type ItemKind = "decision" | "constraint";
 export type ItemStatus = "reported" | "approved" | "disputed" | "retired";
@@ -237,10 +242,26 @@ function itemStanding(rec: ItemRec): number {
   return rec.approvedVia ? 3 : originStanding(rec.origin);
 }
 
+/**
+ * What speaks for a claim now: its replacement or, when better words replaced that one, those words, and so
+ * on. Approving them answers the first question too: otherwise the item they were all written for would
+ * stay approved beside them. Null when the replacement was retired with nothing in its place.
+ */
+function claimHead(b: Builder, claim: Claim): ItemRec | null {
+  let head = claim.kind === "supersede" && claim.replacementId ? b.items.get(claim.replacementId) ?? null : null;
+  while (head?.ownRetired) {
+    const next = head.supersededBy.map((id) => b.items.get(id)).filter((rec): rec is ItemRec => Boolean(rec && !rec.roleLost));
+    // More than one means they are contested, which is a question about the item they replace.
+    head = next.length === 1 ? next[0] : null;
+  }
+  return head;
+}
+
 function claimStanding(b: Builder, claim: Claim): number {
   if (claim.kind === "retire" || !claim.replacementId) return claim.opStanding;
   const replacement = b.items.get(claim.replacementId);
-  return Math.max(claim.opStanding, replacement ? itemStanding(replacement) : 0);
+  const head = claimHead(b, claim);
+  return Math.max(claim.opStanding, replacement ? itemStanding(replacement) : 0, head ? itemStanding(head) : 0);
 }
 
 function idNumber(id: string): number {
@@ -255,10 +276,14 @@ function lower(text: string): string {
   return text.toLowerCase();
 }
 
-/** A replacement that its own claims already retired does not compete for the item it replaced. */
+/** Text as an agent may copy it from the note, which writes ‹ and › for < and > (`noteText`). */
+function asInNote(text: string): string {
+  return lower(text).replace(/</g, "‹").replace(/>/g, "›");
+}
+
+/** A replacement that its own claims retired, with no words in its place, does not compete for the item it replaced. */
 function isDead(b: Builder, claim: Claim): boolean {
-  if (claim.kind !== "supersede" || !claim.replacementId) return false;
-  return b.items.get(claim.replacementId)?.ownRetired ?? false;
+  return claim.kind === "supersede" && Boolean(claim.replacementId) && claimHead(b, claim) === null;
 }
 
 function classify(b: Builder, subject: ItemRec) {
@@ -294,6 +319,11 @@ function settleReason(rec: ItemRec): void {
 
 /** Read the status of an item and of the replacements proposed for it off its set of claims. */
 function settle(b: Builder, subject: ItemRec): void {
+  // Read the later words afresh first: what this item last decided about them must not decide it again.
+  for (const claim of subject.claims) {
+    const replacement = claim.replacementId ? b.items.get(claim.replacementId) : undefined;
+    if (replacement?.ownRetired) settle(b, replacement);
+  }
   settleReason(subject);
   const { effective, live, winners, contested } = classify(b, subject);
   subject.ownRetired = effective.length > 0;
@@ -303,7 +333,8 @@ function settle(b: Builder, subject: ItemRec): void {
   const replace = pool.filter((claim) => claim.kind === "supersede").sort((x, y) => (replacementText(b, x) < replacementText(b, y) ? -1 : replacementText(b, x) > replacementText(b, y) ? 1 : 0))[0];
   subject.ownRetiredReason = (retire ?? replace)?.reason ?? null;
   subject.supersededBy = effective.filter((claim) => claim.kind === "supersede" && claim.replacementId).map((claim) => claim.replacementId as string).sort(byIdNumber);
-  const siblings = contested ? winners.filter((claim) => claim.kind === "supersede").map((claim) => claim.replacementId as string) : [];
+  const heads = new Map(subject.claims.map((claim) => [claim, claimHead(b, claim)]));
+  const siblings = contested ? winners.filter((claim) => claim.kind === "supersede").map((claim) => heads.get(claim)?.id ?? (claim.replacementId as string)) : [];
   for (const claim of subject.claims) {
     if (claim.kind !== "supersede" || !claim.replacementId) continue;
     const replacement = b.items.get(claim.replacementId);
@@ -317,6 +348,17 @@ function settle(b: Builder, subject: ItemRec): void {
       ? siblings.filter((id) => id !== replacement.id).sort(byIdNumber)
       : effective.length === 0 ? [subject.id] : [];
     refreshStatus(replacement);
+    // The words that took the replacement's place share its fate: lost with it, or in question with it.
+    const head = heads.get(claim);
+    if (!head || head === replacement) continue;
+    if (replacement.roleLost) {
+      head.roleLost = true;
+      head.lostReason = replacement.lostReason;
+    } else if (replacement.roleDisputed) {
+      head.roleDisputed = true;
+      head.disputedWith = [...new Set([...head.disputedWith, ...replacement.disputedWith])].filter((id) => id !== head.id).sort(byIdNumber);
+    }
+    refreshStatus(head);
   }
   refreshStatus(subject);
 }
@@ -619,6 +661,9 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
   }
 }
 
+/** How far ahead of the server a writer's clock may be, as for a checkpoint (`parseCheckpoint`). */
+const CLOCK_SLACK_MS = 5 * 60_000;
+
 function compareEvidence(a: LedgerEvidence, b: LedgerEvidence): number {
   return a.capturedAt - b.capturedAt || (a.tree < b.tree ? -1 : a.tree > b.tree ? 1 : 0) || a.exitCode - b.exitCode;
 }
@@ -682,11 +727,16 @@ function logGoals(ws: WsRec, revision: number): void {
   else if (!last || last.goals.join(",") !== goals.join(",")) ws.goalLog.push({ revision, goals });
 }
 
-function activeTaskByText(b: Builder, branch: string, text: string): TaskRec | undefined {
+function activeTaskByText(b: Builder, branch: string, text: string, form: (text: string) => string): TaskRec | undefined {
   for (const task of b.tasks.values()) {
-    if (task.branch === branch && task.state === "active" && lower(task.text) === lower(text)) return task;
+    if (task.branch === branch && task.state === "active" && form(task.text) === form(text)) return task;
   }
   return undefined;
+}
+
+/** A writer that had not seen a task finished does not reopen it. In the other order, the finish lands last and wins too. */
+function undoesUnseenDone(task: TaskRec, status: TaskStatus, entry: LedgerLogEntry): boolean {
+  return task.state === "active" && task.status === "done" && status !== "done" && isUnseen(entry, task.revision);
 }
 
 function applyWorkstreamOp(b: Builder, entry: LedgerLogEntry, op: LedgerOp): OpOutcome {
@@ -698,6 +748,7 @@ function applyWorkstreamOp(b: Builder, entry: LedgerLogEntry, op: LedgerOp): OpO
         if (task.branch !== entry.branch) return refused(`${op.id} belongs to branch ${task.branch}`);
         if (task.state === "dropped") return refused(`${op.id} was dropped`);
         ensureWorkstream(b, entry);
+        if (undoesUnseenDone(task, op.status, entry)) return { status: "noop", id: task.id, note: `${task.id} was marked done by a call you had not seen; it stays done.` };
         task.text = op.text;
         task.status = op.status;
         task.state = "active";
@@ -706,8 +757,14 @@ function applyWorkstreamOp(b: Builder, entry: LedgerLogEntry, op: LedgerOp): OpO
         return { status: "applied", id: task.id };
       }
       ensureWorkstream(b, entry);
-      const same = activeTaskByText(b, entry.branch, op.text);
+      let same = activeTaskByText(b, entry.branch, op.text, lower);
+      if (!same) {
+        same = activeTaskByText(b, entry.branch, op.text, asInNote);
+        // The number an older fold gave this line stays spent, so a replay moves no other task's number.
+        if (same) b.counters.t += 1;
+      }
       if (same) {
+        if (undoesUnseenDone(same, op.status, entry)) return { status: "noop", id: same.id, note: `${same.id} was marked done by a call you had not seen; it stays done.` };
         same.status = op.status;
         same.seq = entry.seq;
         same.revision = entry.revision;
@@ -755,7 +812,9 @@ function applyWorkstreamOp(b: Builder, entry: LedgerLogEntry, op: LedgerOp): OpO
         exitCode: op.exitCode,
         tree: op.tree,
         capturedBy: op.capturedBy === "hook" ? "hook" : "agent",
-        capturedAt: op.capturedAt,
+        // A check cannot have run after the server heard of it. A clock far ahead would otherwise keep
+        // an old result in front of every later one until real time caught up.
+        capturedAt: entry.at !== undefined && op.capturedAt > entry.at + CLOCK_SLACK_MS ? entry.at : op.capturedAt,
         seq: entry.seq,
         revision: entry.revision,
       };
@@ -820,15 +879,17 @@ function applyEntry(b: Builder, entry: LedgerLogEntry): OpOutcome {
 }
 
 function toDisputeClaim(b: Builder, claim: Claim): DisputeClaim {
-  const replacement = claim.replacementId ? b.items.get(claim.replacementId) : undefined;
+  // The question is about the words as they are now, with the reason and the author of those words.
+  const head = claimHead(b, claim);
+  const now = (head?.claimOn ? b.items.get(head.claimOn)?.claims.find((other) => other.replacementId === head.id) : undefined) ?? claim;
   return {
-    kind: claim.kind,
-    origin: claim.origin,
-    reason: claim.reason,
-    itemId: claim.replacementId,
-    text: replacement?.text ?? null,
-    seq: claim.seq,
-    ...(claim.by ? { by: claim.by } : {}),
+    kind: now.kind,
+    origin: now.origin,
+    reason: now.reason,
+    itemId: now.replacementId,
+    text: (now.replacementId ? b.items.get(now.replacementId)?.text : undefined) ?? null,
+    seq: now.seq,
+    ...(now.by ? { by: now.by } : {}),
   };
 }
 
@@ -1109,15 +1170,18 @@ export function workstreamOf(state: LedgerState, branch: string): LedgerWorkstre
   return state.workstreams.find((ws) => ws.branch === branch);
 }
 
-/** The workstream with the latest activity, for a branch that has none yet (the ledger plus this one, labeled). */
+/**
+ * The workstream with the latest activity, for a branch that has none yet (the ledger plus this one, labeled).
+ * A named branch comes before work saved with no branch checked out (`HEAD`), which every detached
+ * checkout shares, and either comes before what was only written on the web.
+ */
 export function latestWorkstream(state: LedgerState): LedgerWorkstream | undefined {
-  let latestReal: LedgerWorkstream | undefined;
-  let latestAny: LedgerWorkstream | undefined;
+  const rank = (ws: LedgerWorkstream) => (ws.repo && isUnobservedRepoSnapshot(ws.repo) ? 0 : ws.branch === "HEAD" ? 1 : 2);
+  let latest: LedgerWorkstream | undefined;
   for (const ws of state.workstreams) {
-    if (!latestAny || ws.lastSeq > latestAny.lastSeq) latestAny = ws;
-    if ((!ws.repo || !isUnobservedRepoSnapshot(ws.repo)) && (!latestReal || ws.lastSeq > latestReal.lastSeq)) latestReal = ws;
+    if (!latest || rank(ws) > rank(latest) || (rank(ws) === rank(latest) && ws.lastSeq > latest.lastSeq)) latest = ws;
   }
-  return latestReal ?? latestAny;
+  return latest;
 }
 
 /** An item that an open dispute is about, or that is a claim in one. */

@@ -70,7 +70,7 @@ export const ledgerDisputeClaimValidator = v.object({
 });
 
 /** Keep equal to `OpResult` in shared/ledgerApi.ts. */
-const opResultValidator = v.object({
+export const opResultValidator = v.object({
   index: v.number(),
   type: v.string(),
   status: v.string(),

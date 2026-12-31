@@ -8,7 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appendCall, backfillProject, setMode, shadowFollowUp, status } from "./ledger";
 import { commitForUser } from "./structuredHandoffs";
-import { checkpointRows, LEDGER_CHECKPOINT_MAX_PARTS } from "../shared/ledgerCheckpoint";
+import { checkpointRows } from "../shared/ledgerCheckpoint";
 import { foldLedgerFrom, LEDGER_FOLD_VERSION } from "../shared/ledgerFold";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
 import { cacheRows, entryOfRow, LEDGER_MAX_LOG_ENTRIES, LEDGER_SHADOW_CHECKS_KEPT, LEDGER_SHADOW_PRUNE_BATCH, opRow, type OpRow } from "../shared/ledgerStore";
@@ -119,6 +119,18 @@ const proposal = (overrides: Partial<HandoffProposalV1> = {}): HandoffProposalV1
   repo,
   ...overrides,
 });
+
+/** The most branches a checkpoint may hold in this file's tests; past it, storing is refused by name. */
+const bound = vi.hoisted(() => ({ branches: Infinity }));
+vi.mock("../shared/ledgerCheckpoint", async (original) => {
+  const real = await original<typeof import("../shared/ledgerCheckpoint")>();
+  return {
+    ...real,
+    checkpointRows: (cp: Parameters<typeof real.checkpointRows>[0]) =>
+      cp.workstreams.length > bound.branches ? { ok: false as const, error: "the checkpoint is over the bound" } : real.checkpointRows(cp),
+  };
+});
+afterEach(() => { bound.branches = Infinity; });
 
 describe("a call continues from the checkpoint", () => {
   it("reads rows in proportion to what it adds, not to the log, and ends where a full replay ends", async () => {
@@ -509,18 +521,19 @@ describe("what a log longer than a replay can take does", () => {
 describe("a state too big to checkpoint", () => {
   it("is refused by name, before anything is written, and the call before it is not affected", async () => {
     const w = await world();
-    // One workstream is one checkpoint part; a project on this many branches fills them all.
-    for (let at = 0; at < LEDGER_CHECKPOINT_MAX_PARTS; at += 1) {
+    // Stands in for a state past the bound, which would take thousands of calls to reach.
+    bound.branches = 3;
+    for (let at = 0; at < bound.branches; at += 1) {
       const result = await w.append({ baseRevision: at, repo: { ...repo, branch: `feat/${at}` }, ops: [{ type: "seal", nextAction: `Next ${at}` }] });
       if (!result.ok) throw new Error(`call ${at} refused: ${result.error}`);
     }
     const before = w.fake.dump();
-    const refused = await w.append({ baseRevision: LEDGER_CHECKPOINT_MAX_PARTS, repo: { ...repo, branch: "feat/one-too-many" }, ops: [{ type: "seal", nextAction: "Too many" }] });
+    const refused = await w.append({ baseRevision: bound.branches, repo: { ...repo, branch: "feat/one-too-many" }, ops: [{ type: "seal", nextAction: "Too many" }] });
     expect(refused).toMatchObject({ ok: false, status: 409, code: "too-large" });
-    expect(refused.error).toContain(`over the ${LEDGER_CHECKPOINT_MAX_PARTS}`);
+    expect(refused.error).toContain(`over the bound`);
     expect(w.fake.dump()).toEqual(before);
     // The same project still takes a call on a branch it has.
-    expect(await w.append({ baseRevision: LEDGER_CHECKPOINT_MAX_PARTS, repo: { ...repo, branch: "feat/0" }, ops: [{ type: "seal", nextAction: "Again" }] })).toMatchObject({ ok: true });
+    expect(await w.append({ baseRevision: bound.branches, repo: { ...repo, branch: "feat/0" }, ops: [{ type: "seal", nextAction: "Again" }] })).toMatchObject({ ok: true });
   }, 120_000);
 });
 

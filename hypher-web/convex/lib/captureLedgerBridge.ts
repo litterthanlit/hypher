@@ -29,7 +29,7 @@ import {
   UNOBSERVED_GIT_REF,
   type RepoSnapshot,
 } from "../../shared/structuredHandoff";
-import { captureStandsInProject } from "./captureChecks";
+import { captureStandsInProject, mayBeAgentWritten } from "./captureChecks";
 import { emptyLedgerRow, newProjectsStartOnLedger } from "./ledgerDefaults";
 import { appendAndStore, loadLedgerRow } from "./ledgerEngine";
 
@@ -66,6 +66,8 @@ function extractCaptureLedgerIntent(capture: BridgeableCapture): CaptureLedgerIn
   if (capture.kind === "project") return null;
   if (capture.stale || capture.captureStatus === "archived" || capture.excludeFromPackets) return null;
   if (capture.captureType === "agent_output" || capture.source === "agent") return null;
+  // Sorting a note is not vouching for it. Pinning it as a decision is.
+  if (mayBeAgentWritten(capture) && !capture.pinnedAsDecision) return null;
 
   const raw = (capture.content ?? capture.name ?? "").trim();
   if (!raw) return null;
@@ -152,6 +154,16 @@ export async function latestRepoForProject(
   project: Pick<Doc<"objects">, "githubRepo">,
   preferredBranch?: string
 ): Promise<RepoSnapshot> {
+  // A named branch has a commit of its own. Another branch's commit under its name would send the next
+  // agent looking for work that is not there.
+  const branch = preferredBranch?.trim();
+  if (branch) {
+    const own = await ctx.db
+      .query("workstreams")
+      .withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("branch", branch))
+      .first();
+    if (own?.repo && !isUnobservedRepoSnapshot(own.repo)) return { ...own.repo, branch };
+  }
   const newest = await ctx.db
     .query("handoffs")
     .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))

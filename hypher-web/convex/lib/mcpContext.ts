@@ -3,6 +3,7 @@ import {
   PACKET_AGENT_EVENT_FETCH_LIMIT,
   prioritizeAgentEventsForPacket,
 } from "../../shared/projectMemoryGenerate";
+import { handoffsOfOtherBranches } from "./branchHandoffs";
 import { ledgerBriefFor } from "./ledgerBrief";
 import { withLedgerBrief } from "./ledgerBriefRows";
 
@@ -121,6 +122,8 @@ export async function buildMcpContextForUser(
   if (latestStructured && !selectedHandoffs.some((row) => row._id === latestStructured._id)) {
     selectedHandoffs.push(latestStructured);
   }
+
+  selectedHandoffs.push(...(await handoffsOfOtherBranches(ctx, userId, project._id, selectedHandoffs)));
 
   const activities = await ctx.db
     .query("activity")

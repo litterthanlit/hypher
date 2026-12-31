@@ -55,7 +55,9 @@ function unknownKey(value, allowed) {
 function shortText(value, field, max = LEDGER_MAX_TEXT) {
     if (typeof value !== "string")
         return fail(`${field} must be a string`);
-    const cleaned = value.trim();
+    // Control characters are never words. Line breaks and tabs stay, and so do the bell and escape that
+    // mark a terminal sequence: `noteText` needs both to remove the whole sequence.
+    const cleaned = value.replace(/[\u0000-\u0006\u0008\u000b\u000c\u000e-\u001a\u001c-\u001f\u007f]/g, "").trim();
     if (!cleaned)
         return fail(`${field} is required`);
     if (cleaned.length > max)

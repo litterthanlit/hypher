@@ -24,9 +24,10 @@ import { isCheckCommand } from "../shared/checkCommand";
 import { appendAndStore, loadLedgerRow, planLedgerRead } from "./lib/ledgerEngine";
 import { ledgerReadWireValidator, recordOpsWireValidator } from "./lib/ledgerValidators";
 import { sameLinkedRepo } from "./lib/handoffRows";
+import { answerFor } from "./lib/ledgerAnswer";
 import { projectForRepository } from "../shared/githubRepo";
 import { actorFor, buildLedgerRead, describeResults, ledgerEventSummary, ledgerNotOnMessage, readLedgerQuery, readRecordOpsRequest, type LedgerReadQuery } from "../shared/ledgerApi";
-import { parseLedgerCall } from "../shared/ledgerOps";
+import { ledgerCallKey, parseLedgerCall, type LedgerRawOp } from "../shared/ledgerOps";
 import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
 
 type Wire = {
@@ -96,7 +97,21 @@ export const recordOpsForUser = internalMutation({
       ops: parsed.value.ops,
       allowHookEvidence: args.allowHookEvidence === true,
     });
-    const call = { ...parsed.value, ops: verifiedOps };
+    // A retry is the same call even when the checkpoint that vouched for its checks has moved on since.
+    // What was decided about each check the first time stands, so the answer is the first answer.
+    const claimsHook = verifiedOps.some((op, index) => op !== parsed.value.ops[index]);
+    const earlier = claimsHook ? await ctx.db
+      .query("handoffOps")
+      .withIndex("by_user_project_idempotency", (q) => q.eq("userId", args.userId).eq("projectId", args.projectId).eq("idempotencyKey", ledgerCallKey(parsed.value)))
+      .take(parsed.value.ops.length) : [];
+    const decided = new Map(earlier.map((doc) => [doc.index, JSON.parse(doc.payload) as LedgerRawOp]));
+    const call = {
+      ...parsed.value,
+      ops: verifiedOps.map((op, index) => {
+        const before = decided.get(index);
+        return op !== parsed.value.ops[index] && before?.type === "evidence.record" ? { ...op, capturedBy: before.capturedBy } : op;
+      }),
+    };
     if (!sameLinkedRepo(project.githubRepo, call.repo.repository)) {
       return { ok: false, status: 400, code: "wrong-project", error: "Handoff repository does not match the linked project.", headRevision, ...matched };
     }
@@ -118,27 +133,7 @@ export const recordOpsForUser = internalMutation({
       return { ok: false, status: result.status, code: result.code, error: result.error, headRevision: result.headRevision, ...matched };
     }
 
-    // Open disputes the call touched, so the question for the user names the competing claims.
-    const outcomes = result.outcomes.map(outcomeRow);
-    const disputes = new Map<string, { cause: string; claims: Array<{ kind: string; origin: string; reason: string; itemId?: string; text?: string; by?: string }> }>();
-    for (const outcome of outcomes) {
-      if (outcome.status !== "disputed" || !outcome.subject || disputes.has(outcome.subject)) continue;
-      const row = await ctx.db
-        .query("ledgerDisputes")
-        .withIndex("by_user_project_dispute", (q) => q.eq("userId", args.userId).eq("projectId", args.projectId).eq("disputeId", `x:${outcome.subject}`))
-        .first();
-      if (row) disputes.set(outcome.subject, { cause: row.cause, claims: row.claims });
-    }
-    const described = describeResults(call.ops, outcomes, disputes);
-    const awaitingApproval: string[] = [];
-    for (const { type, id } of described.results) {
-      if ((type !== "decision.add" && type !== "decision.supersede") || !id || awaitingApproval.includes(id)) continue;
-      const item = await ctx.db
-        .query("ledgerItems")
-        .withIndex("by_user_project_display", (q) => q.eq("userId", args.userId).eq("projectId", args.projectId).eq("displayId", id))
-        .first();
-      if (item && item.status !== "approved" && item.status !== "retired") awaitingApproval.push(id);
-    }
+    const answer = await answerFor(ctx, { userId: args.userId, projectId: args.projectId }, call.ops, result.outcomes.map(outcomeRow));
     return {
       ok: true,
       status: 200,
@@ -151,8 +146,7 @@ export const recordOpsForUser = internalMutation({
       branch: stored.branch ?? call.repo.branch,
       ...(stored.handoffId ? { handoffId: String(stored.handoffId) } : {}),
       ...(stored.eventId ? { eventId: String(stored.eventId) } : {}),
-      ...described,
-      ...(awaitingApproval.length ? { awaitingApproval } : {}),
+      ...answer,
       transfersCode: false,
       checksOut: false,
     };

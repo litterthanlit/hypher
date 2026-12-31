@@ -10,6 +10,7 @@ import {
   checkpointRows,
   checkpointSummary,
   LEDGER_CHECKPOINT_MAX_BYTES,
+  LEDGER_CHECKPOINT_BRANCH_PARTS,
   LEDGER_CHECKPOINT_MAX_PARTS,
   LEDGER_CHECKPOINT_PART_BYTES,
   LEDGER_CHECKPOINT_RECORDS_PER_PART,
@@ -297,12 +298,26 @@ describe("a checkpoint as rows", () => {
 
   it("refuses more parts than it keeps", () => {
     const checkpoint = foldLedgerFrom(null, ledgerOfSize(1)).checkpoint;
-    const workstreams = Array.from({ length: LEDGER_CHECKPOINT_MAX_PARTS + 1 }, (_, at) => ({
-      branch: `b${at}`, goals: [], goalLog: [], goalTexts: [], nextActions: [], evidence: [], staleEvidence: [], repo: null, lastSeq: 1, lastRevision: 1, lastSealAt: null,
+    // One task in each block of IDs, so each takes a part of its own.
+    const tasks = Array.from({ length: LEDGER_CHECKPOINT_MAX_PARTS + 1 }, (_, at) => ({
+      id: `t-${at * LEDGER_CHECKPOINT_RECORDS_PER_PART + 1}`, text: "Task", status: "open" as const, seq: 1, branch: "main", state: "active" as const, revision: 1,
     }));
-    const result = checkpointRows({ ...checkpoint, items: [], workstreams });
+    const result = checkpointRows({ ...checkpoint, items: [], tasks });
     expect(result).toMatchObject({ ok: false });
     if (!result.ok) expect(result.error).toContain(`over the ${LEDGER_CHECKPOINT_MAX_PARTS}`);
+  });
+
+  it("never runs out of parts because a project has many branches, and reads back what it wrote", () => {
+    const checkpoint = foldLedgerFrom(null, ledgerOfSize(1)).checkpoint;
+    for (const count of [LEDGER_CHECKPOINT_BRANCH_PARTS, LEDGER_CHECKPOINT_BRANCH_PARTS + 1, 2_000]) {
+      const workstreams = Array.from({ length: count }, (_, at) => ({
+        branch: `feat/${String(at).padStart(5, "0")}`, goals: [], goalLog: [], goalTexts: [], nextActions: [], evidence: [], staleEvidence: [], repo: null, lastSeq: 1, lastRevision: 1, lastSealAt: null,
+      }));
+      const written = checkpointRows({ ...checkpoint, workstreams });
+      if (!written.ok) throw new Error(written.error);
+      expect(written.rows.filter((row) => row.key.startsWith("w:")).length).toBeLessThanOrEqual(LEDGER_CHECKPOINT_BRANCH_PARTS);
+      expect(checkpointFromRows(written.rows)).toEqual({ ok: true, checkpoint: { ...checkpoint, workstreams } });
+    }
   });
 });
 

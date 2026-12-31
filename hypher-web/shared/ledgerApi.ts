@@ -157,7 +157,7 @@ function claimWords(claim: DisputeLike["claims"][number]): string {
 /** What to ask the user about one dispute. Hypher's wording, with agent text flattened to one line. */
 export function askAboutDispute(subject: string, dispute?: DisputeLike | null): string {
   if (!dispute) {
-    return `Ask the user about ${subject} before acting on it: a change to it was held and recorded as a dispute, and ${subject} is as it was.`;
+    return `Ask the user about ${subject} before acting on it. This change was not applied, and no question about it is open now: ${subject} may have been replaced or retired already. Read the current decisions first, and change the one that stands.`;
   }
   const claims = dispute.claims.map(claimWords).join("; ");
   if (dispute.cause === "contested") {

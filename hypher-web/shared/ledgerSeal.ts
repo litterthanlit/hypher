@@ -21,7 +21,7 @@
  */
 import { noteText } from "./handoffNote";
 import { labelBranchRules } from "./branchRule";
-import { evidenceFromSeal, whyRetire, type SealInput } from "./handoffSeal";
+import { evidenceFromSeal, namelessDecision, namelessRetirement, whyRetire, type SealInput } from "./handoffSeal";
 import { LEDGER_MAX_TEXT, parseLedgerCall, type LedgerRawOp } from "./ledgerOps";
 import type { HandoffEvidence, HandoffProposalRead, RepoSnapshot } from "./structuredHandoff";
 
@@ -47,7 +47,8 @@ export type LedgerSealPlan =
   | { ok: false; needsConstraints: true }
   | { ok: false; error: string };
 
-const lower = (value: string) => value.toLowerCase();
+/** Text as it is compared: any case, and as the note writes it, because an agent copies ‹ and › back for < and >. */
+const lower = (value: string) => value.toLowerCase().replace(/</g, "‹").replace(/>/g, "›");
 
 function clean(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
@@ -146,7 +147,10 @@ export function planLedgerSeal(input: {
   let needsLookup = false;
   for (const raw of seal.decisions ?? []) {
     const text = clean(raw?.decision);
-    if (!text) continue;
+    if (!text) {
+      if (clean(raw?.why) || clean(raw?.replaces)) return fail(namelessDecision(clean(raw.why) || clean(raw.replaces)));
+      continue;
+    }
     if (!clean(raw.why)) return fail(`Say why for "${text}" (--why "…" right after --decision).`);
     const ref = clean(raw.replaces);
     if (!ref || DISPLAY_ID.test(ref)) continue;
@@ -157,9 +161,10 @@ export function planLedgerSeal(input: {
 
   const retire = (seal.retireConstraints ?? []).flatMap((raw) => {
     const constraint = clean(raw?.constraint);
-    return constraint ? [{ constraint, why: clean(raw.why) }] : [];
+    return constraint || clean(raw?.why) ? [{ constraint, why: clean(raw.why) }] : [];
   });
   for (const { constraint, why } of retire) {
+    if (!constraint) return fail(namelessRetirement(why));
     if (!why) return fail(whyRetire(constraint));
     if (CONSTRAINT_WINDOW_NUMBER.test(constraint)) {
       return fail(`${constraint} is a number from the old note, and constraints in this project have IDs like c-3. Use the ID shown in the note ("c-3: …"), or part of the constraint's words.`);
@@ -261,8 +266,12 @@ export function planLedgerSeal(input: {
   if (!reported.ok) return fail(reported.error);
   const hooked = (input.hookEvidence ?? []).filter((item) => item.capturedBy === "hook");
   const seenEvidence = new Set<string>();
+  // The hook's record is worth more than an agent's report of the same check, but only about the same files.
+  // A hook result from before the last edits must not hide the check that was run after them.
+  const rerun = new Set(reported.items.map((item) => item.command));
   for (const item of hooked) {
     if (seenEvidence.has(item.command)) continue;
+    if (rerun.has(item.command) && input.tree && item.tree !== input.tree) continue;
     seenEvidence.add(item.command);
     push(
       { type: "evidence.record", command: item.command, exitCode: item.exitCode, tree: item.tree, capturedAt: item.capturedAt, capturedBy: "hook" },
