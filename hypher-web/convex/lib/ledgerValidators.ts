@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { repoSnapshotValidator } from "./structuredHandoffValidators";
+import { opResultValidator, repoSnapshotValidator } from "./structuredHandoffValidators";
 
 /**
  * Validators for the decision ledger tables (M2). Op types, statuses, origins, and the mode are plain
@@ -68,18 +68,6 @@ export const ledgerDisputeClaimValidator = v.object({
   text: v.optional(v.string()),
   seq: v.number(),
   by: v.optional(v.string()),
-});
-
-/** Keep equal to `OpResult` in shared/ledgerApi.ts. */
-const opResultValidator = v.object({
-  index: v.number(),
-  type: v.string(),
-  status: v.string(),
-  id: v.optional(v.string()),
-  subject: v.optional(v.string()),
-  note: v.optional(v.string()),
-  reason: v.optional(v.string()),
-  ask: v.optional(v.string()),
 });
 
 /** What `record_ops` answers (M2 slice 5). Keep equal to the answer built in convex/ledgerApi.ts. */

@@ -37,6 +37,7 @@ import {
   latestWorkstream,
   LEDGER_FOLD_VERSION,
   stateOfCheckpoint,
+  upgradeCheckpoint,
   workstreamOf,
   type LedgerCheckpoint,
   type LedgerOutcomeRecord,
@@ -170,7 +171,7 @@ async function readCheckpointDocs(ctx: Reader, userId: string, projectId: Id<"ob
 
 /** What a fold continues from. */
 type Base = {
-  /** `checkpoint`: the stored checkpoint is trusted. `replay`: the log was folded again, because it could not be. */
+  /** `checkpoint`: the stored checkpoint is trusted. `replay`: the log was folded again, or an older fold's checkpoint read again. */
   via: "checkpoint" | "replay";
   /** Why a replay happened. */
   why: string | null;
@@ -182,7 +183,7 @@ type Base = {
   lastSeq: number;
   /** The checkpoint rows stored now, so the next checkpoint is written as a difference. */
   stored: Doc<"ledgerCheckpoints">[];
-  /** The log a replay read, to rewrite the outcomes it stored; null for a checkpoint. */
+  /** The log a replay read, to rewrite the outcomes it stored; null when the fold goes on from a checkpoint. */
   log: { docs: Doc<"handoffOps">[]; count: number } | null;
 };
 
@@ -196,10 +197,11 @@ type BaseResult = { ok: true; base: Base } | { ok: false; code: "ledger-full" | 
 function trustCheckpoint(
   ledger: LedgerRow | null,
   lastSeq: number,
-  stored: Doc<"ledgerCheckpoints">[]
+  stored: Doc<"ledgerCheckpoints">[],
+  version: number = LEDGER_FOLD_VERSION
 ): { ok: true; checkpoint: LedgerCheckpoint | null } | { ok: false; why: string } {
   if (!ledger) return lastSeq === 0 ? { ok: true, checkpoint: null } : { ok: false, why: "the log has ops and the project has no ledger row" };
-  if (ledger.foldVersion !== LEDGER_FOLD_VERSION) {
+  if (ledger.foldVersion !== version) {
     return { ok: false, why: `the cache was folded by version ${ledger.foldVersion} and this code folds ${LEDGER_FOLD_VERSION}` };
   }
   if (ledger.opSeq !== lastSeq) return { ok: false, why: `the cache is at op ${ledger.opSeq} and the log at op ${lastSeq}` };
@@ -216,6 +218,10 @@ function trustCheckpoint(
 /**
  * The checkpoint to fold on from: two indexed reads (the log's last op, the checkpoint rows) and no
  * log. When the checkpoint cannot be trusted the log is read whole and folded, which is a replay.
+ *
+ * After an update of the fold it goes on from the checkpoint the older fold left (`upgradeCheckpoint`): the
+ * log is not folded again, so nothing gets another number and no log is too long. The cache rows are all
+ * compared, as after a replay.
  */
 async function loadBase(ctx: Reader, userId: string, projectId: Id<"objects">, ledger: LedgerRow | null): Promise<BaseResult> {
   const lastSeq = await lastLoggedSeq(ctx, userId, projectId);
@@ -223,6 +229,11 @@ async function loadBase(ctx: Reader, userId: string, projectId: Id<"objects">, l
   const trusted = trustCheckpoint(ledger, lastSeq, stored);
   if (trusted.ok) {
     return { ok: true, base: { via: "checkpoint", why: null, checkpoint: trusted.checkpoint, state: stateOfCheckpoint(trusted.checkpoint), lastSeq, stored, log: null } };
+  }
+  const older = ledger && ledger.foldVersion < LEDGER_FOLD_VERSION ? trustCheckpoint(ledger, lastSeq, stored, ledger.foldVersion) : null;
+  const upgraded = older?.ok && older.checkpoint ? upgradeCheckpoint(older.checkpoint) : null;
+  if (upgraded) {
+    return { ok: true, base: { via: "replay", why: trusted.why, checkpoint: upgraded, state: stateOfCheckpoint(upgraded), lastSeq, stored, log: null } };
   }
   const log = await readLog(ctx, userId, projectId, trusted.why);
   if (!log.ok) return log;
@@ -757,6 +768,7 @@ export async function planAppend(
     context: (op) => op.type === "decision.approve" && !inPinnedWords.has(op) ? { origin: contextOf(op).origin } : contextOf(op),
     actor: input.actor,
     at: input.now,
+    tasks: base.state.workstreams.find((ws) => ws.branch === call.repo.branch)?.tasks,
   });
   if (!planned.ok) return refuse(planned.status, planned.code, planned.error, planned.headRevision);
   if (planned.replay) return replayOf(planned.revision);
@@ -1045,7 +1057,7 @@ export async function planSync(
       break;
     }
     // After a replay the log is one a replay read, so it stays one; a checkpoint has no such limit.
-    if (base.via === "replay" && logLength + step.entries.length > LEDGER_MAX_LOG_ENTRIES) {
+    if (base.log && logLength + step.entries.length > LEDGER_MAX_LOG_ENTRIES) {
       stuck = { row, error: `adding ${step.entries.length} ops would pass the ${LEDGER_MAX_LOG_ENTRIES} the ledger log may hold when it has to be replayed` };
       break;
     }
@@ -1299,6 +1311,9 @@ export type V1ResumePlan =
        * route. The text of `prepare_handoff` is this; the window above is what a v1 reader parses.
        */
       note: string;
+      /** Who last sealed the job shown, and when. */
+      source: string;
+      savedAt: number;
     };
 
 /** How many of the newest checkpoints, and of the newest loads, a resume reads to find other agents. */
@@ -1392,9 +1407,14 @@ export async function planV1Resume(
     }),
     ...(input.currentTree ? { currentTree: input.currentTree } : {}),
   });
+  // The head is the project's newest save. When that was on another branch, the job shown was last sealed by someone else.
+  const elsewhere = shown && shown.lastRevision !== head.revision;
+  const lastSeal = elsewhere ? [...shown.nextActions].sort((a, b) => b.seq - a.seq)[0] : undefined;
   return {
     kind: "served",
     window: built.window,
+    source: lastSeal?.by ?? head.source,
+    savedAt: (elsewhere ? shown.lastSealAt : undefined) ?? head.savedAt,
     labeledBranch: shown && !own && !isUnobservedRepoSnapshot(repo) ? shown.branch : null,
     note,
   };

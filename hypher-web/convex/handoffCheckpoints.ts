@@ -95,10 +95,11 @@ export const recordFromApiRequest = action({
       if (!parsed.ok) return { ok: false, status: 400, code: "invalid", error: parsed.error };
       const projectId = await linkedProjectId(ctx, userId, parsed.value.repository);
       if (!projectId) return { ok: false, status: 400, code: "unmatched", error: `No Hypher project is linked to ${parsed.value.repository}.` };
-      await ctx.runMutation(internal.handoffCheckpoints.recordForUser, {
+      const { stored } = await ctx.runMutation(internal.handoffCheckpoints.recordForUser, {
         userId, projectId: projectId as Id<"objects">, checkpoint: parsed.value, now: Date.now(),
-      });
-      return { ok: true, status: 200, code: "recorded" };
+      }) as { stored: boolean };
+      // `older` is still ok: a newer checkpoint is kept, so there is nothing for the caller to send again.
+      return { ok: true, status: 200, code: stored ? "recorded" : "older" };
     }
   ),
 });

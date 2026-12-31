@@ -3,6 +3,7 @@
  * Versioned handoff proposal for an explicit agent switch.
  * Hypher validates and stores the note. It does not transfer files.
  */
+import { noteText } from "./handoffNote.mjs";
 import { findSecretInValue } from "./secretScan.mjs";
 export const HANDOFF_PROPOSAL_SCHEMA_VERSION = 1;
 const MAX_ITEMS = 8;
@@ -663,21 +664,24 @@ export function reattachUnknownFields(known, carrier) {
     };
 }
 export function renderHandoffPacket(proposal) {
+    // Each field stays on its own line: a line break inside agent text must not start a line of Hypher's own.
+    const say = (value) => noteText(value, 1000);
+    const list = (values) => values.map(say).join("; ");
     const lines = [
-        `Goal: ${proposal.goal}`,
-        proposal.constraints.length ? `Constraints: ${proposal.constraints.join("; ")}` : "Constraints: none",
+        `Goal: ${say(proposal.goal)}`,
+        proposal.constraints.length ? `Constraints: ${list(proposal.constraints)}` : "Constraints: none",
         "Decisions:",
-        ...proposal.decisions.map((item) => `- ${item.status === "approved" ? "Approved" : "Agent-reported"}: ${item.decision} — ${item.reason}${item.sourceRefs?.length ? ` [${item.sourceRefs.join(", ")}]` : ""}${item.supersedes ? ` (supersedes: ${item.supersedes})` : ""}`),
-        proposal.completed.length ? `Agent-reported completed work: ${proposal.completed.join("; ")}` : "Agent-reported completed work: none",
-        proposal.unverified.length ? `Unverified: ${proposal.unverified.join("; ")}` : "Unverified: none",
-        proposal.blockers.length ? `Blockers: ${proposal.blockers.join("; ")}` : "Blockers: none",
+        ...proposal.decisions.map((item) => `- ${item.status === "approved" ? "Approved" : "Agent-reported"}: ${say(item.decision)} — ${say(item.reason)}${item.sourceRefs?.length ? ` [${item.sourceRefs.map(say).join(", ")}]` : ""}${item.supersedes ? ` (supersedes: ${say(item.supersedes)})` : ""}`),
+        proposal.completed.length ? `Agent-reported completed work: ${list(proposal.completed)}` : "Agent-reported completed work: none",
+        proposal.unverified.length ? `Unverified: ${list(proposal.unverified)}` : "Unverified: none",
+        proposal.blockers.length ? `Blockers: ${list(proposal.blockers)}` : "Blockers: none",
         ...(proposal.evidence?.length
-            ? [`Evidence (agent reports against the tree at the save; Hypher did not run them): ${proposal.evidence.map((item) => `${item.command} exited ${item.exitCode}`).join("; ")}`]
+            ? [`Evidence (agent reports against the tree at the save; Hypher did not run them): ${proposal.evidence.map((item) => `${say(item.command)} exited ${item.exitCode}`).join("; ")}`]
             : []),
-        `Next action: ${proposal.nextAction}`,
+        `Next action: ${say(proposal.nextAction)}`,
         "Sources:",
-        ...proposal.sources.map((item) => `- ${item.kind === "capture" ? "Project capture" : item.kind === "agent_event" ? "Stored agent report" : "Agent-reported"}: ${item.label ? `${item.label}: ` : ""}${item.ref}`),
-        `Repo: ${proposal.repo.repository ?? "identity unavailable"}, branch ${proposal.repo.branch}, commit ${proposal.repo.commit}, dirty ${proposal.repo.dirty}`,
+        ...proposal.sources.map((item) => `- ${item.kind === "capture" ? "Project capture" : item.kind === "agent_event" ? "Stored agent report" : "Agent-reported"}: ${item.label ? `${say(item.label)}: ` : ""}${say(item.ref)}`),
+        `Repo: ${say(proposal.repo.repository ?? "identity unavailable")}, branch ${say(proposal.repo.branch)}, commit ${say(proposal.repo.commit)}, dirty ${proposal.repo.dirty}`,
         "Memory does not transfer code or uncommitted files.",
     ];
     return lines.join("\n");

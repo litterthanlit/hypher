@@ -8,6 +8,25 @@ import { workstreamOf } from "./ledgerFold";
 import { ledgerCallContentHash, parseLedgerCall } from "./ledgerOps";
 import { bothOrders, decisionAdd, LedgerSim, normalize, repoOn, seal } from "./ledgerTestKit";
 
+describe("a task named by the words the note shows for it", () => {
+  const plan = (text: string, extra: object = {}) => {
+    const parsed = parseLedgerCall({ baseRevision: 1, repo: repoOn(), ops: [{ type: "task.upsert", text, status: "done", ...extra }] });
+    if (!parsed.ok) throw new Error(parsed.error);
+    const planned = planLedgerCall({ headRevision: 1, lastSeq: 1, existingKey: null, call: parsed.value, tasks: [{ text: "Return List<Item>" }] });
+    if (!planned.ok) throw new Error(planned.error);
+    return { op: planned.entries[0].op, sameHash: planned.contentHash === ledgerCallContentHash(parsed.value) };
+  };
+
+  it("is logged in its own words, and the call keeps the hash a retry will have", () => {
+    expect(plan("return List‹Item›")).toEqual({ op: { type: "task.upsert", text: "Return List<Item>", status: "done" }, sameHash: true });
+  });
+
+  it("leaves every other task as it was written", () => {
+    expect(plan("Return Set‹Item›").op).toMatchObject({ text: "Return Set‹Item›" });
+    expect(plan("Return List‹Item›", { id: "t-4" }).op).toMatchObject({ text: "Return List‹Item›" });
+  });
+});
+
 describe("row 9: a stale base", () => {
   it("rebases a v2 call: ops land on the current state and every earlier change stays", () => {
     const sim = new LedgerSim();

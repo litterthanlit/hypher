@@ -395,3 +395,62 @@ describe("what the writer of a contested op is told", () => {
     expect(sim.accept([constraintRetire("c-1")], { base: 2 })).toEqual([{ status: "noop", id: "c-1", note: "c-1 already has this retirement on record." }]);
   });
 });
+
+describe("better words for a proposal that is still waiting", () => {
+  /** d-1 is approved, d-2 is proposed for it and held, d-3 replaces d-2 with better words. */
+  function chain(): LedgerSim {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Postgres")]);
+    sim.accept([decisionApprove("d-1", "cap_1")], verified("cap_1"));
+    sim.accept([decisionSupersede("d-1", "Use SQLite")]);
+    sim.accept([decisionSupersede("d-2", "Use SQLite with WAL", "Better concurrency")]);
+    return sim;
+  }
+  const approved = (sim: LedgerSim) => sim.state().items.filter((item) => item.status === "approved").map((item) => item.id);
+
+  it("keeps the question open and asks it about the newest words", () => {
+    const state = chain().state();
+    expect(state.disputes).toEqual([
+      expect.objectContaining({ subject: "d-1", claims: [expect.objectContaining({ itemId: "d-3", text: "Use SQLite with WAL", reason: "Better concurrency" })] }),
+    ]);
+    expect(findItem(state, "d-3")).toMatchObject({ status: "disputed", disputedWith: ["d-1"], supersedes: "d-2" });
+  });
+
+  it("approving the newest words retires the first decision, however long the chain", () => {
+    const sim = chain();
+    sim.accept([decisionSupersede("d-3", "Use DuckDB")]);
+    sim.accept([decisionApprove("d-4", "cap_2")], verified("cap_2"));
+    expect(approved(sim)).toEqual(["d-4"]);
+    expect(findItem(sim.state(), "d-1")?.status).toBe("retired");
+    expect(sim.state().disputes).toEqual([]);
+  });
+
+  it("retires the newest words when another proposal is approved, and flags the clash if both are", () => {
+    const sim = chain();
+    sim.accept([decisionSupersede("d-1", "Use Redis")]);
+    sim.accept([decisionApprove("d-4", "cap_2")], verified("cap_2"));
+    expect(approved(sim)).toEqual(["d-4"]);
+    expect(findItem(sim.state(), "d-3")?.status).toBe("retired");
+    // The same as for two direct proposals: a second approval is an open question, never a silent pair.
+    sim.accept([decisionApprove("d-3", "cap_3")], verified("cap_3"));
+    const [clash] = sim.state().disputes;
+    expect(clash).toMatchObject({ subject: "d-1", cause: "contested" });
+    expect(clash.claims.map((claim) => claim.itemId).sort()).toEqual(["d-3", "d-4"]);
+  });
+
+  it("puts the newest words back in question when the approval that beat them is taken back", () => {
+    const sim = chain();
+    sim.accept([decisionSupersede("d-1", "Use Redis")]);
+    sim.accept([decisionApprove("d-4", "cap_2")], verified("cap_2"));
+    sim.accept([{ type: "decision.unapprove", id: "d-4" }], { context: () => ({ origin: "human", verifiedCaptureRef: "cap_2" }) });
+    expect(approved(sim)).toEqual(["d-1"]);
+    expect(findItem(sim.state(), "d-3")?.status).toBe("disputed");
+  });
+
+  it("closes the question when a person retires the newest words", () => {
+    const sim = chain();
+    sim.accept([decisionRetire("d-3")], { origin: "human" });
+    expect(sim.state().disputes).toEqual([]);
+    expect(approved(sim)).toEqual(["d-1"]);
+  });
+});

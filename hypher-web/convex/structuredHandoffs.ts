@@ -14,11 +14,12 @@ import {
   repoSnapshotValidator,
   structuredHandoffWireValidator,
 } from "./lib/structuredHandoffValidators";
+import { answerForKey } from "./lib/ledgerAnswer";
 import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
 import { emptyLedgerRow, newProjectsStartOnLedger } from "./lib/ledgerDefaults";
 import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView } from "./lib/ledgerEngine";
 import { sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
-import { capturePinnedAsDecision, captureStandsInProject } from "./lib/captureChecks";
+import { API_CAPTURE_SOURCE, capturePinnedAsDecision, captureStandsInProject, mayBeAgentWritten } from "./lib/captureChecks";
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { isCheckCommand } from "../shared/checkCommand";
 import { ledgerModeOf } from "../shared/ledgerStore";
@@ -90,6 +91,9 @@ type Wire = {
   currentTree?: string;
   unshownDecisions?: string[];
 };
+
+/** How far a writer's clock may run behind the server's. */
+const CHECKPOINT_CLOCK_SLACK_MS = 5 * 60_000;
 
 function withoutEmpty(value: Wire): Wire {
   const entries = Object.entries(value).filter(([, item]) => item !== undefined);
@@ -301,8 +305,7 @@ async function droppedOwnerRules(
   const captures = await ctx.db.query("objects").withIndex("by_projectId", (q) => q.eq("projectId", String(projectId))).collect();
   for (const capture of captures) {
     // A note pinned as a decision is carried, and protected, as a decision.
-    if (!captureStandsInProject(capture, userId, projectId) || capture.pinnedAsDecision
-      || capture.source === "agent" || capture.captureType === "agent_output") continue;
+    if (!captureStandsInProject(capture, userId, projectId) || capture.pinnedAsDecision || mayBeAgentWritten(capture)) continue;
     const stated = new Set(captureGuidanceKeys(capture.content ?? capture.name ?? ""));
     for (const line of dropped) if (stated.has(guidanceKey(line))) owned.add(line);
   }
@@ -447,23 +450,33 @@ const UNNAMED_DESTINATION = "agent";
  * The revision last handed to this agent for this project: its newest
  * receipt. An agent that resumed without a name has no receipt of its own, so
  * the newest unnamed receipt stands in. A receipt in the agent's own name
- * always wins, and a stale base is still refused by the caller.
+ * always wins, and a stale base is still refused by the caller. A branch made after the resume has no
+ * receipt and nothing saved that a newer save could lose, so what was read on any branch stands.
  */
 async function lastHandedRevision(
   ctx: MutationCtx,
   userId: string,
   projectId: Id<"objects">,
-  destination: string
+  destination: string,
+  branch: string
 ): Promise<number | null> {
   const receipts = await ctx.db
     .query("handoffDeliveries")
     .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
     .collect();
+  // Two sessions of one agent share a name. A load that is known to be on another branch was the other session's.
   const read = receipts.filter((row) => row.result === "prepared" || row.result === "acknowledged");
-  const newestFor = (name: string) =>
-    read.filter((row) => row.destination === name).sort((a, b) => b.createdAt - a.createdAt)[0];
-  const mine = newestFor(destination) ?? newestFor(UNNAMED_DESTINATION);
-  return mine ? mine.revision : null;
+  const newestIn = (rows: typeof read) => {
+    const newestFor = (name: string) => rows.filter((row) => row.destination === name).sort((a, b) => b.createdAt - a.createdAt)[0];
+    return newestFor(destination) ?? newestFor(UNNAMED_DESTINATION);
+  };
+  const here = newestIn(read.filter((row) => !row.branch || row.branch === branch));
+  if (here) return here.revision;
+  const saved = await ctx.db
+    .query("workstreams")
+    .withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("branch", branch))
+    .first();
+  return saved ? null : newestIn(read)?.revision ?? null;
 }
 
 /**
@@ -681,7 +694,7 @@ export const commitForUser = internalMutation({
       expectedBaseRevision: args.expectedBaseRevision,
       headRevision: loaded?.head.revision ?? 0,
       lastHandedRevision: args.expectedBaseRevision === undefined
-        ? await lastHandedRevision(ctx, args.userId, args.projectId, args.source)
+        ? await lastHandedRevision(ctx, args.userId, args.projectId, args.source, parsed.value.repo.branch)
         : null,
     });
     if (!base.ok) {
@@ -697,7 +710,9 @@ export const commitForUser = internalMutation({
         q.eq("userId", args.userId).eq("projectId", args.projectId).eq("idempotencyKey", idempotencyKey)
       )
       .first();
-    if (existing?.requestFingerprint === fingerprint && typeof existing.revision === "number") {
+    // The same seal sent twice at once: the two builds differ only in when they were stamped.
+    const sameSeal = Boolean(args.sealFingerprint) && existing?.sealFingerprint === args.sealFingerprint;
+    if ((existing?.requestFingerprint === fingerprint || sameSeal) && typeof existing?.revision === "number") {
       return withoutEmpty({
         ...await decisionsAwaitingApproval(ctx, { userId: args.userId, projectId: args.projectId, revision: existing.revision }),
         ok: true, status: 200, code: "already-saved",
@@ -863,8 +878,7 @@ async function loadColdStartMemoryProposal(
   const activeCaptures = captures
     .filter((doc) =>
       captureStandsInProject(doc, input.userId, projectIdStr)
-      && doc.captureType !== "agent_output"
-      && doc.source !== "agent"
+      && (!mayBeAgentWritten(doc) || (doc.source === API_CAPTURE_SOURCE && doc.pinnedAsDecision === true))
     )
     .sort((a, b) => (b.modifiedAt ?? b.createdAt ?? 0) - (a.modifiedAt ?? a.createdAt ?? 0));
 
@@ -1070,7 +1084,7 @@ export const deliverForUser = internalMutation({
           if (served.kind === "refused") {
             return { ok: false, status: served.status, code: served.code, error: served.error, headRevision: served.headRevision };
           }
-          head = { ...loaded.head, proposal: served.window };
+          head = { ...loaded.head, proposal: served.window, source: served.source, savedAt: served.savedAt };
           ledgerNote = served.note;
         } else {
           const view = await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal);
@@ -1113,8 +1127,9 @@ export const deliverForUser = internalMutation({
             branchSavedAt = typeof branchRow?.generatedAt === "number" ? branchRow.generatedAt : null;
           }
         }
-        // Both timestamps come from the server. Keep the client clock for display only.
-        if (branchSavedAt === null || latestCp.receivedAt > branchSavedAt) {
+        // The arrival time decides, because it is the server's own. The writer's clock may be a little off, but
+        // a checkpoint taken well before the save only waited on a machine that was offline.
+        if (branchSavedAt === null || (latestCp.receivedAt > branchSavedAt && latestCp.capturedAt > branchSavedAt - CHECKPOINT_CLOCK_SLACK_MS)) {
           checkpoint = {
             capturedAt: latestCp.capturedAt,
             source: latestCp.source,
@@ -1214,8 +1229,8 @@ export const deliverForUser = internalMutation({
       repoSnapshot: planned.repoSnapshot,
       destination: planned.receipt.destination,
       receiptId: String(receiptId),
-      savedAt: loaded.head.savedAt,
-      sourceAgent: loaded.head.source,
+      savedAt: (head ?? loaded.head).savedAt,
+      sourceAgent: (head ?? loaded.head).source,
       // Only a project in mode `on` has one; the key is dropped when it is undefined, so every other answer is as it was.
       ledgerNote: planned.ok ? ledgerNote : undefined,
       checkpoint: planned.ok ? checkpoint : undefined,
@@ -1378,6 +1393,7 @@ export const lookupSealReplayForUser = internalQuery({
         needsReview: false,
         transfersCode: false,
         checksOut: false,
+        ...(await answerForKey(ctx, { userId: args.userId, projectId: args.projectId }, args.idempotencyKey)),
       });
     }
     return withoutEmpty({

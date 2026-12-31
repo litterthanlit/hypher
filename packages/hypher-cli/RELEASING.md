@@ -43,13 +43,14 @@ Merging to `main` deploys Convex and the web app together. Vercel's production b
 - A cancelled or failed first `init` changes no shell or agent settings ([#262](https://github.com/litterthanlit/hypher/pull/262), [#263](https://github.com/litterthanlit/hypher/pull/263)). A revoked key gets one new approval from `init`, and a first save works through the bridge's `seal` tool ([#264](https://github.com/litterthanlit/hypher/pull/264)).
 - Session starts show nothing when they work, and `Stop` asks once, in one sentence, only about the session's own unsaved work ([#273](https://github.com/litterthanlit/hypher/pull/273)).
 - `init` installs the Cursor plugin and moves an older cloud kit to the new version. `init --repo` asks for the one yes at the end ([#268](https://github.com/litterthanlit/hypher/pull/268)).
+- A save asks for a `resume` first when it would overwrite something this session never read, and a decision without text is refused instead of dropped ([#274](https://github.com/litterthanlit/hypher/pull/274)).
 
 Wait for the production deployment of all of these before tagging: with the ledger off, the server is what refuses to retire a rule the owner wrote, and `Stop` reads `lastSave` from the server to know that work was already saved elsewhere.
 
 New permanent wire behavior, all in [WHAT-LEAVES.md](WHAT-LEAVES.md):
 
 - A session start, resume, `init` or `hypher link` with no local link sends `list_projects` with empty arguments. `init` also sends it to check a stored key. The CLI no longer sends `resolve_project_for_repo`.
-- `Stop` sends one `GET /api/cli/ledger` with the project ID and branch, just before it would ask for a save.
+- `Stop` sends one `GET /api/cli/ledger` with the project ID and branch, just before it would ask for a save. The first save after a branch switch sends one too.
 - A save that retires a rule adds `body` to `post_agent_event`, or sends `constraint.retire` to `record_ops` when the ledger is on.
 - The Cursor plugin's two hooks send their own requests, which are not in `sent.jsonl`.
 

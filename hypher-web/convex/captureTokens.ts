@@ -270,9 +270,15 @@ export const validate = internalQuery({
 
     const grant = validateCaptureTokenGrant(row, args);
     if (!grant.ok) return grant;
+    // A token minted with an API key lives only as long as that key does.
+    if (row.sourceApiKeyId) {
+      const key = await ctx.db.get(row.sourceApiKeyId);
+      if (!key || key.revokedAt !== undefined) return { ok: false, status: 401, error: "token_revoked" };
+    }
 
     return {
       ok: true,
+      viaApiKey: Boolean(row.sourceApiKeyId),
       userId: row.userId,
       tokenId: row._id,
       scopes: row.scopes,

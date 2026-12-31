@@ -1,5 +1,13 @@
 import type { Doc, Id } from "../_generated/dataModel";
 
+/** The `source` of a capture sent with an API key, or with a token minted by one: a script or an agent may hold it. */
+export const API_CAPTURE_SOURCE = "api-key";
+
+/** Text an agent wrote or may have written. It is context, never a rule or decision of the owner, until they pin it. */
+export function mayBeAgentWritten(capture: { source?: string; captureType?: string }): boolean {
+  return capture.source === "agent" || capture.source === API_CAPTURE_SOURCE || capture.captureType === "agent_output";
+}
+
 /**
  * Whether a capture can stand behind a statement in this project: it is the user's own, not the project
  * row, filed (or confirmed) into this project, not archived, not stale, and not kept out of packets.

@@ -96,6 +96,10 @@ export async function run({ flags, io }) {
     io.out("No resumed handoff found here. Run `hypher resume` first.");
     return 0;
   }
+  if (state.ledger?.branch && state.ledger.branch !== identity.branch) {
+    io.out(`The checks loaded here belong to ${state.ledger.branch}. Run \`hypher resume\` on ${identity.branch} first.`);
+    return 0;
+  }
   const candidates = collectVerifyCandidates(state);
   if (candidates.length === 0) {
     io.out("No checks recorded on the latest handoff or checkpoint for this repository.");

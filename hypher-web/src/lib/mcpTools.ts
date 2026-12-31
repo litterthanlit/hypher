@@ -20,7 +20,7 @@ import {
   type AgentEventPayload,
 } from "./agentEvents";
 import { normalizeGitHubRepo, projectForRepository } from "../../shared/githubRepo";
-import { describeCheckpoint, renderHandoffNote, type NoteCheckpoint } from "../../shared/handoffNote";
+import { describeCheckpoint, formatAge, NOTE_CHAR_LIMIT, noteText, renderHandoffNote, type NoteCheckpoint } from "../../shared/handoffNote";
 import { approvalPath } from "../../shared/decisionApproval";
 import { ledgerReadText, recordOpsText, type LedgerRead, type OpResult, type RecordOpsCounts } from "../../shared/ledgerApi";
 import {
@@ -739,16 +739,26 @@ function recentChangeLeads(params: {
   return result;
 }
 
+/** What a reader must know before acting on this handoff: it may be another branch's, or older than a plain writeback. */
+function stateWarning(structured: Handoff, branch: string, newerWriteback: { title: string } | null | undefined): string | undefined {
+  const from = structured.proposal?.repo?.branch;
+  return [
+    branch && from && from !== branch ? `Nothing is saved for ${noteText(branch, 200)} yet. This is from ${noteText(from, 200)}.` : "",
+    newerWriteback ? `Newer legacy agent writeback (${newerWriteback.title}) needs reconciliation into a structured revision.` : "",
+  ].filter(Boolean).join(" ") || undefined;
+}
+
 function currentStateTool(args: JsonObject, context: HypherMcpContext): HypherMcpToolResult {
   const { project, memory, captures, agentEvents, handoffs } = requireProjectContext(args, context);
   const branch = typeof args.branch === "string" ? args.branch.trim() : "";
   const structured = latestStructuredHandoff(handoffs, branch || undefined);
   if (structured?.proposal) {
-    const newerWriteback = newerLegacyWriteback(structured, agentEvents);
-    const warning = newerWriteback ? `Newer legacy agent writeback (${newerWriteback.title}) needs reconciliation into a structured revision.` : undefined;
+    // Measured from the newest save of all: a later save on another branch leaves an event too, and is no writeback.
+    const newerWriteback = newerLegacyWriteback(latestStructuredHandoff(handoffs) ?? structured, agentEvents);
+    const warning = stateWarning(structured, branch, newerWriteback);
     return textResult({ projectId: project.id, projectName: project.name, currentState: structured.proposal.goal,
       recentChanges: [], openQuestions: [], revision: structured.revision, needsReconciliation: Boolean(newerWriteback), warning },
-    `${structured.proposal.goal}${warning ? `\n${warning}` : ""}`);
+    `${noteText(structured.proposal.goal, 1000)}${warning ? `\n${warning}` : ""}`);
   }
   const identity = selectCompiledIdentity({
     memory,
@@ -777,11 +787,12 @@ function nextMoveTool(args: JsonObject, context: HypherMcpContext): HypherMcpToo
   const branch = typeof args.branch === "string" ? args.branch.trim() : "";
   const structured = latestStructuredHandoff(handoffs, branch || undefined);
   if (structured?.proposal) {
-    const newerWriteback = newerLegacyWriteback(structured, agentEvents);
-    const warning = newerWriteback ? `Newer legacy agent writeback (${newerWriteback.title}) needs reconciliation into a structured revision.` : undefined;
+    // Measured from the newest save of all: a later save on another branch leaves an event too, and is no writeback.
+    const newerWriteback = newerLegacyWriteback(latestStructuredHandoff(handoffs) ?? structured, agentEvents);
+    const warning = stateWarning(structured, branch, newerWriteback);
     return textResult({ projectId: project.id, projectName: project.name, nextMove: structured.proposal.nextAction,
       source: "structured_handoff", revision: structured.revision, needsReconciliation: Boolean(newerWriteback), warning },
-    `${structured.proposal.nextAction}${warning ? `\n${warning}` : ""}`);
+    `${noteText(structured.proposal.nextAction, 1000)}${warning ? `\n${warning}` : ""}`);
   }
   const compiled = selectCompiledNextAction({
     memory,
@@ -1082,9 +1093,17 @@ export function formatHandoffResumeResult(result: {
 
 function injectCheckpointIntoLedgerText(ledgerNote: string, checkpoint: NoteCheckpoint | undefined, now: number): string {
   if (!checkpoint) return ledgerNote;
-  const line = describeCheckpoint(checkpoint, now);
   const lines = ledgerNote.split("\n");
   if (lines.some((entry) => entry.startsWith("Last checkpoint: "))) return ledgerNote;
+  // The note was budgeted without this line, so the line shortens before the note passes its limit.
+  const room = NOTE_CHAR_LIMIT - ledgerNote.length - 1;
+  const line = [
+    describeCheckpoint(checkpoint, now),
+    describeCheckpoint(checkpoint, now, 3),
+    describeCheckpoint({ ...checkpoint, evidence: [] }, now, 1),
+    `Last checkpoint: ${formatAge(now - checkpoint.capturedAt)} ago, not sealed.`,
+  ].find((text) => text.length <= room);
+  if (!line) return ledgerNote;
   for (let idx = lines.length - 1; idx >= 0; idx -= 1) {
     if (lines[idx].startsWith("Next: ")) {
       lines.splice(idx, 0, line);
@@ -1270,7 +1289,7 @@ export function formatSearchLedgerResult(result: {
   const text = matches.length === 0
     ? emptyLabel
     : matches
-        .map((m) => `[${m.projectName} · ${m.branch}] ${m.id} (${m.kind}, ${m.status}): ${m.text}${m.reason ? ` — ${m.reason}` : ""}`)
+        .map((m) => `[${noteText(m.projectName, 80)} · ${noteText(m.branch, 120)}] ${m.id} (${m.kind}, ${m.status}): ${noteText(m.text, 1000)}${m.reason ? ` — ${noteText(m.reason, 1000)}` : ""}`)
         .join("\n");
   return textResult({ ...result, matches, transfersCode: false, checksOut: false }, text);
 }

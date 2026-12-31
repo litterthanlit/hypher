@@ -55,6 +55,19 @@ export type LedgerCallPlan =
 
 const AGENT: LedgerOpContext = { origin: "agent" };
 
+const plain = (text: string) => text.trim().toLowerCase();
+/** Text as an agent may copy it from the note, which writes ‹ and › for < and > (`noteText`). */
+const asInNote = (text: string) => plain(text).replace(/</g, "‹").replace(/>/g, "›");
+
+/** A task named by the words the note shows for it is logged in its own words, so the fold finds it. */
+function inOwnWords(op: LedgerRawOp, tasks: ReadonlyArray<{ text: string }>): LedgerRawOp {
+  if (op.type !== "task.upsert" || op.id || typeof op.text !== "string") return op;
+  const text = op.text;
+  if (tasks.some((task) => plain(task.text) === plain(text))) return op;
+  const shown = tasks.find((task) => asInNote(task.text) === asInNote(text));
+  return shown ? { ...op, text: shown.text } : op;
+}
+
 /**
  * Accept or refuse a parsed call.
  *
@@ -78,6 +91,8 @@ export function planLedgerCall(input: {
   context?: (op: LedgerRawOp, index: number) => LedgerOpContext;
   actor?: LedgerActor;
   at?: number;
+  /** The unfinished and finished tasks of the call's branch, to know one by the words the note shows for it. */
+  tasks?: ReadonlyArray<{ text: string }>;
 }): LedgerCallPlan {
   const { call, headRevision } = input;
   const idempotencyKey = ledgerCallKey(call);
@@ -114,7 +129,7 @@ export function planLedgerCall(input: {
       revision,
       baseRevision: call.baseRevision,
       index,
-      op,
+      op: inOwnWords(op, input.tasks ?? []),
       origin: context.origin === "human" ? "human" : "agent",
       ...(context.verifiedCaptureRef ? { verifiedCaptureRef: context.verifiedCaptureRef } : {}),
       branch: call.repo.branch,
