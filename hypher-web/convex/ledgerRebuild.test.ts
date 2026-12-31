@@ -132,6 +132,27 @@ describe("what the switch refuses", () => {
     await w.setMode("off");
     expect(await w.setMode("on")).toMatchObject({ ok: true });
   });
+
+  it("does not treat a history too large to check as proof a dropped rule belongs in the ledger", async () => {
+    const w = await world();
+    await w.save(proposal({ constraints: ["Cleanup only"] }), { base: 0, key: "s-0" });
+    await w.save(proposal({ constraints: [] }), { base: 1, key: "s-1" });
+    const step = ledgerSync.stepV1Save;
+    vi.spyOn(ledgerSync, "stepV1Row").mockImplementation((input) => step(input) as ReturnType<typeof ledgerSync.stepV1Row>);
+    await w.backfill();
+    vi.mocked(ledgerSync.stepV1Row).mockRestore();
+    // Keep the old fold, then carry the same snapshot beyond the rebuild limit.
+    const { _id, _creationTime, ...row } = w.handoffs()[1];
+    await w.fake.run(async (ctx: any) => {
+      for (let revision = 3; revision <= 501; revision++) {
+        await ctx.db.insert("handoffs", { ...row, revision, idempotencyKey: `s-${revision}` });
+      }
+    }, {});
+    await w.backfill();
+    await w.drain();
+    expect(await w.status()).toMatchObject({ revision: 501, differs: 0, failed: 0 });
+    expect(await w.setMode("on")).toMatchObject({ ok: false, error: expect.stringContaining("more than 500 saved handoffs") });
+  });
 });
 
 describe("rebuildProject", () => {
@@ -166,6 +187,17 @@ describe("rebuildProject", () => {
       expect(await w.save(shown(await w.resume()), { base: 5, key: "on-1" })).toMatchObject({ ok: true, revision: 6 });
       await w.setMode("off");
     }, "written in mode on"],
+    ["has lost a saved revision", async (w: World) => {
+      await w.fake.run((ctx: any) => ctx.db.delete(w.handoffs()[1]._id), {});
+    }, "revision 2"],
+    ["has an unreadable saved snapshot", async (w: World) => {
+      await w.fake.run((ctx: any) => ctx.db.patch(w.handoffs()[1]._id, { proposal: undefined }), {});
+    }, "revision 2"],
+    ["has a ledger call saved with a v1-shaped key", async (w: World) => {
+      await w.setMode("on");
+      expect(await w.append({ baseRevision: 5, idempotencyKey: "v1-6", repo, ops: [{ type: "constraint.add", text: "Ledger only" }] })).toMatchObject({ ok: true });
+      await w.setMode("off");
+    }, "no saved handoff can give back"],
   ])("refuses, and changes nothing, when the project %s", async (_name, arrange, why) => {
     const { w } = await savedWhileOff();
     await w.backfill();

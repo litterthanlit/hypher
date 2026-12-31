@@ -1332,8 +1332,13 @@ export async function reasonsNotToSwitchOn(ctx: Reader, userId: string, projectI
     const said = new Set(read.head.proposal.constraints.map((text) => text.toLowerCase()));
     const returning = activeItems(state, "constraint").filter((item) => item.origin === "agent" && !said.has(item.text.toLowerCase()));
     // Once a project has been in `on`, its ledger may rightly hold constraints past the window. Before that, one the newest save lacks was dropped.
-    if (returning.length && (await derivedLog(ctx, userId, projectId)).ok) {
-      reasons.push(`The ledger would bring back constraints that a later save left out: ${returning.map((item) => item.id).join(", ")}. It was folded by older code. Run rebuildProject.`);
+    if (returning.length) {
+      const history = await derivedLog(ctx, userId, projectId, at);
+      if (history.ok) {
+        reasons.push(`The ledger would bring back constraints that a later save left out: ${returning.map((item) => item.id).join(", ")}. It was folded by older code. Run rebuildProject.`);
+      } else if (!history.wasOn) {
+        reasons.push(`Cannot verify why the ledger holds constraints missing from the newest save. ${history.reason}`);
+      }
     }
   }
   return reasons;
@@ -1346,23 +1351,32 @@ const REBUILD_MAX_HANDOFFS = 500;
  * The project's log, if its saved handoffs can give back all of it: every entry stands for a saved v1
  * revision, and no saved row is a window written in mode `on`. Otherwise why not.
  */
-async function derivedLog(ctx: Reader, userId: string, projectId: Id<"objects">): Promise<{ ok: true; log: Doc<"handoffOps">[] } | { ok: false; reason: string }> {
+async function derivedLog(ctx: Reader, userId: string, projectId: Id<"objects">, through: number): Promise<{ ok: true; log: Doc<"handoffOps">[] } | { ok: false; reason: string; wasOn?: true }> {
   const log = await ctx.db
     .query("handoffOps")
     .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId))
     .take(LEDGER_MAX_LOG_ENTRIES + 1);
-  if (log.length > LEDGER_MAX_LOG_ENTRIES) return { ok: false, reason: `The ledger log holds more than ${LEDGER_MAX_LOG_ENTRIES} ops, which is more than one rebuild may delete.` };
+  const direct = { ok: false, wasOn: true, reason: "The ledger holds ops that no saved handoff can give back, because the project was in mode on. Rebuilding would lose them." } as const;
   if (log.some((row) => row.origin !== "agent" || row.idempotencyKey !== v1CallKey(row.revision))) {
-    return { ok: false, reason: "The ledger holds ops that no saved handoff can give back, because the project was in mode on. Rebuilding would lose them." };
+    return direct;
   }
+  if (log.length > LEDGER_MAX_LOG_ENTRIES) return { ok: false, reason: `The ledger log holds more than ${LEDGER_MAX_LOG_ENTRIES} ops, which is more than one rebuild may delete.` };
   const saved = await ctx.db
     .query("handoffs")
     .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId).gt("revision", 0))
     .take(REBUILD_MAX_HANDOFFS + 1);
-  if (saved.length > REBUILD_MAX_HANDOFFS) return { ok: false, reason: `The project has more than ${REBUILD_MAX_HANDOFFS} saved handoffs, which is more than one rebuild checks.` };
   if (saved.some((row) => row.submitted !== undefined)) {
-    return { ok: false, reason: "Some saved handoffs were written in mode on. They are windows of the ledger, not snapshots, so it cannot be rebuilt from them." };
+    return { ok: false, wasOn: true, reason: "Some saved handoffs were written in mode on. They are windows of the ledger, not snapshots, so it cannot be rebuilt from them." };
   }
+  if (saved.length > REBUILD_MAX_HANDOFFS) return { ok: false, reason: `The project has more than ${REBUILD_MAX_HANDOFFS} saved handoffs, which is more than one rebuild checks.` };
+  for (let index = 0; index < Math.max(through, saved.length); index++) {
+    const row = saved[index];
+    if (row?.revision !== index + 1 || headFromRow(String(projectId), row).kind !== "head") {
+      return { ok: false, reason: `Cannot read saved handoff revision ${index + 1}. Check the saved history first.` };
+    }
+  }
+  // A direct ledger call can choose a v1-shaped key. Only its window stores the call's content hash.
+  if (log.some((op) => saved[op.revision - 1]?.requestFingerprint === op.contentHash)) return direct;
   return { ok: true, log };
 }
 
@@ -1374,7 +1388,7 @@ async function derivedLog(ctx: Reader, userId: string, projectId: Id<"objects">)
  */
 export async function clearDerivedLedger(ctx: MutationCtx, userId: string, projectId: Id<"objects">, ledger: LedgerRow | null): Promise<string | null> {
   if (ledgerModeOf(ledger) !== "off") return "Set the mode to off first, so that no save feeds the ledger while it is rebuilt.";
-  const derived = await derivedLog(ctx, userId, projectId);
+  const derived = await derivedLog(ctx, userId, projectId, ledger?.revision ?? 0);
   if (!derived.ok) return derived.reason;
   const cache = await Promise.all([
     ctx.db.query("ledgerItems").withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId)).collect(),
