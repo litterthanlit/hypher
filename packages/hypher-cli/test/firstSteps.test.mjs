@@ -88,7 +88,7 @@ async function run(args, { env, repo }) {
 const decisions = [{ decision: "Guest checkout only", why: "Accounts block the pilot" }];
 const sealTool = ({ env, repo }, args) => callLocalTool("seal", args, { env, cwd: repo, agent: () => "codex", _cwdQueue: new Map() });
 
-test("a repository before its first commit is told to commit, not that it is no repository", async (t) => {
+test("a repository before its first commit is told so, not that it is no repository", async (t) => {
   const box = laptop((await hypher(t)).url, { commit: false });
   box.connect();
   const answers = [
@@ -97,8 +97,14 @@ test("a repository before its first commit is told to commit, not that it is no 
     (await sealTool(box, { goal: "g", nextAction: "n" })).content[0].text,
     (await handleAgentHook("claude-code", "SessionStart", { cwd: box.repo, source: "startup" }, box.env)).hookSpecificOutput.additionalContext,
   ];
-  for (const answer of answers) assert.match(answer, /no commits yet\. Make the first commit/);
+  for (const answer of answers) {
+    assert.match(answer, /no commits yet, so there is nothing to load or save/);
+    assert.doesNotMatch(answer, /make the first commit/i, "an agent could take that as a request to commit");
+  }
   assert.match((await run(["doctor"], box)).text, /! Commits\s+none yet/);
+
+  const unlinked = laptop(box.env.HYPHER_API_URL, { commit: false });
+  assert.equal(await handleAgentHook("claude-code", "SessionStart", { cwd: unlinked.repo, source: "startup" }, unlinked.env), null);
 
   const folder = laptop(box.env.HYPHER_API_URL, { git: false });
   assert.match((await run(["resume"], folder)).text, /Not a git repository/);

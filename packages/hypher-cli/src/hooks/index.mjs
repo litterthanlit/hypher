@@ -30,7 +30,7 @@ import { recordStartOutcome } from "../startOutcome.mjs";
 import { readRepoIdentity, takeSnapshot } from "../snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "../state.mjs";
 import { findSecret } from "../secrets.mjs";
-import { git } from "../../vendor/hypher-git.mjs";
+import { git, repoIdentity } from "../../vendor/hypher-git.mjs";
 
 export const ASK_AGAIN_AFTER_MS = 15 * 60_000;
 const HOOK_TIMEOUT_MS = 2_500;
@@ -151,6 +151,7 @@ async function sessionStart(agent, env, input) {
     result = await attempt();
   }
   if (result.status === "not-git" || !result.note) return null;
+  if (result.status === "no-commits" && !linkFor(repoIdentity(input.cwd || process.cwd()).repository, env)) return null;
   recordStartOutcome(env, { at: began, status: result.status, elapsedMs: Date.now() - began, retried, cause: result.unavailable, firstCause });
   // After the note is read and rendered, so the note never names its own checkpoint. Queued, not uploaded:
   // the next session on this computer sends it.

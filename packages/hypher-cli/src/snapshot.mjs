@@ -30,7 +30,7 @@ export function readRepoIdentity(cwd) {
   return identity;
 }
 
-export const NO_COMMITS_LINE = "Hypher: this repository has no commits yet. Make the first commit, then Hypher can load and save here.";
+export const NO_COMMITS_LINE = "Hypher: this repository has no commits yet, so there is nothing to load or save here.";
 
 /** Tells a repository before its first commit from a folder that is no repository; `readRepoIdentity` is null for both. */
 export function hasNoCommits(cwd) {

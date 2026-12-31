@@ -29,6 +29,7 @@ describe("the home page before the first project", () => {
     const html = home();
     expect(html).toContain("npx @litterthanlit/hypher-cli init");
     expect(html).toContain('href="/app/settings/integrations"');
+    expect(html).toContain("/hooks");
   });
 
   it("shows no setup while projects load, or once there is one", () => {

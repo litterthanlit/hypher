@@ -12,7 +12,8 @@ export function FirstProjectSetup() {
       <h3>Connect your agents</h3>
       <p>
         Run this in the folder of a GitHub project, then click Approve in the browser. That makes your first project
-        here, and Claude Code and Codex load its note when they start.
+        here, and Claude Code and Codex load its note when they start. Codex asks
+        you once to trust the hooks: run <code>/hooks</code> in Codex and approve Hypher.
       </p>
       <Snippet id="installer" label="Terminal" text={HYPHER_INSTALL_COMMAND} copied={copied} onCopy={copy} />
       <p className="first-project-setup__more">

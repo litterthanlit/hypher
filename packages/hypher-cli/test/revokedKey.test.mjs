@@ -86,7 +86,10 @@ test("init replaces a revoked key with one approval, and doctor is satisfied aft
 test("init keeps the stored key when Hypher is down or the key still works, and asks for no approval", async (t) => {
   const off = await hypher(t, { down: true });
   const box = laptop(off.url);
-  assert.equal((await run(["init", "--no-browser"], box)).code, 0);
+  const offline = await run(["init", "--no-browser"], box);
+  assert.equal(offline.code, 0);
+  assert.match(offline.text, /Key kept.*could not check it/);
+  assert.doesNotMatch(offline.text, /✓ Connected/);
   assert.equal(loadCredential(box.env).apiKey, OLD);
   assert.ok(!off.requests.includes("/api/cli/device"));
 
@@ -114,6 +117,17 @@ test("a refused HYPHER_API_KEY is named, since init cannot change it", async (t)
     assert.match(output.systemMessage, /did not accept the key in HYPHER_API_KEY/);
     assert.doesNotMatch(output.systemMessage, /hypher init/);
   }
+});
+
+test("init names a refused HYPHER_API_KEY and asks for no approval, since a new key would hide the variable", async (t) => {
+  const server = await hypher(t);
+  const box = laptop(server.url, { HYPHER_API_KEY: OLD });
+  const init = await run(["init", "--no-browser"], box);
+  assert.equal(init.code, 1);
+  assert.match(init.text, /✗ .*did not accept the key in HYPHER_API_KEY/);
+  assert.doesNotMatch(init.text, /✓ Connected/);
+  assert.ok(!server.requests.includes("/api/cli/device"));
+  assert.equal(loadCredential(box.env).source, "HYPHER_API_KEY");
 });
 
 test("link says the key was refused instead of crashing", async (t) => {

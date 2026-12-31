@@ -106,22 +106,22 @@ async function runRepo({ flags, io }) {
 }
 
 /**
- * The stored key, unless Hypher refuses it: then there is no key, and init asks for a new one. Only a 401 counts,
- * so a computer that is offline keeps the key it has.
+ * This computer's key after asking Hypher about it, and what to tell the person. `apiKey` is null when init should
+ * ask for a new one: there is none, or Hypher answered 401 to the stored one. A refused HYPHER_API_KEY starts no
+ * approval, because a stored key is read first and would hide the variable for good. Offline, the key stays.
  */
-async function workingCredential(env, say) {
+async function checkedCredential(env, keyName) {
   const credential = loadCredential(env);
-  if (!credential.apiKey) return credential;
+  if (!credential.apiKey) return { ...credential, ok: true };
   try {
     await createClient({ env, timeoutMs: 5_000 }).tool("list_projects", {});
   } catch (error) {
-    if (error instanceof HypherRejected && error.status === 401) {
-      say("  – Hypher no longer accepts the key on this computer. Approve once to replace it.");
-      return { ...credential, apiKey: null };
-    }
     if (!(error instanceof HypherRejected || error instanceof HypherUnavailable)) throw error;
+    if (error.status !== 401) return { ...credential, ok: true, line: `– Key kept (${credential.source}) · could not check it with Hypher. Run \`hypher doctor\` later.` };
+    if (credential.source === "HYPHER_API_KEY") return { ...credential, ok: false, line: `✗ ${error.message}` };
+    return { ...credential, apiKey: null, ok: true, line: "– Hypher no longer accepts the key on this computer. Approve once to replace it." };
   }
-  return credential;
+  return { ...credential, ok: true, line: `✓ Connected · key "${keyName ?? "Hypher CLI"}" (${credential.source})` };
 }
 
 /**
@@ -204,11 +204,11 @@ export async function run({ flags, io }) {
   const client = createClient({ env });
   const identity = repoIdentity(io.cwd);
   const repository = identity.repository;
-  let credential = await workingCredential(env, say);
+  let credential = await checkedCredential(env, config.keyName);
   let approved = null;
-  if (credential.apiKey) {
-    say(`  ✓ Connected · key "${config.keyName ?? "Hypher CLI"}" (${credential.source})`);
-  } else {
+  if (credential.line) say(`  ${credential.line}`);
+  if (!credential.ok) summary.ok = false;
+  if (!credential.apiKey) {
     const store = credentialStore(env);
     try {
       const waitStarted = Date.now();
