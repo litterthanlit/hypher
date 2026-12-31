@@ -178,7 +178,7 @@ describe("append and fold in one transaction", () => {
 
   it("applies an approval only for a capture that is project-owned, active, and pinned as a decision", async () => {
     const w = await world();
-    const pinned = await w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: w.projectId, pinnedAsDecision: true });
+    const pinned = await w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: w.projectId, content: "Use Postgres", pinnedAsDecision: true });
     const loose = await w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: w.projectId });
     const result = await w.append(call([
       decisionAdd("Use Postgres"),
@@ -756,7 +756,7 @@ describe("approvals in the backfill", () => {
     sources: captureIds.map((sourceId, at) => ({ ref: `pin-${at}`, kind: "capture" as const, sourceId })),
   });
   const capture = (w: Awaited<ReturnType<typeof world>>, over: Record<string, unknown> = {}) =>
-    w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: w.projectId, pinnedAsDecision: true, captureType: "decision", ...over });
+    w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: w.projectId, content: "Use Postgres", pinnedAsDecision: true, captureType: "decision", ...over });
 
   it("approves a decision that cites a capture pinned as a decision, as an agent's op with the verified capture", async () => {
     const w = await world();
@@ -824,7 +824,7 @@ describe("the pin check agrees with the one a v1 save makes", () => {
     const made = make(w);
     const id = typeof made === "string"
       ? made
-      : await w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: w.projectId, pinnedAsDecision: true, captureType: "decision", ...made });
+      : await w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: w.projectId, content: "Use Postgres", pinnedAsDecision: true, captureType: "decision", ...made });
     const saved = await w.save(proposal({
       decisions: [{ decision: "Use Postgres", reason: "Team knows it", status: "approved", sourceRefs: ["pin"] }],
       sources: [{ ref: "pin", kind: "capture", sourceId: id }],

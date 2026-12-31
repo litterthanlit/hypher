@@ -8,6 +8,7 @@ import {
   HYPHER_CLI_PUBLISHED,
   HYPHER_INSTALL_COMMAND,
   INSTALLER_DOOR,
+  REPOSITORY_SHARING_NOTICE,
   SETTINGS_INTEGRATIONS_SUMMARY,
   agentConnectionStatus,
   bindRepositoriesCliHint,
@@ -124,6 +125,15 @@ describe("agent CLI setup", () => {
         { name: "revoked", createdAt: NOW - 30_000, lastUsed: NOW, revokedAt: NOW - 1_000 },
       ])
     ).toEqual({ connected: true, count: 2, lastUsedAt: NOW - 60_000 });
+  });
+
+  it("explains automatic sharing before account binding and device approval", () => {
+    expect(REPOSITORY_SHARING_NOTICE).toMatch(/every connected computer/i);
+    expect(REPOSITORY_SHARING_NOTICE).toMatch(/branch.+commit.+file names/i);
+    for (const page of ["app/settings/integrations", "connect"]) {
+      const source = readFileSync(path.join(repoRoot, "hypher-web/src/app", page, "page.tsx"), "utf8");
+      expect(source).toContain("{REPOSITORY_SHARING_NOTICE}");
+    }
   });
 
   it("never links external pilot users to private litterthanlit/hypher GitHub docs", () => {

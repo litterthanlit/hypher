@@ -90,4 +90,6 @@ export const structuredHandoffWireValidator = v.object({
   checkpoint: v.optional(handoffNoteCheckpointValidator),
   /** Present when `currentRepo.dirtyFingerprint` supplied a valid `tree:<hex>` hash. */
   currentTree: v.optional(v.string()),
+  /** Decisions a person approved that the proposal's list of eight has no room for. Ledger off only. */
+  unshownDecisions: v.optional(v.array(v.string())),
 });

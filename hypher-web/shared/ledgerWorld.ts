@@ -3,7 +3,7 @@
  * the ledger tests that go through saves, resumes, and the mode (slice 4b). Not imported by any Convex
  * or app code, so it is never bundled. Every call is a whole mutation: it commits or it rolls back.
  */
-import { appendCall, backfillProject, setMode, shadowFollowUp, status } from "../convex/ledger";
+import { appendCall, backfillProject, rebuildProject, setMode, shadowFollowUp, status } from "../convex/ledger";
 import { acknowledgeForUser, commitForUser, deliverForUser } from "../convex/structuredHandoffs";
 import { FakeConvex } from "./ledgerFakeConvex";
 import { foldLedger } from "./ledgerFold";
@@ -21,6 +21,7 @@ export const handlers = {
   mode: handlerOf(setMode),
   followUp: handlerOf(shadowFollowUp),
   backfill: handlerOf(backfillProject),
+  rebuild: handlerOf(rebuildProject),
   status: handlerOf(status),
 };
 const scheduled = { "ledger:shadowFollowUp": handlers.followUp, "ledger:backfillProject": handlers.backfill };
@@ -100,6 +101,7 @@ export async function world() {
     /** The internal v2 append, the way a v2 writer's call reaches the ledger. */
     append: (call: unknown, extra: Record<string, unknown> = {}) => fake.run(handlers.append, { userId: "u1", projectId, call, now: 500, ...extra }),
     backfill: (extra: Record<string, unknown> = {}) => fake.run(handlers.backfill, { userId: "u1", projectId, now: 900, ...extra }),
+    rebuild: () => fake.run(handlers.rebuild, { userId: "u1", projectId, now: 950 }),
     drain: () => fake.drain(scheduled),
     status: () => fake.run(handlers.status, { userId: "u1", projectId, checks: 50 }),
     ledgerRow: () => fake.rows("projectLedger")[0],

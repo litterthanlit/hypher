@@ -93,7 +93,10 @@ async function sequence(w: World): Promise<Answer[]> {
     nextAction: "Build the account flow",
     sources: [{ ref: "claude-session", kind: "agent_report" }, { ref: "owner-note", kind: "capture", sourceId: pinned }],
   });
+  // A new approval needs the pinned words. The recording was made with a blank capture, so it is blank again for the reads.
+  w.fake.edit(pinned, { content: "Ship behind a flag" });
   await save("save 2: a supersession and an approval", w.save(second, { source: "claude-code", base: 1, key: "k-2", now: 2005 }));
+  w.fake.edit(pinned, { content: undefined });
   await save("a stale save by codex", w.save({ ...second, nextAction: "Codex move" }, { base: 1, key: "k-3", now: 2006 }));
   await resume("resume, codex", w.resume({ destination: "codex", now: 2009 }));
   await reads(w, "after save 2", out);

@@ -5,18 +5,19 @@
  * resume commands to Claude Code and Codex.
  * Every change goes into the manifest so `uninstall` can undo exactly it.
  */
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLI_VERSION, API_KEYS_URL, apiBase, machineName, paths } from "../env.mjs";
 import { readConfig, writeConfig, linkFor, saveLink } from "../config.mjs";
-import { credentialPromptLine, credentialStore, loadCredential, saveCredential } from "../credentials.mjs";
+import { ambiguousLinkLine, findLink } from "../cloud.mjs";
+import { credentialPromptLine, credentialStore, deleteCredential, loadCredential, saveCredential } from "../credentials.mjs";
 import { createClient, HypherUnavailable } from "../api.mjs";
 import { runDeviceFlow } from "../device.mjs";
 import { readManifest, recordEntry, writeManifest, writeTrackedFile } from "../manifest.mjs";
 import { mergeClaudeHooks, renderSettings, installedHookEvents } from "../claude.mjs";
 import { claudeHypherServer, claudeMcpAdd, detectTools, isSignInEntry } from "../tools.mjs";
-import { readBytes, readJsonObject } from "../fsutil.mjs";
+import { readBytes, readJsonObject, removeFile, writeAtomic } from "../fsutil.mjs";
 import { CODEX_HOOKS, CODEX_TRUST_LINE, addBridge, codexHookTrust, codexHypherEntry, codexSupportsHooks, mergeCodexHooks } from "../codex.mjs";
 import { renderJson } from "../hookConfig.mjs";
 import { addBlock, agentsBlock, alreadyUsesHypher } from "../agentsBlock.mjs";
@@ -43,6 +44,71 @@ function ownsHypherHome(hypherHome) {
   } catch {
     return false;
   }
+}
+
+/**
+ * Why ~/.hypher cannot be written, or null. Asked before the browser step, so nobody approves a key that has nowhere
+ * to go. It leaves nothing behind.
+ */
+function hypherHomeProblem(hypherHome) {
+  const probe = path.join(hypherHome, `.write-check.${process.pid}`);
+  try {
+    const created = mkdirSync(hypherHome, { recursive: true });
+    writeFileSync(probe, "");
+    rmSync(probe);
+    if (created) rmSync(created, { recursive: true });
+    return null;
+  } catch (error) {
+    return error.code ?? "unknown error";
+  }
+}
+
+/**
+ * Save the approved key and, at once, what `uninstall` needs to revoke it. Nothing slow and no output goes between
+ * the two: if `init` stops there, the next one finds the key, says "Connected", and never records it.
+ * On failure nothing is kept, for the same reason.
+ * @returns {{ ok: true, credential: { apiKey: string | null, source: string } } | { ok: false, error: string }}
+ */
+function keepConnection(approved, config, hypherHomeOwned, env) {
+  const p = paths(env);
+  const saved = saveCredential(approved.apiKey, env);
+  if (!saved.ok) return { ok: false, error: saved.error };
+  const before = [p.manifest, p.config].map((file) => [file, readBytes(file)]);
+  let problem;
+  try {
+    const manifest = readManifest(env);
+    recordHypherHome(manifest, p.hypherHome, hypherHomeOwned);
+    recordEntry(manifest, { kind: "credential", id: "credential", store: saved.store });
+    recordEntry(manifest, { kind: "api-key", id: "api-key", keyId: approved.keyId, keyName: approved.keyName });
+    writeManifest(manifest, env);
+    config.apiBase = apiBase(env, config);
+    config.keyId = approved.keyId;
+    config.keyName = approved.keyName;
+    config.credentialStore = saved.store;
+    writeConfig(config, env);
+    // Hooks must be able to read the exact key that the store accepted.
+    const credential = loadCredential(env);
+    if (credential.apiKey === approved.apiKey) return { ok: true, credential };
+    problem = "Hypher could not read back the approved key.";
+  } catch (error) {
+    problem = `Hypher could not save its install record (${error.code ?? "unknown error"}).`;
+  }
+  deleteCredential(env);
+  for (const [file, bytes] of before) {
+    try {
+      if (bytes) writeAtomic(file, bytes);
+      else removeFile(file);
+    } catch {
+      // Not a file init could write in the first place.
+    }
+  }
+  return { ok: false, error: problem };
+}
+
+/** Add ~/.hypher itself to the manifest. The first answer to "did init create it?" is the one kept. */
+function recordHypherHome(manifest, hypherHome, owned) {
+  recordEntry(manifest, { kind: "hypher-home", id: "hypher-home", path: hypherHome,
+    createdByInit: manifest.entries.find((entry) => entry.id === "hypher-home")?.createdByInit ?? owned });
 }
 
 /** Copy this package to ~/.hypher/lib and point ~/.hypher/bin/hypher at it. */
@@ -159,9 +225,12 @@ export async function run({ flags, io }) {
   const repository = identity.repository;
   let credential = loadCredential(env);
   let approved = null;
-  let savedCredential = null;
+  const homeProblem = credential.apiKey ? null : hypherHomeProblem(p.hypherHome);
   if (credential.apiKey) {
     say(`  ✓ Connected · key "${config.keyName ?? "Hypher CLI"}" (${credential.source})`);
+  } else if (homeProblem) {
+    say(`  ✗ Hypher cannot write to ${displayPath(p.hypherHome, { cwd: io.cwd, home })} (${homeProblem}). Fix that, then run \`hypher init\` again.`);
+    summary.ok = false;
   } else {
     const client = createClient({ env });
     const store = credentialStore(env);
@@ -181,19 +250,14 @@ export async function run({ flags, io }) {
         const promptLine = credentialPromptLine(store);
         if (promptLine) say(`  ${promptLine}`);
         if (promptLine) summary.keychain = promptLine;
-        const saved = saveCredential(flow.result.apiKey, env);
-        // Hooks must be able to read the exact key that the store accepted.
-        if (saved.ok) credential = loadCredential(env);
-        if (!saved.ok || credential.apiKey !== flow.result.apiKey) {
-          say(`  ✗ ${saved.ok ? "Hypher could not read back the approved key." : saved.error}`);
+        const kept = keepConnection(flow.result, config, hypherHomeOwned, env);
+        if (!kept.ok) {
+          say(`  ✗ ${kept.error}`);
           say(`  Revoke the unused key in Settings → API keys: ${API_KEYS_URL}`);
           summary.ok = false;
         } else {
           approved = flow.result;
-          savedCredential = saved;
-          config.keyId = approved.keyId;
-          config.keyName = approved.keyName;
-          config.credentialStore = saved.store;
+          credential = kept.credential;
           summary.key = approved.keyName;
           say(`  ✓ Approved · key "${approved.keyName}" (revoke in Settings → API keys: ${API_KEYS_URL})`);
         }
@@ -225,16 +289,7 @@ export async function run({ flags, io }) {
 
   mkdirSync(p.hypherHome, { recursive: true });
   const manifest = readManifest(env);
-  recordEntry(manifest, { kind: "hypher-home", id: "hypher-home", path: p.hypherHome,
-    createdByInit: manifest.entries.find((entry) => entry.id === "hypher-home")?.createdByInit ?? hypherHomeOwned });
-  config.apiBase = apiBase(env, config);
-  if (savedCredential && approved) {
-    recordEntry(manifest, { kind: "credential", id: "credential", store: savedCredential.store });
-    recordEntry(manifest, { kind: "api-key", id: "api-key", keyId: approved.keyId, keyName: approved.keyName });
-    // Keep approval reversible even if copying the CLI below fails or is interrupted.
-    writeManifest(manifest, env);
-    writeConfig(config, env);
-  }
+  recordHypherHome(manifest, p.hypherHome, hypherHomeOwned);
 
   const addSkills = (tool) => {
     // Keep an earlier skill reversible even if the next write fails.
@@ -252,6 +307,7 @@ export async function run({ flags, io }) {
   // 2. Pinned copy, so nothing calls npx at session start.
   const shimChange = installPinnedCopy(env, manifest);
   if (shimChange !== "unchanged") changed.push([p.shim, `installed ${CLI_VERSION} (Hypher's own files stay in ~/.hypher)`]);
+  config.apiBase = apiBase(env, config);
   config.machineName = config.machineName ?? machineName(env);
   config.nodePath = process.execPath;
   config.installedVersion = CLI_VERSION;
@@ -274,7 +330,9 @@ export async function run({ flags, io }) {
 
   // 3. This repository's project, picked by a human on the same page.
   if (repository) {
-    const known = linkFor(repository, env);
+    // A link a person already made in Hypher needs no second yes on this computer.
+    const found = approved ? { link: linkFor(repository, env) } : await findLink(env, repository, { force: true, timeoutMs: 5_000 });
+    const known = found.link;
     if (known) {
       say(`  ✓ ${repository} → project "${known.projectName ?? known.projectId}"`);
       summary.link = known;
@@ -282,6 +340,10 @@ export async function run({ flags, io }) {
       saveLink(repository, { projectId: approved.link.projectId, projectName: approved.link.projectName }, env);
       say(`  ✓ ${repository} → project "${approved.link.projectName ?? approved.link.projectId}"`);
       summary.link = approved.link;
+    } else if (found.status === "ambiguous") {
+      say(`  – ${ambiguousLinkLine(repository)}`);
+    } else if (found.status === "unavailable" || found.status === "rejected") {
+      say(`  – ${repository} has no link on this computer, and Hypher could not be asked for one. Run \`hypher doctor\`.`);
     } else if (credential.apiKey) {
       say(`  – ${repository} is not linked. Run \`hypher link\` here to pick its project.`);
     }

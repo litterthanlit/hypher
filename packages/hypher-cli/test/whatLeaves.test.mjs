@@ -359,7 +359,7 @@ test("4. pairing codes never appear in normal, failed, or truncated request logs
 
 test("5. serialized routine checkpoints (<=3), pre-seal sync (<=8), ledger reads, and record_ops match WHAT-LEAVES.md", async (t) => {
   const { createClient } = await import("../src/api.mjs");
-  const { readActiveDecisions, readWholeLedger } = await import("../src/ledger.mjs");
+  const { readActiveItems, readWholeLedger } = await import("../src/ledger.mjs");
   const { resumeHere } = await import("../src/session.mjs");
 
   const page = readPage();
@@ -474,7 +474,7 @@ test("5. serialized routine checkpoints (<=3), pre-seal sync (<=8), ledger reads
   assert.equal(routineCheckpoints.at(-1).body.evidence.length, 3, "routine checkpoint attaches at most 3 checks");
 
   const ledgerClient = createClient({ env });
-  assert.equal((await readActiveDecisions(ledgerClient, { projectId: "p1", branch: "main" })).ok, true);
+  assert.equal((await readActiveItems(ledgerClient, { kind: "decision", projectId: "p1", branch: "main" })).ok, true);
   assert.equal((await readWholeLedger(ledgerClient, { projectId: "p1", branch: "main" })).ok, true);
 
   const sealed = await sealHere({
@@ -503,7 +503,7 @@ test("5. serialized routine checkpoints (<=3), pre-seal sync (<=8), ledger reads
 
   // Validate actual serialized wire requests for GET /api/cli/ledger and record_ops against WHAT-LEAVES.md.
   const ledgerGets = wireRequests.filter((r) => r.method === "GET" && r.url.startsWith("/api/cli/ledger"));
-  assert.ok(ledgerGets.length >= 4, "expected readActiveDecisions + readWholeLedger requests");
+  assert.ok(ledgerGets.length >= 4, "expected readActiveItems + readWholeLedger requests");
   const ledgerQueryAllowed = sections.get("GET /api/cli/ledger");
   assert.ok(ledgerQueryAllowed, "Missing GET /api/cli/ledger section in WHAT-LEAVES.md");
   const seenLedgerSections = new Set();

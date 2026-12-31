@@ -130,6 +130,15 @@ export const recordOpsForUser = internalMutation({
       if (row) disputes.set(outcome.subject, { cause: row.cause, claims: row.claims });
     }
     const described = describeResults(call.ops, outcomes, disputes);
+    const awaitingApproval: string[] = [];
+    for (const { type, id } of described.results) {
+      if ((type !== "decision.add" && type !== "decision.supersede") || !id || awaitingApproval.includes(id)) continue;
+      const item = await ctx.db
+        .query("ledgerItems")
+        .withIndex("by_user_project_display", (q) => q.eq("userId", args.userId).eq("projectId", args.projectId).eq("displayId", id))
+        .first();
+      if (item && item.status !== "approved" && item.status !== "retired") awaitingApproval.push(id);
+    }
     return {
       ok: true,
       status: 200,
@@ -143,6 +152,7 @@ export const recordOpsForUser = internalMutation({
       ...(stored.handoffId ? { handoffId: String(stored.handoffId) } : {}),
       ...(stored.eventId ? { eventId: String(stored.eventId) } : {}),
       ...described,
+      ...(awaitingApproval.length ? { awaitingApproval } : {}),
       transfersCode: false,
       checksOut: false,
     };

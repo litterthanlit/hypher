@@ -6,7 +6,7 @@
  */
 
 /** The note's own line prefixes (hypher-web/shared/handoffNote.ts and ledgerNote.ts), in the order shown. */
-const LINES = ["Goal: ", "Tree: ", "Last checkpoint: ", "Next: "];
+const LINES = ["Goal: ", "Old note: ", "Merged since this note: ", "Tree: ", "Last checkpoint: ", "Next: "];
 const MAX_LINE = 200;
 /** What the note appends to its Next line for the agent. It is an instruction to the model, not news for the person. */
 const AGENT_HINT = / Then acknowledge this handoff: .*$/;

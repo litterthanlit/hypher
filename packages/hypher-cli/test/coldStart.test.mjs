@@ -70,11 +70,8 @@ async function fakeHypher({ rule = () => ({}), answer = null } = {}) {
         }
         if (req.url.startsWith("/api/cli/checkpoints")) return json(200, { ok: true, checkpoint: state.checkpoints.at(-1) ?? null });
         if (req.url.startsWith("/api/mcp")) {
-          if (message.params?.name === "resolve_project_for_repo") {
-            return json(200, { jsonrpc: "2.0", id: message.id, result: { structuredContent: { matched: true, repo: "acme/widgets", projectId: "p1", projectName: "Widgets" }, content: [{ type: "text", text: "resolved" }] } });
-          }
           if (message.params?.name === "list_projects") {
-            return json(200, { jsonrpc: "2.0", id: message.id, result: { structuredContent: { projects: [{ id: "p1" }] }, content: [{ type: "text", text: "ok" }] } });
+            return json(200, { jsonrpc: "2.0", id: message.id, result: { structuredContent: { projects: [{ id: "p1", name: "Widgets", githubRepo: "acme/widgets" }] }, content: [{ type: "text", text: "ok" }] } });
           }
           return json(200, { jsonrpc: "2.0", id: message.id, result: { structuredContent: { ok: false, code: "no-handoff", error: "No structured handoff is stored for this project." }, content: [{ type: "text", text: "none" }] } });
         }
@@ -151,7 +148,7 @@ test("cloud mode: a first answer that takes about 4 seconds still gives the note
     assert.match(output.hookSpecificOutput.additionalContext, /no handoff saved yet/);
     assert.equal(output.systemMessage, undefined, "nothing to tell the person: Hypher was there");
     assert.ok(took >= 3_900, `the start did not wait for the slow answer (${took} ms)`);
-    assert.equal(fake.state.counts.resolve_project_for_repo, 1, "asked once: a slow answer is not retried");
+    assert.equal(fake.state.counts.list_projects, 1, "asked once: a slow answer is not retried");
     const outcome = readStartOutcome(env);
     assert.equal(outcome.result, "ok");
     assert.equal(outcome.retried, false);
@@ -191,7 +188,7 @@ test("cloud mode: a first attempt that fails at once is retried, shows the note,
     assert.doesNotMatch(output.hookSpecificOutput.additionalContext, UNAVAILABLE);
     assert.match(output.hookSpecificOutput.additionalContext, /no handoff saved yet/);
     assert.ok(took >= 900 && took < 9_000, `the pause before the retry was ${took} ms`);
-    assert.equal(fake.state.counts.resolve_project_for_repo, 2, "the whole start was asked again");
+    assert.equal(fake.state.counts.list_projects, 2, "the whole start was asked again");
     // One start, one checkpoint: the retry did not record a second one.
     const events = fake.posts().map((request) => JSON.parse(request.body).event);
     assert.deepEqual(events, ["SessionStart"], "exactly one SessionStart checkpoint reached Hypher");
@@ -214,7 +211,7 @@ test("cloud mode: when the handoff request dies half way, the retry asks again; 
     const output = await start(env, w.repo);
     assert.doesNotMatch(output.hookSpecificOutput.additionalContext, UNAVAILABLE);
     assert.equal(fake.state.counts.prepare_handoff, 2, "the server was asked to prepare twice: the first may have been prepared there and never acknowledged, which is harmless");
-    assert.equal(fake.state.counts.resolve_project_for_repo, 1, "the link kept by the first attempt was used, not asked again");
+    assert.equal(fake.state.counts.list_projects, 1, "the link kept by the first attempt was used, not asked again");
     assert.deepEqual(fake.posts().map((request) => JSON.parse(request.body).event), ["SessionStart"]);
     assert.equal(queuedStartCheckpoints(env).length, 0);
   } finally {
