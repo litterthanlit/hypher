@@ -58,9 +58,11 @@ export async function runDeviceFlow(client, { purpose, repository, projectId, it
       : purpose === "retire"
         ? `Retire ${itemId}`
         : "Connect this computer";
-  io.out(`  ${label} → ${verificationUri}   code ${userCode}`);
+  // The link carries the code, so a person who clicks it only compares and approves.
+  const link = verificationUriComplete ?? verificationUri;
+  io.out(`  ${label} → ${link}   code ${userCode}`);
   io.out("  Open the link, check that the code matches, and click Approve.");
-  if (io.isTTY && !noBrowser) openBrowser(verificationUriComplete ?? verificationUri, io.env);
+  if (io.isTTY && !noBrowser) openBrowser(link, io.env);
 
   const deadline = Date.now() + expiresIn * 1000;
   while (Date.now() < deadline) {

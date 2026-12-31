@@ -152,6 +152,7 @@ export async function run({ io }) {
     }
     if (link) add("✓", "Repository", `${identity.repository} → project "${link.projectName ?? link.projectId}"`);
     else add("✗", "Repository", `${identity.repository} is not linked; hooks send nothing here`, "run `hypher link` here, or link it in Settings → Integrations.");
+    if (!identity.commit) add("!", "Commits", "none yet, so there is nothing to load or save", "make the first commit in this repository.");
     const projectLevel = projectLevelHypherEntry(identity.root);
     if (projectLevel) {
       add("!", "Project-level MCP", `${projectLevel.file.slice(identity.root.length + 1)} has its own hypher entry, which overrides your user-level one in this repository (hooks still work)`,

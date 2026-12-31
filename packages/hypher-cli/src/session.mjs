@@ -9,7 +9,7 @@ import { CHECKPOINT_MAX_EVIDENCE, filterSafeCheckpointEvidence, readLocalEvidenc
 import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
 import { queueVerdict } from "./verdictReports.mjs";
-import { handoffTreeOf, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
+import { handoffTreeOf, hasNoCommits, NO_COMMITS_LINE, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
@@ -107,7 +107,7 @@ export const KEEPS_SEAL_BASELINE = new Set(["compact", "clear"]);
  */
 export async function resumeHere({ env, cwd, destination, sessionId, now = Date.now(), timeoutMs = 2_500, full = false, source }) {
   const identity = readRepoIdentity(cwd);
-  if (!identity) return { status: "not-git", note: "" };
+  if (!identity) return hasNoCommits(cwd) ? { status: "no-commits", note: NO_COMMITS_LINE } : { status: "not-git", note: "" };
   if (!identity.repository) {
     return { status: "no-remote", note: "Hypher: this repository has no GitHub remote, so Hypher has no note for it." };
   }
@@ -347,7 +347,11 @@ async function sendSave(client, tool, args, env, snapshot) {
  */
 export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   const identity = readRepoIdentity(cwd);
-  if (!identity) return { ok: false, code: "not-git", message: "Run this inside a git repository." };
+  if (!identity) {
+    return hasNoCommits(cwd)
+      ? { ok: false, code: "no-commits", message: NO_COMMITS_LINE }
+      : { ok: false, code: "not-git", message: "Run this inside a git repository." };
+  }
   if (!identity.repository) return { ok: false, code: "no-remote", message: "This repository has no GitHub remote, so Hypher cannot save for it." };
   const { link } = await findLink(env, identity.repository, { now, timeoutMs: 10_000 });
   if (!link) return { ok: false, code: "unlinked", message: inCloud(env) ? cloudUnlinkedLine(identity.repository) : renderUnlinkedLine(identity.repository) };

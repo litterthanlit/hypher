@@ -356,6 +356,8 @@ export async function run({ flags, io }) {
       humanSteps.push(CODEX_TRUST_LINE);
     }
   }
+  if (changed.length) say("  Next: open a new terminal, and restart Claude Code or Codex if one is open, so they load Hypher.");
+  if (!identity.root) say("  No repository was linked, because this folder is not one. In a git repository, run `hypher link`.");
   say("  Undo everything: hypher uninstall");
   const ms = Date.now() - started;
   say(`  Done in ${(ms / 1000).toFixed(1)} s${approvalMs ? ` (${((ms - approvalMs) / 1000).toFixed(1)} s without the wait for your approval)` : ""}.`);

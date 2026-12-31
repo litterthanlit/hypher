@@ -114,7 +114,7 @@ test("hypher approve d-1 and hypher retire c-1 --reason use browser-confirmed de
 
   const approved = await runCli(["approve", "d-1", "--no-browser"], { env, cwd: repo });
   assert.equal(approved.code, 0, approved.stderr);
-  assert.match(approved.stdout, /Approve d-1 → http:\/\/127\.0\.0\.1\/connect\s+code KQ7-M2P/);
+  assert.match(approved.stdout, /Approve d-1 → http:\/\/127\.0\.0\.1\/connect\?code=KQ7-M2P\s+code KQ7-M2P/);
   assert.match(approved.stdout, /d-1 approved \(revision 7\)\./);
 
   const retired = await runCli(["retire", "c-1", "--reason", "Superseded by v2", "--json", "--no-browser"], { env, cwd: repo });

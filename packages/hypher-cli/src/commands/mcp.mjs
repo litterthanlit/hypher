@@ -225,7 +225,15 @@ export async function callLocalTool(name, args, session) {
         open: asList(args?.open),
         ops: args?.ops,
       };
-      const result = await sealHere({ env: session.env, cwd, seal, agent });
+      let result = await sealHere({ env: session.env, cwd, seal, agent });
+      if (result.code === "no-base") {
+        // Nobody resumed here yet. With no handoff to build on, the save goes ahead. With one, the agent reads it first.
+        const read = await resumeHere({ env: session.env, cwd, destination: agent, timeoutMs: 8_000 });
+        if (read.status === "no-handoff") result = await sealHere({ env: session.env, cwd, seal, agent });
+        else if (read.status === "ready") {
+          return textResult(`Nothing was saved yet. This repository already has a handoff. Read it, then call \`seal\` again with what changed.\n\n${read.note}`, true);
+        } else if (read.note) return textResult(read.note, true);
+      }
       return textResult(result.message, !result.ok);
     }
     if (name === "acknowledge") {
