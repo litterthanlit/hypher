@@ -49,14 +49,14 @@ Wait for the production deployment of all of these before tagging: with the ledg
 
 New permanent wire behavior, all in [WHAT-LEAVES.md](WHAT-LEAVES.md):
 
-- A session start, resume, `init` or `hypher link` with no local link sends `list_projects` with empty arguments. `init` also sends it to check a stored key, and a session start or resume sends it again when Hypher refuses a saved link with `wrong-project`. The CLI no longer sends `resolve_project_for_repo`.
+- A session start, resume, `init` or `hypher link` with no local link sends `list_projects` with empty arguments. `init` also sends it to check a stored key, and a session start or resume sends it again when Hypher refuses a saved link with `wrong-project`. In a Claude Code cloud session (`CLAUDE_CODE_REMOTE=true`) with no saved link, any other hook or a `seal` can send it too. The CLI no longer sends `resolve_project_for_repo`.
 - `Stop` sends one `GET /api/cli/ledger` with the project ID and branch, just before it would ask for a save. On a project with the ledger on, the first save after a branch switch, with no resume in between, sends one too.
-- `seal` sends `GET /api/cli/ledger?section=items&kind=constraint` when a rule is retired by its words, or when a retirement comes with new rules.
-- The bridge's `seal` tool sends `prepare_handoff`, and uploads this repository's queued checkpoints, when nothing was resumed here yet, or when the save is refused because this session has not read the latest note.
+- On a project with the ledger on, `seal` sends `GET /api/cli/ledger?section=items&kind=constraint` when a rule is retired by its words, or when a retirement comes with new rules.
+- The bridge's `seal` tool sends `prepare_handoff`, and uploads this repository's queued checkpoints, when nothing was resumed here yet, or when the CLI itself stops the save because this session must resume first (a save the server refuses as out of date does not trigger this).
 - A save that retires a rule adds `body` to `post_agent_event`, or sends `constraint.retire` to `record_ops` when the ledger is on.
 - The Cursor plugin's two hooks send their own requests, which are not in `sent.jsonl`.
 
-**0.6.1** has the same code as 0.6.0 and replaces it. 0.6.0 was staged on December 31, 2026, before its automatic review arrived. The review found that the packaged [WHAT-LEAVES.md](WHAT-LEAVES.md) left out when the bridge's `seal` tool sends `prepare_handoff`. Reject the staged 0.6.0 on npmjs.com instead of approving it.
+**0.6.1** has the same code as 0.6.0 and replaces it. 0.6.0 was staged on December 31, 2026, before its automatic review arrived. The review found that the packaged [WHAT-LEAVES.md](WHAT-LEAVES.md) left out when the bridge's `seal` tool sends `prepare_handoff`, and when a cloud session sends `list_projects`. Reject the staged 0.6.0 on npmjs.com instead of approving it.
 
 Mark a release pull request ready and read its automatic review before merging and tagging it. The review does not run on a draft.
 
