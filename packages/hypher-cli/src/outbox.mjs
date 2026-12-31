@@ -1,8 +1,8 @@
 /**
  * The outbox: a durable queue of checkpoints waiting to upload. It is not a
  * store. Each item is dropped once Hypher accepts it; a newer checkpoint for
- * the same repository and branch replaces an unsent older one but keeps its
- * queue time, so the five-minute upload rule still fires.
+ * the same repository, branch and local copy replaces an unsent older one but
+ * keeps its queue time, so the five-minute upload rule still fires.
  */
 import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
@@ -47,21 +47,22 @@ export function listOutbox(env = process.env) {
 }
 
 /**
- * @param {{ kind: "checkpoint", key: string, body: object }} input
+ * `root` is the local copy the item is about. It stays on this computer: only `body` is sent.
+ * @param {{ kind: "checkpoint", key: string, body: object, root?: string }} input
  * @param {{ env?: NodeJS.ProcessEnv, now?: number }} [options]
  */
 export function enqueue(input, { env = process.env, now = Date.now() } = {}) {
   mkdirSync(dir(env), { recursive: true });
   let queuedAt = now;
   for (const entry of listOutbox(env)) {
-    if (entry.item.kind === input.kind && entry.item.key === input.key) {
+    if (entry.item.kind === input.kind && entry.item.key === input.key && entry.item.root === input.root) {
       queuedAt = Math.min(queuedAt, entry.item.queuedAt);
       removeFile(entry.file);
     }
   }
   const id = `${now}-${randomBytes(4).toString("hex")}`;
   const body = input.kind === "checkpoint" ? sanitizeCheckpointBody(input.body) : input.body;
-  const item = { id, kind: input.kind, key: input.key, body, queuedAt, attempts: 0, nextAttemptAt: 0 };
+  const item = { id, kind: input.kind, key: input.key, root: input.root, body, queuedAt, attempts: 0, nextAttemptAt: 0 };
   writeJson(path.join(dir(env), `${id}.json`), item, { mode: 0o600 });
   return item;
 }
@@ -101,11 +102,14 @@ export function newestCheckpoint(env, repository, branch) {
   return uploaded ?? queued ?? null;
 }
 
-/** A save covers what was captured before it. Sent afterwards, such a checkpoint would read as unsaved work. */
-export function dropCheckpoints(env, repository, branch, savedAt) {
+/**
+ * A save covers what was captured before it in the same local copy. Sent afterwards, such a checkpoint would read as
+ * unsaved work. One from another copy, or from a CLI that did not say which, may be about work this save does not hold.
+ */
+export function dropCheckpoints(env, { repository, branch, root }, savedAt) {
   const key = `${String(repository).toLowerCase()}#${branch}`;
   for (const { file, item } of listOutbox(env)) {
-    if (item.kind === "checkpoint" && item.key === key && item.body?.capturedAt <= savedAt) removeFile(file);
+    if (item.kind === "checkpoint" && item.key === key && item.root === root && item.body?.capturedAt <= savedAt) removeFile(file);
   }
 }
 

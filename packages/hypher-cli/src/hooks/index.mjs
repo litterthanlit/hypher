@@ -64,6 +64,7 @@ export function recordCheckpoint(env, snapshot, event, now = Date.now(), agent =
   return enqueue({
     kind: "checkpoint",
     key: `${snapshot.repository.toLowerCase()}#${snapshot.branch}`,
+    root: snapshot.root,
     body: {
       repository: snapshot.repository,
       branch: snapshot.branch,

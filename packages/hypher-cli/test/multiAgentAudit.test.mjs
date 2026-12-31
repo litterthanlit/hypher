@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
@@ -624,19 +624,27 @@ test("P21: clean hypher seal drops queued pre-seal Stop checkpoint so next resum
 
   const w = makeWorld(srv.url);
   try {
-    // Everyday single-branch laptop session: SessionStart -> edit -> Stop (blocks & queues checkpoint) -> seal
+    // A second copy of the repository on the same branch stops with other unsaved work.
+    const copy = path.join(w.tmp, "copy");
+    cpSync(w.repo, copy, { recursive: true });
+    await handleAgentHook("claude-code", "SessionStart", { cwd: copy, source: "startup" }, w.env);
     await handleAgentHook("claude-code", "SessionStart", { cwd: w.repo, source: "startup" }, w.env);
+    writeFileSync(path.join(copy, "app.txt"), "v2 in the copy\n");
+    writeFileSync(path.join(copy, "other.txt"), "not in the save below\n");
+    await handleAgentHook("claude-code", "Stop", { cwd: copy, stop_hook_active: false }, w.env);
+
+    // Everyday single-branch laptop session: SessionStart -> edit -> Stop (blocks & queues checkpoint) -> seal
     writeFileSync(path.join(w.repo, "app.txt"), "v2 edited\n");
     const stopOut = await handleAgentHook("claude-code", "Stop", { cwd: w.repo, stop_hook_active: false }, w.env);
     assert.equal(stopOut?.decision, "block");
-    assert.equal(listOutbox(w.env).length, 1, "Stop queued a pre-seal checkpoint locally");
+    assert.equal(listOutbox(w.env).length, 2, "each copy's Stop queued a pre-seal checkpoint locally");
 
     const sealed = await sealHere({ env: w.env, cwd: w.repo, agent: "claude-code", seal: { nextAction: "Cleanly sealed" } });
     assert.equal(sealed.ok, true);
-    assert.equal(
-      listOutbox(w.env).length,
-      0,
-      "Pre-seal Stop checkpoint for this branch must be cleared after a clean seal so next resume does not upload it as 'not sealed'",
+    assert.deepEqual(
+      listOutbox(w.env).map((entry) => entry.item.body.changedFiles),
+      [["app.txt", "other.txt"]],
+      "Only the other copy's checkpoint is left. Pre-seal Stop checkpoint for this branch must be cleared after a clean seal so next resume does not upload it as 'not sealed'",
     );
   } finally {
     w.cleanup();

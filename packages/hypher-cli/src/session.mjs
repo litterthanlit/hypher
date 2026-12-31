@@ -536,7 +536,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
       ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
     });
   });
-  dropCheckpoints(env, snapshot.repository, snapshot.branch, now);
+  dropCheckpoints(env, snapshot, now);
   return {
     ok: true,
     code: result.code,
@@ -748,7 +748,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
     askedTree: undefined,
     ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
   }));
-  dropCheckpoints(env, snapshot.repository, snapshot.branch, now);
+  dropCheckpoints(env, snapshot, now);
   return {
     result: {
       ok: true,
