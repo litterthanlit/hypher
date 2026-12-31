@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { checkLedgerCall, planLedgerSeal } from "../../packages/hypher-cli/vendor/ledgerSeal.mjs";
+import "../../script/baton/register-ts.mjs";
 import { readWorkstreams, summarize } from "./review.mjs";
 
 const read = (file) => readFileSync(new URL("../../" + file, import.meta.url), "utf8");
@@ -93,6 +94,18 @@ test("the private review only reads this repo's workstreams across pages, withou
   assert.deepEqual(rows, [first, second]);
 });
 
+test("a case change keeps verified rows and isolates rows with an unconfirmed repository", async () => {
+  const valid = stream("valid", [task(line("none"))]);
+  valid.repo.repository = "Litterthanlit/Hypher";
+  const other = stream("other", [task(line("helped unrelated"))]);
+  other.repo.repository = "another/project";
+  const rows = await readWorkstreams({ tool: async () => page([valid, other], null) });
+  const result = summarize(rows);
+  assert.deepEqual(result.reports.map(r => r.branch), ["valid"]);
+  assert.deepEqual(result.gaps, [{ branch: "other", reason: "unconfirmed repository" }]);
+  assert.doesNotMatch(JSON.stringify(result), /unrelated/);
+});
+
 test("partial, failed, unlinked or moving snapshots never look like zero feedback", async () => {
   const rows = [stream("one", [])];
   for (const bad of [page(rows, null), page(rows, "o:1"), page([stream("two", [])], null, 3), { structured: { ok: true, ledgerOn: false } }, {}]) {
@@ -108,10 +121,12 @@ test("no arguments print usage without connecting", () => {
   assert.match(result.stdout, /--linked/);
 });
 
-test("the documented check fits a normal seal and does not create a decision or replace the real task", () => {
-  const example = read("docs/hypher-feedback.md").match(/^Hypher check .+$/m)[0];
+test("the documented check fits a normal seal and does not create a decision or replace the real task", async () => {
+  const { LedgerSim } = await import("../../hypher-web/shared/ledgerTestKit.ts");
+  const { renderLedgerNote } = await import("../../hypher-web/shared/ledgerNote.ts");
+  const { completed } = JSON.parse(read("docs/hypher-feedback.md").split("```json")[1].split("```")[0]);
   const plan = planLedgerSeal({
-    seal: { goal: "Check the sample", nextAction: "Review it", completed: ["Finished the sample", example] },
+    seal: { goal: "Check the sample", nextAction: "Review it", completed },
     tree: head, labeled: false, now: 1_800_000_000_000, sessionRef: "synthetic",
   });
   const row = stream("trial", []);
@@ -119,7 +134,13 @@ test("the documented check fits a normal seal and does not create a decision or 
   assert.equal(checked.ok, true, checked.error);
   assert.deepEqual(checked.ops.map(op => op.type), ["seal", "task.upsert", "task.upsert"]);
   row.tasks = checked.ops.slice(1);
-  assert.equal(row.tasks[0].text, "Finished the sample");
+  const sim = new LedgerSim();
+  sim.accept(checked.ops, { branch: "trial" });
+  const note = () => renderLedgerNote({ state: sim.state(), branch: "trial", revision: sim.head, now: 1_800_000_000_000 });
+  assert.match(note(), /^Completed .*: Finished the sample\. Hypher check/m);
+  for (let i = 1; i <= 7; i++) sim.accept([{ type: "task.upsert", text: "More work " + i, status: "done" }], { branch: "trial" });
+  assert.match(note(), /Finished the sample/);
+  assert.doesNotMatch(note(), /Hypher check/);
   assert.deepEqual(summarize([row]).observations, { helped: 1, missing: 1, friction: 0, none: 0 });
 });
 
@@ -167,5 +188,6 @@ test("guidance protects a full handoff and never holds an agent for a report", (
   assert.match(guide, /[Nn]ever wait/);
   assert.match(guide, /sent\.jsonl/);
   assert.match(guide, /handoffOps/);
-  assert.doesNotMatch(read("AGENTS.md"), /Surface repeated friction/);
+  assert.match(read("AGENTS.md"), /observation may be saved to project memory/);
+  assert.match(guide, /no prior completions/);
 });

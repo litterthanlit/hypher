@@ -18,7 +18,7 @@ Save changed work in one handoff, with `seal` or `post_agent_event`. Include the
 
 ## Use Hypher to build Hypher
 
-Use relevant decisions and checks after comparing the note with the work. Pass that context to workers. Invite a short private observation with their results. Never wait for one, chase a reply or mention it in chat or GitHub.
+Use relevant decisions and checks after comparing the note with the work. Pass that context to workers. Invite workers to include an observation with their results. Tell them the observation may be saved to project memory and seen by anyone with project access. Never wait for one, chase a reply or mention it in chat or GitHub.
 
 Only the lead may include an optional **Hypher check** per participant in the normal ledger save for this repo. Follow [the limits and example](docs/hypher-feedback.md). Skip it if uncertain. No extra save, prompt, hook, decision or gate. Work and its handoff always come first.
 

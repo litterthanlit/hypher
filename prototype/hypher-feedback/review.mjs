@@ -26,8 +26,7 @@ export async function readWorkstreams(client) {
       throw new Error("Incomplete ledger");
     }
     for (const row of page.list) {
-      if (!safe(row.branch) || rows.has(row.branch) || !Array.isArray(row.tasks) ||
-          (row.repo?.repository && row.repo.repository !== repository)) throw new Error("Invalid branch");
+      if (!safe(row.branch) || rows.has(row.branch) || !Array.isArray(row.tasks)) throw new Error("Invalid branch");
       rows.set(row.branch, row);
     }
     cursor = page.next;
@@ -78,7 +77,11 @@ export function summarize(rows, targets = []) {
     const row = notes.get(branch);
     const gap = reason => gaps.push({ branch, reason });
     if (!row) { gap("no note"); continue; }
-    if (row.repo?.repository !== repository) { gap("unconfirmed repository"); continue; }
+    const repo = row.repo?.repository;
+    if (typeof repo !== "string" || repo.toLowerCase() !== repository) {
+      gap("unconfirmed repository");
+      continue;
+    }
     if (!sha.test(head) || row.repo?.branch !== branch || row.repo.commit !== head) {
       gap("different head");
       continue;

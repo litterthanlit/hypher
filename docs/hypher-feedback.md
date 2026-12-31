@@ -2,7 +2,7 @@
 
 For contributors to `litterthanlit/hypher` only. Compare the handoff with the
 actual work. Did it change a choice, save a question or cause extra work?
-Invite workers to return a short observation privately with their results.
+Tell workers that anyone with project access may see their observation.
 **Never wait** for one. Missing means unknown. Keep it out of chat, GitHub,
 commits and CI. A report has no bearing on whether an agent can finish.
 
@@ -11,10 +11,15 @@ commits and CI. A report has no bearing on whether an agent can finish.
 Only the lead may include a line for each available participant in the
 `completed` list of an **already authorized**, ordinary `seal` with
 `Ledger: on`. In the CLI that's another `--completed` in the same call.
-This invented example is the entire extra text for one participant.
+In this example only the first item is extra. The second is the real work.
 
-```text
-Hypher check | codex | ack | aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | helped found the scope | missing no reason for the failed check
+```json
+{
+  "completed": [
+    "Hypher check | codex | ack | aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | helped found the scope | missing no reason for the failed check",
+    "Finished the sample"
+  ]
+}
 ```
 
 - Give a lowercase tool name with an optional role suffix, such as `codex-tests`.
@@ -26,12 +31,18 @@ Hypher check | codex | ack | aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa | helped f
   Use `none` alone for an explicit report of no effect. Use no personal names,
   private details, code, transcripts, command output or secrets.
 
+Include checks only when the current goal has **no prior completions** and
+this save already has real completed work. Put every check **before** the
+real work in the list. The note shows newest first, so later work pushes
+checks out first. Never repeat checks on later saves for the same goal.
+Use only what you already know. If the note is crowded or you cannot tell,
+leave the checks out. Never change the goal to make room.
+
 **Skip the report on a full snapshot** (`post_agent_event`), a read-only job,
 an unlinked checkout, an offline session or any uncertainty about permission,
-privacy or space. Keep the line under 280 characters. The entire call fits
-within 50 operations including checks. The short view holds at most eight
-completions and may show fewer. Leave room for real work first. Omit optional
-lines if any could crowd it out. Never shorten the handoff, split a save,
+privacy or space. Keep the line under 280 characters. Allow at most
+50 operations in the whole call including checks. The short view holds
+two to eight completions. Omit optional lines if space is tight. Never shorten the handoff, split a save,
 change a retry, create a decision or ask the builder for feedback.
 
 ## Where it goes
