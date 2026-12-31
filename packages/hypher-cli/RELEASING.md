@@ -49,12 +49,18 @@ Wait for the production deployment of all of these before tagging: with the ledg
 
 New permanent wire behavior, all in [WHAT-LEAVES.md](WHAT-LEAVES.md):
 
-- A session start, resume, `init` or `hypher link` with no local link sends `list_projects` with empty arguments. `init` also sends it to check a stored key. The CLI no longer sends `resolve_project_for_repo`.
-- `Stop` sends one `GET /api/cli/ledger` with the project ID and branch, just before it would ask for a save. The first save after a branch switch sends one too.
+- A session start, resume, `init` or `hypher link` with no local link sends `list_projects` with empty arguments. `init` also sends it to check a stored key, and a session start or resume sends it again when Hypher refuses a saved link with `wrong-project`. The CLI no longer sends `resolve_project_for_repo`.
+- `Stop` sends one `GET /api/cli/ledger` with the project ID and branch, just before it would ask for a save. On a project with the ledger on, the first save after a branch switch, with no resume in between, sends one too.
+- `seal` sends `GET /api/cli/ledger?section=items&kind=constraint` when a rule is retired by its words, or when a retirement comes with new rules.
+- The bridge's `seal` tool sends `prepare_handoff`, and uploads this repository's queued checkpoints, when nothing was resumed here yet, or when the save is refused because this session has not read the latest note.
 - A save that retires a rule adds `body` to `post_agent_event`, or sends `constraint.retire` to `record_ops` when the ledger is on.
 - The Cursor plugin's two hooks send their own requests, which are not in `sent.jsonl`.
 
-After npm approval, verify that `latest` is 0.6.0, then raise `HYPHER_LATEST_CLI_VERSION` in the web app. In repositories using the cloud kit, run `npx @litterthanlit/hypher-cli@latest init` there and commit the new pin.
+**0.6.1** has the same code as 0.6.0 and replaces it. 0.6.0 was staged on December 31, 2026, before its automatic review arrived. The review found that the packaged [WHAT-LEAVES.md](WHAT-LEAVES.md) left out when the bridge's `seal` tool sends `prepare_handoff`. Reject the staged 0.6.0 on npmjs.com instead of approving it.
+
+Mark a release pull request ready and read its automatic review before merging and tagging it. The review does not run on a draft.
+
+After npm approval, verify that `latest` is 0.6.1, then raise `HYPHER_LATEST_CLI_VERSION` in the web app. In repositories using the cloud kit, run `npx @litterthanlit/hypher-cli@latest init` there and commit the new pin.
 
 Updating an installed CLI: `npx @litterthanlit/hypher-cli@latest init`. Running `hypher init` from an installed copy finds itself already at its own path and keeps the same version, so it does not update. Once a save carries evidence, a CLI older than 0.1.7 cannot read that handoff, and its error line wrongly says to run `hypher init`; CLIs at 0.1.6 and older cannot be fixed from the server. From 0.1.8 the CLI reads a handoff with fields it does not know, and its own error line names the `npx` command.
 

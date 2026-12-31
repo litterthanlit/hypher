@@ -45,7 +45,7 @@ Polled without an API key while waiting for you to click Approve in the browser 
 
 ### `POST /api/cli/checkpoints`
 
-Sent when the outbox flushes: at `SessionStart` or any other resume (including the MCP bridge's `seal` tool when nothing was resumed here yet), `PreCompact`, `SessionEnd`, throttled at `Stop`, before a `seal` that carries hook-captured evidence (`syncHookEvidenceCheckpoint` in `src/session.mjs`), and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands bypass the 60 s throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `PreCompact`, and `SessionEnd`.
+Sent when the outbox flushes: at `SessionStart` or any other resume (including the MCP bridge's `seal` tool when nothing was resumed here yet, or when the save is refused because this session has not read the latest note), `PreCompact`, `SessionEnd`, throttled at `Stop`, before a `seal` that carries hook-captured evidence (`syncHookEvidenceCheckpoint` in `src/session.mjs`), and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands bypass the 60 s throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `PreCompact`, and `SessionEnd`.
 
 The server refuses any key outside this list and independently enforces the safe check-command allowlist (`hypher-web/shared/handoffCheckpoint.ts` + `hypher-web/shared/checkCommand.ts`). It keeps only the latest checkpoint per repository and branch, plus two lists from earlier ones on that branch: which agents sent one in the 24 hours before the branch's last checkpoint arrived, and which files they named in the 2 hours before it. Both lists stay until that branch's next checkpoint arrives, however long that takes. At most **200** file names (`MAX_FILES = 200` in `src/hooks/index.mjs`) are included; any file name that matches a secret shape is replaced with `[file name withheld]`. Routine hook checkpoints attach at most **3** recent allowlisted check summaries (`CHECKPOINT_MAX_EVIDENCE = 3` in `src/evidence.mjs`); pre-seal sync (`syncHookEvidenceCheckpoint` in `src/session.mjs`) attaches at most **8** (`SEAL_MAX_HOOK_EVIDENCE = 8`, matching the server limit, and falling back to 3 on older servers). Previously queued evidence is revalidated before upload and unsafe entries are dropped without rewriting commands; command output (`stdout`, `stderr`, raw `error` text) is never read or sent.
 
@@ -77,7 +77,7 @@ Sent during `resume` (including `SessionStart`) only when an older server omits 
 
 ### `GET /api/cli/ledger`
 
-Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100), or when `hypher seal --retire-constraint` is given words, or comes with new rules, and looks up active constraints (`kind=constraint`). The `Stop` hook also sends it before it asks an agent for a save (`section=workstreams`, `limit=1`), to learn whether these files were already saved through another door; the comparison happens on this computer. The first save after a branch switch sends it too (same two parameters), to learn whether the new branch already has a save this session has not read. Sends no request body.
+Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100), or when `hypher seal --retire-constraint` is given words, or comes with new rules, and looks up active constraints (`kind=constraint`). The `Stop` hook also sends it before it asks an agent for a save (`section=workstreams`, `limit=1`), to learn whether these files were already saved through another door; the comparison happens on this computer. On a project with the decision ledger enabled, the first save after a branch switch, with no resume in between, sends it too (same two parameters), to learn whether the new branch already has a save this session has not read. Sends no request body.
 
 | Query parameter | What it is | Example | Source |
 |---|---|---|---|
@@ -117,7 +117,7 @@ Every MCP tool call and MCP bridge pass-through is posted as JSON-RPC 2.0 to `/a
 
 ### Tool `prepare_handoff`
 
-Sent on `hypher resume`, `SessionStart`, the MCP bridge's `resume` tool or `hypher://handoff` resource, and the bridge's `seal` tool when nothing was resumed here yet.
+Sent on `hypher resume`, `SessionStart`, the MCP bridge's `resume` tool or `hypher://handoff` resource, and the bridge's `seal` tool when nothing was resumed here yet, or when the save is refused because this session has not read the latest note.
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
