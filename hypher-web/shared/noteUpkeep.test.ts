@@ -199,6 +199,15 @@ describe("an old note", () => {
     expect(local).not.toContain("same tool and identical tree");
   });
 
+  it("ledger on: a save that only adds finished work counts as the branch's last save", () => {
+    const sim = new LedgerSim();
+    sim.accept([seal("Fix rounding", "Ship guest checkout")], { branch: "main", at: NOW - 3 * DAY, actor: { agent: "codex", client: "test" } });
+    sim.accept([{ type: "task.upsert", text: "Rounding fixed", status: "done" }], { branch: "main", at: NOW - 60_000, actor: { agent: "claude-code", client: "test" } });
+    const text = renderLedgerNote({ state: sim.state(), branch: "main", revision: 2, now: NOW, from: "claude-code", savedAt: NOW - 60_000 });
+    expect(line(text, "Completed")).toContain("Rounding fixed");
+    expect(line(text, "Hypher handoff")).toBe("Hypher handoff · from claude-code · main · revision 2 · saved 60 s ago");
+  });
+
   it("names the pull requests that merged since it was saved, ledger off and on", () => {
     expect(line(note(saved(), { mergedPulls: [92, 254] }), "Merged since")).toMatch(/PR 92, PR 254/);
     expect(note(saved(), { mergedPulls: [] })).not.toContain("Merged since");
