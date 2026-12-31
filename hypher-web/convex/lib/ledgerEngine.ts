@@ -275,11 +275,12 @@ function spentPins(state: LedgerState): Set<string> {
 }
 
 /** The approved decision this suggestion was proposed to replace, directly or as better words for another suggestion. */
-function approvedAncestor(checkpoint: LedgerCheckpoint, id: string): string | null {
+function approvedAncestor(checkpoint: LedgerCheckpoint, id: string, merged: ReadonlyMap<string, string>): string | null {
   const seen = new Set<string>();
-  for (let at = checkpoint.items.find((item) => item.id === id); at?.claimOn && !seen.has(at.id);) {
+  for (let at = checkpoint.items.find((item) => item.id === id); at && !seen.has(at.id);) {
     seen.add(at.id);
-    const parent = at.claimOn;
+    const parent = at.claimOn ?? merged.get(at.id);
+    if (!parent) break;
     at = checkpoint.items.find((item) => item.id === parent);
     if (at?.status === "approved") return at.id;
   }
@@ -765,6 +766,21 @@ export async function planAppend(
   }
   const outcomes = folded.state.outcomes;
   const outcomeBySeq = new Map(outcomes.map((record) => [record.seq, record.outcome]));
+  // A replacement that reused an existing suggestion has no claimOn link.
+  // As on the approval page, its held retirement's original op names the suggestion.
+  const mergedParents = new Map<string, string>();
+  const heldOutcome = async (seq: number) => outcomeBySeq.get(seq) ?? (await ctx.db.query("handoffOps")
+    .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("seq", seq))
+    .first())?.outcome;
+  if (onMode && outcomes.some(({ index, outcome }) => outcome.status === "merged" && call.ops[index]?.type === "decision.supersede")) {
+    for (const dispute of folded.state.disputes) {
+      for (const claim of dispute.claims) {
+        if (claim.kind !== "retire" || claim.itemId) continue;
+        const first = await heldOutcome(claim.seq);
+        if (first?.status === "disputed" && first.id) mergedParents.set(first.id, dispute.subject);
+      }
+    }
+  }
   // The fold coalesces retirements of equal standing. A second supersede
   // reusing different existing words would therefore lose its target and
   // invite approval as a standalone decision. Refuse before writing the call.
@@ -776,8 +792,8 @@ export async function planAppend(
     const subject = earlier && "id" in earlier ? earlier.id : op.id;
     // Rewording a waiting replacement with words already on record would drop what it waits to replace.
     if (subject && base.state.items.find((item) => item.id === subject)?.status !== "retired") {
-      const waitsOn = approvedAncestor(folded.checkpoint, subject);
-      if (waitsOn && waitsOn !== outcome.id && approvedAncestor(folded.checkpoint, outcome.id) !== waitsOn) {
+      const waitsOn = approvedAncestor(folded.checkpoint, subject, mergedParents);
+      if (waitsOn && waitsOn !== outcome.id && approvedAncestor(folded.checkpoint, outcome.id, mergedParents) !== waitsOn) {
         return refuse(409, "pending-replacement", `${subject} is waiting to replace ${waitsOn}, and ${outcome.id} already says these words. Supersede ${waitsOn} with them instead. Nothing was saved.`, headRevision);
       }
     }
@@ -785,9 +801,7 @@ export async function planAppend(
     if (!claims || claims.some((claim) => claim.itemId === outcome.id)) continue;
     const held = claims.find((claim) => claim.kind === "retire");
     if (!held || !folded.state.items.some((item) => item.id === subject && item.status === "approved")) continue;
-    const first = outcomeBySeq.get(held.seq) ?? (await ctx.db.query("handoffOps")
-      .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("seq", held.seq))
-      .first())?.outcome;
+    const first = await heldOutcome(held.seq);
     if (first?.status === "disputed" && first.id === outcome.id) continue;
     return refuse(409, "pending-replacement", `Resolve the pending change to ${subject} before reusing a different suggestion. Nothing was saved.`, headRevision);
   }

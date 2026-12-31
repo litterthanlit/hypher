@@ -184,6 +184,29 @@ describe("one yes", () => {
     expect(["d-1", "d-2", "d-3"].map((id) => w.item(id)!.status)).toEqual(["retired", "retired", "approved"]);
   });
 
+  it.each(["reworded", "existing", "one call", "existing in one call"])("keeps the approved target when a rewording would merge (%s)", async (path) => {
+    const w = await start();
+    await w.agent([add("Council first"), add("Speed first")]);
+    await w.answer("approve", (await w.page(["d-1"])).decisions);
+    const swap = (id: string, text: string) => ({ type: "decision.supersede", id, text, reason: "Better words" });
+    const first = swap("d-1", "Proof first");
+    const sameCall = path.endsWith("one call");
+    if (path.startsWith("existing")) await w.agent([add("Proof first")]);
+    if (!sameCall) await w.agent([first]);
+    if (path === "reworded") await w.agent([swap("d-3", "Proof always first")]);
+    const before = w.fake.dump();
+    const candidate = path === "reworded" ? "d-4" : "d-3";
+    const result = await w.agent(sameCall ? [first, swap(candidate, "Speed first")] : [swap(candidate, "Speed first")]);
+    expect(result).toMatchObject({ ok: false, status: 409, error: expect.stringContaining("d-1") });
+    expect(w.fake.dump()).toEqual(before);
+    if (sameCall) return;
+    const { decisions } = await w.page([candidate]);
+    expect(decisions[0].replaces.text).toBe("Council first");
+    expect(await w.answer("approve", decisions)).toEqual({ ok: true });
+    expect(w.item("d-1")!.status).toBe("retired");
+    expect(w.item(candidate)!.status).toBe("approved");
+  });
+
   it("keeps a held change of reason open when a no settles the replacement", async () => {
     const w = await start();
     await w.agent([add("Council first")]);
