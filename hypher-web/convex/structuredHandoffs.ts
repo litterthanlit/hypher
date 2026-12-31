@@ -1063,6 +1063,7 @@ export const deliverForUser = internalMutation({
             ledger: ledger.row,
             head: loaded.head,
             branch: args.currentRepo.branch,
+            agent: args.destination,
             now: args.now,
             currentTree,
           });
@@ -1189,6 +1190,9 @@ export const deliverForUser = internalMutation({
       destination: planned.receipt.destination,
       result: planned.receipt.result,
       createdAt: args.now,
+      // Only where the note reads it back, so every other project stores the row it always did. Other agents
+      // are shown both names, so neither may hold a secret; without a branch the note skips the row.
+      ...(ledgerOn && !findSecretInValue({ branch: args.currentRepo.branch, destination: args.destination }) ? { branch: args.currentRepo.branch } : {}),
       ...(planned.receipt.reason ? { reason: planned.receipt.reason } : {}),
       ...(planned.receipt.repoWarning ? { repoWarning: planned.receipt.repoWarning } : {}),
     });
