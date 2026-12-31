@@ -7,6 +7,7 @@
  * one line and angle brackets are swapped, so no value can close the frame or
  * pass as a user or system message.
  */
+import { hiddenRulesNote, rulesForBranch } from "./branchRule.mjs";
 import { isUnobservedRepoSnapshot } from "./structuredHandoff.mjs";
 /** Claude Code swaps any additionalContext string longer than this for a file path. */
 export const NOTE_CHAR_LIMIT = 10_000;
@@ -62,6 +63,29 @@ export function formatAge(ms) {
     if (hours < 48)
         return `${hours} h`;
     return `${Math.round(hours / 24)} days`;
+}
+/** From this age a note says it is old: the work it describes has usually ended or moved on. */
+export const OLD_NOTE_MS = 7 * 24 * 60 * 60_000;
+export const OLD_NOTE_PREFIX = "Old note: ";
+export const MERGED_PULLS_PREFIX = "Merged since this note: ";
+/** The line an old note opens with, or null for a recent one. `savedAt` is when the job it shows was last saved. */
+export function describeOldNote(savedAt, now) {
+    if (typeof savedAt !== "number" || now - savedAt < OLD_NOTE_MS)
+        return null;
+    return `${OLD_NOTE_PREFIX}saved ${formatAge(now - savedAt)} ago. Its goal, blockers, and next action may be finished or cancelled, and a rule reported by an agent may no longer hold. Tell the user it is old, and check it against the repository's plan and any pull request it names before you follow it. Approved decisions still stand. When you save, retire the rules that no longer hold.`;
+}
+/** The pull requests a note names that have merged since it was saved, or null when there are none. */
+export function describeMergedPulls(numbers) {
+    if (!numbers?.length)
+        return null;
+    return `${MERGED_PULLS_PREFIX}${numbers.map((number) => `PR ${number}`).join(", ")}. Treat anything here that waits for ${numbers.length === 1 ? "it" : "them"} as done, and check what comes next.`;
+}
+const MAX_UNSHOWN = 8;
+function describeUnshownDecisions(decisions, max) {
+    if (!decisions?.length)
+        return null;
+    const more = decisions.length > MAX_UNSHOWN ? ` (${decisions.length - MAX_UNSHOWN} more in Hypher)` : "";
+    return `Also approved, and just as binding (${plural(decisions.length, "decision")} the saved list has no room for): ${joinItems(decisions.slice(0, MAX_UNSHOWN), "", max)}${more} Tell the user the list is full, so they can unpin one that no longer applies.`;
 }
 function fileList(files, max = MAX_FILES_SHOWN) {
     const names = (files ?? []).map((file) => noteText(file, 200)).filter(Boolean);
@@ -180,9 +204,17 @@ function sections(input, max, listLimit) {
         input.checkpoint ? `checkpoint ${formatAge(input.now - input.checkpoint.capturedAt)} ago` : null,
     ].filter(Boolean).join(" · ");
     const realDecisions = proposal.decisions.filter((item) => item.decision !== "No decision recorded in the ledger yet.");
+    const rules = input.full
+        ? { shown: proposal.constraints, hidden: 0 }
+        : rulesForBranch(proposal.constraints, (text) => text, input.branch, proposal.repo.branch);
+    const outdated = [
+        unanchored ? null : describeOldNote(input.savedAt, input.now),
+        describeMergedPulls(input.mergedPulls),
+    ].filter((line) => line !== null);
+    const unshown = describeUnshownDecisions(input.unshownDecisions, max);
     const lines = [
         header,
-        input.quietSameTool ? NOTE_FIRST_REPLY_QUIET : NOTE_FIRST_REPLY,
+        input.quietSameTool && !outdated.length ? NOTE_FIRST_REPLY_QUIET : NOTE_FIRST_REPLY,
         NOTE_PREAMBLE,
         ...(input.notice ? [noteText(input.notice, 500)] : []),
         input.verdict
@@ -190,9 +222,11 @@ function sections(input, max, listLimit) {
             : unanchored
                 ? "Tree: no Git baseline recorded yet (project context came from Hypher web before the first handoff); inspect the working tree before continuing."
                 : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
-        `Constraints: ${joinItems(limit(proposal.constraints), "none recorded.", max)}${more(proposal.constraints)}`,
+        ...outdated,
+        `Constraints: ${joinItems(limit(rules.shown), "none recorded.", max)}${more(rules.shown)}${hiddenRulesNote(rules.hidden)}`,
         `Goal: ${noteText(proposal.goal, max)}`,
         `Decisions: ${realDecisions.length ? `${limit(realDecisions).map((item) => describeDecision(item, max)).join(" ")}${more(realDecisions)}` : "none recorded."}`,
+        ...(unshown ? [unshown] : []),
         `Completed (agent-reported, not verified): ${joinItems(limit(proposal.completed), "none.", max)}${more(proposal.completed)}`,
         `Unverified: ${joinItems(limit(proposal.unverified), "none.", max)}${more(proposal.unverified)}`,
         `Blockers: ${joinItems(limit(proposal.blockers), "none.", max)}${more(proposal.blockers)}`,

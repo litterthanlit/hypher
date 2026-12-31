@@ -7,6 +7,8 @@
  * or a unique part of the text) to the exact prior text for `supersedes`.
  */
 import { HANDOFF_PROPOSAL_SCHEMA_VERSION, knownFieldsV1, parseHandoffProposal, reattachUnknownFields, } from "./structuredHandoff.mjs";
+import { noteText } from "./handoffNote.mjs";
+import { labelBranchRules } from "./branchRule.mjs";
 import { isCheckCommand } from "./checkCommand.mjs";
 export const MAX_HANDOFF_ITEMS = 8;
 /**
@@ -26,37 +28,83 @@ function cleanList(values) {
         return undefined;
     return values.map(clean).filter(Boolean);
 }
+function numbered(letter, texts) {
+    return texts.map((text, index) => `${letter}${index + 1} "${text}"`).join(", ");
+}
 /** The prior decisions, numbered the way the note and error messages show them. */
 export function listDecisions(decisions) {
-    return decisions.map((item, index) => `D${index + 1} "${item.decision}"`).join(", ");
+    return numbered("D", decisions.map((item) => item.decision));
 }
 /**
  * Resolve a short reference to one prior decision: "D2", the exact text, or a
  * unique case-insensitive part of it.
  */
 export function resolveDecisionReference(decisions, reference) {
+    return resolveReference("D", decisions.map((item) => item.decision), reference, {
+        one: "earlier decision", list: "Decisions", none: "There are no earlier decisions to replace.",
+    });
+}
+function resolveReference(letter, texts, reference, words) {
     const ref = reference.trim();
-    const numbered = ref.match(/^D(\d+)$/i);
-    if (numbered) {
-        const index = Number(numbered[1]) - 1;
-        if (index >= 0 && index < decisions.length)
+    const byNumber = ref.match(/^([CD])(\d+)$/i);
+    if (byNumber && byNumber[1].toUpperCase() === letter) {
+        const index = Number(byNumber[2]) - 1;
+        if (index >= 0 && index < texts.length)
             return { ok: true, index };
     }
     const lower = ref.toLowerCase();
-    const exact = decisions.findIndex((item) => item.decision.toLowerCase() === lower);
+    const exact = texts.findIndex((text) => text.toLowerCase() === lower);
     if (exact >= 0)
         return { ok: true, index: exact };
-    const partial = decisions.map((item, index) => ({ item, index }))
-        .filter(({ item }) => lower.length >= 3 && item.decision.toLowerCase().includes(lower));
+    const partial = texts.flatMap((text, index) => (lower.length >= 3 && text.toLowerCase().includes(lower) ? [index] : []));
     if (partial.length === 1)
-        return { ok: true, index: partial[0].index };
-    const known = decisions.length ? ` Decisions: ${listDecisions(decisions)}.` : " There are no earlier decisions to replace.";
+        return { ok: true, index: partial[0] };
+    const known = texts.length ? ` ${words.list}: ${numbered(letter, texts)}.` : ` ${words.none}`;
     return {
         ok: false,
         error: partial.length > 1
-            ? `"${ref}" matches ${partial.length} earlier decisions; use its number.${known}`
-            : `No earlier decision matches "${ref}".${known}`,
+            ? `"${ref}" matches ${partial.length} ${words.one}s; use its number.${known}`
+            : `No ${words.one} matches "${ref}".${known}`,
     };
+}
+/** The prior constraints without the ones this save retires. */
+function withoutRetired(prior, retire) {
+    const retired = new Map();
+    for (const raw of retire) {
+        const reference = clean(raw?.constraint);
+        if (!reference)
+            continue;
+        if (!clean(raw.why))
+            return { ok: false, error: whyRetire(reference) };
+        const found = resolveReference("C", prior, reference, { one: "constraint", list: "Constraints", none: "There are no constraints to retire." });
+        if (!found.ok)
+            return found;
+        if (retired.has(found.index))
+            return { ok: false, error: `"${prior[found.index]}" is retired twice.` };
+        retired.set(found.index, clean(raw.why));
+    }
+    return {
+        ok: true,
+        constraints: prior.filter((_, index) => !retired.has(index)),
+        retired: [...retired].map(([index, why]) => ({ constraint: prior[index], why })),
+    };
+}
+/** (Exported so the ledger seal asks in the same words.) */
+export function whyRetire(reference) {
+    return `Say why "${reference}" no longer holds (--why "…" right after --retire-constraint).`;
+}
+/**
+ * The words saved with a handoff that retired rules. The proposal holds only the rules that still stand, so
+ * this is where what went and why is kept. Undefined when nothing was retired, and the server writes its own.
+ */
+export function retiredRulesBody(nextAction, retired) {
+    if (!retired.length)
+        return undefined;
+    return [`Next: ${nextAction}`, ...retired.map((rule) => `Retired rule: "${rule.constraint}". Why: ${rule.why}`)].join("\n");
+}
+/** Said to the agent after a save, so a rule named by a few words is seen in full. Empty when nothing was retired. */
+export function describeRetired(retired) {
+    return retired.length ? `Retired: ${retired.map((rule) => `"${noteText(rule.constraint, 280)}"`).join(", ")}.` : "";
 }
 function mergeUnique(prior, added) {
     const seen = new Set(prior.map((item) => item.toLowerCase()));
@@ -191,9 +239,19 @@ export function buildSealProposal(input) {
     if (sources.length > MAX_HANDOFF_ITEMS) {
         return { ok: false, error: tooMany("sources", sources.length, "Replace an older decision so its source can go.") };
     }
-    const constraints = mergeUnique(prior?.constraints ?? [], cleanList(seal.constraints));
+    const standing = withoutRetired(prior?.constraints ?? [], seal.retireConstraints ?? []);
+    if (!standing.ok)
+        return standing;
+    const branchRules = labelBranchRules(cleanList(seal.branchRules) ?? [], input.repo.branch);
+    if (!branchRules.ok)
+        return branchRules;
+    const constraints = mergeUnique(standing.constraints, [...(cleanList(seal.constraints) ?? []), ...branchRules.constraints]);
+    const kept = new Set(constraints.map((text) => text.toLowerCase()));
+    const conflict = standing.retired.find((item) => kept.has(item.constraint.toLowerCase()));
+    if (conflict)
+        return { ok: false, error: `Cannot retire and keep "${conflict.constraint}" in the same save.` };
     if (constraints.length > MAX_HANDOFF_ITEMS) {
-        return { ok: false, error: tooMany("constraints", constraints.length, "Constraints are only added here; ask the builder which one to retire.") };
+        return { ok: false, error: tooMany("constraints", constraints.length, `Retire one that no longer holds (--retire-constraint "C1" --why "…"), or ask the builder which one can go. Constraints: ${numbered("C", standing.constraints)}.`) };
     }
     // A new goal is new work: the old goal's completed, unverified, and blocker lines do not
     // carry over unless this save restates them (first Mac re-run, October 8, 2026: a CHANGELOG
@@ -247,5 +305,5 @@ export function buildSealProposal(input) {
     const parsed = parseHandoffProposal(sendable);
     if (!parsed.ok)
         return parsed;
-    return { ok: true, proposal: reattachUnknownFields(parsed.value, { ...prior, ...proposal }) };
+    return { ok: true, proposal: reattachUnknownFields(parsed.value, { ...prior, ...proposal }), retired: standing.retired };
 }

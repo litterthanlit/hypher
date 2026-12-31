@@ -30,9 +30,15 @@ Save from the agent that is stopping. `post_agent_event` with `kind: "handoff"`,
 - `idempotencyKey` — a new key per save; an identical retry returns the original revision, while changed content under that key is rejected
 - `projectId` — the linked Hypher project (`resolve_project_for_repo` for `litterthanlit/hypher`)
 
+A save can leave out a constraint that no longer holds. One the project owner wrote is different: leaving it out is refused until they delete it in Hypher. With the decision ledger on, leaving a constraint out removes nothing, and `constraint.retire` on the owner's rule becomes a question for them.
+
+A constraint that starts with `Only on branch <name>: ` belongs to that branch's job. `seal` writes the label for each of its `branchRules`. Other branches are told how many such rules exist, not what they say, unless the note is showing that branch's job.
+
+A note saved seven days ago or more opens with an "Old note" line. The CLI also names a pull request in the note that has merged since, from the local git history. It cannot see one that was closed without merging.
+
 A stale `expectedBaseRevision` is rejected. The current handoff stays. Unknown proposal keys are rejected, including anything that would carry file contents.
 
-Plain text source references are labeled agent reports. To cite a Hypher source, send `kind: "capture"` or `"agent_event"` and its project-owned `sourceId`. A changed decision names the prior decision in `supersedes` and links a source. An agent-reported change stays labeled as a report. To mark it approved, add a project-owned pinned decision capture and its ID; unverified approval is rejected. A decision the builder pins in the web app after the last save is in the next resume as approved, with its capture as the source. Keep it in your save. Leaving it out does not remove it. If the note already holds eight approved decisions, or eight sources that are all captures, the pin waits for room and does not show. Older callers without these fields still save agent-reported claims.
+Plain text source references are labeled agent reports. To cite a Hypher source, send `kind: "capture"` or `"agent_event"` and its project-owned `sourceId`. A changed decision names the prior decision in `supersedes` and links a source. An agent-reported change stays labeled as a report. To mark it approved, add a project-owned pinned decision capture and its ID; unverified approval is rejected. A decision the builder pins in the web app after the last save is in the next resume as approved, with its capture as the source. Keep it in your save. Leaving it out does not remove it. If the note already holds eight approved decisions, or eight sources that are all captures, the pin waits for room. The answer lists it in `unshownDecisions`, and the note says it under "Also approved". Older callers without these fields still save agent-reported claims.
 
 For a new approval, use the words the builder pinned. An unrelated pin cannot approve a decision. If the builder has since replaced the decision, ask them to pin it again before bringing it back. A save can still carry an existing approval and its original source.
 

@@ -316,8 +316,8 @@ test("proof 4: writers stay strict; a typo in the seal input is refused and noth
 
     // Only the named input fields are read: an extra one is not copied into the save.
     const parsed = sealFromJson({ nextAction: "Polish", ledger: { revision: 99 }, decisions: [{ decision: "New", why: "Because", ledgerId: "d-99" }] });
-    // `open` and `ops` are the ledger inputs (slice 6); nothing the agent invents is among the named fields.
-    assert.deepEqual(Object.keys(parsed.seal).sort(), ["blockers", "completed", "constraints", "decisions", "evidence", "goal", "nextAction", "open", "ops", "unverified"]);
+    // `open` and `ops` are the ledger inputs (slice 6), `branchRules` and `retireConstraints` the rule upkeep; nothing the agent invents is among the named fields.
+    assert.deepEqual(Object.keys(parsed.seal).sort(), ["blockers", "branchRules", "completed", "constraints", "decisions", "evidence", "goal", "nextAction", "open", "ops", "retireConstraints", "unverified"]);
     assert.deepEqual(Object.keys(parsed.seal.decisions[0]).sort(), ["decision", "replaces", "why"]);
     const sealed = await seal({ ...parsed.seal, decisions: [{ decision: "A new one", why: "Because", replaces: "D1", ledgerId: "d-99" }], ledger: { revision: 99 }, extra: 1 });
     assert.equal(sealed.ok, true, sealed.message);

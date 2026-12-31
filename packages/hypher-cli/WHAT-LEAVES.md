@@ -77,12 +77,12 @@ Sent during `resume` (including `SessionStart`) only when an older server omits 
 
 ### `GET /api/cli/ledger`
 
-Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100). Sends no request body.
+Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100), or when `hypher seal --retire-constraint` is given words, or comes with new rules, and looks up active constraints (`kind=constraint`). Sends no request body.
 
 | Query parameter | What it is | Example | Source |
 |---|---|---|---|
 | `section` | Ledger section requested by the CLI (`items`, `disputes`, or `workstreams`) | `"items"` | `src/ledger.mjs` |
-| `kind` | Optional item filter (`decision` when resolving `--replaces` by words) | `"decision"` | `src/ledger.mjs` |
+| `kind` | Optional item filter (`decision` when resolving `--replaces` by words, `constraint` for `--retire-constraint`) | `"decision"` | `src/ledger.mjs` |
 | `limit` | Page size (`100` by default) | `"100"` | `src/ledger.mjs` |
 | `cursor` | Pagination cursor returned by the previous page | `"cursor-1"` | Previous server response |
 | `projectId` | Linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
@@ -144,6 +144,7 @@ Sent on `hypher seal` (and the MCP bridge's `seal` tool) for projects not using 
 | `arguments.projectId` | Linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
 | `arguments.expectedBaseRevision` | Revision this session read before saving | `1` | `~/.hypher/state/worktrees/<hash>.json` |
 | `arguments.idempotencyKey` | `"seal-<sha256 prefix>"` derived from base revision and request body | `"seal-0123456789abcdef0123456789abcdef01234567"` | `src/session.mjs` |
+| `arguments.body` | Only when the save retires a rule: the next action, each retired rule, and why it went | `"Next: Ship\nRetired rule: \"Small cleanups only\". Why: That job ended"` | Seal input + prior handoff (`vendor/handoffSeal.mjs`) |
 | `arguments.proposal.schemaVersion` | Schema version (`1`) | `1` | `vendor/structuredHandoff.mjs` |
 | `arguments.proposal.goal` | One-sentence work goal | `"Ship widgets"` | Seal input or prior handoff |
 | `arguments.proposal.constraints[]` | Active constraints | `"No network in unit tests"` | Seal input + prior handoff |

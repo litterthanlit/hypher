@@ -40,6 +40,8 @@ const OPTIONS = {
   why: { type: "string", multiple: true },
   replaces: { type: "string", multiple: true },
   constraint: { type: "string", multiple: true },
+  "branch-rule": { type: "string", multiple: true },
+  "retire-constraint": { type: "string", multiple: true },
   completed: { type: "string", multiple: true },
   unverified: { type: "string", multiple: true },
   blocker: { type: "string", multiple: true },
@@ -66,6 +68,8 @@ Usage: hypher <command>
               [--full: every item the note cut; with a decision ledger, all of it] [--json]
   seal        Save a handoff: --next "…" [--decision "…" --why "…" [--replaces "…"]]
               [--evidence "<command>=<exit code>": a check you ran] or JSON on stdin
+              [--branch-rule "…": a rule for this branch's job only]
+              [--retire-constraint "…" --why "…": drop a rule that no longer holds]
               [--open "…": a task still open; with a decision ledger, --replaces takes an ID like d-3]
   verify      Opt-in re-runner for checks recorded on the latest handoff or checkpoint
               [--dry-run: list runnable checks without executing] [--yes: run without prompting] [--run <N>]
