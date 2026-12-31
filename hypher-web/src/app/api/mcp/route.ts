@@ -723,11 +723,11 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         expectedBaseRevision: baseRevision,
         idempotencyKey: replayCheck.idempotencyKey,
       });
-      const writeResult = await callAuthed(caller, {
+      const writeResult = withApprovalAsk(await callAuthed(caller, {
         apiKey: (auth) => fetchAction(api.agentEvents.createFromApiRequest, { ...auth, payload: parsedEvent.payload, sealFingerprint: replayCheck.sealFingerprint }),
         oauth: (auth) => fetchAction(api.agentEvents.createFromOAuthRequest, { ...auth, payload: parsedEvent.payload, projectId: parsedEvent.projectId, sealFingerprint: replayCheck.sealFingerprint }),
         session: (options) => fetchAction(api.agentEvents.createFromSession, { payload: parsedEvent.payload, projectId: parsedEvent.projectId, sealFingerprint: replayCheck.sealFingerprint }, options),
-      });
+      }), meta.origin);
       if (!writeResult.ok) {
         return { ...formatAgentEventWriteResult(writeResult), isError: true };
       }
@@ -739,13 +739,14 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           headRevision: writeResult.headRevision,
           matchedProjectId: writeResult.matchedProjectId ?? project.id,
           matchedProjectName: writeResult.matchedProjectName ?? project.name,
+          ...(writeResult.awaitingApproval ? { awaitingApproval: writeResult.awaitingApproval, ask: writeResult.ask } : {}),
           transfersCode: false,
           checksOut: false,
         },
         content: [
           {
             type: "text",
-            text: `Saved handoff revision ${writeResult.revision} for ${writeResult.matchedProjectName ?? project.name} (${repo.branch}).${built.retired.length ? ` ${describeRetired(built.retired)}` : ""} Memory did not transfer code.`,
+            text: `Saved handoff revision ${writeResult.revision} for ${writeResult.matchedProjectName ?? project.name} (${repo.branch}).${built.retired.length ? ` ${describeRetired(built.retired)}` : ""} Memory did not transfer code.${(writeResult.ask ?? []).map((question: string) => `\nAsk the user: ${question}`).join("")}`,
           },
         ],
       };
@@ -810,7 +811,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
     },
   }],
   ["post_agent_event", {
-    handle: async (args, caller) => {
+    handle: async (args, caller, _context, meta) => {
       const parsed = parsePostAgentEventArgs(args);
       const writeArgs = {
         payload: parsed.payload,
@@ -822,7 +823,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         oauth: (auth) => fetchAction(api.agentEvents.createFromOAuthRequest, { ...auth, ...writeArgs }),
         session: (options) => fetchAction(api.agentEvents.createFromSession, writeArgs, options),
       });
-      return formatAgentEventWriteResult(result);
+      return formatAgentEventWriteResult(withApprovalAsk(result, meta.origin));
     },
   }],
 ]);

@@ -17,6 +17,7 @@ import { mergedPulls } from "./mergedPulls.mjs";
 import { keepHandoffTree, truthCheck } from "../vendor/hypher-git.mjs";
 import {
   HYPHER_UNAVAILABLE_LINE,
+  noteText,
   renderHandoffNote,
   renderNoHandoffNote,
   renderUnlinkedLine,
@@ -482,6 +483,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   }
   if (sent.failure) return sent.failure;
   const result = sent.result;
+  if (result?.ok) for (const question of result.ask ?? []) lines.push(`Ask the user: ${noteText(question, 600)}`);
   if (!result?.ok) {
     if (result?.code === "stale-revision") {
       return { ok: false, code: "stale", message: `Hypher has a newer handoff (revision ${result.headRevision}) than the one this session read (revision ${state.baseRevision}). Run \`hypher resume\`, read it, and seal again.` };

@@ -220,6 +220,7 @@ const writeResultValidator = v.object({
   handoffId: v.optional(v.string()),
   matchedProjectId: v.optional(v.union(v.string(), v.null())),
   matchedProjectName: v.optional(v.string()),
+  awaitingApproval: v.optional(v.array(v.string())),
   needsReview: v.optional(v.boolean()),
   revision: v.optional(v.number()),
   headRevision: v.optional(v.number()),
@@ -246,6 +247,7 @@ type WriteResult = {
   handoffId?: string;
   matchedProjectId?: string | null;
   matchedProjectName?: string;
+  awaitingApproval?: string[];
   needsReview?: boolean;
   revision?: number;
   headRevision?: number;

@@ -36,6 +36,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 const TREE_A = "a".repeat(40);
@@ -141,6 +142,30 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
       now: Date.now(),
     });
     expect(adapted.split("\n").filter((line) => line.startsWith("Last checkpoint:")).length).toBe(1);
+  });
+
+  it("asks for a yes on the very first save of a new project, through seal and through post_agent_event", async () => {
+    vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
+    holder.current = await routeWorld();
+    const sealed = await mcp("seal", {
+      source: "claude-code",
+      currentRepo: { ...repoAt("main"), dirty: true, dirtyFingerprint: `tree:${TREE_A}` },
+      goal: "Let students hold a seat",
+      decisions: [{ decision: "Hold a seat for 15 minutes", why: "Long enough to pay" }],
+      nextAction: "Release it",
+    });
+    expect(sealed.structured).toMatchObject({ ok: true, revision: 1, awaitingApproval: ["d-1"] });
+    expect(sealed.text).toMatch(/Ask the user: Approve d-1\? https:\/\/www\.hypher\.app\/approve\/[^/ ]+\/d-1 shows the exact words/);
+
+    holder.current = await routeWorld();
+    const posted = await mcp("post_agent_event", {
+      kind: "handoff",
+      source: "codex",
+      expectedBaseRevision: 0,
+      proposal: proposal({ repo: { ...repoAt("main"), dirty: true, dirtyFingerprint: `tree:${TREE_A}` } }),
+    });
+    expect(posted.structured).toMatchObject({ ok: true, awaitingApproval: ["d-1"] });
+    expect(posted.text).toContain("/d-1 shows the exact words");
   });
 
   it("supports hosted resume, acknowledge, and seal without local stdio bridge in both v1 and Ledger: on modes", async () => {

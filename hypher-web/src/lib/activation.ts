@@ -1,3 +1,5 @@
+import { normalizeInviteCode } from "./beta";
+
 export type AppAccessState = "loading" | "sign_in_required" | "beta_gate" | "app";
 
 export function getAppGateQueryArgs(params: {
@@ -21,6 +23,12 @@ export function shouldSkipAuthedConvexQuery(params: {
 /** Convex useQuery is undefined while loading; never treat a null list as iterable. */
 export function asQueryList<T>(value: T[] | null | undefined): T[] {
   return Array.isArray(value) ? value : [];
+}
+
+/** Where `/app` returns after sign-in. An invite in the address survives the trip; nothing else is carried. */
+export function getAppReturnPath(search: string): string {
+  const invite = normalizeInviteCode(new URLSearchParams(search).get("invite") ?? "");
+  return invite ? `/app?invite=${encodeURIComponent(invite)}` : "/app";
 }
 
 export function getUnsignedAppSignInHref(redirectPath = "/app"): string {

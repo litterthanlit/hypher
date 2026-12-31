@@ -6376,6 +6376,8 @@ body:has(.capture-root) {
 .agent-event-list,
 .agent-updates-list {
   display: grid;
+  /* A commit hash is one long word: without a floor of 0 it widens the card past its panel. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 
@@ -6410,6 +6412,8 @@ body:has(.capture-root) {
 
 .agent-event-card p,
 .agent-update-row p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
   margin: 8px 0 0;
   font-size: 13px;
   line-height: 1.5;
@@ -10920,6 +10924,18 @@ section.marketing-hero {
   line-height: 1;
 }
 
+/* On a phone the bar has no room for the word beside "Projects": the mark stands alone. */
+@media (max-width: 480px) {
+  .capture-chrome-mock .capture-wordmark-mock {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 .hypher-signal-mark {
   height: 1em;
   width: auto;
@@ -14121,7 +14137,8 @@ section.marketing-hero {
   color: var(--text-secondary);
 }
 
-.pulse-ledger-item-row {
+.pulse-ledger-item-row,
+.structured-note-decisions li.pulse-ledger-item-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;

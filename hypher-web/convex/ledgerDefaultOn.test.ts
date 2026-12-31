@@ -61,6 +61,26 @@ describe("new projects start on the ledger when the deployment says so", () => {
     expect(resumed.ledgerNote).toContain("No new payment provider");
   });
 
+  it("names the decisions a save added, so the person can be asked for a yes from the very first one", async () => {
+    process.env.HYPHER_NEW_PROJECT_LEDGER_MODE = "on";
+    const w = await world();
+    const args = [first(), { source: "codex", base: 0, key: "k-1" }] as const;
+    expect(await w.save(...args)).toMatchObject({ ok: true, awaitingApproval: ["d-1"] });
+    expect(await w.save(...args), "a retry asks again: the first answer may have been lost").toMatchObject({ code: "already-saved", awaitingApproval: ["d-1"] });
+
+    const kept = first().decisions[0];
+    const second = await w.save(proposal({ decisions: [kept, { decision: "Email the receipt", reason: "People ask for it" }] }), { source: "codex", base: 1, key: "k-2" });
+    expect(second, "only the new one is asked about").toMatchObject({ ok: true, awaitingApproval: ["d-2"] });
+    const third = await w.save(proposal({ decisions: [kept, { decision: "Email the receipt", reason: "People ask for it" }], nextAction: "Ship it" }), { source: "codex", base: 2, key: "k-3" });
+    expect(third).toMatchObject({ ok: true });
+    expect(third).not.toHaveProperty("awaitingApproval");
+  });
+
+  it("asks nothing in a project whose ledger is off, where the link would have nothing to open", async () => {
+    const w = await world();
+    expect(await w.save(first(), { source: "codex", base: 0, key: "k-1" })).not.toHaveProperty("awaitingApproval");
+  });
+
   it("keeps a constraint that a later save leaves out, which is what the ledger is for", async () => {
     process.env.HYPHER_NEW_PROJECT_LEDGER_MODE = "on";
     const w = await world();

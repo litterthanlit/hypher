@@ -62,6 +62,7 @@ type Wire = {
   handoffId?: string;
   matchedProjectId?: string | null;
   matchedProjectName?: string;
+  awaitingApproval?: string[];
   needsReview?: boolean;
   revision?: number;
   headRevision?: number;
@@ -465,6 +466,21 @@ async function lastHandedRevision(
   return mine ? mine.revision : null;
 }
 
+/** The decisions one save put on the ledger that nobody has approved yet, for the approval link. */
+async function decisionsAwaitingApproval(
+  ctx: MutationCtx,
+  input: { userId: string; projectId: Id<"objects">; revision: number }
+): Promise<{ awaitingApproval?: string[] }> {
+  const items = await ctx.db
+    .query("ledgerItems")
+    .withIndex("by_user_project_seq", (q) => q.eq("userId", input.userId).eq("projectId", input.projectId))
+    .collect();
+  const ids = items
+    .filter((item) => item.kind === "decision" && item.revision === input.revision && item.status !== "approved" && item.status !== "retired")
+    .map((item) => item.displayId);
+  return ids.length ? { awaitingApproval: ids } : {};
+}
+
 /**
  * A v1 save in a project whose ledger mode is `on` (M2 slice 4b). The checks a v1 save always makes
  * (sources, decision transition, idempotency) are made against the view the caller was shown. Then the
@@ -585,6 +601,7 @@ async function commitThroughLedger(
   await ctx.db.patch(handoffId, { eventId });
   await applyPlan(ctx, onLedger.plan);
   return {
+    ...await decisionsAwaitingApproval(ctx, { userId: args.userId, projectId: args.projectId, revision: planned.head.revision }),
     ok: true,
     status: 200,
     code: "saved",
@@ -676,6 +693,7 @@ export const commitForUser = internalMutation({
       .first();
     if (existing?.requestFingerprint === fingerprint && typeof existing.revision === "number") {
       return withoutEmpty({
+        ...await decisionsAwaitingApproval(ctx, { userId: args.userId, projectId: args.projectId, revision: existing.revision }),
         ok: true, status: 200, code: "already-saved",
         handoffId: String(existing._id), eventId: existing.eventId ? String(existing.eventId) : undefined,
         revision: existing.revision, headRevision: loaded?.head.revision ?? existing.revision,
