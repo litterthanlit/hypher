@@ -153,7 +153,7 @@ export function sealDecisions(value: unknown): Array<{ decision: string; why: st
   return (Array.isArray(value) ? value : []).map((item) => ({
     decision: clean(item?.decision) || clean(item?.text),
     why: clean(item?.why) || clean(item?.reason),
-    ...(clean(item?.replaces) ? { replaces: clean(item.replaces) } : {}),
+    replaces: clean(item?.replaces) || undefined,
   }));
 }
 

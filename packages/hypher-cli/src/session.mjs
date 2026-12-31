@@ -3,11 +3,11 @@
  * `hypher seal`, and (later) the MCP tools all come through here.
  */
 import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } from "./api.mjs";
-import { readActiveItems, readWholeLedger } from "./ledger.mjs";
+import { branchHasSave, readActiveItems, readWholeLedger } from "./ledger.mjs";
 import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, filterSafeCheckpointEvidence, readLocalEvidence } from "./evidence.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
-import { flushOutbox } from "./outbox.mjs";
+import { dropCheckpoints, flushOutbox } from "./outbox.mjs";
 import { queueVerdict } from "./verdictReports.mjs";
 import { handoffTreeOf, hasNoCommits, NO_COMMITS_LINE, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
@@ -172,7 +172,8 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   let checkpoint = null;
   try {
     // A killed session's last checkpoint goes up first, so this note can name it.
-    await flushOutbox(client, { env, now, force: true });
+    // Only this repository's: another one's trouble must not keep this note from loading.
+    await flushOutbox(client, { env, now, force: true, repository: snapshot.repository });
     // Only when nothing answered. If Hypher refused the checkpoint (401, 429), the next request says why.
     if (client.lastUnavailable) return { status: "unavailable", note: unavailableLine, snapshot, unavailable: client.lastUnavailable };
     // Send the tree hash on clean resumes too. A commit SHA is not a tree hash.
@@ -355,19 +356,27 @@ const SAVE_UNKNOWN = {
 // session and evidence timestamps. After uncertainty, only a confirmed revision
 // is conclusive: even an explicit refusal of the retry cannot undo the first call.
 async function sendSave(client, tool, args, env, snapshot) {
+  // Written before the request goes out, so a process killed while it waits leaves the question behind.
+  // Remember only which project needs a fresh read, never a second copy of the proposed handoff.
+  const unconfirmed = (projectId) => updateWorktreeState(env, snapshot.root, (current) =>
+    withBranchState(current, snapshot.branch, { unconfirmedProject: projectId }));
+  unconfirmed(args.projectId);
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const { structured } = await client.tool(tool, args);
       if (structured.ok === true && Number.isSafeInteger(structured.revision) && structured.revision > 0) return structured;
-      if (attempt === 0 && structured.ok === false) return structured;
+      if (attempt === 0 && structured.ok === false) {
+        unconfirmed(undefined);
+        return structured;
+      }
     } catch (error) {
-      if (!(error instanceof HypherUnavailable) && !(attempt === 1 && error instanceof HypherRejected)) throw error;
+      if (!(error instanceof HypherUnavailable) && !(attempt === 1 && error instanceof HypherRejected)) {
+        if (error instanceof HypherRejected) unconfirmed(undefined);
+        throw error;
+      }
     }
   }
-  // Keep the last confirmed base and tree. Remember only which project needs
-  // a fresh read, never a second copy of the proposed handoff.
-  updateWorktreeState(env, snapshot.root, current =>
-    withBranchState(current, snapshot.branch, { unconfirmedProject: args.projectId }));
+  // The last confirmed base and tree stay as they were.
   return null;
 }
 
@@ -385,8 +394,16 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
       : { ok: false, code: "not-git", message: "Run this inside a git repository." };
   }
   if (!identity.repository) return { ok: false, code: "no-remote", message: "This repository has no GitHub remote, so Hypher cannot save for it." };
-  const { link, status } = await findLink(env, identity.repository, { now, timeoutMs: 10_000 });
-  if (!link) return { ok: false, code: "unlinked", message: noLinkLine(env, identity.repository, status) };
+  const { link, status, error } = await findLink(env, identity.repository, { now, timeoutMs: 10_000 });
+  if (!link) {
+    if (status === "not-connected") {
+      if (inCodexSandbox(env)) return { ok: false, code: "sandboxed", message: SANDBOX_LINE };
+      return { ok: false, code: "not-connected", message: inCloud(env) ? CLOUD_NOT_CONNECTED_LINE : NOT_CONNECTED_LINE };
+    }
+    if (status === "unavailable") return { ok: false, code: "unavailable", message: inCodexSandbox(env) ? SANDBOX_LINE : "Hypher is unavailable. Nothing was sent. Run `hypher doctor`, then seal again." };
+    if (status === "rejected") return { ok: false, code: "rejected", message: `Hypher: ${error}` };
+    return { ok: false, code: "unlinked", message: noLinkLine(env, identity.repository, status) };
+  }
   const snapshot = takeSnapshot(cwd, identity);
   if (!snapshot) return { ok: false, code: "not-git", message: "Run this inside a git repository." };
 
@@ -408,6 +425,11 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
 
   // A project whose ledger the last resume found on saves through it.
   if (state.ledger?.on === true) {
+    // The last save landed on top of changes this session never read. A save from the revision it made would
+    // tell Hypher they were read, and drop the next step another agent left on this branch.
+    if (state.ledger.unread) {
+      return { ok: false, code: "resume-first", message: "Other changes landed in Hypher before this session's last save, and it has not read them. Nothing was sent. Run `hypher resume`, read the note, then seal again." };
+    }
     const outcome = await sealWithOps({ env, snapshot, link, state, prior, seal, agent, now, sessionRef });
     if (outcome.result) return outcome.result;
     // The server says the ledger is not on (or has no such tool): this seal is a v1 save. It cannot be one
@@ -510,9 +532,11 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
       agent,
     }, snapshot.branch, {
       sealTree: tree,
+      unconfirmedProject: undefined,
       ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
     });
   });
+  dropCheckpoints(env, snapshot.repository, snapshot.branch, now);
   return {
     ok: true,
     code: result.code,
@@ -595,9 +619,26 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   }
   const hookEvidence = snapshot.tree ? readLocalEvidence(env, snapshot.root, snapshot.branch, { now, limit: 8 }) : [];
   // The branch this session resumed on had no workstream, so it was shown another one's; the goal is carried onto it.
-  const labeled = Boolean(state.ledger.labeledBranch || state.ledger.carryGoal) && (state.ledger.branch ?? snapshot.branch) === snapshot.branch;
-  const input = { seal: toSeal, prior: prior?.ok ? prior.value : null, labeled, sessionRef, tree: snapshot.tree, now, hookEvidence, branch: snapshot.branch };
+  let labeled = Boolean(state.ledger.labeledBranch || state.ledger.carryGoal);
   const client = createClient({ env, timeoutMs: 10_000 });
+  if ((state.ledger.branch ?? snapshot.branch) !== snapshot.branch) {
+    // The branch changed since this session read the note. A new one has nothing to lose and starts from the
+    // goal that was read; one with a save of its own has a next step this session never saw.
+    if (!client.apiKey) return notConnected();
+    let read;
+    try {
+      read = await branchHasSave(client, { projectId: link.projectId, branch: snapshot.branch });
+    } catch (error) {
+      if (error instanceof HypherUnavailable) return unavailable();
+      throw error;
+    }
+    if (!read.ok) return refused("rejected", `Hypher could not check what is saved for ${snapshot.branch} (${read.error}). Nothing was sent. Run \`hypher resume\`, then seal again.`);
+    if (read.saved) {
+      return refused("resume-first", `This session read the note for ${state.ledger.branch}, and ${snapshot.branch} has its own. Nothing was sent. Run \`hypher resume\` on ${snapshot.branch}, read the note, then seal again.`);
+    }
+    labeled = true;
+  }
+  const input = { seal: toSeal, prior: prior?.ok ? prior.value : null, labeled, sessionRef, tree: snapshot.tree, now, hookEvidence, branch: snapshot.branch };
 
   let planned = planLedgerSeal(input);
   // Read once per kind to resolve words, or compare retired IDs with rules kept in this save.
@@ -690,11 +731,19 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
     ...current,
     baseRevision: answer.revision,
     agent,
-    ledger: { on: true, labeledBranch: null, branch: snapshot.branch, windowStale: true },
+    ledger: {
+      on: true,
+      labeledBranch: null,
+      branch: snapshot.branch,
+      windowStale: true,
+      ...(answer.revision > state.baseRevision + 1 ? { unread: true } : {}),
+    },
   }, snapshot.branch, {
     sealTree: tree,
+    unconfirmedProject: undefined,
     ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
   }));
+  dropCheckpoints(env, snapshot.repository, snapshot.branch, now);
   return {
     result: {
       ok: true,

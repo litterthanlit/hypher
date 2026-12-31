@@ -105,7 +105,7 @@ export function sealDecisions(value) {
     return (Array.isArray(value) ? value : []).map((item) => ({
         decision: clean(item?.decision) || clean(item?.text),
         why: clean(item?.why) || clean(item?.reason),
-        ...(clean(item?.replaces) ? { replaces: clean(item.replaces) } : {}),
+        replaces: clean(item?.replaces) || undefined,
     }));
 }
 export function sealRetirements(value) {

@@ -15,9 +15,10 @@ import { loadCredential } from "../credentials.mjs";
 import { CLI_VERSION } from "../env.mjs";
 import { describeWholeLedger } from "../ledger.mjs";
 import { detectAgent, forAgent, resumeHere, sealHere } from "../session.mjs";
+import { sealDecisions, sealRetirements } from "../../vendor/handoffSeal.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 import { acknowledgeHere } from "./ack.mjs";
-import { evidenceInput, retireInput } from "./seal.mjs";
+import { evidenceInput } from "./seal.mjs";
 
 const SUPPORTED_PROTOCOLS = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
 
@@ -229,12 +230,10 @@ export async function callLocalTool(name, args, session) {
       const seal = {
         nextAction: args?.nextAction,
         goal: args?.goal,
-        decisions: Array.isArray(args?.decisions)
-          ? args.decisions.map((item) => ({ decision: item?.decision, why: item?.why ?? item?.reason, replaces: item?.replaces }))
-          : [],
+        decisions: sealDecisions(args?.decisions),
         constraints: asList(args?.constraints),
         branchRules: asList(args?.branchRules),
-        retireConstraints: retireInput(args?.retireConstraints),
+        retireConstraints: sealRetirements(args?.retireConstraints),
         completed: asList(args?.completed),
         unverified: asList(args?.unverified),
         blockers: asList(args?.blockers),
@@ -244,8 +243,8 @@ export async function callLocalTool(name, args, session) {
         ops: args?.ops,
       };
       let result = await sealHere({ env: session.env, cwd, seal, agent });
-      if (result.code === "no-base") {
-        // Nobody resumed here yet. With no handoff to build on, the save goes ahead. With one, the agent reads it first.
+      if (result.code === "no-base" || result.code === "resume-first") {
+        // Nobody resumed here yet, or something was saved that this session has not read. With no handoff to build on, the save goes ahead. With one, the agent reads it first.
         const read = await resumeHere({ env: session.env, cwd, destination: agent, timeoutMs: 8_000 });
         if (read.status === "no-handoff") result = await sealHere({ env: session.env, cwd, seal, agent });
         else if (read.status === "ready") {
@@ -262,14 +261,11 @@ export async function callLocalTool(name, args, session) {
   });
 }
 
-/** If the bridge started before `hypher init`, reload credentials on demand so the session recovers without restarting. */
+/** `hypher init` may connect this computer, or replace a refused key, while the bridge runs: use the key stored now. */
 function activeClient(client, session) {
-  if (client?.apiKey) return client;
-  if (session._reloadedClient?.apiKey) return session._reloadedClient;
-  const fresh = loadCredential(session.env ?? process.env).apiKey;
-  if (!fresh) return client;
-  session._reloadedClient = createClient({ env: session.env ?? process.env, apiKey: fresh, timeoutMs: 20_000 });
-  return session._reloadedClient;
+  const stored = loadCredential(session.env ?? process.env).apiKey;
+  if (!stored || stored === client?.apiKey) return client;
+  return createClient({ env: session.env ?? process.env, apiKey: stored, timeoutMs: 20_000 });
 }
 
 async function remoteTools(client) {
@@ -338,6 +334,8 @@ export async function handleMessage(client, message, session = { env: process.en
     return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
   }
   const agent = session.agent ?? (() => detectAgent(session.env, agentFromClient(session.clientName) ?? "agent"));
+  // Kept on the shared session: each message gets its own copy of it, and calls only wait in a queue they share.
+  session._cwdQueue ??= new Map();
   const context = { ...session, agent };
   // Notifications (no id) need no answer and stay local.
   if (message.id === undefined || message.id === null) return null;

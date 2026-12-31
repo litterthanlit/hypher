@@ -14,6 +14,7 @@ import { HypherUnavailable } from "./api.mjs";
 
 export const FLUSH_AGE_MS = 5 * 60_000;
 const MAX_ATTEMPTS = 20;
+const MAX_BACKOFF_MS = 30 * 60_000;
 
 /**
  * Revalidate checkpoint evidence before queuing or sending so previously queued
@@ -40,7 +41,8 @@ export function listOutbox(env = process.env) {
   }
   return names
     .map((name) => ({ file: path.join(dir(env), name), item: readJson(path.join(dir(env), name)) }))
-    .filter((entry) => entry.item && typeof entry.item === "object")
+    // A damaged file is left alone: counted, it would stop the whole queue from ever looking old enough to send.
+    .filter((entry) => entry.item && typeof entry.item === "object" && Number.isFinite(entry.item.queuedAt))
     .sort((a, b) => a.item.queuedAt - b.item.queuedAt || a.file.localeCompare(b.file));
 }
 
@@ -99,6 +101,14 @@ export function newestCheckpoint(env, repository, branch) {
   return uploaded ?? queued ?? null;
 }
 
+/** A save covers what was captured before it. Sent afterwards, such a checkpoint would read as unsaved work. */
+export function dropCheckpoints(env, repository, branch, savedAt) {
+  const key = `${String(repository).toLowerCase()}#${branch}`;
+  for (const { file, item } of listOutbox(env)) {
+    if (item.kind === "checkpoint" && item.key === key && item.body?.capturedAt <= savedAt) removeFile(file);
+  }
+}
+
 export function oldestAgeMs(env = process.env, now = Date.now()) {
   const [oldest] = listOutbox(env);
   return oldest ? now - oldest.item.queuedAt : 0;
@@ -132,16 +142,20 @@ export function outboxDroppedCount(env = process.env) {
 /**
  * Upload what is due. Stops at the first network failure; retries back off.
  * @param {{ send: Function }} client
- * @param {{ env?: NodeJS.ProcessEnv, now?: number, force?: boolean }} [options]
+ * `repository` sends only that repository's.
+ * @param {{ env?: NodeJS.ProcessEnv, now?: number, force?: boolean, repository?: string }} [options]
  * @returns {Promise<{ sent: number, dropped: number, remaining: number, unavailable: boolean }>}
  */
-export async function flushOutbox(client, { env = process.env, now = Date.now(), force = false } = {}) {
+export async function flushOutbox(client, { env = process.env, now = Date.now(), force = false, repository } = {}) {
   let sent = 0;
   let dropped = 0;
   let unavailable = false;
   const stillSameItem = (file, id) => readJson(file, null)?.id === id;
   for (const { file, item } of listOutbox(env)) {
-    if (!force && item.nextAttemptAt > now) continue;
+    if (repository && !String(item.key).startsWith(`${repository.toLowerCase()}#`)) continue;
+    // A wait longer than the longest one was set by a clock that has since moved back.
+    if (!force && item.nextAttemptAt > now && item.nextAttemptAt - now <= MAX_BACKOFF_MS) continue;
+    let refusedKey = false;
     const safeBody = item.kind === "checkpoint" ? sanitizeCheckpointBody(item.body) : item.body;
     const safeItem = safeBody === item.body ? item : { ...item, body: safeBody };
     try {
@@ -173,18 +187,20 @@ export async function flushOutbox(client, { env = process.env, now = Date.now(),
         dropped += 1;
         continue;
       }
+      // The checkpoint is fine and the key or the pace is not, so this does not count towards giving up on it.
+      refusedKey = true;
       throw new HypherUnavailable(client.base ?? "", `HTTP ${response.status}`);
     } catch (error) {
       if (!(error instanceof HypherUnavailable)) throw error;
       unavailable = true;
       if (stillSameItem(file, item.id)) {
-        const attempts = item.attempts + 1;
+        const attempts = refusedKey ? Math.min(item.attempts + 1, MAX_ATTEMPTS - 1) : item.attempts + 1;
         if (attempts >= MAX_ATTEMPTS) {
           removeFile(file);
           recordDropped(env, now);
           dropped += 1;
         } else {
-          writeJson(file, { ...safeItem, attempts, nextAttemptAt: now + Math.min(30 * 60_000, 15_000 * 2 ** attempts) }, { mode: 0o600 });
+          writeJson(file, { ...safeItem, attempts, nextAttemptAt: now + Math.min(MAX_BACKOFF_MS, 15_000 * 2 ** attempts) }, { mode: 0o600 });
         }
       }
       break;
