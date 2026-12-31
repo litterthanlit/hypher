@@ -5,19 +5,19 @@
  * resume commands to Claude Code and Codex.
  * Every change goes into the manifest so `uninstall` can undo exactly it.
  */
-import { chmodSync, cpSync, existsSync, mkdirSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CLI_VERSION, API_KEYS_URL, apiBase, machineName, paths } from "../env.mjs";
 import { readConfig, writeConfig, linkFor, saveLink } from "../config.mjs";
 import { ambiguousLinkLine, findLink } from "../cloud.mjs";
-import { credentialPromptLine, credentialStore, loadCredential, saveCredential } from "../credentials.mjs";
+import { credentialPromptLine, credentialStore, deleteCredential, loadCredential, saveCredential } from "../credentials.mjs";
 import { createClient, HypherUnavailable } from "../api.mjs";
 import { runDeviceFlow } from "../device.mjs";
 import { readManifest, recordEntry, writeManifest, writeTrackedFile } from "../manifest.mjs";
 import { mergeClaudeHooks, renderSettings, installedHookEvents } from "../claude.mjs";
 import { claudeHypherServer, claudeMcpAdd, detectTools, isSignInEntry } from "../tools.mjs";
-import { readBytes, readJsonObject } from "../fsutil.mjs";
+import { readBytes, readJsonObject, removeFile, writeAtomic } from "../fsutil.mjs";
 import { CODEX_HOOKS, CODEX_TRUST_LINE, addBridge, codexHookTrust, codexHypherEntry, codexSupportsHooks, mergeCodexHooks } from "../codex.mjs";
 import { renderJson } from "../hookConfig.mjs";
 import { addBlock, agentsBlock, alreadyUsesHypher } from "../agentsBlock.mjs";
@@ -31,6 +31,84 @@ const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 
 function pad(text, width) {
   return text.length >= width - 1 ? `${text}  ` : text + " ".repeat(width - text.length);
+}
+
+/** Preserve existing directories, including empty ones. Failed connects can leave a log and version cache. */
+function ownsHypherHome(hypherHome) {
+  if (!existsSync(hypherHome)) return true;
+  try {
+    const top = readdirSync(hypherHome);
+    if (top.length !== 1 || top[0] !== "state") return false;
+    const state = readdirSync(path.join(hypherHome, "state"));
+    return state.includes("sent.jsonl") && state.every((file) => file === "sent.jsonl" || file === "version-check.json");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Why ~/.hypher cannot be written, or null. Asked before the browser step, so nobody approves a key that has nowhere
+ * to go. It leaves nothing behind.
+ */
+function hypherHomeProblem(hypherHome) {
+  const probe = path.join(hypherHome, `.write-check.${process.pid}`);
+  try {
+    const created = mkdirSync(hypherHome, { recursive: true });
+    writeFileSync(probe, "");
+    rmSync(probe);
+    if (created) rmSync(created, { recursive: true });
+    return null;
+  } catch (error) {
+    return error.code ?? "unknown error";
+  }
+}
+
+/**
+ * Save the approved key and, at once, what `uninstall` needs to revoke it. Nothing slow and no output goes between
+ * the two: if `init` stops there, the next one finds the key, says "Connected", and never records it.
+ * On failure nothing is kept, for the same reason.
+ * @returns {{ ok: true, credential: { apiKey: string | null, source: string } } | { ok: false, error: string }}
+ */
+function keepConnection(approved, config, hypherHomeOwned, env) {
+  const p = paths(env);
+  const saved = saveCredential(approved.apiKey, env);
+  if (!saved.ok) return { ok: false, error: saved.error };
+  const before = [p.manifest, p.config].map((file) => [file, readBytes(file)]);
+  let problem;
+  try {
+    const manifest = readManifest(env);
+    recordHypherHome(manifest, p.hypherHome, hypherHomeOwned);
+    recordEntry(manifest, { kind: "credential", id: "credential", store: saved.store });
+    recordEntry(manifest, { kind: "api-key", id: "api-key", keyId: approved.keyId, keyName: approved.keyName });
+    writeManifest(manifest, env);
+    config.apiBase = apiBase(env, config);
+    config.keyId = approved.keyId;
+    config.keyName = approved.keyName;
+    config.credentialStore = saved.store;
+    writeConfig(config, env);
+    // Hooks must be able to read the exact key that the store accepted.
+    const credential = loadCredential(env);
+    if (credential.apiKey === approved.apiKey) return { ok: true, credential };
+    problem = "Hypher could not read back the approved key.";
+  } catch (error) {
+    problem = `Hypher could not save its install record (${error.code ?? "unknown error"}).`;
+  }
+  deleteCredential(env);
+  for (const [file, bytes] of before) {
+    try {
+      if (bytes) writeAtomic(file, bytes);
+      else removeFile(file);
+    } catch {
+      // Not a file init could write in the first place.
+    }
+  }
+  return { ok: false, error: problem };
+}
+
+/** Add ~/.hypher itself to the manifest. The first answer to "did init create it?" is the one kept. */
+function recordHypherHome(manifest, hypherHome, owned) {
+  recordEntry(manifest, { kind: "hypher-home", id: "hypher-home", path: hypherHome,
+    createdByInit: manifest.entries.find((entry) => entry.id === "hypher-home")?.createdByInit ?? owned });
 }
 
 /** Copy this package to ~/.hypher/lib and point ~/.hypher/bin/hypher at it. */
@@ -121,26 +199,10 @@ export async function run({ flags, io }) {
   const human = { ...io, out: say };
   const p = paths(env);
   const home = p.home;
-  const hypherHomeExisted = existsSync(p.hypherHome);
-  mkdirSync(p.hypherHome, { recursive: true });
-  const manifest = readManifest(env);
-  recordEntry(manifest, { kind: "hypher-home", id: "hypher-home", path: p.hypherHome,
-    createdByInit: manifest.entries.find((entry) => entry.id === "hypher-home")?.createdByInit ?? !hypherHomeExisted });
+  // Check before device flow (which logs to state/sent.jsonl) so uninstall removes ~/.hypher cleanly when init created it.
+  const hypherHomeOwned = ownsHypherHome(p.hypherHome);
   const changed = [];
   const summary = { ok: true, tools: {}, changed, link: null, key: null };
-
-  const addSkills = (tool) => {
-    // Keep an earlier skill reversible even if the next write fails.
-    let result;
-    try {
-      result = installSkills(manifest, tool, env);
-    } finally {
-      writeManifest(manifest, env);
-    }
-    const { written, foreign } = result;
-    for (const [file, command] of written) changed.push([file, `+ ${command}`]);
-    for (const [file, command] of foreign) say(`  – ${command} already exists (${displayPath(file, { cwd: io.cwd, home })}), so Hypher left it alone.`);
-  };
 
   say("Hypher · Baton  (Pilot · M0 switch & M2 ledger recorded; Pull the plug not yet recorded)");
   say("");
@@ -157,40 +219,20 @@ export async function run({ flags, io }) {
   say(`  ${tools.cursor.found ? "✓" : "–"} ${pad("Cursor", 24)}${tools.cursor.found ? "found (use the Cursor plugin)" : "not found"}`);
   say("");
 
-  // 1. Pinned copy, so nothing calls npx at session start.
-  const shimChange = installPinnedCopy(env, manifest);
-  if (shimChange !== "unchanged") changed.push([p.shim, `installed ${CLI_VERSION} (Hypher's own files stay in ~/.hypher)`]);
+  // 1. Connect this computer first: do not write shell PATH, hooks, MCP, or skills if approval is cancelled or fails.
   const config = { ...(readConfig(env) ?? {}) };
-  config.apiBase = apiBase(env, config);
-  config.machineName = config.machineName ?? machineName(env);
-  config.nodePath = process.execPath;
-  config.installedVersion = CLI_VERSION;
-  writeConfig(config, env);
-  writeManifest(manifest, env);
-
-  // 1b. `hypher` by name, in new terminals and in agents' shells (hooks and MCP use the full path).
-  if (!flags["no-path"]) {
-    const startup = shellStartupFile(env, home);
-    const block = startup.file ? pathBlock(startup.shell, p.binDir, home) : null;
-    if (startup.file && block) {
-      const text = readBytes(startup.file)?.toString("utf8") ?? "";
-      const change = writeTrackedFile(manifest, startup.file, addPathBlock(text, block), "shell-path");
-      writeManifest(manifest, env);
-      if (change !== "unchanged") changed.push([startup.file, "+ ~/.hypher/bin on PATH, so `hypher` runs by name in new terminals"]);
-    } else {
-      say(`  – To run \`hypher\` by name, add this to your shell's startup file: ${manualPathLine(p.binDir)}`);
-    }
-  }
-
-  // 2. The hook credential.
-  const client = createClient({ env });
   const identity = repoIdentity(io.cwd);
   const repository = identity.repository;
   let credential = loadCredential(env);
   let approved = null;
+  const homeProblem = credential.apiKey ? null : hypherHomeProblem(p.hypherHome);
   if (credential.apiKey) {
     say(`  ✓ Connected · key "${config.keyName ?? "Hypher CLI"}" (${credential.source})`);
+  } else if (homeProblem) {
+    say(`  ✗ Hypher cannot write to ${displayPath(p.hypherHome, { cwd: io.cwd, home })} (${homeProblem}). Fix that, then run \`hypher init\` again.`);
+    summary.ok = false;
   } else {
+    const client = createClient({ env });
     const store = credentialStore(env);
     try {
       const waitStarted = Date.now();
@@ -205,24 +247,18 @@ export async function run({ flags, io }) {
         say(`  ✗ ${flow.error}`);
         summary.ok = false;
       } else {
-        approved = flow.result;
         const promptLine = credentialPromptLine(store);
         if (promptLine) say(`  ${promptLine}`);
         if (promptLine) summary.keychain = promptLine;
-        const saved = saveCredential(approved.apiKey, env);
-        if (!saved.ok) {
-          say(`  ✗ ${saved.error}`);
+        const kept = keepConnection(flow.result, config, hypherHomeOwned, env);
+        if (!kept.ok) {
+          say(`  ✗ ${kept.error}`);
+          say(`  Revoke the unused key in Settings → API keys: ${API_KEYS_URL}`);
           summary.ok = false;
         } else {
-          config.keyId = approved.keyId;
-          config.keyName = approved.keyName;
-          config.credentialStore = saved.store;
-          writeConfig(config, env);
-          recordEntry(manifest, { kind: "credential", id: "credential", store: saved.store });
-          recordEntry(manifest, { kind: "api-key", id: "api-key", keyId: approved.keyId, keyName: approved.keyName });
-          writeManifest(manifest, env);
+          approved = flow.result;
+          credential = kept.credential;
           summary.key = approved.keyName;
-          credential = loadCredential(env);
           say(`  ✓ Approved · key "${approved.keyName}" (revoke in Settings → API keys: ${API_KEYS_URL})`);
         }
       }
@@ -230,6 +266,65 @@ export async function run({ flags, io }) {
       if (!(error instanceof HypherUnavailable)) throw error;
       say(`  ✗ Hypher unavailable at ${client.base}. Check your connection, then run \`hypher init\` again.`);
       summary.ok = false;
+    }
+  }
+
+  if (!summary.ok) {
+    say("");
+    say("  Nothing was installed or changed in your shell or agent settings.");
+    const ms = Date.now() - started;
+    if (flags.json) {
+      io.out(JSON.stringify({
+        ...summary,
+        alreadySetUp: false,
+        changed: [],
+        mcpEntry: { hypher: { command: p.shim, args: ["mcp"] } },
+        humanSteps: [],
+        ms,
+        approvalMs,
+      }));
+    }
+    return 1;
+  }
+
+  mkdirSync(p.hypherHome, { recursive: true });
+  const manifest = readManifest(env);
+  recordHypherHome(manifest, p.hypherHome, hypherHomeOwned);
+
+  const addSkills = (tool) => {
+    // Keep an earlier skill reversible even if the next write fails.
+    let result;
+    try {
+      result = installSkills(manifest, tool, env);
+    } finally {
+      writeManifest(manifest, env);
+    }
+    const { written, foreign } = result;
+    for (const [file, command] of written) changed.push([file, `+ ${command}`]);
+    for (const [file, command] of foreign) say(`  – ${command} already exists (${displayPath(file, { cwd: io.cwd, home })}), so Hypher left it alone.`);
+  };
+
+  // 2. Pinned copy, so nothing calls npx at session start.
+  const shimChange = installPinnedCopy(env, manifest);
+  if (shimChange !== "unchanged") changed.push([p.shim, `installed ${CLI_VERSION} (Hypher's own files stay in ~/.hypher)`]);
+  config.apiBase = apiBase(env, config);
+  config.machineName = config.machineName ?? machineName(env);
+  config.nodePath = process.execPath;
+  config.installedVersion = CLI_VERSION;
+  writeConfig(config, env);
+  writeManifest(manifest, env);
+
+  // 2b. `hypher` by name, in new terminals and in agents' shells (hooks and MCP use the full path).
+  if (!flags["no-path"]) {
+    const startup = shellStartupFile(env, home);
+    const block = startup.file ? pathBlock(startup.shell, p.binDir, home) : null;
+    if (startup.file && block) {
+      const text = readBytes(startup.file)?.toString("utf8") ?? "";
+      const change = writeTrackedFile(manifest, startup.file, addPathBlock(text, block), "shell-path");
+      writeManifest(manifest, env);
+      if (change !== "unchanged") changed.push([startup.file, "+ ~/.hypher/bin on PATH, so `hypher` runs by name in new terminals"]);
+    } else {
+      say(`  – To run \`hypher\` by name, add this to your shell's startup file: ${manualPathLine(p.binDir)}`);
     }
   }
 

@@ -12,7 +12,8 @@
  * `node script/sync-hypher-git.mjs`), so its hooks use the same key.
  */
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -68,10 +69,19 @@ function readFileKey(env) {
 function writeFileKey(apiKey, env) {
   const file = credentialsFile(env);
   mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, `${JSON.stringify({ apiKey }, null, 2)}\n`, { mode: 0o600 });
-  chmodSync(tmp, 0o600);
-  renameSync(tmp, file);
+  const tmp = `${file}.${randomUUID()}.tmp`;
+  const fd = openSync(tmp, "wx", 0o600);
+  try {
+    try {
+      writeFileSync(fd, `${JSON.stringify({ apiKey }, null, 2)}\n`);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(tmp, file);
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    throw error;
+  }
 }
 
 /**
@@ -101,7 +111,11 @@ export function saveCredential(apiKey, env = process.env) {
     });
     return result.status === 0 ? { ok: true, store } : { ok: false, store, error: "The keyring refused the key." };
   }
-  writeFileKey(apiKey, env);
+  try {
+    writeFileKey(apiKey, env);
+  } catch {
+    return { ok: false, store, error: "Hypher could not save the key to its credential file." };
+  }
   return { ok: true, store };
 }
 
