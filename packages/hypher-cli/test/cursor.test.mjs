@@ -358,3 +358,38 @@ test("init moves an older cloud kit to this version and leaves a newer one", asy
   assert.match((await c.run(["init", "--no-path"])).text, /Nothing changed/);
   assert.equal(pin(), "99.0.0");
 });
+
+test("Cursor bridge without hook env: only a matching accepted tool result in the chat covers its end", async (t) => {
+  const { handleMessage } = await import("../src/commands/mcp.mjs");
+  const { createClient } = await import("../src/api.mjs");
+  const c = await computer(t);
+  await c.run(["init", "--no-path"]);
+  const { sessionStart, sessionEnd } = pluginHooks(c);
+  const env = cursorEnv(c);
+  const transcript = path.join(c.root, "chat.jsonl");
+  const finish = async (id, line) => {
+    writeFileSync(transcript, JSON.stringify(line) + "\n");
+    c.hypher.requests.length = 0;
+    await runHook(sessionEnd[0].command, { session_id: id, duration_ms: 60_000 }, { ...env, CURSOR_TRANSCRIPT_PATH: transcript });
+    return c.hypher.requests.filter(request => request.url === "/api/agent/events").length;
+  };
+  for (const id of ["saved", "quoted", "refused", "other", "different"]) {
+    await runHook(sessionStart[0].command, { session_id: id }, env);
+  }
+  c.hypher.answers.prepare_handoff = { ok: false, code: "no-handoff", checkpoint: null };
+  c.hypher.answers.post_agent_event = { ok: true, code: "saved", revision: 1 };
+  const connection = { env: c.env, clientName: "Cursor", cwd: c.repo };
+  assert.equal(connection.env.HYPHER_HOOK_SESSION_ID, undefined);
+  const call = (name, args = {}) => handleMessage(createClient({ env: c.env }), {
+    jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args },
+  }, connection);
+  await call("resume");
+  const { result } = await call("seal", { nextAction: "Test", goal: "Totals", decisions: [{ decision: "Round up", why: "Receipts" }] });
+  assert.equal(result.isError, undefined, result.content[0].text);
+  const line = { role: "tool", name: "mcp_hypher_seal", ...result };
+  assert.equal(await finish("quoted", { ...line, role: "user" }), 1);
+  assert.equal(await finish("refused", { ...line, isError: true }), 1);
+  assert.equal(await finish("other", { role: "assistant", name: "seal", arguments: {} }), 1);
+  assert.equal(await finish("different", { ...line, content: [{ type: "text", text: result.content[0].text + " changed" }] }), 1);
+  assert.equal(await finish("saved", line), 0);
+});

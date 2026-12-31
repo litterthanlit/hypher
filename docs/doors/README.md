@@ -59,7 +59,10 @@ connection. Manual commands without an ID share one record in the checkout.
 A shell that inherits multiple host IDs uses a separate record.
 When Claude Code [switches sessions](https://code.claude.com/docs/en/hooks#sessionend),
 an existing [bridge can keep its old ID](https://code.claude.com/docs/en/env-vars).
-After Hypher sees that switch it directs the agent to the current shell.
+After a clear or resume, Hypher tells the agent to use the installed command
+in the current shell. If both clear hooks run, a new ID can pick up a
+reminder about unsaved edits for two minutes. Two overlapping clears can
+lead to an extra reminder. Neither one transfers a save or a receipt.
 Resume in the same session and tool you use to save.
 Separate worktrees keep independent edits apart even without session IDs.
 

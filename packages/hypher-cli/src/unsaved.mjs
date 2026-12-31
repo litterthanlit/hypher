@@ -10,7 +10,7 @@
 import { branchState } from "./state.mjs";
 import { git } from "../vendor/hypher-git.mjs";
 
-/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean, untaught?: boolean }} Baseline `untaught`: this session's start could not say how to save. */
+/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean, untaught?: boolean, sinceClear?: Baseline }} Baseline `untaught`: this session's start could not say how to save. */
 
 const MAX_MOVES = 100;
 /** How many recorded values of the remote branches are looked at. */
@@ -137,6 +137,8 @@ export function withSessionBaseline(state, base) {
 }
 
 export function hasUnsavedWork(snapshot, base) {
+  // A carried reminder can add work but never hide a change since this ID started.
+  if (base.sinceClear && hasUnsavedWork(snapshot, base.sinceClear)) return true;
   if (snapshot.tree !== base.tree) return !onlyArrived(snapshot.root, base, snapshot);
   // The same files as before can still hide a commit made on another branch in between.
   return Boolean(base.move) && moves(snapshot.root)[0] !== base.move && !onlyArrived(snapshot.root, base, snapshot);

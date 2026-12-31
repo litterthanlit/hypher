@@ -891,7 +891,7 @@ test("shared checkout: a proxy never sends host session metadata to the service"
   const client = { apiKey: KEY, mcpRaw: async request => { sent = request; return { result: {} }; } };
   const env = { HOME: "/dev/null", HYPHER_CREDENTIAL_STORE: "file" };
   await handleMessage(client, { jsonrpc: "2.0", id: 1, method: "tools/call",
-    params: { name: "list_projects", arguments: {}, _meta: { threadId: "local-thread", sessionId: "local-parent", progressToken: "progress" } },
+    params: { name: "list_projects", arguments: {}, _meta: { threadId: "local-thread", sessionId: "local-parent", conversation_id: "local-chat", private: { otherId: "secret" }, progressToken: "progress" } },
   }, { env, clientName: "codex", cwd: "/dev/null" });
   assert.deepEqual(sent.params._meta, { progressToken: "progress" });
 });
@@ -964,7 +964,13 @@ for (const reason of ["clear", "resume"]) {
     assert.equal((await call("acknowledge")).result.isError, undefined);
     await hook("SessionEnd", "before", { reason });
     w.hypher.state.receiptId = "receipt-after";
-    await hook("SessionStart", "after", { source: reason });
+    for (const source of [reason, "compact"]) {
+      const after = await hook("SessionStart", "after", { source });
+      const note = after.hookSpecificOutput.additionalContext;
+      assert.match(note, /bin\/hypher" ack/);
+      assert.match(note, /bin\/hypher" seal --next/);
+      assert.doesNotMatch(note, /call the `(?:seal|acknowledge)` tool/);
+    }
     for (const name of ["acknowledge", "seal", "resume"]) {
       const { result } = await call(name);
       assert.equal(result.isError, true, name);
@@ -977,6 +983,57 @@ for (const reason of ["clear", "resume"]) {
     assert.deepEqual(w.hypher.calls("acknowledge_handoff").map(c => c.args.receiptId), ["receipt-before", "receipt-after"]);
   });
 }
+
+test("a Claude switch outside the repository still retires its previous bridge", async (t) => {
+  const w = await world();
+  t.after(() => w.hypher.close());
+  const { createClient } = await import("../src/api.mjs");
+  const connection = { env: { ...w.env, CLAUDE_CODE_SESSION_ID: "before" }, clientName: "claude-code", cwd: w.repo };
+  const call = (name) => handleMessage(createClient({ env: w.env }), {
+    jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} },
+  }, connection);
+  w.hypher.state.receiptId = "before";
+  await call("resume");
+  await handleAgentHook("claude-code", "SessionEnd", { cwd: w.home, session_id: "before", reason: "clear" }, w.env);
+  assert.equal((await call("acknowledge")).result.isError, true);
+  assert.equal(w.hypher.calls("acknowledge_handoff").length, 0);
+});
+
+for (const revert of [true, false]) {
+  test(`a second Claude clear after a save uses its own baseline (revert: ${revert})`, async (t) => {
+    const w = await world();
+    t.after(() => w.hypher.close());
+    const hook = (event, id, fields) => handleAgentHook("claude-code", event, { cwd: w.repo, session_id: id, ...fields }, w.env);
+    const clear = async (id, next) => {
+      await hook("SessionEnd", id, { reason: "clear" });
+      await hook("SessionStart", next, { source: "clear" });
+    };
+    await hook("SessionStart", "original", { source: "startup" });
+    writeFileSync(path.join(w.repo, "a.txt"), "edited\n");
+    await clear("original", "second");
+    const result = await seal(w, { nextAction: "Test" }, {
+      env: { ...w.env, CLAUDE_CODE_SESSION_ID: "second" }, agent: "claude-code", now: Date.now(),
+    });
+    assert.equal(result.ok, true, result.message);
+    await clear("second", "third");
+    if (revert) writeFileSync(path.join(w.repo, "a.txt"), "one\n");
+    assert.equal((await hook("Stop", "third"))?.decision, revert ? "block" : undefined);
+  });
+}
+
+test("a second Claude clear after a revert preserves the unsealed change", async (t) => {
+  const w = await world();
+  t.after(() => w.hypher.close());
+  const hook = (event, id, fields) => handleAgentHook("claude-code", event, { cwd: w.repo, session_id: id, ...fields }, w.env);
+  await hook("SessionStart", "original", { source: "startup" });
+  writeFileSync(path.join(w.repo, "a.txt"), "edited\n");
+  await hook("SessionEnd", "original", { reason: "clear" });
+  await hook("SessionStart", "second", { source: "clear" });
+  writeFileSync(path.join(w.repo, "a.txt"), "one\n");
+  await hook("SessionEnd", "second", { reason: "clear" });
+  await hook("SessionStart", "third", { source: "clear" });
+  assert.equal((await hook("Stop", "third"))?.decision, "block");
+});
 
 test("shared checkout: nested shells and hooks cannot borrow a parent host's read", async (t) => {
   const w = await world();

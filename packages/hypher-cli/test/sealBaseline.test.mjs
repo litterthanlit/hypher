@@ -96,6 +96,40 @@ const stop = (agent, env, repo) => handleAgentHook(agent, "Stop", { cwd: repo, s
 
 // ---------------------------------------------------------------- the seal baseline
 
+for (const withHandoff of [true, false]) {
+  test(`Claude /clear with a new ID keeps unsealed edits but reads a fresh note (handoff: ${withHandoff})`, async (t) => {
+    const fake = await fakeHypher({ withHandoff });
+    t.after(() => fake.close());
+    const { env, repo, commit } = world(fake.url);
+    fake.state.commit = commit;
+    const hook = (event, id, fields) => handleAgentHook("claude-code", event, { cwd: repo, session_id: id, ...fields }, env);
+    await hook("SessionStart", "before", { source: "startup" });
+    const baseline = readWorktreeState(hookEnv(env, "claude-code", "before"), repo).settled;
+    writeFileSync(path.join(repo, "a.txt"), "edited before the clear\n");
+    await hook("SessionEnd", "before", { reason: "clear" });
+    await hook("SessionStart", "parallel", { source: "startup" });
+    assert.equal(await hook("Stop", "parallel"), null);
+    await hook("SessionStart", "after", { source: "clear" });
+    const after = readWorktreeState(hookEnv(env, "claude-code", "after"), repo);
+    assert.equal(after.sessionId, "after");
+    assert.equal(after.settled.tree, baseline.tree);
+    assert.equal((await hook("Stop", "after"))?.decision, "block");
+    assert.equal(await hook("Stop", "after"), null);
+  });
+}
+
+test("Claude /clear with nothing pending leaves the new conversation quiet", async (t) => {
+  const fake = await fakeHypher({ withHandoff: true });
+  t.after(() => fake.close());
+  const { env, repo, commit } = world(fake.url);
+  fake.state.commit = commit;
+  const hook = (event, id, fields) => handleAgentHook("claude-code", event, { cwd: repo, session_id: id, ...fields }, env);
+  await hook("SessionStart", "before", { source: "startup" });
+  await hook("SessionEnd", "before", { reason: "clear" });
+  await hook("SessionStart", "after", { source: "clear" });
+  assert.equal(await hook("Stop", "after"), null);
+});
+
 for (const handoff of [false, true]) {
   for (const agent of ["claude-code", "codex"]) {
     const where = `${agent}, ${handoff ? "a handoff exists" : "no handoff yet"}`;

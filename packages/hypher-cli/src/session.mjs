@@ -36,6 +36,8 @@ import {
 } from "../vendor/ledgerSeal.mjs";
 
 // The MCP tool first: in an agent's shell `hypher` may be off PATH or inside Codex's sandbox.
+// Shell expansion keeps a custom home or spaces out of the note. Works off PATH.
+export const INSTALLED_SHIM = '"${HYPHER_HOME:-$HOME/.hypher}/bin/hypher"';
 export const ACK_HINT = "call the `acknowledge` tool of the `hypher` MCP server, or run `hypher ack`";
 /** What a cut list in the note says to do: `--full` prints the rest (mismatch 8 of the M2 design). */
 export const MORE_HINT = "run `hypher resume --full`";
@@ -220,7 +222,11 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     throw error;
   }
 
+  const useShim = destination === "claude-code" && !inCloud(env) && (
+    source === "clear" || source === "resume" || (source === "compact" && readWorktreeState(env, snapshot.root)?.useShim === true)
+  );
   const base = {
+    ...(useShim ? { useShim: true } : {}),
     repository: snapshot.repository,
     projectId: link.projectId,
     destination,
@@ -243,7 +249,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
           ...(shown?.evidence?.length ? { checkpointEvidence: shown.evidence } : {}),
         }, snapshot.branch, branchPatch(state));
       });
-      return { status: "no-handoff", note: renderNoHandoffNote({ repository: snapshot.repository, projectName: link.projectName, now, checkpoint: shown, checkpointClock: true }), snapshot, checkpoint: shown };
+      return { status: "no-handoff", useShim, note: renderNoHandoffNote({ repository: snapshot.repository, projectName: link.projectName, now, checkpoint: shown, checkpointClock: true }), snapshot, checkpoint: shown };
     }
     return { status: "rejected", note: `Hypher: ${prepared?.error ?? "could not load the handoff"}. Run \`hypher doctor\`.`, snapshot };
   }
@@ -260,7 +266,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   const ledgerNote = typeof prepared.ledgerNote === "string" && prepared.ledgerNote !== "" ? prepared.ledgerNote : null;
   const notice = parsed.readOnly ? readOnlyNotice(proposal.schemaVersion) : null;
   const merged = mergedPulls(snapshot.root, proposal);
-  const ackHint = prepared.receiptId ? ACK_HINT : null;
+  const ackHint = prepared.receiptId ? (useShim ? `run \`${INSTALLED_SHIM} ack\` in the current shell` : ACK_HINT) : null;
   const note = ledgerNote
     ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, mergedPulls: merged, reserve: parsed.readOnly ? 0 : reserve })
     : renderHandoffNote({
@@ -316,6 +322,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   queueVerdict(env, { receiptId: prepared.receiptId, verdict, now });
   return {
     status: "ready",
+    useShim,
     note,
     readOnly: parsed.readOnly === true,
     verdict,

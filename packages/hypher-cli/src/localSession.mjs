@@ -39,6 +39,29 @@ export function noteSessionSwitch(env, id) {
   if (valid(id)) writeJson(switchFile(env, id), randomUUID(), { mode: 0o600 });
 }
 
+// /clear starts a new ID without telling us its predecessor. Carry only evidence
+// of *unsaved* work for this checkout, never a save, receipt or reminder. If two
+// clears overlap the worst outcome should be an extra request to save.
+const clearFile = (env, snapshot, kind) => switchFile(env, JSON.stringify([kind, snapshot.root, snapshot.repository, snapshot.branch]));
+
+export function notePendingClear(env, snapshot, base, now) {
+  const { tree, commit, move } = base;
+  writeJson(clearFile(env, snapshot, "clear"), { at: now, token: randomUUID(), base: { tree, commit, move } }, { mode: 0o600 });
+}
+
+export function finishClear(env, snapshot, token) {
+  // A later clean clear in the same chain retires only the marker it picked
+  // up. A clean session beside it must never discharge another pending edit.
+  if (token) writeJson(clearFile(env, snapshot, "finished-clear"), token, { mode: 0o600 });
+}
+
+export function pendingClear(env, snapshot, now) {
+  const marker = readJson(clearFile(env, snapshot, "clear"));
+  // The two hooks run back to back. Give a slow start the hook timeout.
+  if (!marker?.base?.tree || now < marker.at || now - marker.at >= 120_000) return null;
+  return marker.token === readJson(clearFile(env, snapshot, "finished-clear")) ? null : marker;
+}
+
 export function bridgeEnv(connection, host, meta) {
   // A nested tool can inherit its parent's environment. Only use IDs from its own host.
   const env = connection.env;

@@ -231,7 +231,7 @@ Sent when a session starts or an agent resumes in a GitHub repository that has n
 
 ## 5. What your agent sends
 
-`hypher mcp` serves three local tools (`resume`, `seal`, `acknowledge`) that build requests using the code above. The bridge removes `_meta.threadId` and `_meta.sessionId` before forwarding a call. Other MCP tool calls are forwarded to Hypher's `/api/mcp` as the agent sent it (except a bare `read_ledger` call with no `projectId` or `repository`, to which the bridge adds the current `repository` and `branch`). Whatever text an agent puts into a forwarded tool call leaves the machine.
+`hypher mcp` serves three local tools (`resume`, `seal`, `acknowledge`) that build requests using the code above. Before forwarding a call, the bridge drops all request `_meta` fields except a string or number `progressToken`. That keeps host-specific thread and session fields local. Other MCP tool calls are forwarded to Hypher's `/api/mcp` as the agent sent it (except a bare `read_ledger` call with no `projectId` or `repository`, to which the bridge adds the current `repository` and `branch`). Whatever text an agent puts into a forwarded tool call leaves the machine.
 
 The handoff text (goal, constraints, decisions and reasons, completed, unverified, open tasks, blockers, next action, and reported check commands) is written by the agent or passed to `hypher seal`.
 
@@ -277,11 +277,11 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `state/evidence/` — mode `0600` per-session buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).
 - `state/worktrees/` — per-session revision, receipt ID, hook session ID, last handoff snapshot and branch seal baseline.
 - `state/cursor/` — one small file per Cursor chat, written by the plugin (repository, branch, commit, project ID, and whether a handoff was saved). Removed after about a day.
-- `state/saves/` — per-session time of the last seal Hypher accepted. The Cursor plugin reads it.
+- `state/saves/` — per-session time of the last seal Hypher accepted. For a Cursor bridge without a chat ID, a second time marker uses a hash of the Git root and the exact successful tool reply. It stores no reply text.
 - `state/throttle/` — per-session timestamps for the `PostToolUse` 10 s / 60 s windows.
 - `state/verdicts/` — queued truth-check verdict reports waiting for the next `Stop`/`PreCompact`/`SessionEnd` flush.
 - `state/cloud/` — cloud session repository-link cache and checkpoint upload throttle.
-- `state/switches/` — a random marker per switched Claude conversation, keyed by a hash of the old session ID. An older bridge then directs the agent to the shell.
+- `state/switches/` — a random marker per switched Claude conversation, keyed by a hash of the old session ID. An older bridge then directs the agent to the shell. On `/clear` with unsaved edits, a marker for that checkout and branch also holds the earlier Git tree, commit, latest HEAD movement and time. The next clear can use it for two minutes to keep a reminder. A random marker pairs that reminder with its completion. It carries no save confirmation.
 - `state/hook-errors.log` — local error log if a hook throws unexpectedly.
 
 Session files use a hash of the checkout path, host and session ID when supplied.
@@ -311,7 +311,7 @@ From 0.6.0. When `hypher init` finds Cursor, it installs a plugin whose two hook
 | A chat starts in a linked repository | `get_project_context` | The project's ID |
 | A chat of 5 seconds or more ends in a linked repository | One handoff to Hypher's agent events | `owner/repo`, branch, commit, project name, why and how long the chat ran, and up to 30 changed file names with their git status. A name that looks like a secret becomes `[file name withheld]` |
 
-In a repository nobody linked, or one linked to two projects, only `list_projects` is sent. File contents, diffs and command output are never sent. When a chat ends, the hook skips the handoff if that chat already saved. It reads the CLI’s record of accepted saves for the matching chat ID when available, and the end of Cursor's transcript, both on this computer. The transcript is never sent.
+In a repository nobody linked, or one linked to two projects, only `list_projects` is sent. File contents, diffs and command output are never sent. When a chat ends, the hook skips the handoff if that chat already saved. It checks the matching chat’s acceptance time and, if available, the end of Cursor's transcript on this computer. For a `seal` from a bridge without a chat ID, the plugin checks a structured tool reply against the local hash and time marker. A missing match can leave an extra activity entry. The transcript is never sent.
 
 ### `POST /api/agent/events`
 

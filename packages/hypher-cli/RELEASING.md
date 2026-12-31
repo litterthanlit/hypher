@@ -45,7 +45,7 @@ Merging to `main` deploys Convex and the web app together. Vercel's production b
 - `init` installs the Cursor plugin and moves an older cloud kit to the new version. `init --repo` asks for the one yes at the end ([#268](https://github.com/litterthanlit/hypher/pull/268)).
 - A save asks for a `resume` first when it would overwrite something this session never read, and a decision without text is refused instead of dropped ([#274](https://github.com/litterthanlit/hypher/pull/274)).
 
-Wait for the production deployment of all of these before tagging: with the ledger off, the server is what refuses to retire a rule the owner wrote, and `Stop` reads `lastSave` from the server to know that work was already saved elsewhere.
+Wait for the production deployment of all of these before tagging. With the ledger off, the server refuses to retire a rule the owner wrote. The 0.6.0 candidate uses `lastSave` on `Stop`. The subsequent session-isolation change uses the same lookup for availability only. A matching server tree cannot confirm a save for this conversation.
 
 New permanent wire behavior, all in [WHAT-LEAVES.md](WHAT-LEAVES.md):
 

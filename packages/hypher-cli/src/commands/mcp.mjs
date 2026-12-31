@@ -14,10 +14,11 @@ import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { CLI_VERSION } from "../env.mjs";
 import { bridgeEnv } from "../localSession.mjs";
+import { noteSave } from "../state.mjs";
 import { describeWholeLedger } from "../ledger.mjs";
 import { forAgent, resumeHere, sealHere } from "../session.mjs";
 import { sealDecisions, sealRetirements } from "../../vendor/handoffSeal.mjs";
-import { repoIdentity } from "../../vendor/hypher-git.mjs";
+import { git, repoIdentity } from "../../vendor/hypher-git.mjs";
 import { acknowledgeHere } from "./ack.mjs";
 import { evidenceInput } from "./seal.mjs";
 
@@ -256,6 +257,10 @@ export async function callLocalTool(name, args, session) {
           return textResult(`Nothing was saved yet. This repository already has a handoff. Read it, then call \`seal\` again with what changed.\n\n${read.note}`, true);
         } else if (read.note) return textResult(read.note, true);
       }
+      if (result.ok && agent === "cursor" && !session.env.HYPHER_HOOK_SESSION_ID) {
+        const root = git(cwd, ["rev-parse", "--show-toplevel"]);
+        if (root) noteSave(session.env, root, Date.now(), result.message);
+      }
       return textResult(result.message, !result.ok);
     }
     if (name === "acknowledge") {
@@ -316,9 +321,11 @@ async function proxy(client, message) {
   }
   try {
     let params = message.params;
-    if (params?._meta && typeof params._meta === "object") {
-      const { threadId, sessionId, ...other } = params._meta;
-      params = { ...params, _meta: other };
+    if (params && Object.hasOwn(params, "_meta")) {
+      // Only the protocol's progress token is needed. Host-specific IDs stay local.
+      const progressToken = params._meta?.progressToken;
+      const valid = typeof progressToken === "string" || Number.isFinite(progressToken);
+      params = { ...params, _meta: valid ? { progressToken } : {} };
     }
     const response = await client.mcpRaw({ jsonrpc: "2.0", id: message.id, method: message.method, params }, { timeoutMs: 20_000 });
     if (response && typeof response === "object") return { ...response, id: message.id };

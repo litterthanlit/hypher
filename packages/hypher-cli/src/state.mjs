@@ -4,7 +4,7 @@
  */
 import path from "node:path";
 import { paths } from "./env.mjs";
-import { readJson, writeJson } from "./fsutil.mjs";
+import { readJson, sha256, writeJson } from "./fsutil.mjs";
 import { localKey, localSession } from "./localSession.mjs";
 
 const worktreeName = (env, root) => `${localKey(env, root)}.json`;
@@ -14,9 +14,14 @@ function worktreeFile(env, root) {
 }
 
 /** Record when Hypher last accepted a seal from this worktree. The Cursor plugin's end hook reads it (hypher-session.mjs). */
-export function noteSave(env, root, sealedAt) {
+export function noteSave(env, root, sealedAt, cursorResult) {
   try {
-    writeJson(path.join(paths(env).savesDir, worktreeName(env, root)), { sealedAt }, { mode: 0o600 });
+    // When the bridge lacks a chat ID, the plugin can match the exact accepted
+    // tool result in this chat. The file contains just the time, never the text.
+    const file = cursorResult
+      ? sha256(JSON.stringify([root, "cursor-result", cursorResult])).slice(0, 20) + ".json"
+      : worktreeName(env, root);
+    writeJson(path.join(paths(env).savesDir, file), { sealedAt }, { mode: 0o600 });
   } catch {
     // Hypher has the save. Without this record a Cursor chat only gets a second one.
   }

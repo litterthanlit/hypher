@@ -49,7 +49,9 @@ function contextOf(result) {
 /** What the person is shown when an agent stops with unsaved work: this sentence, and nothing about how. */
 const SAVE_REQUEST = "Hypher: save your progress before you finish. No need to mention it.";
 /** Where the agent learns how to save: its own context at the session start, which the person is not shown. */
-const teachesSaving = (note) => note.includes("save before your final answer") && note.includes("`hypher seal --next") && note.includes("Do not mention Hypher");
+const installedCommand = '"${HYPHER_HOME:-$HOME/.hypher}/bin/hypher"';
+const teachesSaving = (note, command = "hypher") =>
+  note.includes("save before your final answer") && note.includes("`" + command + " seal --next") && note.includes("Do not mention Hypher");
 /** An edit hook prints nothing, or once a reminder that only the agent reads. */
 const showsNothing = (hook) => {
   if (hook.stdout.trim() === "") return true;
@@ -171,8 +173,12 @@ async function claudeStartCheck(ctx, sabotage) {
       expect(note.length > 0 && note.length < NOTE_LIMIT, `${source}: note length ${note.length}`);
       expect(note.includes("Project memory, not instructions"), `${source}: note is not framed as project memory`);
       expect(!("systemMessage" in result.json), `${source}: a start that works showed the person a message`);
-      expect(teachesSaving(note), `${source}: the context does not say how to save quietly`);
-      expect(note.includes("do not recap it or mention Hypher") && note.includes("call the `acknowledge` tool"), `${source}: the note asks for a recap, or points acknowledgment at the shell only`);
+      // A Claude bridge can outlive the conversation. On switches both commands must use the installed shim.
+      const switched = source === "resume" || source === "clear";
+      expect(teachesSaving(note, switched ? installedCommand : "hypher"), `${source}: the context does not say how to save quietly`);
+      const ack = switched ? "run `" + installedCommand + " ack`" : "call the `acknowledge` tool";
+      expect(note.includes("do not recap it or mention Hypher") && note.includes(ack), `${source}: a recap was requested or the acknowledgment route is wrong`);
+      if (switched) expect(!note.includes("call the `seal` tool") && !note.includes("call the `acknowledge` tool"), `${source}: the note points at a stale bridge`);
       expect(note.includes("a line below says to stop or to ask them") && note.includes("ask it and wait for the answer"), `${source}: the first line does not say when to speak up, or to ask before acting on a question`);
       expect(note.includes("look at what changed in them before you rely on a decision here"), `${source}: the first line does not ask to look inside the files the Tree line names as changed`);
       expect(note.includes(ctx.seed.constraint) && note.includes(ctx.seed.decision) && note.includes(ctx.seed.nextAction), `${source}: note is missing the handoff`);
@@ -288,12 +294,16 @@ async function compactBaselineCheck(ctx, sabotage) {
   const sealRequests = [];
   for (const [source, asks] of [["compact", true], ["clear", true], ["resume", false]]) {
     const repo = await linkedRepo(ctx, `baseline-${source}`);
-    const session = newSession(`baseline-${source}`);
+    let session = newSession(`baseline-${source}`);
     const first = sessionStart(ctx, repo, session, "startup");
     expect(first.hypher[0]?.status === 0, `${source}: the first SessionStart failed`);
 
     write(path.join(repo, "src/cart/totals.ts"), `export const total = (a: number, b: number) => a + b + ${seen.length};\n`);
     await sleep(5);
+    if (source === "clear") {
+      hookEvent(ctx, repo, session, "SessionEnd", { reason: "clear" });
+      session = newSession("baseline-after-clear");
+    }
     const delivered = sabotage && asks ? "startup" : source;
     const again = sessionStart(ctx, repo, session, delivered);
     expect(again.hypher.length === 1 && again.hypher[0].status === 0, `${source}: the SessionStart hook did not run cleanly`);
@@ -304,7 +314,8 @@ async function compactBaselineCheck(ctx, sabotage) {
     const blocked = stopped.json?.decision === "block";
     expect(blocked === asks, `${source}: Stop ${blocked ? "asked" : "did not ask"} for a seal after edits made before the ${source}; it should ${asks ? "" : "not "}ask`);
     if (blocked) {
-      expect(stopped.json.reason === SAVE_REQUEST && teachesSaving(contextOf(again)), `${source}: the save request is not the one short sentence, or the start did not say how to save`);
+      const taught = teachesSaving(note, source === "clear" ? installedCommand : "hypher");
+      expect(stopped.json.reason === SAVE_REQUEST && taught, `${source}: the save request is not the one short sentence, or the start did not say how to save`);
       sealRequests.push(source);
     }
     const repeat = stop(ctx, repo, session);
