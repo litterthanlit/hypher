@@ -88,9 +88,14 @@ export function writeAtomic(file, data, { mode } = {}) {
   mkdirSync(path.dirname(target), { recursive: true });
   const keep = mode ?? existingMode(target);
   const tmp = `${target}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  writeFileSync(tmp, data, keep ? { mode: keep } : undefined);
-  if (keep) chmodSync(tmp, keep);
-  renameSync(tmp, target);
+  try {
+    writeFileSync(tmp, data, keep ? { mode: keep } : undefined);
+    if (keep) chmodSync(tmp, keep);
+    renameSync(tmp, target);
+  } catch (error) {
+    rmSync(tmp, { force: true });
+    throw error;
+  }
 }
 
 export function writeJson(file, value, options) {

@@ -2,7 +2,7 @@
  * `hypher link`: bind this repository to a Hypher project. A human picks the
  * project in the browser; Hypher never creates one on its own.
  */
-import { createClient, HypherUnavailable } from "../api.mjs";
+import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { accountProjects, ambiguousLinkLine, reconcileLink } from "../cloud.mjs";
 import { linkFor, saveLink } from "../config.mjs";
 import { runDeviceFlow } from "../device.mjs";
@@ -68,6 +68,10 @@ export async function run({ flags, io }) {
     saveLink(identity.repository, picked, io.env);
     return linked(io, identity, picked);
   } catch (error) {
+    if (error instanceof HypherRejected) {
+      io.out(`✗ ${error.message}`);
+      return 1;
+    }
     if (!(error instanceof HypherUnavailable)) throw error;
     io.out("Hypher unavailable. Run `hypher doctor`.");
     return 1;

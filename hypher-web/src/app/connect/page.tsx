@@ -71,7 +71,7 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
           <section className="oauth-consent-panel">
             <h1>Private beta access required</h1>
             <p role="alert">
-              Your account does not have Hypher beta access yet. Open <a href="/app">/app</a> to request access, then run the command again.
+              Your account does not have Hypher beta access yet. <a href="/beta/request">Request access</a>, or <a href="/app">enter your invite code</a> if you have one. Then run the command again.
             </p>
           </section>
         </main>

@@ -9,7 +9,7 @@ import { CHECKPOINT_MAX_EVIDENCE, filterSafeCheckpointEvidence, readLocalEvidenc
 import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
 import { queueVerdict } from "./verdictReports.mjs";
-import { handoffTreeOf, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
+import { handoffTreeOf, hasNoCommits, NO_COMMITS_LINE, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
@@ -56,6 +56,11 @@ export function forAgent({ status, note }) {
 /** Said at the top of the note when the handoff is newer than this copy of Hypher can save over. */
 export function readOnlyNotice(version) {
   return `Hypher: this handoff is read-only here. It is format version ${version}, newer than this copy of Hypher can save over, so a save would be refused and nothing would be sent. Use the note as it is. To save again, run \`${CLI_UPDATE_COMMAND}\` in a terminal.`;
+}
+
+/** Only a person can replace a refused key, so it has its own status: a session start shows it to them. */
+function refusal(httpStatus, message) {
+  return { status: httpStatus === 401 ? "key-refused" : "rejected", note: `Hypher: ${message}` };
 }
 
 /** The agent running this command, from its environment. */
@@ -118,7 +123,7 @@ export const KEEPS_SEAL_BASELINE = new Set(["compact", "clear"]);
  */
 export async function resumeHere({ env, cwd, destination, sessionId, now = Date.now(), timeoutMs = 2_500, full = false, source }) {
   const identity = readRepoIdentity(cwd);
-  if (!identity) return { status: "not-git", note: "" };
+  if (!identity) return hasNoCommits(cwd) ? { status: "no-commits", note: NO_COMMITS_LINE } : { status: "not-git", note: "" };
   if (!identity.repository) {
     return { status: "no-remote", note: "Hypher: this repository has no GitHub remote, so Hypher has no note for it." };
   }
@@ -142,7 +147,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       return { status: "not-connected", note: inCloud(env) ? CLOUD_NOT_CONNECTED_LINE : NOT_CONNECTED_LINE, snapshot: lightSnapshot };
     }
     if (found.status === "unavailable") return { status: "unavailable", note: inCodexSandbox(env) ? SANDBOX_LINE : HYPHER_UNAVAILABLE_LINE, snapshot: lightSnapshot, unavailable: found.unavailable };
-    if (found.status === "rejected") return { status: "rejected", note: `Hypher: ${found.error}`, snapshot: lightSnapshot };
+    if (found.status === "rejected") return { ...refusal(found.httpStatus, found.error), snapshot: lightSnapshot };
     return { status: "unlinked", note: noLinkLine(env, identity.repository, found.status), snapshot: lightSnapshot };
   }
   const snapshot = takeSnapshot(cwd, identity);
@@ -167,8 +172,9 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   let checkpoint = null;
   try {
     // A killed session's last checkpoint goes up first, so this note can name it.
-    const flushed = await flushOutbox(client, { env, now, force: true });
-    if (flushed.unavailable) return { status: "unavailable", note: unavailableLine, snapshot, unavailable: client.lastUnavailable };
+    await flushOutbox(client, { env, now, force: true });
+    // Only when nothing answered. If Hypher refused the checkpoint (401, 429), the next request says why.
+    if (client.lastUnavailable) return { status: "unavailable", note: unavailableLine, snapshot, unavailable: client.lastUnavailable };
     // Send the tree hash on clean resumes too. A commit SHA is not a tree hash.
     const currentRepo = snapshot.tree
       ? { ...snapshot.currentRepo, dirtyFingerprint: `tree:${snapshot.tree}` }
@@ -202,7 +208,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     if (checkpoint?.branch !== snapshot.branch) checkpoint = null;
   } catch (error) {
     if (error instanceof HypherUnavailable) return { status: "unavailable", note: unavailableLine, snapshot, unavailable: describeUnavailable(error) };
-    if (error instanceof HypherRejected) return { status: "rejected", note: `Hypher: ${error.message}`, snapshot };
+    if (error instanceof HypherRejected) return { ...refusal(error.status, error.message), snapshot };
     throw error;
   }
 
@@ -373,7 +379,11 @@ async function sendSave(client, tool, args, env, snapshot) {
  */
 export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
   const identity = readRepoIdentity(cwd);
-  if (!identity) return { ok: false, code: "not-git", message: "Run this inside a git repository." };
+  if (!identity) {
+    return hasNoCommits(cwd)
+      ? { ok: false, code: "no-commits", message: NO_COMMITS_LINE }
+      : { ok: false, code: "not-git", message: "Run this inside a git repository." };
+  }
   if (!identity.repository) return { ok: false, code: "no-remote", message: "This repository has no GitHub remote, so Hypher cannot save for it." };
   const { link, status } = await findLink(env, identity.repository, { now, timeoutMs: 10_000 });
   if (!link) return { ok: false, code: "unlinked", message: noLinkLine(env, identity.repository, status) };

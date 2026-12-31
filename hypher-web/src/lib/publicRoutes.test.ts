@@ -237,6 +237,15 @@ describe("the routes the middleware lets through without a session", () => {
     }
   });
 
+  it("send a signed-out person who opens an approval page to sign in", () => {
+    for (const pathname of ["/approve/p1/d-1", "/approve/p1/d-1,d-2", "/connect", "/api/decisions/answer"]) {
+      expect(isPublicRoute(request(pathname)), pathname).toBe(false);
+    }
+    for (const pathname of ["/app", "/app?project=p1", "/app/p/p1", "/app/settings"]) {
+      expect(isPublicRoute(request(pathname)), pathname).toBe(true);
+    }
+  });
+
   it("requires every public /api/* handler to invoke its own auth/signature verification (not comments or unused imports) (REVIEW.md #3)", () => {
     const routes = allAppRouteFiles().filter(
       (r) => r.routePath.startsWith("/api/") && isPublicRoute(request(r.routePath))

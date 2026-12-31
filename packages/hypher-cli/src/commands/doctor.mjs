@@ -166,7 +166,9 @@ export async function run({ io }) {
         add("✗", "Hypher unavailable", unavailableDetail(client.base, error),
           `${error.answer && error.answer.status < 500 ? `something between this computer and ${hostOf(client.base)} (a proxy, VPN, or firewall) is answering for Hypher: allow ${hostOf(client.base)}, then` : "check your network, VPN, or proxy, then"} run \`hypher doctor\` again. Sessions start without Hypher until then, and queued checkpoints are kept.`);
       } else if (error instanceof HypherRejected) {
-        add("✗", "Hypher reachable", error.message, "run `hypher init` to connect this computer again.");
+        add("✗", "Hypher reachable", error.message, credential.source === "HYPHER_API_KEY"
+          ? "put a new key in HYPHER_API_KEY, then run `hypher doctor` again."
+          : "run `hypher init` to connect this computer again.");
       } else {
         throw error;
       }
@@ -189,6 +191,7 @@ export async function run({ io }) {
       ? `${identity.repository} has a saved link that could not be verified`
       : `${identity.repository} has no link on this computer, and Hypher could not be asked for one`);
     else add("✗", "Repository", `${identity.repository} is not linked; hooks send nothing here`, "run `hypher link` here, or link it in Settings → Integrations.");
+    if (!identity.commit) add("!", "Commits", "none yet, so there is nothing to load or save", "make the first commit in this repository.");
     const projectLevel = projectLevelHypherEntry(identity.root);
     if (projectLevel) {
       add("!", "Project-level MCP", `${projectLevel.file.slice(identity.root.length + 1)} has its own hypher entry, which overrides your user-level one in this repository (hooks still work)`,

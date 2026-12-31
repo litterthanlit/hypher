@@ -86,7 +86,7 @@ export function BetaInviteGate() {
           </button>
         </div>
         <p className="beta-gate-note">
-          No code yet? Ask Nick for access. We are keeping the room small on purpose.
+          No code yet? <a href="/beta/request">Request access</a>. We are keeping the room small on purpose.
         </p>
       </div>
     </div>
