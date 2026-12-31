@@ -1248,5 +1248,6 @@ describe("multi-agent backend & decision-ledger audit regressions", () => {
     });
 
     expect(resumed.sourceAgent).toBe("claude-code");
+    expect(resumed.ledgerNote).toContain("from claude-code · feat/auth");
   });
 });

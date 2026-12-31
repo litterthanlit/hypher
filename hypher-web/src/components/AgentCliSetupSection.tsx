@@ -13,6 +13,7 @@ import {
   agentConnectionStatus,
   cliInstallerStatus,
   formatLastUsed,
+  installerConnected,
   type ApiKeyConnectionRow,
   type OAuthConnectionRow,
 } from "@/lib/agentCliSetup";
@@ -23,7 +24,7 @@ const COPY_LABELS: Record<string, string> = {
   "any-shell": "Shell commands",
 };
 
-function Snippet({
+export function Snippet({
   id,
   label,
   text,
@@ -56,6 +57,21 @@ function Snippet({
   );
 }
 
+/** Copy to the clipboard, and say which snippet was copied for a moment. */
+export function useCopySnippet() {
+  const [copied, setCopied] = useState<string | null>(null);
+  const copy = useCallback(async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(id);
+      window.setTimeout(() => setCopied((current) => (current === id ? null : current)), 1600);
+    } catch {
+      toast.error("Could not copy. Select the text instead.");
+    }
+  }, []);
+  return { copied, copy };
+}
+
 export function AgentCliSetupSection({
   connections,
   apiKeys,
@@ -66,17 +82,7 @@ export function AgentCliSetupSection({
   /** Whether `@litterthanlit/hypher-cli` is on npm. Until it is, nothing here offers a `hypher` command to run. */
   published?: boolean;
 }) {
-  const [copied, setCopied] = useState<string | null>(null);
-
-  const copy = useCallback(async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(id);
-      window.setTimeout(() => setCopied((current) => (current === id ? null : current)), 1600);
-    } catch {
-      toast.error("Could not copy. Select the text instead.");
-    }
-  }, []);
+  const { copied, copy } = useCopySnippet();
 
   // Recomputed whenever the connection list changes, so "last used" stays current enough.
   const statuses = useMemo(() => {
@@ -131,14 +137,10 @@ export function AgentCliSetupSection({
         </article>
         {AGENT_CLI_DOORS.map((door) => {
           const status = statuses?.[door.id];
-          return (
-            <article key={door.id} className="integrations-cli-card" aria-labelledby={`cli-${door.id}`}>
-              <header className="integrations-cli-head">
-                <h5 id={`cli-${door.id}`}>{door.name}</h5>
-                <span className="integrations-cli-status" data-connected={status ? "true" : "false"}>
-                  {statuses === undefined ? "Checking…" : status ?? "Not connected"}
-                </span>
-              </header>
+          // The page can't see which agents the installer found, so it says how to check instead of "Connected".
+          const viaInstaller = published && !status && installerConnected(apiKeys);
+          const setup = (
+            <>
               <ol className="integrations-cli-steps">
                 <li>Run this once in Terminal.</li>
                 <li>{door.signIn}</li>
@@ -159,6 +161,30 @@ export function AgentCliSetupSection({
                   <code>{door.connect}</code>
                 </pre>
               </div>
+            </>
+          );
+          return (
+            <article key={door.id} className="integrations-cli-card" aria-labelledby={`cli-${door.id}`}>
+              <header className="integrations-cli-head">
+                <h5 id={`cli-${door.id}`}>{door.name}</h5>
+                <span className="integrations-cli-status" data-connected={status ? "true" : "false"}>
+                  {statuses === undefined ? "Checking…" : status ?? (viaInstaller ? "Through the installer" : "Not connected")}
+                </span>
+              </header>
+              {viaInstaller ? (
+                <>
+                  <p className="integrations-cli-summary">
+                    Nothing to paste. The installer adds Hypher to {door.name} when it finds it on your computer. If you
+                    added {door.name} later, run the installer again. To check, run hypher doctor.
+                  </p>
+                  <details className="integrations-cli-summary">
+                    <summary>Connect {door.name} without the installer</summary>
+                    {setup}
+                  </details>
+                </>
+              ) : (
+                setup
+              )}
               <dl className="integrations-cli-commands">
                 <div>
                   <dt>When you stop, say</dt>

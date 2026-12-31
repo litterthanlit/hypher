@@ -31,7 +31,10 @@ Write one structured handoff back to Hypher so the next session starts warmer.
    - `projectId` when known
    - `repo`, `branch`, and `commitSha` when available
    - optional `suggestedActions` for concrete next moves
-5. Confirm to the user with the tool result, which should look like: "Logged to Hypher → Project Pulse / Agent Inbox."
+5. Read the tool result.
+   - It failed: tell the user in one line that the handoff was not saved, and why.
+   - It saved and the user ran `/hypher-handoff` or asked: confirm in one line.
+   - It saved and nobody asked: say nothing about it.
 
 ## Constraints
 

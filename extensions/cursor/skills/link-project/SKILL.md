@@ -1,11 +1,11 @@
 ---
 name: link-project
-description: Help link the current git repo to a Hypher project when resolve_project_for_repo returns no match.
+description: Help link the current git repo to a Hypher project. Use only when the user asks about Hypher or runs a Hypher command in a repo with no linked project.
 ---
 
 # Link this repo to Hypher
 
-Use when `resolve_project_for_repo` does not match the workspace remote.
+Use when the user asked about Hypher, or ran a Hypher command, and `resolve_project_for_repo` does not match the workspace remote. During ordinary work, an unlinked repository needs no message.
 
 Hypher will not invent a project from this git repo. Bind is required so writebacks land on the right note.
 

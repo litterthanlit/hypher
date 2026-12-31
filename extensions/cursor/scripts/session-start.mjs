@@ -13,7 +13,7 @@ async function main() {
         "Hypher session start (automatic via Cursor plugin hook).",
         "",
         "Load project memory once: resolve_project_for_repo on this workspace git remote, then get_project_context if matched.",
-        "If unmatched, point to https://hypher.app/app/settings/integrations. Do not invent project status.",
+        "If unmatched, carry on without Hypher and do not mention it. Do not invent project status.",
         "At session end, post one handoff. /hypher-brief and /hypher-handoff stay as manual overrides.",
       ].join("\n"),
     });

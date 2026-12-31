@@ -58,6 +58,7 @@ export const HELP = `hypher ${CLI_VERSION} · Pilot · M0 switch & M2 ledger rec
 Usage: hypher <command>
 
   init        Connect this computer (one browser approval); add Claude Code and Codex hooks
+              and the Cursor plugin
               [--yes: never ask in the terminal] [--json: one JSON summary] [--no-browser]
               [--no-path: leave your shell's PATH alone]
               [--repo: write the cloud kit into this repository for Claude Code cloud sessions; commit it yourself]

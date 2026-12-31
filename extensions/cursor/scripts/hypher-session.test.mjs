@@ -13,10 +13,12 @@ import {
   buildBriefContext,
   buildHandoffPayload,
   buildLoadOnceInstruction,
+  buildNoRepoInstruction,
   buildUnmatchedInstruction,
   detectGitIdentity,
   extractBrief,
   extractStructured,
+  linkedProject,
   normalizeGitHubRepo,
   readCredentials,
   readStdinJson,
@@ -79,14 +81,22 @@ test("readCredentials treats hyp_ tokens as API keys, not MCP OAuth", () => {
   assert.deepEqual(readCredentials({ HYPHER_ACCESS_TOKEN: "oauth-token" }), { apiKey: "", accessToken: "oauth-token" });
 });
 
-test("unmatched instruction points at Integrations and does not invent status", () => {
+test("with no linked project the agent is told to carry on and say nothing", () => {
+  for (const text of [buildUnmatchedInstruction({ repo: "acme/unknown" }), buildNoRepoInstruction()]) {
+    assert.match(text, /Carry on without Hypher and do not mention it/);
+    assert.match(text, /Do not invent project status/);
+    assert.doesNotMatch(text, /tell the builder|say so/i);
+  }
+  assert.match(buildLoadOnceInstruction({ repo: "acme/unknown" }), /If matched is false: carry on without Hypher and do not mention it/);
+});
+
+test("unmatched instruction keeps the link page for a builder who asks", () => {
   const text = buildUnmatchedInstruction({ repo: "acme/unknown" });
   assert.match(text, /acme\/unknown/);
   assert.match(text, new RegExp(INTEGRATIONS_URL.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   assert.match(text, /Do not invent project status/);
-  assert.match(text, /will not invent a project/);
-  assert.match(text, /create one in the Hypher app first/);
-  assert.match(text, /will not auto-mint/);
+  assert.match(text, /Only if the builder asks/);
+  assert.match(text, /never creates one by itself/);
   assert.match(text, /\/hypher-brief/);
   assert.doesNotMatch(text, /current direction/i);
 });
@@ -154,10 +164,10 @@ test("sessionStart without a token instructs the agent to load the brief once", 
 test("sessionStart injects the Builder Brief when MCP resolves the repo", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hypher-hook-"));
   const fetchImpl = mcpFetch({
-    resolve_project_for_repo: () => jsonResponse({
+    list_projects: () => jsonResponse({
       jsonrpc: "2.0",
       id: 1,
-      result: { structuredContent: { matched: true, projectId: "p1", projectName: "Hypher" } },
+      result: { structuredContent: { projects: [{ id: "p1", name: "Hypher", githubRepo: "Litterthanlit/hypher" }] } },
     }),
     get_project_context: () => jsonResponse({
       jsonrpc: "2.0",
@@ -192,16 +202,10 @@ test("sessionStart injects the Builder Brief when MCP resolves the repo", async 
 test("sessionStart unmatched MCP result points at Integrations", async () => {
   const dir = mkdtempSync(join(tmpdir(), "hypher-hook-"));
   const fetchImpl = mcpFetch({
-    resolve_project_for_repo: () => jsonResponse({
+    list_projects: () => jsonResponse({
       jsonrpc: "2.0",
       id: 1,
-      result: {
-        structuredContent: {
-          matched: false,
-          projectId: null,
-          integrationsUrl: INTEGRATIONS_URL,
-        },
-      },
+      result: { structuredContent: { projects: [{ id: "p1", name: "Hypher", githubRepo: "litterthanlit/hypher" }] } },
     }),
   });
   const out = await runSessionStart({
@@ -216,9 +220,28 @@ test("sessionStart unmatched MCP result points at Integrations", async () => {
   });
   assert.match(out.additional_context, /No Hypher project is linked/);
   assert.match(out.additional_context, /acme\/unknown/);
-  assert.match(out.additional_context, /create one in the Hypher app first/);
-  assert.match(out.additional_context, /will not auto-mint/);
+  assert.match(out.additional_context, /never creates one by itself/);
   assert.equal(out.env.HYPHER_HOOK_MATCHED, "0");
+});
+
+test("two projects claiming one repository: none is guessed, and the agent says so instead of 'not linked'", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hypher-hook-"));
+  const project = (id) => ({ id, name: id, githubRepo: "acme/widgets" });
+  const called = [];
+  const fetchImpl = async (url, init) => {
+    called.push(JSON.parse(init.body).params?.name ?? url);
+    return jsonResponse({ result: { structuredContent: { projects: [project("p1"), project("p2")] } } });
+  };
+  const env = { CURSOR_PROJECT_DIR: dir, HYPHER_HOOK_MARKER_DIR: dir, HYPHER_ACCESS_TOKEN: "t" };
+  const git = { cwd: dir, remote: "https://github.com/acme/widgets.git", repo: "acme/widgets", branch: "main", commitSha: "1", changedFiles: [] };
+  assert.deepEqual(await linkedProject({ mcpUrl: "https://www.hypher.app/api/mcp", token: "t", git, fetchImpl }), { status: "ambiguous" });
+  const out = await runSessionStart({ input: { session_id: "two" }, env, git, fetchImpl });
+  assert.match(out.additional_context, /More than one Hypher project is linked to acme\/widgets/);
+  assert.match(out.additional_context, /keep one link/);
+  assert.doesNotMatch(out.additional_context, /No Hypher project is linked|do not mention it/);
+  const end = await runSessionEnd({ input: { session_id: "two", duration_ms: 60_000 }, env, git, fetchImpl });
+  assert.equal(end.skipped, "unmatched");
+  assert.deepEqual([...new Set(called)], ["list_projects"], "nothing was loaded from or posted to either project");
 });
 
 test("handoff payload is one cursor handoff with git metadata, not a brief", () => {
@@ -410,10 +433,10 @@ test("sessionEnd re-resolves after a start-hook unmatched marker", async () => {
     },
     git: { repo: "litterthanlit/hypher", remote: "https://github.com/litterthanlit/hypher.git", branch: "main", commitSha: "abc", changedFiles: [] },
     fetchImpl: mcpFetch({
-      resolve_project_for_repo: () => jsonResponse({
+      list_projects: () => jsonResponse({
         jsonrpc: "2.0",
         id: 1,
-        result: { structuredContent: { matched: true, projectId: "p1", projectName: "hypher" } },
+        result: { structuredContent: { projects: [{ id: "p1", name: "hypher", githubRepo: "Litterthanlit/hypher" }] } },
       }),
       post_agent_event: (body) => {
         names.push(body.params.arguments.kind);
@@ -549,11 +572,11 @@ test("sessionStart injects the Builder Brief when only HYPHER_API_KEY is set", a
   const fetchImpl = async (_url, init) => {
     seenAuth.push(init.headers.Authorization);
     const body = JSON.parse(init.body);
-    if (body.params.name === "resolve_project_for_repo") {
+    if (body.params.name === "list_projects") {
       return jsonResponse({
         jsonrpc: "2.0",
         id: 1,
-        result: { structuredContent: { matched: true, projectId: "p1", projectName: "Hypher" } },
+        result: { structuredContent: { projects: [{ id: "p1", name: "Hypher", githubRepo: "litterthanlit/hypher" }] } },
       });
     }
     if (body.params.name === "get_project_context") {
@@ -595,12 +618,12 @@ test("sessionEnd with HYPHER_API_KEY and no matched flag resolves first and neve
     },
     fetchImpl: async (url, init) => {
       const body = JSON.parse(init.body);
-      calls.push({ url, method: body.method, tool: body.params?.name });
-      if (body.params?.name === "resolve_project_for_repo") {
+      calls.push({ url, method: body.method, tool: body.params?.name, sent: init.body });
+      if (body.params?.name === "list_projects") {
         return jsonResponse({
           jsonrpc: "2.0",
           id: 1,
-          result: { structuredContent: { matched: false, projectId: null } },
+          result: { structuredContent: { projects: [{ id: "p1", name: "Other", githubRepo: "acme/other" }] } },
         });
       }
       throw new Error(`unexpected post to ${url}`);
@@ -608,7 +631,8 @@ test("sessionEnd with HYPHER_API_KEY and no matched flag resolves first and neve
   });
   assert.equal(result.skipped, "unmatched");
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].tool, "resolve_project_for_repo");
+  assert.equal(calls[0].tool, "list_projects");
+  assert.doesNotMatch(calls[0].sent, /secret-repo/, "Hypher learned the name of a repository nobody linked");
 });
 
 test("sessionEnd fails closed when repo link cannot be verified", async () => {

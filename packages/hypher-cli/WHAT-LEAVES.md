@@ -275,6 +275,8 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `state/outbox/`, `state/outbox-meta.json`, and `state/uploaded/` — queued checkpoints, flush timestamps, and last uploaded checkpoint per branch.
 - `state/evidence/` — mode `0600` per-worktree buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).
 - `state/worktrees/` — per-worktree revision, receipt ID, last handoff snapshot, and branch seal baseline.
+- `state/cursor/` — one small file per Cursor chat, written by the plugin (repository, branch, commit, project ID, and whether a handoff was saved). Removed after about a day.
+- `state/saves/` — per-worktree time of the last seal Hypher accepted. The Cursor plugin reads it.
 - `state/throttle/` — per-worktree timestamps for the `PostToolUse` 10 s / 60 s windows.
 - `state/verdicts/` — queued truth-check verdict reports waiting for the next `Stop`/`PreCompact`/`SessionEnd` flush.
 - `state/cloud/` — cloud session repository-link cache and checkpoint upload throttle.
@@ -284,12 +286,39 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 
 This page covers only `@litterthanlit/hypher-cli`, its hooks, and `hypher mcp`. It does not cover:
 
-- the Cursor plugin (`extensions/cursor`),
+- the Cursor plugin installed another way (`extensions/cursor`); [section 10](#10-the-cursor-plugin-init-installs) covers the copy `hypher init` installs,
 - the browser extension (`hypher-extension`),
 - the Hypher web app (`hypher-web`),
 - the standalone repo helper `hypher-web/tools/codex-claude-handoff.mjs` (which calls `handoffRepoSnapshot` and includes `worktreePath`), or
 - any agent connected directly to Hypher's `/api/mcp` server without this CLI (that agent sends whatever arguments it chooses, and the server accepts `repo.worktreePath` if supplied).
 
-## 10. This page and the code
+## 10. The Cursor plugin `init` installs
 
-`packages/hypher-cli/test/whatLeaves.test.mjs` fails whenever this CLI sends a route, MCP tool, or request field that this page does not list, and this page ships inside `@litterthanlit/hypher-cli` beside the exact version of the code it describes.
+Built after 0.5.0, not released. When `hypher init` finds Cursor, it installs a plugin whose two hooks send their own requests. These go straight to Hypher, so they are **not** in `sent.jsonl`. The agent's own tool calls go through `hypher mcp` and are.
+
+| When | Request | What it carries |
+|---|---|---|
+| A chat starts | `list_projects` | Nothing about the repository. The match is made on this computer |
+| A chat starts in a linked repository | `get_project_context` | The project's ID |
+| A chat of 5 seconds or more ends in a linked repository | One handoff to Hypher's agent events | `owner/repo`, branch, commit, project name, why and how long the chat ran, and up to 30 changed file names with their git status. A name that looks like a secret becomes `[file name withheld]` |
+
+In a repository nobody linked, or one linked to two projects, only `list_projects` is sent. File contents, diffs and command output are never sent. When a chat ends, the hook sends no handoff if the agent already saved one. To know that, it reads the CLI's own record of accepted saves, and the end of Cursor's transcript, both on this computer. The transcript is never sent.
+
+### `POST /api/agent/events`
+
+The handoff a Cursor chat ends with. When the hook has a sign-in token instead of a key, the same fields go through the `post_agent_event` tool, with the project's ID.
+
+| Field | What it is | Example |
+|---|---|---|
+| `source` | Always `cursor` | `"cursor"` |
+| `kind` | Always `handoff` | `"handoff"` |
+| `title` | A fixed sentence with the repository name | `"Cursor session ended (acme/widgets)"` |
+| `body` | Repository, branch, commit, why and how long the chat ran, changed file names | `"Branch: main"` |
+| `repo` | GitHub `owner/repo` | `"acme/widgets"` |
+| `branch` | Current git branch name | `"main"` |
+| `commitSha` | Current `HEAD` commit SHA | `"0000000000000000000000000000000000000001"` |
+| `project` | The linked project's name | `"Widgets"` |
+
+## 11. This page and the code
+
+`packages/hypher-cli/test/whatLeaves.test.mjs` fails whenever this CLI sends a route, MCP tool, or request field that this page does not list. For section 10 it checks only that the route is listed. This page ships inside `@litterthanlit/hypher-cli` beside the exact version of the code it describes.

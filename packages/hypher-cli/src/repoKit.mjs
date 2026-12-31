@@ -19,7 +19,7 @@ import path from "node:path";
 import { removeBlock } from "./agentsBlock.mjs";
 import { CLAUDE_HOOKS } from "./claude.mjs";
 import { installedEvents, installedSpecs, mergeHooks, removeHooks } from "./hookConfig.mjs";
-import { readBytes, readJson, removeFile, writeAtomic, writeJson } from "./fsutil.mjs";
+import { readBytes, readJson, removeFile, sha256, writeAtomic, writeJson } from "./fsutil.mjs";
 import { undoTrackedFile, writeTrackedFile } from "./manifest.mjs";
 import { addRepositoryBlock } from "./repoBlock.mjs";
 import { git } from "../vendor/hypher-git.mjs";
@@ -258,6 +258,20 @@ export function uninstallRepoKit(root) {
   }
   saveRecord(recordFile, record);
   return undone;
+}
+
+/**
+ * True when the kit's script is known to hold only what Hypher wrote: the bytes recorded here, or this version's own
+ * text for the pin. In a clone with no record, an older script can't be told from an edited one, so the answer is no.
+ */
+export function kitScriptUntouched(root) {
+  const file = path.join(root, KIT_SCRIPT);
+  const script = readBytes(file);
+  if (!script) return false;
+  const entry = readRecord(kitRecordFile(root)).entries.find((item) => item.kind === "file" && item.path === file);
+  if (entry && !entry.editedSinceInstall && sha256(script) === entry.afterSha256) return true;
+  const text = script.toString("utf8");
+  return text === kitScript(kitPinnedVersion(text));
 }
 
 /**

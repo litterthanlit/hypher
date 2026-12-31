@@ -1,0 +1,45 @@
+---
+description: Prefer Hypher MCP tools for project context when the plugin is connected.
+alwaysApply: true
+---
+
+Hypher is the project memory / control plane for this workspace. Cursor is the execution environment. Keep the context loop closed: read the Builder Brief at the start, write one handoff at the end.
+
+## Stay in the background
+
+Do all of this without mentioning Hypher. Do not announce that you loaded the note, saved a handoff, or found no linked project. Speak about it only when a save failed, the note conflicts with the code, a decision needs the builder, or the builder asked. Never say a save worked unless the tool result says so.
+
+## Two ways the loop runs
+
+**IDE with hooks (default):** the plugin `sessionStart` hook loads the Builder Brief once when a Hypher token is in the hook process; otherwise it tells you to call the MCP tools. `sessionEnd` posts one `handoff` only when that token is present. Cursor does not give MCP OAuth to shell hooks, so without a token the agent still posts one `post_agent_event`. `/hypher-brief` and `/hypher-handoff` are manual overrides. When the brief was already injected this session, do not reload it.
+
+**No hooks (Cursor cloud agents, background/remote agents, or any other MCP client):** hooks do NOT fire, so you MUST run the loop yourself through the Hypher MCP tools. Do it automatically — the builder should not have to paste anything from the Hypher app.
+
+## When no `<hypher-memory>` block is in context, do this
+
+This covers cloud agents, and Cursor chats that never show you what the start hook returned.
+
+**If the `hypher` server has `resume` and `seal`** (the copy `hypher init` installs), use those two instead of the steps below. Call `resume` once at the start, with `cwd` set to the workspace folder, then `acknowledge`. If it says the repository is not linked, carry on without Hypher. Call `seal` once before you finish work that changed files, also with `cwd`, and do not post a `post_agent_event` handoff as well.
+
+1. **At the start of the session (first action), load memory once:**
+   - Call `resolve_project_for_repo` with the workspace git remote (`git remote get-url origin`), plus branch if available.
+   - If `matched` is true: call `get_project_context` once with the returned `projectId` and treat that Builder Brief as working context for the rest of the session. Do not reload it every turn.
+   - If `matched` is false: carry on without Hypher, say nothing about it, and skip the steps below. Do not invent project status. If the builder asks about Hypher or wants to link this repository, follow `link-project`.
+2. **While working:** use `get_current_state` or `get_next_move` when you need direction. Do not reload the full brief each turn.
+3. **At the end of the session (before you finish), write back once:**
+   - Call `post_agent_event` with `kind: handoff`, `source: cursor`, a short `title`, a bounded `body` (what changed, decisions, open questions, best next move), and `repo` / `branch` / `commitSha` when available.
+   - Post exactly one event. If you already posted a handoff this session, do not post another. Do not spam `build_log`.
+
+## Thicken identity on your model (no Hypher brain)
+
+Dump still gets an instant heuristic note. If the loaded brief is skeleton or heuristic (`get_synthesis_input.needsSynthesis` is true), follow the `thicken-note` skill **once** in the session:
+
+1. Call `get_synthesis_input` with the `projectId`.
+2. Compile the returned prompt into strict identity JSON on **your** model (Cursor / Claude / Codex). No markdown.
+3. Call `write_project_memory` with that JSON. Hypher validates, merges, and stores the note.
+
+Skip when `needsSynthesis` is false. Do not use MCP sampling / `createMessage`. Do not ask Hypher for `ANTHROPIC_API_KEY`. There is no Generate button.
+
+## Connecting (plug and play)
+
+The Hypher MCP server accepts either a browser OAuth token (IDE) or a Hypher API key (`hyp_…`) sent as a Bearer credential. For headless/cloud agents, a single API key from Settings → API keys enables both reading the brief and posting the handoff — no OAuth browser step and no copy-paste. Never print the key back to the user or into a handoff body. The same credentials can call `get_synthesis_input` and `write_project_memory` so the agent compiles identity on its own model; Hypher stores the note and does not host the brain.

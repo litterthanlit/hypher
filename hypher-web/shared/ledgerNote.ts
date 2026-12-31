@@ -45,6 +45,7 @@ export type LedgerNoteInput = {
   branch: string;
   revision: number;
   now: number;
+  /** The project's newest save, on any branch. The header shows the save of the job it presents when the ledger knows it. */
   from?: string;
   savedAt?: number;
   /** The local truth check. Absent on the server, which cannot see the working tree. */
@@ -169,12 +170,20 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
             .map((claim, index) => `${index + 1}) ${noteText(claim.text, max)}${claim.by ? ` (${noteText(claim.by, 40)})` : ""}`)
             .join(" ")}${claims.length > claimCap ? ` (${claims.length - claimCap} more${hint ? `: ${hint}` : ""})` : ""}.`;
   const unanchored = input.unanchored === true;
+  // The caller knows only the project's newest save. If that wrote to the job shown, it is the job's last save, seal or
+  // not. If it was another branch's, the closest the ledger keeps is this job's last seal.
+  const newestIsHere = ws?.lastRevision === input.revision;
+  const sealedAt = unanchored || newestIsHere ? null : (ws?.lastSealAt ?? null);
+  const savedAt = sealedAt ?? input.savedAt;
+  const from = sealedAt === null || sealedAt === input.savedAt
+    ? input.from
+    : claims.reduce((last, claim) => (claim.seq > last.seq ? claim : last), claims[0])?.by;
   const header = [
     "Hypher handoff",
-    input.from ? `from ${noteText(input.from, 40)}` : null,
+    from ? `from ${noteText(from, 40)}` : null,
     unanchored ? "no Git baseline yet" : noteText(input.branch, 200),
     `revision ${input.revision}`,
-    input.savedAt ? `saved ${formatAge(input.now - input.savedAt)} ago` : null,
+    savedAt ? `saved ${formatAge(input.now - savedAt)} ago` : null,
     input.checkpoint ? `checkpoint ${formatAge(input.now - input.checkpoint.capturedAt)} ago` : null,
   ].filter(Boolean).join(" · ");
   const all = pieces(state, max, input.branch, ws?.branch);

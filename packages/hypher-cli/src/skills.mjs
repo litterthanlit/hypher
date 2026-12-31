@@ -59,12 +59,13 @@ function skillFile(dir, name) {
   return path.join(dir, name, "SKILL.md");
 }
 
-function canInstall(manifest, file) {
+/** True when Hypher may write `file`: nothing is there, or exactly what an earlier install wrote for this role. */
+export function canInstall(manifest, file, role = "skill") {
   const stat = lstatSync(file, { throwIfNoEntry: false });
   if (!stat) return true;
   if (!stat.isFile()) return false;
   const entry = manifest.entries.find((item) => item.kind === "file" && item.path === file);
-  if (entry?.role !== "skill" || entry.editedSinceInstall) return false;
+  if (entry?.role !== role || entry.editedSinceInstall) return false;
   const bytes = readBytes(file);
   return bytes !== null && sha256(bytes) === entry.afterSha256;
 }

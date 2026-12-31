@@ -11,7 +11,7 @@ import { dropCheckpoints, flushOutbox } from "./outbox.mjs";
 import { queueVerdict } from "./verdictReports.mjs";
 import { handoffTreeOf, hasNoCommits, NO_COMMITS_LINE, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
 import { baselineAt, withSaved } from "./unsaved.mjs";
-import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
+import { branchState, noteSave, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
 import { mergedPulls } from "./mergedPulls.mjs";
@@ -518,6 +518,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     }
     return { ok: false, code: result?.code ?? "rejected", message: `Hypher refused the handoff: ${result?.error ?? "unknown error"}` };
   }
+  noteSave(env, snapshot.root, now);
   const tree = snapshot.tree;
   if (tree) keepHandoffTree(snapshot.root, { branch: snapshot.branch, tree, commit: snapshot.commit });
   updateWorktreeState(env, snapshot.root, (current) => {
@@ -722,6 +723,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
     return refused(answer?.code ?? "rejected", `Hypher refused the ledger update: ${error}${/nothing was (?:saved|recorded|written)/i.test(error) ? "" : " Nothing was saved."}${behind}`);
   }
 
+  noteSave(env, snapshot.root, now);
   const tree = snapshot.tree;
   if (tree) keepHandoffTree(snapshot.root, { branch: snapshot.branch, tree, commit: snapshot.commit });
   // The window kept here is the one this session read; this save changed the ledger past it, so it is stale

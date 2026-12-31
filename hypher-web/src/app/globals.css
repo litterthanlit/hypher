@@ -1447,6 +1447,10 @@ body:has(.capture-root) {
   color: var(--text-secondary);
 }
 
+.integrations-cli-card details > * + * {
+  margin-top: 10px;
+}
+
 .integrations-cli-pair {
   display: grid;
   gap: 8px;
@@ -1518,6 +1522,7 @@ body:has(.capture-root) {
   appearance: none;
   border: 0;
   background: none;
+  min-height: 24px;
   padding: 2px 4px;
   font: inherit;
   font-size: 11px;
@@ -13145,6 +13150,38 @@ section.marketing-hero {
   max-width: 880px;
 }
 
+/* A person with no projects yet: the one command that connects their agents, before the note box. */
+.first-project-setup {
+  display: grid;
+  gap: 20px;
+  max-width: 880px;
+  margin: 56px auto 0;
+  color: var(--text-secondary);
+  font-size: var(--type-body);
+  line-height: 1.6;
+}
+
+.first-project-setup .home-hero-eyebrow,
+.first-project-setup .home-hero-title-mock {
+  margin: 0;
+}
+
+.first-project-setup p {
+  max-width: 62ch;
+  text-wrap: pretty;
+}
+
+.first-project-setup .integrations-snippet pre {
+  font-size: var(--type-small);
+}
+
+.first-project-setup__more {
+  display: grid;
+  gap: 8px;
+  font-size: var(--type-small);
+}
+
+.first-project-setup a,
 .beta-gate-note a,
 .oauth-consent-panel p a {
   color: var(--text-primary);
