@@ -10,6 +10,7 @@ import type { Id } from "./_generated/dataModel";
 import { runAsApiKeyUser, touchOnOk } from "./lib/authenticatedAction";
 import { projectForRepository } from "../shared/githubRepo";
 import { isNewerCheckpoint, parseCheckpoint, type HandoffCheckpoint } from "../shared/handoffCheckpoint";
+import { leaveTrail } from "../shared/otherWork";
 
 const CHECKPOINT_LIMIT = { bucket: "handoff-checkpoint", requests: 240, window: "1h" };
 
@@ -49,9 +50,14 @@ export const recordForUser = internalMutation({
       .query("handoffCheckpoints")
       .withIndex("by_user_project_branch", (q) => q.eq("userId", args.userId).eq("projectId", args.projectId).eq("branch", args.checkpoint.branch))
       .first();
+    const recent = leaveTrail(current, args.checkpoint, args.now);
     // An older checkpoint that arrives late (a retry) never replaces a newer one.
-    if (current && !isNewerCheckpoint(args.checkpoint, current)) return { stored: false };
-    const row = { userId: args.userId, projectId: args.projectId, ...args.checkpoint, receivedAt: args.now };
+    if (current && !isNewerCheckpoint(args.checkpoint, current)) {
+      const { _id, _creationTime, ...kept } = current;
+      await ctx.db.replace(_id, { ...kept, recent });
+      return { stored: false };
+    }
+    const row = { userId: args.userId, projectId: args.projectId, ...args.checkpoint, receivedAt: args.now, recent };
     if (current) await ctx.db.replace(current._id, row);
     else await ctx.db.insert("handoffCheckpoints", row);
     return { stored: true };

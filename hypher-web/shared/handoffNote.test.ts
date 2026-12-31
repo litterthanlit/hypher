@@ -4,7 +4,6 @@ import {
   formatAge,
   NOTE_CHAR_LIMIT,
   NOTE_FIRST_REPLY,
-  NOTE_FIRST_REPLY_QUIET,
   NOTE_FRAME_CLOSE,
   noteText,
   renderHandoffNote,
@@ -48,13 +47,14 @@ describe("renderHandoffNote", () => {
     expect(lines[lines.length - 1]).toBe("Next: Fix rounding in src/cart/totals.ts. Then acknowledge this handoff: run `hypher ack`.");
   });
 
-  it("asks the first reply for the Tree and Last checkpoint lines it renders, and to ask before acting on a question", () => {
+  it("is background for the agent: no recap, and it speaks up only when the user is needed", () => {
     const note = renderHandoffNote({ proposal, revision: 2, now: 10 * 60_000, savedAt: 6 * 60_000,
       checkpoint: { capturedAt: 9 * 60_000, source: "codex", event: "Stop", branch: "feat/checkout", commit: "abc", changedFiles: [] },
       verdict: { kind: "identical", stop: false } });
-    expect(NOTE_FIRST_REPLY).toContain("the Tree line, the Last checkpoint line if there is one, and the next action");
+    expect(NOTE_FIRST_REPLY).toContain("do not recap it or mention Hypher unless the user asks");
+    expect(NOTE_FIRST_REPLY).toContain("a line below says to stop or to ask them, or the files contradict a decision");
     expect(NOTE_FIRST_REPLY).toContain("If the next action is to ask the user something, ask it and wait for the answer.");
-    expect(NOTE_FIRST_REPLY).toContain("look at what changed in them first and say whether that contradicts a decision here");
+    expect(NOTE_FIRST_REPLY).toContain("look at what changed in them before you rely on a decision here");
     // The line names the note's own lines, so they must exist under those names.
     expect(contentLines(note).some((line) => line.startsWith("Tree: "))).toBe(true);
     expect(contentLines(note).some((line) => line.startsWith("Last checkpoint: "))).toBe(true);
@@ -192,14 +192,6 @@ describe("renderHandoffNote", () => {
     expect(formatAge(4 * 60_000)).toBe("4 min");
     expect(formatAge(3 * 3_600_000)).toBe("3 h");
     expect(noteText("a\n\nb <c>")).toBe("a b ‹c›");
-  });
-
-  it("uses NOTE_FIRST_REPLY_QUIET only when quietSameTool is true", () => {
-    const quiet = renderHandoffNote({ proposal, revision: 2, now: 10 * 60_000, verdict: { kind: "identical", stop: false }, quietSameTool: true });
-    expect(contentLines(quiet)[1]).toBe(NOTE_FIRST_REPLY_QUIET);
-    expect(quiet).not.toContain(NOTE_FIRST_REPLY);
-    const full = renderHandoffNote({ proposal, revision: 2, now: 10 * 60_000, verdict: { kind: "identical", stop: false } });
-    expect(contentLines(full)[1]).toBe(NOTE_FIRST_REPLY);
   });
 
   it("strips ANSI CSI/OSC/C1 escape sequences, Unicode bidi controls, and zero-width spoofing characters", () => {

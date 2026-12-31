@@ -554,11 +554,11 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         );
         const idempotencyKey = explicitIdempotencyKey ?? `hosted-seal-${sealFingerprint.slice(0, 40)}`;
         const replayArgs = { projectId: project.id, idempotencyKey, sealFingerprint };
-        const replay = await callAuthed(caller, {
+        const replay = withApprovalAsk(await callAuthed(caller, {
           apiKey: (auth) => fetchAction(api.structuredHandoffs.lookupSealReplayFromApiRequest, { ...auth, ...replayArgs }),
           oauth: (auth) => fetchAction(api.structuredHandoffs.lookupSealReplayFromOAuthRequest, { ...auth, ...replayArgs }),
           session: (options) => fetchAction(api.structuredHandoffs.lookupSealReplayFromSession, replayArgs, options),
-        }) as Record<string, any>;
+        }), meta.origin) as Record<string, any>;
         if (!replay || replay.ok !== true) {
           return {
             done: true as const,
@@ -567,19 +567,13 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         }
         if (replay.code === "already-saved" && typeof replay.revision === "number") {
           // The first answer may never have arrived, so a retry says everything it said: what was held, and what to ask.
-          const recorded = withApprovalAsk({
-            ok: true,
-            revision: replay.revision,
-            matchedProjectId: replay.matchedProjectId ?? project.id,
-            ...(replay.results ? { results: replay.results, counts: replay.counts } : {}),
-            ...(replay.ask ? { ask: replay.ask } : {}),
-            ...(replay.awaitingApproval ? { awaitingApproval: replay.awaitingApproval } : {}),
-          }, meta.origin);
           return {
             done: true as const,
             result: {
               structuredContent: {
-                ...recorded,
+                ok: true,
+                ...(replay.results ? { results: replay.results, counts: replay.counts } : {}),
+                ...(replay.ask ? { ask: replay.ask } : {}),
                 code: ledgerMode ? "already-recorded" : "already-saved",
                 replay: true,
                 revision: replay.revision,
@@ -587,6 +581,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
                 idempotencyKey,
                 matchedProjectId: replay.matchedProjectId ?? project.id,
                 matchedProjectName: replay.matchedProjectName ?? project.name,
+                ...(replay.awaitingApproval ? { awaitingApproval: replay.awaitingApproval } : {}),
                 transfersCode: false,
                 checksOut: false,
               },
@@ -595,13 +590,13 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
                   type: "text" as const,
                   text: ledgerMode && replay.results
                     ? describeLedgerSave({
-                        answer: { ...recorded, replay: true } as never,
+                        answer: { ...replay, replay: true } as never,
                         labels: [],
                         base: baseRevision,
                         projectName: replay.matchedProjectName ?? project.name,
                         branch: repo.branch,
                       })
-                    : `Already saved handoff revision ${replay.revision} for ${replay.matchedProjectName ?? project.name} (${repo.branch}). Memory did not transfer code.`,
+                    : `Already saved handoff revision ${replay.revision} for ${replay.matchedProjectName ?? project.name} (${repo.branch}). Memory did not transfer code.${(replay.ask ?? []).map((question: string) => `\nAsk the user: ${question}`).join("")}`,
                 },
               ],
             },
@@ -743,11 +738,11 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         expectedBaseRevision: baseRevision,
         idempotencyKey: replayCheck.idempotencyKey,
       });
-      const writeResult = await callAuthed(caller, {
+      const writeResult = withApprovalAsk(await callAuthed(caller, {
         apiKey: (auth) => fetchAction(api.agentEvents.createFromApiRequest, { ...auth, payload: parsedEvent.payload, sealFingerprint: replayCheck.sealFingerprint }),
         oauth: (auth) => fetchAction(api.agentEvents.createFromOAuthRequest, { ...auth, payload: parsedEvent.payload, projectId: parsedEvent.projectId, sealFingerprint: replayCheck.sealFingerprint }),
         session: (options) => fetchAction(api.agentEvents.createFromSession, { payload: parsedEvent.payload, projectId: parsedEvent.projectId, sealFingerprint: replayCheck.sealFingerprint }, options),
-      });
+      }), meta.origin);
       if (!writeResult.ok) {
         return { ...formatAgentEventWriteResult(writeResult), isError: true };
       }
@@ -759,13 +754,14 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
           headRevision: writeResult.headRevision,
           matchedProjectId: writeResult.matchedProjectId ?? project.id,
           matchedProjectName: writeResult.matchedProjectName ?? project.name,
+          ...(writeResult.awaitingApproval ? { awaitingApproval: writeResult.awaitingApproval, ask: writeResult.ask } : {}),
           transfersCode: false,
           checksOut: false,
         },
         content: [
           {
             type: "text",
-            text: `Saved handoff revision ${writeResult.revision} for ${writeResult.matchedProjectName ?? project.name} (${repo.branch}).${built.retired.length ? ` ${describeRetired(built.retired)}` : ""} Memory did not transfer code.`,
+            text: `Saved handoff revision ${writeResult.revision} for ${writeResult.matchedProjectName ?? project.name} (${repo.branch}).${built.retired.length ? ` ${describeRetired(built.retired)}` : ""} Memory did not transfer code.${(writeResult.ask ?? []).map((question: string) => `\nAsk the user: ${question}`).join("")}`,
           },
         ],
       };
@@ -830,7 +826,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
     },
   }],
   ["post_agent_event", {
-    handle: async (args, caller) => {
+    handle: async (args, caller, _context, meta) => {
       const parsed = parsePostAgentEventArgs(args);
       const writeArgs = {
         payload: parsed.payload,
@@ -842,7 +838,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         oauth: (auth) => fetchAction(api.agentEvents.createFromOAuthRequest, { ...auth, ...writeArgs }),
         session: (options) => fetchAction(api.agentEvents.createFromSession, writeArgs, options),
       });
-      return formatAgentEventWriteResult(result);
+      return formatAgentEventWriteResult(withApprovalAsk(result, meta.origin));
     },
   }],
 ]);

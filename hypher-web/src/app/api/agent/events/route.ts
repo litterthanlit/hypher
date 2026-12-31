@@ -66,13 +66,13 @@ export async function POST(req: Request) {
     }
   }
 
-  let result: { ok: boolean; status?: number; error?: string };
+  let result: { ok: boolean; status?: number; error?: string; matchedProjectId?: string | null; awaitingApproval?: string[] };
   try {
     result = await fetchAction(
       (api as any).agentEvents.createFromApiRequest,
       { apiKey, payload },
       { url: CONVEX_URL }
-    ) as { ok: boolean; status?: number; error?: string };
+    ) as typeof result;
   } catch (error) {
     const message = error instanceof Error ? error.message : "Agent event request failed";
     console.error("[agent/events]", message);
@@ -82,7 +82,7 @@ export async function POST(req: Request) {
     );
   }
 
-  return Response.json(result, {
+  return Response.json(withApprovalAsk(result, new URL(req.url).origin), {
     status: result.status ?? (result.ok ? 200 : 400),
     headers: CORS_HEADERS,
   });

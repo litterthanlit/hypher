@@ -11,7 +11,6 @@ import {
   describeVerdict,
   NOTE_CHAR_LIMIT,
   NOTE_FIRST_REPLY,
-  NOTE_FIRST_REPLY_QUIET,
   NOTE_FRAME_CLOSE,
   NOTE_FRAME_OPEN,
   NOTE_PREAMBLE,
@@ -167,38 +166,6 @@ describe("the four changes", () => {
       expect(composed).toContain(line);
     }
   });
-
-  it("uses NOTE_FIRST_REPLY_QUIET on quietSameTool only when there are no disputes, checkpoints, or notices", () => {
-    const clean = new LedgerSim();
-    clean.accept([decisionAdd("Use Postgres", "Team knows it"), seal("Ship checkout", "Ship guest checkout")]);
-    const cleanServer = serverNote(clean);
-    const quiet = composeLedgerNote({
-      serverNote: cleanServer,
-      verdict: { kind: "identical", stop: false },
-      now: NOW,
-      quietSameTool: true,
-    });
-    expect(body(quiet)[1]).toBe(NOTE_FIRST_REPLY_QUIET);
-
-    // With open disputes, quietSameTool must keep full NOTE_FIRST_REPLY.
-    const disputed = composeLedgerNote({
-      serverNote: serverNote(sim()),
-      verdict: { kind: "identical", stop: false },
-      now: NOW,
-      quietSameTool: true,
-    });
-    expect(body(disputed)[1]).toBe(NOTE_FIRST_REPLY);
-
-    // With a newer unsealed checkpoint, quietSameTool must keep full NOTE_FIRST_REPLY.
-    const withCheckpoint = composeLedgerNote({
-      serverNote: cleanServer,
-      verdict: { kind: "identical", stop: false },
-      checkpoint,
-      now: NOW,
-      quietSameTool: true,
-    });
-    expect(body(withCheckpoint)[1]).toBe(NOTE_FIRST_REPLY);
-  });
 });
 
 describe("when the server's note is not as expected", () => {
@@ -272,6 +239,20 @@ describe("the budget", () => {
     expect(composed.includes(CLI_LEDGER_TOOLS_LINE) || composed.includes(CLI_LEDGER_TOOLS_SHORT)).toBe(true);
     for (const line of body(server)) {
       if (line.startsWith("Tree: ") || line === LEDGER_TOOLS_LINE || line.startsWith("Next: ")) continue;
+      expect(composed).toContain(line);
+    }
+  });
+
+  it("leaves the room its caller asks for, and still drops nothing the server said", () => {
+    const server = serverNote(sim(60));
+    const lists = { verdict: { kind: "edited-since", stop: false, files: longFiles(20) } as NoteVerdict, checkpoint: { ...checkpoint, changedFiles: longFiles(20) } };
+    // More than the CLI's saving instructions need (quietRules in packages/hypher-cli/src/hooks/index.mjs).
+    const reserve = 1_000;
+    expect(composeLedgerNote({ serverNote: server, ...lists, now: NOW, acknowledge: ACK }).length).toBeGreaterThan(NOTE_CHAR_LIMIT - reserve);
+    const composed = composeLedgerNote({ serverNote: server, ...lists, now: NOW, acknowledge: ACK, reserve });
+    expect(composed.length).toBeLessThanOrEqual(NOTE_CHAR_LIMIT - reserve);
+    for (const line of body(server)) {
+      if (line.startsWith("Tree: ") || line === LEDGER_TOOLS_LINE) continue;
       expect(composed).toContain(line);
     }
   });

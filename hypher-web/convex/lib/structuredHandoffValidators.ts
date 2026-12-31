@@ -1,5 +1,16 @@
 import { v } from "convex/values";
-import { opResultValidator } from "./ledgerValidators";
+
+/** Keep equal to `OpResult` in shared/ledgerApi.ts. */
+export const opResultValidator = v.object({
+  index: v.number(),
+  type: v.string(),
+  status: v.string(),
+  id: v.optional(v.string()),
+  subject: v.optional(v.string()),
+  note: v.optional(v.string()),
+  reason: v.optional(v.string()),
+  ask: v.optional(v.string()),
+});
 
 export const repoSnapshotValidator = v.object({
   repository: v.optional(v.string()),
@@ -71,6 +82,8 @@ export const structuredHandoffWireValidator = v.object({
   handoffId: v.optional(v.string()),
   matchedProjectId: v.optional(v.union(v.string(), v.null())),
   matchedProjectName: v.optional(v.string()),
+  /** Ledger on only: the decisions this save added that nobody has approved yet. */
+  awaitingApproval: v.optional(v.array(v.string())),
   needsReview: v.optional(v.boolean()),
   revision: v.optional(v.number()),
   headRevision: v.optional(v.number()),
@@ -97,5 +110,4 @@ export const structuredHandoffWireValidator = v.object({
   results: v.optional(v.array(opResultValidator)),
   counts: v.optional(v.record(v.string(), v.number())),
   ask: v.optional(v.array(v.string())),
-  awaitingApproval: v.optional(v.array(v.string())),
 });

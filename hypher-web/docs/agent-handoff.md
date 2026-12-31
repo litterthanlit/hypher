@@ -68,6 +68,19 @@ To go back, run `setMode` to `shadow` (the ledger keeps following saves) or `off
 
 A refused save or resume in `on` carries a `code`: `ledger-out-of-step` (the ledger and the saved rows are at different revisions), `corrupt-log`, `ledger-full` (a replay of more than 4,000 ops), `too-large`, `ops-refused`, `fold-failed`, or `window-invalid`. Read the error, then `status`, and set `shadow` if the project must keep saving while it is looked at.
 
+### Other agents at work
+
+An experiment, built and tested offline only. In mode `on`, the note a resume serves can hold two more lines, written by `shared/otherWork.ts`:
+
+- `Same branch:` another agent was seen on the reader's branch in the last 2 hours. If it saved and then stopped, or its session ended (with a save or without one), that is an ordinary handoff: the line only says to fetch before a push. If it was active 2 minutes or more after its save, or never saved, it may still be working: the line asks the reader to read the newest commits first.
+- `Other work:` up to five other branches where an agent was seen in the last 24 hours, newest first, each with its saved goal and next action. If writers disagreed and nobody has settled it, the line says so and names up to three of each. A branch nobody saved shows up to three changed file names instead. If the Goal and Next in the note belong to one of those branches, the line says so.
+
+Both lines are for the agent. They tell it to raise the matter with the user only when the work really overlaps. They get the room that rules, disputes, and decisions leave, so in a full note fewer branches are listed, or none. Only the line about an agent that may still be working on the branch always stays.
+
+An agent is seen when it saves, when its hooks send a checkpoint, or when it loads a handoff. Every accepted write counts as a save, also one that keeps the goal and next action; the resume reads the newest 20, and a person's approval is not an agent. A receipt in mode `on` now keeps the branch, which every resume already sent. A checkpoint row now carries `recent`: which agents wrote to that branch in the 24 hours before its last checkpoint arrived, and which files they named in the 2 hours before it. The lists stay until that branch's next checkpoint arrives. Without them, one agent's checkpoint would hide the other's. The note still drops an agent 24 hours after it was seen. No new data leaves the computer. A branch or agent name that looks like a secret is never shown to another agent. Entries leave the list by age alone, so a merged branch can stay for up to a day.
+
+The lines inform and never block. They cannot help an agent that is already running, because it reads the note only when it starts or resumes. An agent that does not use Hypher is never listed. A client that gives no name is stored as `agent`, which can be the reader itself, so it is left out on the reader's branch and shown as "an agent" elsewhere. A reader that gives no name is told about named agents on its branch, with a note that one may be its own earlier session. Hypher records an agent's name and not its session, so it cannot show two sessions of the same agent on one branch, and an entry can be the reader's own earlier session.
+
 ## Decision ledger: `record_ops` and `read_ledger` (M2 slice 5)
 
 Built and unit-tested through the real route handlers and the real Convex handlers on the strict in-memory database; not deployed, not run on `hypher-demo`, not recorded. Both work only for a project whose ledger mode is `on` (see the section above). Everything an agent does today is unchanged: it still resumes with `prepare_handoff` and saves with `post_agent_event` (a proposal) or `hypher seal`. The CLI moves to `record_ops` in slice 6.
