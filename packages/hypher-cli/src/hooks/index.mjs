@@ -206,7 +206,7 @@ async function stop(agent, env, input, now = Date.now()) {
     const settled = baselineAt(snapshot);
     return pass((current) => withSessionBaseline(current, input.session_id, settled));
   }
-  const askedRecently = typeof branch.askedAt === "number" && now - branch.askedAt < ASK_AGAIN_AFTER_MS;
+  const askedRecently = typeof branch.askedAt === "number" && now >= branch.askedAt && now - branch.askedAt < ASK_AGAIN_AFTER_MS;
   if (askedRecently || branch.askedTree === snapshot.tree) return pass();
   // A request the agent cannot act on is only noise. The checkpoint above still tells the next agent what changed.
   if (!canSaveHere(env, state)) return pass();
