@@ -32,6 +32,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
+  activeItems,
   foldLedgerFrom,
   latestWorkstream,
   LEDGER_FOLD_VERSION,
@@ -45,12 +46,14 @@ import {
 import { checkpointFromRows, checkpointRows, LEDGER_CHECKPOINT_MAX_PARTS } from "../../shared/ledgerCheckpoint";
 import { planLedgerCall } from "../../shared/ledgerCall";
 import {
+  callRefIndex,
   ledgerCallContentHash,
   ledgerCallKey,
   parseLedgerCall,
   type LedgerActor,
   type LedgerCall,
   type LedgerLogEntry,
+  type LedgerRawOp,
 } from "../../shared/ledgerOps";
 import type { ShadowComparison } from "../../shared/ledgerShadow";
 import {
@@ -71,11 +74,12 @@ import {
   type OpRow,
   type OutcomeRow,
 } from "../../shared/ledgerStore";
-import { approvalCaptureIds, stepV1Row, stepV1Save } from "../../shared/ledgerSync";
+import { approvalCaptureIds, stepV1Row, stepV1Save, v1CallKey } from "../../shared/ledgerSync";
 import { windowRowDoc } from "./handoffRows";
 import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "../../shared/ledgerApi";
 import { renderLedgerNote } from "../../shared/ledgerNote";
 import { capturePinnedAsDecision } from "./captureChecks";
+import { findSecretInValue } from "../../shared/secretScan";
 import { buildV1Window } from "../../shared/ledgerV1";
 import {
   canonicalJson,
@@ -84,6 +88,7 @@ import {
   parseHandoffProposal,
   parseHandoffProposalLenient,
   knownFieldsV1,
+  saysTheSame,
   type HandoffProposalV1,
   type RepoSnapshot,
   type StructuredHandoffHead,
@@ -259,6 +264,76 @@ export async function verifyPinnedCaptures(
     if (pinned) verified.add(id);
   }
   return verified;
+}
+
+/**
+ * The pins that approved a decision which was since replaced or retired, and back no active one. An
+ * agent may not approve with them again: that would undo the person's newer decision with their older one.
+ */
+function spentPins(state: LedgerState): Set<string> {
+  const refs = (active: boolean) => state.items.flatMap((item) => (item.approvedVia && (item.status !== "retired") === active ? [item.approvedVia] : []));
+  const inUse = new Set(refs(true));
+  return new Set(refs(false).filter((ref) => !inUse.has(ref)));
+}
+
+/** In force as the person's own decision, approved or written by them, so an agent's replacement waits for their answer. */
+const heldByPerson = (item: { status: string; origin: string }) =>
+  item.status === "approved" || (item.origin === "human" && item.status !== "retired");
+
+/** The person's decision this suggestion was proposed to replace, directly or as better words for another suggestion. */
+function heldAncestor(checkpoint: LedgerCheckpoint, id: string, merged: ReadonlyMap<string, string>): string | null {
+  const seen = new Set<string>();
+  for (let at = checkpoint.items.find((item) => item.id === id); at && !seen.has(at.id);) {
+    seen.add(at.id);
+    const parent = at.claimOn ?? merged.get(at.id);
+    if (!parent) break;
+    at = checkpoint.items.find((item) => item.id === parent);
+    if (at && heldByPerson(at)) return at.id;
+  }
+  return null;
+}
+
+/**
+ * The snapshot with the pin that says each approved decision listed first, because the ledger records
+ * the first one as what approved it.
+ */
+async function matchingPinFirst(ctx: Reader, snapshot: HandoffProposalV1, usable: ReadonlySet<string>): Promise<HandoffProposalV1> {
+  const decisions = [];
+  for (const decision of snapshot.decisions) {
+    let match: string | undefined;
+    if (decision.status === "approved") {
+      for (const ref of decision.sourceRefs ?? []) {
+        const id = snapshot.sources.find((source) => source.ref === ref && source.kind === "capture")?.sourceId;
+        const capture = id && usable.has(id) ? await ctx.db.get(id as Id<"objects">) : null;
+        if (capture && saysTheSame(decision.decision, capture.content ?? capture.name ?? "")) { match = ref; break; }
+      }
+      // The matching pin may already have been spent. Never let the v1 adapter fall
+      // back to a different pin from the same list. Carried approvals need no new op.
+      if (!match) {
+        const { status: _status, ...reported } = decision;
+        decisions.push(reported);
+        continue;
+      }
+    }
+    decisions.push(match ? { ...decision, sourceRefs: [match, ...(decision.sourceRefs ?? []).filter((ref) => ref !== match)] } : decision);
+  }
+  return { ...snapshot, decisions };
+}
+
+/**
+ * The approvals of one call that cite a verified pin saying what their decision says. A pin on
+ * something else approves nothing, so an agent cannot borrow one for a decision of its own.
+ */
+async function approvalsInPinnedWords(ctx: Reader, ops: readonly LedgerRawOp[], state: LedgerState, verified: ReadonlySet<string>): Promise<Set<LedgerRawOp>> {
+  const matching = new Set<LedgerRawOp>();
+  for (const op of ops) {
+    if (op.type !== "decision.approve" || typeof op.id !== "string" || typeof op.captureRef !== "string" || !verified.has(op.captureRef)) continue;
+    const earlier = callRefIndex(op.id);
+    const text = earlier === null ? state.items.find((item) => item.id === op.id)?.text : ops[earlier]?.text;
+    const capture = await ctx.db.get(op.captureRef as Id<"objects">);
+    if (typeof text === "string" && saysTheSame(text, capture?.content ?? capture?.name ?? "")) matching.add(op);
+  }
+  return matching;
 }
 
 // ---- The write plan --------------------------------------------------------------------------
@@ -669,13 +744,16 @@ export async function planAppend(
   const { base } = loaded;
   const captureIds = call.ops.flatMap((op) => (op.type === "decision.approve" && typeof op.captureRef === "string" ? [op.captureRef] : []));
   const verified = await verifyPinnedCaptures(ctx, userId, projectId, captureIds);
+  if (input.origin !== "human") for (const ref of spentPins(base.state)) verified.delete(ref);
+  const inPinnedWords = await approvalsInPinnedWords(ctx, call.ops, base.state, verified);
   const revoked = input.origin === "human" && input.revokedApprovals ? new Map(Object.entries(input.revokedApprovals)) : undefined;
+  const contextOf = input.origin === "human" ? humanContext(verified, revoked) : agentContext(verified);
   const planned = planLedgerCall({
     headRevision,
     lastSeq: base.lastSeq,
     existingKey: keyed.length ? { revision: keyed[0].revision, contentHash: keyed[0].contentHash } : null,
     call,
-    context: input.origin === "human" ? humanContext(verified, revoked) : agentContext(verified),
+    context: (op) => op.type === "decision.approve" && !inPinnedWords.has(op) ? { origin: contextOf(op).origin } : contextOf(op),
     actor: input.actor,
     at: input.now,
   });
@@ -694,6 +772,45 @@ export async function planAppend(
   }
   const outcomes = folded.state.outcomes;
   const outcomeBySeq = new Map(outcomes.map((record) => [record.seq, record.outcome]));
+  // A replacement that reused an existing suggestion has no claimOn link.
+  // As on the approval page, its held retirement's original op names the suggestion.
+  const mergedParents = new Map<string, string>();
+  const heldOutcome = async (seq: number) => outcomeBySeq.get(seq) ?? (await ctx.db.query("handoffOps")
+    .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("seq", seq))
+    .first())?.outcome;
+  if (onMode && outcomes.some(({ index, outcome }) => outcome.status === "merged" && call.ops[index]?.type === "decision.supersede")) {
+    for (const dispute of folded.state.disputes) {
+      for (const claim of dispute.claims) {
+        if (claim.kind !== "retire" || claim.itemId) continue;
+        const first = await heldOutcome(claim.seq);
+        if (first?.status === "disputed" && first.id) mergedParents.set(first.id, dispute.subject);
+      }
+    }
+  }
+  // The fold coalesces retirements of equal standing. A second supersede
+  // reusing different existing words would therefore lose its target and
+  // invite approval as a standalone decision. Refuse before writing the call.
+  if (onMode) for (const { index, outcome } of outcomes) {
+    const op = call.ops[index];
+    if (outcome.status !== "merged" || op?.type !== "decision.supersede" || typeof op.id !== "string") continue;
+    const ref = callRefIndex(op.id);
+    const earlier = ref === null ? null : outcomes[ref]?.outcome;
+    const subject = earlier && "id" in earlier ? earlier.id : op.id;
+    // Rewording a waiting replacement with words already on record would drop what it waits to replace.
+    if (subject && base.state.items.find((item) => item.id === subject)?.status !== "retired") {
+      const waitsOn = heldAncestor(folded.checkpoint, subject, mergedParents);
+      if (waitsOn && waitsOn !== outcome.id && heldAncestor(folded.checkpoint, outcome.id, mergedParents) !== waitsOn) {
+        return refuse(409, "pending-replacement", `${subject} is waiting to replace ${waitsOn}, and ${outcome.id} already says these words. Supersede ${waitsOn} with them instead. Nothing was saved.`, headRevision);
+      }
+    }
+    const claims = folded.state.disputes.find((row) => row.subject === subject)?.claims;
+    if (!claims || claims.some((claim) => claim.itemId === outcome.id)) continue;
+    const held = claims.find((claim) => claim.kind === "retire");
+    if (!held || !folded.state.items.some((item) => item.id === subject && heldByPerson(item))) continue;
+    const first = await heldOutcome(held.seq);
+    if (first?.status === "disputed" && first.id === outcome.id) continue;
+    return refuse(409, "pending-replacement", `Resolve the pending change to ${subject} before reusing a different suggestion. Nothing was saved.`, headRevision);
+  }
   let cache: Awaited<ReturnType<typeof planCacheFor>>;
   let checkpoint: CacheWrites<CheckpointDoc>;
   try {
@@ -1117,12 +1234,14 @@ export async function planV1Commit(
   if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error);
   const { base } = loaded;
   const verified = await verifyPinnedCaptures(ctx, userId, projectId, approvalCaptureIds(input.snapshot));
+  for (const ref of spentPins(base.state)) verified.delete(ref);
+  const snapshot = await matchingPinFirst(ctx, input.snapshot, verified);
   const revision = headRevision + 1;
   const step = stepV1Save({
     checkpoint: base.checkpoint,
     state: base.state,
     prev: input.shown,
-    row: { revision, source: input.source, savedAt: input.now, proposal: input.snapshot },
+    row: { revision, source: input.source, savedAt: input.now, proposal: snapshot },
     verifiedCaptures: verified,
     baseRevision: input.baseRevision,
   });
@@ -1280,8 +1399,10 @@ export const LEDGER_ON_CHECKS = 20;
  * Why a project may not be switched to mode `on` now; an empty list means it may. The ledger must be at
  * the revision of the newest saved handoff (behind, and ahead, are both refused), the newest shadow
  * checks must be clean (no difference, none failed), at least one must exist for a project that has
- * saves, and the ledger must be able to take a call (its checkpoint readable, or its log replayable
- * within limits). Switching to `shadow` or `off` is never checked.
+ * saves, the ledger must be able to take a call (its checkpoint readable, or its log replayable
+ * within limits), it must hold the approval of every decision a person pinned, because in `on` only the
+ * ledger carries them to the next agent, and it must not bring back a constraint a later save dropped.
+ * Switching to `shadow` or `off` is never checked.
  */
 export async function reasonsNotToSwitchOn(ctx: Reader, userId: string, projectId: Id<"objects">, ledger: LedgerRow | null): Promise<string[]> {
   const reasons: string[] = [];
@@ -1300,6 +1421,99 @@ export async function reasonsNotToSwitchOn(ctx: Reader, userId: string, projectI
   if (differs.length) reasons.push(`The ledger and the saved snapshot differ at revision ${differs.join(", ")}. Read status.`);
   if (newest >= 1 && checks.length === 0) reasons.push("No shadow comparison has been recorded for this project. Set the mode to shadow, make a save, and read status.");
   const loaded = await loadBase(ctx, userId, projectId, ledger);
-  if (!loaded.ok) reasons.push(`The ledger cannot take a call now: ${sentence(loaded.error)}`);
+  if (!loaded.ok) {
+    reasons.push(`The ledger cannot take a call now: ${sentence(loaded.error)}`);
+    return reasons;
+  }
+  const { state } = loaded.base;
+  const approvedBy = new Set(state.items.flatMap((item) => (item.status === "approved" && item.approvedVia ? [item.approvedVia] : [])));
+  const waiting = await ctx.db
+    .query("objects")
+    .withIndex("by_project_pin_awaiting", (q) => q.eq("projectId", String(projectId)).eq("pinAwaitingSave", true))
+    .collect();
+  const missing = waiting.filter((row) => {
+    const text = (row.content ?? row.name ?? "").trim();
+    // A pin with no words, or with a secret in them, is shown to no agent in any mode.
+    return capturePinnedAsDecision(row, userId, projectId) && !approvedBy.has(String(row._id)) && text && !findSecretInValue(text);
+  });
+  if (missing.length) {
+    reasons.push(`The ledger does not hold the approval of these pinned decisions, so agents would stop seeing them as approved: ${missing.map((row) => row._id).join(", ")}. Resume, save, and let the ledger catch up. If a note already full of approved decisions leaves one out, unpin it, switch, and pin it again.`);
+  }
+  const newestRow = await ctx.db
+    .query("handoffs")
+    .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .order("desc")
+    .first();
+  const read = headFromRow(String(projectId), newestRow);
+  if (read.kind === "head") {
+    const said = new Set(read.head.proposal.constraints.map((text) => text.toLowerCase()));
+    const returning = activeItems(state, "constraint").filter((item) => item.origin === "agent" && !said.has(item.text.toLowerCase()));
+    // Once a project has been in `on`, its ledger may rightly hold constraints past the window. Before that, one the newest save lacks was dropped.
+    if (returning.length) {
+      const history = await derivedLog(ctx, userId, projectId, at);
+      if (history.ok) {
+        reasons.push(`The ledger would bring back constraints that a later save left out: ${returning.map((item) => item.id).join(", ")}. It was folded by older code. Run rebuildProject.`);
+      } else if (!history.wasOn) {
+        reasons.push(`Cannot verify why the ledger holds constraints missing from the newest save. ${history.reason}`);
+      }
+    }
+  }
   return reasons;
+}
+
+/** The most saved handoffs `derivedLog` reads to prove none was written in mode `on`. */
+const REBUILD_MAX_HANDOFFS = 500;
+
+/**
+ * The project's log, if its saved handoffs can give back all of it: every entry stands for a saved v1
+ * revision, and no saved row is a window written in mode `on`. Otherwise why not.
+ */
+async function derivedLog(ctx: Reader, userId: string, projectId: Id<"objects">, through: number): Promise<{ ok: true; log: Doc<"handoffOps">[] } | { ok: false; reason: string; wasOn?: true }> {
+  const log = await ctx.db
+    .query("handoffOps")
+    .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId))
+    .take(LEDGER_MAX_LOG_ENTRIES + 1);
+  const direct = { ok: false, wasOn: true, reason: "The ledger holds ops that no saved handoff can give back, because the project was in mode on. Rebuilding would lose them." } as const;
+  if (log.some((row) => row.origin !== "agent" || row.idempotencyKey !== v1CallKey(row.revision))) {
+    return direct;
+  }
+  if (log.length > LEDGER_MAX_LOG_ENTRIES) return { ok: false, reason: `The ledger log holds more than ${LEDGER_MAX_LOG_ENTRIES} ops, which is more than one rebuild may delete.` };
+  const saved = await ctx.db
+    .query("handoffs")
+    .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId).gt("revision", 0))
+    .take(REBUILD_MAX_HANDOFFS + 1);
+  if (saved.some((row) => row.submitted !== undefined)) {
+    return { ok: false, wasOn: true, reason: "Some saved handoffs were written in mode on. They are windows of the ledger, not snapshots, so it cannot be rebuilt from them." };
+  }
+  if (saved.length > REBUILD_MAX_HANDOFFS) return { ok: false, reason: `The project has more than ${REBUILD_MAX_HANDOFFS} saved handoffs, which is more than one rebuild checks.` };
+  for (let index = 0; index < Math.max(through, saved.length); index++) {
+    const row = saved[index];
+    if (row?.revision !== index + 1 || headFromRow(String(projectId), row).kind !== "head") {
+      return { ok: false, reason: `Cannot read saved handoff revision ${index + 1}. Check the saved history first.` };
+    }
+  }
+  // A direct ledger call can choose a v1-shaped key. Only its window stores the call's content hash.
+  if (log.some((op) => saved[op.revision - 1]?.requestFingerprint === op.contentHash)) return direct;
+  return { ok: true, log };
+}
+
+/**
+ * Delete a project's ledger rows so a backfill can fold its saved handoffs again from nothing, for a
+ * ledger folded by code that got a revision wrong. Only a ledger that is wholly derived may go: anything
+ * else (a person's approval, an agent's own op) exists in the log alone and would be lost. Returns why
+ * it refused, with nothing deleted, or null.
+ */
+export async function clearDerivedLedger(ctx: MutationCtx, userId: string, projectId: Id<"objects">, ledger: LedgerRow | null): Promise<string | null> {
+  if (ledgerModeOf(ledger) !== "off") return "Set the mode to off first, so that no save feeds the ledger while it is rebuilt.";
+  const derived = await derivedLog(ctx, userId, projectId, ledger?.revision ?? 0);
+  if (!derived.ok) return derived.reason;
+  const cache = await Promise.all([
+    ctx.db.query("ledgerItems").withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId)).collect(),
+    ctx.db.query("workstreams").withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId)).collect(),
+    ctx.db.query("ledgerDisputes").withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId)).collect(),
+    ctx.db.query("ledgerCheckpoints").withIndex("by_user_project_key", (q) => q.eq("userId", userId).eq("projectId", projectId)).collect(),
+    ctx.db.query("ledgerShadowChecks").withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId)).collect(),
+  ]);
+  for (const row of [...derived.log, ...cache.flat(), ...(ledger ? [ledger] : [])]) await ctx.db.delete(row._id);
+  return null;
 }

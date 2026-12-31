@@ -14,7 +14,7 @@ import path from "node:path";
 import { createClient, HypherRejected, HypherUnavailable } from "../src/api.mjs";
 import { saveLink } from "../src/config.mjs";
 import { enqueue, flushOutbox, listOutbox } from "../src/outbox.mjs";
-import { resumeHere } from "../src/session.mjs";
+import { NO_RETRY, resumeHere } from "../src/session.mjs";
 import { handleAgentHook } from "../src/hooks/index.mjs";
 import { main } from "../src/cli.mjs";
 import { HYPHER_UNAVAILABLE_LINE } from "../vendor/handoffNote.mjs";
@@ -62,6 +62,9 @@ async function fakeServer(behavior) {
       if (req.url.startsWith("/api/cli/checkpoints")) return json(200, { ok: true, checkpoint: null });
       if (req.url.startsWith("/api/mcp")) {
         const message = JSON.parse(raw);
+        if (message.params?.name === "list_projects") {
+          return json(200, { jsonrpc: "2.0", id: message.id, result: { structuredContent: { projects: [] } } });
+        }
         return json(200, { jsonrpc: "2.0", id: message.id, result: { structuredContent: { ok: false, code: "no-handoff" }, content: [{ type: "text", text: "no handoff" }] } });
       }
       return json(404, { ok: false, error: "not found" });
@@ -236,10 +239,12 @@ test("SessionStart shows the person the one line, beside the model's, for unavai
       assert.match(notConnected.systemMessage, /not connected on this computer/);
       assert.equal(notConnected.hookSpecificOutput.additionalContext, notConnected.systemMessage);
 
+      fake.state.behavior = "working";
       const unlinked = world(fake.url, { linked: false });
       const notLinked = await handleAgentHook(agent, "SessionStart", { cwd: unlinked.repo, source: "startup" }, unlinked.env);
       assert.match(notLinked.systemMessage, /is not linked to a Hypher project/);
-      assert.equal(notLinked.hookSpecificOutput.additionalContext, notLinked.systemMessage);
+      assert.equal(notLinked.hookSpecificOutput.additionalContext, `${notLinked.systemMessage} ${NO_RETRY}`);
+      fake.state.behavior = NOT_HYPHER["a proxy's 403 in plain text"];
     }
 
     // Codex's own SessionStart output schema (recorded from 0.159.2) allows exactly this key, as a string.

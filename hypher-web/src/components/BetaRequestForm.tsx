@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { MarketingFooter, MarketingHeader } from "@/components/marketing/MarketingChrome";
-import { useMutation } from "convex/react";
+import { useAction } from "convex/react";
 import type { FormEvent } from "react";
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
@@ -38,6 +38,10 @@ async function withSubmitTimeout<T>(promise: Promise<T>): Promise<T> {
 
 function errorMessage(code: string): string {
   switch (code) {
+    case "rate-limited":
+      return "Too many requests. Try again in an hour.";
+    case "temporarily-unavailable":
+      return "We couldn’t submit your request. Try again in a moment.";
     case "name-required":
       return "Add your name.";
     case "email-invalid":
@@ -56,7 +60,7 @@ function errorMessage(code: string): string {
 }
 
 export function BetaRequestForm() {
-  const submitRequest = useMutation((api as any).beta.submitRequest);
+  const submitRequest = useAction(api.beta.submitRequest);
   const [form, setForm] = useState<BetaRequestInput>(initialForm);
   const [busy, setBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);

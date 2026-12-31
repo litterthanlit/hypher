@@ -25,10 +25,10 @@ const nextConfig: NextConfig = {
     ],
   },
   async headers() {
-    // The CLI connect page approves a key: it must never render inside another site (RFC 8628 §5.4).
-    return [
+    // These pages approve something with one press: they must never render inside another site (RFC 8628 §5.4).
+    return ["/connect", "/approve/:path*"].map((source) => (
       {
-        source: "/connect",
+        source,
         headers: [
           { key: "X-Frame-Options", value: "DENY" },
           { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
@@ -36,8 +36,8 @@ const nextConfig: NextConfig = {
           // site, and the page's own Approve POST keeps a real Origin (no-referrer sends "null").
           { key: "Referrer-Policy", value: "same-origin" },
         ],
-      },
-    ];
+      }
+    ));
   },
 };
 

@@ -148,7 +148,7 @@ describe("record_ops: the answer", () => {
       matchedProjectName: "Hypher",
       branch: "main",
       counts: { applied: 3, merged: 0, noop: 0, disputed: 0, refused: 0, unsupported: 0 },
-      ask: [],
+      ask: [expect.stringMatching(/^Approve d-2\? https:\/\/www\.hypher\.app\/approve\/[^ ]+\/d-2 /)],
       transfersCode: false,
       checksOut: false,
     });
@@ -217,6 +217,9 @@ async function bothOrders(
 const pin = (r: RouteWorld, over: Record<string, unknown> = {}) =>
   r.w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: r.w.projectId, pinnedAsDecision: true, captureType: "decision", ...over });
 
+/** The questions about disputes, without the approval link a recorded decision also brings. */
+const disputeAsks = (answer: Tool): string[] => answer.structured.ask.filter((question: string) => !question.startsWith("Approve d-"));
+
 describe("section F through record_ops: two agents, either order", () => {
   it("row 1: different adds both land, and the ledger is the same in either order", async () => {
     const [ab, ba] = await bothOrders(
@@ -271,7 +274,7 @@ describe("section F through record_ops: two agents, either order", () => {
     for (const run of [ab, ba]) {
       const [first, second] = run.answers;
       expect(first.structured.results[0]).toMatchObject({ type: "decision.supersede", status: "applied" });
-      expect(first.structured.ask).toEqual([]);
+      expect(disputeAsks(first)).toEqual([]);
       expect(first.structured.counts).toMatchObject({ applied: 1, disputed: 0 });
       // The second writer's replacement is in the ledger, and is disputed with the first's.
       expect(second.structured.results[0]).toMatchObject({ type: "decision.supersede", status: "disputed", subject: "d-1" });
@@ -279,7 +282,7 @@ describe("section F through record_ops: two agents, either order", () => {
       expect(second.structured.results[0].id).toBe(findItem(run.r.w.state(), second.structured.results[0].id)?.id);
       expect(findItem(run.r.w.state(), second.structured.results[0].id)).toMatchObject({ status: "disputed", supersedes: "d-1" });
       // The question comes from the open dispute and names both claims.
-      expect(second.structured.ask).toHaveLength(1);
+      expect(disputeAsks(second)).toHaveLength(1);
       expect(second.structured.results[0].ask).toBe(second.structured.ask[0]);
       expect(second.structured.ask[0]).toContain("Claims on d-1 disagree");
       expect(second.structured.ask[0]).toContain('"Require accounts"');
@@ -301,7 +304,7 @@ describe("section F through record_ops: two agents, either order", () => {
     await record("codex", [decisionAdd("Use Postgres")], { baseRevision: 1 });
     const alone = await record("codex", [{ type: "decision.supersede", id: "d-5", text: "Use MySQL", reason: "Hosting" }], { baseRevision: 5 });
     expect(alone.structured.results[0]).toMatchObject({ status: "applied" });
-    expect(alone.structured.ask).toEqual([]);
+    expect(disputeAsks(alone)).toEqual([]);
     expect(r.w.state().disputes.map((dispute) => dispute.subject)).toEqual(["d-1"]);
   });
 
@@ -324,10 +327,10 @@ describe("section F through record_ops: two agents, either order", () => {
     for (const [run, second] of [[retireFirst, "decision.supersede"], [supersedeFirst, "decision.retire"]] as const) {
       const [first, late] = run.answers;
       expect(first.structured.results[0].status).toBe("applied");
-      expect(first.structured.ask).toEqual([]);
+      expect(disputeAsks(first)).toEqual([]);
       expect(late.structured.results[0]).toMatchObject({ type: second, status: "disputed", subject: "d-1" });
       expect(late.structured.counts).toMatchObject({ applied: 0, disputed: 1 });
-      expect(late.structured.ask).toHaveLength(1);
+      expect(disputeAsks(late)).toHaveLength(1);
       const question: string = late.structured.ask[0];
       expect(question).toContain("Claims on d-1 disagree");
       expect(question).toContain("a retirement (No longer wanted)");
@@ -389,7 +392,7 @@ describe("section F through record_ops: two agents, either order", () => {
 
   it("row 6: an approved decision holds against an agent's retire or supersede, in either order", async () => {
     const approve = async (r: RouteWorld) => {
-      const capture = await pin(r);
+      const capture = await pin(r, { content: "Keep guest checkout" });
       expect(await record("claude-code", [{ type: "decision.approve", id: "d-1", captureRef: capture }])).toMatchObject({ structured: { ok: true, revision: 2 } });
     };
     const [ab, ba] = await bothOrders(
@@ -410,7 +413,7 @@ describe("section F through record_ops: two agents, either order", () => {
     const [ab, ba] = await bothOrders(
       async (r) => record("claude-code", [{ type: "decision.approve", id: "d-1", captureRef: capture }]),
       async (r) => record("codex", [{ type: "decision.retire", id: "d-1", reason: "Dropped" }]),
-      async (r) => { capture = await pin(r); }
+      async (r) => { capture = await pin(r, { content: "Keep guest checkout" }); }
     );
     expect(ab.view).toEqual(ba.view);
     for (const run of [ab, ba]) {
@@ -654,10 +657,10 @@ describe("decision.approve: an agent can carry the op, never the authority", () 
   it("applies only for a capture that is project-owned, active, and pinned as a decision by a person", async () => {
     const r = await onProject();
     await record("claude-code", [decisionAdd("Use Postgres"), decisionAdd("Use Redis"), decisionAdd("Use SQLite"), decisionAdd("Use S3")]);
-    const pinned = await pin(r);
-    const loose = await pin(r, { pinnedAsDecision: false });
-    const archived = await pin(r, { captureStatus: "archived" });
-    const elsewhere = await pin(r, { projectId: "objects:9999" });
+    const pinned = await pin(r, { content: "Use Postgres" });
+    const loose = await pin(r, { content: "Use Redis", pinnedAsDecision: false });
+    const archived = await pin(r, { content: "Use SQLite", captureStatus: "archived" });
+    const elsewhere = await pin(r, { content: "Use S3", projectId: "objects:9999" });
     const answer = await record("codex", [
       { type: "decision.approve", id: "d-2", captureRef: pinned },
       { type: "decision.approve", id: "d-3", captureRef: loose },
@@ -676,13 +679,14 @@ describe("decision.approve: an agent can carry the op, never the authority", () 
 
   it("refuses every other way a capture can fail the pin check, and the refusal says why", async () => {
     const r = await onProject();
+    const worded = (name: string, over: Record<string, unknown> = {}) => pin(r, { content: `Decision for: ${name}`, ...over });
     const variants: Array<[string, string | Promise<string>]> = [
-      ["pinned in this project", pin(r)],
-      ["stale", pin(r, { stale: true })],
-      ["kept out of packets", pin(r, { excludeFromPackets: true })],
-      ["another user's", pin(r, { userId: "u2" })],
-      ["confirmed into this project", pin(r, { projectId: "objects:9999", confirmedProjectId: String(r.w.projectId) })],
-      ["a project row", pin(r, { kind: "project" })],
+      ["pinned in this project", worded("pinned in this project")],
+      ["stale", worded("stale", { stale: true })],
+      ["kept out of packets", worded("kept out of packets", { excludeFromPackets: true })],
+      ["another user's", worded("another user's", { userId: "u2" })],
+      ["confirmed into this project", worded("confirmed into this project", { projectId: "objects:9999", confirmedProjectId: String(r.w.projectId) })],
+      ["a project row", worded("a project row", { kind: "project" })],
       ["not an id", "not-an-id"],
       ["a capture that does not exist", "objects:999"],
     ];
@@ -710,7 +714,7 @@ describe("decision.approve: an agent can carry the op, never the authority", () 
 
   it("can approve an item the same call created, with $n", async () => {
     const r = await onProject();
-    const pinned = await pin(r);
+    const pinned = await pin(r, { content: "Ship behind a flag" });
     const answer = await record("codex", [decisionAdd("Ship behind a flag"), { type: "decision.approve", id: "$0", captureRef: pinned }], { baseRevision: 1 });
     expect(answer.structured.results.map((result: { status: string }) => result.status)).toEqual(["applied", "applied"]);
     expect(findItem(r.w.state(), "d-2")).toMatchObject({ status: "approved", approvedVia: pinned });

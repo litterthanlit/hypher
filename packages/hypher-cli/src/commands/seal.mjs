@@ -9,7 +9,8 @@
  *   echo '{"nextAction":"…"}' | hypher seal --stdin
  *
  * The JSON fields are the MCP `seal` tool's: nextAction, goal, decisions
- * [{ decision, why, replaces }], constraints, completed, unverified, blockers,
+ * [{ decision, why, replaces }], constraints, branchRules (rules for this branch's job only),
+ * retireConstraints [{ constraint, why }], completed, unverified, blockers,
  * evidence [{ command, exitCode }]: the checks the agent ran. Hypher records each
  * against the current tree as an agent report; it never runs the command.
  *
@@ -36,16 +37,22 @@ export function parseEvidenceFlag(value) {
   return { evidence: { command, exitCode: Number(code) } };
 }
 
+/** The rules to retire, from JSON or MCP arguments: only `constraint` and `why` are read. */
+export function retireInput(value) {
+  return Array.isArray(value) ? value.map((item) => ({ constraint: item?.constraint, why: item?.why ?? item?.reason })) : undefined;
+}
+
 /** The evidence array from JSON or MCP arguments: only `command` and `exitCode` are read. */
 export function evidenceInput(value) {
   if (!Array.isArray(value)) return value;
   return value.map((item) => ({ command: item?.command, exitCode: item?.exitCode }));
 }
 
-/** Pair each --why and --replaces with the --decision before it. */
+/** Pair each --why with the --decision or --retire-constraint before it, and --replaces with the --decision. */
 export function sealFromTokens(tokens) {
   const seal = { decisions: [] };
-  const lists = { constraint: "constraints", completed: "completed", unverified: "unverified", blocker: "blockers", open: "open" };
+  let explained = null;
+  const lists = { constraint: "constraints", "branch-rule": "branchRules", completed: "completed", unverified: "unverified", blocker: "blockers", open: "open" };
   for (const token of tokens ?? []) {
     if (token.kind !== "option") continue;
     const value = token.value ?? "";
@@ -55,11 +62,18 @@ export function sealFromTokens(tokens) {
       const parsed = parseEvidenceFlag(value);
       if (parsed.error) return { error: parsed.error };
       (seal.evidence ??= []).push(parsed.evidence);
-    } else if (token.name === "decision") seal.decisions.push({ decision: value, why: "" });
-    else if (token.name === "why" || token.name === "replaces") {
-      const last = seal.decisions[seal.decisions.length - 1];
-      if (!last) return { error: `--${token.name} must follow a --decision.` };
-      last[token.name] = value;
+    } else if (token.name === "decision") {
+      explained = { decision: value, why: "" };
+      seal.decisions.push(explained);
+    } else if (token.name === "retire-constraint") {
+      explained = { constraint: value, why: "" };
+      (seal.retireConstraints ??= []).push(explained);
+    } else if (token.name === "why") {
+      if (!explained) return { error: "--why must follow a --decision." };
+      explained.why = value;
+    } else if (token.name === "replaces") {
+      if (!explained || !("decision" in explained)) return { error: "--replaces must follow a --decision." };
+      explained.replaces = value;
     } else if (lists[token.name]) {
       (seal[lists[token.name]] ??= []).push(value);
     }
@@ -84,6 +98,8 @@ export function sealFromJson(parsed) {
       decisions: (Array.isArray(parsed.decisions) ? parsed.decisions : [])
         .map((item) => ({ decision: item?.decision, why: item?.why ?? item?.reason, replaces: item?.replaces })),
       constraints: list(parsed.constraints),
+      branchRules: list(parsed.branchRules),
+      retireConstraints: retireInput(parsed.retireConstraints),
       completed: list(parsed.completed),
       unverified: list(parsed.unverified),
       blockers: list(parsed.blockers),

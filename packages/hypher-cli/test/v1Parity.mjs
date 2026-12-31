@@ -151,6 +151,8 @@ async function fakeHypher() {
         if (state.mode.ackRefused) return answer({ ok: false, status: 400, code: "invalid", error: "Receipt does not match this handoff." });
         return answer({ ok: true, status: 200, code: "acknowledged", revision: args?.revision, receiptId: args?.receiptId, destination: args?.destination, transfersCode: false, checksOut: false });
       }
+      // Where the refusal is about something else, the account still names the project, so the saved link stays.
+      if (name === "list_projects") return answer({ projects: [{ id: PROJECT.id, name: PROJECT.name, ...(state.mode.prepareRefused ? { githubRepo: "acme/widgets" } : {}) }] });
       return rpcError("unknown-tool");
     });
   });

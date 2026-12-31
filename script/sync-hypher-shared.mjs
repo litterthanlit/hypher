@@ -14,6 +14,7 @@ const ts = require("typescript");
 
 export const SHARED_FOR_CLI = [
   "structuredHandoff",
+  "branchRule",
   "handoffNote",
   "handoffSeal",
   "secretScan",

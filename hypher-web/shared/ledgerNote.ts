@@ -7,9 +7,11 @@
  * Agent-written text goes through the existing note's `noteText`, inside the same frame, so no value can
  * close the frame or pass as a user or system message.
  */
+import { hiddenRulesNote, rulesForBranch } from "./branchRule";
 import {
   describeCheckpoint,
   describeEvidence,
+  describeOldNote,
   describeVerdict,
   EMPTY_EVIDENCE_LINE,
   formatAge,
@@ -90,11 +92,12 @@ function describeDispute(dispute: LedgerDispute, state: LedgerState, max: number
     : `${dispute.subject}${subject ? ` (${standingLabel(subject)})` : ""} stays in force: ${claims.join("; ")}.`;
 }
 
-function pieces(state: LedgerState, max: number) {
+function pieces(state: LedgerState, max: number, reader: string, job: string | undefined) {
   const disputed = new Set(state.disputes.map((dispute) => dispute.subject));
   const flag = (item: LedgerItem) => (disputed.has(item.id) ? "; disputed, see Disputes" : "");
   const newest = (a: LedgerItem, b: LedgerItem) => b.seq - a.seq;
-  const constraints: Piece[] = activeItems(state, "constraint")
+  const rules = rulesForBranch(activeItems(state, "constraint"), (item) => item.text, reader, job);
+  const constraints: Piece[] = rules.shown
     .sort((a, b) => Number(b.origin === "human") - Number(a.origin === "human") || newest(a, b))
     .map((item) => ({ id: item.id, text: `${item.id}: ${noteText(item.text, max)} (${standingLabel(item)}${flag(item)}).` }));
   const disputes: Piece[] = state.disputes.map((dispute) => ({ id: dispute.id, text: describeDispute(dispute, state, max) }));
@@ -105,7 +108,7 @@ function pieces(state: LedgerState, max: number) {
   // A decision in a dispute is described there, not twice.
   const live = activeItems(state, "decision").filter((item) => item.status !== "disputed").sort(newest);
   const decisions: Piece[] = [...live.filter((item) => item.status === "approved"), ...live.filter((item) => item.status !== "approved")].map(decision);
-  return { constraints, disputes, decisions };
+  return { constraints, hiddenRules: rules.hidden, disputes, decisions };
 }
 
 function moreLine(left: Piece[], noun: string, hint: string): string {
@@ -169,7 +172,8 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
     input.savedAt ? `saved ${formatAge(input.now - input.savedAt)} ago` : null,
     input.checkpoint ? `checkpoint ${formatAge(input.now - input.checkpoint.capturedAt)} ago` : null,
   ].filter(Boolean).join(" · ");
-  const all = pieces(state, max);
+  const all = pieces(state, max, input.branch, ws?.branch);
+  const old = unanchored ? null : describeOldNote(ws?.lastSealAt ?? input.savedAt, input.now);
 
   /** The note with the first `take` pieces of each group, and a line for what is left. */
   const assemble = (take: { constraints: number; disputes: number; decisions: number }): { lines: string[]; left: number } => {
@@ -191,7 +195,8 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
       ...(!exact && ws && !unanchored
         ? [`Workstream: branch ${branchLabel}, the most recently active; ${noteText(input.branch, 200)} has no workstream yet.`]
         : []),
-      `Constraints: ${all.constraints.slice(0, take.constraints).map((piece) => piece.text).join(" ") || "none recorded."}`,
+      ...(old ? [old] : []),
+      `Constraints: ${all.constraints.slice(0, take.constraints).map((piece) => piece.text).join(" ") || "none recorded."}${hiddenRulesNote(all.hiddenRules)}`,
       ...(left.constraints.length ? [moreLine(left.constraints, "active constraint", hint)] : []),
       ...(all.disputes.length
         ? [`Disputes (ask the user before acting on a disputed item): ${all.disputes.slice(0, take.disputes).map((piece) => piece.text).join(" ")}`.trim()]

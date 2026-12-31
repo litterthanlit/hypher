@@ -31,12 +31,12 @@ function refusal(answer) {
 }
 
 /**
- * The active decisions, newest first, for finding the ID of the one a seal replaces by its words. One page of
+ * The active decisions or constraints, newest first, for finding the ID of one a seal names by its words. One page of
  * 100. Throws `HypherUnavailable` when Hypher cannot be reached.
  * @returns {Promise<{ ok: true, items: Array<{ id: string, text: string }>, complete: boolean } | { ok: false, error: string }>}
  */
-export async function readActiveDecisions(client, { projectId, branch }) {
-  const answer = await client.send("GET", ledgerRoute({ projectId, branch, section: "items", kind: "decision" }));
+export async function readActiveItems(client, { projectId, branch, kind }) {
+  const answer = await client.send("GET", ledgerRoute({ projectId, branch, section: "items", kind }));
   const page = answer.json?.items;
   if (!answer.ok || answer.json?.ok !== true || answer.json.ledgerOn !== true || !page || !Array.isArray(page.list)) {
     return { ok: false, error: refusal(answer) };

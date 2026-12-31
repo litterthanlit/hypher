@@ -166,7 +166,7 @@ async function startDeviceServer(t, { initialMode = "cancel" } = {}) {
           JSON.stringify({
             status: "approved",
             apiKey: KEY,
-            keyId: "key_1",
+            keyId: state.keyId ?? "key_1",
             keyName: "Hypher CLI · test-laptop",
             ...(grant?.repository
               ? { link: { repository: grant.repository, projectId: "proj_1", projectName: "Demo" } }
@@ -441,6 +441,31 @@ test("when the install record cannot be saved after approval, init keeps no key 
   assert.match(res.stderr, /Revoke the unused key/);
   assert.ok(!res.stderr.includes(KEY) && !res.stdout.includes(KEY));
   assert.equal(loadCredential(w.env).apiKey, null, "a key with no install record should not stay on this computer");
+  assert.deepEqual(readdirSync(w.p.hypherHome).sort(), ["manifest.json", "state"], "no temporary file should be left");
   assert.equal(existsSync(w.p.shim), false);
   for (const [file, content] of Object.entries(w.originals)) assert.equal(readFileSync(file, "utf8"), content);
+});
+
+test("a reconnect that fails puts the earlier install record and settings back", async (t) => {
+  const server = await startDeviceServer(t, { initialMode: "approve" });
+  const w = makeWorld(t, { url: server.url, store: "libsecret" });
+  const key = path.join(w.root, "keyring");
+  const keyring = (lookup) => writeFileSync(
+    path.join(w.root, "bin", "secret-tool"),
+    `#!/bin/sh\ncase "$1" in store) cat > "${key}";; lookup) ${lookup};; clear) rm -f "${key}";; esac\n`,
+    { mode: 0o755 },
+  );
+  keyring(`cat "${key}"`);
+  assert.equal((await runCli(["init", "--no-browser"], w.env, w.repo)).code, 0);
+  const before = [w.p.manifest, w.p.config].map((file) => readFileSync(file, "utf8"));
+
+  // The key is gone, and the keyring now takes a new one without giving it back.
+  rmSync(key);
+  keyring("exit 1");
+  server.state.keyId = "key_2";
+  const res = await runCli(["init", "--no-browser"], w.env, w.repo);
+  assert.equal(res.code, 1);
+  assert.match(res.stdout, /could not read back/);
+  assert.deepEqual([w.p.manifest, w.p.config].map((file) => readFileSync(file, "utf8")), before);
+  assert.equal(existsSync(key), false, "the unreadable key should not stay in the keyring");
 });

@@ -125,7 +125,11 @@ describe("a seal in a project whose ledger is on", () => {
       evidence: [{ command: "npm test", exitCode: 1 }],
     }, { base: 1 });
     expect(answer.structured).toMatchObject({ ok: true, code: "recorded", revision: 2, counts: { applied: 8 } });
-    expect(text.split("\n")).toEqual(['Saved ledger revision 2 for "Hypher" (branch main): 8 applied. Memory did not transfer code.']);
+    // An installed CLI prints what the server says to ask, so the approval link reaches the person without an update.
+    expect(text.split("\n")).toEqual([
+      'Saved ledger revision 2 for "Hypher" (branch main): 8 applied. Memory did not transfer code.',
+      expect.stringMatching(/^Ask the user: Approve d-3\? https:\/\/www\.hypher\.app\/approve\/[^ ]+\/d-3 shows the exact words with one button\./),
+    ]);
 
     const state = r.w.state();
     expect(findItem(state, "d-3")).toMatchObject({ text: "Tax is computed on the server", status: "reported", origin: "agent", sourceRefs: [SESSION("claude-code", "main")] });
@@ -176,7 +180,7 @@ describe("a seal in a project whose ledger is on", () => {
       decisions: [{ decision: "Tax is computed on the server", why: "Rates change" }, { decision: "Round at the cart total", why: "No drift" }, { decision: "Guest checkout only", why: "Accounts block the pilot (A)", replaces: "d-1" }],
     }, { agent: "claude-code", branch: "feat/a", base: 1, labeled: true });
     expect(a.answer.structured).toMatchObject({ revision: 2, counts: { applied: 4 } });
-    expect(a.text.split("\n")).toHaveLength(1);
+    expect(a.text.split("\n").slice(1)).toEqual([expect.stringContaining("Ask the user: Approve d-3, d-4, d-5?")]);
 
     const b = await cliSeal({
       nextAction: "B: write the receipt email",
@@ -184,7 +188,7 @@ describe("a seal in a project whose ledger is on", () => {
     }, { agent: "codex", branch: "feat/b", base: 1, labeled: true, now: NOW + 5_000 });
     // The server tells the second writer that its replacement is disputed, and what to ask: the answer carries it.
     expect(b.answer.structured).toMatchObject({ revision: 3, counts: { applied: 1, merged: 1, disputed: 1 } });
-    expect(b.answer.structured.ask).toHaveLength(1);
+    expect(b.answer.structured.ask).toEqual([expect.stringContaining("Claims on d-1 disagree"), expect.stringContaining("Approve d-3, d-6?")]);
     const lines = b.text.split("\n");
     expect(lines[0]).toBe('Saved ledger revision 3 for "Hypher" (branch feat/b): 1 applied, 1 merged, 1 disputed. Memory did not transfer code.');
     expect(lines).toContain('- decision "Tax is computed on the server": merged into d-3');
@@ -192,7 +196,7 @@ describe("a seal in a project whose ledger is on", () => {
     expect(lines).toContain('Ask the user: Claims on d-1 disagree: d-6 "Accounts later"; d-5 "Guest checkout only". Ask the user which one stands, and do not act on d-1 until they say.');
     expect(lines[lines.length - 1]).toBe("Other changes landed since this session read the ledger (revision 1; it is now 3). Run `hypher resume` to read them before you save again.");
     // The first writer, whose replacement was alone when it landed, has nothing to ask.
-    expect(a.text).not.toContain("Ask the user");
+    expect(a.text).not.toContain("disagree");
 
     const state = r.w.state();
     expect(findItem(state, "d-1")).toMatchObject({ status: "retired" });

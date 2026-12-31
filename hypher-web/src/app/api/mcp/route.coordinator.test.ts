@@ -223,6 +223,49 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
     });
   });
 
+  it("retires a rule and keeps a branch's rule to that branch, with the ledger off and then on", async () => {
+    const r = await routeWorld();
+    holder.current = r;
+    const RULE = "No production access for this check";
+    const side = "codex/invites";
+    const seal = (branch: string, expectedBaseRevision: number, args: Record<string, unknown>) =>
+      mcp("seal", { source: "codex", currentRepo: repoAt(branch), expectedBaseRevision, ...args });
+    const rules = async (branch: string) =>
+      (await mcp("resume", { destination: "codex", currentRepo: repoAt(branch) })).text.split("\n").find((line) => line.startsWith("Constraints:"));
+
+    await seal("main", 0, { goal: "Clean up", decisions: [{ decision: "Stripe only", why: "One provider" }], constraints: ["Small cleanups only", "Never upload code"], nextAction: "Tidy" });
+    const retired = await seal("main", 1, { nextAction: "Tidy", retireConstraints: [{ constraint: "small cleanups", why: "That job ended" }] });
+    expect(retired.isError, retired.text).toBe(false);
+    expect(retired.text).toContain('Retired: "Small cleanups only".');
+    expect(r.w.fake.rows("agentEvents").at(-1)?.body).toContain("Why: That job ended");
+    expect(await rules("main")).toBe("Constraints: Never upload code.");
+    // The same save without the retirement is a different save, never taken for a retry of it.
+    expect((await seal("main", 1, { nextAction: "Tidy" })).structured.code).toBe("stale-revision");
+
+    await r.w.setMode("shadow");
+    await seal(side, 2, { goal: "Fix invites", nextAction: "Test", branchRules: [RULE], constraints: ["Ask before spending"] });
+    // Ledger off: main saves its own job, and only the branch the rule is for still reads it.
+    await seal("main", 3, { goal: "Compare tools", nextAction: "Build the samples" });
+    for (const tool of ["resume", "prepare_handoff"]) {
+      const read = async (branch: string) => (await mcp(tool, { destination: "codex", currentRepo: repoAt(branch) })).text;
+      expect(await read(side)).toContain(RULE);
+      expect(await read("main")).not.toContain(RULE);
+      expect(await read("main")).toContain("1 rule for another branch is not shown");
+    }
+    await r.w.drain();
+    expect((await r.w.setMode("on")).ok).toBe(true);
+    await seal("main", 4, { nextAction: "Build the samples" });
+    expect(await rules(side)).toContain(`Only on branch ${side}: ${RULE}`);
+    const onMain = await rules("main");
+    expect(onMain).toContain("Ask before spending");
+    expect(onMain).not.toContain(RULE);
+    expect(onMain).toContain("1 rule for another branch is not shown");
+
+    const onLedger = await seal("main", 5, { nextAction: "Build the samples", retireConstraints: [{ constraint: "ask before", why: "Settled" }] });
+    expect(onLedger.isError, onLedger.text).toBe(false);
+    expect(await rules("main")).not.toContain("Ask before spending");
+  });
+
   it("preserves concurrent saves and replays retries without duplicates in both v1 (including decision replacement) and Ledger: on (P2, P6)", async () => {
     const r = await routeWorld();
     holder.current = r;

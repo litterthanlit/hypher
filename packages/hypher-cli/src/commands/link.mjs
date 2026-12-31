@@ -3,6 +3,7 @@
  * project in the browser; Hypher never creates one on its own.
  */
 import { createClient, HypherUnavailable } from "../api.mjs";
+import { accountProjects, ambiguousLinkLine, reconcileLink } from "../cloud.mjs";
 import { linkFor, saveLink } from "../config.mjs";
 import { runDeviceFlow } from "../device.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
@@ -12,7 +13,6 @@ import { inCodexSandbox, paths, SANDBOX_LINE } from "../env.mjs";
 
 /** Link saved: add the AGENTS.md block and say what changed. */
 function linked(io, identity, link) {
-  saveLink(identity.repository, link, io.env);
   io.out(`✓ ${identity.repository} → project "${link.projectName}"`);
   const manifest = readManifest(io.env);
   const block = addRepositoryBlock(manifest, identity.root);
@@ -46,11 +46,13 @@ export async function run({ flags, io }) {
   }
   try {
     // Already linked in Hypher (for example in Settings → Integrations)? Then no click is needed.
-    const resolved = await client.tool("resolve_project_for_repo", { repo: identity.repository });
-    if (resolved.structured.matched && resolved.structured.projectId) {
-      return linked(io, identity, { projectId: resolved.structured.projectId, projectName: resolved.structured.projectName });
-    }
     const known = linkFor(identity.repository, io.env);
+    const found = reconcileLink(io.env, identity.repository, await accountProjects(client));
+    if (found.status === "ambiguous" || found.multiple) {
+      io.out(`✗ ${ambiguousLinkLine(identity.repository)}`);
+      return 1;
+    }
+    if (found.link) return linked(io, identity, found.link);
     if (known) io.out(`${identity.repository} was linked to "${known.projectName}" on this computer, but Hypher no longer has that link.`);
     const flow = await runDeviceFlow(client, { purpose: "link", repository: identity.repository, io, noBrowser: flags["no-browser"] });
     if (!flow.ok) {
@@ -62,7 +64,9 @@ export async function run({ flags, io }) {
       io.out("✗ No project was picked.");
       return 1;
     }
-    return linked(io, identity, { projectId: link.projectId, projectName: link.projectName });
+    const picked = { projectId: link.projectId, projectName: link.projectName };
+    saveLink(identity.repository, picked, io.env);
+    return linked(io, identity, picked);
   } catch (error) {
     if (!(error instanceof HypherUnavailable)) throw error;
     io.out("Hypher unavailable. Run `hypher doctor`.");

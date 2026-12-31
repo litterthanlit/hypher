@@ -12,7 +12,7 @@ import {
 } from "@/lib/cursorPlugin";
 import { getSettingsAccessState } from "@/lib/settingsAccess";
 import { AgentCliSetupSection } from "@/components/AgentCliSetupSection";
-import { HYPHER_CLI_PUBLISHED, bindRepositoriesCliHint, cursorHookKeyNote } from "@/lib/agentCliSetup";
+import { HYPHER_CLI_PUBLISHED, REPOSITORY_SHARING_NOTICE, bindRepositoriesCliHint, cursorHookKeyNote } from "@/lib/agentCliSetup";
 
 const bindCliHint = bindRepositoriesCliHint(HYPHER_CLI_PUBLISHED);
 
@@ -125,11 +125,10 @@ export default function IntegrationsPage() {
             <section className="integrations-section">
               <h4 className="integrations-section-title">Bind repositories</h4>
               <p className="api-keys-desc">
-                A project is a name and a GitHub repo, bound by a human. Paste{" "}
-                <code>owner/name</code> or a GitHub URL and Bind. That is enough for handoffs and writebacks to match.
-                Unbound repositories never create a project.
+                Paste <code>owner/name</code> or a GitHub URL and select Bind to match handoffs to a project.
                 {bindCliHint ? ` ${bindCliHint}` : null}
               </p>
+              <p className="api-keys-desc">{REPOSITORY_SHARING_NOTICE}</p>
               <div className="integrations-project-list">
                 {projectList.length === 0 && (
                   <p className="api-keys-empty">No projects yet — create one in the app first.</p>

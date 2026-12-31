@@ -145,7 +145,7 @@ test("mcp bridge answers locally, lists resume and seal with no ID fields, and a
   const seal = listed.result.tools.find((tool) => tool.name === "seal");
   assert.deepEqual(seal.inputSchema.required, ["nextAction"]);
   const outside = await handleMessage(noKey, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "resume", arguments: {} } }, session);
-  assert.equal(outside.result.isError, true);
+  assert.equal(outside.result.isError, undefined, "work outside a repository is ordinary, not a failure to retry");
   assert.match(outside.result.content[0].text, /not running inside a git repository/);
   const proxied = await handleMessage(noKey, { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "prepare_handoff", arguments: {} } }, session);
   assert.match(proxied.error.message, /hypher init/);
