@@ -20,6 +20,7 @@ import { NO_RETRY, sealHere } from "../src/session.mjs";
 import { CLI_VERSION } from "../src/env.mjs";
 import { handleAgentHook, recordCheckpoint, SAVE_REQUEST } from "../src/hooks/index.mjs";
 import { readLinks } from "../src/config.mjs";
+import { UNSAVED_UNREACHABLE_NOTICE } from "../src/notices.mjs";
 import { listOutbox } from "../src/outbox.mjs";
 import { kitCommand, kitPinnedVersion, kitScript, KIT_SCRIPT, KIT_SETTINGS, REPO_HOOKS } from "../src/repoKit.mjs";
 import { takeSnapshot } from "../src/snapshot.mjs";
@@ -377,7 +378,7 @@ test("the session start names hypher seal in the shell only in cloud mode, and t
   }
 });
 
-test("a cloud Stop asks with the same short sentence, and stays silent when Hypher is down", async () => {
+test("a cloud Stop asks with the same short sentence, and tells only the person when Hypher is down", async () => {
   const fake = await fakeHypher();
   const w = repoWorld();
   const env = cloudEnv(w, fake.url);
@@ -393,7 +394,9 @@ test("a cloud Stop asks with the same short sentence, and stays silent when Hyph
   await start(otherEnv, other.repo);
   writeFileSync(path.join(other.repo, "a.txt"), "changed\n");
   again.close();
-  assert.equal(await handleAgentHook("claude-code", "Stop", { session_id: "cloud-1", cwd: other.repo }, otherEnv), null);
+  const stopDown = () => handleAgentHook("claude-code", "Stop", { session_id: "cloud-1", cwd: other.repo }, otherEnv);
+  assert.deepEqual(await stopDown(), { systemMessage: UNSAVED_UNREACHABLE_NOTICE });
+  assert.equal(await stopDown(), null, "once for one outage");
 });
 
 // ---------------------------------------------------------------- privacy

@@ -50,14 +50,15 @@ export async function readActiveItems(client, { projectId, branch, kind }) {
 
 /**
  * Whether these exact files were already saved on this branch through any door: Hypher's hosted tools, another computer,
- * or another checkout. Those saves never touch this computer's state. `unreachable` also means a refused key: either way
- * a save would fail now. A project whose ledger is off cannot say, so it answers `unsaved`.
- * @returns {Promise<"saved" | "unsaved" | "unreachable">}
+ * or another checkout. Those saves never touch this computer's state. With `unreachable` or `refused` (the key), a save
+ * would fail now. A project whose ledger is off cannot say, so it answers `unsaved`.
+ * @returns {Promise<"saved" | "unsaved" | "unreachable" | "refused">}
  */
 export async function savedElsewhere(client, { projectId, snapshot }) {
   try {
     const answer = await client.send("GET", ledgerRoute({ projectId, branch: snapshot.branch, section: "workstreams", limit: 1 }));
-    if (answer.status === 401) return "unreachable";
+    if (answer.status === 401) return "refused";
+    if (answer.status === 429 || answer.status >= 500) return "unreachable";
     const [here] = answer.json?.workstreams?.list ?? [];
     if (here?.branch !== snapshot.branch || !here.repo) return "unsaved";
     const { commit, dirty, dirtyFingerprint } = here.repo;

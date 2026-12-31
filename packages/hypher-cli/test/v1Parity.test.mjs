@@ -51,7 +51,7 @@
  * A NINTH difference is declared: Hypher works in the background. In the notes, the first-reply line and the line after "no
  * handoff" have new words. A SessionStart hook's context ends with `quietRules`, wherever a save is possible. The Stop
  * request is one short sentence, and the person's copy of "Hypher unavailable" is in plain words. Before it asks, it reads
- * whether the same files were saved through another door, and stays silent when they were or when Hypher is down. The state file gains `settled` and `sessions`. Each is turned back into the old words
+ * whether the same files were saved through another door, and stays silent when they were or when Hypher is down. A start that Hypher refused shows the person one plain line. The state file gains `settled` and `sessions`. Each is turned back into the old words
  * below, only as an exact match, and the steps are listed.
  */
 import { test } from "node:test";
@@ -62,7 +62,7 @@ import { recordV1Parity } from "./v1Parity.mjs";
 import { SANDBOX_LINE } from "../src/env.mjs";
 import { HYPHER_UNAVAILABLE_LINE, NOTE_FIRST_REPLY, renderNoHandoffNote } from "../vendor/handoffNote.mjs";
 import { quietRules, SAVE_REQUEST } from "../src/hooks/index.mjs";
-import { UNREACHABLE_NOTICE } from "../src/notices.mjs";
+import { REJECTED_NOTICE, UNREACHABLE_NOTICE } from "../src/notices.mjs";
 import { register } from "node:module";
 import { PINNED_NOW } from "./v1Parity.mjs";
 
@@ -121,6 +121,11 @@ function stripDeclaredSystemMessage(line) {
     const { systemMessage: _gone, ...rest } = output;
     return { line: JSON.stringify(rest), kind: "failure" };
   }
+  // The ninth difference: a refused start says so to the person, whose copy leaves the reason to the agent's.
+  if (output.systemMessage === REJECTED_NOTICE && /^Hypher: .+ Run `hypher doctor`\.$/.test(context)) {
+    const { systemMessage: _gone, ...rest } = output;
+    return { line: JSON.stringify(rest), kind: "refused" };
+  }
   // Declared with it: where nobody linked the repository, the agent's copy also says to stop asking. That exact sentence only.
   if (UNLINKED.test(output.systemMessage) && context === `${output.systemMessage} ${NO_RETRY}`) {
     const { systemMessage, ...rest } = output;
@@ -178,6 +183,7 @@ test("off and shadow: every request, every printed line, and the state file are 
   const EMPTY_EVIDENCE_EMBEDDED = /(\\nBlockers: [^\n"\\]+)\\nEvidence: none recorded \(nothing was run at this tree\)\.(?=\\n(?:Last checkpoint:|Sources:))/g;
   let emptyEvidenceLines = 0;
   let systemMessages = 0;
+  const refusedStarts = [];
   const quietSteps = [];
   const saveRequestSteps = [];
   const verdictPostSteps = [];
@@ -226,6 +232,7 @@ test("off and shadow: every request, every printed line, and the state file are 
           }
           const stripped = stripDeclaredSystemMessage(line);
           if (stripped.kind === "failure") systemMessages += 1;
+          if (stripped.kind === "refused") refusedStarts.push(`${scenario.scenario} / ${step.step}`);
           cleaned.push(
             stripped.line.replace(EMPTY_EVIDENCE_EMBEDDED, (_match, blockers) => {
               emptyEvidenceLines += 1;
@@ -242,6 +249,7 @@ test("off and shadow: every request, every printed line, and the state file are 
   assert.ok(emptyEvidenceLines > 0, "expected M3b empty-evidence line in notes without recorded checks");
   // Exactly the three recorded SessionStart hooks where Hypher is not there: it answers 503, nothing listens, the repository is not linked.
   assert.equal(systemMessages, 3, "the declared systemMessage appeared in a different number of places");
+  assert.deepEqual(refusedStarts, ["resume-rejected / SessionStart hook (claude-code)"]);
   // Every SessionStart hook after which a save is possible, and no other step.
   assert.deepEqual(quietSteps, [
     "resume-none / SessionStart hook (claude-code)",

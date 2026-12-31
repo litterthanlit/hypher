@@ -81,7 +81,7 @@ async function world(t, { key = true } = {}) {
   assert.ok(linkFor("acme/widgets", env));
   const hook = (event, session = "s1", more = {}, agent = "codex") => handleAgentHook(agent, event, { cwd: repo, session_id: session, ...more }, env);
   return {
-    server, env, repo, git,
+    server, env, root, repo, git,
     edit: (name, text) => writeFileSync(path.join(repo, name), text),
     /** Someone else's work reaches GitHub. */
     othersPush(name = "theirs.txt") {
@@ -220,7 +220,137 @@ test("the same files are asked about once ever; new work is asked about again af
   silent(await w.stop("s1"), "asked within 15 minutes");
 });
 
-test("no request the agent cannot act on: no key, Hypher down, or a note this version cannot save over", async (t) => {
+const saved = async (w, ...names) => {
+  await w.start("s1");
+  for (const name of names) w.edit(name, `${name}\n`);
+  await w.save();
+};
+const commit = (w, ...names) => {
+  w.git("add", ...names);
+  w.git("commit", "-qm", names.join(" "));
+};
+
+test("saved work stays saved however it is committed and brought up to date", async (t) => {
+  const cases = {
+    "commit, then pull --rebase": async (w) => {
+      commit(w, "m.txt", "n.txt");
+      w.othersPush();
+      w.git("pull", "-q", "--rebase", "origin", "main");
+    },
+    "commit in two parts": async (w) => {
+      commit(w, "m.txt");
+      commit(w, "n.txt");
+    },
+    "commit in two parts, then pull": async (w) => {
+      commit(w, "m.txt");
+      commit(w, "n.txt");
+      w.othersPush();
+      w.git("pull", "-q", "--no-rebase", "--no-edit", "origin", "main");
+    },
+    "commit on a branch, then rebase it onto main": async (w) => {
+      w.git("checkout", "-q", "-b", "feature");
+      commit(w, "m.txt", "n.txt");
+      w.othersPush();
+      w.git("fetch", "-q", "origin");
+      w.git("rebase", "-q", "origin/main");
+    },
+    "stash, pull, pop": async (w) => {
+      w.othersPush();
+      w.git("stash", "-qu");
+      w.git("pull", "-q", "origin", "main");
+      w.git("stash", "pop", "-q");
+    },
+    "commit, reword, then pull": async (w) => {
+      commit(w, "m.txt", "n.txt");
+      w.git("commit", "-q", "--amend", "-m", "better words");
+      w.othersPush();
+      w.git("pull", "-q", "--no-rebase", "--no-edit", "origin", "main");
+    },
+  };
+  for (const [name, steps] of Object.entries(cases)) {
+    const w = await world(t);
+    await saved(w, "m.txt", "n.txt");
+    await steps(w);
+    silent(await w.stop("s1"), name);
+  }
+});
+
+test("new work after a save is asked about, even inside a commit, a rebase or a pull", async (t) => {
+  const cases = {
+    "a commit with more than was saved, then pull --rebase": async (w) => {
+      w.edit("a.txt", "mine\n");
+      commit(w, "m.txt", "a.txt");
+      w.othersPush();
+      w.git("pull", "-q", "--rebase", "origin", "main");
+    },
+    "a pull, then an edit to a file that came with it": async (w) => {
+      w.othersPush();
+      w.git("pull", "-q", "origin", "main");
+      w.edit("theirs.txt", "mine\n");
+    },
+    "a pull, then a commit that changes a file that came with it": async (w) => {
+      w.othersPush();
+      w.git("pull", "-q", "origin", "main");
+      w.edit("theirs.txt", "mine\n");
+      commit(w, "theirs.txt");
+    },
+    "a commit of the saved file, then a second version": async (w) => {
+      commit(w, "m.txt");
+      w.edit("m.txt", "second\n");
+      commit(w, "m.txt");
+    },
+    "a commit pushed in the same turn, then someone else's pulled": async (w) => {
+      w.edit("a.txt", "mine\n");
+      commit(w, "a.txt");
+      w.git("push", "-q", "origin", "main");
+      w.othersPush();
+      w.git("pull", "-q", "origin", "main");
+    },
+    "a rebase that rewrites the saved commit": async (w) => {
+      commit(w, "m.txt");
+      w.edit("a.txt", "mine\n");
+      w.git("add", "a.txt");
+      w.git("commit", "-q", "--fixup", "HEAD");
+      w.git("-c", "sequence.editor=true", "rebase", "-q", "-i", "--autosquash", "origin/main");
+    },
+  };
+  for (const [name, steps] of Object.entries(cases)) {
+    const w = await world(t);
+    await saved(w, "m.txt");
+    await steps(w);
+    asks(await w.stop("s1"), name);
+  }
+});
+
+test("work an agent committed elsewhere and brought in is asked about, also when it pushed it in the same turn", async (t) => {
+  const mergeSide = (w) => {
+    const side = path.join(w.root, "side");
+    w.git("worktree", "add", "-q", "-b", "side", side);
+    writeFileSync(path.join(side, "a.txt"), "two\n");
+    w.git("-C", side, "commit", "-qam", "two");
+    w.git("merge", "-q", "side");
+  };
+  const local = await world(t);
+  await local.start("s1");
+  mergeSide(local);
+  asks(await local.stop("s1"), "merged here");
+
+  const pushed = await world(t);
+  await pushed.start("s1");
+  mergeSide(pushed);
+  pushed.git("push", "-q", "origin", "main");
+  asks(await pushed.stop("s1"), "merged here, then pushed");
+
+  const left = await world(t);
+  await left.start("s1");
+  left.git("checkout", "-q", "-b", "side");
+  left.edit("a.txt", "two\n");
+  left.git("commit", "-qam", "two");
+  left.git("checkout", "-q", "main");
+  asks(await left.stop("s1"), "committed on a branch it then left");
+});
+
+test("no request the agent cannot act on: no key, Hypher down, or a note this version cannot save over; an outage is told to the person once", async (t) => {
   const noKey = await world(t, { key: false });
   await noKey.start("s1");
   noKey.edit("a.txt", "two\n");
@@ -230,12 +360,23 @@ test("no request the agent cannot act on: no key, Hypher down, or a note this ve
   await down.start("s1");
   down.edit("a.txt", "two\n");
   down.server.status = 503;
-  silent(await down.stop("s1"), "Hypher is down");
+  const unreachable = { systemMessage: "Hypher can't be reached right now, so the latest notes on this work aren't saved. Your files are not affected." };
+  assert.deepEqual(await down.stop("s1"), unreachable, "Hypher is down");
+  silent(await down.stop("s1"), "still down");
+  down.edit("a.txt", "three\n");
+  silent(await down.stop("s1"), "still down, more work");
   down.server.status = 401;
-  silent(await down.stop("s1"), "the key was refused");
+  const refused = { systemMessage: "Hypher didn't accept this computer's key, so the latest notes on this work aren't saved. Run `hypher init` again." };
+  assert.deepEqual(await down.stop("s1"), refused, "the key was refused");
+  silent(await down.stop("s1"), "still refused");
   down.server.status = 200;
   asks(await down.stop("s1"), "Hypher is back");
   assert.equal(listOutbox(down.env).length, 1, "the checkpoint waits here until Hypher is back");
+  down.later();
+  down.edit("a.txt", "four\n");
+  silent(await down.stop("s1"), "never twice in a row");
+  down.server.status = 503;
+  assert.deepEqual(await down.stop("s1"), unreachable, "a new outage");
 
   const newer = await world(t);
   await newer.start("s0");
@@ -330,6 +471,18 @@ test("a problem is shown to the person once a day, and again after Hypher worked
   assert.equal("systemMessage" in await w.start("s4"), false);
   w.server.status = 503;
   assert.ok((await w.start("s5")).systemMessage, "a new outage");
+});
+
+test("a start that Hypher refuses is shown to the person once a day", async (t) => {
+  const w = await world(t);
+  for (const status of [400, 403, 404, 429]) {
+    w.server.status = status;
+    const start = await w.start(`s${status}`);
+    assert.equal(start.systemMessage, "Hypher couldn't load your project notes, so this session started without them. Run `hypher doctor` to see why.", String(status));
+    assert.equal("systemMessage" in await w.start(`again${status}`), false, String(status));
+    w.server.status = 200;
+    await w.start(`works${status}`);
+  }
 });
 
 test("files that do not match the saved handoff are said in one plain sentence", async (t) => {

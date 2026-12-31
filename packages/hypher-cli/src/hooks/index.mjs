@@ -22,7 +22,7 @@ import { cloudMode, findLink, uploadNow } from "../cloud.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, extractBashEvidence, readLocalEvidence, recordLocalEvidence } from "../evidence.mjs";
 import { savedElsewhere } from "../ledger.mjs";
-import { noticeFor } from "../notices.mjs";
+import { hypherWorked, noticeFor, unsavedNotice } from "../notices.mjs";
 import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
 import { flushVerdicts } from "../verdictReports.mjs";
 import { forAgent, KEEPS_SEAL_BASELINE, resumeHere } from "../session.mjs";
@@ -184,9 +184,8 @@ async function stop(agent, env, input, now = Date.now()) {
   const recentEvidence = readLocalEvidence(env, snapshot.root, snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
   recordCheckpoint(env, snapshot, "Stop", now, agent, recentEvidence);
   const client = createClient({ env, timeoutMs: HOOK_TIMEOUT_MS });
-  let uploaded = null;
-  if (cloudMode(env)) uploaded = await uploadNow(env, snapshot, { always: true, now });
-  else if (shouldFlush(env, now)) uploaded = await flushOutbox(client, { env, now }).catch(() => null);
+  if (cloudMode(env)) await uploadNow(env, snapshot, { always: true, now });
+  else if (shouldFlush(env, now)) await flushOutbox(client, { env, now }).catch(() => null);
   await flushVerdicts(client, { env, now });
 
   const state = readWorktreeState(env, snapshot.root) ?? {};
@@ -198,7 +197,6 @@ async function stop(agent, env, input, now = Date.now()) {
   // Never block twice in a row: the version's flag when it sends one, else local state.
   if (input.stop_hook_active === true || branch.blockedLast) return pass();
   const base = baselineFor(state, input.session_id, snapshot.branch);
-  if (base?.tree === snapshot.tree) return pass();
   if (!base || !hasUnsavedWork(snapshot, base)) {
     const settled = baselineAt(snapshot);
     return pass((current) => withSessionBaseline(current, input.session_id, settled));
@@ -206,9 +204,15 @@ async function stop(agent, env, input, now = Date.now()) {
   const askedRecently = typeof branch.askedAt === "number" && now - branch.askedAt < ASK_AGAIN_AFTER_MS;
   if (askedRecently || branch.askedTree === snapshot.tree) return pass();
   // A request the agent cannot act on is only noise. The checkpoint above still tells the next agent what changed.
-  if (!loadCredential(env).apiKey || parseHandoffProposalLenient(state.proposal).readOnly) return pass();
-  const elsewhere = uploaded?.unavailable ? "unreachable" : await savedElsewhere(client, { projectId: found.link.projectId, snapshot });
-  if (elsewhere === "unreachable") return pass();
+  const credential = loadCredential(env);
+  if (!credential.apiKey || parseHandoffProposalLenient(state.proposal).readOnly) return pass();
+  const elsewhere = await savedElsewhere(client, { projectId: found.link.projectId, snapshot });
+  if (elsewhere === "unreachable" || elsewhere === "refused") {
+    pass();
+    const notice = unsavedNotice(env, elsewhere, credential.source, now);
+    return notice && { systemMessage: notice };
+  }
+  hypherWorked(env);
   if (elsewhere === "saved") {
     const settled = baselineAt(snapshot);
     return pass((current) => withSaved(current, settled));
