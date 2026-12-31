@@ -77,13 +77,13 @@ Sent during `resume` (including `SessionStart`) only when an older server omits 
 
 ### `GET /api/cli/ledger`
 
-Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100), or when `hypher seal --retire-constraint` is given words, or comes with new rules, and looks up active constraints (`kind=constraint`). Sends no request body.
+Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100), or when `hypher seal --retire-constraint` is given words, or comes with new rules, and looks up active constraints (`kind=constraint`). The `Stop` hook also sends it before it asks an agent for a save (`section=workstreams`, `limit=1`), to learn whether these files were already saved through another door; the comparison happens on this computer. Sends no request body.
 
 | Query parameter | What it is | Example | Source |
 |---|---|---|---|
 | `section` | Ledger section requested by the CLI (`items`, `disputes`, or `workstreams`) | `"items"` | `src/ledger.mjs` |
 | `kind` | Optional item filter (`decision` when resolving `--replaces` by words, `constraint` for `--retire-constraint`) | `"decision"` | `src/ledger.mjs` |
-| `limit` | Page size (`100` by default) | `"100"` | `src/ledger.mjs` |
+| `limit` | Page size (`100` by default, `1` at `Stop`) | `"100"` | `src/ledger.mjs` |
 | `cursor` | Pagination cursor returned by the previous page | `"cursor-1"` | Previous server response |
 | `projectId` | Linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
 | `branch` | Current git branch name | `"main"` | `git rev-parse --abbrev-ref HEAD` |

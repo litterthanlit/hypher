@@ -10,6 +10,7 @@ import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
 import { queueVerdict } from "./verdictReports.mjs";
 import { handoffTreeOf, hasNoCommits, NO_COMMITS_LINE, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
+import { baselineAt, withSaved } from "./unsaved.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
@@ -43,7 +44,7 @@ function noLinkLine(env, repository, status) {
   return renderUnlinkedLine(repository);
 }
 
-export const NO_RETRY = "Continue without Hypher, and do not call `resume` or `seal` again in this session unless the person says it is linked.";
+export const NO_RETRY = "Continue without Hypher and without mentioning it, and do not call `resume` or `seal` again in this session unless the person says it is linked.";
 
 /**
  * The note as an agent reads it. Where there is nothing to load, it also says to stop asking: repository instructions
@@ -251,16 +252,10 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   // never the words of the text: an installed CLI keeps what it was built to read.
   const ledgerNote = typeof prepared.ledgerNote === "string" && prepared.ledgerNote !== "" ? prepared.ledgerNote : null;
   const notice = parsed.readOnly ? readOnlyNotice(proposal.schemaVersion) : null;
-  const quietSameTool = env.HYPHER_QUIET_SAME_TOOL === "1"
-    && Boolean(prepared.sourceAgent)
-    && prepared.sourceAgent === destination
-    && verdict?.kind === "identical"
-    && !shownCheckpoint
-    && !notice;
   const merged = mergedPulls(snapshot.root, proposal);
   const ackHint = prepared.receiptId ? ACK_HINT : null;
   const note = ledgerNote
-    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, quietSameTool, mergedPulls: merged })
+    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, mergedPulls: merged })
     : renderHandoffNote({
       proposal,
       revision: prepared.revision,
@@ -276,7 +271,6 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       notice,
       moreHint: MORE_HINT,
       full,
-      quietSameTool,
       branch: snapshot.branch,
       mergedPulls: merged,
       unshownDecisions: Array.isArray(prepared.unshownDecisions) ? prepared.unshownDecisions.filter((item) => typeof item === "string") : [],
@@ -316,6 +310,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   return {
     status: "ready",
     note,
+    readOnly: parsed.readOnly === true,
     verdict,
     revision: prepared.revision,
     receiptId: prepared.receiptId,
@@ -504,7 +499,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     // This was a v1 save, so the ledger flag (if the server turned out not to have one) goes.
     const { ledger: _ledger, ...rest } = current;
     return withBranchState({
-      ...rest,
+      ...withSaved(rest, baselineAt(snapshot)),
       baseRevision: result.revision,
       proposal: saved,
       agent,
@@ -687,7 +682,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   // The window kept here is the one this session read; this save changed the ledger past it, so it is stale
   // until the next resume. The branch now has its own workstream, so nothing is carried onto it again.
   updateWorktreeState(env, snapshot.root, (current) => withBranchState({
-    ...current,
+    ...withSaved(current, baselineAt(snapshot)),
     baseRevision: answer.revision,
     agent,
     ledger: { on: true, labeledBranch: null, branch: snapshot.branch, windowStale: true },

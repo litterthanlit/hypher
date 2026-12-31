@@ -26,13 +26,10 @@ import {
   describeMergedPulls,
   describeVerdict,
   NOTE_CHAR_LIMIT,
-  NOTE_FIRST_REPLY,
-  NOTE_FIRST_REPLY_QUIET,
   NOTE_FRAME_CLOSE,
   NOTE_FRAME_OPEN,
   NOTE_PREAMBLE,
   noteText,
-  OLD_NOTE_PREFIX,
   type NoteCheckpoint,
   type NoteVerdict,
 } from "./handoffNote";
@@ -67,12 +64,6 @@ export type LedgerNoteLocalInput = {
   notice?: string | null;
   /** Pull requests this note names that merged since it was saved, from the local git history. */
   mergedPulls?: number[];
-  /**
-   * Use the quieter one-line first-reply prompt when resuming on the same tool with an identical tree,
-   * no newer unsealed checkpoint, no notice, and no open disputes in the ledger note. An old note, or one
-   * whose pull request has merged, never gets it.
-   */
-  quietSameTool?: boolean;
 };
 
 const TIERS = [
@@ -105,12 +96,7 @@ function place(input: LedgerNoteLocalInput, body: string[], tier: (typeof TIERS)
   };
   const find = (prefix: string) => out.slice(0, above()).findIndex((line) => line.startsWith(prefix));
 
-  const hasDisputes = out.some((line) => line.startsWith("Disputes ("));
   const merged = describeMergedPulls(input.mergedPulls);
-  if (input.quietSameTool && !hasDisputes && !merged && find(OLD_NOTE_PREFIX) < 0 && !input.notice && !input.checkpoint) {
-    const firstReplyAt = out.slice(0, above()).indexOf(NOTE_FIRST_REPLY);
-    if (firstReplyAt >= 0) out[firstReplyAt] = NOTE_FIRST_REPLY_QUIET;
-  }
 
   let treeAt = find(LEDGER_NOTE_ANCHORS.tree);
   if (input.verdict) {

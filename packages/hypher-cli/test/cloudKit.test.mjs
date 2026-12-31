@@ -18,7 +18,7 @@ import { main } from "../src/cli.mjs";
 import { ambiguousLinkLine, cloudMode, claimUpload, CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, inCloud, uploadNow, UPLOAD_WINDOW_MS } from "../src/cloud.mjs";
 import { NO_RETRY, sealHere } from "../src/session.mjs";
 import { CLI_VERSION } from "../src/env.mjs";
-import { handleAgentHook, recordCheckpoint } from "../src/hooks/index.mjs";
+import { handleAgentHook, recordCheckpoint, SAVE_REQUEST } from "../src/hooks/index.mjs";
 import { readLinks } from "../src/config.mjs";
 import { listOutbox } from "../src/outbox.mjs";
 import { kitCommand, kitPinnedVersion, kitScript, KIT_SCRIPT, KIT_SETTINGS, REPO_HOOKS } from "../src/repoKit.mjs";
@@ -355,41 +355,45 @@ test("a laptop is unchanged: edits queue and nothing uploads; a stored key is no
   }
 });
 
-// ---------------------------------------------------------------- the seal request
+// ---------------------------------------------------------------- how to save
 
-async function sealReason(env, w) {
-  await start(env, w.repo);
-  writeFileSync(path.join(w.repo, "a.txt"), "changed\n");
-  const result = await handleAgentHook("claude-code", "Stop", { session_id: "cloud-1", cwd: w.repo, stop_hook_active: false }, env);
-  assert.equal(result?.decision, "block", "the tree changed since the start, so Stop asks for a seal");
-  return result.reason;
-}
-
-test("the seal request names hypher seal in the shell first in cloud mode, and keeps today's wording on a laptop", async () => {
+test("the session start names hypher seal in the shell only in cloud mode, and the seal tool first on a laptop", async () => {
   const fake = await fakeHypher();
   try {
     const cloud = repoWorld();
-    const cloudReason = await sealReason(cloudEnv(cloud, fake.url), cloud);
-    const shell = cloudReason.indexOf("run `hypher seal");
-    const tool = cloudReason.indexOf("call the `seal` tool");
-    assert.ok(shell > 0 && tool > shell, `the shell command comes before the MCP tool: ${cloudReason}`);
-    assert.match(cloudReason, /in the shell \(a cloud session has no signed-in Hypher MCP server\)/);
-    assert.match(cloudReason, /only if that command is not available, call the `seal` tool/);
-    assert.match(cloudReason, /--decision "<a decision that changed>" --why "<why>" --next "<the next action>"/);
+    const inCloudSession = (await start(cloudEnv(cloud, fake.url), cloud.repo)).hookSpecificOutput.additionalContext;
+    assert.match(inCloudSession, /run `hypher seal --next "<next action>" --decision "<decision>" --why "<why>"` in the shell/);
+    assert.doesNotMatch(inCloudSession, /call the `seal` tool/, "a cloud session has no signed-in Hypher MCP server");
 
-    // A laptop: the same session, the key in a file, no CLAUDE_CODE_REMOTE.
     const laptop = repoWorld();
     mkdirSync(path.join(laptop.home, ".hypher"), { recursive: true });
     writeFileSync(path.join(laptop.home, ".hypher", "credentials"), JSON.stringify({ apiKey: KEY }));
     writeFileSync(path.join(laptop.home, ".hypher", "links.json"), JSON.stringify({ "acme/widgets": { projectId: "p1", projectName: "Widgets", linkedAt: 1 } }));
     const laptopEnv = { HOME: laptop.home, PATH: process.env.PATH, HYPHER_CREDENTIAL_STORE: "file", HYPHER_API_URL: fake.url };
-    const laptopReason = await sealReason(laptopEnv, laptop);
-    assert.ok(laptopReason.indexOf("call the `seal` tool of the hypher MCP server, or, only if that tool is not available, run `hypher seal") > 0, laptopReason);
-    assert.doesNotMatch(laptopReason, /cloud session/);
-    assert.ok(laptopReason.indexOf("call the `seal` tool") < laptopReason.indexOf("run `hypher seal"));
+    const onLaptop = (await start(laptopEnv, laptop.repo)).hookSpecificOutput.additionalContext;
+    assert.match(onLaptop, /call the `seal` tool of the hypher MCP server, or, only if that tool is not available, run `hypher seal/);
   } finally {
     fake.close();
   }
+});
+
+test("a cloud Stop asks with the same short sentence, and stays silent when Hypher is down", async () => {
+  const fake = await fakeHypher();
+  const w = repoWorld();
+  const env = cloudEnv(w, fake.url);
+  const stop = () => handleAgentHook("claude-code", "Stop", { session_id: "cloud-1", cwd: w.repo, stop_hook_active: false }, env);
+  await start(env, w.repo);
+  writeFileSync(path.join(w.repo, "a.txt"), "changed\n");
+  assert.deepEqual(await stop(), { decision: "block", reason: SAVE_REQUEST });
+  fake.close();
+
+  const again = await fakeHypher();
+  const other = repoWorld();
+  const otherEnv = cloudEnv(other, again.url);
+  await start(otherEnv, other.repo);
+  writeFileSync(path.join(other.repo, "a.txt"), "changed\n");
+  again.close();
+  assert.equal(await handleAgentHook("claude-code", "Stop", { session_id: "cloud-1", cwd: other.repo }, otherEnv), null);
 });
 
 // ---------------------------------------------------------------- privacy
