@@ -32,17 +32,16 @@ function pad(text, width) {
   return text.length >= width - 1 ? `${text}  ` : text + " ".repeat(width - text.length);
 }
 
-/** True when ~/.hypher already holds anything other than an empty dir or state/sent.jsonl from a prior attempt. */
-function hypherHomeHasOtherFiles(hypherHome) {
-  if (!existsSync(hypherHome)) return false;
+/** Preserve existing directories, including empty ones. Failed connects can leave a log and version cache. */
+function ownsHypherHome(hypherHome) {
+  if (!existsSync(hypherHome)) return true;
   try {
     const top = readdirSync(hypherHome);
-    if (top.length === 0) return false;
-    if (top.length !== 1 || top[0] !== "state") return true;
+    if (top.length !== 1 || top[0] !== "state") return false;
     const state = readdirSync(path.join(hypherHome, "state"));
-    return !(state.length === 0 || (state.length === 1 && state[0] === "sent.jsonl"));
+    return state.includes("sent.jsonl") && state.every((file) => file === "sent.jsonl" || file === "version-check.json");
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -135,7 +134,7 @@ export async function run({ flags, io }) {
   const p = paths(env);
   const home = p.home;
   // Check before device flow (which logs to state/sent.jsonl) so uninstall removes ~/.hypher cleanly when init created it.
-  const hypherHomeOwned = !hypherHomeHasOtherFiles(p.hypherHome);
+  const hypherHomeOwned = ownsHypherHome(p.hypherHome);
   const changed = [];
   const summary = { ok: true, tools: {}, changed, link: null, key: null };
 
@@ -183,8 +182,11 @@ export async function run({ flags, io }) {
         if (promptLine) say(`  ${promptLine}`);
         if (promptLine) summary.keychain = promptLine;
         const saved = saveCredential(flow.result.apiKey, env);
-        if (!saved.ok) {
-          say(`  ✗ ${saved.error}`);
+        // Hooks must be able to read the exact key that the store accepted.
+        if (saved.ok) credential = loadCredential(env);
+        if (!saved.ok || credential.apiKey !== flow.result.apiKey) {
+          say(`  ✗ ${saved.ok ? "Hypher could not read back the approved key." : saved.error}`);
+          say(`  Revoke the unused key in Settings → API keys: ${API_KEYS_URL}`);
           summary.ok = false;
         } else {
           approved = flow.result;
@@ -193,7 +195,6 @@ export async function run({ flags, io }) {
           config.keyName = approved.keyName;
           config.credentialStore = saved.store;
           summary.key = approved.keyName;
-          credential = loadCredential(env);
           say(`  ✓ Approved · key "${approved.keyName}" (revoke in Settings → API keys: ${API_KEYS_URL})`);
         }
       }
@@ -226,9 +227,13 @@ export async function run({ flags, io }) {
   const manifest = readManifest(env);
   recordEntry(manifest, { kind: "hypher-home", id: "hypher-home", path: p.hypherHome,
     createdByInit: manifest.entries.find((entry) => entry.id === "hypher-home")?.createdByInit ?? hypherHomeOwned });
+  config.apiBase = apiBase(env, config);
   if (savedCredential && approved) {
     recordEntry(manifest, { kind: "credential", id: "credential", store: savedCredential.store });
     recordEntry(manifest, { kind: "api-key", id: "api-key", keyId: approved.keyId, keyName: approved.keyName });
+    // Keep approval reversible even if copying the CLI below fails or is interrupted.
+    writeManifest(manifest, env);
+    writeConfig(config, env);
   }
 
   const addSkills = (tool) => {
@@ -247,7 +252,6 @@ export async function run({ flags, io }) {
   // 2. Pinned copy, so nothing calls npx at session start.
   const shimChange = installPinnedCopy(env, manifest);
   if (shimChange !== "unchanged") changed.push([p.shim, `installed ${CLI_VERSION} (Hypher's own files stay in ~/.hypher)`]);
-  config.apiBase = apiBase(env, config);
   config.machineName = config.machineName ?? machineName(env);
   config.nodePath = process.execPath;
   config.installedVersion = CLI_VERSION;
