@@ -483,6 +483,57 @@ test("a save made through another door is recognised by its files, and only then
   silent(await w.stop("s1"), "and remembered, with no second look");
 });
 
+test("a save of this branch made through another door does not cover a commit left on another branch", async (t) => {
+  const savedHere = (w) => {
+    w.server.lastSave = { branch: "main", commit: w.git("rev-parse", "HEAD"), dirty: false };
+  };
+  const onSide = (w) => {
+    w.git("checkout", "-q", "-b", "side");
+    w.edit("a.txt", "side\n");
+    w.git("commit", "-qam", "side");
+  };
+  const pulled = (w) => { w.othersPush(); w.git("pull", "-q", "origin", "main"); };
+
+  const w = await world(t);
+  await w.start("s1");
+  onSide(w);
+  w.git("checkout", "-q", "main");
+  await w.start("s2");
+  pulled(w);
+  w.edit("b.txt", "mine\n");
+  w.git("add", "-A");
+  w.git("commit", "-qm", "mine");
+  savedHere(w);
+  silent(await w.stop("s2"), "main's save covers the second session");
+  asks(await w.stop("s1"), "but not the first session's commit on side");
+  silent(await w.stop("s1"), "never twice in a row");
+  w.later();
+  w.edit("b.txt", "more\n");
+  w.git("commit", "-qam", "more");
+  savedHere(w);
+  silent(await w.stop("s1"), "asked about side once, so main's next save is enough");
+
+  const moved = await world(t);
+  await moved.start("s1");
+  moved.edit("a.txt", "side\n");
+  moved.git("commit", "-qam", "side");
+  moved.git("branch", "side");
+  moved.git("reset", "-q", "--hard", "origin/main");
+  pulled(moved);
+  savedHere(moved);
+  asks(await moved.stop("s1"), "moved to a side branch with a reset");
+
+  const back = await world(t);
+  await back.start("s1");
+  onSide(back);
+  back.git("checkout", "-q", "main");
+  pulled(back);
+  back.git("checkout", "-q", "side");
+  back.git("rebase", "-q", "main");
+  back.server.lastSave = { branch: "side", commit: back.git("rev-parse", "HEAD"), dirty: false };
+  silent(await back.stop("s1"), "nothing is left behind once the commit was rebased here");
+});
+
 // ---------------------------------------------------------------- what the agent is told, and what the person sees
 
 test("a full ledger note keeps the saving instructions, with many changed files, a checkpoint and the acknowledge hint", async (t) => {

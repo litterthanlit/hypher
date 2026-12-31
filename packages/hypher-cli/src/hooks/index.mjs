@@ -31,7 +31,7 @@ import { recordStartOutcome } from "../startOutcome.mjs";
 import { readRepoIdentity, takeSnapshot } from "../snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "../state.mjs";
 import { findSecret } from "../secrets.mjs";
-import { baselineAt, baselineFor, hasUnsavedWork, withSaved, withSessionBaseline } from "../unsaved.mjs";
+import { baselineAt, baselineFor, hasUnsavedWork, savedHereCovers, withSavedElsewhere, withSessionBaseline } from "../unsaved.mjs";
 import { NOTE_CHAR_LIMIT } from "../../vendor/handoffNote.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 import { parseHandoffProposalLenient } from "../../vendor/structuredHandoff.mjs";
@@ -217,14 +217,13 @@ async function stop(agent, env, input, now = Date.now()) {
     return notice && { systemMessage: notice };
   }
   hypherWorked(env);
-  // With the files as they were, the unsaved work is a commit on another branch, and this branch's save says nothing of it.
-  if (elsewhere === "saved" && snapshot.tree !== base.tree) {
-    const settled = baselineAt(snapshot);
-    return pass((current) => withSaved(current, settled));
-  }
-  updateWorktreeState(env, snapshot.root, (current) => withBranchState(current, snapshot.branch, {
-    askedAt: now, askedTree: snapshot.tree, blockedLast: true,
-  }));
+  if (elsewhere === "saved" && savedHereCovers(snapshot, base)) return pass((current) => withSavedElsewhere(current, snapshot));
+  const { commit, move } = baselineAt(snapshot);
+  updateWorktreeState(env, snapshot.root, (current) => withBranchState(
+    withSessionBaseline(current, input.session_id, { ...base, asked: { commit, move } }),
+    snapshot.branch,
+    { askedAt: now, askedTree: snapshot.tree, blockedLast: true },
+  ));
   return { decision: "block", reason: SAVE_REQUEST };
 }
 

@@ -10,7 +10,7 @@
 import { branchState } from "./state.mjs";
 import { git } from "../vendor/hypher-git.mjs";
 
-/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean, untaught?: boolean }} Baseline `untaught`: this session's start could not say how to save. */
+/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean, untaught?: boolean, asked?: { commit: string, move: string | null } }} Baseline `untaught`: this session's start could not say how to save. `asked`: where HEAD was when Stop last asked. */
 
 const MAX_MOVES = 100;
 const MAX_SESSIONS = 12;
@@ -20,6 +20,7 @@ const MAX_FETCHES = 500;
 const SWITCHED = /^checkout: moving from /;
 const TOOK_IN = /^(?:(?:pull|merge)\b.*: (?:Fast-forward|Merge made by )|reset: moving to )/;
 const MERGED_CLEANLY = /: Merge made by /;
+const RESET = /^reset: moving to /;
 const REBASE = /^(?:pull|rebase)\b.*\((start|finish)\)/;
 
 /** HEAD's moves in this worktree, newest first. Each line names the commit, the time, and what moved it. */
@@ -75,6 +76,23 @@ function wasFetched(root, { before, after, at, rebased, what }, fetched) {
   const unknown = (...options) => git(root, ["rev-list", "--max-count=2", ...options, ...(rebased ? ["--cherry-pick"] : []), `${before}...${after}`, "--not", ...known]);
   const cameIn = unknown("--right-only");
   return unknown("--left-only", "--no-merges") === "" && (cameIn === "" || (cameIn === after && MERGED_CLEANLY.test(what)));
+}
+
+/**
+ * True when this session left a commit of its own on another branch, which a save of the files here says nothing about,
+ * and Stop has not asked since. A commit whose copy is on this branch, as after a rebase, is not left behind.
+ */
+function leftWorkBehind(root, base, now) {
+  const from = base.asked ?? base;
+  const steps = from.move && from.commit ? stepsSince(root, from) : null;
+  if (!steps) return true;
+  const left = steps.filter(({ before, what }) => SWITCHED.test(what)
+    || (RESET.test(what) && git(root, ["for-each-ref", "--count=1", "--contains", before, "refs/heads"]) !== ""));
+  const fetched = left.length > 0 ? fetchedValues(root) : [];
+  return left.some(({ before, at }) => {
+    const known = fetched.filter((value) => value.at <= at).map((value) => value.commit);
+    return git(root, ["rev-list", "--max-count=1", "--right-only", "--cherry-pick", `${now.commit}...${before}`, "--not", from.commit, ...new Set(known)]) !== "";
+  });
 }
 
 /** The paths whose content differs between two trees or commits. */
@@ -145,6 +163,16 @@ export function withSessionBaseline(state, sessionId, base) {
 export function withSaved(state, base) {
   return { ...state, settled: base, sessions: Object.fromEntries(Object.entries(state.sessions ?? {}).map(([id, old]) => [id, keepUntaught(old, base)])) };
 }
+
+/** A save seen on the server covers the files here. A session keeps its baseline while it has a commit elsewhere. */
+export function withSavedElsewhere(state, snapshot) {
+  const settled = baselineAt(snapshot);
+  const settle = (old) => (old && leftWorkBehind(snapshot.root, old, snapshot) ? old : keepUntaught(old, settled));
+  return { ...state, settled: settle(state.settled), sessions: Object.fromEntries(Object.entries(state.sessions ?? {}).map(([id, old]) => [id, settle(old)])) };
+}
+
+/** Whether a save of the files here, made through another door, covers everything this session did. */
+export const savedHereCovers = (snapshot, base) => snapshot.tree !== base.tree && !leftWorkBehind(snapshot.root, base, snapshot);
 
 export function hasUnsavedWork(snapshot, base) {
   if (snapshot.tree !== base.tree) return !onlyArrived(snapshot.root, base, snapshot);
