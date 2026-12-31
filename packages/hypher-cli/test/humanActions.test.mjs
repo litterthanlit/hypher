@@ -47,7 +47,7 @@ async function runCli(argv, { env, cwd }) {
   return { code, stdout: out.join(""), stderr: err.join("") };
 }
 
-async function startMockServer(t, { deny = false } = {}) {
+async function startMockServer(t, { deny = false, reply } = {}) {
   const seen = [];
   const grants = new Map();
   let seq = 0;
@@ -81,7 +81,7 @@ async function startMockServer(t, { deny = false } = {}) {
           return;
         }
         res.end(
-          JSON.stringify({
+          JSON.stringify(reply ?? {
             status: "approved",
             ledgerResult: {
               action: grant.purpose,
@@ -164,4 +164,51 @@ test("hypher approve/retire refuses invalid IDs and secrets locally before sendi
   assert.match(secretReason.stderr, /Refused:.*secret/i);
 
   assert.equal(server.seen.length, 0, "Expected zero network requests when local validation fails");
+});
+
+test("a connection grant or inconsistent receipt never proves a decision changed", async (t) => {
+  const { home, repo } = makeRepo(t);
+  const receipts = [
+    ["approve", undefined], // The token response to connect or link also says approved.
+    ["approve", { action: "approve", itemId: "d-2", code: "approved" }],
+    ["approve", { action: "retire", itemId: "d-1", code: "retired" }],
+    ["approve", { action: "approve", itemId: "d-1", code: "already-human" }],
+    ["approve", { action: "approve", itemId: "d-1", code: "refused" }],
+    ["approve", { action: "approve", itemId: "d-1", revision: -1 }],
+    ["approve", { action: "approve", itemId: "d-1", ok: false }],
+    ["retire", { action: "retire", itemId: "d-1", code: "approved" }],
+  ];
+  for (const [action, ledgerResult] of receipts) {
+    const reply = { status: "approved", ledgerResult, apiKey: KEY };
+    const server = await startMockServer(t, { reply });
+    const env = { HOME: home, PATH: process.env.PATH, HYPHER_CREDENTIAL_STORE: "file", HYPHER_API_URL: server.url };
+    saveCredential(KEY, env);
+    saveLink("acme/widgets", { projectId: "p1", projectName: "Widgets" }, env);
+    const result = await runCli([action, "d-1", "--no-browser", "--json"], { env, cwd: repo });
+    assert.equal(result.code, 1, JSON.stringify(ledgerResult));
+    const data = JSON.parse(result.stdout);
+    assert.equal(data.ok, false);
+    assert.match(data.message, /could not confirm.*d-1.*hypher resume --full/i);
+    if (action === "retire") assert.match(data.message, /still active/);
+    assert.doesNotMatch(result.stdout + result.stderr, /d-1 (?:approved|retired)|hyp_cccc|hyp_0123/);
+  }
+});
+
+test("matching receipts support optional fields and repeat confirmations", async (t) => {
+  const { home, repo } = makeRepo(t);
+  for (const [action, itemId, code] of [
+    ["approve", "d-1", undefined],
+    ["approve", "d-1", "already-approved"],
+    ["approve", "c-1", "already-human"],
+    ["retire", "d-1", "already-retired"],
+  ]) {
+    const ledgerResult = { action, itemId, code, extra: "unrelated" };
+    const server = await startMockServer(t, { reply: { status: "approved", ledgerResult } });
+    const env = { HOME: home, PATH: process.env.PATH, HYPHER_CREDENTIAL_STORE: "file", HYPHER_API_URL: server.url };
+    saveCredential(KEY, env);
+    saveLink("acme/widgets", { projectId: "p1", projectName: "Widgets" }, env);
+    const result = await runCli([action, itemId, "--no-browser", "--json"], { env, cwd: repo });
+    assert.equal(result.code, 0);
+    assert.deepEqual(JSON.parse(result.stdout), { ok: true, action, itemId, ...(code ? { code } : {}) });
+  }
 });

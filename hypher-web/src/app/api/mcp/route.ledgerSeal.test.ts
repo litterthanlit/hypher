@@ -125,10 +125,10 @@ describe("a seal in a project whose ledger is on", () => {
       evidence: [{ command: "npm test", exitCode: 1 }],
     }, { base: 1 });
     expect(answer.structured).toMatchObject({ ok: true, code: "recorded", revision: 2, counts: { applied: 8 } });
-    // An installed CLI prints what the server says to ask, so the approval link reaches the person without an update.
+    // The condition travels with the link, even to older CLIs that add their own prompt.
     expect(text.split("\n")).toEqual([
       'Saved ledger revision 2 for "Hypher" (branch main): 8 applied. Memory did not transfer code.',
-      expect.stringMatching(/^Ask the user: Approve d-3\? https:\/\/www\.hypher\.app\/approve\/[^ ]+\/d-3 shows the exact words with one button\./),
+      expect.stringMatching(/^Share this link only if the user needs to decide\. Approve d-3\? https:\/\/www\.hypher\.app\/approve\/[^ ]+\/d-3 shows the exact words with one button\./),
     ]);
 
     const state = r.w.state();
@@ -180,7 +180,7 @@ describe("a seal in a project whose ledger is on", () => {
       decisions: [{ decision: "Tax is computed on the server", why: "Rates change" }, { decision: "Round at the cart total", why: "No drift" }, { decision: "Guest checkout only", why: "Accounts block the pilot (A)", replaces: "d-1" }],
     }, { agent: "claude-code", branch: "feat/a", base: 1, labeled: true });
     expect(a.answer.structured).toMatchObject({ revision: 2, counts: { applied: 4 } });
-    expect(a.text.split("\n").slice(1)).toEqual([expect.stringContaining("Ask the user: Approve d-3, d-4, d-5?")]);
+    expect(a.text.split("\n").slice(1)).toEqual([expect.stringContaining("Share this link only if the user needs to decide. Approve d-3, d-4, d-5?")]);
 
     const b = await cliSeal({
       nextAction: "B: write the receipt email",

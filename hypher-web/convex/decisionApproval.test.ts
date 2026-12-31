@@ -503,6 +503,10 @@ it("gives one link per ten decisions, so none is left out", () => {
   const awaitingApproval = Array.from({ length: 12 }, (_, i) => `d-${i + 1}`);
   const { ask } = withApprovalAsk({ ok: true, matchedProjectId: "p1", awaitingApproval, ask: ["First"] }, "https://www.hypher.app");
   expect(ask).toHaveLength(3);
+  for (const link of ask!.slice(1)) {
+    expect(link.slice(0, 600)).toContain("Only report approval after Hypher confirms it.");
+    expect(link).toContain("Every decision on the link is included.");
+  }
   expect(ask![2]).toContain("Approve d-11, d-12? https://www.hypher.app/approve/p1/d-11,d-12 ");
 });
 

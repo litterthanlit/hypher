@@ -4,6 +4,8 @@
  * opening it changes nothing, and an API key cannot press the button.
  */
 
+import { APPROVAL_GUIDANCE } from "./handoffNote";
+
 /** Decisions one link can carry. */
 export const APPROVAL_MAX = 10;
 
@@ -22,10 +24,10 @@ export function parseApprovalIds(raw: string): string[] | null {
 /** What an agent is told after it records decisions nobody has approved yet. */
 export function approvalAsk(origin: string, projectId: string, ids: readonly string[]): string {
   const names = ids.join(", ");
-  return `Approve ${names}? ${new URL(approvalPath(projectId, ids), origin)} shows the exact words with one button. `
-    + "Most decisions need no yes: they are saved, and other agents see them. Give the user this link only when the choice is theirs to make, such as what to build, "
-    + "what it costs, or a promise to someone, and then once, at the end of your reply. For a choice about how to build it, say nothing. "
-    + `Never ask them to paste anything, and do not call ${names} approved until they press it.`;
+  return `${APPROVAL_GUIDANCE} Approve ${names}? ${new URL(approvalPath(projectId, ids), origin)} shows the exact words with one button. `
+    + "Only report approval after Hypher confirms it. Every decision on the link is included. "
+    + "For a choice about how to build it, say nothing. It is already saved. "
+    + "For a choice about what to build, cost or a commitment, share the link once at the end of your reply. Never ask the user to paste anything.";
 }
 
 type RecordedDecisions = { ok: boolean; matchedProjectId?: string | null; awaitingApproval?: string[]; ask?: string[] };

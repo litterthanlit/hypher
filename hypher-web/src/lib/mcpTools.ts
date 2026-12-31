@@ -20,7 +20,7 @@ import {
   type AgentEventPayload,
 } from "./agentEvents";
 import { normalizeGitHubRepo, projectForRepository } from "../../shared/githubRepo";
-import { describeCheckpoint, formatAge, NOTE_CHAR_LIMIT, noteText, renderHandoffNote, type NoteCheckpoint } from "../../shared/handoffNote";
+import { describeCheckpoint, formatAge, NOTE_CHAR_LIMIT, noteText, renderHandoffNote, saveQuestionLine, type NoteCheckpoint } from "../../shared/handoffNote";
 import { approvalPath } from "../../shared/decisionApproval";
 import { ledgerReadText, recordOpsText, type LedgerRead, type OpResult, type RecordOpsCounts } from "../../shared/ledgerApi";
 import {
@@ -985,7 +985,7 @@ export function formatAgentEventWriteResult(result: {
       transfersCode: false,
       checksOut: false,
     },
-    `${destination}${revisionLine}${(result.ask ?? []).map((question) => `\nAsk the user: ${question}`).join("")}`
+    `${destination}${revisionLine}${(result.ask ?? []).map((question) => `\n${saveQuestionLine(question)}`).join("")}`
   );
 }
 

@@ -24,6 +24,17 @@ export const NOTE_FIRST_REPLY = "Hypher: this note is background for you. Use it
 export const HYPHER_UNAVAILABLE_LINE = "Hypher unavailable; starting without it. Run `hypher doctor`.";
 export const EMPTY_EVIDENCE_LINE = "Evidence: none recorded (nothing was run at this tree).";
 const MAX_FILES_SHOWN = 20;
+export const APPROVAL_GUIDANCE = "Share this link only if the user needs to decide.";
+/** An optional approval link and a dispute can arrive together in the same list. */
+export function saveQuestionLine(question) {
+    if (question.startsWith(APPROVAL_GUIDANCE))
+        return question;
+    // Older servers sent the link first, before explaining when to share it.
+    if (/^Approve d-\d+(?:, d-\d+)*\? https?:\/\/\S+\/approve\//.test(question)) {
+        return `${APPROVAL_GUIDANCE} ${question}`;
+    }
+    return `Ask the user: ${question}`;
+}
 /** One line of data: no newlines, no angle brackets, no terminal/bidi/zero-width control sequences, bounded. */
 export function noteText(value, max = 600) {
     let text = String(value ?? "")
