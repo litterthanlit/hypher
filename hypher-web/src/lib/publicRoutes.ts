@@ -7,8 +7,9 @@ export const PUBLIC_ROUTES = [
   "/pricing",
   "/beta/request",
   "/capture",
-  "/app(.*)",
-  "/app/p/(.*)",
+  // Not "/app(.*)", which also lets /approve through and shows a signed-out person an error.
+  "/app",
+  "/app/(.*)",
   "/share/s/(.*)",
   "/sign-in(.*)",
   "/sign-up(.*)",
