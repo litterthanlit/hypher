@@ -4,7 +4,7 @@ Pilot · not yet recorded for Baton. The Cursor loop itself exists and stays sup
 
 Cursor keeps its own plugin: `sessionStart` and `sessionEnd` hooks, MCP, `/hypher-brief`, and `/hypher-handoff`.
 
-## Setup (built after 0.5.0, not released)
+## Setup (from CLI 0.6.0)
 
 Run `npx @litterthanlit/hypher-cli init`, approve in the browser, and restart Cursor once. There is nothing to clone or paste, and no second sign-in in Cursor. With CLI 0.5.0 or older, `init` changes nothing in Cursor: use the manual install in the plugin's README.
 

@@ -8,7 +8,7 @@ Hypher is the project memory / control plane. Cursor is the execution environmen
 
 ## Install
 
-**With the CLI (built after 0.5.0, not released).** `npx @litterthanlit/hypher-cli init` writes this plugin into `~/.cursor/plugins/local/hypher` when it finds Cursor. Restart Cursor once. The plugin uses the key `init` stored, so Cursor needs no second sign-in. It has not been tried in a live Cursor session. What `init` writes is in the [Cursor door](../../docs/doors/cursor.md).
+**With the CLI (from CLI 0.6.0).** `npx @litterthanlit/hypher-cli init` writes this plugin into `~/.cursor/plugins/local/hypher` when it finds Cursor. Restart Cursor once. The plugin uses the key `init` stored, so Cursor needs no second sign-in. It has not been tried in a live Cursor session. What `init` writes is in the [Cursor door](../../docs/doors/cursor.md).
 
 **By hand, from this repo (until that release).**
 

@@ -37,6 +37,25 @@ Merging to `main` deploys Convex and the web app together. Vercel's production b
 
 **0.5.0** adds local Claude Code and Codex skills and preserves custom edits during updates and uninstall. Wait for the production deployment before tagging. On `prepare_handoff` the CLI sends `x-hypher-no-baseline: 1`, which the server handles since #196. If a save response is lost or unreadable, the CLI retries `post_agent_event` or `record_ops` once with identical arguments and the same idempotency key (see [WHAT-LEAVES.md](WHAT-LEAVES.md)). After npm approval, verify that `latest` is 0.5.0 before raising `HYPHER_LATEST_CLI_VERSION` in the web app. In repositories using the cloud kit, rerun `npx @litterthanlit/hypher-cli@latest init --repo` and commit the new pin. The kit does not install local skills.
 
+**0.6.0** carries:
+
+- A repository's project is found through the account ([#260](https://github.com/litterthanlit/hypher/pull/260)). Rules can be retired, and old notes say they are old ([#259](https://github.com/litterthanlit/hypher/pull/259)).
+- A cancelled or failed first `init` changes no shell or agent settings ([#262](https://github.com/litterthanlit/hypher/pull/262), [#263](https://github.com/litterthanlit/hypher/pull/263)). A revoked key gets one new approval from `init`, and a first save works through the bridge's `seal` tool ([#264](https://github.com/litterthanlit/hypher/pull/264)).
+- Session starts show nothing when they work, and `Stop` asks once, in one sentence, only about the session's own unsaved work ([#273](https://github.com/litterthanlit/hypher/pull/273)).
+- `init` installs the Cursor plugin and moves an older cloud kit to the new version. `init --repo` asks for the one yes at the end ([#268](https://github.com/litterthanlit/hypher/pull/268)).
+- A save asks for a `resume` first when it would overwrite something this session never read, and a decision without text is refused instead of dropped ([#274](https://github.com/litterthanlit/hypher/pull/274)).
+
+Wait for the production deployment of all of these before tagging: with the ledger off, the server is what refuses to retire a rule the owner wrote, and `Stop` reads `lastSave` from the server to know that work was already saved elsewhere.
+
+New permanent wire behavior, all in [WHAT-LEAVES.md](WHAT-LEAVES.md):
+
+- A session start, resume, `init` or `hypher link` with no local link sends `list_projects` with empty arguments. `init` also sends it to check a stored key. The CLI no longer sends `resolve_project_for_repo`.
+- `Stop` sends one `GET /api/cli/ledger` with the project ID and branch, just before it would ask for a save. The first save after a branch switch sends one too.
+- A save that retires a rule adds `body` to `post_agent_event`, or sends `constraint.retire` to `record_ops` when the ledger is on.
+- The Cursor plugin's two hooks send their own requests, which are not in `sent.jsonl`.
+
+After npm approval, verify that `latest` is 0.6.0, then raise `HYPHER_LATEST_CLI_VERSION` in the web app. In repositories using the cloud kit, run `npx @litterthanlit/hypher-cli@latest init` there and commit the new pin.
+
 Updating an installed CLI: `npx @litterthanlit/hypher-cli@latest init`. Running `hypher init` from an installed copy finds itself already at its own path and keeps the same version, so it does not update. Once a save carries evidence, a CLI older than 0.1.7 cannot read that handoff, and its error line wrongly says to run `hypher init`; CLIs at 0.1.6 and older cannot be fixed from the server. From 0.1.8 the CLI reads a handoff with fields it does not know, and its own error line names the `npx` command.
 
 1. On a branch, bump `version` in `packages/hypher-cli/package.json`, and merge to `main`.
