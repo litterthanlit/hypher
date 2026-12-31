@@ -274,15 +274,19 @@ function spentPins(state: LedgerState): Set<string> {
   return new Set(refs(false).filter((ref) => !inUse.has(ref)));
 }
 
-/** The approved decision this suggestion was proposed to replace, directly or as better words for another suggestion. */
-function approvedAncestor(checkpoint: LedgerCheckpoint, id: string, merged: ReadonlyMap<string, string>): string | null {
+/** In force as the person's own decision, approved or written by them, so an agent's replacement waits for their answer. */
+const heldByPerson = (item: { status: string; origin: string }) =>
+  item.status === "approved" || (item.origin === "human" && item.status !== "retired");
+
+/** The person's decision this suggestion was proposed to replace, directly or as better words for another suggestion. */
+function heldAncestor(checkpoint: LedgerCheckpoint, id: string, merged: ReadonlyMap<string, string>): string | null {
   const seen = new Set<string>();
   for (let at = checkpoint.items.find((item) => item.id === id); at && !seen.has(at.id);) {
     seen.add(at.id);
     const parent = at.claimOn ?? merged.get(at.id);
     if (!parent) break;
     at = checkpoint.items.find((item) => item.id === parent);
-    if (at?.status === "approved") return at.id;
+    if (at && heldByPerson(at)) return at.id;
   }
   return null;
 }
@@ -792,15 +796,15 @@ export async function planAppend(
     const subject = earlier && "id" in earlier ? earlier.id : op.id;
     // Rewording a waiting replacement with words already on record would drop what it waits to replace.
     if (subject && base.state.items.find((item) => item.id === subject)?.status !== "retired") {
-      const waitsOn = approvedAncestor(folded.checkpoint, subject, mergedParents);
-      if (waitsOn && waitsOn !== outcome.id && approvedAncestor(folded.checkpoint, outcome.id, mergedParents) !== waitsOn) {
+      const waitsOn = heldAncestor(folded.checkpoint, subject, mergedParents);
+      if (waitsOn && waitsOn !== outcome.id && heldAncestor(folded.checkpoint, outcome.id, mergedParents) !== waitsOn) {
         return refuse(409, "pending-replacement", `${subject} is waiting to replace ${waitsOn}, and ${outcome.id} already says these words. Supersede ${waitsOn} with them instead. Nothing was saved.`, headRevision);
       }
     }
     const claims = folded.state.disputes.find((row) => row.subject === subject)?.claims;
     if (!claims || claims.some((claim) => claim.itemId === outcome.id)) continue;
     const held = claims.find((claim) => claim.kind === "retire");
-    if (!held || !folded.state.items.some((item) => item.id === subject && item.status === "approved")) continue;
+    if (!held || !folded.state.items.some((item) => item.id === subject && heldByPerson(item))) continue;
     const first = await heldOutcome(held.seq);
     if (first?.status === "disputed" && first.id === outcome.id) continue;
     return refuse(409, "pending-replacement", `Resolve the pending change to ${subject} before reusing a different suggestion. Nothing was saved.`, headRevision);

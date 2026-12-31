@@ -3,9 +3,11 @@ import { approvalPath, parseApprovalIds, withApprovalAsk } from "../shared/decis
 import { FakeConvex } from "../shared/ledgerFakeConvex";
 import { saysTheSame } from "../shared/structuredHandoff";
 import { proposal } from "../shared/ledgerWorld";
+import type { Id } from "./_generated/dataModel";
 import { setMode } from "./ledger";
 import { recordOpsForUser } from "./ledgerApi";
 import { answerDecisions, getDecisions } from "./ledgerHuman";
+import { appendAndStore } from "./lib/ledgerEngine";
 import { put } from "./objects";
 import { commitForUser, deliverForUser } from "./structuredHandoffs";
 
@@ -205,6 +207,24 @@ describe("one yes", () => {
     expect(await w.answer("approve", decisions)).toEqual({ ok: true });
     expect(w.item("d-1")!.status).toBe("retired");
     expect(w.item(candidate)!.status).toBe("approved");
+  });
+
+  it("protects a decision the person wrote without pinning the same way", async () => {
+    const swap = (id: string, text: string) => ({ type: "decision.supersede", id, text, reason: "New evidence" });
+    for (const lose of [[swap("d-1", "Proof first"), swap("d-3", "Speed first")], [swap("d-1", "Speed first"), swap("d-1", "Proof first")]]) {
+      const w = await start();
+      await w.fake.run((ctx) => appendAndStore(ctx, {
+        userId: "u1", projectId: w.projectId as Id<"objects">, origin: "human", actor: { agent: "human", client: "hypher-web" }, now: 15,
+        call: { baseRevision: 0, idempotencyKey: "human", repo: REPO, ops: [{ type: "decision.add", text: "Council first", reason: "Mine" }] },
+      }), {});
+      await w.agent([add("Speed first")]);
+      if (lose[1].id === "d-1") await w.agent([add("Proof first")]);
+      expect(w.item("d-1")).toMatchObject({ origin: "human", status: "reported" });
+      expect((await w.agent([lose[0]])).ok).toBe(true);
+      const before = w.fake.dump();
+      expect(await w.agent([lose[1]])).toMatchObject({ ok: false, code: "pending-replacement", error: expect.stringContaining("d-1") });
+      expect(w.fake.dump()).toEqual(before);
+    }
   });
 
   it("keeps a held change of reason open when a no settles the replacement", async () => {
