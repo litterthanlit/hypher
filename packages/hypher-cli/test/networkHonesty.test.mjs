@@ -62,6 +62,9 @@ async function fakeServer(behavior) {
       if (req.url.startsWith("/api/cli/checkpoints")) return json(200, { ok: true, checkpoint: null });
       if (req.url.startsWith("/api/mcp")) {
         const message = JSON.parse(raw);
+        if (message.params?.name === "list_projects") {
+          return json(200, { jsonrpc: "2.0", id: message.id, result: { structuredContent: { projects: [] } } });
+        }
         return json(200, { jsonrpc: "2.0", id: message.id, result: { structuredContent: { ok: false, code: "no-handoff" }, content: [{ type: "text", text: "no handoff" }] } });
       }
       return json(404, { ok: false, error: "not found" });

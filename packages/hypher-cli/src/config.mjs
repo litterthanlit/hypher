@@ -25,7 +25,7 @@ export function writeConfig(config, env = process.env) {
   writeJson(paths(env).config, config);
 }
 
-/** @returns {Record<string, { projectId: string, projectName?: string, linkedAt: number }>} */
+/** @returns {Record<string, { projectId: string, projectName?: string, linkedAt: number, source?: "account" }>} */
 export function readLinks(env = process.env) {
   const links = readJson(paths(env).links, {});
   return links && typeof links === "object" ? links : {};

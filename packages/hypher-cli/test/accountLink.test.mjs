@@ -160,6 +160,9 @@ test("a link chosen on this computer wins over the account's", async (t) => {
   await start("codex", w);
   assert.deepEqual(hypher.tools, ["prepare_handoff"]);
   assert.equal(readLinks(w.env)["acme/widgets"].projectId, "p-local");
+  assert.match(await cli(["link", "--no-browser"], w), /linked to more than one/);
+  assert.equal(w.git("status", "--porcelain"), "", "link must not write a repository block on an ambiguous lookup");
+  assert.equal(readLinks(w.env)["acme/widgets"].projectId, "p-local");
 });
 
 test("Hypher down, or no key: nothing is linked, and the line is true", async (t) => {
@@ -184,6 +187,62 @@ test("init and doctor find the account's link too", async (t) => {
   const fresh = laptop(hypher.url);
   assert.match(await cli(["init", "--yes", "--no-path"], fresh), /✓ acme\/widgets → project "Widgets"/);
   assert.match(readFileSync(path.join(fresh.repo, "AGENTS.md"), "utf8"), /hypher:begin/, "init was asked for, so it adds its block");
+});
+
+test("doctor checks a saved link against one fresh listing and follows a moved or removed project", async (t) => {
+  const hypher = await fakeHypher(t, [ACME]);
+  const w = laptop(hypher.url);
+  saveLink("acme/widgets", { projectId: "old", projectName: "Old" }, w.env);
+  assert.match(await cli(["doctor"], w), /✓ Repository\s+acme\/widgets → project "Widgets"/);
+  assert.equal(readLinks(w.env)["acme/widgets"].projectId, "p1");
+  hypher.projects = [];
+  assert.match(await cli(["doctor"], w), /is not linked/);
+  assert.deepEqual(readLinks(w.env), {});
+  assert.deepEqual(hypher.tools, ["list_projects", "list_projects"]);
+});
+
+test("a missing project list does not drop a saved link or initiate a device flow", async (t) => {
+  const hypher = await fakeHypher(t, [ACME]);
+  const w = laptop(hypher.url);
+  await start("codex", w);
+  hypher.projects = null;
+  hypher.refuse = true;
+  assert.match(contextOf(await start("codex", w)), /Hypher unavailable/);
+  assert.equal(readLinks(w.env)["acme/widgets"].projectId, "p1");
+  assert.match(await cli(["link", "--no-browser"], w), /Hypher unavailable/);
+  assert.ok(hypher.bodies.every((body) => !body.includes("/api/cli/device")));
+});
+
+test("link clears a stale saved mapping when the account now has two different matches", async (t) => {
+  const hypher = await fakeHypher(t, [ACME, { ...ACME, id: "p2" }]);
+  const w = laptop(hypher.url);
+  saveLink("acme/widgets", { projectId: "old", projectName: "Old" }, w.env);
+  assert.match(await cli(["link", "--no-browser"], w), /more than one/);
+  assert.deepEqual(readLinks(w.env), {});
+  await handleAgentHook("claude-code", "Stop", { cwd: w.repo }, w.env);
+  assert.deepEqual(listOutbox(w.env), []);
+});
+
+test("doctor and link never promote an automatic match into a local choice when projects become ambiguous", async (t) => {
+  for (const command of ["doctor", "link"]) {
+    const hypher = await fakeHypher(t, [ACME]);
+    const w = laptop(hypher.url);
+    await start("codex", w);
+    assert.equal(readLinks(w.env)["acme/widgets"].projectId, "p1");
+    hypher.projects.push({ ...ACME, id: "p2" });
+    assert.match(await cli([command, "--no-browser"], w), /linked to more than one/);
+    assert.deepEqual(readLinks(w.env), {});
+  }
+});
+
+test("after a refused cloud link, the next hooks keep the new ambiguous result", async (t) => {
+  const hypher = await fakeHypher(t, [ACME, { ...ACME, id: "p2" }]);
+  const w = laptop(hypher.url, { key: false });
+  Object.assign(w.env, { CLAUDE_CODE_REMOTE: "true", HYPHER_API_KEY: KEY });
+  saveLink("acme/widgets", { projectId: "old", projectName: "Old" }, w.env);
+  assert.match(contextOf(await start("claude-code", w)), /more than one/);
+  await handleAgentHook("claude-code", "SessionEnd", { cwd: w.repo }, w.env);
+  assert.deepEqual(hypher.tools, ["prepare_handoff", "list_projects"]);
 });
 
 test("the bridge: an unlinked repository and a folder outside git each get one calm answer that says not to retry", async (t) => {

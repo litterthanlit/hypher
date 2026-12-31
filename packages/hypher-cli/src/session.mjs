@@ -4,7 +4,7 @@
  */
 import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } from "./api.mjs";
 import { readActiveDecisions, readWholeLedger } from "./ledger.mjs";
-import { ambiguousLinkLine, CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud, refreshLink } from "./cloud.mjs";
+import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, filterSafeCheckpointEvidence, readLocalEvidence } from "./evidence.mjs";
 import { canonicalJson, sha256 } from "./fsutil.mjs";
 import { flushOutbox } from "./outbox.mjs";
@@ -38,8 +38,8 @@ export const MORE_HINT = "run `hypher resume --full`";
 const NOT_CONNECTED_LINE = "Hypher is not connected on this computer; starting without it. Run `hypher init` in a terminal.";
 
 function noLinkLine(env, repository, status) {
-  if (status === "ambiguous") return ambiguousLinkLine(repository);
-  return inCloud(env) ? cloudUnlinkedLine(repository) : renderUnlinkedLine(repository);
+  if (status === "ambiguous" || inCloud(env)) return cloudUnlinkedLine(repository, status);
+  return renderUnlinkedLine(repository);
 }
 
 export const NO_RETRY = "Continue without Hypher, and do not call `resume` or `seal` again in this session unless the person says it is linked.";
@@ -175,7 +175,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     const prepare = async () => (await client.tool("prepare_handoff", { projectId: link.projectId, destination, currentRepo })).structured;
     prepared = await prepare();
     if (prepared.code === "wrong-project") {
-      const fresh = await refreshLink(env, identity.repository, link, { timeoutMs });
+      const fresh = await findLink(env, identity.repository, { refused: link, now, timeoutMs });
       if (fresh.link) {
         link = fresh.link;
         prepared = await prepare();

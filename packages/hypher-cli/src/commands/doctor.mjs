@@ -5,7 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { CLI_VERSION, INTEGRATIONS_URL, inCodexSandbox, paths } from "../env.mjs";
-import { readConfig } from "../config.mjs";
+import { linkFor, readConfig } from "../config.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { installedHookEvents, missingHooks } from "../claude.mjs";
@@ -23,7 +23,7 @@ import {
   readCodexHooks,
 } from "../codex.mjs";
 import { hasBlock } from "../agentsBlock.mjs";
-import { cloudMode, findLink } from "../cloud.mjs";
+import { accountProjects, cloudMode, reconcileLink } from "../cloud.mjs";
 import { inspectRepoKit } from "../repoKit.mjs";
 import { missingSkills } from "../skills.mjs";
 import { staleCliNotice } from "../versionCheck.mjs";
@@ -141,15 +141,43 @@ export async function run({ io }) {
   if (commandsMissing.length) add("!", "Commands", `missing: ${commandsMissing.join(", ")}`, "run `hypher init`.");
   else if ((tools.claude.found && !kitCovers) || tools.codex.found) add("✓", "Commands", "hypher-save and hypher-resume");
 
+  let projects = null;
+  const client = createClient({ env, timeoutMs: 5_000 });
+  if (credential.apiKey) {
+    const started = Date.now();
+    try {
+      projects = await accountProjects(client);
+      const count = projects.length;
+      add("✓", "Hypher reachable", `${client.base} · ${Date.now() - started} ms · ${count} project${count === 1 ? "" : "s"}`);
+    } catch (error) {
+      if (error instanceof HypherUnavailable && sandboxed) {
+        add("!", "Hypher reachable", `not reachable inside Codex's sandbox (${client.base})`);
+      } else if (error instanceof HypherUnavailable) {
+        add("✗", "Hypher unavailable", unavailableDetail(client.base, error),
+          `${error.answer && error.answer.status < 500 ? `something between this computer and ${hostOf(client.base)} (a proxy, VPN, or firewall) is answering for Hypher: allow ${hostOf(client.base)}, then` : "check your network, VPN, or proxy, then"} run \`hypher doctor\` again. Sessions start without Hypher until then, and queued checkpoints are kept.`);
+      } else if (error instanceof HypherRejected) {
+        add("✗", "Hypher reachable", error.message, "run `hypher init` to connect this computer again.");
+      } else {
+        throw error;
+      }
+    }
+  } else {
+    add("–", "Hypher reachable", `not checked without a key (${client.base})`);
+  }
+
   if (!identity.root) {
     add("–", "Repository", "not in a git repository");
   } else if (!identity.repository) {
     add("–", "Repository", "no GitHub remote, so Hypher has no note for it");
   } else {
-    const { link, status } = await findLink(env, identity.repository, { force: true, timeoutMs: 5_000 });
+    const { link, status } = projects
+      ? reconcileLink(env, identity.repository, projects)
+      : { link: null, status: "unavailable" };
     if (link) add("✓", "Repository", `${identity.repository} → project "${link.projectName ?? link.projectId}"`);
     else if (status === "ambiguous") add("✗", "Repository", `${identity.repository} is linked to more than one project; hooks send nothing here`, "keep one link in Settings → Integrations.");
-    else if (["unavailable", "rejected", "not-connected"].includes(status)) add("!", "Repository", `${identity.repository} has no link on this computer, and Hypher could not be asked for one`);
+    else if (status === "unavailable") add("!", "Repository", linkFor(identity.repository, env)
+      ? `${identity.repository} has a saved link that could not be verified`
+      : `${identity.repository} has no link on this computer, and Hypher could not be asked for one`);
     else add("✗", "Repository", `${identity.repository} is not linked; hooks send nothing here`, "run `hypher link` here, or link it in Settings → Integrations.");
     const projectLevel = projectLevelHypherEntry(identity.root);
     if (projectLevel) {
@@ -190,29 +218,6 @@ export async function run({ io }) {
       add("!", "Repo kit", `present · pinned @litterthanlit/hypher-cli@${kit.version ?? "unknown"}; this copy is ${CLI_VERSION} · hooks ${kit.events.join(", ")}`,
         "to move the pin, run `npx @litterthanlit/hypher-cli@latest init --repo` here and commit the result.");
     }
-  }
-
-  const client = createClient({ env, timeoutMs: 5_000 });
-  if (credential.apiKey) {
-    const started = Date.now();
-    try {
-      const { structured } = await client.tool("list_projects", {});
-      const count = Array.isArray(structured.projects) ? structured.projects.length : 0;
-      add("✓", "Hypher reachable", `${client.base} · ${Date.now() - started} ms · ${count} project${count === 1 ? "" : "s"}`);
-    } catch (error) {
-      if (error instanceof HypherUnavailable && sandboxed) {
-        add("!", "Hypher reachable", `not reachable inside Codex's sandbox (${client.base})`);
-      } else if (error instanceof HypherUnavailable) {
-        add("✗", "Hypher unavailable", unavailableDetail(client.base, error),
-          `${error.answer && error.answer.status < 500 ? `something between this computer and ${hostOf(client.base)} (a proxy, VPN, or firewall) is answering for Hypher: allow ${hostOf(client.base)}, then` : "check your network, VPN, or proxy, then"} run \`hypher doctor\` again. Sessions start without Hypher until then, and queued checkpoints are kept.`);
-      } else if (error instanceof HypherRejected) {
-        add("✗", "Hypher reachable", error.message, "run `hypher init` to connect this computer again.");
-      } else {
-        throw error;
-      }
-    }
-  } else {
-    add("–", "Hypher reachable", `not checked without a key (${client.base})`);
   }
 
   const waiting = listOutbox(env);
