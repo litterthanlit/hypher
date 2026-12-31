@@ -456,13 +456,15 @@ async function lastHandedRevision(
   ctx: MutationCtx,
   userId: string,
   projectId: Id<"objects">,
-  destination: string
+  destination: string,
+  branch: string
 ): Promise<number | null> {
   const receipts = await ctx.db
     .query("handoffDeliveries")
     .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
     .collect();
-  const read = receipts.filter((row) => row.result === "prepared" || row.result === "acknowledged");
+  // Two sessions of one agent share a name. A load that is known to be on another branch was the other session's.
+  const read = receipts.filter((row) => (row.result === "prepared" || row.result === "acknowledged") && (!row.branch || row.branch === branch));
   const newestFor = (name: string) =>
     read.filter((row) => row.destination === name).sort((a, b) => b.createdAt - a.createdAt)[0];
   const mine = newestFor(destination) ?? newestFor(UNNAMED_DESTINATION);
@@ -684,7 +686,7 @@ export const commitForUser = internalMutation({
       expectedBaseRevision: args.expectedBaseRevision,
       headRevision: loaded?.head.revision ?? 0,
       lastHandedRevision: args.expectedBaseRevision === undefined
-        ? await lastHandedRevision(ctx, args.userId, args.projectId, args.source)
+        ? await lastHandedRevision(ctx, args.userId, args.projectId, args.source, parsed.value.repo.branch)
         : null,
     });
     if (!base.ok) {
@@ -1075,7 +1077,7 @@ export const deliverForUser = internalMutation({
           if (served.kind === "refused") {
             return { ok: false, status: served.status, code: served.code, error: served.error, headRevision: served.headRevision };
           }
-          head = { ...loaded.head, proposal: served.window };
+          head = { ...loaded.head, proposal: served.window, source: served.source, savedAt: served.savedAt };
           ledgerNote = served.note;
         } else {
           const view = await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal);
@@ -1220,8 +1222,8 @@ export const deliverForUser = internalMutation({
       repoSnapshot: planned.repoSnapshot,
       destination: planned.receipt.destination,
       receiptId: String(receiptId),
-      savedAt: loaded.head.savedAt,
-      sourceAgent: loaded.head.source,
+      savedAt: (head ?? loaded.head).savedAt,
+      sourceAgent: (head ?? loaded.head).source,
       // Only a project in mode `on` has one; the key is dropped when it is undefined, so every other answer is as it was.
       ledgerNote: planned.ok ? ledgerNote : undefined,
       checkpoint: planned.ok ? checkpoint : undefined,

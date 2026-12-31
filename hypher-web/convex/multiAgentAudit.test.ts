@@ -328,7 +328,7 @@ describe("multi-agent backend & decision-ledger audit regressions", () => {
     expect(workstream?.tasks.find((task) => task.id === "t-1")?.status).toBe("done");
   });
 
-  it("P10: hook-evidence record_ops retry after checkpoint rotation must replay cleanly instead of 409 key-reuse", async () => {
+  it.each(["p10-retry-key", undefined])("P10: hook-evidence record_ops retry after checkpoint rotation must replay cleanly instead of 409 key-reuse (key %s)", async (idempotencyKey) => {
     const { t, projectId, apiKey } = await setup("on");
 
     // Upload matching hook checkpoint for TREE_A
@@ -353,7 +353,7 @@ describe("multi-agent backend & decision-ledger audit regressions", () => {
       source: "claude-code",
       projectId: String(projectId),
       baseRevision: 0,
-      idempotencyKey: "p10-retry-key",
+      ...(idempotencyKey ? { idempotencyKey } : {}),
       repo: makeRepo("feat/auth", COMMIT_A, TREE_A),
       ops: [
         { type: "evidence.record", command: "npm test", exitCode: 0, tree: TREE_A, capturedBy: "hook", capturedAt: BASE_NOW },
@@ -699,8 +699,8 @@ describe("multi-agent backend & decision-ledger audit regressions", () => {
     });
 
     expect(resumedNewBranch.ok).toBe(true);
-    expect(resumedNewBranch.ledgerNote ?? "").toContain("Ship the invoices");
-    expect(resumedNewBranch.ledgerNote ?? "").not.toContain("Detached bisect");
+    expect(resumedNewBranch.ledgerNote).toContain("Goal: Ship the invoices");
+    expect(resumedNewBranch.ledgerNote).not.toContain("Goal: Detached bisect");
     expect(resumedNewBranch.ledgerNote ?? "").not.toContain("branch HEAD");
   });
 
@@ -1058,4 +1058,150 @@ describe("multi-agent backend & decision-ledger audit regressions", () => {
     expect(d1?.status).toBe("reported");
   });
 
+  it("P07: lastHandedRevision same-tool race must not let stale Agent 1 bypass 409 after Agent 3 resumes another branch", async () => {
+    const { t, projectId } = await setup("on");
+
+    // Rev 1 on feat/auth
+    const r1 = await t.mutation(internal.structuredHandoffs.commitForUser, {
+      userId: OWNER_ID,
+      projectId,
+      source: "claude-code",
+      title: "Handoff 1",
+      body: "Auth v1",
+      repo: REPO_NAME,
+      expectedBaseRevision: 0,
+      idempotencyKey: "p07-rev1",
+      now: BASE_NOW + 100,
+      proposal: {
+        schemaVersion: 1,
+        goal: "Auth v1",
+        constraints: [],
+        decisions: [{ decision: "Use sessions", reason: "Simple", sourceRefs: ["s1"] }],
+        completed: [],
+        unverified: [],
+        blockers: [],
+        nextAction: "Step 1",
+        sources: [{ ref: "s1", kind: "agent_report" }],
+        repo: makeRepo("feat/auth", COMMIT_A, TREE_A),
+      },
+    });
+    expect(r1.ok).toBe(true);
+
+    // Agent 1 (claude-code on feat/auth) resumes Rev 1
+    await t.mutation(internal.structuredHandoffs.deliverForUser, {
+      userId: OWNER_ID,
+      projectId,
+      destinationProjectId: projectId,
+      destination: "claude-code",
+      currentRepo: makeRepo("feat/auth", COMMIT_A, TREE_A),
+      result: "prepared",
+      now: BASE_NOW + 200,
+    });
+
+    // Agent 2 (codex) commits Rev 2 on feat/auth
+    const r2 = await t.mutation(internal.structuredHandoffs.commitForUser, {
+      userId: OWNER_ID,
+      projectId,
+      source: "codex",
+      title: "Handoff 2",
+      body: "Auth v2",
+      repo: REPO_NAME,
+      expectedBaseRevision: 1,
+      idempotencyKey: "p07-rev2",
+      now: BASE_NOW + 300,
+      proposal: {
+        schemaVersion: 1,
+        goal: "Auth v2 (MUST NOT BE OVERWRITTEN)",
+        constraints: [],
+        decisions: [{ decision: "Use sessions", reason: "Simple", sourceRefs: ["s1"] }],
+        completed: ["Step 1"],
+        unverified: [],
+        blockers: [],
+        nextAction: "Step 2",
+        sources: [{ ref: "s1", kind: "agent_report" }],
+        repo: makeRepo("feat/auth", COMMIT_B, TREE_B),
+      },
+    });
+    expect(r2.ok).toBe(true);
+
+    // Agent 3 (another claude-code on unrelated branch main) resumes Rev 2
+    await t.mutation(internal.structuredHandoffs.deliverForUser, {
+      userId: OWNER_ID,
+      projectId,
+      destinationProjectId: projectId,
+      destination: "claude-code",
+      currentRepo: makeRepo("main", COMMIT_A, TREE_A),
+      result: "prepared",
+      now: BASE_NOW + 400,
+    });
+
+    // Stale Agent 1 (claude-code on feat/auth, omitting expectedBaseRevision) saves Rev-1-based proposal
+    const staleSave = await t.mutation(internal.structuredHandoffs.commitForUser, {
+      userId: OWNER_ID,
+      projectId,
+      source: "claude-code",
+      title: "Stale Handoff",
+      body: "Stale overwrite",
+      repo: REPO_NAME,
+      idempotencyKey: "p07-stale",
+      now: BASE_NOW + 500,
+      proposal: {
+        schemaVersion: 1,
+        goal: "Auth v1 (STALE OVERWRITE)",
+        constraints: [],
+        decisions: [{ decision: "Use sessions", reason: "Simple", sourceRefs: ["s1"] }],
+        completed: [],
+        unverified: [],
+        blockers: [],
+        nextAction: "Stale next",
+        sources: [{ ref: "s1", kind: "agent_report" }],
+        repo: makeRepo("feat/auth", COMMIT_A, TREE_A),
+      },
+    });
+
+    expect(staleSave.ok).toBe(false);
+    expect(staleSave.code).toBe("stale-revision");
+  });
+
+  it("P38: planV1Resume must use the target branch's own author and savedAt instead of global head.source/head.savedAt", async () => {
+    const { t, projectId, apiKey } = await setup("on");
+
+    // Rev 1: Alice (claude-code) seals feat/auth at BASE_NOW
+    await t.action(api.ledgerApi.recordOpsFromApiRequest, {
+      apiKey,
+      request: {
+        source: "claude-code",
+        projectId: String(projectId),
+        baseRevision: 0,
+        repo: makeRepo("feat/auth", COMMIT_A, TREE_A),
+        ops: [{ type: "seal", goal: "Auth work", nextAction: "Auth next" }],
+      },
+    });
+
+    // Rev 2: Dave (codex) seals unrelated fix/ledger-sync 1 hour later
+    vi.setSystemTime(BASE_NOW + 3_600_000);
+    await t.action(api.ledgerApi.recordOpsFromApiRequest, {
+      apiKey,
+      request: {
+        source: "codex",
+        projectId: String(projectId),
+        baseRevision: 1,
+        repo: makeRepo("fix/ledger-sync", COMMIT_B, TREE_B),
+        ops: [{ type: "seal", goal: "Sync work", nextAction: "Sync next" }],
+      },
+    });
+
+    // Bob resumes feat/auth -> must see claude-code (feat/auth's author), not codex (fix/ledger-sync's author)
+    const resumed = await t.mutation(internal.structuredHandoffs.deliverForUser, {
+      userId: OWNER_ID,
+      projectId,
+      destinationProjectId: projectId,
+      destination: "codex",
+      currentRepo: makeRepo("feat/auth", COMMIT_A, TREE_A),
+      result: "prepared",
+      now: BASE_NOW + 3_601_000,
+    });
+
+    expect(resumed.sourceAgent).toBe("claude-code");
+  });
 });

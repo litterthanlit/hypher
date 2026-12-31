@@ -1299,6 +1299,9 @@ export type V1ResumePlan =
        * route. The text of `prepare_handoff` is this; the window above is what a v1 reader parses.
        */
       note: string;
+      /** Who last sealed the job shown, and when. */
+      source: string;
+      savedAt: number;
     };
 
 /** How many of the newest checkpoints, and of the newest loads, a resume reads to find other agents. */
@@ -1392,9 +1395,14 @@ export async function planV1Resume(
     }),
     ...(input.currentTree ? { currentTree: input.currentTree } : {}),
   });
+  // The head is the project's newest save. When that was on another branch, the job shown was last sealed by someone else.
+  const elsewhere = shown && shown.lastRevision !== head.revision;
+  const lastSeal = elsewhere ? [...shown.nextActions].sort((a, b) => b.seq - a.seq)[0] : undefined;
   return {
     kind: "served",
     window: built.window,
+    source: lastSeal?.by ?? head.source,
+    savedAt: (elsewhere ? shown.lastSealAt : undefined) ?? head.savedAt,
     labeledBranch: shown && !own && !isUnobservedRepoSnapshot(repo) ? shown.branch : null,
     note,
   };
