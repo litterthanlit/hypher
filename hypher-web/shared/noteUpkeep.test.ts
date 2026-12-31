@@ -53,6 +53,11 @@ describe("retiring a rule, ledger off", () => {
     expect(refusal({ retireConstraints: [{ constraint: "C1", why: "a" }, { constraint: "cleanup", why: "b" }] }, eight)).toMatch(/twice/);
   });
 
+  it("does not claim a rule was retired when the same save puts it back", () => {
+    expect(refusal({ retireConstraints: [{ constraint: "C1", why: "Done" }], constraints: ["one small cleanup pr"] }, eight))
+      .toMatch(/retire and keep/);
+  });
+
   it("a ninth rule is refused with the way to make room", () => {
     expect(refusal({ constraints: ["A ninth"] }, eight)).toMatch(/at most 8 constraints.*retire.*C1 "One small cleanup PR"/i);
   });
@@ -73,6 +78,17 @@ describe("retiring a rule, ledger on", () => {
   it("refuses the old note's numbering and a rule with no reason", () => {
     expect(plan([{ constraint: "C2", why: "Done" }])).toMatchObject({ ok: false, error: expect.stringContaining("c-3") });
     expect(plan([{ constraint: "c-2", why: "" }])).toMatchObject({ ok: false, error: expect.stringMatching(/Say why/) });
+  });
+
+  it("requires the full wording or ID if a partial match could also name a rule on another page", () => {
+    const resolve = (constraint: string) => planLedgerSeal({
+      seal: { nextAction: "Next", retireConstraints: [{ constraint, why: "Done" }] },
+      prior: null, labeled: false, sessionRef: "s", now: NOW,
+      constraintItems: [{ id: "c-104", text: "Cleanup before release" }], constraintsComplete: false,
+    });
+    expect(resolve("cleanup")).toMatchObject({ ok: false, error: expect.stringContaining("Only the newest constraints were checked") });
+    expect(resolve("cleanup before release")).toMatchObject({ ok: true, ops: [{ type: "constraint.retire", id: "c-104" }, { type: "seal" }] });
+    expect(resolve("c-104")).toMatchObject({ ok: true });
   });
 
   it("an agent's rule goes, and a person's rule stays and becomes a question", () => {

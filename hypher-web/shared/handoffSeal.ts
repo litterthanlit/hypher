@@ -304,6 +304,9 @@ export function buildSealProposal(input: {
   const branchRules = labelBranchRules(cleanList(seal.branchRules) ?? [], input.repo.branch);
   if (!branchRules.ok) return branchRules;
   const constraints = mergeUnique(standing.constraints, [...(cleanList(seal.constraints) ?? []), ...branchRules.constraints]);
+  const kept = new Set(constraints.map((text) => text.toLowerCase()));
+  const conflict = standing.retired.find((item) => kept.has(item.constraint.toLowerCase()));
+  if (conflict) return { ok: false, error: `Cannot retire and keep "${conflict.constraint}" in the same save.` };
   if (constraints.length > MAX_HANDOFF_ITEMS) {
     return { ok: false, error: tooMany("constraints", constraints.length,
       `Retire one that no longer holds (--retire-constraint "C1" --why "…"), or ask the builder which one can go. Constraints: ${numbered("C", standing.constraints)}.`) };

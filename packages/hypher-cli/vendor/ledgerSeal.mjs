@@ -51,7 +51,7 @@ export function windowNumberHint(ref) {
 /**
  * The active decision a text names: the exact text, or a unique case-insensitive part of it (three
  * characters or more). `items` is newest first, as the read route lists them. When the list was cut at
- * its page size, a miss says so and points at the ID.
+ * its page size, a partial match cannot be known to be unique. Ask for the ID instead.
  */
 export function resolveDecisionText(items, reference, complete = true, noun = "decision") {
     const ref = reference.trim();
@@ -60,12 +60,14 @@ export function resolveDecisionText(items, reference, complete = true, noun = "d
     if (exact)
         return { ok: true, id: exact.id };
     const partial = wanted.length >= 3 ? items.filter((item) => lower(item.text).includes(wanted)) : [];
-    if (partial.length === 1)
+    if (partial.length === 1 && complete)
         return { ok: true, id: partial[0].id };
     const list = (rows) => rows.slice(0, 8).map((item) => `${item.id} "${short(item.text, 50)}"`).join(", ") + (rows.length > 8 ? `, and ${rows.length - 8} more` : "");
     if (partial.length > 1)
         return { ok: false, error: `"${short(ref, 50)}" matches ${partial.length} ${noun}s (${list(partial)}); use the ${noun}'s ID, for example ${partial[0].id}.` };
     const cut = complete ? "" : ` Only the newest ${noun}s were checked; use the ${noun}'s ID (\`hypher resume --full\` lists them).`;
+    if (partial.length === 1)
+        return { ok: false, error: `"${short(ref, 50)}" might also match an older ${noun}.${cut}` };
     return { ok: false, error: `No active ${noun} matches "${short(ref, 50)}".${items.length ? ` ${noun === "decision" ? "Decisions" : "Constraints"}: ${list(items)}.` : ` There are no ${noun}s to ${noun === "decision" ? "replace" : "retire"}.`}${cut}` };
 }
 function fail(error) {
