@@ -102,6 +102,11 @@ export type BranchTrail = { agents: Array<{ agent: string; at: number; left?: tr
 
 type TrailSource = { source: string; event: string; capturedAt: number; changedFiles: string[] };
 
+/** When the files of a checkpoint were last seen, also by a session that changed nothing (`afterCheckpoint`). */
+export function lastSeenAt(row: { capturedAt: number; recent?: BranchTrail }): number {
+  return Math.max(row.capturedAt, ...(row.recent?.agents ?? []).map((seen) => seen.at));
+}
+
 const MAX_TRAIL_AGENTS = 10;
 const MAX_TRAIL_FILES = 200;
 

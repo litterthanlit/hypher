@@ -688,7 +688,7 @@ export function PulseWritebackStatus({
               ? ` · ${latestCheckpoint.evidence.length} check${latestCheckpoint.evidence.length === 1 ? "" : "s"}`
               : ""})
           </span>
-          <em>{timeAgo(latestCheckpoint.receivedAt)}</em>
+          <em>{timeAgo(latestCheckpoint.capturedAt)}</em>
         </div>
       ) : null}
     </div>
