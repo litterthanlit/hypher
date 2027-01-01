@@ -135,16 +135,17 @@ export function parseCheckpoint(value: unknown, now: number):
 const ranAgain = (item: CheckpointEvidence, evidence: CheckpointEvidence[]) =>
   evidence.some((other) => other.command === item.command && other.capturedAt > item.capturedAt);
 
-/** What the next agent needs most comes first, because a branch keeps eight checks and a note shows three: failures, passes, then results a later run replaced. */
-function byNeed(evidence: CheckpointEvidence[]): CheckpointEvidence[] {
-  const rank = (item: CheckpointEvidence) => (ranAgain(item, evidence) ? 2 : item.exitCode === 0 ? 1 : 0);
+/** What the next agent needs most comes first, because a reader gets eight checks and a note shows three: failures, passes (the ones in `firstPasses` before others), then results a later run replaced. */
+function byNeed(evidence: CheckpointEvidence[], firstPasses: (item: CheckpointEvidence) => boolean = () => false): CheckpointEvidence[] {
+  const rank = (item: CheckpointEvidence) => (ranAgain(item, evidence) ? 3 : item.exitCode !== 0 ? 0 : firstPasses(item) ? 1 : 2);
   return [...evidence].sort((one, other) => rank(one) - rank(other));
 }
 
 /**
  * What is kept of a branch after its next checkpoint. Files and a commit that stay as they were are still the work of
  * whoever left them, so a session that only looked does not take their place. Only an agent that goes on refreshes its
- * own. Checks of both are kept, the newcomer's first.
+ * own. Checks of both are kept: all the newcomer sent, because its save can call a check seen only while it is stored
+ * here, then the eight of the others that matter most.
  */
 export function afterCheckpoint(before: HandoffCheckpoint, next: HandoffCheckpoint): HandoffCheckpoint {
   if (before.treeHash !== next.treeHash) return next;
@@ -152,7 +153,10 @@ export function afterCheckpoint(before: HandoffCheckpoint, next: HandoffCheckpoi
   const same = (one: CheckpointEvidence, other: CheckpointEvidence) =>
     one.command === other.command && one.exitCode === other.exitCode && one.tree === other.tree;
   const fresh = (next.evidence ?? []).map((item) => had.find((old) => same(old, item) && old.capturedAt > item.capturedAt) ?? item);
-  const evidence = byNeed([...fresh, ...had.filter((old) => !fresh.some((item) => same(old, item)))]).slice(0, CHECKPOINT_MAX_EVIDENCE);
+  // A pass that replaces an old result of the newcomer has to stay with it, or that result would count again.
+  const replaces = (item: CheckpointEvidence) => fresh.some((old) => ranAgain(old, [item]));
+  const others = byNeed([...fresh, ...had.filter((old) => !fresh.some((item) => same(old, item)))], replaces).filter((item) => !fresh.includes(item));
+  const evidence = [...fresh, ...others.slice(0, CHECKPOINT_MAX_EVIDENCE)];
   const wentOn = before.source === next.source && before.event !== "SessionStart" && next.event !== "SessionStart";
   // A session that only just opened the folder did not make the commit it finds there.
   const kept = next.event === "SessionStart"
@@ -163,10 +167,10 @@ export function afterCheckpoint(before: HandoffCheckpoint, next: HandoffCheckpoi
 
 /**
  * The checks worth telling the next agent: the last result of each command, whichever session ran it. A pass counts only
- * for the files it ran on, a failure says what was being fixed.
+ * for the files it ran on, a failure says what was being fixed. At most eight, though a branch can hold twice as many.
  */
 export function checksOf({ treeHash, evidence = [] }: Pick<HandoffCheckpoint, "treeHash" | "evidence">): CheckpointEvidence[] {
-  return byNeed(evidence).filter((item) => (item.exitCode !== 0 || item.tree === treeHash) && !ranAgain(item, evidence));
+  return byNeed(evidence).filter((item) => (item.exitCode !== 0 || item.tree === treeHash) && !ranAgain(item, evidence)).slice(0, CHECKPOINT_MAX_EVIDENCE);
 }
 
 /** Keep the newer of two checkpoints for the same repository and branch. */

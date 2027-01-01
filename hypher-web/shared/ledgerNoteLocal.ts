@@ -41,6 +41,8 @@ export const LEDGER_NOTE_ANCHORS = {
   constraints: "Constraints: ",
   next: "Next: ",
   more: "read them all with the read_ledger tool (HTTP: GET /api/cli/ledger)",
+  moreRetired: "; set includeRetired",
+  hiddenRules: " not shown.)",
 } as const;
 
 /**
@@ -94,14 +96,17 @@ function bodyOf(note: string): string[] {
 }
 
 function place(input: LedgerNoteLocalInput, body: string[], files: number, withCheckpoint: boolean): string[] {
-  const out = body.map((line) => line.split(`: ${LEDGER_NOTE_ANCHORS.more}`).join(""));
+  const { more, moreRetired, constraints, hiddenRules } = LEDGER_NOTE_ANCHORS;
+  // `hypher resume --full` lists what the user turned down, and the tool does only when asked to.
+  const retired = input.command ? "" : "; with `read_ledger`, set includeRetired";
+  const out = body.map((line) => line.replaceAll(`: ${more}${moreRetired}`, retired).replaceAll(`: ${more}`, ""));
   // A text the server shortened says so only with its last character.
-  const cut = body.some((line) => line.includes(LEDGER_NOTE_ANCHORS.more) || line.includes("…"));
+  const cut = body.some((line) => line.includes(more) || line.includes("…") || (line.startsWith(constraints) && line.endsWith(hiddenRules)));
   // The header line stays first; what the CLI adds with no anchor goes right after it.
   const edge = Math.min(1, out.length);
   // The lines the CLI replaces are above the Constraints line, so a decision whose words start with them cannot be taken for them.
   const above = () => {
-    const at = out.findIndex((line) => line.startsWith(LEDGER_NOTE_ANCHORS.constraints));
+    const at = out.findIndex((line) => line.startsWith(constraints));
     return at >= 0 ? at : out.length;
   };
   const find = (prefix: string) => out.slice(0, above()).findIndex((line) => line.startsWith(prefix));
@@ -110,7 +115,7 @@ function place(input: LedgerNoteLocalInput, body: string[], files: number, withC
 
   let treeAt = find(LEDGER_NOTE_ANCHORS.tree);
   if (input.verdict) {
-    const verdict = describeVerdict(input.verdict, files);
+    const verdict = describeVerdict(input.verdict, files, input.command);
     if (treeAt >= 0) {
       out[treeAt] = verdict;
     } else {
