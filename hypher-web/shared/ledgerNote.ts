@@ -1,6 +1,6 @@
 /**
  * The note for the decision ledger (M2 slice 2): constraints, open disputes, decisions the user approved or
- * wrote, ideas they turned down, then decisions agents reported, newest first, until the note budget is
+ * wrote, ideas they turned down, then decisions agents reported, the latest first, until the note budget is
  * used; what does not fit is counted in one "N more" line. Any other retired item appears only as "Replaces
  * d-7". What the user decided without the last writer on the reader's branch knowing is marked. Pure
  * TypeScript with no database, network, or Node. The hosted server renders it (slice 5) for a project whose
@@ -149,10 +149,11 @@ function pieces(state: LedgerState, max: number, reader: string, job: string | u
   const flag = (item: LedgerItem) =>
     `${turnedDown.has(wordsKey(item.text)) ? "; the user rejected or retired this before" : ""}${disputed.has(item.id) ? "; disputed, see Disputes" : ""}`;
   const label = (item: LedgerItem) => `${standingLabel(item)}${save ? newsFor(reader, save, item) : ""}${flag(item)}`;
-  const newest = (a: LedgerItem, b: LedgerItem) => b.seq - a.seq;
+  // What the user stands behind comes first, the latest on top, so what a branch has not seen is the last to be cut.
+  const latest = (a: LedgerItem, b: LedgerItem) => (b.standingSince ?? 0) - (a.standingSince ?? 0) || b.seq - a.seq;
   const rules = rulesForBranch(activeItems(state, "constraint"), (item) => item.text, reader, job);
   const constraints: Piece[] = rules.shown
-    .sort((a, b) => Number(b.origin === "human") - Number(a.origin === "human") || newest(a, b))
+    .sort(latest)
     .map((item) => ({ id: item.id, text: `${item.id}: ${noteText(item.text, max)} (${label(item)}).` }));
   const disputes: Piece[] = state.disputes.map((dispute) => ({ id: dispute.id, text: describeDispute(dispute, state, max) }));
   const because = (text: string) => {
@@ -164,7 +165,7 @@ function pieces(state: LedgerState, max: number, reader: string, job: string | u
     text: `${item.id}: ${noteText(item.text, max)} (${label(item)})${because(item.reason ?? "")}${item.supersedes ? ` Replaces ${item.supersedes}.` : ""}`,
   });
   // A decision in a dispute is described there, not twice.
-  const live = activeItems(state, "decision").filter((item) => item.status !== "disputed").sort(newest);
+  const live = activeItems(state, "decision").filter((item) => item.status !== "disputed").sort(latest);
   const approved = live.filter((item) => item.status === "approved");
   const written = live.filter((item) => item.status !== "approved" && item.standingSince !== null);
   const reported = live.filter((item) => item.standingSince === null);
@@ -308,7 +309,7 @@ function build(input: LedgerNoteInput, [max, listLimit]: Limits, withNews: boole
 /**
  * The ledger note for one reader, under the same 9,000-character budget as the v1 note. Pieces are
  * taken in priority order (constraints with the user's first, open disputes, decisions the user approved and
- * then those they wrote, ideas they turned down, then decisions agents reported; the newest of each first) and
+ * then those they wrote, ideas they turned down, then decisions agents reported; the latest of each first) and
  * the first one that does not fit ends the list; each group with pieces left over gets one line that counts
  * them and names where to read the rest.
  *

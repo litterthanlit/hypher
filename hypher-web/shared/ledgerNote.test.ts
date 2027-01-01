@@ -311,6 +311,24 @@ describe("ledger note: what the user decided without this branch knowing", () =>
     }
   });
 
+  it("puts what the user decided last first, so a full note still names it", () => {
+    const sim = twoBranches();
+    const long = (label: string) => `${label}: ${"x".repeat(240)}`;
+    sim.accept([constraintAdd("Keep the index small")], search);
+    for (let id = 4; id <= 43; id += 1) {
+      sim.accept([decisionAdd(long(`Decision ${id}`))], store);
+      approve(sim, `d-${id}`);
+    }
+    sim.accept(Array.from({ length: 5 }, (_, index) => constraintAdd(`Rule ${index}`)), { ...user, ...store });
+    sim.accept([seal("Rank it")], search);
+    approve(sim, "d-2");
+    sim.accept([constraintAdd("Keep the index small")], { ...user, ...store });
+    const text = after(sim);
+    expect(text).toMatch(/\d+ more active decisions/);
+    expect(line(text, "Constraints:")).toMatch(/^Constraints: c-1: Keep the index small \(human-sourced; approved since this branch's last save\)\. c-6: Rule 4 /);
+    expect(line(text, "Decisions:")).toMatch(/^Decisions: d-2: Store lower case \(approved; pinned decision; new to this branch, from feat\/store\), because Cheaper to match\. d-43: /);
+  });
+
   it("does not call a rule new because the user confirmed it, and does when they had taken it back", () => {
     const sim = twoBranches();
     sim.accept([decisionAdd("Store lower case")], user);
