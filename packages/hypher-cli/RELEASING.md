@@ -58,9 +58,32 @@ New permanent wire behavior, all in [WHAT-LEAVES.md](WHAT-LEAVES.md):
 
 **0.6.1** replaces 0.6.0 and adds [#282](https://github.com/litterthanlit/hypher/pull/282): `hypher approve` and `hypher retire` report a change only when the server's receipt confirms it, and a save no longer tells the agent to put every approval link to the user. It also carries the shared copies from [#280](https://github.com/litterthanlit/hypher/pull/280): a plainer line for a note without a Git baseline, and a `workstream.close` op that the server refuses from an agent. It also stops a token kept in a repository's remote URL from reaching Hypher: the Cursor plugin now gives the agent `owner/repo`, and the bridge removes a credential from the repository URL of a forwarded call. The plugin's end-of-session text no longer asks for a handoff from a repository nobody linked, unless the user asked for one. 0.6.0 was staged on December 31, 2026, before its automatic review arrived. That review found that the packaged [WHAT-LEAVES.md](WHAT-LEAVES.md) left out when the bridge's `seal` tool sends `prepare_handoff`. The reviews of [#283](https://github.com/litterthanlit/hypher/pull/283) found more: other times a request is sent, that `hypher init` sends the name of an unlinked repository when it connects a computer, that `hypher init --repo` runs `hypher link`, what the Cursor plugin's text asks an agent to send, the local copy of the working tree under `refs/hypher/`, and wrong `verdict.kind` values. Both versions were approved on January 1, 2027, seconds apart, so 0.6.0 is public too. `latest` is 0.6.1. Do not pin 0.6.0.
 
+**0.7.0** carries:
+
+- Two agents can work in one folder. Each keeps its own record of what it read, its receipt, its checks and its retry key. An agent that edited files itself is asked for its own save, even after another agent saved ([#278](https://github.com/litterthanlit/hypher/pull/278)).
+- In a shallow clone the note still says stop, and now tells the agent to fetch the rest and resume ([#285](https://github.com/litterthanlit/hypher/pull/285)).
+- `hypher resume --full` lists the decisions the owner turned down, with the reasons ([#287](https://github.com/litterthanlit/hypher/pull/287)).
+- The fixed text of a ledger note is shorter, and the next action stands alone ([#289](https://github.com/litterthanlit/hypher/pull/289)). The note says how to read rules of other branches, and names the installed command after a conversation switch ([#291](https://github.com/litterthanlit/hypher/pull/291)).
+
+Wait for the production deployment of #291 before tagging: [WHAT-LEAVES.md](WHAT-LEAVES.md) describes how many checks the server keeps from then on. The CLI itself needs no newer server than the one 0.6.1 needs.
+
+Changed wire behavior, all in [WHAT-LEAVES.md](WHAT-LEAVES.md). There is no new route and no new tool:
+
+- `record_ops` sends an `idempotencyKey` when the session is known. It is a hash of the session and the request. The key of `post_agent_event` now includes the session in its hash too.
+- `hypher resume --full` sends `includeRetired=true` for the items. When retired ones fill the 20 pages, it reads the active items once more, alone.
+- The bridge drops every `_meta` field of a forwarded request except `progressToken`.
+
+What changes for the person who updates:
+
+- Codex gets a third hook, so it asks for trust again in `/hooks`. Until then it runs the two it already trusts.
+- In a plain terminal with no session ID, run `hypher resume` once before `hypher seal`. The refusal says so.
+- Restart agents that were open during the update. One that goes on must resume once before it can save, and the refusal says so. `Stop` does not ask it about edits from before the update.
+
+Not tried with a live Claude Code and a live Codex in one folder. Do that once before approving the release on npm.
+
 Mark a release pull request ready and read its automatic review before merging and tagging it. The review does not run on a draft or on later pushes. After pushing a fix, convert the pull request to a draft, mark it ready again, and check that the review names the commit you will merge.
 
-After npm approval, verify that `latest` is 0.6.1, then raise `HYPHER_LATEST_CLI_VERSION` in the web app. In repositories using the cloud kit, run `npx @litterthanlit/hypher-cli@latest init` there and commit the new pin.
+After npm approval, verify that `latest` is 0.7.0, then raise `HYPHER_LATEST_CLI_VERSION` in the web app. In repositories using the cloud kit, run `npx @litterthanlit/hypher-cli@latest init` there and commit the new pin.
 
 Updating an installed CLI: `npx @litterthanlit/hypher-cli@latest init`. Running `hypher init` from an installed copy finds itself already at its own path and keeps the same version, so it does not update. Once a save carries evidence, a CLI older than 0.1.7 cannot read that handoff, and its error line wrongly says to run `hypher init`; CLIs at 0.1.6 and older cannot be fixed from the server. From 0.1.8 the CLI reads a handoff with fields it does not know, and its own error line names the `npx` command.
 
