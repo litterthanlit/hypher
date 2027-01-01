@@ -62,16 +62,19 @@ the note also holds the goal, rules, decisions, tasks, and blockers in what the
 person [wrote on the web](../convex/lib/webNotes.ts), read fresh on every resume,
 the newest first. A question is none of these. What GitHub sync reported on the
 project is left out, because it stops being true. Whatever the ledger already holds
-of those notes, in force or retired, appears only as the ledger's own item. The first
-agent's save stores all of them in the ledger beside its own changes, also the ones a
-long note only counts, and also when it is a whole-note save (`post_agent_event`) that
-leaves some out. Decisions the person pinned stay approved, and the rest are kept as
-reports.
+of those notes appears only as the ledger's own item, and words the person retired
+there stay hidden. If an item left only because its note changed or left, another note
+that says the same is still shown. The first agent's save stores all of them in the
+ledger beside its own changes, also the ones a long note only counts, and also when it
+is a whole-note save (`post_agent_event`) that leaves some out. Decisions the person
+pinned stay approved, and the rest are kept as reports.
 
 A rule or decision taken from web notes names the ones that say it. It is retired once
 none of them does, because the person reworded, excluded, archived, moved, or deleted
-them. A task, a blocker, the goal, and the next step name no note, so they stay until
-somebody closes or replaces them.
+them. New words for a decision replace it even while another note has the old ones. A
+decision the ledger already held at the first save does not name a note that repeats it
+in an ordinary sentence. A task, a blocker, the goal, and the next step name no note, so
+they stay until somebody closes or replaces them.
 
 On a [branch without a saved note](../shared/ledgerNote.ts), the agent can
 see the most recently active work, labeled with its branch. After both

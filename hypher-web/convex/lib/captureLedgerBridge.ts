@@ -354,7 +354,8 @@ export async function bridgeCaptureToLedger(
   let existingItems = unpin ? linked : linked.filter((item) =>
     item.origin === "human" || given.includes(item.text) || (saysIt({ content: before }, item.text) && !saysIt(input.capture, item.text)));
   // New words for one decision replace it. Anything else this note gives up stays while another note says it.
-  if (!unpin && !(intent?.kind === "decision" && existingItems.length === 1 && existingItems[0].kind === "decision")) {
+  const reworded = before.trim() !== (input.capture.content ?? input.capture.name ?? "").trim();
+  if (!unpin && !(reworded && intent?.kind === "decision" && existingItems.length === 1 && existingItems[0].kind === "decision")) {
     const kept = await Promise.all(existingItems.map((item) =>
       !gives(item) && keptByAnother(ctx, input.userId, projectId, item, { id: input.capture.id, words: before })));
     existingItems = existingItems.filter((_, at) => !kept[at]);
@@ -412,7 +413,7 @@ export async function bridgeCaptureToLedger(
       for (const item of gone) {
         ops.push(
           item.kind === "constraint"
-            ? { type: "constraint.retire", id: item.displayId, reason: "Updated by builder in Hypher" }
+            ? { type: "constraint.retire", id: item.displayId, reason: stockReason("Updated by builder in Hypher") }
             : { type: "decision.retire", id: item.displayId, reason: stockReason("Changed by builder in Hypher") }
         );
       }
@@ -426,7 +427,7 @@ export async function bridgeCaptureToLedger(
       for (const item of existingItems) {
         ops.push(
           item.kind === "constraint"
-            ? { type: "constraint.retire", id: item.displayId, reason: "Changed by builder in Hypher" }
+            ? { type: "constraint.retire", id: item.displayId, reason: stockReason("Changed by builder in Hypher") }
             : { type: "decision.retire", id: item.displayId, reason: stockReason("Changed by builder in Hypher") }
         );
       }

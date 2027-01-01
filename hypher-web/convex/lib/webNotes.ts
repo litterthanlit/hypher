@@ -21,6 +21,7 @@ import {
   noTaskFound,
   splitSentences,
 } from "../../shared/projectMemoryGenerate";
+import { wentWithItsNote } from "../../shared/rejectedIdeas";
 import { findSecretInValue } from "../../shared/secretScan";
 import { saysTheSame, UNOBSERVED_GIT_REF } from "../../shared/structuredHandoff";
 import { API_CAPTURE_SOURCE, captureStandsInProject, mayBeAgentWritten } from "./captureChecks";
@@ -49,13 +50,14 @@ export async function ledgerStartFor(
   const saved = ctx.db.query("handoffs").withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", project._id).gt("revision", 0));
   for await (const row of saved) if (row.sourceAgent !== "human") return null;
   const items = ledger && await ctx.db.query("ledgerItems").withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", project._id)).collect();
-  return { notes: await loadWebNotes(ctx, userId, project, (items ?? []).map((item) => item.text)) };
+  const held = (items ?? []).filter((item) => !wentWithItsNote(item)).map((item) => item.text);
+  return { notes: await loadWebNotes(ctx, userId, project, held) };
 }
 
 /**
- * A note without what the ledger holds of it, in force or retired; null when that is all of it. Shown again, those
- * words would stand beside the person's own item, and stay when they retire it. The bridge takes a labelled or pinned
- * note whole, and only the rules of any other.
+ * A note without what the ledger holds of it, in force or retired by the person; null when that is all of it. Shown
+ * again, those words would stand beside the person's own item, and stay when they retire it. The bridge takes a labelled
+ * or pinned note whole, and only the rules of any other.
  */
 function withoutHeld(note: Note, held: string[]): Note | null {
   const raw = wordsOf(note);
@@ -78,7 +80,7 @@ function unique(texts: string[]): string[] {
   });
 }
 
-/** Null when the person wrote nothing. `held` is the text of every rule and decision in the ledger, retired ones too. */
+/** Null when the person wrote nothing. `held` is the text of every rule and decision in the ledger, also of those the person retired. */
 async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">, held: string[]): Promise<WebNotes | null> {
   const stored = await ctx.db
     .query("projectMemories")

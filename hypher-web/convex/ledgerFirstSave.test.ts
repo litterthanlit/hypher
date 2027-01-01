@@ -99,6 +99,8 @@ describe("a project nothing was saved in, which starts on the ledger", () => {
       [[{ type: "decision.add", text: "Hold 15 minutes" }], {}],
       [[seal()], { base: 3 }],
       [[{ type: "workstream.close", reason: "Done" }], {}],
+      // The person's notes are stored under this key, so a call with it would count as nobody's save.
+      [[seal()], { key: "web-notes" }],
     ] as const) {
       const refused = await record(w, [...ops], over);
       expect(refused.ok).toBe(false);
@@ -479,6 +481,42 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
     expect(w.fake.rows("ledgerItems").filter((row) => row.text.includes(words)).map((row) => [row.displayId, row.status])).toEqual([[id, "retired"]]);
   });
 
+  it.each([
+    ["delete", (w: World, id: string) => asOwner(w, remove, { id })],
+    ["move", async (w: World, id: string) =>
+      asOwner(w, assign, { id, projectId: await w.fake.seed("objects", { userId: "u1", kind: "project", name: "Other", createdAt: 1, modifiedAt: 1 }), timestamp: 60 })],
+    ["exclude", (w: World, id: string) => asOwner(w, patchCapture, { id, excludeFromPackets: true, timestamp: 60 })],
+    ["archive", (w: World, id: string) => asOwner(w, patchCapture, { id, captureStatus: "archived", timestamp: 60 })],
+    ["mark as stale", (w: World, id: string) => asOwner(w, patchCapture, { id, stale: true, timestamp: 60 })],
+    ["take the label off", (w: World, id: string) => asOwner(w, put, { id, kind: "note", content: "We chose Postgres.", modifiedAt: 60 })],
+    ["turn into a rule", (w: World, id: string) => asOwner(w, put, { id, kind: "note", content: "Constraint: one page", modifiedAt: 60 })],
+  ])("still shows a decision of theirs when they %s only one of the two notes that say it", async (_what, leave) => {
+    const w = await world();
+    await note(w, "We chose Postgres. Maya agreed.", 10);
+    const labelled = await note(w, "Decision: We chose Postgres.", 20);
+    await leave(w, labelled);
+    expect(times((await w.resume()).ledgerNote, "We chose Postgres")).toBe(1);
+    expect(await record(w, [seal()], { base: w.ledgerRow().revision })).toMatchObject({ ok: true });
+    expect(times((await w.resume()).ledgerNote, "We chose Postgres")).toBe(1);
+  });
+
+  it("still shows a decision of theirs when they take the label off the only note that says it", async () => {
+    const w = await world();
+    const id = await note(w, "Decision: We chose Postgres.");
+    await asOwner(w, put, { id, kind: "note", content: "We chose Postgres.", modifiedAt: 60 });
+    expect((await w.resume()).ledgerNote).toMatch(/Decisions: d-2: We chose Postgres\. \(agent report\)/);
+  });
+
+  it("does not show words they retired, whatever they do to the note afterwards", async () => {
+    const w = await world();
+    await note(w, "We chose Postgres. Maya agreed.", 10);
+    const labelled = await note(w, "Decision: We chose Postgres.", 20);
+    await asOwner(w, retire, { projectId: w.projectId, itemId: "d-1", reason: "No longer" });
+    await asOwner(w, put, { id: labelled, kind: "note", content: "We chose Postgres.", modifiedAt: 60 });
+    await asOwner(w, remove, { id: labelled });
+    expect((await w.resume()).ledgerNote).not.toContain("We chose Postgres");
+  });
+
   it("keeps the rest of a note when the ledger took only its rule, also once that is retired", async () => {
     const w = await world();
     await note(w, "Don't add a second payment provider. We decided to hold seats for 15 minutes. TODO: add a receipt page");
@@ -621,13 +659,24 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
   });
 });
 
-describe("whatever the person wrote, pinned, excluded, retired, or set in the form, in any order", () => {
-  const TEXTS = [
-    "Students can hold a class seat while they pay.", "TODO: the empty state is broken.", "Next: wire up the seat timer",
-    "Don't add a second payment provider.", "Never store card numbers.", "Constraint: one page. It is for phones.",
-    "We decided to hold seats for 15 minutes.", "Decision: email a receipt", "Blocker: waiting on the Stripe keys",
-    "We chose Postgres. Don't use Redis. TODO: write the schema",
+describe("whatever the person wrote, pinned, withdrew, retired, or set in the form, in any order", () => {
+  /** Each note the person may write, and what an agent must be told of it. */
+  const NOTE_SAYS: [string, string[]][] = [
+    ["Students can hold a class seat while they pay.", []],
+    ["TODO: the empty state is broken.", ["the empty state is broken"]],
+    ["Next: wire up the seat timer", ["wire up the seat timer"]],
+    ["Don't add a second payment provider.", ["don't add a second payment provider"]],
+    ["Students pay online. Don't add a second payment provider.", ["don't add a second payment provider"]],
+    ["Never store card numbers.", ["never store card numbers"]],
+    ["Constraint: one page. It is for phones.", ["one page"]],
+    ["We decided to hold seats for 15 minutes.", ["we decided to hold seats for 15 minutes"]],
+    ["Decision: We decided to hold seats for 15 minutes.", ["we decided to hold seats for 15 minutes"]],
+    ["Decision: email a receipt", ["email a receipt"]],
+    ["Blocker: waiting on the Stripe keys", ["waiting on the stripe keys"]],
+    ["We chose Postgres. Don't use Redis. TODO: write the schema", ["we chose postgres", "don't use redis", "write the schema"]],
+    ["Decision: We chose Postgres.", ["we chose postgres"]],
   ];
+  const says = new Map(NOTE_SAYS);
   const bare = (text: string) => text.toLowerCase().replace(/^(decision|constraint|blocker|todo|next):\s*/, "").replace(/\.$/, "");
   const memory = (ledgerNote: string) => linesOf(ledgerNote).join("\n").toLowerCase();
 
@@ -638,18 +687,24 @@ describe("whatever the person wrote, pinned, excluded, retired, or set in the fo
       const w = await world();
       const ids: string[] = [];
       const steps: string[] = [];
+      const some = NOTE_SAYS.filter(() => !upTo(3));
       const act = async (now: number) => {
         const live = w.fake.rows("ledgerItems").filter((row) => row.status !== "retired");
         const choice = upTo(10);
-        if (choice < 7 || !ids.length) {
-          const text = TEXTS[upTo(TEXTS.length)];
+        const id = ids[upTo(ids.length)];
+        const said = w.fake.rows("objects").find((row) => row._id === id)?.content;
+        if (some.length && (choice < 5 || !id)) {
+          const [text] = some[upTo(some.length)];
           ids.push(await note(w, text, now));
           steps.push(text);
-        } else if (choice === 7) {
-          const change = upTo(2) ? { pinnedAsDecision: true } : { excludeFromPackets: true };
-          const id = ids[upTo(ids.length)];
-          await asOwner(w, patchCapture, { id, ...change, timestamp: now });
-          steps.push(`${JSON.stringify(change)} ${w.fake.rows("objects").find((row) => row._id === id)?.content}`);
+        } else if (choice === 5 && id) {
+          await asOwner(w, patchCapture, { id, pinnedAsDecision: true, timestamp: now });
+          steps.push(`pin ${said}`);
+        } else if (choice < 8 && id) {
+          const change = [{ excludeFromPackets: true }, { stale: true }, { captureStatus: "archived" }][upTo(4)];
+          if (change) await asOwner(w, patchCapture, { id, ...change, timestamp: now });
+          else await asOwner(w, remove, { id: ids.splice(ids.indexOf(id), 1)[0] });
+          steps.push(`${change ? JSON.stringify(change) : "delete"} ${said}`);
         } else if (choice === 8 && live.length) {
           const item = live[upTo(live.length)];
           await asOwner(w, retire, { projectId: w.projectId, itemId: item.displayId, reason: "No longer" });
@@ -658,7 +713,7 @@ describe("whatever the person wrote, pinned, excluded, retired, or set in the fo
       };
       // Some notes are older than the setting, so older than the ledger.
       vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", upTo(3) ? "on" : "");
-      for (let n = 1 + upTo(6); n > 0; n -= 1) await act(100 - n);
+      for (let n = 1 + upTo(8); n > 0; n -= 1) await act(100 - n);
       vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
       for (let n = upTo(3); n > 0; n -= 1) await act(200 - n);
 
@@ -666,27 +721,28 @@ describe("whatever the person wrote, pinned, excluded, retired, or set in the fo
       const story = `turn ${turn}\n${steps.join("\n")}\n${first.ledgerNote}`;
       const text = memory(first.ledgerNote);
       const items = w.fake.rows("ledgerItems");
-      const standing = w.fake.rows("objects").filter((row) => row.kind === "note" && !row.excludeFromPackets);
+      const standing = w.fake.rows("objects").filter((row) => row.kind === "note" && !row.excludeFromPackets && !row.stale && row.captureStatus !== "archived");
       const inForce = [
         ...items.filter((row) => row.status !== "retired").map((row) => bare(row.text)),
         ...w.fake.rows("workstreams").flatMap((row) => row.blockers.map((item: { text: string }) => bare(item.text))),
       ];
       const others = [...inForce, ...standing.filter((row) => row.pinnedAsDecision && !items.some((item) => item.text === row.content)).map((row) => bare(row.content))];
+      const refused = (words: string) => items.some((item) => item.retiredReason === "No longer" && item.text.toLowerCase().includes(words));
       for (const item of items) {
         const most = others.filter((words) => words.includes(bare(item.text))).length;
         const seen = text.split(bare(item.text)).length - 1;
-        if (item.status === "retired" && !most) expect(seen, `retired: ${item.text}\n${story}`).toBe(0);
+        const said = standing.some((row) => row.content.toLowerCase().includes(bare(item.text)));
+        if (item.status === "retired" && !most && (!said || refused(bare(item.text)))) expect(seen, `retired: ${item.text}\n${story}`).toBe(0);
         if (item.status !== "retired") expect(seen >= 1 && seen <= most, `${seen} times: ${item.text}\n${story}`).toBe(true);
       }
-      for (const row of standing) {
-        const task = /(?:TODO|Next): (.+?)\.?$/.exec(row.content)?.[1].toLowerCase();
-        if (task && !items.some((item) => item.text.toLowerCase().includes(task))) expect(text, `task: ${task}\n${story}`).toContain(task);
+      for (const words of standing.flatMap((row) => says.get(row.content) ?? [])) {
+        if (!refused(words)) expect(text, `said in a note: ${words}\n${story}`).toContain(words);
       }
 
       const goal = upTo(2) ? { goal: "Hold a seat while paying" } : {};
       expect(await record(w, [{ type: "seal", nextAction: "Write the tests", ...goal }], { base: first.revision }), story).toMatchObject({ ok: true });
       const after = (await w.resume()).ledgerNote;
-      const blockers = first.proposal.blockers.filter((text: string) => standing.some((row) => bare(row.content) === bare(text)));
+      const blockers = first.proposal.blockers.filter((text: string) => !refused(bare(text)) && standing.some((row) => bare(row.content) === bare(text)));
       for (const words of [...first.proposal.constraints, ...first.proposal.unverified, ...blockers, ...first.proposal.decisions.map((item: { decision: string }) => item.decision)]) {
         if (!/^No decision/.test(words)) expect(memory(after), `after the first save: ${words}\n${story}\n${after}`).toContain(bare(words));
       }
@@ -773,6 +829,14 @@ describe("what the person does with a note once the first save has stored what i
     }
     expect(inForce(w)).toEqual(before);
     expect((await w.resume()).revision).toBe(1);
+  });
+
+  it("keeps a decision another note says when they pin one of the two and delete it later", async () => {
+    const { w, ids } = await saved("We chose Postgres. Maya agreed.", "We chose Postgres.");
+    await change(w, ids[0], { pinnedAsDecision: true });
+    expect(inForce(w)).toEqual(["We chose Postgres.", "We chose Postgres. Maya agreed."]);
+    await asOwner(w, remove, { id: ids[0] });
+    expect(inForce(w)).toEqual(["We chose Postgres."]);
   });
 
   it("holds a note they pin as the one decision it is then", async () => {

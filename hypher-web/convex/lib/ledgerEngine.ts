@@ -83,6 +83,7 @@ import { NOTHING_SAVED_NEXT, renderNoHandoffNote } from "../../shared/handoffNot
 import { renderLedgerNote, type BranchSave } from "../../shared/ledgerNote";
 import { describeOtherWork, findOtherWork, leaveTrail, NOT_AGENTS, OTHER_WORK_MS, type AgentSighting } from "../../shared/otherWork";
 import { capturePinnedAsDecision } from "./captureChecks";
+import { wentWithItsNote } from "../../shared/rejectedIdeas";
 import { findSecretInValue } from "../../shared/secretScan";
 import { buildV1Window, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../../shared/ledgerV1";
 import {
@@ -263,7 +264,7 @@ export type LedgerStart = { notes: WebNotes | null };
 /** The person's notes beside what the ledger holds. Words it has already stay as the ledger says, also when the person retired them there. */
 function besideLedger(state: LedgerState, notes: HandoffProposalV1): HandoffProposalV1 {
   const held = buildV1Window({ state, repo: notes.repo }).proposal;
-  const isNew = (text: string) => !state.items.some((item) => saysTheSame(text, item.text));
+  const isNew = (text: string) => !state.items.some((item) => !wentWithItsNote(item) && saysTheSame(text, item.text));
   return {
     ...notes,
     goal: held.goal === NO_GOAL_YET ? notes.goal : held.goal,

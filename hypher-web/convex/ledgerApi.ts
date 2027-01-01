@@ -29,7 +29,7 @@ import { answerFor } from "./lib/ledgerAnswer";
 import { projectForRepository } from "../shared/githubRepo";
 import { actorFor, buildLedgerRead, describeResults, ledgerEventSummary, ledgerNotOnMessage, readLedgerQuery, readRecordOpsRequest, type LedgerReadQuery } from "../shared/ledgerApi";
 import { ledgerCallKey, parseLedgerCall, type LedgerRawOp } from "../shared/ledgerOps";
-import { lastSaveOf } from "../shared/ledgerSync";
+import { lastSaveOf, WEB_NOTES_KEY } from "../shared/ledgerSync";
 import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
 import { ledgerStartFor } from "./lib/webNotes";
 
@@ -90,6 +90,9 @@ export const recordOpsForUser = internalMutation({
     }
     const parsed = parseLedgerCall(args.call);
     if (!parsed.ok) return { ok: false, status: 400, code: "invalid", error: parsed.error, headRevision, ...matched };
+    if (parsed.value.idempotencyKey === WEB_NOTES_KEY) {
+      return { ok: false, status: 400, code: "invalid", error: `idempotencyKey "${WEB_NOTES_KEY}" is Hypher's own. Send another.`, headRevision, ...matched };
+    }
     // Reject before provenance downgrade. A legacy checkpoint cannot authorize a now-disallowed command.
     if (parsed.value.ops.some((op) => op.type === "evidence.record" && op.capturedBy === "hook" && !isCheckCommand(op.command))) {
       return { ok: false, status: 400, code: "invalid", error: "Hook evidence must use an allowlisted check command.", headRevision, ...matched };
