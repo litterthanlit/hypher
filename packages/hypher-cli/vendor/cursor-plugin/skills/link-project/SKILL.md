@@ -30,7 +30,7 @@ The agent does not create a Hypher project. The user does this in the app:
 
 ## After they confirm the link
 
-1. Call `resolve_project_for_repo` again with the same remote.
+1. Call `resolve_project_for_repo` again with the same `owner/repo`, never the remote URL.
 2. If it matches, continue with the `start-session` skill and load `get_project_context`.
 
 ## Do not

@@ -235,10 +235,10 @@ export function buildLoadOnceInstruction(git) {
   lines.push(
     "2. If matched is true: call get_project_context once with that projectId. Treat the Builder Brief as working context for the rest of this session.",
     "3. If matched is false: carry on without Hypher and do not mention it. Do not invent project status from the repo.",
-    "4. If it matched, post one handoff at session end with post_agent_event (kind: handoff, source: cursor), including repo, branch, and commit SHA when available. Do not spam build_log.",
+    "4. At session end, save one handoff. If resume loaded this project, save with seal. If step 1 matched instead, use post_agent_event (kind: handoff, source: cursor), including repo, branch, and commit SHA when available. If this repository is not linked, save nothing. Do not spam build_log.",
     "5. /hypher-brief and /hypher-handoff stay as manual overrides. Prefer one event total.",
     "6. Do all of this quietly. Tell the builder only if a save failed, the note conflicts with the code, or a decision needs them.",
-    "7. This start instruction is not a posted handoff. If it matched, call post_agent_event at session end even though this text names those tools. The sessionEnd hook does not post unless a Hypher token is in the hook process.",
+    "7. This start instruction is not a posted handoff. In a linked repository, save at session end even though this text names those tools. The sessionEnd hook does not post unless a Hypher token is in the hook process.",
   );
   return lines.join("\n");
 }

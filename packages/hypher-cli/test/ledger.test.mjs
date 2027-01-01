@@ -725,6 +725,8 @@ test("the bridge's seal tool saves through the ledger, and a bare read_ledger na
     w.hypher.clear();
     await handleMessage(client, lookup("https://x-access-token:not-a-real-token@github.com/acme/widgets.git"), session);
     assert.deepEqual(w.hypher.calls("resolve_project_for_repo")[0].args, { repo: "https://github.com/acme/widgets.git", branch: "main" });
+    await handleMessage(client, { ...bare, params: { name: "read_ledger", arguments: { repository: "https://x-access-token:not-a-real-token@github.com/acme/widgets" } } }, session);
+    assert.deepEqual(w.hypher.calls("read_ledger")[0].args, { repository: "https://github.com/acme/widgets" }, "read_ledger takes its own path");
     assert.doesNotMatch(readFileSync(paths(w.env).sentLog, "utf8"), /not-a-real-token/, "nor kept in the local log");
   } finally { await w.hypher.close(); }
 });

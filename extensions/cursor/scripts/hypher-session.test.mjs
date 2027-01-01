@@ -109,7 +109,8 @@ test("load-once instruction asks for one resolve + one brief + one handoff", () 
   });
   assert.match(text, /resolve_project_for_repo/);
   assert.match(text, /get_project_context once/);
-  assert.match(text, /post_agent_event/);
+  assert.match(text, /If resume loaded this project, save with seal\. If step 1 matched instead, use post_agent_event/);
+  assert.match(text, /not linked, save nothing/);
   assert.match(text, /Do not spam build_log/);
   assert.match(text, /\/hypher-brief/);
   assert.match(text, /\/hypher-handoff/);
@@ -132,7 +133,7 @@ test("a token kept in the remote URL reaches neither the agent's instructions no
 
 test("the plugin's own text asks for owner/repo, never the remote URL", () => {
   const plugin = join(here, "..");
-  for (const file of ["commands/hypher-brief.md", "rules/use-hypher-context.mdc", "skills/start-session/SKILL.md", "skills/end-session/SKILL.md", "skills/thicken-note/SKILL.md"]) {
+  for (const file of ["commands/hypher-brief.md", "rules/use-hypher-context.mdc", "skills/start-session/SKILL.md", "skills/end-session/SKILL.md", "skills/link-project/SKILL.md", "skills/thicken-note/SKILL.md"]) {
     const text = readFileSync(join(plugin, file), "utf8");
     assert.match(text, /`owner\/repo`/, file);
     assert.match(text, /never (send )?the (remote )?URL/i, file);
