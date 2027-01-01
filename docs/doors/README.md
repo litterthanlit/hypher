@@ -50,8 +50,9 @@ No platform documents a way for a `Stop` hook to give the agent more work with n
 ### Two agents in the same folder
 
 Run `init` again to install the updated hooks. In Codex, trust the new
-hook in `/hooks`. A reader can stay quiet when a second session made an
-observed edit and saved exactly the change the reader sees. A second
+hook in `/hooks`. An idle reader can stay quiet across several confirmed
+saves, even when it started on an observed draft or someone committed
+the saved files. A gap in that history can leave a reminder. A second
 editor still gets a reminder, even if both see the same files.
 
 A hosted save also counts when this session sees a successful structured

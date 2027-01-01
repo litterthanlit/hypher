@@ -280,7 +280,7 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `state/evidence/` — mode `0600` per-session buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).
 - `state/worktrees/` — per-session revision, receipt ID, hook session ID, last handoff snapshot, branch seal baseline, local edit flags and confirmed hosted revision.
 - `state/cursor/` — one small file per Cursor chat, written by the plugin (repository, remote URL without any credential in it, branch, commit, project ID, and whether a handoff was saved). Removed after about a day.
-- `state/sessions/` — the latest observed edit and save per checkout, project and branch. Holds the time and a hash of the editor with an optional Git tree hash. On save, hashes of the writer and starting and ending Git state replace that marker. Used only to avoid prompting an idle reader.
+- `state/sessions/` — the current edit and up to 64 confirmed saves per checkout, project and branch. Holds times, a hash of the writer, Git tree and position hashes, and up to 16 observed draft positions per save. Used only to avoid prompting idle readers. No draft text or commit messages are stored here.
 - `state/saves/` — per-session time of the last seal Hypher accepted. For a Cursor bridge without a chat ID, a second time marker uses a hash of the Git root and the exact successful tool reply. It stores no reply text.
 - `state/throttle/` — per-session timestamps for the `PostToolUse` 10 s / 60 s windows.
 - `state/verdicts/` — queued truth-check verdict reports waiting for the next `Stop`/`PreCompact`/`SessionEnd` flush.

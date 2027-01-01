@@ -256,13 +256,13 @@ function observeEdit(env, snapshot, direct) {
   const state = readWorktreeState(env, snapshot.root);
   if (!state?.settled || !hasUnsavedWork(snapshot, state.settled)) return;
   if (!direct && savedByPeer(env, snapshot, state)) return;
-  markActivity(env, snapshot.root, direct, snapshot.tree);
+  markActivity(env, snapshot.root, direct, snapshot);
 }
 
-function markActivity(env, root, direct, tree) {
+function markActivity(env, root, direct, snapshot) {
   const state = updateWorktreeState(env, root, current =>
     withSessionBaseline(current, { ...current.settled, possibleEdit: true }));
-  if (direct) noteEditor(env, root, state, tree);
+  if (direct) noteEditor(env, root, state, snapshot);
 }
 
 /**

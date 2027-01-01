@@ -148,26 +148,39 @@ export function hasUnsavedWork(snapshot, base) {
   return Boolean(base.move) && moves(snapshot.root)[0] !== base.move && !onlyArrived(snapshot.root, base, snapshot);
 }
 
-// A reader can ignore an observed transition, never borrow the writer's read or save.
-// Keep only the latest transition for this checkout, project and branch. No host ID leaves the machine.
+// Bound the history per checkout, project and branch. A missing link leaves the reminder in place.
+const MAX_SAVES = 64;
+const MAX_DRAFTS = 16;
 const transitionFile = (env, snapshot, projectId) => path.join(paths(env).sessionsDir,
   sha256(JSON.stringify([snapshot.root, projectId, snapshot.branch])) + ".json");
 const position = ({ tree, commit, move }) => sha256(JSON.stringify([tree, commit, move]));
+const isCommit = (what) => /^commit(?: \(initial\))?: /.test(what);
+const recent = (items, limit) => Array.isArray(items) ? items.slice(-limit) : [];
 
 // A save on this branch cannot speak for work left behind by a switch or reset.
 export function continuousHistory(snapshot, base) {
   if (!base?.move || base.sinceClear || base.branch !== snapshot.branch) return false;
   const steps = stepsSince(snapshot.root, base);
-  return steps?.every(({ what }) => /^commit(?: \(initial\))?: /.test(what)) ?? false;
+  return steps?.every(({ what }) => isCommit(what)) ?? false;
 }
 
 // A second edit inside the throttle window has no fresh snapshot. Pair it
 // with its own next save only if no other editor has intervened.
-export function noteEditor(env, root, state, tree) {
-  const branch = state.settled?.branch;
-  if (!branch || !state.projectId) return;
-  writeJson(transitionFile(env, { root, branch }, state.projectId), {
-    editing: localKey(env, root), tree, at: Date.now(),
+export function noteEditor(env, root, state, snapshot) {
+  const base = state.settled;
+  if (!base?.branch || !state.projectId) return;
+  const file = transitionFile(env, { root, branch: base.branch }, state.projectId);
+  const previous = readJson(file);
+  const editing = localKey(env, root);
+  const sameWriter = previous?.editing === editing && previous.at >= base.at;
+  const drafts = sameWriter && Array.isArray(previous.drafts) ? previous.drafts : [];
+  // A reader may start on a draft before this writer edits again. A throttled
+  // edit has no snapshot, so keep the earlier observations without adding one.
+  const at = Date.now();
+  if (snapshot) drafts.push({ position: position(baselineAt(snapshot)), at });
+  writeJson(file, {
+    editing, tree: snapshot?.tree ?? null, at,
+    drafts: recent(drafts, MAX_DRAFTS), saves: recent(previous?.saves, MAX_SAVES),
   }, { mode: 0o600 });
 }
 
@@ -180,9 +193,9 @@ export function confirmedBaseline(env, snapshot, state) {
   const writer = localKey(env, snapshot.root);
   if (edit?.editing === writer && edit.at >= base.at && (edit.tree === null || edit.tree === end.tree)) {
     try {
-      writeJson(file, {
-        writer, from: position(base), to: position(end), at: end.at,
-      }, { mode: 0o600 });
+      const saves = recent(edit.saves, MAX_SAVES - 1);
+      saves.push({ writer, from: position(base), fromTree: base.tree, to: position(end), at: end.at, drafts: edit.drafts });
+      writeJson(file, { saves }, { mode: 0o600 });
     } catch {
       // The save succeeded. A missing marker can only leave an extra reminder.
     }
@@ -190,12 +203,51 @@ export function confirmedBaseline(env, snapshot, state) {
   return end;
 }
 
+// A commit can follow the last save or sit between two saves. Recover both
+// positions from the same tree and Git's HEAD history. Each intervening
+// commit must contain only saved content, even if a later commit undoes it.
+function sameOrCommitted(root, log, saved, needed, tree) {
+  if (!saved || !needed || !tree) return false;
+  if (saved === needed) return true;
+  const positions = log.map(move => position({ tree, commit: move.split("\t")[0], move }));
+  const older = positions.indexOf(saved);
+  const newer = positions.indexOf(needed);
+  if (newer < 0 || older <= newer) return false;
+  // The reflog is newest first. A switch, reset or missing entry breaks the chain.
+  for (let i = newer; i < older; i++) {
+    const [after, , what] = log[i].split("\t");
+    if (!isCommit(what)) return false;
+    const before = log[i + 1].split("\t")[0];
+    const touched = changed(root, before, after);
+    const different = changed(root, after, tree);
+    if (!touched || !different || [...touched].some(name => different.has(name))) return false;
+  }
+  return true;
+}
+
 export function savedByPeer(env, snapshot, state) {
   const base = state.settled;
   const branch = branchState(state, snapshot.branch);
   if (!localSession(env)?.[1] || !base?.at || base.possibleEdit || base.reminded || base.sinceClear ||
       branch.askedTree || branch.unconfirmedProject || base.branch !== snapshot.branch) return false;
-  const saved = readJson(transitionFile(env, snapshot, state.projectId));
-  return saved?.at >= base.at && typeof saved.writer === "string" && saved.writer !== localKey(env, snapshot.root) &&
-    saved.from === position(base) && saved.to === position(baselineAt(snapshot));
+  const history = readJson(transitionFile(env, snapshot, state.projectId));
+  const saves = recent(history?.saves, MAX_SAVES);
+  if (history?.editing || !saves.length) return false;
+  const log = moves(snapshot.root);
+  if (!log[0]?.startsWith(`${snapshot.commit}\t`)) return false;
+  const reader = localKey(env, snapshot.root);
+  const start = position(base);
+  // Walk backwards without skipping gaps or borrowing another session's
+  // receipt. A reader can also start on an observed draft of the first save.
+  let needed = position({ ...snapshot, move: log[0] });
+  let tree = snapshot.tree;
+  for (const save of saves.reverse()) {
+    if (!Number.isFinite(save?.at) || save.at < base.at || typeof save.writer !== "string" || save.writer === reader) return false;
+    if (!sameOrCommitted(snapshot.root, log, save.to, needed, tree)) return false;
+    if (save.from === start) return true;
+    if (recent(save.drafts, MAX_DRAFTS).some(draft => draft?.at <= base.at && draft.position === start)) return true;
+    needed = save.from;
+    tree = save.fromTree;
+  }
+  return false;
 }

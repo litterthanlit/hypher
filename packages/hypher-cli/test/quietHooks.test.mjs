@@ -212,6 +212,66 @@ for (const agent of ["claude-code", "codex"]) {
     asks(await w.stop("idle", {}, agent), "a later edit is still unsaved");
   });
 
+  for (const scenario of ["two saves", "commit after save", "start mid-edit"]) {
+    for (const ownEdit of [false, true]) {
+      test(`shared folder: ${scenario}, ${ownEdit ? "reader edited" : "idle reader"} (${agent})`, async (t) => {
+        const w = await world(t);
+        const startReader = () => w.start("reader", "startup", agent);
+        await w.start("writer", "startup", agent);
+        if (scenario !== "start mid-edit") await startReader();
+        if (scenario !== "commit after save") {
+          w.edit("a.txt", "first draft\n");
+          await w.edited("writer", agent);
+          if (scenario === "two saves") await w.save("writer", agent);
+          else await startReader();
+        }
+        if (ownEdit) {
+          w.edit("reader.txt", "my unsaved change\n");
+          await w.edited("reader", agent);
+        }
+        w.edit("a.txt", "final draft\n");
+        await w.edited("writer", agent);
+        await w.save("writer", agent);
+        if (scenario === "commit after save") {
+          w.git("add", "-A");
+          w.git("commit", "-qm", "commit saved files");
+        }
+        (ownEdit ? asks : silent)(await w.stop("reader", {}, agent));
+      });
+    }
+  }
+
+  for (const gap of ["saved commit", "unsaved change"]) {
+    test(`shared folder: ${gap} between two writers' saves (${agent})`, async (t) => {
+      const w = await world(t);
+      await w.start("reader", "startup", agent);
+      await w.start("first", "startup", agent);
+      w.edit("a.txt", "first draft\n");
+      await w.edited("first", agent);
+      await w.save("first", agent);
+      if (gap === "saved commit") w.git("commit", "-qam", "commit saved files");
+      else w.edit("extra.txt", "no confirmed save for this edit\n");
+      await w.start("second", "startup", agent);
+      w.edit("a.txt", "final draft\n");
+      await w.edited("second", agent);
+      await w.save("second", agent);
+      (gap === "saved commit" ? silent : asks)(await w.stop("reader", {}, agent));
+    });
+  }
+
+  test(`shared folder: a commit of other content cannot hide behind the saved files (${agent})`, async (t) => {
+    const w = await world(t);
+    await w.start("reader", "startup", agent);
+    await w.start("writer", "startup", agent);
+    w.edit("a.txt", "saved\n");
+    await w.edited("writer", agent);
+    await w.save("writer", agent);
+    w.edit("a.txt", "different\n");
+    w.git("commit", "-qam", "extra work");
+    w.edit("a.txt", "saved\n");
+    asks(await w.stop("reader", {}, agent));
+  });
+
   test(`two observed edits to one file still need two saves (${agent})`, async (t) => {
     const w = await world(t);
     await w.start("one", "startup", agent);
