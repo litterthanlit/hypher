@@ -394,6 +394,7 @@ describe("the repository in a repo snapshot", () => {
       ["https://git@example.com:pass-word@github.com/acme/checkout", "https://github.com/acme/checkout"],
       ["pass-word@github.com/acme/checkout", "github.com/acme/checkout"],
       ["https://github.com/acme/checkout?access_token=pass-word", "https://github.com/acme/checkout"],
+      ["origin https://someone:pass-word@github.com/acme/checkout (fetch)", "origin https://github.com/acme/checkout (fetch)"],
       ["ssh://someone:pass-word@git.example.test:22/acme/checkout", "ssh://git.example.test:22/acme/checkout"],
     ]) expect(read(sent)).toBe(kept);
   });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { acknowledgeForUser, commitForUser, deliverForUser } from "./structuredHandoffs";
 import { world } from "../shared/ledgerWorld";
-import { parseHandoffProposal, type HandoffProposalV1 } from "../shared/structuredHandoff";
+import { parseHandoffProposal, parseRepoSnapshot, type HandoffProposalV1 } from "../shared/structuredHandoff";
 import { handoffProposalValidator, structuredHandoffWireValidator } from "./lib/structuredHandoffValidators";
 
 type TestHandler = (ctx: any, args: any) => Promise<any>;
@@ -131,6 +131,33 @@ describe("Convex structured handoff mutation handlers", () => {
     for (const table of ["handoffs", "agentEvents", "handoffOps", "projectLedger"]) {
       expect(w.fake.rows(table).length, table).toBeGreaterThan(0);
       expect(JSON.stringify(w.fake.rows(table)), table).not.toContain("not-a-known-shape");
+    }
+  });
+
+  it("resumes a handoff saved with a login in its address, without a false warning or another copy", async () => {
+    const address = "https://someone:not-a-known-shape@github.com/litterthanlit/hypher";
+    for (const mode of ["off", "shadow", "on"] as const) {
+      const w = await world();
+      if (mode !== "off") expect(await w.setMode(mode)).toMatchObject({ ok: true });
+      expect(await w.save(proposal(), { base: 0 }), mode).toMatchObject({ ok: true, code: "saved" });
+      await w.drain();
+      // What the server stored before it dropped logins.
+      const snapshot = /(\\*"repository\\*":\\*")litterthanlit\/hypher/g;
+      for (const [table, rows] of Object.entries(w.fake.dump())) {
+        if (table === "objects") continue;
+        for (const row of rows) await w.fake.db.patch(row._id, JSON.parse(JSON.stringify(row).replace(snapshot, `$1${address}`)));
+      }
+      expect(JSON.stringify(w.handoffs()), mode).toContain("not-a-known-shape");
+      const current = parseRepoSnapshot({ ...repo, repository: address });
+      if (!current.ok) throw new Error(current.error);
+      const resumed = await w.resume({ currentRepo: current.value });
+      expect(resumed, mode).toMatchObject({ ok: true, repoMatch: true });
+      expect(JSON.stringify(resumed), mode).not.toContain("not-a-known-shape");
+      expect(JSON.stringify(w.fake.rows("handoffDeliveries")), mode).not.toContain("not-a-known-shape");
+      expect(await w.save(proposal({ nextAction: "Ship checkout" }), { base: 1 }), mode).toMatchObject({ ok: true, code: "saved", revision: 2 });
+      expect(JSON.stringify(w.handoffs().at(-1)), mode).not.toContain("not-a-known-shape");
+      await w.drain();
+      expect(w.checks().filter((check) => check.result !== "clean"), mode).toEqual([]);
     }
   });
 

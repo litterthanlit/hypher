@@ -169,7 +169,7 @@ function stringList(value, field, min) {
  */
 export function withoutRepoLogin(repository) {
     return repository.trim()
-        .replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?)(?!git@[^@/?#]*(?:[/?#]|$))[^/?#]*@/i, "$1")
+        .replace(/(^|[a-z][a-z0-9+.-]*:\/\/)(?!git@[^@/?#]*(?:[/?#]|$))[^/?#]*@/gi, "$1")
         .replace(/^([^?#]*\/[^?#]*)[?#][\s\S]*$/, "$1");
 }
 export function parseRepoSnapshot(value) {
@@ -474,7 +474,7 @@ function readRepo(value) {
         const parsed = readText(value[field], `repo.${field}`);
         if (!parsed.ok)
             return parsed;
-        result[field] = parsed.value;
+        result[field] = field === "repository" ? withoutRepoLogin(parsed.value) : parsed.value;
     }
     return { ok: true, value: result };
 }

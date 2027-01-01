@@ -262,7 +262,7 @@ function stringList(
  */
 export function withoutRepoLogin(repository: string): string {
   return repository.trim()
-    .replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?)(?!git@[^@/?#]*(?:[/?#]|$))[^/?#]*@/i, "$1")
+    .replace(/(^|[a-z][a-z0-9+.-]*:\/\/)(?!git@[^@/?#]*(?:[/?#]|$))[^/?#]*@/gi, "$1")
     .replace(/^([^?#]*\/[^?#]*)[?#][\s\S]*$/, "$1");
 }
 
@@ -540,7 +540,7 @@ function readRepo(value: unknown): Parsed<RepoSnapshot> {
     if (value[field] === undefined) continue;
     const parsed = readText(value[field], `repo.${field}`);
     if (!parsed.ok) return parsed;
-    result[field] = parsed.value;
+    result[field] = field === "repository" ? withoutRepoLogin(parsed.value) : parsed.value;
   }
   return { ok: true, value: result };
 }
