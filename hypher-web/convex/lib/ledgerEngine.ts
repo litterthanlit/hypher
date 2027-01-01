@@ -809,7 +809,8 @@ export async function planAppend(
     result: { ok: false, status, code, error, headRevision },
   });
   if (!(await ownedProject(ctx, userId, projectId))) return refuse(400, "wrong-project", "project-not-found");
-  const parsed = parseLedgerCall(input.call);
+  // The server makes a person's calls from what they do. Deleting one long note can take back more items than an agent may send.
+  const parsed = parseLedgerCall(input.call, input.origin === "human" ? LEDGER_MAX_LOG_ENTRIES : undefined);
   if (!parsed.ok) return refuse(400, "invalid", parsed.error);
   const call: LedgerCall = parsed.value;
   if (input.origin !== "human" && call.ops.some(op => op.type === "workstream.close")) {

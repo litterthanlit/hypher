@@ -53,7 +53,15 @@ async function onLedger() {
     pin: (id: string, pinnedAsDecision = true) => patch(id, { pinnedAsDecision }),
     sort: (id: string) => patch(id, { captureStatus: "sorted" }),
     exclude: (id: string) => patch(id, { excludeFromPackets: true }),
+    change: (id: string, data: Record<string, unknown>) => patch(id, data),
+    resave: (id: string, data: Record<string, unknown>) => save({ id, ...data }),
     remove: (id: string) => asUser(fake, "u1", removeObj, { id }),
+    record: async (...ops: Record<string, unknown>[]) => {
+      const baseRevision = fake.rows("projectLedger")[0].revision;
+      const done = await fake.run(recordOps, { userId: "u1", projectId, source: "claude-code", now: ++now, call: { baseRevision, repo: REPO, ops } });
+      expect(done).toMatchObject({ ok: true });
+    },
+    approveInPulse: async (itemId: string) => expect(await asUser(fake, "u1", approve, { projectId, itemId })).toMatchObject({ ok: true, code: "approved" }),
     inForce: () => fake.rows("ledgerItems").filter((row) => row.status !== "retired").map((row) => [row.text, row.status]),
   };
 }
@@ -282,11 +290,13 @@ describe("bridgeCaptureToLedger", () => {
     }), {});
 
     // Editing the decision text supersedes d-1 with d-2 (only 1 active decision!). `put` saves the words first.
+    const before: any = await fake.run((ctx) => ctx.db.get(noteId), {});
     fake.edit(noteId, { content: "Use Postgres 16 with pgvector" });
     await fake.run((ctx) => bridgeCaptureToLedger(ctx, {
       userId: "u1",
       projectId,
       capture: { id: noteId, kind: "note", content: "Use Postgres 16 with pgvector", captureType: "decision", pinnedAsDecision: true, captureStatus: "sorted" },
+      before,
       now: 30,
     }), {});
     const afterEdit = fake.rows("ledgerItems").filter((r) => r.kind === "decision");
@@ -367,6 +377,253 @@ describe("bridgeCaptureToLedger", () => {
     expect(inForce()).toEqual([["Don't use Redis.", "reported"], ["Don't use Redis.", "approved"]]);
     await pin(ids[1]);
     expect(inForce()).toEqual([["Don't use Redis.", "approved"]]);
+  });
+
+  /** An agent has saved already, so a new note gives the ledger only what the bridge takes of it. */
+  async function afterFirstSave() {
+    const ledger = await onLedger();
+    await ledger.record({ type: "seal", goal: "Open the studio", nextAction: "Paint" });
+    return ledger;
+  }
+  const quote = (text: string, id: string) => ({ type: "decision.add", text, reason: "The note says so", sourceRefs: [id] });
+
+  it.each<[string, (ledger: Awaited<ReturnType<typeof onLedger>>, id: string) => Promise<unknown>]>([
+    ["approves it in Pulse", ({ approveInPulse }) => approveInPulse("d-1")],
+    ["pins the note", ({ pin }, id) => pin(id)],
+  ])("holds a note and an agent's quote of it without the full stop as one decision once the person %s", async (_how, settle) => {
+    const ledger = await afterFirstSave();
+    const { fake, note, record, sort, reword, pin, inForce } = ledger;
+    const id = await note("We chose Postgres.");
+    await record(quote("We chose Postgres", id));
+    await settle(ledger, id);
+    expect(inForce()).toEqual([["We chose Postgres", "approved"]]);
+    await sort(id);
+    expect(inForce(), "sorted").toEqual([["We chose Postgres", "approved"]]);
+    await reword(id, "We chose SQLite.");
+    expect(inForce(), "reworded").toEqual([["We chose SQLite.", "approved"]]);
+    await pin(id, false);
+    expect(inForce(), "pin taken off").toEqual([["We chose SQLite.", "reported"]]);
+    expect(fake.rows("ledgerDisputes")).toEqual([]);
+  });
+
+  it("keeps a rule the person promoted in the note's own words until those words go", async () => {
+    const { note, record, approveInPulse, sort, reword, inForce } = await afterFirstSave();
+    const id = await note("Payments go through Stripe.");
+    await record({ type: "constraint.add", text: "Payments go through Stripe.", sourceRefs: [id] });
+    await approveInPulse("c-1");
+    await sort(id);
+    expect(inForce(), "sorted").toEqual([["Payments go through Stripe.", "reported"]]);
+    await reword(id, "Payments go through Stripe. Maya checked.");
+    expect(inForce(), "extended").toEqual([["Payments go through Stripe.", "reported"]]);
+    await reword(id, "Payments go through Adyen.");
+    expect(inForce(), "reworded").toEqual([]);
+  });
+
+  it("keeps a decision an ordinary note still says after the labelled note that said it too is deleted", async () => {
+    const { note, record, remove, sort, reword, inForce } = await afterFirstSave();
+    const id = await note("We chose Postgres.");
+    await record(quote("We chose Postgres", id));
+    await remove(await note("Decision: We chose Postgres"));
+    expect(inForce(), "deleted").toEqual([["We chose Postgres", "reported"]]);
+    await sort(id);
+    expect(inForce(), "the other sorted").toEqual([["We chose Postgres", "reported"]]);
+    await reword(id, "We chose SQLite.");
+    expect(inForce(), "the other reworded").toEqual([]);
+  });
+
+  it("pins a labelled rule that an agent quoted as a decision", async () => {
+    const { note, record, pin, inForce } = await afterFirstSave();
+    const id = await note("Constraint: Use Stripe.");
+    await record(quote("Use Stripe", id));
+    await pin(id);
+    expect(inForce()).toEqual([["Use Stripe", "reported"], ["Constraint: Use Stripe.", "approved"]]);
+  });
+
+  it("takes back the rule in a note whose whole text the person approved in Pulse, once the rule is gone from it", async () => {
+    const { note, record, approveInPulse, sort, reword, inForce } = await afterFirstSave();
+    const words = "We chose Postgres. Don't use Redis.";
+    const id = await note(words);
+    await record(quote(words, id));
+    await approveInPulse("d-1");
+    await sort(id);
+    expect(inForce()).toEqual([["Don't use Redis.", "reported"], [words, "approved"]]);
+    await reword(id, "We chose Postgres.");
+    expect(inForce()).toEqual([["We chose Postgres.", "approved"]]);
+  });
+
+  it("replaces nothing of a note with several lines when it becomes one other decision", async () => {
+    const { fake, note, record, approveInPulse, resave, inForce } = await afterFirstSave();
+    const id = await note("We chose Postgres. We chose Vercel. Maya agreed.");
+    await record(quote("We chose Postgres.", id));
+    await record({ ...quote("We chose Vercel.", id), sourceRefs: [id, await note("We chose Vercel.")] });
+    await approveInPulse("d-1");
+    await resave(id, { content: "Use Stripe", captureType: "decision" });
+    expect(inForce()).toEqual([["We chose Postgres.", "approved"], ["We chose Vercel.", "reported"], ["Use Stripe", "reported"]]);
+    expect(fake.rows("ledgerDisputes")).toEqual([]);
+  });
+
+  it("leaves a sentence the person approved by itself when they reword the pinned note it is from", async () => {
+    const { fake, note, record, approveInPulse, pin, reword, inForce } = await afterFirstSave();
+    const id = await note("We chose Postgres. Maya agreed.");
+    await record(quote("We chose Postgres.", id));
+    await approveInPulse("d-1");
+    await pin(id);
+    await reword(id, "Maya agreed.");
+    expect(inForce()).toEqual([["We chose Postgres.", "approved"], ["Maya agreed.", "approved"]]);
+    expect(fake.rows("ledgerDisputes")).toEqual([]);
+  });
+
+  it("keeps a decision approved while one of two pins on the same words stands", async () => {
+    for (const first of ["delete", "unpin"]) {
+      const { note, pin, remove, inForce } = await onLedger();
+      const [a, b] = [await note("Use Stripe"), await note("Use Stripe.")];
+      await pin(a);
+      await pin(b);
+      await (first === "delete" ? remove(a) : pin(a, false));
+      expect(inForce().filter(([, status]) => status === "approved"), first).toHaveLength(1);
+      await pin(b, false);
+      expect(inForce().filter(([, status]) => status === "approved"), `${first}, then unpin the other`).toEqual([]);
+    }
+  });
+
+  it("follows a label, a type, or a pin that the person takes off", async () => {
+    const { fake, note, pin, change, reword, resave, inForce } = await onLedger();
+    const labelled = await note("Decision: Use Stripe");
+    await reword(labelled, "Use Stripe");
+    expect(inForce(), "label").toEqual([]);
+    const typed = await note("Use Adyen");
+    await change(typed, { captureType: "decision" });
+    expect(inForce()).toEqual([["Use Adyen", "reported"]]);
+    await change(typed, { captureType: "thought" });
+    expect(inForce(), "type").toEqual([]);
+    const rule = await note("Don't use Redis.");
+    await pin(rule);
+    await pin(rule, false);
+    expect(fake.rows("ledgerItems").filter((row) => row.status !== "retired").map((row) => [row.kind, row.text]), "pin on a rule").toEqual([["constraint", "Don't use Redis."]]);
+    await pin(rule);
+    await resave(rule, { content: "Use Paddle", pinnedAsDecision: false });
+    expect(inForce(), "pin, with new words").toEqual([]);
+  });
+
+  it("replaces an agent's decision when the person rewords what Pulse pinned for it", async () => {
+    const { fake, record, approveInPulse, reword, inForce } = await afterFirstSave();
+    await record({ type: "decision.add", text: "Hold seats for 15 minutes", reason: "Maya asked" });
+    await approveInPulse("d-1");
+    await reword(fake.rows("objects").find((row) => row.source === "hypher-approval")!._id, "Hold seats for 20 minutes");
+    expect(inForce()).toEqual([["Hold seats for 20 minutes", "approved"]]);
+  });
+
+  it("makes an agent's quote the person's when they label the note, and not when they pin it", async () => {
+    const { fake, note, record, reword, pin, inForce } = await afterFirstSave();
+    const id = await note("We chose Postgres.");
+    await record(quote("We chose Postgres", id));
+    await pin(id);
+    await pin(id, false);
+    expect(fake.rows("ledgerItems")).toMatchObject([{ status: "reported", origin: "agent" }]);
+    await reword(id, "Decision: We chose Postgres.");
+    const rule = await note("Use Stripe.");
+    await record({ type: "constraint.add", text: "Constraint: Use Stripe", sourceRefs: [rule] });
+    await reword(rule, "Constraint: Use Stripe.");
+    expect(inForce()).toEqual([["We chose Postgres", "reported"], ["Constraint: Use Stripe", "reported"]]);
+    expect(fake.rows("ledgerItems").map((row) => row.origin)).toEqual(["human", "human"]);
+  });
+
+  it("keeps an agent's decision, without its approval, when the person deletes what Pulse pinned for it", async () => {
+    const { fake, record, approveInPulse, remove, inForce } = await afterFirstSave();
+    await record({ type: "decision.add", text: "Hold seats for 15 minutes", reason: "Maya asked" });
+    await approveInPulse("d-1");
+    await remove(fake.rows("objects").find((row) => row.source === "hypher-approval")!._id);
+    expect(inForce()).toEqual([["Hold seats for 15 minutes", "reported"]]);
+  });
+
+  it("keeps an agent's own words as long as one of the notes they cite stands", async () => {
+    const { note, record, remove, inForce } = await afterFirstSave();
+    const ids = [await note("Maya wants a short hold."), await note("Theo agreed with Maya.")];
+    await record({ ...quote("Hold seats for 15 minutes", ids[0]), sourceRefs: ids });
+    await remove(ids[0]);
+    expect(inForce()).toEqual([["Hold seats for 15 minutes", "reported"]]);
+    await remove(ids[1]);
+    expect(inForce()).toEqual([]);
+  });
+
+  it("takes back words that only this note said, also from an agent that cited another note for them", async () => {
+    for (const gone of [{ excludeFromPackets: true }, { excludeFromPackets: true, content: "Maya likes the calm header." }, { content: "Maya likes the calm header." }]) {
+      const { note, record, resave, inForce } = await afterFirstSave();
+      const ids = [await note("We chose Postgres. Maya agreed."), await note("Theo wants a database.")];
+      await record({ ...quote("We chose Postgres.", ids[0]), sourceRefs: ids });
+      await resave(ids[0], { content: "We chose Postgres. Maya agreed.", ...gone });
+      expect(inForce(), JSON.stringify(gone)).toEqual([]);
+    }
+  });
+
+  it("takes back an agent's quote of a labelled line when that line goes", async () => {
+    const { note, record, reword, inForce } = await afterFirstSave();
+    const id = await note("Goal: open in May.\nNext: paint the studio.");
+    await record(quote("Paint the studio", id));
+    await reword(id, "Goal: open in May.");
+    expect(inForce()).toEqual([]);
+  });
+
+  it("follows a decision that is too long for the ledger", async () => {
+    const long = (name: string) => `Decision: ${`Use ${name} for every payment in the studio. `.repeat(10)}`;
+    const { note, reword, remove, inForce } = await onLedger();
+    const id = await note(long("Stripe"));
+    await reword(id, long("Adyen"));
+    const adyen = [[expect.stringMatching(/^Use Adyen .*…$/), "reported"]];
+    expect(inForce()).toEqual(adyen);
+    await remove(await note(long("Adyen")));
+    expect(inForce(), "another note still says it").toEqual(adyen);
+    await remove(id);
+    expect(inForce()).toEqual([]);
+  });
+
+  it("names the decision that new words replace", async () => {
+    const supersedes = (fake: FakeConvex) => fake.rows("ledgerItems").find((row) => row.text === "We chose SQLite.")?.supersedes;
+    for (const pinned of [true, false]) {
+      const { fake, note, pin, record, resave, inForce } = await afterFirstSave();
+      const id = await note("We chose Postgres. Maya agreed.");
+      if (pinned) await pin(id);
+      await record(quote("We chose Postgres.", id));
+      await resave(id, { content: "We chose SQLite.", captureType: "decision" });
+      expect(inForce(), `pinned: ${pinned}`).toEqual([["We chose SQLite.", pinned ? "approved" : "reported"]]);
+      expect(supersedes(fake), `pinned: ${pinned}`).toBe("d-1");
+    }
+  });
+
+  it("approves one decision when an agent writes the person's own again without its full stop", async () => {
+    type Ledger = Awaited<ReturnType<typeof onLedger>>;
+    const ways: [string, string, (ledger: Ledger, id: string) => Promise<unknown>][] = [
+      ["the person pins the note", "Use Stripe.", ({ pin }, id) => pin(id)],
+      ["the person approves the agent's in Pulse", "Use Stripe", ({ approveInPulse }) => approveInPulse("d-2")],
+    ];
+    for (const [how, approved, settle] of ways) {
+      const ledger = await onLedger();
+      const id = await ledger.note("Decision: Use Stripe.");
+      await ledger.record(quote("Use Stripe", id));
+      await settle(ledger, id);
+      await ledger.sort(id);
+      expect(ledger.inForce(), how).toEqual(["Use Stripe.", "Use Stripe"].map((text) => [text, text === approved ? "approved" : "reported"]));
+    }
+  });
+
+  it("approves nothing with a pin on other words, and replaces nothing for a note that comes back with new ones", async () => {
+    const { note, pin, record, exclude, resave, inForce } = await onLedger();
+    const ids = [await note("Use Stripe"), await note("Maya wants Stripe")];
+    for (const id of ids) await pin(id);
+    await record({ ...quote("Use Stripe", ids[0]), sourceRefs: ids });
+    await pin(ids[0], false);
+    expect(inForce()).toEqual([["Use Stripe", "reported"], ["Maya wants Stripe", "approved"]]);
+    const again = await note("Maya wants Stripe");
+    await pin(again);
+    await exclude(again);
+    await resave(again, { content: "Use Adyen", excludeFromPackets: false });
+    expect(inForce()).toEqual([["Use Stripe", "reported"], ["Maya wants Stripe", "approved"], ["Use Adyen", "approved"]]);
+  });
+
+  it("fails the whole change when the ledger refuses a pin", async () => {
+    const { fake, projectId, note } = await onLedger();
+    const capture = { id: await note("Use Stripe"), content: "Use Stripe", pinnedAsDecision: true };
+    await expect(fake.run((ctx) => bridgeCaptureToLedger(ctx, { userId: "u1", projectId, capture, now: 20 }), {})).rejects.toThrow("Could not approve this decision");
   });
 
   it("takes the pin's approval from the old words when the person rewords the note", async () => {

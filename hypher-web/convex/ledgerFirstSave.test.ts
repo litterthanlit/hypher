@@ -856,10 +856,10 @@ describe("what the person does with a note once the first save has stored what i
   });
 
   it("keeps all of it, without a new revision, when they only sort, tag, or save the note again", async () => {
-    const texts = ["Decision: Use Stripe", "Constraint: one page", PLAIN, Array.from({ length: 10 }, (_, n) => `Don't paint row ${n}.`).join(" ")];
-    const { w, ids } = await saved(...texts);
+    const texts = ["Decision: Use Stripe", "Constraint: one page", PLAIN, Array.from({ length: 10 }, (_, n) => `Don't paint row ${n}.`).join(" "), "Use Vercel"];
+    const { w, ids } = await saved(...texts.slice(0, 4), { pin: texts[4] });
     const before = inForce(w);
-    expect(before).toHaveLength(15);
+    expect(before).toHaveLength(16);
     for (const [n, id] of ids.entries()) {
       await change(w, id, { captureStatus: "sorted" });
       await edit(w, id, texts[n]);
@@ -888,13 +888,13 @@ describe("what the person does with a note once the first save has stored what i
   });
 
   it.each([
-    ["a sentence of an ordinary note", PLAIN],
-    ["a second pinned note", { pin: "We chose Postgres." }],
-  ])("keeps a decision they pinned before the first save when they delete that note and %s still says it", async (_what, other) => {
+    ["a sentence of an ordinary note", PLAIN, "reported"],
+    ["a second pinned note", { pin: "We chose Postgres." }, "approved"],
+  ])("keeps a decision they pinned before the first save when they delete that note and %s still says it", async (_what, other, status) => {
     const { w } = await saved(other, { pin: "We chose Postgres." });
     const pinned = () => w.fake.rows("ledgerItems").find((row) => row.text === "We chose Postgres.");
     await asOwner(w, remove, { id: pinned()?.approvedVia });
-    expect(pinned()).toMatchObject({ kind: "decision", status: "reported" });
+    expect(pinned()).toMatchObject({ kind: "decision", status });
   });
 
   it("approves only the new words of a pinned note they reword, also when a rule of theirs has the old ones", async () => {
@@ -903,6 +903,28 @@ describe("what the person does with a note once the first save has stored what i
     await edit(w, ids[1], "Decision: Use Adyen");
     const items = w.fake.rows("ledgerItems").filter((row) => row.status !== "retired").map((row) => [row.kind, row.text, row.status]);
     expect(items.sort()).toEqual([["constraint", "Use Stripe", "reported"], ["decision", "Use Adyen", "approved"]]);
+  });
+
+  it("takes back a note of more lines than an agent can send in one call, or pins it", async () => {
+    const rules = Array.from({ length: 120 }, (_, n) => `Don't paint row ${n}.`).join("\n");
+    for (const leave of [(w: World, id: string) => asOwner(w, remove, { id }), (w: World, id: string) => change(w, id, { pinnedAsDecision: true })]) {
+      const { w, ids } = await saved(rules, "We chose Postgres.");
+      expect(inForce(w)).toHaveLength(121);
+      expect(await record(w, Array.from({ length: 51 }, (_, n) => ({ type: "blocker.add", text: `Row ${n} is wet.` })))).toMatchObject({ ok: false });
+      await leave(w, ids[0]);
+      expect(inForce(w).filter((text) => !/^Don't paint row 0\. Don't paint row 1\./.test(text))).toEqual(["We chose Postgres."]);
+    }
+  });
+
+  it("holds words that two notes end differently once", async () => {
+    for (const [notes, status] of [
+      [["We chose Postgres.", "We chose Postgres"], "reported"],
+      [["We chose Postgres.", { pin: "We chose Postgres" }], "approved"],
+      [[{ pin: "We chose Postgres." }, { pin: "We chose Postgres" }], "approved"],
+    ] as const) {
+      const { w } = await saved(...notes);
+      expect(w.fake.rows("ledgerItems"), JSON.stringify(notes)).toMatchObject([{ kind: "decision", status }]);
+    }
   });
 
   it("holds a note they pin as the one decision it is then", async () => {

@@ -6,11 +6,14 @@
  * Trust & lifecycle invariants:
  * - NEVER triggers on `tags` (AI auto-tagging writes tags via `patchTags` and must not mint
  *   `origin: "human"` ledger items), and never bridges `agent_output` / `source: "agent"` captures.
- * - Maintains a link via `sourceRefs: [capture.id]`. Captures that say the same share one item:
+ * - Maintains a link via `sourceRefs: [capture.id]`. Captures that say the same share one item.
+ * - A change to a capture moves only the items in its words (`saidIn`), whoever recorded them, and only when it takes
+ *   those words out or gives new ones. Sorting, tagging, or saving it again takes nothing back:
  *   - Editing a decision capture supersedes its active ledger item (`decision.supersede`) instead
  *     of adding a duplicate beside it.
  *   - Editing a constraint capture retires the old constraint and adds the updated one.
- *   - Archiving, excluding, unpinning, or deleting a capture retires its active ledger item, unless another one says it.
+ *   - Archiving, excluding, or deleting a capture retires its active ledger items, unless another one says them.
+ *   - Unpinning one ends the approval its pin gave, and nothing else.
  */
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -29,6 +32,7 @@ import {
   sha256Hex,
   snapshotWithoutLogin,
   UNOBSERVED_GIT_REF,
+  wordsKey,
   type RepoSnapshot,
 } from "../../shared/structuredHandoff";
 import { captureStandsInProject, mayBeAgentWritten } from "./captureChecks";
@@ -49,10 +53,10 @@ export type BridgeableCapture = {
   excludeFromPackets?: boolean;
 };
 
-type CaptureLedgerIntent =
-  | { kind: "constraints"; texts: string[] }
-  | { kind: "decision"; text: string; pinned: boolean }
-  | { kind: "blocker"; text: string };
+type CaptureText = Omit<BridgeableCapture, "id">;
+type ItemKind = "constraint" | "decision";
+type CaptureLedgerIntent = { kind: ItemKind | "blocker"; texts: string[]; pinned: boolean };
+type LedgerItemRow = Doc<"ledgerItems">;
 
 export function clipText(raw: string, max = LEDGER_MAX_TEXT): string {
   const clean = raw.trim().replace(/\s+/g, " ");
@@ -60,97 +64,114 @@ export function clipText(raw: string, max = LEDGER_MAX_TEXT): string {
   return `${clean.slice(0, max - 1).trimEnd()}…`;
 }
 
+const LABELS = { constraint: /^constraint:\s*/i, decision: /^decision:\s*/i, blocker: /^blocker:\s*/i };
+const wordsOf = (capture: CaptureText) => (capture.content ?? capture.name ?? "").trim();
+
+/** What the person marked a capture as, with a pin, a label, the chip they wrote it under, or its type. It is that one item then. */
+function markOf(capture: CaptureText): CaptureLedgerIntent["kind"] | null {
+  const raw = wordsOf(capture);
+  const chip = (capture.source === "pulse-quick-capture" || capture.source === "hypher-cold-start") && capture.tags?.includes("constraint");
+  if (capture.pinnedAsDecision) return "decision";
+  if (chip || LABELS.constraint.test(raw)) return "constraint";
+  if (capture.captureType === "decision" || LABELS.decision.test(raw)) return "decision";
+  return LABELS.blocker.test(raw) ? "blocker" : null;
+}
+
 /**
  * Determine the human ledger intent of a capture, or `null` if it is not a
  * human-marked decision/constraint/blocker (AI tags never trigger human ledger items).
  */
-function extractCaptureLedgerIntent(capture: BridgeableCapture): CaptureLedgerIntent | null {
+function extractCaptureLedgerIntent(capture: CaptureText): CaptureLedgerIntent | null {
   if (capture.kind === "project") return null;
   if (capture.stale || capture.captureStatus === "archived" || capture.excludeFromPackets) return null;
   if (capture.captureType === "agent_output" || capture.source === "agent") return null;
   // Sorting a note is not vouching for it. Pinning it as a decision is.
   if (mayBeAgentWritten(capture) && !capture.pinnedAsDecision) return null;
 
-  const raw = (capture.content ?? capture.name ?? "").trim();
+  const raw = wordsOf(capture);
   if (!raw) return null;
   if (findSecretInValue(raw)) return null;
 
-  const constraintPrefix = /^constraint:\s*/i;
-  const decisionPrefix = /^decision:\s*/i;
-  const blockerPrefix = /^blocker:\s*/i;
-
-  const explicitHumanConstraint =
-    (capture.source === "pulse-quick-capture" || capture.source === "hypher-cold-start") &&
-    Boolean(capture.tags?.includes("constraint"));
-
-  if (!capture.pinnedAsDecision && (constraintPrefix.test(raw) || explicitHumanConstraint)) {
-    const text = clipText(raw.replace(constraintPrefix, ""));
-    return text ? { kind: "constraints", texts: [text] } : null;
-  }
-
-  if (capture.pinnedAsDecision === true || capture.captureType === "decision" || decisionPrefix.test(raw)) {
-    const text = clipText(raw.replace(decisionPrefix, ""));
-    return text ? { kind: "decision", text, pinned: capture.pinnedAsDecision === true } : null;
-  }
-
-  if (blockerPrefix.test(raw)) {
-    const text = clipText(raw.replace(blockerPrefix, ""));
-    return text ? { kind: "blocker", text } : null;
-  }
-
   // Ordinary messy human capture: bridge extracted do-not-do / constraint sentences as
   // human-sourced constraints (never decisions or approvals) so the first agent sees them.
-  const natural = uniqueConstraintLines(
-    expandConstraintLines(splitSentences(raw).filter(looksLikeConstraint)),
-    8,
-  )
-    .map((line) => clipText(line))
-    .filter(Boolean);
-  if (natural.length > 0) {
-    return { kind: "constraints", texts: natural };
-  }
-
-  return null;
+  const mark = markOf(capture);
+  const texts = (mark
+    ? [raw.replace(LABELS[mark], "")]
+    : uniqueConstraintLines(expandConstraintLines(splitSentences(raw).filter(looksLikeConstraint)), 8)
+  ).map((text) => clipText(text)).filter(Boolean);
+  return texts.length ? { kind: mark ?? "constraint", texts, pinned: capture.pinnedAsDecision === true } : null;
 }
 
+const unlabelled = (line: string) => line.replace(/^(constraint|decision|goal|next|blocker):\s*/i, "");
+
 /** A line of a note or a handoff without its label, to compare it with another. */
-export const guidanceKey = (line: string) => clipText(line.replace(/^(constraint|decision|goal|next|blocker):\s*/i, "")).toLowerCase();
+export const guidanceKey = (line: string) => clipText(unlabelled(line)).toLowerCase();
 
 /** What a note says: the whole of it, and each sentence and rule in it. */
-export function captureGuidanceKeys(raw: string): string[] {
+const linesOf = (raw: string) => {
   const lines = splitSentences(raw);
-  return [raw, ...lines, ...expandConstraintLines(lines)].filter((line) => line.trim()).map(guidanceKey);
+  return [raw, ...lines, ...expandConstraintLines(lines)].filter((line) => line.trim());
+};
+export const captureGuidanceKeys = (raw: string): string[] => linesOf(raw).map(guidanceKey);
+
+/** An item by its words, which are the same as they are when a pin approves a decision (`saysTheSame`), so a quote without the final full stop has them. */
+export const itemKey = ({ kind, text }: { kind: string; text: string }) =>
+  `${kind}:${wordsKey(kind === "constraint" ? text.replace(LABELS.constraint, "") : text)}`;
+
+const keysOf = (kinds: string[], texts: string[]) =>
+  new Set(texts.flatMap((text) => [text, clipText(text)]).flatMap((text) => kinds.map((kind) => itemKey({ kind, text }))));
+
+/** Every item that could quote a capture: the whole of it and each line, as a rule or as a decision. */
+const quotesOf = (capture: CaptureText) =>
+  keysOf(["constraint", "decision"], linesOf(wordsOf(capture)).flatMap((line) => [line, unlabelled(line)]));
+
+/** The rules and decisions a capture says. One with a mark is one item, and says only that. */
+export function saidIn(capture: CaptureText): Set<string> {
+  const mark = markOf(capture);
+  return mark ? keysOf([mark], [wordsOf(capture).replace(LABELS[mark], "")]) : quotesOf(capture);
+}
+
+/** What the ledger takes of a capture by itself. */
+const givenBy = (intent: CaptureLedgerIntent | null) => new Set(intent?.texts.map((text) => itemKey({ kind: intent.kind, text })));
+
+/**
+ * What a capture still says of what it said before a change. Without its label, chip or type it is no longer that rule or decision, only what
+ * the ledger takes of it now. Without its pin it loses no more than the approval, unless the same words are a rule again.
+ */
+function stillSaid(before: CaptureText, after: CaptureText): Set<string> {
+  const said = saidIn(after);
+  if (markOf(after)) return said;
+  const given = givenBy(extractCaptureLedgerIntent(after));
+  if (markOf({ ...before, pinnedAsDecision: false })) return given;
+  if (before.pinnedAsDecision) for (const rule of given) said.delete(rule.replace("constraint:", "decision:"));
+  return said;
+}
+
+/** The items a change takes out of a capture: in its words before and not after, or no longer said the way it is marked. */
+function leftBy(before: CaptureText, after: CaptureText): (item: LedgerItemRow) => boolean {
+  const [had, has, said, still] = [quotesOf(before), quotesOf(after), saidIn(before), stillSaid(before, after)];
+  return (item) => {
+    const key = itemKey(item);
+    return (had.has(key) && !has.has(key)) || (said.has(key) && !still.has(key));
+  };
+}
+
+/** Records an item as the person's. An active one with this text, also an agent's, becomes theirs. */
+function addOp(kind: CaptureLedgerIntent["kind"], text: string, captureId: string): LedgerOp {
+  if (kind === "blocker") return { type: "blocker.add", text };
+  if (kind === "constraint") return { type: "constraint.add", text, sourceRefs: [captureId] };
+  return { type: "decision.add", text, reason: "Recorded by builder in Hypher", sourceRefs: [captureId] };
 }
 
 /**
  * Derive initial human-origin ledger ops from one project capture (when no existing linked
  * ledger item is present). Returns `[]` when the capture has no explicit human ledger intent.
  */
-export function extractLedgerOpsForCapture(capture: BridgeableCapture, offset = 0): LedgerOp[] {
+export function extractLedgerOpsForCapture(capture: BridgeableCapture): LedgerOp[] {
   const intent = extractCaptureLedgerIntent(capture);
   if (!intent) return [];
-  if (intent.kind === "constraints") {
-    return intent.texts.map((text) => ({
-      type: "constraint.add" as const,
-      text,
-      sourceRefs: [capture.id],
-    }));
-  }
-  if (intent.kind === "decision") {
-    const ops: LedgerOp[] = [
-      {
-        type: "decision.add",
-        text: intent.text,
-        reason: "Recorded by builder in Hypher",
-        sourceRefs: [capture.id],
-      },
-    ];
-    if (intent.pinned) {
-      ops.push({ type: "decision.approve", id: `$${offset}`, captureRef: capture.id });
-    }
-    return ops;
-  }
-  return [{ type: "blocker.add", text: intent.text }];
+  const ops = intent.texts.map((text) => addOp(intent.kind, text, capture.id));
+  return intent.pinned ? [...ops, { type: "decision.approve", id: "$0", captureRef: capture.id }] : ops;
 }
 
 /**
@@ -243,14 +264,13 @@ export async function ensureHumanLedgerOn(
   return ledger;
 }
 
-/** Find all active (non-retired) ledger decisions or constraints linked to `captureId`. */
+/** Find all active (non-retired) ledger decisions or constraints that cite `captureId` or were approved by its pin. */
 async function findActiveItemsForCapture(
   ctx: Pick<MutationCtx, "db">,
   userId: string,
   projectId: Id<"objects">,
-  captureId: string,
-  match: "source" | "approval" | "either" = "source"
-): Promise<Doc<"ledgerItems">[]> {
+  captureId: string
+): Promise<LedgerItemRow[]> {
   const items = await ctx.db
     .query("ledgerItems")
     .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
@@ -260,40 +280,59 @@ async function findActiveItemsForCapture(
     (item) =>
       item.status !== "retired" &&
       (item.kind === "decision" || item.kind === "constraint") &&
-      ((match !== "source" && item.approvedVia === captureId) ||
-        (match !== "approval" && item.sourceRefs.includes(captureId)))
+      (item.approvedVia === captureId || item.sourceRefs.includes(captureId))
   );
 }
 
-/** Whether a note says an item's words, as a whole or in one of its sentences. A pinned note is one decision, and says only that. */
-function saysIt(
-  note: Pick<BridgeableCapture, "content" | "name" | "pinnedAsDecision">,
-  item: Pick<Doc<"ledgerItems">, "kind" | "text">
-): boolean {
-  const raw = note.content ?? note.name ?? "";
-  const words = guidanceKey(item.text);
-  return note.pinnedAsDecision ? item.kind === "decision" && guidanceKey(raw) === words : captureGuidanceKeys(raw).includes(words);
-}
+/** A capture that stands in the project, and what it says. */
+type Source = { id: string; pinned: boolean; says: Set<string> };
 
 /**
- * Whether another note keeps an item that this one gives up. Merged items keep historical refs, so that note must
- * stand in the project, and say the item's words where this one said them. An agent can cite both for words of its own.
+ * The other captures each of these items cites. Merged items keep historical refs, so only those that stand in the project count.
+ * Each is read once, because one long note can give hundreds of items.
  */
-async function keptByAnother(
+async function otherSources(
   ctx: Pick<MutationCtx, "db">,
   userId: string,
   projectId: Id<"objects">,
-  item: Doc<"ledgerItems">,
-  leaving: { id: string; words: string }
-): Promise<boolean> {
-  const quoted = saysIt({ content: leaving.words }, item);
-  for (const ref of item.sourceRefs) {
-    if (ref === leaving.id) continue;
-    const other = await ctx.db.get(ref as Id<"objects">).catch(() => null);
-    if (captureStandsInProject(other, userId, projectId) && (!quoted || saysIt(other, item))) return true;
+  items: LedgerItemRow[],
+  captureId: string
+): Promise<(item: LedgerItemRow) => Source[]> {
+  const sources = new Map<string, Source>();
+  for (const ref of new Set(items.flatMap((item) => item.sourceRefs))) {
+    if (ref === captureId) continue;
+    const capture = await ctx.db.get(ref as Id<"objects">).catch(() => null);
+    if (!captureStandsInProject(capture, userId, projectId)) continue;
+    sources.set(ref, { id: ref, pinned: capture.pinnedAsDecision === true, says: saidIn(capture) });
   }
-  return false;
+  return (item) => item.sourceRefs.flatMap((ref) => sources.get(ref) ?? []);
 }
+
+/**
+ * Whether an item stays when a capture with these `quotes` gives it up: it only had its approval from there, another pin approved it, or
+ * one of the others has its words too. An agent can cite several captures for words of its own. Those stay as long as any of them.
+ */
+function staysWithout(captureId: string, quotes: Set<string>, item: LedgerItemRow, others: Source[]): boolean {
+  if (!item.sourceRefs.includes(captureId) || (item.approvedVia && item.approvedVia !== captureId)) return true;
+  const key = itemKey(item);
+  return others.some((other) => !quotes.has(key) || other.says.has(key));
+}
+
+/** Ends the approval of a pin that no longer stands behind a decision. Another pin on the same words takes over. */
+function withoutApproval(item: LedgerItemRow, others: Source[]): LedgerOp[] {
+  const pin = others.find((other) => other.pinned && other.says.has(itemKey(item)));
+  return [
+    { type: "decision.unapprove", id: item.displayId },
+    ...(pin ? [{ type: "decision.approve" as const, id: item.displayId, captureRef: pin.id }] : []),
+  ];
+}
+
+const retireOp = (item: LedgerItemRow, reason: string): LedgerOp =>
+  item.kind === "constraint" ? { type: "constraint.retire", id: item.displayId, reason } : { type: "decision.retire", id: item.displayId, reason };
+
+/** What a pin approved, so that taking it off or rewording it can end that. */
+const approvedBy = (captureId: string, items: LedgerItemRow[]) =>
+  Object.fromEntries(items.filter((item) => item.approvedVia === captureId).map((item) => [item.displayId, captureId]));
 
 /**
  * Bridge a project-assigned web capture into the project's decision ledger as `origin: "human"`.
@@ -306,8 +345,8 @@ export async function bridgeCaptureToLedger(
     userId: string;
     projectId: string | null | undefined;
     capture: BridgeableCapture;
-    /** What the capture said before this change. Unknown, every item of the person's that cites it counts as its words. */
-    before?: string;
+    /** The capture as it was before this change. Without it nothing is taken back. */
+    before?: Doc<"objects">;
     isNew?: boolean;
     unpin?: boolean;
     now: number;
@@ -326,145 +365,95 @@ export async function bridgeCaptureToLedger(
   }
 
   const projectId = project._id;
-  if (input.capture.stale || input.capture.excludeFromPackets || input.capture.captureStatus === "archived") {
+  const { capture } = input;
+  if (capture.stale || capture.excludeFromPackets || capture.captureStatus === "archived") {
     if (input.isNew) return { bridged: false };
     const result = await retireCaptureInLedger(ctx, {
-      userId: input.userId, projectId, captureId: input.capture.id, before: input.before, now: input.now,
-      reason: input.capture.stale ? "Marked stale by builder" :
-        input.capture.excludeFromPackets ? "Excluded from handoffs by builder" : "Archived by builder in Hypher",
+      userId: input.userId, projectId, captureId: capture.id, before: input.before, now: input.now,
+      reason: capture.stale ? "Marked stale by builder" :
+        capture.excludeFromPackets ? "Excluded from handoffs by builder" : "Archived by builder in Hypher",
     });
     return { bridged: result.retired, revision: result.revision };
   }
   const unpin = input.unpin === true;
-  const intent = unpin ? null : extractCaptureLedgerIntent(input.capture);
+  const intent = extractCaptureLedgerIntent(capture);
 
   // A freshly allocated object ID cannot have earlier ledger links to reconcile.
   if (input.isNew && !intent) return { bridged: false };
 
-  // If the capture has no ledger intent, only check an already-on ledger for linked items to retire.
-  const ledger = intent
+  // If the capture has no ledger intent, or only lost its pin, just check an already-on ledger for linked items.
+  const ledger = intent && !unpin
     ? await ensureHumanLedgerOn(ctx, input.userId, projectId, input.now)
     : await loadLedgerRow(ctx, input.userId, projectId);
   if (!ledger || ledgerModeOf(ledger) !== "on") return { bridged: false };
 
-  const linked = input.isNew
-    ? []
-    : await findActiveItemsForCapture(ctx, input.userId, projectId, input.capture.id, unpin ? "approval" : "source");
-  // An agent can cite this note for words of its own, also in a rule the person then promotes. The note does not change those.
-  // The first save reads more out of a note than this bridge does (`ledgerStartFor`). Such an item changes only when its
-  // words leave the note, as they do when a pin makes it one decision.
-  const before = input.before ?? input.capture.content ?? input.capture.name ?? "";
-  const given = intent?.kind === "constraints" ? intent.texts : intent?.kind === "decision" ? [intent.text] : [];
-  const gives = (item: Doc<"ledgerItems">) => given.includes(item.text) && (item.kind === "constraint") === (intent?.kind === "constraints");
-  const said = (item: Doc<"ledgerItems">) => saysIt({ content: before }, item);
-  let existingItems = unpin ? linked : linked.filter((item) => given.includes(item.text)
-    || (item.origin === "human" ? input.before === undefined || said(item) : said(item) && !saysIt(input.capture, item)));
-  // New words for one decision, or for the one this pin approved, replace it. Anything else this note gives up stays while
-  // another note says it.
-  const reworded = before.trim() !== (input.capture.content ?? input.capture.name ?? "").trim();
-  const oneDecision = intent?.kind === "decision" && existingItems.length === 1;
-  const replaced = (item: Doc<"ledgerItems">) => reworded && item.kind === "decision" && (oneDecision || item.approvedVia === input.capture.id);
-  if (!unpin) {
-    const leaving = { id: input.capture.id, words: before };
-    const kept = await Promise.all(existingItems.map((item) =>
-      !gives(item) && !replaced(item) && keptByAnother(ctx, input.userId, projectId, item, leaving)));
-    existingItems = existingItems.filter((_, at) => !kept[at]);
-  }
-  const existingItem = existingItems[0] ?? null;
+  const linked = input.isNew ? [] : await findActiveItemsForCapture(ctx, input.userId, projectId, capture.id);
+  // A capture that was excluded, or in another project, said nothing here.
+  const before = captureStandsInProject(input.before, input.userId, projectId) ? input.before : null;
+  const left = new Set(before ? linked.filter(leftBy(before, capture)) : []);
+
+  // New words for a decision capture replace its decision, also where another capture has the old ones.
+  const replaced = before && markOf(before) === "decision" && intent?.kind === "decision" ? saidIn(before) : new Set<string>();
+
   const ops: LedgerOp[] = [];
-
-  // A Pulse approval can have its own backing capture, separate from the
-  // original sources. Only revoke decisions approved by this exact pin.
-  if (unpin) {
-    for (const item of existingItems) {
-      if (item.kind === "decision" && item.approvedVia === input.capture.id) {
-        ops.push({ type: "decision.unapprove", id: item.displayId });
-      }
-    }
-  } else if (!intent) {
-    if (existingItems.length === 0) return { bridged: false };
-    const reason = stockReason("Removed from ledger by builder");
-    for (const item of existingItems) {
-      ops.push(
-        item.kind === "constraint"
-          ? { type: "constraint.retire", id: item.displayId, reason }
-          : { type: "decision.retire", id: item.displayId, reason }
-      );
-    }
-  } else if (existingItems.length > 0) {
-    if (intent.kind === "decision" && existingItem?.kind === "decision" && existingItems.length === 1) {
-      if (existingItem.text === intent.text) {
-        if (intent.pinned && existingItem.status !== "approved") {
-          ops.push({ type: "decision.approve", id: existingItem.displayId, captureRef: input.capture.id });
-        } else {
-          return { bridged: true, revision: ledger.revision };
-        }
-      } else {
-        // The pin no longer says the old words. Approved still, they would come back when it is taken off.
-        if (existingItem.approvedVia === input.capture.id) ops.push({ type: "decision.unapprove", id: existingItem.displayId });
-        ops.push({
-          type: "decision.supersede",
-          id: existingItem.displayId,
-          text: intent.text,
-          reason: stockReason("Updated by builder in Hypher"),
-          sourceRefs: [input.capture.id],
-        });
-        if (intent.pinned) {
-          ops.push({ type: "decision.approve", id: `$${ops.length - 1}`, captureRef: input.capture.id });
-        }
-      }
-    } else if (intent.kind === "constraints") {
-      const wanted = new Set(intent.texts);
-      const current = new Set(existingItems.filter((item) => item.kind === "constraint").map((item) => item.text));
-      const gone = existingItems.filter((item) => item.kind !== "constraint" || !wanted.has(item.text));
-      if (!gone.length && [...wanted].every((text) => current.has(text))) {
-        return { bridged: true, revision: ledger.revision };
-      }
-      for (const item of gone) {
-        ops.push(
-          item.kind === "constraint"
-            ? { type: "constraint.retire", id: item.displayId, reason: stockReason("Updated by builder in Hypher") }
-            : { type: "decision.retire", id: item.displayId, reason: stockReason("Changed by builder in Hypher") }
-        );
-      }
-      for (const text of intent.texts) {
-        if (!current.has(text)) {
-          ops.push({ type: "constraint.add", text, sourceRefs: [input.capture.id] });
-        }
-      }
-    } else {
-      // Capture changed kind (e.g. decision -> constraint, or decision -> blocker): retire old items first.
-      for (const item of existingItems) {
-        ops.push(
-          item.kind === "constraint"
-            ? { type: "constraint.retire", id: item.displayId, reason: stockReason("Changed by builder in Hypher") }
-            : { type: "decision.retire", id: item.displayId, reason: stockReason("Changed by builder in Hypher") }
-        );
-      }
-      ops.push(...extractLedgerOpsForCapture(input.capture, ops.length));
-    }
-  } else {
-    ops.push(...extractLedgerOpsForCapture(input.capture, ops.length));
+  const gone: LedgerItemRow[] = [];
+  const losing = linked.filter((item) => left.has(item) || (unpin && item.approvedVia === capture.id));
+  const others = await otherSources(ctx, input.userId, projectId, losing, capture.id);
+  const quotes = before ? quotesOf(before) : new Set<string>();
+  for (const item of losing) {
+    if (left.has(item) && (replaced.has(itemKey(item)) || !staysWithout(capture.id, quotes, item, others(item)))) gone.push(item);
+    else if (item.approvedVia === capture.id) ops.push(...withoutApproval(item, others(item)));
   }
 
-  if (ops.length === 0) return { bridged: false };
+  const given = givenBy(before && extractCaptureLedgerIntent(before));
+  // An agent can add the words of a decision again without its full stop. The approved one counts, or else the person's.
+  const firstOf = (items: LedgerItemRow[]): LedgerItemRow | undefined =>
+    items.find((item) => item.approvedVia) ?? items.find((item) => item.origin === "human") ?? items[0];
+  const match = (key: string) => firstOf(linked.filter((item) => itemKey(item) === key));
+  const goneDecisions = gone.filter((item) => item.kind === "decision");
+  const successor = intent?.kind === "decision" && !match(itemKey({ kind: "decision", text: intent.texts[0] }))
+    ? firstOf(goneDecisions.filter((item) => replaced.has(itemKey(item)) || goneDecisions.length === 1))
+    : undefined;
+
+  for (const text of intent?.texts ?? []) {
+    const key = itemKey({ kind: intent!.kind, text });
+    const item = match(key);
+    let id = item?.displayId;
+    if (successor) {
+      // The pin no longer says the old words. Approved still, they would come back when it is taken off.
+      if (successor.approvedVia === capture.id) ops.push({ type: "decision.unapprove", id: successor.displayId });
+      ops.push({
+        type: "decision.supersede",
+        id: successor.displayId,
+        text,
+        reason: stockReason("Updated by builder in Hypher"),
+        sourceRefs: [capture.id],
+      });
+    } else if (!item ? !(unpin && given.has(key)) : item.origin === "agent" && !intent!.pinned && !given.has(key)) {
+      // An agent's item that the person now says themselves becomes theirs.
+      ops.push(addOp(intent!.kind, item?.text ?? text, capture.id));
+    }
+    id ??= `$${ops.length - 1}`;
+    if (intent!.pinned && !item?.approvedVia) ops.push({ type: "decision.approve", id, captureRef: capture.id });
+  }
+  // Last, because `$n` can name only the first hundred steps, and a long note can give up more items than that.
+  for (const item of gone) {
+    if (item === successor) continue;
+    ops.push(retireOp(item, stockReason(
+      !intent ? "Removed from ledger by builder" : item.kind === intent.kind ? "Updated by builder in Hypher" : "Changed by builder in Hypher"
+    )));
+  }
+
+  if (ops.length === 0) return intent ? { bridged: true, revision: ledger.revision } : { bridged: false };
 
   const digest = sha256Hex(JSON.stringify({ ops, base: ledger.revision })).slice(0, 16);
-  const idempotencyKey = `web-capture:${input.capture.id}:${ledger.revision}:${digest}`;
+  const idempotencyKey = `web-capture:${capture.id}:${ledger.revision}:${digest}`;
   const repo = await latestRepoForProject(ctx, input.userId, projectId, project);
-  const revokedEntries = existingItems
-    .filter((item) =>
-      item.kind === "decision"
-      && item.approvedVia
-      && ops.some((op) => (op.type === "decision.retire" || op.type === "decision.unapprove") && op.id === item.displayId)
-    )
-    .map((item) => [item.displayId, item.approvedVia!] as const);
-  const revokedApprovals = revokedEntries.length ? Object.fromEntries(revokedEntries) : undefined;
   const stored = await appendAndStore(ctx, {
     userId: input.userId,
     projectId,
     origin: "human",
-    revokedApprovals,
+    revokedApprovals: approvedBy(capture.id, linked),
     actor: { agent: "human", client: "hypher-web" },
     call: {
       baseRevision: ledger.revision,
@@ -475,15 +464,14 @@ export async function bridgeCaptureToLedger(
     now: input.now,
   });
 
-  // Roll back the capture patch too if the ledger could not remove its approval.
-  if (unpin && (!stored.result.ok || stored.result.outcomes.some((outcome) => outcome.status !== "applied"))) {
+  // Roll back the capture patch too if the ledger kept an approval this takes away, or refused one it gives.
+  // A supersession can start disputed until the following approval settles it, so check that approval itself.
+  const outcomes = stored.result.ok ? stored.result.outcomes : [];
+  const missed = (type: LedgerOp["type"], ...fine: string[]) => ops.some((op, at) => op.type === type && !fine.includes(outcomes[at]?.status));
+  if (missed("decision.unapprove", "applied")) {
     throw new Error("Could not revoke the decision approval. Refresh Pulse and try again.");
   }
-  // A supersession can start disputed until the following approval settles it.
-  // Check that approval itself, including the already-approved no-op case.
-  const approvalIndex = ops.findIndex(op => op.type === "decision.approve");
-  const approval = stored.result.ok && stored.result.outcomes[approvalIndex];
-  if (approvalIndex >= 0 && (!approval || (approval.status !== "applied" && approval.status !== "noop"))) {
+  if (missed("decision.approve", "applied", "noop")) {
     throw new Error("Could not approve this decision. Refresh Pulse and try again.");
   }
   if (!stored.result.ok) return { bridged: false };
@@ -504,8 +492,8 @@ export async function retireCaptureInLedger(
     userId: string;
     projectId: string | null | undefined;
     captureId: string;
-    /** What the capture said, when the edit that withdraws it gives it other words too. */
-    before?: string;
+    /** The capture as it was before the edit that withdraws it, which can give it other words too. */
+    before?: Doc<"objects">;
     reason?: StockReason;
     now: number;
   }
@@ -526,38 +514,24 @@ export async function retireCaptureInLedger(
 
   const ledger = await loadLedgerRow(ctx, input.userId, project._id);
   if (!ledger || ledgerModeOf(ledger) !== "on") return { retired: false };
-  const existingItems = await findActiveItemsForCapture(ctx, input.userId, project._id, input.captureId, "either");
-  if (existingItems.length === 0) return { retired: false };
+  const linked = await findActiveItemsForCapture(ctx, input.userId, project._id, input.captureId);
+  if (linked.length === 0) return { retired: false };
 
   const reason = stockReason(input.reason ?? "Deleted by builder in Hypher");
-  const ops: LedgerOp[] = [];
-  const capture = await ctx.db.get(input.captureId as Id<"objects">).catch(() => null);
-  const leaving = { id: input.captureId, words: input.before ?? capture?.content ?? capture?.name ?? "" };
-  for (const item of existingItems) {
-    // An approval may have its own pin.
-    const supported = !item.sourceRefs.includes(input.captureId) || await keptByAnother(ctx, input.userId, project._id, item, leaving);
-    if (supported || (item.approvedVia && item.approvedVia !== input.captureId)) {
-      if (item.kind === "decision" && item.approvedVia === input.captureId) {
-        ops.push({ type: "decision.unapprove", id: item.displayId });
-      }
-      continue;
-    }
-    ops.push(item.kind === "constraint"
-      ? { type: "constraint.retire", id: item.displayId, reason }
-      : { type: "decision.retire", id: item.displayId, reason });
-  }
+  const quotes = quotesOf(input.before ?? await ctx.db.get(input.captureId as Id<"objects">).catch(() => null) ?? {});
+  const others = await otherSources(ctx, input.userId, project._id, linked, input.captureId);
+  const ops = linked.flatMap((item) => {
+    if (!staysWithout(input.captureId, quotes, item, others(item))) return retireOp(item, reason);
+    return item.approvedVia === input.captureId ? withoutApproval(item, others(item)) : [];
+  });
   if (!ops.length) return { retired: false };
   const repo = await latestRepoForProject(ctx, input.userId, project._id, project);
   const digest = sha256Hex(JSON.stringify({ ops, base: ledger.revision })).slice(0, 16);
-  const revokedEntries = existingItems
-    .filter((item) => item.kind === "decision" && item.approvedVia === input.captureId)
-    .map((item) => [item.displayId, item.approvedVia!] as const);
-  const revokedApprovals = revokedEntries.length ? Object.fromEntries(revokedEntries) : undefined;
   const stored = await appendAndStore(ctx, {
     userId: input.userId,
     projectId: project._id,
     origin: "human",
-    revokedApprovals,
+    revokedApprovals: approvedBy(input.captureId, linked),
     actor: { agent: "human", client: "hypher-web" },
     call: {
       baseRevision: ledger.revision,

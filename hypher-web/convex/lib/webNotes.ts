@@ -21,9 +21,9 @@ import {
   splitSentences,
 } from "../../shared/projectMemoryGenerate";
 import { wentWithItsNote } from "../../shared/rejectedIdeas";
-import { saysTheSame, UNOBSERVED_GIT_REF } from "../../shared/structuredHandoff";
+import { saysTheSame, UNOBSERVED_GIT_REF, wordsKey } from "../../shared/structuredHandoff";
 import { API_CAPTURE_SOURCE, captureStandsInProject, mayBeAgentWritten } from "./captureChecks";
-import { captureGuidanceKeys, clipText, extractLedgerOpsForCapture, guidanceKey } from "./captureLedgerBridge";
+import { clipText, extractLedgerOpsForCapture, itemKey, saidIn } from "./captureLedgerBridge";
 import { newProjectsStartOnLedger } from "./ledgerDefaults";
 import type { LedgerStart, WebNotes } from "./ledgerEngine";
 
@@ -79,7 +79,7 @@ function ledgerText(text = "", max = LEDGER_MAX_TEXT): string {
 function unique(texts: string[]): string[] {
   const seen = new Set<string>();
   return texts.map((text) => ledgerText(text)).filter((text) => {
-    const key = text.toLowerCase();
+    const key = wordsKey(text);
     return key && !seen.has(key) && seen.add(key);
   });
 }
@@ -162,12 +162,11 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
     lines.flatMap((line) => labelled(line) ?? (looksLikeTask(line) && !asks(line) ? line : [])),
     memory.activeTasks?.map((text) => labelled(text) ?? text),
   );
-  const same = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
   const approved = pins
     .flatMap((note) => unique([wordsOf(note).trim().replace(/^decision:\s*/i, "")]).map((decision) => ({ decision, ref: String(note._id) })))
-    .filter((pin, at, all) => all.findIndex((other) => same(other.decision, pin.decision)) === at);
+    .filter((pin, at, all) => all.findIndex((other) => wordsKey(other.decision) === wordsKey(pin.decision)) === at);
   const reported = withMemory([...takenAs("decision.add"), ...lines.filter((line) => looksLikeProductDecision(line) && !asks(line))], memory.importantDecisions, /^decision:\s*/i)
-    .filter((text) => !approved.some((pin) => same(pin.decision, text)));
+    .filter((text) => !approved.some((pin) => wordsKey(pin.decision) === wordsKey(text)));
 
   const real = (text: string | undefined, max: number) => {
     const clean = ledgerText(text, max);
@@ -179,17 +178,11 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
   const nextAction = real(seed?.nextAction ?? suggested?.title, LEDGER_MAX_TEXT);
   if (![constraints, blockers, unverified, approved, reported].some((list) => list.length) && !goal && !nextAction) return null;
 
-  // A pinned note is one decision, and says only that.
   const saidBy = new Map<string, string[]>();
-  for (const note of standing) {
-    const says = note.pinnedAsDecision
-      ? [`decision:${guidanceKey(wordsOf(note))}`]
-      : captureGuidanceKeys(wordsOf(note)).flatMap((words) => [`decision:${words}`, `constraint:${words}`]);
-    for (const key of new Set(says)) saidBy.set(key, [...(saidBy.get(key) ?? []), String(note._id)]);
-  }
+  for (const note of standing) for (const key of saidIn(note)) saidBy.set(key, [...(saidBy.get(key) ?? []), String(note._id)]);
   return {
     savedAt,
-    sourcesOf: (kind, text) => saidBy.get(`${kind}:${guidanceKey(text)}`) ?? [],
+    sourcesOf: (kind, text) => saidBy.get(itemKey({ kind, text })) ?? [],
     proposal: {
       schemaVersion: 1,
       goal: goal || NO_GOAL_YET,

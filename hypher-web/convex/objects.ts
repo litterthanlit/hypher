@@ -316,7 +316,7 @@ export const put = mutation({
             stale: data.stale ?? existing.stale,
             excludeFromPackets: data.excludeFromPackets ?? existing.excludeFromPackets,
           },
-          before: existing.content ?? existing.name,
+          before: existing,
           now,
         });
       }
@@ -504,7 +504,7 @@ export const patchCaptureMetadata = mutation({
           stale: patch.stale ?? existing.stale,
           excludeFromPackets: patch.excludeFromPackets ?? existing.excludeFromPackets,
         },
-        before: existing.content ?? existing.name,
+        before: existing,
         now: timestamp,
       });
     }

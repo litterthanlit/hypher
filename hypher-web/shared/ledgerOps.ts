@@ -441,9 +441,9 @@ export type LedgerCall = {
 
 /**
  * Check a whole call. One malformed known op refuses the call; nothing is partly applied. Known ops
- * come back rebuilt from their named fields, unknown ones as sent.
+ * come back rebuilt from their named fields, unknown ones as sent. `maxOps` is for a call the server made itself.
  */
-export function parseLedgerCall(value: unknown): Parsed<LedgerCall> {
+export function parseLedgerCall(value: unknown, maxOps = LEDGER_MAX_OPS_PER_CALL): Parsed<LedgerCall> {
   if (!isObject(value)) return fail("call must be an object");
   const extra = unknownKey(value, ["baseRevision", "idempotencyKey", "repo", "ops"]);
   if (extra) return fail(`call.${extra} is not allowed`);
@@ -463,8 +463,8 @@ export function parseLedgerCall(value: unknown): Parsed<LedgerCall> {
   if (repoSecret) return fail(`${repoSecret.field} looks like ${repoSecret.shape}. Remove it; Hypher never stores secrets.`);
   if (!Array.isArray(value.ops)) return fail("ops must be an array");
   if (value.ops.length === 0) return fail("ops is required");
-  if (value.ops.length > LEDGER_MAX_OPS_PER_CALL) {
-    return fail(`A call carries at most ${LEDGER_MAX_OPS_PER_CALL} ops; this one has ${value.ops.length}.`);
+  if (value.ops.length > maxOps) {
+    return fail(`A call carries at most ${maxOps} ops; this one has ${value.ops.length}.`);
   }
   const ops: LedgerRawOp[] = [];
   for (let index = 0; index < value.ops.length; index += 1) {
