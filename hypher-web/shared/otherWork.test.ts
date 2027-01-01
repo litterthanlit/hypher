@@ -6,6 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { recordForUser } from "../convex/handoffCheckpoints";
+import { recordOpsForUser } from "../convex/ledgerApi";
 import { NOTE_CHAR_LIMIT } from "./handoffNote";
 import type { LedgerState } from "./ledgerFold";
 import { LEDGER_NOTE_BUDGET, renderLedgerNote } from "./ledgerNote";
@@ -43,11 +44,11 @@ async function save(w: World, agent: string, branch: string, clock: string, goal
   expect(saved).toMatchObject({ ok: true });
 }
 
-const checkpoint = (w: World, agent: string, branch: string, capturedAt: number, changedFiles: string[], receivedAt = capturedAt, event = "Stop") =>
+const checkpoint = (w: World, agent: string, branch: string, capturedAt: number, changedFiles: string[], receivedAt = capturedAt, event = "Stop", files = {}) =>
   w.fake.run((recordForUser as any)._handler, {
     userId: "u1",
     projectId: w.projectId,
-    checkpoint: { repository: "litterthanlit/hypher", branch, commit: "a".repeat(40), treeHash: "b".repeat(40), dirty: true, changedFiles, source: agent, event, capturedAt },
+    checkpoint: { repository: "litterthanlit/hypher", branch, commit: "a".repeat(40), treeHash: "b".repeat(40), dirty: true, changedFiles, source: agent, event, capturedAt, ...files },
     now: receivedAt,
   });
 
@@ -135,15 +136,17 @@ describe("switching agents, which is what Hypher is for", () => {
   });
 });
 
-describe("a reader whose files are what the other agent saved", () => {
+describe("a reader whose files are what the other agent left", () => {
   const SAVED = { commit: "abc123" };
+  const NEWER = { commit: "def456" };
+  const FETCH = "Same branch: codex saved 30 min ago. Fetch before you push. No need to mention this.";
 
   it("is not told to fetch, because the header already says who saved and when", async () => {
     const w = await project("on", "codex");
     const note = (await resume(w, "claude-code", "main", "23:10:00", SAVED)).ledgerNote as string;
     expect(note).toContain("Hypher handoff · from codex · main · revision 1 · saved 10 min ago");
     expect(line({ ledgerNote: note }, SAME_BRANCH_PREFIX)).toBe("");
-    for (const files of [{ commit: "def456" }, { ...SAVED, dirty: true, dirtyFingerprint: `tree:${"1".repeat(40)}` }]) {
+    for (const files of [NEWER, { ...SAVED, dirty: true, dirtyFingerprint: `tree:${"1".repeat(40)}` }]) {
       expect(line(await resume(w, "claude-code", "main", "23:11:00", files), SAME_BRANCH_PREFIX)).toContain("codex saved 11 min ago. Fetch before you push.");
     }
   });
@@ -158,11 +161,36 @@ describe("a reader whose files are what the other agent saved", () => {
     }
   });
 
-  it("is still told of everyone else: an agent at work, one that left, and one that saved before", async () => {
+  it.each(["23:00:40", "23:20:00"])("is told to fetch when that agent committed more after its save and left, last seen at %s", async (clock) => {
+    for (const [files, told] of [[SAVED, ""], [NEWER, FETCH]] as const) {
+      const w = await project("on", "codex");
+      await checkpoint(w, "codex", "main", at(clock), [], at(clock), "SessionEnd", { ...files, dirty: false });
+      expect(line(await resume(w, "claude-code", "main", "23:30:00", SAVED), SAME_BRANCH_PREFIX)).toBe(told);
+    }
+  });
+
+  it("is told to fetch when a later checkpoint hides which files that agent left", async () => {
+    const w = await project("on", "codex");
+    await checkpoint(w, "codex", "main", at("23:20:00"), [], at("23:20:00"), "SessionEnd", { ...SAVED, dirty: false });
+    await checkpoint(w, "claude-code", "main", at("23:21:00"), [], at("23:21:00"), "SessionEnd", { ...SAVED, dirty: false });
+    expect(line(await resume(w, "claude-code", "main", "23:30:00", SAVED), SAME_BRANCH_PREFIX)).toBe(FETCH);
+  });
+
+  it("is told to fetch when the newest save, from a newer commit, was only a rule", async () => {
+    const w = await project("on", "codex");
+    const call = { baseRevision: 1, repo: { ...repoAt("main"), ...NEWER }, ops: [{ type: "constraint.add", text: "No new dependencies" }] };
+    expect(await w.fake.run((recordOpsForUser as any)._handler, { userId: "u1", projectId: w.projectId, source: "codex", call, now: at("23:00:00") })).toMatchObject({ ok: true, revision: 2 });
+    expect(line(await resume(w, "claude-code", "main", "23:30:00", SAVED), SAME_BRANCH_PREFIX)).toBe(FETCH);
+    expect(line(await resume(w, "claude-code", "main", "23:30:00", NEWER), SAME_BRANCH_PREFIX)).toBe("");
+  });
+
+  it("is still told of everyone whose files it does not have", async () => {
     const w = await project("on", "cursor");
     await save(w, "codex", "main", "23:10:00", "Prove what is finished", "Write it up");
-    expect(line(await resume(w, "claude-code", "main", "23:11:00", SAVED), SAME_BRANCH_PREFIX)).toBe("Same branch: cursor saved 11 min ago. Fetch before you push. No need to mention this.");
-    await checkpoint(w, "codex", "main", at("23:15:00"), ["a.ts"]);
+    expect(line(await resume(w, "claude-code", "main", "23:11:00", SAVED), SAME_BRANCH_PREFIX)).toBe("");
+    await resume(w, "cursor", "main", "23:01:00");
+    expect(line(await resume(w, "claude-code", "main", "23:12:00", SAVED), SAME_BRANCH_PREFIX)).toBe("Same branch: cursor saved 12 min ago. Fetch before you push. No need to mention this.");
+    await checkpoint(w, "codex", "main", at("23:15:00"), ["a.ts"], at("23:15:00"), "PostToolUse", { ...SAVED, dirty: false });
     expect(line(await resume(w, "claude-code", "main", "23:16:00", SAVED), SAME_BRANCH_PREFIX)).toContain("codex seen 60 s ago and may still be working");
   });
 });
