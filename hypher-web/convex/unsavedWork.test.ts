@@ -212,6 +212,15 @@ describe("sessions opened after a crash", () => {
     expect(await life.left(40, EDITED)).toMatchObject({ at: 5, exitCodes: [0] });
   });
 
+  it("do not bring it back either when a crash and a full row of passes are kept beside that run", async () => {
+    const life = await project();
+    await life.checkpoint(1, EDITED, "PostToolUseFailure", { checks: [{ ok: false, folder: EDITED, at: 1, command: "npm run lint" }] });
+    const passed = [...Array.from({ length: 7 }, (_, n) => `npm run check-${n}`), "npm test"];
+    await life.checkpoint(20, EDITED, "Stop", { agent: "codex", checks: passed.map((command) => ({ ok: true, folder: EDITED, at: 20, command })) });
+    await life.checkpoint(30, EDITED, "Stop", { checks: [{ ok: false, folder: EDITED, at: 2 }] });
+    expect((await life.left(40, EDITED))?.exitCodes, "only lint still fails").toEqual([1, ...Array(7).fill(0)]);
+  });
+
   it("do not make a test that failed again after a save look as old as the failure they saw before it", async () => {
     const life = await project();
     const failed = (at: number) => ({ checks: [{ ok: false, folder: EDITED, at }] });

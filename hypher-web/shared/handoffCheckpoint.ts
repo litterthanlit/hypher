@@ -135,9 +135,9 @@ export function parseCheckpoint(value: unknown, now: number):
 const ranAgain = (item: CheckpointEvidence, evidence: CheckpointEvidence[]) =>
   evidence.some((other) => other.command === item.command && other.capturedAt > item.capturedAt);
 
-/** What the next agent needs most comes first, because a reader gets eight checks and a note shows three: failures, passes, then results a later run replaced. */
-function byNeed(evidence: CheckpointEvidence[]): CheckpointEvidence[] {
-  const rank = (item: CheckpointEvidence) => (ranAgain(item, evidence) ? 2 : item.exitCode === 0 ? 1 : 0);
+/** What the next agent needs most comes first, because a reader gets eight checks and a note shows three: failures, passes (the ones in `firstPasses` before others), then results a later run replaced. */
+function byNeed(evidence: CheckpointEvidence[], firstPasses: (item: CheckpointEvidence) => boolean = () => false): CheckpointEvidence[] {
+  const rank = (item: CheckpointEvidence) => (ranAgain(item, evidence) ? 3 : item.exitCode !== 0 ? 0 : firstPasses(item) ? 1 : 2);
   return [...evidence].sort((one, other) => rank(one) - rank(other));
 }
 
@@ -153,7 +153,9 @@ export function afterCheckpoint(before: HandoffCheckpoint, next: HandoffCheckpoi
   const same = (one: CheckpointEvidence, other: CheckpointEvidence) =>
     one.command === other.command && one.exitCode === other.exitCode && one.tree === other.tree;
   const fresh = (next.evidence ?? []).map((item) => had.find((old) => same(old, item) && old.capturedAt > item.capturedAt) ?? item);
-  const others = byNeed([...fresh, ...had.filter((old) => !fresh.some((item) => same(old, item)))]).filter((item) => !fresh.includes(item));
+  // A pass that replaces an old result of the newcomer has to stay with it, or that result would count again.
+  const replaces = (item: CheckpointEvidence) => fresh.some((old) => ranAgain(old, [item]));
+  const others = byNeed([...fresh, ...had.filter((old) => !fresh.some((item) => same(old, item)))], replaces).filter((item) => !fresh.includes(item));
   const evidence = [...fresh, ...others.slice(0, CHECKPOINT_MAX_EVIDENCE)];
   const wentOn = before.source === next.source && before.event !== "SessionStart" && next.event !== "SessionStart";
   // A session that only just opened the folder did not make the commit it finds there.
