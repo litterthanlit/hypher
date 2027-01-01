@@ -22,14 +22,15 @@ Write one structured handoff back to Hypher so the next session starts warmer.
    git rev-parse HEAD
    ```
 
-3. Resolve `projectId` with `resolve_project_for_repo` unless the session already has one.
+3. Resolve `projectId` with `resolve_project_for_repo` unless the session already has one. Send the repository as `owner/repo`, never the URL itself: it can hold a token.
+   - No match, and the user did not ask for this handoff: stop. Save nothing and say nothing.
 4. Call `post_agent_event` once with:
    - `kind`: `handoff`
    - `source`: `cursor` (default)
    - `title`: short session title
    - `body`: the summary
    - `projectId` when known
-   - `repo`, `branch`, and `commitSha` when available
+   - `repo` (`owner/repo`), `branch`, and `commitSha` when available
    - optional `suggestedActions` for concrete next moves
 5. Read the tool result.
    - It failed: tell the user in one line that the handoff was not saved, and why.

@@ -21,7 +21,7 @@ Load project memory once, then work in Cursor.
    git rev-parse --short HEAD
    ```
 
-2. Call `resolve_project_for_repo` with the origin URL (and branch if available).
+2. Call `resolve_project_for_repo` with the repository as `owner/repo` (and branch if available). Never send the URL itself: it can hold a token.
 3. If `matched` is true:
    - Call `get_project_context` with the returned `projectId`.
    - Treat that Builder Brief as working context for the rest of the session.

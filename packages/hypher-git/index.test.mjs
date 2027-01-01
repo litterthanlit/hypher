@@ -13,6 +13,7 @@ import {
   repoIdentity,
   resolveSshAlias,
   sshHostName,
+  withoutUrlCredentials,
   worktreeTreeHash,
 } from "./index.mjs";
 
@@ -108,6 +109,25 @@ test("repoIdentity prefers origin, else the first remote, else null", () => {
     assert.equal(repoIdentity(repo.dir).repository, "up/stream");
     repo.run("remote", "add", "origin", "https://github.com/acme/widgets");
     assert.equal(repoIdentity(repo.dir).repository, "acme/widgets");
+  } finally {
+    repo.cleanup();
+  }
+});
+
+test("a credential kept in a remote URL is dropped; the address and the SSH user stay", () => {
+  assert.equal(withoutUrlCredentials("https://x-access-token:not-a-real-token@github.com/acme/widgets.git"), "https://github.com/acme/widgets.git");
+  assert.equal(withoutUrlCredentials("https://not-a-real-token@github.com/acme/widgets.git"), "https://github.com/acme/widgets.git");
+  assert.equal(withoutUrlCredentials("https://me:p@ss@git.example.com:8443/acme/widgets"), "https://git.example.com:8443/acme/widgets");
+  assert.equal(withoutUrlCredentials("https://github.com/acme/widgets?access_token=not-a-real-token#x"), "https://github.com/acme/widgets");
+  for (const plain of ["ssh://git@github.com/acme/widgets.git", "git@github.com:acme/widgets.git", "https://github.com/acme/widgets", "acme/widgets", "/srv/git/a@b.git"]) {
+    assert.equal(withoutUrlCredentials(plain), plain);
+  }
+
+  const repo = tempRepo({ remote: "https://x-access-token:not-a-real-token@github.com/acme/widgets.git" });
+  try {
+    const identity = repoIdentity(repo.dir);
+    assert.equal(identity.remote, "https://github.com/acme/widgets.git");
+    assert.equal(identity.repository, "acme/widgets");
   } finally {
     repo.cleanup();
   }
