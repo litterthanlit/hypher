@@ -163,6 +163,15 @@ function stringList(value, field, min) {
     }
     return { ok: true, value: items };
 }
+/**
+ * A repository as an agent names it, without a login or query, which can hold a token. `git@` alone is a
+ * plain SSH user and stays, so an ordinary address, owner/repo, or a bare name comes back unchanged.
+ */
+export function withoutRepoLogin(repository) {
+    return repository.trim()
+        .replace(/^((?:[a-z][a-z0-9+.-]*:\/\/)?)(?!git@[^@/?#]*(?:[/?#]|$))[^/?#]*@/i, "$1")
+        .replace(/^([^?#]*\/[^?#]*)[?#][\s\S]*$/, "$1");
+}
 export function parseRepoSnapshot(value) {
     if (!isObject(value))
         return { ok: false, error: "repo must be an object" };
@@ -184,7 +193,7 @@ export function parseRepoSnapshot(value) {
         const parsed = shortText(value[field], `repo.${field}`, field === "worktreePath" ? 1_000 : MAX_SHORT);
         if (!parsed.ok)
             return parsed;
-        result[field] = parsed.value;
+        result[field] = field === "repository" ? withoutRepoLogin(parsed.value) : parsed.value;
     }
     return { ok: true, value: result };
 }

@@ -38,8 +38,9 @@ describe("the repository stored with an agent event", () => {
     expect(await stored("acme/checkout")).toMatchObject({ repo: "acme/checkout" });
   });
 
-  it("is left out when it is not a GitHub repository", async () => {
-    expect(await stored("https://someone:not-a-known-shape@git.example.test/acme/checkout.git")).not.toHaveProperty("repo");
+  it("keeps the name of a repository outside GitHub, which the inbox shows, without its login", async () => {
+    expect(await stored("https://someone:not-a-known-shape@git.example.test/acme/checkout.git")).toMatchObject({ repo: "https://git.example.test/acme/checkout.git" });
+    for (const name of ["git@github-work:acme/checkout", "checkout"]) expect(await stored(name)).toMatchObject({ repo: name });
     expect(await stored()).not.toHaveProperty("repo");
   });
 });

@@ -6,7 +6,7 @@ import { normalizeGitHubRepo } from "../../shared/githubRepo";
 import type { BranchSave } from "../../shared/ledgerNote";
 import { LEDGER_MAX_OPS_PER_CALL } from "../../shared/ledgerOps";
 import { findSecretInValue } from "../../shared/secretScan";
-import { renderHandoffPacket, type HandoffProposalV1 } from "../../shared/structuredHandoff";
+import { renderHandoffPacket, withoutRepoLogin, type HandoffProposalV1 } from "../../shared/structuredHandoff";
 
 /** What storage and the wire validators hold. */
 export type StoredProposal = Infer<typeof handoffProposalValidator>;
@@ -28,9 +28,9 @@ export function sameLinkedRepo(linked: string | undefined, supplied: string | un
   return Boolean(expected && actual && expected.toLowerCase() === actual.toLowerCase());
 }
 
-/** The repository kept with a save: owner/repo only, because the address an agent sends can hold a login. */
+/** The repository kept with a save: owner/repo, or for one outside GitHub the name as sent, without a login. */
 export function storedRepo(supplied: string | undefined): { repo?: string } {
-  const repo = normalizeGitHubRepo(supplied);
+  const repo = supplied && (normalizeGitHubRepo(supplied) ?? withoutRepoLogin(supplied));
   return repo ? { repo } : {};
 }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { acknowledgeForUser, commitForUser, deliverForUser } from "./structuredHandoffs";
 import { world } from "../shared/ledgerWorld";
-import type { HandoffProposalV1 } from "../shared/structuredHandoff";
+import { parseHandoffProposal, type HandoffProposalV1 } from "../shared/structuredHandoff";
 import { handoffProposalValidator, structuredHandoffWireValidator } from "./lib/structuredHandoffValidators";
 
 type TestHandler = (ctx: any, args: any) => Promise<any>;
@@ -117,6 +117,20 @@ describe("Convex structured handoff mutation handlers", () => {
       // The saved handoff also keeps the request it came from, to recognize a retry.
       expect(JSON.stringify(w.handoffs()), mode).not.toContain("not-a-known-shape");
       expect(await w.save(proposal(), { base: 0, key: "k-1" }), mode).toMatchObject({ ok: true, code: "already-saved" });
+    }
+  });
+
+  it("stores no login from the repository in a proposal or a ledger call", async () => {
+    const address = "https://someone:not-a-known-shape@github.com/litterthanlit/hypher";
+    const w = await world();
+    expect(await w.setMode("on")).toMatchObject({ ok: true });
+    const parsed = parseHandoffProposal(proposal({ repo: { ...repo, repository: address } }));
+    if (!parsed.ok) throw new Error(parsed.error);
+    expect(await w.save(parsed.value, { base: 0 })).toMatchObject({ ok: true, code: "saved" });
+    expect(await w.append({ baseRevision: 1, repo: { ...repo, repository: address }, ops: [{ type: "decision.add", text: "Ship it", reason: "Agreed" }] })).toMatchObject({ ok: true });
+    for (const table of ["handoffs", "agentEvents", "handoffOps", "projectLedger"]) {
+      expect(w.fake.rows(table).length, table).toBeGreaterThan(0);
+      expect(JSON.stringify(w.fake.rows(table)), table).not.toContain("not-a-known-shape");
     }
   });
 
