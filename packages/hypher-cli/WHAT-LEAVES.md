@@ -214,7 +214,7 @@ Sent when the agent or builder runs `hypher ack` or calls the MCP bridge's `ackn
 
 ### Tool `list_projects`
 
-Sent when a session starts or an agent resumes in a GitHub repository that has no link on this computer, by `hypher init` and `hypher doctor` there, by `hypher link`, and again when Hypher refuses a saved link. In a Claude Code cloud session (`CLAUDE_CODE_REMOTE=true`) with no saved link, any other hook or a `seal` can send it too. The answer lists your account's projects and the repository each one is linked to. The CLI looks for an exact `owner/repo` match on this computer and keeps only that link, so **this lookup does not send the name of a repository you never linked**. These do send that name: `hypher link`, when it opens the browser page where you pick the project; `hypher init --repo`, which in a terminal on a connected computer finishes by running `hypher link`; `hypher init`, when it opens that page to connect this computer; `hypher approve` and `hypher retire`; and a bare `read_ledger` call. Once a link is found, the requests above apply to that repository. `hypher doctor`, and `hypher init` on a computer that already has a key, also send it to verify that Hypher is reachable and that the key works. Sends an empty `arguments` object (`{}`).
+Sent when a session starts or an agent resumes in a GitHub repository that has no link on this computer, by `hypher init` and `hypher doctor` there, by `hypher link`, and again when Hypher refuses a saved link. In a Claude Code cloud session (`CLAUDE_CODE_REMOTE=true`) with no saved link, any other hook or a `seal` can send it too. The answer lists your account's projects and the repository each one is linked to. The CLI looks for an exact `owner/repo` match on this computer and keeps only that link, so **this lookup does not send the name of a repository you never linked**. These do send that name: `hypher link`, when it opens the browser page where you pick the project; `hypher init --repo`, which in a terminal on a connected computer finishes by running `hypher link`; `hypher init`, when it opens that page to connect this computer; `hypher approve` and `hypher retire`; a bare `read_ledger` call; and any forwarded call your agent puts it in, such as the `resolve_project_for_repo` call the Cursor plugin's text asks for ([section 10](#10-the-cursor-plugin-init-installs)). Once a link is found, the requests above apply to that repository. `hypher doctor`, and `hypher init` on a computer that already has a key, also send it to verify that Hypher is reachable and that the key works. Sends an empty `arguments` object (`{}`).
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -254,7 +254,7 @@ By default, `machineName` (`src/env.mjs`) takes `os.hostname()`, strips a traili
 
 ## 7. What is read and not sent
 
-- **File contents:** hashed locally with `git` into a temporary index file to compute `treeHash` / `dirtyFingerprint`. File contents never leave the machine.
+- **File contents:** hashed locally with `git`, through a temporary index file, to compute `treeHash` / `dirtyFingerprint`. Git stores the hashed files, including untracked files it does not ignore, in the repository's own `.git/objects`. No request carries file contents. After a save, Hypher also keeps them under `refs/hypher/` ([section 8](#8-what-stays-on-your-machine)).
 - **`PostToolUse` and `PostToolUseFailure` hook payloads:** Claude Code passes `tool_input`, `tool_response`, and `error` (which can include file contents and command output). For edit tools, `postToolUse` in `src/hooks/index.mjs` reads only `cwd`, `tool_name` and `session_id`, and sends none of the three. For `Bash`, `extractBashEvidence` (`src/evidence.mjs`) reads only `tool_input.command` (kept only if it matches the single-line check-command and safe-environment allowlist in `vendor/checkCommand.mjs` and passes secret/credential scanning; never rewritten), `tool_response.interrupted` / `is_interrupt`, and the integer exit code parsed from `error` — never `stdout`, `stderr`, or raw `error` text.
 - **Session transcripts and command output:** never read or uploaded by this CLI.
 - **Checkout folder path (`worktreePath`):** omitted by this CLI (`src/snapshot.mjs`). Only the standalone helper script `hypher-web/tools/codex-claude-handoff.mjs` calls `handoffRepoSnapshot` (which includes `worktreePath`); this CLI does not call it.
@@ -284,6 +284,8 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `state/cloud/` — cloud session repository-link cache and checkpoint upload throttle.
 - `state/hook-errors.log` — local error log if a hook throws unexpectedly.
 
+In each repository where you save, `refs/hypher/` holds **a local copy of the working tree at the last save on each branch, including untracked files that git does not ignore**. Hypher never pushes it. A mirror remote, or a push rule that covers all refs, would push it, and `hypher doctor` warns about those. `hypher uninstall` leaves these refs in place and prints the command that deletes them.
+
 `hypher init --repo` also keeps the original bytes of the files it changed in `hypher-repo-kit.json`, inside that repository's git directory, so `hypher uninstall --repo` can restore them.
 
 ## 9. Not covered by this page
@@ -307,7 +309,9 @@ From 0.6.0. When `hypher init` finds Cursor, it installs a plugin whose two hook
 | A chat starts in a linked repository | `get_project_context` | The project's ID |
 | A chat of 5 seconds or more ends in a linked repository | One handoff to Hypher's agent events | `owner/repo`, branch, commit, project name, why and how long the chat ran, and up to 30 changed file names with their git status. A name that looks like a secret becomes `[file name withheld]` |
 
-In a repository nobody linked, or one linked to two projects, only `list_projects` is sent. File contents, diffs and command output are never sent. When a chat ends, the hook sends no handoff if the agent already saved one. To know that, it reads the CLI's own record of accepted saves, and the end of Cursor's transcript, both on this computer. The transcript is never sent.
+In a repository nobody linked, or one linked to two projects, the two hooks send only `list_projects`. File contents, diffs and command output are never sent. When a chat ends, the hook sends no handoff if the agent already saved one. To know that, it reads the CLI's own record of accepted saves, and the end of Cursor's transcript, both on this computer. The transcript is never sent.
+
+The plugin also installs instructions for the agent: a rule, skills, the `/hypher-brief` and `/hypher-handoff` commands, and the text the start hook gives when it could not load the project. They can ask the agent to call `resolve_project_for_repo` with the repository's remote URL and branch, **also when nobody linked that repository**, and then `get_project_context`, `get_synthesis_input`, `write_project_memory` or `post_agent_event` with a summary the agent writes. `hypher mcp` forwards those calls as the agent sent them.
 
 ### `POST /api/agent/events`
 
