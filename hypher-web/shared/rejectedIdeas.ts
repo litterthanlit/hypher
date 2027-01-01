@@ -1,28 +1,28 @@
 /**
- * The decisions the user turned down. An agent that is not told about a no proposes the same idea again, so the
- * note and the full read list them with the user's reason. Pure TypeScript with no database, network, or Node.
+ * The suggestions the user turned down. An agent that is not told about a no proposes the same idea again, so the
+ * note and the full read list them with the reason. Pure TypeScript with no database, network, or Node.
  */
-import { activeItems, type LedgerItem, type LedgerState } from "./ledgerFold";
+import type { LedgerItem, LedgerState } from "./ledgerFold";
 
 /**
- * What Hypher records when a person retires something without a reason of their own, with `#` for an ID, and what
- * it says about the idea: `no` turns it down, `ended` takes it out of force, and `moved` is about its words or
- * the capture behind it. Any other reason is the person's.
+ * What Hypher records when a person retires something without a reason, with `#` for an ID, and whether that turns
+ * a suggestion down. The others are about its words or the capture behind it. Any reason that is not here is one
+ * the person wrote, or read and confirmed in the browser after `hypher retire --reason`.
  */
 const STOCK_REASONS = {
-  "The builder said no": "no",
-  "Rejected by builder in dispute on #": "no",
-  "Retired by builder": "ended",
-  "Retired by builder to resolve dispute": "ended",
-  "Replaced by #": "moved",
-  "Removed from ledger by builder": "moved",
-  "Updated by builder in Hypher": "moved",
-  "Changed by builder in Hypher": "moved",
-  "Marked stale by builder": "moved",
-  "Excluded from handoffs by builder": "moved",
-  "Archived by builder in Hypher": "moved",
-  "Deleted by builder in Hypher": "moved",
-  "Moved out of project by builder": "moved",
+  "The builder said no": true,
+  "Rejected by builder in dispute on #": true,
+  "Retired by builder": true,
+  "Retired by builder to resolve dispute": true,
+  "Replaced by #": false,
+  "Removed from ledger by builder": false,
+  "Updated by builder in Hypher": false,
+  "Changed by builder in Hypher": false,
+  "Marked stale by builder": false,
+  "Excluded from handoffs by builder": false,
+  "Archived by builder in Hypher": false,
+  "Deleted by builder in Hypher": false,
+  "Moved out of project by builder": false,
 } as const;
 
 export type StockReason = keyof typeof STOCK_REASONS;
@@ -34,8 +34,7 @@ export function stockReason(reason: StockReason, id = ""): string {
 /** Two decisions are the same idea when these match, as when the ledger merges an add. */
 export const sameWords = (text: string) => text.toLowerCase();
 
-const meanings = new Map<string, "no" | "ended" | "moved">(Object.entries(STOCK_REASONS));
-const wasInForce = (item: LedgerItem) => item.approvedVia !== null || item.origin === "human";
+const stock = new Map<string, boolean>(Object.entries(STOCK_REASONS));
 
 export type RejectedIdea = {
   id: string;
@@ -46,27 +45,31 @@ export type RejectedIdea = {
   revision: number;
 };
 
-/** The user's reason for turning the item down, null when they gave none, undefined when they did not turn it down. */
+/** The reason the user turned the item down for, null when they gave none, undefined when they did not turn it down. */
 function reasonForNo(item: LedgerItem): string | null | undefined {
-  if (item.kind !== "decision" || item.retirement?.origin !== "human") return undefined;
+  // Retiring a decision the user stood behind only ends it, as in "Superseded". A no to that idea would be a false alarm.
+  if (item.kind !== "decision" || item.retirement?.origin !== "human" || item.standingSince !== null) return undefined;
   const reason = item.retiredReason ?? "";
-  const meaning = meanings.get(reason.replace(/\b[dc]-\d+$/, "#"));
-  if (!meaning) return reason || null;
-  // Retiring an agent's suggestion turns it down. Retiring a rule of their own without a word only ends it.
-  return meaning === "no" || (meaning === "ended" && !wasInForce(item)) ? null : undefined;
+  const turnsDown = stock.get(reason.replace(/\b[dc]-\d+$/, "#"));
+  if (turnsDown === undefined) return reason || null;
+  return turnsDown ? null : undefined;
 }
 
 /**
- * Each idea once: those with a reason first, then the newest. An idea the user has put in force again in the same
- * words is not listed. One that only an agent brought back is.
+ * Each idea once: those with a reason first, then the newest. An idea is not listed when the user has stood behind
+ * the same words since the no, also when that decision has ended by now. One that only an agent brought back is.
  */
 export function rejectedIdeas(state: LedgerState): RejectedIdea[] {
-  const inForce = new Set(activeItems(state, "decision").filter(wasInForce).map((item) => sameWords(item.text)));
+  const backed = new Map<string, number>();
+  for (const { kind, text, status, standingSince } of state.items) {
+    if (kind !== "decision" || standingSince === null) continue;
+    backed.set(sameWords(text), Math.max(backed.get(sameWords(text)) ?? 0, status === "retired" ? standingSince : Infinity));
+  }
   const ideas = new Map<string, RejectedIdea>();
   for (const item of state.items) {
     const reason = reasonForNo(item);
     const words = sameWords(item.text);
-    if (reason === undefined || !item.retirement || inForce.has(words)) continue;
+    if (reason === undefined || !item.retirement || item.retirement.revision < (backed.get(words) ?? 0)) continue;
     ideas.set(words, { id: item.id, text: item.text, reason: reason ?? ideas.get(words)?.reason ?? null, revision: item.retirement.revision });
   }
   return [...ideas.values()].sort((a, b) => Number(b.reason !== null) - Number(a.reason !== null) || b.revision - a.revision);

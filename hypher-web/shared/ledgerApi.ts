@@ -352,7 +352,7 @@ export type LedgerItemView = {
   supersedes?: string;
   supersededBy: string[];
   retiredReason?: string;
-  /** The user rejected or retired this decision, and it is not in force again. No reason when they gave none. */
+  /** The user turned this suggestion down and has not stood behind the same words since. No reason when they gave none. */
   rejected?: { reason?: string };
   approvedVia?: string;
   disputedWith: string[];

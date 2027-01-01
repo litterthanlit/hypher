@@ -185,13 +185,13 @@ curl -sS "https://www.hypher.app/api/cli/ledger?repository=litterthanlit/hypher-
 
 `get_project_context`, `prepare_handoff` without a destination, and `GET /api/projects/<id>/agent-context` show the ledger's budgeted note in place of the last window's packet, for the most recently active workstream, and leave out the revision diff (consecutive rows may be different branches' windows). `prepare_handoff` with a destination (a resume) shows the same note for the caller's branch; the structured result is still the v1 window an installed CLI parses. If the ledger is on and cannot be read, the Brief says so, keeps the window, and labels it as a window. Every other project's Brief, note, and tool text is byte-identical to before (`src/lib/ledgerBriefParity.test.ts` against `shared/fixtures/mcp-text-modes.golden.json`, recorded before this slice).
 
-**What the user turned down.** After the decisions the note lists up to ten that the user rejected or retired, the ones with a reason first, then the newest, and counts the rest:
+**What the user turned down.** After the decisions the note lists up to ten suggestions that the user rejected or retired, the ones with a reason first, then the newest, and counts the rest:
 
 ```text
 Rejected or retired by the user (do not propose or build these again unless the user asks): "Refill with setInterval", because Leaks a timer per key. "Keep a sliding log" (no reason given).
 ```
 
-A reason is always the user's own words. What Hypher records for a press without one is never shown as theirs. The list leaves out what an agent retired, what another decision replaced, rules, a decision in force that the user ended without a reason, and a retirement that only follows an edit, a move or a deletion of the capture behind it. An idea leaves the list once the user puts it in force again. If an agent records the same words again, that item says `the user rejected or retired this before`. Only the same words match, in any case. Rejections saved before this existed are listed too.
+A reason is one the user wrote, or one they read and confirmed in the browser after `hypher retire --reason`. What Hypher records for a press without one is never shown as theirs. The list leaves out what an agent retired, what another decision replaced, rules, a decision the user had approved or written and then ended for any reason, and a retirement that only follows an edit, a move or a deletion of the capture behind it. An idea leaves the list once the user stands behind the same words, and comes back only if they turn it down again. If an agent records the same words again, that item says `the user rejected or retired this before`. Only the same words match, in any case. Rejections saved before this existed are listed too.
 
 **What is new to your branch.** The note marks what the user decided without the last agent on your branch knowing, because the code there may not follow it yet:
 

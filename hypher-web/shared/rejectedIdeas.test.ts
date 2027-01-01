@@ -1,11 +1,12 @@
-/** Which decisions count as turned down by the user, with whose reason, and in what order they are listed. */
+/** Which suggestions count as turned down by the user, with what reason, and in what order they are listed. */
 import { describe, expect, it } from "vitest";
-import { bothOrders, constraintAdd, constraintRetire, decisionAdd, decisionRetire, decisionSupersede, LedgerSim } from "./ledgerTestKit";
+import { bothOrders, constraintAdd, constraintRetire, decisionAdd, decisionApprove, decisionRetire, decisionSupersede, LedgerSim } from "./ledgerTestKit";
 import type { LedgerState } from "./ledgerFold";
 import { rejectedIdeas, stockReason, type StockReason } from "./rejectedIdeas";
 
 const user = { origin: "human" } as const;
-const agent = { origin: "agent" } as const;
+/** The user, with the pin behind what they approved. */
+const pinned = { context: () => ({ origin: "human" as const, verifiedCaptureRef: "cap_1" }) };
 const listed = (state: LedgerState) => rejectedIdeas(state).map(({ text, reason }) => [text, reason]);
 
 describe("rejectedIdeas", () => {
@@ -18,34 +19,41 @@ describe("rejectedIdeas", () => {
     expect(listed(sim.state())).toEqual([["Refill with setInterval", "Leaks a timer per key"], ["Keep a log", null]]);
   });
 
-  it.each<[StockReason, suggestion: boolean, rule: boolean]>([
-    ["The builder said no", true, true],
-    ["Rejected by builder in dispute on #", true, true],
-    ["Retired by builder", true, false],
-    ["Retired by builder to resolve dispute", true, false],
-    ["Replaced by #", false, false],
-    ["Removed from ledger by builder", false, false],
-    ["Updated by builder in Hypher", false, false],
-    ["Changed by builder in Hypher", false, false],
-    ["Marked stale by builder", false, false],
-    ["Excluded from handoffs by builder", false, false],
-    ["Archived by builder in Hypher", false, false],
-    ["Deleted by builder in Hypher", false, false],
-    ["Moved out of project by builder", false, false],
-  ])("reads Hypher's own words %j as what the press meant, and never as the user's reason", (reason, suggestion, rule) => {
-    for (const [origin, expected] of [[agent, suggestion], [user, rule]] as const) {
-      const sim = new LedgerSim();
-      sim.accept([decisionAdd("Use Redis")], origin);
-      sim.accept([decisionRetire("d-1", stockReason(reason, "d-12"))], user);
-      expect(listed(sim.state())).toEqual(expected ? [["Use Redis", null]] : []);
-    }
+  it.each<[StockReason, turnsDown: boolean]>([
+    ["The builder said no", true],
+    ["Rejected by builder in dispute on #", true],
+    ["Retired by builder", true],
+    ["Retired by builder to resolve dispute", true],
+    ["Replaced by #", false],
+    ["Removed from ledger by builder", false],
+    ["Updated by builder in Hypher", false],
+    ["Changed by builder in Hypher", false],
+    ["Marked stale by builder", false],
+    ["Excluded from handoffs by builder", false],
+    ["Archived by builder in Hypher", false],
+    ["Deleted by builder in Hypher", false],
+    ["Moved out of project by builder", false],
+  ])("reads Hypher's own words %j as what the press meant, and never as the user's reason", (reason, turnsDown) => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis")]);
+    sim.accept([decisionRetire("d-1", stockReason(reason, "d-12"))], user);
+    expect(listed(sim.state())).toEqual(turnsDown ? [["Use Redis", null]] : []);
   });
 
-  it("lists a rule the user wrote and then ended with a reason of their own", () => {
-    const sim = new LedgerSim();
-    sim.accept([decisionAdd("Use Redis")], user);
-    sim.accept([decisionRetire("d-1", "Costs too much")], user);
-    expect(listed(sim.state())).toEqual([["Use Redis", "Costs too much"]]);
+  it.each([
+    ["wrote", (sim: LedgerSim) => sim.accept([decisionAdd("Use Redis")], user)],
+    ["approved", (sim: LedgerSim) => {
+      sim.accept([decisionAdd("Use Redis")]);
+      sim.accept([decisionApprove("d-1", "cap_1")], pinned);
+    }],
+  ])("does not list a decision the user %s and then ended, whatever the reason", (_how, putInForce) => {
+    for (const reason of ["Superseded", stockReason("Retired by builder")]) {
+      const sim = new LedgerSim();
+      putInForce(sim);
+      sim.accept([decisionRetire("d-1", reason)], pinned);
+      expect(sim.state().items[0]).toMatchObject({ status: "retired", retiredReason: reason });
+      expect(listed(sim.state())).toEqual([]);
+    }
   });
 
   it("keeps listing an idea that only an agent brought back, and stops when the user does", () => {
@@ -55,6 +63,34 @@ describe("rejectedIdeas", () => {
     sim.accept([decisionAdd("use redis")]);
     expect(listed(sim.state())).toEqual([["Use Redis", "Too slow"]]);
     sim.accept([decisionAdd("Use Redis")], user);
+    expect(listed(sim.state())).toEqual([]);
+  });
+
+  it("drops a no the user has since overruled, also when that later decision has ended", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis")]);
+    sim.accept([decisionRetire("d-1", "Too slow")], user);
+    sim.accept([decisionAdd("Use Redis")]);
+    sim.accept([decisionApprove("d-2", "cap_1")], pinned);
+    expect(listed(sim.state())).toEqual([]);
+    sim.accept([decisionRetire("d-2", "Superseded")], pinned);
+    expect(sim.state().items.map((item) => item.status)).toEqual(["retired", "retired"]);
+    expect(listed(sim.state())).toEqual([]);
+
+    // The next no counts again, without the reason that was overruled.
+    sim.accept([decisionAdd("Use Redis")]);
+    sim.accept([decisionRetire("d-3", stockReason("The builder said no"))], user);
+    expect(listed(sim.state())).toEqual([["Use Redis", null]]);
+  });
+
+  it("does not list an idea in force when the user turns down a second entry with the same words", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis")]);
+    sim.accept([decisionRetire("d-1", "Not needed")]);
+    sim.accept([decisionAdd("Use Redis")]);
+    sim.accept([decisionApprove("d-1", "cap_1")], pinned);
+    sim.accept([decisionRetire("d-2", "Said twice")], user);
+    expect(sim.state().items.map((item) => item.status)).toEqual(["approved", "retired"]);
     expect(listed(sim.state())).toEqual([]);
   });
 
