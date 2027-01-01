@@ -28,6 +28,12 @@ export function sameLinkedRepo(linked: string | undefined, supplied: string | un
   return Boolean(expected && actual && expected.toLowerCase() === actual.toLowerCase());
 }
 
+/** The repository kept with a save: owner/repo only, because the address an agent sends can hold a login. */
+export function storedRepo(supplied: string | undefined): { repo?: string } {
+  const repo = normalizeGitHubRepo(supplied);
+  return repo ? { repo } : {};
+}
+
 export function targetToolForSource(source: string) {
   const value = source.toLowerCase();
   if (value.includes("claude")) return "Claude" as const;

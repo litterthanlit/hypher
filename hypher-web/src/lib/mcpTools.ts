@@ -371,7 +371,7 @@ export function getHypherMcpToolDescriptors(): HypherMcpToolDescriptor[] {
           body: { type: "string", description: "What changed, decisions, and open questions." },
           projectId: { type: "string", description: "Hypher project id from resolve_project_for_repo." },
           project: { type: "string", description: "Project name fallback if projectId is unknown." },
-          repo: { type: "string", description: "GitHub owner/repo for matching." },
+          repo: { type: "string", description: "GitHub owner/repo for matching. Never send the remote URL itself: it can hold a token." },
           branch: { type: "string" },
           commitSha: { type: "string" },
           artifactUrl: { type: "string" },
