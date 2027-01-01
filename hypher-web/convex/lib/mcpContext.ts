@@ -4,6 +4,7 @@ import {
   prioritizeAgentEventsForPacket,
 } from "../../shared/projectMemoryGenerate";
 import { handoffsOfOtherBranches } from "./branchHandoffs";
+import { clientHandoff } from "./handoffRows";
 import { ledgerBriefFor } from "./ledgerBrief";
 import { withLedgerBrief } from "./ledgerBriefRows";
 
@@ -31,11 +32,6 @@ function mapAction(doc: any) {
 }
 
 function mapEvent(doc: any) {
-  const { _id, _creationTime, ...rest } = doc;
-  return { ...rest, id: String(_id) };
-}
-
-function mapHandoff(doc: any) {
   const { _id, _creationTime, ...rest } = doc;
   return { ...rest, id: String(_id) };
 }
@@ -138,8 +134,8 @@ export async function buildMcpContextForUser(
 
   // A project in ledger mode `on` has its ledger note on the latest structured row; every other project gets exactly the rows it always did.
   const briefHandoffs = latestStructured
-    ? withLedgerBrief(selectedHandoffs.map(mapHandoff), String(latestStructured._id), await ledgerBriefFor(ctx, userId, project._id, Date.now()))
-    : selectedHandoffs.map(mapHandoff);
+    ? withLedgerBrief(selectedHandoffs.map(clientHandoff), String(latestStructured._id), await ledgerBriefFor(ctx, userId, project._id, Date.now()))
+    : selectedHandoffs.map(clientHandoff);
 
   return {
     projects,

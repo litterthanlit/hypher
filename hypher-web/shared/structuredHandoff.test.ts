@@ -6,6 +6,7 @@ import {
   HANDOFF_PROPOSAL_JSON_SCHEMA,
   parseEvidence,
   parseHandoffProposal,
+  parseRepoSnapshot,
   planHandoffDelivery,
   readHandoffCommand,
   renderHandoffPacket,
@@ -380,6 +381,30 @@ const TREE_B = "b".repeat(64);
 function evidence(overrides: Partial<HandoffEvidence> = {}): HandoffEvidence {
   return { command: "npm test", exitCode: 0, tree: TREE_A, capturedBy: "agent", capturedAt: 1_700_000_000_000, ...overrides };
 }
+
+describe("the repository in a repo snapshot", () => {
+  const read = (repository: string) => {
+    const parsed = parseRepoSnapshot({ repository, branch: "main", commit: "abc123", dirty: false });
+    return parsed.ok ? parsed.value.repository : parsed.error;
+  };
+
+  it("loses a login or a query, wherever the address puts it", () => {
+    for (const [sent, kept] of [
+      ["https://someone:pass-word@github.com/acme/checkout.git", "https://github.com/acme/checkout.git"],
+      ["https://git@example.com:pass-word@github.com/acme/checkout", "https://github.com/acme/checkout"],
+      ["pass-word@github.com/acme/checkout", "github.com/acme/checkout"],
+      ["https://github.com/acme/checkout?access_token=pass-word", "https://github.com/acme/checkout"],
+      ["origin https://someone:pass-word@github.com/acme/checkout (fetch)", "origin https://github.com/acme/checkout (fetch)"],
+      ["ssh://someone:pass-word@git.example.test:22/acme/checkout", "ssh://git.example.test:22/acme/checkout"],
+    ]) expect(read(sent)).toBe(kept);
+  });
+
+  it("is otherwise kept as sent", () => {
+    for (const same of ["acme/checkout", "checkout", "https://github.com/acme/checkout.git", "git@github.com:acme/checkout.git", "ssh://git@github.com/acme/checkout", "git@github-work:acme/checkout"]) {
+      expect(read(same)).toBe(same);
+    }
+  });
+});
 
 describe("handoff evidence", () => {
   it("is optional: a proposal without it stays valid and parses without the key", () => {

@@ -27,7 +27,7 @@ import { LEDGER_MAX_GOAL, LEDGER_MAX_TEXT, type LedgerOp } from "../shared/ledge
 import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
 import { findSecretInValue } from "../shared/secretScan";
 import { APPROVAL_MAX } from "../shared/decisionApproval";
-import { isUnobservedRepoSnapshot, saysTheSame, sha256Hex } from "../shared/structuredHandoff";
+import { isUnobservedRepoSnapshot, saysTheSame, sha256Hex, snapshotWithoutLogin } from "../shared/structuredHandoff";
 
 type HumanWire = {
   ok: boolean;
@@ -378,7 +378,7 @@ export const getForProject = query({
           tasks: ws.tasks,
           blockers: ws.blockers,
           evidence: ws.evidence,
-          repo: ws.repo ?? null,
+          repo: ws.repo ? snapshotWithoutLogin(ws.repo) : null,
           lastRevision: ws.lastRevision,
           lastSealAt: ws.lastSealAt ?? null,
         })),
@@ -423,7 +423,7 @@ export const closeBranch = mutation({
     if (ledger.revision !== expectedRevision) return { ok: false, status: 409, error: "The brief changed. Review it before closing this branch." };
     const { result } = await appendAndStore(ctx, {
       userId, projectId, now: Date.now(), origin: "human", actor: { agent: "human", client: "hypher-web" },
-      call: { baseRevision: expectedRevision, repo: ws.repo, ops: [{ type: "workstream.close" }] },
+      call: { baseRevision: expectedRevision, repo: snapshotWithoutLogin(ws.repo), ops: [{ type: "workstream.close" }] },
     });
     if (result.ok) await retireDerivedWork(ctx, ws);
     return result.ok ? { ok: true, status: 200, revision: result.revision } : result;

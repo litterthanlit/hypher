@@ -18,7 +18,7 @@ import { answerForKey } from "./lib/ledgerAnswer";
 import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
 import { emptyLedgerRow, newProjectsStartOnLedger } from "./lib/ledgerDefaults";
 import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView, type V1ResumePlan } from "./lib/ledgerEngine";
-import { checkpointAfterSave, lastAgentSave, sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
+import { checkpointAfterSave, lastAgentSave, sameLinkedRepo, storable, storedRepo, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
 import { API_CAPTURE_SOURCE, capturePinnedAsDecision, captureStandsInProject, mayBeAgentWritten } from "./lib/captureChecks";
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { isCheckCommand } from "../shared/checkCommand";
@@ -614,7 +614,7 @@ async function commitThroughLedger(
     status: "reviewed",
     createdAt: args.now,
     reviewedAt: args.now,
-    ...(args.repo ? { repo: args.repo } : {}),
+    ...storedRepo(args.repo),
   });
   await ctx.db.patch(handoffId, { eventId });
   await applyPlan(ctx, onLedger.plan);
@@ -700,7 +700,7 @@ export const commitForUser = internalMutation({
       return { ok: false, status: 409, code: "stale-revision", error: base.error, headRevision: loaded?.head.revision ?? 0 };
     }
     const expectedBaseRevision = base.value;
-    const request = { proposal: verifiedProposal, source: args.source, title: args.title, body: args.body, repo: args.repo };
+    const request = { proposal: verifiedProposal, source: args.source, title: args.title, body: args.body, ...storedRepo(args.repo) };
     const idempotencyKey = args.idempotencyKey?.trim() || defaultIdempotencyKey(expectedBaseRevision, request);
     const fingerprint = requestFingerprint({ ...request, expectedBaseRevision });
     const existing = await ctx.db
@@ -804,7 +804,7 @@ export const commitForUser = internalMutation({
       status: "reviewed",
       createdAt: args.now,
       reviewedAt: args.now,
-      ...(args.repo ? { repo: args.repo } : {}),
+      ...storedRepo(args.repo),
     });
     await ctx.db.patch(handoffId, { eventId });
     await settlePins(ctx, args.userId, args.projectId, pins, previous, verifiedProposal);
