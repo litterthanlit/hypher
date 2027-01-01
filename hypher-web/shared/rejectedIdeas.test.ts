@@ -136,6 +136,22 @@ describe("rejectedIdeas", () => {
     expect(listed(sim.state())).toEqual([]);
   });
 
+  it.each([
+    ["ends the first", decisionApprove("d-1", "cap_1"), decisionRetire("d-1", "Superseded")],
+    ["takes their approval of the first back", decisionApprove("d-1", "cap_1"), { type: "decision.unapprove", id: "d-1" }],
+    ["replaces the first", decisionAdd("Use Redis"), decisionSupersede("d-1", "Use Redis 7")],
+  ])("counts a no to a second entry only when it comes after the user %s", (_how, back, end) => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis"), decisionAdd("Use Redis.")]);
+    sim.accept([back], pinned);
+    sim.accept([decisionRetire("d-2", "Said twice")], user);
+    sim.accept([end], pinned);
+    expect(listed(sim.state())).toEqual([]);
+    sim.accept([decisionAdd("use redis.")]);
+    sim.accept([decisionRetire(sim.state().items.at(-1)!.id, "Too slow")], user);
+    expect(listed(sim.state())).toEqual([["use redis.", "Too slow"]]);
+  });
+
   it("lists an idea turned down twice once, with the reason the user gave either time", () => {
     const sim = new LedgerSim();
     sim.accept([decisionAdd("Use Redis")]);
@@ -143,6 +159,23 @@ describe("rejectedIdeas", () => {
     sim.accept([decisionAdd("use Redis")]);
     sim.accept([decisionRetire("d-2", stockReason("The builder said no"))], user);
     expect(rejectedIdeas(sim.state())).toEqual([{ id: "d-2", text: "use Redis", reason: "Too slow", revision: 4 }]);
+  });
+
+  it("goes by the user's last answer when two entries have the same words, not by the last entry", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis"), decisionAdd("Use Redis.")]);
+    sim.accept([decisionRetire("d-2", "Too slow")], user);
+    sim.accept([decisionRetire("d-1", "Costs money")], user);
+    expect(rejectedIdeas(sim.state())).toEqual([{ id: "d-1", text: "Use Redis", reason: "Costs money", revision: 3 }]);
+  });
+
+  it("takes a yes from a page that had not seen the no as the last answer, though the entry stays retired", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis"), decisionAdd("Use Redis.")]);
+    sim.accept([decisionRetire("d-1", "Too slow"), decisionRetire("d-2", "Too slow")], user);
+    sim.accept([decisionAdd("Use Redis")], { ...user, base: 1 });
+    expect(sim.state().items.map((item) => item.status)).toEqual(["retired", "retired"]);
+    expect(listed(sim.state())).toEqual([]);
   });
 
   it("puts the ones with a reason first, then the latest no", () => {

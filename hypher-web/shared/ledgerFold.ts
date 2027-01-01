@@ -61,8 +61,8 @@ export type LedgerItem = {
   supersedes: string | null;
   supersededBy: string[];
   retiredReason: string | null;
-  /** Who retired it, and the revision of that call. Null while it is active, and when another decision took its place. */
-  retirement: { origin: LedgerOrigin; revision: number } | null;
+  /** The retirement or the replacement that ended it. Null while it is active, and for a replacement that lost to another. */
+  retirement: { kind: "retire" | "supersede"; origin: LedgerOrigin; revision: number } | null;
   /** The verified capture that approved it. */
   approvedVia: string | null;
   /** Competing items in the same dispute: sibling replacements, or the item a held candidate would replace. */
@@ -73,7 +73,7 @@ export type LedgerItem = {
   revision: number;
   /** The revision at which the user recorded it, or made an agent's words their own. Null for an agent report. */
   standingSince: number | null;
-  /** The same, but it stays when the user takes their approval back. */
+  /** The same, or the revision at which they took their approval back. */
   backedAt: number | null;
 };
 
@@ -193,8 +193,8 @@ type ItemRec = {
   seq: number;
   revision: number;
   /**
-   * The revision at which the user made an agent's item their own. Left out when that was the call that recorded it,
-   * until they take it back. A checkpoint from before this was kept has none.
+   * The revision at which the user made an agent's item their own, or took their approval back. Left out when they made
+   * it theirs in the call that recorded it. A checkpoint from before this was kept has none.
    */
   standingSince?: number;
   /** The item this one was proposed to replace, whether or not the claim stands. */
@@ -648,8 +648,8 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
         return refused("Only a human removing the approving pin can revoke this approval.");
       }
       subject.approvedVia = null;
-      // From now on only this tells that the user had stood behind it.
-      subject.standingSince ??= subject.revision;
+      // From now on only this tells that the user had stood behind it, and until when. Their own words stay theirs.
+      if (subject.origin !== "human") subject.standingSince = entry.revision;
       settleUp(b, subject.id);
       return { status: "applied", id: subject.id };
     }
@@ -988,7 +988,7 @@ function snapshot(b: Builder): LedgerState {
       supersedes: rec.supersedes,
       supersededBy: [...rec.supersededBy],
       retiredReason: rec.ownRetired ? rec.ownRetiredReason : rec.roleLost ? rec.lostReason : null,
-      retirement: retiredBy?.kind === "retire" ? { origin: retiredBy.origin, revision: retiredBy.revision } : null,
+      retirement: retiredBy ? { kind: retiredBy.kind, origin: retiredBy.origin, revision: retiredBy.revision } : null,
       approvedVia: rec.approvedVia,
       disputedWith: [...rec.disputedWith],
       branch: rec.branch,

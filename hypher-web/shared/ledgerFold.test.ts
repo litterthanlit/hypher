@@ -351,5 +351,5 @@ it("only a human unpin verified against the approving capture can revoke approva
     expect(state.items[0].approvedVia).toBe("pin");
   }
   const state = foldLedger([...ops, entry(3, unpin, { origin: "human", verifiedCaptureRef: "pin" })]);
-  expect(state.items[0]).toMatchObject({ status: "reported", approvedVia: null, origin: "agent", standingSince: null, backedAt: 2 });
+  expect(state.items[0]).toMatchObject({ status: "reported", approvedVia: null, origin: "agent", standingSince: null, backedAt: 3 });
 });

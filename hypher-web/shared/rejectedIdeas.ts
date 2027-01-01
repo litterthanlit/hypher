@@ -43,34 +43,41 @@ export type RejectedIdea = {
   revision: number;
 };
 
-/** The reason the user turned the item down for, null when they gave none, undefined when they did not turn it down. */
-function reasonForNo(item: LedgerItem): string | null | undefined {
+/** The user's no to an item, or null when they did not turn it down. */
+function noTo({ id, kind, text, retirement, standingSince, retiredReason }: LedgerItem): RejectedIdea | null {
+  if (kind !== "decision" || retirement?.kind !== "retire" || retirement.origin !== "human") return null;
   // Retiring a decision the user stood behind only ends it, as in "Superseded". A no to that idea would be a false alarm.
-  if (item.kind !== "decision" || item.retirement?.origin !== "human" || item.standingSince !== null) return undefined;
-  const reason = item.retiredReason ?? "";
-  const turnsDown = stock.get(reason.replace(/\b[dc]-\d+$/, "#"));
-  if (turnsDown === undefined) return reason || null;
-  return turnsDown ? null : undefined;
+  if (standingSince !== null) return null;
+  const turnsDown = stock.get((retiredReason ?? "").replace(/\b[dc]-\d+$/, "#"));
+  if (turnsDown === false) return null;
+  return { id, text, reason: turnsDown ? null : retiredReason || null, revision: retirement.revision };
+}
+
+/** The last revision at which the user stood behind an item: null if they never did, infinity while they do. */
+function backedUntil({ status, retirement, standingSince, backedAt }: LedgerItem): number | null {
+  if (standingSince === null) return backedAt;
+  return status === "retired" ? Math.max(standingSince, retirement?.revision ?? 0) : Infinity;
 }
 
 /**
- * Each idea once: those with a reason first, then the newest. An idea is not listed when the user has stood behind
- * the same words since the no, as a decision or a rule, also when they ended that or took their approval back. One
- * that only an agent brought back is.
+ * Each idea once, by the user's last answer: those with a reason first, then the newest. A no counts when it came after
+ * the last time they stood behind the same words, as a decision or a rule. So an old no is gone for good once they do,
+ * also when they end that or take their approval back. An idea that only an agent brought back is listed.
  */
 export function rejectedIdeas(state: LedgerState): RejectedIdea[] {
   const backed = new Map<string, number>();
-  for (const { text, status, backedAt } of state.items) {
-    if (backedAt === null) continue;
-    const key = wordsKey(text);
-    backed.set(key, Math.max(backed.get(key) ?? 0, status === "retired" ? backedAt : Infinity));
+  for (const item of state.items) {
+    const until = backedUntil(item);
+    if (until === null) continue;
+    const key = wordsKey(item.text);
+    backed.set(key, Math.max(backed.get(key) ?? 0, until));
   }
   const ideas = new Map<string, RejectedIdea>();
-  for (const item of state.items) {
-    const reason = reasonForNo(item);
-    const key = wordsKey(item.text);
-    if (reason === undefined || !item.retirement || item.retirement.revision < (backed.get(key) ?? 0)) continue;
-    ideas.set(key, { id: item.id, text: item.text, reason: reason ?? ideas.get(key)?.reason ?? null, revision: item.retirement.revision });
+  const noes = state.items.map(noTo).filter((no) => no !== null);
+  for (const no of noes.sort((a, b) => a.revision - b.revision)) {
+    const key = wordsKey(no.text);
+    if (no.revision < (backed.get(key) ?? 0)) continue;
+    ideas.set(key, { ...no, reason: no.reason ?? ideas.get(key)?.reason ?? null });
   }
   return [...ideas.values()].sort((a, b) => Number(b.reason !== null) - Number(a.reason !== null) || b.revision - a.revision);
 }

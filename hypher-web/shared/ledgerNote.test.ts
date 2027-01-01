@@ -338,6 +338,8 @@ describe("ledger note: what the user decided without this branch knowing", () =>
     sim.accept([decisionAdd("Keep two copies")], user);
     expect(after(sim)).toContain("d-2: Store lower case (approved; pinned decision),");
     expect(after(sim)).toContain("d-3: Keep two copies (approved; pinned decision),");
+    sim.accept([{ type: "decision.unapprove", id: "d-2" }], verified("human", "d-2"));
+    expect(after(sim)).toContain("d-2: Store lower case (human-sourced),");
 
     approve(sim, "d-1");
     sim.accept([seal("Migrate")], store);
