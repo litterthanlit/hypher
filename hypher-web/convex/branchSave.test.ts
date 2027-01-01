@@ -68,6 +68,41 @@ describe("what the user approved elsewhere since the last save here", () => {
     }
   });
 
+  it("is still marked when the only save with a change here is from before the ledger was on", async () => {
+    const w = await world();
+    await w.setMode("shadow");
+    expect(await w.save(proposal(), { base: 0, key: "first", source: "codex", now: OLD })).toMatchObject({ ok: true, revision: 1 });
+    await w.drain();
+    expect(await w.setMode("on")).toMatchObject({ ok: true });
+    await record(w, "side", "claude-code", RECENT, { type: "decision.add", text: "Store lower case", reason: "Cheaper to match" });
+    await approve(w, "d-2");
+    expect(await w.save(proposal(), { base: 1, key: "unchanged", source: "cursor", now: RECENT })).toMatchObject({ ok: true, revision: 4 });
+    expect(w.fake.rows("handoffOps").some((op) => op.revision === 4)).toBe(false);
+    for (const note of await notes(w)) expect(note).toContain(`d-2: Store lower case ${NEW}`);
+  });
+
+  it("is not marked when a later save here is from before the ledger was on, because that one had read it", async () => {
+    const w = await world();
+    await w.setMode("shadow");
+    const ref = await w.fake.seed("objects", {
+      userId: "u1", projectId: w.projectId, kind: "note", createdAt: OLD, modifiedAt: OLD, content: "Store lower case", pinnedAsDecision: true,
+    });
+    const withApproval = {
+      decisions: [...proposal().decisions, { decision: "Store lower case", reason: "Cheaper to match", status: "approved" as const, sourceRefs: [ref] }],
+      sources: [...proposal().sources, { ref, kind: "capture" as const, sourceId: ref }],
+    };
+    const save = (base: number, sent: Parameters<typeof proposal>[0]) =>
+      w.save(proposal(sent), { base, key: `save-${base + 1}`, source: "codex", now: RECENT });
+    expect(await save(0, {})).toMatchObject({ ok: true, revision: 1 });
+    expect(await save(1, { ...withApproval, repo: repoAt("side") })).toMatchObject({ ok: true, revision: 2 });
+    expect(await save(2, withApproval)).toMatchObject({ ok: true, revision: 3 });
+    await w.drain();
+    expect(await w.setMode("on")).toMatchObject({ ok: true });
+    expect(await save(3, withApproval)).toMatchObject({ ok: true, revision: 4 });
+    expect(w.fake.rows("handoffOps").some((op) => op.revision === 4)).toBe(false);
+    for (const note of await notes(w)) expect(note).toContain(`d-2: Store lower case ${OLD_RULE}`);
+  });
+
   it("is still marked when another branch's call used the same key as the last save here", async () => {
     const w = await world();
     await w.setMode("shadow");
