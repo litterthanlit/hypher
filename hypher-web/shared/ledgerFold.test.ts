@@ -176,23 +176,57 @@ describe("ledger fold: provenance and approval", () => {
   });
 });
 
-describe("ledger fold: since when the user stands behind an item", () => {
-  it("is the first revision whose state shows it, for every item of seeded logs", () => {
-    let later = 0;
+describe("ledger fold: since when the user stands behind an item, and until when they did", () => {
+  const pinned = (captureRef: string) => ({ context: () => ({ origin: "human" as const, verifiedCaptureRef: captureRef }) });
+
+  it("is what the state after each revision shows, for every item of seeded logs", () => {
+    let later = 0, ended = 0;
     for (let seed = 1; seed <= 40; seed += 1) {
       const sim = randomLedger(seed, 22);
-      const first = new Map<string, number>();
+      const since = new Map<string, number>(), until = new Map<string, number>(), held = new Set<string>();
       for (let revision = 1; revision <= sim.head; revision += 1) {
-        for (const item of foldLedger(sim.log.filter((entry) => entry.revision <= revision)).items) {
-          if ((item.origin === "human" || item.approvedVia) && !first.has(item.id)) first.set(item.id, revision);
+        for (const { id, origin, approvedVia, status } of foldLedger(sim.log.filter((entry) => entry.revision <= revision)).items) {
+          if (origin !== "human" && !approvedVia) continue;
+          const isNew = !since.has(id);
+          if (isNew) since.set(id, revision);
+          if (status !== "retired") {
+            held.add(id);
+            until.delete(id);
+          } else if (held.delete(id) || isNew) until.set(id, revision);
         }
       }
       for (const item of sim.state().items) {
-        expect(item.standingSince, `seed ${seed}, ${item.id}`).toBe(first.get(item.id) ?? null);
+        expect(item.standingSince, `seed ${seed}, ${item.id}`).toBe(since.get(item.id) ?? null);
+        expect(item.stoodUntil, `seed ${seed}, ${item.id}`).toBe(until.get(item.id) ?? null);
         if (item.standingSince !== null && item.standingSince > item.revision) later += 1;
+        if (item.stoodUntil !== null) ended += 1;
       }
     }
     expect(later).toBeGreaterThan(20);
+    expect(ended).toBeGreaterThan(10);
+  });
+
+  it("ends with the user's yes to a replacement, not with the call that proposed it, and keeps that date", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis")]);
+    sim.accept([decisionApprove("d-1", "cap_1")], pinned("cap_1"));
+    sim.accept([decisionSupersede("d-1", "Use Valkey")]);
+    expect(sim.state().items[0]).toMatchObject({ status: "approved", standingSince: 2, stoodUntil: null });
+    sim.accept([decisionApprove("d-2", "cap_2")], pinned("cap_2"));
+    expect(sim.state().items[0]).toMatchObject({ status: "retired", standingSince: 2, stoodUntil: 4 });
+    sim.accept([{ type: "decision.unapprove", id: "d-1" }], pinned("cap_1"));
+    expect(sim.state().items[0]).toMatchObject({ status: "retired", standingSince: null, stoodUntil: 4 });
+  });
+
+  it("goes on when the decision is back in force because the user took the yes to its replacement back", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis")]);
+    sim.accept([decisionApprove("d-1", "cap_1")], pinned("cap_1"));
+    sim.accept([decisionSupersede("d-1", "Use Valkey")]);
+    sim.accept([decisionApprove("d-2", "cap_2")], pinned("cap_2"));
+    sim.accept([{ type: "decision.unapprove", id: "d-2" }], pinned("cap_2"));
+    expect(sim.state().items[0]).toMatchObject({ status: "approved", standingSince: 2, stoodUntil: null });
+    expect(sim.state().items[1]).toMatchObject({ status: "disputed", standingSince: null, stoodUntil: 5 });
   });
 });
 
@@ -351,5 +385,5 @@ it("only a human unpin verified against the approving capture can revoke approva
     expect(state.items[0].approvedVia).toBe("pin");
   }
   const state = foldLedger([...ops, entry(3, unpin, { origin: "human", verifiedCaptureRef: "pin" })]);
-  expect(state.items[0]).toMatchObject({ status: "reported", approvedVia: null, origin: "agent", standingSince: null, backedAt: 3 });
+  expect(state.items[0]).toMatchObject({ status: "reported", approvedVia: null, origin: "agent", standingSince: null, stoodUntil: 3 });
 });

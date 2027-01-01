@@ -61,8 +61,8 @@ export type LedgerItem = {
   supersedes: string | null;
   supersededBy: string[];
   retiredReason: string | null;
-  /** The retirement or the replacement that ended it. Null while it is active, and for a replacement that lost to another. */
-  retirement: { kind: "retire" | "supersede"; origin: LedgerOrigin; revision: number } | null;
+  /** Who retired it, and the revision of that call. Null while it is active, and when another decision took its place. */
+  retirement: { origin: LedgerOrigin; revision: number } | null;
   /** The verified capture that approved it. */
   approvedVia: string | null;
   /** Competing items in the same dispute: sibling replacements, or the item a held candidate would replace. */
@@ -73,8 +73,8 @@ export type LedgerItem = {
   revision: number;
   /** The revision at which the user recorded it, or made an agent's words their own. Null for an agent report. */
   standingSince: number | null;
-  /** The same, or the revision at which they took their approval back. */
-  backedAt: number | null;
+  /** The revision at which they stopped: it ended, or they took their approval back. Null while they do, and if they never did. */
+  stoodUntil: number | null;
 };
 
 export type DisputeClaim = {
@@ -193,10 +193,12 @@ type ItemRec = {
   seq: number;
   revision: number;
   /**
-   * The revision at which the user made an agent's item their own, or took their approval back. Left out when they made
-   * it theirs in the call that recorded it. A checkpoint from before this was kept has none.
+   * The revision at which the user made an agent's item their own. Left out when that was the call that recorded it.
+   * A checkpoint from before this was kept has none.
    */
   standingSince?: number;
+  /** The revision at which an item the user stood behind ended, or they took their approval back. Kept when it comes back. */
+  stoodUntil?: number;
   /** The item this one was proposed to replace, whether or not the claim stands. */
   claimOn: string | null;
   claims: Claim[];
@@ -259,6 +261,11 @@ function originStanding(origin: LedgerOrigin): number {
 
 function itemStanding(rec: ItemRec): number {
   return rec.approvedVia ? 3 : originStanding(rec.origin);
+}
+
+/** Whether the user stands behind an item: they wrote it or approved it. */
+function isTheirs(rec: ItemRec): boolean {
+  return itemStanding(rec) > originStanding("agent");
 }
 
 /**
@@ -398,7 +405,10 @@ function settleUp(b: Builder, id: string): void {
       if (replacement) tree.add(replacement);
     }
   }
+  // Noted as it happens. A replacement ends a decision at the user's yes, not at the call that proposed it.
+  const stood = [...tree].filter((item) => isTheirs(item) && item.status !== "retired");
   for (const item of [...tree].reverse()) settle(b, item);
+  for (const item of stood) if (item.status === "retired") item.stoodUntil = b.revision;
 }
 
 function newItem(
@@ -648,8 +658,8 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
         return refused("Only a human removing the approving pin can revoke this approval.");
       }
       subject.approvedVia = null;
-      // From now on only this tells that the user had stood behind it, and until when. Their own words stay theirs.
-      if (subject.origin !== "human") subject.standingSince = entry.revision;
+      // One that had ended before this keeps that date.
+      if (!isTheirs(subject)) subject.stoodUntil = (subject.status === "retired" && subject.stoodUntil) || entry.revision;
       settleUp(b, subject.id);
       return { status: "applied", id: subject.id };
     }
@@ -975,8 +985,10 @@ function snapshot(b: Builder): LedgerState {
   for (const rec of b.items.values()) {
     const classified = classify(b, rec);
     const retiredBy = decidingClaim(b, classified);
-    const stands = itemStanding(rec) > originStanding("agent");
-    const backedAt = rec.standingSince ?? (stands ? rec.revision : null);
+    const since = isTheirs(rec) ? rec.standingSince ?? rec.revision : null;
+    let until = rec.stoodUntil ?? null;
+    // One that ended before this was kept is dated by what ended it. A yes from an older page can come later than that.
+    if (since !== null) until = rec.status === "retired" ? Math.max(since, until ?? retiredBy?.revision ?? 0) : null;
     items.push({
       id: rec.id,
       kind: rec.kind,
@@ -988,14 +1000,14 @@ function snapshot(b: Builder): LedgerState {
       supersedes: rec.supersedes,
       supersededBy: [...rec.supersededBy],
       retiredReason: rec.ownRetired ? rec.ownRetiredReason : rec.roleLost ? rec.lostReason : null,
-      retirement: retiredBy ? { kind: retiredBy.kind, origin: retiredBy.origin, revision: retiredBy.revision } : null,
+      retirement: retiredBy?.kind === "retire" ? { origin: retiredBy.origin, revision: retiredBy.revision } : null,
       approvedVia: rec.approvedVia,
       disputedWith: [...rec.disputedWith],
       branch: rec.branch,
       seq: rec.seq,
       revision: rec.revision,
-      standingSince: stands ? backedAt : null,
-      backedAt,
+      standingSince: since,
+      stoodUntil: until,
     });
     // A reason change held back by a higher-standing item is a claim on it too, while the item is active
     // and the proposal says something else than it does now.
@@ -1170,6 +1182,7 @@ function checkpointOf(b: Builder): LedgerCheckpoint {
 
 function apply(b: Builder, log: readonly LedgerLogEntry[]): void {
   for (const entry of log) {
+    b.revision = Math.max(b.revision, entry.revision);
     const outcome = applyEntry(b, entry);
     b.outcomes.push({
       seq: entry.seq,
@@ -1179,7 +1192,6 @@ function apply(b: Builder, log: readonly LedgerLogEntry[]): void {
       outcome,
     });
     b.opSeq = entry.seq;
-    b.revision = Math.max(b.revision, entry.revision);
   }
 }
 

@@ -83,6 +83,17 @@ describe("a checkpoint of the fold before", () => {
     expect(foldLedgerFrom(older, sim.log.slice(2)).state.items[0]).toMatchObject({ status: "approved", origin: "human", standingSince: 1 });
   });
 
+  it("dates a decision that ended before the end was kept by what ended it", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Postgres")], { origin: "human" });
+    sim.accept([decisionRetire("d-1", "Superseded")], { origin: "human" });
+    const now = foldLedgerFrom(null, sim.log).checkpoint;
+    const older = { ...now, items: now.items.map(({ stoodUntil: _kept, ...item }) => item) };
+    expect(older.items).not.toEqual(now.items);
+    expect(stateOfCheckpoint(older)).toEqual(stateOfCheckpoint(now));
+    expect(stateOfCheckpoint(older).items[0].stoodUntil).toBe(2);
+  });
+
   it("is not read when it is older than the records this fold knows, or newer than this fold", () => {
     const cp = foldLedgerFrom(null, reworded().log).checkpoint;
     expect(upgradeCheckpoint({ ...cp, foldVersion: 1 })).toBeNull();

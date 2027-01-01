@@ -56,6 +56,23 @@ describe("rejectedIdeas", () => {
     }
   });
 
+  it("does not list it either when they take the approval back after that, or retire it again from a page that was behind", () => {
+    const approved = new LedgerSim();
+    approved.accept([decisionAdd("Use Redis")]);
+    approved.accept([decisionApprove("d-1", "cap_1")], pinned);
+    approved.accept([decisionRetire("d-1", "Superseded")], pinned);
+    approved.accept([{ type: "decision.unapprove", id: "d-1" }], pinned);
+    expect(approved.state().items[0]).toMatchObject({ status: "retired", approvedVia: null, retiredReason: "Superseded" });
+    expect(listed(approved.state())).toEqual([]);
+
+    const written = new LedgerSim();
+    written.accept([decisionAdd("Use Redis")], user);
+    written.accept([decisionSupersede("d-1", "Use Valkey")], user);
+    written.accept([decisionRetire("d-1", "Said twice")], { ...user, base: 1 });
+    expect(written.state().items[0]).toMatchObject({ status: "retired", retiredReason: "Said twice" });
+    expect(listed(written.state())).toEqual([]);
+  });
+
   it("keeps listing an idea that only an agent brought back, and stops when the user does", () => {
     const sim = new LedgerSim();
     sim.accept([decisionAdd("Use Redis")]);
@@ -140,10 +157,12 @@ describe("rejectedIdeas", () => {
     ["ends the first", decisionApprove("d-1", "cap_1"), decisionRetire("d-1", "Superseded")],
     ["takes their approval of the first back", decisionApprove("d-1", "cap_1"), { type: "decision.unapprove", id: "d-1" }],
     ["replaces the first", decisionAdd("Use Redis"), decisionSupersede("d-1", "Use Redis 7")],
+    ["approves what an agent had proposed in place of the first", decisionApprove("d-1", "cap_1"), decisionApprove("d-3", "cap_1")],
   ])("counts a no to a second entry only when it comes after the user %s", (_how, back, end) => {
     const sim = new LedgerSim();
     sim.accept([decisionAdd("Use Redis"), decisionAdd("Use Redis.")]);
     sim.accept([back], pinned);
+    sim.accept([decisionSupersede("d-1", "Use Valkey")]);
     sim.accept([decisionRetire("d-2", "Said twice")], user);
     sim.accept([end], pinned);
     expect(listed(sim.state())).toEqual([]);
@@ -172,7 +191,8 @@ describe("rejectedIdeas", () => {
   it("takes a yes from a page that had not seen the no as the last answer, though the entry stays retired", () => {
     const sim = new LedgerSim();
     sim.accept([decisionAdd("Use Redis"), decisionAdd("Use Redis.")]);
-    sim.accept([decisionRetire("d-1", "Too slow"), decisionRetire("d-2", "Too slow")], user);
+    sim.accept([decisionRetire("d-1", "Too slow")], user);
+    sim.accept([decisionRetire("d-2", "Too slow")], user);
     sim.accept([decisionAdd("Use Redis")], { ...user, base: 1 });
     expect(sim.state().items.map((item) => item.status)).toEqual(["retired", "retired"]);
     expect(listed(sim.state())).toEqual([]);
