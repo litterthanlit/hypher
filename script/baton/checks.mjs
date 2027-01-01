@@ -1098,7 +1098,7 @@ async function installCheck(ctx, sabotage) {
   expect(JSON.stringify(post[0]) === JSON.stringify({ matcher: "Bash", hooks: [{ type: "command", command: "echo builder-post-tool-hook", timeout: 5 }] }), "the builder's PostToolUse hook changed or moved");
   const shimPath = path.join(world.home, ".hypher", "bin", "hypher");
   const wantPost = [
-    { matcher: "Edit|Write|MultiEdit|NotebookEdit|mcp__hypher__post_agent_event|mcp__hypher__record_ops", hooks: [{ type: "command", command: `"${shimPath}" hook claude-code PostToolUse`, timeout: 5 }] },
+    { matcher: "Edit|Write|MultiEdit|NotebookEdit|mcp__hypher__seal|mcp__hypher__post_agent_event|mcp__hypher__record_ops", hooks: [{ type: "command", command: `"${shimPath}" hook claude-code PostToolUse`, timeout: 5 }] },
     { matcher: "Bash", hooks: [{ type: "command", command: `"${shimPath}" hook claude-code PostToolUse`, timeout: 5 }] },
   ];
   expect(post.length === 3 && JSON.stringify(post.slice(1)) === JSON.stringify(wantPost), `init did not write Hypher's two PostToolUse hooks after the builder's: ${JSON.stringify(post.slice(1))}`);
@@ -1106,7 +1106,7 @@ async function installCheck(ctx, sabotage) {
   const codexHooksText = readFileSync(path.join(world.env.CODEX_HOME, "hooks.json"), "utf8");
   const codexPost = JSON.parse(codexHooksText).hooks.PostToolUse;
   expect(JSON.stringify(codexPost) === JSON.stringify([{
-    matcher: "^(apply_patch|Bash|mcp__hypher__post_agent_event|mcp__hypher__record_ops)$",
+    matcher: "^(apply_patch|Bash|mcp__hypher__seal|mcp__hypher__post_agent_event|mcp__hypher__record_ops)$",
     hooks: [{ type: "command", command: `"${shimPath}" hook codex PostToolUse`, timeout: 5 }],
   }]), "Codex needs only the local edit and hosted save signal, with a five-second timeout");
   const claudeJson = JSON.parse(readFileSync(path.join(world.env.CLAUDE_CONFIG_DIR, ".claude.json"), "utf8"));

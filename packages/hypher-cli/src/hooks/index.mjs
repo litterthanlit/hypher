@@ -275,7 +275,7 @@ function markActivity(env, root, direct, tree) {
 async function postToolUse(agent, env, input, now = Date.now(), event = "PostToolUse") {
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
   const named = Boolean(localSession(env)?.[1]);
-  if (named && event === "PostToolUse" && ["mcp__hypher__post_agent_event", "mcp__hypher__record_ops"].includes(input.tool_name)) {
+  if (named && event === "PostToolUse" && ["mcp__hypher__seal", "mcp__hypher__post_agent_event", "mcp__hypher__record_ops"].includes(input.tool_name)) {
     hostedSave(env, cwd, input.tool_name.slice("mcp__hypher__".length), input.tool_input, input.tool_response);
     return null;
   }

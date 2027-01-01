@@ -262,6 +262,31 @@ test("a hosted seal covers a clean commit, never a check, rejection, stale tree 
   }
 });
 
+test("direct hosted seal confirms a new handoff or applied ledger seal, never a replay or refusal", async (t) => {
+  for (const [result, check] of [
+    [{ code: "already-saved" }, asks],
+    [{ code: "recorded", results: [{ index: 0, type: "seal", status: "refused" }] }, asks],
+    [{ code: "recorded", results: [{ index: 0, type: "seal", status: "applied" }] }, silent],
+    [{ code: "saved" }, silent],
+  ]) {
+    const w = await world(t);
+    await w.start("me");
+    w.edit("a.txt", "two\n");
+    const args = { currentRepo: takeSnapshot(w.repo).currentRepo, expectedBaseRevision: 0, nextAction: "Test it" };
+    await w.hosted("me", "codex", "seal", args, { ok: true, matchedProjectId: "p1", revision: 1, ...result });
+    check(await w.stop("me"), JSON.stringify(result));
+  }
+});
+
+test("a replayed hosted event cannot settle new work even without a replay flag", async (t) => {
+  const w = await world(t);
+  await w.start("me");
+  w.edit("a.txt", "two\n");
+  const args = { kind: "handoff", proposal: { repo: takeSnapshot(w.repo).currentRepo } };
+  await w.hosted("me", "codex", "post_agent_event", args, { ok: true, code: "already-saved", matchedProjectId: "p1", revision: 1 });
+  asks(await w.stop("me"));
+});
+
 test("a hosted save proxied through the bridge settles its named caller without a second hook", async (t) => {
   const w = await world(t);
   await w.start("me");

@@ -21,7 +21,7 @@ export const CLAUDE_HOOKS = [
   { event: "Stop", timeout: 10 },
   { event: "PreCompact", timeout: 15 },
   { event: "SessionEnd", timeout: 15 },
-  { event: "PostToolUse", matcher: `${EDIT_TOOLS_MATCHER}|mcp__hypher__post_agent_event|mcp__hypher__record_ops`, timeout: 5 },
+  { event: "PostToolUse", matcher: `${EDIT_TOOLS_MATCHER}|mcp__hypher__seal|mcp__hypher__post_agent_event|mcp__hypher__record_ops`, timeout: 5 },
   { event: "PostToolUse", matcher: "Bash", timeout: 5 },
   { event: "PostToolUseFailure", matcher: "Bash", timeout: 5 },
 ];

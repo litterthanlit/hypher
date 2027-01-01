@@ -14,7 +14,7 @@ The installer keeps the sign-in entry when it finds one and never adds a second 
 
 ## What `init` changes
 
-- `~/.claude/settings.json`: five hooks, after the builder's own: `SessionStart` (matcher `startup|resume|clear|compact`), `Stop`, `PreCompact`, `SessionEnd`, and, from CLI 0.2.1, `PostToolUse` as two entries (matcher `Edit|Write|MultiEdit|NotebookEdit|mcp__hypher__post_agent_event|mcp__hypher__record_ops`, and matcher `Bash`, each with a 5-second timeout). Each runs `~/.hypher/bin/hypher hook claude-code <Event>` with a short timeout. A computer set up with 0.2.0 has the first four; run `npx @litterthanlit/hypher-cli@latest init` again to add `PostToolUse` (a run after that says "Already set up").
+- `~/.claude/settings.json`: five hooks, after the builder's own: `SessionStart` (matcher `startup|resume|clear|compact`), `Stop`, `PreCompact`, `SessionEnd`, and, from CLI 0.2.1, `PostToolUse` as two entries (matcher `Edit|Write|MultiEdit|NotebookEdit|mcp__hypher__seal|mcp__hypher__post_agent_event|mcp__hypher__record_ops`, and matcher `Bash`, each with a 5-second timeout). Each runs `~/.hypher/bin/hypher hook claude-code <Event>` with a short timeout. A computer set up with 0.2.0 has the first four; run `npx @litterthanlit/hypher-cli@latest init` again to add `PostToolUse` (a run after that says "Already set up").
 - `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`): the bridge, through `claude mcp add --scope user`, only when there is no `hypher` entry.
 - The repository's `AGENTS.md`: the marked Hypher block. Claude Code reads `CLAUDE.md`, not `AGENTS.md`, unless `CLAUDE.md` imports it; its hooks do the work either way.
 
