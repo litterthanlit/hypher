@@ -237,6 +237,29 @@ describe("sessions opened after a crash", () => {
     expect(await committed.left(40, COMMITTED)).toEqual({ from: "codex", at: 30, event: "Stop", changed: [], exitCodes: [1] });
   });
 
+  it("do not push the failing test out of the three checks a note shows, or out of the eight kept, with passes of their own", async () => {
+    const passes = (...commands: string[]) => ({ agent: "codex", checks: commands.map((command) => ({ ok: true, folder: EDITED, at: 30, command })) });
+    const others = Array.from({ length: 8 }, (_, n) => `npm run check-${n}`);
+    for (const count of [3, 8]) {
+      const life = await crash();
+      await life.checkpoint(30, EDITED, "Stop", passes(...others.slice(0, count)));
+      expect((await life.left(40, EDITED))?.exitCodes?.slice(0, 3), `${count} passes`).toEqual([1, 0, 0]);
+    }
+    const fixed = await crash();
+    await fixed.checkpoint(30, EDITED, "Stop", passes(...others.slice(1), "npm test"));
+    expect((await fixed.left(40, EDITED))?.exitCodes, "the failing test passes now").not.toContain(1);
+  });
+
+  it("do not silence a commit nobody saved by opening the folder", async () => {
+    const life = await project();
+    await life.checkpoint(1, EDITED, "PostToolUse");
+    await life.checkpoint(30, COMMITTED, "SessionStart", { agent: "codex" });
+    const left = { from: "claude-code", at: 1, event: "PostToolUse", changed: [] };
+    expect(await life.left(40, COMMITTED)).toEqual(left);
+    await life.checkpoint(50, COMMITTED, "Stop", { agent: "codex" });
+    expect(await life.left(60, COMMITTED)).toEqual(left);
+  });
+
   it("show that the files are still there after a save in another folder", async () => {
     const life = await crash();
     await life.save(60, SAVED);
