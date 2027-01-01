@@ -145,7 +145,7 @@ export function resolveSshAlias(remote, resolve = sshHostName) {
  * @param {string} remote
  */
 export function withoutUrlCredentials(remote) {
-  return remote.replace(/^\s*([a-z][a-z0-9+.-]*:\/\/)(?:(git@)|[^/?#]*@)?([^?#]*).*$/is, (_, scheme, sshUser = "", rest) => `${scheme}${sshUser}${rest}`);
+  return remote.replace(/^\s*([a-z][a-z0-9+.-]*:\/\/)(?:(git@)(?![^/?#]*@)|[^/?#]*@)?([^?#]*).*$/is, (_, scheme, sshUser = "", rest) => `${scheme}${sshUser}${rest}`);
 }
 
 /**

@@ -311,11 +311,11 @@ export function getHypherMcpToolDescriptors(): HypherMcpToolDescriptor[] {
     {
       name: "resolve_project_for_repo",
       title: "Resolve project for repo",
-      description: "Map a GitHub owner/repo (or remote URL) to a linked Hypher project.",
+      description: "Map a GitHub owner/repo to a linked Hypher project.",
       inputSchema: {
         type: "object",
         properties: {
-          repo: { type: "string", description: "GitHub owner/repo, remote URL, or SSH remote." },
+          repo: { type: "string", description: "GitHub owner/repo. Never send the remote URL itself: it can hold a token." },
           branch: { type: "string", description: "Optional git branch for context only." },
         },
         required: ["repo"],
