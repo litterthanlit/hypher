@@ -57,6 +57,17 @@ describe("what the user approved elsewhere since the last save here", () => {
     for (const note of await notes(w)) expect(note).toContain(`d-2: Store lower case ${OLD_RULE}`);
   });
 
+  it("is still marked after v1 saves that changed nothing, which do not say what their writer had read", async () => {
+    const w = await started();
+    await record(w, "side", "claude-code", RECENT, { type: "decision.add", text: "Store lower case", reason: "Cheaper to match" });
+    await approve(w, "d-2");
+    for (const revision of [4, 5]) {
+      expect(await w.save(proposal(), { base: 1, key: `unchanged-${revision}`, source: "cursor", now: RECENT })).toMatchObject({ ok: true, revision });
+      expect(w.fake.rows("handoffOps").some((op) => op.revision === revision)).toBe(false);
+      for (const note of await notes(w)) expect(note).toContain(`d-2: Store lower case ${NEW}`);
+    }
+  });
+
   it("is still marked when another branch's call used the same key as the last save here", async () => {
     const w = await world();
     await w.setMode("shadow");

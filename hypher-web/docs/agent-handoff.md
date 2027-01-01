@@ -200,7 +200,7 @@ d-2: Store lower case (approved; pinned decision; new to this branch, from feat/
 d-1: Search by phrase (approved; pinned decision; approved since this branch's last save), because Users ask for it.
 ```
 
-The first is from another branch. The second is your own branch's suggestion, approved after its last save. A decision or constraint the user wrote has the first mark without a branch name, and so does an idea they turned down. An agent report has none. The marks count from what the last agent had read before it saved (`baseRevision`), so a decision approved while it worked is marked too. They go once an agent that has read them saves on the branch. A branch with no save of its own has no marks. A decision approved before this existed counts as old as its words, so a mark can be missing.
+The first is from another branch. The second is your own branch's suggestion, approved after its last save. A decision or constraint the user wrote has the first mark without a branch name, and so does an idea they turned down. An agent report has none. The marks count from what the last agent had read before it saved (`baseRevision`), so a decision approved while it worked is marked too. They go once an agent that has read them saves a change on the branch. A v1 save that changes nothing clears none, because nothing records what its writer had read. A branch with no save of its own has no marks. A decision approved before this existed counts as old as its words, so a mark can be missing.
 
 ### Owner steps after the merge
 

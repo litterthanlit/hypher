@@ -90,24 +90,29 @@ export async function lastAgentSave(
   branch: string,
   revision: number
 ): Promise<BranchSave | null> {
-  const rows = (marker: true | undefined, after: number) => ctx.db
+  const rows = (marker: true | undefined, after: number, before = Number.MAX_SAFE_INTEGER) => ctx.db
     .query("handoffs")
     .withIndex("by_user_project_branch_save", (q) => q.eq("userId", userId).eq("projectId", projectId)
-      .eq("proposal.repo.branch", branch).eq("agentSave", marker).gt("revision", after))
+      .eq("proposal.repo.branch", branch).eq("agentSave", marker).gt("revision", after).lt("revision", before))
     .order("desc");
   const saved = await rows(true, 0).first();
   const opsOf = (idempotencyKey: string) => ctx.db.query("handoffOps").withIndex("by_user_project_idempotency", (q) =>
     q.eq("userId", userId).eq("projectId", projectId).eq("idempotencyKey", idempotencyKey));
+  /**
+   * The save's revision and the one its writer had read. Only an op keeps the second. A v1 save that changed nothing
+   * leaves none, so the save before it counts. A save from before the ledger was on had to start from the newest.
+   */
+  const callOf = async (row: Doc<"handoffs">, more = 5): Promise<BranchSave["call"]> => {
+    const revision = row.revision ?? 0;
+    // The ops of a v1 save have a key the server made.
+    const op = await opsOf(row.submitted || !row.idempotencyKey ? v1CallKey(revision) : row.idempotencyKey).first();
+    if (op?.revision === revision) return { revision, baseRevision: op.baseRevision };
+    const before = row.agentSave && more ? await rows(true, 0, revision).first() : null;
+    return before ? callOf(before, more - 1) : { revision, baseRevision: revision };
+  };
   const stamp = async (row: Doc<"handoffs">): Promise<BranchSave> => {
     const agent = row.sourceAgent;
-    const revision = row.revision ?? 0;
-    // The ops of a v1 save have a key the server made. A save with no op is taken to have read all before it.
-    const op = await opsOf(row.submitted || !row.idempotencyKey ? v1CallKey(revision) : row.idempotencyKey).first();
-    return {
-      ...(agent && !findSecretInValue(agent) ? { agent } : {}),
-      at: row.generatedAt,
-      call: { revision, baseRevision: op?.revision === revision ? op.baseRevision : revision },
-    };
+    return { ...(agent && !findSecretInValue(agent) ? { agent } : {}), at: row.generatedAt, call: await callOf(row) };
   };
   if (saved?.revision === revision) return stamp(saved);
 
