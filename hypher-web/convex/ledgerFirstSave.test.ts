@@ -11,7 +11,7 @@ import { create as createBrief } from "./handoffs";
 import { readForUser, recordOpsForUser } from "./ledgerApi";
 import { getDecisions, getForProject, retireItem, seedColdStart } from "./ledgerHuman";
 import { buildMcpContextForUser } from "./lib/mcpContext";
-import { patchCaptureMetadata, put as putObject } from "./objects";
+import { applyGithubSyncToProject, patchCaptureMetadata, put as putObject } from "./objects";
 
 type Handler = (ctx: any, args: any) => Promise<any>;
 const handlerOf = (fn: unknown) => (fn as { _handler: Handler })._handler;
@@ -20,6 +20,7 @@ const readLedger = handlerOf(readForUser);
 const put = handlerOf(putObject);
 const patchCapture = handlerOf(patchCaptureMetadata);
 const retire = handlerOf(retireItem);
+const syncGithub = handlerOf(applyGithubSyncToProject);
 const seed = handlerOf(seedColdStart);
 const getPulse = handlerOf(getForProject);
 const approvalPage = handlerOf(getDecisions);
@@ -407,6 +408,26 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
     expect((await w.resume()).ledgerNote).toContain("Blockers: waiting on the Adyen keys.\n");
   });
 
+  it.each([
+    ["a rule of theirs began the ledger", "Never store card numbers."],
+    ["their notes are not in the ledger", "Students book a class seat and pay for it."],
+  ])("keeps a blocker typed on the project and no line from GitHub sync, when %s", async (_case, text) => {
+    const w = await world();
+    w.fake.edit(w.projectId, { blockers: "Waiting on the Stripe keys." });
+    const sync = (...syncBlockers: string[]) => w.fake.run(syncGithub, { projectId: w.projectId, userId: "u1", githubLastSync: 5, syncBlockers });
+    await sync('PR #12 "Hold seats! And refund them" has failing CI (test)', 'Issue #3 "Seats flicker" [bug]');
+    await note(w, text);
+    const shown = (ledgerNote: string) => {
+      expect(linesOf(ledgerNote)).toContain("Blockers: Waiting on the Stripe keys.");
+      expect(ledgerNote).not.toMatch(/GitHub|#12|refund|flicker/);
+    };
+    shown((await w.resume()).ledgerNote);
+    await sync('PR #14 "Group seats" has had no activity for 9 days');
+    shown((await w.resume()).ledgerNote);
+    expect(await record(w, [seal()], { base: (await w.resume()).revision })).toMatchObject({ ok: true });
+    shown((await w.resume()).ledgerNote);
+  });
+
   it("never brings back a rule the person retired in the ledger", async () => {
     const w = await world();
     await note(w, "Don't add a second payment provider.");
@@ -670,6 +691,19 @@ describe("more than a v1 handoff can list", () => {
     expect(await record(w, [seal()])).toMatchObject({ ok: true, revision: 1 });
     expect(approved((await w.resume()).ledgerNote)).toEqual(rules);
   });
+
+  it("shows each pinned note as one decision, also one of two sentences", async () => {
+    vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");
+    const w = await world();
+    const pins = ["We chose Postgres.", "We chose Postgres. We will host it in Frankfurt."];
+    for (const [n, text] of pins.entries()) await asOwner(w, patchCapture, { id: await note(w, text, 10 + n), pinnedAsDecision: true, timestamp: 50 + n });
+    vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
+    const decisions = async () => (await w.resume()).ledgerNote.match(/d-\d+: .+?\)/g);
+    const each = [`d-2: ${pins[1]} (approved; pinned decision)`, `d-1: ${pins[0]} (approved; pinned decision)`];
+    expect(await decisions()).toEqual(each);
+    expect(await record(w, [seal()])).toMatchObject({ ok: true, revision: 1 });
+    expect(await decisions()).toEqual(each);
+  });
 });
 
 describe("more notes of one kind than a v1 handoff can list", () => {
@@ -683,6 +717,8 @@ describe("more notes of one kind than a v1 handoff can list", () => {
     ["a rule", "Constraints", (n: number) => `Constraint: keep row number ${n} free`],
     ["a blocker", "Blockers", (n: number) => `Blocker: waiting on key number ${n}`],
     ["a decision", "Decisions", (n: number) => `Decision: sell zone number ${n} first`],
+    ["a task without a label", "Unverified", (n: number) => `We need to paint seat number ${n}.`],
+    ["a decision without a label", "Decisions", (n: number) => `We decided to sell zone number ${n} first.`],
   ])("loses none when each is %s, and shows the newest first", async (_kind, list, text) => {
     for (const mode of ["", "on"]) {
       vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", mode);

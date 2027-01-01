@@ -27,7 +27,18 @@ import type { LedgerOp } from "../shared/ledgerOps";
 import { ledgerModeOf } from "../shared/ledgerStore";
 import type { BranchSave } from "../shared/ledgerNote";
 import { NO_DECISION_YET, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../shared/ledgerV1";
-import { compileHeuristicMemory, expandConstraintLines, extractCurrentTask, isSkeletonSummary, noSummaryFound, noTaskFound, splitSentences } from "../shared/projectMemoryGenerate";
+import {
+  compileHeuristicMemory,
+  expandConstraintLines,
+  extractCurrentTask,
+  isSkeletonSummary,
+  looksLikeConstraint,
+  looksLikeProductDecision,
+  looksLikeTask,
+  noSummaryFound,
+  noTaskFound,
+  splitSentences,
+} from "../shared/projectMemoryGenerate";
 import { findSecretInValue } from "../shared/secretScan";
 import {
   baseRevisionForSave,
@@ -931,16 +942,21 @@ async function loadColdStartMemoryProposal(
     return withoutHeld(left, ops.flatMap((op) => ("text" in op && op.text) || [])) ?? [];
   });
 
+  // GitHub sync reports behind this mark, anew each time, and a model may have put a report in its own words. The ledger
+  // would keep it once it is no longer true, so a project with reports gives only the blockers typed there.
+  const [typed, reports] = (project.blockers ?? "").split("[GitHub]");
+  const typedBlockers = held ? splitSentences(typed) : [];
+
   // The aggregate has no per-field provenance. Once any input is hidden or is in the ledger, even
   // its summary and suggested actions may quote that input. Rebuild without it.
   const savedAt = stored.lastUpdatedAt ?? stored.generatedAt ?? Date.now();
   const rebuild = stored.rebuildColdStart || Boolean(held?.length || taken.length) || captures.length !== activeCaptures.length;
   const seed = stored.coldStartSeed;
-  if (rebuild && !activeCaptures.length && !taken.length && !seed?.goal && !seed?.nextAction) return null;
+  if (rebuild && !activeCaptures.length && !taken.length && !typedBlockers.length && !seed?.goal && !seed?.nextAction) return null;
   const name = project.name ?? "Project";
   const memory = !rebuild ? stored : compileHeuristicMemory({
     projectName: name,
-    ...(held ? { projectDescription: project.description, projectBlockers: project.blockers } : {}),
+    ...(held ? { projectDescription: project.description } : {}),
     items: activeCaptures.map((cap) => ({ content: cap.content ?? cap.name ?? "" })),
     now: savedAt,
   });
@@ -949,20 +965,29 @@ async function loadColdStartMemoryProposal(
   const explicitConstraintCaptures = activeCaptures
     .filter((cap) => (cap.source === "hypher-cold-start" || cap.source === "pulse-quick-capture") && cap.tags?.includes("constraint") && !cap.pinnedAsDecision)
     .map((cap) => cap.content ?? cap.name);
+  // A memory holds a few lines of each kind and cuts the long ones. The ledger takes every line of the notes, found by
+  // the same tests, and from the memory only what it adds to them.
+  const lines = held ? activeCaptures.flatMap((cap) => splitSentences(cap.content ?? cap.name ?? "")) : [];
+  const withMemory = (written: string[], remembered: string[] = []) => [
+    ...written,
+    ...remembered.filter((raw) => !written.some((line) => line.toLowerCase().startsWith(raw.replace(/\.+$/, "").toLowerCase()))),
+  ];
   const constraints = uniqueColdStartList([
     ...explicitConstraintCaptures,
     ...taken.map((op) => (op.type === "constraint.add" ? op.text : null)),
-    ...(memory.constraints ?? []).map((raw) => stripPrefix(raw, /^constraint:\s*/i)),
+    ...withMemory(expandConstraintLines(lines.filter(looksLikeConstraint)), memory.constraints).map((raw) => stripPrefix(raw, /^constraint:\s*/i)),
   ]);
-  const blockers = uniqueColdStartList([...taken.map((op) => (op.type === "blocker.add" ? op.text : null)), ...(memory.blockers ?? [])]);
-  // The ledger keeps what it is given: each task they labelled, once, where a memory can hold it with its label and
-  // without or leave it out, and no line the memory made up where the notes say nothing.
+  const blockers = uniqueColdStartList([
+    ...taken.map((op) => (op.type === "blocker.add" ? op.text : null)),
+    ...withMemory(typedBlockers, held && reports !== undefined ? [] : memory.blockers),
+  ]);
+  // The memory can hold a task with its label and without, and a line it made up where the notes say nothing.
   const madeUp = held ? [noTaskFound(name), noSummaryFound(name)] : [];
   const tasks = (memory.activeTasks ?? []).filter((raw) => !madeUp.includes(raw));
-  const unverified = uniqueColdStartList(!held ? tasks : [
-    ...tasks.map((raw) => extractCurrentTask([raw]) ?? raw),
-    ...activeCaptures.flatMap((cap) => splitSentences(cap.content ?? cap.name ?? "")).map((line) => extractCurrentTask([line])),
-  ]);
+  const unverified = uniqueColdStartList(!held ? tasks : withMemory(
+    lines.flatMap((line) => extractCurrentTask([line]) ?? (looksLikeTask(line) ? line : [])),
+    tasks.map((raw) => extractCurrentTask([raw]) ?? raw),
+  ));
 
   const decisions: HandoffDecision[] = [];
   const decisionKeys = new Set<string>();
@@ -989,7 +1014,13 @@ async function loadColdStartMemoryProposal(
     }
   }
 
-  for (const raw of [...taken.flatMap((op) => (op.type === "decision.add" ? op.text : [])), ...(memory.importantDecisions ?? [])]) {
+  // A pin approves the whole note, so its sentences are no decisions of their own.
+  if (held) for (const item of decisions) for (const line of splitSentences(item.decision)) decisionKeys.add(line.toLowerCase());
+
+  for (const raw of [
+    ...taken.flatMap((op) => (op.type === "decision.add" ? op.text : [])),
+    ...withMemory(lines.filter(looksLikeProductDecision), memory.importantDecisions),
+  ]) {
     const text = clipColdStart(stripPrefix(raw, /^decision:\s*/i), COLD_START_MAX_SHORT);
     if (!text || findSecretInValue(text)) continue;
     const key = text.toLowerCase();

@@ -319,6 +319,10 @@ export function dumpHeadline(text: string): string {
   return headline ? truncate(headline, SUMMARY_LIMIT) : "";
 }
 
+export function looksLikeTask(item: string): boolean {
+  return /\b(next step|next move|todo|need to|verify|follow up)\b/i.test(item) && !looksLikeConstraint(item);
+}
+
 export function looksLikeQuestion(item: string): boolean {
   const text = normalize(item);
   return /\?$/.test(text) || /^(who|what|when|where|why|how|should|can we)\b/i.test(text);
@@ -659,10 +663,7 @@ export function compileHeuristicMemory(input: {
     || directionParts[0]
     || (!isUnusableCompiledIdentity(existingDirection, echoCorpus) ? existingDirection : "")
     || normalize(input.projectDescription);
-  const taskLines = sentences.filter((line) =>
-    /\b(next step|next move|todo|need to|verify|follow up)\b/i.test(line)
-    && !looksLikeConstraint(line)
-  );
+  const taskLines = sentences.filter(looksLikeTask);
   const nextTitles = uniqueByWordStem([
     ...nextFromEvents,
     ...(currentTask ? [currentTask] : []),
