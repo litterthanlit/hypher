@@ -675,19 +675,8 @@ describe("more than a v1 handoff can list", () => {
 describe("more notes of one kind than a v1 handoff can list", () => {
   const TEN = Array.from({ length: 10 }, (_, n) => n + 1);
   const words = (text: string) => text.replace(/^\w+: /, "");
-  /** Every task, rule, blocker, and decision the ledger answers a reader with, page after page. */
-  const everything = async (w: World) => {
-    const texts: string[] = [];
-    for (const section of ["items", "workstreams"]) {
-      for (let cursor: string | undefined, more = true; more;) {
-        const page = await read(w, { section, ...(cursor ? { cursor } : {}) });
-        texts.push(JSON.stringify(page));
-        cursor = page.nextCursor;
-        more = Boolean(cursor);
-      }
-    }
-    return texts.join("\n");
-  };
+  /** Every task, rule, blocker, and decision the ledger answers a reader with. Ten fit on one page. */
+  const everything = async (w: World) => JSON.stringify([await read(w, { section: "items" }), await read(w, { section: "workstreams" })]);
 
   it.each([
     ["a task", "Unverified", (n: number) => `TODO: paint seat number ${n}`],
