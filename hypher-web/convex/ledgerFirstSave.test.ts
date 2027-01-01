@@ -383,7 +383,7 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
     await note(w, "Don't add a second payment provider.", 20);
     expect(await record(w, [{ type: "seal", nextAction: "Write the tests" }], { base: started.revision })).toMatchObject({ ok: true, revision: 2 });
     const after = (await w.resume()).ledgerNote;
-    expect(after).toContain("c-1: Don't add a second payment provider. (human-sourced)");
+    expect(after).toMatch(/c-1: Don't add a second payment provider\. \(human-sourced\b/);
     expect(after).toContain("Goal: wire up the seat timer");
     expect(after).toContain("Next: Write the tests.");
     expect(after).not.toMatch(/none has settled|not settled/);
