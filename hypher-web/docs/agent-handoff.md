@@ -193,6 +193,15 @@ Rejected or retired by the user (do not propose or build these again unless the 
 
 A reason is always the user's own words. What Hypher records for a press without one is never shown as theirs. The list leaves out what an agent retired, what another decision replaced, rules, a decision in force that the user ended without a reason, and a retirement that only follows an edit, a move or a deletion of the capture behind it. An idea leaves the list once the user puts it in force again. If an agent records the same words again, that item says `the user rejected or retired this before`. Only the same words match, in any case. Rejections saved before this existed are listed too.
 
+**What is new to your branch.** The note marks what the user decided without the last agent on your branch knowing, because the code there may not follow it yet:
+
+```text
+d-2: Store lower case (approved; pinned decision; new to this branch, from feat/store), because Cheaper to match.
+d-1: Search by phrase (approved; pinned decision; approved since this branch's last save), because Users ask for it.
+```
+
+The first is from another branch. The second is your own branch's suggestion, approved after its last save. A decision or constraint the user wrote has the first mark without a branch name, and so does an idea they turned down. An agent report has none. The marks count from what the last agent had read before it saved (`baseRevision`), so a decision approved while it worked is marked too. They go once an agent that has read them saves on the branch. A branch with no save of its own has no marks. A decision approved before this existed counts as old as its words, so a mark can be missing.
+
 ### Owner steps after the merge
 
 Vercel's production build deploys Convex and then the site from the merge commit; do not deploy by hand. `hypher-demo` is already in mode `on`. With `$HYPHER_API_KEY` set to a key for the project's owner (a placeholder here; never paste it into a chat or a commit):

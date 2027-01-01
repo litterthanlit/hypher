@@ -1,9 +1,9 @@
 /**
  * The note for the decision ledger (M2 slice 2): constraints, open disputes, approved decisions, ideas the
  * user turned down, then active reported decisions, newest first, until the note budget is used; what does
- * not fit is counted in one "N more" line. Any other retired item appears only as "Replaces d-7". Pure
- * TypeScript with no database, network, or Node. The hosted server renders it (slice 5) for a project whose
- * ledger mode is `on`.
+ * not fit is counted in one "N more" line. Any other retired item appears only as "Replaces d-7". What the
+ * user decided without the last writer on the reader's branch knowing is marked. Pure TypeScript with no
+ * database, network, or Node. The hosted server renders it (slice 5) for a project whose ledger mode is `on`.
  *
  * Agent-written text goes through the existing note's `noteText`, inside the same frame, so no value can
  * close the frame or pass as a user or system message.
@@ -29,6 +29,7 @@ import {
 import {
   activeItems,
   isClosed,
+  isUnseen,
   latestWorkstream,
   workstreamOf,
   type DisputeClaim,
@@ -45,8 +46,14 @@ export const LEDGER_NOTE_BUDGET = NOTE_BUDGET;
 
 /** A capped history lookup can bound the last possible save without knowing its date or author. */
 export type BranchSave =
-  | { at: number; agent?: string; possibleAt?: never }
-  | { possibleAt: number; at?: never; agent?: never };
+  | {
+      at: number;
+      agent?: string;
+      /** The save's revision and the one its writer had read, which say what the user decided without that writer knowing. */
+      call?: { revision: number; baseRevision: number };
+      possibleAt?: never;
+    }
+  | { possibleAt: number; at?: never; agent?: never; call?: never };
 
 export type LedgerNoteInput = {
   state: LedgerState;
@@ -96,6 +103,16 @@ function standingLabel(item: LedgerItem): string {
   return item.status === "approved" ? "approved; pinned decision" : item.origin === "human" ? "human-sourced" : "agent report";
 }
 
+/** Marks what the user decided without this branch's last writer knowing, because the code here may not follow it yet. */
+function newsFor(branch: string, save: NonNullable<BranchSave["call"]>, item: LedgerItem): string {
+  const since = item.standingSince;
+  if (since === null) return "";
+  // An agent's item has the branch it was recorded on. One the user wrote on the web has whichever branch saved last.
+  const source = item.origin === "agent" || since > item.revision ? item.branch : null;
+  if (source === branch) return since > save.revision ? "; approved since this branch's last save" : "";
+  return isUnseen(save, since) ? `; new to this branch${source === null ? "" : `, from ${noteText(source, 120)}`}` : "";
+}
+
 function who(claim: DisputeClaim): string {
   return claim.by ? noteText(claim.by, 40) : claim.origin === "human" ? "a human-sourced op" : "an agent";
 }
@@ -116,17 +133,19 @@ function describeDispute(dispute: LedgerDispute, state: LedgerState, max: number
     : `${dispute.subject}${subject ? ` (${standingLabel(subject)})` : ""} stays in force: ${claims.join("; ")}.`;
 }
 
-function pieces(state: LedgerState, max: number, reader: string, job: string | undefined) {
+/** `save` is the last one of the reader's own branch, when that is the job shown and its revisions are known. */
+function pieces(state: LedgerState, max: number, reader: string, job: string | undefined, save: BranchSave["call"]) {
   const disputed = new Set(state.disputes.map((dispute) => dispute.subject));
   const ideas = rejectedIdeas(state);
   const turnedDown = new Set(ideas.map((idea) => sameWords(idea.text)));
   const flag = (item: LedgerItem) =>
     `${item.kind === "decision" && turnedDown.has(sameWords(item.text)) ? "; the user rejected or retired this before" : ""}${disputed.has(item.id) ? "; disputed, see Disputes" : ""}`;
+  const label = (item: LedgerItem) => `${standingLabel(item)}${save ? newsFor(reader, save, item) : ""}${flag(item)}`;
   const newest = (a: LedgerItem, b: LedgerItem) => b.seq - a.seq;
   const rules = rulesForBranch(activeItems(state, "constraint"), (item) => item.text, reader, job);
   const constraints: Piece[] = rules.shown
     .sort((a, b) => Number(b.origin === "human") - Number(a.origin === "human") || newest(a, b))
-    .map((item) => ({ id: item.id, text: `${item.id}: ${noteText(item.text, max)} (${standingLabel(item)}${flag(item)}).` }));
+    .map((item) => ({ id: item.id, text: `${item.id}: ${noteText(item.text, max)} (${label(item)}).` }));
   const disputes: Piece[] = state.disputes.map((dispute) => ({ id: dispute.id, text: describeDispute(dispute, state, max) }));
   const because = (text: string) => {
     const reason = noteText(text, max);
@@ -134,14 +153,17 @@ function pieces(state: LedgerState, max: number, reader: string, job: string | u
   };
   const decision = (item: LedgerItem): Piece => ({
     id: item.id,
-    text: `${item.id}: ${noteText(item.text, max)} (${standingLabel(item)}${flag(item)})${because(item.reason ?? "")}${item.supersedes ? ` Replaces ${item.supersedes}.` : ""}`,
+    text: `${item.id}: ${noteText(item.text, max)} (${label(item)})${because(item.reason ?? "")}${item.supersedes ? ` Replaces ${item.supersedes}.` : ""}`,
   });
   // A decision in a dispute is described there, not twice.
   const live = activeItems(state, "decision").filter((item) => item.status !== "disputed").sort(newest);
   const approved = live.filter((item) => item.status === "approved").map(decision);
   const reported = live.filter((item) => item.status !== "approved").map(decision);
   // No ID: a replacement for a decision the user retired is retired with it, so an agent records a new idea as its own.
-  const rejected = ideas.map((idea): Piece => ({ id: idea.id, text: `"${noteText(idea.text, max)}"${idea.reason ? because(idea.reason) : " (no reason given)."}` }));
+  const rejected = ideas.map((idea): Piece => {
+    const notes = [...(save && isUnseen(save, idea.revision) ? ["new to this branch"] : []), ...(idea.reason ? [] : ["no reason given"])];
+    return { id: idea.id, text: `"${noteText(idea.text, max)}"${notes.length ? ` (${notes.join("; ")})` : ""}${idea.reason ? because(idea.reason) : "."}` };
+  });
   return {
     constraints, hiddenRules: rules.hidden, disputes, approved, reported,
     rejected: rejected.slice(0, REJECTED_SHOWN),
@@ -212,7 +234,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
     savedAt ? `saved ${formatAge(input.now - savedAt)} ago` : null,
     input.checkpoint ? `checkpoint ${formatAge(input.now - input.checkpoint.capturedAt)} ago` : null,
   ].filter(Boolean).join(" · ");
-  const all = pieces(state, max, input.branch, ws?.branch);
+  const all = pieces(state, max, input.branch, ws?.branch, exact && input.branchSave?.call);
   const old = unanchored ? null : describeOldNote(savedAt, input.now);
   const others = input.otherWork ? describeOtherWork(input.otherWork, { now: input.now, max, listLimit, shownJob: exact ? undefined : ws?.branch, branches: input.otherBranches }) : [];
 

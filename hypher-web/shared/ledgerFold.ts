@@ -71,6 +71,8 @@ export type LedgerItem = {
   branch: string;
   seq: number;
   revision: number;
+  /** The revision at which the user recorded it, or made an agent's words their own. Null for an agent report. */
+  standingSince: number | null;
 };
 
 export type DisputeClaim = {
@@ -188,6 +190,8 @@ type ItemRec = {
   branch: string;
   seq: number;
   revision: number;
+  /** The later revision at which the user made an agent's item their own. A checkpoint from before this was kept has none. */
+  standingSince?: number;
   /** The item this one was proposed to replace, whether or not the claim stands. */
   claimOn: string | null;
   claims: Claim[];
@@ -438,9 +442,10 @@ function activeByText(b: Builder, kind: ItemKind, text: string): ItemRec | undef
 }
 
 /** The same text again: the item keeps its first wording and reason; origin and sources only ever go up. */
-function mergeInto(b: Builder, rec: ItemRec, origin: LedgerOrigin, refs: readonly string[] | undefined): void {
+function mergeInto(b: Builder, rec: ItemRec, entry: LedgerLogEntry, origin: LedgerOrigin, refs: readonly string[] | undefined): void {
   let raised = false;
   if (origin === "human" && rec.origin !== "human") {
+    if (!rec.approvedVia) rec.standingSince = entry.revision;
     rec.origin = "human";
     raised = true;
   }
@@ -475,7 +480,7 @@ function claimStands(b: Builder, subject: ItemRec, claim: Claim): boolean {
 }
 
 /** Made by a call after the revision this writer rebased from, and not by the writer's own call. */
-function isUnseen(entry: LedgerLogEntry, revision: number): boolean {
+export function isUnseen(entry: Pick<LedgerLogEntry, "baseRevision" | "revision">, revision: number): boolean {
   return revision > entry.baseRevision && revision !== entry.revision;
 }
 
@@ -563,7 +568,7 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
       const match = findForAdd(b, kind, op.text, entry);
       if (match) {
         const wasRetired = match.status === "retired";
-        mergeInto(b, match, origin, op.sourceRefs);
+        mergeInto(b, match, entry, origin, op.sourceRefs);
         rememberRef(b, entry, match.id);
         if (!wasRetired) return { status: "merged", id: match.id };
         return {
@@ -584,7 +589,7 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
       if (lower(subject.text) === lower(op.text)) return refused(`The replacement says the same as ${subject.id}.`);
       const match = activeByText(b, "decision", op.text);
       if (match) {
-        mergeInto(b, match, origin, op.sourceRefs);
+        mergeInto(b, match, entry, origin, op.sourceRefs);
         rememberRef(b, entry, match.id);
         // Someone already recorded the replacement. If it was proposed for this item the claim exists;
         // otherwise the item is retired in its favour. That retirement is this op's own claim: when it is
@@ -655,6 +660,7 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
         settleUp(b, subject.id);
         return refused(`${subject.id} is retired and stays retired: a claim of equal or higher standing replaced it.`);
       }
+      if (subject.origin !== "human" && subject.revision !== entry.revision) subject.standingSince = entry.revision;
       return { status: "applied", id: subject.id };
     }
     case "dispute.dismiss": {
@@ -979,6 +985,7 @@ function snapshot(b: Builder): LedgerState {
       branch: rec.branch,
       seq: rec.seq,
       revision: rec.revision,
+      standingSince: itemStanding(rec) > originStanding("agent") ? rec.standingSince ?? rec.revision : null,
     });
     // A reason change held back by a higher-standing item is a claim on it too, while the item is active
     // and the proposal says something else than it does now.

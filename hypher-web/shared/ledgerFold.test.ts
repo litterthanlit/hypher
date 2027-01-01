@@ -16,6 +16,7 @@ import {
   decisionRetire,
   decisionSupersede,
   LedgerSim,
+  randomLedger,
   seal,
 } from "./ledgerTestKit";
 
@@ -172,6 +173,26 @@ describe("ledger fold: provenance and approval", () => {
     // A reference to the op itself or a later one names nothing.
     const bad = sim.accept([decisionApprove("$1", "cap_1"), decisionApprove("$5", "cap_1")], { context: () => ({ origin: "agent", verifiedCaptureRef: "cap_1" }) });
     expect(bad.every((outcome) => outcome.status === "refused")).toBe(true);
+  });
+});
+
+describe("ledger fold: since when the user stands behind an item", () => {
+  it("is the first revision whose state shows it, for every item of seeded logs", () => {
+    let later = 0;
+    for (let seed = 1; seed <= 40; seed += 1) {
+      const sim = randomLedger(seed, 22);
+      const first = new Map<string, number>();
+      for (let revision = 1; revision <= sim.head; revision += 1) {
+        for (const item of foldLedger(sim.log.filter((entry) => entry.revision <= revision)).items) {
+          if ((item.origin === "human" || item.approvedVia) && !first.has(item.id)) first.set(item.id, revision);
+        }
+      }
+      for (const item of sim.state().items) {
+        expect(item.standingSince, `seed ${seed}, ${item.id}`).toBe(first.get(item.id) ?? null);
+        if (item.standingSince !== null && item.standingSince > item.revision) later += 1;
+      }
+    }
+    expect(later).toBeGreaterThan(20);
   });
 });
 

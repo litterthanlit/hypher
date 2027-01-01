@@ -5,6 +5,7 @@ import { handoffProposalValidator } from "./structuredHandoffValidators";
 import { normalizeGitHubRepo } from "../../shared/githubRepo";
 import type { BranchSave } from "../../shared/ledgerNote";
 import { LEDGER_MAX_OPS_PER_CALL } from "../../shared/ledgerOps";
+import { v1CallKey } from "../../shared/ledgerSync";
 import { findSecretInValue } from "../../shared/secretScan";
 import { renderHandoffPacket, snapshotWithoutLogin, withoutRepoLogin, type HandoffProposalV1 } from "../../shared/structuredHandoff";
 
@@ -95,10 +96,18 @@ export async function lastAgentSave(
       .eq("proposal.repo.branch", branch).eq("agentSave", marker).gt("revision", after))
     .order("desc");
   const saved = await rows(true, 0).first();
-  const stamp = (row: Doc<"handoffs">): BranchSave => {
+  const opsOf = (idempotencyKey: string) => ctx.db.query("handoffOps").withIndex("by_user_project_idempotency", (q) =>
+    q.eq("userId", userId).eq("projectId", projectId).eq("idempotencyKey", idempotencyKey));
+  const stamp = async (row: Doc<"handoffs">): Promise<BranchSave> => {
     const agent = row.sourceAgent;
-    return agent && !findSecretInValue(agent)
-      ? { agent, at: row.generatedAt } : { at: row.generatedAt };
+    const revision = row.revision ?? 0;
+    // The ops of a v1 save have a key the server made. A save with no op is taken to have read all before it.
+    const op = await opsOf(row.submitted || !row.idempotencyKey ? v1CallKey(revision) : row.idempotencyKey).first();
+    return {
+      ...(agent && !findSecretInValue(agent) ? { agent } : {}),
+      at: row.generatedAt,
+      call: { revision, baseRevision: op?.revision === revision ? op.baseRevision : revision },
+    };
   };
   if (saved?.revision === revision) return stamp(saved);
 
@@ -111,9 +120,7 @@ export async function lastAgentSave(
     if (!hasAgent(row.sourceAgent)) continue;
     const key = row.idempotencyKey;
     if (!row.submitted && key) {
-      const ops = await ctx.db.query("handoffOps").withIndex("by_user_project_idempotency", (q) =>
-        q.eq("userId", userId).eq("projectId", projectId).eq("idempotencyKey", key)
-      ).take(LEDGER_MAX_OPS_PER_CALL);
+      const ops = await opsOf(key).take(LEDGER_MAX_OPS_PER_CALL);
       if (ops.some((op) => op.revision === row.revision) && !ops.some(savesAgentWork)) continue;
     }
     return stamp(row);

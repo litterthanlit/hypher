@@ -32,6 +32,44 @@ async function brief(w: World, branch: string) {
 }
 const header = (note: string) => note.split("\n")[1];
 
+const approve = (w: World, itemId: string) => w.fake.run((ctx) => executeHumanItemAction(ctx, {
+  userId: "u1", projectId: w.projectId as Id<"objects">, action: "approve", itemId, client: "hypher-web", now: RECENT,
+}), {});
+
+describe("what the user approved elsewhere since the last save here", () => {
+  const NEW = "(approved; pinned decision; new to this branch, from side)";
+  const OLD_RULE = "(approved; pinned decision),";
+  const notes = async (w: World) => [(await w.resume({ now: NOW })).ledgerNote, (await read(w, "main")).note, await brief(w, "main")];
+
+  it.each([
+    ["a v1 save", (w: World, base: number, nextAction: string) => w.save(proposal({ nextAction }), { base, key: nextAction, source: "cursor", now: RECENT })],
+    ["record_ops", (w: World, baseRevision: number, nextAction: string) =>
+      w.append({ baseRevision, repo: repoAt(), ops: [{ type: "seal", nextAction }] }, { actor: { agent: "cursor" }, now: RECENT })],
+  ])("is marked as new until the writer of %s had read it", async (_, save) => {
+    const w = await started();
+    await record(w, "side", "claude-code", RECENT, { type: "decision.add", text: "Store lower case", reason: "Cheaper to match" });
+    for (const note of await notes(w)) expect(note).not.toContain("new to this branch");
+    expect(await approve(w, "d-2")).toMatchObject({ ok: true, revision: 3 });
+    for (const note of await notes(w)) expect(note).toContain(`d-2: Store lower case ${NEW}`);
+    expect(await save(w, 1, "Started before the approval")).toMatchObject({ ok: true, revision: 4 });
+    for (const note of await notes(w)) expect(note).toContain(`d-2: Store lower case ${NEW}`);
+    expect(await save(w, 4, "Read the approval")).toMatchObject({ ok: true, revision: 5 });
+    for (const note of await notes(w)) expect(note).toContain(`d-2: Store lower case ${OLD_RULE}`);
+  });
+
+  it("is still marked when another branch's call used the same key as the last save here", async () => {
+    const w = await world();
+    await w.setMode("shadow");
+    expect(await w.save(proposal(), { base: 0, key: "same", source: "cursor", now: OLD })).toMatchObject({ ok: true, revision: 1 });
+    await w.drain();
+    expect(await w.setMode("on")).toMatchObject({ ok: true });
+    await record(w, "side", "claude-code", RECENT, { type: "decision.add", text: "Store lower case", reason: "Cheaper to match" });
+    await approve(w, "d-2");
+    expect(await w.append({ baseRevision: 3, idempotencyKey: "same", repo: repoAt("side"), ops: [{ type: "seal", nextAction: "Migrate" }] }, { actor: { agent: "claude-code" }, now: RECENT })).toMatchObject({ ok: true, revision: 4 });
+    for (const note of await notes(w)) expect(note).toContain(`d-2: Store lower case ${NEW}`);
+  });
+});
+
 describe("the last agent save of the branch shown", () => {
   it.each([
     { type: "decision.add", text: "Prefer short names", reason: "Easier to read" },
@@ -71,10 +109,7 @@ describe("the last agent save of the branch shown", () => {
       ...repoAt(), userId: "u1", projectId: w.projectId, capturedAt: RECENT - 1, receivedAt: RECENT - 1,
       source: "cursor", treeHash: "a".repeat(40), event: "Stop", changedFiles: ["app.ts"],
     });
-    const approved = await w.fake.run((ctx) => executeHumanItemAction(ctx, {
-      userId: "u1", projectId: w.projectId as Id<"objects">, action: "approve", itemId: "d-1", client: "hypher-web", now: RECENT,
-    }), {});
-    expect(approved).toMatchObject({ ok: true, revision: 2 });
+    expect(await approve(w, "d-1")).toMatchObject({ ok: true, revision: 2 });
     expect.soft(await w.resume({ now: NOW })).toMatchObject({ savedAt: OLD, sourceAgent: "codex" });
     await record(w, "main", "observer", RECENT + 1, { type: "evidence.record", command: "npm test", exitCode: 0, tree: "a".repeat(40), capturedAt: RECENT });
     const resumed = await w.resume({ now: NOW });
