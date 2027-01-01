@@ -144,7 +144,7 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
     expect(adapted.split("\n").filter((line) => line.startsWith("Last checkpoint:")).length).toBe(1);
   });
 
-  it("asks for a yes on the very first save of a new project, through seal and through post_agent_event", async () => {
+  it("offers a conditional approval link on the very first save of a new project, through seal and through post_agent_event", async () => {
     vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
     holder.current = await routeWorld();
     const firstSeal = {
@@ -156,10 +156,10 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
     };
     const sealed = await mcp("seal", firstSeal);
     expect(sealed.structured).toMatchObject({ ok: true, revision: 1, awaitingApproval: ["d-1"] });
-    expect(sealed.text).toMatch(/Ask the user: Approve d-1\? https:\/\/www\.hypher\.app\/approve\/[^/ ]+\/d-1 shows the exact words/);
+    expect(sealed.text).toMatch(/Share this link only if the user made the choice in chat or needs to decide\. Approve d-1\? https:\/\/www\.hypher\.app\/approve\/[^/ ]+\/d-1 shows the exact words/);
     const again = await mcp("seal", { ...firstSeal, expectedBaseRevision: 0 });
     expect(again.structured, "the first answer may have been lost").toMatchObject({ ok: true, replay: true, revision: 1, awaitingApproval: ["d-1"] });
-    expect(again.text).toContain("Ask the user: Approve d-1?");
+    expect(again.text).toContain("Share this link only if the user made the choice in chat or needs to decide. Approve d-1?");
 
     holder.current = await routeWorld();
     const posted = await mcp("post_agent_event", {
@@ -170,6 +170,11 @@ describe("Hosted /api/mcp coordinator cloud doors", () => {
     });
     expect(posted.structured).toMatchObject({ ok: true, awaitingApproval: ["d-1"] });
     expect(posted.text).toContain("/d-1 shows the exact words");
+    for (const result of [sealed, again, posted]) {
+      expect(result.structured.ask[0]).toMatch(/^Share this link only if the user made the choice in chat or needs to decide\./);
+      expect(result.text).not.toContain("Ask the user:");
+      expect(result.text).toContain("For implementation details you chose, say nothing.");
+    }
   });
 
   it("supports hosted resume, acknowledge, and seal without local stdio bridge in both v1 and Ledger: on modes", async () => {

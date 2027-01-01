@@ -34,6 +34,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import {
   activeItems,
   foldLedgerFrom,
+  isClosed,
   latestWorkstream,
   LEDGER_FOLD_VERSION,
   stateOfCheckpoint,
@@ -76,13 +77,13 @@ import {
   type OutcomeRow,
 } from "../../shared/ledgerStore";
 import { approvalCaptureIds, stepV1Row, stepV1Save, v1CallKey } from "../../shared/ledgerSync";
-import { windowRowDoc } from "./handoffRows";
+import { lastAgentSave, savesAgentWork, windowRowDoc } from "./handoffRows";
 import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "../../shared/ledgerApi";
-import { renderLedgerNote } from "../../shared/ledgerNote";
+import { renderLedgerNote, type BranchSave } from "../../shared/ledgerNote";
 import { findOtherWork, leaveTrail, OTHER_WORK_MS, type AgentSighting } from "../../shared/otherWork";
 import { capturePinnedAsDecision } from "./captureChecks";
 import { findSecretInValue } from "../../shared/secretScan";
-import { buildV1Window } from "../../shared/ledgerV1";
+import { buildV1Window, NO_GOAL_YET } from "../../shared/ledgerV1";
 import {
   canonicalJson,
   headFromRow,
@@ -91,6 +92,7 @@ import {
   parseHandoffProposalLenient,
   knownFieldsV1,
   saysTheSame,
+  UNOBSERVED_GIT_REF,
   type HandoffProposalV1,
   type RepoSnapshot,
   type StructuredHandoffHead,
@@ -691,6 +693,19 @@ export type AppendPlan =
       contentHash: string;
     };
 
+// A first save on an unseen branch can carry a goal borrowed at resume. Once a branch closes,
+// neither that writer nor a late writer on the closed branch can safely reuse its old view.
+function branchSaveProblem(state: LedgerState, branch: string, base: number, goal: unknown) {
+  const own = workstreamOf(state, branch);
+  if ((own ? [own] : state.workstreams).some(ws => ws.lastClose && ws.lastClose.revision > base)) {
+    return { code: "stale-revision", error: "A branch closed since this view. Resume again before saving. Nothing was saved." };
+  }
+  if (isClosed(own) && (!goal || goal === NO_GOAL_YET)) {
+    return { code: "branch-closed", error: "This branch is closed. To start new work here, save with an explicit goal." };
+  }
+  return null;
+}
+
 /**
  * Plan one v2-shaped call: check it, decide with `planLedgerCall` whether it is accepted, a retry, or
  * refused, and fold its ops onto the checkpoint. An identical retry (same key, same body) answers with
@@ -717,6 +732,9 @@ export async function planAppend(
   const parsed = parseLedgerCall(input.call);
   if (!parsed.ok) return refuse(400, "invalid", parsed.error);
   const call: LedgerCall = parsed.value;
+  if (input.origin !== "human" && call.ops.some(op => op.type === "workstream.close")) {
+    return refuse(403, "owner-only", "Only the project owner can close a branch in Pulse.");
+  }
   const ledger = await loadLedgerRow(ctx, userId, projectId);
   const headRevision = ledger?.revision ?? 0;
 
@@ -754,6 +772,11 @@ export async function planAppend(
   const loaded = await loadBase(ctx, userId, projectId, ledger);
   if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error, headRevision);
   const { base } = loaded;
+  if (input.origin !== "human") {
+    const goal = call.ops.find(op => op.type === "seal" && op.goal)?.goal;
+    const problem = branchSaveProblem(base.state, call.repo.branch, call.baseRevision, goal);
+    if (problem) return refuse(409, problem.code, problem.error, headRevision);
+  }
   const captureIds = call.ops.flatMap((op) => (op.type === "decision.approve" && typeof op.captureRef === "string" ? [op.captureRef] : []));
   const verified = await verifyPinnedCaptures(ctx, userId, projectId, captureIds);
   if (input.origin !== "human") for (const ref of spentPins(base.state)) verified.delete(ref);
@@ -900,6 +923,7 @@ export async function appendAndStore(
       now: input.now,
       window: planned.window,
       source: input.actor?.agent ?? "ledger",
+      agentSave: planned.plan.newOps.some(savesAgentWork),
       revision: planned.result.revision,
       idempotencyKey: planned.result.idempotencyKey,
       requestFingerprint: planned.contentHash,
@@ -1246,6 +1270,8 @@ export async function planV1Commit(
   const loaded = await loadBase(ctx, userId, projectId, ledger);
   if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error);
   const { base } = loaded;
+  const problem = branchSaveProblem(base.state, input.snapshot.repo.branch, input.baseRevision, input.snapshot.goal);
+  if (problem) return { kind: "refused", status: 409, ...problem, headRevision };
   const verified = await verifyPinnedCaptures(ctx, userId, projectId, approvalCaptureIds(input.snapshot));
   for (const ref of spentPins(base.state)) verified.delete(ref);
   const snapshot = await matchingPinFirst(ctx, input.snapshot, verified);
@@ -1305,15 +1331,15 @@ export type V1ResumePlan =
       window: HandoffProposalV1;
       /** The branch the window is of when it is not the caller's: the label a branch with no workstream gets. */
       labeledBranch: string | null;
+      branchClosed: boolean;
       /**
        * The budgeted ledger note for the caller's branch (slice 5): constraints first, open disputes,
        * approved decisions, then reported decisions newest first, with "N more" lines that name the read
        * route. The text of `prepare_handoff` is this; the window above is what a v1 reader parses.
        */
       note: string;
-      /** Who last sealed the job shown, and when. */
-      source: string;
-      savedAt: number;
+      /** Who last saved the job shown, and when. */
+      branchSave: BranchSave | null;
     };
 
 /** How many of the newest checkpoints, and of the newest loads, a resume reads to find other agents. */
@@ -1386,35 +1412,39 @@ export async function planV1Resume(
   const { state } = loaded.base;
   const own = workstreamOf(state, input.branch);
   const shown = own ?? latestWorkstream(state);
-  const repo: RepoSnapshot = shown ? { ...(shown.repo ?? head.proposal.repo), branch: shown.branch } : head.proposal.repo;
+  const allClosed = !shown && state.workstreams.length > 0;
+  const repo: RepoSnapshot = isClosed(own) || allClosed
+    ? { repository: head.proposal.repo.repository, branch: own?.branch ?? UNOBSERVED_GIT_REF, commit: UNOBSERVED_GIT_REF, dirty: false }
+    : shown ? { ...(shown.repo ?? head.proposal.repo), branch: shown.branch } : head.proposal.repo;
   const built = windowOf(state, repo);
   if (!built.ok) return refuse(500, "window-invalid", `the window of this branch is not a handoff v1 readers accept (${built.error})`);
+  const branchSave = isClosed(own) || allClosed ? null : await lastAgentSave(ctx, userId, projectId, repo.branch, head.revision);
+  const sightings = await agentSightings(ctx, userId, projectId, input.now);
   const note = renderLedgerNote({
     state,
     branch: input.branch,
     revision: head.revision,
     now: input.now,
-    from: head.source,
-    savedAt: head.savedAt,
+    branchSave,
     readHint: LEDGER_READ_HINT,
     ledgerTools: LEDGER_TOOLS_LINE,
     unanchored: isUnobservedRepoSnapshot(repo),
     otherWork: findOtherWork({
       reader: { branch: input.branch, agent: input.agent },
-      saved: state.workstreams.filter((ws) => ws.repo && !isUnobservedRepoSnapshot(ws.repo)),
-      sightings: await agentSightings(ctx, userId, projectId, input.now),
+      saved: state.workstreams.filter((ws) => !isClosed(ws) && ws.repo && !isUnobservedRepoSnapshot(ws.repo)),
+      sightings: sightings.filter(({ branch, at }) => {
+        const ws = workstreamOf(state, branch);
+        return !ws?.lastClose || (!isClosed(ws) && at > ws.lastClose.at);
+      }),
       now: input.now,
     }),
     ...(input.currentTree ? { currentTree: input.currentTree } : {}),
   });
-  // The head is the project's newest save. When that was on another branch, the job shown was last sealed by someone else.
-  const elsewhere = shown && shown.lastRevision !== head.revision;
-  const lastSeal = elsewhere ? [...shown.nextActions].sort((a, b) => b.seq - a.seq)[0] : undefined;
   return {
     kind: "served",
     window: built.window,
-    source: lastSeal?.by ?? head.source,
-    savedAt: (elsewhere ? shown.lastSealAt : undefined) ?? head.savedAt,
+    branchSave,
+    branchClosed: isClosed(own),
     labeledBranch: shown && !own && !isUnobservedRepoSnapshot(repo) ? shown.branch : null,
     note,
   };
@@ -1427,8 +1457,9 @@ export type LedgerReadPlan =
       state: LedgerState;
       /** The newest saved revision, which equals the ledger's. */
       revision: number;
-      /** The newest saved row's writer and time, and the branch it was written for. */
-      head: { source: string; savedAt: number; branch: string };
+      /** The job shown in the note, even when the requested branch is new. */
+      branch: string;
+      branchSave: BranchSave | null;
     };
 
 /**
@@ -1439,7 +1470,7 @@ export type LedgerReadPlan =
  */
 export async function planLedgerRead(
   ctx: Reader,
-  input: { userId: string; projectId: Id<"objects">; ledger: LedgerRow }
+  input: { userId: string; projectId: Id<"objects">; ledger: LedgerRow; branch?: string; skipNote?: boolean; activeOnly?: boolean }
 ): Promise<LedgerReadPlan> {
   const { userId, projectId, ledger } = input;
   const row = await ctx.db
@@ -1453,12 +1484,17 @@ export async function planLedgerRead(
   if (apart) return refuse(409, "ledger-out-of-step", apart);
   const loaded = await loadBase(ctx, userId, projectId, ledger);
   if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error);
-  const proposalBranch = (row?.proposal as { repo?: { branch?: string } } | undefined)?.repo?.branch;
+  const { state } = loaded.base;
+  const own = input.branch ? workstreamOf(state, input.branch) : undefined;
+  const shown = own && !(input.activeOnly && isClosed(own)) ? own : latestWorkstream(state);
+  const allClosed = !shown && state.workstreams.length > 0;
+  const branch = shown?.branch ?? (allClosed ? UNOBSERVED_GIT_REF : row?.proposal?.repo.branch ?? "main");
   return {
     kind: "state",
-    state: loaded.base.state,
+    state,
     revision: newest,
-    head: { source: row?.sourceAgent ?? "agent", savedAt: row?.generatedAt ?? 0, branch: proposalBranch ?? "main" },
+    branch,
+    branchSave: input.skipNote || isClosed(shown) || allClosed ? null : await lastAgentSave(ctx, userId, projectId, branch, newest),
   };
 }
 

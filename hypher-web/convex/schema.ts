@@ -335,6 +335,9 @@ export default defineSchema({
     sealFingerprint: v.optional(v.string()),
     eventId: v.optional(v.id("agentEvents")),
     sourceAgent: v.optional(v.string()),
+    /** In ledger mode, whether this revision saved agent work on proposal.repo.branch.
+     * The server already records the writer and time in sourceAgent and generatedAt. */
+    agentSave: v.optional(v.boolean()),
     proposal: v.optional(handoffProposalValidator),
     /**
      * Only in a project whose ledger mode is `on` (M2 slice 4b), where `proposal` is the v1 window of
@@ -347,6 +350,7 @@ export default defineSchema({
     .index("by_user_project", ["userId", "projectId"])
     .index("by_user_status", ["userId", "status"])
     .index("by_user_project_revision", ["userId", "projectId", "revision"])
+    .index("by_user_project_branch_save", ["userId", "projectId", "proposal.repo.branch", "agentSave", "revision"])
     .index("by_user_project_idempotency", ["userId", "projectId", "idempotencyKey"]),
 
   handoffDeliveries: defineTable({
@@ -524,8 +528,12 @@ export default defineSchema({
     /** The workstream's revision: the revision of the last call that touched it. */
     lastRevision: v.number(),
     lastSealAt: v.optional(v.number()),
+    closed: v.optional(v.boolean()),
+    lastClose: v.optional(v.object({ revision: v.number(), at: v.number() })),
   })
     .index("by_user_project_branch", ["userId", "projectId", "branch"])
+    .index("by_user_project_lastClose", ["userId", "projectId", "lastClose.revision"])
+    .index("by_user_project_closed_lastRevision", ["userId", "projectId", "closed", "lastRevision"])
     .index("by_user_project_lastRevision", ["userId", "projectId", "lastRevision"]),
 
   /** Cache: open disputes only. How one ended is in the log. */

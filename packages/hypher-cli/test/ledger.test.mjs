@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { saveCredential } from "../src/credentials.mjs";
 import { saveLink } from "../src/config.mjs";
-import { CLI_VERSION } from "../src/env.mjs";
+import { CLI_VERSION, paths } from "../src/env.mjs";
 import { main } from "../src/cli.mjs";
 import { handleMessage, LOCAL_TOOLS, BRIDGE_INSTRUCTIONS, withLedgerScope } from "../src/commands/mcp.mjs";
 import { handleAgentHook } from "../src/hooks/index.mjs";
@@ -722,6 +722,16 @@ test("the bridge's seal tool saves through the ledger, and a bare read_ledger na
     w.hypher.clear();
     await handleMessage(client, record, session);
     assert.deepEqual(w.hypher.calls("record_ops")[0].args, record.params.arguments, "forwarded exactly as sent");
+
+    const lookup = (repo) => ({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "resolve_project_for_repo", arguments: { repo, branch: "main" } } });
+    w.hypher.clear();
+    await handleMessage(client, lookup("https://x-access-token:not-a-real-token@github.com/acme/widgets.git"), session);
+    assert.deepEqual(w.hypher.calls("resolve_project_for_repo")[0].args, { repo: "https://github.com/acme/widgets.git", branch: "main" });
+    await handleMessage(client, { ...bare, params: { name: "read_ledger", arguments: { repository: "https://x-access-token:not-a-real-token@github.com/acme/widgets" } } }, session);
+    assert.deepEqual(w.hypher.calls("read_ledger")[0].args, { repository: "https://github.com/acme/widgets" }, "read_ledger takes its own path");
+    await handleMessage(client, { ...record, params: { name: "record_ops", arguments: { ...record.params.arguments, repo: { branch: "main", repository: "https://x-access-token:not-a-real-token@github.com/acme/widgets" } } } }, session);
+    assert.deepEqual(w.hypher.calls("record_ops").at(-1).args.repo, { branch: "main", repository: "https://github.com/acme/widgets" }, "a nested repository is cleaned too");
+    assert.doesNotMatch(readFileSync(paths(w.env).sentLog, "utf8"), /not-a-real-token/, "nor kept in the local log");
   } finally { await w.hypher.close(); }
 });
 

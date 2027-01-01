@@ -17,12 +17,13 @@ import {
 import { answerForKey } from "./lib/ledgerAnswer";
 import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
 import { emptyLedgerRow, newProjectsStartOnLedger } from "./lib/ledgerDefaults";
-import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView } from "./lib/ledgerEngine";
-import { sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
+import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView, type V1ResumePlan } from "./lib/ledgerEngine";
+import { checkpointAfterSave, lastAgentSave, sameLinkedRepo, storable, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
 import { API_CAPTURE_SOURCE, capturePinnedAsDecision, captureStandsInProject, mayBeAgentWritten } from "./lib/captureChecks";
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { isCheckCommand } from "../shared/checkCommand";
 import { ledgerModeOf } from "../shared/ledgerStore";
+import type { BranchSave } from "../shared/ledgerNote";
 import { NO_DECISION_YET, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../shared/ledgerV1";
 import { compileHeuristicMemory, expandConstraintLines, isSkeletonSummary, splitSentences } from "../shared/projectMemoryGenerate";
 import { findSecretInValue } from "../shared/secretScan";
@@ -91,9 +92,6 @@ type Wire = {
   currentTree?: string;
   unshownDecisions?: string[];
 };
-
-/** How far a writer's clock may run behind the server's. */
-const CHECKPOINT_CLOCK_SLACK_MS = 5 * 60_000;
 
 function withoutEmpty(value: Wire): Wire {
   const entries = Object.entries(value).filter(([, item]) => item !== undefined);
@@ -596,6 +594,7 @@ async function commitThroughLedger(
     now: args.now,
     window: onLedger.window,
     source: args.source,
+    agentSave: true, // A v1 snapshot is a save even when the diff has no ops.
     revision: planned.head.revision,
     idempotencyKey: planned.head.idempotencyKey,
     requestFingerprint: input.fingerprint,
@@ -1049,8 +1048,7 @@ export const deliverForUser = internalMutation({
     // nothing new and does not read the ledger. If the ledger cannot be read the answer says so, with
     // no receipt, and the stored row is not served in its place.
     let head = loaded?.head ?? null;
-    let ledgerNote: string | undefined;
-    let ledgerOn = false;
+    let ledgerView: Extract<V1ResumePlan, { kind: "served" }> | undefined;
     let unshown: string[] = [];
     // Only a genuine Git tree hash (`tree:<40|64 hex>`) can match check evidence; never substitute a commit SHA.
     const treeMatch = /^tree:([0-9a-f]{40}|[0-9a-f]{64})$/i.exec(args.currentRepo.dirtyFingerprint?.trim() ?? "");
@@ -1070,7 +1068,6 @@ export const deliverForUser = internalMutation({
       if (loaded) {
         const ledger = await readLedgerRow(ctx, args.userId, args.projectId);
         if (ledger?.row && ledgerModeOf(ledger.row) === "on") {
-          ledgerOn = true;
           const served = await planV1Resume(ctx, {
             userId: args.userId,
             projectId: args.projectId,
@@ -1084,8 +1081,8 @@ export const deliverForUser = internalMutation({
           if (served.kind === "refused") {
             return { ok: false, status: served.status, code: served.code, error: served.error, headRevision: served.headRevision };
           }
-          head = { ...loaded.head, proposal: served.window, source: served.source, savedAt: served.savedAt };
-          ledgerNote = served.note;
+          head = { ...loaded.head, proposal: served.window };
+          ledgerView = served;
         } else {
           const view = await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal);
           const withPins = withAwaitingPins(view, await awaitingPins(ctx, args.userId, args.projectId));
@@ -1099,20 +1096,16 @@ export const deliverForUser = internalMutation({
           q.eq("userId", args.userId).eq("projectId", args.projectId).eq("branch", args.currentRepo.branch)
         )
         .first();
-      if (latestCp) {
+      if (latestCp && !ledgerView?.branchClosed) {
         // Compare against the last save on this branch (not another branch's later save).
-        let branchSavedAt: number | null = null;
-        if (ledgerOn) {
-          const ws = await ctx.db
-            .query("workstreams")
-            .withIndex("by_user_project_branch", (q) =>
-              q.eq("userId", args.userId).eq("projectId", args.projectId).eq("branch", args.currentRepo.branch)
-            )
-            .first();
-          branchSavedAt = typeof ws?.lastSealAt === "number" ? ws.lastSealAt : null;
+        let branchSave: BranchSave | null = null;
+        if (ledgerView && head) {
+          // A branch can already have a decision-only save while it still borrows another branch's goal.
+          branchSave = head.proposal.repo.branch === args.currentRepo.branch ? ledgerView.branchSave
+            : await lastAgentSave(ctx, args.userId, args.projectId, args.currentRepo.branch, head.revision);
         } else if (loaded) {
           if (loaded.head.proposal.repo.branch === args.currentRepo.branch) {
-            branchSavedAt = loaded.head.savedAt;
+            branchSave = { at: loaded.head.savedAt };
           } else {
             const history = await ctx.db
               .query("handoffs")
@@ -1124,12 +1117,10 @@ export const deliverForUser = internalMutation({
             const branchRow = history.find(
               (row) => row.schemaVersion === 1 && row.proposal?.repo?.branch === args.currentRepo.branch
             );
-            branchSavedAt = typeof branchRow?.generatedAt === "number" ? branchRow.generatedAt : null;
+            if (typeof branchRow?.generatedAt === "number") branchSave = { at: branchRow.generatedAt };
           }
         }
-        // The arrival time decides, because it is the server's own. The writer's clock may be a little off, but
-        // a checkpoint taken well before the save only waited on a machine that was offline.
-        if (branchSavedAt === null || (latestCp.receivedAt > branchSavedAt && latestCp.capturedAt > branchSavedAt - CHECKPOINT_CLOCK_SLACK_MS)) {
+        if (checkpointAfterSave(latestCp, branchSave)) {
           checkpoint = {
             capturedAt: latestCp.capturedAt,
             source: latestCp.source,
@@ -1207,7 +1198,7 @@ export const deliverForUser = internalMutation({
       createdAt: args.now,
       // Only where the note reads it back, so every other project stores the row it always did. Other agents
       // are shown both names, so neither may hold a secret; without a branch the note skips the row.
-      ...(ledgerOn && !findSecretInValue({ branch: args.currentRepo.branch, destination: args.destination }) ? { branch: args.currentRepo.branch } : {}),
+      ...(ledgerView && !findSecretInValue({ branch: args.currentRepo.branch, destination: args.destination }) ? { branch: args.currentRepo.branch } : {}),
       ...(planned.receipt.reason ? { reason: planned.receipt.reason } : {}),
       ...(planned.receipt.repoWarning ? { repoWarning: planned.receipt.repoWarning } : {}),
     });
@@ -1229,10 +1220,10 @@ export const deliverForUser = internalMutation({
       repoSnapshot: planned.repoSnapshot,
       destination: planned.receipt.destination,
       receiptId: String(receiptId),
-      savedAt: (head ?? loaded.head).savedAt,
-      sourceAgent: (head ?? loaded.head).source,
+      savedAt: ledgerView ? ledgerView.branchSave?.at : loaded.head.savedAt,
+      sourceAgent: ledgerView ? ledgerView.branchSave?.agent : loaded.head.source,
       // Only a project in mode `on` has one; the key is dropped when it is undefined, so every other answer is as it was.
-      ledgerNote: planned.ok ? ledgerNote : undefined,
+      ledgerNote: planned.ok ? ledgerView?.note : undefined,
       checkpoint: planned.ok ? checkpoint : undefined,
       currentTree: planned.ok ? currentTree : undefined,
       unshownDecisions: planned.ok && unshown.length ? unshown : undefined,

@@ -64,6 +64,18 @@ export type NoteCheckpoint = {
 
 const MAX_FILES_SHOWN = 20;
 
+export const APPROVAL_GUIDANCE = "Share this link only if the user made the choice in chat or needs to decide.";
+
+/** An optional approval link and a dispute can arrive together in the same list. */
+export function saveQuestionLine(question: string): string {
+  if (question.startsWith(APPROVAL_GUIDANCE)) return question;
+  // Older servers sent the link first, before explaining when to share it.
+  if (/^Approve d-\d+(?:, d-\d+)*\? https?:\/\/\S+\/approve\//.test(question)) {
+    return `${APPROVAL_GUIDANCE} ${question}`;
+  }
+  return `Ask the user: ${question}`;
+}
+
 /** One line of data: no newlines, no angle brackets, no terminal/bidi/zero-width control sequences, bounded. */
 export function noteText(value: unknown, max = 600): string {
   let text = String(value ?? "")
@@ -163,7 +175,7 @@ export function describeVerdict(verdict: NoteVerdict, maxFiles: number = MAX_FIL
     case "wrong-repository":
       return `Tree: this checkout is ${noteText(verdict.current?.repository ?? "unknown", 200)}, not the repository the handoff recorded. ${STOP}`;
     case "no-baseline":
-      return "Tree: no Git baseline recorded yet (project context came from Hypher web before the first handoff); inspect the working tree before continuing.";
+      return "Tree: no Git baseline recorded yet for this note. Inspect the working tree before continuing.";
   }
 }
 
@@ -309,7 +321,7 @@ function sections(input: HandoffNoteInput, max: number, listLimit: number) {
     input.verdict
       ? describeVerdict(input.verdict)
       : unanchored
-        ? "Tree: no Git baseline recorded yet (project context came from Hypher web before the first handoff); inspect the working tree before continuing."
+        ? describeVerdict({ kind: "no-baseline", stop: false })
         : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
     ...outdated,
     `Constraints: ${joinItems(limit(rules.shown), "none recorded.", max)}${more(rules.shown)}${hiddenRulesNote(rules.hidden)}`,

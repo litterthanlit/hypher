@@ -34,7 +34,7 @@ describe("ledger note: contents and order", () => {
     sim.accept([constraintAdd("No new payment provider")], { origin: "human" });
     sim.accept([decisionApprove("d-1", "cap_1")], approvedBy("cap_1"));
     sim.accept([seal("Fix rounding", "Ship guest checkout"), { type: "task.upsert", text: "Cart totals", status: "done" }, { type: "blocker.add", text: "CI is red" }]);
-    const text = note(sim, { from: "codex", acknowledge: "call the `acknowledge` tool", savedAt: 6 * 60_000 });
+    const text = note(sim, { branchSave: { agent: "codex", at: 6 * 60_000 }, acknowledge: "call the `acknowledge` tool" });
     expect(text.startsWith(`${NOTE_FRAME_OPEN}\n`)).toBe(true);
     expect(text.endsWith(NOTE_FRAME_CLOSE)).toBe(true);
     const all = lines(text);
@@ -77,8 +77,28 @@ describe("ledger note: contents and order", () => {
     sim.accept([seal("Fix rounding")], { base: 0, actor: { agent: "codex" } });
     sim.accept([seal("Add the e2e test")], { base: 0, actor: { agent: "claude-code" } });
     expect(lines(note(sim)).pop()).toBe(
-      "Next: 2 next actions were recorded on main and none has settled it; ask the user which comes first: 1) Add the e2e test (claude-code) 2) Fix rounding (codex)."
+      "Next: 2 next actions on main. Ask only about conflicts or priorities the user must decide. 1) Add the e2e test (claude-code) 2) Fix rounding (codex)."
     );
+  });
+
+  it("keeps compatible follow-ups from both agents without forcing a choice", () => {
+    const sim = new LedgerSim();
+    sim.accept([seal("Test the refund cutoff")], { base: 0 });
+    sim.accept([seal("Check the 27-day cutoff from delivery")], { base: 0 });
+    const next = line(note(sim), "Next:");
+    expect(next).toContain("Test the refund cutoff");
+    expect(next).toContain("Check the 27-day cutoff from delivery");
+    expect(next).toContain("Ask only about conflicts or priorities the user must decide.");
+    expect(next).not.toContain("ask the user which comes first");
+  });
+
+  it("keeps a reason's own sentence ending when listing agent decisions", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Store milliseconds", "Compare across time zones."), decisionAdd("Use a cutoff", "Control costs")]);
+    const text = line(note(sim), "Decisions:");
+    expect(text).toContain("because Compare across time zones.");
+    expect(text).toContain("because Control costs.");
+    expect(text).not.toContain("zones..");
   });
 
   it("labels the most recently active workstream for a branch that has none", () => {
@@ -287,7 +307,7 @@ describe("ledger note: agent text stays data", () => {
     sim.accept([decisionSupersede("d-1", attack.replace("Ship", "Sail"), attack)]);
     sim.accept([constraintAdd("Keep it safe")], { origin: "human" });
     sim.accept([{ type: "constraint.retire", id: "c-2", reason: attack }], { actor: { agent: attack } });
-    const text = note(sim, { from: attack, readHint: attack, acknowledge: null });
+    const text = note(sim, { branchSave: { agent: attack, at: 6 * 60_000 }, readHint: attack, acknowledge: null });
     expect(text.split(NOTE_FRAME_CLOSE).length - 1).toBe(1);
     expect(text.endsWith(NOTE_FRAME_CLOSE)).toBe(true);
     expect(text).not.toMatch(/^Human:/m);

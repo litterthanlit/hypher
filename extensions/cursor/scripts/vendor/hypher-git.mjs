@@ -140,6 +140,15 @@ export function resolveSshAlias(remote, resolve = sshHostName) {
 }
 
 /**
+ * A remote URL without the token or password some setups keep in it, as in `https://<token>@github.com/o/r`.
+ * The plain SSH user `git` stays. Anything that is not a URL is returned as it came.
+ * @param {string} remote
+ */
+export function withoutUrlCredentials(remote) {
+  return remote.replace(/^\s*([a-z][a-z0-9+.-]*:\/\/)(?:(git@)|[^/?#]*@)?([^?#]*).*$/is, (_, scheme, sshUser = "", rest) => `${scheme}${sshUser}${rest}`);
+}
+
+/**
  * URL of `origin`, else of the first remote, else null. An SSH host alias for GitHub reads as GitHub's own URL.
  * @param {string | undefined} cwd
  * @param {{ timeoutMs?: number }} [options]
@@ -159,7 +168,7 @@ export function remoteUrl(cwd, { timeoutMs } = {}) {
 /**
  * @typedef {object} RepoIdentity
  * @property {string | null} root Work tree top level.
- * @property {string | null} remote Origin URL, else first remote.
+ * @property {string | null} remote Origin URL, else first remote, without any credential kept in it.
  * @property {string | null} repository `owner/repo` for a GitHub remote.
  * @property {string | null} branch Current branch (also on an unborn branch); "HEAD" when detached.
  * @property {string | null} commit HEAD commit.
@@ -176,7 +185,8 @@ export function remoteUrl(cwd, { timeoutMs } = {}) {
 export function repoIdentity(cwd, { timeoutMs } = {}) {
   const opts = { timeoutMs };
   const root = git(cwd, ["rev-parse", "--show-toplevel"], opts) || null;
-  const remote = remoteUrl(cwd, opts);
+  const url = remoteUrl(cwd, opts);
+  const remote = url && withoutUrlCredentials(url);
   const commit = git(cwd, ["rev-parse", "HEAD"], opts) || null;
   const ref = git(cwd, ["symbolic-ref", "-q", "HEAD"], opts);
   const branch = ref ? ref.replace(/^refs\/heads\//, "") : commit ? "HEAD" : null;

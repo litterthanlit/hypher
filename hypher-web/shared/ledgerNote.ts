@@ -27,6 +27,7 @@ import {
 } from "./handoffNote";
 import {
   activeItems,
+  isClosed,
   latestWorkstream,
   workstreamOf,
   type DisputeClaim,
@@ -34,10 +35,16 @@ import {
   type LedgerItem,
   type LedgerState,
 } from "./ledgerFold";
+import { NO_ACTIVE_WORK } from "./ledgerV1";
 import { describeOtherWork, MAX_BRANCHES, type OtherWork } from "./otherWork";
 
 /** The v1 note's budget, so the two notes cannot drift apart. */
 export const LEDGER_NOTE_BUDGET = NOTE_BUDGET;
+
+/** A capped history lookup can bound the last possible save without knowing its date or author. */
+export type BranchSave =
+  | { at: number; agent?: string; possibleAt?: never }
+  | { possibleAt: number; at?: never; agent?: never };
 
 export type LedgerNoteInput = {
   state: LedgerState;
@@ -45,7 +52,9 @@ export type LedgerNoteInput = {
   branch: string;
   revision: number;
   now: number;
-  /** The project's newest save, on any branch. The header shows the save of the job it presents when the ledger knows it. */
+  /** The server supplies the save of the job shown. Null means no known save on that branch. */
+  branchSave?: BranchSave | null;
+  /** Explicit metadata for older direct callers. Never infer the save from a goal change. */
   from?: string;
   savedAt?: number;
   /** The local truth check. Absent on the server, which cannot see the working tree. */
@@ -107,10 +116,14 @@ function pieces(state: LedgerState, max: number, reader: string, job: string | u
     .sort((a, b) => Number(b.origin === "human") - Number(a.origin === "human") || newest(a, b))
     .map((item) => ({ id: item.id, text: `${item.id}: ${noteText(item.text, max)} (${standingLabel(item)}${flag(item)}).` }));
   const disputes: Piece[] = state.disputes.map((dispute) => ({ id: dispute.id, text: describeDispute(dispute, state, max) }));
-  const decision = (item: LedgerItem): Piece => ({
-    id: item.id,
-    text: `${item.id}: ${noteText(item.text, max)} (${standingLabel(item)}${flag(item)}), because ${noteText(item.reason ?? "", max)}.${item.supersedes ? ` Replaces ${item.supersedes}.` : ""}`,
-  });
+  const decision = (item: LedgerItem): Piece => {
+    const reason = noteText(item.reason ?? "", max);
+    const end = /[.!?…]$/.test(reason) ? "" : ".";
+    return {
+      id: item.id,
+      text: `${item.id}: ${noteText(item.text, max)} (${standingLabel(item)}${flag(item)}), because ${reason}${end}${item.supersedes ? ` Replaces ${item.supersedes}.` : ""}`,
+    };
+  };
   // A decision in a dispute is described there, not twice.
   const live = activeItems(state, "decision").filter((item) => item.status !== "disputed").sort(newest);
   const decisions: Piece[] = [...live.filter((item) => item.status === "approved"), ...live.filter((item) => item.status !== "approved")].map(decision);
@@ -161,23 +174,17 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
             .map((goal, index) => `${index + 1}) ${noteText(goal.text, max)}${goal.by ? ` (${noteText(goal.by, 40)})` : ""}`)
             .join(" ")}${goals.length > claimCap ? ` (${goals.length - claimCap} more${hint ? `: ${hint}` : ""})` : ""}.`;
   const nextText =
-    claims.length === 0
+    isClosed(ws) || (!ws && state.workstreams.length > 0) ? NO_ACTIVE_WORK : claims.length === 0
       ? "none recorded; ask the user what to do next."
       : claims.length === 1
         ? `${noteText(claims[0].text, max)}${/[.!?…]$/.test(noteText(claims[0].text, max)) ? "" : "."}`
-        : `${claims.length} next actions were recorded on ${branchLabel} and none has settled it; ask the user which comes first: ${claims
+        : `${claims.length} next actions on ${branchLabel}. Ask only about conflicts or priorities the user must decide. ${claims
             .slice(0, claimCap)
             .map((claim, index) => `${index + 1}) ${noteText(claim.text, max)}${claim.by ? ` (${noteText(claim.by, 40)})` : ""}`)
             .join(" ")}${claims.length > claimCap ? ` (${claims.length - claimCap} more${hint ? `: ${hint}` : ""})` : ""}.`;
   const unanchored = input.unanchored === true;
-  // The caller knows only the project's newest save. If that wrote to the job shown, it is the job's last save, seal or
-  // not. If it was another branch's, the closest the ledger keeps is this job's last seal.
-  const newestIsHere = ws?.lastRevision === input.revision;
-  const sealedAt = unanchored || newestIsHere ? null : (ws?.lastSealAt ?? null);
-  const savedAt = sealedAt ?? input.savedAt;
-  const from = sealedAt === null || sealedAt === input.savedAt
-    ? input.from
-    : claims.reduce((last, claim) => (claim.seq > last.seq ? claim : last), claims[0])?.by;
+  const savedAt = input.branchSave === undefined ? input.savedAt : input.branchSave?.at;
+  const from = input.branchSave === undefined ? input.from : input.branchSave?.agent;
   const header = [
     "Hypher handoff",
     from ? `from ${noteText(from, 40)}` : null,
@@ -187,7 +194,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
     input.checkpoint ? `checkpoint ${formatAge(input.now - input.checkpoint.capturedAt)} ago` : null,
   ].filter(Boolean).join(" · ");
   const all = pieces(state, max, input.branch, ws?.branch);
-  const old = unanchored ? null : describeOldNote(ws?.lastSealAt ?? input.savedAt, input.now);
+  const old = unanchored ? null : describeOldNote(savedAt, input.now);
   const others = input.otherWork ? describeOtherWork(input.otherWork, { now: input.now, max, listLimit, shownJob: exact ? undefined : ws?.branch, branches: input.otherBranches }) : [];
 
   /** The note with the first `take` pieces of each group, and a line for what is left. */
@@ -204,7 +211,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
       input.verdict
         ? describeVerdict(input.verdict)
         : unanchored
-          ? "Tree: no Git baseline recorded yet (project context came from Hypher web before the first handoff); inspect the working tree before continuing."
+          ? describeVerdict({ kind: "no-baseline", stop: false })
           : "Tree: not checked here. Compare the repository, branch, commit, and uncommitted files yourself before continuing.",
       ...(input.ledgerTools ? [noteText(input.ledgerTools, 320)] : []),
       ...(!exact && ws && !unanchored

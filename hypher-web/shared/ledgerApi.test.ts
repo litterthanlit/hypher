@@ -24,7 +24,7 @@ import { constraintAdd, decisionAdd, decisionRetire, LedgerSim, seal } from "./l
 
 const repo = { repository: "acme/app", branch: "main", commit: "abc123", dirty: false };
 const query = (over: Partial<LedgerReadQuery> = {}): LedgerReadQuery => ({ section: "all", includeRetired: false, ...over });
-const meta = { revision: 5, now: 10 * 60_000, from: "codex", savedAt: 6 * 60_000, fallbackBranch: "main" };
+const meta = { revision: 5, now: 10 * 60_000, branchSave: { agent: "codex", at: 6 * 60_000 }, fallbackBranch: "main" };
 
 describe("readRecordOpsRequest", () => {
   const good = { source: " claude-code ", baseRevision: 3, repo, ops: [{ type: "seal", nextAction: "Go" }] };

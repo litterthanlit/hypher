@@ -10,8 +10,8 @@
  */
 import { noteText } from "./handoffNote";
 import type { LedgerDispute, LedgerItem, LedgerState, LedgerWorkstream } from "./ledgerFold";
-import { latestWorkstream } from "./ledgerFold";
-import { renderLedgerNote } from "./ledgerNote";
+import { isClosed, latestWorkstream, workstreamOf } from "./ledgerFold";
+import { renderLedgerNote, type BranchSave } from "./ledgerNote";
 import type { OutcomeRow } from "./ledgerStore";
 
 /** What the "N more" lines of the note say to do, so an agent that sees a shortened list knows where the rest is. */
@@ -358,6 +358,7 @@ export type LedgerItemView = {
 
 export type WorkstreamView = {
   branch: string;
+  closed?: true;
   /** True for the branch the reader named. */
   current: boolean;
   goal?: string;
@@ -409,6 +410,9 @@ function disputeView(dispute: LedgerDispute): DisputeView {
 }
 
 function workstreamView(ws: LedgerWorkstream, current: boolean): WorkstreamView {
+  if (isClosed(ws)) return {
+    branch: ws.branch, current, closed: true, goals: [], nextActions: [], tasks: [], blockers: [], evidence: [], lastRevision: ws.lastRevision,
+  };
   return {
     branch: ws.branch,
     current,
@@ -434,6 +438,8 @@ function offsetOf(query: LedgerReadQuery, list: ReadSection): number {
 }
 
 export type LedgerRead = {
+  /** Do not carry another branch's goal into a branch the owner has closed. */
+  branchClosed?: true;
   revision: number;
   branch: string;
   counts: { decisions: number; constraints: number; retired: number; disputes: number; workstreams: number };
@@ -455,20 +461,24 @@ export type LedgerRead = {
  */
 export function buildLedgerRead(
   state: LedgerState,
-  meta: { revision: number; now: number; from?: string; savedAt?: number; fallbackBranch: string },
+  meta: { revision: number; now: number; branchSave?: BranchSave | null; fallbackBranch: string },
   query: LedgerReadQuery
 ): LedgerRead {
   const latest = latestWorkstream(state);
   const branch = query.branch ?? latest?.branch ?? meta.fallbackBranch;
+  // An installed CLI switching branches asks for this exact list. A missing row means a new
+  // branch that inherits the previous goal, so return a closed marker there and nowhere else.
+  const workstreams = state.workstreams.filter(ws => !isClosed(ws) || (query.section === "workstreams" && ws.branch === query.branch));
   const active = state.items.filter((item) => item.status !== "retired");
   const counts = {
     decisions: active.filter((item) => item.kind === "decision").length,
     constraints: active.filter((item) => item.kind === "constraint").length,
     retired: state.items.length - active.length,
     disputes: state.disputes.length,
-    workstreams: state.workstreams.length,
+    workstreams: workstreams.length,
   };
   const out: LedgerRead = { revision: meta.revision, branch, counts };
+  if (query.branch && isClosed(workstreamOf(state, query.branch))) out.branchClosed = true;
   const all = query.section === "all";
   if (all && !query.cursor) {
     out.note = renderLedgerNote({
@@ -476,8 +486,7 @@ export function buildLedgerRead(
       branch,
       revision: meta.revision,
       now: meta.now,
-      from: meta.from,
-      savedAt: meta.savedAt,
+      branchSave: meta.branchSave,
       readHint: LEDGER_READ_HINT,
       ledgerTools: LEDGER_TOOLS_LINE,
     });
@@ -508,7 +517,7 @@ export function buildLedgerRead(
     const limit = limitFor(query, "workstreams");
     const from = offsetOf(query, "workstreams");
     // The reader's branch first, then the most recently active.
-    const ordered = [...state.workstreams].sort((a, b) => Number(b.branch === branch) - Number(a.branch === branch) || b.lastSeq - a.lastSeq);
+    const ordered = workstreams.sort((a, b) => Number(b.branch === branch) - Number(a.branch === branch) || b.lastSeq - a.lastSeq);
     const list = ordered.slice(from, from + limit);
     out.workstreams = {
       total: ordered.length,
@@ -536,6 +545,7 @@ export function ledgerReadText(read: LedgerRead): string {
         ),
         ...(read.disputes?.list ?? []).map((dispute) => `- ${dispute.subject}: ${dispute.ask}`),
         ...(read.workstreams?.list ?? []).map((ws) => {
+          if (ws.closed) return `- ${noteText(ws.branch, 120)} (closed)`;
           const next = ws.nextActions.map((claim) => noteText(claim.text, 160)).join(" | ") || "none recorded";
           return `- ${noteText(ws.branch, 120)}${ws.current ? " (the branch asked about)" : ""}: goal ${noteText(ws.goal ?? ws.goals.map((claim) => claim.text).join(" | ") ?? "", 200) || "none recorded"}; next ${next}; ${ws.tasks.length} tasks, ${ws.blockers.length} blockers`;
         }),
