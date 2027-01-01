@@ -12,7 +12,7 @@ Read [docs/PRODUCT.md](docs/PRODUCT.md) first for product direction, scope and b
 Use a `<hypher-memory>` note already in context and don't load another. Otherwise, if Hypher is connected and this repo is linked, load memory once at the start. Skip an unlinked repo. Never invent status or auto-create a project.
 
 - **Local CLI or bridge** · `resume`, then `acknowledge`. In a shell, `hypher resume`, then `hypher ack`. With an injected note, check the tree and acknowledge once without resuming again.
-- **Hosted MCP** · `resolve_project_for_repo` with the remote, then `get_project_context`. If the note is a skeleton, call `get_synthesis_input` once and `write_project_memory` once, only when `needsSynthesis` is true. For a [structured handoff](hypher-web/docs/codex-claude-handoff.md), use `prepare_handoff`, inspect the tree, then `acknowledge_handoff`.
+- **Hosted MCP** · `resolve_project_for_repo` with `owner/repo` (never the remote URL, which can hold a token), then `get_project_context`. If the note is a skeleton, call `get_synthesis_input` once and `write_project_memory` once, only when `needsSynthesis` is true. For a [structured handoff](hypher-web/docs/codex-claude-handoff.md), use `prepare_handoff`, inspect the tree, then `acknowledge_handoff`.
 
 Save changed work in one handoff, with `seal` or `post_agent_event`. Include the goal, constraints, blockers, next action, branch, commit and dirty state. Separate completed from unverified work. Give reasons for changed decisions and name what each one supersedes. Cite project-owned captures and label other claims as agent reports. **Only a human approves a decision.** Claiming approval needs a pinned decision capture. Retry identical requests only. Reconcile a stale revision before saving.
 

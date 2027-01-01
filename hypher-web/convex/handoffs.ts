@@ -2,6 +2,7 @@ import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { requireBetaAccess } from "./lib/auth";
 import { handoffsOfOtherBranches } from "./lib/branchHandoffs";
+import { clientHandoff } from "./lib/handoffRows";
 import { ledgerBriefFor } from "./lib/ledgerBrief";
 import { withLedgerBrief } from "./lib/ledgerBriefRows";
 
@@ -23,12 +24,6 @@ const handoffStatus = v.union(
   v.literal("completed"),
   v.literal("discarded")
 );
-
-function toClientHandoff(handoff: any) {
-  // `submitted` (a mode `on` row's copy of what the writer sent) is for the server's next diff, not the page.
-  const { _id, _creationTime, submitted: _submitted, ...rest } = handoff;
-  return { ...rest, id: String(_id) };
-}
 
 function stripUndefined<T extends Record<string, unknown>>(value: T): Partial<T> {
   return Object.fromEntries(
@@ -74,7 +69,7 @@ export const listForProject = query({
       if (!selected.some((item) => item._id === row._id)) selected.push(row);
     }
     if (withLedgerNote) selected.push(...(await handoffsOfOtherBranches(ctx, userId, projectId, selected)));
-    const handoffs = selected.map(toClientHandoff);
+    const handoffs = selected.map(clientHandoff);
     if (!withLedgerNote || !latestStructured[0]) return handoffs;
     return withLedgerBrief(handoffs, String(latestStructured[0]._id), await ledgerBriefFor(ctx, userId, projectId, Date.now()));
   },

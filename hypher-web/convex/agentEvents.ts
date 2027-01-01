@@ -10,6 +10,7 @@ import {
 } from "./lib/authenticatedAction";
 import type { Id } from "./_generated/dataModel";
 import { GITHUB_LOOP_SOURCE, planGithubLoopWrites } from "./lib/githubAgentEvents";
+import { storedRepo } from "./lib/handoffRows";
 import { normalizeGitHubRepo } from "../shared/githubRepo";
 import { isProductWorkReceipt, PACKET_AGENT_EVENT_FETCH_LIMIT, prioritizeAgentEventsForPacket, summarizeEvent } from "../shared/projectMemoryGenerate";
 import { applyReceiptForEvent } from "./lib/projectMemoryWrite";
@@ -496,8 +497,8 @@ async function persistAgentEventForUser(
 
 export const createForApiUser = internalMutation({
   args: createFields,
-  handler: async (ctx, args) => {
-    return await ctx.db.insert("agentEvents", args);
+  handler: async (ctx, { repo, ...event }) => {
+    return await ctx.db.insert("agentEvents", { ...event, ...storedRepo(repo) });
   },
 });
 
