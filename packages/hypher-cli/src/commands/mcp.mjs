@@ -16,7 +16,7 @@ import { CLI_VERSION } from "../env.mjs";
 import { describeWholeLedger } from "../ledger.mjs";
 import { detectAgent, forAgent, resumeHere, sealHere } from "../session.mjs";
 import { sealDecisions, sealRetirements } from "../../vendor/handoffSeal.mjs";
-import { repoIdentity } from "../../vendor/hypher-git.mjs";
+import { repoIdentity, withoutUrlCredentials } from "../../vendor/hypher-git.mjs";
 import { acknowledgeHere } from "./ack.mjs";
 import { evidenceInput } from "./seal.mjs";
 
@@ -306,6 +306,19 @@ export function withLedgerScope(message, session) {
   };
 }
 
+/**
+ * A forwarded call names its repository as the agent wrote it, and an agent may paste the remote URL with the token some
+ * setups keep in it. The token is dropped here, before the request and its line in the local log.
+ */
+function withoutRepoCredentials(message) {
+  const args = message.params?.arguments;
+  const clean = {};
+  for (const name of ["repo", "repository"]) {
+    if (typeof args?.[name] === "string") clean[name] = withoutUrlCredentials(args[name].trim());
+  }
+  return Object.keys(clean).length ? { ...message, params: { ...message.params, arguments: { ...args, ...clean } } } : message;
+}
+
 async function proxy(client, message) {
   if (!client.apiKey) {
     return { jsonrpc: "2.0", id: message.id, error: { code: -32001, message: "This computer is not connected to Hypher. Run `hypher init` in a terminal." } };
@@ -362,10 +375,10 @@ export async function handleMessage(client, message, session = { env: process.en
         return reply(await callLocalTool(name, message.params?.arguments ?? {}, context));
       }
       // The only call the bridge adds to: a bare read_ledger names the repository and branch it was started in.
-      // record_ops and every other tool go to Hypher exactly as the client sent them.
+      // record_ops and every other tool go to Hypher as the client sent them, less a credential in a repository URL.
       const resolved = activeClient(client, session);
-      if (name === "read_ledger") return await proxy(resolved, withLedgerScope(message, session));
-      return await proxy(resolved, message);
+      if (name === "read_ledger") return await proxy(resolved, withLedgerScope(withoutRepoCredentials(message), session));
+      return await proxy(resolved, withoutRepoCredentials(message));
     }
     case "prompts/list":
       return reply({ prompts: PROMPTS });

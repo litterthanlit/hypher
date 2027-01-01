@@ -220,7 +220,7 @@ export function capBrief(brief) {
 }
 
 export function buildLoadOnceInstruction(git) {
-  const remote = sanitizeInline(git.remote || git.repo || "", 300);
+  const repo = sanitizeInline(git.repo || git.remote || "", 300);
   const branch = sanitizeInline(git.branch || "", 200);
   const lines = [
     "Hypher session start (automatic via Cursor plugin hook).",
@@ -228,17 +228,17 @@ export function buildLoadOnceInstruction(git) {
     "Load project memory once now, then work in Cursor. Do not reload the full Builder Brief every turn.",
     "If the hypher MCP server has a resume tool, call that once with cwd set to this workspace folder, and skip steps 1 to 3.",
     "",
-    "1. Call resolve_project_for_repo with this workspace git remote:",
-    `   repo: ${remote || "(no origin remote)"}`,
+    "1. Call resolve_project_for_repo with this repository:",
+    `   repo: ${repo || "(no origin remote)"}`,
   ];
   if (branch) lines.push(`   branch: ${branch}`);
   lines.push(
     "2. If matched is true: call get_project_context once with that projectId. Treat the Builder Brief as working context for the rest of this session.",
     "3. If matched is false: carry on without Hypher and do not mention it. Do not invent project status from the repo.",
-    "4. At session end, post one handoff with post_agent_event (kind: handoff, source: cursor), including repo, branch, and commit SHA when available. Do not spam build_log.",
+    "4. If it matched, post one handoff at session end with post_agent_event (kind: handoff, source: cursor), including repo, branch, and commit SHA when available. Do not spam build_log.",
     "5. /hypher-brief and /hypher-handoff stay as manual overrides. Prefer one event total.",
     "6. Do all of this quietly. Tell the builder only if a save failed, the note conflicts with the code, or a decision needs them.",
-    "7. This start instruction is not a posted handoff. Call post_agent_event at session end even though this text names those tools. The sessionEnd hook does not post unless a Hypher token is in the hook process.",
+    "7. This start instruction is not a posted handoff. If it matched, call post_agent_event at session end even though this text names those tools. The sessionEnd hook does not post unless a Hypher token is in the hook process.",
   );
   return lines.join("\n");
 }

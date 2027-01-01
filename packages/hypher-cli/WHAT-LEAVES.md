@@ -230,7 +230,7 @@ Sent when a session starts or an agent resumes in a GitHub repository that has n
 
 ## 5. What your agent sends
 
-`hypher mcp` serves three local tools (`resume`, `seal`, `acknowledge`) that build requests using the code above. Every other MCP tool call from your agent is forwarded to Hypher's `/api/mcp` as the agent sent it (except a bare `read_ledger` call with no `projectId` or `repository`, to which the bridge adds the current `repository` and `branch`). Whatever text an agent puts into a forwarded tool call leaves the machine.
+`hypher mcp` serves three local tools (`resume`, `seal`, `acknowledge`) that build requests using the code above. Every other MCP tool call, and any other MCP request the bridge does not answer itself, is forwarded to Hypher's `/api/mcp` as the agent sent it, with two exceptions. A bare `read_ledger` call with no `projectId` or `repository` gets the current `repository` and `branch`. And when a call's `repo` or `repository` is a URL that holds a user name, token or password, or ends in a query, the bridge removes that part before it sends or logs the call. It does not look for one anywhere else in a forwarded call. Whatever text an agent puts into a forwarded tool call leaves the machine.
 
 The handoff text (goal, constraints, decisions and reasons, completed, unverified, open tasks, blockers, next action, and reported check commands) is written by the agent or passed to `hypher seal`.
 
@@ -266,7 +266,7 @@ The `privacy` check in `npm run baton:rehearse` (`script/baton/checks.mjs`) plan
 Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs` and its callers:
 
 - `bin/hypher` and `lib/` — installed CLI shim and pinned package copy.
-- `config.json` — installed version, API base URL, key name, this computer's label, and the path of the Node that ran `init` (never the key itself).
+- `config.json` — installed version, API base URL, key name and ID, which credential store holds the key, this computer's label, and the path of the Node that ran `init` (never the key itself).
 - `links.json` — local mapping of `owner/repo` to Hypher `projectId` and `projectName`, from `hypher link` or from a link you already made in Hypher.
 - `manifest.json` — record of files and hooks `hypher init` added, used by `hypher uninstall`.
 - `credentials` — mode `0600` file holding the API key only when the credential store is `file` (otherwise the key is stored in the macOS Keychain under service `hypher-cli` / account `api-key`, Linux `libsecret` via `secret-tool`, or provided via `HYPHER_API_KEY`).
@@ -277,7 +277,7 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `state/outbox/`, `state/outbox-meta.json`, and `state/uploaded/` — queued checkpoints, flush timestamps, and last uploaded checkpoint per branch.
 - `state/evidence/` — mode `0600` per-worktree buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).
 - `state/worktrees/` — per-worktree revision, receipt ID, last handoff snapshot, and branch seal baseline.
-- `state/cursor/` — one small file per Cursor chat, written by the plugin (repository, branch, commit, project ID, and whether a handoff was saved). Removed after about a day.
+- `state/cursor/` — one small file per Cursor chat, written by the plugin (repository, remote URL without any credential in it, branch, commit, project ID, and whether a handoff was saved). Removed after about a day.
 - `state/saves/` — per-worktree time of the last seal Hypher accepted. The Cursor plugin reads it.
 - `state/throttle/` — per-worktree timestamps for the `PostToolUse` 10 s / 60 s windows.
 - `state/verdicts/` — queued truth-check verdict reports waiting for the next `Stop`/`PreCompact`/`SessionEnd` flush.
@@ -311,7 +311,7 @@ From 0.6.0. When `hypher init` finds Cursor, it installs a plugin whose two hook
 
 In a repository nobody linked, or one linked to two projects, the two hooks send only `list_projects`. File contents, diffs and command output are never sent. When a chat ends, the hook sends no handoff if the agent already saved one. To know that, it reads the CLI's own record of accepted saves, and the end of Cursor's transcript, both on this computer. The transcript is never sent.
 
-The plugin also installs instructions for the agent: a rule, skills, the `/hypher-brief` and `/hypher-handoff` commands, and the text the start hook gives when it could not load the project. They can ask the agent to call `resolve_project_for_repo` with the repository's remote URL and branch, **also when nobody linked that repository**, and then `get_project_context`, `get_synthesis_input`, `write_project_memory` or `post_agent_event` with a summary the agent writes. `hypher mcp` forwards those calls as the agent sent them.
+The plugin also installs instructions for the agent: a rule, skills, the `/hypher-brief` and `/hypher-handoff` commands, and the text the start hook gives when it could not load the project. They can ask the agent to call `resolve_project_for_repo` with the repository's `owner/repo` and branch, **also when nobody linked that repository**. For a remote that is not on GitHub, the start hook's text gives the remote URL instead, without any credential in it. In a linked repository they can then ask for `get_project_context`, `get_current_state`, `get_next_move`, `get_synthesis_input`, `write_project_memory` (a project note the agent writes), and `post_agent_event` with a summary the agent writes, the repository, branch and commit. If you run `/hypher-handoff` in a repository nobody linked, the agent can send that `post_agent_event` too, and **Hypher stores it** in your account without a project. `hypher mcp` forwards these calls as [section 5](#5-what-your-agent-sends) says.
 
 ### `POST /api/agent/events`
 

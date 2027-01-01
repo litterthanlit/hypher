@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync, statSync, existsSync, utimesSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, readdirSync, rmSync, statSync, existsSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -115,6 +115,28 @@ test("load-once instruction asks for one resolve + one brief + one handoff", () 
   assert.match(text, /\/hypher-handoff/);
   assert.match(text, /This start instruction is not a posted handoff/);
   assert.equal(textLooksLikePostedHandoff(text), false);
+});
+
+test("a token kept in the remote URL reaches neither the agent's instructions nor the session files", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hypher-git-"));
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
+  execFileSync("git", ["remote", "add", "origin", "https://x-access-token:not-a-real-token@github.com/acme/widgets.git"], { cwd: dir });
+  const markers = mkdtempSync(join(tmpdir(), "hypher-hook-"));
+  const env = { HYPHER_HOOK_MARKER_DIR: markers };
+  const output = await runSessionStart({ input: { session_id: "s-token", workspace_roots: [dir] }, env, git: detectGitIdentity(dir) });
+  assert.match(output.additional_context, /repo: acme\/widgets$/m);
+  assert.doesNotMatch(JSON.stringify(output), /not-a-real-token/);
+  for (const file of readdirSync(markers)) assert.doesNotMatch(readFileSync(join(markers, file), "utf8"), /not-a-real-token/);
+  assert.equal(readdirSync(markers).length, 1);
+});
+
+test("the plugin's own text asks for owner/repo, never the remote URL", () => {
+  const plugin = join(here, "..");
+  for (const file of ["commands/hypher-brief.md", "rules/use-hypher-context.mdc", "skills/start-session/SKILL.md", "skills/end-session/SKILL.md", "skills/thicken-note/SKILL.md"]) {
+    const text = readFileSync(join(plugin, file), "utf8");
+    assert.match(text, /`owner\/repo`/, file);
+    assert.match(text, /never (send )?the (remote )?URL/i, file);
+  }
 });
 
 test("injected brief tells the agent not to reload every turn", () => {

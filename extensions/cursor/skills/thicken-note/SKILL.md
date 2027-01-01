@@ -12,8 +12,8 @@ There is no Generate button. Do not use MCP sampling. Do not ask for `ANTHROPIC_
 ## Steps
 
 1. Resolve `projectId` if this session does not already have one:
-   - `git remote get-url origin`
-   - Call `resolve_project_for_repo` with that URL (and branch if available).
+   - Read `owner/repo` from `git remote get-url origin`.
+   - Call `resolve_project_for_repo` with `owner/repo` (and branch if available), never the URL itself: it can hold a token.
    - If unmatched: stop. Do not invent status. Point at https://hypher.app/app/settings/integrations only if the user asked for this.
 2. Call `get_synthesis_input` with the `projectId`.
 3. If `needsSynthesis` is false, stop. Do not call `write_project_memory`. Tell the user the note is already thick only if they asked for this.
