@@ -29,7 +29,7 @@ Sent once when you run `hypher init` (without a key, or with one Hypher no longe
 |---|---|---|---|
 | `purpose` | Why confirmation was requested (`connect`, `link`, `approve`, or `retire`) | `"connect"` | CLI command (`src/device.mjs`) |
 | `machineName` | Short label for this computer | `"builder-mac"` | `HYPHER_MACHINE_NAME` or `os.hostname()` (`src/env.mjs`) |
-| `repository` | GitHub `owner/repo` (for `link`, `approve`, or `retire`) | `"acme/widgets"` | `git remote get-url origin` |
+| `repository` | GitHub `owner/repo` (for `link`, `approve`, or `retire`, and for `connect` when `hypher init` runs in a repository with no link on this computer) | `"acme/widgets"` | `git remote get-url origin` |
 | `projectId` | Linked Hypher project ID (when linked locally, for `approve` / `retire`) | `"proj_0001"` | `~/.hypher/links.json` |
 | `itemId` | Ledger display ID (`d-N` or `c-N`, for `approve` / `retire`) | `"d-1"` | CLI positional argument |
 | `branch` | Current git branch name (for `approve` / `retire`) | `"main"` | `git rev-parse --abbrev-ref HEAD` |
@@ -77,7 +77,7 @@ Sent during `resume` (including `SessionStart`) only when an older server omits 
 
 ### `GET /api/cli/ledger`
 
-Sent when you run `hypher resume --full` on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or, on such a project, when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100), or when `hypher seal --retire-constraint` is given words, or comes with new rules, and looks up active constraints (`kind=constraint`). The `Stop` hook also sends it before it asks an agent for a save (`section=workstreams`, `limit=1`), to learn whether these files were already saved through another door; the comparison happens on this computer. On a project with the decision ledger enabled, the first save after a branch switch, with no resume in between, sends it too (same two parameters), to learn whether the new branch already has a save this session has not read. Sends no request body.
+Sent when you run `hypher resume --full`, or an agent calls the MCP bridge's `resume` tool with `full`, on a project with the decision ledger enabled (reads `items`, `disputes`, and `workstreams`, up to 20 pages of 100 rows per list), or, on such a project, when `hypher seal --replaces "<words>"` looks up active decision IDs (`section=items`, `kind=decision`, one page of 100), or when `hypher seal --retire-constraint` is given words, or comes with new rules, and looks up active constraints (`kind=constraint`). The bridge's `seal` tool does the same lookups for `replaces` and `retireConstraints`. The `Stop` hook also sends it before it asks an agent for a save (`section=workstreams`, `limit=1`), to learn whether these files were already saved through another door; the comparison happens on this computer. On a project with the decision ledger enabled, the first save after a branch switch, with no resume in between, sends it too (same two parameters), to learn whether the new branch already has a save this session has not read. Sends no request body.
 
 | Query parameter | What it is | Example | Source |
 |---|---|---|---|
@@ -95,7 +95,7 @@ Sent best-effort at `Stop`, `PreCompact`, and `SessionEnd` (up to 5 queued repor
 | Field | What it is | Example | Source |
 |---|---|---|---|
 | `receiptId` | Receipt ID returned by `prepare_handoff` | `"rcpt-0001"` | Prior `prepare_handoff` response |
-| `verdict.kind` | Truth-check verdict kind (`identical`, `same-commit-dirty`, `ahead`, `behind`, `diverged`, `different-branch`, `rewritten`, `no-remote`, `unverified`) | `"identical"` | Local `truthCheck` (`vendor/hypher-git.mjs`) |
+| `verdict.kind` | Truth-check verdict kind (`identical`, `committed-since`, `ahead`, `edited-since`, `rewritten`, `behind`, `diverged`, `wrong-repository`, `no-baseline`) | `"identical"` | Local `truthCheck` (`vendor/hypher-git.mjs`) |
 | `verdict.stop` | Whether the verdict told the agent to pause and inspect | `false` | Local `truthCheck` |
 | `verdict.ahead` | Optional commit count ahead of saved commit | `1` | Local `truthCheck` |
 | `verdict.behind` | Optional commit count behind saved commit | `0` | Local `truthCheck` |
@@ -117,7 +117,7 @@ Every MCP tool call and MCP bridge pass-through is posted as JSON-RPC 2.0 to `/a
 
 ### Tool `prepare_handoff`
 
-Sent on `hypher resume`, `SessionStart`, the MCP bridge's `resume` tool or `hypher://handoff` resource, and the bridge's `seal` tool when nothing was resumed here yet, or when the CLI itself stops the save because this session must resume first (a save the server refuses as out of date does not trigger this).
+Sent on `hypher resume`, `SessionStart`, the MCP bridge's `resume` tool, `resume` prompt or `hypher://handoff` resource, and the bridge's `seal` tool when nothing was resumed here yet, or when the CLI itself stops the save because this session must resume first (a save the server refuses as out of date does not trigger this).
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -214,7 +214,7 @@ Sent when the agent or builder runs `hypher ack` or calls the MCP bridge's `ackn
 
 ### Tool `list_projects`
 
-Sent when a session starts or an agent resumes in a GitHub repository that has no link on this computer, by `hypher init` and `hypher doctor` there, by `hypher link`, and again when Hypher refuses a saved link. In a Claude Code cloud session (`CLAUDE_CODE_REMOTE=true`) with no saved link, any other hook or a `seal` can send it too. The answer lists your account's projects and the repository each one is linked to. The CLI looks for an exact `owner/repo` match on this computer and keeps only that link, so **this lookup does not send the name of a repository you never linked**. `hypher link` sends it afterwards, when it opens the browser page where you pick the project, and a bare `read_ledger` call sends it too. Once a link is found, the requests above apply to that repository. `hypher doctor`, and `hypher init` on a computer that already has a key, also send it to verify that Hypher is reachable and that the key works. Sends an empty `arguments` object (`{}`).
+Sent when a session starts or an agent resumes in a GitHub repository that has no link on this computer, by `hypher init` and `hypher doctor` there, by `hypher link`, and again when Hypher refuses a saved link. In a Claude Code cloud session (`CLAUDE_CODE_REMOTE=true`) with no saved link, any other hook or a `seal` can send it too. The answer lists your account's projects and the repository each one is linked to. The CLI looks for an exact `owner/repo` match on this computer and keeps only that link, so **this lookup does not send the name of a repository you never linked**. `hypher link` sends it afterwards, when it opens the browser page where you pick the project. `hypher init` sends it when it opens that page to connect this computer, and a bare `read_ledger` call sends it too. Once a link is found, the requests above apply to that repository. `hypher doctor`, and `hypher init` on a computer that already has a key, also send it to verify that Hypher is reachable and that the key works. Sends an empty `arguments` object (`{}`).
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -237,7 +237,7 @@ The handoff text (goal, constraints, decisions and reasons, completed, unverifie
 Where secret scanning runs (using the shared list in `hypher-web/shared/secretScan.ts` / `vendor/secretScan.mjs`):
 
 - **Before leaving the machine:**
-  - `hypher seal` and the MCP `seal` tool scan the whole seal input (`findSecretInValue(seal)` in `src/session.mjs`) and refuse the save with the field name and secret shape, sending nothing.
+  - `hypher seal` and the MCP `seal` tool scan the whole seal input (`findSecretInValue(seal)` in `src/session.mjs`) and refuse the save with the field name and secret shape, sending none of it.
   - Ledger saves (`record_ops` built by `seal`) also scan every op and `repo` field (`vendor/ledgerOps.mjs`) and refuse locally, sending nothing.
   - Checkpoints scan each file name (`findSecret(name)` in `src/hooks/index.mjs`) and replace any match with `[file name withheld]`. Hook-captured commands and queued checkpoint evidence must also pass the shared safe check-command allowlist (`vendor/checkCommand.mjs`) or are dropped before persistence and before upload.
   - Forwarded MCP calls other than `seal` are not scanned by `hypher mcp` before forwarding.
@@ -248,14 +248,14 @@ Where secret scanning runs (using the shared list in `hypher-web/shared/secretSc
 
 ## 6. Your computer's name
 
-`POST /api/cli/device` sends `machineName` during `hypher init` and `hypher link` so Hypher can label the API key created for this computer.
+`POST /api/cli/device` sends `machineName` during `hypher init`, `hypher link`, `hypher approve` and `hypher retire`. Hypher shows it on the page where you confirm, and uses it to label the API key created for this computer.
 
-By default, `machineName` (`src/env.mjs`) takes `os.hostname()`, strips a trailing `.local`, replaces characters outside `A-Z`, `a-z`, `0-9`, `_`, `.`, `-` with `-`, and caps the result at 60 characters (for example `builder-mac`). On macOS, a computer's host name often contains its owner's name. Set `HYPHER_MACHINE_NAME` before running `hypher init` or `hypher link` to send a custom label instead.
+By default, `machineName` (`src/env.mjs`) takes `os.hostname()`, strips a trailing `.local`, replaces characters outside `A-Z`, `a-z`, `0-9`, `_`, `.`, `-` with `-`, and caps the result at 60 characters (for example `builder-mac`). On macOS, a computer's host name often contains its owner's name. Set `HYPHER_MACHINE_NAME` before running any of these commands to send a custom label instead.
 
 ## 7. What is read and not sent
 
 - **File contents:** hashed locally with `git` into a temporary index file to compute `treeHash` / `dirtyFingerprint`. File contents never leave the machine.
-- **`PostToolUse` and `PostToolUseFailure` hook payloads:** Claude Code passes `tool_input`, `tool_response`, and `error` (which can include file contents and command output). For edit tools, `postToolUse` in `src/hooks/index.mjs` reads only `cwd` and `tool_name`. For `Bash`, `extractBashEvidence` (`src/evidence.mjs`) reads only `tool_input.command` (kept only if it matches the single-line check-command and safe-environment allowlist in `vendor/checkCommand.mjs` and passes secret/credential scanning; never rewritten), `tool_response.interrupted` / `is_interrupt`, and the integer exit code parsed from `error` — never `stdout`, `stderr`, or raw `error` text.
+- **`PostToolUse` and `PostToolUseFailure` hook payloads:** Claude Code passes `tool_input`, `tool_response`, and `error` (which can include file contents and command output). For edit tools, `postToolUse` in `src/hooks/index.mjs` reads only `cwd`, `tool_name` and `session_id`, and sends none of the three. For `Bash`, `extractBashEvidence` (`src/evidence.mjs`) reads only `tool_input.command` (kept only if it matches the single-line check-command and safe-environment allowlist in `vendor/checkCommand.mjs` and passes secret/credential scanning; never rewritten), `tool_response.interrupted` / `is_interrupt`, and the integer exit code parsed from `error` — never `stdout`, `stderr`, or raw `error` text.
 - **Session transcripts and command output:** never read or uploaded by this CLI.
 - **Checkout folder path (`worktreePath`):** omitted by this CLI (`src/snapshot.mjs`). Only the standalone helper script `hypher-web/tools/codex-claude-handoff.mjs` calls `handoffRepoSnapshot` (which includes `worktreePath`); this CLI does not call it.
 
@@ -298,7 +298,7 @@ From 0.6.0. When `hypher init` finds Cursor, it installs a plugin whose two hook
 
 | When | Request | What it carries |
 |---|---|---|
-| A chat starts | `list_projects` | Nothing about the repository. The match is made on this computer |
+| A chat starts, and again when it ends if no linked project was found at the start | `list_projects` | Nothing about the repository. The match is made on this computer |
 | A chat starts in a linked repository | `get_project_context` | The project's ID |
 | A chat of 5 seconds or more ends in a linked repository | One handoff to Hypher's agent events | `owner/repo`, branch, commit, project name, why and how long the chat ran, and up to 30 changed file names with their git status. A name that looks like a secret becomes `[file name withheld]` |
 
