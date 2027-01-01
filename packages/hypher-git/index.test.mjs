@@ -416,19 +416,79 @@ test("handoffEditsKept cannot tell for unrelated histories or a missing tree", (
   }
 });
 
-test("a commit missing from a shallow clone says the clone is shallow", () => {
+test("a shallow checkout stops when its history cannot establish the handoff's ancestry", () => {
   const repo = tempRepo();
   const dir = tempDir();
   try {
     repo.commitFile("b.txt", "b\n");
     const saved = snapshot(repo);
     repo.commitFile("c.txt", "c\n");
+    repo.commitFile("d.txt", "d\n");
     const clone = path.join(dir, "clone");
     execFileSync("git", ["clone", "-q", "--depth", "1", `file://${repo.dir}`, clone]);
     execFileSync("git", ["remote", "set-url", "origin", "git@github.com:acme/widgets.git"], { cwd: clone });
     const verdict = truthCheck(clone, saved);
     assert.deepEqual([verdict.kind, verdict.stop, verdict.commitMissing, verdict.shallow], ["behind", true, true, true]);
     assert.equal(truthCheck(repo.dir, { ...saved, commit: "f".repeat(40) }).shallow, undefined);
+  } finally {
+    repo.cleanup();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a shallow boundary with the saved commit as its only parent proves a clean advance", () => {
+  const repo = tempRepo();
+  const dir = tempDir();
+  try {
+    const saved = snapshot(repo);
+    repo.commitFile("b.txt", "b\n");
+    const decoy = "f".repeat(saved.commit.length);
+    repo.run("commit", "-q", "--amend", "-m", `advance\n\nparent ${decoy}`);
+    repo.commitFile("c.txt", "c\n");
+    const clone = path.join(dir, "clone");
+    execFileSync("git", ["clone", "-q", "--depth", "2", `file://${repo.dir}`, clone]);
+    const run = (...args) => execFileSync("git", args, { cwd: clone, encoding: "utf8" }).trim();
+    run("remote", "set-url", "origin", "git@github.com:acme/widgets.git");
+    for (const change of [{ dirty: true }, { dirty: undefined }, { branch: "other" },
+      { repository: "acme/other" }, { commit: saved.commit.slice(0, 7) }, { commit: decoy }]) {
+      assert.equal(truthCheck(clone, { ...saved, ...change }).stop, true);
+    }
+    writeFileSync(path.join(clone, "a.txt"), "local edit");
+    assert.equal(truthCheck(clone, saved).stop, true);
+    run("add", "a.txt");
+    run("restore", "--source=HEAD", "--worktree", "a.txt");
+    assert.equal(truthCheck(clone, saved).stop, true, "staged edit with a clean worktree");
+    run("restore", "--staged", "a.txt");
+    const verdict = truthCheck(clone, saved);
+    assert.deepEqual([verdict.kind, verdict.stop, verdict.ahead, verdict.shallow, verdict.commitMissing, verdict.filesUnavailable],
+      ["ahead", false, 2, true, true, true]);
+    assert.equal(verdict.files, undefined);
+    assert.equal(truthCheck(clone, { ...saved, dirtyFingerprint: `tree:${saved.tree}` }).ahead, 2);
+    assert.equal(run("rev-parse", "--is-shallow-repository"), "true");
+    assert.equal(run("status", "--porcelain"), "");
+    run("switch", "--detach", "-q");
+    assert.equal(truthCheck(clone, { ...saved, branch: "HEAD" }).stop, true);
+  } finally {
+    repo.cleanup();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a shallow merge boundary cannot establish the count through its unseen second parent", () => {
+  const repo = tempRepo();
+  const dir = tempDir();
+  try {
+    repo.run("switch", "-q", "-c", "side");
+    repo.commitFile("side.txt", "side\n");
+    repo.run("switch", "-q", "main");
+    repo.commitFile("b.txt", "b\n");
+    const saved = snapshot(repo);
+    repo.run("merge", "-q", "--no-ff", "side", "-m", "merge");
+    const clone = path.join(dir, "clone");
+    execFileSync("git", ["clone", "-q", "--depth", "1", `file://${repo.dir}`, clone]);
+    execFileSync("git", ["remote", "set-url", "origin", "git@github.com:acme/widgets.git"], { cwd: clone });
+    const verdict = truthCheck(clone, saved);
+    assert.deepEqual([verdict.kind, verdict.stop, verdict.shallow], ["behind", true, true]);
   } finally {
     repo.cleanup();
     rmSync(dir, { recursive: true, force: true });
