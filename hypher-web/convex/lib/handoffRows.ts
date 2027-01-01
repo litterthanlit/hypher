@@ -5,6 +5,7 @@ import { handoffProposalValidator } from "./structuredHandoffValidators";
 import { normalizeGitHubRepo } from "../../shared/githubRepo";
 import type { BranchSave } from "../../shared/ledgerNote";
 import { LEDGER_MAX_OPS_PER_CALL } from "../../shared/ledgerOps";
+import { v1CallKey } from "../../shared/ledgerSync";
 import { findSecretInValue } from "../../shared/secretScan";
 import { renderHandoffPacket, snapshotWithoutLogin, withoutRepoLogin, type HandoffProposalV1 } from "../../shared/structuredHandoff";
 
@@ -89,36 +90,52 @@ export async function lastAgentSave(
   branch: string,
   revision: number
 ): Promise<BranchSave | null> {
-  const rows = (marker: true | undefined, after: number) => ctx.db
+  const rows = (marker: true | undefined, after: number, before: number) => ctx.db
     .query("handoffs")
     .withIndex("by_user_project_branch_save", (q) => q.eq("userId", userId).eq("projectId", projectId)
-      .eq("proposal.repo.branch", branch).eq("agentSave", marker).gt("revision", after))
+      .eq("proposal.repo.branch", branch).eq("agentSave", marker).gt("revision", after).lt("revision", before))
     .order("desc");
-  const saved = await rows(true, 0).first();
-  const stamp = (row: Doc<"handoffs">): BranchSave => {
-    const agent = row.sourceAgent;
-    return agent && !findSecretInValue(agent)
-      ? { agent, at: row.generatedAt } : { at: row.generatedAt };
-  };
-  if (saved?.revision === revision) return stamp(saved);
+  const opsOf = (idempotencyKey: string) => ctx.db.query("handoffOps").withIndex("by_user_project_idempotency", (q) =>
+    q.eq("userId", userId).eq("projectId", projectId).eq("idempotencyKey", idempotencyKey));
 
-  // Older rows and v1 saves in off/shadow have no marker. Look only on this branch, bounded
-  // even for old projects with many human edits. If the history is unclear, omit the date.
-  let scanned = 0;
-  for await (const row of rows(undefined, saved?.revision ?? 0)) {
-    // The first unclassified row bounds older saves. Only checkpoints after it are certainly newer.
-    if (++scanned > 20) return { possibleAt: row.generatedAt };
-    if (!hasAgent(row.sourceAgent)) continue;
-    const key = row.idempotencyKey;
-    if (!row.submitted && key) {
-      const ops = await ctx.db.query("handoffOps").withIndex("by_user_project_idempotency", (q) =>
-        q.eq("userId", userId).eq("projectId", projectId).eq("idempotencyKey", key)
-      ).take(LEDGER_MAX_OPS_PER_CALL);
-      if (ops.some((op) => op.revision === row.revision) && !ops.some(savesAgentWork)) continue;
+  const saveBefore = async (before: number): Promise<Doc<"handoffs"> | { possibleAt: number } | null> => {
+    const marked = await rows(true, 0, before).first();
+    if (marked?.revision === before - 1) return marked;
+
+    // Older rows and v1 saves in off/shadow have no marker. Look only on this branch, bounded
+    // even for old projects with many human edits. If the history is unclear, omit the date.
+    let scanned = 0;
+    for await (const row of rows(undefined, marked?.revision ?? 0, before)) {
+      // The first unclassified row bounds older saves. Only checkpoints after it are certainly newer.
+      if (++scanned > 20) return { possibleAt: row.generatedAt };
+      if (!hasAgent(row.sourceAgent)) continue;
+      const key = row.idempotencyKey;
+      if (!row.submitted && key) {
+        const ops = await opsOf(key).take(LEDGER_MAX_OPS_PER_CALL);
+        if (ops.some((op) => op.revision === row.revision) && !ops.some(savesAgentWork)) continue;
+      }
+      return row;
     }
-    return stamp(row);
-  }
-  return saved ? stamp(saved) : null;
+    return marked;
+  };
+
+  /**
+   * The save's revision and the one its writer had read. Only an op keeps the second. A v1 save that changed nothing
+   * leaves none, so the save before it counts. A save from before the ledger was on had to start from the newest.
+   */
+  const callOf = async (save: Doc<"handoffs">, more = 5): Promise<BranchSave["call"]> => {
+    const at = save.revision ?? 0;
+    // The ops of a v1 save have a key the server made.
+    const op = await opsOf(save.submitted || !save.idempotencyKey ? v1CallKey(at) : save.idempotencyKey).first();
+    if (op?.revision === at) return { revision: at, baseRevision: op.baseRevision };
+    const before = save.agentSave && more ? await saveBefore(at) : null;
+    return before && !("possibleAt" in before) ? callOf(before, more - 1) : { revision: at, baseRevision: at };
+  };
+
+  const last = await saveBefore(revision + 1);
+  if (!last || "possibleAt" in last) return last;
+  const agent = last.sourceAgent;
+  return { ...(agent && !findSecretInValue(agent) ? { agent } : {}), at: last.generatedAt, call: await callOf(last) };
 }
 
 /**

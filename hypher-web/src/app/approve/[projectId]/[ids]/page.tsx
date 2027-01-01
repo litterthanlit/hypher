@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { fetchQuery } from "convex/nextjs";
 import { api } from "../../../../../convex/_generated/api";
 import { parseApprovalIds } from "../../../../../shared/decisionApproval";
+import { LEDGER_MAX_TEXT } from "../../../../../shared/ledgerOps";
 import { requireBetaAccess, ServerAuthError } from "@/lib/serverAuth";
 
 export const metadata = { title: "Approve a decision · Hypher", robots: { index: false } };
@@ -9,6 +10,7 @@ export const metadata = { title: "Approve a decision · Hypher", robots: { index
 const PROBLEMS: Record<string, string> = {
   answered: "This was already answered, so your last press changed nothing.",
   changed: "This changed after you opened it, so nothing was approved. Read it again below.",
+  secret: "Your reason looks like it holds a password or a key, so nothing was saved. Leave it out and answer again.",
   busy: "Too many answers in a few minutes. Wait a little, then try again.",
   failed: "That did not go through, and nothing changed. Try again.",
 };
@@ -100,6 +102,11 @@ export default async function ApprovePage({ params, searchParams }: {
         <form method="post" action="/api/decisions/answer">
           <input type="hidden" name="projectId" value={projectId} />
           {open.map((item) => <input key={item.id} type="hidden" name="decision" value={`${item.id}:${item.shown}`} />)}
+          {/* Enter in a one-line field would press the first button, which is the yes. */}
+          <p className="approve-reason">
+            <label htmlFor="approve-reason">If no, tell agents why (optional)</label>
+            <textarea id="approve-reason" name="reason" rows={2} maxLength={LEDGER_MAX_TEXT} className="connect-code-input" />
+          </p>
           <div className="connect-actions">
             {pickOne ? null : (
               <button type="submit" name="answer" value="approve" className="settings-github-connect">

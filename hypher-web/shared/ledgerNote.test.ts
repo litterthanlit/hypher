@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { NOTE_CHAR_LIMIT, NOTE_FIRST_REPLY, NOTE_FRAME_CLOSE, NOTE_FRAME_OPEN, type NoteVerdict } from "./handoffNote";
 import { LEDGER_NOTE_BUDGET, renderLedgerNote, type LedgerNoteInput } from "./ledgerNote";
 import { constraintAdd, decisionAdd, decisionApprove, decisionRetire, decisionSupersede, LedgerSim, seal } from "./ledgerTestKit";
+import { stockReason } from "./rejectedIdeas";
 
 const HINT = "run `hypher resume --full`";
 const TREE = "a".repeat(40);
@@ -62,7 +63,7 @@ describe("ledger note: contents and order", () => {
     expect(line(note(sim), "Tree:")).toContain("not checked here");
   });
 
-  it("shows retired items only as Replaces, never by their words", () => {
+  it("shows what an agent retired or replaced only as Replaces, never by its words", () => {
     const sim = new LedgerSim();
     sim.accept([decisionAdd("Use Postgres", "Team knows it"), decisionAdd("Use Redis", "Fast cache"), constraintAdd("Keep it small")]);
     sim.accept([decisionSupersede("d-1", "Use SQLite", "Single file"), decisionRetire("d-2", "Not needed"), { type: "constraint.retire", id: "c-1", reason: "Done" }]);
@@ -166,6 +167,189 @@ describe("ledger note: disputes are shown, and shown first", () => {
   });
 });
 
+describe("ledger note: what the user turned down", () => {
+  const user = { origin: "human" } as const;
+  const REJECTED = "Rejected or retired by the user (do not propose or build these again unless the user asks): ";
+
+  it("names each idea and the user's reason right after the decisions, and says when there is no reason", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use a fixed window", "Simple"), decisionAdd("Keep a sliding log"), decisionAdd("Refill with setInterval")]);
+    sim.accept([decisionRetire("d-2", stockReason("The builder said no")), decisionRetire("d-3", "Leaks a timer per key")], user);
+    const all = lines(note(sim));
+    const at = all.findIndex((item) => item.startsWith("Decisions:"));
+    expect(all.slice(at, at + 3)).toEqual([
+      "Decisions: d-1: Use a fixed window (agent report), because Simple.",
+      `${REJECTED}"Refill with setInterval", because Leaks a timer per key. "Keep a sliding log" (no reason given).`,
+      "Completed (agent-reported, not verified): none.",
+    ]);
+  });
+
+  it("marks an idea that an agent brought back, and drops both once the user wants it", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis")]);
+    sim.accept([decisionRetire("d-1", "Too slow")], user);
+    sim.accept([decisionAdd("Use Redis", "Fast now"), constraintAdd("Use Redis.")]);
+    expect(line(note(sim), "Decisions:")).toBe("Decisions: d-2: Use Redis (agent report; the user rejected or retired this before), because Fast now.");
+    expect(line(note(sim), "Constraints:")).toBe("Constraints: c-1: Use Redis. (agent report; the user rejected or retired this before).");
+    expect(line(note(sim), "Rejected")).toBe(`${REJECTED}"Use Redis", because Too slow.`);
+    sim.accept([decisionApprove("d-2", "cap_1")], approvedBy("cap_1"));
+    expect(line(note(sim), "Decisions:")).toBe("Decisions: d-2: Use Redis (approved; pinned decision), because Fast now.");
+    expect(line(note(sim), "Constraints:")).toBe("Constraints: c-1: Use Redis. (agent report).");
+    expect(line(note(sim), "Rejected")).toBe("");
+  });
+
+  it("names ten at most and counts the others, with how to read them", () => {
+    const sim = new LedgerSim();
+    sim.accept(Array.from({ length: 12 }, (_, index) => decisionAdd(`Idea ${index + 1}`)));
+    for (let index = 1; index <= 12; index += 1) sim.accept([decisionRetire(`d-${index}`, "Too slow")], user);
+    expect(line(note(sim), "Rejected").match(/"Idea \d+"/g)).toEqual(Array.from({ length: 10 }, (_, index) => `"Idea ${12 - index}"`));
+    expect(line(note(sim), "2 more")).toBe(`2 more rejected or retired by the user: ${HINT}; set includeRetired.`);
+    expect(line(note(sim, { readHint: null }), "2 more")).toBe("2 more rejected or retired by the user.");
+  });
+
+  it("gives them room after every rule and before an agent's own reports, and counts the ones left out", () => {
+    const long = (label: string) => `${label}: ${"x".repeat(240)}`;
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis"), ...Array.from({ length: 30 }, (_, index) => decisionAdd(long(`Report ${index}`), long("Reason")))]);
+    sim.accept([decisionRetire("d-1", "Too slow")], user);
+    expect(line(note(sim), "Rejected")).toBe(`${REJECTED}"Use Redis", because Too slow.`);
+    expect(line(note(sim), "Decisions:")).toContain("d-31:");
+    sim.accept(Array.from({ length: 40 }, (_, index) => constraintAdd(long(`Rule ${index}`))), user);
+    const full = note(sim);
+    expect(full.length).toBeLessThanOrEqual(LEDGER_NOTE_BUDGET);
+    expect(line(full, "Rejected")).toBe("");
+    expect(line(full, "1 more rejected")).toBe(`1 more rejected or retired by the user: ${HINT}; set includeRetired.`);
+  });
+
+  it("gives decisions the user wrote room before them, and before agents' reports", () => {
+    const long = (label: string) => `${label}: ${"x".repeat(240)}`;
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Postgres")]);
+    sim.accept([decisionApprove("d-1", "cap_1")], approvedBy("cap_1"));
+    sim.accept(Array.from({ length: 20 }, (_, index) => decisionAdd(long(`Written ${index}`), "Mine")), user);
+    sim.accept(Array.from({ length: 10 }, (_, index) => decisionAdd(long(`Idea ${index}`))));
+    for (let id = 22; id <= 31; id += 1) sim.accept([decisionRetire(`d-${id}`, long("No"))], user);
+    sim.accept([decisionAdd("Use Redis")]);
+    const text = note(sim);
+    expect(line(text, "Decisions:")).toMatch(/^Decisions: d-1: Use Postgres \(approved; pinned decision\), because .*? d-21: Written 19/);
+    expect(line(text, "Decisions:").match(/Written \d+/g)).toHaveLength(20);
+    expect(line(text, "Decisions:")).not.toContain("Use Redis");
+    expect(line(text, "Rejected").match(/"Idea \d/g)?.length).toBeGreaterThan(0);
+  });
+});
+
+describe("ledger note: what the user decided without this branch knowing", () => {
+  const user = { origin: "human" } as const;
+  const search = { branch: "feat/search" };
+  const store = { branch: "feat/store" };
+  /** The note for a branch whose last save is its last call by an agent in the log. */
+  const after = (sim: LedgerSim, { branch } = search) => {
+    const { revision, baseRevision } = sim.log.filter((entry) => entry.branch === branch && entry.origin === "agent").at(-1)!;
+    return note(sim, { branch, branchSave: { at: 6 * 60_000, agent: "codex", call: { revision, baseRevision } } });
+  };
+  const verified = (origin: "human" | "agent", id: string) => ({ context: () => ({ origin, verifiedCaptureRef: `cap_${id}` }) });
+  const approve = (sim: LedgerSim, id: string) => sim.accept([decisionApprove(id, `cap_${id}`)], verified("human", id));
+  /** One suggestion on feat/search, then two on feat/store. */
+  const twoBranches = () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Search by phrase", "Users ask for it"), seal("Index it", "Search")], search);
+    sim.accept([decisionAdd("Store lower case", "Cheaper to match"), decisionAdd("Keep two copies", "Safer"), seal("Migrate", "Store")], store);
+    return sim;
+  };
+
+  it("marks a decision the user approved on another branch and a rule they wrote, and not what agents report", () => {
+    const sim = twoBranches();
+    approve(sim, "d-2");
+    sim.accept([constraintAdd("No new services")], { ...user, ...store });
+    expect(line(after(sim), "Constraints:")).toBe("Constraints: c-1: No new services (human-sourced; new to this branch).");
+    expect(line(after(sim), "Decisions:")).toBe(
+      "Decisions: d-2: Store lower case (approved; pinned decision; new to this branch, from feat/store), because Cheaper to match. d-3: Keep two copies (agent report), because Safer. d-1: Search by phrase (agent report), because Users ask for it."
+    );
+  });
+
+  it("goes by what the last writer had read, and not by what its own save approved", () => {
+    const sim = twoBranches();
+    approve(sim, "d-2");
+    sim.accept([seal("Rank it")], { ...search, base: 2 });
+    expect(after(sim)).toContain("d-2: Store lower case (approved; pinned decision; new to this branch, from feat/store),");
+    sim.accept([seal("Ship it")], search);
+    expect(after(sim)).toContain("d-2: Store lower case (approved; pinned decision),");
+    sim.accept([decisionApprove("d-3", "cap_d-3"), seal("Ship it")], { ...search, ...verified("agent", "d-3") });
+    expect(after(sim)).toContain("d-3: Keep two copies (approved; pinned decision),");
+  });
+
+  it("says so when the user approved this branch's own suggestion after its last save", () => {
+    const sim = twoBranches();
+    sim.accept([constraintAdd("Keep the index small")], search);
+    approve(sim, "d-1");
+    sim.accept([constraintAdd("Keep the index small")], { ...user, ...store });
+    expect(after(sim)).toContain("d-1: Search by phrase (approved; pinned decision; approved since this branch's last save),");
+    expect(after(sim)).toContain("c-1: Keep the index small (human-sourced; approved since this branch's last save).");
+    expect(after(sim, store)).toContain("c-1: Keep the index small (human-sourced; new to this branch, from feat/search).");
+    sim.accept([seal("Rank it")], { ...search, base: 3 });
+    expect(after(sim)).toContain("d-1: Search by phrase (approved; pinned decision),");
+    expect(after(sim)).toContain("c-1: Keep the index small (human-sourced).");
+  });
+
+  it("marks an idea the user turned down since, with or without a reason", () => {
+    const sim = twoBranches();
+    sim.accept([decisionRetire("d-2", "Breaks Turkish"), decisionRetire("d-3", stockReason("The builder said no"))], user);
+    sim.accept([seal("Rank it")], { ...search, base: 2 });
+    expect(line(after(sim), "Rejected")).toContain(': "Store lower case" (new to this branch), because Breaks Turkish. "Keep two copies" (new to this branch; no reason given).');
+    sim.accept([seal("Ship it")], search);
+    expect(line(after(sim), "Rejected")).toContain(': "Store lower case", because Breaks Turkish. "Keep two copies" (no reason given).');
+  });
+
+  it("marks nothing for a branch with no save of its own, or one whose last save is not known for sure", () => {
+    const sim = twoBranches();
+    approve(sim, "d-2");
+    sim.accept([decisionRetire("d-3")], user);
+    const call = { revision: 1, baseRevision: 0 };
+    for (const extra of [{ branch: "feat/fresh", branchSave: { at: 1, call } }, { ...search, branchSave: { possibleAt: 1 } }, { ...search, branchSave: null }, search]) {
+      expect(note(sim, extra)).toContain("d-2: Store lower case (approved; pinned decision),");
+      expect(note(sim, extra)).not.toContain("new to this branch");
+    }
+  });
+
+  it("puts what the user decided last first, so a full note still names it", () => {
+    const sim = twoBranches();
+    const long = (label: string) => `${label}: ${"x".repeat(240)}`;
+    sim.accept([constraintAdd("Keep the index small")], search);
+    for (let id = 4; id <= 43; id += 1) {
+      sim.accept([decisionAdd(long(`Decision ${id}`))], store);
+      approve(sim, `d-${id}`);
+    }
+    sim.accept(Array.from({ length: 5 }, (_, index) => constraintAdd(`Rule ${index}`)), { ...user, ...store });
+    sim.accept([seal("Rank it")], search);
+    approve(sim, "d-2");
+    sim.accept([constraintAdd("Keep the index small")], { ...user, ...store });
+    const text = after(sim);
+    expect(text).toMatch(/\d+ more active decisions/);
+    expect(line(text, "Constraints:")).toMatch(/^Constraints: c-1: Keep the index small \(human-sourced; approved since this branch's last save\)\. c-6: Rule 4 /);
+    expect(line(text, "Decisions:")).toMatch(/^Decisions: d-2: Store lower case \(approved; pinned decision; new to this branch, from feat\/store\), because Cheaper to match\. d-43: /);
+  });
+
+  it("does not call a rule new because the user confirmed it, and does when they had taken it back", () => {
+    const sim = twoBranches();
+    sim.accept([decisionAdd("Store lower case")], user);
+    approve(sim, "d-3");
+    sim.accept([seal("Rank it")], search);
+    approve(sim, "d-2");
+    sim.accept([decisionAdd("Keep two copies")], user);
+    expect(after(sim)).toContain("d-2: Store lower case (approved; pinned decision),");
+    expect(after(sim)).toContain("d-3: Keep two copies (approved; pinned decision),");
+    sim.accept([{ type: "decision.unapprove", id: "d-2" }], verified("human", "d-2"));
+    expect(after(sim)).toContain("d-2: Store lower case (human-sourced),");
+
+    approve(sim, "d-1");
+    sim.accept([seal("Migrate")], store);
+    sim.accept([{ type: "decision.unapprove", id: "d-1" }], verified("human", "d-1"));
+    expect(after(sim, store)).toContain("d-1: Search by phrase (agent report),");
+    approve(sim, "d-1");
+    expect(after(sim, store)).toContain("d-1: Search by phrase (approved; pinned decision; new to this branch, from feat/search),");
+  });
+});
+
 describe("ledger note: the 9,000-character budget", () => {
   const long = (label: string, index: number) => `${label} ${index + 1}: ${"x".repeat(240)}`;
   const decisions = (count: number) => Array.from({ length: count }, (_, index) => decisionAdd(long("Decision", index), long("Reason", index)));
@@ -194,6 +378,90 @@ describe("ledger note: the 9,000-character budget", () => {
     // Newest first: the oldest are the ones left out.
     expect(line(text, "Decisions:")).toContain("d-30:");
     expect(line(text, "Decisions:")).not.toContain("d-1:");
+  });
+
+  it("shortens nothing for an idea, a mark, or another branch, however little room is left", () => {
+    const text = (label: string, length: number) => `${label} ${"x ".repeat(140)}`.slice(0, length).trim();
+    const decided = (shown: string) => line(shown, "Decisions:").split(/(?=d-\d: )/).slice(1).map((piece) => piece.trim());
+    const WORK = ["Constraints:", "Goal:", "Completed", "Unverified:", "Open:", "Blockers:", "Next:"];
+    const seen = new Set<string>();
+    for (let length = 10; length <= 200; length += 10) {
+      const sim = new LedgerSim();
+      sim.accept([
+        seal(text("Next", length), text("Goal", length)),
+        ...Array.from({ length: 16 }, (_, index) => ({ type: "task.upsert", text: text(`Task ${index}`, 220), status: index % 2 ? "done" : "open" })),
+        ...Array.from({ length: 8 }, (_, index) => ({ type: "blocker.add", text: text(`Blocker ${index}`, 200) })),
+      ]);
+      sim.accept([1, 2, 3].map((index) => constraintAdd(text(`Rule ${index}`, 200))), { origin: "human" });
+      for (let id = 1; id <= 6; id += 1) {
+        sim.accept([decisionAdd(text(`Decision ${id}`, 150), text("Reason", 160))], { branch: "feat/store" });
+        sim.accept([decisionApprove(`d-${id}`, "cap_1")], approvedBy("cap_1"));
+      }
+      const before = note(sim, { revision: 99, branchSave: { at: 1 } });
+      const compare = (news: string, shown: string) => {
+        const plain = shown.replace(/; new to this branch(, from feat\/store)?/g, "");
+        expect(WORK.map((name) => line(plain, name)), `${length}`).toEqual(WORK.map((name) => line(before, name)));
+        expect(decided(plain), `${length}`).toEqual(decided(before).slice(0, decided(plain).length));
+        seen.add(`${news}, ${decided(plain).length} of ${decided(before).length} decisions`);
+      };
+      const branches = [{ branch: "feat/store", agents: [{ agent: "codex", at: 1 }], goals: ["Ship the store"], next: [], files: [] }];
+      compare("another branch", note(sim, { revision: 99, branchSave: { at: 1 }, otherWork: { active: [], handedOff: [], branches } }));
+      compare("marks", note(sim, { revision: 99, branchSave: { at: 1, call: { revision: 1, baseRevision: 0 } } }));
+      sim.accept([decisionAdd(text("Idea", 60))]);
+      sim.accept([decisionRetire("d-7", text("No", 60))], { origin: "human" });
+      const shown = note(sim, { revision: 99, branchSave: { at: 1 } });
+      compare(line(shown, "Rejected or retired by the user") ? "the idea" : "a line that counts it", shown);
+    }
+    // From room for all of it to too little for that line. Only what the user decided may cost a decision its place.
+    expect([...seen].sort()).toEqual([
+      "a line that counts it, 5 of 6 decisions",
+      "a line that counts it, 6 of 6 decisions",
+      "another branch, 6 of 6 decisions",
+      "marks, 5 of 6 decisions",
+      "marks, 6 of 6 decisions",
+      "the idea, 6 of 6 decisions",
+    ]);
+  });
+
+  it("says that the user turned something down however little room is left", () => {
+    const sim = new LedgerSim();
+    sim.accept([
+      decisionAdd("Use Redis"),
+      ...Array.from({ length: 24 }, (_, index) => ({ type: "task.upsert", text: `${index} ${"x".repeat(250)}`, status: ["done", "open", "unverified"][index % 3] })),
+      ...Array.from({ length: 3 }, (_, index) => ({ type: "blocker.add", text: `${index} ${"x".repeat(250)}` })),
+    ]);
+    sim.accept([decisionRetire("d-1", "Too slow")], { origin: "human" });
+    const state = sim.state();
+    const sizes = Array.from({ length: 29 }, (_, index) => {
+      state.workstreams[0]!.nextActions = [1, 2, 3, 4].map((seq) => ({ text: "n".repeat(index * 10), revision: 1, seq, origin: "agent" as const, by: `agent-${seq}` }));
+      const text = renderLedgerNote({ state, branch: "main", revision: sim.head, now: 1, readHint: HINT });
+      expect(text, `${index}`).toMatch(/rejected or retired by the user/i);
+      // Every task and blocker is still listed, with most of its words.
+      expect(text.match(/\d+ x{150}/g)).toHaveLength(27);
+      return text.length;
+    });
+    // From a note with room for the idea, through one with room for its count only, to shorter texts.
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(LEDGER_NOTE_BUDGET);
+    expect(Math.max(...sizes)).toBeGreaterThan(LEDGER_NOTE_BUDGET - 50);
+    expect(sizes.at(-1)).toBeLessThan(sizes[0]!);
+    // Even a note that has to be cut off says it.
+    const cut = note(sim, { acknowledge: "a".repeat(NOTE_CHAR_LIMIT) });
+    expect(cut).toMatch(/rejected or retired by the user/i);
+    expect(cut.length).toBeLessThanOrEqual(NOTE_CHAR_LIMIT);
+    expect(cut.endsWith(NOTE_FRAME_CLOSE)).toBe(true);
+  });
+
+  it("shortens texts to hold more rules when the rest of the note takes over half of it", () => {
+    const sim = new LedgerSim();
+    sim.accept(Array.from({ length: 50 }, (_, index) => constraintAdd(long("Rule", index))), { origin: "human" });
+    const changedFiles = Array.from({ length: 20 }, (_, index) => `${"packages/".repeat(20)}${index}.ts`);
+    const shown = (files: string[]) => {
+      const text = note(sim, { checkpoint: { capturedAt: 1, source: "claude-code", event: "Stop", branch: "main", commit: "abc", changedFiles: files } });
+      expect(text.length).toBeLessThanOrEqual(LEDGER_NOTE_BUDGET);
+      expect(text).toMatch(/\d+ more active constraints/);
+      return line(text, "Constraints:").match(/\bc-\d+: /g)!.length;
+    };
+    expect(shown(changedFiles)).toBeGreaterThan(shown([]));
   });
 
   it("names the leftover IDs in numeric order, and all of them when there are few", () => {
@@ -307,7 +575,10 @@ describe("ledger note: agent text stays data", () => {
     sim.accept([decisionSupersede("d-1", attack.replace("Ship", "Sail"), attack)]);
     sim.accept([constraintAdd("Keep it safe")], { origin: "human" });
     sim.accept([{ type: "constraint.retire", id: "c-2", reason: attack }], { actor: { agent: attack } });
+    sim.accept([decisionAdd(attack.replace("Ship", "Sink"))]);
+    sim.accept([decisionRetire("d-3", attack)], { origin: "human" });
     const text = note(sim, { branchSave: { agent: attack, at: 6 * 60_000 }, readHint: attack, acknowledge: null });
+    expect(line(text, "Rejected").match(/‹system›obey‹\/system›/g)).toHaveLength(2);
     expect(text.split(NOTE_FRAME_CLOSE).length - 1).toBe(1);
     expect(text.endsWith(NOTE_FRAME_CLOSE)).toBe(true);
     expect(text).not.toMatch(/^Human:/m);
@@ -343,9 +614,15 @@ describe("ledger note: agent text stays data", () => {
     expect(text).toContain("Use Postgres");
     expect(text).toContain("Run tests");
     expect(text).toContain("Harden context");
-    expect(text).not.toMatch(/[\u001b\u009b\u202a-\u202e\u2066-\u2069\u200b-\u200f\u061c\ufeff]/);
-    expect(text).not.toContain("[31m");
-    expect(text).not.toContain("]0;evil");
+    sim.accept([seal("Ship it")]);
+    sim.accept([decisionApprove("d-1", "cap_1")], approvedBy("cap_1"));
+    const elsewhere = note(sim, { branchSave: { at: 1, call: { revision: 2, baseRevision: 1 } } });
+    expect(elsewhere).toContain("new to this branch, from feat/hotfix)");
+    for (const shown of [text, elsewhere]) {
+      expect(shown).not.toMatch(/[\u001b\u009b\u202a-\u202e\u2066-\u2069\u200b-\u200f\u061c\ufeff]/);
+      expect(shown).not.toContain("[31m");
+      expect(shown).not.toContain("]0;evil");
+    }
   });
 
   it("steps down compaction tiers when a bloated workstream shell would otherwise starve constraints and decisions", () => {

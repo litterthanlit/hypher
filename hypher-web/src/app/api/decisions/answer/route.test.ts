@@ -47,6 +47,16 @@ describe("the buttons on /approve", () => {
     );
   });
 
+  it("sends the person's reason with a no, and never with a yes or when the box is empty", async () => {
+    const sent = async (answer: string, reason: string) => {
+      await press([["projectId", "p1"], ["decision", "d-1:aa"], ["reason", reason], ["answer", answer]]);
+      return fetchMutation.mock.lastCall![1];
+    };
+    expect(await sent("reject", " Too slow ")).toEqual({ projectId: "p1", answer: "reject", reason: "Too slow", decisions: [{ id: "d-1", shown: "aa" }] });
+    expect(await sent("reject", "  ")).not.toHaveProperty("reason");
+    expect(await sent("approve", "Too slow")).not.toHaveProperty("reason");
+  });
+
   it("never answers for another site, a signed-out caller, or a form with no clear answer", async () => {
     expect((await press(yes, { "sec-fetch-site": "cross-site" })).status).toBe(403);
     expect((await press(yes.slice(0, 3))).status).toBe(400);
@@ -57,8 +67,10 @@ describe("the buttons on /approve", () => {
   });
 
   it("says so when nothing was changed", async () => {
-    fetchMutation.mockResolvedValue({ ok: false, code: "changed" });
-    expect((await press(yes)).headers.get("location")).toBe(`${PAGE}?problem=changed`);
+    for (const code of ["changed", "secret"]) {
+      fetchMutation.mockResolvedValue({ ok: false, code });
+      expect((await press(yes)).headers.get("location")).toBe(`${PAGE}?problem=${code}`);
+    }
   });
 });
 
@@ -79,6 +91,15 @@ describe("/approve", () => {
     expect(html).toContain('name="decision" value="d-1:aa"');
     expect(html).toContain("Yes, approve");
     expect(fetchMutation).not.toHaveBeenCalled();
+  });
+
+  it("has one labelled box for the reason, which Enter cannot turn into a yes, in the same form as the No", async () => {
+    const html = await render([decision]);
+    const form = html.split("<form").find((part) => part.includes('value="reject"'))!;
+    expect(form).toMatch(/<label for="(approve-reason)">If no, tell agents why \(optional\)<\/label><textarea id="\1" name="reason"[^>]* maxLength="280"/);
+    expect(form).not.toContain("required");
+    expect(html.match(/name="reason"/g)).toHaveLength(1);
+    expect(await render([decision], "secret")).toContain("nothing was saved");
   });
 
   it("has no button once answered, and none for a link that is not theirs", async () => {

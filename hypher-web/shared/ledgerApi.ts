@@ -13,6 +13,7 @@ import type { LedgerDispute, LedgerItem, LedgerState, LedgerWorkstream } from ".
 import { isClosed, latestWorkstream, workstreamOf } from "./ledgerFold";
 import { renderLedgerNote, type BranchSave } from "./ledgerNote";
 import type { OutcomeRow } from "./ledgerStore";
+import { rejectedIdeas, type RejectedIdea } from "./rejectedIdeas";
 import { snapshotWithoutLogin } from "./structuredHandoff";
 
 /** What the "N more" lines of the note say to do, so an agent that sees a shortened list knows where the rest is. */
@@ -351,6 +352,8 @@ export type LedgerItemView = {
   supersedes?: string;
   supersededBy: string[];
   retiredReason?: string;
+  /** The user turned this suggestion down and has not stood behind the same words since. No reason when they gave none. */
+  rejected?: { reason?: string };
   approvedVia?: string;
   disputedWith: string[];
   branch: string;
@@ -374,7 +377,7 @@ export type WorkstreamView = {
 
 export type Page<T> = { total: number; returned: number; next: string | null; list: T[] };
 
-function itemView(item: LedgerItem): LedgerItemView {
+function itemView(item: LedgerItem, rejected?: RejectedIdea): LedgerItemView {
   return {
     id: item.id,
     kind: item.kind,
@@ -386,6 +389,7 @@ function itemView(item: LedgerItem): LedgerItemView {
     ...(item.supersedes ? { supersedes: item.supersedes } : {}),
     supersededBy: [...item.supersededBy],
     ...(item.retiredReason ? { retiredReason: item.retiredReason } : {}),
+    ...(rejected ? { rejected: rejected.reason ? { reason: rejected.reason } : {} } : {}),
     ...(item.approvedVia ? { approvedVia: item.approvedVia } : {}),
     disputedWith: [...item.disputedWith],
     branch: item.branch,
@@ -500,11 +504,12 @@ export function buildLedgerRead(
       .sort((a, b) => b.seq - a.seq);
     const rest = matching.filter((item) => item.seq < before);
     const list = rest.slice(0, limit);
+    const rejected = new Map(rejectedIdeas(state).map((idea) => [idea.id, idea]));
     out.items = {
       total: matching.length,
       returned: list.length,
       next: rest.length > list.length ? `s:${list[list.length - 1].seq}` : null,
-      list: list.map(itemView),
+      list: list.map((item) => itemView(item, rejected.get(item.id))),
     };
   }
   if (all || query.section === "disputes") {
@@ -541,9 +546,11 @@ export function ledgerReadText(read: LedgerRead): string {
   const lines = read.note
     ? []
     : [
-        ...(read.items?.list ?? []).map(
-          (item) => `- ${item.id} [${item.status}${item.origin === "human" ? ", human-sourced" : ""}] ${noteText(item.text, 280)}${item.reason ? `, because ${noteText(item.reason, 280)}` : ""}`
-        ),
+        ...(read.items?.list ?? []).map((item) => {
+          const standing = item.rejected ? "rejected or retired by the user" : `${item.status}${item.origin === "human" ? ", human-sourced" : ""}`;
+          const reason = item.rejected ? item.rejected.reason : item.reason;
+          return `- ${item.id} [${standing}] ${noteText(item.text, 280)}${reason ? `, because ${noteText(reason, 280)}` : item.rejected ? " (no reason given)" : ""}`;
+        }),
         ...(read.disputes?.list ?? []).map((dispute) => `- ${dispute.subject}: ${dispute.ask}`),
         ...(read.workstreams?.list ?? []).map((ws) => {
           if (ws.closed) return `- ${noteText(ws.branch, 120)} (closed)`;

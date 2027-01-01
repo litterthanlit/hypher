@@ -13844,6 +13844,15 @@ section.marketing-hero {
   color: var(--text-tertiary);
 }
 
+.oauth-consent-page .approve-reason {
+  display: grid;
+  gap: 8px;
+}
+
+.approve-reason textarea {
+  resize: vertical;
+}
+
 @media (pointer: coarse), (max-width: 768px) {
   .approve-list form button,
   .approve-list ~ form button {

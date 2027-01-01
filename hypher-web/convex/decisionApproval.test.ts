@@ -31,8 +31,8 @@ async function start(mode: "on" | "off" = "on") {
     return result;
   };
   const page = (ids: string[], userId = "u1") => as(userId, getDecisions, { projectId, ids });
-  const answer = (choice: "approve" | "reject", decisions: Array<{ id: string; shown: string }>, userId: string | null = "u1") =>
-    as(userId, answerDecisions, { projectId, answer: choice, decisions: decisions.map(({ id, shown }) => ({ id, shown })) });
+  const answer = (choice: "approve" | "reject", decisions: Array<{ id: string; shown: string }>, userId: string | null = "u1", reason?: string) =>
+    as(userId, answerDecisions, { projectId, answer: choice, ...(reason === undefined ? {} : { reason }), decisions: decisions.map(({ id, shown }) => ({ id, shown })) });
   const item = (id: string) => fake.rows("ledgerItems").find((row) => row.displayId === id);
   const pin = (content: string) => as("u1", put, { projectId, kind: "note", content, captureType: "decision", pinnedAsDecision: true, createdAt: 11, modifiedAt: 11 });
   const resume = () => fake.run(handlerOf(deliverForUser), {
@@ -100,6 +100,26 @@ describe("one yes", () => {
     expect(w.item("d-2")).toMatchObject({ status: "retired", retiredReason: "The builder said no" });
     expect(w.item("d-1")!.status).toBe("approved");
     expect(w.fake.rows("ledgerDisputes")).toEqual([]);
+  });
+
+  it("tells the next agent about a no, in the person's words when they gave any", async () => {
+    const w = await start();
+    await w.agent([add("Keep a sliding log"), add("Refill with setInterval")]);
+    await w.answer("reject", (await w.page(["d-1"])).decisions);
+    await w.answer("reject", (await w.page(["d-2"])).decisions, "u1", "  Leaks a timer\r\nper key ");
+    expect(w.item("d-2")).toMatchObject({ status: "retired", retiredReason: "Leaks a timer per key" });
+    expect((await w.resume()).ledgerNote).toContain(
+      'Rejected or retired by the user (do not propose or build these again unless the user asks): "Refill with setInterval", because Leaks a timer per key. "Keep a sliding log" (no reason given).\n'
+    );
+  });
+
+  it("saves nothing when the reason holds a secret, and says so", async () => {
+    const w = await start();
+    await w.agent([add("Keep a sliding log")]);
+    const { decisions } = await w.page(["d-1"]);
+    const before = w.fake.dump();
+    expect(await w.answer("reject", decisions, "u1", `It needs ${"ghp_"}${"a1B2".repeat(9)}`)).toEqual({ ok: false, code: "secret" });
+    expect(w.fake.dump()).toEqual(before);
   });
 
   it.each(["approve", "reject"] as const)("shows what a suggestion already on record would replace, and %s settles it", async (choice) => {
