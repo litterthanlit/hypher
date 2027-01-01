@@ -135,11 +135,24 @@ describe("the v1 window", () => {
     expectStrictParse(windowOf(replaced));
   });
 
+  it("lets a previous v1 reader settle the same list but rejects a newer action", () => {
+    const sim = new LedgerSim();
+    sim.accept([seal("Fix rounding", "Ship it")], { base: 0 });
+    sim.accept([seal("Add the e2e test")], { base: 0 });
+    const window = windowOf(sim);
+    const previous = { ...window.proposal, nextAction: "2 next actions were recorded and not settled; ask the user which comes first: 1) Add the e2e test 2) Fix rounding" };
+    const resolution = { ...previous, nextAction: "Add the test, then fix rounding" };
+    expect(savePlan(sim, { proposal: previous }, resolution)).toMatchObject({ ok: true, ops: [{ type: "seal", nextAction: resolution.nextAction }] });
+    const revision = sim.head;
+    sim.accept([seal("Review a third proposal")], { base: 0 });
+    expect(savePlan(sim, { proposal: previous }, resolution, revision)).toMatchObject({ ok: false, code: "stale-revision" });
+  });
+
   it("shows several unsettled next actions as one line a v1 reader can take", () => {
     const sim = new LedgerSim();
     sim.accept([seal("Fix rounding", "Ship it")], { base: 0 });
     sim.accept([seal("Add the e2e test")], { base: 0 });
-    expect(windowOf(sim).proposal.nextAction).toBe("2 next actions were recorded and not settled; ask the user which comes first: 1) Add the e2e test 2) Fix rounding");
+    expect(windowOf(sim).proposal.nextAction).toBe("2 next actions. Ask only about conflicts or priorities the user must decide. 1) Add the e2e test 2) Fix rounding");
 
     const long = new LedgerSim();
     for (let index = 0; index < 4; index += 1) long.accept([seal(`${"n".repeat(100)}${index}`)], { base: 0 });

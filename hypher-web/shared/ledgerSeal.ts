@@ -19,7 +19,7 @@
  * a decision is replaced by naming its ID, a constraint leaves through `retireConstraints`, and anything else is a raw op (`ops`), for example
  * `decision.retire`, `blocker.resolve`, or `task.drop`.
  */
-import { noteText } from "./handoffNote";
+import { noteText, saveQuestionLine } from "./handoffNote";
 import { labelBranchRules } from "./branchRule";
 import { evidenceFromSeal, namelessDecision, namelessRetirement, whyRetire, type SealInput } from "./handoffSeal";
 import { LEDGER_MAX_TEXT, parseLedgerCall, type LedgerRawOp } from "./ledgerOps";
@@ -423,7 +423,7 @@ export function describeLedgerSave(input: {
     if (result.status === "applied") continue;
     lines.push(`- ${resultLine(result, input.labels[result.index] ?? `ops[${result.index}] ${oneLine(result.type ?? "?", 40)}`)}`);
   }
-  for (const question of answer.ask ?? []) lines.push(`Ask the user: ${oneLine(question, 600)}`);
+  for (const question of answer.ask ?? []) lines.push(saveQuestionLine(oneLine(question, 600)));
   if (answer.revision > input.base + 1 && !answer.replay) {
     lines.push(`Other changes landed since this session read the ledger (revision ${input.base}; it is now ${answer.revision}). Run \`hypher resume\` to read them before you save again.`);
   }

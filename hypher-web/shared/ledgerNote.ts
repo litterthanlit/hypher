@@ -107,10 +107,14 @@ function pieces(state: LedgerState, max: number, reader: string, job: string | u
     .sort((a, b) => Number(b.origin === "human") - Number(a.origin === "human") || newest(a, b))
     .map((item) => ({ id: item.id, text: `${item.id}: ${noteText(item.text, max)} (${standingLabel(item)}${flag(item)}).` }));
   const disputes: Piece[] = state.disputes.map((dispute) => ({ id: dispute.id, text: describeDispute(dispute, state, max) }));
-  const decision = (item: LedgerItem): Piece => ({
-    id: item.id,
-    text: `${item.id}: ${noteText(item.text, max)} (${standingLabel(item)}${flag(item)}), because ${noteText(item.reason ?? "", max)}.${item.supersedes ? ` Replaces ${item.supersedes}.` : ""}`,
-  });
+  const decision = (item: LedgerItem): Piece => {
+    const reason = noteText(item.reason ?? "", max);
+    const end = /[.!?…]$/.test(reason) ? "" : ".";
+    return {
+      id: item.id,
+      text: `${item.id}: ${noteText(item.text, max)} (${standingLabel(item)}${flag(item)}), because ${reason}${end}${item.supersedes ? ` Replaces ${item.supersedes}.` : ""}`,
+    };
+  };
   // A decision in a dispute is described there, not twice.
   const live = activeItems(state, "decision").filter((item) => item.status !== "disputed").sort(newest);
   const decisions: Piece[] = [...live.filter((item) => item.status === "approved"), ...live.filter((item) => item.status !== "approved")].map(decision);
@@ -165,7 +169,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
       ? "none recorded; ask the user what to do next."
       : claims.length === 1
         ? `${noteText(claims[0].text, max)}${/[.!?…]$/.test(noteText(claims[0].text, max)) ? "" : "."}`
-        : `${claims.length} next actions were recorded on ${branchLabel} and none has settled it; ask the user which comes first: ${claims
+        : `${claims.length} next actions on ${branchLabel}. Ask only about conflicts or priorities the user must decide. ${claims
             .slice(0, claimCap)
             .map((claim, index) => `${index + 1}) ${noteText(claim.text, max)}${claim.by ? ` (${noteText(claim.by, 40)})` : ""}`)
             .join(" ")}${claims.length > claimCap ? ` (${claims.length - claimCap} more${hint ? `: ${hint}` : ""})` : ""}.`;

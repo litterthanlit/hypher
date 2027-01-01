@@ -64,6 +64,18 @@ export type NoteCheckpoint = {
 
 const MAX_FILES_SHOWN = 20;
 
+export const APPROVAL_GUIDANCE = "Share this link only if the user made the choice in chat or needs to decide.";
+
+/** An optional approval link and a dispute can arrive together in the same list. */
+export function saveQuestionLine(question: string): string {
+  if (question.startsWith(APPROVAL_GUIDANCE)) return question;
+  // Older servers sent the link first, before explaining when to share it.
+  if (/^Approve d-\d+(?:, d-\d+)*\? https?:\/\/\S+\/approve\//.test(question)) {
+    return `${APPROVAL_GUIDANCE} ${question}`;
+  }
+  return `Ask the user: ${question}`;
+}
+
 /** One line of data: no newlines, no angle brackets, no terminal/bidi/zero-width control sequences, bounded. */
 export function noteText(value: unknown, max = 600): string {
   let text = String(value ?? "")

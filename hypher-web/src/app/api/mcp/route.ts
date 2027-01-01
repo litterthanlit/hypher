@@ -11,6 +11,7 @@ import {
   oauthConsentServerSecret,
   sha256Base64url,
 } from "@/lib/oauthBridge";
+import { saveQuestionLine } from "../../../../shared/handoffNote";
 import { withApprovalAsk } from "../../../../shared/decisionApproval";
 import { canonicalizeOAuthResource } from "../../../../shared/oauthResources";
 import { projectForRepository } from "../../../../shared/githubRepo";
@@ -597,7 +598,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
                         projectName: replay.matchedProjectName ?? project.name,
                         branch: repo.branch,
                       })
-                    : `Already saved handoff revision ${replay.revision} for ${replay.matchedProjectName ?? project.name} (${repo.branch}). Memory did not transfer code.${(replay.ask ?? []).map((question: string) => `\nAsk the user: ${question}`).join("")}`,
+                    : `Already saved handoff revision ${replay.revision} for ${replay.matchedProjectName ?? project.name} (${repo.branch}). Memory did not transfer code.${(replay.ask ?? []).map((question: string) => `\n${saveQuestionLine(question)}`).join("")}`,
                 },
               ],
             },
@@ -766,7 +767,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         content: [
           {
             type: "text",
-            text: `Saved handoff revision ${writeResult.revision} for ${writeResult.matchedProjectName ?? project.name} (${repo.branch}).${built.retired.length ? ` ${describeRetired(built.retired)}` : ""} Memory did not transfer code.${(writeResult.ask ?? []).map((question: string) => `\nAsk the user: ${question}`).join("")}`,
+            text: `Saved handoff revision ${writeResult.revision} for ${writeResult.matchedProjectName ?? project.name} (${repo.branch}).${built.retired.length ? ` ${describeRetired(built.retired)}` : ""} Memory did not transfer code.${(writeResult.ask ?? []).map((question: string) => `\n${saveQuestionLine(question)}`).join("")}`,
           },
         ],
       };

@@ -56,13 +56,24 @@ export async function runHumanLedgerAction({ env, cwd, action, itemId, reason, i
     if (!confirmed.ok) {
       return { ok: false, message: confirmed.error };
     }
-    const ledgerResult = confirmed.result?.ledgerResult ?? {};
-    const code = ledgerResult.code;
+    // Connecting a computer and linking a project also return status "approved".
+    // Only the receipt for this action and item confirms a ledger change.
+    const receipt = confirmed.result?.ledgerResult;
+    const codes = action === "retire"
+      ? ["retired", "already-retired"]
+      : ["approved", id.startsWith("d-") ? "already-approved" : "already-human"];
+    if (confirmed.result?.ok === false || receipt?.ok === false || receipt?.action !== action || receipt.itemId !== id ||
+        (receipt.code !== undefined && !codes.includes(receipt.code)) ||
+        (receipt.revision !== undefined && (!Number.isSafeInteger(receipt.revision) || receipt.revision < 0))) {
+      const check = action === "retire" ? "whether it is still active" : "its approval status";
+      return { ok: false, message: `Hypher could not confirm the change to ${id}. Check ${check} with \`hypher resume --full\` before trying again.` };
+    }
+    const { code, revision, projectName } = receipt;
     const verb = action === "approve"
       ? (code === "already-approved" ? "already approved" : code === "already-human" ? "already human-sourced" : "approved")
       : (code === "already-retired" ? "already retired" : "retired");
-    const rev = typeof ledgerResult.revision === "number" ? ` (revision ${ledgerResult.revision})` : "";
-    const data = { ok: true, action, itemId: id, ...ledgerResult };
+    const rev = revision !== undefined ? ` (revision ${revision})` : "";
+    const data = { ok: true, action, itemId: id, code, revision, ...(typeof projectName === "string" ? { projectName } : {}) };
     return { ok: true, message: `${id} ${verb}${rev}.`, data };
   } catch (error) {
     if (error instanceof HypherUnavailable) {

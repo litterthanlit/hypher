@@ -77,8 +77,28 @@ describe("ledger note: contents and order", () => {
     sim.accept([seal("Fix rounding")], { base: 0, actor: { agent: "codex" } });
     sim.accept([seal("Add the e2e test")], { base: 0, actor: { agent: "claude-code" } });
     expect(lines(note(sim)).pop()).toBe(
-      "Next: 2 next actions were recorded on main and none has settled it; ask the user which comes first: 1) Add the e2e test (claude-code) 2) Fix rounding (codex)."
+      "Next: 2 next actions on main. Ask only about conflicts or priorities the user must decide. 1) Add the e2e test (claude-code) 2) Fix rounding (codex)."
     );
+  });
+
+  it("keeps compatible follow-ups from both agents without forcing a choice", () => {
+    const sim = new LedgerSim();
+    sim.accept([seal("Test the refund cutoff")], { base: 0 });
+    sim.accept([seal("Check the 27-day cutoff from delivery")], { base: 0 });
+    const next = line(note(sim), "Next:");
+    expect(next).toContain("Test the refund cutoff");
+    expect(next).toContain("Check the 27-day cutoff from delivery");
+    expect(next).toContain("Ask only about conflicts or priorities the user must decide.");
+    expect(next).not.toContain("ask the user which comes first");
+  });
+
+  it("keeps a reason's own sentence ending when listing agent decisions", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Store milliseconds", "Compare across time zones."), decisionAdd("Use a cutoff", "Control costs")]);
+    const text = line(note(sim), "Decisions:");
+    expect(text).toContain("because Compare across time zones.");
+    expect(text).toContain("because Control costs.");
+    expect(text).not.toContain("zones..");
   });
 
   it("labels the most recently active workstream for a branch that has none", () => {
