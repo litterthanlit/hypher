@@ -230,7 +230,7 @@ Sent when a session starts or an agent resumes in a GitHub repository that has n
 
 ## 5. What your agent sends
 
-`hypher mcp` serves three local tools (`resume`, `seal`, `acknowledge`) that build requests using the code above. Every other MCP tool call, and any other MCP request the bridge does not answer itself, is forwarded to Hypher's `/api/mcp` as the agent sent it, with two exceptions. A bare `read_ledger` call with no `projectId` or `repository` gets the current `repository` and `branch`. And when a call's `repo` or `repository` is a URL that holds a user name, token or password, or ends in a query, the bridge removes that part before it sends or logs the call. It does not look for one anywhere else in a forwarded call. Whatever text an agent puts into a forwarded tool call leaves the machine.
+`hypher mcp` serves three local tools (`resume`, `seal`, `acknowledge`) that build requests using the code above. Every other MCP tool call, and any other MCP request the bridge does not answer itself, is forwarded to Hypher's `/api/mcp` as the agent sent it, with two exceptions. A bare `read_ledger` call with no `projectId` or `repository` gets the current `repository` and `branch`. And when a `repo` or `repository` field anywhere in the call is a URL that holds a user name, token or password, or ends in a query, the bridge removes that part before it sends or logs the call. It does not look for one anywhere else in a forwarded call. Whatever text an agent puts into a forwarded tool call leaves the machine.
 
 The handoff text (goal, constraints, decisions and reasons, completed, unverified, open tasks, blockers, next action, and reported check commands) is written by the agent or passed to `hypher seal`.
 

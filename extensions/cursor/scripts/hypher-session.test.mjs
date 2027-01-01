@@ -133,7 +133,7 @@ test("a token kept in the remote URL reaches neither the agent's instructions no
 
 test("the plugin's own text asks for owner/repo, never the remote URL", () => {
   const plugin = join(here, "..");
-  for (const file of ["commands/hypher-brief.md", "rules/use-hypher-context.mdc", "skills/start-session/SKILL.md", "skills/end-session/SKILL.md", "skills/link-project/SKILL.md", "skills/thicken-note/SKILL.md"]) {
+  for (const file of ["commands/hypher-brief.md", "commands/hypher-handoff.md", "rules/use-hypher-context.mdc", "skills/start-session/SKILL.md", "skills/end-session/SKILL.md", "skills/link-project/SKILL.md", "skills/thicken-note/SKILL.md"]) {
     const text = readFileSync(join(plugin, file), "utf8");
     assert.match(text, /`owner\/repo`/, file);
     assert.match(text, /never (send )?the (remote )?URL/i, file);

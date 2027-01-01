@@ -306,17 +306,17 @@ export function withLedgerScope(message, session) {
   };
 }
 
-/**
- * A forwarded call names its repository as the agent wrote it, and an agent may paste the remote URL with the token some
- * setups keep in it. The token is dropped here, before the request and its line in the local log.
- */
+/** `repo` and `repository`, at any depth, without the token or password an agent may have pasted with a remote URL. */
+function cleanRepoFields(value, key) {
+  if (typeof value === "string") return key === "repo" || key === "repository" ? withoutUrlCredentials(value) : value;
+  if (Array.isArray(value)) return value.map((item) => cleanRepoFields(item));
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, cleanRepoFields(item, name)]));
+}
+
+/** A forwarded call as the agent sent it, less a credential in a repository URL: neither the request nor its line in the local log holds one. */
 function withoutRepoCredentials(message) {
-  const args = message.params?.arguments;
-  const clean = {};
-  for (const name of ["repo", "repository"]) {
-    if (typeof args?.[name] === "string") clean[name] = withoutUrlCredentials(args[name].trim());
-  }
-  return Object.keys(clean).length ? { ...message, params: { ...message.params, arguments: { ...args, ...clean } } } : message;
+  return { ...message, params: { ...message.params, arguments: cleanRepoFields(message.params?.arguments) } };
 }
 
 async function proxy(client, message) {
