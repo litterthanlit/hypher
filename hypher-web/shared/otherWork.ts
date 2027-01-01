@@ -107,6 +107,11 @@ export type BranchTrail = { agents: Array<{ agent: string; at: number; left?: tr
 
 type TrailSource = { source: string; event: string; capturedAt: number; changedFiles: string[] };
 
+/** When the files of a checkpoint were last seen, also by a session that changed nothing (`afterCheckpoint`). */
+export function lastSeenAt(row: { capturedAt: number; recent?: BranchTrail }): number {
+  return Math.max(row.capturedAt, ...(row.recent?.agents ?? []).map((seen) => seen.at));
+}
+
 const MAX_TRAIL_AGENTS = 10;
 const MAX_TRAIL_FILES = 200;
 
@@ -121,17 +126,18 @@ export function leaveTrail(before: (TrailSource & { recent?: BranchTrail }) | nu
     return { agents: [{ agent: row.source, at, ...(row.event === "SessionEnd" ? { left: true as const } : {}) }], files: row.changedFiles.map((file) => ({ file, at })) };
   };
   const trails = [stamp(next), ...(before ? [before.recent ?? stamp(before)] : [])];
-  const newestFirst = <T extends { at: number }>(items: T[], keyOf: (item: T) => string, keepMs: number, max: number): T[] => {
+  const newestFirst = <T extends { at: number }>(items: T[], keyOf: (item: T) => string, keep: (item: T, index: number) => boolean, max: number): T[] => {
     const seen = new Set<string>();
     return items
-      .filter((item) => now - item.at < keepMs)
       .sort((a, b) => b.at - a.at)
+      .filter(keep)
       .filter((item) => !seen.has(keyOf(item)) && seen.add(keyOf(item)))
       .slice(0, max);
   };
   return {
-    agents: newestFirst(trails.flatMap((trail) => trail.agents), (item) => item.agent.trim().toLowerCase(), OTHER_WORK_MS, MAX_TRAIL_AGENTS),
-    files: newestFirst(trails.flatMap((trail) => trail.files), (item) => item.file, SAME_BRANCH_MS, MAX_TRAIL_FILES),
+    // The newest stays however old it is, because `lastSeenAt` tells a late upload by it.
+    agents: newestFirst(trails.flatMap((trail) => trail.agents), (item) => item.agent.trim().toLowerCase(), (item, index) => index === 0 || now - item.at < OTHER_WORK_MS, MAX_TRAIL_AGENTS),
+    files: newestFirst(trails.flatMap((trail) => trail.files), (item) => item.file, (item) => now - item.at < SAME_BRANCH_MS, MAX_TRAIL_FILES),
   };
 }
 

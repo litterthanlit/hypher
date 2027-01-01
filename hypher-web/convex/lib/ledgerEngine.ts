@@ -81,7 +81,7 @@ import { lastAgentSave, savesAgentWork, windowRowDoc } from "./handoffRows";
 import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "../../shared/ledgerApi";
 import { NOTHING_SAVED_NEXT, renderNoHandoffNote } from "../../shared/handoffNote";
 import { renderLedgerNote, type BranchSave } from "../../shared/ledgerNote";
-import { describeOtherWork, findOtherWork, leaveTrail, NOT_AGENTS, OTHER_WORK_MS, type AgentSighting } from "../../shared/otherWork";
+import { describeOtherWork, findOtherWork, lastSeenAt, leaveTrail, NOT_AGENTS, OTHER_WORK_MS, type AgentSighting } from "../../shared/otherWork";
 import { capturePinnedAsDecision } from "./captureChecks";
 import { wentWithItsNote } from "../../shared/rejectedIdeas";
 import { findSecretInValue } from "../../shared/secretScan";
@@ -1480,9 +1480,9 @@ async function agentSightings(ctx: Reader, userId: string, projectId: Id<"object
     ...checkpoints.flatMap((row) => {
       const { agents, files } = row.recent ?? leaveTrail(null, row, row.receivedAt);
       const { repository, branch, commit, dirty, treeHash } = row;
-      // The row holds one agent's files. Of the others only the time is left.
+      // The row holds the files of the agent that left them, and of the last one that saw them. Of the others only the time is left.
       const own = held({ repository, branch, commit, dirty, dirtyFingerprint: `tree:${treeHash}` });
-      return agents.map((seen) => ({ branch, files: files.map((item) => item.file), ...seen, ...(seen.agent === row.source ? own : {}) }));
+      return agents.map((seen) => ({ branch, files: files.map((item) => item.file), ...seen, ...(seen.agent === row.source || seen.at === lastSeenAt(row) ? own : {}) }));
     }),
     ...loads.flatMap((row) => (row.branch && row.result !== "failed" ? [{ branch: row.branch, agent: row.destination, at: row.createdAt }] : [])),
     // A checkpoint's branch and agent name were stored without a secret scan, and here they reach other agents.

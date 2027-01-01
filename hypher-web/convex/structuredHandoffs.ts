@@ -18,12 +18,13 @@ import { answerForKey } from "./lib/ledgerAnswer";
 import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
 import { emptyLedgerRow, newProjectsStartOnLedger } from "./lib/ledgerDefaults";
 import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView, type LedgerStart, type V1ResumePlan } from "./lib/ledgerEngine";
-import { checkpointAfterSave, lastAgentSave, sameLinkedRepo, storable, storedRepo, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
+import { checkpointAfterSave, coveredBy, lastAgentSave, sameLinkedRepo, storable, storedRepo, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
 import { API_CAPTURE_SOURCE, capturePinnedAsDecision, captureStandsInProject, mayBeAgentWritten } from "./lib/captureChecks";
 import { captureGuidanceKeys, guidanceKey } from "./lib/captureLedgerBridge";
 import { ledgerStartFor } from "./lib/webNotes";
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { isCheckCommand } from "../shared/checkCommand";
+import { checksOf } from "../shared/handoffCheckpoint";
 import { ledgerModeOf } from "../shared/ledgerStore";
 import type { BranchSave } from "../shared/ledgerNote";
 import { NO_DECISION_YET, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../shared/ledgerV1";
@@ -1114,28 +1115,19 @@ export const deliverForUser = internalMutation({
       if (latestCp && !ledgerView?.branchClosed) {
         // Compare against the last save on this branch (not another branch's later save).
         let branchSave: BranchSave | null = null;
+        let shownSave: BranchSave | null = null;
         if (ledgerView && head) {
+          shownSave = ledgerView.branchSave;
           // A branch can already have a decision-only save while it still borrows another branch's goal.
-          branchSave = head.proposal.repo.branch === args.currentRepo.branch ? ledgerView.branchSave
+          branchSave = head.proposal.repo.branch === args.currentRepo.branch ? shownSave
             : await lastAgentSave(ctx, args.userId, args.projectId, args.currentRepo.branch, head.revision);
         } else if (loaded) {
-          if (loaded.head.proposal.repo.branch === args.currentRepo.branch) {
-            branchSave = { at: loaded.head.savedAt };
-          } else {
-            const history = await ctx.db
-              .query("handoffs")
-              .withIndex("by_user_project_revision", (q) =>
-                q.eq("userId", args.userId).eq("projectId", args.projectId)
-              )
-              .order("desc")
-              .collect();
-            const branchRow = history.find(
-              (row) => row.schemaVersion === 1 && row.proposal?.repo?.branch === args.currentRepo.branch
-            );
-            if (typeof branchRow?.generatedAt === "number") branchSave = { at: branchRow.generatedAt };
-          }
+          shownSave = { at: loaded.head.savedAt, covers: coveredBy(loaded.head.proposal) };
+          branchSave = loaded.head.proposal.repo.branch === args.currentRepo.branch ? shownSave
+            : await lastAgentSave(ctx, args.userId, args.projectId, args.currentRepo.branch, loaded.head.revision);
         }
-        if (checkpointAfterSave(latestCp, branchSave)) {
+        if (checkpointAfterSave(latestCp, branchSave, shownSave)) {
+          const evidence = checksOf(latestCp);
           checkpoint = {
             capturedAt: latestCp.capturedAt,
             source: latestCp.source,
@@ -1143,7 +1135,7 @@ export const deliverForUser = internalMutation({
             branch: latestCp.branch,
             commit: latestCp.commit,
             changedFiles: latestCp.changedFiles,
-            ...(latestCp.evidence?.length ? { evidence: latestCp.evidence } : {}),
+            ...(evidence.length ? { evidence } : {}),
           };
         }
       }

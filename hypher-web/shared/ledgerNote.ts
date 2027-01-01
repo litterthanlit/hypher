@@ -54,9 +54,11 @@ export type BranchSave =
       agent?: string;
       /** The save's revision and the one its writer had read, which say what the user decided without that writer knowing. */
       call?: { revision: number; baseRevision: number };
+      /** The files and checks the save speaks for. `tree` is the hash of all files, known only when some were uncommitted. */
+      covers?: { commit: string; tree?: string; checks: Array<{ command: string; exitCode: number; tree: string }> };
       possibleAt?: never;
     }
-  | { possibleAt: number; at?: never; agent?: never; call?: never };
+  | { possibleAt: number; at?: never; agent?: never; call?: never; covers?: never };
 
 export type LedgerNoteInput = {
   state: LedgerState;
