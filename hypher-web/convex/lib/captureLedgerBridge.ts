@@ -26,6 +26,7 @@ import { findSecretInValue } from "../../shared/secretScan";
 import {
   isUnobservedRepoSnapshot,
   sha256Hex,
+  snapshotWithoutLogin,
   UNOBSERVED_GIT_REF,
   type RepoSnapshot,
 } from "../../shared/structuredHandoff";
@@ -162,7 +163,7 @@ export async function latestRepoForProject(
       .query("workstreams")
       .withIndex("by_user_project_branch", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("branch", branch))
       .first();
-    if (own?.repo && !isUnobservedRepoSnapshot(own.repo)) return { ...own.repo, branch };
+    if (own?.repo && !isUnobservedRepoSnapshot(own.repo)) return { ...snapshotWithoutLogin(own.repo), branch };
   }
   const newest = await ctx.db
     .query("handoffs")
@@ -189,8 +190,9 @@ export async function latestRepoForProject(
     && typeof savedRepo.commit === "string"
     && !isUnobservedRepoSnapshot(savedRepo)
   ) {
+    const repository = snapshotWithoutLogin(savedRepo).repository;
     return {
-      ...(savedRepo.repository ? { repository: savedRepo.repository } : project.githubRepo ? { repository: project.githubRepo } : {}),
+      ...(repository ? { repository } : project.githubRepo ? { repository: project.githubRepo } : {}),
       branch: preferredBranch?.trim() || savedRepo.branch,
       commit: savedRepo.commit,
       dirty: Boolean(savedRepo.dirty),

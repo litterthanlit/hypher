@@ -172,6 +172,10 @@ export function withoutRepoLogin(repository) {
         .replace(/(^|[a-z][a-z0-9+.-]*:\/\/)(?!git@[^@/?#]*(?:[/?#]|$))[^/?#]*@/gi, "$1")
         .replace(/^([^?#]*\/[^?#]*)[?#][\s\S]*$/, "$1");
 }
+/** For a snapshot saved before logins were dropped on the way in, wherever it is shown or saved again. */
+export function snapshotWithoutLogin(repo) {
+    return repo.repository ? { ...repo, repository: withoutRepoLogin(repo.repository) } : repo;
+}
 export function parseRepoSnapshot(value) {
     if (!isObject(value))
         return { ok: false, error: "repo must be an object" };

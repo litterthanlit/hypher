@@ -6,7 +6,7 @@ import { normalizeGitHubRepo } from "../../shared/githubRepo";
 import type { BranchSave } from "../../shared/ledgerNote";
 import { LEDGER_MAX_OPS_PER_CALL } from "../../shared/ledgerOps";
 import { findSecretInValue } from "../../shared/secretScan";
-import { renderHandoffPacket, withoutRepoLogin, type HandoffProposalV1 } from "../../shared/structuredHandoff";
+import { renderHandoffPacket, snapshotWithoutLogin, withoutRepoLogin, type HandoffProposalV1 } from "../../shared/structuredHandoff";
 
 /** What storage and the wire validators hold. */
 export type StoredProposal = Infer<typeof handoffProposalValidator>;
@@ -32,6 +32,21 @@ export function sameLinkedRepo(linked: string | undefined, supplied: string | un
 export function storedRepo(supplied: string | undefined): { repo?: string } {
   const repo = supplied && (normalizeGitHubRepo(supplied) ?? withoutRepoLogin(supplied));
   return repo ? { repo } : {};
+}
+
+/**
+ * A stored handoff as a page or an agent gets it. What only the server uses stays here: the writer's own
+ * copy, for its next diff, and the request text, to recognize a retry. An older row can hold a login in
+ * its repository address, so that is dropped too.
+ */
+export function clientHandoff(doc: any) {
+  const { _id, _creationTime, submitted: _submitted, requestFingerprint: _request, ...rest } = doc;
+  const address = rest.proposal?.repo?.repository;
+  if (address) {
+    rest.proposal = { ...rest.proposal, repo: snapshotWithoutLogin(rest.proposal.repo) };
+    rest.packetContent = rest.packetContent?.replaceAll(address, rest.proposal.repo.repository);
+  }
+  return { ...rest, id: String(_id) };
 }
 
 export function targetToolForSource(source: string) {

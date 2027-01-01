@@ -266,6 +266,11 @@ export function withoutRepoLogin(repository: string): string {
     .replace(/^([^?#]*\/[^?#]*)[?#][\s\S]*$/, "$1");
 }
 
+/** For a snapshot saved before logins were dropped on the way in, wherever it is shown or saved again. */
+export function snapshotWithoutLogin<T extends { repository?: string }>(repo: T): T {
+  return repo.repository ? { ...repo, repository: withoutRepoLogin(repo.repository) } : repo;
+}
+
 export function parseRepoSnapshot(
   value: unknown
 ): { ok: true; value: RepoSnapshot } | { ok: false; error: string } {

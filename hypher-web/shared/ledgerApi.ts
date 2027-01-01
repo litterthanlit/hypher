@@ -13,6 +13,7 @@ import type { LedgerDispute, LedgerItem, LedgerState, LedgerWorkstream } from ".
 import { isClosed, latestWorkstream, workstreamOf } from "./ledgerFold";
 import { renderLedgerNote, type BranchSave } from "./ledgerNote";
 import type { OutcomeRow } from "./ledgerStore";
+import { snapshotWithoutLogin } from "./structuredHandoff";
 
 /** What the "N more" lines of the note say to do, so an agent that sees a shortened list knows where the rest is. */
 export const LEDGER_READ_HINT = "read them all with the read_ledger tool (HTTP: GET /api/cli/ledger)";
@@ -422,7 +423,7 @@ function workstreamView(ws: LedgerWorkstream, current: boolean): WorkstreamView 
     tasks: ws.tasks.map((task) => ({ id: task.id, text: task.text, status: task.status })),
     blockers: ws.blockers.map((blocker) => ({ id: blocker.id, text: blocker.text })),
     evidence: ws.evidence.map((item) => ({ command: item.command, exitCode: item.exitCode, tree: item.tree, capturedBy: item.capturedBy, capturedAt: item.capturedAt })),
-    ...(ws.repo ? { repo: ws.repo } : {}),
+    ...(ws.repo ? { repo: snapshotWithoutLogin(ws.repo) } : {}),
     lastRevision: ws.lastRevision,
   };
 }

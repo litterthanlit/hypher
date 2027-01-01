@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { acknowledgeForUser, commitForUser, deliverForUser } from "./structuredHandoffs";
+import { readForUser } from "./ledgerApi";
+import { latestRepoForProject } from "./lib/captureLedgerBridge";
+import { buildMcpContextForUser } from "./lib/mcpContext";
 import { world } from "../shared/ledgerWorld";
+import { buildMcpToolResult } from "../src/lib/mcpTools";
 import { parseHandoffProposal, parseRepoSnapshot, type HandoffProposalV1 } from "../shared/structuredHandoff";
 import { handoffProposalValidator, structuredHandoffWireValidator } from "./lib/structuredHandoffValidators";
 
@@ -148,6 +152,18 @@ describe("Convex structured handoff mutation handlers", () => {
         for (const row of rows) await w.fake.db.patch(row._id, JSON.parse(JSON.stringify(row).replace(snapshot, `$1${address}`)));
       }
       expect(JSON.stringify(w.handoffs()), mode).toContain("not-a-known-shape");
+      const data = await w.fake.run((ctx) => buildMcpContextForUser(ctx as never, "u1", w.projectId), {});
+      const context = { projects: data.projects, projectContexts: { [w.projectId]: data.projectContext } } as never;
+      const prepared = buildMcpToolResult("prepare_handoff", { projectId: w.projectId, currentRepo: { ...repo, repository: address } }, context);
+      expect(prepared.structuredContent, mode).toMatchObject({ repoMatch: true });
+      const project = { githubRepo: "litterthanlit/hypher" };
+      const shown = [data, prepared, await w.fake.run((ctx) => latestRepoForProject(ctx as never, "u1", w.projectId as never, project), {})];
+      if (mode === "on") {
+        const read = await w.fake.run((readForUser as unknown as { _handler: TestHandler })._handler, { userId: "u1", projectId: w.projectId, query: {}, now: 2_000 });
+        expect(read).toMatchObject({ ok: true });
+        shown.push(read);
+      }
+      expect(JSON.stringify(shown), mode).not.toContain("not-a-known-shape");
       const current = parseRepoSnapshot({ ...repo, repository: address });
       if (!current.ok) throw new Error(current.error);
       const resumed = await w.resume({ currentRepo: current.value });
