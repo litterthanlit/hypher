@@ -338,7 +338,7 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
       const first = await w.resume();
       expect(first).toMatchObject({ ok: true, revision: 1 });
       expect(first.ledgerNote).toContain("c-1: Don't add a second payment provider. (human-sourced)");
-      expect(first.proposal.unverified.slice().sort(), `turn ${turn}`).toEqual(expected.unverified.slice().sort());
+      expect(first.proposal.unverified, `turn ${turn}`).toEqual(expected.unverified);
       expect(first.proposal.decisions.map((item: { decision: string }) => item.decision)).toEqual(expected.decisions.map((item: { decision: string }) => item.decision));
       expect(first.ledgerNote).toContain("the empty state is still broken on the seats page");
       expect(first.ledgerNote).not.toContain("ask the user what to do next");
@@ -543,6 +543,32 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
     expect([after.completed, after.unverified]).toEqual([[done], before.unverified.filter((text: string) => text !== done)]);
   });
 
+  it("lets a first save made the old way replace a decision it was shown, and holds it to the rules of a later one", async () => {
+    for (const notes of [NOTES, NOTES.filter((text) => !text.startsWith("Don't"))]) {
+      const w = await world();
+      for (const [n, text] of notes.entries()) await note(w, text, 10 + n);
+      const { revision } = await w.resume();
+      const better = { decision: "Hold seats for 10 minutes", reason: "15 left the room half empty", supersedes: "We decided to hold seats for 15 minutes." };
+      const save = (decision: object) => w.save(proposal({ decisions: [decision] as never, repo: repoAt("main") }), { source: "codex", base: revision });
+      expect(await save({ ...better, supersedes: "We decided nothing of the kind." })).toMatchObject({ ok: false, code: "invalid", error: expect.stringContaining("Invalid decision supersession") });
+      expect(await save(better)).toMatchObject({ ok: false, code: "invalid", error: expect.stringContaining("requires a linked source") });
+      expect(await save({ ...better, sourceRefs: [proposal().sources[0].ref] })).toMatchObject({ ok: true, revision: revision + 1 });
+      const after = (await w.resume()).ledgerNote;
+      expect(after).toMatch(/d-2: Hold seats for 10 minutes \(agent report\), because 15 left the room half empty\. Replaces d-1\./);
+      expect(after).not.toMatch(/hold seats for 15 minutes|Disputes/);
+    }
+  });
+
+  it("does not let a first save made the old way replace what the person pinned", async () => {
+    vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");
+    const w = await world();
+    await asOwner(w, patchCapture, { id: await note(w, "Hold seats for 15 minutes"), pinnedAsDecision: true, timestamp: 50 });
+    vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
+    const decision = { decision: "Hold seats for 10 minutes", reason: "15 left the room half empty", supersedes: "Hold seats for 15 minutes", sourceRefs: [proposal().sources[0].ref] };
+    expect(await w.save(proposal({ decisions: [decision], repo: repoAt("main") }), { base: 0 })).toMatchObject({ ok: false, code: "invalid", error: expect.stringContaining("requires an approved, sourced decision") });
+    expect(w.handoffs()).toEqual([]);
+  });
+
   it("does not ask the person to settle anything when they add a rule while the first agent works", async () => {
     const w = await world();
     await note(w, "Next: wire up the seat timer");
@@ -643,6 +669,50 @@ describe("more than a v1 handoff can list", () => {
     expect(approved((await w.resume()).ledgerNote)).toEqual(rules);
     expect(await record(w, [seal()])).toMatchObject({ ok: true, revision: 1 });
     expect(approved((await w.resume()).ledgerNote)).toEqual(rules);
+  });
+});
+
+describe("more notes of one kind than a v1 handoff can list", () => {
+  const TEN = Array.from({ length: 10 }, (_, n) => n + 1);
+  const words = (text: string) => text.replace(/^\w+: /, "");
+  /** Every task, rule, blocker, and decision the ledger answers a reader with, page after page. */
+  const everything = async (w: World) => {
+    const texts: string[] = [];
+    for (const section of ["items", "workstreams"]) {
+      for (let cursor: string | undefined, more = true; more;) {
+        const page = await read(w, { section, ...(cursor ? { cursor } : {}) });
+        texts.push(JSON.stringify(page));
+        cursor = page.nextCursor;
+        more = Boolean(cursor);
+      }
+    }
+    return texts.join("\n");
+  };
+
+  it.each([
+    ["a task", "Unverified", (n: number) => `TODO: paint seat number ${n}`],
+    ["a rule", "Constraints", (n: number) => `Constraint: keep row number ${n} free`],
+    ["a blocker", "Blockers", (n: number) => `Blocker: waiting on key number ${n}`],
+    ["a decision", "Decisions", (n: number) => `Decision: sell zone number ${n} first`],
+  ])("loses none when each is %s, and shows the newest first", async (_kind, list, text) => {
+    for (const mode of ["", "on"]) {
+      vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", mode);
+      const w = await world();
+      for (const n of TEN) await note(w, text(n), 10 + n);
+      vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
+      const check = async (when: string) => {
+        const shown = linesOf((await w.resume()).ledgerNote).find((line) => line.startsWith(list))!;
+        const at = TEN.map((n) => shown.search(new RegExp(`number ${n}\\b`))).filter((index) => index >= 0);
+        expect(at.length, `${when}\n${shown}`).toBeGreaterThanOrEqual(8);
+        expect(at, `${when}: the newest comes first\n${shown}`).toEqual([...at].sort((a, b) => b - a));
+        expect(shown.includes(words(text(1))) || /\(2 more: read them all with/.test(shown), `${when}\n${shown}`).toBe(true);
+        const all = await everything(w);
+        for (const n of TEN) expect(all, `${when}, with the setting ${mode || "unset"} while they wrote`).toContain(words(text(n)));
+      };
+      await check("before the first save");
+      expect(await record(w, [seal()], { base: (await w.resume()).revision })).toMatchObject({ ok: true });
+      await check("after it");
+    }
   });
 });
 

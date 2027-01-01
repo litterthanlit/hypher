@@ -123,6 +123,17 @@ function decisionBaseline(previous?: HandoffProposalV1 | null) {
   return { ...previous, decisions };
 }
 
+/**
+ * What a first save is checked against: the view it was shown, with the decisions of the web notes that it replaces.
+ * The others are left out, because a first save that does not carry them does not drop them (`planV1Commit`).
+ */
+function withReplacedNotes(view: HandoffProposalV1 | null, start: LedgerStart | null, next: HandoffProposalV1): HandoffProposalV1 | null {
+  const notes = start?.notes?.proposal;
+  const named = new Set(next.decisions.map((item) => item.supersedes?.toLowerCase()));
+  const replaced = notes?.decisions.filter((item) => named.has(item.decision.toLowerCase())) ?? [];
+  return notes && replaced.length ? { ...(view ?? notes), decisions: [...(view?.decisions ?? []), ...replaced] } : view;
+}
+
 const guidanceKey = (line: string) => clipColdStart(line.replace(/^(constraint|decision|goal|next|blocker):\s*/i, "")).toLowerCase();
 
 function captureGuidanceKeys(raw: string) {
@@ -554,7 +565,10 @@ async function commitThroughLedger(
 
   const sources = await validateProposalSources(ctx, args.userId, args.projectId, proposal);
   if (sources.error) return { ok: false, status: 400, code: "invalid", error: sources.error };
-  const transitionError = validateDecisionTransition(decisionBaseline(shown ?? loaded?.head.proposal), proposal, sources.pinnedWords);
+  const start = await ledgerStartFor(ctx, args.userId, input.project, input.ledger);
+  const transitionError = validateDecisionTransition(
+    withReplacedNotes(decisionBaseline(shown ?? loaded?.head.proposal), start, proposal), proposal, sources.pinnedWords
+  );
   if (transitionError) return { ok: false, status: 400, code: "invalid", error: transitionError };
   // Key reuse and the head are decided as for any v1 save. A save that merges is not stale to this check.
   const planned = commitStructuredHandoff({
@@ -579,7 +593,7 @@ async function commitThroughLedger(
     userId: args.userId,
     projectId: args.projectId,
     ledger: input.ledger,
-    start: await ledgerStartFor(ctx, args.userId, input.project, input.ledger),
+    start,
     headRevision,
     baseRevision: expectedBaseRevision,
     shown,
@@ -834,6 +848,9 @@ const COLD_START_MAX_SHORT = 280;
 const COLD_START_MAX_GOAL = 600;
 const COLD_START_MAX_ITEMS = 8;
 
+/** The lists of a handoff that a person's web notes fill. */
+type WrittenLists = Pick<HandoffProposalV1, "constraints" | "decisions" | "unverified" | "blockers">;
+
 function clipColdStart(raw: string | undefined | null, max = COLD_START_MAX_SHORT): string {
   const clean = (raw ?? "").trim().replace(/\s+/g, " ");
   if (!clean) return "";
@@ -841,7 +858,7 @@ function clipColdStart(raw: string | undefined | null, max = COLD_START_MAX_SHOR
   return `${clean.slice(0, max - 1).trimEnd()}…`;
 }
 
-function uniqueColdStartList(items: Array<string | undefined | null>, max = COLD_START_MAX_ITEMS): string[] {
+function uniqueColdStartList(items: Array<string | undefined | null>): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of items) {
@@ -851,7 +868,6 @@ function uniqueColdStartList(items: Array<string | undefined | null>, max = COLD
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(text);
-    if (out.length >= max) break;
   }
   return out;
 }
@@ -879,13 +895,14 @@ function withoutHeld(capture: Doc<"objects">, held: string[]): Doc<"objects"> | 
  * a branch, commit SHA, or approval). Returns null when the project has no pre-handoff context.
  *
  * `held` is given for a project on the ledger: the words of everything in it, which the proposal then leaves out.
+ * `rest` is what a handoff has no room for, past the eighth of each list.
  */
 async function loadColdStartMemoryProposal(
   ctx: Pick<QueryCtx, "db">,
   userId: string,
   project: Doc<"objects">,
   held?: string[]
-): Promise<{ proposal: HandoffProposalV1; savedAt: number; unshown: HandoffDecision[] } | null> {
+): Promise<{ proposal: HandoffProposalV1; savedAt: number; rest: WrittenLists } | null> {
   const stored = await ctx.db
     .query("projectMemories")
     .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", project._id))
@@ -951,7 +968,6 @@ async function loadColdStartMemoryProposal(
   const decisionKeys = new Set<string>();
   const sources: HandoffSource[] = [];
   const sourceRefsSeen = new Set<string>();
-  const unshown: HandoffDecision[] = [];
 
   for (const cap of activeCaptures) {
     if (cap.pinnedAsDecision !== true) continue;
@@ -961,17 +977,12 @@ async function loadColdStartMemoryProposal(
     if (decisionKeys.has(key)) continue;
     decisionKeys.add(key);
     const capId = String(cap._id);
-    const decision: HandoffDecision = {
+    decisions.push({
       decision: text,
       reason: "Recorded by builder in Hypher",
       status: "approved",
       sourceRefs: [capId],
-    };
-    if (decisions.length >= COLD_START_MAX_ITEMS) {
-      unshown.push(decision);
-      continue;
-    }
-    decisions.push(decision);
+    });
     if (!sourceRefsSeen.has(capId) && sources.length < COLD_START_MAX_ITEMS) {
       sourceRefsSeen.add(capId);
       sources.push({ ref: capId, kind: "capture", sourceId: capId });
@@ -979,7 +990,6 @@ async function loadColdStartMemoryProposal(
   }
 
   for (const raw of [...taken.flatMap((op) => (op.type === "decision.add" ? op.text : [])), ...(memory.importantDecisions ?? [])]) {
-    if (decisions.length >= COLD_START_MAX_ITEMS) break;
     const text = clipColdStart(stripPrefix(raw, /^decision:\s*/i), COLD_START_MAX_SHORT);
     if (!text || findSecretInValue(text)) continue;
     const key = text.toLowerCase();
@@ -991,6 +1001,8 @@ async function loadColdStartMemoryProposal(
       status: "reported",
     });
   }
+  const cut = <T>(list: T[]): T[] => list.splice(COLD_START_MAX_ITEMS);
+  const rest: WrittenLists = { constraints: cut(constraints), decisions: cut(decisions), unverified: cut(unverified), blockers: cut(blockers) };
 
   const rawGoal = clipColdStart(seed?.goal ?? memory.currentGoal, COLD_START_MAX_GOAL)
     || clipColdStart(memory.currentDirection, COLD_START_MAX_GOAL)
@@ -1055,7 +1067,7 @@ async function loadColdStartMemoryProposal(
   return {
     proposal: parsed.value,
     savedAt,
-    unshown,
+    rest,
   };
 }
 
@@ -1068,8 +1080,7 @@ async function wordsInLedger(ctx: Pick<QueryCtx, "db">, userId: string, projectI
 /**
  * What the first agent in a project finds, when its save goes to the decision ledger: new projects start on it, or
  * it is on already. Null once an agent has saved, and for every other project. A rule or a pin of the person's can
- * begin the ledger, and holds only itself, so the rest of what they wrote still comes from their web notes. A
- * ledger has room for the pinned decisions that a handoff has to leave out.
+ * begin the ledger, and holds only itself, so the rest of what they wrote still comes from their web notes, all of it.
  */
 export async function ledgerStartFor(
   ctx: Pick<QueryCtx, "db">,
@@ -1082,14 +1093,19 @@ export async function ledgerStartFor(
   for await (const row of saved) if (row.sourceAgent !== "human") return null;
   const written = await loadColdStartMemoryProposal(ctx, userId, project, ledger ? await wordsInLedger(ctx, userId, project._id) : []);
   if (!written) return { notes: null };
-  const { proposal, savedAt, unshown } = written;
-  const pins = unshown.flatMap((item) => item.sourceRefs ?? []);
+  const { proposal, savedAt, rest } = written;
+  const pins = rest.decisions.flatMap((item) => item.sourceRefs ?? []);
+  // Oldest first: the ledger numbers them in this order, and a note shows the newest number first.
+  const all = <K extends keyof WrittenLists>(list: K) => [...proposal[list], ...rest[list]].reverse() as WrittenLists[K];
   return {
     notes: {
       savedAt,
       proposal: {
         ...proposal,
-        decisions: [...proposal.decisions, ...unshown],
+        constraints: all("constraints"),
+        decisions: all("decisions"),
+        unverified: all("unverified"),
+        blockers: all("blockers"),
         sources: [...proposal.sources, ...pins.map((id): HandoffSource => ({ ref: id, kind: "capture", sourceId: id }))],
       },
     },
@@ -1222,6 +1238,7 @@ export const deliverForUser = internalMutation({
       const coldStart = start ? null : await loadColdStartMemoryProposal(ctx, args.userId, project);
       const written = start?.notes ?? coldStart;
       const proposal = ledgerView?.window ?? coldStart?.proposal;
+      const unshownPins = (coldStart?.rest.decisions ?? []).filter((item) => item.status === "approved").map((item) => item.decision);
       if (proposal) {
         const comparison = compareRepoSnapshot(proposal.repo, args.currentRepo);
         return withoutEmpty({
@@ -1235,7 +1252,7 @@ export const deliverForUser = internalMutation({
           ...(written ? { sourceAgent: "human", savedAt: written.savedAt } : {}),
           proposal,
           ledgerNote: ledgerView?.note,
-          ...(coldStart?.unshown.length ? { unshownDecisions: coldStart.unshown.map((item) => item.decision) } : {}),
+          ...(unshownPins.length ? { unshownDecisions: unshownPins } : {}),
           repoSnapshot: proposal.repo,
           repoMatch: comparison.match,
           warning: comparison.warning,
