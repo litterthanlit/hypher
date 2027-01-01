@@ -4,9 +4,9 @@
 
 | I need to… | Read |
 |---|---|
-| Understand the proof-first plan | [What a builder sees](PRODUCT.md#what-you-see) · [Rivals and risks](PLAN.md#why-proof-and-what-could-end-it) · [The one-day comparison](PLAN.md#the-one-day-comparison) |
+| Understand shared project memory | [What a builder sees](PRODUCT.md#what-you-see) · [What counts as a handoff](PLAN.md#what-counts-as-a-handoff) |
 | Look up Council, now parked | [Guest-access example](../prototype/council/README.md) · [Why it’s parked](PLAN.md#first-council) · [What the rehearsal proves](EVIDENCE.md#council-rehearsal) |
-| Understand cloud review | [What happened on #221](PLAN.md#cloud-baseline) · [First acceptance cases](PLAN.md#first-change) · [Trial boundaries](PLAN.md#cloud-trial) |
+| Look up retired review experiments | [What happened on #221](PLAN.md#cloud-baseline) · [First acceptance cases](PLAN.md#first-change) · [Trial boundaries](PLAN.md#cloud-trial) |
 | Use the private local pilot | [Mac app](../prototype/mac/README.md) · [Terminal reviewer](../prototype/pr-review/README.md) · [Local results](EVIDENCE.md#local-pilot-evidence) |
 | Try project memory | [Two-session test](EVIDENCE.md#continuity-checklist) · [Client setup](doors/README.md) · [Data sent by the CLI](../packages/hypher-cli/WHAT-LEAVES.md) |
 | Change or review the repo | [Agents](../AGENTS.md) · [Verification](../VERIFY.md) · [Review](../REVIEW.md) |
