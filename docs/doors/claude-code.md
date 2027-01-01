@@ -14,7 +14,7 @@ The installer keeps the sign-in entry when it finds one and never adds a second 
 
 ## What `init` changes
 
-- `~/.claude/settings.json`: five hooks, after the builder's own: `SessionStart` (matcher `startup|resume|clear|compact`), `Stop`, `PreCompact`, `SessionEnd`, and, from CLI 0.2.1, `PostToolUse` as two entries (matcher `Edit|Write|MultiEdit|NotebookEdit`, and matcher `Bash`, each with a 5-second timeout). Each runs `~/.hypher/bin/hypher hook claude-code <Event>` with a short timeout. A computer set up with 0.2.0 has the first four; run `npx @litterthanlit/hypher-cli@latest init` again to add `PostToolUse` (a run after that says "Already set up").
+- `~/.claude/settings.json`: five hooks, after the builder's own: `SessionStart` (matcher `startup|resume|clear|compact`), `Stop`, `PreCompact`, `SessionEnd`, and, from CLI 0.2.1, `PostToolUse` as two entries (matcher `Edit|Write|MultiEdit|NotebookEdit|mcp__hypher__post_agent_event|mcp__hypher__record_ops`, and matcher `Bash`, each with a 5-second timeout). Each runs `~/.hypher/bin/hypher hook claude-code <Event>` with a short timeout. A computer set up with 0.2.0 has the first four; run `npx @litterthanlit/hypher-cli@latest init` again to add `PostToolUse` (a run after that says "Already set up").
 - `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`): the bridge, through `claude mcp add --scope user`, only when there is no `hypher` entry.
 - The repository's `AGENTS.md`: the marked Hypher block. Claude Code reads `CLAUDE.md`, not `AGENTS.md`, unless `CLAUDE.md` imports it; its hooks do the work either way.
 
@@ -39,7 +39,7 @@ A checkpoint holds repository and commit identity, the branch, the working-tree 
 - **Where they go.** A checkpoint is queued in `~/.hypher/state/outbox`, one per local copy and branch, and uploaded when the next session starts in that repository on this computer, or at a turn end once the oldest has waited 5 minutes. On a laptop the `PostToolUse` hook never calls the network (in a cloud session it uploads; see Cloud sessions below). `hypher status` prints the newest checkpoint for this worktree: its event, the clock time (local and UTC), its age, and whether it is still queued here or uploaded.
 - **Privacy.** The `PostToolUse` payload carries the tool's input, which can be a whole file. The hook reads only `cwd`, the tool's name and the session's ID from it (this hook sends the ID nowhere), and the body stays what the server's checkpoint check allows (identity, tree hash, file names, source, event, time). A secret-looking string and file contents placed in `tool_input` are tested to appear in no outbox file, no log line, and no request.
 - **Cost.** A call inside its window answers from one small file keyed by the working directory, with no call to the repository tooling; the rehearsal asserts under 250 ms throttled and under 1 second when recording, and the installed timeout is 5 seconds.
-- **Codex is unchanged in M3.** Its hooks stay `SessionStart` and `Stop`; it gets no `PostToolUse` hook and queues no `SessionStart` checkpoint. Codex parity is M4.
+- **Codex checkpoints at Stop.** Its post-tool hook only checks local activity and hosted saves.
 
 ### When the project's decision ledger is on (CLI 0.2.0; built and rehearsed, not recorded)
 

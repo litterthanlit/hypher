@@ -49,10 +49,15 @@ No platform documents a way for a `Stop` hook to give the agent more work with n
 
 ### Two agents in the same folder
 
-In this source tree, a hook and a save with the same host and session ID share
-a baseline, receipt and checks. Another session's save leaves yours alone,
-even when both agents see the same files. Git cannot tell who typed an edit.
-A save through a different connection can leave one extra reminder.
+Run `init` again to install the updated hooks. In Codex, trust the new
+hook in `/hooks`. A reader can stay quiet when a second session made an
+observed edit and saved exactly the change the reader sees. A second
+editor still gets a reminder, even if both see the same files.
+
+A hosted save also counts when this session sees a successful structured
+reply for this project and the same branch, commit and files. A check
+alone, an ambiguous edit or a missing tool result can still leave a reminder.
+Neither path changes which revision or receipt this session read.
 
 This depends on the host. A bridge with no ID keeps a separate record per
 connection. Manual commands without an ID share one record in the checkout.

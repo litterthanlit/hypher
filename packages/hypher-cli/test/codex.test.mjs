@@ -73,7 +73,7 @@ test("the bridge approves resume, seal, and acknowledge; removal restores the bu
   const hooksFile = "/Users/you/.codex/hooks.json";
   const hooks = mergeCodexHooks({ hooks: { Stop: [{ hooks: [{ type: "command", command: "echo mine" }] }] } }, SHIM);
   const keys = hypherTrustKeys(hooksFile, hooks);
-  assert.deepEqual(keys, [`${hooksFile}:stop:1:0`, `${hooksFile}:session_start:0:0`], "Hypher's Stop hook sits after the builder's");
+  assert.deepEqual(keys, [`${hooksFile}:stop:1:0`, `${hooksFile}:session_start:0:0`, `${hooksFile}:post_tool_use:0:0`], "Hypher's Stop hook sits after the builder's");
   assert.equal(trustKey(hooksFile, "SessionStart", 0, 0), `${hooksFile}:session_start:0:0`);
   const later = `${added}\n[hooks.state."${hooksFile}:session_start:0:0"]\ntrusted_hash = "sha256:aa"\n\n[hooks.state."${hooksFile}:stop:0:0"]\ntrusted_hash = "sha256:mine"\n\n[mcp_servers.later]\ncommand = "later"\n`;
   const cleaned = removeHypherTables(later, { shim: SHIM, trustKeys: keys });
@@ -97,6 +97,10 @@ test("Codex hooks go after the builder's own and come out cleanly", () => {
   assert.equal(merged.hooks.SessionStart[0].hooks[0].command, "echo hi");
   assert.equal(merged.hooks.SessionStart[1].hooks[0].command, `"${SHIM}" hook codex SessionStart`);
   assert.equal(merged.hooks.Stop[0].hooks[0].command, `"${SHIM}" hook codex Stop`);
+  assert.deepEqual(merged.hooks.PostToolUse, [{
+    matcher: "^(apply_patch|Bash|mcp__hypher__post_agent_event|mcp__hypher__record_ops)$",
+    hooks: [{ type: "command", command: `"${SHIM}" hook codex PostToolUse`, timeout: 5 }],
+  }]);
   assert.deepEqual(JSON.parse(cleanCodexHooksText(JSON.stringify(merged))), builder);
   assert.equal(cleanCodexHooksText(JSON.stringify(mergeCodexHooks({}, SHIM))), "");
 });

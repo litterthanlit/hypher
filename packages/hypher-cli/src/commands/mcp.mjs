@@ -13,6 +13,7 @@ import { createInterface } from "node:readline";
 import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { CLI_VERSION } from "../env.mjs";
+import { hostedSave } from "../hostedSave.mjs";
 import { bridgeEnv } from "../localSession.mjs";
 import { noteSave } from "../state.mjs";
 import { describeWholeLedger } from "../ledger.mjs";
@@ -382,7 +383,13 @@ export async function handleMessage(client, message, session = { env: process.en
       // record_ops and every other tool go to Hypher exactly as the client sent them.
       const resolved = activeClient(client, session);
       if (name === "read_ledger") return await proxy(resolved, withLedgerScope(message, session));
-      return await proxy(resolved, message);
+      const response = await proxy(resolved, message);
+      try {
+        if (context.env) hostedSave(context.env, context.cwd, name, message.params.arguments, response?.result);
+      } catch {
+        // A missing local marker must never turn a successful hosted save into a failed tool call.
+      }
+      return response;
     }
     case "prompts/list":
       return reply({ prompts: PROMPTS });

@@ -157,7 +157,7 @@ test("the hook records a PostToolUse checkpoint for an edit, then waits; a comma
   assert.equal(listOutbox(env).length, 1, "one queue entry per branch; each checkpoint replaces the unsent one");
 });
 
-test("a throttled call makes no git call, a tool that is not an edit or a command makes none at all, and Codex has no such hook", async () => {
+test("a throttled call, unrelated tool or Codex command without an active session makes no git call", async () => {
   const { root, env, repo } = world();
   const bin = path.join(root, "bin");
   const calls = path.join(root, "git-calls.log");
@@ -317,7 +317,7 @@ test("PostToolUse is two entries beside the builder's own, and removing Hypher's
   const merged = mergeClaudeHooks(builder, SHIM);
   assert.deepEqual(merged.hooks.PostToolUse.slice(0, 2), mine.PostToolUse, "the builder's PostToolUse hooks stay first and unchanged");
   assert.deepEqual(merged.hooks.PostToolUse.slice(2), [
-    { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ type: "command", command: `"${SHIM}" hook claude-code PostToolUse`, timeout: 5 }] },
+    { matcher: "Edit|Write|MultiEdit|NotebookEdit|mcp__hypher__post_agent_event|mcp__hypher__record_ops", hooks: [{ type: "command", command: `"${SHIM}" hook claude-code PostToolUse`, timeout: 5 }] },
     { matcher: "Bash", hooks: [{ type: "command", command: `"${SHIM}" hook claude-code PostToolUse`, timeout: 5 }] },
   ]);
   assert.deepEqual(merged, mergeClaudeHooks(merged, SHIM), "a second merge changes nothing");
@@ -328,13 +328,13 @@ test("PostToolUse is two entries beside the builder's own, and removing Hypher's
   // A builder hook in the same group as Hypher's (hand-edited) survives too.
   const shared = structuredClone(merged);
   shared.hooks.PostToolUse[2].hooks.unshift({ type: "command", command: "echo mine-in-our-group" });
-  assert.deepEqual(removeClaudeHooks(shared).hooks.PostToolUse.at(-1), { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ type: "command", command: "echo mine-in-our-group" }] });
+  assert.deepEqual(removeClaudeHooks(shared).hooks.PostToolUse.at(-1), { matcher: "Edit|Write|MultiEdit|NotebookEdit|mcp__hypher__post_agent_event|mcp__hypher__record_ops", hooks: [{ type: "command", command: "echo mine-in-our-group" }] });
 });
 
 test("a 0.2.0 install lacks PostToolUse, doctor names it, and a second merge adds it", () => {
   const installed020 = mergeClaudeHooks({}, SHIM);
   delete installed020.hooks.PostToolUse;
-  assert.deepEqual(missingHooks(installed020), ["PostToolUse (Edit|Write|MultiEdit|NotebookEdit)", "PostToolUse (Bash)"]);
+  assert.deepEqual(missingHooks(installed020), ["PostToolUse (Edit|Write|MultiEdit|NotebookEdit|mcp__hypher__post_agent_event|mcp__hypher__record_ops)", "PostToolUse (Bash)"]);
   // One of the two gone, or the matcher changed by hand, is also missing.
   const half = mergeClaudeHooks({}, SHIM);
   half.hooks.PostToolUse.pop();
@@ -392,7 +392,7 @@ test("init adds PostToolUse beside the builder's hooks, says Already set up the 
   assert.deepEqual(settings.hooks.Stop[0], builderHooks.Stop[0]);
   const shim = path.join(w.home, ".hypher", "bin", "hypher");
   assert.deepEqual(settings.hooks.PostToolUse.slice(1), [
-    { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ type: "command", command: `"${shim}" hook claude-code PostToolUse`, timeout: 5 }] },
+    { matcher: "Edit|Write|MultiEdit|NotebookEdit|mcp__hypher__post_agent_event|mcp__hypher__record_ops", hooks: [{ type: "command", command: `"${shim}" hook claude-code PostToolUse`, timeout: 5 }] },
     { matcher: "Bash", hooks: [{ type: "command", command: `"${shim}" hook claude-code PostToolUse`, timeout: 5 }] },
   ]);
   // Codex's hooks are not touched by this slice.
@@ -411,7 +411,7 @@ test("init adds PostToolUse beside the builder's hooks, says Already set up the 
   writeFileSync(settingsFile, JSON.stringify(old, null, 2));
   const red = await run(["doctor"], env, w.repo);
   assert.equal(red.code, 1);
-  assert.match(red.text, /✗ Claude Code 2\.1\.294\s+hooks missing: PostToolUse \(Edit\|Write\|MultiEdit\|NotebookEdit\), PostToolUse \(Bash\)/);
+  assert.match(red.text, /✗ Claude Code 2\.1\.294\s+hooks missing: PostToolUse \(Edit\|Write\|MultiEdit\|NotebookEdit\|mcp__hypher__post_agent_event\|mcp__hypher__record_ops\), PostToolUse \(Bash\)/);
   const upgrade = await run(["init", "--yes", "--no-path"], env, w.repo);
   assert.doesNotMatch(upgrade.text, /Already set up/);
   assert.deepEqual(JSON.parse(readFileSync(settingsFile, "utf8")), settings, "the upgrade restores exactly the hooks init wrote");

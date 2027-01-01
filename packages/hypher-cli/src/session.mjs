@@ -11,7 +11,7 @@ import { localSession, saveKey } from "./localSession.mjs";
 import { dropCheckpoints, flushOutbox } from "./outbox.mjs";
 import { queueVerdict } from "./verdictReports.mjs";
 import { handoffTreeOf, hasNoCommits, NO_COMMITS_LINE, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
-import { baselineAt, withSessionBaseline } from "./unsaved.mjs";
+import { confirmedBaseline, withSessionBaseline } from "./unsaved.mjs";
 import { branchState, noteSave, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
@@ -535,7 +535,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     // This was a v1 save, so the ledger flag (if the server turned out not to have one) goes.
     const { ledger: _ledger, ...rest } = current;
     return withBranchState({
-      ...withSessionBaseline(rest, baselineAt(snapshot)),
+      ...withSessionBaseline(rest, confirmedBaseline(env, snapshot, state)),
       baseRevision: result.revision,
       proposal: saved,
       agent,
@@ -742,7 +742,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   // Only the goal is kept up to date: a new branch made from here starts from it.
   const goal = checked.args.ops.findLast((op) => op.type === "seal" && op.goal)?.goal;
   updateWorktreeState(env, snapshot.root, (current) => withBranchState({
-    ...withSessionBaseline(current, baselineAt(snapshot)),
+    ...withSessionBaseline(current, confirmedBaseline(env, snapshot, state)),
     baseRevision: answer.revision,
     ...(goal && current.proposal ? { proposal: { ...current.proposal, goal } } : {}),
     agent,

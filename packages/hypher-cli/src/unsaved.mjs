@@ -7,10 +7,14 @@
  * record of HEAD moves, and a change counts as arrived only when every step since then proves it. Anything not proven
  * counts as this session's work: an extra request is better than a lost reason.
  */
+import path from "node:path";
+import { paths } from "./env.mjs";
+import { readJson, sha256, writeJson } from "./fsutil.mjs";
+import { localKey, localSession } from "./localSession.mjs";
 import { branchState } from "./state.mjs";
 import { git } from "../vendor/hypher-git.mjs";
 
-/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean, untaught?: boolean, sinceClear?: Baseline }} Baseline `untaught`: this session's start could not say how to save. */
+/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean, untaught?: boolean, sinceClear?: Baseline, at?: number, branch?: string, possibleEdit?: boolean }} Baseline `untaught`: this session's start could not say how to save. */
 
 const MAX_MOVES = 100;
 /** How many recorded values of the remote branches are looked at. */
@@ -119,9 +123,9 @@ function onlyArrived(root, base, now) {
     && [...wasUncommitted].every((name) => !unlikeBase.has(name) || committed.has(name) || arrived.has(name));
 }
 
-/** @param {{ root: string, tree: string | null, commit: string }} snapshot */
+/** @param {{ root: string, tree: string | null, commit: string, branch: string }} snapshot */
 export function baselineAt(snapshot) {
-  return { tree: snapshot.tree, commit: snapshot.commit, move: moves(snapshot.root)[0] ?? null };
+  return { tree: snapshot.tree, commit: snapshot.commit, branch: snapshot.branch, at: Date.now(), move: moves(snapshot.root)[0] ?? null };
 }
 
 /** The baseline in this session's file, with the older branch-only format as a fallback. */
@@ -142,4 +146,56 @@ export function hasUnsavedWork(snapshot, base) {
   if (snapshot.tree !== base.tree) return !onlyArrived(snapshot.root, base, snapshot);
   // The same files as before can still hide a commit made on another branch in between.
   return Boolean(base.move) && moves(snapshot.root)[0] !== base.move && !onlyArrived(snapshot.root, base, snapshot);
+}
+
+// A reader can ignore an observed transition, never borrow the writer's read or save.
+// Keep only the latest transition for this checkout, project and branch. No host ID leaves the machine.
+const transitionFile = (env, snapshot, projectId) => path.join(paths(env).sessionsDir,
+  sha256(JSON.stringify([snapshot.root, projectId, snapshot.branch])) + ".json");
+const position = ({ tree, commit, move }) => sha256(JSON.stringify([tree, commit, move]));
+
+// A save on this branch cannot speak for work left behind by a switch or reset.
+export function continuousHistory(snapshot, base) {
+  if (!base?.move || base.sinceClear || base.branch !== snapshot.branch) return false;
+  const steps = stepsSince(snapshot.root, base);
+  return steps?.every(({ what }) => /^commit(?: \(initial\))?: /.test(what)) ?? false;
+}
+
+// A second edit inside the throttle window has no fresh snapshot. Pair it
+// with its own next save only if no other editor has intervened.
+export function noteEditor(env, root, state, tree) {
+  const branch = state.settled?.branch;
+  if (!branch || !state.projectId) return;
+  writeJson(transitionFile(env, { root, branch }, state.projectId), {
+    editing: localKey(env, root), tree, at: Date.now(),
+  }, { mode: 0o600 });
+}
+
+export function confirmedBaseline(env, snapshot, state) {
+  const end = baselineAt(snapshot);
+  const base = state.settled;
+  if (!localSession(env)?.[1] || !base?.possibleEdit || !continuousHistory(snapshot, base)) return end;
+  const file = transitionFile(env, snapshot, state.projectId);
+  const edit = readJson(file);
+  const writer = localKey(env, snapshot.root);
+  if (edit?.editing === writer && edit.at >= base.at && (edit.tree === null || edit.tree === end.tree)) {
+    try {
+      writeJson(file, {
+        writer, from: position(base), to: position(end), at: end.at,
+      }, { mode: 0o600 });
+    } catch {
+      // The save succeeded. A missing marker can only leave an extra reminder.
+    }
+  }
+  return end;
+}
+
+export function savedByPeer(env, snapshot, state) {
+  const base = state.settled;
+  const branch = branchState(state, snapshot.branch);
+  if (!localSession(env)?.[1] || !base?.at || base.possibleEdit || base.reminded || base.sinceClear ||
+      branch.askedTree || branch.unconfirmedProject || base.branch !== snapshot.branch) return false;
+  const saved = readJson(transitionFile(env, snapshot, state.projectId));
+  return saved?.at >= base.at && typeof saved.writer === "string" && saved.writer !== localKey(env, snapshot.root) &&
+    saved.from === position(base) && saved.to === position(baselineAt(snapshot));
 }

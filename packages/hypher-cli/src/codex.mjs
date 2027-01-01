@@ -1,6 +1,6 @@
 /**
  * Codex. `init` adds the bridge to ~/.codex/config.toml unless M0a's
- * `hypher` sign-in entry is there, SessionStart and Stop hooks to
+ * `hypher` sign-in entry is there, SessionStart, Stop and local edit/save hooks to
  * ~/.codex/hooks.json when this Codex supports hooks, and a marked fallback
  * block to ~/.codex/AGENTS.md for when the hooks are not trusted yet.
  *
@@ -23,6 +23,7 @@ export const CODEX_HOOK_TAG = "hook codex";
 export const CODEX_HOOKS = [
   { event: "SessionStart", timeout: 10 },
   { event: "Stop", timeout: 10 },
+  { event: "PostToolUse", matcher: "^(apply_patch|Bash|mcp__hypher__post_agent_event|mcp__hypher__record_ops)$", timeout: 5 },
 ];
 
 /** Bridge tools that never prompt: reading a note, acknowledging it, and a save that carries no code. */

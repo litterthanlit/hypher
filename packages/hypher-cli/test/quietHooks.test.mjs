@@ -10,10 +10,12 @@ import { createServer } from "node:http";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { handleMessage } from "../src/commands/mcp.mjs";
 import { linkFor, saveLink } from "../src/config.mjs";
 import { saveCredential } from "../src/credentials.mjs";
 import { ASK_AGAIN_AFTER_MS, handleAgentHook } from "../src/hooks/index.mjs";
 import { listOutbox } from "../src/outbox.mjs";
+import { takeSnapshot } from "../src/snapshot.mjs";
 import { sealHere } from "../src/session.mjs";
 import { updateWorktreeState, withBranchState } from "../src/state.mjs";
 
@@ -93,7 +95,10 @@ async function world(t, { key = true } = {}) {
     },
     start: (session, source = "startup", agent) => hook("SessionStart", session, { source }, agent),
     stop: (session, more, agent) => hook("Stop", session, more, agent),
-    edited: (session, agent = "claude-code") => hook("PostToolUse", session, { tool_name: "Edit" }, agent),
+    edited: (session, agent = "claude-code") => hook("PostToolUse", session, { tool_name: agent === "codex" ? "apply_patch" : "Edit" }, agent),
+    hosted: (session, agent, tool, args, result) => hook("PostToolUse", session, {
+      tool_name: `mcp__hypher__${tool}`, tool_input: args, tool_response: { structuredContent: result },
+    }, agent),
     save: async (id = "s1", agent = "codex") => {
       const session = agent === "codex" ? { CODEX_THREAD_ID: id } : { CLAUDE_CODE_SESSION_ID: id };
       const saved = await sealHere({ env: { ...env, ...session }, cwd: repo, agent, seal: { goal: "Ship it", nextAction: "Go on", decisions: [{ decision: "Guest checkout only", why: "Accounts block the pilot" }] } });
@@ -191,6 +196,120 @@ test("a second agent starting in the same folder does not hide the first agent's
   await w.start("second");
   silent(await w.stop("second"), "the second agent did nothing");
   asks(await w.stop("first"));
+});
+
+for (const agent of ["claude-code", "codex"]) {
+  test(`idle reader stays quiet after an observed edit and save in the same folder (${agent})`, async (t) => {
+    const w = await world(t);
+    await w.start("idle", "startup", agent);
+    await w.start("writer", "startup", agent);
+    w.edit("a.txt", "two\n");
+    await w.edited("writer", agent);
+    await w.save("writer", agent);
+    silent(await w.stop("idle", {}, agent), "nothing to save for the reader");
+    silent(await w.stop("idle", {}, agent), "still silent");
+    w.edit("b.txt", "mine\n");
+    asks(await w.stop("idle", {}, agent), "a later edit is still unsaved");
+  });
+
+  test(`two observed edits to one file still need two saves (${agent})`, async (t) => {
+    const w = await world(t);
+    await w.start("one", "startup", agent);
+    await w.start("two", "startup", agent);
+    w.edit("a.txt", "mine\n");
+    await w.edited("one", agent);
+    w.edit("a.txt", "ours\n");
+    await w.edited("two", agent);
+    await w.save("two", agent);
+    asks(await w.stop("one", {}, agent), "the first editor still needs to save");
+  });
+
+  test(`a hosted save settles only its own session (${agent})`, async (t) => {
+    const w = await world(t);
+    await w.start("mine", "startup", agent);
+    await w.start("other", "startup", agent);
+    w.edit("a.txt", "ours\n");
+    await w.edited("other", agent);
+    await w.edited("mine", agent);
+    const repo = takeSnapshot(w.repo).currentRepo;
+    w.server.lastSave = repo;
+    w.server.revision = 1;
+    const args = { projectId: "p1", proposal: { repo }, expectedBaseRevision: 0 };
+    silent(await w.hosted("mine", agent, "post_agent_event", args, { ok: true, matchedProjectId: "p1", revision: 1 }));
+    silent(await w.stop("mine", {}, agent), "already saved through hosted MCP");
+    asks(await w.stop("other", {}, agent), "the other editor has no matching receipt");
+    w.edit("a.txt", "another edit\n");
+    asks(await w.stop("mine", {}, agent), "the receipt does not cover later edits");
+  });
+}
+
+test("a hosted seal covers a clean commit, never a check, rejection, stale tree or another project", async (t) => {
+  for (const change of ["check", "refused", "partial", "replay", "other project", "later edit", "stale", "saved"]) {
+    const w = await world(t);
+    await w.start("me");
+    w.edit("a.txt", "two\n");
+    w.git("commit", "-qam", "two");
+    const repo = takeSnapshot(w.repo).currentRepo;
+    const args = { projectId: "p1", repo, ops: [{ type: change === "check" ? "check.record" : "seal" }] };
+    const result = {
+      ok: change !== "refused", matchedProjectId: change === "other project" ? "p2" : "p1",
+      revision: change === "stale" ? 0 : 1, replay: change === "replay",
+      results: [{ index: 0, type: args.ops[0].type, status: change === "partial" ? "refused" : "applied" }],
+    };
+    if (change === "later edit") w.edit("a.txt", "new work\n");
+    await w.hosted("me", "codex", "record_ops", args, result);
+    (change === "saved" ? silent : asks)(await w.stop("me"), change);
+  }
+});
+
+test("a hosted save proxied through the bridge settles its named caller without a second hook", async (t) => {
+  const w = await world(t);
+  await w.start("me");
+  w.edit("a.txt", "two\n");
+  const args = { projectId: "p1", proposal: { repo: takeSnapshot(w.repo).currentRepo }, expectedBaseRevision: 0 };
+  const message = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "post_agent_event", arguments: args } };
+  const response = { jsonrpc: "2.0", id: 1, result: { structuredContent: { ok: true, matchedProjectId: "p1", revision: 1 } } };
+  const client = { apiKey: KEY, mcpRaw: async () => response };
+  const session = { env: { ...w.env, CODEX_THREAD_ID: "me" }, clientName: "codex", cwd: w.repo };
+  assert.deepEqual(await handleMessage(client, message, session), response);
+  silent(await w.stop("me"));
+});
+
+test("a hosted save cannot cover a commit on a branch the agent left", async (t) => {
+  const w = await world(t);
+  await w.start("me");
+  w.git("switch", "-qc", "side");
+  w.edit("a.txt", "on side");
+  w.git("commit", "-qam", "side");
+  w.git("switch", "-q", "main");
+  w.edit("a.txt", "on main");
+  const args = { projectId: "p1", proposal: { repo: takeSnapshot(w.repo).currentRepo } };
+  await w.hosted("me", "codex", "post_agent_event", args, { ok: true, matchedProjectId: "p1", revision: 1 });
+  asks(await w.stop("me"), "side is outstanding");
+});
+
+test("an idle reader stays quiet across rapid Claude edits within the checkpoint throttle", async (t) => {
+  const w = await world(t);
+  await w.start("idle");
+  await w.start("writer", "startup", "claude-code");
+  for (const text of ["first draft", "second draft"]) {
+    w.edit("a.txt", text);
+    await w.edited("writer");
+  }
+  await w.save("writer", "claude-code");
+  silent(await w.stop("idle"));
+});
+
+test("a peer's save cannot silence a session whose own save is still unconfirmed", async (t) => {
+  const w = await world(t);
+  await w.start("unsure");
+  await w.start("writer");
+  w.edit("a.txt", "two\n");
+  updateWorktreeState({ ...w.env, CODEX_THREAD_ID: "unsure" }, w.repo, state =>
+    withBranchState(state, "main", { unconfirmedProject: "p1" }));
+  await w.edited("writer", "codex");
+  await w.save("writer");
+  asks(await w.stop("unsure"));
 });
 
 for (const saver of ["first", "second"]) {

@@ -25,9 +25,14 @@ Pilot · M0 switch recorded (October 8, 2026, Codex CLI 0.161.0 with hypher-cli 
   ```
 
   `seal` and `acknowledge` get the same `approval_mode`. Resume and acknowledge never prompt. A save is approved without a prompt only because it carries no code, is scanned for secrets by the bridge and by the server, and `hypher status --last` shows exactly what was sent.
-- `~/.codex/hooks.json`: `SessionStart` and `Stop`, after the builder's own, only when `codex features list` reports hooks.
+- `~/.codex/hooks.json`: `SessionStart`, `Stop` and `PostToolUse`, after the builder's own, only when `codex features list` reports hooks.
 - `~/.codex/AGENTS.md`: a marked block telling Codex to resume first and save at the end, skipped when a `<hypher-memory>` block is already in context. It covers the time before the hooks are trusted, and versions without hooks.
 - The repository's `AGENTS.md`: the marked Hypher block.
+
+The [post-tool hook](https://developers.openai.com/codex/hooks/) checks
+`apply_patch` and Bash activity locally and recognizes a confirmed Hypher
+handoff or ledger save. It reads no patch, shell command or output, sends
+no requests and queues no checkpoint. It has only been simulated.
 
 ## The one human step
 

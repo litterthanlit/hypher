@@ -8,20 +8,22 @@
  *
  * Claude Code alone (Codex parity is M4) also records a checkpoint after the note is read at SessionStart, and
  * after a tool ran (PostToolUse: a file edit at most every 10 seconds, a command at most every 60), so a session
- * killed in the middle of a turn still leaves one. PostToolUse reads only `cwd`, `tool_name`, and `session_id` from its payload:
- * the rest is the tool's input, which can be file contents, and is never looked at.
+ * killed in the middle of a turn still leaves one. Both clients use local edit signals and structured
+ * hosted save confirmations. Neither reads patch contents or command output.
  *
  * In a Claude Code cloud session (cloud.mjs: `CLAUDE_CODE_REMOTE=true`, key from `HYPHER_API_KEY`) the container's
  * disk dies with it, so every checkpoint also uploads at once (at most one a minute per repository and branch; `Stop`,
  * `PreCompact`, and `SessionEnd` always try), a repository a human linked in Hypher is linked without a click, and the
  * agent is told the shell command. On a laptop none of that applies.
  */
+import path from "node:path";
 import { createClient } from "../api.mjs";
+import { hostedSave } from "../hostedSave.mjs";
 import { linkFor } from "../config.mjs";
 import { cloudMode, findLink, uploadNow } from "../cloud.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, extractBashEvidence, readLocalEvidence, recordLocalEvidence } from "../evidence.mjs";
-import { finishClear, hookEnv, notePendingClear, noteSessionSwitch, pendingClear } from "../localSession.mjs";
+import { finishClear, hookEnv, localSession, notePendingClear, noteSessionSwitch, pendingClear } from "../localSession.mjs";
 import { saveAvailability } from "../ledger.mjs";
 import { hypherWorked, noticeFor, unsavedNotice } from "../notices.mjs";
 import { enqueue, flushOutbox, shouldFlush } from "../outbox.mjs";
@@ -32,7 +34,7 @@ import { recordStartOutcome } from "../startOutcome.mjs";
 import { readRepoIdentity, takeSnapshot } from "../snapshot.mjs";
 import { branchState, readWorktreeState, updateWorktreeState, withBranchState } from "../state.mjs";
 import { findSecret } from "../secrets.mjs";
-import { baselineAt, baselineFor, hasUnsavedWork, withSessionBaseline } from "../unsaved.mjs";
+import { baselineAt, baselineFor, hasUnsavedWork, noteEditor, savedByPeer, withSessionBaseline } from "../unsaved.mjs";
 import { NOTE_CHAR_LIMIT } from "../../vendor/handoffNote.mjs";
 import { repoIdentity } from "../../vendor/hypher-git.mjs";
 import { parseHandoffProposalLenient } from "../../vendor/structuredHandoff.mjs";
@@ -210,7 +212,7 @@ async function stop(agent, env, input, now = Date.now()) {
   // Never block twice in a row: the version's flag when it sends one, else local state.
   if (input.stop_hook_active === true || branch.blockedLast) return pass();
   const base = baselineFor(state, snapshot.branch);
-  if (!base || !hasUnsavedWork(snapshot, base)) {
+  if (!base || !hasUnsavedWork(snapshot, base) || savedByPeer(env, snapshot, state)) {
     const settled = baselineAt(snapshot);
     return pass((current) => withSessionBaseline(current, settled));
   }
@@ -240,22 +242,61 @@ function remindOnce(env, snapshot, event) {
   return { hookSpecificOutput: { hookEventName: event, additionalContext: SAVE_REMINDER } };
 }
 
+// Keep the per-session edit signal independent of checkpoint throttling. On a
+// throttled call, protect the editor without running Git or claiming authorship.
+function activeRoot(env, cwd) {
+  for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
+    const state = readWorktreeState(env, dir);
+    if (state?.settled) return dir;
+    if (dir === path.dirname(dir)) return;
+  }
+}
+
+function observeEdit(env, snapshot, direct) {
+  const state = readWorktreeState(env, snapshot.root);
+  if (!state?.settled || !hasUnsavedWork(snapshot, state.settled)) return;
+  if (!direct && savedByPeer(env, snapshot, state)) return;
+  markActivity(env, snapshot.root, direct, snapshot.tree);
+}
+
+function markActivity(env, root, direct, tree) {
+  const state = updateWorktreeState(env, root, current =>
+    withSessionBaseline(current, { ...current.settled, possibleEdit: true }));
+  if (direct) noteEditor(env, root, state, tree);
+}
+
 /**
- * A tool just ran (or a Bash tool failed). Only Claude Code has these hooks.
+ * Only Claude Code takes checkpoints after tools and captures allowlisted checks.
  * For file edit tools, nothing but `cwd`, `tool_name`, and `session_id` is read (file contents are never touched).
  * For `Bash`, `extractBashEvidence` reads only `tool_input.command` (strictly allowlisted check commands,
  * secret-scanned) and the interrupt flag / numeric exit code — never `stdout`, `stderr`, or raw `error` text.
  * Allowlisted check commands bypass the 60 s Bash throttle so pass/fail checks are recorded at their tree.
  */
 async function postToolUse(agent, env, input, now = Date.now(), event = "PostToolUse") {
-  if (agent !== "claude-code") return null;
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+  const named = Boolean(localSession(env)?.[1]);
+  if (named && event === "PostToolUse" && ["mcp__hypher__post_agent_event", "mcp__hypher__record_ops"].includes(input.tool_name)) {
+    hostedSave(env, cwd, input.tool_name.slice("mcp__hypher__".length), input.tool_input, input.tool_response);
+    return null;
+  }
+  if (agent === "codex") {
+    // Local attribution only. No command, output, checkpoint or network access.
+    if (!named || event !== "PostToolUse" || !["apply_patch", "Bash"].includes(input.tool_name)) return null;
+    const root = activeRoot(env, cwd);
+    if (!root) return null;
+    const identity = readRepoIdentity(cwd);
+    if (identity?.root !== root || !identity.repository || !linkFor(identity.repository, env)) return null;
+    const snapshot = takeSnapshot(cwd, identity);
+    if (snapshot?.tree) observeEdit(env, snapshot, input.tool_name === "apply_patch");
+    return null;
+  }
 
   if (input.tool_name === "Bash") {
     const extracted = extractBashEvidence(event, input);
     if (extracted) {
       const found = await linkedSnapshot(env, cwd);
       if (!found) return null;
+      if (named) observeEdit(env, found.snapshot, false);
       recordLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { ...extracted, tree: found.snapshot.tree }, now);
       const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
       recordCheckpoint(env, found.snapshot, event, now, agent, recent);
@@ -270,13 +311,19 @@ async function postToolUse(agent, env, input, now = Date.now(), event = "PostToo
 
   const kind = toolKind(input.tool_name);
   if (!kind) return null;
-  if (!claimCheckpoint(env, cwd, kind, now)) return null;
+  if (!claimCheckpoint(env, cwd, kind, now)) {
+    const root = named && activeRoot(env, cwd);
+    if (root) markActivity(env, root, kind === "edit", null);
+    return null;
+  }
   const found = await linkedSnapshot(env, cwd);
   if (!found) return null;
   const recent = readLocalEvidence(env, found.snapshot.root, found.snapshot.branch, { now, limit: CHECKPOINT_MAX_EVIDENCE });
   recordCheckpoint(env, found.snapshot, "PostToolUse", now, agent, recent);
   // In a cloud session the checkpoint leaves at once, at most once a minute; on a laptop the next session sends it.
   if (cloudMode(env)) await uploadNow(env, found.snapshot, { now });
+  if (named) observeEdit(env, found.snapshot, kind === "edit");
+  if (kind === "bash" && savedByPeer(env, found.snapshot, readWorktreeState(env, found.snapshot.root) ?? {})) return null;
   return remindOnce(env, found.snapshot, event);
 }
 

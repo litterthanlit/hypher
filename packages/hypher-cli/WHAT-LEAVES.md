@@ -256,7 +256,8 @@ By default, `machineName` (`src/env.mjs`) takes `os.hostname()`, strips a traili
 ## 7. What is read and not sent
 
 - **File contents:** hashed locally with `git` into a temporary index file to compute `treeHash` / `dirtyFingerprint`. File contents never leave the machine.
-- **`PostToolUse` and `PostToolUseFailure` hook payloads:** Claude Code passes `tool_input`, `tool_response`, and `error` (which can include file contents and command output). For edit tools, `postToolUse` in `src/hooks/index.mjs` reads only `cwd` and `tool_name`. For `Bash`, `extractBashEvidence` (`src/evidence.mjs`) reads only `tool_input.command` (kept only if it matches the single-line check-command and safe-environment allowlist in `vendor/checkCommand.mjs` and passes secret/credential scanning; never rewritten), `tool_response.interrupted` / `is_interrupt`, and the integer exit code parsed from `error` — never `stdout`, `stderr`, or raw `error` text.
+- **`PostToolUse` and `PostToolUseFailure` hook payloads:** Claude Code passes `tool_input`, `tool_response`, and `error` (which can include file contents and command output). For edit tools in Claude Code and Codex, the hook reads only `cwd`, `session_id` and `tool_name`. This also applies to Codex Bash. For Claude Code `Bash`, `extractBashEvidence` (`src/evidence.mjs`) reads only `tool_input.command` (kept only if it matches the single-line check-command and safe-environment allowlist in `vendor/checkCommand.mjs` and passes secret/credential scanning; never rewritten), `tool_response.interrupted` / `is_interrupt`, and the integer exit code parsed from `error` — never `stdout`, `stderr`, or raw `error` text.
+- **Hosted tool confirmations:** for `post_agent_event` and `record_ops`, the local hook or bridge checks the project and Git snapshot, the type of operation, its result and the returned revision. It stores no tool input or reply text and sends no extra request.
 - **Session transcripts and command output:** never read or uploaded by this CLI.
 - **Checkout folder path (`worktreePath`):** omitted by this CLI (`src/snapshot.mjs`). Only the standalone helper script `hypher-web/tools/codex-claude-handoff.mjs` calls `handoffRepoSnapshot` (which includes `worktreePath`); this CLI does not call it.
 
@@ -275,8 +276,9 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `state/last-start.json` — timing and status of the newest session start (never a response body or key).
 - `state/outbox/`, `state/outbox-meta.json`, and `state/uploaded/` — queued checkpoints with a local owner hash when known, flush timestamps, and last uploaded checkpoint per branch.
 - `state/evidence/` — mode `0600` per-session buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).
-- `state/worktrees/` — per-session revision, receipt ID, hook session ID, last handoff snapshot and branch seal baseline.
+- `state/worktrees/` — per-session revision, receipt ID, hook session ID, last handoff snapshot, branch seal baseline, local edit flags and confirmed hosted revision.
 - `state/cursor/` — one small file per Cursor chat, written by the plugin (repository, branch, commit, project ID, and whether a handoff was saved). Removed after about a day.
+- `state/sessions/` — the latest observed edit and save per checkout, project and branch. Holds the time and a hash of the editor with an optional Git tree hash. On save, hashes of the writer and starting and ending Git state replace that marker. Used only to avoid prompting an idle reader.
 - `state/saves/` — per-session time of the last seal Hypher accepted. For a Cursor bridge without a chat ID, a second time marker uses a hash of the Git root and the exact successful tool reply. It stores no reply text.
 - `state/throttle/` — per-session timestamps for the `PostToolUse` 10 s / 60 s windows.
 - `state/verdicts/` — queued truth-check verdict reports waiting for the next `Stop`/`PreCompact`/`SessionEnd` flush.

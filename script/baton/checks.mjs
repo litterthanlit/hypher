@@ -280,7 +280,18 @@ async function sharedFolderCheck(ctx, sabotage) {
   expect(again.status === 0, `second save failed: ${again.stdout}${again.stderr}`);
   expect(stop(ctx, repo, saver, false).hypher[0]?.stdout.trim() === "", "the saver was prompted again");
   expect(stop(ctx, repo, reader, false).json?.reason === SAVE_REQUEST, "one session's save hid another's edit after the pull");
-  return "2 sessions, 2 saves by one, 1 pull of someone else's work · 2 silent stops · an edit after it: 1 short request";
+  // Distinguish a known idle reader from the ambiguous edit above.
+  const idle = newSession("idle");
+  sessionStart(ctx, repo, idle);
+  write(path.join(repo, "src/cart/mine.ts"), "export const mine = 3;\n");
+  const edit = hookEvent(ctx, repo, saver, "PostToolUse", { tool_name: "Edit" });
+  expect(edit.hypher.length === 1 && edit.hypher[0].status === 0, "the local edit signal did not run");
+  expect(save(["--next", "Finish the totals"]).status === 0, "third save failed");
+  const quiet = stop(ctx, repo, idle);
+  expect(quiet.hypher[0]?.status === 0 && quiet.hypher[0].stdout.trim() === "", "a reader who changed nothing was asked to save");
+  write(path.join(repo, "src/cart/mine.ts"), "export const mine = 4;\n");
+  expect(stop(ctx, repo, idle).json?.reason === SAVE_REQUEST, "a later edit was hidden");
+  return "3 sessions, 3 saves by one · a pull and an idle reader stay quiet · unattributed and later edits prompt";
 }
 
 /**
@@ -750,7 +761,7 @@ async function uninstallCheck(ctx, sabotage) {
   writeFileSync(settingsPath, JSON.stringify(edited, null, 2));
   // Codex: the builder approves the hooks (Codex writes trust records) and later adds an MCP server.
   const trusted = await trustCodexHooks(world, repo);
-  expect(trusted.length === 2, `second world: ${trusted.length} Codex hooks to trust`);
+  expect(trusted.length === 3, `second world: ${trusted.length} Codex hooks to trust`);
   const codexConfig = path.join(world.env.CODEX_HOME, "config.toml");
   writeFileSync(codexConfig, `${readFileSync(codexConfig, "utf8")}\n[mcp_servers.later]\ncommand = "later-mcp"\n`);
   // The builder adds a line of their own to the shell startup file after install.
@@ -847,8 +858,8 @@ async function codexCheck(ctx, sabotage) {
     const trust = ctx.codexTrust;
     const oursBefore = trust.before.filter((hook) => hook.command.includes("hook codex"));
     const oursAfter = trust.after.filter((hook) => hook.command.includes("hook codex"));
-    expect(oursBefore.length === 2 && oursBefore.every((hook) => hook.trustStatus !== "trusted"), `init must leave trust to the builder (before: ${oursBefore.map((hook) => hook.trustStatus).join(",")})`);
-    expect(oursAfter.length === 2 && oursAfter.every((hook) => hook.trustStatus === "trusted"), "hooks not trusted after /hooks");
+    expect(oursBefore.length === 3 && oursBefore.every((hook) => hook.trustStatus !== "trusted"), `init must leave trust to the builder (before: ${oursBefore.map((hook) => hook.trustStatus).join(",")})`);
+    expect(oursAfter.length === 3 && oursAfter.every((hook) => hook.trustStatus === "trusted"), "hooks not trusted after /hooks");
     const trusted = new Set(((await codexHooksList(ctx.world, ctx.repo)) ?? []).filter((hook) => hook.trustStatus === "trusted").map((hook) => hook.key));
 
     // 3. Codex resumes on its own: SessionStart injects the note, in Codex's own output schema.
@@ -1087,13 +1098,17 @@ async function installCheck(ctx, sabotage) {
   expect(JSON.stringify(post[0]) === JSON.stringify({ matcher: "Bash", hooks: [{ type: "command", command: "echo builder-post-tool-hook", timeout: 5 }] }), "the builder's PostToolUse hook changed or moved");
   const shimPath = path.join(world.home, ".hypher", "bin", "hypher");
   const wantPost = [
-    { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ type: "command", command: `"${shimPath}" hook claude-code PostToolUse`, timeout: 5 }] },
+    { matcher: "Edit|Write|MultiEdit|NotebookEdit|mcp__hypher__post_agent_event|mcp__hypher__record_ops", hooks: [{ type: "command", command: `"${shimPath}" hook claude-code PostToolUse`, timeout: 5 }] },
     { matcher: "Bash", hooks: [{ type: "command", command: `"${shimPath}" hook claude-code PostToolUse`, timeout: 5 }] },
   ];
   expect(post.length === 3 && JSON.stringify(post.slice(1)) === JSON.stringify(wantPost), `init did not write Hypher's two PostToolUse hooks after the builder's: ${JSON.stringify(post.slice(1))}`);
   expect(!(settings.hooks.PostToolUse ?? []).some((group) => JSON.stringify(group).includes("hook codex")), "a Codex hook went into Claude Code's PostToolUse");
   const codexHooksText = readFileSync(path.join(world.env.CODEX_HOME, "hooks.json"), "utf8");
-  expect(!codexHooksText.includes("PostToolUse"), "init put a PostToolUse hook into Codex's hooks (Codex parity is M4)");
+  const codexPost = JSON.parse(codexHooksText).hooks.PostToolUse;
+  expect(JSON.stringify(codexPost) === JSON.stringify([{
+    matcher: "^(apply_patch|Bash|mcp__hypher__post_agent_event|mcp__hypher__record_ops)$",
+    hooks: [{ type: "command", command: `"${shimPath}" hook codex PostToolUse`, timeout: 5 }],
+  }]), "Codex needs only the local edit and hosted save signal, with a five-second timeout");
   const claudeJson = JSON.parse(readFileSync(path.join(world.env.CLAUDE_CONFIG_DIR, ".claude.json"), "utf8"));
   expect(claudeJson.mcpServers.notes?.command === "notes-mcp", "the builder's Claude Code MCP server changed");
   const codexConfig = readFileSync(path.join(world.env.CODEX_HOME, "config.toml"), "utf8");
@@ -1168,7 +1183,7 @@ async function installCheck(ctx, sabotage) {
   }
   expect(JSON.stringify(JSON.parse(restored[".claude/.claude.json"].toString("utf8")).mcpServers) === JSON.stringify({ hypher: m0a }), "uninstall removed M0a's Claude Code entry");
   runHypher(world, ["uninstall", "--yes"], { cwd: repo });
-  return `one command + 1 simulated approval · ${timing[2]} s without the approval · ${listed.length} changed paths, all listed (${listed.map((file) => displayName(file, world.home, repo)).join(", ")}) · MCP entry printed · builder's hooks (a PostToolUse hook of their own included), permissions, and MCP servers untouched · Hypher's two PostToolUse hooks (edits, commands; 5 s) after the builder's, none in Codex · second run "Already set up", 0 bytes changed, no new key · a 0.2.0 install (no PostToolUse): doctor names it, init adds it and nothing else · M0a sign-in world (--json): both entries and tokens byte-identical, gained ${gained.length} (hooks, AGENTS.md blocks, and the PATH line), and uninstall there keeps them · \`hypher\` found by name in a shell that reads ${path.basename(startup)}`;
+  return `one command + 1 simulated approval · ${timing[2]} s without the approval · ${listed.length} changed paths, all listed (${listed.map((file) => displayName(file, world.home, repo)).join(", ")}) · MCP entry printed · builder's hooks (a PostToolUse hook of their own included), permissions, and MCP servers untouched · Hypher's two PostToolUse hooks (edits, commands; 5 s) after the builder's, one local edit/save hook in Codex · second run "Already set up", 0 bytes changed, no new key · a 0.2.0 install (no PostToolUse): doctor names it, init adds it and nothing else · M0a sign-in world (--json): both entries and tokens byte-identical, gained ${gained.length} (hooks, AGENTS.md blocks, and the PATH line), and uninstall there keeps them · \`hypher\` found by name in a shell that reads ${path.basename(startup)}`;
 }
 
 function displayName(file, home, repo) {
