@@ -296,13 +296,28 @@ describe("checks beside a checkpoint", () => {
     expect(await life.left(10, EDITED_MORE)).toMatchObject({ exitCodes: [1] });
   });
 
-  it("of two sessions on the same files stay within the limit, the newest first", async () => {
+  it("of several sessions on the same files are told within the limit, the newest first, and the row does not grow with each one", async () => {
     const life = await project();
-    const checks = (at: number, folders: string[]) => folders.map((name) => ({ ok: false, folder: EDITED, at, command: `npx vitest run ${name}.test.ts` }));
-    await life.checkpoint(1, EDITED, "PostToolUseFailure", { checks: checks(1, ["a", "b", "c", "d", "e", "f", "g", "h"]) });
-    await life.checkpoint(2, EDITED, "PostToolUseFailure", { agent: "codex", checks: checks(2, ["b", "z"]) });
-    const [row] = life.w.fake.rows("handoffCheckpoints");
-    expect(row.evidence.map((item: { command: string }) => item.command.at(-9))).toEqual(["b", "z", "a", "c", "d", "e", "f", "g"]);
+    const checks = (at: number, names: string) => [...names].map((name) => ({ ok: false, folder: EDITED, at, command: `npx vitest run ${name}.test.ts` }));
+    const told = async () => (await life.w.resume({ destination: "codex", now: START + 10 * MINUTE })).checkpoint.evidence
+      .map((item: { command: string }) => item.command.at(-9)).join("");
+    await life.checkpoint(1, EDITED, "PostToolUseFailure", { checks: checks(1, "abcdefgh") });
+    await life.checkpoint(2, EDITED, "PostToolUseFailure", { agent: "codex", checks: checks(2, "bz") });
+    expect(await told()).toBe("bzacdefg");
+    await life.checkpoint(3, EDITED, "PostToolUseFailure", { checks: checks(3, "ijklmnop") });
+    await life.checkpoint(4, EDITED, "PostToolUseFailure", { agent: "codex", checks: checks(4, "qrstuvwx") });
+    expect(await told()).toBe("qrstuvwx");
+    expect(life.w.fake.rows("handoffCheckpoints")[0].evidence).toHaveLength(16);
+  });
+
+  it("are all saved as seen by Hypher when a session brings eight of its own to files a crash left", async () => {
+    const life = await project();
+    await life.checkpoint(1, EDITED, "PostToolUseFailure", { checks: [{ ok: false, folder: EDITED, at: 1 }] });
+    const checks = Array.from({ length: 8 }, (_, n) => ({ ok: true, folder: EDITED, at: 30, command: `npm run check-${n}` }));
+    await life.checkpoint(30, EDITED, "Stop", { agent: "codex", checks });
+    await life.save(31, EDITED, { agent: "codex", checks });
+    const saved = life.w.handoffs().at(-1)?.proposal?.evidence?.map((item: { capturedBy: string }) => item.capturedBy);
+    expect(saved).toEqual(Array(8).fill("hook"));
   });
 });
 
