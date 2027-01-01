@@ -50,15 +50,22 @@ No platform documents a way for a `Stop` hook to give the agent more work with n
 ### Two agents in the same folder
 
 Run `init` again to install the updated hooks. In Codex, trust the new
-hook in `/hooks`. An idle reader can stay quiet across several confirmed
-saves, even when it started on an observed draft or someone committed
-the saved files. A gap in that history can leave a reminder. A second
-editor still gets a reminder, even if both see the same files.
+hook in `/hooks`.
 
-A hosted save also counts when this session sees a successful structured
-reply for this project and the same branch, commit and files. A check
-alone, an ambiguous edit or a missing tool result can still leave a reminder.
-Neither path changes which revision or receipt this session read.
+One save covers the whole folder, so it keeps `Stop` quiet for every agent
+there. The exception is an agent that used its own edit tool since its last
+save. It is still asked for its own save, because another agent's save
+doesn't hold its reasons. While edits in the folder are unsaved, any agent
+that stops there can be asked.
+
+Only edit tools count as an agent's own edits. Nothing says what a shell
+command changed, so another agent's save can cover that work. When Hypher
+can't tell which agent saved, the save counts for all of them.
+
+A save through Hypher's hosted tools counts too. This computer sees it in
+the tool's reply, or asks the server at `Stop` whether these exact files are
+saved on this branch. Recording a check is not a save. Neither path changes
+which revision or receipt this session read.
 
 This depends on the host. A bridge with no ID keeps a separate record per
 connection. Manual commands without an ID share one record in the checkout.
@@ -66,9 +73,9 @@ A shell that inherits multiple host IDs uses a separate record.
 When Claude Code [switches sessions](https://code.claude.com/docs/en/hooks#sessionend),
 an existing [bridge can keep its old ID](https://code.claude.com/docs/en/env-vars).
 After a clear or resume, Hypher tells the agent to use the installed command
-in the current shell. If both clear hooks run, a new ID can pick up a
-reminder about unsaved edits for two minutes. Two overlapping clears can
-lead to an extra reminder. Neither one transfers a save or a receipt.
+in the current shell. If both clear hooks run, the new conversation takes
+over the reminder about its own unsaved edits. Two clears in one folder at
+the same moment can mix that up. A clear never transfers a save or a receipt.
 Resume in the same session and tool you use to save.
 Separate worktrees keep independent edits apart even without session IDs.
 

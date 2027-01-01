@@ -23,7 +23,7 @@ export const CODEX_HOOK_TAG = "hook codex";
 export const CODEX_HOOKS = [
   { event: "SessionStart", timeout: 10 },
   { event: "Stop", timeout: 10 },
-  { event: "PostToolUse", matcher: "^(apply_patch|Bash|mcp__hypher__seal|mcp__hypher__post_agent_event|mcp__hypher__record_ops)$", timeout: 5 },
+  { event: "PostToolUse", matcher: "^(apply_patch|mcp__hypher__seal|mcp__hypher__post_agent_event|mcp__hypher__record_ops)$", timeout: 5 },
 ];
 
 /** Bridge tools that never prompt: reading a note, acknowledging it, and a save that carries no code. */

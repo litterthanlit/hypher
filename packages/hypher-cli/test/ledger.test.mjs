@@ -1010,7 +1010,7 @@ test("a Claude switch outside the repository still retires its previous bridge",
 });
 
 for (const revert of [true, false]) {
-  test(`a second Claude clear after a save uses its own baseline (revert: ${revert})`, async (t) => {
+  test(`a second Claude clear after a save starts from that save (revert: ${revert})`, async (t) => {
     const w = await world();
     t.after(() => w.hypher.close());
     const hook = (event, id, fields) => handleAgentHook("claude-code", event, { cwd: w.repo, session_id: id, ...fields }, w.env);
@@ -1020,6 +1020,7 @@ for (const revert of [true, false]) {
     };
     await hook("SessionStart", "original", { source: "startup" });
     writeFileSync(path.join(w.repo, "a.txt"), "edited\n");
+    await hook("PostToolUse", "original", { tool_name: "Edit", tool_input: { file_path: path.join(w.repo, "a.txt") } });
     await clear("original", "second");
     const result = await seal(w, { nextAction: "Test" }, {
       env: { ...w.env, CLAUDE_CODE_SESSION_ID: "second" }, agent: "claude-code", now: Date.now(),
@@ -1031,18 +1032,23 @@ for (const revert of [true, false]) {
   });
 }
 
-test("a second Claude clear after a revert preserves the unsealed change", async (t) => {
+test("a second Claude clear after the edit was undone has nothing left to save, even once a peer saved", async (t) => {
   const w = await world();
   t.after(() => w.hypher.close());
   const hook = (event, id, fields) => handleAgentHook("claude-code", event, { cwd: w.repo, session_id: id, ...fields }, w.env);
   await hook("SessionStart", "original", { source: "startup" });
   writeFileSync(path.join(w.repo, "a.txt"), "edited\n");
+  await hook("PostToolUse", "original", { tool_name: "Edit", tool_input: { file_path: path.join(w.repo, "a.txt") } });
   await hook("SessionEnd", "original", { reason: "clear" });
   await hook("SessionStart", "second", { source: "clear" });
   writeFileSync(path.join(w.repo, "a.txt"), "one\n");
   await hook("SessionEnd", "second", { reason: "clear" });
   await hook("SessionStart", "third", { source: "clear" });
-  assert.equal((await hook("Stop", "third"))?.decision, "block");
+  const peer = { ...w.env, CODEX_THREAD_ID: "peer" };
+  await resume(w, { env: peer });
+  writeFileSync(path.join(w.repo, "b.txt"), "the peer's\n");
+  assert.equal((await seal(w, { nextAction: "Test" }, { env: peer })).ok, true);
+  assert.equal(await hook("Stop", "third"), null);
 });
 
 test("shared checkout: nested shells and hooks cannot borrow a parent host's read", async (t) => {

@@ -39,27 +39,22 @@ export function noteSessionSwitch(env, id) {
   if (valid(id)) writeJson(switchFile(env, id), randomUUID(), { mode: 0o600 });
 }
 
-// /clear starts a new ID without telling us its predecessor. Carry only evidence
-// of *unsaved* work for this checkout, never a save, receipt or reminder. If two
-// clears overlap the worst outcome should be an extra request to save.
-const clearFile = (env, snapshot, kind) => switchFile(env, JSON.stringify([kind, snapshot.root, snapshot.repository, snapshot.branch]));
+// /clear starts a new ID without telling us its predecessor, and its two hooks run back to back. So every clear
+// leaves a note for the next start here: the edits it has not saved and when it was last asked, or that there are
+// none. That start takes the note, so no later one can. Never a save or a receipt. Only two clears in the same
+// moment can mix up whose edits they were.
+const clearFile = (env, snapshot) => switchFile(env, JSON.stringify(["clear", snapshot.root, snapshot.repository, snapshot.branch]));
 
-export function notePendingClear(env, snapshot, base, now) {
-  const { tree, commit, move } = base;
-  writeJson(clearFile(env, snapshot, "clear"), { at: now, token: randomUUID(), base: { tree, commit, move } }, { mode: 0o600 });
+export function noteClear(env, snapshot, edited, { askedAt, askedTree }, now) {
+  writeJson(clearFile(env, snapshot), edited ? { at: now, edited, asked: { askedAt, askedTree } } : null, { mode: 0o600 });
 }
 
-export function finishClear(env, snapshot, token) {
-  // A later clean clear in the same chain retires only the marker it picked
-  // up. A clean session beside it must never discharge another pending edit.
-  if (token) writeJson(clearFile(env, snapshot, "finished-clear"), token, { mode: 0o600 });
-}
-
-export function pendingClear(env, snapshot, now) {
-  const marker = readJson(clearFile(env, snapshot, "clear"));
-  // The two hooks run back to back. Give a slow start the hook timeout.
-  if (!marker?.base?.tree || now < marker.at || now - marker.at >= 120_000) return null;
-  return marker.token === readJson(clearFile(env, snapshot, "finished-clear")) ? null : marker;
+export function takeClear(env, snapshot, now) {
+  const note = readJson(clearFile(env, snapshot));
+  if (!note) return null;
+  noteClear(env, snapshot, null, {}, now);
+  // Give a slow start the hook timeout.
+  return note.edited?.tree && now >= note.at && now - note.at < 120_000 ? note : null;
 }
 
 export function bridgeEnv(connection, host, meta) {
@@ -80,6 +75,12 @@ export function bridgeEnv(connection, host, meta) {
 export function localKey(env, root) {
   const session = localSession(env);
   return sha256(session ? JSON.stringify([root, ...session]) : String(root)).slice(0, 20);
+}
+
+/** This conversation in a folder, or undefined when its app did not say which one it is. */
+export function sessionKey(env, root) {
+  const [host, id] = localSession(env) ?? [];
+  return id && Object.hasOwn(hostIds(env), host) ? localKey(env, root) : undefined;
 }
 
 /** A retry keeps its key. Different sessions can send the same words at the same revision. */

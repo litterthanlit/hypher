@@ -16,8 +16,8 @@ import { saveCredential } from "../src/credentials.mjs";
 import { ASK_AGAIN_AFTER_MS, handleAgentHook } from "../src/hooks/index.mjs";
 import { listOutbox } from "../src/outbox.mjs";
 import { takeSnapshot } from "../src/snapshot.mjs";
-import { sealHere } from "../src/session.mjs";
-import { updateWorktreeState, withBranchState } from "../src/state.mjs";
+import { resumeHere, sealHere } from "../src/session.mjs";
+import { updateCheckoutState, updateWorktreeState, withBranchState } from "../src/state.mjs";
 
 const KEY = `hyp_${"0123456789abcdef".repeat(4)}`;
 /** What Hypher reads as the remote. The tests' own git commands go to a folder on this disk instead. */
@@ -93,9 +93,13 @@ async function world(t, { key = true } = {}) {
       theirs("commit", "-qm", `change ${name}`);
       theirs("push", "-q", "origin", "main");
     },
+    hook,
     start: (session, source = "startup", agent) => hook("SessionStart", session, { source }, agent),
     stop: (session, more, agent) => hook("Stop", session, more, agent),
-    edited: (session, agent = "claude-code") => hook("PostToolUse", session, { tool_name: agent === "codex" ? "apply_patch" : "Edit" }, agent),
+    edited: (session, agent = "claude-code", file = path.join(repo, "a.txt")) => hook("PostToolUse", session, agent === "codex"
+      ? { tool_name: "apply_patch", tool_input: { command: "*** Begin Patch" } }
+      : { tool_name: "Edit", tool_input: { file_path: file } }, agent),
+    ran: (session, command, agent = "claude-code") => hook("PostToolUse", session, { tool_name: "Bash", tool_input: { command }, tool_response: { interrupted: false } }, agent),
     hosted: (session, agent, tool, args, result) => hook("PostToolUse", session, {
       tool_name: `mcp__hypher__${tool}`, tool_input: args, tool_response: { structuredContent: result },
     }, agent),
@@ -104,8 +108,12 @@ async function world(t, { key = true } = {}) {
       const saved = await sealHere({ env: { ...env, ...session }, cwd: repo, agent, seal: { goal: "Ship it", nextAction: "Go on", decisions: [{ decision: "Guest checkout only", why: "Accounts block the pilot" }] } });
       assert.equal(saved.ok, true, saved.message);
     },
-    /** As if the last request was more than 15 minutes ago. */
-    later: (id = "s1") => updateWorktreeState({ ...env, CODEX_THREAD_ID: id }, repo, (state) => withBranchState(state, git("branch", "--show-current"), { askedAt: Date.now() - ASK_AGAIN_AFTER_MS - 1 })),
+    /** As if the last request, to this session and in this folder, was more than 15 minutes ago. */
+    later: (id = "s1") => {
+      const earlier = (state) => withBranchState(state, git("branch", "--show-current"), { askedAt: Date.now() - ASK_AGAIN_AFTER_MS - 1 });
+      updateWorktreeState({ ...env, CODEX_THREAD_ID: id }, repo, earlier);
+      updateCheckoutState(env, repo, earlier);
+    },
   };
 }
 
@@ -198,6 +206,16 @@ test("a second agent starting in the same folder does not hide the first agent's
   asks(await w.stop("first"));
 });
 
+test("one save settles every session in the folder", async (t) => {
+  const w = await world(t);
+  await w.start("first");
+  await w.start("second");
+  w.edit("a.txt", "two\n");
+  await w.save("first");
+  silent(await w.stop("first"));
+  silent(await w.stop("second"));
+});
+
 for (const agent of ["claude-code", "codex"]) {
   test(`idle reader stays quiet after an observed edit and save in the same folder (${agent})`, async (t) => {
     const w = await world(t);
@@ -241,6 +259,65 @@ for (const agent of ["claude-code", "codex"]) {
     }
   }
 
+  const draft = async (w, text) => { w.edit("a.txt", text); await w.edited("writer", agent); };
+  const commitAll = (w, ...args) => { w.git("add", "-A"); w.git("commit", "-q", ...args); };
+  for (const [what, play] of Object.entries({
+    "two commands that only read": async (w) => {
+      await w.ran("reader", "rg total", agent);
+      await draft(w, "two\n");
+      await w.ran("reader", "ls src", agent);
+      await w.save("writer", agent);
+    },
+    "a writer on a new branch": async (w) => {
+      w.git("checkout", "-q", "-b", "feature");
+      await draft(w, "two\n");
+      await w.save("writer", agent);
+    },
+    "a pull, then an edit": async (w) => {
+      w.othersPush();
+      w.git("pull", "-q", "origin", "main");
+      await draft(w, "two\n");
+      await w.save("writer", agent);
+    },
+    "a save, a commit, then a pull": async (w) => {
+      await draft(w, "two\n");
+      await w.save("writer", agent);
+      commitAll(w, "-m", "two");
+      w.othersPush();
+      w.git("pull", "-q", "--no-rebase", "--no-edit", "origin", "main");
+    },
+    "a formatter after the edit": async (w) => {
+      await draft(w, "two\n");
+      w.edit("a.txt", "two, formatted\n");
+      await w.save("writer", agent);
+    },
+    "an amend after the save": async (w) => {
+      await draft(w, "two\n");
+      commitAll(w, "-m", "two");
+      await w.save("writer", agent);
+      commitAll(w, "--amend", "-m", "two, better words");
+    },
+  })) {
+    test(`shared folder: ${what} (${agent})`, async (t) => {
+      for (const ownEdit of [false, true]) {
+        const w = await world(t);
+        await w.start("reader", "startup", agent);
+        await w.start("writer", "startup", agent);
+        if (ownEdit) {
+          w.edit("reader.txt", "the reader's own change\n");
+          await w.edited("reader", agent);
+        }
+        await play(w);
+        silent(await w.stop("writer", {}, agent), "the writer saved");
+        if (ownEdit) asks(await w.stop("reader", {}, agent), "it edited a file, and only the writer saved");
+        else silent(await w.stop("reader", {}, agent), "it changed nothing");
+        if (!ownEdit) continue;
+        await w.save("reader", agent);
+        silent(await w.stop("reader", {}, agent), "its own save settles it");
+      }
+    });
+  }
+
   for (const gap of ["saved commit", "unsaved change"]) {
     test(`shared folder: ${gap} between two writers' saves (${agent})`, async (t) => {
       const w = await world(t);
@@ -255,11 +332,11 @@ for (const agent of ["claude-code", "codex"]) {
       w.edit("a.txt", "final draft\n");
       await w.edited("second", agent);
       await w.save("second", agent);
-      (gap === "saved commit" ? silent : asks)(await w.stop("reader", {}, agent));
+      silent(await w.stop("reader", {}, agent));
     });
   }
 
-  test(`shared folder: a commit of other content cannot hide behind the saved files (${agent})`, async (t) => {
+  test(`shared folder: a commit of other content that the writer took back (${agent})`, async (t) => {
     const w = await world(t);
     await w.start("reader", "startup", agent);
     await w.start("writer", "startup", agent);
@@ -269,7 +346,7 @@ for (const agent of ["claude-code", "codex"]) {
     w.edit("a.txt", "different\n");
     w.git("commit", "-qam", "extra work");
     w.edit("a.txt", "saved\n");
-    asks(await w.stop("reader", {}, agent));
+    silent(await w.stop("reader", {}, agent));
   });
 
   test(`two observed edits to one file still need two saves (${agent})`, async (t) => {
@@ -390,6 +467,7 @@ test("a peer's save cannot silence a session whose own save is still unconfirmed
   await w.start("unsure");
   await w.start("writer");
   w.edit("a.txt", "two\n");
+  await w.edited("unsure", "codex");
   updateWorktreeState({ ...w.env, CODEX_THREAD_ID: "unsure" }, w.repo, state =>
     withBranchState(state, "main", { unconfirmedProject: "p1" }));
   await w.edited("writer", "codex");
@@ -404,7 +482,9 @@ for (const saver of ["first", "second"]) {
     await w.start("first");
     await w.start("second");
     w.edit("a.txt", "two\n");
+    await w.edited("first", "codex");
     w.edit("b.txt", "three\n");
+    await w.edited("second", "codex");
     w.git("add", "-A");
     w.git("commit", "-qm", "both changes");
     await w.save(saver);
@@ -420,6 +500,8 @@ test("shared checkout: session reminders and checkpoint ownership are independen
   await w.start("first");
   await w.start("second");
   w.edit("a.txt", "local");
+  await w.edited("first", "codex");
+  await w.edited("second", "codex");
   asks(await w.stop("first"));
   asks(await w.stop("second"));
   assert.equal(listOutbox(w.env).length, 2);
@@ -440,7 +522,7 @@ test("shared checkout: a shell with no session ID cannot spend a named session's
   asks(await w.stop("first"));
 });
 
-test("shared checkout: same ID in two hosts and an edit throttle cannot hide a change", async (t) => {
+test("shared checkout: an edit throttle cannot hide a change, and the same ID in two apps is two sessions", async (t) => {
   const w = await world(t);
   await w.start("a", "startup", "claude-code");
   await w.start("b", "startup", "claude-code");
@@ -450,8 +532,218 @@ test("shared checkout: same ID in two hosts and an edit throttle cannot hide a c
   w.edit("a.txt", "second");
   assert.ok(await w.edited("b"));
   await w.save("a", "claude-code");
-  asks(await w.stop("a"), "the Codex reader is independent of the Claude Code writer");
+  silent(await w.stop("a", {}, "claude-code"), "saved");
+  silent(await w.stop("a"), "the Codex session with the same ID edited nothing");
+  asks(await w.stop("b", {}, "claude-code"), "the other editor still needs to save");
 });
+
+// ---------------------------------------------------------------- an agent that edited files itself
+
+/** `reader` edits a file, then `writer` changes another one and saves the folder. Main's rule calls that settled. */
+async function savedByAnother(t) {
+  const w = await world(t);
+  await w.start("reader", "startup", "claude-code");
+  await w.start("writer");
+  w.edit("reader.txt", "the reader's own change\n");
+  await w.edited("reader");
+  w.edit("a.txt", "two\n");
+  await w.edited("writer", "codex");
+  await w.save("writer");
+  return w;
+}
+
+test("an edit outside this work is no edit: a plan, a file Git ignores, another checkout", async (t) => {
+  const w = await world(t);
+  w.edit(".gitignore", "notes/\n");
+  const inside = path.join(w.repo, "inside");
+  w.git("worktree", "add", "-q", "-b", "inside", inside);
+  w.git("config", "core.excludesFile", path.join(w.root, "excludes"));
+  writeFileSync(path.join(w.root, "excludes"), "inside/\n");
+  await w.start("reader", "startup", "claude-code");
+  await w.start("writer");
+  mkdirSync(path.join(w.repo, "notes"));
+  const edits = [path.join(w.env.HOME, "plan.md"), path.join(w.repo, "notes", "todo.md"), path.join(inside, "a.txt")];
+  for (const file of edits) {
+    writeFileSync(file, "the reader's own words\n");
+    await w.edited("reader", "claude-code", file);
+  }
+  w.edit("a.txt", "two\n");
+  await w.save("writer");
+  silent(await w.stop("reader", {}, "claude-code"), "nothing in this folder's files is its own");
+  await w.edited("reader", "claude-code", "a.txt");
+  w.edit("a.txt", "three\n");
+  await w.save("writer");
+  asks(await w.stop("reader", {}, "claude-code"), "a path from the working folder counts");
+});
+
+test("an edit that was undone needs no save", async (t) => {
+  const w = await world(t);
+  await w.start("reader", "startup", "claude-code");
+  await w.start("writer");
+  w.edit("a.txt", "two\n");
+  await w.edited("reader");
+  w.edit("a.txt", "one\n");
+  silent(await w.stop("reader", {}, "claude-code"), "nothing is left of it");
+  w.edit("b.txt", "the writer's\n");
+  await w.save("writer");
+  silent(await w.stop("reader", {}, "claude-code"), "so the writer's save is enough again");
+});
+
+test("an editor is asked once for the same files, and its request changes nothing for anyone else", async (t) => {
+  const w = await savedByAnother(t);
+  await w.start("idle");
+  asks(await w.stop("reader", {}, "claude-code"), "only the writer saved");
+  silent(await w.stop("reader", { stop_hook_active: true }, "claude-code"), "never twice in a row");
+  silent(await w.stop("reader", {}, "claude-code"), "the same files");
+  silent(await w.stop("idle"), "the folder is saved");
+  w.edit("a.txt", "a command changed it\n");
+  asks(await w.stop("idle"), "unsaved work, and this folder was not asked about it yet");
+});
+
+test("an editor is never asked twice in a row, even when its app does not say that it was just asked", async (t) => {
+  const w = await savedByAnother(t);
+  asks(await w.stop("reader", {}, "claude-code"), "only the writer saved");
+  w.edit("a.txt", "three\n");
+  silent(await w.stop("reader", {}, "claude-code"), "whichever rule would ask now");
+  w.edit("a.txt", "four\n");
+  asks(await w.stop("reader", {}, "claude-code"), "the one after that is a new turn, and nobody was asked about the folder");
+});
+
+test("an editor is asked once about a commit it left on another branch, even after a peer's save", async (t) => {
+  for (const door of ["a hosted save seen here", "a save nobody here saw"]) {
+    const w = await world(t);
+    await w.start("me");
+    await w.start("peer");
+    w.git("switch", "-qc", "side");
+    w.edit("a.txt", "on side");
+    await w.edited("me", "codex");
+    w.git("commit", "-qam", "side");
+    w.git("switch", "-q", "main");
+    await w.save("peer");
+    const saveMain = async (text) => {
+      w.edit("a.txt", text);
+      const repo = takeSnapshot(w.repo).currentRepo;
+      w.server.lastSave = repo;
+      w.server.revision += 1;
+      if (door.startsWith("a hosted")) await w.hosted("me", "codex", "post_agent_event", { projectId: "p1", proposal: { repo } }, { ok: true, matchedProjectId: "p1", revision: w.server.revision });
+    };
+    await saveMain("on main");
+    asks(await w.stop("me"), `${door}: side is outstanding`);
+    w.later("me");
+    await saveMain("more on main");
+    silent(await w.stop("me"), `${door}: asked about side once, so main's next save is enough`);
+  }
+});
+
+test("another agent's request does not stand in for an editor's own", async (t) => {
+  const w = await world(t);
+  await w.start("other");
+  await w.start("reader", "startup", "claude-code");
+  await w.start("idle");
+  w.edit("a.txt", "two\n");
+  await w.edited("reader");
+  asks(await w.stop("other"), "unsaved work in the folder");
+  silent(await w.stop("idle"), "the folder was asked about these files");
+  asks(await w.stop("reader", {}, "claude-code"), "but not the agent that changed them");
+});
+
+test("a save that names no session may be anyone's, so it settles an editor too", async (t) => {
+  for (const ids of [{}, { CLAUDE_CODE_SESSION_ID: "reader", CODEX_THREAD_ID: "nested" }]) {
+    const shell = await world(t);
+    const env = { ...shell.env, ...ids };
+    await shell.start("reader", "startup", "claude-code");
+    shell.edit("a.txt", "two\n");
+    await shell.edited("reader");
+    await resumeHere({ env, cwd: shell.repo, destination: "agent" });
+    const saved = await sealHere({ env, cwd: shell.repo, agent: "agent", seal: {
+      goal: "Ship it", nextAction: "Go on", decisions: [{ decision: "Use cents", why: "Exact totals" }],
+    } });
+    assert.equal(saved.ok, true, saved.message);
+    silent(await shell.stop("reader", {}, "claude-code"), `saved from a shell with ${Object.keys(ids).length} session IDs`);
+  }
+
+  const elsewhere = await world(t);
+  await elsewhere.start("reader", "startup", "claude-code");
+  await elsewhere.start("second");
+  elsewhere.edit("a.txt", "two\n");
+  await elsewhere.edited("reader");
+  await elsewhere.edited("second", "codex");
+  elsewhere.server.lastSave = takeSnapshot(elsewhere.repo).currentRepo;
+  silent(await elsewhere.stop("reader", {}, "claude-code"), "Hypher has these files, and nobody here was seen saving them");
+  silent(await elsewhere.stop("second"), "nor the second editor, whoever stops first");
+  elsewhere.edit("a.txt", "three\n");
+  asks(await elsewhere.stop("reader", {}, "claude-code"), "new work");
+});
+
+test("a start or a resume begins at the files as they are, and a compaction goes on with the same work", async (t) => {
+  for (const [source, check] of [["startup", silent], ["resume", silent], ["compact", asks]]) {
+    const w = await savedByAnother(t);
+    await w.start("reader", source, "claude-code");
+    check(await w.stop("reader", {}, "claude-code"), source);
+  }
+});
+
+test("a cleared conversation takes its own unsaved edits and the last request with it", async (t) => {
+  for (const askedBefore of [false, true]) {
+    const w = await savedByAnother(t);
+    if (askedBefore) asks(await w.stop("reader", {}, "claude-code"));
+    await w.hook("SessionEnd", "reader", { reason: "clear" }, "claude-code");
+    await w.start("idle");
+    await w.start("after", "clear", "claude-code");
+    (askedBefore ? silent : asks)(await w.stop("after", {}, "claude-code"), `asked before the clear: ${askedBefore}`);
+    silent(await w.stop("idle"), "nobody else is asked");
+  }
+});
+
+test("only the conversation that was cleared takes its edits along, never the next one to be cleared", async (t) => {
+  for (const failed of ["no hook", "the reader's start", "the idle one's end"]) {
+    const w = await savedByAnother(t);
+    await w.start("idle", "startup", "claude-code");
+    await w.hook("SessionEnd", "reader", { reason: "clear" }, "claude-code");
+    if (failed !== "the reader's start") await w.start("reader after", "clear", "claude-code");
+    if (failed !== "the idle one's end") await w.hook("SessionEnd", "idle", { reason: "clear" }, "claude-code");
+    await w.start("idle after", "clear", "claude-code");
+    silent(await w.stop("idle after", {}, "claude-code"), `it changed nothing, and ${failed} failed`);
+    if (failed !== "the reader's start") asks(await w.stop("reader after", {}, "claude-code"), `its own edit, and ${failed} failed`);
+  }
+});
+
+for (const agent of ["claude-code", "codex"]) {
+  test(`a hosted save settles the folder like any other, in whatever order its agents stop (${agent})`, async (t) => {
+    const hostedSave = async (w) => {
+      await w.start("idle", "startup", agent);
+      await w.start("reader", "startup", agent);
+      await w.start("writer", "startup", agent);
+      w.edit("reader.txt", "the reader's own change\n");
+      await w.edited("reader", agent);
+      w.edit("a.txt", "two\n");
+      await w.edited("writer", agent);
+      const repo = takeSnapshot(w.repo).currentRepo;
+      w.server.lastSave = repo;
+      await w.hosted("writer", agent, "post_agent_event", { projectId: "p1", proposal: { repo } }, { ok: true, matchedProjectId: "p1", revision: 1 });
+    };
+    const stops = async (w, why) => {
+      asks(await w.stop("reader", {}, agent), `${why}: its own edit`);
+      silent(await w.stop("idle", {}, agent), `${why}: it changed nothing`);
+      silent(await w.stop("writer", {}, agent), `${why}: it saved`);
+    };
+    const plain = await world(t);
+    await hostedSave(plain);
+    await stops(plain, "right after the save");
+
+    const pulled = await world(t);
+    await hostedSave(pulled);
+    pulled.othersPush();
+    pulled.git("pull", "-q", "origin", "main");
+    await stops(pulled, "after a pull");
+
+    const undone = await world(t);
+    await hostedSave(undone);
+    undone.edit("a.txt", "one\n");
+    rmSync(path.join(undone.repo, "reader.txt"));
+    for (const id of ["idle", "reader", "writer"]) silent(await undone.stop(id, {}, agent), `${id}: the files are as they were at the start`);
+  });
+}
 
 // ---------------------------------------------------------------- how often, and when not at all
 
@@ -715,25 +1007,23 @@ test("no request the agent cannot act on: no key, Hypher down, or a note this ve
   silent(await newer.stop("s1"), "a newer format");
 });
 
-test("a legacy hook without an ID needs its own save even when the server files match", async (t) => {
+test("a save made through another door is recognised by its files, and only then", async (t) => {
   const w = await world(t);
-  await w.start(null);
+  await w.start("s1");
   w.edit("a.txt", "two\n");
   w.git("commit", "-qam", "two");
   const commit = w.git("rev-parse", "HEAD");
   const saved = (over) => { w.server.lastSave = { branch: "main", commit, dirty: false, ...over }; };
 
   saved({ commit: "0".repeat(40) });
-  asks(await w.stop(null), "saved at other files");
-  await w.stop(null);
-  updateWorktreeState(w.env, w.repo, (state) => withBranchState(state, "main", { askedAt: 0, askedTree: undefined, blockedLast: false }));
+  asks(await w.stop("s1"), "saved at other files");
+  await w.stop("s1");
+  updateCheckoutState(w.env, w.repo, (state) => withBranchState(state, "main", { askedAt: 0, askedTree: undefined, blockedLast: false }));
   saved({});
-  asks(await w.stop(null), "the same files do not establish which session saved");
-  await w.save(null);
-  silent(await w.stop(null), "its own save does");
+  silent(await w.stop("s1"), "saved at exactly these files");
   assert.deepEqual([...w.server.reads.at(-1).keys()].sort(), ["branch", "limit", "projectId", "section"], "names and nothing else are sent");
   w.server.lastSave = null;
-  silent(await w.stop(null), "and remembered, with no second look");
+  silent(await w.stop("s1"), "and remembered, with no second look");
 });
 
 test("a save of this branch made through another door does not cover a commit left on another branch", async (t) => {
@@ -757,7 +1047,6 @@ test("a save of this branch made through another door does not cover a commit le
   w.git("add", "-A");
   w.git("commit", "-qm", "mine");
   savedHere(w);
-  await w.save("s2");
   silent(await w.stop("s2"), "main's save covers the second session");
   asks(await w.stop("s1"), "but not the first session's commit on side");
   silent(await w.stop("s1"), "never twice in a row");
@@ -765,9 +1054,7 @@ test("a save of this branch made through another door does not cover a commit le
   w.edit("b.txt", "more\n");
   w.git("commit", "-qam", "more");
   savedHere(w);
-  asks(await w.stop("s1"), "the second session cannot settle the first on main either");
-  await w.save();
-  silent(await w.stop("s1"), "the first session saved");
+  silent(await w.stop("s1"), "asked about side once, so main's next save is enough");
 
   const moved = await world(t);
   await moved.start("s1");
@@ -787,9 +1074,7 @@ test("a save of this branch made through another door does not cover a commit le
   back.git("checkout", "-q", "side");
   back.git("rebase", "-q", "main");
   back.server.lastSave = { branch: "side", commit: back.git("rev-parse", "HEAD"), dirty: false };
-  asks(await back.stop("s1"), "a rebase and a match still do not identify the writer");
-  await back.save();
-  silent(await back.stop("s1"), "the writer has now saved the rebased commit");
+  silent(await back.stop("s1"), "nothing is left behind once the commit was rebased here");
 });
 
 // ---------------------------------------------------------------- what the agent is told, and what the person sees

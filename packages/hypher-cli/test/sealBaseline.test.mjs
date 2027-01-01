@@ -16,9 +16,9 @@ import path from "node:path";
 import { saveLink } from "../src/config.mjs";
 import { saveCredential } from "../src/credentials.mjs";
 import { handleAgentHook, SAVE_REQUEST } from "../src/hooks/index.mjs";
-import { hookEnv } from "../src/localSession.mjs";
+import { hookEnv, sessionKey } from "../src/localSession.mjs";
 import { resumeHere } from "../src/session.mjs";
-import { branchState, readWorktreeState } from "../src/state.mjs";
+import { branchState, readCheckoutState, readWorktreeState } from "../src/state.mjs";
 import { composeLedgerNote } from "../vendor/ledgerNoteLocal.mjs";
 import { NOTE_FRAME_CLOSE, NOTE_FRAME_OPEN } from "../vendor/handoffNote.mjs";
 
@@ -97,22 +97,23 @@ const stop = (agent, env, repo) => handleAgentHook(agent, "Stop", { cwd: repo, s
 // ---------------------------------------------------------------- the seal baseline
 
 for (const withHandoff of [true, false]) {
-  test(`Claude /clear with a new ID keeps unsealed edits but reads a fresh note (handoff: ${withHandoff})`, async (t) => {
+  test(`Claude /clear with a new ID keeps its own unsealed edits but reads a fresh note (handoff: ${withHandoff})`, async (t) => {
     const fake = await fakeHypher({ withHandoff });
     t.after(() => fake.close());
     const { env, repo, commit } = world(fake.url);
     fake.state.commit = commit;
     const hook = (event, id, fields) => handleAgentHook("claude-code", event, { cwd: repo, session_id: id, ...fields }, env);
     await hook("SessionStart", "before", { source: "startup" });
-    const baseline = readWorktreeState(hookEnv(env, "claude-code", "before"), repo).settled;
+    const recorded = (part, id) => readCheckoutState(env, repo)[part][sessionKey(hookEnv(env, "claude-code", id), repo)];
+    const baseline = recorded("sessions", "before");
     writeFileSync(path.join(repo, "a.txt"), "edited before the clear\n");
+    await hook("PostToolUse", "before", { tool_name: "Edit", tool_input: { file_path: path.join(repo, "a.txt") } });
     await hook("SessionEnd", "before", { reason: "clear" });
     await hook("SessionStart", "parallel", { source: "startup" });
     assert.equal(await hook("Stop", "parallel"), null);
     await hook("SessionStart", "after", { source: "clear" });
-    const after = readWorktreeState(hookEnv(env, "claude-code", "after"), repo);
-    assert.equal(after.sessionId, "after");
-    assert.equal(after.settled.tree, baseline.tree);
+    assert.equal(readWorktreeState(hookEnv(env, "claude-code", "after"), repo).sessionId, "after");
+    assert.equal(recorded("edited", "after").tree, baseline.tree);
     assert.equal((await hook("Stop", "after"))?.decision, "block");
     assert.equal(await hook("Stop", "after"), null);
   });

@@ -29,10 +29,11 @@ Pilot · M0 switch recorded (October 8, 2026, Codex CLI 0.161.0 with hypher-cli 
 - `~/.codex/AGENTS.md`: a marked block telling Codex to resume first and save at the end, skipped when a `<hypher-memory>` block is already in context. It covers the time before the hooks are trusted, and versions without hooks.
 - The repository's `AGENTS.md`: the marked Hypher block.
 
-The [post-tool hook](https://developers.openai.com/codex/hooks/) checks
-`apply_patch` and Bash activity locally and recognizes a confirmed Hypher
-handoff or ledger save. It reads no patch, shell command or output, sends
-no requests and queues no checkpoint. It has only been simulated.
+The [post-tool hook](https://developers.openai.com/codex/hooks/) notes on
+this computer that the session used `apply_patch`, and recognizes a confirmed
+Hypher handoff or ledger save. It doesn't run after shell commands. It reads
+no patch, sends no requests and queues no checkpoint, so a patch to a file
+that Git ignores counts as an edit too. It has only been simulated.
 
 ## The one human step
 

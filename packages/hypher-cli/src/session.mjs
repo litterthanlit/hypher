@@ -7,12 +7,12 @@ import { branchHasSave, readActiveItems, readWholeLedger } from "./ledger.mjs";
 import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, filterSafeCheckpointEvidence, readLocalEvidence } from "./evidence.mjs";
 import { canonicalJson } from "./fsutil.mjs";
-import { localSession, saveKey } from "./localSession.mjs";
+import { localSession, saveKey, sessionKey } from "./localSession.mjs";
 import { dropCheckpoints, flushOutbox } from "./outbox.mjs";
 import { queueVerdict } from "./verdictReports.mjs";
 import { handoffTreeOf, hasNoCommits, NO_COMMITS_LINE, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
-import { confirmedBaseline, withSessionBaseline } from "./unsaved.mjs";
-import { branchState, noteSave, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
+import { baselineAt, withSaved } from "./unsaved.mjs";
+import { branchState, noteSave, readWorktreeState, updateCheckoutState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
 import { mergedPulls } from "./mergedPulls.mjs";
@@ -250,6 +250,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
           ...(shown?.evidence?.length ? { checkpointEvidence: shown.evidence } : {}),
         }, snapshot.branch, branchPatch(state));
       });
+      updateCheckoutState(env, snapshot.root, (state) => withBranchState(state, snapshot.branch, branchPatch(state)));
       return { status: "no-handoff", useShim, note: renderNoHandoffNote({ repository: snapshot.repository, projectName: link.projectName, now, checkpoint: shown, checkpointClock: true }), snapshot, checkpoint: shown };
     }
     return { status: "rejected", note: `Hypher: ${prepared?.error ?? "could not load the handoff"}. Run \`hypher doctor\`.`, snapshot };
@@ -315,6 +316,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       ...(shownCheckpoint?.evidence?.length ? { checkpointEvidence: shownCheckpoint.evidence } : {}),
     }, snapshot.branch, branchPatch(state));
   });
+  updateCheckoutState(env, snapshot.root, (state) => withBranchState(state, snapshot.branch, branchPatch(state)));
   const wholeLedger = full && ledgerNote
     ? await readWholeLedger(client, { projectId: link.projectId, branch: snapshot.branch })
     : null;
@@ -386,6 +388,22 @@ async function sendSave(client, tool, args, env, snapshot) {
   }
   // The last confirmed base and tree stay as they were.
   return null;
+}
+
+/** What a confirmed save changes on its branch, in this session's record and in the one the folder shares. */
+const savedPatch = (snapshot, state) => ({
+  sealTree: snapshot.tree,
+  unconfirmedProject: undefined,
+  askedTree: undefined,
+  ...(branchState(state, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
+});
+
+/** Tell the other sessions in this folder that its files are saved now (unsaved.mjs). */
+function settleCheckout(env, snapshot) {
+  const saved = baselineAt(snapshot);
+  updateCheckoutState(env, snapshot.root, (state) => withBranchState(
+    withSaved(state, saved, sessionKey(env, snapshot.root)), snapshot.branch, savedPatch(snapshot, state),
+  ));
 }
 
 /**
@@ -536,17 +554,13 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     // This was a v1 save, so the ledger flag (if the server turned out not to have one) goes.
     const { ledger: _ledger, ...rest } = current;
     return withBranchState({
-      ...withSessionBaseline(rest, confirmedBaseline(env, snapshot, state)),
+      ...rest,
       baseRevision: result.revision,
       proposal: saved,
       agent,
-    }, snapshot.branch, {
-      sealTree: tree,
-      unconfirmedProject: undefined,
-      askedTree: undefined,
-      ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
-    });
+    }, snapshot.branch, savedPatch(snapshot, current));
   });
+  settleCheckout(env, snapshot);
   dropCheckpoints(env, snapshot, now);
   return {
     ok: true,
@@ -743,7 +757,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   // Only the goal is kept up to date: a new branch made from here starts from it.
   const goal = checked.args.ops.findLast((op) => op.type === "seal" && op.goal)?.goal;
   updateWorktreeState(env, snapshot.root, (current) => withBranchState({
-    ...withSessionBaseline(current, confirmedBaseline(env, snapshot, state)),
+    ...current,
     baseRevision: answer.revision,
     ...(goal && current.proposal ? { proposal: { ...current.proposal, goal } } : {}),
     agent,
@@ -754,12 +768,8 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
       windowStale: true,
       ...(answer.revision > state.baseRevision + 1 ? { unread: true } : {}),
     },
-  }, snapshot.branch, {
-    sealTree: tree,
-    unconfirmedProject: undefined,
-    askedTree: undefined,
-    ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
-  }));
+  }, snapshot.branch, savedPatch(snapshot, current)));
+  settleCheckout(env, snapshot);
   dropCheckpoints(env, snapshot, now);
   return {
     result: {

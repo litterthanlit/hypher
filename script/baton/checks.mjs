@@ -275,23 +275,26 @@ async function sharedFolderCheck(ctx, sabotage) {
     expect(stopped.hypher[0]?.status === 0 && stopped.hypher[0].stdout.trim() === "", `a pull made Stop speak: ${stopped.hypher[0]?.stdout}`);
   }
 
-  write(path.join(repo, "src/cart/mine.ts"), "export const mine = 2;\n");
+  const edit = (session, text) => {
+    const file = path.join(repo, "src/cart/mine.ts");
+    write(file, text);
+    const told = hookEvent(ctx, repo, session, "PostToolUse", { tool_name: "Edit", tool_input: { file_path: file } });
+    expect(told.hypher.length === 1 && told.hypher[0].status === 0, "the edit hook did not run");
+  };
+  edit(reader, "export const mine = 2;\n");
   const again = save(["--next", "Review the totals"]);
   expect(again.status === 0, `second save failed: ${again.stdout}${again.stderr}`);
   expect(stop(ctx, repo, saver, false).hypher[0]?.stdout.trim() === "", "the saver was prompted again");
-  expect(stop(ctx, repo, reader, false).json?.reason === SAVE_REQUEST, "one session's save hid another's edit after the pull");
-  // Distinguish a known idle reader from the ambiguous edit above.
+  expect(stop(ctx, repo, reader, false).json?.reason === SAVE_REQUEST, "one session's save hid what another edited itself");
   const idle = newSession("idle");
   sessionStart(ctx, repo, idle);
-  write(path.join(repo, "src/cart/mine.ts"), "export const mine = 3;\n");
-  const edit = hookEvent(ctx, repo, saver, "PostToolUse", { tool_name: "Edit" });
-  expect(edit.hypher.length === 1 && edit.hypher[0].status === 0, "the local edit signal did not run");
+  edit(saver, "export const mine = 3;\n");
   expect(save(["--next", "Finish the totals"]).status === 0, "third save failed");
   const quiet = stop(ctx, repo, idle);
   expect(quiet.hypher[0]?.status === 0 && quiet.hypher[0].stdout.trim() === "", "a reader who changed nothing was asked to save");
   write(path.join(repo, "src/cart/mine.ts"), "export const mine = 4;\n");
   expect(stop(ctx, repo, idle).json?.reason === SAVE_REQUEST, "a later edit was hidden");
-  return "3 sessions, 3 saves by one · a pull and an idle reader stay quiet · unattributed and later edits prompt";
+  return "3 sessions, 3 saves by one · a pull and an idle reader stay quiet · an agent's own edit and a later one each get a request";
 }
 
 /**
@@ -1106,7 +1109,7 @@ async function installCheck(ctx, sabotage) {
   const codexHooksText = readFileSync(path.join(world.env.CODEX_HOME, "hooks.json"), "utf8");
   const codexPost = JSON.parse(codexHooksText).hooks.PostToolUse;
   expect(JSON.stringify(codexPost) === JSON.stringify([{
-    matcher: "^(apply_patch|Bash|mcp__hypher__seal|mcp__hypher__post_agent_event|mcp__hypher__record_ops)$",
+    matcher: "^(apply_patch|mcp__hypher__seal|mcp__hypher__post_agent_event|mcp__hypher__record_ops)$",
     hooks: [{ type: "command", command: `"${shimPath}" hook codex PostToolUse`, timeout: 5 }],
   }]), "Codex needs only the local edit and hosted save signal, with a five-second timeout");
   const claudeJson = JSON.parse(readFileSync(path.join(world.env.CLAUDE_CONFIG_DIR, ".claude.json"), "utf8"));

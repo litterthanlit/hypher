@@ -98,7 +98,7 @@ test("Codex hooks go after the builder's own and come out cleanly", () => {
   assert.equal(merged.hooks.SessionStart[1].hooks[0].command, `"${SHIM}" hook codex SessionStart`);
   assert.equal(merged.hooks.Stop[0].hooks[0].command, `"${SHIM}" hook codex Stop`);
   assert.deepEqual(merged.hooks.PostToolUse, [{
-    matcher: "^(apply_patch|Bash|mcp__hypher__seal|mcp__hypher__post_agent_event|mcp__hypher__record_ops)$",
+    matcher: "^(apply_patch|mcp__hypher__seal|mcp__hypher__post_agent_event|mcp__hypher__record_ops)$",
     hooks: [{ type: "command", command: `"${SHIM}" hook codex PostToolUse`, timeout: 5 }],
   }]);
   assert.deepEqual(JSON.parse(cleanCodexHooksText(JSON.stringify(merged))), builder);

@@ -51,7 +51,7 @@
  * A NINTH difference is declared: Hypher works in the background. In the notes, the first-reply line and the line after "no
  * handoff" have new words. A SessionStart hook's context ends with `quietRules`, wherever a save is possible. The Stop
  * request is one short sentence, and the person's copy of "Hypher unavailable" is in plain words. Before it asks, it reads
- * whether the service is available, and stays silent when Hypher is down. A start that Hypher refused shows the person one plain line. The state file gains `settled` and `sessions`. Each is turned back into the old words
+ * whether the same files were saved through another door, and stays silent when they were or when Hypher is down. A start that Hypher refused shows the person one plain line. How far a folder's files are saved has a file of its own (`state/checkouts`). Each is turned back into the old words
  * below, only as an exact match, and the steps are listed.
  */
 import { test } from "node:test";
@@ -375,7 +375,7 @@ test("off and shadow: every request, every printed line, and the state file are 
       }
       const actual = replayed[index].steps[at];
       if (Array.isArray(actual.state)) {
-        const known = actual.state.map(({ settled: _settled, sessions: _sessions, ...rest }) => rest).filter((file) => file.repository || file.branches);
+        const known = actual.state.filter((file) => file.repository || file.branches);
         actual.state = JSON.stringify(known) === JSON.stringify(before) ? "unchanged" : known;
         before = known;
       }
@@ -392,7 +392,7 @@ test("off and shadow: every request, every printed line, and the state file are 
         assert.equal(`${question.method} ${question.route}`, "GET /api/cli/ledger?section=workstreams&limit=1&projectId=p_widgets&branch=main", label);
         actual.requests = others;
       }
-      // With no session start before it, the first Stop now keeps its starting point in `settled` or `sessions`.
+      // With no session start before it, the first Stop now keeps its starting point with the folder.
       if (label === "resume-unavailable / Stop hook (claude-code)") delete expected.state[0].branches.main.sealTree;
       assert.deepEqual(actual, expected, label);
     }

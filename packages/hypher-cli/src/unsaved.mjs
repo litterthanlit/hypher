@@ -1,28 +1,30 @@
 /**
- * Whether this session did work it has not saved. The Stop hook speaks only then.
+ * Whether this session did work nobody has saved. The Stop hook speaks only then.
  *
  * A folder's files also change when someone else's work arrives: a pull, a merge, a branch switch. On December 31, 2026
  * one agent pulled main in a folder where another had just saved, and Hypher told the second one its work was unsaved.
  * So the files alone are not the test. The baseline remembers the files, the commit, and the newest entry of Git's own
  * record of HEAD moves, and a change counts as arrived only when every step since then proves it. Anything not proven
  * counts as this session's work: an extra request is better than a lost reason.
+ *
+ * Every session in a folder follows that rule, and a save there settles them all, because nothing in the files says who
+ * changed them. One thing does: a session that used an edit tool itself has reasons of its own. `edited` keeps the
+ * baseline it had then, and a save that is known to be another session's leaves that alone.
  */
-import path from "node:path";
-import { paths } from "./env.mjs";
-import { readJson, sha256, writeJson } from "./fsutil.mjs";
-import { localKey, localSession } from "./localSession.mjs";
 import { branchState } from "./state.mjs";
 import { git } from "../vendor/hypher-git.mjs";
 
-/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean, untaught?: boolean, sinceClear?: Baseline, at?: number, branch?: string, possibleEdit?: boolean }} Baseline `untaught`: this session's start could not say how to save. */
+/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean, untaught?: boolean, asked?: { commit: string, move: string | null }, hosted?: Baseline }} Baseline `untaught`: this session's start could not say how to save. `asked`: where HEAD was when Stop last asked. `hosted`: where a hosted save seen here since then left the files. */
 
 const MAX_MOVES = 100;
+const MAX_SESSIONS = 12;
 /** How many recorded values of the remote branches are looked at. */
 const MAX_FETCHES = 500;
 
 const SWITCHED = /^checkout: moving from /;
 const TOOK_IN = /^(?:(?:pull|merge)\b.*: (?:Fast-forward|Merge made by )|reset: moving to )/;
 const MERGED_CLEANLY = /: Merge made by /;
+const RESET = /^reset: moving to /;
 const REBASE = /^(?:pull|rebase)\b.*\((start|finish)\)/;
 
 /** HEAD's moves in this worktree, newest first. Each line names the commit, the time, and what moved it. */
@@ -80,6 +82,23 @@ function wasFetched(root, { before, after, at, rebased, what }, fetched) {
   return unknown("--left-only", "--no-merges") === "" && (cameIn === "" || (cameIn === after && MERGED_CLEANLY.test(what)));
 }
 
+/**
+ * True when this session left a commit of its own on another branch, which a save of the files here says nothing about,
+ * and Stop has not asked since. A commit whose copy is on this branch, as after a rebase, is not left behind.
+ */
+function leftWorkBehind(root, base, now) {
+  const from = base.asked ?? base;
+  const steps = from.move && from.commit ? stepsSince(root, from) : null;
+  if (!steps) return true;
+  const left = steps.filter(({ before, what }) => SWITCHED.test(what)
+    || (RESET.test(what) && git(root, ["for-each-ref", "--count=1", "--contains", before, "refs/heads"]) !== ""));
+  const fetched = left.length > 0 ? fetchedValues(root) : [];
+  return left.some(({ before, at }) => {
+    const known = fetched.filter((value) => value.at <= at).map((value) => value.commit);
+    return git(root, ["rev-list", "--max-count=1", "--right-only", "--cherry-pick", `${now.commit}...${before}`, "--not", from.commit, ...new Set(known)]) !== "";
+  });
+}
+
 /** The paths whose content differs between two trees or commits. */
 function changed(root, from, to) {
   const out = git(root, ["diff-tree", "-r", "-z", "--no-renames", "--name-only", from, to]);
@@ -123,131 +142,71 @@ function onlyArrived(root, base, now) {
     && [...wasUncommitted].every((name) => !unlikeBase.has(name) || committed.has(name) || arrived.has(name));
 }
 
-/** @param {{ root: string, tree: string | null, commit: string, branch: string }} snapshot */
+/** @param {{ root: string, tree: string | null, commit: string }} snapshot */
 export function baselineAt(snapshot) {
-  return { tree: snapshot.tree, commit: snapshot.commit, branch: snapshot.branch, at: Date.now(), move: moves(snapshot.root)[0] ?? null };
+  return { tree: snapshot.tree, commit: snapshot.commit, move: moves(snapshot.root)[0] ?? null };
 }
 
-/** The baseline in this session's file, with the older branch-only format as a fallback. */
-export function baselineFor(state, branch) {
+/** This session's baseline, else the folder's, else the branch tree an older Hypher recorded. */
+export function baselineFor(state, sessionId, branch) {
   const tree = branchState(state, branch).sealTree;
-  return state?.settled || (tree ? { tree } : null);
+  return (sessionId && state?.sessions?.[sessionId]) || state?.settled || (tree ? { tree } : null);
 }
 
-/** Only a start teaches the agent how to save. */
-export function withSessionBaseline(state, base) {
-  const settled = state.settled?.untaught && base.untaught === undefined ? { ...base, untaught: true } : base;
-  return { ...state, settled };
+/** A new baseline does not teach a session how to save; only a new start does, and it says so either way. */
+const keepUntaught = (old, base) => (old?.untaught && base.untaught === undefined ? { ...base, untaught: true } : base);
+
+/** Give one session its own baseline, so another agent starting in the same folder does not move it. */
+export function withSessionBaseline(state, sessionId, base) {
+  if (!sessionId) return { ...state, settled: base };
+  const { [sessionId]: old, ...others } = state.sessions ?? {};
+  return { ...state, sessions: Object.fromEntries([...Object.entries(others), [sessionId, keepUntaught(old, base)]].slice(-MAX_SESSIONS)) };
 }
+
+/** Keep the baseline a session had at its first own edit since its last save. With no baseline, forget that it edited. */
+export function withEdited(state, sessionId, base) {
+  const { [sessionId]: _old, ...others } = state.edited ?? {};
+  return { ...state, edited: Object.fromEntries([...Object.entries(others), ...(base ? [[sessionId, base]] : [])].slice(-MAX_SESSIONS)) };
+}
+
+/**
+ * A save covers the whole folder, so it settles every session in it, except others that edited files themselves. When
+ * Hypher cannot tell which session saved, it may have been any of them, so it settles those too.
+ */
+export function withSaved(state, base, saver) {
+  const saved = { ...state, settled: base, sessions: Object.fromEntries(Object.entries(state.sessions ?? {}).map(([id, old]) => [id, keepUntaught(old, base)])) };
+  return saver ? withEdited(saved, saver) : { ...saved, edited: {} };
+}
+
+/** A save seen on the server covers the files here. A session keeps its baseline while it has a commit elsewhere. */
+export function withSavedElsewhere(state, snapshot) {
+  const settled = baselineAt(snapshot);
+  const left = (old) => leftWorkBehind(snapshot.root, old, snapshot);
+  const settle = (old) => (old && left(old) ? old : keepUntaught(old, settled));
+  return {
+    ...state,
+    settled: settle(state.settled),
+    sessions: Object.fromEntries(Object.entries(state.sessions ?? {}).map(([id, old]) => [id, settle(old)])),
+    edited: Object.fromEntries(Object.entries(state.edited ?? {}).filter(([, old]) => left(old))),
+  };
+}
+
+/** A hosted save seen in this session counts like Hypher's own answer that these files are saved, for as long as they stay. */
+export function withHostedSave(state, snapshot, saver) {
+  const hosted = baselineAt(snapshot);
+  const left = (old) => leftWorkBehind(snapshot.root, old, snapshot);
+  const cover = (old) => (old && !left(old) ? { ...old, hosted } : old);
+  const covered = { ...state, settled: cover(state.settled), sessions: Object.fromEntries(Object.entries(state.sessions ?? {}).map(([id, old]) => [id, cover(old)])) };
+  const edited = state.edited?.[saver];
+  return edited && left(edited) ? covered : withEdited(covered, saver);
+}
+
+/** Whether a save of the files here, made through another door, covers everything this session did. */
+export const savedHereCovers = (snapshot, base) => snapshot.tree !== base.tree && !leftWorkBehind(snapshot.root, base, snapshot);
 
 export function hasUnsavedWork(snapshot, base) {
-  // A carried reminder can add work but never hide a change since this ID started.
-  if (base.sinceClear && hasUnsavedWork(snapshot, base.sinceClear)) return true;
+  if (base.hosted && !hasUnsavedWork(snapshot, base.hosted)) return false;
   if (snapshot.tree !== base.tree) return !onlyArrived(snapshot.root, base, snapshot);
   // The same files as before can still hide a commit made on another branch in between.
   return Boolean(base.move) && moves(snapshot.root)[0] !== base.move && !onlyArrived(snapshot.root, base, snapshot);
-}
-
-// Bound the history per checkout, project and branch. A missing link leaves the reminder in place.
-const MAX_SAVES = 64;
-const MAX_DRAFTS = 16;
-const transitionFile = (env, snapshot, projectId) => path.join(paths(env).sessionsDir,
-  sha256(JSON.stringify([snapshot.root, projectId, snapshot.branch])) + ".json");
-const position = ({ tree, commit, move }) => sha256(JSON.stringify([tree, commit, move]));
-const isCommit = (what) => /^commit(?: \(initial\))?: /.test(what);
-const recent = (items, limit) => Array.isArray(items) ? items.slice(-limit) : [];
-
-// A save on this branch cannot speak for work left behind by a switch or reset.
-export function continuousHistory(snapshot, base) {
-  if (!base?.move || base.sinceClear || base.branch !== snapshot.branch) return false;
-  const steps = stepsSince(snapshot.root, base);
-  return steps?.every(({ what }) => isCommit(what)) ?? false;
-}
-
-// A second edit inside the throttle window has no fresh snapshot. Pair it
-// with its own next save only if no other editor has intervened.
-export function noteEditor(env, root, state, snapshot) {
-  const base = state.settled;
-  if (!base?.branch || !state.projectId) return;
-  const file = transitionFile(env, { root, branch: base.branch }, state.projectId);
-  const previous = readJson(file);
-  const editing = localKey(env, root);
-  const sameWriter = previous?.editing === editing && previous.at >= base.at;
-  const drafts = sameWriter && Array.isArray(previous.drafts) ? previous.drafts : [];
-  // A reader may start on a draft before this writer edits again. A throttled
-  // edit has no snapshot, so keep the earlier observations without adding one.
-  const at = Date.now();
-  if (snapshot) drafts.push({ position: position(baselineAt(snapshot)), at });
-  writeJson(file, {
-    editing, tree: snapshot?.tree ?? null, at,
-    drafts: recent(drafts, MAX_DRAFTS), saves: recent(previous?.saves, MAX_SAVES),
-  }, { mode: 0o600 });
-}
-
-export function confirmedBaseline(env, snapshot, state) {
-  const end = baselineAt(snapshot);
-  const base = state.settled;
-  if (!localSession(env)?.[1] || !base?.possibleEdit || !continuousHistory(snapshot, base)) return end;
-  const file = transitionFile(env, snapshot, state.projectId);
-  const edit = readJson(file);
-  const writer = localKey(env, snapshot.root);
-  if (edit?.editing === writer && edit.at >= base.at && (edit.tree === null || edit.tree === end.tree)) {
-    try {
-      const saves = recent(edit.saves, MAX_SAVES - 1);
-      saves.push({ writer, from: position(base), fromTree: base.tree, to: position(end), at: end.at, drafts: edit.drafts });
-      writeJson(file, { saves }, { mode: 0o600 });
-    } catch {
-      // The save succeeded. A missing marker can only leave an extra reminder.
-    }
-  }
-  return end;
-}
-
-// A commit can follow the last save or sit between two saves. Recover both
-// positions from the same tree and Git's HEAD history. Each intervening
-// commit must contain only saved content, even if a later commit undoes it.
-function sameOrCommitted(root, log, saved, needed, tree) {
-  if (!saved || !needed || !tree) return false;
-  if (saved === needed) return true;
-  const positions = log.map(move => position({ tree, commit: move.split("\t")[0], move }));
-  const older = positions.indexOf(saved);
-  const newer = positions.indexOf(needed);
-  if (newer < 0 || older <= newer) return false;
-  // The reflog is newest first. A switch, reset or missing entry breaks the chain.
-  for (let i = newer; i < older; i++) {
-    const [after, , what] = log[i].split("\t");
-    if (!isCommit(what)) return false;
-    const before = log[i + 1].split("\t")[0];
-    const touched = changed(root, before, after);
-    const different = changed(root, after, tree);
-    if (!touched || !different || [...touched].some(name => different.has(name))) return false;
-  }
-  return true;
-}
-
-export function savedByPeer(env, snapshot, state) {
-  const base = state.settled;
-  const branch = branchState(state, snapshot.branch);
-  if (!localSession(env)?.[1] || !base?.at || base.possibleEdit || base.reminded || base.sinceClear ||
-      branch.askedTree || branch.unconfirmedProject || base.branch !== snapshot.branch) return false;
-  const history = readJson(transitionFile(env, snapshot, state.projectId));
-  const saves = recent(history?.saves, MAX_SAVES);
-  if (history?.editing || !saves.length) return false;
-  const log = moves(snapshot.root);
-  if (!log[0]?.startsWith(`${snapshot.commit}\t`)) return false;
-  const reader = localKey(env, snapshot.root);
-  const start = position(base);
-  // Walk backwards without skipping gaps or borrowing another session's
-  // receipt. A reader can also start on an observed draft of the first save.
-  let needed = position({ ...snapshot, move: log[0] });
-  let tree = snapshot.tree;
-  for (const save of saves.reverse()) {
-    if (!Number.isFinite(save?.at) || save.at < base.at || typeof save.writer !== "string" || save.writer === reader) return false;
-    if (!sameOrCommitted(snapshot.root, log, save.to, needed, tree)) return false;
-    if (save.from === start) return true;
-    if (recent(save.drafts, MAX_DRAFTS).some(draft => draft?.at <= base.at && draft.position === start)) return true;
-    needed = save.from;
-    tree = save.fromTree;
-  }
-  return false;
 }
