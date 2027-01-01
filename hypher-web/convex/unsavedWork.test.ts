@@ -41,7 +41,7 @@ async function project(mode: "off" | "on" = "on") {
       const base = w.handoffs().at(-1)?.revision ?? 0;
       const repo = savedRepo(folder, options.branch ?? "main");
       const saved = await w.save(proposal({ repo, nextAction: `Step ${at}`, ...(options.checks ? { evidence: evidence(options.checks) } : {}) }), {
-        source: options.agent ?? "claude-code", base, key: `save-${at}`, now: START + at * MINUTE,
+        source: options.agent ?? "claude-code", base, key: `save-${at}`, now: START + at * MINUTE, allowHookEvidence: true,
       });
       expect(saved).toMatchObject({ ok: true });
     },
@@ -153,6 +153,18 @@ describe.each(["on", "off"] as const)("with the ledger %s, what a crash left is 
   });
 });
 
+describe.each(["on", "off"] as const)("with the ledger %s, a branch saved before another one", (mode) => {
+  it("is compared with its own save", async () => {
+    const life = await project(mode);
+    await life.save(1, EDITED, { branch: "feat" });
+    await life.checkpoint(2, EDITED, "SessionEnd", { branch: "feat" });
+    await life.save(3, SAVED);
+    expect(await life.left(10, EDITED, "feat")).toBeUndefined();
+    await life.checkpoint(11, EDITED_MORE, "PostToolUse", { branch: "feat" });
+    expect(await life.left(20, EDITED_MORE, "feat")).toMatchObject({ at: 11, changed: ["a.ts", "b.ts"] });
+  });
+});
+
 describe("a new branch with no save of its own", () => {
   it("has nothing unsaved while it holds the files of the save it is shown", async () => {
     const life = await project();
@@ -182,6 +194,31 @@ describe("sessions opened after a crash", () => {
     expect(await life.left(40, EDITED)).toEqual(crashed);
     await life.checkpoint(50, EDITED, "SessionStart");
     expect(await life.left(60, EDITED)).toEqual(crashed);
+  });
+
+  it("do not hide the failing test behind an older pass of their own, and can still save that one as seen by Hypher", async () => {
+    const life = await crash();
+    const older = { ok: true, folder: SAVED, at: 0.5 };
+    await life.checkpoint(30, EDITED, "Stop", { agent: "codex", checks: [older] });
+    expect(await life.left(40, EDITED)).toEqual(crashed);
+    await life.save(50, EDITED, { agent: "codex", checks: [older] });
+    expect(life.w.handoffs().at(-1)?.proposal?.evidence).toMatchObject([{ exitCode: 0, capturedBy: "hook" }]);
+  });
+
+  it("do not bring back a failure that a later run has passed", async () => {
+    const life = await project();
+    await life.checkpoint(5, EDITED, "PostToolUse", { checks: [{ ok: true, folder: EDITED, at: 5 }] });
+    await life.checkpoint(30, EDITED, "Stop", { agent: "codex", checks: [{ ok: false, folder: SAVED, at: 1 }] });
+    expect(await life.left(40, EDITED)).toMatchObject({ at: 5, exitCodes: [0] });
+  });
+
+  it("do not make a test that failed again after a save look as old as the failure they saw before it", async () => {
+    const life = await project();
+    const failed = (at: number) => ({ checks: [{ ok: false, folder: EDITED, at }] });
+    await life.save(2, EDITED);
+    await life.checkpoint(5, EDITED, "PostToolUseFailure", failed(5));
+    await life.checkpoint(30, EDITED, "Stop", { agent: "codex", ...failed(1) });
+    expect(await life.left(40, EDITED)).toMatchObject({ at: 5, exitCodes: [1] });
   });
 
   it("keep the failing test also when the same agent comes back and only looks", async () => {
@@ -246,12 +283,12 @@ describe("checks beside a checkpoint", () => {
   });
 });
 
-it("marks the newest checkpoint in Pulse as unsealed only when something was left, and counts the checks an agent is told of", async () => {
-  const life = await project();
+it.each(["on", "off"] as const)("with the ledger %s, Pulse marks the newest checkpoint as unsealed only when something was left, and counts the checks an agent is told of", async (mode) => {
+  const life = await project(mode);
   await life.w.fake.seed("betaAccess", { userId: "u1", grantedAt: 1 });
-  const pulse = async () => (await life.w.fake.run((ctx) => handlerOf(getForProject)({
+  const pulse = async (branch?: string) => (await life.w.fake.run((ctx) => handlerOf(getForProject)({
     ...ctx, auth: { getUserIdentity: async () => ({ subject: "u1" }) },
-  }, { projectId: life.w.projectId }), {})).latestCheckpoint;
+  }, { projectId: life.w.projectId, branch }), {})).latestCheckpoint;
   await life.checkpoint(1, SAVED, "SessionEnd");
   expect(await pulse()).toMatchObject({ unsealed: false });
   await life.checkpoint(2, EDITED, "PostToolUse", { checks: [{ ok: true, folder: SAVED, at: 1 }] });
@@ -259,4 +296,8 @@ it("marks the newest checkpoint in Pulse as unsealed only when something was lef
   await life.checkpoint(3, SAVED, "Stop");
   await life.checkpoint(4, SAVED, "Stop", { agent: "codex", branch: "feat" });
   expect(await pulse()).toMatchObject({ branch: "feat", unsealed: false });
+  await life.save(5, EDITED, { branch: "feat" });
+  await life.save(6, SAVED);
+  await life.checkpoint(7, EDITED, "SessionEnd", { branch: "feat" });
+  expect(await pulse("feat")).toMatchObject({ branch: "feat", unsealed: false });
 });

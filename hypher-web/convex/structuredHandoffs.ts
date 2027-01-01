@@ -1109,21 +1109,8 @@ export const deliverForUser = internalMutation({
             : await lastAgentSave(ctx, args.userId, args.projectId, args.currentRepo.branch, head.revision);
         } else if (loaded) {
           shownSave = { at: loaded.head.savedAt, covers: coveredBy(loaded.head.proposal) };
-          if (loaded.head.proposal.repo.branch === args.currentRepo.branch) {
-            branchSave = shownSave;
-          } else {
-            const history = await ctx.db
-              .query("handoffs")
-              .withIndex("by_user_project_revision", (q) =>
-                q.eq("userId", args.userId).eq("projectId", args.projectId)
-              )
-              .order("desc")
-              .collect();
-            const branchRow = history.find(
-              (row) => row.schemaVersion === 1 && row.proposal?.repo?.branch === args.currentRepo.branch
-            );
-            if (branchRow?.proposal) branchSave = { at: branchRow.generatedAt, covers: coveredBy(branchRow.proposal) };
-          }
+          branchSave = loaded.head.proposal.repo.branch === args.currentRepo.branch ? shownSave
+            : await lastAgentSave(ctx, args.userId, args.projectId, args.currentRepo.branch, loaded.head.revision);
         }
         if (checkpointAfterSave(latestCp, branchSave, shownSave)) {
           const evidence = checksOf(latestCp);

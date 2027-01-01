@@ -18,7 +18,7 @@ import { requireBetaAccess } from "./lib/auth";
 import { runAsApiKeyUser, runAsOAuthUser, runAsSessionUser, touchOnOk } from "./lib/authenticatedAction";
 import { captureStandsInProject } from "./lib/captureChecks";
 import { ensureHumanLedgerOn, latestRepoForProject } from "./lib/captureLedgerBridge";
-import { checkpointAfterSave, lastAgentSave, sameLinkedRepo } from "./lib/handoffRows";
+import { checkpointAfterSave, coveredBy, lastAgentSave, sameLinkedRepo } from "./lib/handoffRows";
 import { ledgerBriefFor } from "./lib/ledgerBrief";
 import { appendAndStore, loadLedgerRow } from "./lib/ledgerEngine";
 import { ingestDumpIntoMemory, retireDerivedWork } from "./lib/projectMemoryWrite";
@@ -312,6 +312,12 @@ export const getForProject = query({
       : null;
 
     if (!ledger || mode !== "on") {
+      // Agents are shown the newest handoff here, whichever branch it is from.
+      const head = await ctx.db.query("handoffs").withIndex("by_user_project_revision", (q) =>
+        q.eq("userId", userId).eq("projectId", projectId)).order("desc").first();
+      const headSave = head?.proposal ? { at: head.generatedAt, covers: coveredBy(head.proposal) } : null;
+      const branchSave = newest && head?.proposal && head.proposal.repo.branch !== newest.branch
+        ? await lastAgentSave(ctx, userId, projectId, newest.branch, head.revision ?? 0) : headSave;
       return {
         mode,
         revision: ledger?.revision ?? 0,
@@ -319,7 +325,7 @@ export const getForProject = query({
         workstreams: [],
         disputes: [],
         latestDelivery,
-        latestCheckpoint,
+        latestCheckpoint: latestCheckpoint && newest && { ...latestCheckpoint, unsealed: checkpointAfterSave(newest, branchSave, headSave) },
         renderedBrief: null,
       };
     }

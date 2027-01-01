@@ -135,20 +135,26 @@ export function parseCheckpoint(value: unknown, now: number):
 /**
  * What is kept of a branch after its next checkpoint. Files and a commit that stay as they were are still the work of
  * whoever left them, so a session that only looked does not take their place. Only an agent that goes on refreshes its
- * own. Checks of both are kept, one per command, the newer first.
+ * own. Checks of both are kept, the newcomer's first.
  */
 export function afterCheckpoint(before: HandoffCheckpoint, next: HandoffCheckpoint): HandoffCheckpoint {
   if (before.treeHash !== next.treeHash) return next;
-  const fresh = next.evidence ?? [];
-  const older = (before.evidence ?? []).filter((had) => !fresh.some((item) => item.command === had.command));
-  const evidence = [...fresh, ...older].slice(0, CHECKPOINT_MAX_EVIDENCE);
+  const had = before.evidence ?? [];
+  const same = (one: CheckpointEvidence, other: CheckpointEvidence) =>
+    one.command === other.command && one.exitCode === other.exitCode && one.tree === other.tree;
+  const fresh = (next.evidence ?? []).map((item) => had.find((old) => same(old, item) && old.capturedAt > item.capturedAt) ?? item);
+  const evidence = [...fresh, ...had.filter((old) => !fresh.some((item) => same(old, item)))].slice(0, CHECKPOINT_MAX_EVIDENCE);
   const wentOn = before.source === next.source && before.event !== "SessionStart" && next.event !== "SessionStart";
   return { ...(before.commit !== next.commit || wentOn ? next : before), ...(evidence.length ? { evidence } : {}) };
 }
 
-/** The checks worth telling the next agent. A pass counts only for the files it ran on, a failure says what was being fixed. */
-export function checksOf(checkpoint: Pick<HandoffCheckpoint, "treeHash" | "evidence">): CheckpointEvidence[] {
-  return (checkpoint.evidence ?? []).filter((item) => item.exitCode !== 0 || item.tree === checkpoint.treeHash);
+/**
+ * The checks worth telling the next agent: the last result of each command, whichever session ran it. A pass counts only
+ * for the files it ran on, a failure says what was being fixed.
+ */
+export function checksOf({ treeHash, evidence = [] }: Pick<HandoffCheckpoint, "treeHash" | "evidence">): CheckpointEvidence[] {
+  return evidence.filter((item) => (item.exitCode !== 0 || item.tree === treeHash)
+    && !evidence.some((other) => other.command === item.command && other.capturedAt > item.capturedAt));
 }
 
 /** Keep the newer of two checkpoints for the same repository and branch. */

@@ -89,7 +89,8 @@ export interface PulseLedgerDelivery {
 }
 
 export interface PulseLedgerCheckpoint {
-  unsealed?: boolean;
+  /** It holds work that no save has (`checkpointAfterSave`). */
+  unsealed: boolean;
   branch: string;
   commit: string;
   dirty: boolean;
@@ -656,16 +657,14 @@ export function ColdStartBriefForm({
 export function PulseWritebackStatus({
   latestDelivery,
   latestCheckpoint,
-  latestHandoffAt,
 }: {
   latestDelivery: PulseLedgerDelivery | null;
   latestCheckpoint: PulseLedgerCheckpoint | null;
-  latestHandoffAt: number;
 }) {
   const verdict = latestDelivery?.verdict;
   const kind = typeof verdict === "string" ? verdict : verdict?.kind;
-  const showCheckpoint = latestCheckpoint?.unsealed ?? Boolean(latestCheckpoint && latestCheckpoint.receivedAt > latestHandoffAt);
-  if (!latestDelivery && !showCheckpoint) return null;
+  const unsealed = latestCheckpoint?.unsealed ? latestCheckpoint : null;
+  if (!latestDelivery && !unsealed) return null;
 
   return (
     <div className="pulse-writeback-status">
@@ -679,16 +678,16 @@ export function PulseWritebackStatus({
           ) : null}
         </div>
       ) : null}
-      {showCheckpoint && latestCheckpoint ? (
+      {unsealed ? (
         <div className="pulse-writeback-chip pulse-writeback-chip--checkpoint" role="status">
           <span>
-            Unsealed checkpoint ({latestCheckpoint.source} · {latestCheckpoint.branch} ·{" "}
-            {latestCheckpoint.changedFilesCount} file{latestCheckpoint.changedFilesCount === 1 ? "" : "s"}
-            {latestCheckpoint.evidence.length > 0
-              ? ` · ${latestCheckpoint.evidence.length} check${latestCheckpoint.evidence.length === 1 ? "" : "s"}`
+            Unsealed checkpoint ({unsealed.source} · {unsealed.branch} ·{" "}
+            {unsealed.changedFilesCount} file{unsealed.changedFilesCount === 1 ? "" : "s"}
+            {unsealed.evidence.length > 0
+              ? ` · ${unsealed.evidence.length} check${unsealed.evidence.length === 1 ? "" : "s"}`
               : ""})
           </span>
-          <em>{timeAgo(latestCheckpoint.capturedAt)}</em>
+          <em>{timeAgo(unsealed.capturedAt)}</em>
         </div>
       ) : null}
     </div>
@@ -797,12 +796,6 @@ export function ProjectPulse({
     captures: model.latestCaptures,
     agentEvents: agentEvents ?? [],
   });
-
-  const latestHandoffAt = useMemo(() => {
-    const handoffMax = (handoffs ?? []).reduce((max, h) => Math.max(max, h.generatedAt ?? 0), 0);
-    const sealMax = (ledger?.workstreams ?? []).reduce((max, ws) => Math.max(max, ws.lastSealAt ?? 0), 0);
-    return Math.max(handoffMax, sealMax);
-  }, [handoffs, ledger?.workstreams]);
 
   // Strictly read-only copy: never creates a synthetic handoff row or mutates captures.
   const handleCopyBrief = async () => {
@@ -1155,7 +1148,6 @@ export function ProjectPulse({
           <PulseWritebackStatus
             latestDelivery={ledger?.latestDelivery ?? null}
             latestCheckpoint={ledger?.latestCheckpoint ?? null}
-            latestHandoffAt={latestHandoffAt}
           />
           {agentEvents?.length ? (
             <div className="agent-updates-list">

@@ -57,6 +57,8 @@ export type SaveOptions = {
   title?: string;
   body?: string;
   repo?: string;
+  /** Saved by the CLI, whose hooks saw the checks run. */
+  allowHookEvidence?: boolean;
 };
 
 export async function world() {
@@ -81,6 +83,7 @@ export async function world() {
       };
       if (options.base !== null && options.base !== undefined) args.expectedBaseRevision = options.base;
       if (options.key !== null && options.key !== undefined) args.idempotencyKey = options.key;
+      if (options.allowHookEvidence) args.allowHookEvidence = true;
       return fake.run(handlers.commit, args);
     },
     /** A resume through the real `deliverForUser`. */

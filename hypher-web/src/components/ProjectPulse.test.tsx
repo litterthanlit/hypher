@@ -245,6 +245,7 @@ describe("ProjectPulse WS-3.3 upgrades", () => {
           acknowledgedAt: now - 110_000,
         }}
         latestCheckpoint={{
+          unsealed: true,
           branch: "main",
           commit: "abc1234",
           dirty: true,
@@ -255,7 +256,6 @@ describe("ProjectPulse WS-3.3 upgrades", () => {
           event: "PostToolUseFailure",
           source: "claude-code",
         }}
-        latestHandoffAt={now - 60_000}
       />
     );
     expect(statusHtml).toContain("Last resume: r4 (claude-code)");
