@@ -21,6 +21,7 @@ import {
 } from "./ledgerApi";
 import { outcomeRow } from "./ledgerStore";
 import { constraintAdd, decisionAdd, decisionRetire, LedgerSim, seal } from "./ledgerTestKit";
+import { stockReason } from "./rejectedIdeas";
 
 const repo = { repository: "acme/app", branch: "main", commit: "abc123", dirty: false };
 const query = (over: Partial<LedgerReadQuery> = {}): LedgerReadQuery => ({ section: "all", includeRetired: false, ...over });
@@ -252,6 +253,24 @@ describe("buildLedgerRead", () => {
     expect(buildLedgerRead(s, meta, query({ section: "items", kind: "constraint" })).items!.list.map((item) => item.id)).toEqual(["c-1"]);
     expect(buildLedgerRead(s, meta, query({ section: "items", limit: 5000 })).items!.returned).toBe(12);
     expect(buildLedgerRead(s, meta, query({ section: "workstreams", limit: 1 })).workstreams).toMatchObject({ total: 2, returned: 1, next: "o:1" });
+  });
+
+  it("says which retired items the user turned down, with the user's reason and never Hypher's own words for one", () => {
+    const s = new LedgerSim();
+    s.accept([decisionAdd("Refill with setInterval"), decisionAdd("Keep a sliding log"), decisionAdd("Use Redis")]);
+    s.accept([decisionRetire("d-1", "Leaks a timer per key"), decisionRetire("d-2", stockReason("The builder said no"))], { origin: "human" });
+    s.accept([decisionRetire("d-3", "Not needed")]);
+    const read = buildLedgerRead(s.state(), meta, query({ section: "items", includeRetired: true }));
+    expect(read.items!.list.map((item) => [item.id, item.rejected])).toEqual([
+      ["d-3", undefined],
+      ["d-2", {}],
+      ["d-1", { reason: "Leaks a timer per key" }],
+    ]);
+    expect(ledgerReadText(read).split("\n")).toEqual(expect.arrayContaining([
+      "- d-3 [retired] Use Redis, because Because it was agreed.",
+      "- d-2 [rejected or retired by the user] Keep a sliding log (no reason given)",
+      "- d-1 [rejected or retired by the user] Refill with setInterval, because Leaks a timer per key",
+    ]));
   });
 
   it("carries what a reader needs to act on an item: its origin, sources, replacements, and disputes", () => {

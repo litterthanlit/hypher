@@ -1091,6 +1091,7 @@ export const deliverForUser = internalMutation({
           branch: args.currentRepo.branch,
           agent: args.destination,
           now: args.now,
+          currentRepo: args.currentRepo,
           currentTree,
         });
         if (served.kind === "refused") {

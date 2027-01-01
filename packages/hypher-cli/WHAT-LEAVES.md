@@ -83,6 +83,7 @@ Sent when you run `hypher resume --full`, or an agent calls the MCP bridge's `re
 |---|---|---|---|
 | `section` | Ledger section requested by the CLI (`items`, `disputes`, or `workstreams`) | `"items"` | `src/ledger.mjs` |
 | `kind` | Optional item filter (`decision` when resolving `--replaces` by words, `constraint` for `--retire-constraint`) | `"decision"` | `src/ledger.mjs` |
+| `includeRetired` | Asks for retired items too, so `hypher resume --full` can list the decisions you turned down (`section=items` there only, never at a save or `Stop`) | `"true"` | `src/ledger.mjs` |
 | `limit` | Page size (`100` by default, `1` at `Stop` and at a save after a branch switch) | `"100"` | `src/ledger.mjs` |
 | `cursor` | Pagination cursor returned by the previous page | `"cursor-1"` | Previous server response |
 | `projectId` | Linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |

@@ -21,7 +21,7 @@ import { handleAgentHook } from "../src/hooks/index.mjs";
 import { describeWholeLedger, ledgerRoute } from "../src/ledger.mjs";
 import { resumeHere, sealHere } from "../src/session.mjs";
 import { readWorktreeState } from "../src/state.mjs";
-import { CLI_LEDGER_TOOLS_LINE } from "../vendor/ledgerNoteLocal.mjs";
+import { ledgerToolsLine } from "../vendor/ledgerNoteLocal.mjs";
 
 const KEY = `hyp_${"0123456789abcdef".repeat(4)}`;
 const FIXTURE = JSON.parse(readFileSync(new URL("./fixtures/server-ledger-note.json", import.meta.url), "utf8"));
@@ -50,7 +50,7 @@ async function fakeHypher({ on = true, window = null } = {}) {
         if (state.listsNotOn) return json(200, { ok: true, ledgerOn: false, mode: "off", message: "This project's decision ledger is not on (mode off), so there is no ledger to read." });
         if (state.listsUnauthorized) return json(401, { ok: false, error: "unauthorized" });
         const section = url.searchParams.get("section");
-        const rows = state.lists[section] ?? [];
+        const rows = (state.lists[section] ?? []).filter((row) => row.status !== "retired" || url.searchParams.get("includeRetired") === "true");
         const offset = url.searchParams.get("cursor") ? Number(url.searchParams.get("cursor").slice(2)) : 0;
         const page = rows.slice(offset, offset + state.pageSize);
         const next = offset + page.length < rows.length ? `o:${offset + page.length}` : null;
@@ -151,7 +151,7 @@ const seal = (w, input, extra = {}) => sealHere({ env: w.env, cwd: w.repo, agent
 
 // ---- Resume: the signal, the note, and what is kept ----------------------------------------------------
 
-test("the ledger is on when prepare_handoff carries ledgerNote, and the note is the server's with the CLI's four changes", async () => {
+test("the ledger is on when prepare_handoff carries ledgerNote, and the note is the server's with the CLI's changes", async () => {
   const w = await world();
   try {
     const opened = await resume(w);
@@ -159,11 +159,11 @@ test("the ledger is on when prepare_handoff carries ledgerNote, and the note is 
     const lines = opened.note.split("\n");
     assert.equal(lines[0], "<hypher-memory>");
     assert.equal(lines[lines.length - 1], "</hypher-memory>");
-    assert.ok(lines.includes(CLI_LEDGER_TOOLS_LINE), "the CLI's tools line");
+    assert.ok(lines.includes(ledgerToolsLine({ acknowledge: "call the `acknowledge` tool of the `hypher` MCP server, or run `hypher ack`" })), "the CLI's tools line");
     assert.ok(!opened.note.includes("Send small changes with the record_ops tool"), "not the server's tools line");
     assert.ok(!opened.note.includes("Tree: not checked here"), "the CLI's own truth check, not the server's line");
     assert.match(lines.find((line) => line.startsWith("Tree: ")), /^Tree: (matches the handoff exactly|matches the handoff except)/);
-    assert.match(lines.at(-2), /^Next: Fix rounding in src\/cart\.ts\. Then acknowledge this handoff: call the `acknowledge` tool of the `hypher` MCP server, or run `hypher ack`\.$/);
+    assert.equal(lines.at(-2), "Next: Fix rounding in src/cart.ts.", "the last line is the work and nothing about Hypher");
     for (const kept of ["Constraints: c-1: No new payment provider in v1 (agent report).", "Decisions: d-2: Guest checkout only (agent report), because Accounts block the pilot. Replaces d-1."]) {
       assert.ok(lines.includes(kept), kept);
     }
@@ -183,7 +183,7 @@ test("words in the text that say the ledger is on do not turn it on: only the fi
     assert.equal(opened.status, "ready");
     assert.ok(opened.note.includes("Ledger: on for this project. Use record_ops"));
     assert.equal(state(w).ledger, undefined, "no flag");
-    assert.ok(!opened.note.includes(CLI_LEDGER_TOOLS_LINE));
+    assert.equal(opened.note.match(/Ledger: on/g).length, 1, "and no tools line");
     const sealed = await seal(w, { nextAction: "Carry on" });
     assert.equal(sealed.ok, true, sealed.message);
     assert.equal(w.hypher.calls("record_ops").length, 0);
@@ -200,7 +200,7 @@ test("an empty or non-string ledgerNote is not a signal", async () => {
       const opened = await resume(w);
       assert.equal(opened.status, "ready", JSON.stringify(value));
       assert.equal("ledger" in (state(w) ?? {}), false, JSON.stringify(value));
-      assert.ok(!opened.note.includes(CLI_LEDGER_TOOLS_LINE), JSON.stringify(value));
+      assert.ok(!opened.note.includes("Ledger: on"), JSON.stringify(value));
       const sealed = await seal(w, { nextAction: "Carry on" });
       assert.equal(sealed.ok, true, sealed.message);
       assert.equal(w.hypher.calls("record_ops").length, 0, JSON.stringify(value));
@@ -566,8 +566,34 @@ test("SessionStart in a project whose ledger is on asks for nothing extra and in
     const output = await handleAgentHook("claude-code", "SessionStart", { cwd: w.repo, session_id: "s1" }, w.env);
     assert.ok(Date.now() - started < 1_000);
     const context = output.hookSpecificOutput.additionalContext;
-    assert.ok(context.includes(CLI_LEDGER_TOOLS_LINE));
+    assert.ok(context.includes("Ledger: on for this project."));
     assert.deepEqual(w.hypher.state.requests.map((request) => request.name ?? request.route).sort(), ["/api/cli/checkpoints", "prepare_handoff"]);
+  } finally { await w.hypher.close(); }
+});
+
+test("after a conversation switch, the whole start names only the installed command, also for reading what was cut", async () => {
+  const w = await world();
+  try {
+    w.hypher.state.noteValue = FIXTURE.note.replace("Unverified: Totals rounding.", "Unverified: Totals rounding. (2 more: read them all with the read_ledger tool (HTTP: GET /api/cli/ledger))");
+    assert.notEqual(w.hypher.state.noteValue, FIXTURE.note);
+    for (const source of ["resume", "clear"]) {
+      const output = await handleAgentHook("claude-code", "SessionStart", { cwd: w.repo, session_id: source, source }, w.env);
+      const context = output.hookSpecificOutput.additionalContext;
+      assert.match(context, /Once you have read this, run `"\$\{HYPHER_HOME:-\$HOME\/\.hypher\}\/bin\/hypher" ack` in the current shell\. Save with `"\$\{HYPHER_HOME:-\$HOME\/\.hypher\}\/bin\/hypher" seal`, not `record_ops`\./, source);
+      assert.match(context, /Read the rest with `"\$\{HYPHER_HOME:-\$HOME\/\.hypher\}\/bin\/hypher" resume --full`\./, source);
+      assert.doesNotMatch(context, /`(seal|acknowledge|read_ledger)` tool|`hypher (seal|ack|resume)/, `${source}: the bridge still belongs to the conversation before`);
+    }
+  } finally { await w.hypher.close(); }
+});
+
+test("what Hypher itself says at a start does not creep back up", async () => {
+  const w = await world();
+  try {
+    const context = (await handleAgentHook("claude-code", "SessionStart", { cwd: w.repo, session_id: "s1" }, w.env)).hookSpecificOutput.additionalContext;
+    const shown = ["Hypher handoff", "Tree: ", "Constraints: ", "Goal: ", "Decisions: ", "Completed ", "Unverified: ", "Open: ", "Blockers: ", "Evidence: ", "Next: "];
+    const fixed = context.split("\n").filter((line) => !shown.some((prefix) => line.startsWith(prefix)));
+    assert.ok(fixed.length >= 5, "the frame, the first line, the safety line, the tools line and how to save");
+    assert.ok(fixed.join("\n").length <= 1_600, `${fixed.join("\n").length} characters that are the same in every project`);
   } finally { await w.hypher.close(); }
 });
 
@@ -613,6 +639,46 @@ test("resume --full in a project whose ledger is on prints the note, then every 
   } finally { await w.hypher.close(); }
 });
 
+test("resume --full lists what the user turned down with their reasons, and leaves other retired items out", async () => {
+  const w = await world();
+  try {
+    const retired = { kind: "decision", status: "retired", origin: "agent" };
+    w.hypher.state.lists.items = [
+      { id: "d-4", kind: "decision", text: "Use a token bucket", reason: "Simple", status: "reported", origin: "agent" },
+      { ...retired, id: "d-3", text: "Refill with\nsetInterval", retiredReason: "Leaks a timer per key", rejected: { reason: "Leaks a timer per key" } },
+      { ...retired, id: "d-2", text: "Keep a sliding log", retiredReason: "The builder said no", rejected: {} },
+      { ...retired, id: "d-1", text: "Use a fixed window", retiredReason: "Replaced" },
+    ];
+    w.hypher.clear();
+    const full = async (...flags) => {
+      const sink = capture();
+      assert.equal(await main(["resume", "--full", ...flags], { env: w.env, cwd: w.repo, stdout: sink.stdout, stderr: sink.stderr, isTTY: false }), 0);
+      return sink.out.join("");
+    };
+    const text = await full();
+    assert.ok(text.includes([
+      "Decisions and constraints (1, retired ones left out):",
+      "- d-4 [reported] Use a token bucket, because Simple",
+      "",
+      "Rejected or retired by the user (2; do not propose or build these again unless the user asks):",
+      "- d-3 Refill with setInterval, because Leaks a timer per key",
+      "- d-2 Keep a sliding log (no reason given)",
+      "",
+      "Disputes (0):",
+    ].join("\n")), text);
+    assert.ok(!text.includes("Use a fixed window"));
+    assert.deepEqual(w.hypher.gets().map(({ query }) => [query.section, query.includeRetired]), [["items", "true"], ["disputes", undefined], ["workstreams", undefined]]);
+    const { ledger } = JSON.parse(await full("--json"));
+    assert.deepEqual([ledger.items, ledger.rejected].map((list) => list.map((item) => item.id)), [["d-4"], ["d-3", "d-2"]]);
+
+    // A server from before this list marks none, and a retired item still never reads as an active one.
+    for (const item of w.hypher.state.lists.items) delete item.rejected;
+    const older = await full();
+    assert.match(older, /Decisions and constraints \(1, retired ones left out\):/);
+    assert.ok(!older.includes("Rejected or retired by the user"));
+  } finally { await w.hypher.close(); }
+});
+
 test("resume --full stops after 20 pages of a list and says so", async () => {
   const w = await world();
   try {
@@ -623,6 +689,22 @@ test("resume --full stops after 20 pages of a list and says so", async () => {
     await main(["resume", "--full"], { env: w.env, cwd: w.repo, stdout: sink.stdout, stderr: sink.stderr, isTTY: false });
     assert.equal(w.hypher.gets().filter((request) => request.query.section === "items").length, 20);
     assert.match(sink.out.join(""), /Hypher: stopped after 20 pages of items\./);
+  } finally { await w.hypher.close(); }
+});
+
+test("resume --full lists every active item also when retired ones fill the 20 pages", async () => {
+  const w = await world();
+  try {
+    const decision = (status) => (_, index) => ({ id: `d-${index + 1}`, kind: "decision", text: `A ${status} idea ${index + 1}`, status, origin: "agent", ...(status === "retired" ? { rejected: {} } : {}) });
+    w.hypher.state.pageSize = 1;
+    w.hypher.state.lists.items = [...Array.from({ length: 25 }, decision("retired")), ...Array.from({ length: 5 }, decision("reported"))];
+    const sink = capture();
+    await main(["resume", "--full"], { env: w.env, cwd: w.repo, stdout: sink.stdout, stderr: sink.stderr, isTTY: false });
+    const text = sink.out.join("");
+    assert.match(text, /Decisions and constraints \(5, retired ones left out\):/);
+    assert.match(text, /A reported idea 5/);
+    assert.match(text, /Rejected or retired by the user \(20;/);
+    assert.match(text, /Hypher: stopped after 20 pages of retired items\./);
   } finally { await w.hypher.close(); }
 });
 

@@ -87,6 +87,7 @@ import { findSecretInValue } from "../../shared/secretScan";
 import { buildV1Window, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../../shared/ledgerV1";
 import {
   canonicalJson,
+  compareRepoSnapshot,
   headFromRow,
   isUnobservedRepoSnapshot,
   parseHandoffProposal,
@@ -1451,7 +1452,8 @@ const LOADS_READ = 200;
 const SAVES_READ = 20;
 
 /** Where agents were last seen: the newest saves, which every accepted write adds a row for, each branch's checkpoints, and who loaded a handoff where. */
-async function agentSightings(ctx: Reader, userId: string, projectId: Id<"objects">, now: number): Promise<AgentSighting[]> {
+async function agentSightings(ctx: Reader, userId: string, projectId: Id<"objects">, now: number, reader: RepoSnapshot): Promise<AgentSighting[]> {
+  const held = (repo: RepoSnapshot) => (compareRepoSnapshot(repo, reader).match ? { held: true as const } : {});
   const checkpoints = await ctx.db
     .query("handoffCheckpoints")
     .withIndex("by_user_project_receivedAt", (q) => q.eq("userId", userId).eq("projectId", projectId).gt("receivedAt", now - OTHER_WORK_MS))
@@ -1470,12 +1472,15 @@ async function agentSightings(ctx: Reader, userId: string, projectId: Id<"object
   return [
     ...saves.flatMap(({ sourceAgent, proposal, generatedAt }) =>
       sourceAgent && proposal && !NOT_AGENTS.has(sourceAgent) && !isUnobservedRepoSnapshot(proposal.repo)
-        ? [{ branch: proposal.repo.branch, agent: sourceAgent, at: generatedAt, saved: true as const }]
+        ? [{ branch: proposal.repo.branch, agent: sourceAgent, at: generatedAt, saved: true as const, ...held(proposal.repo) }]
         : []),
     // A laptop can send a checkpoint hours after it was captured, and its clock can run ahead.
     ...checkpoints.flatMap((row) => {
       const { agents, files } = row.recent ?? leaveTrail(null, row, row.receivedAt);
-      return agents.map((seen) => ({ branch: row.branch, files: files.map((item) => item.file), ...seen }));
+      const { repository, branch, commit, dirty, treeHash } = row;
+      // The row holds one agent's files. Of the others only the time is left.
+      const own = held({ repository, branch, commit, dirty, dirtyFingerprint: `tree:${treeHash}` });
+      return agents.map((seen) => ({ branch, files: files.map((item) => item.file), ...seen, ...(seen.agent === row.source ? own : {}) }));
     }),
     ...loads.flatMap((row) => (row.branch && row.result !== "failed" ? [{ branch: row.branch, agent: row.destination, at: row.createdAt }] : [])),
     // A checkpoint's branch and agent name were stored without a secret scan, and here they reach other agents.
@@ -1502,6 +1507,8 @@ export async function planV1Resume(
     /** The agent that is resuming, so the note can name the others. */
     agent: string;
     now: number;
+    /** The reader's checkout, to tell whether it already has the files that were saved. */
+    currentRepo: RepoSnapshot;
     currentTree?: string | null;
   }
 ): Promise<V1ResumePlan> {
@@ -1521,7 +1528,7 @@ export async function planV1Resume(
   const built = windowOf(state, repo);
   if (!built.ok) return refuse(500, "window-invalid", `the window of this branch is not a handoff v1 readers accept (${built.error})`);
   const branchSave = isClosed(own) || allClosed ? null : await lastAgentSave(ctx, userId, projectId, repo.branch, head.revision);
-  const sightings = await agentSightings(ctx, userId, projectId, input.now);
+  const sightings = await agentSightings(ctx, userId, projectId, input.now, input.currentRepo);
   const otherWork = findOtherWork({
     reader: { branch: input.branch, agent: input.agent },
     saved: state.workstreams.filter((ws) => !isClosed(ws) && ws.repo && !isUnobservedRepoSnapshot(ws.repo)),

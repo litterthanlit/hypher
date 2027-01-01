@@ -1079,12 +1079,14 @@ test("a save of this branch made through another door does not cover a commit le
 
 // ---------------------------------------------------------------- what the agent is told, and what the person sees
 
-test("a full ledger note keeps the saving instructions, with many changed files, a checkpoint and the acknowledge hint", async (t) => {
+test("a full ledger note keeps its last line and how to acknowledge and save, with many changed files and a checkpoint", async (t) => {
   const w = await world(t);
   await w.start("s0");
   await w.save("s0");
   for (let index = 0; index < 20; index += 1) w.edit(`a-rather-long-file-name-that-takes-room-in-the-note-${index}.txt`, "mine\n");
-  const { note } = JSON.parse(readFileSync(new URL("./fixtures/server-ledger-note.json", import.meta.url), "utf8"));
+  const fixture = JSON.parse(readFileSync(new URL("./fixtures/server-ledger-note.json", import.meta.url), "utf8")).note;
+  const note = fixture.replace("Unverified: Totals rounding.", "Unverified: Totals rounding. (2 more: read them all with the read_ledger tool (HTTP: GET /api/cli/ledger))");
+  assert.notEqual(note, fixture);
   // The server fills its note up to 9,000 characters.
   const line = "Constraints: ";
   w.server.ledgerNote = note.replace(line, `${line}${"A rule. ".repeat(2_000).slice(0, 9_000 - note.length)}`);
@@ -1093,12 +1095,14 @@ test("a full ledger note keeps the saving instructions, with many changed files,
     repository: "acme/widgets", branch: "main", commit: w.git("rev-parse", "HEAD"), treeHash: "e".repeat(40), dirty: true, source: "codex", event: "Stop", capturedAt: Date.now(),
     changedFiles: Array.from({ length: 20 }, (_, index) => `another-rather-long-file-name-that-takes-room-${index}.txt`),
   };
-  for (const agent of ["codex", "claude-code"]) {
-    const context = (await w.start(`full-${agent}`, "startup", agent)).hookSpecificOutput.additionalContext;
+  for (const [agent, source] of [["codex", "startup"], ["claude-code", "startup"], ["claude-code", "resume"]]) {
+    const context = (await w.start(`full-${agent}`, source, agent)).hookSpecificOutput.additionalContext;
     assert.ok(context.length <= 10_000 && context.length > 9_000, String(context.length));
     assert.match(context, /save before your final answer/);
     assert.match(context, /Do not mention Hypher/);
-    assert.match(context, /Then acknowledge this handoff/, "nothing is cut off the end of the note");
+    assert.match(context, source === "resume" ? /Once you have read this, run `"\$\{HYPHER_HOME/ : /Once you have read this, call the `acknowledge` tool/);
+    assert.match(context, source === "resume" ? /\/hypher" resume --full`/ : /`hypher resume --full`/);
+    assert.match(context, /\nNext: Fix rounding in src\/cart\.ts\.\n<\/hypher-memory>\n/, "nothing is cut off the end of the note");
     assert.match(context, /files changed since|files edited since/);
   }
 });

@@ -22,6 +22,7 @@ import {
   splitSentences,
   uniqueConstraintLines,
 } from "../../shared/projectMemoryGenerate";
+import { stockReason, type StockReason } from "../../shared/rejectedIdeas";
 import { findSecretInValue } from "../../shared/secretScan";
 import {
   isUnobservedRepoSnapshot,
@@ -371,7 +372,7 @@ export async function bridgeCaptureToLedger(
     }
   } else if (!intent) {
     if (existingItems.length === 0) return { bridged: false };
-    const reason = "Removed from ledger by builder";
+    const reason = stockReason("Removed from ledger by builder");
     for (const item of existingItems) {
       ops.push(
         item.kind === "constraint"
@@ -394,7 +395,7 @@ export async function bridgeCaptureToLedger(
           type: "decision.supersede",
           id: existingItem.displayId,
           text: intent.text,
-          reason: "Updated by builder in Hypher",
+          reason: stockReason("Updated by builder in Hypher"),
           sourceRefs: [input.capture.id],
         });
         if (intent.pinned) {
@@ -412,7 +413,7 @@ export async function bridgeCaptureToLedger(
         ops.push(
           item.kind === "constraint"
             ? { type: "constraint.retire", id: item.displayId, reason: "Updated by builder in Hypher" }
-            : { type: "decision.retire", id: item.displayId, reason: "Changed by builder in Hypher" }
+            : { type: "decision.retire", id: item.displayId, reason: stockReason("Changed by builder in Hypher") }
         );
       }
       for (const text of intent.texts) {
@@ -426,7 +427,7 @@ export async function bridgeCaptureToLedger(
         ops.push(
           item.kind === "constraint"
             ? { type: "constraint.retire", id: item.displayId, reason: "Changed by builder in Hypher" }
-            : { type: "decision.retire", id: item.displayId, reason: "Changed by builder in Hypher" }
+            : { type: "decision.retire", id: item.displayId, reason: stockReason("Changed by builder in Hypher") }
         );
       }
       ops.push(...extractLedgerOpsForCapture(input.capture, ops.length));
@@ -494,7 +495,7 @@ export async function retireCaptureInLedger(
     captureId: string;
     /** What the capture said, when the edit that withdraws it gives it other words too. */
     before?: string;
-    reason?: string;
+    reason?: StockReason;
     now: number;
   }
 ): Promise<{ retired: boolean; revision?: number }> {
@@ -517,7 +518,7 @@ export async function retireCaptureInLedger(
   const existingItems = await findActiveItemsForCapture(ctx, input.userId, project._id, input.captureId, "either");
   if (existingItems.length === 0) return { retired: false };
 
-  const reason = input.reason ?? "Deleted by builder in Hypher";
+  const reason = stockReason(input.reason ?? "Deleted by builder in Hypher");
   const ops: LedgerOp[] = [];
   const capture = await ctx.db.get(input.captureId as Id<"objects">).catch(() => null);
   const leaving = { id: input.captureId, words: input.before ?? capture?.content ?? capture?.name ?? "" };

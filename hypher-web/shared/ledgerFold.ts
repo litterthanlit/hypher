@@ -61,6 +61,8 @@ export type LedgerItem = {
   supersedes: string | null;
   supersededBy: string[];
   retiredReason: string | null;
+  /** Who retired it, and the revision of that call. Null while it is active, and when another decision took its place. */
+  retirement: { origin: LedgerOrigin; revision: number } | null;
   /** The verified capture that approved it. */
   approvedVia: string | null;
   /** Competing items in the same dispute: sibling replacements, or the item a held candidate would replace. */
@@ -69,6 +71,10 @@ export type LedgerItem = {
   branch: string;
   seq: number;
   revision: number;
+  /** The revision at which the user recorded it, or made an agent's words their own. Null for an agent report. */
+  standingSince: number | null;
+  /** The revision at which they stopped: it ended, or they took their approval back. Null while they do, and if they never did. */
+  stoodUntil: number | null;
 };
 
 export type DisputeClaim = {
@@ -186,6 +192,13 @@ type ItemRec = {
   branch: string;
   seq: number;
   revision: number;
+  /**
+   * The revision at which the user made an agent's item their own. Left out when that was the call that recorded it.
+   * A checkpoint from before this was kept has none.
+   */
+  standingSince?: number;
+  /** The revision at which an item the user stood behind ended, or they took their approval back. Kept when it comes back. */
+  stoodUntil?: number;
   /** The item this one was proposed to replace, whether or not the claim stands. */
   claimOn: string | null;
   claims: Claim[];
@@ -250,6 +263,11 @@ function itemStanding(rec: ItemRec): number {
   return rec.approvedVia ? 3 : originStanding(rec.origin);
 }
 
+/** Whether the user stands behind an item: they wrote it or approved it. */
+function isTheirs(rec: ItemRec): boolean {
+  return itemStanding(rec) > originStanding("agent");
+}
+
 /**
  * What speaks for a claim now: its replacement or, when better words replaced that one, those words, and so
  * on. Approving them answers the first question too: otherwise the item they were all written for would
@@ -309,6 +327,15 @@ function replacementText(b: Builder, claim: Claim): string {
   return lower(claim.replacementId ? b.items.get(claim.replacementId)?.text ?? "" : "");
 }
 
+/** Of the claims that retired an item, the one it is retired by: a retirement before a replacement, of several replacements the first by text. */
+function decidingClaim(b: Builder, { effective, live, winners }: ReturnType<typeof classify>): Claim | undefined {
+  const pool = live.length ? winners : effective;
+  const retire = pool.find((claim) => claim.kind === "retire");
+  // Code-unit order, not a locale's, so every runtime picks the same reason.
+  const replace = pool.filter((claim) => claim.kind === "supersede").sort((x, y) => (replacementText(b, x) < replacementText(b, y) ? -1 : replacementText(b, x) > replacementText(b, y) ? 1 : 0))[0];
+  return retire ?? replace;
+}
+
 /** The standing a reason change needs to count: the item's, or that of the highest change made so far if that is higher. */
 function reasonStanding(rec: ItemRec): number {
   return rec.amends.reduce((bar, amend) => Math.max(bar, amend.standing), itemStanding(rec));
@@ -323,13 +350,10 @@ function settleReason(rec: ItemRec): void {
 /** Read the status of an item and of the replacements proposed for it off its set of claims. Settle those replacements first. */
 function settle(b: Builder, subject: ItemRec): void {
   settleReason(subject);
-  const { effective, live, winners, contested } = classify(b, subject);
+  const claims = classify(b, subject);
+  const { effective, live, winners, contested } = claims;
   subject.ownRetired = effective.length > 0;
-  const pool = live.length ? winners : effective;
-  const retire = pool.find((claim) => claim.kind === "retire");
-  // Code-unit order, not a locale's, so every runtime picks the same reason.
-  const replace = pool.filter((claim) => claim.kind === "supersede").sort((x, y) => (replacementText(b, x) < replacementText(b, y) ? -1 : replacementText(b, x) > replacementText(b, y) ? 1 : 0))[0];
-  subject.ownRetiredReason = (retire ?? replace)?.reason ?? null;
+  subject.ownRetiredReason = decidingClaim(b, claims)?.reason ?? null;
   subject.supersededBy = effective.filter((claim) => claim.kind === "supersede" && claim.replacementId).map((claim) => claim.replacementId as string).sort(byIdNumber);
   const heads = new Map(subject.claims.map((claim) => [claim, claimHead(b, claim)]));
   const siblings = contested ? winners.filter((claim) => claim.kind === "supersede").map((claim) => heads.get(claim)?.id ?? (claim.replacementId as string)) : [];
@@ -381,7 +405,10 @@ function settleUp(b: Builder, id: string): void {
       if (replacement) tree.add(replacement);
     }
   }
+  // Noted as it happens. A replacement ends a decision at the user's yes, not at the call that proposed it.
+  const stood = [...tree].filter((item) => isTheirs(item) && item.status !== "retired");
   for (const item of [...tree].reverse()) settle(b, item);
+  for (const item of stood) if (item.status === "retired") item.stoodUntil = b.revision;
 }
 
 function newItem(
@@ -430,9 +457,10 @@ function activeByText(b: Builder, kind: ItemKind, text: string): ItemRec | undef
 }
 
 /** The same text again: the item keeps its first wording and reason; origin and sources only ever go up. */
-function mergeInto(b: Builder, rec: ItemRec, origin: LedgerOrigin, refs: readonly string[] | undefined): void {
+function mergeInto(b: Builder, rec: ItemRec, entry: LedgerLogEntry, origin: LedgerOrigin, refs: readonly string[] | undefined): void {
   let raised = false;
   if (origin === "human" && rec.origin !== "human") {
+    if (!rec.approvedVia) rec.standingSince = entry.revision;
     rec.origin = "human";
     raised = true;
   }
@@ -467,7 +495,7 @@ function claimStands(b: Builder, subject: ItemRec, claim: Claim): boolean {
 }
 
 /** Made by a call after the revision this writer rebased from, and not by the writer's own call. */
-function isUnseen(entry: LedgerLogEntry, revision: number): boolean {
+export function isUnseen(entry: Pick<LedgerLogEntry, "baseRevision" | "revision">, revision: number): boolean {
   return revision > entry.baseRevision && revision !== entry.revision;
 }
 
@@ -514,10 +542,16 @@ function claimContested(b: Builder, subject: ItemRec, claim: Claim): boolean {
  * with it. `disputed` when it is held back by a claim of higher standing, and also when it stands but another
  * claim of the same standing disagrees: the second of two writers who replace the same decision, or retire
  * what the other replaced, is told, so it can ask the user. The first of them stood alone when it wrote and
- * is still `applied`. This reads the answer off the state only; no claim, status, or dispute depends on it.
+ * is still `applied`. `noop` when a higher standing had already ended the item and nobody is asked about this
+ * claim: the new words are not in force. This reads the answer off the state only; no claim, status, or
+ * dispute depends on it.
  */
 function claimOutcome(b: Builder, subject: ItemRec, claim: Claim, id: string): OpOutcome {
-  if (claimStands(b, subject, claim) && !claimContested(b, subject, claim)) return { status: "applied", id };
+  const contested = claimContested(b, subject, claim);
+  if (claim.kind === "supersede" && !contested && b.items.get(id)?.roleLost) {
+    return { status: "noop", id, note: `${subject.id} was already retired by a change that outranks yours, so ${id} is not in force. If it still applies, record it as a decision of its own.` };
+  }
+  if (claimStands(b, subject, claim) && !contested) return { status: "applied", id };
   return claim.kind === "supersede" ? { status: "disputed", subject: subject.id, id } : { status: "disputed", subject: subject.id };
 }
 
@@ -549,7 +583,7 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
       const match = findForAdd(b, kind, op.text, entry);
       if (match) {
         const wasRetired = match.status === "retired";
-        mergeInto(b, match, origin, op.sourceRefs);
+        mergeInto(b, match, entry, origin, op.sourceRefs);
         rememberRef(b, entry, match.id);
         if (!wasRetired) return { status: "merged", id: match.id };
         return {
@@ -570,7 +604,7 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
       if (lower(subject.text) === lower(op.text)) return refused(`The replacement says the same as ${subject.id}.`);
       const match = activeByText(b, "decision", op.text);
       if (match) {
-        mergeInto(b, match, origin, op.sourceRefs);
+        mergeInto(b, match, entry, origin, op.sourceRefs);
         rememberRef(b, entry, match.id);
         // Someone already recorded the replacement. If it was proposed for this item the claim exists;
         // otherwise the item is retired in its favour. That retirement is this op's own claim: when it is
@@ -624,6 +658,8 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
         return refused("Only a human removing the approving pin can revoke this approval.");
       }
       subject.approvedVia = null;
+      // One that had ended before this keeps that date.
+      if (!isTheirs(subject)) subject.stoodUntil = (subject.status === "retired" && subject.stoodUntil) || entry.revision;
       settleUp(b, subject.id);
       return { status: "applied", id: subject.id };
     }
@@ -641,6 +677,7 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
         settleUp(b, subject.id);
         return refused(`${subject.id} is retired and stays retired: a claim of equal or higher standing replaced it.`);
       }
+      if (subject.origin !== "human" && subject.revision !== entry.revision) subject.standingSince = entry.revision;
       return { status: "applied", id: subject.id };
     }
     case "dispute.dismiss": {
@@ -946,6 +983,12 @@ function snapshot(b: Builder): LedgerState {
   const items: LedgerItem[] = [];
   const disputes: LedgerDispute[] = [];
   for (const rec of b.items.values()) {
+    const classified = classify(b, rec);
+    const retiredBy = decidingClaim(b, classified);
+    const since = isTheirs(rec) ? rec.standingSince ?? rec.revision : null;
+    let until = rec.stoodUntil ?? null;
+    // One that ended before this was kept is dated by what ended it. A yes from an older page can come later than that.
+    if (since !== null) until = rec.status === "retired" ? Math.max(since, until ?? retiredBy?.revision ?? 0) : null;
     items.push({
       id: rec.id,
       kind: rec.kind,
@@ -957,18 +1000,21 @@ function snapshot(b: Builder): LedgerState {
       supersedes: rec.supersedes,
       supersededBy: [...rec.supersededBy],
       retiredReason: rec.ownRetired ? rec.ownRetiredReason : rec.roleLost ? rec.lostReason : null,
+      retirement: retiredBy?.kind === "retire" ? { origin: retiredBy.origin, revision: retiredBy.revision } : null,
       approvedVia: rec.approvedVia,
       disputedWith: [...rec.disputedWith],
       branch: rec.branch,
       seq: rec.seq,
       revision: rec.revision,
+      standingSince: since,
+      stoodUntil: until,
     });
     // A reason change held back by a higher-standing item is a claim on it too, while the item is active
     // and the proposal says something else than it does now.
     const bar = reasonStanding(rec);
     const amends = rec.status === "retired" ? [] : rec.amends.filter((amend) => amend.standing < bar && amend.reason !== rec.reason);
     if (rec.claims.length === 0 && amends.length === 0) continue;
-    const { effective, held, winners, contested } = classify(b, rec);
+    const { effective, held, winners, contested } = classified;
     const open = held.filter((claim) => !isAnswered(b, claim));
     const claims = (contested ? winners : effective.length === 0 ? open : []).map((claim) => toDisputeClaim(b, claim));
     for (const amend of amends) {
@@ -1136,6 +1182,7 @@ function checkpointOf(b: Builder): LedgerCheckpoint {
 
 function apply(b: Builder, log: readonly LedgerLogEntry[]): void {
   for (const entry of log) {
+    b.revision = Math.max(b.revision, entry.revision);
     const outcome = applyEntry(b, entry);
     b.outcomes.push({
       seq: entry.seq,
@@ -1145,7 +1192,6 @@ function apply(b: Builder, log: readonly LedgerLogEntry[]): void {
       outcome,
     });
     b.opSeq = entry.seq;
-    b.revision = Math.max(b.revision, entry.revision);
   }
 }
 

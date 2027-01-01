@@ -12,10 +12,11 @@ export const LEDGER_PAGE_LIMIT = 100;
 export const MAX_FULL_PAGES = 20;
 
 /** The route for one page. `projectId` is the one a human linked; `branch` puts the reader's workstream first. */
-export function ledgerRoute({ projectId, branch, section, kind, cursor, limit = LEDGER_PAGE_LIMIT }) {
+export function ledgerRoute({ projectId, branch, section, kind, includeRetired, cursor, limit = LEDGER_PAGE_LIMIT }) {
   const params = new URLSearchParams();
   params.set("section", section);
   if (kind) params.set("kind", kind);
+  if (includeRetired) params.set("includeRetired", "true");
   params.set("limit", String(limit));
   if (cursor) params.set("cursor", cursor);
   params.set("projectId", projectId);
@@ -86,12 +87,13 @@ export async function branchHasSave(client, { projectId, branch }) {
 }
 
 /** Every page of one list, newest first, until `next` is null or the cap. */
-async function readList(client, { projectId, branch, section }) {
+async function readList(client, query) {
+  const { section } = query;
   const rows = [];
   let cursor;
   let total = 0;
   for (let page = 0; page < MAX_FULL_PAGES; page += 1) {
-    const answer = await client.send("GET", ledgerRoute({ projectId, branch, section, cursor }));
+    const answer = await client.send("GET", ledgerRoute({ ...query, cursor }));
     const body = answer.json;
     const list = body?.[section];
     if (!answer.ok || body?.ok !== true || body.ledgerOn !== true || !list || !Array.isArray(list.list)) {
@@ -106,15 +108,26 @@ async function readList(client, { projectId, branch, section }) {
 }
 
 /**
- * Everything the ledger holds for a project in mode `on`: the items, disputes, and workstreams, read in
- * pages of 100 until each list ends (at most 20 pages a list). Never throws for Hypher being down; says so.
- * @returns {Promise<{ ok: true, revision: number, branch: string, counts: object, items: any[], disputes: any[], workstreams: any[], cut: string[] } | { ok: false, error: string }>}
+ * Everything the ledger holds for a project in mode `on`: the active items, the decisions the user turned
+ * down, disputes, and workstreams, read in pages of 100 until each list ends (at most 20 pages a list).
+ * Other retired items are left out. Never throws for Hypher being down; says so.
+ * @returns {Promise<{ ok: true, revision: number, branch: string, counts: object, items: any[], rejected: any[], disputes: any[], workstreams: any[], cut: string[] } | { ok: false, error: string }>}
  */
 export async function readWholeLedger(client, { projectId, branch }) {
   try {
-    const out = { ok: true, revision: 0, branch: branch ?? "", counts: {}, items: [], disputes: [], workstreams: [], cut: [] };
+    const out = { ok: true, revision: 0, branch: branch ?? "", counts: {}, items: [], rejected: [], disputes: [], workstreams: [], cut: [] };
     for (const section of ["items", "disputes", "workstreams"]) {
-      const list = await readList(client, { projectId, branch, section });
+      const query = { projectId, branch, section };
+      let list = await readList(client, { ...query, includeRetired: section === "items" });
+      if (section === "items" && list.ok) {
+        // The server says which ones the user turned down. An older one does not, and then none are listed.
+        out.rejected = list.rows.filter((item) => item.rejected);
+        const active = list.rows.filter((item) => item.status !== "retired");
+        // Retired items can fill the pages that active ones need. Then the active ones are read alone.
+        const crowded = list.cut && active.length < list.rows.length;
+        if (crowded) out.cut.push("retired items");
+        list = crowded ? await readList(client, query) : { ...list, rows: active };
+      }
       if (!list.ok) return list;
       out[section] = list.rows;
       if (list.cut) out.cut.push(section);
@@ -160,6 +173,10 @@ export function describeWholeLedger(ledger) {
   const out = [];
   out.push(`Decisions and constraints (${ledger.items.length}, retired ones left out):`);
   out.push(...(ledger.items.length ? ledger.items.map(itemLine) : ["- none"]));
+  if (ledger.rejected?.length) {
+    out.push("", `Rejected or retired by the user (${ledger.rejected.length}; do not propose or build these again unless the user asks):`);
+    out.push(...ledger.rejected.map(({ id, text, rejected }) => `- ${line(id, 20)} ${line(text)}${rejected.reason ? `, because ${line(rejected.reason)}` : " (no reason given)"}`));
+  }
   out.push("", `Disputes (${ledger.disputes.length}):`);
   out.push(...(ledger.disputes.length ? ledger.disputes.map((dispute) => `- ${line(dispute.subject, 40)}: ${line(dispute.ask, 700)}`) : ["- none"]));
   out.push("", `Workstreams (${ledger.workstreams.length}):`);

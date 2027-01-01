@@ -485,7 +485,7 @@ test("CLI resume and first seal over unanchored cold-start memory carry the cons
     assert.match(resumed.text, /Tree: no Git baseline recorded yet/);
     assert.doesNotMatch(resumed.text, /Stop:/);
     assert.doesNotMatch(resumed.text, /0000000/);
-    assert.doesNotMatch(resumed.text, /acknowledge this handoff/i);
+    assert.doesNotMatch(resumed.text, /acknowledge/i);
     assert.match(resumed.text, /Decisions: none recorded\./);
 
     const sealed = await run([

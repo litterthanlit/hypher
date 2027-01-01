@@ -25,6 +25,7 @@ import { ingestDumpIntoMemory, retireDerivedWork } from "./lib/projectMemoryWrit
 import { projectForRepository } from "../shared/githubRepo";
 import { LEDGER_MAX_GOAL, LEDGER_MAX_TEXT, type LedgerOp } from "../shared/ledgerOps";
 import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
+import { stockReason } from "../shared/rejectedIdeas";
 import { findSecretInValue } from "../shared/secretScan";
 import { APPROVAL_MAX } from "../shared/decisionApproval";
 import { NOT_AGENTS } from "../shared/otherWork";
@@ -171,7 +172,7 @@ export async function executeHumanItemAction(
     if (item.status === "retired") {
       return { ok: true, status: 200, code: "already-retired", revision: ledger.revision, itemId, action: "retire", ...matched };
     }
-    const reason = clip(input.reason?.trim() || "Retired by builder");
+    const reason = clip(input.reason?.trim() || stockReason("Retired by builder"));
     if (item.kind === "decision") {
       ops.push({ type: "decision.retire", id: itemId, reason });
     } else if (item.kind === "constraint") {
@@ -580,9 +581,11 @@ export const answerDecisions = mutation({
   args: {
     projectId: v.string(),
     answer: v.union(v.literal("approve"), v.literal("reject")),
+    /** Why not, in the person's words. Only a no keeps it. */
+    reason: v.optional(v.string()),
     decisions: v.array(v.object({ id: v.string(), shown: v.string() })),
   },
-  handler: async (ctx, args): Promise<{ ok: true } | { ok: false; code: "not-found" | "changed" }> => {
+  handler: async (ctx, args): Promise<{ ok: true } | { ok: false; code: "not-found" | "changed" | "secret" }> => {
     const userId = await requireBetaAccess(ctx);
     const owned = await ownedLedgerDecisions(ctx, userId, args.projectId, args.decisions.map((item) => item.id));
     if (!owned) return { ok: false, code: "not-found" };
@@ -590,6 +593,8 @@ export const answerDecisions = mutation({
     if (owned.items.some(({ item, shown: now }) => item.status === "approved" || item.status === "retired" || shown.get(item.displayId) !== now)) {
       return { ok: false, code: "changed" };
     }
+    if (args.reason && findSecretInValue(args.reason)) return { ok: false, code: "secret" };
+    const no = args.reason?.trim() || stockReason("The builder said no");
     const act = async (action: "approve" | "retire" | "dismiss", itemId: string, reason?: string) => {
       const done = await executeHumanItemAction(ctx, {
         userId, projectId: owned.projectId, action, itemId, ...(reason ? { reason } : {}), client: "hypher-web", now: Date.now(),
@@ -601,13 +606,13 @@ export const answerDecisions = mutation({
     };
     for (const { item, replaces, rivals, dismiss } of owned.items) {
       if (args.answer === "reject") {
-        await act("retire", item.displayId, "The builder said no");
-        if (dismiss) await act("dismiss", dismiss, "The builder said no");
+        await act("retire", item.displayId, no);
+        if (dismiss) await act("dismiss", dismiss, no);
       } else {
         await act("approve", item.displayId);
         // The ledger settles direct replacements and rivals. This covers the ones reached through other wordings.
         for (const dropped of [...(replaces ? [replaces] : []), ...rivals]) {
-          await act("retire", dropped.displayId, `Replaced by ${item.displayId}`);
+          await act("retire", dropped.displayId, stockReason("Replaced by #", item.displayId));
         }
       }
     }
@@ -670,7 +675,7 @@ export const resolveDispute = mutation({
         projectId: args.projectId,
         action: "retire",
         itemId: args.subject,
-        reason: args.reason || "Retired by builder to resolve dispute",
+        reason: args.reason || stockReason("Retired by builder to resolve dispute"),
         client: "hypher-web",
         now,
       });
@@ -682,7 +687,7 @@ export const resolveDispute = mutation({
     if (candidateIds.length === 0 && !hasNonItemClaims) {
       return { ok: false, status: 400, code: "invalid", error: "No competing proposals to reject." };
     }
-    const reason = clip(args.reason?.trim() || `Rejected by builder in dispute on ${args.subject}`);
+    const reason = clip(args.reason?.trim() || stockReason("Rejected by builder in dispute on #", args.subject));
     const ops: LedgerOp[] = candidateIds.map((id) => ({ type: "decision.retire", id, reason }));
     if (hasNonItemClaims) {
       ops.push({ type: "dispute.dismiss", id: args.subject, reason });
