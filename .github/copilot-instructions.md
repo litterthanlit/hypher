@@ -1,0 +1,1 @@
+Follow [AGENTS.md](../AGENTS.md) for this repository, including project memory and feedback. Use any handoff already supplied once. Respect read-only reviews and never include private feedback in GitHub output.
