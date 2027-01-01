@@ -1,5 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { takeSnapshot } from "../src/snapshot.mjs";
+import { truthCheck } from "../vendor/hypher-git.mjs";
 import { runTruthCorpus, SCENARIOS } from "./truthCorpus.mjs";
 
 const VERDICTS = ["identical", "committed-since", "ahead", "edited-since", "rewritten", "behind", "diverged", "wrong-repository"];
@@ -18,6 +21,25 @@ test("the truth check's false alarms stay under 5% of the corpus, with no missed
   // The one known false alarm: a shallow clone cannot see the handoff's commit, so it stops.
   assert.deepEqual(report.results.filter((result) => result.falseAlarm).map((result) => result.id), ["shallow-later"]);
 });
+
+for (const id of ["shallow-unpushed", "shallow-not-fetched", "shallow-later"]) {
+  test(`${id}: only a checkout containing the handoff can continue after fetching history`, () => {
+    const scenario = SCENARIOS.find(s => s.id === id);
+    const { results: [result] } = runTruthCorpus({ scenarios: [{
+      ...scenario,
+      after(w) {
+        scenario.after(w);
+        const before = truthCheck(w.dest, takeSnapshot(w.laptop).currentRepo);
+        assert.deepEqual([before.stop, before.shallow, before.commitMissing], [true, true, true]);
+        // The tracking remote is the fixture's local bare repository. Fetch leaves HEAD in place.
+        execFileSync("git", ["fetch", "--unshallow"], { cwd: w.dest, env: { ...process.env, GIT_ALLOW_PROTOCOL: "file" } });
+      },
+    }] });
+    assert.equal(result.stop, id !== "shallow-later");
+    assert.equal(result.got, id === "shallow-later" ? "ahead" : "behind");
+    if (id === "shallow-later") assert.deepEqual(result.files, scenario.expect.files);
+  });
+}
 
 test("the corpus covers each group with more than one scenario", () => {
   const groups = new Map();

@@ -175,8 +175,10 @@ describe("renderHandoffNote", () => {
 
   it("tells a shallow clone how to get the handoff's commit", () => {
     const line = describeVerdict({ kind: "behind", stop: true, commitMissing: true, shallow: true });
-    expect(line).toContain("not in this shallow clone; run `git fetch --unshallow` first");
-    expect(line).toContain("Stop:");
+    expect(line).toContain("not in this shallow clone");
+    expect(line).toContain("Stop: run `git fetch --unshallow`, then `hypher resume`.");
+    expect(line).toContain("Ask the user only if the fetch fails or the new verdict still says Stop.");
+    expect(line).not.toContain("tell the user what differs");
     expect(describeVerdict({ kind: "behind", stop: true, commitMissing: true })).toContain("not in this clone; fetch first");
   });
 
