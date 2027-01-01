@@ -165,7 +165,7 @@ export function describeVerdict(verdict: NoteVerdict, maxFiles: number = MAX_FIL
       return `Tree: the history changed since the handoff (an amend, rebase, squash, or reset), but every edit it made is still here${since || "; nothing else changed"}${branch}.`;
     case "behind":
       if (verdict.commitMissing && verdict.shallow) {
-        return `Tree: the handoff's commit is not in this shallow clone; run \`git fetch --unshallow\` first${branch}. ${STOP}`;
+        return `Tree: the handoff's commit is not in this shallow clone${branch}. Stop: run \`git fetch --unshallow\`, then \`hypher resume\`. Ask the user only if the fetch fails or the new verdict still says Stop.`;
       }
       return verdict.commitMissing
         ? `Tree: the handoff's commit is not in this clone; fetch first${branch}. ${STOP}`

@@ -286,6 +286,20 @@ export const SCENARIOS = [
   { id: "not-fetched", group: "stop", story: "Another computer cloned before the push and never fetched",
     before: (w) => { w.desk = cloneOf(w, "desk"); committedWork(w); sh(w.laptop, "push", "-q", "hub", FEATURE); },
     after: (w) => { w.dest = w.desk; }, expect: { stop: true, kind: "behind" } },
+  // Keep the handoff and depth-one checkout on the same branch with a clean tracking tip.
+  { id: "shallow-unpushed", group: "stop", story: "A depth-one clone of main cannot see a handoff that was never pushed",
+    before: (w) => { agentEdits(w.laptop); commitAll(w.laptop, "Round on main"); },
+    after: (w) => { w.dest = cloneOf(w, "desk", { depth: 1 }); },
+    expect: { stop: true, kind: "behind" } },
+  { id: "shallow-not-fetched", group: "stop", story: "A depth-one clone of main predates the handoff push",
+    before: (w) => {
+      w.desk = cloneOf(w, "desk", { depth: 1 });
+      agentEdits(w.laptop);
+      commitAll(w.laptop, "Round on main");
+      sh(w.laptop, "push", "-q", "hub", "main");
+    },
+    after: (w) => { w.dest = w.desk; },
+    expect: { stop: true, kind: "behind" } },
   { id: "dropped-commit", group: "stop", story: "An interactive rebase dropped one of the agent's two commits",
     before: (w) => { dirtyWork(w); sh(w.laptop, "add", "src/cart/totals.ts"); sh(w.laptop, "commit", "-q", "-m", "Round"); commitAll(w.laptop, "Add roundCents"); },
     after: (w) => { const keep = sh(w.laptop, "rev-parse", "HEAD"); sh(w.laptop, "reset", "-q", "--hard", "HEAD~2"); sh(w.laptop, "cherry-pick", keep); },
