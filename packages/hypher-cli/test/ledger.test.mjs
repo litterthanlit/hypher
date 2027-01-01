@@ -613,6 +613,46 @@ test("resume --full in a project whose ledger is on prints the note, then every 
   } finally { await w.hypher.close(); }
 });
 
+test("resume --full lists what the user turned down with their reasons, and leaves other retired items out", async () => {
+  const w = await world();
+  try {
+    const retired = { kind: "decision", status: "retired", origin: "agent" };
+    w.hypher.state.lists.items = [
+      { id: "d-4", kind: "decision", text: "Use a token bucket", reason: "Simple", status: "reported", origin: "agent" },
+      { ...retired, id: "d-3", text: "Refill with\nsetInterval", retiredReason: "Leaks a timer per key", rejected: { reason: "Leaks a timer per key" } },
+      { ...retired, id: "d-2", text: "Keep a sliding log", retiredReason: "The builder said no", rejected: {} },
+      { ...retired, id: "d-1", text: "Use a fixed window", retiredReason: "Replaced" },
+    ];
+    w.hypher.clear();
+    const full = async (...flags) => {
+      const sink = capture();
+      assert.equal(await main(["resume", "--full", ...flags], { env: w.env, cwd: w.repo, stdout: sink.stdout, stderr: sink.stderr, isTTY: false }), 0);
+      return sink.out.join("");
+    };
+    const text = await full();
+    assert.ok(text.includes([
+      "Decisions and constraints (1, retired ones left out):",
+      "- d-4 [reported] Use a token bucket, because Simple",
+      "",
+      "Rejected or retired by the user (2; do not propose or build these again unless the user asks):",
+      "- d-3 Refill with setInterval, because Leaks a timer per key",
+      "- d-2 Keep a sliding log (no reason given)",
+      "",
+      "Disputes (0):",
+    ].join("\n")), text);
+    assert.ok(!text.includes("Use a fixed window"));
+    assert.deepEqual(w.hypher.gets().map(({ query }) => [query.section, query.includeRetired]), [["items", "true"], ["disputes", undefined], ["workstreams", undefined]]);
+    const { ledger } = JSON.parse(await full("--json"));
+    assert.deepEqual([ledger.items, ledger.rejected].map((list) => list.map((item) => item.id)), [["d-4"], ["d-3", "d-2"]]);
+
+    // A server from before this list marks none, and a retired item still never reads as an active one.
+    for (const item of w.hypher.state.lists.items) delete item.rejected;
+    const older = await full();
+    assert.match(older, /Decisions and constraints \(1, retired ones left out\):/);
+    assert.ok(!older.includes("Rejected or retired by the user"));
+  } finally { await w.hypher.close(); }
+});
+
 test("resume --full stops after 20 pages of a list and says so", async () => {
   const w = await world();
   try {

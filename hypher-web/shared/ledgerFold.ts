@@ -61,6 +61,8 @@ export type LedgerItem = {
   supersedes: string | null;
   supersededBy: string[];
   retiredReason: string | null;
+  /** Who retired it, and the revision of that call. Null while it is active, and when another decision took its place. */
+  retirement: { origin: LedgerOrigin; revision: number } | null;
   /** The verified capture that approved it. */
   approvedVia: string | null;
   /** Competing items in the same dispute: sibling replacements, or the item a held candidate would replace. */
@@ -309,6 +311,15 @@ function replacementText(b: Builder, claim: Claim): string {
   return lower(claim.replacementId ? b.items.get(claim.replacementId)?.text ?? "" : "");
 }
 
+/** Of the claims that retired an item, the one it is retired by: a retirement before a replacement, of several replacements the first by text. */
+function decidingClaim(b: Builder, { effective, live, winners }: ReturnType<typeof classify>): Claim | undefined {
+  const pool = live.length ? winners : effective;
+  const retire = pool.find((claim) => claim.kind === "retire");
+  // Code-unit order, not a locale's, so every runtime picks the same reason.
+  const replace = pool.filter((claim) => claim.kind === "supersede").sort((x, y) => (replacementText(b, x) < replacementText(b, y) ? -1 : replacementText(b, x) > replacementText(b, y) ? 1 : 0))[0];
+  return retire ?? replace;
+}
+
 /** The standing a reason change needs to count: the item's, or that of the highest change made so far if that is higher. */
 function reasonStanding(rec: ItemRec): number {
   return rec.amends.reduce((bar, amend) => Math.max(bar, amend.standing), itemStanding(rec));
@@ -323,13 +334,10 @@ function settleReason(rec: ItemRec): void {
 /** Read the status of an item and of the replacements proposed for it off its set of claims. Settle those replacements first. */
 function settle(b: Builder, subject: ItemRec): void {
   settleReason(subject);
-  const { effective, live, winners, contested } = classify(b, subject);
+  const claims = classify(b, subject);
+  const { effective, live, winners, contested } = claims;
   subject.ownRetired = effective.length > 0;
-  const pool = live.length ? winners : effective;
-  const retire = pool.find((claim) => claim.kind === "retire");
-  // Code-unit order, not a locale's, so every runtime picks the same reason.
-  const replace = pool.filter((claim) => claim.kind === "supersede").sort((x, y) => (replacementText(b, x) < replacementText(b, y) ? -1 : replacementText(b, x) > replacementText(b, y) ? 1 : 0))[0];
-  subject.ownRetiredReason = (retire ?? replace)?.reason ?? null;
+  subject.ownRetiredReason = decidingClaim(b, claims)?.reason ?? null;
   subject.supersededBy = effective.filter((claim) => claim.kind === "supersede" && claim.replacementId).map((claim) => claim.replacementId as string).sort(byIdNumber);
   const heads = new Map(subject.claims.map((claim) => [claim, claimHead(b, claim)]));
   const siblings = contested ? winners.filter((claim) => claim.kind === "supersede").map((claim) => heads.get(claim)?.id ?? (claim.replacementId as string)) : [];
@@ -514,10 +522,16 @@ function claimContested(b: Builder, subject: ItemRec, claim: Claim): boolean {
  * with it. `disputed` when it is held back by a claim of higher standing, and also when it stands but another
  * claim of the same standing disagrees: the second of two writers who replace the same decision, or retire
  * what the other replaced, is told, so it can ask the user. The first of them stood alone when it wrote and
- * is still `applied`. This reads the answer off the state only; no claim, status, or dispute depends on it.
+ * is still `applied`. `noop` when a higher standing had already ended the item and nobody is asked about this
+ * claim: the new words are not in force. This reads the answer off the state only; no claim, status, or
+ * dispute depends on it.
  */
 function claimOutcome(b: Builder, subject: ItemRec, claim: Claim, id: string): OpOutcome {
-  if (claimStands(b, subject, claim) && !claimContested(b, subject, claim)) return { status: "applied", id };
+  const contested = claimContested(b, subject, claim);
+  if (claim.kind === "supersede" && !contested && b.items.get(id)?.roleLost) {
+    return { status: "noop", id, note: `${subject.id} was already retired by a change that outranks yours, so ${id} is not in force. If it still applies, record it as a decision of its own.` };
+  }
+  if (claimStands(b, subject, claim) && !contested) return { status: "applied", id };
   return claim.kind === "supersede" ? { status: "disputed", subject: subject.id, id } : { status: "disputed", subject: subject.id };
 }
 
@@ -946,6 +960,8 @@ function snapshot(b: Builder): LedgerState {
   const items: LedgerItem[] = [];
   const disputes: LedgerDispute[] = [];
   for (const rec of b.items.values()) {
+    const classified = classify(b, rec);
+    const retiredBy = decidingClaim(b, classified);
     items.push({
       id: rec.id,
       kind: rec.kind,
@@ -957,6 +973,7 @@ function snapshot(b: Builder): LedgerState {
       supersedes: rec.supersedes,
       supersededBy: [...rec.supersededBy],
       retiredReason: rec.ownRetired ? rec.ownRetiredReason : rec.roleLost ? rec.lostReason : null,
+      retirement: retiredBy?.kind === "retire" ? { origin: retiredBy.origin, revision: retiredBy.revision } : null,
       approvedVia: rec.approvedVia,
       disputedWith: [...rec.disputedWith],
       branch: rec.branch,
@@ -968,7 +985,7 @@ function snapshot(b: Builder): LedgerState {
     const bar = reasonStanding(rec);
     const amends = rec.status === "retired" ? [] : rec.amends.filter((amend) => amend.standing < bar && amend.reason !== rec.reason);
     if (rec.claims.length === 0 && amends.length === 0) continue;
-    const { effective, held, winners, contested } = classify(b, rec);
+    const { effective, held, winners, contested } = classified;
     const open = held.filter((claim) => !isAnswered(b, claim));
     const claims = (contested ? winners : effective.length === 0 ? open : []).map((claim) => toDisputeClaim(b, claim));
     for (const amend of amends) {

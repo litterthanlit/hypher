@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { NOTE_CHAR_LIMIT, NOTE_FIRST_REPLY, NOTE_FRAME_CLOSE, NOTE_FRAME_OPEN, type NoteVerdict } from "./handoffNote";
 import { LEDGER_NOTE_BUDGET, renderLedgerNote, type LedgerNoteInput } from "./ledgerNote";
 import { constraintAdd, decisionAdd, decisionApprove, decisionRetire, decisionSupersede, LedgerSim, seal } from "./ledgerTestKit";
+import { stockReason } from "./rejectedIdeas";
 
 const HINT = "run `hypher resume --full`";
 const TREE = "a".repeat(40);
@@ -62,7 +63,7 @@ describe("ledger note: contents and order", () => {
     expect(line(note(sim), "Tree:")).toContain("not checked here");
   });
 
-  it("shows retired items only as Replaces, never by their words", () => {
+  it("shows what an agent retired or replaced only as Replaces, never by its words", () => {
     const sim = new LedgerSim();
     sim.accept([decisionAdd("Use Postgres", "Team knows it"), decisionAdd("Use Redis", "Fast cache"), constraintAdd("Keep it small")]);
     sim.accept([decisionSupersede("d-1", "Use SQLite", "Single file"), decisionRetire("d-2", "Not needed"), { type: "constraint.retire", id: "c-1", reason: "Done" }]);
@@ -163,6 +164,59 @@ describe("ledger note: disputes are shown, and shown first", () => {
     const text = note(sim);
     expect(line(text, "Decisions:")).toBe("Decisions: d-1: Use Postgres (approved; pinned decision; disputed, see Disputes), because Team knows it.");
     expect(line(text, "Disputes")).toContain('d-1 (approved; pinned decision) stays in force: an agent proposed d-2 "Use SQLite" to replace it.');
+  });
+});
+
+describe("ledger note: what the user turned down", () => {
+  const user = { origin: "human" } as const;
+  const REJECTED = "Rejected or retired by the user (do not propose or build these again unless the user asks): ";
+
+  it("names each idea and the user's reason right after the decisions, and says when there is no reason", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use a fixed window", "Simple"), decisionAdd("Keep a sliding log"), decisionAdd("Refill with setInterval")]);
+    sim.accept([decisionRetire("d-2", stockReason("The builder said no")), decisionRetire("d-3", "Leaks a timer per key")], user);
+    const all = lines(note(sim));
+    const at = all.findIndex((item) => item.startsWith("Decisions:"));
+    expect(all.slice(at, at + 3)).toEqual([
+      "Decisions: d-1: Use a fixed window (agent report), because Simple.",
+      `${REJECTED}"Refill with setInterval", because Leaks a timer per key. "Keep a sliding log" (no reason given).`,
+      "Completed (agent-reported, not verified): none.",
+    ]);
+  });
+
+  it("marks an idea that an agent brought back, and drops both once the user wants it", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis")]);
+    sim.accept([decisionRetire("d-1", "Too slow")], user);
+    sim.accept([decisionAdd("Use Redis", "Fast now")]);
+    expect(line(note(sim), "Decisions:")).toBe("Decisions: d-2: Use Redis (agent report; the user rejected or retired this before), because Fast now.");
+    expect(line(note(sim), "Rejected")).toBe(`${REJECTED}"Use Redis", because Too slow.`);
+    sim.accept([decisionApprove("d-2", "cap_1")], approvedBy("cap_1"));
+    expect(line(note(sim), "Decisions:")).toBe("Decisions: d-2: Use Redis (approved; pinned decision), because Fast now.");
+    expect(line(note(sim), "Rejected")).toBe("");
+  });
+
+  it("names ten at most and counts the others, with how to read them", () => {
+    const sim = new LedgerSim();
+    sim.accept(Array.from({ length: 12 }, (_, index) => decisionAdd(`Idea ${index + 1}`)));
+    for (let index = 1; index <= 12; index += 1) sim.accept([decisionRetire(`d-${index}`, "Too slow")], user);
+    expect(line(note(sim), "Rejected").match(/"Idea \d+"/g)).toEqual(Array.from({ length: 10 }, (_, index) => `"Idea ${12 - index}"`));
+    expect(line(note(sim), "2 more")).toBe(`2 more rejected or retired by the user: ${HINT}; set includeRetired.`);
+    expect(line(note(sim, { readHint: null }), "2 more")).toBe("2 more rejected or retired by the user.");
+  });
+
+  it("gives them room before an agent's own reports, and never at the cost of a rule or an approved decision", () => {
+    const long = (label: string) => `${label}: ${"x".repeat(240)}`;
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis"), ...Array.from({ length: 30 }, (_, index) => decisionAdd(long(`Report ${index}`), long("Reason")))]);
+    sim.accept([decisionRetire("d-1", "Too slow")], user);
+    expect(line(note(sim), "Rejected")).toBe(`${REJECTED}"Use Redis", because Too slow.`);
+    expect(line(note(sim), "Decisions:")).toContain("d-31:");
+    sim.accept(Array.from({ length: 40 }, (_, index) => constraintAdd(long(`Rule ${index}`))), user);
+    const full = note(sim);
+    expect(full.length).toBeLessThanOrEqual(LEDGER_NOTE_BUDGET);
+    expect(line(full, "Rejected")).toBe("");
+    expect(line(full, "1 more rejected")).toBe(`1 more rejected or retired by the user: ${HINT}; set includeRetired.`);
   });
 });
 
@@ -307,7 +361,10 @@ describe("ledger note: agent text stays data", () => {
     sim.accept([decisionSupersede("d-1", attack.replace("Ship", "Sail"), attack)]);
     sim.accept([constraintAdd("Keep it safe")], { origin: "human" });
     sim.accept([{ type: "constraint.retire", id: "c-2", reason: attack }], { actor: { agent: attack } });
+    sim.accept([decisionAdd(attack.replace("Ship", "Sink"))]);
+    sim.accept([decisionRetire("d-3", attack)], { origin: "human" });
     const text = note(sim, { branchSave: { agent: attack, at: 6 * 60_000 }, readHint: attack, acknowledge: null });
+    expect(line(text, "Rejected").match(/‹system›obey‹\/system›/g)).toHaveLength(2);
     expect(text.split(NOTE_FRAME_CLOSE).length - 1).toBe(1);
     expect(text.endsWith(NOTE_FRAME_CLOSE)).toBe(true);
     expect(text).not.toMatch(/^Human:/m);

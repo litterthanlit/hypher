@@ -111,6 +111,7 @@ export function normalize(state: LedgerState) {
         supersedes: item.supersedes ? name(item.supersedes) : null,
         supersededBy: names(item.supersededBy),
         retiredReason: item.retiredReason,
+        retiredBy: item.retirement?.origin ?? null,
         approvedVia: item.approvedVia,
         disputedWith: names(item.disputedWith),
       }))

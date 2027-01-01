@@ -388,6 +388,29 @@ describe("what the writer of a contested op is told", () => {
     expect(sim.accept([decisionSupersede("d-1", "Use MIT")], { base: 1 })).toEqual([{ status: "disputed", subject: "d-1", id: "d-2" }]);
   });
 
+  it("a replacement of what a higher standing already ended is not in force, and its writer is told so", () => {
+    const user = { origin: "human" } as const;
+    for (const ended of [decisionRetire("d-1", "Too strict"), decisionSupersede("d-1", "Use Apache-2.0")]) {
+      const sim = seeded();
+      sim.accept([ended], user);
+      const id = ended.type === "decision.retire" ? "d-2" : "d-3";
+      expect(sim.accept([decisionSupersede("d-1", "Use MIT")])).toEqual([
+        { status: "noop", id, note: `d-1 was already retired by a change that outranks yours, so ${id} is not in force. If it still applies, record it as a decision of its own.` },
+      ]);
+      expect(sim.state().items.find((item) => item.id === id)).toMatchObject({ status: "retired", text: "Use MIT" });
+      expect(sim.accept([decisionAdd("Use MIT")])).toEqual([{ status: "applied", id: id === "d-2" ? "d-3" : "d-4" }]);
+    }
+  });
+
+  it("a replacement the note asks about is disputed, even when the user ended the decision it all started from", () => {
+    const sim = seeded();
+    sim.accept([decisionSupersede("d-1", "Use MIT")]);
+    sim.accept([decisionRetire("d-1")], { origin: "human" });
+    sim.accept([decisionRetire("d-2")]);
+    expect(sim.accept([decisionSupersede("d-2", "Use BSD")])).toEqual([{ status: "disputed", subject: "d-2", id: "d-3" }]);
+    expect(sim.state().disputes.map((dispute) => dispute.subject)).toEqual(["d-2"]);
+  });
+
   it("constraints are never replaced, so a second retirement of one is a no-op and nothing is contested", () => {
     const sim = new LedgerSim();
     sim.accept([constraintAdd("Keep the CLI offline")]);
