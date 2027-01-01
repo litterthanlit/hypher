@@ -181,7 +181,10 @@ describe("an old note", () => {
     const sim = new LedgerSim();
     sim.accept([decisionAdd("Stripe only"), seal("Review PR 92", "Clean up")], { branch: "main", at: NOW - 94 * DAY, actor: { agent: "cursor", client: "test" } });
     sim.accept([seal("Test", "Fix invites")], { branch: "codex/invites", at: NOW - 60_000 });
-    const server = (branch: string) => renderLedgerNote({ state: sim.state(), branch, revision: 2, now: NOW, from: "codex", savedAt: NOW - 60_000 });
+    const server = (branch: string) => renderLedgerNote({
+      state: sim.state(), branch, revision: 2, now: NOW,
+      branchSave: branch === "main" ? { agent: "cursor", at: NOW - 94 * DAY } : { agent: "codex", at: NOW - 60_000 },
+    });
     expect(line(server("main"), "Hypher handoff")).toBe("Hypher handoff · from cursor · main · revision 2 · saved 94 days ago");
     expect(line(server("codex/invites"), "Hypher handoff")).toBe("Hypher handoff · from codex · codex/invites · revision 2 · saved 60 s ago");
     expect(line(server("new/branch"), "Hypher handoff")).toBe("Hypher handoff · from codex · new/branch · revision 2 · saved 60 s ago");
@@ -191,11 +194,20 @@ describe("an old note", () => {
     expect(local).toContain("Old note:");
   });
 
+  it("ledger on: never infers a missing save from an old goal change", () => {
+    const sim = new LedgerSim();
+    sim.accept([seal("Review", "Tests")], { branch: "main", at: NOW - 10 * DAY, actor: { agent: "cursor" } });
+    sim.accept([seal("Ship", "Release")], { branch: "side", at: NOW - 60_000 });
+    const text = renderLedgerNote({ state: sim.state(), branch: "main", revision: 2, now: NOW });
+    expect(line(text, "Hypher handoff")).toBe("Hypher handoff · main · revision 2");
+    expect(text).not.toContain("Old note:");
+  });
+
   it("ledger on: a save that only adds finished work counts as the branch's last save", () => {
     const sim = new LedgerSim();
     sim.accept([seal("Fix rounding", "Ship guest checkout")], { branch: "main", at: NOW - 3 * DAY, actor: { agent: "codex", client: "test" } });
     sim.accept([{ type: "task.upsert", text: "Rounding fixed", status: "done" }], { branch: "main", at: NOW - 60_000, actor: { agent: "claude-code", client: "test" } });
-    const text = renderLedgerNote({ state: sim.state(), branch: "main", revision: 2, now: NOW, from: "claude-code", savedAt: NOW - 60_000 });
+    const text = renderLedgerNote({ state: sim.state(), branch: "main", revision: 2, now: NOW, branchSave: { agent: "claude-code", at: NOW - 60_000 } });
     expect(line(text, "Completed")).toContain("Rounding fixed");
     expect(line(text, "Hypher handoff")).toBe("Hypher handoff · from claude-code · main · revision 2 · saved 60 s ago");
   });

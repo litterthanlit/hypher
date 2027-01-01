@@ -18,15 +18,16 @@ import { requireBetaAccess } from "./lib/auth";
 import { runAsApiKeyUser, runAsOAuthUser, runAsSessionUser, touchOnOk } from "./lib/authenticatedAction";
 import { captureStandsInProject } from "./lib/captureChecks";
 import { ensureHumanLedgerOn, latestRepoForProject } from "./lib/captureLedgerBridge";
+import { checkpointAfterSave, lastAgentSave, sameLinkedRepo } from "./lib/handoffRows";
 import { ledgerBriefFor } from "./lib/ledgerBrief";
 import { appendAndStore, loadLedgerRow } from "./lib/ledgerEngine";
-import { ingestDumpIntoMemory } from "./lib/projectMemoryWrite";
+import { ingestDumpIntoMemory, retireDerivedWork } from "./lib/projectMemoryWrite";
 import { projectForRepository } from "../shared/githubRepo";
 import { LEDGER_MAX_GOAL, LEDGER_MAX_TEXT, type LedgerOp } from "../shared/ledgerOps";
 import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
 import { findSecretInValue } from "../shared/secretScan";
 import { APPROVAL_MAX } from "../shared/decisionApproval";
-import { saysTheSame, sha256Hex } from "../shared/structuredHandoff";
+import { isUnobservedRepoSnapshot, saysTheSame, sha256Hex } from "../shared/structuredHandoff";
 
 type HumanWire = {
   ok: boolean;
@@ -244,11 +245,14 @@ export const getForProject = query({
     const ledger = await loadLedgerRow(ctx, userId, projectId);
     const mode = ledgerModeOf(ledger);
 
-    const deliveryRows = await ctx.db
-      .query("handoffDeliveries")
-      .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .order("desc")
-      .take(10);
+    const [deliveryRows, brief] = await Promise.all([
+      ctx.db.query("handoffDeliveries")
+        .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
+        .order("desc")
+        .take(10),
+      mode === "on" ? ledgerBriefFor(ctx, userId, projectId, Date.now(), branch) : null,
+    ]);
+    const shown = brief && "note" in brief ? brief : null;
     const latestDeliveryRow = deliveryRows.sort((a, b) => b.createdAt - a.createdAt)[0] ?? null;
 
     let latestCheckpoint: {
@@ -262,12 +266,25 @@ export const getForProject = query({
       event: string;
       source: string;
     } | null = null;
-    const newest = await ctx.db
-      .query("handoffCheckpoints")
-      .withIndex("by_user_project_receivedAt", (q) => q.eq("userId", userId).eq("projectId", projectId))
-      .order("desc")
-      .first();
-    if (newest) {
+    // Before the first branch save Pulse can still show the project's newest crash checkpoint.
+    const selected = branch && !shown?.closed.has(branch) ? branch : undefined;
+    const checkpointBranch = mode === "on" ? selected ?? (shown?.branchSave ? shown.branch : undefined) : undefined;
+    const newestInProject = () => ctx.db.query("handoffCheckpoints").withIndex("by_user_project_receivedAt", (q) =>
+      q.eq("userId", userId).eq("projectId", projectId)).order("desc").first();
+    let newest = checkpointBranch
+      ? await ctx.db.query("handoffCheckpoints").withIndex("by_user_project_branch", (q) =>
+        q.eq("userId", userId).eq("projectId", projectId).eq("branch", checkpointBranch)).first()
+      : await newestInProject();
+    // A crash before the first save leaves a checkpoint but no workstream tab to select.
+    if (!branch && checkpointBranch && shown && (!newest || !checkpointAfterSave(newest, shown.branchSave))) {
+      const other = await newestInProject();
+      if (other && other.branch !== checkpointBranch) {
+        const workstream = await ctx.db.query("workstreams").withIndex("by_user_project_branch", (q) =>
+          q.eq("userId", userId).eq("projectId", projectId).eq("branch", other.branch)).first();
+        if (!workstream) newest = other;
+      }
+    }
+    if (newest && !shown?.closed.has(newest.branch)) {
       latestCheckpoint = {
         branch: newest.branch,
         commit: newest.commit,
@@ -305,7 +322,7 @@ export const getForProject = query({
       };
     }
 
-    const [allItems, workstreams, disputes, brief] = await Promise.all([
+    const [allItems, workstreams, disputes] = await Promise.all([
       ctx.db
         .query("ledgerItems")
         .withIndex("by_user_project_seq", (q) => q.eq("userId", userId).eq("projectId", projectId))
@@ -313,16 +330,18 @@ export const getForProject = query({
         .take(1500),
       ctx.db
         .query("workstreams")
-        .withIndex("by_user_project_lastRevision", (q) => q.eq("userId", userId).eq("projectId", projectId))
+        .withIndex("by_user_project_closed_lastRevision", (q) => q.eq("userId", userId).eq("projectId", projectId).eq("closed", undefined))
         .order("desc")
         .take(50),
       ctx.db
         .query("ledgerDisputes")
         .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
         .take(50),
-      ledgerBriefFor(ctx, userId, projectId, Date.now(), branch),
     ]);
 
+    const checkpointSave = !latestCheckpoint ? null : latestCheckpoint.branch === shown?.branch
+      ? shown.branchSave
+      : await lastAgentSave(ctx, userId, projectId, latestCheckpoint.branch, ledger.revision);
     const sortedAllItems = [...allItems].sort((a, b) => b.seq - a.seq);
     const activeItems = sortedAllItems.filter((row) => row.status !== "retired").slice(0, 200);
     const retiredItems = sortedAllItems
@@ -375,9 +394,39 @@ export const getForProject = query({
           .filter((d) => d.claims.length > 0);
       })(),
       latestDelivery,
-      latestCheckpoint,
-      renderedBrief: brief && "note" in brief ? brief.note : null,
+      latestCheckpoint: latestCheckpoint && { ...latestCheckpoint, unsealed: checkpointAfterSave(latestCheckpoint, checkpointSave) },
+      renderedBrief: shown?.note ?? null,
+      briefBranch: shown?.branch ?? null,
+      branchSave: shown?.branchSave?.at !== undefined ? shown.branchSave : null,
     };
+  },
+});
+
+/** Pulse closes only the named job at the revision the owner saw. Git and shared decisions are untouched. */
+export const closeBranch = mutation({
+  args: { projectId: v.id("objects"), branch: v.string(), expectedRevision: v.number() },
+  handler: async (ctx, { projectId, branch, expectedRevision }): Promise<HumanWire> => {
+    const userId = await requireBetaAccess(ctx);
+    const project = await ctx.db.get(projectId);
+    if (!project || project.userId !== userId || project.kind !== "project") {
+      return { ok: false, status: 404, error: "Project not found." };
+    }
+    const ledger = await loadLedgerRow(ctx, userId, projectId);
+    if (!ledger || ledgerModeOf(ledger) !== "on") return { ok: false, status: 409, error: "This project has no separate branch notes." };
+    const ws = await ctx.db.query("workstreams")
+      .withIndex("by_user_project_branch", q => q.eq("userId", userId).eq("projectId", projectId).eq("branch", branch))
+      .unique();
+    if (!ws?.repo || ws.repo.branch !== branch || branch === "HEAD" || isUnobservedRepoSnapshot(ws.repo) || !sameLinkedRepo(project.githubRepo, ws.repo.repository)) {
+      return { ok: false, status: 400, error: "Select a saved Git branch." };
+    }
+    if (ws.closed) return { ok: true, status: 200, revision: ws.lastRevision };
+    if (ledger.revision !== expectedRevision) return { ok: false, status: 409, error: "The brief changed. Review it before closing this branch." };
+    const { result } = await appendAndStore(ctx, {
+      userId, projectId, now: Date.now(), origin: "human", actor: { agent: "human", client: "hypher-web" },
+      call: { baseRevision: expectedRevision, repo: ws.repo, ops: [{ type: "workstream.close" }] },
+    });
+    if (result.ok) await retireDerivedWork(ctx, ws);
+    return result.ok ? { ok: true, status: 200, revision: result.revision } : result;
   },
 });
 
@@ -926,7 +975,7 @@ async function runLedgerSearch(
     if (projectMatches.length < cap) {
       const workstreams = await ctx.db
         .query("workstreams")
-        .withIndex("by_user_project_lastRevision", (q) => q.eq("userId", input.userId).eq("projectId", project._id))
+        .withIndex("by_user_project_closed_lastRevision", (q) => q.eq("userId", input.userId).eq("projectId", project._id).eq("closed", undefined))
         .order("desc")
         .take(50);
       for (const ws of workstreams) {

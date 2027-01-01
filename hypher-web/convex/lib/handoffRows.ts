@@ -1,7 +1,11 @@
 import { type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
+import type { QueryCtx } from "../_generated/server";
 import { handoffProposalValidator } from "./structuredHandoffValidators";
 import { normalizeGitHubRepo } from "../../shared/githubRepo";
+import type { BranchSave } from "../../shared/ledgerNote";
+import { LEDGER_MAX_OPS_PER_CALL } from "../../shared/ledgerOps";
+import { findSecretInValue } from "../../shared/secretScan";
 import { renderHandoffPacket, type HandoffProposalV1 } from "../../shared/structuredHandoff";
 
 /** What storage and the wire validators hold. */
@@ -31,6 +35,71 @@ export function targetToolForSource(source: string) {
   return "MCP tool" as const;
 }
 
+/** Only an accepted change to the agent's note counts. A check or human approval is activity. */
+export function savesAgentWork(op: Pick<Doc<"handoffOps">, "origin" | "type" | "outcome">): boolean {
+  const status = op.outcome?.status;
+  return op.origin === "agent"
+    && op.type !== "evidence.record" && op.type !== "decision.approve" && op.type !== "decision.unapprove"
+    && (status === "applied" || status === "merged" || status === "disputed");
+}
+
+/** Web actions use "human". An internal append with no actor uses "ledger". */
+function hasAgent(source: string | undefined): boolean {
+  return !!source?.trim() && source !== "human" && source !== "ledger";
+}
+
+/** Use server arrival time. Allow five minutes of clock skew, but not a late upload from an offline machine. */
+export function checkpointAfterSave(
+  checkpoint: Pick<Doc<"handoffCheckpoints">, "receivedAt" | "capturedAt">,
+  save: BranchSave | null
+): boolean {
+  const savedAt = save?.at ?? save?.possibleAt;
+  return savedAt == null || (checkpoint.receivedAt > savedAt && checkpoint.capturedAt > savedAt - 5 * 60_000);
+}
+
+/**
+ * Find the last save on the branch shown, in revision order even if two writes share a timestamp.
+ * The handoff survives checkpoint rebuilds and exists even for a v1 save that emitted no ops.
+ */
+export async function lastAgentSave(
+  ctx: Pick<QueryCtx, "db">,
+  userId: string,
+  projectId: Id<"objects">,
+  branch: string,
+  revision: number
+): Promise<BranchSave | null> {
+  const rows = (marker: true | undefined, after: number) => ctx.db
+    .query("handoffs")
+    .withIndex("by_user_project_branch_save", (q) => q.eq("userId", userId).eq("projectId", projectId)
+      .eq("proposal.repo.branch", branch).eq("agentSave", marker).gt("revision", after))
+    .order("desc");
+  const saved = await rows(true, 0).first();
+  const stamp = (row: Doc<"handoffs">): BranchSave => {
+    const agent = row.sourceAgent;
+    return agent && !findSecretInValue(agent)
+      ? { agent, at: row.generatedAt } : { at: row.generatedAt };
+  };
+  if (saved?.revision === revision) return stamp(saved);
+
+  // Older rows and v1 saves in off/shadow have no marker. Look only on this branch, bounded
+  // even for old projects with many human edits. If the history is unclear, omit the date.
+  let scanned = 0;
+  for await (const row of rows(undefined, saved?.revision ?? 0)) {
+    // The first unclassified row bounds older saves. Only checkpoints after it are certainly newer.
+    if (++scanned > 20) return { possibleAt: row.generatedAt };
+    if (!hasAgent(row.sourceAgent)) continue;
+    const key = row.idempotencyKey;
+    if (!row.submitted && key) {
+      const ops = await ctx.db.query("handoffOps").withIndex("by_user_project_idempotency", (q) =>
+        q.eq("userId", userId).eq("projectId", projectId).eq("idempotencyKey", key)
+      ).take(LEDGER_MAX_OPS_PER_CALL);
+      if (ops.some((op) => op.revision === row.revision) && !ops.some(savesAgentWork)) continue;
+    }
+    return stamp(row);
+  }
+  return saved ? stamp(saved) : null;
+}
+
 /**
  * The `handoffs` row a mode `on` project stores for an accepted call (slice 4b): the v1 window of the
  * writer's branch as `proposal`, which is what every v1 reader reads. A v1 save also keeps the
@@ -43,6 +112,7 @@ export function windowRowDoc(input: {
   now: number;
   window: HandoffProposalV1;
   source: string;
+  agentSave: boolean;
   revision: number;
   idempotencyKey: string;
   requestFingerprint: string;
@@ -65,6 +135,7 @@ export function windowRowDoc(input: {
     requestFingerprint: input.requestFingerprint,
     ...(input.sealFingerprint ? { sealFingerprint: input.sealFingerprint } : {}),
     sourceAgent: input.source,
+    agentSave: input.agentSave && hasAgent(input.source),
     proposal: storable(window),
     ...(input.submitted ? { submitted: storable(input.submitted) } : {}),
   };

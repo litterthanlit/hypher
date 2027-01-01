@@ -169,7 +169,20 @@ export async function latestRepoForProject(
     .withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", projectId))
     .order("desc")
     .first();
-  const savedRepo = (newest?.proposal as { repo?: RepoSnapshot } | undefined)?.repo;
+  let savedRepo = (newest?.proposal as { repo?: RepoSnapshot } | undefined)?.repo;
+  // A close also writes a handoff. Web input after it must not restart that job.
+  if (savedRepo && !isUnobservedRepoSnapshot(savedRepo)) {
+    const savedBranch = savedRepo.branch;
+    const job = await ctx.db.query("workstreams")
+      .withIndex("by_user_project_branch", q => q.eq("userId", userId).eq("projectId", projectId).eq("branch", savedBranch))
+      .first();
+    if (job?.closed) {
+      const active = await ctx.db.query("workstreams")
+        .withIndex("by_user_project_closed_lastRevision", q => q.eq("userId", userId).eq("projectId", projectId).eq("closed", undefined))
+        .order("desc").first();
+      savedRepo = active?.repo;
+    }
+  }
   if (
     savedRepo
     && typeof savedRepo.branch === "string"

@@ -43,8 +43,8 @@ export type RepoSnapshot = {
 };
 
 /**
- * Explicit marker used when project context was captured in Hypher web before any agent
- * has observed a local Git checkout. Never treated as a real branch or commit SHA.
+ * A note without an active Git baseline, including initial web context and a project
+ * whose branches have all been closed. Never treated as a real branch or commit SHA.
  */
 export const UNOBSERVED_GIT_REF = "unobserved" as const;
 
@@ -747,7 +747,7 @@ export function compareRepoSnapshot(
     }
     return {
       match: true,
-      warning: "No Git baseline was recorded yet (project context came from Hypher web before the first handoff). Inspect the local working tree before continuing.",
+      warning: "No Git baseline was recorded yet for this note. Inspect the local working tree before continuing.",
     };
   }
   const parts: string[] = [];

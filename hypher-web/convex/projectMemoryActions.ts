@@ -64,6 +64,7 @@ function extractText(content: Anthropic.Messages.Message["content"]): string {
 }
 
 type GenerationInput = {
+  lastCloseRevision?: number;
   project: {
     id: string;
     name: string;
@@ -162,13 +163,15 @@ async function synthesizeForUser(
   }
 
   const model = synthesisStoredModel({ understanding, config, reason: args.reason });
-  await ctx.runMutation(_internal.projectMemories.upsertGeneratedForUser, {
+  const saved = await ctx.runMutation(_internal.projectMemories.upsertGeneratedForUser, {
+    lastCloseRevision: input.lastCloseRevision,
     userId: args.userId,
     projectId: args.projectId,
     snapshot: snapshotForGeneratedUpsert(String(args.projectId), snapshot, now),
     generatedAt: now,
     model,
   });
+  if (saved === false) return { ok: false, error: "branch-closed-during-synthesis" };
 
   return {
     ok: true,

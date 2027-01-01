@@ -80,6 +80,7 @@ export type LedgerOp =
   | BlockerResolveOp
   | EvidenceRecordOp
   | DisputeDismissOp
+  | { type: "workstream.close" }
   | SealOp;
 
 export type LedgerOpType = LedgerOp["type"];
@@ -99,6 +100,7 @@ export const LEDGER_OP_TYPES: readonly LedgerOpType[] = [
   "blocker.resolve",
   "evidence.record",
   "dispute.dismiss",
+  "workstream.close",
   "seal",
 ];
 
@@ -374,6 +376,10 @@ function parseKnown(type: string, value: Record<string, unknown>, field: string)
         reason = parsedReason.value;
       }
       return { ok: true, value: { type, id: cleanedId, ...(reason ? { reason } : {}) } };
+    }
+    case "workstream.close": {
+      const extra = noExtra(["type"]);
+      return extra ? fail(extra) : { ok: true, value: { type } };
     }
     case "seal": {
       const extra = noExtra(["type", "goal", "nextAction"]);

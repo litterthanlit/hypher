@@ -148,7 +148,7 @@ describe("record_ops: the answer", () => {
       matchedProjectName: "Hypher",
       branch: "main",
       counts: { applied: 3, merged: 0, noop: 0, disputed: 0, refused: 0, unsupported: 0 },
-      ask: [expect.stringMatching(/^Approve d-2\? https:\/\/www\.hypher\.app\/approve\/[^ ]+\/d-2 /)],
+      ask: [expect.stringMatching(/^Share this link only if the user made the choice in chat or needs to decide\. Approve d-2\? https:\/\/www\.hypher\.app\/approve\/[^ ]+\/d-2 /)],
       transfersCode: false,
       checksOut: false,
     });
@@ -218,7 +218,7 @@ const pin = (r: RouteWorld, over: Record<string, unknown> = {}) =>
   r.w.fake.seed("objects", { userId: "u1", kind: "note", createdAt: 1, modifiedAt: 1, projectId: r.w.projectId, pinnedAsDecision: true, captureType: "decision", ...over });
 
 /** The questions about disputes, without the approval link a recorded decision also brings. */
-const disputeAsks = (answer: Tool): string[] => answer.structured.ask.filter((question: string) => !question.startsWith("Approve d-"));
+const disputeAsks = (answer: Tool): string[] => answer.structured.ask.filter((question: string) => !question.startsWith("Share this link only if the user made the choice in chat or needs to decide. Approve d-"));
 
 describe("section F through record_ops: two agents, either order", () => {
   it("row 1: different adds both land, and the ledger is the same in either order", async () => {
@@ -529,7 +529,7 @@ describe("section F through record_ops: the note, rebasing, retries, and branche
     await record("claude-code", [{ type: "seal", nextAction: "Fix the cart total" }], { baseRevision: 3 }, "main");
     expect(workstreamOf(r.w.state(), "main")?.nextActions.map((claim) => claim.text)).toEqual(["Add the e2e test", "Fix the cart total"]);
     const brief = await mcp("read_ledger", { repository: "litterthanlit/hypher", branch: "main" });
-    expect(brief.structured.note).toContain("2 next actions were recorded on main and none has settled it; ask the user which comes first: 1) Add the e2e test (codex) 2) Fix the cart total (claude-code).");
+    expect(brief.structured.note).toContain("2 next actions on main. Ask only about conflicts or priorities the user must decide. 1) Add the e2e test (codex) 2) Fix the cart total (claude-code).");
     // The other branch is untouched.
     expect(workstreamOf(r.w.state(), "feature/side")?.nextActions.map((claim) => claim.text)).toEqual(["Try the side idea"]);
 

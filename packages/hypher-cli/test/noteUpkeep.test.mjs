@@ -200,9 +200,12 @@ test("--why explains the decision or the retired rule before it; JSON and the br
   assert.ok(properties.branchRules && properties.retireConstraints);
 });
 
-test("a save that puts the first decision on a new project's ledger passes on the server's approval question", async (t) => {
-  const ask = ["Approve d-1? https://www.hypher.app/approve/p1/d-1 shows the exact words with one button."];
+test("a first save keeps an older server’s approval link conditional and a real question explicit", async (t) => {
+  const ask = ["Approve d-1? https://www.hypher.app/approve/p1/d-1 shows the exact words with one button.", "Which rule stands?"];
   const w = await world(t, { saved: { ask } });
   await run(w, "resume");
-  assert.match((await run(w, "seal", "--next", "Release it")).out, /Ask the user: Approve d-1\? https:\/\/www\.hypher\.app\/approve\/p1\/d-1/);
+  const { out } = await run(w, "seal", "--next", "Release it");
+  assert.ok(out.includes("Share this link only if the user made the choice in chat or needs to decide. " + ask[0]));
+  assert.doesNotMatch(out, /Ask the user: Approve/);
+  assert.match(out, /Ask the user: Which rule stands\?/);
 });
