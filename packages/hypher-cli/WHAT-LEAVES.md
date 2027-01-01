@@ -45,7 +45,7 @@ Polled without an API key while waiting for you to click Approve in the browser 
 
 ### `POST /api/cli/checkpoints`
 
-Sent when the outbox flushes: at `SessionStart` or any other resume (including the MCP bridge's `seal` tool when nothing was resumed here yet, or when the CLI itself stops the save because this session must resume first, but not when the server refuses a save as out of date or an earlier save is unconfirmed), `PreCompact`, `SessionEnd`, throttled at `Stop`, before a `seal` that carries hook-captured evidence (`syncHookEvidenceCheckpoint` in `src/session.mjs`), and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands bypass the 60 s throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `PreCompact`, and `SessionEnd`.
+Sent when the outbox flushes: at `SessionStart` or any other resume (including the MCP bridge's `seal` tool when this session has no local read yet, or when the CLI itself stops the save because this session must resume first, but not when the server refuses a save as out of date or an earlier save is unconfirmed), `PreCompact`, `SessionEnd`, throttled at `Stop`, before a `seal` that carries hook-captured evidence (`syncHookEvidenceCheckpoint` in `src/session.mjs`), and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands bypass the 60 s throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `PreCompact`, and `SessionEnd`.
 
 The server refuses any key outside this list and independently enforces the safe check-command allowlist (`hypher-web/shared/handoffCheckpoint.ts` + `hypher-web/shared/checkCommand.ts`). It keeps only the latest checkpoint per repository and branch, plus two lists from earlier ones on that branch: which agents sent one in the 24 hours before the branch's last checkpoint arrived, and which files they named in the 2 hours before it. Both lists stay until that branch's next checkpoint arrives, however long that takes. At most **200** file names (`MAX_FILES = 200` in `src/hooks/index.mjs`) are included; any file name that matches a secret shape is replaced with `[file name withheld]`. Routine hook checkpoints attach at most **3** recent allowlisted check summaries (`CHECKPOINT_MAX_EVIDENCE = 3` in `src/evidence.mjs`); pre-seal sync (`syncHookEvidenceCheckpoint` in `src/session.mjs`) attaches at most **8** (`SEAL_MAX_HOOK_EVIDENCE = 8`, matching the server limit, and falling back to 3 on older servers). Previously queued evidence is revalidated before upload and unsafe entries are dropped without rewriting commands; command output (`stdout`, `stderr`, raw `error` text) is never read or sent.
 
@@ -117,7 +117,7 @@ Every MCP tool call and MCP bridge pass-through is posted as JSON-RPC 2.0 to `/a
 
 ### Tool `prepare_handoff`
 
-Sent on `hypher resume`, `SessionStart`, the MCP bridge's `resume` tool, `resume` prompt or `hypher://handoff` resource, and the bridge's `seal` tool when nothing was resumed here yet, or when the CLI itself stops the save because this session must resume first (a save the server refuses as out of date, or an earlier save that is still unconfirmed, does not trigger this).
+Sent on `hypher resume`, `SessionStart`, the MCP bridge's `resume` tool, `resume` prompt or `hypher://handoff` resource, and the bridge's `seal` tool when this session has no local read yet, or when the CLI itself stops the save because this session must resume first (a save the server refuses as out of date, or an earlier save that is still unconfirmed, does not trigger this).
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -143,7 +143,7 @@ Sent on `hypher seal` (and the MCP bridge's `seal` tool) for projects not using 
 | `arguments.source` | Saving agent name | `"claude-code"` | CLI / MCP caller |
 | `arguments.projectId` | Linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
 | `arguments.expectedBaseRevision` | Revision this session read before saving | `1` | `~/.hypher/state/worktrees/<hash>.json` |
-| `arguments.idempotencyKey` | `"seal-<sha256 prefix>"` derived from base revision and request body | `"seal-0123456789abcdef0123456789abcdef01234567"` | `src/session.mjs` |
+| `arguments.idempotencyKey` | `"seal-<sha256 prefix>"` derived from the base revision, request body and local session when available | `"seal-0123456789abcdef0123456789abcdef01234567"` | `src/session.mjs` |
 | `arguments.body` | Only when the save retires a rule: the next action, each retired rule, and why it went | `"Next: Ship\nRetired rule: \"Small cleanups only\". Why: That job ended"` | Seal input + prior handoff (`vendor/handoffSeal.mjs`) |
 | `arguments.proposal.schemaVersion` | Schema version (`1`) | `1` | `vendor/structuredHandoff.mjs` |
 | `arguments.proposal.goal` | One-sentence work goal | `"Ship widgets"` | Seal input or prior handoff |
@@ -181,6 +181,7 @@ Sent on `hypher seal` (and the MCP bridge's `seal` tool) when the project's deci
 | `arguments.source` | Saving agent name | `"claude-code"` | CLI / MCP caller |
 | `arguments.projectId` | Linked Hypher project ID | `"proj_0001"` | `~/.hypher/links.json` |
 | `arguments.baseRevision` | Revision this session read | `2` | `~/.hypher/state/worktrees/<hash>.json` |
+| `arguments.idempotencyKey` | Retry key derived from the local session and request, omitted for a manual shell without an ID | `"seal-0123456789abcdef0123456789abcdef01234567"` | `src/localSession.mjs` |
 | `arguments.repo.repository` | GitHub `owner/repo` | `"acme/widgets"` | `git remote get-url origin` |
 | `arguments.repo.branch` | Current git branch name | `"main"` | `git rev-parse --abbrev-ref HEAD` |
 | `arguments.repo.commit` | Current `HEAD` commit SHA | `"0000000000000000000000000000000000000001"` | `git rev-parse HEAD` |
@@ -230,7 +231,7 @@ Sent when a session starts or an agent resumes in a GitHub repository that has n
 
 ## 5. What your agent sends
 
-`hypher mcp` serves three local tools (`resume`, `seal`, `acknowledge`) that build requests using the code above. Every other MCP tool call, and any other MCP request the bridge does not answer itself, is forwarded to Hypher's `/api/mcp` as the agent sent it, with two exceptions. A bare `read_ledger` call with no `projectId` or `repository` gets the current `repository` and `branch`. And when a `repo` or `repository` field anywhere in the call is a URL that holds a user name, token or password, or ends in a query, the bridge removes that part before it sends or logs the call. It does not look for one anywhere else in a forwarded call. Whatever text an agent puts into a forwarded tool call leaves the machine.
+`hypher mcp` serves three local tools (`resume`, `seal`, `acknowledge`) that build requests using the code above. Before forwarding a request the bridge drops all request `_meta` fields except a string or number `progressToken`. That keeps host-specific thread and session fields local. Every other MCP tool call, and any other MCP request the bridge does not answer itself, is forwarded to Hypher's `/api/mcp` as the agent sent it, with two further changes to tool arguments. A bare `read_ledger` call with no `projectId` or `repository` gets the current `repository` and `branch`. And when a `repo` or `repository` field anywhere in the call is a URL that holds a user name, token or password, or ends in a query, the bridge removes that part before it sends or logs the call. It does not look for one anywhere else in a forwarded call. Whatever text an agent puts into a forwarded tool call leaves the machine.
 
 The handoff text (goal, constraints, decisions and reasons, completed, unverified, open tasks, blockers, next action, and reported check commands) is written by the agent or passed to `hypher seal`.
 
@@ -255,7 +256,8 @@ By default, `machineName` (`src/env.mjs`) takes `os.hostname()`, strips a traili
 ## 7. What is read and not sent
 
 - **File contents:** hashed locally with `git`, through a temporary index file, to compute `treeHash` / `dirtyFingerprint`. Git stores the hashed files, including untracked files it does not ignore, in the repository's own `.git/objects`. No request carries file contents. After a save, Hypher also keeps them under `refs/hypher/` ([section 8](#8-what-stays-on-your-machine)).
-- **`PostToolUse` and `PostToolUseFailure` hook payloads:** Claude Code passes `tool_input`, `tool_response`, and `error` (which can include file contents and command output). For edit tools, `postToolUse` in `src/hooks/index.mjs` reads only `cwd`, `tool_name` and `session_id`, and sends none of the three. For `Bash`, `extractBashEvidence` (`src/evidence.mjs`) reads only `tool_input.command` (kept only if it matches the single-line check-command and safe-environment allowlist in `vendor/checkCommand.mjs` and passes secret/credential scanning; never rewritten), `tool_response.interrupted` / `is_interrupt`, and the integer exit code parsed from `error` — never `stdout`, `stderr`, or raw `error` text.
+- **`PostToolUse` and `PostToolUseFailure` hook payloads:** Claude Code passes `tool_input`, `tool_response`, and `error` (which can include file contents and command output). For edit tools in Claude Code and Codex, the hook reads only `cwd`, `session_id`, `tool_name` and, in Claude Code, the path of the edited file (`file_path` or `notebook_path`). It uses the path to find the file's checkout and to ask Git whether the file is ignored, and neither stores nor sends it. For Claude Code `Bash`, `extractBashEvidence` (`src/evidence.mjs`) reads only `tool_input.command` (kept only if it matches the single-line check-command and safe-environment allowlist in `vendor/checkCommand.mjs` and passes secret/credential scanning; never rewritten), `tool_response.interrupted` / `is_interrupt`, and the integer exit code parsed from `error` — never `stdout`, `stderr`, or raw `error` text.
+- **Hosted tool confirmations:** for `seal`, `post_agent_event` and `record_ops`, the local hook or bridge checks the project and Git snapshot, the type of operation, its result and the returned revision. It stores no tool input or reply text and sends no extra request.
 - **Session transcripts and command output:** never read or uploaded by this CLI.
 - **Checkout folder path (`worktreePath`):** omitted by this CLI (`src/snapshot.mjs`). Only the standalone helper script `hypher-web/tools/codex-claude-handoff.mjs` calls `handoffRepoSnapshot` (which includes `worktreePath`); this CLI does not call it.
 
@@ -274,15 +276,24 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `state/notices.json` — which problems you were already told about, and when. It can hold the name of a repository you never linked.
 - `state/version-check.json` — the newest CLI version Hypher named, and when.
 - `state/last-start.json` — timing and status of the newest session start (never a response body or key).
-- `state/outbox/`, `state/outbox-meta.json`, and `state/uploaded/` — queued checkpoints, flush timestamps, and last uploaded checkpoint per branch.
-- `state/evidence/` — mode `0600` per-worktree buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).
-- `state/worktrees/` — per-worktree revision, receipt ID, last handoff snapshot, and branch seal baseline.
+- `state/outbox/`, `state/outbox-meta.json`, and `state/uploaded/` — queued checkpoints with a local owner hash when known, flush timestamps, and last uploaded checkpoint per branch.
+- `state/evidence/` — mode `0600` per-session buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).
+- `state/worktrees/` — per-session revision, receipt ID, hook session ID, last handoff snapshot, branch seal baseline, when it was last asked to save, and confirmed hosted revision.
+- `state/checkouts/` — one file per checkout, shared by its sessions: how far the files are saved. Holds Git tree and commit hashes, the newest entry of Git's own record of `HEAD` moves (which can name a branch or quote a commit's first line), a hash per session that started or edited there, and when `Stop` last asked.
 - `state/cursor/` — one small file per Cursor chat, written by the plugin (repository, remote URL without any credential in it, branch, commit, project ID, and whether a handoff was saved). Removed after about a day.
-- `state/saves/` — per-worktree time of the last seal Hypher accepted. The Cursor plugin reads it.
-- `state/throttle/` — per-worktree timestamps for the `PostToolUse` 10 s / 60 s windows.
+- `state/saves/` — per-session time of the last seal Hypher accepted. For a Cursor bridge without a chat ID, a second time marker uses a hash of the Git root and the exact successful tool reply. It stores no reply text.
+- `state/throttle/` — per-session timestamps for the `PostToolUse` 10 s / 60 s windows.
 - `state/verdicts/` — queued truth-check verdict reports waiting for the next `Stop`/`PreCompact`/`SessionEnd` flush.
 - `state/cloud/` — cloud session repository-link cache and checkpoint upload throttle.
+- `state/switches/` — a random marker per switched Claude conversation, keyed by a hash of the old session ID. An older bridge then directs the agent to the shell. On `/clear`, also one note per checkout and branch. If the conversation has unsaved edits of its own, it holds the Git tree, commit and latest `HEAD` move from before them, the time, and when and at which tree it was last asked to save. The conversation that starts next takes it, within two minutes. It carries no save confirmation.
 - `state/hook-errors.log` — local error log if a hook throws unexpectedly.
+
+Session files use a hash of the checkout path, host and session ID when supplied.
+A bridge without an ID uses its own connection. A manual shell without an ID
+uses the checkout path alone. The raw host ID stays local. A retry key depends
+on both the session and the request, so different sessions can save the same words without sharing a retry. The
+session files can remain on disk after the conversation ends. The evidence
+age limit applies when the CLI reads the buffer.
 
 In each repository where you save, `refs/hypher/` holds **a local copy of the working tree at the last save on each branch, including untracked files that git does not ignore**. Hypher never pushes it. A mirror remote, or a push rule that covers all refs, would push it, and `hypher doctor` warns about those. `hypher uninstall` leaves these refs in place and prints the command that deletes them.
 
@@ -309,7 +320,7 @@ From 0.6.0. When `hypher init` finds Cursor, it installs a plugin whose two hook
 | A chat starts in a linked repository | `get_project_context` | The project's ID |
 | A chat of 5 seconds or more ends in a linked repository | One handoff to Hypher's agent events | `owner/repo`, branch, commit, project name, why and how long the chat ran, and up to 30 changed file names with their git status. A name that looks like a secret becomes `[file name withheld]` |
 
-In a repository nobody linked, or one linked to two projects, the two hooks send only `list_projects`. File contents, diffs and command output are never sent. When a chat ends, the hook sends no handoff if the agent already saved one. To know that, it reads the CLI's own record of accepted saves, and the end of Cursor's transcript, both on this computer. The transcript is never sent.
+In a repository nobody linked, or one linked to two projects, the two hooks send only `list_projects`. File contents, diffs and command output are never sent. When a chat ends, the hook skips the handoff if that chat already saved. It checks the matching chat’s acceptance time and, if available, the end of Cursor's transcript on this computer. For a `seal` from a bridge without a chat ID, the plugin checks a structured tool reply against the local hash and time marker. A missing match can leave an extra activity entry. The transcript is never sent.
 
 The plugin also installs instructions for the agent: a rule, skills, the `/hypher-brief` and `/hypher-handoff` commands, and the text the start hook gives when it could not load the project. They can ask the agent to call `resolve_project_for_repo` with the repository's `owner/repo` and branch, **also when nobody linked that repository**. For a remote that is not on GitHub, the start hook's text gives the remote URL instead, without any credential in it. In a linked repository they can then ask for `get_project_context`, `get_current_state`, `get_next_move`, `get_synthesis_input`, `write_project_memory` (a project note the agent writes), and `post_agent_event` with a summary the agent writes, the repository, branch and commit. If you run `/hypher-handoff` in a repository nobody linked, the agent can send that `post_agent_event` too, and **Hypher stores it** in your account without a project. `hypher mcp` forwards these calls as [section 5](#5-what-your-agent-sends) says.
 

@@ -1,12 +1,13 @@
 /**
- * How often a PostToolUse hook may record a checkpoint (M3 slice 3). One small file per working directory
+ * How often a PostToolUse hook may record a checkpoint (M3 slice 3). One small file per session and working directory
  * holds the time of the last checkpoint for each kind of tool, so a call that is too soon answers from that
  * file alone, with no git call. A file edit may record every 10 seconds, a command every 60, each counted
  * on its own: a command does not wait for an edit, nor an edit for a command.
  */
 import path from "node:path";
 import { paths } from "./env.mjs";
-import { readJson, sha256, writeJson } from "./fsutil.mjs";
+import { readJson, writeJson } from "./fsutil.mjs";
+import { localKey } from "./localSession.mjs";
 
 export const EDIT_WINDOW_MS = 10_000;
 export const BASH_WINDOW_MS = 60_000;
@@ -23,7 +24,7 @@ export function toolKind(toolName) {
 const WINDOWS = { edit: EDIT_WINDOW_MS, bash: BASH_WINDOW_MS };
 
 function throttleFile(env, cwd) {
-  return path.join(paths(env).stateDir, "throttle", `${sha256(String(cwd)).slice(0, 20)}.json`);
+  return path.join(paths(env).stateDir, "throttle", `${localKey(env, cwd)}.json`);
 }
 
 /**

@@ -9,11 +9,11 @@ import { hookCommand as taggedCommand, installedEvents, installedSpecs, isTagged
 export const HOOK_TAG = "hook claude-code";
 
 /**
- * PostToolUse is two entries, one per tool matcher: a file edit (a checkpoint at most every 10 seconds) and a
- * command (at most every 60, bypassed when an allowlisted check command ran so its exit code is recorded).
+ * Two PostToolUse entries cover edits and hosted saves, then Bash. Only edits and commands take
+ * checkpoints, at most every 10 and 60 seconds respectively, except for allowlisted checks.
  * PostToolUseFailure captures failed allowlisted Bash checks (exit code 1..255) without reading stdout, stderr,
  * or raw error text. The 5-second timeout is a ceiling; a throttled call answers in well under a quarter of a
- * second. Codex has no PostToolUse / PostToolUseFailure hook (M4).
+ * second. Codex records no checkpoints after tools.
  */
 export const EDIT_TOOLS_MATCHER = "Edit|Write|MultiEdit|NotebookEdit";
 export const CLAUDE_HOOKS = [
@@ -21,7 +21,7 @@ export const CLAUDE_HOOKS = [
   { event: "Stop", timeout: 10 },
   { event: "PreCompact", timeout: 15 },
   { event: "SessionEnd", timeout: 15 },
-  { event: "PostToolUse", matcher: EDIT_TOOLS_MATCHER, timeout: 5 },
+  { event: "PostToolUse", matcher: `${EDIT_TOOLS_MATCHER}|mcp__hypher__seal|mcp__hypher__post_agent_event|mcp__hypher__record_ops`, timeout: 5 },
   { event: "PostToolUse", matcher: "Bash", timeout: 5 },
   { event: "PostToolUseFailure", matcher: "Bash", timeout: 5 },
 ];

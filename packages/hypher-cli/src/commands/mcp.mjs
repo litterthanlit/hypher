@@ -13,10 +13,13 @@ import { createInterface } from "node:readline";
 import { createClient, HypherRejected, HypherUnavailable } from "../api.mjs";
 import { loadCredential } from "../credentials.mjs";
 import { CLI_VERSION } from "../env.mjs";
+import { hostedSave } from "../hostedSave.mjs";
+import { bridgeEnv } from "../localSession.mjs";
+import { noteSave } from "../state.mjs";
 import { describeWholeLedger } from "../ledger.mjs";
-import { detectAgent, forAgent, resumeHere, sealHere } from "../session.mjs";
+import { forAgent, resumeHere, sealHere } from "../session.mjs";
 import { sealDecisions, sealRetirements } from "../../vendor/handoffSeal.mjs";
-import { repoIdentity, withoutUrlCredentials } from "../../vendor/hypher-git.mjs";
+import { git, repoIdentity, withoutUrlCredentials } from "../../vendor/hypher-git.mjs";
 import { acknowledgeHere } from "./ack.mjs";
 import { evidenceInput } from "./seal.mjs";
 
@@ -211,6 +214,9 @@ function serializeByCwd(session, cwd, fn) {
 
 /** Run one local tool. Never throws for Hypher being down; says so in text. */
 export async function callLocalTool(name, args, session) {
+  if (!session.env) {
+    return textResult("Claude Code switched conversations. Use `hypher resume`, `hypher ack` and `hypher seal` in the current shell.", true);
+  }
   const cwd = workingDir(args, session.cwd);
   if (!cwd) return textResult("`cwd` must be an absolute path to an existing directory.", true);
   return await serializeByCwd(session, cwd, async () => {
@@ -251,6 +257,10 @@ export async function callLocalTool(name, args, session) {
         else if (read.status === "ready") {
           return textResult(`Nothing was saved yet. This repository already has a handoff. Read it, then call \`seal\` again with what changed.\n\n${read.note}`, true);
         } else if (read.note) return textResult(read.note, true);
+      }
+      if (result.ok && agent === "cursor" && !session.env.HYPHER_HOOK_SESSION_ID) {
+        const root = git(cwd, ["rev-parse", "--show-toplevel"]);
+        if (root) noteSave(session.env, root, Date.now(), result.message);
       }
       return textResult(result.message, !result.ok);
     }
@@ -324,7 +334,14 @@ async function proxy(client, message) {
     return { jsonrpc: "2.0", id: message.id, error: { code: -32001, message: "This computer is not connected to Hypher. Run `hypher init` in a terminal." } };
   }
   try {
-    const response = await client.mcpRaw({ jsonrpc: "2.0", id: message.id, method: message.method, params: message.params }, { timeoutMs: 20_000 });
+    let params = message.params;
+    if (params && Object.hasOwn(params, "_meta")) {
+      // Only the protocol's progress token is needed. Host-specific IDs stay local.
+      const progressToken = params._meta?.progressToken;
+      const valid = typeof progressToken === "string" || Number.isFinite(progressToken);
+      params = { ...params, _meta: valid ? { progressToken } : {} };
+    }
+    const response = await client.mcpRaw({ jsonrpc: "2.0", id: message.id, method: message.method, params }, { timeoutMs: 20_000 });
     if (response && typeof response === "object") return { ...response, id: message.id };
     return { jsonrpc: "2.0", id: message.id, error: { code: -32603, message: "Empty answer from Hypher" } };
   } catch (error) {
@@ -347,10 +364,11 @@ export async function handleMessage(client, message, session = { env: process.en
   if (!message || typeof message !== "object" || message.jsonrpc !== "2.0") {
     return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
   }
-  const agent = session.agent ?? (() => detectAgent(session.env, agentFromClient(session.clientName) ?? "agent"));
+  const host = agentFromClient(message.method === "initialize" ? message.params?.clientInfo?.name : session.clientName);
+  const agent = session.agent ?? (() => String(session.env.HYPHER_AGENT || host || "agent").slice(0, 40));
   // Kept on the shared session: each message gets its own copy of it, and calls only wait in a queue they share.
   session._cwdQueue ??= new Map();
-  const context = { ...session, agent };
+  const context = { ...session, env: bridgeEnv(session, host, message.params?._meta), agent };
   // Notifications (no id) need no answer and stay local.
   if (message.id === undefined || message.id === null) return null;
   const reply = (result) => ({ jsonrpc: "2.0", id: message.id, result });
@@ -377,8 +395,15 @@ export async function handleMessage(client, message, session = { env: process.en
       // The only call the bridge adds to: a bare read_ledger names the repository and branch it was started in.
       // record_ops and every other tool go to Hypher as the client sent them, less a credential in a repository URL.
       const resolved = activeClient(client, session);
-      if (name === "read_ledger") return await proxy(resolved, withLedgerScope(withoutRepoCredentials(message), session));
-      return await proxy(resolved, withoutRepoCredentials(message));
+      const forwarded = withoutRepoCredentials(message);
+      if (name === "read_ledger") return await proxy(resolved, withLedgerScope(forwarded, session));
+      const response = await proxy(resolved, forwarded);
+      try {
+        if (context.env) hostedSave(context.env, context.cwd, name, forwarded.params.arguments, response?.result);
+      } catch {
+        // A missing local marker must never turn a successful hosted save into a failed tool call.
+      }
+      return response;
     }
     case "prompts/list":
       return reply({ prompts: PROMPTS });

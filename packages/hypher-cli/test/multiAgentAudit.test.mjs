@@ -19,7 +19,7 @@ import { paths } from "../src/env.mjs";
 import { handleAgentHook } from "../src/hooks/index.mjs";
 import { enqueue, flushOutbox, listOutbox, oldestAgeMs, shouldFlush } from "../src/outbox.mjs";
 import { resumeHere, sealHere } from "../src/session.mjs";
-import { readWorktreeState, updateWorktreeState, withBranchState } from "../src/state.mjs";
+import { readWorktreeState, updateCheckoutState, withBranchState } from "../src/state.mjs";
 import { repoIdentity, worktreeTreeHash } from "../vendor/hypher-git.mjs";
 import { planLedgerSeal } from "../vendor/ledgerSeal.mjs";
 
@@ -824,7 +824,7 @@ test("P29: backward clock jump does not freeze outbox backoff or silence Stop ho
 
     // 1) Stop hook: askedAt was recorded 24h in the future before clock jumped backward
     const initialTree = worktreeTreeHash(w.repo);
-    updateWorktreeState(w.env, w.repo, (s) => withBranchState(s, "main", {
+    updateCheckoutState(w.env, w.repo, (s) => withBranchState(s, "main", {
       sealTree: initialTree,
       askedAt: future24h,
       askedTree: initialTree,

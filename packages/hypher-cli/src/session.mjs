@@ -6,12 +6,13 @@ import { createClient, describeUnavailable, HypherRejected, HypherUnavailable } 
 import { branchHasSave, readActiveItems, readWholeLedger } from "./ledger.mjs";
 import { CLOUD_NOT_CONNECTED_LINE, cloudUnlinkedLine, findLink, inCloud } from "./cloud.mjs";
 import { CHECKPOINT_MAX_EVIDENCE, filterSafeCheckpointEvidence, readLocalEvidence } from "./evidence.mjs";
-import { canonicalJson, sha256 } from "./fsutil.mjs";
+import { canonicalJson } from "./fsutil.mjs";
+import { localSession, saveKey, sessionKey } from "./localSession.mjs";
 import { dropCheckpoints, flushOutbox } from "./outbox.mjs";
 import { queueVerdict } from "./verdictReports.mjs";
 import { handoffTreeOf, hasNoCommits, NO_COMMITS_LINE, readRepoIdentity, takeSnapshot } from "./snapshot.mjs";
 import { baselineAt, withSaved } from "./unsaved.mjs";
-import { branchState, noteSave, readWorktreeState, updateWorktreeState, withBranchState } from "./state.mjs";
+import { branchState, noteSave, readWorktreeState, updateCheckoutState, updateWorktreeState, withBranchState } from "./state.mjs";
 import { inCodexSandbox, SANDBOX_LINE } from "./env.mjs";
 import { findSecretInValue } from "./secrets.mjs";
 import { mergedPulls } from "./mergedPulls.mjs";
@@ -36,6 +37,8 @@ import {
 } from "../vendor/ledgerSeal.mjs";
 
 // The MCP tool first: in an agent's shell `hypher` may be off PATH or inside Codex's sandbox.
+// Shell expansion keeps a custom home or spaces out of the note. Works off PATH.
+export const INSTALLED_SHIM = '"${HYPHER_HOME:-$HOME/.hypher}/bin/hypher"';
 export const ACK_HINT = "call the `acknowledge` tool of the `hypher` MCP server, or run `hypher ack`";
 /** What a cut list in the note says to do: `--full` prints the rest (mismatch 8 of the M2 design). */
 export const MORE_HINT = "run `hypher resume --full`";
@@ -68,9 +71,12 @@ function refusal(httpStatus, message) {
 
 /** The agent running this command, from its environment. */
 export function detectAgent(env, fallback) {
+  const host = localSession(env)?.[0];
+  if (host === "cursor") return host;
   if (env.HYPHER_AGENT) return String(env.HYPHER_AGENT).slice(0, 40);
+  if (host) return host === "shell" ? "agent" : host;
   if (env.CLAUDECODE === "1" || env.CLAUDE_CODE_ENTRYPOINT) return "claude-code";
-  if (env.CODEX_SANDBOX || env.CODEX_MANAGED_BY_NPM || env.CODEX_THREAD_ID) return "codex";
+  if (env.CODEX_SANDBOX || env.CODEX_MANAGED_BY_NPM) return "codex";
   return fallback ?? "agent";
 }
 
@@ -217,7 +223,11 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     throw error;
   }
 
+  const useShim = destination === "claude-code" && !inCloud(env) && (
+    source === "clear" || source === "resume" || (source === "compact" && readWorktreeState(env, snapshot.root)?.useShim === true)
+  );
   const base = {
+    ...(useShim ? { useShim: true } : {}),
     repository: snapshot.repository,
     projectId: link.projectId,
     destination,
@@ -240,7 +250,8 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
           ...(shown?.evidence?.length ? { checkpointEvidence: shown.evidence } : {}),
         }, snapshot.branch, branchPatch(state));
       });
-      return { status: "no-handoff", note: renderNoHandoffNote({ repository: snapshot.repository, projectName: link.projectName, now, checkpoint: shown, checkpointClock: true }), snapshot, checkpoint: shown };
+      updateCheckoutState(env, snapshot.root, (state) => withBranchState(state, snapshot.branch, branchPatch(state)));
+      return { status: "no-handoff", useShim, note: renderNoHandoffNote({ repository: snapshot.repository, projectName: link.projectName, now, checkpoint: shown, checkpointClock: true }), snapshot, checkpoint: shown };
     }
     return { status: "rejected", note: `Hypher: ${prepared?.error ?? "could not load the handoff"}. Run \`hypher doctor\`.`, snapshot };
   }
@@ -257,7 +268,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   const ledgerNote = typeof prepared.ledgerNote === "string" && prepared.ledgerNote !== "" ? prepared.ledgerNote : null;
   const notice = parsed.readOnly ? readOnlyNotice(proposal.schemaVersion) : null;
   const merged = mergedPulls(snapshot.root, proposal);
-  const ackHint = prepared.receiptId ? ACK_HINT : null;
+  const ackHint = prepared.receiptId ? (useShim ? `run \`${INSTALLED_SHIM} ack\` in the current shell` : ACK_HINT) : null;
   const note = ledgerNote
     ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, mergedPulls: merged, reserve: parsed.readOnly ? 0 : reserve })
     : renderHandoffNote({
@@ -305,6 +316,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
       ...(shownCheckpoint?.evidence?.length ? { checkpointEvidence: shownCheckpoint.evidence } : {}),
     }, snapshot.branch, branchPatch(state));
   });
+  updateCheckoutState(env, snapshot.root, (state) => withBranchState(state, snapshot.branch, branchPatch(state)));
   const wholeLedger = full && ledgerNote
     ? await readWholeLedger(client, { projectId: link.projectId, branch: snapshot.branch })
     : null;
@@ -313,6 +325,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   queueVerdict(env, { receiptId: prepared.receiptId, verdict, now });
   return {
     status: "ready",
+    useShim,
     note,
     readOnly: parsed.readOnly === true,
     verdict,
@@ -349,8 +362,7 @@ const SAVE_UNKNOWN = {
   message: "Hypher could not confirm the save. It may have succeeded. Run `hypher resume` on this branch and check the handoff before saving again.",
 };
 
-// Retry only the original tool arguments. V1 includes the key, and the ledger
-// derives it from the frozen base, branch and ops. Rebuilding would change
+// Retry only the original arguments and key. Rebuilding would change
 // session and evidence timestamps. After uncertainty, only a confirmed revision
 // is conclusive: even an explicit refusal of the retry cannot undo the first call.
 async function sendSave(client, tool, args, env, snapshot) {
@@ -376,6 +388,22 @@ async function sendSave(client, tool, args, env, snapshot) {
   }
   // The last confirmed base and tree stay as they were.
   return null;
+}
+
+/** What a confirmed save changes on its branch, in this session's record and in the one the folder shares. */
+const savedPatch = (snapshot, state) => ({
+  sealTree: snapshot.tree,
+  unconfirmedProject: undefined,
+  askedTree: undefined,
+  ...(branchState(state, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
+});
+
+/** Tell the other sessions in this folder that its files are saved now (unsaved.mjs). */
+function settleCheckout(env, snapshot) {
+  const saved = baselineAt(snapshot);
+  updateCheckoutState(env, snapshot.root, (state) => withBranchState(
+    withSaved(state, saved, sessionKey(env, snapshot.root)), snapshot.branch, savedPatch(snapshot, state),
+  ));
 }
 
 /**
@@ -478,7 +506,7 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     };
     // Same base and same request: same key, so a retry dedupes. A change that
     // returns to earlier content has a newer base, so it is not a duplicate.
-    const idempotencyKey = `seal-${sha256(`${state.baseRevision}\n${canonicalJson(request)}`).slice(0, 40)}`;
+    const idempotencyKey = saveKey(env, state.baseRevision + "\n" + canonicalJson(request));
     try {
       const result = await sendSave(client, "post_agent_event", { ...request, idempotencyKey }, env, snapshot);
       return result ? { result } : { failure: SAVE_UNKNOWN };
@@ -526,17 +554,13 @@ export async function sealHere({ env, cwd, seal, agent, now = Date.now() }) {
     // This was a v1 save, so the ledger flag (if the server turned out not to have one) goes.
     const { ledger: _ledger, ...rest } = current;
     return withBranchState({
-      ...withSaved(rest, baselineAt(snapshot)),
+      ...rest,
       baseRevision: result.revision,
       proposal: saved,
       agent,
-    }, snapshot.branch, {
-      sealTree: tree,
-      unconfirmedProject: undefined,
-      askedTree: undefined,
-      ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
-    });
+    }, snapshot.branch, savedPatch(snapshot, current));
   });
+  settleCheckout(env, snapshot);
   dropCheckpoints(env, snapshot, now);
   return {
     ok: true,
@@ -667,14 +691,15 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   const ledgerRepo = snapshot.tree
     ? { ...snapshot.currentRepo, dirtyFingerprint: `tree:${snapshot.tree}` }
     : snapshot.currentRepo;
-  const checked = checkLedgerCall({
+  const request = {
     source: agent,
     projectId: link.projectId,
     baseRevision: state.baseRevision,
     repo: ledgerRepo,
     ops: planned.ops,
-    labels: planned.labels,
-  });
+  };
+  const keyFor = (args) => localSession(env) ? { idempotencyKey: saveKey(env, canonicalJson(args)) } : {};
+  const checked = checkLedgerCall({ ...request, ...keyFor(request), labels: planned.labels });
   if (!checked.ok) return refused("invalid", checked.error);
   if (!client.apiKey) return notConnected();
 
@@ -682,8 +707,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
     await syncHookEvidenceCheckpoint(client, { snapshot, agent, hookEvidence, now });
   }
 
-  // No idempotency key: the server makes one from the base, the branch, and the ops, and the checks and the session
-  // label are stamped to the minute, so a retry within the minute is the same call and replays.
+  // The legacy manual shell leaves the key to the server. A scoped call has its own retry key.
   const sendOps = async (args) => {
     try {
       const answer = await sendSave(client, "record_ops", args, env, snapshot);
@@ -709,7 +733,8 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
         return rest;
       }),
     };
-    call = await sendOps(downgradedArgs);
+    const { idempotencyKey: _old, ...downgraded } = downgradedArgs;
+    call = await sendOps({ ...downgraded, ...keyFor(downgraded) });
     if (call.early) return call.early;
     lines.push(HOOK_EVIDENCE_DOWNGRADE_LINE);
   }
@@ -732,7 +757,7 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
   // Only the goal is kept up to date: a new branch made from here starts from it.
   const goal = checked.args.ops.findLast((op) => op.type === "seal" && op.goal)?.goal;
   updateWorktreeState(env, snapshot.root, (current) => withBranchState({
-    ...withSaved(current, baselineAt(snapshot)),
+    ...current,
     baseRevision: answer.revision,
     ...(goal && current.proposal ? { proposal: { ...current.proposal, goal } } : {}),
     agent,
@@ -743,12 +768,8 @@ async function sealWithOps({ env, snapshot, link, state, prior, seal, agent, now
       windowStale: true,
       ...(answer.revision > state.baseRevision + 1 ? { unread: true } : {}),
     },
-  }, snapshot.branch, {
-    sealTree: tree,
-    unconfirmedProject: undefined,
-    askedTree: undefined,
-    ...(branchState(current, snapshot.branch).blockedLast ? { blockedLast: false } : {}),
-  }));
+  }, snapshot.branch, savedPatch(snapshot, current)));
+  settleCheckout(env, snapshot);
   dropCheckpoints(env, snapshot, now);
   return {
     result: {

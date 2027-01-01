@@ -64,10 +64,11 @@ async function fakeHypher({ on = true, window = null } = {}) {
         if (!state.head) return answer({ ok: false, code: "no-handoff", error: "No structured handoff is stored for this project." });
         return answer({
           ...state.resumeFields,
-          ok: true, code: "prepared", revision: state.head.revision, proposal: state.head.proposal, savedAt: state.head.savedAt, sourceAgent: "codex", receiptId: "r1",
+          ok: true, code: "prepared", revision: state.head.revision, proposal: state.head.proposal, savedAt: state.head.savedAt, sourceAgent: "codex", receiptId: state.receiptId ?? "r1",
           ...(state.noteValue !== undefined ? { ledgerNote: state.noteValue } : state.on ? { ledgerNote: FIXTURE.note } : {}),
         });
       }
+      if (name === "acknowledge_handoff") return answer({ ok: true, revision: args.revision });
       if (state.saveReply && (name === "record_ops" || name === "post_agent_event")) {
         const reply = state.saveReply(name, args);
         if (reply === null) return res.destroy();
@@ -701,10 +702,11 @@ test("the seal tool says lists are added, never replaced, and takes open and ops
 test("the bridge's seal tool saves through the ledger, and a bare read_ledger names the repository and branch; record_ops goes through untouched", async () => {
   const w = await world();
   try {
-    await resume(w);
     const { createClient } = await import("../src/api.mjs");
     const client = createClient({ env: w.env });
     const session = { env: w.env, cwd: w.repo, clientName: "codex-mcp-client" };
+    const read = await handleMessage(client, { jsonrpc: "2.0", id: 0, method: "tools/call", params: { name: "resume", arguments: {} } }, session);
+    assert.equal(read.result.isError, undefined);
     const sealed = await handleMessage(client, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "seal", arguments: { nextAction: "Via the bridge", open: ["Write tests"], ops: [{ type: "decision.retire", id: "d-2", reason: "Out" }] } } }, session);
     assert.equal(sealed.result.isError, undefined, sealed.result.content[0].text);
     assert.match(sealed.result.content[0].text, /^Saved ledger revision 3 /);
@@ -844,3 +846,227 @@ for (const on of [false, true]) {
     } finally { await w.hypher.close(); }
   });
 }
+
+for (const on of [false, true]) {
+  test(`shared checkout: MCP receipts and base revisions belong to the reading thread (ledger ${on})`, async (t) => {
+    const w = await world({ on });
+    t.after(() => w.hypher.close());
+    const { createClient } = await import("../src/api.mjs");
+    const client = createClient({ env: w.env });
+    const connection = { env: w.env, cwd: w.repo, clientName: "codex-mcp-client" };
+    const call = (threadId, name, args) => handleMessage(client, {
+      jsonrpc: "2.0", id: 1, method: "tools/call",
+      params: { name, arguments: args ?? {}, _meta: { sessionId: "shared-parent", threadId } },
+    }, connection);
+    w.hypher.state.receiptId = "receipt-first";
+    await call("local-first", "resume");
+    w.hypher.state.head.revision = 3;
+    w.hypher.state.receiptId = "receipt-second";
+    await call("local-second", "resume");
+    await call("local-first", "acknowledge");
+    await call("local-first", "seal", { nextAction: "Test checkout" });
+    await call("local-second", "acknowledge");
+    assert.deepEqual(w.hypher.calls("acknowledge_handoff").map(({ args }) => [args.receiptId, args.revision]),
+      [["receipt-first", 2], ["receipt-second", 3]]);
+    const [{ args }] = w.hypher.calls(on ? "record_ops" : "post_agent_event");
+    assert.equal(on ? args.baseRevision : args.expectedBaseRevision, 2);
+    assert.doesNotMatch(JSON.stringify(w.hypher.state.requests), /local-first|local-second|shared-parent/);
+  });
+
+  test(`shared checkout: identical requests get distinct keys across sessions and exact retries (ledger ${on})`, async (t) => {
+    const w = await world({ on });
+    t.after(() => w.hypher.close());
+    const a = { ...w.env, CODEX_THREAD_ID: "thread-first" };
+    const b = { ...w.env, CODEX_THREAD_ID: "thread-second" };
+    await resume(w, { env: a });
+    await resume(w, { env: b });
+    const same = { nextAction: "Review the same case" };
+    w.hypher.state.saveReply = () => null;
+    assert.equal((await seal(w, same, { env: a })).ok, false);
+    await resume(w, { env: b });
+    assert.equal((await seal(w, same, { env: a })).ok, false);
+    w.hypher.state.saveReply = null;
+    assert.equal((await seal(w, same, { env: b })).ok, true);
+    const calls = w.hypher.calls(on ? "record_ops" : "post_agent_event");
+    assert.equal(calls.length, 3, "the second reader cannot clear an interrupted save");
+    assert.deepEqual(calls[0].args, calls[1].args);
+    assert.ok(calls[0].args.idempotencyKey);
+    assert.notEqual(calls[0].args.idempotencyKey, calls[2].args.idempotencyKey);
+    assert.doesNotMatch(JSON.stringify(calls), /thread-first|thread-second/);
+  });
+}
+
+test("shared checkout: a proxy never sends host session metadata to the service", async () => {
+  let sent;
+  const client = { apiKey: KEY, mcpRaw: async request => { sent = request; return { result: {} }; } };
+  const env = { HOME: "/dev/null", HYPHER_CREDENTIAL_STORE: "file" };
+  await handleMessage(client, { jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name: "list_projects", arguments: {}, _meta: { threadId: "local-thread", sessionId: "local-parent", conversation_id: "local-chat", private: { otherId: "secret" }, progressToken: "progress" } },
+  }, { env, clientName: "codex", cwd: "/dev/null" });
+  assert.deepEqual(sent.params._meta, { progressToken: "progress" });
+});
+
+test("shared checkout: independent stdio connections without thread IDs cannot borrow a read", async (t) => {
+  const w = await world();
+  t.after(() => w.hypher.close());
+  const { createClient } = await import("../src/api.mjs");
+  const client = createClient({ env: w.env });
+  const a = { env: w.env, cwd: w.repo, clientName: "editor" };
+  const b = { ...a };
+  const call = (connection, name) => handleMessage(client, {
+    jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} },
+  }, connection);
+  await call(a, "resume");
+  assert.equal((await call(b, "acknowledge")).result.isError, true);
+  assert.equal(w.hypher.calls("acknowledge_handoff").length, 0);
+  assert.equal((await call(a, "acknowledge")).result.isError, undefined);
+});
+
+test("shared checkout: one Claude Code session cannot claim the other's checks", async (t) => {
+  const w = await world();
+  t.after(() => w.hypher.close());
+  const event = (id, command) => handleAgentHook("claude-code", "PostToolUse", {
+    cwd: w.repo, session_id: id, tool_name: "Bash", tool_input: { command }, tool_response: { interrupted: false },
+  }, w.env);
+  for (const id of ["a", "b"]) {
+    await handleAgentHook("claude-code", "SessionStart", { cwd: w.repo, session_id: id }, w.env);
+  }
+  await event("a", "npm test");
+  await event("b", "npm run typecheck");
+  const result = await sealHere({ env: { ...w.env, CLAUDE_CODE_SESSION_ID: "a" }, cwd: w.repo, agent: "claude-code", seal: { nextAction: "Test" } });
+  assert.equal(result.ok, true, result.message);
+  const [{ args }] = w.hypher.calls("record_ops");
+  assert.deepEqual(args.ops.filter(op => op.type === "evidence.record").map(op => op.command), ["npm test"]);
+});
+
+test("an MCP client cannot spend an unrelated parent's receipt or mislabel the active thread", async (t) => {
+  const w = await world();
+  t.after(() => w.hypher.close());
+  const { createClient } = await import("../src/api.mjs");
+  const client = createClient({ env: w.env });
+  const call = (connection, name, _meta) => handleMessage(client, {
+    jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {}, _meta },
+  }, connection);
+  const env = { ...w.env, HYPHER_AGENT: undefined, CODEX_THREAD_ID: "parent" };
+  const host = { env, cwd: w.repo, clientName: "codex-mcp-client" };
+  await call(host, "resume");
+  for (const clientName of ["claude-code", "editor"]) {
+    assert.equal((await call({ ...host, clientName }, "acknowledge")).result.isError, true, clientName);
+  }
+  assert.equal(w.hypher.calls("acknowledge_handoff").length, 0);
+  await call({ ...host, env: { ...env, CLAUDE_CODE_SESSION_ID: "old" } }, "resume", { threadId: "child" });
+  assert.equal(w.hypher.calls("prepare_handoff").at(-1).args.destination, "codex");
+});
+
+for (const reason of ["clear", "resume"]) {
+  test("a surviving Claude bridge cannot use the previous conversation after " + reason, async (t) => {
+    const w = await world();
+    t.after(() => w.hypher.close());
+    const { createClient } = await import("../src/api.mjs");
+    const client = createClient({ env: w.env });
+    const connection = { env: { ...w.env, CLAUDE_CODE_SESSION_ID: "before" }, clientName: "claude-code", cwd: w.repo };
+    const call = (name) => handleMessage(client, {
+      jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { nextAction: "Test" } },
+    }, connection);
+    const hook = (event, id, fields) => handleAgentHook("claude-code", event, { cwd: w.repo, session_id: id, ...fields }, w.env);
+    w.hypher.state.receiptId = "receipt-before";
+    await hook("SessionStart", "before", { source: "startup" });
+    assert.equal((await call("acknowledge")).result.isError, undefined);
+    await hook("SessionEnd", "before", { reason });
+    w.hypher.state.receiptId = "receipt-after";
+    for (const source of [reason, "compact"]) {
+      const after = await hook("SessionStart", "after", { source });
+      const note = after.hookSpecificOutput.additionalContext;
+      assert.match(note, /bin\/hypher" ack/);
+      assert.match(note, /bin\/hypher" seal --next/);
+      assert.doesNotMatch(note, /call the `(?:seal|acknowledge)` tool/);
+    }
+    for (const name of ["acknowledge", "seal", "resume"]) {
+      const { result } = await call(name);
+      assert.equal(result.isError, true, name);
+      assert.match(result.content[0].text, /shell/);
+    }
+    assert.equal(w.hypher.calls("record_ops").length, 0);
+    const { acknowledgeHere } = await import("../src/commands/ack.mjs");
+    const result = await acknowledgeHere({ env: { ...w.env, CLAUDE_CODE_SESSION_ID: "after" }, cwd: w.repo });
+    assert.equal(result.ok, true);
+    assert.deepEqual(w.hypher.calls("acknowledge_handoff").map(c => c.args.receiptId), ["receipt-before", "receipt-after"]);
+  });
+}
+
+test("a Claude switch outside the repository still retires its previous bridge", async (t) => {
+  const w = await world();
+  t.after(() => w.hypher.close());
+  const { createClient } = await import("../src/api.mjs");
+  const connection = { env: { ...w.env, CLAUDE_CODE_SESSION_ID: "before" }, clientName: "claude-code", cwd: w.repo };
+  const call = (name) => handleMessage(createClient({ env: w.env }), {
+    jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} },
+  }, connection);
+  w.hypher.state.receiptId = "before";
+  await call("resume");
+  await handleAgentHook("claude-code", "SessionEnd", { cwd: w.home, session_id: "before", reason: "clear" }, w.env);
+  assert.equal((await call("acknowledge")).result.isError, true);
+  assert.equal(w.hypher.calls("acknowledge_handoff").length, 0);
+});
+
+for (const revert of [true, false]) {
+  test(`a second Claude clear after a save starts from that save (revert: ${revert})`, async (t) => {
+    const w = await world();
+    t.after(() => w.hypher.close());
+    const hook = (event, id, fields) => handleAgentHook("claude-code", event, { cwd: w.repo, session_id: id, ...fields }, w.env);
+    const clear = async (id, next) => {
+      await hook("SessionEnd", id, { reason: "clear" });
+      await hook("SessionStart", next, { source: "clear" });
+    };
+    await hook("SessionStart", "original", { source: "startup" });
+    writeFileSync(path.join(w.repo, "a.txt"), "edited\n");
+    await hook("PostToolUse", "original", { tool_name: "Edit", tool_input: { file_path: path.join(w.repo, "a.txt") } });
+    await clear("original", "second");
+    const result = await seal(w, { nextAction: "Test" }, {
+      env: { ...w.env, CLAUDE_CODE_SESSION_ID: "second" }, agent: "claude-code", now: Date.now(),
+    });
+    assert.equal(result.ok, true, result.message);
+    await clear("second", "third");
+    if (revert) writeFileSync(path.join(w.repo, "a.txt"), "one\n");
+    assert.equal((await hook("Stop", "third"))?.decision, revert ? "block" : undefined);
+  });
+}
+
+test("a second Claude clear after the edit was undone has nothing left to save, even once a peer saved", async (t) => {
+  const w = await world();
+  t.after(() => w.hypher.close());
+  const hook = (event, id, fields) => handleAgentHook("claude-code", event, { cwd: w.repo, session_id: id, ...fields }, w.env);
+  await hook("SessionStart", "original", { source: "startup" });
+  writeFileSync(path.join(w.repo, "a.txt"), "edited\n");
+  await hook("PostToolUse", "original", { tool_name: "Edit", tool_input: { file_path: path.join(w.repo, "a.txt") } });
+  await hook("SessionEnd", "original", { reason: "clear" });
+  await hook("SessionStart", "second", { source: "clear" });
+  writeFileSync(path.join(w.repo, "a.txt"), "one\n");
+  await hook("SessionEnd", "second", { reason: "clear" });
+  await hook("SessionStart", "third", { source: "clear" });
+  const peer = { ...w.env, CODEX_THREAD_ID: "peer" };
+  await resume(w, { env: peer });
+  writeFileSync(path.join(w.repo, "b.txt"), "the peer's\n");
+  assert.equal((await seal(w, { nextAction: "Test" }, { env: peer })).ok, true);
+  assert.equal(await hook("Stop", "third"), null);
+});
+
+test("shared checkout: nested shells and hooks cannot borrow a parent host's read", async (t) => {
+  const w = await world();
+  t.after(() => w.hypher.close());
+  const parent = { ...w.env, CLAUDE_CODE_SESSION_ID: "parent" };
+  w.hypher.state.receiptId = "parent-read";
+  await resume(w, { env: parent, destination: "claude-code" });
+  w.hypher.state.receiptId = "child-read";
+  await handleAgentHook("codex", "SessionStart", { cwd: w.repo, source: "startup" }, parent);
+  const { acknowledgeHere } = await import("../src/commands/ack.mjs");
+  const ack = await acknowledgeHere({ env: parent, cwd: w.repo });
+  assert.equal(ack.ok, true);
+  assert.equal(w.hypher.calls("acknowledge_handoff").at(-1).args.receiptId, "parent-read");
+  const nested = { ...parent, CODEX_THREAD_ID: "child" };
+  const saved = await seal(w, { nextAction: "Test" }, { env: nested });
+  assert.equal(saved.code, "no-base");
+  assert.equal(w.hypher.calls("record_ops").length, 0);
+  await resume(w, { env: nested });
+  assert.equal((await seal(w, { nextAction: "Test" }, { env: nested })).ok, true);
+});

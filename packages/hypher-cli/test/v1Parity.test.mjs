@@ -51,11 +51,12 @@
  * A NINTH difference is declared: Hypher works in the background. In the notes, the first-reply line and the line after "no
  * handoff" have new words. A SessionStart hook's context ends with `quietRules`, wherever a save is possible. The Stop
  * request is one short sentence, and the person's copy of "Hypher unavailable" is in plain words. Before it asks, it reads
- * whether the same files were saved through another door, and stays silent when they were or when Hypher is down. A start that Hypher refused shows the person one plain line. The state file gains `settled` and `sessions`. Each is turned back into the old words
+ * whether the same files were saved through another door, and stays silent when they were or when Hypher is down. A start that Hypher refused shows the person one plain line. How far a folder's files are saved has a file of its own (`state/checkouts`). Each is turned back into the old words
  * below, only as an exact match, and the steps are listed.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { canonicalJson, sha256 } from "../src/fsutil.mjs";
 import { NO_RETRY } from "../src/session.mjs";
 import { readFileSync } from "node:fs";
 import { recordV1Parity } from "./v1Parity.mjs";
@@ -156,7 +157,7 @@ test("no recorded scenario sends a SessionStart source of compact or clear", () 
   assert.equal(/source:\s*["'](?:compact|clear)["']/.test(scenarios), false);
 });
 
-test("off and shadow: every request, every printed line, and the state file are as in 0.1.8, except the --full hint", async () => {
+test("off and shadow: every request, every printed line, and the state file are as in 0.1.8 except the declared differences", async () => {
   const now = await recordV1Parity();
 
   // The fourth declared difference: the clock time. Listed with its place, then taken out of the text before the comparison.
@@ -170,7 +171,7 @@ test("off and shadow: every request, every printed line, and the state file are 
   const text = JSON.stringify(now.scenarios).replace(CHECKPOINT_CLOCK, "$1$3");
   assert.equal(new Date(PINNED_NOW - 4 * 60_000).toISOString().slice(0, 16), "2025-10-09T08:49", "the one inserted time is the pinned time minus 4 minutes");
 
-  // The declared difference, and only it: every "--full" is the hint inside a cut list's "(N more: …)".
+  // The first declared difference: every "--full" is the hint inside a cut list's "(N more: …)".
   const hints = text.match(/--full/g) ?? [];
   const inCutLists = text.match(/\(\d+ more: run `hypher resume --full`\)/g) ?? [];
   assert.equal(hints.length, inCutLists.length, "--full appears outside a cut list");
@@ -346,11 +347,42 @@ test("off and shadow: every request, every printed line, and the state file are 
         expected.stdout[0] = expected.stdout[0].replace(onlyAdded,
           'Retire one that no longer holds (--retire-constraint "C1" --why "…"), or ask the builder which one can go. Constraints: C1 "No new payment provider in v1".');
       }
+      // Same v1 request as the golden, but two sessions can no longer share a retry key.
+      for (const { body } of expected.requests) {
+        if (body?.params?.name !== "post_agent_event") continue;
+        const { idempotencyKey, ...request } = body.params.arguments;
+        const original = request.expectedBaseRevision + "\n" + canonicalJson(request);
+        assert.equal(idempotencyKey, "seal-" + sha256(original).slice(0, 40), label);
+        const scoped = JSON.stringify([["claude-code", "parity-session"], original]);
+        body.params.arguments.idempotencyKey = "seal-" + sha256(scoped).slice(0, 40);
+      }
+      // In the mixed-host steps, compare BOTH complete records. The inactive host keeps its previous
+      // receipt and reminders. Sorting removes only the machine-dependent hash order of the filenames.
+      if (label === "resume-ready / SessionStart hook (codex) after a hand edit" ||
+          label === "resume-ready / hypher resume with a newer checkpoint") {
+        expected.state.push(scenario.steps[at - 1].state[0]);
+      } else if (label === "hooks-stop / Stop hook (claude-code), stop_hook_active") {
+        const previous = scenario.steps[at - 1].state[0];
+        expected.state = [previous, { root: previous.root, branches: { main: { blockedLast: false } } }];
+      } else if (label === "hooks / SessionStart hook (a handoff)") {
+        const branch = expected.state[0].branches.main;
+        expected.state[0].branches.main = { sealTree: branch.sealTree };
+        expected.state.push(scenario.steps.find(s => s.step === "Stop hook, asked once already").state[0]);
+      } else if (label === "hooks / hook with a payload that is not JSON") {
+        const codex = structuredClone(scenario.steps[at - 1].state[0]);
+        codex.branches.main = { sealTree: codex.branches.main.sealTree };
+        expected.state.push(codex);
+      }
       const actual = replayed[index].steps[at];
       if (Array.isArray(actual.state)) {
-        const known = actual.state.map(({ settled: _settled, sessions: _sessions, ...rest }) => rest).filter((file) => file.repository || file.branches);
+        const known = actual.state.filter((file) => file.repository || file.branches);
         actual.state = JSON.stringify(known) === JSON.stringify(before) ? "unchanged" : known;
         before = known;
+      }
+      if (Array.isArray(expected.state) && expected.state.length > 1) {
+        const order = (a, b) => canonicalJson(a).localeCompare(canonicalJson(b));
+        expected.state.sort(order);
+        actual.state.sort(order);
       }
       if (expected.stdout?.[0]?.startsWith('{"decision":"block"')) {
         saveRequestSteps.push(label);
@@ -360,7 +392,7 @@ test("off and shadow: every request, every printed line, and the state file are 
         assert.equal(`${question.method} ${question.route}`, "GET /api/cli/ledger?section=workstreams&limit=1&projectId=p_widgets&branch=main", label);
         actual.requests = others;
       }
-      // With no session start before it, the first Stop now keeps its starting point in `settled` or `sessions`.
+      // With no session start before it, the first Stop now keeps its starting point with the folder.
       if (label === "resume-unavailable / Stop hook (claude-code)") delete expected.state[0].branches.main.sealTree;
       assert.deepEqual(actual, expected, label);
     }

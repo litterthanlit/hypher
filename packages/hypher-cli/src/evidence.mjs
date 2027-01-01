@@ -1,7 +1,7 @@
 /**
  * Hook-captured evidence (M3b / Plan 013 + D1): allowlist of check commands,
  * secret/credential drop, Claude Code PostToolUse / PostToolUseFailure
- * extraction, and bounded per-worktree local storage.
+ * extraction, and bounded per-session local storage.
  *
  * Privacy invariant: stdout, stderr, and raw error text are NEVER read, stored,
  * or returned. Only the allowlisted, secret-scanned command line, integer exit
@@ -9,7 +9,8 @@
  */
 import path from "node:path";
 import { paths } from "./env.mjs";
-import { readJson, sha256, writeJson } from "./fsutil.mjs";
+import { readJson, writeJson } from "./fsutil.mjs";
+import { localKey } from "./localSession.mjs";
 import { EVIDENCE_MAX_COMMAND, isCheckCommand, parseCheckCommand } from "../vendor/checkCommand.mjs";
 
 export { EVIDENCE_MAX_COMMAND, isCheckCommand, parseCheckCommand };
@@ -97,10 +98,10 @@ export function extractBashEvidence(event, input) {
   return null;
 }
 
-// ---------------------------------------------------------------- local per-worktree evidence store
+// ---------------------------------------------------------------- local per-session evidence store
 
 function evidenceFile(env, root) {
-  return path.join(paths(env).stateDir, "evidence", `${sha256(String(root)).slice(0, 20)}.json`);
+  return path.join(paths(env).stateDir, "evidence", `${localKey(env, root)}.json`);
 }
 
 function isValidStoredEntry(entry, now) {
@@ -115,7 +116,7 @@ function isValidStoredEntry(entry, now) {
 }
 
 /**
- * Record one hook-captured check in the local per-worktree buffer (mode 0600, max 20 entries, 7-day TTL).
+ * Record one hook-captured check in the local per-session buffer (mode 0600, max 20 entries, 7-day TTL).
  * Deduplicates by command on the same branch (newest wins). Never stores command output.
  */
 export function recordLocalEvidence(env, root, branch, item, now = Date.now()) {

@@ -475,7 +475,7 @@ test("init --repo merges with the builder's settings, keeps their hooks and keys
   assert.deepEqual(settings.hooks.PreCompact, [{ hooks: [{ ...run1("PreCompact"), timeout: 15 }] }]);
   assert.deepEqual(settings.hooks.SessionEnd, [{ hooks: [{ ...run1("SessionEnd"), timeout: 15 }] }]);
   assert.deepEqual(settings.hooks.PostToolUse.slice(1), [
-    { matcher: "Edit|Write|MultiEdit|NotebookEdit", hooks: [{ ...run1("PostToolUse"), timeout: 5 }] },
+    { matcher: "Edit|Write|MultiEdit|NotebookEdit|mcp__hypher__seal|mcp__hypher__post_agent_event|mcp__hypher__record_ops", hooks: [{ ...run1("PostToolUse"), timeout: 5 }] },
     { matcher: "Bash", hooks: [{ ...run1("PostToolUse"), timeout: 5 }] },
   ]);
   assert.deepEqual(settings.hooks.PostToolUseFailure, [

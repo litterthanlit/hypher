@@ -538,29 +538,55 @@ export function textLooksLikePostedHandoff(text) {
     && /"kind"\s*:\s*"handoff"/i.test(slice);
 }
 
-export function transcriptHasHandoff(transcriptPath) {
+// A hook's chat ID may be missing in a shared MCP process. Only match a
+// successful tool result with a local receipt for the exact text and checkout.
+// A tool request, user quote or refusal does not establish a save.
+function acceptedBridgeSeal(slice, { cwd, env, startedAt }) {
+  const dir = env?.HYPHER_HOOK_SAVES_DIR;
+  if (!dir || !cwd || !Number.isFinite(startedAt)) return false;
+  let root;
+  for (const line of slice.split("\n").reverse()) {
+    if (!line.includes("seal")) continue;
+    let item;
+    try { item = JSON.parse(line); } catch { continue; }
+    if (item?.role !== "tool" || item.isError || !["seal", "mcp_hypher_seal", "mcp__hypher__seal"].includes(item.name)) continue;
+    const text = typeof item.content === "string" ? item.content : item.content?.[0]?.text;
+    if (typeof text !== "string" || !text.startsWith("Saved ")) continue;
+    root ||= runGit(cwd, ["rev-parse", "--show-toplevel"]);
+    if (!root) return false;
+    if (hasSaveSince(dir, [root, "cursor-result", text], startedAt)) return true;
+  }
+  return false;
+}
+
+export function transcriptHasHandoff(transcriptPath, chat = {}) {
   const file = String(transcriptPath ?? "").trim();
   if (!file) return false;
   try {
     const raw = readFileSync(file, "utf8");
     const slice = raw.length > 200_000 ? raw.slice(-200_000) : raw;
-    return textLooksLikePostedHandoff(slice);
+    return textLooksLikePostedHandoff(slice) || acceptedBridgeSeal(slice, chat);
   } catch {
     return false;
   }
 }
 
 /**
- * True when the CLI, through `seal` or `hypher seal`, saved a handoff from this checkout since the chat started. It
+ * True when the CLI, through `seal` or `hypher seal`, saved a handoff from this chat since it started. It
  * reads the CLI's own record of a save Hypher accepted, so a refused save does not count. `hypher init` sets the folder.
  */
-export function sealedSince(cwd, startedAt, env = process.env) {
+export function sealedSince(cwd, startedAt, env = process.env, sessionId = env.HYPHER_HOOK_SESSION_ID) {
   const dir = String(env.HYPHER_HOOK_SAVES_DIR ?? "").trim();
-  if (!dir || !cwd || !Number.isFinite(startedAt)) return false;
+  if (!dir || !cwd || !sessionId || !Number.isFinite(startedAt)) return false;
   const root = runGit(cwd, ["rev-parse", "--show-toplevel"]);
   if (!root) return false;
+  return hasSaveSince(dir, [root, "cursor", sessionId], startedAt);
+}
+
+function hasSaveSince(dir, identity, startedAt) {
   try {
-    const name = createHash("sha256").update(root).digest("hex").slice(0, 20);
+    // Same local key as the CLI. A checkout-wide marker cannot identify a named chat.
+    const name = createHash("sha256").update(JSON.stringify(identity)).digest("hex").slice(0, 20);
     return JSON.parse(readFileSync(join(dir, `${name}.json`), "utf8")).sealedAt >= startedAt;
   } catch {
     return false;
@@ -592,7 +618,9 @@ export async function runSessionEnd({
     return { skipped: skip };
   }
 
-  if (transcriptHasHandoff(env.CURSOR_TRANSCRIPT_PATH)) {
+  const startedAt = marker?.startedAt ?? Date.now() - Number(input.duration_ms);
+  const cwd = git?.cwd || env.CURSOR_PROJECT_DIR || env.CLAUDE_PROJECT_DIR || process.cwd();
+  if (transcriptHasHandoff(env.CURSOR_TRANSCRIPT_PATH, { cwd, env, startedAt })) {
     if (sessionId) writeMarker(sessionId, { ...(marker ?? {}), phase: "end", posted: true, skip: "agent-already-posted" }, env);
     return { skipped: "agent-already-posted" };
   }
@@ -604,7 +632,7 @@ export async function runSessionEnd({
   }
 
   const detected = git ?? detectGitIdentity(env.CURSOR_PROJECT_DIR || env.CLAUDE_PROJECT_DIR || process.cwd());
-  if (sealedSince(detected.cwd, marker?.startedAt ?? Date.now() - Number(input.duration_ms), env)) {
+  if (sealedSince(detected.cwd, startedAt, env, sessionId)) {
     if (sessionId) writeMarker(sessionId, { ...(marker ?? {}), phase: "end", posted: true, skip: "agent-already-saved" }, env);
     return { skipped: "agent-already-saved" };
   }

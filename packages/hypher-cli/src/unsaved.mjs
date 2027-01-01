@@ -6,11 +6,15 @@
  * So the files alone are not the test. The baseline remembers the files, the commit, and the newest entry of Git's own
  * record of HEAD moves, and a change counts as arrived only when every step since then proves it. Anything not proven
  * counts as this session's work: an extra request is better than a lost reason.
+ *
+ * Every session in a folder follows that rule, and a save there settles them all, because nothing in the files says who
+ * changed them. One thing does: a session that used an edit tool itself has reasons of its own. `edited` keeps the
+ * baseline it had then, and a save that is known to be another session's leaves that alone.
  */
 import { branchState } from "./state.mjs";
 import { git } from "../vendor/hypher-git.mjs";
 
-/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean, untaught?: boolean, asked?: { commit: string, move: string | null } }} Baseline `untaught`: this session's start could not say how to save. `asked`: where HEAD was when Stop last asked. */
+/** @typedef {{ tree: string, commit?: string, move?: string | null, reminded?: boolean, untaught?: boolean, asked?: { commit: string, move: string | null }, hosted?: Baseline }} Baseline `untaught`: this session's start could not say how to save. `asked`: where HEAD was when Stop last asked. `hosted`: where a hosted save seen here since then left the files. */
 
 const MAX_MOVES = 100;
 const MAX_SESSIONS = 12;
@@ -159,22 +163,49 @@ export function withSessionBaseline(state, sessionId, base) {
   return { ...state, sessions: Object.fromEntries([...Object.entries(others), [sessionId, keepUntaught(old, base)]].slice(-MAX_SESSIONS)) };
 }
 
-/** A save covers the whole folder, so it settles every session in it. */
-export function withSaved(state, base) {
-  return { ...state, settled: base, sessions: Object.fromEntries(Object.entries(state.sessions ?? {}).map(([id, old]) => [id, keepUntaught(old, base)])) };
+/** Keep the baseline a session had at its first own edit since its last save. With no baseline, forget that it edited. */
+export function withEdited(state, sessionId, base) {
+  const { [sessionId]: _old, ...others } = state.edited ?? {};
+  return { ...state, edited: Object.fromEntries([...Object.entries(others), ...(base ? [[sessionId, base]] : [])].slice(-MAX_SESSIONS)) };
+}
+
+/**
+ * A save covers the whole folder, so it settles every session in it, except others that edited files themselves. When
+ * Hypher cannot tell which session saved, it may have been any of them, so it settles those too.
+ */
+export function withSaved(state, base, saver) {
+  const saved = { ...state, settled: base, sessions: Object.fromEntries(Object.entries(state.sessions ?? {}).map(([id, old]) => [id, keepUntaught(old, base)])) };
+  return saver ? withEdited(saved, saver) : { ...saved, edited: {} };
 }
 
 /** A save seen on the server covers the files here. A session keeps its baseline while it has a commit elsewhere. */
 export function withSavedElsewhere(state, snapshot) {
   const settled = baselineAt(snapshot);
-  const settle = (old) => (old && leftWorkBehind(snapshot.root, old, snapshot) ? old : keepUntaught(old, settled));
-  return { ...state, settled: settle(state.settled), sessions: Object.fromEntries(Object.entries(state.sessions ?? {}).map(([id, old]) => [id, settle(old)])) };
+  const left = (old) => leftWorkBehind(snapshot.root, old, snapshot);
+  const settle = (old) => (old && left(old) ? old : keepUntaught(old, settled));
+  return {
+    ...state,
+    settled: settle(state.settled),
+    sessions: Object.fromEntries(Object.entries(state.sessions ?? {}).map(([id, old]) => [id, settle(old)])),
+    edited: Object.fromEntries(Object.entries(state.edited ?? {}).filter(([, old]) => left(old))),
+  };
+}
+
+/** A hosted save seen in this session counts like Hypher's own answer that these files are saved, for as long as they stay. */
+export function withHostedSave(state, snapshot, saver) {
+  const hosted = baselineAt(snapshot);
+  const left = (old) => leftWorkBehind(snapshot.root, old, snapshot);
+  const cover = (old) => (old && !left(old) ? { ...old, hosted } : old);
+  const covered = { ...state, settled: cover(state.settled), sessions: Object.fromEntries(Object.entries(state.sessions ?? {}).map(([id, old]) => [id, cover(old)])) };
+  const edited = state.edited?.[saver];
+  return edited && left(edited) ? covered : withEdited(covered, saver);
 }
 
 /** Whether a save of the files here, made through another door, covers everything this session did. */
 export const savedHereCovers = (snapshot, base) => snapshot.tree !== base.tree && !leftWorkBehind(snapshot.root, base, snapshot);
 
 export function hasUnsavedWork(snapshot, base) {
+  if (base.hosted && !hasUnsavedWork(snapshot, base.hosted)) return false;
   if (snapshot.tree !== base.tree) return !onlyArrived(snapshot.root, base, snapshot);
   // The same files as before can still hide a commit made on another branch in between.
   return Boolean(base.move) && moves(snapshot.root)[0] !== base.move && !onlyArrived(snapshot.root, base, snapshot);
