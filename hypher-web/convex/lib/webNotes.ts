@@ -5,7 +5,7 @@
  */
 import type { Doc } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
-import { LEDGER_MAX_GOAL, LEDGER_MAX_TEXT, type LedgerOp } from "../../shared/ledgerOps";
+import { LEDGER_MAX_GOAL, LEDGER_MAX_TEXT, parseLedgerOp, type LedgerOp } from "../../shared/ledgerOps";
 import { ledgerModeOf } from "../../shared/ledgerStore";
 import { NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../../shared/ledgerV1";
 import {
@@ -21,7 +21,6 @@ import {
   splitSentences,
 } from "../../shared/projectMemoryGenerate";
 import { wentWithItsNote } from "../../shared/rejectedIdeas";
-import { findSecretInValue } from "../../shared/secretScan";
 import { saysTheSame, UNOBSERVED_GIT_REF } from "../../shared/structuredHandoff";
 import { API_CAPTURE_SOURCE, captureStandsInProject, mayBeAgentWritten } from "./captureChecks";
 import { captureGuidanceKeys, clipText, extractLedgerOpsForCapture, guidanceKey } from "./captureLedgerBridge";
@@ -70,12 +69,18 @@ function withoutHeld(note: Note, held: string[]): Note | null {
   return left.length ? { ...note, content: left.join("\n") } : null;
 }
 
-/** Each text once, as the ledger keeps it. */
+/** A text as the ledger keeps it, or "" for one it refuses, like a secret: one of those would refuse all the others with it. */
+function ledgerText(text = "", max = LEDGER_MAX_TEXT): string {
+  const clean = clipText(text.replace(/[\u0000-\u001f\u007f]+/g, " "), max);
+  return parseLedgerOp({ type: "seal", goal: clean, nextAction: NO_NEXT_ACTION_YET }).ok ? clean : "";
+}
+
+/** Each text once. */
 function unique(texts: string[]): string[] {
   const seen = new Set<string>();
-  return texts.map((text) => clipText(text.replace(/[\u0000-\u001f\u007f]+/g, " "))).filter((text) => {
+  return texts.map((text) => ledgerText(text)).filter((text) => {
     const key = text.toLowerCase();
-    return key && !seen.has(key) && !findSecretInValue(text) && seen.add(key);
+    return key && !seen.has(key) && seen.add(key);
   });
 }
 
@@ -148,10 +153,14 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
     ...expandConstraintLines(lines.filter(looksLikeConstraint)),
   ], memory.constraints, /^constraint:\s*/i);
   const blockers = withMemory([...takenAs("blocker.add"), ...typedBlockers], reports === undefined ? memory.blockers : []);
-  // The memory can hold a task with its label and without.
+  // The memory can hold a task with its label and without. The label stays on words the ledger refuses alone.
+  const labelled = (line: string) => {
+    const task = extractCurrentTask([line]);
+    return task && (ledgerText(task) ? task : line);
+  };
   const unverified = withMemory(
-    lines.flatMap((line) => extractCurrentTask([line]) ?? (looksLikeTask(line) && !asks(line) ? line : [])),
-    memory.activeTasks?.map((text) => extractCurrentTask([text]) ?? text),
+    lines.flatMap((line) => labelled(line) ?? (looksLikeTask(line) && !asks(line) ? line : [])),
+    memory.activeTasks?.map((text) => labelled(text) ?? text),
   );
   const same = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
   const approved = pins
@@ -161,8 +170,8 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
     .filter((text) => !approved.some((pin) => same(pin.decision, text)));
 
   const real = (text: string | undefined, max: number) => {
-    const clean = clipText(text ?? "", max);
-    return madeUp.includes(clean) || findSecretInValue(clean) ? "" : clean;
+    const clean = ledgerText(text, max);
+    return madeUp.includes(clean) ? "" : clean;
   };
   const summary = isSkeletonSummary(memory.summary) ? "" : memory.summary;
   const goal = real(seed?.goal || memory.currentGoal || memory.currentDirection || summary, LEDGER_MAX_GOAL);

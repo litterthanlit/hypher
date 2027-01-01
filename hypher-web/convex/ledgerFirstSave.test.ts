@@ -371,6 +371,33 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
     }
   });
 
+  it("leaves out a line the ledger refuses, wherever they wrote it, and shows and stores the rest", async () => {
+    const refused = "FILL: the store address";
+    for (const label of ["", "TODO: ", "Next: ", "Decision: ", "Constraint: ", "Blocker: ", "pin", "form"]) {
+      // The app refuses this pin itself once new projects start on the ledger.
+      for (const mode of label === "pin" ? [""] : ["", "on"]) {
+        const where = `${label || "no label"}, mode "${mode}"`;
+        vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", mode);
+        const w = await world();
+        if (label === "form") {
+          await asOwner(w, seed, { projectId: w.projectId, goal: refused, nextAction: refused, constraint: "", decision: "" });
+        } else {
+          const id = await note(w, label === "pin" ? refused : `${label}${refused}`, 11);
+          if (label === "pin") await asOwner(w, patchCapture, { id, pinnedAsDecision: true, timestamp: 12 });
+        }
+        await note(w, `${NOTES[1]} ${NOTES[2]}`);
+        vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
+        const first = await w.resume();
+        // The ledger takes a task of theirs with its label on.
+        const task = /TODO|Next/.test(label) ? [`${label}${refused}`] : [];
+        expect(first, where).toMatchObject({ ok: true, proposal: { constraints: [NOTES[2]], unverified: [...task, "the empty state is still broken on the seats page"] } });
+        expect(times(first.ledgerNote, refused), where).toBe(task.length);
+        expect(await record(w, [seal()], { base: first.revision }), where).toMatchObject({ ok: true });
+        expect(w.fake.rows("ledgerItems").map((row) => row.text), where).toEqual([NOTES[2]]);
+      }
+    }
+  });
+
   it("stores it once with the first agent's save, and no longer adds it after that", async () => {
     const w = await world();
     for (const [n, text] of NOTES.entries()) await note(w, text, 10 + n);
@@ -670,6 +697,7 @@ describe("whatever the person wrote, pinned, withdrew, retired, or set in the fo
     ["Students can hold a class seat while they pay.", []],
     ["TODO: the empty state is broken.", ["the empty state is broken"]],
     ["Next: wire up the seat timer", ["wire up the seat timer"]],
+    ["Next: FILL: the store address", ["fill: the store address"]],
     ["Don't add a second payment provider.", ["don't add a second payment provider"]],
     ["Students pay online. Don't add a second payment provider.", ["don't add a second payment provider"]],
     ["Never store card numbers.", ["never store card numbers"]],

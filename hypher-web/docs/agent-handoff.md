@@ -62,7 +62,8 @@ the note also holds the goal, rules, decisions, tasks, and blockers in what the
 person [wrote on the web](../convex/lib/webNotes.ts), read fresh on every resume,
 the newest first. A line that ends in a question mark is no decision, and no task
 unless the person labelled it `TODO` or `Next`. What GitHub sync reported on the
-project is left out, because it stops being true. Whatever the ledger already holds
+project is left out, because it stops being true. So is a line the ledger refuses,
+such as one that starts with `FILL:`. Whatever the ledger already holds
 of those notes appears only as the ledger's own item, and words the person retired
 there stay hidden. If an item left only because its note changed or left, another note
 that says the same is still shown. The first agent's save stores all of them in the
@@ -161,7 +162,7 @@ The lines inform and never block. They cannot help an agent that is already runn
 
 Built and unit-tested through the real route handlers and the real Convex handlers on the strict in-memory database; not deployed, not run on `hypher-demo`, not recorded. Both work only for a project whose ledger mode is `on` (see the section above). Everything an agent does today is unchanged: it still resumes with `prepare_handoff` and saves with `post_agent_event` (a proposal) or `hypher seal`. The CLI moves to `record_ops` in slice 6.
 
-**Who may use them.** The same callers as every agent write: an API key (`Authorization: Bearer hyp_…`), an OAuth token, or a signed-in session, on the project the caller owns and the repository a person linked to it. Both are rate limited (`record_ops` 60 an hour, like a save; `read_ledger` 120 an hour). An agent learns they apply from the note: a project whose ledger is on has the line `Ledger: on for this project.` in its handoff note and Builder Brief, and the tool descriptions and the MCP instructions say to ignore the two tools otherwise. A project whose first save will start a ledger counts as `on` ([New-project defaults](#new-project-defaults)). Called on a project in `off` or `shadow`, `record_ops` writes nothing and answers `ledger-not-on` with a plain message, and `read_ledger` answers `ledgerOn: false`.
+**Who may use them.** The same callers as every agent write: an API key (`Authorization: Bearer hyp_…`), an OAuth token, or a signed-in session, on the project the caller owns and the repository a person linked to it. Both are rate limited (`record_ops` 60 an hour, like a save; `read_ledger` 120 an hour). An agent learns they apply from the note: a project whose ledger is on has the line `Ledger: on for this project.` in its handoff note and Builder Brief, and the tool descriptions and the MCP instructions say to ignore the two tools otherwise. A project whose first save will start a ledger counts as `on` ([New-project defaults](#new-project-defaults)): its handoff note has that line at once, and its Builder Brief has it as soon as the ledger holds something. Called on a project in `off` or `shadow`, `record_ops` writes nothing and answers `ledger-not-on` with a plain message, and `read_ledger` answers `ledgerOn: false`.
 
 ### `record_ops`
 
