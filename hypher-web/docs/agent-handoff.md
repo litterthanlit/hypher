@@ -139,9 +139,12 @@ The lines inform and never block. They cannot help an agent that is already runn
 
 A resume adds `Last checkpoint: … not sealed` when the branch's checkpoint is newer than its last save and holds something the save does not: other files, a commit, or a check (`checkpointAfterSave` in `convex/lib/handoffRows.ts`). A save names uncommitted files by the hash of all files, and committed ones by the commit. A branch with no save of its own is compared with the save it is shown.
 
-The server keeps one checkpoint per branch. A session that changes nothing does not take the place of the one that did, so the note still says which agent left the files, when, and which check was failing (`afterCheckpoint` in `shared/handoffCheckpoint.ts`). A check that passed is shown only for the files it ran on.
+The server keeps one checkpoint per branch. A session that changes nothing does not take the place of the one that did, so the note still says which agent left the files, when, and which check was failing (`afterCheckpoint` in `shared/handoffCheckpoint.ts`). The results of both sessions are kept. The note shows the last result of each command, and a pass only for the files it ran on (`checksOf`).
 
-The server cannot tell commits a session pulled from commits it made. So after a pull, a session that does nothing and ends is reported too, as a checkpoint with no uncommitted changes.
+Two limits:
+
+- The server cannot tell commits a session pulled from commits it made. So after a pull, a session that does nothing and ends is reported too, as a checkpoint with no uncommitted changes.
+- A check carries the time of the computer that ran it. If that clock is slow, a check run soon after a save can look older than the save, and is not reported.
 
 ## Decision ledger: `record_ops` and `read_ledger` (M2 slice 5)
 

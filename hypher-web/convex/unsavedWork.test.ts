@@ -245,11 +245,11 @@ describe("sessions opened after a crash", () => {
     expect(await life.left(100, SAVED)).toEqual(crashed);
   });
 
-  it("do not let a checkpoint that arrives late replace what was seen since", async () => {
+  it.each([["at once", 0], ["three days later, when the computer is online again", 3 * 24 * 60]])("do not let an older checkpoint replace what was seen since, sent %s", async (_sent, late) => {
     const life = await crash();
-    await life.checkpoint(30, EDITED, "Stop", { agent: "codex" });
-    await life.checkpoint(20, SAVED, "Stop");
-    expect(await life.left(40, EDITED)).toEqual(crashed);
+    await life.checkpoint(30, EDITED, "Stop", { agent: "codex", arrives: late + 31 });
+    await life.checkpoint(20, SAVED, "Stop", { arrives: late + 32 });
+    expect(await life.left(late + 40, EDITED)).toEqual(crashed);
   });
 });
 
