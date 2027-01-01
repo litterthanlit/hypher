@@ -18,11 +18,12 @@ import { requireBetaAccess } from "./lib/auth";
 import { runAsApiKeyUser, runAsOAuthUser, runAsSessionUser, touchOnOk } from "./lib/authenticatedAction";
 import { captureStandsInProject } from "./lib/captureChecks";
 import { ensureHumanLedgerOn, latestRepoForProject } from "./lib/captureLedgerBridge";
-import { checkpointAfterSave, lastAgentSave, sameLinkedRepo } from "./lib/handoffRows";
+import { checkpointAfterSave, coveredBy, lastAgentSave, sameLinkedRepo } from "./lib/handoffRows";
 import { ledgerBriefFor } from "./lib/ledgerBrief";
 import { appendAndStore, loadLedgerRow } from "./lib/ledgerEngine";
 import { ingestDumpIntoMemory, retireDerivedWork } from "./lib/projectMemoryWrite";
 import { projectForRepository } from "../shared/githubRepo";
+import { checksOf } from "../shared/handoffCheckpoint";
 import { LEDGER_MAX_GOAL, LEDGER_MAX_TEXT, type LedgerOp } from "../shared/ledgerOps";
 import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
 import { stockReason } from "../shared/rejectedIdeas";
@@ -291,7 +292,7 @@ export const getForProject = query({
         commit: newest.commit,
         dirty: newest.dirty,
         changedFilesCount: newest.changedFiles.length,
-        evidence: newest.evidence ?? [],
+        evidence: checksOf(newest),
         capturedAt: newest.capturedAt,
         receivedAt: newest.receivedAt,
         event: newest.event,
@@ -311,6 +312,12 @@ export const getForProject = query({
       : null;
 
     if (!ledger || mode !== "on") {
+      // Agents are shown the newest handoff here, whichever branch it is from.
+      const head = await ctx.db.query("handoffs").withIndex("by_user_project_revision", (q) =>
+        q.eq("userId", userId).eq("projectId", projectId)).order("desc").first();
+      const headSave = head?.proposal ? { at: head.generatedAt, covers: coveredBy(head.proposal) } : null;
+      const branchSave = newest && head?.proposal && head.proposal.repo.branch !== newest.branch
+        ? await lastAgentSave(ctx, userId, projectId, newest.branch, head.revision ?? 0) : headSave;
       return {
         mode,
         revision: ledger?.revision ?? 0,
@@ -318,7 +325,7 @@ export const getForProject = query({
         workstreams: [],
         disputes: [],
         latestDelivery,
-        latestCheckpoint,
+        latestCheckpoint: latestCheckpoint && newest && { ...latestCheckpoint, unsealed: checkpointAfterSave(newest, branchSave, headSave) },
         renderedBrief: null,
       };
     }
@@ -395,7 +402,7 @@ export const getForProject = query({
           .filter((d) => d.claims.length > 0);
       })(),
       latestDelivery,
-      latestCheckpoint: latestCheckpoint && { ...latestCheckpoint, unsealed: checkpointAfterSave(latestCheckpoint, checkpointSave) },
+      latestCheckpoint: latestCheckpoint && newest && { ...latestCheckpoint, unsealed: checkpointAfterSave(newest, checkpointSave, shown?.branchSave) },
       renderedBrief: shown?.note ?? null,
       briefBranch: shown?.branch ?? null,
       branchSave: shown?.branchSave?.at !== undefined ? shown.branchSave : null,

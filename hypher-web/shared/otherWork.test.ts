@@ -11,7 +11,7 @@ import { NOTE_CHAR_LIMIT } from "./handoffNote";
 import type { LedgerState } from "./ledgerFold";
 import { LEDGER_NOTE_BUDGET, renderLedgerNote } from "./ledgerNote";
 import { proposal, repoAt, world, type World } from "./ledgerWorld";
-import type { RepoSnapshot } from "./structuredHandoff";
+import { sha256Hex, type RepoSnapshot } from "./structuredHandoff";
 import { describeOtherWork, findOtherWork, OTHER_WORK_MS, OTHER_WORK_PREFIX, SAME_BRANCH_MS, SAME_BRANCH_PREFIX } from "./otherWork";
 
 const MINUTE = 60_000;
@@ -48,7 +48,7 @@ const checkpoint = (w: World, agent: string, branch: string, capturedAt: number,
   w.fake.run((recordForUser as any)._handler, {
     userId: "u1",
     projectId: w.projectId,
-    checkpoint: { repository: "litterthanlit/hypher", branch, commit: "a".repeat(40), treeHash: "b".repeat(40), dirty: true, changedFiles, source: agent, event, capturedAt, ...files },
+    checkpoint: { repository: "litterthanlit/hypher", branch, commit: "a".repeat(40), treeHash: sha256Hex(changedFiles.join()), dirty: true, changedFiles, source: agent, event, capturedAt, ...files },
     now: receivedAt,
   });
 
@@ -169,11 +169,17 @@ describe("a reader whose files are what the other agent left", () => {
     }
   });
 
-  it("is told to fetch when a later checkpoint hides which files that agent left", async () => {
+  it.each<[string, Array<[string, string[]]>, string]>([
+    ["is not told to fetch when its own session then only looked at them", [["codex", []], ["claude-code", []]], ""],
+    ["is not told to fetch when its own session had them before that agent did", [["claude-code", []], ["codex", []]], ""],
+    ["is told to fetch when a later checkpoint of other files hides which files that agent left", [["codex", []], ["claude-code", ["b.ts"]]], FETCH],
+  ])("%s", async (_what, sessions, told) => {
     const w = await project("on", "codex");
-    await checkpoint(w, "codex", "main", at("23:20:00"), [], at("23:20:00"), "SessionEnd", { ...SAVED, dirty: false });
-    await checkpoint(w, "claude-code", "main", at("23:21:00"), [], at("23:21:00"), "SessionEnd", { ...SAVED, dirty: false });
-    expect(line(await resume(w, "claude-code", "main", "23:30:00", SAVED), SAME_BRANCH_PREFIX)).toBe(FETCH);
+    for (const [n, [agent, changed]] of sessions.entries()) {
+      const seen = at("23:20:00") + n * MINUTE;
+      await checkpoint(w, agent, "main", seen, changed, seen, "SessionEnd", { ...SAVED, dirty: changed.length > 0 });
+    }
+    expect(line(await resume(w, "claude-code", "main", "23:30:00", SAVED), SAME_BRANCH_PREFIX)).toBe(told);
   });
 
   it("is told to fetch when the newest save, from a newer commit, was only a rule", async () => {

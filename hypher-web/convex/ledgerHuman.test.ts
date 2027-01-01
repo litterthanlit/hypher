@@ -352,7 +352,7 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
     expect(view.renderedBrief).toContain("from cursor · main");
     expect.soft(html).toContain("saved by cursor · 2m ago");
     const warning = (ledger: typeof view) => renderToStaticMarkup(createElement(PulseWritebackStatus, {
-      latestDelivery: null, latestCheckpoint: ledger.latestCheckpoint, latestHandoffAt: now,
+      latestDelivery: null, latestCheckpoint: ledger.latestCheckpoint,
     }));
     expect.soft(warning(view)).toContain("Unsealed checkpoint (cursor · main");
     await save("main", "cursor", 3, now, { type: "seal", nextAction: "Review totals" });
@@ -432,7 +432,7 @@ describe("ledgerHuman (WS-3.2 / D2)", () => {
     const view = await asUser(fake, "u1", getLedgerForProject, { projectId });
     expect(view.latestDelivery).toMatchObject({ destination: "claude-code", result: "prepared" });
     const html = renderToStaticMarkup(createElement(PulseWritebackStatus, {
-      latestDelivery: view.latestDelivery, latestCheckpoint: view.latestCheckpoint, latestHandoffAt: 60,
+      latestDelivery: view.latestDelivery, latestCheckpoint: view.latestCheckpoint,
     }));
     expect(html).toContain("pulse-verdict-badge--stop");
     expect(html).toContain("behind");

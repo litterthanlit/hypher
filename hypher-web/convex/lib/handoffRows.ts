@@ -3,9 +3,11 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { handoffProposalValidator } from "./structuredHandoffValidators";
 import { normalizeGitHubRepo } from "../../shared/githubRepo";
+import { checksOf } from "../../shared/handoffCheckpoint";
 import type { BranchSave } from "../../shared/ledgerNote";
 import { LEDGER_MAX_OPS_PER_CALL } from "../../shared/ledgerOps";
 import { v1CallKey } from "../../shared/ledgerSync";
+import { lastSeenAt } from "../../shared/otherWork";
 import { findSecretInValue } from "../../shared/secretScan";
 import { renderHandoffPacket, snapshotWithoutLogin, withoutRepoLogin, type HandoffProposalV1 } from "../../shared/structuredHandoff";
 
@@ -70,13 +72,28 @@ function hasAgent(source: string | undefined): boolean {
   return !!source?.trim() && source !== "human" && source !== "ledger";
 }
 
-/** Use server arrival time. Allow five minutes of clock skew, but not a late upload from an offline machine. */
-export function checkpointAfterSave(
-  checkpoint: Pick<Doc<"handoffCheckpoints">, "receivedAt" | "capturedAt">,
-  save: BranchSave | null
-): boolean {
-  const savedAt = save?.at ?? save?.possibleAt;
-  return savedAt == null || (checkpoint.receivedAt > savedAt && checkpoint.capturedAt > savedAt - 5 * 60_000);
+/** The files and the checks a save speaks for. */
+export function coveredBy({ repo, evidence }: Pick<HandoffProposalV1, "repo" | "evidence">): BranchSave["covers"] {
+  const tree = /^tree:([0-9a-f]+)$/i.exec(repo.dirtyFingerprint?.trim() ?? "")?.[1].toLowerCase();
+  return { commit: repo.commit, ...(tree ? { tree } : {}), checks: evidence ?? [] };
+}
+
+/**
+ * Whether a checkpoint holds work that the branch's last save does not: edits, a commit, or a check. A branch with no
+ * save of its own is compared with the files of the one it is shown.
+ */
+export function checkpointAfterSave(checkpoint: Doc<"handoffCheckpoints">, save: BranchSave | null, shown = save): boolean {
+  const savedAt = save?.at ?? save?.possibleAt ?? 0;
+  const covers = (save ?? shown)?.covers;
+  // Use server arrival time. Allow five minutes of clock skew, but not a late upload from an offline machine.
+  if (savedAt && !(checkpoint.receivedAt > savedAt && lastSeenAt(checkpoint) > savedAt - 5 * 60_000)) return false;
+  const saved = (check: { command: string; exitCode: number; tree: string }) => covers?.checks.some((item) =>
+    item.command === check.command && item.exitCode === check.exitCode && item.tree === check.tree);
+  if (checksOf(checkpoint).some((check) => check.capturedAt > savedAt && !saved(check))) return true;
+  // A clean folder holds no work of its own at the saved commit, or when a session had only just opened it.
+  const clean = !checkpoint.dirty && !checkpoint.changedFiles.length;
+  if (clean && (checkpoint.commit === covers?.commit || checkpoint.event === "SessionStart")) return false;
+  return covers?.tree !== checkpoint.treeHash;
 }
 
 /**
@@ -135,7 +152,10 @@ export async function lastAgentSave(
   const last = await saveBefore(revision + 1);
   if (!last || "possibleAt" in last) return last;
   const agent = last.sourceAgent;
-  return { ...(agent && !findSecretInValue(agent) ? { agent } : {}), at: last.generatedAt, call: await callOf(last) };
+  return {
+    ...(agent && !findSecretInValue(agent) ? { agent } : {}), at: last.generatedAt, call: await callOf(last),
+    ...(last.proposal ? { covers: coveredBy(last.proposal) } : {}),
+  };
 }
 
 /**

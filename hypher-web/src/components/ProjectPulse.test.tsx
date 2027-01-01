@@ -245,17 +245,17 @@ describe("ProjectPulse WS-3.3 upgrades", () => {
           acknowledgedAt: now - 110_000,
         }}
         latestCheckpoint={{
+          unsealed: true,
           branch: "main",
           commit: "abc1234",
           dirty: true,
           changedFilesCount: 2,
           evidence: [{ command: "npm test", exitCode: 1, tree: "t2", capturedBy: "hook", capturedAt: now - 10_000 }],
-          capturedAt: now - 10_000,
+          capturedAt: now - 3 * 3_600_000,
           receivedAt: now - 5_000,
           event: "PostToolUseFailure",
           source: "claude-code",
         }}
-        latestHandoffAt={now - 60_000}
       />
     );
     expect(statusHtml).toContain("Last resume: r4 (claude-code)");
@@ -263,6 +263,7 @@ describe("ProjectPulse WS-3.3 upgrades", () => {
     expect(statusHtml).toContain("Unsealed checkpoint");
     expect(statusHtml).toContain("2 files");
     expect(statusHtml).toContain("1 check");
+    expect(statusHtml, "dated by when the files were left, not by a later session that only looked").toContain("3h ago");
   });
 
   it("renders Retire on approved decisions and Reject proposal on non-item retire/amend disputes", () => {

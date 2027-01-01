@@ -9,8 +9,8 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { runAsApiKeyUser, touchOnOk } from "./lib/authenticatedAction";
 import { projectForRepository } from "../shared/githubRepo";
-import { isNewerCheckpoint, parseCheckpoint, type HandoffCheckpoint } from "../shared/handoffCheckpoint";
-import { leaveTrail } from "../shared/otherWork";
+import { afterCheckpoint, checksOf, isNewerCheckpoint, parseCheckpoint, type HandoffCheckpoint } from "../shared/handoffCheckpoint";
+import { lastSeenAt, leaveTrail } from "../shared/otherWork";
 
 const CHECKPOINT_LIMIT = { bucket: "handoff-checkpoint", requests: 240, window: "1h" };
 
@@ -52,14 +52,16 @@ export const recordForUser = internalMutation({
       .first();
     const recent = leaveTrail(current, args.checkpoint, args.now);
     // An older checkpoint that arrives late (a retry) never replaces a newer one.
-    if (current && !isNewerCheckpoint(args.checkpoint, current)) {
+    if (current && !isNewerCheckpoint(args.checkpoint, { capturedAt: lastSeenAt(current) })) {
       const { _id, _creationTime, ...kept } = current;
       await ctx.db.replace(_id, { ...kept, recent });
       return { stored: false };
     }
-    const row = { userId: args.userId, projectId: args.projectId, ...args.checkpoint, receivedAt: args.now, recent };
-    if (current) await ctx.db.replace(current._id, row);
-    else await ctx.db.insert("handoffCheckpoints", row);
+    const row = (checkpoint: HandoffCheckpoint) => ({ userId: args.userId, projectId: args.projectId, ...checkpoint, receivedAt: args.now, recent });
+    if (current) {
+      const { _id, _creationTime, ...before } = current;
+      await ctx.db.replace(_id, row(afterCheckpoint(before, args.checkpoint)));
+    } else await ctx.db.insert("handoffCheckpoints", row(args.checkpoint));
     return { stored: true };
   },
 });
@@ -77,10 +79,11 @@ export const latestForUser = internalQuery({
       .withIndex("by_user_project_branch", q => q.eq("userId", args.userId).eq("projectId", args.projectId).eq("branch", args.branch))
       .first();
     if (ws?.closed) return null;
+    const evidence = checksOf(row);
     return {
       repository: row.repository, branch: row.branch, commit: row.commit, treeHash: row.treeHash, dirty: row.dirty,
       changedFiles: row.changedFiles, source: row.source, event: row.event, capturedAt: row.capturedAt, receivedAt: row.receivedAt,
-      ...(row.evidence?.length ? { evidence: row.evidence } : {}),
+      ...(evidence.length ? { evidence } : {}),
     };
   },
 });

@@ -135,6 +135,17 @@ An agent is seen when it saves, when its hooks send a checkpoint, or when it loa
 
 The lines inform and never block. They cannot help an agent that is already running, because it reads the note only when it starts or resumes. An agent that does not use Hypher is never listed. A client that gives no name is stored as `agent`, which can be the reader itself, so it is left out on the reader's branch and shown as "an agent" elsewhere. A reader that gives no name is told about named agents on its branch, with a note that one may be its own earlier session. Hypher records an agent's name and not its session, so it cannot show two sessions of the same agent on one branch, and an entry can be the reader's own earlier session.
 
+### Work nobody saved
+
+A resume adds `Last checkpoint: … not sealed` when the branch's checkpoint is newer than its last save and holds something the save does not: other files, a commit, or a check (`checkpointAfterSave` in `convex/lib/handoffRows.ts`). A save names uncommitted files by the hash of all files, and committed ones by the commit. A branch with no save of its own is compared with the save it is shown.
+
+The server keeps one checkpoint per branch. A session that changes nothing does not take the place of the one that did, so the note still says which agent left the files, when, and which check was failing (`afterCheckpoint` in `shared/handoffCheckpoint.ts`). That also holds when a session opens the same files at a new commit, because it did not make that commit. The results of both sessions are kept. The note shows the last result of each command, failures first, and a pass only for the files it ran on (`checksOf`).
+
+Two limits:
+
+- The server cannot tell commits a session pulled from commits it made. So after a pull, a session that does nothing and ends is reported too, as a checkpoint with no uncommitted changes.
+- A check carries the time of the computer that ran it. If that clock is slow, a check run soon after a save can look older than the save, and is not reported.
+
 ## Decision ledger: `record_ops` and `read_ledger` (M2 slice 5)
 
 Built and unit-tested through the real route handlers and the real Convex handlers on the strict in-memory database; not deployed, not run on `hypher-demo`, not recorded. Both work only for a project whose ledger mode is `on` (see the section above). Everything an agent does today is unchanged: it still resumes with `prepare_handoff` and saves with `post_agent_event` (a proposal) or `hypher seal`. The CLI moves to `record_ops` in slice 6.
