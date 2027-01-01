@@ -5,6 +5,7 @@ import { handoffProposalValidator } from "./structuredHandoffValidators";
 import { normalizeGitHubRepo } from "../../shared/githubRepo";
 import type { BranchSave } from "../../shared/ledgerNote";
 import { LEDGER_MAX_OPS_PER_CALL } from "../../shared/ledgerOps";
+import { WEB_NOTES_KEY } from "../../shared/ledgerSync";
 import { findSecretInValue } from "../../shared/secretScan";
 import { renderHandoffPacket, snapshotWithoutLogin, withoutRepoLogin, type HandoffProposalV1 } from "../../shared/structuredHandoff";
 
@@ -57,9 +58,9 @@ export function targetToolForSource(source: string) {
 }
 
 /** Only an accepted change to the agent's note counts. A check or human approval is activity. */
-export function savesAgentWork(op: Pick<Doc<"handoffOps">, "origin" | "type" | "outcome">): boolean {
+export function savesAgentWork(op: Pick<Doc<"handoffOps">, "origin" | "type" | "outcome" | "idempotencyKey">): boolean {
   const status = op.outcome?.status;
-  return op.origin === "agent"
+  return op.origin === "agent" && op.idempotencyKey !== WEB_NOTES_KEY
     && op.type !== "evidence.record" && op.type !== "decision.approve" && op.type !== "decision.unapprove"
     && (status === "applied" || status === "merged" || status === "disputed");
 }

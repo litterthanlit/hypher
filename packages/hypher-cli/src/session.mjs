@@ -238,7 +238,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     if (prepared?.code === "no-handoff") {
       const shown = checkpoint;
       updateWorktreeState(env, snapshot.root, (state) => {
-        // A project with no handoff saves its first one the v1 way, in every mode: no ledger flag.
+        // A project that starts on the ledger answers `ok` with a `ledgerNote`. This one saves its first handoff the v1 way: no ledger flag.
         const { ledger: _ledger, checkpointEvidence: _ce, ...rest } = state;
         return withBranchState({
           ...rest,
@@ -328,6 +328,8 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     useShim,
     note,
     readOnly: parsed.readOnly === true,
+    // No agent saved here and the person wrote nothing, so there is nothing to read before a save.
+    empty: prepared.revision === 0 && savedAt === undefined,
     verdict,
     revision: prepared.revision,
     receiptId: prepared.receiptId,

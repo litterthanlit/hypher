@@ -1,7 +1,7 @@
 import { action, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   runAsApiKeyUser,
   runAsOAuthUser,
@@ -17,7 +17,7 @@ import {
 import { answerForKey } from "./lib/ledgerAnswer";
 import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
 import { emptyLedgerRow, newProjectsStartOnLedger } from "./lib/ledgerDefaults";
-import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView, type V1ResumePlan } from "./lib/ledgerEngine";
+import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView, type LedgerStart, type V1ResumePlan } from "./lib/ledgerEngine";
 import { checkpointAfterSave, lastAgentSave, sameLinkedRepo, storable, storedRepo, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
 import { API_CAPTURE_SOURCE, capturePinnedAsDecision, captureStandsInProject, mayBeAgentWritten } from "./lib/captureChecks";
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
@@ -25,7 +25,7 @@ import { isCheckCommand } from "../shared/checkCommand";
 import { ledgerModeOf } from "../shared/ledgerStore";
 import type { BranchSave } from "../shared/ledgerNote";
 import { NO_DECISION_YET, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../shared/ledgerV1";
-import { compileHeuristicMemory, expandConstraintLines, isSkeletonSummary, splitSentences } from "../shared/projectMemoryGenerate";
+import { compileHeuristicMemory, expandConstraintLines, extractCurrentTask, isSkeletonSummary, noTaskFound, splitSentences } from "../shared/projectMemoryGenerate";
 import { findSecretInValue } from "../shared/secretScan";
 import {
   baseRevisionForSave,
@@ -859,24 +859,25 @@ function uniqueColdStartList(items: Array<string | undefined | null>, max = COLD
  * a branch, commit SHA, or approval). Returns null when the project has no pre-handoff context.
  */
 async function loadColdStartMemoryProposal(
-  ctx: Pick<MutationCtx, "db">,
-  input: { userId: string; projectId: Id<"objects">; projectName: string; githubRepo?: string }
-): Promise<{ proposal: HandoffProposalV1; savedAt: number; unshown: string[] } | null> {
+  ctx: Pick<QueryCtx, "db">,
+  userId: string,
+  project: Doc<"objects">
+): Promise<{ proposal: HandoffProposalV1; savedAt: number; unshown: HandoffDecision[] } | null> {
   const stored = await ctx.db
     .query("projectMemories")
-    .withIndex("by_user_project", (q) => q.eq("userId", input.userId).eq("projectId", input.projectId))
+    .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", project._id))
     .first();
   if (!stored) return null;
 
-  const projectIdStr = String(input.projectId);
+  const projectIdStr = String(project._id);
   const projectObjects = await ctx.db
     .query("objects")
     .withIndex("by_projectId", (q) => q.eq("projectId", projectIdStr))
     .collect();
-  const captures = projectObjects.filter((doc) => doc.userId === input.userId && doc.kind !== "project");
+  const captures = projectObjects.filter((doc) => doc.userId === userId && doc.kind !== "project");
   const activeCaptures = captures
     .filter((doc) =>
-      captureStandsInProject(doc, input.userId, projectIdStr)
+      captureStandsInProject(doc, userId, projectIdStr)
       && (!mayBeAgentWritten(doc) || (doc.source === API_CAPTURE_SOURCE && doc.pinnedAsDecision === true))
     )
     .sort((a, b) => (b.modifiedAt ?? b.createdAt ?? 0) - (a.modifiedAt ?? a.createdAt ?? 0));
@@ -888,7 +889,7 @@ async function loadColdStartMemoryProposal(
   const seed = stored.coldStartSeed;
   if (rebuild && !activeCaptures.length && !seed?.goal && !seed?.nextAction) return null;
   const memory = !rebuild ? stored : compileHeuristicMemory({
-    projectName: input.projectName,
+    projectName: project.name ?? "Project",
     items: activeCaptures.map(({ content, name }) => ({ content: content ?? name ?? "" })),
     now: savedAt,
   });
@@ -902,13 +903,16 @@ async function loadColdStartMemoryProposal(
     ...(memory.constraints ?? []).map((raw) => stripPrefix(raw, /^constraint:\s*/i)),
   ]);
   const blockers = uniqueColdStartList(memory.blockers ?? []);
-  const unverified = uniqueColdStartList(memory.activeTasks ?? []);
+  // The memory can hold a task with its label and without, and a line of its own where it found none.
+  const unverified = uniqueColdStartList((memory.activeTasks ?? [])
+    .filter((raw) => raw !== noTaskFound(project.name ?? "Project"))
+    .map((raw) => extractCurrentTask([raw]) ?? raw));
 
   const decisions: HandoffDecision[] = [];
   const decisionKeys = new Set<string>();
   const sources: HandoffSource[] = [];
   const sourceRefsSeen = new Set<string>();
-  const unshown: string[] = [];
+  const unshown: HandoffDecision[] = [];
 
   for (const cap of activeCaptures) {
     if (cap.pinnedAsDecision !== true) continue;
@@ -917,17 +921,18 @@ async function loadColdStartMemoryProposal(
     const key = text.toLowerCase();
     if (decisionKeys.has(key)) continue;
     decisionKeys.add(key);
-    if (decisions.length >= COLD_START_MAX_ITEMS) {
-      unshown.push(text);
-      continue;
-    }
     const capId = String(cap._id);
-    decisions.push({
+    const decision: HandoffDecision = {
       decision: text,
       reason: "Recorded by builder in Hypher",
       status: "approved",
       sourceRefs: [capId],
-    });
+    };
+    if (decisions.length >= COLD_START_MAX_ITEMS) {
+      unshown.push(decision);
+      continue;
+    }
+    decisions.push(decision);
     if (!sourceRefsSeen.has(capId) && sources.length < COLD_START_MAX_ITEMS) {
       sourceRefsSeen.add(capId);
       sources.push({ ref: capId, kind: "capture", sourceId: capId });
@@ -1001,7 +1006,7 @@ async function loadColdStartMemoryProposal(
     nextAction: nextAction || NO_NEXT_ACTION_YET,
     sources,
     repo: {
-      ...(input.githubRepo ? { repository: input.githubRepo } : {}),
+      ...(project.githubRepo ? { repository: project.githubRepo } : {}),
       branch: UNOBSERVED_GIT_REF,
       commit: UNOBSERVED_GIT_REF,
       dirty: false,
@@ -1012,6 +1017,37 @@ async function loadColdStartMemoryProposal(
     proposal: parsed.value,
     savedAt,
     unshown,
+  };
+}
+
+/**
+ * What the first agent in a project finds, when its save goes to the decision ledger: new projects start on it, or
+ * it is on already. Null once an agent has saved, and for every other project. A rule or a pin of the person's can
+ * begin the ledger, and holds only itself, so the rest of what they wrote still comes from their web notes. A
+ * ledger has room for the pinned decisions that a handoff has to leave out.
+ */
+export async function ledgerStartFor(
+  ctx: Pick<QueryCtx, "db">,
+  userId: string,
+  project: Doc<"objects">,
+  ledger: Doc<"projectLedger"> | null
+): Promise<LedgerStart | null> {
+  if (ledger ? ledgerModeOf(ledger) !== "on" : !newProjectsStartOnLedger()) return null;
+  const saved = ctx.db.query("handoffs").withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", project._id).gt("revision", 0));
+  for await (const row of saved) if (row.sourceAgent !== "human") return null;
+  const written = await loadColdStartMemoryProposal(ctx, userId, project);
+  if (!written) return { notes: null };
+  const { proposal, savedAt, unshown } = written;
+  const pins = unshown.flatMap((item) => item.sourceRefs ?? []);
+  return {
+    notes: {
+      savedAt,
+      proposal: {
+        ...proposal,
+        decisions: [...proposal.decisions, ...unshown],
+        sources: [...proposal.sources, ...pins.map((id): HandoffSource => ({ ref: id, kind: "capture", sourceId: id }))],
+      },
+    },
   };
 }
 
@@ -1049,6 +1085,7 @@ export const deliverForUser = internalMutation({
     // no receipt, and the stored row is not served in its place.
     let head = loaded?.head ?? null;
     let ledgerView: Extract<V1ResumePlan, { kind: "served" }> | undefined;
+    let start: LedgerStart | null = null;
     let unshown: string[] = [];
     // Only a genuine Git tree hash (`tree:<40|64 hex>`) can match check evidence; never substitute a commit SHA.
     const treeMatch = /^tree:([0-9a-f]{40}|[0-9a-f]{64})$/i.exec(args.currentRepo.dirtyFingerprint?.trim() ?? "");
@@ -1065,30 +1102,33 @@ export const deliverForUser = internalMutation({
         }
       | undefined;
     if (args.result === "prepared") {
-      if (loaded) {
-        const ledger = await readLedgerRow(ctx, args.userId, args.projectId);
-        if (ledger?.row && ledgerModeOf(ledger.row) === "on") {
-          const served = await planV1Resume(ctx, {
-            userId: args.userId,
-            projectId: args.projectId,
-            ledger: ledger.row,
-            head: loaded.head,
-            branch: args.currentRepo.branch,
-            agent: args.destination,
-            now: args.now,
-            currentTree,
-          });
-          if (served.kind === "refused") {
-            return { ok: false, status: served.status, code: served.code, error: served.error, headRevision: served.headRevision };
-          }
-          head = { ...loaded.head, proposal: served.window };
-          ledgerView = served;
-        } else {
-          const view = await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal);
-          const withPins = withAwaitingPins(view, await awaitingPins(ctx, args.userId, args.projectId));
-          head = { ...loaded.head, proposal: withPins.proposal };
-          unshown = withPins.unshown;
+      const ledger = await readLedgerRow(ctx, args.userId, args.projectId);
+      if (ledger) start = await ledgerStartFor(ctx, args.userId, project, ledger.row);
+      if (ledger && (start || (loaded && ledgerModeOf(ledger.row) === "on"))) {
+        const served = await planV1Resume(ctx, {
+          userId: args.userId,
+          projectId: args.projectId,
+          ledger: ledger.row,
+          start,
+          head: loaded?.head ?? {
+            revision: 0,
+            proposal: { repo: { ...(project.githubRepo ? { repository: project.githubRepo } : {}), branch: UNOBSERVED_GIT_REF, commit: UNOBSERVED_GIT_REF, dirty: false } },
+          },
+          branch: args.currentRepo.branch,
+          agent: args.destination,
+          now: args.now,
+          currentTree,
+        });
+        if (served.kind === "refused") {
+          return { ok: false, status: served.status, code: served.code, error: served.error, headRevision: served.headRevision };
         }
+        if (loaded) head = { ...loaded.head, proposal: served.window };
+        ledgerView = served;
+      } else if (loaded) {
+        const view = await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal);
+        const withPins = withAwaitingPins(view, await awaitingPins(ctx, args.userId, args.projectId));
+        head = { ...loaded.head, proposal: withPins.proposal };
+        unshown = withPins.unshown;
       }
       const latestCp = await ctx.db
         .query("handoffCheckpoints")
@@ -1134,14 +1174,11 @@ export const deliverForUser = internalMutation({
       }
     }
     if (!loaded && args.result === "prepared") {
-      const coldStart = await loadColdStartMemoryProposal(ctx, {
-        userId: args.userId,
-        projectId: args.projectId,
-        projectName: project.name ?? "Project",
-        githubRepo: project.githubRepo,
-      });
-      if (coldStart) {
-        const comparison = compareRepoSnapshot(coldStart.proposal.repo, args.currentRepo);
+      const coldStart = start ? null : await loadColdStartMemoryProposal(ctx, args.userId, project);
+      const written = start?.notes ?? coldStart;
+      const proposal = ledgerView?.window ?? coldStart?.proposal;
+      if (proposal) {
+        const comparison = compareRepoSnapshot(proposal.repo, args.currentRepo);
         return withoutEmpty({
           ok: true,
           status: 200,
@@ -1150,11 +1187,11 @@ export const deliverForUser = internalMutation({
           matchedProjectName: project.name ?? "Project",
           revision: 0,
           destination: args.destination,
-          sourceAgent: "human",
-          savedAt: coldStart.savedAt,
-          proposal: coldStart.proposal,
-          ...(coldStart.unshown.length ? { unshownDecisions: coldStart.unshown } : {}),
-          repoSnapshot: coldStart.proposal.repo,
+          ...(written ? { sourceAgent: "human", savedAt: written.savedAt } : {}),
+          proposal,
+          ledgerNote: ledgerView?.note,
+          ...(coldStart?.unshown.length ? { unshownDecisions: coldStart.unshown.map((item) => item.decision) } : {}),
+          repoSnapshot: proposal.repo,
           repoMatch: comparison.match,
           warning: comparison.warning,
           transfersCode: false,

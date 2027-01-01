@@ -48,6 +48,9 @@ export type OtherWork = {
 
 type SavedWork = Pick<LedgerWorkstream, "branch" | "goals" | "nextActions" | "lastSealAt">;
 
+/** The writers that are not agents: a person on the web, and an internal call that names nobody. */
+export const NOT_AGENTS = new Set(["human", "ledger"]);
+
 /** What a hosted client is stored as when it does not give its name. It can be anyone, the reader included. */
 const isUnnamed = (agent: string) => ["", "agent"].includes(agent.trim().toLowerCase());
 const sameAgent = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -61,8 +64,10 @@ export function findOtherWork(input: {
 }): OtherWork {
   const { reader, now } = input;
   // Only a changed goal or next action moves `lastSealAt`. The sightings hold the newest saves of any kind; this covers older ones.
-  const saves = input.saved.flatMap((work): AgentSighting[] =>
-    work.lastSealAt === null ? [] : [{ branch: work.branch, agent: newestOf(work.nextActions)?.by ?? "agent", at: work.lastSealAt, saved: true }]);
+  const saves = input.saved.flatMap((work): AgentSighting[] => {
+    const agent = newestOf(work.nextActions)?.by ?? "agent";
+    return work.lastSealAt === null || NOT_AGENTS.has(agent) ? [] : [{ branch: work.branch, agent, at: work.lastSealAt, saved: true }];
+  });
   // One without a name, seen on the reader's branch, may be the reader.
   const isReader = (seen: AgentSighting) => seen.branch === reader.branch && (sameAgent(seen.agent, reader.agent) || isUnnamed(seen.agent));
 

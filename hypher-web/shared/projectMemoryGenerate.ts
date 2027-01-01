@@ -550,6 +550,9 @@ export function asProjectMemoryTargetTool(value: string | undefined): ProjectMem
   return PROJECT_MEMORY_TARGET_TOOLS.find((tool) => tool === value);
 }
 
+/** The next action of a memory that found none in what it was given. */
+export const noTaskFound = (projectName: string) => `Review the latest context for ${projectName}.`;
+
 export function compileHeuristicMemory(input: {
   projectName: string;
   projectDescription?: string;
@@ -684,7 +687,7 @@ export function compileHeuristicMemory(input: {
   }));
   if (nextActions.length === 0) {
     nextActions.push({
-      title: `Review the latest context for ${input.projectName}.`,
+      title: noTaskFound(input.projectName),
       rationale: "Compiled from the latest dump or writeback.",
       status: "suggested",
       createdAt: input.now,
