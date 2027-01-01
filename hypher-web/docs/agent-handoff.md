@@ -37,6 +37,60 @@ Do not send secrets, env values, tokens, private keys, or full logs.
 
 Structured save and resume for a Codex CLI ↔ Claude Code switch is a separate payload on the same event path: `proposal`, `expectedBaseRevision`, and `idempotencyKey` on a `handoff`, or a `resume` object. See [`codex-claude-handoff.md`](./codex-claude-handoff.md). That note does not mean the live CLI round trip has been recorded.
 
+## New-project defaults
+
+Separate branch notes and one-yes approval depend on the project's decision
+ledger being **on**. The [connection flow](../convex/cliDevice.ts) can create
+and link a project before it has a ledger. The [first structured save](../convex/structuredHandoffs.ts)
+or a [qualifying human entry](../convex/lib/captureLedgerBridge.ts) checks
+the [Convex default](../convex/lib/ledgerDefaults.ts) when there is no ledger
+row. A structured save checks for an earlier
+[handoff with a revision](../shared/structuredHandoff.ts). A human entry counts
+any handoff row, including a [Copy brief](../convex/handoffs.ts) without a revision.
+
+| Starting state | What happens |
+|---|---|
+| No history or mode, default exactly `on` | Starts a ledger. Saved branches have their own goals and next steps. Project decisions and rules are shared. |
+| No history or mode, default missing or any other value | Stays off. Agents get one project handoff without the ledger approval link. |
+| Only older briefs without revisions, no mode, default exactly `on` | A human entry leaves the ledger off. The first structured save can still turn it on. |
+| Existing structured handoff or explicit mode | Keeps the existing behavior. Changing the default leaves these projects alone. In `shadow`, writes are compared while readers still get the single handoff. |
+
+On a [branch without a saved note](../shared/ledgerNote.ts), the agent can
+see the most recently active work, labeled with its branch. After both
+branches save, each should get its own next step.
+
+An eligible reported decision can return an [approval link](../shared/decisionApproval.ts)
+on the first save. Opening it changes nothing. Only the signed-in project
+owner can answer. **Yes, approve** covers the exact words shown. The
+[answer handler](../convex/ledgerHuman.ts) refuses a changed choice.
+Connecting the CLI grants no decision approval.
+
+### Read-only production checks
+
+1. Inspect `HYPHER_NEW_PROJECT_LEDGER_MODE` on the **production Convex deployment**
+   serving the site. Check the literal value. The [readiness screen](../convex/launchReadiness.ts)
+   checks only for a nonempty value. Both `ON` and `true` can look ready and still leave the default off.
+2. On an existing, authorized test project first saved under that setting,
+   inspect the [`ledger:status` query](../convex/ledger.ts). Expect `mode` to
+   be `on`, `revision` to match `headRevision` and `behindBy` to be zero.
+   A single project's mode cannot establish the deployment default.
+3. Check existing test records for two distinct branch next steps and an
+   approval backed by the owner's pinned decision. If those records are
+   missing, leave the live behavior unverified. A fresh save or approval
+   is a separate live test.
+
+For steps 1 and 2, run only these reads from `hypher-web/` after confirming
+the linked project's default production deployment serves the site. Replace
+the placeholders with the owner's user ID and the existing test project's ID.
+Keep the results private.
+
+```sh
+npx convex env get HYPHER_NEW_PROJECT_LEDGER_MODE --prod
+npx convex run --prod ledger:status '{"userId":"user_…","projectId":"…"}'
+```
+
+The maintenance procedures below include writes. They are outside this check.
+
 ## Decision ledger shadow mode (M2 slice 3, owner steps)
 
 Built and unit-tested; not run on any deployment, and nothing reads the ledger unless a project is set to `on` (next section). Production Convex is deployed by Vercel's production build when this merges to `main` (`hypher-web/vercel.json`); do not deploy it by hand. The functions are internal, so the owner runs them with `npx convex run` (add `--prod` for production), using `userId` and the project's `_id` from its row in the `objects` table. The backfill folds the saved handoffs oldest first and keeps the project's mode; `setMode` to `shadow` makes every accepted v1 save also fold into the ledger and be compared (`on` is the next section); `status` is the comparison. `behindBy: 0`, `failed: 0`, and `diffCount: 0` on the latest checks is a zero shadow diff. `expected` lists differences the design chose (a person's constraint a snapshot left out, a source it stopped citing, an approval whose capture is no longer pinned) and does not count. A constraint an agent reported and a later save left out is retired, because agents stopped seeing it with that save; in mode `on` an omission retires nothing. A `failed` check names the revision the ledger could not fold and is retried on the next save; the v1 save is never affected. Since slice 4a the fold continues from a stored checkpoint, so `status` also reports `checkpoint` (`current: true` means the next save replays nothing; a ledger folded by an older version replays once, on its next save or backfill, and `backfillProject` reports that as `replayed`), and only the latest 200 revisions' checks are kept, so `checked` counts at most 200.
