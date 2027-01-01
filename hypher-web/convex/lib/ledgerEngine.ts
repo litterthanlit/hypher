@@ -253,8 +253,8 @@ async function loadBase(ctx: Reader, userId: string, projectId: Id<"objects">, l
   }
 }
 
-/** What the person wrote on the web before an agent saved, as a handoff. */
-export type WebNotes = { proposal: HandoffProposalV1; savedAt: number };
+/** What the person wrote on the web before an agent saved, as a handoff. `sourcesOf` is the notes that say a line of it. */
+export type WebNotes = { proposal: HandoffProposalV1; savedAt: number; sourcesOf: (text: string) => string[] };
 
 /** A project no agent has saved in, whose ledger is on or begins with the first save. `notes` is null when the person wrote none. */
 export type LedgerStart = { notes: WebNotes | null };
@@ -305,6 +305,7 @@ async function loadStart(
     prev: null,
     row: { revision, source: "human", savedAt: notes.savedAt, proposal: await matchingPinFirst(ctx, proposal, verified) },
     verifiedCaptures: verified,
+    sourcesOf: notes.sourcesOf,
   });
   if (!step.ok) return { ok: false, code: "fold-failed", error: step.error };
   if (!step.call) return loaded;

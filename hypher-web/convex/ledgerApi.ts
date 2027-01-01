@@ -31,7 +31,7 @@ import { actorFor, buildLedgerRead, describeResults, ledgerEventSummary, ledgerN
 import { ledgerCallKey, parseLedgerCall, type LedgerRawOp } from "../shared/ledgerOps";
 import { lastSaveOf } from "../shared/ledgerSync";
 import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
-import { ledgerStartFor } from "./structuredHandoffs";
+import { ledgerStartFor } from "./lib/webNotes";
 
 type Wire = {
   ok: boolean;

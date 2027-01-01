@@ -59,14 +59,19 @@ A project that starts a ledger behaves as `on` before its first save. A resume
 answers at revision 0 with the ledger's note, and `record_ops` and `read_ledger`
 work, so the first save can do what every later one can. Until an agent saves,
 the note also holds the goal, rules, decisions, tasks, and blockers in what the
-person [wrote on the web](../convex/structuredHandoffs.ts), read fresh on every
-resume, the newest first. What GitHub sync reported on the project is left out,
-because it stops being true. Whatever the ledger already holds of those notes, in
-force or retired, appears only as the ledger's own item. The first agent's save
-stores all of them in the ledger beside its own changes, also the ones a long note
-only counts, and also when it is a whole-note save (`post_agent_event`) that leaves
-some out. Decisions the person pinned stay approved, and the rest are kept as
+person [wrote on the web](../convex/lib/webNotes.ts), read fresh on every resume,
+the newest first. A question is none of these. What GitHub sync reported on the
+project is left out, because it stops being true. Whatever the ledger already holds
+of those notes, in force or retired, appears only as the ledger's own item. The first
+agent's save stores all of them in the ledger beside its own changes, also the ones a
+long note only counts, and also when it is a whole-note save (`post_agent_event`) that
+leaves some out. Decisions the person pinned stay approved, and the rest are kept as
 reports.
+
+A rule or decision taken from web notes names the ones that say it. It is retired once
+none of them does, because the person reworded, excluded, archived, moved, or deleted
+them. A task, a blocker, the goal, and the next step name no note, so they stay until
+somebody closes or replaces them.
 
 On a [branch without a saved note](../shared/ledgerNote.ts), the agent can
 see the most recently active work, labeled with its branch. After both

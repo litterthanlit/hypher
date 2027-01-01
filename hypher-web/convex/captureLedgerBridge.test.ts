@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
 import { setMode } from "./ledger";
 import { recordOpsForUser, readForUser } from "./ledgerApi";
-import { put, remove as removeObject } from "./objects";
+import { patchCaptureMetadata, put, remove as removeObject } from "./objects";
 import { deliverForUser } from "./structuredHandoffs";
 import { bridgeCaptureToLedger, extractLedgerOpsForCapture } from "./lib/captureLedgerBridge";
 
@@ -33,6 +33,28 @@ function asUser(fake: FakeConvex, userId: string, fn: Handler, args: Record<stri
 afterEach(() => {
   delete process.env.HYPHER_NEW_PROJECT_LEDGER_MODE;
 });
+
+/** A project on the ledger, and what a person does with its notes. */
+async function onLedger() {
+  const fake = new FakeConvex();
+  await fake.seed("betaAccess", { userId: "u1", grantedAt: 1 });
+  const projectId = await fake.seed("objects", { userId: "u1", kind: "project", name: "Hypher", githubRepo: REPO.repository, createdAt: 1, modifiedAt: 1 });
+  await fake.run(setLedgerMode, { userId: "u1", projectId, mode: "on", now: 2 });
+  let now = 10;
+  const save = (data: Record<string, unknown>) => asUser(fake, "u1", handlerOf(put), { kind: "note", modifiedAt: ++now, ...data });
+  const patch = (id: string, data: Record<string, unknown>) => asUser(fake, "u1", handlerOf(patchCaptureMetadata), { id, timestamp: ++now, ...data });
+  return {
+    fake,
+    projectId,
+    note: (content: string): Promise<string> => save({ projectId, content, createdAt: now + 1 }),
+    reword: (id: string, content: string) => save({ id, content }),
+    pin: (id: string, pinnedAsDecision = true) => patch(id, { pinnedAsDecision }),
+    sort: (id: string) => patch(id, { captureStatus: "sorted" }),
+    exclude: (id: string) => patch(id, { excludeFromPackets: true }),
+    remove: (id: string) => asUser(fake, "u1", removeObj, { id }),
+    inForce: () => fake.rows("ledgerItems").filter((row) => row.status !== "retired").map((row) => [row.text, row.status]),
+  };
+}
 
 describe("extractLedgerOpsForCapture", () => {
   it("extracts explicit human constraint/blocker prefixes and decision/pinned captures, never AI tags", () => {
@@ -282,6 +304,68 @@ describe("bridgeCaptureToLedger", () => {
     // Deleting the constraint note via objects.remove retires c-1.
     await asUser(fake, "u1", removeObj, { id: constraintId });
     expect(fake.rows("ledgerItems").find((r) => r.displayId === "c-1")?.status).toBe("retired");
+  });
+
+  it("leaves an agent's own decision alone when the person sorts, edits, or pins the note it cites", async () => {
+    const { fake, projectId, note, sort, reword, pin, remove, inForce } = await onLedger();
+    const content = "Maya said the seat timer should be fifteen minutes";
+    const id = await note(content);
+    await fake.run(recordOps, {
+      userId: "u1", projectId, source: "claude-code", now: 20,
+      call: { baseRevision: 0, repo: REPO, ops: [{ type: "decision.add", text: "Hold seats for 15 minutes", reason: "Maya asked for it", sourceRefs: [id] }] },
+    });
+    const own = ["Hold seats for 15 minutes", "reported"];
+    await sort(id);
+    expect(inForce(), "sorted").toEqual([own]);
+    await reword(id, `${content}. Don't shorten it.`);
+    expect(inForce(), "edited").toEqual([own, ["Don't shorten it.", "reported"]]);
+    await pin(id);
+    expect(inForce(), "pinned").toEqual([own, [`${content}. Don't shorten it.`, "approved"]]);
+    await remove(id);
+    expect(inForce(), "deleted").toEqual([]);
+  });
+
+  it("keeps a rule that two notes say until neither says it", async () => {
+    type Ledger = Awaited<ReturnType<typeof onLedger>>;
+    const ways: Record<string, (ledger: Ledger, id: string) => Promise<unknown>> = {
+      reword: ({ reword }, id) => reword(id, "Maya likes the calm header."),
+      exclude: ({ exclude }, id) => exclude(id),
+      delete: ({ remove }, id) => remove(id),
+    };
+    for (const [first, goes] of Object.entries(ways)) for (const [second, alsoGoes] of Object.entries(ways)) {
+      const ledger = await onLedger();
+      const a = await ledger.note("The header is calm. Don't use Redis.");
+      const b = await ledger.note("Don't use Redis. Maya checked.");
+      await goes(ledger, a);
+      expect(ledger.inForce(), `${first} the first`).toEqual([["Don't use Redis.", "reported"]]);
+      await alsoGoes(ledger, b);
+      expect(ledger.inForce(), `${first} the first, ${second} the second`).toEqual([]);
+    }
+  });
+
+  it("keeps a rule another note says when the person pins one of the two", async () => {
+    const { fake, note, pin, inForce } = await onLedger();
+    await note("Don't use Redis. Maya checked.");
+    await pin(await note("We chose Postgres. Don't use Redis."));
+    expect(inForce()).toEqual([["Don't use Redis.", "reported"], ["We chose Postgres. Don't use Redis.", "approved"]]);
+    await pin(await note("Don't use Redis."));
+    expect(inForce()).toContainEqual(["Don't use Redis.", "reported"]);
+    expect(fake.rows("ledgerDisputes")).toEqual([]);
+  });
+
+  it("takes the pin's approval from the old words when the person rewords the note", async () => {
+    for (const words of ["Use Adyen", "Use Paddle"]) {
+      const { fake, note, pin, reword, inForce } = await onLedger();
+      await note("Decision: Use Paddle");
+      const id = await note("Use Stripe");
+      await pin(id);
+      await reword(id, words);
+      expect(inForce().filter(([, status]) => status === "approved"), words).toEqual([[words, "approved"]]);
+      await pin(id, false);
+      expect(inForce().map(([text]) => text).sort(), `${words}, pin taken off`).toEqual([...new Set([words, "Use Paddle"])].sort());
+      expect(inForce().every(([, status]) => status === "reported"), `${words}, pin taken off`).toBe(true);
+      expect(fake.rows("ledgerDisputes")).toEqual([]);
+    }
   });
 
   it("leaves mode-off projects untouched and initializes mode-on when HYPHER_NEW_PROJECT_LEDGER_MODE=on", async () => {

@@ -316,6 +316,7 @@ export const put = mutation({
             stale: data.stale ?? existing.stale,
             excludeFromPackets: data.excludeFromPackets ?? existing.excludeFromPackets,
           },
+          before: existing.content ?? existing.name,
           now,
         });
       }

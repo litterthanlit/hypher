@@ -20,25 +20,14 @@ import { emptyLedgerRow, newProjectsStartOnLedger } from "./lib/ledgerDefaults";
 import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView, type LedgerStart, type V1ResumePlan } from "./lib/ledgerEngine";
 import { checkpointAfterSave, lastAgentSave, sameLinkedRepo, storable, storedRepo, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
 import { API_CAPTURE_SOURCE, capturePinnedAsDecision, captureStandsInProject, mayBeAgentWritten } from "./lib/captureChecks";
-import { extractLedgerOpsForCapture } from "./lib/captureLedgerBridge";
+import { captureGuidanceKeys, guidanceKey } from "./lib/captureLedgerBridge";
+import { ledgerStartFor } from "./lib/webNotes";
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { isCheckCommand } from "../shared/checkCommand";
-import type { LedgerOp } from "../shared/ledgerOps";
 import { ledgerModeOf } from "../shared/ledgerStore";
 import type { BranchSave } from "../shared/ledgerNote";
 import { NO_DECISION_YET, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../shared/ledgerV1";
-import {
-  compileHeuristicMemory,
-  expandConstraintLines,
-  extractCurrentTask,
-  isSkeletonSummary,
-  looksLikeConstraint,
-  looksLikeProductDecision,
-  looksLikeTask,
-  noSummaryFound,
-  noTaskFound,
-  splitSentences,
-} from "../shared/projectMemoryGenerate";
+import { compileHeuristicMemory, isSkeletonSummary } from "../shared/projectMemoryGenerate";
 import { findSecretInValue } from "../shared/secretScan";
 import {
   baseRevisionForSave,
@@ -143,13 +132,6 @@ function withReplacedNotes(view: HandoffProposalV1 | null, start: LedgerStart | 
   const named = new Set(next.decisions.map((item) => item.supersedes?.toLowerCase()));
   const replaced = notes?.decisions.filter((item) => named.has(item.decision.toLowerCase())) ?? [];
   return notes && replaced.length ? { ...(view ?? notes), decisions: [...(view?.decisions ?? []), ...replaced] } : view;
-}
-
-const guidanceKey = (line: string) => clipColdStart(line.replace(/^(constraint|decision|goal|next|blocker):\s*/i, "")).toLowerCase();
-
-function captureGuidanceKeys(raw: string) {
-  const lines = splitSentences(raw);
-  return [raw, ...lines, ...expandConstraintLines(lines)].filter(line => line.trim()).map(guidanceKey);
 }
 
 // Stored snapshots are immutable. Use the same live view when resuming and when
@@ -859,9 +841,6 @@ const COLD_START_MAX_SHORT = 280;
 const COLD_START_MAX_GOAL = 600;
 const COLD_START_MAX_ITEMS = 8;
 
-/** The lists of a handoff that a person's web notes fill. */
-type WrittenLists = Pick<HandoffProposalV1, "constraints" | "decisions" | "unverified" | "blockers">;
-
 function clipColdStart(raw: string | undefined | null, max = COLD_START_MAX_SHORT): string {
   const clean = (raw ?? "").trim().replace(/\s+/g, " ");
   if (!clean) return "";
@@ -869,7 +848,7 @@ function clipColdStart(raw: string | undefined | null, max = COLD_START_MAX_SHOR
   return `${clean.slice(0, max - 1).trimEnd()}…`;
 }
 
-function uniqueColdStartList(items: Array<string | undefined | null>): string[] {
+function uniqueColdStartList(items: Array<string | undefined | null>, max = COLD_START_MAX_ITEMS): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of items) {
@@ -879,85 +858,48 @@ function uniqueColdStartList(items: Array<string | undefined | null>): string[] 
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(text);
+    if (out.length >= max) break;
   }
   return out;
-}
-
-/**
- * A note without what the ledger holds of it, in force or retired; null when that is all of it. Shown again, those
- * words would stand beside the person's own item, and stay when they retire it. The bridge takes a labelled or pinned
- * note whole, and only the rules of any other.
- */
-function withoutHeld(capture: Doc<"objects">, held: string[]): Doc<"objects"> | null {
-  const raw = capture.content ?? capture.name ?? "";
-  const isHeld = (words: string) => held.some((text) => saysTheSame(text, words));
-  if (isHeld(raw) || isHeld(raw.replace(/^(constraint|decision|blocker):\s*/i, ""))) return null;
-  // A pin approves the whole note, word for word.
-  if (capture.pinnedAsDecision) return capture;
-  const lines = splitSentences(raw);
-  const left = lines.filter((line) => !expandConstraintLines([line]).every(isHeld));
-  if (left.length === lines.length) return capture;
-  return left.length ? { ...capture, content: left.join("\n") } : null;
 }
 
 /**
  * When a project has web captures or cold-start memory before its first structured agent handoff,
  * build a validated revision-0 proposal with an explicit unobserved Git baseline (never inventing
  * a branch, commit SHA, or approval). Returns null when the project has no pre-handoff context.
- *
- * `held` is given for a project on the ledger: the words of everything in it, which the proposal then leaves out.
- * `rest` is what a handoff has no room for, past the eighth of each list.
  */
 async function loadColdStartMemoryProposal(
-  ctx: Pick<QueryCtx, "db">,
-  userId: string,
-  project: Doc<"objects">,
-  held?: string[]
-): Promise<{ proposal: HandoffProposalV1; savedAt: number; rest: WrittenLists } | null> {
+  ctx: Pick<MutationCtx, "db">,
+  input: { userId: string; projectId: Id<"objects">; projectName: string; githubRepo?: string }
+): Promise<{ proposal: HandoffProposalV1; savedAt: number; unshown: string[] } | null> {
   const stored = await ctx.db
     .query("projectMemories")
-    .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", project._id))
+    .withIndex("by_user_project", (q) => q.eq("userId", input.userId).eq("projectId", input.projectId))
     .first();
   if (!stored) return null;
 
-  const projectIdStr = String(project._id);
+  const projectIdStr = String(input.projectId);
   const projectObjects = await ctx.db
     .query("objects")
     .withIndex("by_projectId", (q) => q.eq("projectId", projectIdStr))
     .collect();
-  const captures = projectObjects.filter((doc) => doc.userId === userId && doc.kind !== "project");
-  const standing = captures
+  const captures = projectObjects.filter((doc) => doc.userId === input.userId && doc.kind !== "project");
+  const activeCaptures = captures
     .filter((doc) =>
-      captureStandsInProject(doc, userId, projectIdStr)
+      captureStandsInProject(doc, input.userId, projectIdStr)
       && (!mayBeAgentWritten(doc) || (doc.source === API_CAPTURE_SOURCE && doc.pinnedAsDecision === true))
     )
     .sort((a, b) => (b.modifiedAt ?? b.createdAt ?? 0) - (a.modifiedAt ?? a.createdAt ?? 0));
-  // A note from before the ledger began gives what the bridge takes from one written since. The memory is made of the rest.
-  const taken: LedgerOp[] = [];
-  const activeCaptures = !held ? standing : standing.flatMap((doc) => {
-    const left = withoutHeld(doc, held);
-    if (!left || left.pinnedAsDecision) return left ?? [];
-    const ops = extractLedgerOpsForCapture({ ...left, id: String(left._id) });
-    taken.push(...ops);
-    return withoutHeld(left, ops.flatMap((op) => ("text" in op && op.text) || [])) ?? [];
-  });
 
-  // GitHub sync reports behind this mark, anew each time, and a model may have put a report in its own words. The ledger
-  // would keep it once it is no longer true, so a project with reports gives only the blockers typed there.
-  const [typed, reports] = (project.blockers ?? "").split("[GitHub]");
-  const typedBlockers = held ? splitSentences(typed) : [];
-
-  // The aggregate has no per-field provenance. Once any input is hidden or is in the ledger, even
+  // The aggregate has no per-field provenance. Once any input is hidden, even
   // its summary and suggested actions may quote that input. Rebuild without it.
   const savedAt = stored.lastUpdatedAt ?? stored.generatedAt ?? Date.now();
-  const rebuild = stored.rebuildColdStart || Boolean(held?.length || taken.length) || captures.length !== activeCaptures.length;
+  const rebuild = stored.rebuildColdStart || captures.length !== activeCaptures.length;
   const seed = stored.coldStartSeed;
-  if (rebuild && !activeCaptures.length && !taken.length && !typedBlockers.length && !seed?.goal && !seed?.nextAction) return null;
-  const name = project.name ?? "Project";
+  if (rebuild && !activeCaptures.length && !seed?.goal && !seed?.nextAction) return null;
   const memory = !rebuild ? stored : compileHeuristicMemory({
-    projectName: name,
-    ...(held ? { projectDescription: project.description } : {}),
-    items: activeCaptures.map((cap) => ({ content: cap.content ?? cap.name ?? "" })),
+    projectName: input.projectName,
+    items: activeCaptures.map(({ content, name }) => ({ content: content ?? name ?? "" })),
     now: savedAt,
   });
 
@@ -965,34 +907,18 @@ async function loadColdStartMemoryProposal(
   const explicitConstraintCaptures = activeCaptures
     .filter((cap) => (cap.source === "hypher-cold-start" || cap.source === "pulse-quick-capture") && cap.tags?.includes("constraint") && !cap.pinnedAsDecision)
     .map((cap) => cap.content ?? cap.name);
-  // A memory holds a few lines of each kind and cuts the long ones. The ledger takes every line of the notes, found by
-  // the same tests, and from the memory only what it adds to them.
-  const lines = held ? activeCaptures.flatMap((cap) => splitSentences(cap.content ?? cap.name ?? "")) : [];
-  const withMemory = (written: string[], remembered: string[] = []) => [
-    ...written,
-    ...remembered.filter((raw) => !written.some((line) => line.toLowerCase().startsWith(raw.replace(/\.+$/, "").toLowerCase()))),
-  ];
   const constraints = uniqueColdStartList([
     ...explicitConstraintCaptures,
-    ...taken.map((op) => (op.type === "constraint.add" ? op.text : null)),
-    ...withMemory(expandConstraintLines(lines.filter(looksLikeConstraint)), memory.constraints).map((raw) => stripPrefix(raw, /^constraint:\s*/i)),
+    ...(memory.constraints ?? []).map((raw) => stripPrefix(raw, /^constraint:\s*/i)),
   ]);
-  const blockers = uniqueColdStartList([
-    ...taken.map((op) => (op.type === "blocker.add" ? op.text : null)),
-    ...withMemory(typedBlockers, held && reports !== undefined ? [] : memory.blockers),
-  ]);
-  // The memory can hold a task with its label and without, and a line it made up where the notes say nothing.
-  const madeUp = held ? [noTaskFound(name), noSummaryFound(name)] : [];
-  const tasks = (memory.activeTasks ?? []).filter((raw) => !madeUp.includes(raw));
-  const unverified = uniqueColdStartList(!held ? tasks : withMemory(
-    lines.flatMap((line) => extractCurrentTask([line]) ?? (looksLikeTask(line) ? line : [])),
-    tasks.map((raw) => extractCurrentTask([raw]) ?? raw),
-  ));
+  const blockers = uniqueColdStartList(memory.blockers ?? []);
+  const unverified = uniqueColdStartList(memory.activeTasks ?? []);
 
   const decisions: HandoffDecision[] = [];
   const decisionKeys = new Set<string>();
   const sources: HandoffSource[] = [];
   const sourceRefsSeen = new Set<string>();
+  const unshown: string[] = [];
 
   for (const cap of activeCaptures) {
     if (cap.pinnedAsDecision !== true) continue;
@@ -1001,6 +927,10 @@ async function loadColdStartMemoryProposal(
     const key = text.toLowerCase();
     if (decisionKeys.has(key)) continue;
     decisionKeys.add(key);
+    if (decisions.length >= COLD_START_MAX_ITEMS) {
+      unshown.push(text);
+      continue;
+    }
     const capId = String(cap._id);
     decisions.push({
       decision: text,
@@ -1014,13 +944,8 @@ async function loadColdStartMemoryProposal(
     }
   }
 
-  // A pin approves the whole note, so its sentences are no decisions of their own.
-  if (held) for (const item of decisions) for (const line of splitSentences(item.decision)) decisionKeys.add(line.toLowerCase());
-
-  for (const raw of [
-    ...taken.flatMap((op) => (op.type === "decision.add" ? op.text : [])),
-    ...withMemory(lines.filter(looksLikeProductDecision), memory.importantDecisions),
-  ]) {
+  for (const raw of memory.importantDecisions ?? []) {
+    if (decisions.length >= COLD_START_MAX_ITEMS) break;
     const text = clipColdStart(stripPrefix(raw, /^decision:\s*/i), COLD_START_MAX_SHORT);
     if (!text || findSecretInValue(text)) continue;
     const key = text.toLowerCase();
@@ -1032,17 +957,15 @@ async function loadColdStartMemoryProposal(
       status: "reported",
     });
   }
-  const cut = <T>(list: T[]): T[] => list.splice(COLD_START_MAX_ITEMS);
-  const rest: WrittenLists = { constraints: cut(constraints), decisions: cut(decisions), unverified: cut(unverified), blockers: cut(blockers) };
 
   const rawGoal = clipColdStart(seed?.goal ?? memory.currentGoal, COLD_START_MAX_GOAL)
     || clipColdStart(memory.currentDirection, COLD_START_MAX_GOAL)
     || (!isSkeletonSummary(memory.summary) ? clipColdStart(memory.summary, COLD_START_MAX_GOAL) : "");
-  const goal = rawGoal && !madeUp.includes(rawGoal) && !findSecretInValue(rawGoal) ? rawGoal : "";
+  const goal = rawGoal && !findSecretInValue(rawGoal) ? rawGoal : "";
 
   const activeNext = (memory.nextActions ?? []).find((action) => action.status !== "dismissed" && action.title?.trim());
   const rawNext = clipColdStart(seed?.nextAction ?? activeNext?.title, COLD_START_MAX_SHORT);
-  const nextAction = rawNext && !madeUp.includes(rawNext) && !findSecretInValue(rawNext) ? rawNext : "";
+  const nextAction = rawNext && !findSecretInValue(rawNext) ? rawNext : "";
 
   const hasBuilderContext =
     constraints.length > 0
@@ -1088,7 +1011,7 @@ async function loadColdStartMemoryProposal(
     nextAction: nextAction || NO_NEXT_ACTION_YET,
     sources,
     repo: {
-      ...(project.githubRepo ? { repository: project.githubRepo } : {}),
+      ...(input.githubRepo ? { repository: input.githubRepo } : {}),
       branch: UNOBSERVED_GIT_REF,
       commit: UNOBSERVED_GIT_REF,
       dirty: false,
@@ -1098,48 +1021,7 @@ async function loadColdStartMemoryProposal(
   return {
     proposal: parsed.value,
     savedAt,
-    rest,
-  };
-}
-
-/** The words of every rule and decision in the ledger, retired ones too. */
-async function wordsInLedger(ctx: Pick<QueryCtx, "db">, userId: string, projectId: Id<"objects">): Promise<string[]> {
-  const items = await ctx.db.query("ledgerItems").withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId)).collect();
-  return items.map((item) => item.text);
-}
-
-/**
- * What the first agent in a project finds, when its save goes to the decision ledger: new projects start on it, or
- * it is on already. Null once an agent has saved, and for every other project. A rule or a pin of the person's can
- * begin the ledger, and holds only itself, so the rest of what they wrote still comes from their web notes, all of it.
- */
-export async function ledgerStartFor(
-  ctx: Pick<QueryCtx, "db">,
-  userId: string,
-  project: Doc<"objects">,
-  ledger: Doc<"projectLedger"> | null
-): Promise<LedgerStart | null> {
-  if (ledger ? ledgerModeOf(ledger) !== "on" : !newProjectsStartOnLedger()) return null;
-  const saved = ctx.db.query("handoffs").withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", project._id).gt("revision", 0));
-  for await (const row of saved) if (row.sourceAgent !== "human") return null;
-  const written = await loadColdStartMemoryProposal(ctx, userId, project, ledger ? await wordsInLedger(ctx, userId, project._id) : []);
-  if (!written) return { notes: null };
-  const { proposal, savedAt, rest } = written;
-  const pins = rest.decisions.flatMap((item) => item.sourceRefs ?? []);
-  // Oldest first: the ledger numbers them in this order, and a note shows the newest number first.
-  const all = <K extends keyof WrittenLists>(list: K) => [...proposal[list], ...rest[list]].reverse() as WrittenLists[K];
-  return {
-    notes: {
-      savedAt,
-      proposal: {
-        ...proposal,
-        constraints: all("constraints"),
-        decisions: all("decisions"),
-        unverified: all("unverified"),
-        blockers: all("blockers"),
-        sources: [...proposal.sources, ...pins.map((id): HandoffSource => ({ ref: id, kind: "capture", sourceId: id }))],
-      },
-    },
+    unshown,
   };
 }
 
@@ -1266,10 +1148,14 @@ export const deliverForUser = internalMutation({
       }
     }
     if (!loaded && args.result === "prepared") {
-      const coldStart = start ? null : await loadColdStartMemoryProposal(ctx, args.userId, project);
+      const coldStart = start ? null : await loadColdStartMemoryProposal(ctx, {
+        userId: args.userId,
+        projectId: args.projectId,
+        projectName: project.name ?? "Project",
+        githubRepo: project.githubRepo,
+      });
       const written = start?.notes ?? coldStart;
       const proposal = ledgerView?.window ?? coldStart?.proposal;
-      const unshownPins = (coldStart?.rest.decisions ?? []).filter((item) => item.status === "approved").map((item) => item.decision);
       if (proposal) {
         const comparison = compareRepoSnapshot(proposal.repo, args.currentRepo);
         return withoutEmpty({
@@ -1283,7 +1169,7 @@ export const deliverForUser = internalMutation({
           ...(written ? { sourceAgent: "human", savedAt: written.savedAt } : {}),
           proposal,
           ledgerNote: ledgerView?.note,
-          ...(unshownPins.length ? { unshownDecisions: unshownPins } : {}),
+          ...(coldStart?.unshown.length ? { unshownDecisions: coldStart.unshown } : {}),
           repoSnapshot: proposal.repo,
           repoMatch: comparison.match,
           warning: comparison.warning,

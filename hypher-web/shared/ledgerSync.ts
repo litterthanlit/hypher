@@ -11,7 +11,7 @@
  */
 import { planLedgerCall } from "./ledgerCall";
 import { foldLedgerFrom, type LedgerCheckpoint, type LedgerOutcomeRecord, type LedgerState } from "./ledgerFold";
-import { ledgerCallContentHash, parseLedgerOp, type LedgerCall, type LedgerLogEntry, type LedgerOp } from "./ledgerOps";
+import { LEDGER_MAX_SOURCE_REFS, ledgerCallContentHash, parseLedgerOp, type LedgerCall, type LedgerLogEntry, type LedgerOp } from "./ledgerOps";
 import { compareShadow, type ShadowComparison } from "./ledgerShadow";
 import { agentContext } from "./ledgerStore";
 import { activeItems, workstreamOf } from "./ledgerFold";
@@ -178,6 +178,8 @@ export function stepV1Save(input: {
   baseRevision?: number;
   /** The row was saved while the ledger was not `on`, so a constraint it left out is gone (see `planV1Save`). */
   snapshotIsWhole?: boolean;
+  /** The captures that say a rule or a decision the row gives no source for. A v1 constraint has no place for one. */
+  sourcesOf?: (text: string) => string[];
 }): V1SaveStepResult {
   const { state, row } = input;
   const headRevision = row.revision - 1;
@@ -209,7 +211,12 @@ export function stepV1Save(input: {
     const parsed = parseLedgerOp(plan.ops[index], `ops[${index}]`);
     if (!parsed.ok) return { ok: false, kind: "ops", error: parsed.error };
     if (parsed.value.kind !== "known") return { ok: false, kind: "ops", error: `ops[${index}] is not an op this ledger knows` };
-    ops.push(parsed.value.op);
+    const { op } = parsed.value;
+    if (input.sourcesOf && (op.type === "decision.add" || op.type === "constraint.add") && !op.sourceRefs) {
+      const sourceRefs = input.sourcesOf(op.text).slice(0, LEDGER_MAX_SOURCE_REFS);
+      if (sourceRefs.length) op.sourceRefs = sourceRefs;
+    }
+    ops.push(op);
   }
 
   let entries: LedgerLogEntry[] = [];

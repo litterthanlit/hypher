@@ -53,7 +53,7 @@ type CaptureLedgerIntent =
   | { kind: "decision"; text: string; pinned: boolean }
   | { kind: "blocker"; text: string };
 
-function clipText(raw: string, max = LEDGER_MAX_TEXT): string {
+export function clipText(raw: string, max = LEDGER_MAX_TEXT): string {
   const clean = raw.trim().replace(/\s+/g, " ");
   if (clean.length <= max) return clean;
   return `${clean.slice(0, max - 1).trimEnd()}…`;
@@ -110,6 +110,15 @@ function extractCaptureLedgerIntent(capture: BridgeableCapture): CaptureLedgerIn
   }
 
   return null;
+}
+
+/** A line of a note or a handoff without its label, to compare it with another. */
+export const guidanceKey = (line: string) => clipText(line.replace(/^(constraint|decision|goal|next|blocker):\s*/i, "")).toLowerCase();
+
+/** What a note says: the whole of it, and each sentence and rule in it. */
+export function captureGuidanceKeys(raw: string): string[] {
+  const lines = splitSentences(raw);
+  return [raw, ...lines, ...expandConstraintLines(lines)].filter((line) => line.trim()).map(guidanceKey);
 }
 
 /**
@@ -255,6 +264,32 @@ async function findActiveItemsForCapture(
   );
 }
 
+/** Whether a note says these words, as a whole or in one of its sentences. A pinned note is one decision, and says only that. */
+function saysIt(note: Pick<BridgeableCapture, "content" | "name" | "pinnedAsDecision">, text: string): boolean {
+  const raw = note.content ?? note.name ?? "";
+  return (note.pinnedAsDecision ? [guidanceKey(raw)] : captureGuidanceKeys(raw)).includes(guidanceKey(text));
+}
+
+/**
+ * Whether another note keeps an item that this one gives up. Merged items keep historical refs, so that note must
+ * stand in the project, and say the item's words where this one said them. An agent can cite both for words of its own.
+ */
+async function keptByAnother(
+  ctx: Pick<MutationCtx, "db">,
+  userId: string,
+  projectId: Id<"objects">,
+  item: Doc<"ledgerItems">,
+  leaving: { id: string; words: string }
+): Promise<boolean> {
+  const quoted = saysIt({ content: leaving.words }, item.text);
+  for (const ref of item.sourceRefs) {
+    if (ref === leaving.id) continue;
+    const other = await ctx.db.get(ref as Id<"objects">).catch(() => null);
+    if (captureStandsInProject(other, userId, projectId) && (!quoted || saysIt(other, item.text))) return true;
+  }
+  return false;
+}
+
 /**
  * Bridge a project-assigned web capture into the project's decision ledger as `origin: "human"`.
  * Maintains a link via `sourceRefs: [capture.id]`: edits supersede/replace existing items, and
@@ -266,6 +301,8 @@ export async function bridgeCaptureToLedger(
     userId: string;
     projectId: string | null | undefined;
     capture: BridgeableCapture;
+    /** What the capture said before this edit, when the edit gives it other words. */
+    before?: string;
     isNew?: boolean;
     unpin?: boolean;
     now: number;
@@ -287,7 +324,7 @@ export async function bridgeCaptureToLedger(
   if (input.capture.stale || input.capture.excludeFromPackets || input.capture.captureStatus === "archived") {
     if (input.isNew) return { bridged: false };
     const result = await retireCaptureInLedger(ctx, {
-      userId: input.userId, projectId, captureId: input.capture.id, now: input.now,
+      userId: input.userId, projectId, captureId: input.capture.id, before: input.before, now: input.now,
       reason: input.capture.stale ? "Marked stale by builder" :
         input.capture.excludeFromPackets ? "Excluded from handoffs by builder" : "Archived by builder in Hypher",
     });
@@ -305,9 +342,22 @@ export async function bridgeCaptureToLedger(
     : await loadLedgerRow(ctx, input.userId, projectId);
   if (!ledger || ledgerModeOf(ledger) !== "on") return { bridged: false };
 
-  const existingItems = input.isNew
+  const linked = input.isNew
     ? []
     : await findActiveItemsForCapture(ctx, input.userId, projectId, input.capture.id, unpin ? "approval" : "source");
+  // An agent can cite this note for words of its own, and the first save reads more out of a note than this bridge does
+  // (`ledgerStartFor`). Such an item changes only when its words leave the note, as they do when a pin makes it one decision.
+  const before = input.before ?? input.capture.content ?? input.capture.name ?? "";
+  const given = intent?.kind === "constraints" ? intent.texts : intent?.kind === "decision" ? [intent.text] : [];
+  const gives = (item: Doc<"ledgerItems">) => given.includes(item.text) && (item.kind === "constraint") === (intent?.kind === "constraints");
+  let existingItems = unpin ? linked : linked.filter((item) =>
+    item.origin === "human" || given.includes(item.text) || (saysIt({ content: before }, item.text) && !saysIt(input.capture, item.text)));
+  // New words for one decision replace it. Anything else this note gives up stays while another note says it.
+  if (!unpin && !(intent?.kind === "decision" && existingItems.length === 1 && existingItems[0].kind === "decision")) {
+    const kept = await Promise.all(existingItems.map((item) =>
+      !gives(item) && keptByAnother(ctx, input.userId, projectId, item, { id: input.capture.id, words: before })));
+    existingItems = existingItems.filter((_, at) => !kept[at]);
+  }
   const existingItem = existingItems[0] ?? null;
   const ops: LedgerOp[] = [];
 
@@ -338,6 +388,8 @@ export async function bridgeCaptureToLedger(
           return { bridged: true, revision: ledger.revision };
         }
       } else {
+        // The pin no longer says the old words. Approved still, they would come back when it is taken off.
+        if (existingItem.approvedVia === input.capture.id) ops.push({ type: "decision.unapprove", id: existingItem.displayId });
         ops.push({
           type: "decision.supersede",
           id: existingItem.displayId,
@@ -346,20 +398,22 @@ export async function bridgeCaptureToLedger(
           sourceRefs: [input.capture.id],
         });
         if (intent.pinned) {
-          ops.push({ type: "decision.approve", id: "$0", captureRef: input.capture.id });
+          ops.push({ type: "decision.approve", id: `$${ops.length - 1}`, captureRef: input.capture.id });
         }
       }
-    } else if (intent.kind === "constraints" && existingItems.every((item) => item.kind === "constraint")) {
+    } else if (intent.kind === "constraints") {
       const wanted = new Set(intent.texts);
-      const current = new Set(existingItems.map((item) => item.text));
-      const same = wanted.size === current.size && [...wanted].every((text) => current.has(text));
-      if (same) {
+      const current = new Set(existingItems.filter((item) => item.kind === "constraint").map((item) => item.text));
+      const gone = existingItems.filter((item) => item.kind !== "constraint" || !wanted.has(item.text));
+      if (!gone.length && [...wanted].every((text) => current.has(text))) {
         return { bridged: true, revision: ledger.revision };
       }
-      for (const item of existingItems) {
-        if (!wanted.has(item.text)) {
-          ops.push({ type: "constraint.retire", id: item.displayId, reason: "Updated by builder in Hypher" });
-        }
+      for (const item of gone) {
+        ops.push(
+          item.kind === "constraint"
+            ? { type: "constraint.retire", id: item.displayId, reason: "Updated by builder in Hypher" }
+            : { type: "decision.retire", id: item.displayId, reason: "Changed by builder in Hypher" }
+        );
       }
       for (const text of intent.texts) {
         if (!current.has(text)) {
@@ -438,6 +492,8 @@ export async function retireCaptureInLedger(
     userId: string;
     projectId: string | null | undefined;
     captureId: string;
+    /** What the capture said, when the edit that withdraws it gives it other words too. */
+    before?: string;
     reason?: string;
     now: number;
   }
@@ -463,16 +519,11 @@ export async function retireCaptureInLedger(
 
   const reason = input.reason ?? "Deleted by builder in Hypher";
   const ops: LedgerOp[] = [];
+  const capture = await ctx.db.get(input.captureId as Id<"objects">).catch(() => null);
+  const leaving = { id: input.captureId, words: input.before ?? capture?.content ?? capture?.name ?? "" };
   for (const item of existingItems) {
-    // Merged items keep historical refs. Only a remaining live capture can
-    // support the item after this one leaves. An approval may have its own pin.
-    let supported = !item.sourceRefs.includes(input.captureId);
-    for (const ref of item.sourceRefs) {
-      if (supported) break;
-      if (ref === input.captureId) continue;
-      const other = await ctx.db.get(ref as Id<"objects">).catch(() => null);
-      if (captureStandsInProject(other, input.userId, project._id)) supported = true;
-    }
+    // An approval may have its own pin.
+    const supported = !item.sourceRefs.includes(input.captureId) || await keptByAnother(ctx, input.userId, project._id, item, leaving);
     if (supported || (item.approvedVia && item.approvedVia !== input.captureId)) {
       if (item.kind === "decision" && item.approvedVia === input.captureId) {
         ops.push({ type: "decision.unapprove", id: item.displayId });

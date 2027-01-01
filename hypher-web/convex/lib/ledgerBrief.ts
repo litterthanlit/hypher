@@ -6,8 +6,8 @@ import { ledgerModeOf } from "../../shared/ledgerStore";
 import { isClosed, workstreamOf } from "../../shared/ledgerFold";
 import { buildV1Window } from "../../shared/ledgerV1";
 import { snapshotWithoutLogin, UNOBSERVED_GIT_REF, type HandoffProposalV1 } from "../../shared/structuredHandoff";
-import { ledgerStartFor } from "../structuredHandoffs";
 import { loadLedgerRow, planLedgerRead } from "./ledgerEngine";
+import { ledgerStartFor } from "./webNotes";
 
 /**
  * What the Builder Brief says about a project's decision ledger (M2 slice 5).

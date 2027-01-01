@@ -11,7 +11,7 @@ import { create as createBrief } from "./handoffs";
 import { readForUser, recordOpsForUser } from "./ledgerApi";
 import { getDecisions, getForProject, retireItem, seedColdStart } from "./ledgerHuman";
 import { buildMcpContextForUser } from "./lib/mcpContext";
-import { applyGithubSyncToProject, patchCaptureMetadata, put as putObject } from "./objects";
+import { applyGithubSyncToProject, assignToProject, patchCaptureMetadata, put as putObject, remove as removeObject } from "./objects";
 
 type Handler = (ctx: any, args: any) => Promise<any>;
 const handlerOf = (fn: unknown) => (fn as { _handler: Handler })._handler;
@@ -19,6 +19,8 @@ const recordOps = handlerOf(recordOpsForUser);
 const readLedger = handlerOf(readForUser);
 const put = handlerOf(putObject);
 const patchCapture = handlerOf(patchCaptureMetadata);
+const remove = handlerOf(removeObject);
+const assign = handlerOf(assignToProject);
 const retire = handlerOf(retireItem);
 const syncGithub = handlerOf(applyGithubSyncToProject);
 const seed = handlerOf(seedColdStart);
@@ -345,6 +347,20 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
       expect(first.ledgerNote).not.toContain("ask the user what to do next");
       expect((await read(w)).note).toContain("the empty state is still broken on the seats page");
       expect(w.handoffs(), "reading writes no revision").toHaveLength(1);
+    }
+  });
+
+  it("takes no question of theirs for a decision or a task", async () => {
+    for (const mode of ["", "on"]) {
+      vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", mode);
+      const w = await world();
+      await note(w, "Should we choose Stripe or Adyen? Do we need to verify emails? We chose Postgres.");
+      vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
+      const shown = (await w.resume()).ledgerNote;
+      expect(linesOf(shown)).toEqual(expect.arrayContaining([expect.stringMatching(/^Decisions: d-1: We chose Postgres\. \([^)]*\)[^;]*$/), "Unverified: none."]));
+      await record(w, [seal()]);
+      expect(w.fake.rows("ledgerItems").map((row) => row.text)).toEqual(["We chose Postgres."]);
+      expect(w.fake.rows("workstreams").flatMap((row) => row.tasks)).toEqual([]);
     }
   });
 
@@ -692,17 +708,77 @@ describe("more than a v1 handoff can list", () => {
     expect(approved((await w.resume()).ledgerNote)).toEqual(rules);
   });
 
-  it("shows each pinned note as one decision, also one of two sentences", async () => {
+  it("shows each pinned note as one decision, also one of two sentences, a rule, or a task", async () => {
     vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");
     const w = await world();
-    const pins = ["We chose Postgres.", "We chose Postgres. We will host it in Frankfurt."];
+    const pins = ["We chose Postgres.", "We chose Postgres. We will host it in Frankfurt.", "Don't use Redis.", "We need to verify every payment.", "Decision: We sell online only."];
     for (const [n, text] of pins.entries()) await asOwner(w, patchCapture, { id: await note(w, text, 10 + n), pinnedAsDecision: true, timestamp: 50 + n });
     vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
-    const decisions = async () => (await w.resume()).ledgerNote.match(/d-\d+: .+?\)/g);
-    const each = [`d-2: ${pins[1]} (approved; pinned decision)`, `d-1: ${pins[0]} (approved; pinned decision)`];
-    expect(await decisions()).toEqual(each);
+    const items = async () => (await w.resume()).ledgerNote.match(/[cdt]-\d+: .+?\)/g);
+    const each = pins.map((text, n) => `d-${n + 1}: ${text.replace("Decision: ", "")} (approved; pinned decision)`).reverse();
+    expect(await items()).toEqual(each);
     expect(await record(w, [seal()])).toMatchObject({ ok: true, revision: 1 });
-    expect(await decisions()).toEqual(each);
+    expect(await items()).toEqual(each);
+  });
+});
+
+describe("what the person does with a note once the first save has stored what it says", () => {
+  const PLAIN = "We decided to hold seats for 15 minutes. Don't add a second payment provider. We chose Postgres.";
+  /** The notes are older than the setting, so the first save stores all they say. */
+  const saved = async (...texts: string[]) => {
+    vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");
+    const w = await world();
+    const ids: string[] = [];
+    for (const [n, text] of texts.entries()) ids.push(await note(w, text, 10 + n));
+    vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
+    expect(await record(w, [seal()])).toMatchObject({ ok: true, revision: 1 });
+    return { w, ids };
+  };
+  const inForce = (w: World) => w.fake.rows("ledgerItems").filter((row) => row.projectId === w.projectId && row.status !== "retired").map((row) => row.text).sort();
+  const edit = (w: World, id: string, content: string) => asOwner(w, put, { id, kind: "note", content, modifiedAt: 3_000 });
+  const change = (w: World, id: string, patch: Record<string, unknown>) => asOwner(w, patchCapture, { id, ...patch, timestamp: 3_000 });
+
+  it.each([
+    ["exclude", (w: World, id: string) => change(w, id, { excludeFromPackets: true })],
+    ["archive", (w: World, id: string) => change(w, id, { captureStatus: "archived" })],
+    ["mark as stale", (w: World, id: string) => change(w, id, { stale: true })],
+    ["delete", (w: World, id: string) => asOwner(w, remove, { id })],
+    ["move", async (w: World, id: string) =>
+      asOwner(w, assign, { id, projectId: await w.fake.seed("objects", { userId: "u1", kind: "project", name: "Other", createdAt: 1, modifiedAt: 1 }), timestamp: 3_000 })],
+  ])("shows agents nothing of a note they %s, unless another note says it", async (_what, leave) => {
+    const { w, ids } = await saved(PLAIN, "We chose Postgres.");
+    await leave(w, ids[0]);
+    expect(inForce(w)).toEqual(["We chose Postgres."]);
+    expect(linesOf((await w.resume()).ledgerNote).join()).not.toMatch(/15 minutes|second payment provider/);
+  });
+
+  it("shows only the new words of a note they reword", async () => {
+    const { w, ids } = await saved("Decision: Use Stripe", "Constraint: one page", PLAIN);
+    await edit(w, ids[0], "Decision: Use Adyen");
+    await edit(w, ids[1], "Constraint: two pages");
+    await edit(w, ids[2], PLAIN.replace("We chose Postgres.", "Postgres or SQLite, to be seen."));
+    expect(inForce(w)).toEqual(["Don't add a second payment provider.", "Use Adyen", "We decided to hold seats for 15 minutes.", "two pages"]);
+    const item = (text: string) => w.fake.rows("ledgerItems").find((row) => row.text === text);
+    expect(item("Use Adyen")?.supersedes).toBe(item("Use Stripe")?.displayId);
+  });
+
+  it("keeps all of it, without a new revision, when they only sort, tag, or save the note again", async () => {
+    const texts = ["Decision: Use Stripe", "Constraint: one page", PLAIN, Array.from({ length: 10 }, (_, n) => `Don't paint row ${n}.`).join(" ")];
+    const { w, ids } = await saved(...texts);
+    const before = inForce(w);
+    expect(before).toHaveLength(15);
+    for (const [n, id] of ids.entries()) {
+      await change(w, id, { captureStatus: "sorted" });
+      await edit(w, id, texts[n]);
+    }
+    expect(inForce(w)).toEqual(before);
+    expect((await w.resume()).revision).toBe(1);
+  });
+
+  it("holds a note they pin as the one decision it is then", async () => {
+    const { w, ids } = await saved(PLAIN);
+    await change(w, ids[0], { pinnedAsDecision: true });
+    expect(w.fake.rows("ledgerItems").filter((row) => row.status !== "retired")).toMatchObject([{ kind: "decision", text: PLAIN, status: "approved" }]);
   });
 });
 
