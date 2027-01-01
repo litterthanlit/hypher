@@ -76,9 +76,9 @@ import {
   type OutcomeRow,
 } from "../../shared/ledgerStore";
 import { approvalCaptureIds, stepV1Row, stepV1Save, v1CallKey } from "../../shared/ledgerSync";
-import { windowRowDoc } from "./handoffRows";
+import { lastAgentSave, savesAgentWork, windowRowDoc } from "./handoffRows";
 import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "../../shared/ledgerApi";
-import { renderLedgerNote } from "../../shared/ledgerNote";
+import { renderLedgerNote, type BranchSave } from "../../shared/ledgerNote";
 import { findOtherWork, leaveTrail, OTHER_WORK_MS, type AgentSighting } from "../../shared/otherWork";
 import { capturePinnedAsDecision } from "./captureChecks";
 import { findSecretInValue } from "../../shared/secretScan";
@@ -900,6 +900,7 @@ export async function appendAndStore(
       now: input.now,
       window: planned.window,
       source: input.actor?.agent ?? "ledger",
+      agentSave: planned.plan.newOps.some(savesAgentWork),
       revision: planned.result.revision,
       idempotencyKey: planned.result.idempotencyKey,
       requestFingerprint: planned.contentHash,
@@ -1311,9 +1312,8 @@ export type V1ResumePlan =
        * route. The text of `prepare_handoff` is this; the window above is what a v1 reader parses.
        */
       note: string;
-      /** Who last sealed the job shown, and when. */
-      source: string;
-      savedAt: number;
+      /** Who last saved the job shown, and when. */
+      branchSave: BranchSave | null;
     };
 
 /** How many of the newest checkpoints, and of the newest loads, a resume reads to find other agents. */
@@ -1389,13 +1389,13 @@ export async function planV1Resume(
   const repo: RepoSnapshot = shown ? { ...(shown.repo ?? head.proposal.repo), branch: shown.branch } : head.proposal.repo;
   const built = windowOf(state, repo);
   if (!built.ok) return refuse(500, "window-invalid", `the window of this branch is not a handoff v1 readers accept (${built.error})`);
+  const branchSave = await lastAgentSave(ctx, userId, projectId, repo.branch, head.revision);
   const note = renderLedgerNote({
     state,
     branch: input.branch,
     revision: head.revision,
     now: input.now,
-    from: head.source,
-    savedAt: head.savedAt,
+    branchSave,
     readHint: LEDGER_READ_HINT,
     ledgerTools: LEDGER_TOOLS_LINE,
     unanchored: isUnobservedRepoSnapshot(repo),
@@ -1407,14 +1407,10 @@ export async function planV1Resume(
     }),
     ...(input.currentTree ? { currentTree: input.currentTree } : {}),
   });
-  // The head is the project's newest save. When that was on another branch, the job shown was last sealed by someone else.
-  const elsewhere = shown && shown.lastRevision !== head.revision;
-  const lastSeal = elsewhere ? [...shown.nextActions].sort((a, b) => b.seq - a.seq)[0] : undefined;
   return {
     kind: "served",
     window: built.window,
-    source: lastSeal?.by ?? head.source,
-    savedAt: (elsewhere ? shown.lastSealAt : undefined) ?? head.savedAt,
+    branchSave,
     labeledBranch: shown && !own && !isUnobservedRepoSnapshot(repo) ? shown.branch : null,
     note,
   };
@@ -1427,8 +1423,9 @@ export type LedgerReadPlan =
       state: LedgerState;
       /** The newest saved revision, which equals the ledger's. */
       revision: number;
-      /** The newest saved row's writer and time, and the branch it was written for. */
-      head: { source: string; savedAt: number; branch: string };
+      /** The job shown in the note, even when the requested branch is new. */
+      branch: string;
+      branchSave: BranchSave | null;
     };
 
 /**
@@ -1439,7 +1436,7 @@ export type LedgerReadPlan =
  */
 export async function planLedgerRead(
   ctx: Reader,
-  input: { userId: string; projectId: Id<"objects">; ledger: LedgerRow }
+  input: { userId: string; projectId: Id<"objects">; ledger: LedgerRow; branch?: string; skipNote?: boolean }
 ): Promise<LedgerReadPlan> {
   const { userId, projectId, ledger } = input;
   const row = await ctx.db
@@ -1453,12 +1450,15 @@ export async function planLedgerRead(
   if (apart) return refuse(409, "ledger-out-of-step", apart);
   const loaded = await loadBase(ctx, userId, projectId, ledger);
   if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error);
-  const proposalBranch = (row?.proposal as { repo?: { branch?: string } } | undefined)?.repo?.branch;
+  const { state } = loaded.base;
+  const own = input.branch ? workstreamOf(state, input.branch) : undefined;
+  const branch = own?.branch ?? latestWorkstream(state)?.branch ?? row?.proposal?.repo.branch ?? "main";
   return {
     kind: "state",
-    state: loaded.base.state,
+    state,
     revision: newest,
-    head: { source: row?.sourceAgent ?? "agent", savedAt: row?.generatedAt ?? 0, branch: proposalBranch ?? "main" },
+    branch,
+    branchSave: input.skipNote ? null : await lastAgentSave(ctx, userId, projectId, branch, newest),
   };
 }
 

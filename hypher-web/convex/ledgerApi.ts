@@ -262,11 +262,17 @@ export const readForUser = internalQuery({
     if (!ledger || mode !== "on") {
       return { ok: true, status: 200, code: "ledger-not-on", ledgerOn: false, mode, message: ledgerNotOnMessage(mode, "read_ledger"), ...matched, transfersCode: false, checksOut: false };
     }
-    const plan = await planLedgerRead(ctx, { userId: args.userId, projectId: args.projectId, ledger });
+    const plan = await planLedgerRead(ctx, {
+      userId: args.userId,
+      projectId: args.projectId,
+      ledger,
+      branch: query.branch,
+      skipNote: query.section !== "all" || !!query.cursor,
+    });
     if (plan.kind === "refused") return { ok: false, status: plan.status, code: plan.code, error: plan.error, headRevision: plan.headRevision, ...matched };
     const read = buildLedgerRead(
       plan.state,
-      { revision: plan.revision, now: args.now, from: plan.head.source, savedAt: plan.head.savedAt, fallbackBranch: plan.head.branch },
+      { revision: plan.revision, now: args.now, branchSave: plan.branchSave, fallbackBranch: plan.branch },
       query
     );
     // The Stop hook asks this before it asks an agent for a save, so it is answered only beside the workstreams.

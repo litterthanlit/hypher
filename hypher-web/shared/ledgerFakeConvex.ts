@@ -109,6 +109,12 @@ function rank(value: unknown): number {
   return 5;
 }
 
+/** Convex index fields may be paths through a nested object, e.g. proposal.repo.branch. */
+function indexValue(row: FakeRow, field: string): unknown {
+  if (!field.includes(".")) return row[field];
+  return field.split(".").reduce((value, part) => value?.[part], row);
+}
+
 function compareValues(a: unknown, b: unknown): number {
   const ra = rank(a);
   const rb = rank(b);
@@ -149,9 +155,9 @@ class Range {
   lt(field: string, value: unknown) { this.expect(field, true); this.rangeField = field; this.upper = { value, inclusive: false }; return this; }
   lte(field: string, value: unknown) { this.expect(field, true); this.rangeField = field; this.upper = { value, inclusive: true }; return this; }
   accepts(row: FakeRow): boolean {
-    for (const [field, value] of this.eqs) if (compareValues(row[field], value) !== 0) return false;
+    for (const [field, value] of this.eqs) if (compareValues(indexValue(row, field), value) !== 0) return false;
     if (this.rangeField) {
-      const value = row[this.rangeField];
+      const value = indexValue(row, this.rangeField);
       if (this.lower) {
         const order = compareValues(value, this.lower.value);
         if (order < 0 || (order === 0 && !this.lower.inclusive)) return false;
@@ -295,7 +301,7 @@ export class FakeConvex {
       const rows = [...this.table(table).values()].filter((row) => !range || range.accepts(row));
       rows.sort((a, b) => {
         for (const field of indexFields) {
-          const order = compareValues(a[field], b[field]);
+          const order = compareValues(indexValue(a, field), indexValue(b, field));
           if (order) return order;
         }
         return a._creationTime - b._creationTime;

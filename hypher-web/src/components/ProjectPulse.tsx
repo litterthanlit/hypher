@@ -19,6 +19,7 @@ import { getDisplayName } from "@/types";
 import { selectProjectActionQueue } from "@/lib/actions";
 import { NEWER_CONTEXT_LABELS } from "@/lib/projectContext";
 import { isUnobservedRepoSnapshot } from "../../shared/structuredHandoff";
+import type { BranchSave } from "../../shared/ledgerNote";
 import { PACKET_AGENT_EVENT_FETCH_LIMIT } from "../../shared/projectMemoryGenerate";
 import {
   BUILDER_BRIEF_COPY_ERROR_TOAST,
@@ -88,6 +89,7 @@ export interface PulseLedgerDelivery {
 }
 
 export interface PulseLedgerCheckpoint {
+  unsealed?: boolean;
   branch: string;
   commit: string;
   dirty: boolean;
@@ -108,6 +110,8 @@ export interface PulseLedgerData {
   latestDelivery: PulseLedgerDelivery | null;
   latestCheckpoint: PulseLedgerCheckpoint | null;
   renderedBrief?: string | null;
+  briefBranch?: string | null;
+  branchSave?: BranchSave | null;
 }
 
 interface Props {
@@ -297,7 +301,8 @@ export function LedgerBriefView({
   const activeConstraints = ledger.items.filter((i) => i.kind === "constraint" && i.status !== "retired");
   const activeDecisions = ledger.items.filter((i) => i.kind === "decision" && i.status !== "retired");
   const activeWorkstream =
-    ledger.workstreams.find((w) => w.branch === selectedBranch) ?? ledger.workstreams[0] ?? null;
+    ledger.workstreams.find((w) => w.branch === (selectedBranch ?? ledger.briefBranch)) ?? ledger.workstreams[0] ?? null;
+  const save = activeWorkstream?.branch === ledger.briefBranch ? ledger.branchSave : null;
 
   return (
     <div className="structured-note pulse-ledger-brief">
@@ -309,10 +314,10 @@ export function LedgerBriefView({
             <span>branch {activeWorkstream.branch}</span>
           </>
         ) : null}
-        {activeWorkstream?.lastSealAt ? (
+        {save?.at !== undefined ? (
           <>
             <span aria-hidden>·</span>
-            <span>sealed {timeAgo(activeWorkstream.lastSealAt)}</span>
+            <span>saved{save.agent ? ` by ${save.agent} ·` : ""} {timeAgo(save.at)}</span>
           </>
         ) : null}
       </p>
@@ -634,7 +639,7 @@ export function PulseWritebackStatus({
 }) {
   const verdict = latestDelivery?.verdict;
   const kind = typeof verdict === "string" ? verdict : verdict?.kind;
-  const showCheckpoint = Boolean(latestCheckpoint && latestCheckpoint.receivedAt > latestHandoffAt);
+  const showCheckpoint = latestCheckpoint?.unsealed ?? Boolean(latestCheckpoint && latestCheckpoint.receivedAt > latestHandoffAt);
   if (!latestDelivery && !showCheckpoint) return null;
 
   return (

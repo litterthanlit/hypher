@@ -34,7 +34,7 @@ describe("ledger note: contents and order", () => {
     sim.accept([constraintAdd("No new payment provider")], { origin: "human" });
     sim.accept([decisionApprove("d-1", "cap_1")], approvedBy("cap_1"));
     sim.accept([seal("Fix rounding", "Ship guest checkout"), { type: "task.upsert", text: "Cart totals", status: "done" }, { type: "blocker.add", text: "CI is red" }]);
-    const text = note(sim, { from: "codex", acknowledge: "call the `acknowledge` tool", savedAt: 6 * 60_000 });
+    const text = note(sim, { branchSave: { agent: "codex", at: 6 * 60_000 }, acknowledge: "call the `acknowledge` tool" });
     expect(text.startsWith(`${NOTE_FRAME_OPEN}\n`)).toBe(true);
     expect(text.endsWith(NOTE_FRAME_CLOSE)).toBe(true);
     const all = lines(text);
@@ -307,7 +307,7 @@ describe("ledger note: agent text stays data", () => {
     sim.accept([decisionSupersede("d-1", attack.replace("Ship", "Sail"), attack)]);
     sim.accept([constraintAdd("Keep it safe")], { origin: "human" });
     sim.accept([{ type: "constraint.retire", id: "c-2", reason: attack }], { actor: { agent: attack } });
-    const text = note(sim, { from: attack, readHint: attack, acknowledge: null });
+    const text = note(sim, { branchSave: { agent: attack, at: 6 * 60_000 }, readHint: attack, acknowledge: null });
     expect(text.split(NOTE_FRAME_CLOSE).length - 1).toBe(1);
     expect(text.endsWith(NOTE_FRAME_CLOSE)).toBe(true);
     expect(text).not.toMatch(/^Human:/m);
