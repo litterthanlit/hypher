@@ -73,6 +73,8 @@ export type LedgerItem = {
   revision: number;
   /** The revision at which the user recorded it, or made an agent's words their own. Null for an agent report. */
   standingSince: number | null;
+  /** The same, but it stays when the user takes their approval back. */
+  backedAt: number | null;
 };
 
 export type DisputeClaim = {
@@ -190,7 +192,10 @@ type ItemRec = {
   branch: string;
   seq: number;
   revision: number;
-  /** The later revision at which the user made an agent's item their own. A checkpoint from before this was kept has none. */
+  /**
+   * The revision at which the user made an agent's item their own. Left out when that was the call that recorded it,
+   * until they take it back. A checkpoint from before this was kept has none.
+   */
   standingSince?: number;
   /** The item this one was proposed to replace, whether or not the claim stands. */
   claimOn: string | null;
@@ -643,6 +648,8 @@ function applyItemOp(b: Builder, entry: LedgerLogEntry, origin: LedgerOrigin, op
         return refused("Only a human removing the approving pin can revoke this approval.");
       }
       subject.approvedVia = null;
+      // From now on only this tells that the user had stood behind it.
+      subject.standingSince ??= subject.revision;
       settleUp(b, subject.id);
       return { status: "applied", id: subject.id };
     }
@@ -968,6 +975,8 @@ function snapshot(b: Builder): LedgerState {
   for (const rec of b.items.values()) {
     const classified = classify(b, rec);
     const retiredBy = decidingClaim(b, classified);
+    const stands = itemStanding(rec) > originStanding("agent");
+    const backedAt = rec.standingSince ?? (stands ? rec.revision : null);
     items.push({
       id: rec.id,
       kind: rec.kind,
@@ -985,7 +994,8 @@ function snapshot(b: Builder): LedgerState {
       branch: rec.branch,
       seq: rec.seq,
       revision: rec.revision,
-      standingSince: itemStanding(rec) > originStanding("agent") ? rec.standingSince ?? rec.revision : null,
+      standingSince: stands ? backedAt : null,
+      backedAt,
     });
     // A reason change held back by a higher-standing item is a claim on it too, while the item is active
     // and the proposal says something else than it does now.

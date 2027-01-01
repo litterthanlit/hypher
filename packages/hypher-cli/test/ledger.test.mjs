@@ -50,7 +50,7 @@ async function fakeHypher({ on = true, window = null } = {}) {
         if (state.listsNotOn) return json(200, { ok: true, ledgerOn: false, mode: "off", message: "This project's decision ledger is not on (mode off), so there is no ledger to read." });
         if (state.listsUnauthorized) return json(401, { ok: false, error: "unauthorized" });
         const section = url.searchParams.get("section");
-        const rows = state.lists[section] ?? [];
+        const rows = (state.lists[section] ?? []).filter((row) => row.status !== "retired" || url.searchParams.get("includeRetired") === "true");
         const offset = url.searchParams.get("cursor") ? Number(url.searchParams.get("cursor").slice(2)) : 0;
         const page = rows.slice(offset, offset + state.pageSize);
         const next = offset + page.length < rows.length ? `o:${offset + page.length}` : null;
@@ -663,6 +663,22 @@ test("resume --full stops after 20 pages of a list and says so", async () => {
     await main(["resume", "--full"], { env: w.env, cwd: w.repo, stdout: sink.stdout, stderr: sink.stderr, isTTY: false });
     assert.equal(w.hypher.gets().filter((request) => request.query.section === "items").length, 20);
     assert.match(sink.out.join(""), /Hypher: stopped after 20 pages of items\./);
+  } finally { await w.hypher.close(); }
+});
+
+test("resume --full lists every active item also when retired ones fill the 20 pages", async () => {
+  const w = await world();
+  try {
+    const decision = (status) => (_, index) => ({ id: `d-${index + 1}`, kind: "decision", text: `A ${status} idea ${index + 1}`, status, origin: "agent", ...(status === "retired" ? { rejected: {} } : {}) });
+    w.hypher.state.pageSize = 1;
+    w.hypher.state.lists.items = [...Array.from({ length: 25 }, decision("retired")), ...Array.from({ length: 5 }, decision("reported"))];
+    const sink = capture();
+    await main(["resume", "--full"], { env: w.env, cwd: w.repo, stdout: sink.stdout, stderr: sink.stderr, isTTY: false });
+    const text = sink.out.join("");
+    assert.match(text, /Decisions and constraints \(5, retired ones left out\):/);
+    assert.match(text, /A reported idea 5/);
+    assert.match(text, /Rejected or retired by the user \(20;/);
+    assert.match(text, /Hypher: stopped after 20 pages of retired items\./);
   } finally { await w.hypher.close(); }
 });
 

@@ -83,6 +83,27 @@ describe("rejectedIdeas", () => {
     expect(listed(sim.state())).toEqual([["Use Redis", null]]);
   });
 
+  it.each([
+    ["later", (sim: LedgerSim) => {
+      sim.accept([decisionAdd("Use Redis")]);
+      sim.accept([decisionApprove("d-2", "cap_1")], pinned);
+    }],
+    ["in the call that recorded it", (sim: LedgerSim) =>
+      sim.accept([decisionAdd("Use Redis"), decisionApprove("$0", "cap_1")], { context: () => ({ origin: "agent", verifiedCaptureRef: "cap_1" }) })],
+  ])("does not bring an overruled no back when the user withdraws an approval given %s", (_when, approve) => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis")]);
+    sim.accept([decisionRetire("d-1", "Too slow")], user);
+    approve(sim);
+    sim.accept([{ type: "decision.unapprove", id: "d-2" }], pinned);
+    expect(sim.state().items[1]).toMatchObject({ status: "reported", approvedVia: null });
+    expect(listed(sim.state())).toEqual([]);
+
+    // It is a suggestion again, so a no to it counts.
+    sim.accept([decisionRetire("d-2", "Costs money")], user);
+    expect(listed(sim.state())).toEqual([["Use Redis", "Costs money"]]);
+  });
+
   it("does not list an idea in force when the user turns down a second entry with the same words", () => {
     const sim = new LedgerSim();
     sim.accept([decisionAdd("Use Redis")]);

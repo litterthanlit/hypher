@@ -205,7 +205,7 @@ describe("ledger note: what the user turned down", () => {
     expect(line(note(sim, { readHint: null }), "2 more")).toBe("2 more rejected or retired by the user.");
   });
 
-  it("gives them room before an agent's own reports, and never at the cost of a rule or an approved decision", () => {
+  it("gives them room after every rule and before an agent's own reports, and counts the ones left out", () => {
     const long = (label: string) => `${label}: ${"x".repeat(240)}`;
     const sim = new LedgerSim();
     sim.accept([decisionAdd("Use Redis"), ...Array.from({ length: 30 }, (_, index) => decisionAdd(long(`Report ${index}`), long("Reason")))]);

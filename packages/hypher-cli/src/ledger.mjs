@@ -117,7 +117,17 @@ export async function readWholeLedger(client, { projectId, branch }) {
   try {
     const out = { ok: true, revision: 0, branch: branch ?? "", counts: {}, items: [], rejected: [], disputes: [], workstreams: [], cut: [] };
     for (const section of ["items", "disputes", "workstreams"]) {
-      const list = await readList(client, { projectId, branch, section, includeRetired: section === "items" });
+      const query = { projectId, branch, section };
+      let list = await readList(client, { ...query, includeRetired: section === "items" });
+      if (section === "items" && list.ok) {
+        // The server says which ones the user turned down. An older one does not, and then none are listed.
+        out.rejected = list.rows.filter((item) => item.rejected);
+        const active = list.rows.filter((item) => item.status !== "retired");
+        // Retired items can fill the pages that active ones need. Then the active ones are read alone.
+        const crowded = list.cut && active.length < list.rows.length;
+        if (crowded) out.cut.push("retired items");
+        list = crowded ? await readList(client, query) : { ...list, rows: active };
+      }
       if (!list.ok) return list;
       out[section] = list.rows;
       if (list.cut) out.cut.push(section);
@@ -127,9 +137,6 @@ export async function readWholeLedger(client, { projectId, branch }) {
         out.counts = list.counts ?? out.counts;
       }
     }
-    // The server says which ones the user turned down. An older one does not, and then none are listed.
-    out.rejected = out.items.filter((item) => item.rejected);
-    out.items = out.items.filter((item) => item.status !== "retired");
     return out;
   } catch (error) {
     if (error instanceof HypherUnavailable) return { ok: false, error: "Hypher unavailable. Run `hypher doctor`." };

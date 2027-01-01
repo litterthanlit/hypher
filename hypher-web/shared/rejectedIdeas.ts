@@ -57,13 +57,14 @@ function reasonForNo(item: LedgerItem): string | null | undefined {
 
 /**
  * Each idea once: those with a reason first, then the newest. An idea is not listed when the user has stood behind
- * the same words since the no, also when that decision has ended by now. One that only an agent brought back is.
+ * the same words since the no, also when they ended that decision or took their approval back. One that only an
+ * agent brought back is.
  */
 export function rejectedIdeas(state: LedgerState): RejectedIdea[] {
   const backed = new Map<string, number>();
-  for (const { kind, text, status, standingSince } of state.items) {
-    if (kind !== "decision" || standingSince === null) continue;
-    backed.set(sameWords(text), Math.max(backed.get(sameWords(text)) ?? 0, status === "retired" ? standingSince : Infinity));
+  for (const { kind, text, status, backedAt } of state.items) {
+    if (kind !== "decision" || backedAt === null) continue;
+    backed.set(sameWords(text), Math.max(backed.get(sameWords(text)) ?? 0, status === "retired" ? backedAt : Infinity));
   }
   const ideas = new Map<string, RejectedIdea>();
   for (const item of state.items) {
