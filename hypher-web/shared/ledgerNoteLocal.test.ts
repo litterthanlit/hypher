@@ -1,7 +1,7 @@
 /**
- * The ledger note as the CLI shows it (M2 slice 6): the server's real note with four changes and nothing
- * else, held to the server's own constants so a rewording on the server fails here. Rendered with the real
- * `renderLedgerNote`, the same one that serves `prepare_handoff`.
+ * The ledger note as the CLI shows it (M2 slice 6): the server's real note with the changes `ledgerNoteLocal.ts` lists
+ * and nothing else, held to the server's own constants so a rewording on the server fails here. Rendered with the
+ * real `renderLedgerNote`, the same one that serves `prepare_handoff`.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -18,7 +18,7 @@ import {
   type NoteVerdict,
 } from "./handoffNote";
 import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "./ledgerApi";
-import { CLI_LEDGER_TOOLS_LINE, CLI_LEDGER_TOOLS_SHORT, composeLedgerNote, LEDGER_NOTE_ANCHORS } from "./ledgerNoteLocal";
+import { CLI_READ_HINT, composeLedgerNote, LEDGER_NOTE_ANCHORS, ledgerToolsLine } from "./ledgerNoteLocal";
 import { renderLedgerNote } from "./ledgerNote";
 import { constraintAdd, decisionAdd, LedgerSim, seal } from "./ledgerTestKit";
 
@@ -42,6 +42,12 @@ function serverNote(s: LedgerSim, branch = "main"): string {
 }
 
 const body = (note: string) => note.split("\n").slice(1, -1);
+
+/** The server's lines as the CLI must show them: all but the two it says its own way, with its own words for reading what was cut. */
+const kept = (note: string) =>
+  body(note)
+    .filter((line) => !line.startsWith(LEDGER_NOTE_ANCHORS.tree) && line !== LEDGER_TOOLS_LINE)
+    .map((line) => line.split(LEDGER_READ_HINT).join(CLI_READ_HINT));
 
 const verdict: NoteVerdict = { kind: "edited-since", stop: false, files: ["src/cart.ts", "README.md"] };
 const checkpoint: NoteCheckpoint = { capturedAt: NOW - 4 * 60_000, source: "claude-code", event: "Stop", branch: "main", commit: "abc123", changedFiles: ["src/cart.ts"] };
@@ -71,20 +77,28 @@ describe("the anchors are the server's own words", () => {
 
   it("makes the CLI's tools line start with the server's marker, and say what the brief says it must", () => {
     expect(LEDGER_TOOLS_LINE.startsWith(LEDGER_NOTE_ANCHORS.tools)).toBe(true);
-    for (const line of [CLI_LEDGER_TOOLS_LINE, CLI_LEDGER_TOOLS_SHORT]) {
-      expect(line.startsWith(LEDGER_NOTE_ANCHORS.tools)).toBe(true);
-      expect(line).toContain("d-3");
-      expect(line).toContain("`seal` tool");
-      expect(line).toContain("`hypher seal`");
-      expect(line).toMatch(/do not call `record_ops` by hand/);
-      expect(line).toContain("`hypher resume --full`");
-    }
-    expect(CLI_LEDGER_TOOLS_LINE).toContain("`read_ledger`");
-    expect(CLI_LEDGER_TOOLS_LINE).toMatch(/added to the ledger, never replaced/);
-    expect(CLI_LEDGER_TOOLS_LINE).toMatch(/completed/);
+    const line = ledgerToolsLine({});
+    expect(line.startsWith(LEDGER_NOTE_ANCHORS.tools)).toBe(true);
+    expect(line).toContain("Save with the `seal` tool or `hypher seal`, not `record_ops`.");
+    expect(line).toMatch(/added, never replaced/);
+    expect(line).toContain("replaces: d-3");
+    expect(line).toMatch(/close work by listing it under completed/);
+    expect(line).not.toMatch(/acknowledge/);
     // The server's line is the one that sends an agent to record_ops; the CLI's must not.
     expect(LEDGER_TOOLS_LINE).toContain("Send small changes with the record_ops tool");
-    expect(CLI_LEDGER_TOOLS_LINE).not.toContain("Send small changes");
+    expect(line).not.toContain("Send small changes");
+  });
+
+  it("sends saving to the installed command alone when the caller says so, as after a conversation switch", () => {
+    const line = ledgerToolsLine({ acknowledge: "run `/bin/hypher ack`", save: "`/bin/hypher seal`" });
+    expect(line).toContain("Once you have read this, run `/bin/hypher ack`.");
+    expect(line).toContain("Save with `/bin/hypher seal`, not `record_ops`.");
+    expect(line).not.toMatch(/`seal` tool|`hypher seal`/);
+  });
+
+  it("knows the server's words for reading what was cut, and has none longer, so a full note still fits", () => {
+    expect(LEDGER_NOTE_ANCHORS.more).toBe(LEDGER_READ_HINT);
+    expect(CLI_READ_HINT.length).toBeLessThanOrEqual(LEDGER_READ_HINT.length);
   });
 });
 
@@ -111,8 +125,8 @@ describe("the note the CLI's own tests are built on", () => {
   });
 });
 
-describe("the four changes", () => {
-  it("replaces the tree line and the tools line, puts the checkpoint before Next, and puts the acknowledge hint on Next", () => {
+describe("the CLI's changes", () => {
+  it("replaces the tree line and the tools line, which says how to acknowledge, and puts the checkpoint before Next", () => {
     const server = serverNote(sim());
     const composed = composeLedgerNote({ serverNote: server, verdict, checkpoint, now: NOW, acknowledge: ACK });
     expect(composed.startsWith(`${NOTE_FRAME_OPEN}\n`)).toBe(true);
@@ -123,18 +137,31 @@ describe("the four changes", () => {
     const after = body(composed);
     const expected = before.flatMap((line) => {
       if (line.startsWith(LEDGER_NOTE_ANCHORS.tree)) return [describeVerdict(verdict)];
-      if (line === LEDGER_TOOLS_LINE) return [CLI_LEDGER_TOOLS_LINE];
-      if (line.startsWith(LEDGER_NOTE_ANCHORS.next)) return [describeCheckpoint(checkpoint, NOW, undefined, CLOCK), `${line} Then acknowledge this handoff: ${ACK}.`];
+      if (line === LEDGER_TOOLS_LINE) return [ledgerToolsLine({ acknowledge: ACK })];
+      if (line.startsWith(LEDGER_NOTE_ANCHORS.next)) return [describeCheckpoint(checkpoint, NOW, undefined, CLOCK), line];
       return [line];
     });
     expect(after).toEqual(expected);
     // Nothing the server wrote is gone, apart from the two lines the CLI says again its own way.
-    // (The Next line is kept whole, with the hint added to its end.)
-    const gone = before.filter((line) => !after.some((item) => item === line || item.startsWith(line)));
+    const gone = before.filter((line) => !after.includes(line));
     expect(gone.map((line) => line.slice(0, 12))).toEqual(["Tree: not ch", "Ledger: on f"]);
-    // The checkpoint is the line right before Next, and Next is last.
+    // The checkpoint is the line right before Next, and Next is last and holds the next action alone.
     expect(after[after.length - 2]).toBe(describeCheckpoint(checkpoint, NOW, undefined, CLOCK));
-    expect(after[after.length - 1]).toMatch(/^Next: Fix rounding in src\/cart\.ts\. Then acknowledge this handoff: call the `acknowledge` tool/);
+    expect(after[after.length - 1]).toBe("Next: Fix rounding in src/cart.ts.");
+    expect(composed.match(/acknowledge/g)).toHaveLength(1);
+  });
+
+  it("says how to read the rest where something was cut, with what this reader has, and nowhere else", () => {
+    const cut = serverNote(sim(60));
+    const cuts = cut.split(LEDGER_READ_HINT).length - 1;
+    expect(cuts).toBeGreaterThan(0);
+    const composed = composeLedgerNote({ serverNote: cut, verdict, now: NOW, acknowledge: ACK });
+    expect(composed.split(CLI_READ_HINT)).toHaveLength(cuts + 1);
+    expect(composed).not.toContain("GET /api/cli/ledger");
+    expect(CLI_READ_HINT).toContain("`read_ledger` tool");
+    expect(CLI_READ_HINT).toContain("`hypher resume --full`");
+    const whole = composeLedgerNote({ serverNote: serverNote(sim(0)), verdict, now: NOW, acknowledge: ACK });
+    expect(whole).not.toMatch(/read_ledger|resume --full/);
   });
 
   it("keeps the server's tree line when the CLI has no verdict, and adds no checkpoint or hint that it was not given", () => {
@@ -144,7 +171,7 @@ describe("the four changes", () => {
     expect(after.find((line) => line.startsWith("Tree: "))).toMatch(/^Tree: not checked here/);
     expect(after.some((line) => line.startsWith("Last checkpoint"))).toBe(false);
     expect(after[after.length - 1]).toBe(body(server)[body(server).length - 1]);
-    expect(after.filter((line) => line.startsWith("Ledger: on"))).toEqual([CLI_LEDGER_TOOLS_LINE]);
+    expect(after.filter((line) => line.startsWith("Ledger: on"))).toEqual([ledgerToolsLine({})]);
   });
 
   it("says Stop when the truth check does, and puts a notice right after the preamble", () => {
@@ -161,10 +188,7 @@ describe("the four changes", () => {
     expect(server).toContain("Workstream: branch main, the most recently active; feature/new has no workstream yet.");
     expect(server).toContain("Disputes (ask the user before acting on a disputed item):");
     const composed = composeLedgerNote({ serverNote: server, verdict, now: NOW, acknowledge: ACK });
-    for (const line of body(server)) {
-      if (line.startsWith("Tree: ") || line === LEDGER_TOOLS_LINE || line.startsWith("Next: ")) continue;
-      expect(composed).toContain(line);
-    }
+    for (const line of kept(server)) expect(body(composed)).toContain(line);
   });
 });
 
@@ -176,8 +200,8 @@ describe("when the server's note is not as expected", () => {
     for (const line of body(server)) expect(lines).toContain(line);
     expect(lines[0]).toBe("Hypher handoff · main · revision 4");
     expect(lines[1]).toBe(describeVerdict(verdict));
-    expect(lines[2]).toBe(CLI_LEDGER_TOOLS_LINE);
-    expect(lines.slice(-2)).toEqual([describeCheckpoint(checkpoint, NOW, undefined, CLOCK), `Hypher: then acknowledge this handoff: ${ACK}.`]);
+    expect(lines[2]).toBe(ledgerToolsLine({ acknowledge: ACK }));
+    expect(lines.at(-1)).toBe(describeCheckpoint(checkpoint, NOW, undefined, CLOCK));
     expect(composed.endsWith(`\n${NOTE_FRAME_CLOSE}`)).toBe(true);
   });
 
@@ -189,17 +213,17 @@ describe("when the server's note is not as expected", () => {
     expect(composed).toContain("Decisions: d-1: Tree: leave it alone");
   });
 
-  it("does not add the acknowledge hint to a Next line that already has it", () => {
+  it("does not ask twice when the server's Next line already says how to acknowledge", () => {
     const server = serverNote(sim()).replace(/\nNext: (.*)\n/, "\nNext: $1 Then acknowledge this handoff: call the server's tool.\n");
     const composed = composeLedgerNote({ serverNote: server, now: NOW, acknowledge: ACK });
-    expect(composed.match(/acknowledge this handoff/g)).toHaveLength(1);
+    expect(composed.match(/acknowledge/g)).toHaveLength(1);
     expect(composed).toContain("call the server's tool.");
   });
 
   it("takes a note with no frame whole", () => {
     const composed = composeLedgerNote({ serverNote: "Tree: not checked here.\nNext: Go on.", verdict, now: NOW, acknowledge: ACK });
     expect(composed.startsWith(`${NOTE_FRAME_OPEN}\n`)).toBe(true);
-    expect(composed).toContain("Next: Go on. Then acknowledge this handoff");
+    expect(body(composed)).toEqual([describeVerdict(verdict), ledgerToolsLine({ acknowledge: ACK }), "Next: Go on."]);
   });
 });
 
@@ -215,12 +239,8 @@ describe("the budget", () => {
     const checkpoint20: NoteCheckpoint = { ...checkpoint, changedFiles: files };
     const composed = composeLedgerNote({ serverNote: server, verdict: big, checkpoint: checkpoint20, now: NOW, acknowledge: ACK });
     expect(composed.length).toBeLessThanOrEqual(NOTE_CHAR_LIMIT);
-    // Everything the server said stays, but the two lines the CLI says again.
     const after = new Set(body(composed));
-    for (const line of body(server)) {
-      if (line.startsWith("Tree: ") || line === LEDGER_TOOLS_LINE || line.startsWith("Next: ")) continue;
-      expect(after.has(line), line.slice(0, 60)).toBe(true);
-    }
+    for (const line of kept(server)) expect(after.has(line), line.slice(0, 60)).toBe(true);
     // The verdict is still there, shortened to say how many more files there are.
     expect(body(composed).find((line) => line.startsWith("Tree: "))).toMatch(/, and \d+ more\./);
     // The first tier is the full one: with a small note nothing is cut.
@@ -228,7 +248,7 @@ describe("the budget", () => {
     expect(body(small).find((line) => line.startsWith("Tree: "))).toBe(describeVerdict({ kind: "edited-since", stop: false, files: longFiles(20) }));
   });
 
-  it("goes short on the tools line and drops the checkpoint line before it cuts the server's text", () => {
+  it("drops the checkpoint line before it cuts the server's text", () => {
     // A note already at its cap leaves no room: the CLI's additions shrink to their smallest first.
     const s = sim(60);
     const server = serverNote(s);
@@ -236,11 +256,7 @@ describe("the budget", () => {
     const composed = composeLedgerNote({ serverNote: server, verdict: { kind: "edited-since", stop: false, files: longFiles(200) }, checkpoint: heavy, now: NOW, acknowledge: ACK });
     expect(composed.length).toBeLessThanOrEqual(NOTE_CHAR_LIMIT);
     expect(composed.endsWith(`\n${NOTE_FRAME_CLOSE}`)).toBe(true);
-    expect(composed.includes(CLI_LEDGER_TOOLS_LINE) || composed.includes(CLI_LEDGER_TOOLS_SHORT)).toBe(true);
-    for (const line of body(server)) {
-      if (line.startsWith("Tree: ") || line === LEDGER_TOOLS_LINE || line.startsWith("Next: ")) continue;
-      expect(composed).toContain(line);
-    }
+    for (const line of [ledgerToolsLine({ acknowledge: ACK }), ...kept(server)]) expect(body(composed)).toContain(line);
   });
 
   it("leaves the room its caller asks for, and still drops nothing the server said", () => {
@@ -251,10 +267,7 @@ describe("the budget", () => {
     expect(composeLedgerNote({ serverNote: server, ...lists, now: NOW, acknowledge: ACK }).length).toBeGreaterThan(NOTE_CHAR_LIMIT - reserve);
     const composed = composeLedgerNote({ serverNote: server, ...lists, now: NOW, acknowledge: ACK, reserve });
     expect(composed.length).toBeLessThanOrEqual(NOTE_CHAR_LIMIT - reserve);
-    for (const line of body(server)) {
-      if (line.startsWith("Tree: ") || line === LEDGER_TOOLS_LINE) continue;
-      expect(composed).toContain(line);
-    }
+    for (const line of kept(server)) expect(body(composed)).toContain(line);
   });
 
   it("closes the frame even when nothing else can make it fit", () => {

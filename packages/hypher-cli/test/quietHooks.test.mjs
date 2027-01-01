@@ -1079,7 +1079,7 @@ test("a save of this branch made through another door does not cover a commit le
 
 // ---------------------------------------------------------------- what the agent is told, and what the person sees
 
-test("a full ledger note keeps the saving instructions, with many changed files, a checkpoint and the acknowledge hint", async (t) => {
+test("a full ledger note keeps its last line and how to acknowledge and save, with many changed files and a checkpoint", async (t) => {
   const w = await world(t);
   await w.start("s0");
   await w.save("s0");
@@ -1098,7 +1098,8 @@ test("a full ledger note keeps the saving instructions, with many changed files,
     assert.ok(context.length <= 10_000 && context.length > 9_000, String(context.length));
     assert.match(context, /save before your final answer/);
     assert.match(context, /Do not mention Hypher/);
-    assert.match(context, /Then acknowledge this handoff/, "nothing is cut off the end of the note");
+    assert.match(context, /Once you have read this, call the `acknowledge` tool/);
+    assert.match(context, /\nNext: Fix rounding in src\/cart\.ts\.\n<\/hypher-memory>\n/, "nothing is cut off the end of the note");
     assert.match(context, /files changed since|files edited since/);
   }
 });

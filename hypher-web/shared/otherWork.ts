@@ -41,7 +41,7 @@ export type OtherBranch = {
 export type OtherWork = {
   /** Seen on the reader's branch and not known to have stopped: a possible conflict. `maybeReader`: the reader gave no name, so it can be this one. */
   active: Array<{ agent: string; at: number; maybeReader?: true }>;
-  /** Saved on the reader's branch and did nothing since, or ended its session there: an ordinary handoff. */
+  /** Saved on the reader's branch and did nothing since, or ended its session there: an ordinary handoff. Not the save the reader holds. */
   handedOff: Array<{ agent: string; at: number; left?: true }>;
   branches: OtherBranch[];
 };
@@ -54,7 +54,8 @@ const sameAgent = (a: string, b: string) => a.trim().toLowerCase() === b.trim().
 const newestOf = <T extends { seq: number }>(claims: T[]) => claims.reduce<T | undefined>((best, claim) => (!best || claim.seq > best.seq ? claim : best), undefined);
 
 export function findOtherWork(input: {
-  reader: { branch: string; agent: string };
+  /** `holds`: whose save the reader's files already match. There is nothing of it to fetch, and the note's header names it. */
+  reader: { branch: string; agent: string; holds?: string };
   saved: SavedWork[];
   sightings: AgentSighting[];
   now: number;
@@ -81,8 +82,8 @@ export function findOtherWork(input: {
     const seen = here.filter((item) => sameAgent(item.agent, agent));
     const save = seen.find((item) => item.saved);
     if (!seen[0].left && (!save || at - save.at >= AFTER_SAVE_MS)) active.push({ agent, at, ...(isUnnamed(reader.agent) ? { maybeReader: true as const } : {}) });
-    else if (save) handedOff.push({ agent, at: save.at });
-    else handedOff.push({ agent, at, left: true });
+    else if (!save) handedOff.push({ agent, at, left: true });
+    else if (!reader.holds || !sameAgent(agent, reader.holds)) handedOff.push({ agent, at: save.at });
   }
   const branches = [...byBranch].filter(([branch]) => branch === DETACHED || branch !== reader.branch).map(([branch, seen]): OtherBranch => {
     const work = input.saved.find((item) => item.branch === branch);

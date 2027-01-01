@@ -10,6 +10,7 @@ import { NOTE_CHAR_LIMIT } from "./handoffNote";
 import type { LedgerState } from "./ledgerFold";
 import { LEDGER_NOTE_BUDGET, renderLedgerNote } from "./ledgerNote";
 import { proposal, repoAt, world, type World } from "./ledgerWorld";
+import type { RepoSnapshot } from "./structuredHandoff";
 import { describeOtherWork, findOtherWork, OTHER_WORK_MS, OTHER_WORK_PREFIX, SAME_BRANCH_MS, SAME_BRANCH_PREFIX } from "./otherWork";
 
 const MINUTE = 60_000;
@@ -32,8 +33,9 @@ async function project(mode: "off" | "on" = "on", firstAgent = "claude-code") {
   return w;
 }
 
-const resume = (w: World, agent: string, branch: string, clock: string | number) =>
-  w.resume({ destination: agent, currentRepo: repoAt(branch), now: typeof clock === "number" ? clock : at(clock) });
+/** Unless a test says which files the reader has, they are another commit's, so there can be something to fetch. */
+const resume = (w: World, agent: string, branch: string, clock: string | number, files: Partial<RepoSnapshot> = { commit: "def456" }) =>
+  w.resume({ destination: agent, currentRepo: { ...repoAt(branch), ...files }, now: typeof clock === "number" ? clock : at(clock) });
 
 async function save(w: World, agent: string, branch: string, clock: string, goal: string, nextAction: string) {
   const read = await resume(w, agent, branch, at(clock) - 1);
@@ -130,6 +132,38 @@ describe("switching agents, which is what Hypher is for", () => {
     await resume(w, "codex", "fix/checkout", "23:01:00");
     for (let n = 0; n < 41; n += 1) await resume(w, "claude-code", "main", at("23:02:00") + n * MINUTE);
     expect(line(await resume(w, "claude-code", "main", "23:45:00"), OTHER_WORK_PREFIX)).toContain("fix/checkout (codex seen 44 min ago)");
+  });
+});
+
+describe("a reader whose files are what the other agent saved", () => {
+  const SAVED = { commit: "abc123" };
+
+  it("is not told to fetch, because the header already says who saved and when", async () => {
+    const w = await project("on", "codex");
+    const note = (await resume(w, "claude-code", "main", "23:10:00", SAVED)).ledgerNote as string;
+    expect(note).toContain("Hypher handoff · from codex · main · revision 1 · saved 10 min ago");
+    expect(line({ ledgerNote: note }, SAME_BRANCH_PREFIX)).toBe("");
+    for (const files of [{ commit: "def456" }, { ...SAVED, dirty: true, dirtyFingerprint: `tree:${"1".repeat(40)}` }]) {
+      expect(line(await resume(w, "claude-code", "main", "23:11:00", files), SAME_BRANCH_PREFIX)).toContain("codex saved 11 min ago. Fetch before you push.");
+    }
+  });
+
+  it("compares uncommitted files by their hash, and takes a save without one for a difference", async () => {
+    const dirty = (tree?: string) => ({ ...SAVED, dirty: true, ...(tree ? { dirtyFingerprint: `tree:${tree.repeat(40)}` } : {}) });
+    const w = await project("on", "codex");
+    for (const [clock, saved, same] of [["23:10:00", dirty("1"), true], ["23:20:00", dirty(), false]] as const) {
+      const read = await resume(w, "codex", "main", at(clock) - 1);
+      expect(await w.save({ ...read.proposal, completed: [clock], repo: { ...repoAt("main"), ...saved } }, { source: "codex", base: read.revision, key: clock, now: at(clock) })).toMatchObject({ ok: true });
+      expect(line(await resume(w, "claude-code", "main", at(clock) + MINUTE, saved), SAME_BRANCH_PREFIX) === "", clock).toBe(same);
+    }
+  });
+
+  it("is still told of everyone else: an agent at work, one that left, and one that saved before", async () => {
+    const w = await project("on", "cursor");
+    await save(w, "codex", "main", "23:10:00", "Prove what is finished", "Write it up");
+    expect(line(await resume(w, "claude-code", "main", "23:11:00", SAVED), SAME_BRANCH_PREFIX)).toBe("Same branch: cursor saved 11 min ago. Fetch before you push. No need to mention this.");
+    await checkpoint(w, "codex", "main", at("23:15:00"), ["a.ts"]);
+    expect(line(await resume(w, "claude-code", "main", "23:16:00", SAVED), SAME_BRANCH_PREFIX)).toContain("codex seen 60 s ago and may still be working");
   });
 });
 

@@ -21,7 +21,7 @@ import { handleAgentHook } from "../src/hooks/index.mjs";
 import { describeWholeLedger, ledgerRoute } from "../src/ledger.mjs";
 import { resumeHere, sealHere } from "../src/session.mjs";
 import { readWorktreeState } from "../src/state.mjs";
-import { CLI_LEDGER_TOOLS_LINE } from "../vendor/ledgerNoteLocal.mjs";
+import { ledgerToolsLine } from "../vendor/ledgerNoteLocal.mjs";
 
 const KEY = `hyp_${"0123456789abcdef".repeat(4)}`;
 const FIXTURE = JSON.parse(readFileSync(new URL("./fixtures/server-ledger-note.json", import.meta.url), "utf8"));
@@ -151,7 +151,7 @@ const seal = (w, input, extra = {}) => sealHere({ env: w.env, cwd: w.repo, agent
 
 // ---- Resume: the signal, the note, and what is kept ----------------------------------------------------
 
-test("the ledger is on when prepare_handoff carries ledgerNote, and the note is the server's with the CLI's four changes", async () => {
+test("the ledger is on when prepare_handoff carries ledgerNote, and the note is the server's with the CLI's changes", async () => {
   const w = await world();
   try {
     const opened = await resume(w);
@@ -159,11 +159,11 @@ test("the ledger is on when prepare_handoff carries ledgerNote, and the note is 
     const lines = opened.note.split("\n");
     assert.equal(lines[0], "<hypher-memory>");
     assert.equal(lines[lines.length - 1], "</hypher-memory>");
-    assert.ok(lines.includes(CLI_LEDGER_TOOLS_LINE), "the CLI's tools line");
+    assert.ok(lines.includes(ledgerToolsLine({ acknowledge: "call the `acknowledge` tool of the `hypher` MCP server, or run `hypher ack`" })), "the CLI's tools line");
     assert.ok(!opened.note.includes("Send small changes with the record_ops tool"), "not the server's tools line");
     assert.ok(!opened.note.includes("Tree: not checked here"), "the CLI's own truth check, not the server's line");
     assert.match(lines.find((line) => line.startsWith("Tree: ")), /^Tree: (matches the handoff exactly|matches the handoff except)/);
-    assert.match(lines.at(-2), /^Next: Fix rounding in src\/cart\.ts\. Then acknowledge this handoff: call the `acknowledge` tool of the `hypher` MCP server, or run `hypher ack`\.$/);
+    assert.equal(lines.at(-2), "Next: Fix rounding in src/cart.ts.", "the last line is the work and nothing about Hypher");
     for (const kept of ["Constraints: c-1: No new payment provider in v1 (agent report).", "Decisions: d-2: Guest checkout only (agent report), because Accounts block the pilot. Replaces d-1."]) {
       assert.ok(lines.includes(kept), kept);
     }
@@ -183,7 +183,7 @@ test("words in the text that say the ledger is on do not turn it on: only the fi
     assert.equal(opened.status, "ready");
     assert.ok(opened.note.includes("Ledger: on for this project. Use record_ops"));
     assert.equal(state(w).ledger, undefined, "no flag");
-    assert.ok(!opened.note.includes(CLI_LEDGER_TOOLS_LINE));
+    assert.equal(opened.note.match(/Ledger: on/g).length, 1, "and no tools line");
     const sealed = await seal(w, { nextAction: "Carry on" });
     assert.equal(sealed.ok, true, sealed.message);
     assert.equal(w.hypher.calls("record_ops").length, 0);
@@ -200,7 +200,7 @@ test("an empty or non-string ledgerNote is not a signal", async () => {
       const opened = await resume(w);
       assert.equal(opened.status, "ready", JSON.stringify(value));
       assert.equal("ledger" in (state(w) ?? {}), false, JSON.stringify(value));
-      assert.ok(!opened.note.includes(CLI_LEDGER_TOOLS_LINE), JSON.stringify(value));
+      assert.ok(!opened.note.includes("Ledger: on"), JSON.stringify(value));
       const sealed = await seal(w, { nextAction: "Carry on" });
       assert.equal(sealed.ok, true, sealed.message);
       assert.equal(w.hypher.calls("record_ops").length, 0, JSON.stringify(value));
@@ -566,8 +566,31 @@ test("SessionStart in a project whose ledger is on asks for nothing extra and in
     const output = await handleAgentHook("claude-code", "SessionStart", { cwd: w.repo, session_id: "s1" }, w.env);
     assert.ok(Date.now() - started < 1_000);
     const context = output.hookSpecificOutput.additionalContext;
-    assert.ok(context.includes(CLI_LEDGER_TOOLS_LINE));
+    assert.ok(context.includes("Ledger: on for this project."));
     assert.deepEqual(w.hypher.state.requests.map((request) => request.name ?? request.route).sort(), ["/api/cli/checkpoints", "prepare_handoff"]);
+  } finally { await w.hypher.close(); }
+});
+
+test("after a conversation switch, the whole start names only the installed command for acknowledging and saving", async () => {
+  const w = await world();
+  try {
+    for (const source of ["resume", "clear"]) {
+      const output = await handleAgentHook("claude-code", "SessionStart", { cwd: w.repo, session_id: source, source }, w.env);
+      const context = output.hookSpecificOutput.additionalContext;
+      assert.match(context, /Once you have read this, run `"\$\{HYPHER_HOME:-\$HOME\/\.hypher\}\/bin\/hypher" ack` in the current shell\. Save with `"\$\{HYPHER_HOME:-\$HOME\/\.hypher\}\/bin\/hypher" seal`, not `record_ops`\./, source);
+      assert.doesNotMatch(context, /`(seal|acknowledge)` tool|`hypher (seal|ack)/, `${source}: the bridge still belongs to the conversation before`);
+    }
+  } finally { await w.hypher.close(); }
+});
+
+test("what Hypher itself says at a start does not creep back up", async () => {
+  const w = await world();
+  try {
+    const context = (await handleAgentHook("claude-code", "SessionStart", { cwd: w.repo, session_id: "s1" }, w.env)).hookSpecificOutput.additionalContext;
+    const shown = ["Hypher handoff", "Tree: ", "Constraints: ", "Goal: ", "Decisions: ", "Completed ", "Unverified: ", "Open: ", "Blockers: ", "Evidence: ", "Next: "];
+    const fixed = context.split("\n").filter((line) => !shown.some((prefix) => line.startsWith(prefix)));
+    assert.ok(fixed.length >= 5, "the frame, the first line, the safety line, the tools line and how to save");
+    assert.ok(fixed.join("\n").length <= 1_600, `${fixed.join("\n").length} characters that are the same in every project`);
   } finally { await w.hypher.close(); }
 });
 

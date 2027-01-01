@@ -86,6 +86,7 @@ import { findSecretInValue } from "../../shared/secretScan";
 import { buildV1Window, NO_GOAL_YET } from "../../shared/ledgerV1";
 import {
   canonicalJson,
+  compareRepoSnapshot,
   headFromRow,
   isUnobservedRepoSnapshot,
   parseHandoffProposal,
@@ -1400,6 +1401,8 @@ export async function planV1Resume(
     /** The agent that is resuming, so the note can name the others. */
     agent: string;
     now: number;
+    /** The reader's checkout, to tell whether it already has the files that were saved. */
+    currentRepo: RepoSnapshot;
     currentTree?: string | null;
   }
 ): Promise<V1ResumePlan> {
@@ -1430,7 +1433,7 @@ export async function planV1Resume(
     ledgerTools: LEDGER_TOOLS_LINE,
     unanchored: isUnobservedRepoSnapshot(repo),
     otherWork: findOtherWork({
-      reader: { branch: input.branch, agent: input.agent },
+      reader: { branch: input.branch, agent: input.agent, holds: compareRepoSnapshot(repo, input.currentRepo).match ? branchSave?.agent : undefined },
       saved: state.workstreams.filter((ws) => !isClosed(ws) && ws.repo && !isUnobservedRepoSnapshot(ws.repo)),
       sightings: sightings.filter(({ branch, at }) => {
         const ws = workstreamOf(state, branch);
