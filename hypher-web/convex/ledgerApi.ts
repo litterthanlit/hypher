@@ -276,7 +276,7 @@ export const readForUser = internalQuery({
       query
     );
     // The Stop hook asks this before it asks an agent for a save, so it is answered only beside the workstreams.
-    const lastSave = query.section === "workstreams" && query.branch
+    const lastSave = query.section === "workstreams" && query.branch && !read.branchClosed
       ? lastSaveOf(
         await ctx.db
           .query("handoffOps")

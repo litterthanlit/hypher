@@ -285,6 +285,8 @@ export function LedgerBriefView({
   ledger,
   selectedBranch,
   onSelectBranch,
+  onCloseBranch,
+  newWork,
   busyId,
   onApprove,
   onRetire,
@@ -293,6 +295,8 @@ export function LedgerBriefView({
   ledger: PulseLedgerData;
   selectedBranch: string | null;
   onSelectBranch: (branch: string) => void;
+  onCloseBranch?: (branch: string) => void;
+  newWork?: React.ComponentProps<typeof ColdStartBriefForm>;
   busyId: string | null;
   onApprove: (itemId: string) => void;
   onRetire: (itemId: string) => void;
@@ -301,7 +305,8 @@ export function LedgerBriefView({
   const activeConstraints = ledger.items.filter((i) => i.kind === "constraint" && i.status !== "retired");
   const activeDecisions = ledger.items.filter((i) => i.kind === "decision" && i.status !== "retired");
   const activeWorkstream =
-    ledger.workstreams.find((w) => w.branch === (selectedBranch ?? ledger.briefBranch)) ?? ledger.workstreams[0] ?? null;
+    ledger.workstreams.find((w) => w.branch === selectedBranch) ??
+    ledger.workstreams.find((w) => w.branch === ledger.briefBranch) ?? ledger.workstreams[0] ?? null;
   const save = activeWorkstream?.branch === ledger.briefBranch ? ledger.branchSave : null;
 
   return (
@@ -312,6 +317,22 @@ export function LedgerBriefView({
           <>
             <span aria-hidden>·</span>
             <span>branch {activeWorkstream.branch}</span>
+            {onCloseBranch && activeWorkstream.repo && activeWorkstream.branch !== "HEAD" ? (
+              <button
+                type="button"
+                className="project-pulse-inline-btn"
+                disabled={busyId !== null}
+                aria-haspopup="dialog"
+                aria-label={`Close branch ${activeWorkstream.branch}`}
+                onClick={() => {
+                  if (window.confirm(
+                    `Close ${activeWorkstream.branch}?\n\nNew agents will stop seeing this branch’s goal, tasks, blockers, checks and next steps. Decisions, history and the Git branch stay intact.`
+                  )) onCloseBranch(activeWorkstream.branch);
+                }}
+              >
+                Close branch
+              </button>
+            ) : null}
           </>
         ) : null}
         {save?.at !== undefined ? (
@@ -540,6 +561,7 @@ export function LedgerBriefView({
       </dl>
 
       {activeWorkstream?.repo ? <PulseTree repo={activeWorkstream.repo} /> : null}
+      {!activeWorkstream && newWork ? <ColdStartBriefForm {...newWork} afterClose /> : null}
     </div>
   );
 }
@@ -547,8 +569,10 @@ export function LedgerBriefView({
 export function ColdStartBriefForm({
   busy,
   onSubmit,
+  afterClose,
 }: {
   busy: boolean;
+  afterClose?: boolean;
   onSubmit: (values: { goal: string; constraint: string; decision: string; nextAction: string }) => Promise<boolean>;
 }) {
   const [goal, setGoal] = useState("");
@@ -573,7 +597,8 @@ export function ColdStartBriefForm({
   return (
     <form className="pulse-cold-start" onSubmit={(e) => void handleSubmit(e)}>
       <p className="project-pulse-muted">
-        No brief yet. Seed the starting lines so your first agent session starts warm:
+        {afterClose ? "No active branch. Give the next agent a goal or a next action." :
+          "No brief yet. Seed the starting lines so your first agent session starts warm:"}
       </p>
       <label className="pulse-cold-start-field">
         <span>Goal</span>
@@ -596,7 +621,7 @@ export function ColdStartBriefForm({
         />
       </label>
       <label className="pulse-cold-start-field">
-        <span>First decision</span>
+        <span>{afterClose ? "Decision" : "First decision"}</span>
         <input
           type="text"
           value={decision}
@@ -621,7 +646,7 @@ export function ColdStartBriefForm({
           className="project-pulse-inline-btn project-pulse-inline-btn--primary"
           disabled={!hasAny || busy}
         >
-          {busy ? "Saving…" : "Seed brief"}
+          {busy ? "Saving…" : afterClose ? "Start new work" : "Seed brief"}
         </button>
       </div>
     </form>
@@ -721,6 +746,8 @@ export function ProjectPulse({
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const approveLedgerItem = useMutation((api as any).ledgerHuman.approveItem);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const closeLedgerBranch = useMutation((api as any).ledgerHuman.closeBranch);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const retireLedgerItem = useMutation((api as any).ledgerHuman.retireItem);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const resolveLedgerDispute = useMutation((api as any).ledgerHuman.resolveDispute);
@@ -745,7 +772,7 @@ export function ProjectPulse({
   );
 
   const hasLedgerBrief = Boolean(
-    ledger && ledger.mode === "on" && (ledger.items.length > 0 || ledger.workstreams.length > 0)
+    ledger && ledger.mode === "on" && (ledger.revision > 0 || ledger.items.length > 0 || ledger.workstreams.length > 0)
   );
 
   // Never offer the project-wide fallback while a branch brief is loading.
@@ -838,6 +865,23 @@ export function ProjectPulse({
     } catch (err) {
       console.error("[ProjectPulse] toggle pin", err);
       toast.error("Could not update capture");
+    }
+  };
+
+  const handleCloseBranch = async (branch: string) => {
+    if (!ledger) return;
+    setBusyLedgerId("close-branch");
+    try {
+      const res = await closeLedgerBranch({ projectId: project.id as Id<"objects">, branch, expectedRevision: ledger.revision });
+      if (!res?.ok) toast.error(res?.error ?? "Could not close branch");
+      else {
+        setSelection(null);
+        toast.success(`Closed ${branch} in Hypher. Decisions and history kept.`);
+      }
+    } catch {
+      toast.error("Could not close branch");
+    } finally {
+      setBusyLedgerId(null);
     }
   };
 
@@ -1043,6 +1087,8 @@ export function ProjectPulse({
               ledger={ledger}
               selectedBranch={selectedBranch}
               onSelectBranch={branch => setSelection({ projectId: project.id, branch })}
+              onCloseBranch={branch => void handleCloseBranch(branch)}
+              newWork={{ busy: coldStartBusy, onSubmit: handleSeedColdStart }}
               busyId={busyLedgerId}
               onApprove={(id) => void handleApproveLedgerItem(id)}
               onRetire={(id) => void handleRetireLedgerItem(id)}

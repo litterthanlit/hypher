@@ -26,6 +26,7 @@ import { ledgerReadText, recordOpsText, type LedgerRead, type OpResult, type Rec
 import {
   compareRepoSnapshot,
   isUnobservedRepoSnapshot,
+  UNOBSERVED_GIT_REF,
   type RepoSnapshot,
   HANDOFF_PROPOSAL_JSON_SCHEMA,
   parseHandoffProposalLenient,
@@ -34,6 +35,7 @@ import {
   readHandoffCommand,
   renderHandoffPacket,
 } from "../../shared/structuredHandoff";
+import { NO_ACTIVE_WORK, NO_GOAL_YET } from "../../shared/ledgerV1";
 
 type JsonObject = Record<string, unknown>;
 
@@ -1227,6 +1229,7 @@ export function formatLedgerReadResult(result: Partial<LedgerRead> & {
   const read: LedgerRead = {
     revision: result.revision ?? 0,
     branch: result.branch ?? "",
+    ...(result.branchClosed ? { branchClosed: true } : {}),
     counts: result.counts ?? { decisions: 0, constraints: 0, retired: 0, disputes: 0, workstreams: 0 },
     ...(result.note ? { note: result.note } : {}),
     ...(result.items ? { items: result.items } : {}),
@@ -1315,13 +1318,17 @@ function existingFromProjectMemory(memory?: ProjectMemory | null): ExistingSilen
     staleAssumptions: memory.staleAssumptions ?? [],
     handoffNotes: memory.handoffNotes ?? [],
     nextActions: memory.nextActions,
-    acceptedCrystallizedSuggestions: memory.acceptedCrystallizedSuggestions,
+    acceptedCrystallizedSuggestions: memory.acceptedCrystallizedSuggestions?.filter(item => !item.status || item.status === "active"),
   };
 }
 
 function synthesisInputTool(args: JsonObject, context: HypherMcpContext): HypherMcpToolResult {
   const projectContext = requireProjectContext(args, context);
   const { project, memory, captures, agentEvents } = projectContext;
+  const closures = latestStructuredHandoff(projectContext.handoffs)?.ledgerClosures ?? [];
+  const existing = existingFromProjectMemory(memory);
+  const events = agentEvents.filter(event => !closures.some(close =>
+    event.branch === close.branch && (close.closed || event.createdAt <= close.at)));
   const items = captures
     .filter((item) => item.kind !== "project")
     .slice()
@@ -1342,7 +1349,7 @@ function synthesisInputTool(args: JsonObject, context: HypherMcpContext): Hypher
       blockers: project.blockers,
     },
     items,
-    events: agentEvents.map((event) => ({
+    events: events.map((event) => ({
       id: event.id,
       kind: event.kind,
       source: event.source,
@@ -1351,22 +1358,28 @@ function synthesisInputTool(args: JsonObject, context: HypherMcpContext): Hypher
       suggestedActions: event.suggestedActions,
       createdAt: event.createdAt,
     })),
-    existing: existingFromProjectMemory(memory),
+    existing,
     identityMemory: memory ? { summary: memory.summary, model: memory.model } : null,
     now: memory?.generatedAt ?? project.modifiedAt ?? 0,
   });
   const instruction = built.needsSynthesis
     ? "Compile this into strict project-memory JSON on your model, then call write_project_memory with projectId and that JSON. Hypher stores the note and does not host the model. Do not use MCP sampling."
     : "Identity is already compiled. Skip write_project_memory unless the builder asked to rebuild.";
+  // An agent may be compiling a previous prompt when a branch closes.
+  const lastCloseRevision = closures.reduce((revision, close) => Math.max(revision, close.revision), 0);
+  const prompt = lastCloseRevision
+    ? `Include "lastCloseRevision": ${lastCloseRevision} in the top-level memory JSON.\n${built.prompt}`
+    : built.prompt;
   return textResult(
     {
       projectId: project.id,
       identityKind: built.identityKind,
       needsSynthesis: built.needsSynthesis,
       generationInput: built.generationInput,
-      prompt: built.prompt,
+      ...(lastCloseRevision ? { lastCloseRevision } : {}),
+      prompt,
     },
-    `${instruction}\n\n${built.prompt}`
+    `${instruction}\n\n${prompt}`
   );
 }
 
@@ -1417,11 +1430,21 @@ export function formatWriteProjectMemoryResult(result: {
 export function latestStructuredHandoff(handoffs: Handoff[] | undefined, branch?: string): Handoff | null {
   const rows = (handoffs ?? []).filter((item) => item.proposal && typeof item.revision === "number");
   rows.sort((a, b) => (b.revision ?? 0) - (a.revision ?? 0));
+  const latest = rows[0];
   if (branch) {
+    // The close receipt can be older than every recent handoff. An exact lookup must still
+    // return this branch's empty job, even when the project default has moved on.
+    if (latest?.proposal && latest.ledgerClosures?.some(close => close.branch === branch && close.closed)) {
+      return { ...latest, proposal: {
+        ...latest.proposal, goal: NO_GOAL_YET, nextAction: NO_ACTIVE_WORK,
+        completed: [], unverified: [], blockers: [], evidence: [],
+        repo: { repository: latest.proposal.repo.repository, branch, commit: UNOBSERVED_GIT_REF, dirty: false },
+      } };
+    }
     const matched = rows.find((item) => item.proposal?.repo?.branch === branch);
     if (matched) return matched;
   }
-  return rows[0] ?? null;
+  return latest?.ledgerFallback ? { ...latest, proposal: latest.ledgerFallback } : latest ?? null;
 }
 
 function handoffTool(args: JsonObject, context: HypherMcpContext): HypherMcpToolResult {

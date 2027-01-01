@@ -12,7 +12,9 @@ import type { HandoffDecision, HandoffEvidence, HandoffProposalV1, HandoffSource
 import {
   activeItems,
   findItem,
+  isClosed,
   isContested,
+  latestWorkstream,
   workstreamOf,
   type ItemKind,
   type LedgerItem,
@@ -24,6 +26,7 @@ import { LEDGER_MAX_GOAL, LEDGER_MAX_SOURCE_REFS, LEDGER_MAX_TEXT, type LedgerOp
 /** What `MAX_ITEMS` allows a v1 reader (`structuredHandoff`): the window never holds more. */
 export const V1_WINDOW_MAX = 8;
 export const NO_GOAL_YET = "No goal recorded on this branch yet.";
+export const NO_ACTIVE_WORK = "No active work. Start a new goal only from the user's current request.";
 export const NO_NEXT_ACTION_YET = "No next action recorded on this branch yet; ask the user what to do next.";
 /** A handoff needs one decision; a ledger with none shows this, and the diff never treats it as one. */
 export const NO_DECISION_YET = "No decision recorded in the ledger yet.";
@@ -50,7 +53,8 @@ function newestFirst<T extends { seq: number }>(items: readonly T[]): T[] {
 }
 
 /** One next action as the v1 field shows it; several that nobody has settled are shown together. */
-export function windowNextAction(ws: LedgerWorkstream | undefined): string {
+export function windowNextAction(ws: LedgerWorkstream | undefined, state?: LedgerState): string {
+  if (isClosed(ws) || (!ws && state?.workstreams.length && !latestWorkstream(state))) return NO_ACTIVE_WORK;
   const claims = ws?.nextActions ?? [];
   if (claims.length === 0) return NO_NEXT_ACTION_YET;
   if (claims.length === 1) return claims[0].text;
@@ -143,7 +147,7 @@ export function buildV1Window(input: { state: LedgerState; repo: RepoSnapshot })
     completed: done.map((task) => task.text),
     unverified: unverified.map((task) => task.text),
     blockers: blockers.map((blocker) => blocker.text),
-    nextAction: windowNextAction(ws),
+    nextAction: windowNextAction(ws, state),
     sources,
     repo,
     ...(evidence.length ? { evidence } : {}),
@@ -359,7 +363,7 @@ export function planV1Save(input: {
     }
   }
   if (nextChanged) {
-    const shownNow = windowNextAction(ws);
+    const shownNow = windowNextAction(ws, state);
     if (shownNow !== base.proposal.nextAction && shownNow !== snapshot.nextAction) {
       // Older v1 snapshots stored the question alongside the list. A copy change alone
       // must not strand those readers. Refuse this exception after another write here.

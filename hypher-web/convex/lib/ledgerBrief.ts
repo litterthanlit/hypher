@@ -3,6 +3,9 @@ import type { Id } from "../_generated/dataModel";
 import { renderLedgerNote, type BranchSave } from "../../shared/ledgerNote";
 import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "../../shared/ledgerApi";
 import { ledgerModeOf } from "../../shared/ledgerStore";
+import { isClosed, workstreamOf } from "../../shared/ledgerFold";
+import { buildV1Window } from "../../shared/ledgerV1";
+import { UNOBSERVED_GIT_REF, type HandoffProposalV1 } from "../../shared/structuredHandoff";
 import { loadLedgerRow, planLedgerRead } from "./ledgerEngine";
 
 /**
@@ -22,12 +25,20 @@ export async function ledgerBriefFor(
   projectId: Id<"objects">,
   now: number,
   selectedBranch?: string
-): Promise<{ note: string; branch: string; branchSave: BranchSave | null } | { problem: string } | null> {
+): Promise<LedgerBrief | { problem: string } | null> {
   const ledger = await loadLedgerRow(ctx, userId, projectId);
   if (!ledger || ledgerModeOf(ledger) !== "on") return null;
-  const plan = await planLedgerRead(ctx, { userId, projectId, ledger, branch: selectedBranch });
+  const plan = await planLedgerRead(ctx, { userId, projectId, ledger, branch: selectedBranch, activeOnly: true });
   if (plan.kind === "refused") return { problem: plan.reason ?? plan.error };
+  const closed = new Set(plan.state.workstreams.filter(isClosed).map(ws => ws.branch));
+  const repo = workstreamOf(plan.state, plan.branch)?.repo ?? {
+    repository: plan.state.workstreams[0]?.repo?.repository,
+    branch: UNOBSERVED_GIT_REF, commit: UNOBSERVED_GIT_REF, dirty: false,
+  };
   return {
+    closed,
+    closures: plan.state.workstreams.flatMap(ws => ws.lastClose ? [{ branch: ws.branch, ...ws.lastClose, closed: isClosed(ws) }] : []),
+    ...(closed.size ? { fallback: buildV1Window({ state: plan.state, repo }).proposal } : {}),
     branch: plan.branch,
     branchSave: plan.branchSave,
     note: renderLedgerNote({
@@ -41,3 +52,12 @@ export async function ledgerBriefFor(
     }),
   };
 }
+
+export type LedgerBrief = {
+  note: string;
+  branch: string;
+  branchSave: BranchSave | null;
+  closed: Set<string>;
+  closures: Array<{ branch: string; at: number; revision: number; closed: boolean }>;
+  fallback?: HandoffProposalV1;
+};

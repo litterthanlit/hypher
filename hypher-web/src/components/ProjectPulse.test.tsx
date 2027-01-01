@@ -1,4 +1,5 @@
 import { renderToStaticMarkup } from "react-dom/server";
+import { Children, isValidElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import type { StructuredNoteView } from "@/lib/projectPulse";
@@ -71,6 +72,53 @@ describe("StructuredNote", () => {
 });
 
 describe("ProjectPulse WS-3.3 upgrades", () => {
+  it("explains closing before the owner confirms and offers new work beside the remaining decisions", () => {
+    const onCloseBranch = vi.fn();
+    const props = {
+      selectedBranch: null, onSelectBranch: vi.fn(), onCloseBranch, busyId: null,
+      onApprove: vi.fn(), onRetire: vi.fn(), onResolveDispute: vi.fn(),
+      newWork: { busy: false, onSubmit: vi.fn(async () => true) },
+    };
+    const ledger: PulseLedgerData = {
+      mode: "on", revision: 3, disputes: [], latestDelivery: null, latestCheckpoint: null,
+      items: [{
+        id: "d-1", kind: "decision", text: "Keep guest checkout", reason: "Faster", status: "approved",
+        origin: "human", sourceRefs: [], supersedes: null, supersededBy: [], retiredReason: null,
+        approvedVia: null, disputedWith: [], branch: "main", revision: 2,
+      }],
+      workstreams: [{
+        branch: "main", goal: "Complete checkout", nextActions: [], tasks: [], blockers: [], evidence: [],
+        repo: { repository: "acme/app", branch: "main", commit: "abc123", dirty: false },
+        lastRevision: 3, lastSealAt: null,
+      }],
+    };
+    const before = LedgerBriefView({ ...props, ledger });
+    const after = renderToStaticMarkup(<LedgerBriefView {...props} ledger={{ ...ledger, workstreams: [] }} />);
+    expect(after).toContain("Keep guest checkout");
+    expect.soft(after).toContain("No active branch");
+    expect.soft(after).toContain("Start new work");
+    expect.soft(after).toContain("Next action");
+    expect(after).not.toContain("No brief yet");
+    expect(renderToStaticMarkup(before)).not.toContain("Start new work");
+    const clickClose = (node: ReactNode) => Children.forEach(node, child => {
+      if (!isValidElement<{ children: ReactNode; onClick: () => void }>(child)) return;
+      if (child.type === "button" && child.props.children === "Close branch") child.props.onClick();
+      else clickClose(child.props.children);
+    });
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal("window", { confirm });
+    try {
+      clickClose(before);
+      expect.soft(confirm).toHaveBeenCalledWith(expect.stringMatching(/main[\s\S]*goal.*decisions.*history.*Git/i));
+      expect.soft(onCloseBranch).not.toHaveBeenCalled();
+      confirm.mockReturnValue(true);
+      clickClose(before);
+      expect(onCloseBranch).toHaveBeenCalledExactlyOnceWith("main");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps Pulse strictly to three panels and makes Copy brief read-only", () => {
     const source = readFileSync(new URL("./ProjectPulse.tsx", import.meta.url), "utf8");
     const panelMatches = source.match(/<section className="project-pulse-panel/g) ?? [];

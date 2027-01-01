@@ -528,8 +528,12 @@ export default defineSchema({
     /** The workstream's revision: the revision of the last call that touched it. */
     lastRevision: v.number(),
     lastSealAt: v.optional(v.number()),
+    closed: v.optional(v.boolean()),
+    lastClose: v.optional(v.object({ revision: v.number(), at: v.number() })),
   })
     .index("by_user_project_branch", ["userId", "projectId", "branch"])
+    .index("by_user_project_lastClose", ["userId", "projectId", "lastClose.revision"])
+    .index("by_user_project_closed_lastRevision", ["userId", "projectId", "closed", "lastRevision"])
     .index("by_user_project_lastRevision", ["userId", "projectId", "lastRevision"]),
 
   /** Cache: open disputes only. How one ended is in the log. */

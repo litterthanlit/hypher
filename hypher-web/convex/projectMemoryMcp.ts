@@ -40,6 +40,7 @@ export type AgentMemoryWriteResult =
   | { ok: false; status: number; error: string };
 
 type GenerationInput = {
+  lastCloseRevision?: number;
   project: {
     id: string;
     name: string;
@@ -56,6 +57,10 @@ type ActionCtx = {
   runQuery: (...args: any[]) => Promise<unknown>;
   runMutation: (...args: any[]) => Promise<unknown>;
 };
+
+const staleCompilation = {
+  ok: false, status: 409, error: "A branch closed. Read the current synthesis input before retrying.",
+} as const;
 
 export async function persistAgentCompiledMemoryForUser(
   ctx: ActionCtx,
@@ -120,15 +125,21 @@ export async function persistAgentCompiledMemoryForUser(
   if (!compiled.ok) {
     return { ok: false, status: 400, error: compiled.error };
   }
+  // The parsed JSON may have been produced from an older get_synthesis_input response.
+  if (input.lastCloseRevision && JSON.parse(unwrapProjectMemoryJson(compiledJson)).lastCloseRevision !== input.lastCloseRevision) {
+    return staleCompilation;
+  }
 
   const model = agentSynthesisModel(args.source);
-  await ctx.runMutation(internal.projectMemories.upsertGeneratedForUser, {
+  const saved = await ctx.runMutation(internal.projectMemories.upsertGeneratedForUser, {
+    lastCloseRevision: input.lastCloseRevision,
     userId: args.userId,
     projectId: matched.id as Id<"objects">,
     snapshot: snapshotForGeneratedUpsert(matched.id, compiled.snapshot, now),
     generatedAt: now,
     model,
   });
+  if (saved === false) return staleCompilation;
 
   return {
     ok: true,

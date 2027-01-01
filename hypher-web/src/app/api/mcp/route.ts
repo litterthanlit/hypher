@@ -639,7 +639,7 @@ const MCP_TOOL_HANDLERS = new Map<string, McpToolHandler>([
         // A branch with no save of its own starts from the goal its resume showed: the first by rank, then
         // the newest. Once any branch was saved after that resume, which one it was is a guess, so none is carried.
         const movedOn = wsList.some((ws: any) => typeof ws?.lastRevision !== "number" || ws.lastRevision > baseRevision);
-        const fallbackWs = movedOn ? undefined : [...wsList].sort((a: any, b: any) => workstreamRank(b) - workstreamRank(a))[0];
+        const fallbackWs = movedOn || ledgerRead.branchClosed ? undefined : [...wsList].sort((a: any, b: any) => workstreamRank(b) - workstreamRank(a))[0];
         const goalLeftOut = !currentWs && movedOn && !sealInput.goal?.trim();
         const prior = {
           goal: String((currentWs ?? fallbackWs)?.goal ?? ""),
