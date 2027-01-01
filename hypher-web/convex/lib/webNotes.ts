@@ -15,7 +15,6 @@ import {
   isSkeletonSummary,
   looksLikeConstraint,
   looksLikeProductDecision,
-  looksLikeQuestion,
   looksLikeTask,
   noSummaryFound,
   noTaskFound,
@@ -112,7 +111,9 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
     taken.push(...ops);
     return withoutHeld(left, textsOf(ops)) ?? [];
   });
-  const lines = plain.flatMap((note) => splitSentences(wordsOf(note))).filter((line) => !looksLikeQuestion(line));
+  const lines = plain.flatMap((note) => splitSentences(wordsOf(note)));
+  // A question can have the words of a decision or a task, and settles neither.
+  const asks = (line: string) => line.endsWith("?");
 
   // GitHub sync reports behind this mark, anew each time, and a model may have put a report in its own words. The
   // ledger would keep it once it is no longer true, so a project with reports gives only the blockers typed there.
@@ -138,8 +139,8 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
   const withMemory = (written: string[], remembered: string[] = [], label?: RegExp) => unique([
     ...written,
     ...remembered.filter((text) =>
-      !madeUp.includes(text) && !looksLikeQuestion(text)
-      && !written.some((line) => line.toLowerCase().startsWith(text.replace(/\.+$/, "").toLowerCase()))),
+      !madeUp.includes(text)
+      && ![...written, ...lines.filter(asks)].some((line) => line.toLowerCase().startsWith(text.replace(/\.+$/, "").toLowerCase()))),
   ].map((text) => (label ? text.trim().replace(label, "") : text)));
   const takenAs = (type: LedgerOp["type"]) => textsOf(taken.filter((op) => op.type === type));
   const constraints = withMemory([
@@ -150,14 +151,14 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
   const blockers = withMemory([...takenAs("blocker.add"), ...typedBlockers], reports === undefined ? memory.blockers : []);
   // The memory can hold a task with its label and without.
   const unverified = withMemory(
-    lines.flatMap((line) => extractCurrentTask([line]) ?? (looksLikeTask(line) ? line : [])),
+    lines.flatMap((line) => extractCurrentTask([line]) ?? (looksLikeTask(line) && !asks(line) ? line : [])),
     memory.activeTasks?.map((text) => extractCurrentTask([text]) ?? text),
   );
   const same = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
   const approved = pins
     .flatMap((note) => unique([wordsOf(note).trim().replace(/^decision:\s*/i, "")]).map((decision) => ({ decision, ref: String(note._id) })))
     .filter((pin, at, all) => all.findIndex((other) => same(other.decision, pin.decision)) === at);
-  const reported = withMemory([...takenAs("decision.add"), ...lines.filter(looksLikeProductDecision)], memory.importantDecisions, /^decision:\s*/i)
+  const reported = withMemory([...takenAs("decision.add"), ...lines.filter((line) => looksLikeProductDecision(line) && !asks(line))], memory.importantDecisions, /^decision:\s*/i)
     .filter((text) => !approved.some((pin) => same(pin.decision, text)));
 
   const real = (text: string | undefined, max: number) => {

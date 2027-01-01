@@ -353,16 +353,21 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
   });
 
   it("takes no question of theirs for a decision or a task", async () => {
+    const asks = `Should we ${"weigh the cost of each provider and ".repeat(8)}say we decided?`;
+    const decided = ["We chose Postgres.", "When a payment fails, we decided to retry once."];
+    const tasks = ["Why we need to email the student: the hold expired.", "do we send a receipt?"];
     for (const mode of ["", "on"]) {
       vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", mode);
       const w = await world();
-      await note(w, "Should we choose Stripe or Adyen? Do we need to verify emails? We chose Postgres.");
+      await note(w, `${asks} Should we choose Stripe or Adyen? Do we need to verify emails? ${decided[0]}`);
+      await note(w, `${decided[1]} ${tasks[0]}\nTODO: ${tasks[1]}`, 11);
       vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
-      const shown = (await w.resume()).ledgerNote;
-      expect(linesOf(shown)).toEqual(expect.arrayContaining([expect.stringMatching(/^Decisions: d-1: We chose Postgres\. \([^)]*\)[^;]*$/), "Unverified: none."]));
+      const { proposal } = await w.resume();
+      expect(proposal.decisions.map((item: { decision: string }) => item.decision).sort(), `mode "${mode}"`).toEqual([...decided].sort());
+      expect([...proposal.unverified].sort()).toEqual([...tasks].sort());
       await record(w, [seal()]);
-      expect(w.fake.rows("ledgerItems").map((row) => row.text)).toEqual(["We chose Postgres."]);
-      expect(w.fake.rows("workstreams").flatMap((row) => row.tasks)).toEqual([]);
+      expect(w.fake.rows("ledgerItems").map((row) => row.text).sort()).toEqual([...decided].sort());
+      expect(w.fake.rows("workstreams").flatMap((row) => row.tasks.map((task: { text: string }) => task.text)).sort()).toEqual([...tasks].sort());
     }
   });
 
@@ -675,6 +680,7 @@ describe("whatever the person wrote, pinned, withdrew, retired, or set in the fo
     ["Blocker: waiting on the Stripe keys", ["waiting on the stripe keys"]],
     ["We chose Postgres. Don't use Redis. TODO: write the schema", ["we chose postgres", "don't use redis", "write the schema"]],
     ["Decision: We chose Postgres.", ["we chose postgres"]],
+    ["When a hold expires, we need to email the student.", ["when a hold expires, we need to email the student"]],
   ];
   const says = new Map(NOTE_SAYS);
   const bare = (text: string) => text.toLowerCase().replace(/^(decision|constraint|blocker|todo|next):\s*/, "").replace(/\.$/, "");
