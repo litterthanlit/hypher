@@ -15,8 +15,11 @@ test("the truth check's false alarms stay under 5% of the corpus, with no missed
   for (const kind of VERDICTS) {
     assert.ok(report.results.some((result) => result.expected === kind && result.kindMatches), `no scenario gets ${kind}`);
   }
-  // The one known false alarm: a shallow clone cannot see the handoff's commit, so it stops.
+  // Two commits beyond a depth-one boundary, the saved commit is no longer a visible parent.
   assert.deepEqual(report.results.filter((result) => result.falseAlarm).map((result) => result.id), ["shallow-later"]);
+  for (const id of ["shallow-parent", "shallow-unpushed", "shallow-not-fetched"]) {
+    assert.ok(report.results.find((result) => result.id === id)?.kindMatches, id);
+  }
 });
 
 test("the corpus covers each group with more than one scenario", () => {

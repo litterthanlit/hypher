@@ -249,7 +249,7 @@ No general same-tool restart, compaction, crash recovery, cloud, other tool, uni
 
 ## Developer checks
 
-- The [Git corpus](planning/Truth-Check-Corpus.md) grew from 57 to 58 chosen scenarios with one known false alarm. The real-world rate is unknown.
+- The [Git corpus](planning/Truth-Check-Corpus.md) has 61 chosen scenarios, including three added for shallow clones. One known false alarm remains. The real-world rate is unknown.
 - `npm run baton:rehearse` uses a stub service. `npm run test:harness` uses a fake agent. Neither needs model credentials.
 - `npm run baton:harness` runs [headless Claude](../script/baton-harness.mjs) with the owner's `ANTHROPIC_API_KEY`. Its [keyword grader](../script/baton/harness.mjs) can accept a reversed decision. The review reproduced a contradictory answer scoring 12/12. Read the actual reply and observe the next action. Use the [manual test](PRODUCT.md#two-session-test) to watch real behavior.
 

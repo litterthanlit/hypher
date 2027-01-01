@@ -513,6 +513,31 @@ function isUnobservedSavedRepo(saved) {
   return !commit || commit === "unobserved" || /^0{7,64}$/.test(commit);
 }
 
+// Git hides the parents of a shallow boundary from revision walks, but the
+// commit object still names them. A single visible root with exactly one
+// parent equal to the handoff proves that every visible commit is newer.
+// Matching a tracking ref alone cannot distinguish stale or unpushed work.
+function shallowAdvance(cwd, saved, { commit, tree, branch }) {
+  if (!commit || !tree || saved.dirty !== false || saved.branch !== branch ||
+      saved.commit.length !== commit.length || !/^[0-9a-f]+$/.test(saved.commit)) return null;
+  const env = { GIT_NO_REPLACE_OBJECTS: "1", GIT_NO_LAZY_FETCH: "1" };
+  const lookup = git(cwd, ["cat-file", "--batch-check"], { env, input: `${saved.commit}\n` });
+  if (lookup !== `${saved.commit} missing`) return null;
+  // Bound the extra work on session start. Never infer ancestry from a truncated walk.
+  const limit = 1024;
+  const walk = git(cwd, ["rev-list", "--parents", `--max-count=${limit + 1}`, commit], { env });
+  if (!walk) return null;
+  const rows = walk.split("\n");
+  if (rows.length > limit) return null;
+  const roots = rows.filter((row) => !row.includes(" "));
+  if (roots.length !== 1) return null;
+  const raw = git(cwd, ["cat-file", "commit", roots[0]], { env });
+  const parents = raw?.split("\n\n", 1)[0].split("\n").filter((line) => line.startsWith("parent "));
+  if (parents?.length !== 1 || parents[0] !== `parent ${saved.commit}`) return null;
+  if (tree !== commitTree(cwd, commit) || git(cwd, ["status", "--porcelain", "--ignore-submodules=none"]) !== "") return null;
+  return rows.length;
+}
+
 /**
  * Compare the working tree with a handoff, locally, with git.
  * @param {string} cwd
@@ -549,6 +574,10 @@ export function truthCheck(cwd, saved) {
       return { kind: "rewritten", stop: false, ahead: 0, behind: 0, files: [], ...base };
     }
     const shallow = git(cwd, ["rev-parse", "--is-shallow-repository"]) === "true";
+    const ahead = shallow && ref ? shallowAdvance(cwd, saved, current) : null;
+    if (ahead !== null) {
+      return { kind: "ahead", stop: false, ahead, shallow, commitMissing: true, filesUnavailable: true, ...base };
+    }
     return { kind: "behind", stop: true, behind: 0, commitMissing: true, ...(shallow ? { shallow } : {}), ...base };
   }
   const files = savedTree && tree ? changedPathsBetweenTrees(cwd, savedTree, tree) : null;

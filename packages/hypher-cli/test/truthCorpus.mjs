@@ -286,6 +286,15 @@ export const SCENARIOS = [
   { id: "not-fetched", group: "stop", story: "Another computer cloned before the push and never fetched",
     before: (w) => { w.desk = cloneOf(w, "desk"); committedWork(w); sh(w.laptop, "push", "-q", "hub", FEATURE); },
     after: (w) => { w.dest = w.desk; }, expect: { stop: true, kind: "behind" } },
+  { id: "shallow-unpushed", group: "stop", story: "A shallow clone of main while the handoff commit remains on the laptop",
+    before: (w) => { agentEdits(w.laptop); commitAll(w.laptop, "Round on main"); },
+    after: (w) => { w.dest = cloneOf(w, "cloud", { depth: 1 }); }, expect: { stop: true, kind: "behind" } },
+  { id: "shallow-not-fetched", group: "stop", story: "A shallow clone of main made before the handoff was pushed",
+    before: (w) => {
+      w.desk = cloneOf(w, "desk", { depth: 1 });
+      agentEdits(w.laptop); commitAll(w.laptop, "Round on main"); sh(w.laptop, "push", "-q", "hub", "main");
+    },
+    after: (w) => { w.dest = w.desk; }, expect: { stop: true, kind: "behind" } },
   { id: "dropped-commit", group: "stop", story: "An interactive rebase dropped one of the agent's two commits",
     before: (w) => { dirtyWork(w); sh(w.laptop, "add", "src/cart/totals.ts"); sh(w.laptop, "commit", "-q", "-m", "Round"); commitAll(w.laptop, "Add roundCents"); },
     after: (w) => { const keep = sh(w.laptop, "rev-parse", "HEAD"); sh(w.laptop, "reset", "-q", "--hard", "HEAD~2"); sh(w.laptop, "cherry-pick", keep); },
@@ -357,6 +366,10 @@ export const SCENARIOS = [
     before: (w) => { sh(w.laptop, "switch", "-q", "-c", FEATURE); sh(w.laptop, "push", "-q", "hub", FEATURE); agentEdits(w.laptop); },
     after: (w) => { w.dest = cloneOf(w, "desk"); sh(w.dest, "switch", "-q", FEATURE); },
     expect: { stop: false, kind: "edited-since", files: null } },
+  { id: "shallow-parent", group: "second-clone", story: "A shallow clone (depth 1) of main one commit after the handoff",
+    before: (w) => { agentEdits(w.laptop); commitAll(w.laptop, "Round on main"); sh(w.laptop, "push", "-q", "hub", "main"); },
+    after: (w) => { teammatePushes(w, docsChange); w.dest = cloneOf(w, "cloud", { depth: 1 }); },
+    expect: { stop: false, kind: "ahead", files: null } },
   { id: "shallow-later", group: "second-clone", story: "A shallow clone (depth 1) of main after two more commits, as a cloud session makes",
     before: (w) => { agentEdits(w.laptop); commitAll(w.laptop, "Round on main"); sh(w.laptop, "push", "-q", "hub", "main"); },
     after: (w) => {
