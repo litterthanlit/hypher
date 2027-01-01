@@ -1,9 +1,10 @@
 /**
- * The note for the decision ledger (M2 slice 2): constraints, open disputes, approved decisions, ideas the
- * user turned down, then active reported decisions, newest first, until the note budget is used; what does
- * not fit is counted in one "N more" line. Any other retired item appears only as "Replaces d-7". What the
- * user decided without the last writer on the reader's branch knowing is marked. Pure TypeScript with no
- * database, network, or Node. The hosted server renders it (slice 5) for a project whose ledger mode is `on`.
+ * The note for the decision ledger (M2 slice 2): constraints, open disputes, decisions the user approved or
+ * wrote, ideas they turned down, then decisions agents reported, newest first, until the note budget is
+ * used; what does not fit is counted in one "N more" line. Any other retired item appears only as "Replaces
+ * d-7". What the user decided without the last writer on the reader's branch knowing is marked. Pure
+ * TypeScript with no database, network, or Node. The hosted server renders it (slice 5) for a project whose
+ * ledger mode is `on`.
  *
  * Agent-written text goes through the existing note's `noteText`, inside the same frame, so no value can
  * close the frame or pass as a user or system message.
@@ -39,7 +40,8 @@ import {
 } from "./ledgerFold";
 import { NO_ACTIVE_WORK } from "./ledgerV1";
 import { describeOtherWork, MAX_BRANCHES, type OtherWork } from "./otherWork";
-import { rejectedIdeas, sameWords } from "./rejectedIdeas";
+import { rejectedIdeas, type RejectedIdea } from "./rejectedIdeas";
+import { wordsKey } from "./structuredHandoff";
 
 /** The v1 note's budget, so the two notes cannot drift apart. */
 export const LEDGER_NOTE_BUDGET = NOTE_BUDGET;
@@ -90,10 +92,18 @@ export type LedgerNoteInput = {
 
 type Piece = { id: string; text: string };
 
+/** What the user decided that an agent may not know. */
+type News = {
+  /** What they turned down. */
+  ideas: RejectedIdea[];
+  /** The last save of the reader's own branch, when that is the job shown and its revisions are known. What came after it is marked. */
+  save?: BranchSave["call"];
+};
+
 /** The groups of pieces a note is filled with, in the order they are taken. */
-const GROUPS = ["constraints", "disputes", "approved", "rejected", "reported"] as const;
+const GROUPS = ["constraints", "disputes", "decided", "rejected", "reported"] as const;
 type Take = Record<(typeof GROUPS)[number], number>;
-const NONE: Take = { constraints: 0, disputes: 0, approved: 0, rejected: 0, reported: 0 };
+const NONE: Take = { constraints: 0, disputes: 0, decided: 0, rejected: 0, reported: 0 };
 
 const MORE_IDS_SHOWN = 5;
 /** Enough for what an agent is likely to propose again. A user who retires many old reports does not fill every note. */
@@ -133,13 +143,11 @@ function describeDispute(dispute: LedgerDispute, state: LedgerState, max: number
     : `${dispute.subject}${subject ? ` (${standingLabel(subject)})` : ""} stays in force: ${claims.join("; ")}.`;
 }
 
-/** `save` is the last one of the reader's own branch, when that is the job shown and its revisions are known. */
-function pieces(state: LedgerState, max: number, reader: string, job: string | undefined, save: BranchSave["call"]) {
+function pieces(state: LedgerState, max: number, reader: string, job: string | undefined, { ideas, save }: News) {
   const disputed = new Set(state.disputes.map((dispute) => dispute.subject));
-  const ideas = rejectedIdeas(state);
-  const turnedDown = new Set(ideas.map((idea) => sameWords(idea.text)));
+  const turnedDown = new Set(ideas.map((idea) => wordsKey(idea.text)));
   const flag = (item: LedgerItem) =>
-    `${item.kind === "decision" && turnedDown.has(sameWords(item.text)) ? "; the user rejected or retired this before" : ""}${disputed.has(item.id) ? "; disputed, see Disputes" : ""}`;
+    `${turnedDown.has(wordsKey(item.text)) ? "; the user rejected or retired this before" : ""}${disputed.has(item.id) ? "; disputed, see Disputes" : ""}`;
   const label = (item: LedgerItem) => `${standingLabel(item)}${save ? newsFor(reader, save, item) : ""}${flag(item)}`;
   const newest = (a: LedgerItem, b: LedgerItem) => b.seq - a.seq;
   const rules = rulesForBranch(activeItems(state, "constraint"), (item) => item.text, reader, job);
@@ -157,15 +165,18 @@ function pieces(state: LedgerState, max: number, reader: string, job: string | u
   });
   // A decision in a dispute is described there, not twice.
   const live = activeItems(state, "decision").filter((item) => item.status !== "disputed").sort(newest);
-  const approved = live.filter((item) => item.status === "approved").map(decision);
-  const reported = live.filter((item) => item.status !== "approved").map(decision);
+  const approved = live.filter((item) => item.status === "approved");
+  const written = live.filter((item) => item.status !== "approved" && item.standingSince !== null);
+  const reported = live.filter((item) => item.standingSince === null);
   // No ID: a replacement for a decision the user retired is retired with it, so an agent records a new idea as its own.
   const rejected = ideas.map((idea): Piece => {
     const notes = [...(save && isUnseen(save, idea.revision) ? ["new to this branch"] : []), ...(idea.reason ? [] : ["no reason given"])];
     return { id: idea.id, text: `"${noteText(idea.text, max)}"${notes.length ? ` (${notes.join("; ")})` : ""}${idea.reason ? because(idea.reason) : "."}` };
   });
   return {
-    constraints, hiddenRules: rules.hidden, disputes, approved, reported,
+    constraints, hiddenRules: rules.hidden, disputes,
+    decided: [...approved, ...written].map(decision),
+    reported: reported.map(decision),
     rejected: rejected.slice(0, REJECTED_SHOWN),
     olderRejected: Math.max(0, rejected.length - REJECTED_SHOWN),
   };
@@ -188,7 +199,7 @@ function frame(lines: string[]): string {
   return [NOTE_FRAME_OPEN, ...lines, NOTE_FRAME_CLOSE].join("\n");
 }
 
-function build(input: LedgerNoteInput, max: number, listLimit: number) {
+function build(input: LedgerNoteInput, [max, listLimit]: Limits, withNews: boolean) {
   const { state } = input;
   const hint = input.readHint ? noteText(input.readHint, 160) : "";
   const exact = workstreamOf(state, input.branch);
@@ -234,9 +245,22 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
     savedAt ? `saved ${formatAge(input.now - savedAt)} ago` : null,
     input.checkpoint ? `checkpoint ${formatAge(input.now - input.checkpoint.capturedAt)} ago` : null,
   ].filter(Boolean).join(" · ");
-  const all = pieces(state, max, input.branch, ws?.branch, exact && input.branchSave?.call);
+  const news: News = withNews ? { ideas: rejectedIdeas(state), save: exact && input.branchSave?.call } : { ideas: [] };
+  const all = pieces(state, max, input.branch, ws?.branch, news);
   const old = unanchored ? null : describeOldNote(savedAt, input.now);
   const others = input.otherWork ? describeOtherWork(input.otherWork, { now: input.now, max, listLimit, shownJob: exact ? undefined : ws?.branch, branches: input.otherBranches }) : [];
+
+  const work = [
+    `Completed (agent-reported, not verified): ${joinItems(limit(done), "none.", max)}${more(done)}`,
+    `Unverified: ${joinItems(limit(unverified), "none.", max)}${more(unverified)}`,
+    ...(open.length ? [`Open: ${joinItems(limit(open), "none.", max)}${more(open)}`] : []),
+    `Blockers: ${joinItems(limit(blockers), "none.", max)}${more(blockers)}`,
+    evidence.length
+      ? `Evidence: ${limit(evidence).map((item) => describeEvidence({ ...item, capturedBy: item.capturedBy ?? "agent" }, input.now, input.currentTree, max)).join(" ")}${more(evidence)}`
+      : EMPTY_EVIDENCE_LINE,
+    ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now)] : []),
+    `Next: ${nextText}${input.acknowledge ? ` Then acknowledge this handoff: ${input.acknowledge}.` : ""}`,
+  ];
 
   /** The note with the first `take` pieces of each group, and a line for what is left. */
   const assemble = (take: Take): { lines: string[]; left: number } => {
@@ -244,7 +268,7 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
     const left = {
       constraints: all.constraints.slice(take.constraints),
       disputes: all.disputes.slice(take.disputes),
-      decisions: [...all.approved.slice(take.approved), ...all.reported.slice(take.reported)],
+      decisions: [...all.decided.slice(take.decided), ...all.reported.slice(take.reported)],
       rejected: all.rejected.slice(take.rejected),
     };
     const moreRejected = left.rejected.length + all.olderRejected;
@@ -270,30 +294,23 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
         : []),
       ...(left.disputes.length ? [moreLine(left.disputes, "open dispute", hint)] : []),
       `Goal: ${goalText}`,
-      `Decisions: ${[...taken("approved"), ...taken("reported")].join(" ") || "none recorded."}`,
+      `Decisions: ${[...taken("decided"), ...taken("reported")].join(" ") || "none recorded."}`,
       ...(left.decisions.length ? [moreLine(left.decisions, "active decision", hint)] : []),
       ...(take.rejected ? [`Rejected or retired by the user (do not propose or build these again unless the user asks): ${taken("rejected").join(" ")}`] : []),
       ...(moreRejected ? [`${moreRejected} more rejected or retired by the user${hint ? `: ${hint}; set includeRetired` : ""}.`] : []),
-      `Completed (agent-reported, not verified): ${joinItems(limit(done), "none.", max)}${more(done)}`,
-      `Unverified: ${joinItems(limit(unverified), "none.", max)}${more(unverified)}`,
-      ...(open.length ? [`Open: ${joinItems(limit(open), "none.", max)}${more(open)}`] : []),
-      `Blockers: ${joinItems(limit(blockers), "none.", max)}${more(blockers)}`,
-      evidence.length
-        ? `Evidence: ${limit(evidence).map((item) => describeEvidence({ ...item, capturedBy: item.capturedBy ?? "agent" }, input.now, input.currentTree, max)).join(" ")}${more(evidence)}`
-        : EMPTY_EVIDENCE_LINE,
-      ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now)] : []),
-      `Next: ${nextText}${input.acknowledge ? ` Then acknowledge this handoff: ${input.acknowledge}.` : ""}`,
+      ...work,
     ];
-    return { lines, left: left.constraints.length + left.disputes.length + left.decisions.length + left.rejected.length };
+    return { lines, left: left.constraints.length + left.disputes.length + left.decisions.length };
   };
   return { all, assemble };
 }
 
 /**
  * The ledger note for one reader, under the same 9,000-character budget as the v1 note. Pieces are
- * taken in priority order (constraints with human-sourced first, open disputes, approved decisions, ideas
- * the user turned down, then reported decisions newest first) and the first one that does not fit ends the
- * list; each group with pieces left over gets one line that counts them and names where to read the rest.
+ * taken in priority order (constraints with the user's first, open disputes, decisions the user approved and
+ * then those they wrote, ideas they turned down, then decisions agents reported; the newest of each first) and
+ * the first one that does not fit ends the list; each group with pieces left over gets one line that counts
+ * them and names where to read the rest.
  *
  * What other agents are doing gets only the room that is left: it is listed as far as it takes no rule,
  * dispute, or decision out of the note and shortens none. One line is not optional, an agent that may be
@@ -311,48 +328,60 @@ export function renderLedgerNote(input: LedgerNoteInput): string {
   return memory.text;
 }
 
-/** `shown` says how much memory made it in: the text limits, and how many rules, disputes, and decisions. */
-function fitLedgerNote(input: LedgerNoteInput): { text: string; shown: string } {
-  const isBetterFit = (candidate: Take, best: Take): boolean => {
-    const group = GROUPS.find((name) => candidate[name] !== best[name]);
-    return group !== undefined && candidate[group] > best[group];
-  };
+type Limits = readonly [max: number, listLimit: number];
+/** How long a text may be, and how many tasks, blockers, and checks are listed, from roomy to tight. */
+const LIMITS: readonly Limits[] = [[600, 8], [200, 8], [120, 4], [80, 2]];
 
-  let best: { text: string; shown: string } | null = null;
-  let bestTake: Take | null = null;
+/** `shown` says how much memory made it in: the text limits, and how many pieces of each group. */
+type Fitted = { text: string; shown: string; take: Take; starved: boolean };
 
-  for (const [max, listLimit] of [[600, 8], [200, 8], [120, 4], [80, 2]] as const) {
-    const { all, assemble } = build(input, max, listLimit);
-    const take = { ...NONE };
-    const shellLength = frame(assemble(take).lines).length;
-    if (shellLength > LEDGER_NOTE_BUDGET) continue;
-    // Take pieces one at a time in priority order; the first that does not fit ends the selection.
-    const order = GROUPS.flatMap((group) => all[group].map(() => group));
-    for (const group of order) {
-      take[group] += 1;
-      if (frame(assemble(take).lines).length > LEDGER_NOTE_BUDGET) {
-        take[group] -= 1;
-        break;
-      }
+/** The note at these limits, with the pieces that fit. Null when the rest of the note alone is too long. */
+function fill(input: LedgerNoteInput, limits: Limits, withNews: boolean): Fitted | null {
+  const { all, assemble } = build(input, limits, withNews);
+  const take = { ...NONE };
+  const shellLength = frame(assemble(take).lines).length;
+  if (shellLength > LEDGER_NOTE_BUDGET) return null;
+  // Take pieces one at a time in priority order; the first that does not fit ends the selection.
+  for (const group of GROUPS.flatMap((name) => all[name].map(() => name))) {
+    take[group] += 1;
+    if (frame(assemble(take).lines).length > LEDGER_NOTE_BUDGET) {
+      take[group] -= 1;
+      break;
     }
-    const built = assemble(take);
-    const rendered = frame(built.lines);
-    const takenItems = GROUPS.reduce((sum, group) => sum + take[group], 0);
+  }
+  const { lines, left } = assemble(take);
+  const counts = GROUPS.map((group) => take[group]);
+  return {
+    text: frame(lines),
+    shown: [limits[0], ...counts].join(),
+    take,
     // Only step down to tighter tiers when the workstream shell itself is starving ledger items
     // (eating over half the budget while items are cut, or squeezing out every ledger item).
     // When the shell is lean, keep full-text decisions and let the "N more" line point to --full.
-    const shellStarved =
-      built.left > 0 &&
-      (takenItems === 0 || shellLength > Math.floor(LEDGER_NOTE_BUDGET / 2));
-    const fitted = { text: rendered, shown: [max, ...GROUPS.map((group) => take[group])].join() };
-    if (!shellStarved) return fitted;
-    if (!bestTake || isBetterFit(take, bestTake)) {
-      bestTake = take;
-      best = fitted;
-    }
+    starved: left > 0 && (counts.every((count) => count === 0) || shellLength > Math.floor(LEDGER_NOTE_BUDGET / 2)),
+  };
+}
+
+function isBetterFit(candidate: Take, best: Take): boolean {
+  const group = GROUPS.find((name) => candidate[name] !== best[name]);
+  return group !== undefined && candidate[group] > best[group];
+}
+
+function fitLedgerNote(input: LedgerNoteInput): Pick<Fitted, "text" | "shown"> {
+  let best: { at: number; take: Take } | null = null;
+  // News has no say in the limits: one more idea would otherwise cut every rule and task short.
+  for (const [at, limits] of LIMITS.entries()) {
+    const fitted = fill(input, limits, false);
+    if (!fitted) continue;
+    if (!best || !fitted.starved || isBetterFit(fitted.take, best.take)) best = { at, take: fitted.take };
+    if (!fitted.starved) break;
   }
-  if (best) return best;
-  const { assemble } = build(input, 60, 1);
+  // They get tighter only when not even the line that counts the ideas would fit.
+  for (const limits of LIMITS.slice(best?.at ?? LIMITS.length)) {
+    const fitted = fill(input, limits, true);
+    if (fitted) return fitted;
+  }
+  const { assemble } = build(input, [60, 1], true);
   const cut = frame(assemble(NONE).lines).slice(0, NOTE_CHAR_LIMIT - NOTE_FRAME_CLOSE.length - 1);
   return { text: `${cut}\n${NOTE_FRAME_CLOSE}`, shown: `cut at ${cut.length}` };
 }

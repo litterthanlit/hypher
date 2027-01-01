@@ -104,6 +104,27 @@ describe("rejectedIdeas", () => {
     expect(listed(sim.state())).toEqual([["Use Redis", "Costs money"]]);
   });
 
+  it.each(["Use Redis.", "use  redis", "Decision: Use Redis"])("knows the idea again in %j", (again) => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Redis")]);
+    sim.accept([decisionRetire("d-1", "Too slow")], user);
+    sim.accept([decisionAdd(again), decisionAdd("Use Redis Cluster")]);
+    sim.accept([decisionApprove("d-3", "cap_1")], pinned);
+    expect(listed(sim.state())).toEqual([["Use Redis", "Too slow"]]);
+    sim.accept([decisionApprove("d-2", "cap_1")], pinned);
+    expect(listed(sim.state())).toEqual([]);
+  });
+
+  it("drops a no once the user makes the same words a rule, and not when an agent does", () => {
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Never log tokens")]);
+    sim.accept([decisionRetire("d-1", "Said elsewhere")], user);
+    sim.accept([constraintAdd("Never log tokens")]);
+    expect(listed(sim.state())).toEqual([["Never log tokens", "Said elsewhere"]]);
+    sim.accept([constraintAdd("Never log tokens")], user);
+    expect(listed(sim.state())).toEqual([]);
+  });
+
   it("does not list an idea in force when the user turns down a second entry with the same words", () => {
     const sim = new LedgerSim();
     sim.accept([decisionAdd("Use Redis")]);

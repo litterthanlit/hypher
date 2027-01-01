@@ -3,6 +3,7 @@
  * note and the full read list them with the reason. Pure TypeScript with no database, network, or Node.
  */
 import type { LedgerItem, LedgerState } from "./ledgerFold";
+import { wordsKey } from "./structuredHandoff";
 
 /**
  * What Hypher records when a person retires something without a reason, with `#` for an ID, and whether that turns
@@ -31,9 +32,6 @@ export function stockReason(reason: StockReason, id = ""): string {
   return reason.replace("#", id);
 }
 
-/** Two decisions are the same idea when these match, as when the ledger merges an add. */
-export const sameWords = (text: string) => text.toLowerCase();
-
 const stock = new Map<string, boolean>(Object.entries(STOCK_REASONS));
 
 export type RejectedIdea = {
@@ -57,21 +55,22 @@ function reasonForNo(item: LedgerItem): string | null | undefined {
 
 /**
  * Each idea once: those with a reason first, then the newest. An idea is not listed when the user has stood behind
- * the same words since the no, also when they ended that decision or took their approval back. One that only an
- * agent brought back is.
+ * the same words since the no, as a decision or a rule, also when they ended that or took their approval back. One
+ * that only an agent brought back is.
  */
 export function rejectedIdeas(state: LedgerState): RejectedIdea[] {
   const backed = new Map<string, number>();
-  for (const { kind, text, status, backedAt } of state.items) {
-    if (kind !== "decision" || backedAt === null) continue;
-    backed.set(sameWords(text), Math.max(backed.get(sameWords(text)) ?? 0, status === "retired" ? backedAt : Infinity));
+  for (const { text, status, backedAt } of state.items) {
+    if (backedAt === null) continue;
+    const key = wordsKey(text);
+    backed.set(key, Math.max(backed.get(key) ?? 0, status === "retired" ? backedAt : Infinity));
   }
   const ideas = new Map<string, RejectedIdea>();
   for (const item of state.items) {
     const reason = reasonForNo(item);
-    const words = sameWords(item.text);
-    if (reason === undefined || !item.retirement || item.retirement.revision < (backed.get(words) ?? 0)) continue;
-    ideas.set(words, { id: item.id, text: item.text, reason: reason ?? ideas.get(words)?.reason ?? null, revision: item.retirement.revision });
+    const key = wordsKey(item.text);
+    if (reason === undefined || !item.retirement || item.retirement.revision < (backed.get(key) ?? 0)) continue;
+    ideas.set(key, { id: item.id, text: item.text, reason: reason ?? ideas.get(key)?.reason ?? null, revision: item.retirement.revision });
   }
   return [...ideas.values()].sort((a, b) => Number(b.reason !== null) - Number(a.reason !== null) || b.revision - a.revision);
 }

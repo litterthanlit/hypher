@@ -188,11 +188,13 @@ describe("ledger note: what the user turned down", () => {
     const sim = new LedgerSim();
     sim.accept([decisionAdd("Use Redis")]);
     sim.accept([decisionRetire("d-1", "Too slow")], user);
-    sim.accept([decisionAdd("Use Redis", "Fast now")]);
+    sim.accept([decisionAdd("Use Redis", "Fast now"), constraintAdd("Use Redis.")]);
     expect(line(note(sim), "Decisions:")).toBe("Decisions: d-2: Use Redis (agent report; the user rejected or retired this before), because Fast now.");
+    expect(line(note(sim), "Constraints:")).toBe("Constraints: c-1: Use Redis. (agent report; the user rejected or retired this before).");
     expect(line(note(sim), "Rejected")).toBe(`${REJECTED}"Use Redis", because Too slow.`);
     sim.accept([decisionApprove("d-2", "cap_1")], approvedBy("cap_1"));
     expect(line(note(sim), "Decisions:")).toBe("Decisions: d-2: Use Redis (approved; pinned decision), because Fast now.");
+    expect(line(note(sim), "Constraints:")).toBe("Constraints: c-1: Use Redis. (agent report).");
     expect(line(note(sim), "Rejected")).toBe("");
   });
 
@@ -217,6 +219,22 @@ describe("ledger note: what the user turned down", () => {
     expect(full.length).toBeLessThanOrEqual(LEDGER_NOTE_BUDGET);
     expect(line(full, "Rejected")).toBe("");
     expect(line(full, "1 more rejected")).toBe(`1 more rejected or retired by the user: ${HINT}; set includeRetired.`);
+  });
+
+  it("gives decisions the user wrote room before them, and before agents' reports", () => {
+    const long = (label: string) => `${label}: ${"x".repeat(240)}`;
+    const sim = new LedgerSim();
+    sim.accept([decisionAdd("Use Postgres")]);
+    sim.accept([decisionApprove("d-1", "cap_1")], approvedBy("cap_1"));
+    sim.accept(Array.from({ length: 20 }, (_, index) => decisionAdd(long(`Written ${index}`), "Mine")), user);
+    sim.accept(Array.from({ length: 10 }, (_, index) => decisionAdd(long(`Idea ${index}`))));
+    for (let id = 22; id <= 31; id += 1) sim.accept([decisionRetire(`d-${id}`, long("No"))], user);
+    sim.accept([decisionAdd("Use Redis")]);
+    const text = note(sim);
+    expect(line(text, "Decisions:")).toMatch(/^Decisions: d-1: Use Postgres \(approved; pinned decision\), because .*? d-21: Written 19/);
+    expect(line(text, "Decisions:").match(/Written \d+/g)).toHaveLength(20);
+    expect(line(text, "Decisions:")).not.toContain("Use Redis");
+    expect(line(text, "Rejected").match(/"Idea \d/g)?.length).toBeGreaterThan(0);
   });
 });
 
@@ -340,6 +358,90 @@ describe("ledger note: the 9,000-character budget", () => {
     // Newest first: the oldest are the ones left out.
     expect(line(text, "Decisions:")).toContain("d-30:");
     expect(line(text, "Decisions:")).not.toContain("d-1:");
+  });
+
+  it("shortens nothing for an idea, a mark, or another branch, however little room is left", () => {
+    const text = (label: string, length: number) => `${label} ${"x ".repeat(140)}`.slice(0, length).trim();
+    const decided = (shown: string) => line(shown, "Decisions:").split(/(?=d-\d: )/).slice(1).map((piece) => piece.trim());
+    const WORK = ["Constraints:", "Goal:", "Completed", "Unverified:", "Open:", "Blockers:", "Next:"];
+    const seen = new Set<string>();
+    for (let length = 10; length <= 200; length += 10) {
+      const sim = new LedgerSim();
+      sim.accept([
+        seal(text("Next", length), text("Goal", length)),
+        ...Array.from({ length: 16 }, (_, index) => ({ type: "task.upsert", text: text(`Task ${index}`, 220), status: index % 2 ? "done" : "open" })),
+        ...Array.from({ length: 8 }, (_, index) => ({ type: "blocker.add", text: text(`Blocker ${index}`, 200) })),
+      ]);
+      sim.accept([1, 2, 3].map((index) => constraintAdd(text(`Rule ${index}`, 200))), { origin: "human" });
+      for (let id = 1; id <= 6; id += 1) {
+        sim.accept([decisionAdd(text(`Decision ${id}`, 150), text("Reason", 160))], { branch: "feat/store" });
+        sim.accept([decisionApprove(`d-${id}`, "cap_1")], approvedBy("cap_1"));
+      }
+      const before = note(sim, { revision: 99, branchSave: { at: 1 } });
+      const compare = (news: string, shown: string) => {
+        const plain = shown.replace(/; new to this branch(, from feat\/store)?/g, "");
+        expect(WORK.map((name) => line(plain, name)), `${length}`).toEqual(WORK.map((name) => line(before, name)));
+        expect(decided(plain), `${length}`).toEqual(decided(before).slice(0, decided(plain).length));
+        seen.add(`${news}, ${decided(plain).length} of ${decided(before).length} decisions`);
+      };
+      const branches = [{ branch: "feat/store", agents: [{ agent: "codex", at: 1 }], goals: ["Ship the store"], next: [], files: [] }];
+      compare("another branch", note(sim, { revision: 99, branchSave: { at: 1 }, otherWork: { active: [], handedOff: [], branches } }));
+      compare("marks", note(sim, { revision: 99, branchSave: { at: 1, call: { revision: 1, baseRevision: 0 } } }));
+      sim.accept([decisionAdd(text("Idea", 60))]);
+      sim.accept([decisionRetire("d-7", text("No", 60))], { origin: "human" });
+      const shown = note(sim, { revision: 99, branchSave: { at: 1 } });
+      compare(line(shown, "Rejected or retired by the user") ? "the idea" : "a line that counts it", shown);
+    }
+    // From room for all of it to too little for that line. Only what the user decided may cost a decision its place.
+    expect([...seen].sort()).toEqual([
+      "a line that counts it, 5 of 6 decisions",
+      "a line that counts it, 6 of 6 decisions",
+      "another branch, 6 of 6 decisions",
+      "marks, 5 of 6 decisions",
+      "marks, 6 of 6 decisions",
+      "the idea, 6 of 6 decisions",
+    ]);
+  });
+
+  it("says that the user turned something down however little room is left", () => {
+    const sim = new LedgerSim();
+    sim.accept([
+      decisionAdd("Use Redis"),
+      ...Array.from({ length: 24 }, (_, index) => ({ type: "task.upsert", text: `${index} ${"x".repeat(250)}`, status: ["done", "open", "unverified"][index % 3] })),
+      ...Array.from({ length: 3 }, (_, index) => ({ type: "blocker.add", text: `${index} ${"x".repeat(250)}` })),
+    ]);
+    sim.accept([decisionRetire("d-1", "Too slow")], { origin: "human" });
+    const state = sim.state();
+    const sizes = Array.from({ length: 29 }, (_, index) => {
+      state.workstreams[0]!.nextActions = [1, 2, 3, 4].map((seq) => ({ text: "n".repeat(index * 10), revision: 1, seq, origin: "agent" as const, by: `agent-${seq}` }));
+      const text = renderLedgerNote({ state, branch: "main", revision: sim.head, now: 1, readHint: HINT });
+      expect(text, `${index}`).toMatch(/rejected or retired by the user/i);
+      // Every task and blocker is still listed, with most of its words.
+      expect(text.match(/\d+ x{150}/g)).toHaveLength(27);
+      return text.length;
+    });
+    // From a note with room for the idea, through one with room for its count only, to shorter texts.
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(LEDGER_NOTE_BUDGET);
+    expect(Math.max(...sizes)).toBeGreaterThan(LEDGER_NOTE_BUDGET - 50);
+    expect(sizes.at(-1)).toBeLessThan(sizes[0]!);
+    // Even a note that has to be cut off says it.
+    const cut = note(sim, { acknowledge: "a".repeat(NOTE_CHAR_LIMIT) });
+    expect(cut).toMatch(/rejected or retired by the user/i);
+    expect(cut.length).toBeLessThanOrEqual(NOTE_CHAR_LIMIT);
+    expect(cut.endsWith(NOTE_FRAME_CLOSE)).toBe(true);
+  });
+
+  it("shortens texts to hold more rules when the rest of the note takes over half of it", () => {
+    const sim = new LedgerSim();
+    sim.accept(Array.from({ length: 50 }, (_, index) => constraintAdd(long("Rule", index))), { origin: "human" });
+    const changedFiles = Array.from({ length: 20 }, (_, index) => `${"packages/".repeat(20)}${index}.ts`);
+    const shown = (files: string[]) => {
+      const text = note(sim, { checkpoint: { capturedAt: 1, source: "claude-code", event: "Stop", branch: "main", commit: "abc", changedFiles: files } });
+      expect(text.length).toBeLessThanOrEqual(LEDGER_NOTE_BUDGET);
+      expect(text).toMatch(/\d+ more active constraints/);
+      return line(text, "Constraints:").match(/\bc-\d+: /g)!.length;
+    };
+    expect(shown(changedFiles)).toBeGreaterThan(shown([]));
   });
 
   it("names the leftover IDs in numeric order, and all of them when there are few", () => {
