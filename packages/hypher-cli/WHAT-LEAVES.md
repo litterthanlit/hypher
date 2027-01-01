@@ -23,7 +23,7 @@ All requests go to `https://www.hypher.app` by default (or `HYPHER_API_URL`, whi
 
 ### `POST /api/cli/device`
 
-Sent once when you run `hypher init` (without a key, or with one Hypher no longer accepts), `hypher link` (with a key), or `hypher approve` / `hypher retire` (with a key) to start browser confirmation on `/connect`.
+Sent once when you run `hypher init` (without a key, or with one Hypher no longer accepts), `hypher link`, or `hypher init --repo` in a terminal (with a key), or `hypher approve` / `hypher retire` (with a key) to start browser confirmation on `/connect`.
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -45,7 +45,7 @@ Polled without an API key while waiting for you to click Approve in the browser 
 
 ### `POST /api/cli/checkpoints`
 
-Sent when the outbox flushes: at `SessionStart` or any other resume (including the MCP bridge's `seal` tool when nothing was resumed here yet, or when the CLI itself stops the save because this session must resume first, but not when the server refuses a save as out of date), `PreCompact`, `SessionEnd`, throttled at `Stop`, before a `seal` that carries hook-captured evidence (`syncHookEvidenceCheckpoint` in `src/session.mjs`), and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands bypass the 60 s throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `PreCompact`, and `SessionEnd`.
+Sent when the outbox flushes: at `SessionStart` or any other resume (including the MCP bridge's `seal` tool when nothing was resumed here yet, or when the CLI itself stops the save because this session must resume first, but not when the server refuses a save as out of date or an earlier save is unconfirmed), `PreCompact`, `SessionEnd`, throttled at `Stop`, before a `seal` that carries hook-captured evidence (`syncHookEvidenceCheckpoint` in `src/session.mjs`), and after checkpoints in cloud sessions (`CLAUDE_CODE_REMOTE=true`). Checkpoints are queued at `SessionStart`, `PostToolUse` (at most every 10 s for file edits and 60 s for non-check commands; allowlisted check commands bypass the 60 s throttle), `PostToolUseFailure` (only for allowlisted Bash check commands), `Stop`, `PreCompact`, and `SessionEnd`.
 
 The server refuses any key outside this list and independently enforces the safe check-command allowlist (`hypher-web/shared/handoffCheckpoint.ts` + `hypher-web/shared/checkCommand.ts`). It keeps only the latest checkpoint per repository and branch, plus two lists from earlier ones on that branch: which agents sent one in the 24 hours before the branch's last checkpoint arrived, and which files they named in the 2 hours before it. Both lists stay until that branch's next checkpoint arrives, however long that takes. At most **200** file names (`MAX_FILES = 200` in `src/hooks/index.mjs`) are included; any file name that matches a secret shape is replaced with `[file name withheld]`. Routine hook checkpoints attach at most **3** recent allowlisted check summaries (`CHECKPOINT_MAX_EVIDENCE = 3` in `src/evidence.mjs`); pre-seal sync (`syncHookEvidenceCheckpoint` in `src/session.mjs`) attaches at most **8** (`SEAL_MAX_HOOK_EVIDENCE = 8`, matching the server limit, and falling back to 3 on older servers). Previously queued evidence is revalidated before upload and unsafe entries are dropped without rewriting commands; command output (`stdout`, `stderr`, raw `error` text) is never read or sent.
 
@@ -117,7 +117,7 @@ Every MCP tool call and MCP bridge pass-through is posted as JSON-RPC 2.0 to `/a
 
 ### Tool `prepare_handoff`
 
-Sent on `hypher resume`, `SessionStart`, the MCP bridge's `resume` tool, `resume` prompt or `hypher://handoff` resource, and the bridge's `seal` tool when nothing was resumed here yet, or when the CLI itself stops the save because this session must resume first (a save the server refuses as out of date does not trigger this).
+Sent on `hypher resume`, `SessionStart`, the MCP bridge's `resume` tool, `resume` prompt or `hypher://handoff` resource, and the bridge's `seal` tool when nothing was resumed here yet, or when the CLI itself stops the save because this session must resume first (a save the server refuses as out of date, or an earlier save that is still unconfirmed, does not trigger this).
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -214,7 +214,7 @@ Sent when the agent or builder runs `hypher ack` or calls the MCP bridge's `ackn
 
 ### Tool `list_projects`
 
-Sent when a session starts or an agent resumes in a GitHub repository that has no link on this computer, by `hypher init` and `hypher doctor` there, by `hypher link`, and again when Hypher refuses a saved link. In a Claude Code cloud session (`CLAUDE_CODE_REMOTE=true`) with no saved link, any other hook or a `seal` can send it too. The answer lists your account's projects and the repository each one is linked to. The CLI looks for an exact `owner/repo` match on this computer and keeps only that link, so **this lookup does not send the name of a repository you never linked**. `hypher link` sends it afterwards, when it opens the browser page where you pick the project. `hypher init` sends it when it opens that page to connect this computer, and a bare `read_ledger` call sends it too. Once a link is found, the requests above apply to that repository. `hypher doctor`, and `hypher init` on a computer that already has a key, also send it to verify that Hypher is reachable and that the key works. Sends an empty `arguments` object (`{}`).
+Sent when a session starts or an agent resumes in a GitHub repository that has no link on this computer, by `hypher init` and `hypher doctor` there, by `hypher link`, and again when Hypher refuses a saved link. In a Claude Code cloud session (`CLAUDE_CODE_REMOTE=true`) with no saved link, any other hook or a `seal` can send it too. The answer lists your account's projects and the repository each one is linked to. The CLI looks for an exact `owner/repo` match on this computer and keeps only that link, so **this lookup does not send the name of a repository you never linked**. These do send that name: `hypher link`, when it opens the browser page where you pick the project; `hypher init --repo`, which in a terminal on a connected computer finishes by running `hypher link`; `hypher init`, when it opens that page to connect this computer; `hypher approve` and `hypher retire`; and a bare `read_ledger` call. Once a link is found, the requests above apply to that repository. `hypher doctor`, and `hypher init` on a computer that already has a key, also send it to verify that Hypher is reachable and that the key works. Sends an empty `arguments` object (`{}`).
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -238,7 +238,7 @@ Where secret scanning runs (using the shared list in `hypher-web/shared/secretSc
 
 - **Before leaving the machine:**
   - `hypher seal` and the MCP `seal` tool scan the whole seal input (`findSecretInValue(seal)` in `src/session.mjs`) and refuse the save with the field name and secret shape, sending none of it.
-  - Ledger saves (`record_ops` built by `seal`) also scan every op and `repo` field (`vendor/ledgerOps.mjs`) and refuse locally, sending nothing.
+  - Ledger saves (`record_ops` built by `seal`) also scan every op and `repo` field (`vendor/ledgerOps.mjs`) and refuse locally, sending none of them.
   - Checkpoints scan each file name (`findSecret(name)` in `src/hooks/index.mjs`) and replace any match with `[file name withheld]`. Hook-captured commands and queued checkpoint evidence must also pass the shared safe check-command allowlist (`vendor/checkCommand.mjs`) or are dropped before persistence and before upload.
   - Forwarded MCP calls other than `seal` are not scanned by `hypher mcp` before forwarding.
 - **On the Hypher server:**
@@ -248,7 +248,7 @@ Where secret scanning runs (using the shared list in `hypher-web/shared/secretSc
 
 ## 6. Your computer's name
 
-`POST /api/cli/device` sends `machineName` during `hypher init`, `hypher link`, `hypher approve` and `hypher retire`. Hypher shows it on the page where you confirm, and uses it to label the API key created for this computer.
+`POST /api/cli/device` sends `machineName` during `hypher init`, `hypher link` (also when `hypher init --repo` runs it), `hypher approve` and `hypher retire`. Hypher shows it on the page where you confirm, and uses it to label the API key created for this computer.
 
 By default, `machineName` (`src/env.mjs`) takes `os.hostname()`, strips a trailing `.local`, replaces characters outside `A-Z`, `a-z`, `0-9`, `_`, `.`, `-` with `-`, and caps the result at 60 characters (for example `builder-mac`). On macOS, a computer's host name often contains its owner's name. Set `HYPHER_MACHINE_NAME` before running any of these commands to send a custom label instead.
 
@@ -266,11 +266,13 @@ The `privacy` check in `npm run baton:rehearse` (`script/baton/checks.mjs`) plan
 Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs` and its callers:
 
 - `bin/hypher` and `lib/` — installed CLI shim and pinned package copy.
-- `config.json` — installed version, API base URL, and key name (never the key itself).
+- `config.json` — installed version, API base URL, key name, this computer's label, and the path of the Node that ran `init` (never the key itself).
 - `links.json` — local mapping of `owner/repo` to Hypher `projectId` and `projectName`, from `hypher link` or from a link you already made in Hypher.
 - `manifest.json` — record of files and hooks `hypher init` added, used by `hypher uninstall`.
 - `credentials` — mode `0600` file holding the API key only when the credential store is `file` (otherwise the key is stored in the macOS Keychain under service `hypher-cli` / account `api-key`, Linux `libsecret` via `secret-tool`, or provided via `HYPHER_API_KEY`).
 - `state/sent.jsonl` — local log of requests sent by this CLI (never the key or pairing codes).
+- `state/notices.json` — which problems you were already told about, and when. It can hold the name of a repository you never linked.
+- `state/version-check.json` — the newest CLI version Hypher named, and when.
 - `state/last-start.json` — timing and status of the newest session start (never a response body or key).
 - `state/outbox/`, `state/outbox-meta.json`, and `state/uploaded/` — queued checkpoints, flush timestamps, and last uploaded checkpoint per branch.
 - `state/evidence/` — mode `0600` per-worktree buffer (max 20 entries, 7-day TTL) of allowlisted, secret-scanned check summaries (`command`, `exitCode`, `tree`, `capturedAt`, `branch`; never command output).
@@ -282,6 +284,8 @@ Local state lives under `~/.hypher` (or `$HYPHER_HOME`), read from `src/env.mjs`
 - `state/cloud/` — cloud session repository-link cache and checkpoint upload throttle.
 - `state/hook-errors.log` — local error log if a hook throws unexpectedly.
 
+`hypher init --repo` also keeps the original bytes of the files it changed in `hypher-repo-kit.json`, inside that repository's git directory, so `hypher uninstall --repo` can restore them.
+
 ## 9. Not covered by this page
 
 This page covers only `@litterthanlit/hypher-cli`, its hooks, and `hypher mcp`. It does not cover:
@@ -289,6 +293,7 @@ This page covers only `@litterthanlit/hypher-cli`, its hooks, and `hypher mcp`. 
 - the Cursor plugin installed another way (`extensions/cursor`); [section 10](#10-the-cursor-plugin-init-installs) covers the copy `hypher init` installs,
 - the browser extension (`hypher-extension`),
 - the Hypher web app (`hypher-web`),
+- npm: `npx`, and the script `hypher init --repo` writes, download this package from the npm registry,
 - the standalone repo helper `hypher-web/tools/codex-claude-handoff.mjs` (which calls `handoffRepoSnapshot` and includes `worktreePath`), or
 - any agent connected directly to Hypher's `/api/mcp` server without this CLI (that agent sends whatever arguments it chooses, and the server accepts `repo.worktreePath` if supplied).
 
