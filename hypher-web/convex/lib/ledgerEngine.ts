@@ -76,7 +76,7 @@ import {
   type OpRow,
   type OutcomeRow,
 } from "../../shared/ledgerStore";
-import { approvalCaptureIds, stepV1Row, stepV1Save, v1CallKey, WEB_NOTES_KEY } from "../../shared/ledgerSync";
+import { approvalCaptureIds, stepV1Row, stepV1Save, v1CallKey, WEB_NOTES_KEY, type SourcesOf } from "../../shared/ledgerSync";
 import { lastAgentSave, savesAgentWork, windowRowDoc } from "./handoffRows";
 import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "../../shared/ledgerApi";
 import { NOTHING_SAVED_NEXT, renderNoHandoffNote } from "../../shared/handoffNote";
@@ -256,7 +256,7 @@ async function loadBase(ctx: Reader, userId: string, projectId: Id<"objects">, l
 }
 
 /** What the person wrote on the web before an agent saved, as a handoff. `sourcesOf` is the notes that say a line of it. */
-export type WebNotes = { proposal: HandoffProposalV1; savedAt: number; sourcesOf: (text: string) => string[] };
+export type WebNotes = { proposal: HandoffProposalV1; savedAt: number; sourcesOf: SourcesOf };
 
 /** A project no agent has saved in, whose ledger is on or begins with the first save. `notes` is null when the person wrote none. */
 export type LedgerStart = { notes: WebNotes | null };

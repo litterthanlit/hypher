@@ -151,6 +151,9 @@ export function prepareV1Snapshot(
   return { snapshot: { ...snapshot, decisions }, downgraded };
 }
 
+/** The captures that say a rule or a decision. A v1 row names only the pin of an approved decision, and none for a rule. */
+export type SourcesOf = (kind: "decision" | "constraint", text: string) => string[];
+
 /**
  * Fold revision `row.revision`. `state` is the ledger as of the previous revision and `checkpoint` is
  * the fold that gave it (null for an empty ledger), so only this revision's ops are folded; a caller
@@ -178,8 +181,7 @@ export function stepV1Save(input: {
   baseRevision?: number;
   /** The row was saved while the ledger was not `on`, so a constraint it left out is gone (see `planV1Save`). */
   snapshotIsWhole?: boolean;
-  /** The captures that say a rule or a decision the row gives no source for. A v1 constraint has no place for one. */
-  sourcesOf?: (text: string) => string[];
+  sourcesOf?: SourcesOf;
 }): V1SaveStepResult {
   const { state, row } = input;
   const headRevision = row.revision - 1;
@@ -212,8 +214,9 @@ export function stepV1Save(input: {
     if (!parsed.ok) return { ok: false, kind: "ops", error: parsed.error };
     if (parsed.value.kind !== "known") return { ok: false, kind: "ops", error: `ops[${index}] is not an op this ledger knows` };
     const { op } = parsed.value;
-    if (input.sourcesOf && (op.type === "decision.add" || op.type === "constraint.add") && !op.sourceRefs) {
-      const sourceRefs = input.sourcesOf(op.text).slice(0, LEDGER_MAX_SOURCE_REFS);
+    if (input.sourcesOf && (op.type === "decision.add" || op.type === "constraint.add")) {
+      const said = input.sourcesOf(op.type === "decision.add" ? "decision" : "constraint", op.text);
+      const sourceRefs = [...new Set([...(op.sourceRefs ?? []), ...said])].slice(0, LEDGER_MAX_SOURCE_REFS);
       if (sourceRefs.length) op.sourceRefs = sourceRefs;
     }
     ops.push(op);

@@ -179,14 +179,17 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
   const nextAction = real(seed?.nextAction ?? suggested?.title, LEDGER_MAX_TEXT);
   if (![constraints, blockers, unverified, approved, reported].some((list) => list.length) && !goal && !nextAction) return null;
 
+  // A pinned note is one decision, and says only that.
   const saidBy = new Map<string, string[]>();
   for (const note of standing) {
-    if (note.pinnedAsDecision) continue;
-    for (const key of new Set(captureGuidanceKeys(wordsOf(note)))) saidBy.set(key, [...(saidBy.get(key) ?? []), String(note._id)]);
+    const says = note.pinnedAsDecision
+      ? [`decision:${guidanceKey(wordsOf(note))}`]
+      : captureGuidanceKeys(wordsOf(note)).flatMap((words) => [`decision:${words}`, `constraint:${words}`]);
+    for (const key of new Set(says)) saidBy.set(key, [...(saidBy.get(key) ?? []), String(note._id)]);
   }
   return {
     savedAt,
-    sourcesOf: (text) => saidBy.get(guidanceKey(text)) ?? [],
+    sourcesOf: (kind, text) => saidBy.get(`${kind}:${guidanceKey(text)}`) ?? [],
     proposal: {
       schemaVersion: 1,
       goal: goal || NO_GOAL_YET,

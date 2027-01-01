@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FakeConvex } from "../shared/ledgerFakeConvex";
 import { setMode } from "./ledger";
 import { recordOpsForUser, readForUser } from "./ledgerApi";
+import { approveItem } from "./ledgerHuman";
 import { patchCaptureMetadata, put, remove as removeObject } from "./objects";
 import { deliverForUser } from "./structuredHandoffs";
 import { bridgeCaptureToLedger, extractLedgerOpsForCapture } from "./lib/captureLedgerBridge";
@@ -13,6 +14,7 @@ const recordOps = handlerOf(recordOpsForUser);
 const readLedger = handlerOf(readForUser);
 const deliver = handlerOf(deliverForUser);
 const removeObj = handlerOf(removeObject);
+const approve = handlerOf(approveItem);
 
 const REPO = { repository: "litterthanlit/hypher", branch: "main", commit: "abc1234", dirty: false };
 
@@ -306,14 +308,19 @@ describe("bridgeCaptureToLedger", () => {
     expect(fake.rows("ledgerItems").find((r) => r.displayId === "c-1")?.status).toBe("retired");
   });
 
-  it("leaves an agent's own decision alone when the person sorts, edits, or pins the note it cites", async () => {
+  it.each([
+    ["decision", { type: "decision.add", reason: "Maya asked for it" }, false],
+    ["rule", { type: "constraint.add" }, false],
+    ["rule that the person promoted", { type: "constraint.add" }, true],
+  ])("leaves an agent's own %s alone when the person sorts, edits, or pins the note it cites", async (_what, op, promoted) => {
     const { fake, projectId, note, sort, reword, pin, remove, inForce } = await onLedger();
     const content = "Maya said the seat timer should be fifteen minutes";
     const id = await note(content);
     await fake.run(recordOps, {
       userId: "u1", projectId, source: "claude-code", now: 20,
-      call: { baseRevision: 0, repo: REPO, ops: [{ type: "decision.add", text: "Hold seats for 15 minutes", reason: "Maya asked for it", sourceRefs: [id] }] },
+      call: { baseRevision: 0, repo: REPO, ops: [{ ...op, text: "Hold seats for 15 minutes", sourceRefs: [id] }] },
     });
+    if (promoted) expect(await asUser(fake, "u1", approve, { projectId, itemId: "c-1" })).toMatchObject({ ok: true, code: "approved" });
     const own = ["Hold seats for 15 minutes", "reported"];
     await sort(id);
     expect(inForce(), "sorted").toEqual([own]);
@@ -351,6 +358,15 @@ describe("bridgeCaptureToLedger", () => {
     await pin(await note("Don't use Redis."));
     expect(inForce()).toContainEqual(["Don't use Redis.", "reported"]);
     expect(fake.rows("ledgerDisputes")).toEqual([]);
+  });
+
+  it("keeps no rule beside the decision once every note that says it is pinned", async () => {
+    const { note, pin, inForce } = await onLedger();
+    const ids = [await note("Don't use Redis."), await note("Don't use Redis.")];
+    await pin(ids[0]);
+    expect(inForce()).toEqual([["Don't use Redis.", "reported"], ["Don't use Redis.", "approved"]]);
+    await pin(ids[1]);
+    expect(inForce()).toEqual([["Don't use Redis.", "approved"]]);
   });
 
   it("takes the pin's approval from the old words when the person rewords the note", async () => {

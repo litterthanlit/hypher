@@ -504,6 +504,7 @@ export const patchCaptureMetadata = mutation({
           stale: patch.stale ?? existing.stale,
           excludeFromPackets: patch.excludeFromPackets ?? existing.excludeFromPackets,
         },
+        before: existing.content ?? existing.name,
         now: timestamp,
       });
     }

@@ -6,11 +6,11 @@
  * Trust & lifecycle invariants:
  * - NEVER triggers on `tags` (AI auto-tagging writes tags via `patchTags` and must not mint
  *   `origin: "human"` ledger items), and never bridges `agent_output` / `source: "agent"` captures.
- * - Maintains a 1-to-1 link via `sourceRefs: [capture.id]`:
+ * - Maintains a link via `sourceRefs: [capture.id]`. Captures that say the same share one item:
  *   - Editing a decision capture supersedes its active ledger item (`decision.supersede`) instead
  *     of adding a duplicate beside it.
  *   - Editing a constraint capture retires the old constraint and adds the updated one.
- *   - Archiving, excluding, unpinning, or deleting a capture retires its active ledger item.
+ *   - Archiving, excluding, unpinning, or deleting a capture retires its active ledger item, unless another one says it.
  */
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -265,10 +265,14 @@ async function findActiveItemsForCapture(
   );
 }
 
-/** Whether a note says these words, as a whole or in one of its sentences. A pinned note is one decision, and says only that. */
-function saysIt(note: Pick<BridgeableCapture, "content" | "name" | "pinnedAsDecision">, text: string): boolean {
+/** Whether a note says an item's words, as a whole or in one of its sentences. A pinned note is one decision, and says only that. */
+function saysIt(
+  note: Pick<BridgeableCapture, "content" | "name" | "pinnedAsDecision">,
+  item: Pick<Doc<"ledgerItems">, "kind" | "text">
+): boolean {
   const raw = note.content ?? note.name ?? "";
-  return (note.pinnedAsDecision ? [guidanceKey(raw)] : captureGuidanceKeys(raw)).includes(guidanceKey(text));
+  const words = guidanceKey(item.text);
+  return note.pinnedAsDecision ? item.kind === "decision" && guidanceKey(raw) === words : captureGuidanceKeys(raw).includes(words);
 }
 
 /**
@@ -282,11 +286,11 @@ async function keptByAnother(
   item: Doc<"ledgerItems">,
   leaving: { id: string; words: string }
 ): Promise<boolean> {
-  const quoted = saysIt({ content: leaving.words }, item.text);
+  const quoted = saysIt({ content: leaving.words }, item);
   for (const ref of item.sourceRefs) {
     if (ref === leaving.id) continue;
     const other = await ctx.db.get(ref as Id<"objects">).catch(() => null);
-    if (captureStandsInProject(other, userId, projectId) && (!quoted || saysIt(other, item.text))) return true;
+    if (captureStandsInProject(other, userId, projectId) && (!quoted || saysIt(other, item))) return true;
   }
   return false;
 }
@@ -302,7 +306,7 @@ export async function bridgeCaptureToLedger(
     userId: string;
     projectId: string | null | undefined;
     capture: BridgeableCapture;
-    /** What the capture said before this edit, when the edit gives it other words. */
+    /** What the capture said before this change. Unknown, every item of the person's that cites it counts as its words. */
     before?: string;
     isNew?: boolean;
     unpin?: boolean;
@@ -346,18 +350,24 @@ export async function bridgeCaptureToLedger(
   const linked = input.isNew
     ? []
     : await findActiveItemsForCapture(ctx, input.userId, projectId, input.capture.id, unpin ? "approval" : "source");
-  // An agent can cite this note for words of its own, and the first save reads more out of a note than this bridge does
-  // (`ledgerStartFor`). Such an item changes only when its words leave the note, as they do when a pin makes it one decision.
+  // An agent can cite this note for words of its own, also in a rule the person then promotes. The note does not change those.
+  // The first save reads more out of a note than this bridge does (`ledgerStartFor`). Such an item changes only when its
+  // words leave the note, as they do when a pin makes it one decision.
   const before = input.before ?? input.capture.content ?? input.capture.name ?? "";
   const given = intent?.kind === "constraints" ? intent.texts : intent?.kind === "decision" ? [intent.text] : [];
   const gives = (item: Doc<"ledgerItems">) => given.includes(item.text) && (item.kind === "constraint") === (intent?.kind === "constraints");
-  let existingItems = unpin ? linked : linked.filter((item) =>
-    item.origin === "human" || given.includes(item.text) || (saysIt({ content: before }, item.text) && !saysIt(input.capture, item.text)));
-  // New words for one decision replace it. Anything else this note gives up stays while another note says it.
+  const said = (item: Doc<"ledgerItems">) => saysIt({ content: before }, item);
+  let existingItems = unpin ? linked : linked.filter((item) => given.includes(item.text)
+    || (item.origin === "human" ? input.before === undefined || said(item) : said(item) && !saysIt(input.capture, item)));
+  // New words for one decision, or for the one this pin approved, replace it. Anything else this note gives up stays while
+  // another note says it.
   const reworded = before.trim() !== (input.capture.content ?? input.capture.name ?? "").trim();
-  if (!unpin && !(reworded && intent?.kind === "decision" && existingItems.length === 1 && existingItems[0].kind === "decision")) {
+  const oneDecision = intent?.kind === "decision" && existingItems.length === 1;
+  const replaced = (item: Doc<"ledgerItems">) => reworded && item.kind === "decision" && (oneDecision || item.approvedVia === input.capture.id);
+  if (!unpin) {
+    const leaving = { id: input.capture.id, words: before };
     const kept = await Promise.all(existingItems.map((item) =>
-      !gives(item) && keptByAnother(ctx, input.userId, projectId, item, { id: input.capture.id, words: before })));
+      !gives(item) && !replaced(item) && keptByAnother(ctx, input.userId, projectId, item, leaving)));
     existingItems = existingItems.filter((_, at) => !kept[at]);
   }
   const existingItem = existingItems[0] ?? null;

@@ -815,11 +815,14 @@ describe("more than a v1 handoff can list", () => {
 describe("what the person does with a note once the first save has stored what it says", () => {
   const PLAIN = "We decided to hold seats for 15 minutes. Don't add a second payment provider. We chose Postgres.";
   /** The notes are older than the setting, so the first save stores all they say. */
-  const saved = async (...texts: string[]) => {
+  const saved = async (...texts: (string | { pin: string })[]) => {
     vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");
     const w = await world();
     const ids: string[] = [];
-    for (const [n, text] of texts.entries()) ids.push(await note(w, text, 10 + n));
+    for (const [n, text] of texts.entries()) {
+      ids.push(await note(w, typeof text === "string" ? text : text.pin, 10 + n));
+      if (typeof text !== "string") await change(w, ids[n], { pinnedAsDecision: true });
+    }
     vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
     expect(await record(w, [seal()])).toMatchObject({ ok: true, revision: 1 });
     return { w, ids };
@@ -882,6 +885,24 @@ describe("what the person does with a note once the first save has stored what i
     expect(inForce(w)).toEqual(["We chose Postgres.", "We chose Postgres. Maya agreed."]);
     await asOwner(w, remove, { id: ids[0] });
     expect(inForce(w)).toEqual(["We chose Postgres."]);
+  });
+
+  it.each([
+    ["a sentence of an ordinary note", PLAIN],
+    ["a second pinned note", { pin: "We chose Postgres." }],
+  ])("keeps a decision they pinned before the first save when they delete that note and %s still says it", async (_what, other) => {
+    const { w } = await saved(other, { pin: "We chose Postgres." });
+    const pinned = () => w.fake.rows("ledgerItems").find((row) => row.text === "We chose Postgres.");
+    await asOwner(w, remove, { id: pinned()?.approvedVia });
+    expect(pinned()).toMatchObject({ kind: "decision", status: "reported" });
+  });
+
+  it("approves only the new words of a pinned note they reword, also when a rule of theirs has the old ones", async () => {
+    const { w, ids } = await saved("Constraint: Use Stripe", "Decision: Use Stripe");
+    await change(w, ids[1], { pinnedAsDecision: true });
+    await edit(w, ids[1], "Decision: Use Adyen");
+    const items = w.fake.rows("ledgerItems").filter((row) => row.status !== "retired").map((row) => [row.kind, row.text, row.status]);
+    expect(items.sort()).toEqual([["constraint", "Use Stripe", "reported"], ["decision", "Use Adyen", "approved"]]);
   });
 
   it("holds a note they pin as the one decision it is then", async () => {
