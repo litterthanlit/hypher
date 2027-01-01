@@ -837,6 +837,17 @@ describe("what the person does with a note once the first save has stored what i
     expect((await w.resume()).revision).toBe(1);
   });
 
+  it("keeps a rule from the start form in Pulse when they sort its note, until they reword it", async () => {
+    const w = await world();
+    await asOwner(w, seed, { projectId: w.projectId, goal: "Ship class seats", nextAction: "Draw the timer", constraint: "One page" });
+    expect(await record(w, [seal()], { base: 1 })).toMatchObject({ ok: true });
+    const [id] = w.fake.rows("objects").filter((row) => row.content === "One page").map((row) => row._id);
+    await change(w, id, { captureStatus: "sorted" });
+    expect(inForce(w)).toEqual(["One page"]);
+    await edit(w, id, "Two pages");
+    expect(inForce(w)).toEqual(["Two pages"]);
+  });
+
   it("keeps a decision another note says when they pin one of the two and delete it later", async () => {
     const { w, ids } = await saved("We chose Postgres. Maya agreed.", "We chose Postgres.");
     await change(w, ids[0], { pinnedAsDecision: true });

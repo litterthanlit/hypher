@@ -60,7 +60,8 @@ answers at revision 0 with the ledger's note, and `record_ops` and `read_ledger`
 work, so the first save can do what every later one can. Until an agent saves,
 the note also holds the goal, rules, decisions, tasks, and blockers in what the
 person [wrote on the web](../convex/lib/webNotes.ts), read fresh on every resume,
-the newest first. A question is none of these. What GitHub sync reported on the
+the newest first. A line that ends in a question mark is no decision, and no task
+unless the person labelled it `TODO` or `Next`. What GitHub sync reported on the
 project is left out, because it stops being true. Whatever the ledger already holds
 of those notes appears only as the ledger's own item, and words the person retired
 there stay hidden. If an item left only because its note changed or left, another note

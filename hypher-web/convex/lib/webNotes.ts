@@ -144,7 +144,6 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
   ].map((text) => (label ? text.trim().replace(label, "") : text)));
   const takenAs = (type: LedgerOp["type"]) => textsOf(taken.filter((op) => op.type === type));
   const constraints = withMemory([
-    ...plain.filter((note) => note.source === "hypher-cold-start" && note.tags?.includes("constraint")).map(wordsOf),
     ...takenAs("constraint.add"),
     ...expandConstraintLines(lines.filter(looksLikeConstraint)),
   ], memory.constraints, /^constraint:\s*/i);
