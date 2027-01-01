@@ -273,7 +273,7 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
     ? composeLedgerNote({
       serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, mergedPulls: merged,
       // A surviving bridge belongs to the conversation before this one.
-      save: useShim ? `\`${INSTALLED_SHIM} seal\`` : undefined,
+      command: useShim ? INSTALLED_SHIM : undefined,
       reserve: parsed.readOnly ? 0 : reserve,
     })
     : renderHandoffNote({

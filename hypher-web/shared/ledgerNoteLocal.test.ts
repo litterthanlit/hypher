@@ -18,7 +18,7 @@ import {
   type NoteVerdict,
 } from "./handoffNote";
 import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "./ledgerApi";
-import { CLI_READ_HINT, composeLedgerNote, LEDGER_NOTE_ANCHORS, ledgerToolsLine } from "./ledgerNoteLocal";
+import { composeLedgerNote, LEDGER_NOTE_ANCHORS, ledgerToolsLine } from "./ledgerNoteLocal";
 import { renderLedgerNote } from "./ledgerNote";
 import { constraintAdd, decisionAdd, LedgerSim, seal } from "./ledgerTestKit";
 
@@ -43,11 +43,11 @@ function serverNote(s: LedgerSim, branch = "main"): string {
 
 const body = (note: string) => note.split("\n").slice(1, -1);
 
-/** The server's lines as the CLI must show them: all but the two it says its own way, with its own words for reading what was cut. */
+/** The server's lines as the CLI must show them: all but the two it says its own way, without the server's words for reading what was cut. */
 const kept = (note: string) =>
   body(note)
     .filter((line) => !line.startsWith(LEDGER_NOTE_ANCHORS.tree) && line !== LEDGER_TOOLS_LINE)
-    .map((line) => line.split(LEDGER_READ_HINT).join(CLI_READ_HINT));
+    .map((line) => line.replaceAll(`: ${LEDGER_READ_HINT}`, ""));
 
 const verdict: NoteVerdict = { kind: "edited-since", stop: false, files: ["src/cart.ts", "README.md"] };
 const checkpoint: NoteCheckpoint = { capturedAt: NOW - 4 * 60_000, source: "claude-code", event: "Stop", branch: "main", commit: "abc123", changedFiles: ["src/cart.ts"] };
@@ -89,16 +89,18 @@ describe("the anchors are the server's own words", () => {
     expect(line).not.toContain("Send small changes");
   });
 
-  it("sends saving to the installed command alone when the caller says so, as after a conversation switch", () => {
-    const line = ledgerToolsLine({ acknowledge: "run `/bin/hypher ack`", save: "`/bin/hypher seal`" });
+  it("names the installed command alone when the caller says so, as after a conversation switch", () => {
+    const line = ledgerToolsLine({ acknowledge: "run `/bin/hypher ack`", command: "/bin/hypher", cut: true });
     expect(line).toContain("Once you have read this, run `/bin/hypher ack`.");
     expect(line).toContain("Save with `/bin/hypher seal`, not `record_ops`.");
-    expect(line).not.toMatch(/`seal` tool|`hypher seal`/);
+    expect(line).toMatch(/Read the rest with `\/bin\/hypher resume --full`\.$/);
+    expect(line).not.toMatch(/`[a-z_]+` tool|`hypher /);
   });
 
   it("knows the server's words for reading what was cut, and has none longer, so a full note still fits", () => {
     expect(LEDGER_NOTE_ANCHORS.more).toBe(LEDGER_READ_HINT);
-    expect(CLI_READ_HINT.length).toBeLessThanOrEqual(LEDGER_READ_HINT.length);
+    const added = ledgerToolsLine({ cut: true }).length - ledgerToolsLine({}).length;
+    expect(added).toBeLessThanOrEqual(`: ${LEDGER_READ_HINT}`.length);
   });
 });
 
@@ -151,15 +153,29 @@ describe("the CLI's changes", () => {
     expect(composed.match(/acknowledge/g)).toHaveLength(1);
   });
 
-  it("says how to read the rest where something was cut, with what this reader has, and nowhere else", () => {
-    const cut = serverNote(sim(60));
-    const cuts = cut.split(LEDGER_READ_HINT).length - 1;
-    expect(cuts).toBeGreaterThan(0);
-    const composed = composeLedgerNote({ serverNote: cut, verdict, now: NOW, acknowledge: ACK });
-    expect(composed.split(CLI_READ_HINT)).toHaveLength(cuts + 1);
-    expect(composed).not.toContain("GET /api/cli/ledger");
-    expect(CLI_READ_HINT).toContain("`read_ledger` tool");
-    expect(CLI_READ_HINT).toContain("`hypher resume --full`");
+  /** Long tasks fill half the note, so the server shortens every text, and then each list fits. */
+  const shortened = () => {
+    const s = new LedgerSim();
+    const long = (name: string) => `${name} ${"word ".repeat(60)}`.slice(0, 279);
+    for (let index = 0; index < 5; index += 1) s.accept([decisionAdd(long(`Decision ${index}`), long("Because"))]);
+    s.accept([seal("Go on", "A goal"), ...(["done", "unverified", "open"] as const).flatMap((status) =>
+      Array.from({ length: 8 }, (_, index) => ({ type: "task.upsert" as const, text: long(`${status} ${index}`), status })))]);
+    return serverNote(s);
+  };
+
+  it("says once how to read what the server cut, whether a list or only the end of a text, and nothing when it is whole", () => {
+    const lists = serverNote(sim(60));
+    expect(lists).toContain(LEDGER_READ_HINT);
+    const texts = shortened();
+    expect(texts).toContain("…");
+    expect(texts).not.toContain(LEDGER_READ_HINT);
+    for (const server of [lists, texts]) {
+      const composed = composeLedgerNote({ serverNote: server, verdict, now: NOW, acknowledge: ACK });
+      expect(composed.match(/resume --full|read_ledger/g)).toEqual(["read_ledger", "resume --full"]);
+      expect(body(composed)).toContain(ledgerToolsLine({ acknowledge: ACK, cut: true }));
+      expect(composed).not.toContain("GET /api/cli/ledger");
+    }
+    expect(body(composeLedgerNote({ serverNote: lists, now: NOW }))).toContainEqual(expect.stringMatching(/^\d+ more active decisions \(d-\d+, .*…\)\.$/));
     const whole = composeLedgerNote({ serverNote: serverNote(sim(0)), verdict, now: NOW, acknowledge: ACK });
     expect(whole).not.toMatch(/read_ledger|resume --full/);
   });
@@ -256,7 +272,7 @@ describe("the budget", () => {
     const composed = composeLedgerNote({ serverNote: server, verdict: { kind: "edited-since", stop: false, files: longFiles(200) }, checkpoint: heavy, now: NOW, acknowledge: ACK });
     expect(composed.length).toBeLessThanOrEqual(NOTE_CHAR_LIMIT);
     expect(composed.endsWith(`\n${NOTE_FRAME_CLOSE}`)).toBe(true);
-    for (const line of [ledgerToolsLine({ acknowledge: ACK }), ...kept(server)]) expect(body(composed)).toContain(line);
+    for (const line of [ledgerToolsLine({ acknowledge: ACK, cut: true }), ...kept(server)]) expect(body(composed)).toContain(line);
   });
 
   it("leaves the room its caller asks for, and still drops nothing the server said", () => {

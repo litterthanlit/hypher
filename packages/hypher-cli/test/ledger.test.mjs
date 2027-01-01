@@ -571,14 +571,17 @@ test("SessionStart in a project whose ledger is on asks for nothing extra and in
   } finally { await w.hypher.close(); }
 });
 
-test("after a conversation switch, the whole start names only the installed command for acknowledging and saving", async () => {
+test("after a conversation switch, the whole start names only the installed command, also for reading what was cut", async () => {
   const w = await world();
   try {
+    w.hypher.state.noteValue = FIXTURE.note.replace("Unverified: Totals rounding.", "Unverified: Totals rounding. (2 more: read them all with the read_ledger tool (HTTP: GET /api/cli/ledger))");
+    assert.notEqual(w.hypher.state.noteValue, FIXTURE.note);
     for (const source of ["resume", "clear"]) {
       const output = await handleAgentHook("claude-code", "SessionStart", { cwd: w.repo, session_id: source, source }, w.env);
       const context = output.hookSpecificOutput.additionalContext;
       assert.match(context, /Once you have read this, run `"\$\{HYPHER_HOME:-\$HOME\/\.hypher\}\/bin\/hypher" ack` in the current shell\. Save with `"\$\{HYPHER_HOME:-\$HOME\/\.hypher\}\/bin\/hypher" seal`, not `record_ops`\./, source);
-      assert.doesNotMatch(context, /`(seal|acknowledge)` tool|`hypher (seal|ack)/, `${source}: the bridge still belongs to the conversation before`);
+      assert.match(context, /Read the rest with `"\$\{HYPHER_HOME:-\$HOME\/\.hypher\}\/bin\/hypher" resume --full`\./, source);
+      assert.doesNotMatch(context, /`(seal|acknowledge|read_ledger)` tool|`hypher (seal|ack|resume)/, `${source}: the bridge still belongs to the conversation before`);
     }
   } finally { await w.hypher.close(); }
 });

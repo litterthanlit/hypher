@@ -6,7 +6,7 @@
  *
  *  1. the server's "Tree: not checked here" line becomes the CLI's own truth-check verdict;
  *  2. the server's tools line (it names `record_ops`) becomes the CLI's, which says how to acknowledge and save;
- *  3. where the server cut a list, the way to read the rest becomes the CLI's (the server names an HTTP route);
+ *  3. how to read what the server cut is said once, on that line, in place of an HTTP route on every cut list;
  *  4. the checkpoint line goes right before `Next:`, where the v1 note has it;
  *  5. the pull requests that merged since the note was saved are named right before `Constraints:`.
  *
@@ -43,16 +43,19 @@ export const LEDGER_NOTE_ANCHORS = {
   more: "read them all with the read_ledger tool (HTTP: GET /api/cli/ledger)",
 } as const;
 
-/** What a cut list says to do here. */
-export const CLI_READ_HINT = "read them all with the `read_ledger` tool or `hypher resume --full`";
-
 /**
  * The CLI's tools line, the one place the note says how to use Hypher. It starts with the same words as the server's,
- * which is how the reader knows the ledger is on.
+ * which is how the reader knows the ledger is on. `cut`: the note does not hold everything.
  */
-export function ledgerToolsLine({ acknowledge, save = "the `seal` tool or `hypher seal`" }: Pick<LedgerNoteLocalInput, "acknowledge" | "save">): string {
-  const first = acknowledge ? ` Once you have read this, ${acknowledge}.` : "";
-  return `${LEDGER_NOTE_ANCHORS.tools}${first} Save with ${save}, not \`record_ops\`. What you list is added, never replaced: replace a decision by naming its ID (replaces: d-3), and close work by listing it under completed.`;
+export function ledgerToolsLine({ acknowledge, command, cut }: Pick<LedgerNoteLocalInput, "acknowledge" | "command"> & { cut?: boolean }): string {
+  const save = command ? `\`${command} seal\`` : "the `seal` tool or `hypher seal`";
+  const read = command ? `\`${command} resume --full\`` : "the `read_ledger` tool or `hypher resume --full`";
+  return [
+    LEDGER_NOTE_ANCHORS.tools,
+    ...(acknowledge ? [`Once you have read this, ${acknowledge}.`] : []),
+    `Save with ${save}, not \`record_ops\`. What you list is added, never replaced: replace a decision by naming its ID (replaces: d-3), and close work by listing it under completed.`,
+    ...(cut ? [`Read the rest with ${read}.`] : []),
+  ].join(" ");
 }
 
 export type LedgerNoteLocalInput = {
@@ -65,8 +68,8 @@ export type LedgerNoteLocalInput = {
   now: number;
   /** How to acknowledge, for example "call the `acknowledge` tool". */
   acknowledge?: string | null;
-  /** How to save, where the usual "the `seal` tool or `hypher seal`" is not right for this reader. */
-  save?: string;
+  /** The one command this reader can use, where the tools still belong to another conversation. */
+  command?: string;
   /** One line of the CLI's own, right after the preamble. */
   notice?: string | null;
   /** Pull requests this note names that merged since it was saved, from the local git history. */
@@ -91,7 +94,9 @@ function bodyOf(note: string): string[] {
 }
 
 function place(input: LedgerNoteLocalInput, body: string[], files: number, withCheckpoint: boolean): string[] {
-  const out = body.map((line) => line.split(LEDGER_NOTE_ANCHORS.more).join(CLI_READ_HINT));
+  const out = body.map((line) => line.split(`: ${LEDGER_NOTE_ANCHORS.more}`).join(""));
+  // A text the server shortened says so only with its last character.
+  const cut = body.some((line) => line.includes(LEDGER_NOTE_ANCHORS.more) || line.includes("…"));
   // The header line stays first; what the CLI adds with no anchor goes right after it.
   const edge = Math.min(1, out.length);
   // The lines the CLI replaces are above the Constraints line, so a decision whose words start with them cannot be taken for them.
@@ -115,7 +120,7 @@ function place(input: LedgerNoteLocalInput, body: string[], files: number, withC
   }
   // A server that already says it on its Next line is not repeated.
   const saidOnNext = body.some((line) => line.startsWith(LEDGER_NOTE_ANCHORS.next) && line.includes("acknowledge this handoff"));
-  const tools = ledgerToolsLine({ save: input.save, acknowledge: saidOnNext ? null : input.acknowledge });
+  const tools = ledgerToolsLine({ command: input.command, acknowledge: saidOnNext ? null : input.acknowledge, cut });
   const toolsAt = find(LEDGER_NOTE_ANCHORS.tools);
   if (toolsAt >= 0) out[toolsAt] = tools;
   else out.splice(treeAt >= 0 ? treeAt + 1 : edge, 0, tools);
