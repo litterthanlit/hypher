@@ -6,9 +6,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { lastSaveOf } from "../shared/ledgerSync";
 import { proposal, repoAt, world, type World } from "../shared/ledgerWorld";
+import type { HandoffProposalV1 } from "../shared/structuredHandoff";
 import { create as createBrief } from "./handoffs";
 import { readForUser, recordOpsForUser } from "./ledgerApi";
-import { retireItem, seedColdStart } from "./ledgerHuman";
+import { getDecisions, getForProject, retireItem, seedColdStart } from "./ledgerHuman";
+import { buildMcpContextForUser } from "./lib/mcpContext";
 import { patchCaptureMetadata, put as putObject } from "./objects";
 
 type Handler = (ctx: any, args: any) => Promise<any>;
@@ -19,6 +21,8 @@ const put = handlerOf(putObject);
 const patchCapture = handlerOf(patchCaptureMetadata);
 const retire = handlerOf(retireItem);
 const seed = handlerOf(seedColdStart);
+const getPulse = handlerOf(getForProject);
+const approvalPage = handlerOf(getDecisions);
 
 beforeEach(() => {
   vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
@@ -49,6 +53,9 @@ const stored = (w: World) => Object.fromEntries(
 );
 const nothing = Object.fromEntries(Object.keys(stored({ fake: { rows: () => [] } } as never)).map((table) => [table, 0]));
 const TODO_LATER = "TODO: add a receipt page";
+/** What the note holds of the project, without Hypher's own lines. */
+const linesOf = (note: string) => note.split("\n").filter((line) => /^(Constraints|Goal|Decisions|Unverified|Blockers|Next):/.test(line));
+const times = (note: string, words: string) => linesOf(note).join("\n").split(words).length - 1;
 const seal = (over: Record<string, unknown> = {}) => ({ type: "seal", goal: "Hold a seat while paying", nextAction: "Write the tests", ...over });
 
 describe("a project nothing was saved in, which starts on the ledger", () => {
@@ -152,6 +159,19 @@ describe("a project nothing was saved in, which starts on the ledger", () => {
     expect(first).toMatchObject({ ok: true, revision: 1 });
     expect((await w.resume()).ledgerNote).toContain("Ship guest checkout");
   });
+
+  it("does not tell the first agent to ask for a task when the person wrote only a rule or a decision", async () => {
+    for (const text of ["Don't add a second payment provider.", "Decision: Use Stripe for payments."]) {
+      const w = await world();
+      await note(w, text);
+      const first = await w.resume();
+      expect(first.ledgerNote).toMatch(/\nNext: work as usual\b/);
+      expect(first.proposal.nextAction).toMatch(/^work as usual\b/);
+      expect((await read(w)).note).toMatch(/\nNext: work as usual\b/);
+      await record(w, [seal()], { base: first.revision });
+      expect((await w.resume()).ledgerNote).toContain("Next: Write the tests.");
+    }
+  });
 });
 
 describe("what the person wrote on the web before any save", () => {
@@ -196,7 +216,7 @@ describe("what the person wrote on the web before any save", () => {
     const after = await w.resume();
     expect(after.proposal.goal).toBe(before.proposal.goal);
     expect(after.proposal.nextAction).toBe(before.proposal.nextAction);
-    const forOthers = (await w.resume({ destination: "codex" })).ledgerNote;
+    const forOthers = (await w.resume({ destination: "codex", currentRepo: { ...repoAt("main"), commit: "def456" } })).ledgerNote;
     expect(forOthers).toContain("Same branch: claude-code saved");
     expect(forOthers, "the person is not another agent at work").not.toMatch(/human saved/);
     expect(lastSaveOf(w.fake.rows("handoffOps").sort((a, b) => b.seq - a.seq) as never, "main"), "a decision on its own is not a save of the branch").toBeUndefined();
@@ -281,6 +301,8 @@ describe("what the person wrote on the web before any save", () => {
     vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
     await record(w, [seal()]);
     expect(w.fake.rows("ledgerItems").map((row) => [row.kind, row.origin, row.status]).sort()).toEqual([["constraint", "agent", "reported"], ["decision", "agent", "reported"]]);
+    const page = await asOwner(w, approvalPage, { projectId: String(w.projectId), ids: ["d-1"] });
+    expect(page.decisions, "the approval page names no agent who suggested it").toMatchObject([{ text: "We decided to hold seats for 15 minutes.", suggestedBy: null }]);
   });
 
   it("keeps a decision the person pinned approved", async () => {
@@ -303,15 +325,13 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
     "We decided to hold seats for 15 minutes.",
     "Next: wire up the seat timer",
   ];
-  /** The parts of a note that say what the project holds. */
-  const shown = (note: string) => note.split("\n").filter((line) => /^(Constraints|Goal|Decisions|Unverified|Next):/.test(line));
 
   it("shows the first agent all of it, whichever note came first", async () => {
     vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");
     const plain = await world();
     for (const [n, text] of NOTES.entries()) await note(plain, text, 10 + n);
-    const expected = (await plain.resume()).proposal;
     vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
+    const expected = (await plain.resume()).proposal;
     for (const turn of [0, 1, 2, 3, 4]) {
       const w = await world();
       for (const n of NOTES.keys()) await note(w, NOTES[(n + turn) % NOTES.length], 10 + (n + turn) % NOTES.length);
@@ -333,7 +353,7 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
     const before = await w.resume();
     expect(await record(w, [seal(), { type: "task.upsert", text: "Tests", status: "open" }], { base: before.revision })).toMatchObject({ ok: true, revision: 2, results: [{ status: "applied" }, { status: "applied" }] });
     const after = await w.resume({ destination: "codex" });
-    expect(shown(after.ledgerNote).join("\n")).toMatch(/c-1: Don't add a second payment provider[^]*Goal: Hold a seat while paying[^]*d-1: We decided to hold seats for 15 minutes[^]*the empty state is still broken on the seats page[^]*Next: Write the tests\./);
+    expect(linesOf(after.ledgerNote).join("\n")).toMatch(/c-1: Don't add a second payment provider[^]*Goal: Hold a seat while paying[^]*d-1: We decided to hold seats for 15 minutes[^]*the empty state is still broken on the seats page[^]*Next: Write the tests\./);
     expect(w.handoffs().map((row) => [row.revision, row.sourceAgent, row.agentSave])).toEqual([[1, "human", false], [2, "claude-code", true]]);
     await note(w, "TODO: add a receipt page", 50);
     expect((await w.resume()).ledgerNote, "from here on a plain note is for the builder's own memory, as before").not.toContain("receipt page");
@@ -354,6 +374,20 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
     expect(parts(after.ledgerNote)).toEqual(parts(first.ledgerNote));
   });
 
+  it.each([
+    ["names a goal", { goal: "Hold a seat while paying" }, "Goal: Hold a seat while paying"],
+    ["names none", {}, "Goal: none recorded."],
+  ])("keeps their blocker through a first save that %s", async (_name, goal, line) => {
+    const w = await world();
+    await note(w, "Blocker: waiting on the Stripe keys");
+    await note(w, "Never store card numbers.", 11);
+    const first = await w.resume();
+    expect(first.ledgerNote).toContain("Blockers: waiting on the Stripe keys.");
+    expect(await record(w, [{ type: "seal", nextAction: "Write the tests", ...goal }], { base: first.revision })).toMatchObject({ ok: true });
+    const { ledgerNote } = await w.resume();
+    expect(ledgerNote.split("\n")).toEqual(expect.arrayContaining([line, "Blockers: waiting on the Stripe keys.", "Next: Write the tests."]));
+  });
+
   it("keeps up with the person until an agent saves", async () => {
     const w = await world();
     await note(w, "Don't add a second payment provider.");
@@ -361,6 +395,16 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
     expect((await w.resume()).ledgerNote).toContain("add a receipt page");
     await asOwner(w, patchCapture, { id: todo, excludeFromPackets: true, timestamp: 20 });
     expect((await w.resume()).ledgerNote).not.toContain("add a receipt page");
+  });
+
+  it("carries only the blockers of notes that still stand into the first save, in the words they have now", async () => {
+    const w = await world();
+    const keys = await note(w, "Blocker: waiting on the Stripe keys");
+    const review = await note(w, "Blocker: waiting on the review", 11);
+    await asOwner(w, put, { id: keys, kind: "note", projectId: String(w.projectId), content: "Blocker: waiting on the Adyen keys", createdAt: 10, modifiedAt: 20 });
+    await asOwner(w, patchCapture, { id: review, excludeFromPackets: true, timestamp: 30 });
+    expect(await record(w, [seal()], { base: (await w.resume()).revision })).toMatchObject({ ok: true });
+    expect((await w.resume()).ledgerNote).toContain("Blockers: waiting on the Adyen keys.\n");
   });
 
   it("never brings back a rule the person retired in the ledger", async () => {
@@ -375,6 +419,130 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
     expect((await w.resume()).ledgerNote).not.toContain("second payment provider");
   });
 
+  const LONG = `We compared four providers and wrote down ${"what each of them costs, ".repeat(12)}and that was that.`;
+  it.each([
+    ["a labelled decision", "Decision: Use Stripe for payments. Finance knows about it.", "d-1", "Stripe", false],
+    ["a labelled rule", "Constraint: Don't add PayPal. It failed the review.", "c-1", "PayPal", false],
+    ["a pinned note", "We decided to use Stripe for payments. Finance knows about it.", "d-1", "Stripe", true],
+    ["a note the ledger had to cut", `Decision: Use Stripe for payments. ${LONG}`, "d-1", "Stripe", false],
+  ])("shows %s once, and no part of it once the person retired it", async (_name, content, id, words, pinned) => {
+    const w = await world();
+    const captureId = await note(w, content);
+    if (pinned) await asOwner(w, patchCapture, { id: captureId, pinnedAsDecision: true, timestamp: 11 });
+    await note(w, TODO_LATER, 12);
+    const first = (await w.resume()).ledgerNote;
+    expect(times(first, words)).toBe(1);
+    expect(first).toContain("add a receipt page");
+    expect(await asOwner(w, retire, { projectId: w.projectId, itemId: id, reason: "We changed our mind" })).toMatchObject({ ok: true });
+    const after = await w.resume();
+    expect(times(after.ledgerNote, words)).toBe(0);
+    expect(after.ledgerNote).toContain("add a receipt page");
+    expect(await record(w, [seal()], { base: after.revision })).toMatchObject({ ok: true });
+    expect(times((await w.resume()).ledgerNote, words)).toBe(0);
+    expect(w.fake.rows("ledgerItems").filter((row) => row.text.includes(words)).map((row) => [row.displayId, row.status])).toEqual([[id, "retired"]]);
+  });
+
+  it("keeps the rest of a note when the ledger took only its rule, also once that is retired", async () => {
+    const w = await world();
+    await note(w, "Don't add a second payment provider. We decided to hold seats for 15 minutes. TODO: add a receipt page");
+    for (const rule of [1, 0]) {
+      const { ledgerNote } = await w.resume();
+      expect(times(ledgerNote, "second payment provider")).toBe(rule);
+      expect(times(ledgerNote, "We decided to hold seats for 15 minutes")).toBe(1);
+      expect(ledgerNote).toContain("add a receipt page");
+      if (rule) await asOwner(w, retire, { projectId: w.projectId, itemId: "c-1", reason: "We have two now" });
+    }
+  });
+
+  it.each([
+    ["all of a note", ["Don't add a second payment provider.", TODO_LATER]],
+    ["part of one", [`Don't add a second payment provider. ${TODO_LATER}`]],
+  ])("shows what the ledger holds in the person's words only, not in a model's as well, when it holds %s", async (_name, notes) => {
+    const w = await world();
+    for (const [n, text] of notes.entries()) await note(w, text, 10 + n);
+    const memory = w.fake.rows("projectMemories")[0];
+    w.fake.edit(memory._id, { constraints: ["One payment provider only"], importantDecisions: ["The team settled on one payment provider"], currentGoal: "Ship checkout with one payment provider" });
+    const { ledgerNote } = await w.resume();
+    expect(times(ledgerNote, "payment provider")).toBe(1);
+    expect(ledgerNote).toContain("c-1: Don't add a second payment provider. (human-sourced)");
+    expect(ledgerNote).toContain("add a receipt page");
+  });
+
+  it("takes the labelled notes from before the ledger began as it takes the ones after", async () => {
+    vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");
+    const w = await world();
+    await note(w, "Constraint: one page. It is for phones.");
+    await note(w, "Blocker: waiting on the Stripe keys", 11);
+    await note(w, "Decision: Stripe for payments. Finance knows.", 12);
+    const expected = [
+      "Constraints: c-1: one page. It is for phones.", "Goal: none recorded.", "Decisions: d-1: Stripe for payments. Finance knows.",
+      "Unverified: none.", "Blockers: waiting on the Stripe keys.", "Next: work as usual",
+    ];
+    vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
+    for (const later of [null, "Never store card numbers."]) {
+      if (later) await note(w, later, 13);
+      const found = linesOf((await w.resume()).ledgerNote);
+      expect(found).toEqual(expected.map((line) => expect.stringContaining(later ? line.replace("c-1", `c-1: ${later} (human-sourced). c-2`) : line)));
+    }
+  });
+
+  it("shows every task they labelled, in however many notes", async () => {
+    const w = await world();
+    const tasks = ["wire up the seat timer", "add a receipt page", "email the receipt", "write the schema"];
+    await note(w, "Don't add a second payment provider.");
+    for (const [n, text] of tasks.entries()) await note(w, `${n % 2 ? "TODO" : "Next"}: ${text}`, 11 + n);
+    expect((await w.resume()).proposal.unverified.slice().sort()).toEqual(tasks.slice().sort());
+  });
+
+  it("shows a blocker of two sentences once, and not as the goal", async () => {
+    const w = await world();
+    await note(w, "Blocker: waiting on the Stripe keys. They said Friday.");
+    const { ledgerNote } = await w.resume();
+    expect(ledgerNote).toContain("Blockers: waiting on the Stripe keys. They said Friday.");
+    expect(times(ledgerNote, "They said Friday")).toBe(1);
+  });
+
+  it("reaches a hosted agent's project context and the brief in Pulse too", async () => {
+    const w = await world();
+    for (const [n, text] of NOTES.entries()) await note(w, text, 10 + n);
+    const resumed = linesOf((await w.resume()).ledgerNote);
+    const { projectContext } = await w.fake.run((ctx) => buildMcpContextForUser(ctx as never, "u1", w.projectId), {});
+    const [latest] = projectContext!.handoffs as Array<{ ledgerNote?: string }>;
+    expect(linesOf(latest.ledgerNote ?? "")).toEqual(resumed);
+    expect(linesOf((await asOwner(w, getPulse, { projectId: w.projectId })).renderedBrief)).toEqual(resumed);
+  });
+
+  it.each([
+    ["which read them and says only its own", (shown: HandoffProposalV1) => ({ ...shown, goal: "Ship guest checkout", decisions: proposal().decisions, constraints: [], unverified: [], nextAction: "Write the tests" })],
+    ["which carries them as it was shown them", (shown: HandoffProposalV1) => ({ ...shown, goal: "Ship guest checkout", nextAction: "Write the tests" })],
+  ])("keeps them in a first save made the old way, %s", async (_name, built) => {
+    for (const notes of [NOTES, NOTES.filter((text) => !text.startsWith("Don't"))]) {
+      const w = await world();
+      for (const [n, text] of notes.entries()) await note(w, text, 10 + n);
+      const before = await w.resume();
+      const first = await w.save({ ...built(before.proposal), repo: repoAt("main") }, { source: "codex", base: before.revision });
+      expect(first).toMatchObject({ ok: true, revision: before.revision + 1 });
+      const after = (await w.resume()).ledgerNote;
+      expect(after).toContain("Goal: Ship guest checkout");
+      expect(after).toContain("Next: Write the tests.");
+      expect(times(after, "We decided to hold seats for 15 minutes")).toBe(1);
+      expect(times(after, "the empty state is still broken on the seats page")).toBe(1);
+      expect(times(after, "Don't add a second payment provider")).toBe(notes === NOTES ? 1 : 0);
+      expect(after).not.toMatch(/Disputes/);
+    }
+  });
+
+  it("lets a first save made the old way finish one of their tasks", async () => {
+    const w = await world();
+    for (const [n, text] of NOTES.entries()) await note(w, text, 10 + n);
+    const { proposal: before, revision } = await w.resume();
+    const done = "the empty state is still broken on the seats page";
+    expect(before.unverified).toContain(done);
+    expect(await w.save({ ...before, repo: repoAt("main"), completed: [done], unverified: [] }, { source: "codex", base: revision })).toMatchObject({ ok: true });
+    const after = (await w.resume()).proposal;
+    expect([after.completed, after.unverified]).toEqual([[done], before.unverified.filter((text: string) => text !== done)]);
+  });
+
   it("does not ask the person to settle anything when they add a rule while the first agent works", async () => {
     const w = await world();
     await note(w, "Next: wire up the seat timer");
@@ -387,6 +555,80 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
     expect(after).toContain("Goal: wire up the seat timer");
     expect(after).toContain("Next: Write the tests.");
     expect(after).not.toMatch(/none has settled|not settled/);
+  });
+});
+
+describe("whatever the person wrote, pinned, excluded, retired, or set in the form, in any order", () => {
+  const TEXTS = [
+    "Students can hold a class seat while they pay.", "TODO: the empty state is broken.", "Next: wire up the seat timer",
+    "Don't add a second payment provider.", "Never store card numbers.", "Constraint: one page. It is for phones.",
+    "We decided to hold seats for 15 minutes.", "Decision: email a receipt", "Blocker: waiting on the Stripe keys",
+    "We chose Postgres. Don't use Redis. TODO: write the schema",
+  ];
+  const bare = (text: string) => text.toLowerCase().replace(/^(decision|constraint|blocker|todo|next):\s*/, "").replace(/\.$/, "");
+  const memory = (ledgerNote: string) => linesOf(ledgerNote).join("\n").toLowerCase();
+
+  it("shows what the ledger holds once, what was retired never, every task, and loses none of it to the first save", async () => {
+    for (let turn = 1; turn <= 150; turn += 1) {
+      let at = turn * 7919;
+      const upTo = (max: number) => { at = (at * 1664525 + 1013904223) % 2 ** 32; return Math.floor((at / 2 ** 32) * max); };
+      const w = await world();
+      const ids: string[] = [];
+      const steps: string[] = [];
+      const act = async (now: number) => {
+        const live = w.fake.rows("ledgerItems").filter((row) => row.status !== "retired");
+        const choice = upTo(10);
+        if (choice < 7 || !ids.length) {
+          const text = TEXTS[upTo(TEXTS.length)];
+          ids.push(await note(w, text, now));
+          steps.push(text);
+        } else if (choice === 7) {
+          const change = upTo(2) ? { pinnedAsDecision: true } : { excludeFromPackets: true };
+          const id = ids[upTo(ids.length)];
+          await asOwner(w, patchCapture, { id, ...change, timestamp: now });
+          steps.push(`${JSON.stringify(change)} ${w.fake.rows("objects").find((row) => row._id === id)?.content}`);
+        } else if (choice === 8 && live.length) {
+          const item = live[upTo(live.length)];
+          await asOwner(w, retire, { projectId: w.projectId, itemId: item.displayId, reason: "No longer" });
+          steps.push(`retire ${item.text}`);
+        } else await asOwner(w, seed, { projectId: w.projectId, goal: "Ship class seats", nextAction: "Draw the timer", constraint: "", decision: "" });
+      };
+      // Some notes are older than the setting, so older than the ledger.
+      vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", upTo(3) ? "on" : "");
+      for (let n = 1 + upTo(6); n > 0; n -= 1) await act(100 - n);
+      vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
+      for (let n = upTo(3); n > 0; n -= 1) await act(200 - n);
+
+      const first = await w.resume();
+      const story = `turn ${turn}\n${steps.join("\n")}\n${first.ledgerNote}`;
+      const text = memory(first.ledgerNote);
+      const items = w.fake.rows("ledgerItems");
+      const standing = w.fake.rows("objects").filter((row) => row.kind === "note" && !row.excludeFromPackets);
+      const inForce = [
+        ...items.filter((row) => row.status !== "retired").map((row) => bare(row.text)),
+        ...w.fake.rows("workstreams").flatMap((row) => row.blockers.map((item: { text: string }) => bare(item.text))),
+      ];
+      const others = [...inForce, ...standing.filter((row) => row.pinnedAsDecision && !items.some((item) => item.text === row.content)).map((row) => bare(row.content))];
+      for (const item of items) {
+        const most = others.filter((words) => words.includes(bare(item.text))).length;
+        const seen = text.split(bare(item.text)).length - 1;
+        if (item.status === "retired" && !most) expect(seen, `retired: ${item.text}\n${story}`).toBe(0);
+        if (item.status !== "retired") expect(seen >= 1 && seen <= most, `${seen} times: ${item.text}\n${story}`).toBe(true);
+      }
+      for (const row of standing) {
+        const task = /(?:TODO|Next): (.+?)\.?$/.exec(row.content)?.[1].toLowerCase();
+        if (task && !items.some((item) => item.text.toLowerCase().includes(task))) expect(text, `task: ${task}\n${story}`).toContain(task);
+      }
+
+      const goal = upTo(2) ? { goal: "Hold a seat while paying" } : {};
+      expect(await record(w, [{ type: "seal", nextAction: "Write the tests", ...goal }], { base: first.revision }), story).toMatchObject({ ok: true });
+      const after = (await w.resume()).ledgerNote;
+      const blockers = first.proposal.blockers.filter((text: string) => standing.some((row) => bare(row.content) === bare(text)));
+      for (const words of [...first.proposal.constraints, ...first.proposal.unverified, ...blockers, ...first.proposal.decisions.map((item: { decision: string }) => item.decision)]) {
+        if (!/^No decision/.test(words)) expect(memory(after), `after the first save: ${words}\n${story}\n${after}`).toContain(bare(words));
+      }
+      expect(after, story).not.toContain("Disputes");
+    }
   });
 });
 

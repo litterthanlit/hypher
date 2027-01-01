@@ -269,9 +269,6 @@ function besideLedger(state: LedgerState, notes: HandoffProposalV1): HandoffProp
     nextAction: held.nextAction === NO_NEXT_ACTION_YET ? notes.nextAction : held.nextAction,
     constraints: [...held.constraints, ...notes.constraints.filter(isNew)],
     decisions: [...held.decisions, ...notes.decisions.filter((item) => isNew(item.decision))],
-    completed: held.completed,
-    unverified: [...held.unverified, ...notes.unverified],
-    blockers: [...held.blockers, ...notes.blockers],
     sources: [...notes.sources, ...held.sources],
   };
 }
@@ -299,6 +296,8 @@ async function loadStart(
   const { base } = loaded;
   const proposal = { ...besideLedger(base.state, notes.proposal), ...(into ? { repo: into.repo } : {}) };
   if (into?.setsGoal) proposal.goal = buildV1Window({ state: base.state, repo: into.repo }).proposal.goal;
+  // A goal is kept with a next action, also where they gave none.
+  if (proposal.goal !== NO_GOAL_YET && proposal.nextAction === NO_NEXT_ACTION_YET) proposal.nextAction = NOTHING_SAVED_NEXT;
   const verified = await verifyPinnedCaptures(ctx, userId, projectId, approvalCaptureIds(proposal));
   const step = stepV1Save({
     checkpoint: base.checkpoint,
@@ -308,7 +307,8 @@ async function loadStart(
     verifiedCaptures: verified,
   });
   if (!step.ok) return { ok: false, code: "fold-failed", error: step.error };
-  const call = step.call && { ...step.call, idempotencyKey: WEB_NOTES_KEY };
+  if (!step.call) return loaded;
+  const call = { ...step.call, idempotencyKey: WEB_NOTES_KEY };
   const outcomes = new Map(step.outcomes.map((record) => [record.seq, record.outcome]));
   return {
     ok: true,
@@ -320,7 +320,7 @@ async function loadStart(
       checkpoint: step.checkpoint,
       state: { ...step.state, outcomes: [...base.state.outcomes, ...step.outcomes] },
       lastSeq: base.lastSeq + step.entries.length,
-      unsaved: call ? step.entries.map((entry) => opRow(entry, call, outcomes.get(entry.seq))) : [],
+      unsaved: step.entries.map((entry) => opRow(entry, call, outcomes.get(entry.seq))),
     },
   };
 }
@@ -1314,6 +1314,24 @@ function refusal(what: "save" | "resume" | "read", status: number, code: string,
   return { kind: "refused", status, code, error: text, headRevision, reason: sentence(reason) };
 }
 
+/** What of `view` a snapshot carries, replaces or finishes. Its writer may not have read the rest, so leaving that out says nothing. */
+function spokenOf(snapshot: HandoffProposalV1, view: HandoffProposalV1): HandoffProposalV1 {
+  const key = (text: string) => text.trim().toLowerCase();
+  const said = new Set([
+    ...snapshot.decisions.flatMap((item) => [item.decision, item.supersedes ?? ""]),
+    ...snapshot.constraints, ...snapshot.unverified, ...snapshot.completed, ...snapshot.blockers,
+  ].map(key));
+  const spoken = (text: string) => said.has(key(text));
+  return {
+    ...view,
+    constraints: view.constraints.filter(spoken),
+    decisions: view.decisions.filter((item) => spoken(item.decision)),
+    completed: view.completed.filter(spoken),
+    unverified: view.unverified.filter(spoken),
+    blockers: view.blockers.filter(spoken),
+  };
+}
+
 export type V1CommitPlan = OnRefusal | { kind: "write"; plan: WritePlan; window: HandoffProposalV1; revision: number };
 
 /**
@@ -1333,6 +1351,7 @@ export async function planV1Commit(
     userId: string;
     projectId: Id<"objects">;
     ledger: LedgerRow;
+    start: LedgerStart | null;
     /** The newest saved revision. */
     headRevision: number;
     baseRevision: number;
@@ -1347,7 +1366,8 @@ export async function planV1Commit(
   const apart = outOfStep(ledger, headRevision);
   if (apart) return refuse(409, "ledger-out-of-step", apart);
 
-  const loaded = await loadBase(ctx, userId, projectId, ledger);
+  const into = { repo: input.snapshot.repo, setsGoal: input.snapshot.goal !== NO_GOAL_YET };
+  const loaded = await loadStart(ctx, userId, projectId, ledger, input.start?.notes, input.baseRevision, into);
   if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error);
   const { base } = loaded;
   const problem = branchSaveProblem(base.state, input.snapshot.repo.branch, input.baseRevision, input.snapshot.goal);
@@ -1359,7 +1379,7 @@ export async function planV1Commit(
   const step = stepV1Save({
     checkpoint: base.checkpoint,
     state: base.state,
-    prev: input.shown,
+    prev: input.start ? spokenOf(snapshot, buildV1Window({ state: base.state, repo: snapshot.repo }).proposal) : input.shown,
     row: { revision, source: input.source, savedAt: input.now, proposal: snapshot },
     verifiedCaptures: verified,
     baseRevision: input.baseRevision,
@@ -1395,7 +1415,7 @@ export async function planV1Commit(
   const plan: WritePlan = {
     ...emptyPlan(userId, projectId, ledger, input.now),
     head: { revision, opSeq: step.state.opSeq, counters: step.state.counters },
-    newOps: call ? step.entries.map((entry) => opRow(entry, call, outcomeBySeq.get(entry.seq))) : [],
+    newOps: [...(base.unsaved ?? []), ...(call ? step.entries.map((entry) => opRow(entry, call, outcomeBySeq.get(entry.seq))) : [])],
     outcomePatches: base.log ? outcomeRewrites(base.log.docs, base.state.outcomes) : [],
     ...cache,
     checkpoint,
@@ -1476,7 +1496,7 @@ export async function planV1Resume(
     ledger: LedgerRow | null;
     /** The newest saved handoff; before the first one, revision 0 of the project's repository. */
     head: { revision: number; proposal: Pick<HandoffProposalV1, "repo"> };
-    start?: LedgerStart | null;
+    start: LedgerStart | null;
     branch: string;
     /** The agent that is resuming, so the note can name the others. */
     agent: string;
@@ -1531,7 +1551,7 @@ export async function planV1Resume(
     });
   return {
     kind: "served",
-    window: empty ? { ...built.window, nextAction: NOTHING_SAVED_NEXT } : built.window,
+    window: !branchSave && built.window.nextAction === NO_NEXT_ACTION_YET ? { ...built.window, nextAction: NOTHING_SAVED_NEXT } : built.window,
     branchSave,
     branchClosed: isClosed(own),
     labeledBranch: shown && !own && !isUnobservedRepoSnapshot(repo) ? shown.branch : null,
@@ -1559,7 +1579,7 @@ export type LedgerReadPlan =
  */
 export async function planLedgerRead(
   ctx: Reader,
-  input: { userId: string; projectId: Id<"objects">; ledger: LedgerRow | null; start?: LedgerStart | null; branch?: string; skipNote?: boolean; activeOnly?: boolean }
+  input: { userId: string; projectId: Id<"objects">; ledger: LedgerRow | null; start: LedgerStart | null; branch?: string; skipNote?: boolean; activeOnly?: boolean }
 ): Promise<LedgerReadPlan> {
   const { userId, projectId, ledger } = input;
   const row = await ctx.db

@@ -21,6 +21,7 @@ import {
   NOTE_FRAME_CLOSE,
   NOTE_FRAME_OPEN,
   NOTE_PREAMBLE,
+  NOTHING_SAVED_NEXT,
   noteText,
   type NoteCheckpoint,
   type NoteVerdict,
@@ -175,7 +176,8 @@ function build(input: LedgerNoteInput, max: number, listLimit: number) {
             .join(" ")}${goals.length > claimCap ? ` (${goals.length - claimCap} more${hint ? `: ${hint}` : ""})` : ""}.`;
   const nextText =
     isClosed(ws) || (!ws && state.workstreams.length > 0) ? NO_ACTIVE_WORK : claims.length === 0
-      ? "none recorded; ask the user what to do next."
+      // No agent has saved here, so none could leave one, and the user gave this one its task.
+      ? input.branchSave === null ? NOTHING_SAVED_NEXT : "none recorded; ask the user what to do next."
       : claims.length === 1
         ? `${noteText(claims[0].text, max)}${/[.!?…]$/.test(noteText(claims[0].text, max)) ? "" : "."}`
         : `${claims.length} next actions on ${branchLabel}. Ask only about conflicts or priorities the user must decide. ${claims

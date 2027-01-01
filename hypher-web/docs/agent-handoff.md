@@ -59,9 +59,11 @@ A project that starts a ledger behaves as `on` before its first save. A resume
 answers at revision 0 with the ledger's note, and `record_ops` and `read_ledger`
 work, so the first save can do what every later one can. Until an agent saves,
 the note also holds what the person [wrote on the web](../convex/structuredHandoffs.ts),
-read fresh on every resume. The first agent's save stores those notes in the
-ledger beside its own changes. Decisions the person pinned stay approved, and
-the rest are kept as reports.
+read fresh on every resume. Whatever the ledger already holds of those notes, in
+force or retired, appears only as the ledger's own item. The first agent's save
+stores the notes in the ledger beside its own changes, also when it is a whole-note
+save (`post_agent_event`) that leaves some of them out. Decisions the person pinned
+stay approved, and the rest are kept as reports.
 
 On a [branch without a saved note](../shared/ledgerNote.ts), the agent can
 see the most recently active work, labeled with its branch. After both

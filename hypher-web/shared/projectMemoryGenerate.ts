@@ -550,8 +550,9 @@ export function asProjectMemoryTargetTool(value: string | undefined): ProjectMem
   return PROJECT_MEMORY_TARGET_TOOLS.find((tool) => tool === value);
 }
 
-/** The next action of a memory that found none in what it was given. */
+/** The next action and the summary of a memory that found none in what it was given. */
 export const noTaskFound = (projectName: string) => `Review the latest context for ${projectName}.`;
+export const noSummaryFound = (projectName: string) => `${projectName} is in progress.`;
 
 export function compileHeuristicMemory(input: {
   projectName: string;
@@ -626,7 +627,7 @@ export function compileHeuristicMemory(input: {
     || (storedSummaryOk ? existingSummary : "")
     || dumpSummary
     || existingSummary
-    || `${input.projectName} is in progress.`;
+    || noSummaryFound(input.projectName);
   const nextTitlesForClone = [...nextFromEvents, eventGoal, dumpGoal].filter(Boolean);
   const existingGoalOk = !isUnusableCompiledIdentity(existingGoal, echoCorpus)
     && !(productEvents.length > 0 && isNextActionClone(existingGoal, nextTitlesForClone));
