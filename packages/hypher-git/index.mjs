@@ -549,6 +549,14 @@ export function truthCheck(cwd, saved) {
       return { kind: "rewritten", stop: false, ahead: 0, behind: 0, files: [], ...base };
     }
     const shallow = git(cwd, ["rev-parse", "--is-shallow-repository"]) === "true";
+    // A clean tracking tip can lack even an older handoff. Its history proves neither direction.
+    if (shallow && ref && branch === saved.branch && saved.dirty === false && commit && tree &&
+        saved.commit.length === commit.length && /^[0-9a-f]+$/.test(saved.commit) && !hasObject(cwd, saved.commit) &&
+        git(cwd, ["for-each-ref", "--format=%(upstream:remoteref) %(upstream)", ref])?.startsWith(`${ref} refs/remotes/`) &&
+        commit === git(cwd, ["rev-parse", "--verify", "@{upstream}"]) &&
+        tree === commitTree(cwd, commit) && git(cwd, ["status", "--porcelain"]) === "") {
+      return { kind: "no-baseline", stop: false, shallow, commitMissing: true, filesUnavailable: true, ...base };
+    }
     return { kind: "behind", stop: true, behind: 0, commitMissing: true, ...(shallow ? { shallow } : {}), ...base };
   }
   const files = savedTree && tree ? changedPathsBetweenTrees(cwd, savedTree, tree) : null;
