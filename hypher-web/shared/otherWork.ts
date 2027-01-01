@@ -24,8 +24,11 @@ const MAX_CLAIMS = 3;
 /** What git reports for a checkout that is on no branch. Several can exist at once, so it is never "the same branch". */
 const DETACHED = "HEAD";
 
-/** `saved`: a handoff was written then. `left`: the agent's session ended then. Neither is set for any other activity. */
-export type AgentSighting = { branch: string; agent: string; at: number; files?: string[]; saved?: true; left?: true };
+/**
+ * `saved`: a handoff was written then. `left`: the agent's session ended then. Neither is set for any other activity.
+ * `held`: the files the agent had then are known, and they are the reader's.
+ */
+export type AgentSighting = { branch: string; agent: string; at: number; files?: string[]; saved?: true; left?: true; held?: true };
 
 export type OtherBranch = {
   branch: string;
@@ -41,7 +44,7 @@ export type OtherBranch = {
 export type OtherWork = {
   /** Seen on the reader's branch and not known to have stopped: a possible conflict. `maybeReader`: the reader gave no name, so it can be this one. */
   active: Array<{ agent: string; at: number; maybeReader?: true }>;
-  /** Saved on the reader's branch and did nothing since, or ended its session there: an ordinary handoff. */
+  /** Saved on the reader's branch and did nothing since, or ended its session there: an ordinary handoff. Not one whose files the reader has. */
   handedOff: Array<{ agent: string; at: number; left?: true }>;
   branches: OtherBranch[];
 };
@@ -67,7 +70,7 @@ export function findOtherWork(input: {
   const isReader = (seen: AgentSighting) => seen.branch === reader.branch && (sameAgent(seen.agent, reader.agent) || isUnnamed(seen.agent));
 
   const byBranch = new Map<string, AgentSighting[]>();
-  for (const seen of [...saves, ...input.sightings].sort((a, b) => b.at - a.at)) {
+  for (const seen of [...input.sightings, ...saves].sort((a, b) => b.at - a.at)) {
     if (now - seen.at >= OTHER_WORK_MS || isReader(seen)) continue;
     byBranch.set(seen.branch, [...(byBranch.get(seen.branch) ?? []), seen]);
   }
@@ -81,8 +84,9 @@ export function findOtherWork(input: {
     const seen = here.filter((item) => sameAgent(item.agent, agent));
     const save = seen.find((item) => item.saved);
     if (!seen[0].left && (!save || at - save.at >= AFTER_SAVE_MS)) active.push({ agent, at, ...(isUnnamed(reader.agent) ? { maybeReader: true as const } : {}) });
-    else if (save) handedOff.push({ agent, at: save.at });
-    else handedOff.push({ agent, at, left: true });
+    else if (!save) handedOff.push({ agent, at, left: true });
+    // It can have committed and pushed after its save, so there is nothing to fetch only if the reader has those files too.
+    else if (!seen.slice(0, seen.indexOf(save) + 1).every((item) => item.held)) handedOff.push({ agent, at: save.at });
   }
   const branches = [...byBranch].filter(([branch]) => branch === DETACHED || branch !== reader.branch).map(([branch, seen]): OtherBranch => {
     const work = input.saved.find((item) => item.branch === branch);

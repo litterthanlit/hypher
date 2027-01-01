@@ -245,7 +245,7 @@ describe("what the CLI keys its fallback on", () => {
 });
 
 describe("the note the CLI shows, from the real server note", () => {
-  it("is the real prepare_handoff note with the CLI's four changes, from the field the structured answer carries", async () => {
+  it("is the real prepare_handoff note with the CLI's changes, from the field the structured answer carries", async () => {
     await onProject();
     await cliSeal({ nextAction: "Wire the tax table", decisions: [{ decision: "Tax is computed on the server", why: "Rates change" }] }, { base: 1 });
     const resumed = await mcp("prepare_handoff", { destination: "claude-code", currentRepo: repoAt("main") });
@@ -255,8 +255,8 @@ describe("the note the CLI shows, from the real server note", () => {
     expect(composed).toContain("Tree: matches the handoff exactly.");
     expect(composed).not.toContain("Tree: not checked here");
     expect(composed).not.toContain("Send small changes with the record_ops tool");
-    expect(composed).toContain("do not call `record_ops` by hand");
+    expect(composed).toContain("Once you have read this, call the `acknowledge` tool. Save with the `seal` tool or `hypher seal`, not `record_ops`.");
     expect(composed).toContain("d-3: Tax is computed on the server");
-    expect(composed.split("\n").slice(-2)[0]).toMatch(/^Next: Wire the tax table\. Then acknowledge this handoff: call the `acknowledge` tool\.$/);
+    expect(composed.split("\n").at(-2)).toBe("Next: Wire the tax table.");
   });
 });

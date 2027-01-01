@@ -270,7 +270,12 @@ export async function resumeHere({ env, cwd, destination, sessionId, now = Date.
   const merged = mergedPulls(snapshot.root, proposal);
   const ackHint = prepared.receiptId ? (useShim ? `run \`${INSTALLED_SHIM} ack\` in the current shell` : ACK_HINT) : null;
   const note = ledgerNote
-    ? composeLedgerNote({ serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, mergedPulls: merged, reserve: parsed.readOnly ? 0 : reserve })
+    ? composeLedgerNote({
+      serverNote: ledgerNote, verdict, checkpoint: shownCheckpoint, now, acknowledge: ackHint, notice, mergedPulls: merged,
+      // A surviving bridge belongs to the conversation before this one.
+      command: useShim ? INSTALLED_SHIM : undefined,
+      reserve: parsed.readOnly ? 0 : reserve,
+    })
     : renderHandoffNote({
       proposal,
       revision: prepared.revision,
