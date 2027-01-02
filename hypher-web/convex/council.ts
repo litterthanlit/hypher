@@ -4,13 +4,18 @@ import { internal } from "./_generated/api";
 import { consent, progress, script } from "./lib/councilPractice";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { isAdminUserId, hasBetaAccess, requireBetaAccess, requireUserId } from "./lib/auth";
 
 const target = { projectId: v.id("objects"), requestId: v.string() };
 const turn = {
   ...target, approval: v.string(), seat: v.string(), round: v.union(v.literal(1), v.literal(2)),
 };
+const attempt = { ...turn, attemptId: v.string() };
+const sendWindow = 5_000;
+const replyWindow = 120_000;
+const uuid = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(s);
+const validUsage = (value: number) => Number.isSafeInteger(value) && value >= 0;
 type Control = Doc<"councilControls">;
 type Target = Pick<Control, "projectId" | "requestId">;
 type Turn = Target & Pick<Control, "approval"> & Pick<Control["turns"][number], "seat" | "round">;
@@ -36,6 +41,15 @@ function consistent(row: Control) {
     const key = t.round + t.seat;
     if (seen.has(key) || (t.answer === null ? i !== row.turns.length - 1 : !digest(t.answer))) return false;
     seen.add(key);
+    // Retain historical outcomes, but never let a pre-attempt worker run.
+    if (!row.rehearsal && row.state === "active") {
+      if (!t.attemptId || !uuid(t.attemptId) || seen.has(t.attemptId) ||
+          t.issuedAt === undefined || !Number.isSafeInteger(t.issuedAt) ||
+          t.issuedAt > row.updated || t.issuedAt + replyWindow > row.expires ||
+          (t.usageMicros !== undefined && !validUsage(t.usageMicros)) ||
+          (t.answer !== null && t.usageMicros === undefined)) return false;
+      seen.add(t.attemptId);
+    }
   }
   return (row.state === "complete") === (row.turns.length === 6 && row.turns[5].answer !== null);
 }
@@ -46,6 +60,9 @@ function state(row: Control, now: number): Control["state"] {
   if (!Number.isSafeInteger(row.updated) || now < row.updated || !Number.isSafeInteger(row.expires) ||
       row.expires > row.updated + 900_000) return "uncertain";
   if (now >= row.expires) return "expired";
+  const last = row.turns.at(-1);
+  if (last?.answer === null && last.issuedAt !== undefined && now >= last.issuedAt + replyWindow)
+    return "uncertain";
   return "active";
 }
 
@@ -58,9 +75,9 @@ export const register = internalMutation({
     const userId = await requireBetaAccess(ctx);
     const now = Date.now();
     const { projectId, requestId, approval, seats, expires } = args;
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(requestId) ||
+    if (!uuid(requestId) ||
         !digest(approval) || !validSeats(seats) || !Number.isSafeInteger(expires) ||
-        expires <= now || expires > now + 900_000) return false;
+        expires < now + replyWindow || expires > now + 900_000) return false;
     const project = await ctx.db.get(projectId);
     if (project?.kind !== "project" || project.userId !== userId) return false;
     if (await ctx.db.query("councilControls").withIndex("by_request", q => q.eq("requestId", requestId)).first())
@@ -125,14 +142,25 @@ export const revoke = mutation({
   handler: async (ctx, args) => close(ctx, await requireUserId(ctx), args, "revoked"),
 });
 
-async function current(ctx: MutationCtx, args: Turn, practice = false) {
+async function bound(ctx: QueryCtx, args: Turn, practice = false) {
   const row = await ctx.db.query("councilControls")
     .withIndex("by_request", q => q.eq("requestId", args.requestId)).unique();
-  if (!row || !!row.rehearsal !== practice || row.state !== "active" || row.projectId !== args.projectId ||
+  if (!row || !!row.rehearsal !== practice || row.projectId !== args.projectId ||
       row.approval !== args.approval || !row.seats.includes(args.seat)) return null;
+  return row;
+}
+
+async function effectiveState(ctx: QueryCtx, row: Control) {
+  const result = state(row, Date.now());
+  if (result !== "active") return result;
   const latestRow = await latest(ctx, row.userId, row.projectId);
-  const authorized = latestRow?._id === row._id && await hasBetaAccess(ctx, row.userId);
-  const next = authorized ? state(row, Date.now()) : "revoked";
+  return latestRow?._id === row._id && await hasBetaAccess(ctx, row.userId) ? "active" : "revoked";
+}
+
+async function current(ctx: MutationCtx, args: Turn, practice = false) {
+  const row = await bound(ctx, args, practice);
+  if (row?.state !== "active") return null;
+  const next = await effectiveState(ctx, row);
   if (next === "active") return row;
   await ctx.db.patch(row._id, { state: next });
   return null;
@@ -142,33 +170,96 @@ function matches(args: Turn) {
   return (t: Control["turns"][number]) => t.seat === args.seat && t.round === args.round;
 }
 
-// One atomic read and write is the start boundary. No lease, retry or early
-// reservation. A lost return stays spent. Only one turn can be in flight.
+// A committed start is spent even if the worker never receives its permit.
+// The two short deadlines govern sending and answering, never reassignment.
 export const start = internalMutation({
-  args: turn, returns: v.boolean(),
-  handler: (ctx, args) => spend(ctx, args, false),
+  args: attempt,
+  returns: v.union(v.literal(false), v.object({
+    attemptId: v.string(), issuedAt: v.number(), sendUntil: v.number(), replyUntil: v.number(),
+  })),
+  handler: async (ctx, args) => {
+    const { attemptId } = args;
+    const issuedAt = Date.now();
+    const replyUntil = issuedAt + replyWindow;
+    if (!uuid(attemptId) || !await spend(ctx, args, false, { attemptId, issuedAt })) return false;
+    return { attemptId, issuedAt, sendUntil: issuedAt + sendWindow, replyUntil };
+  },
 });
 
-async function spend(ctx: MutationCtx, args: Turn, practice: boolean) {
+async function spend(ctx: MutationCtx, args: Turn, practice: boolean,
+  worker?: { attemptId: string; issuedAt: number }) {
   const row = await current(ctx, args, practice);
   if (!row || row.turns.length >= 6 || row.turns.some(t => t.answer === null) ||
       row.turns.some(matches(args)) || args.round !== (row.turns.length < 3 ? 1 : 2)) return false;
-  const entry = { seat: args.seat, round: args.round, answer: null };
+  if (worker) {
+    const deadline = worker.issuedAt + replyWindow;
+    if (row.turns.some(t => t.attemptId === worker.attemptId)) return false;
+    if (deadline > row.expires) {
+      // No eligible turn can finish within the remaining grant.
+      await ctx.db.patch(row._id, { state: "uncertain" });
+      return false;
+    }
+    await ctx.scheduler.runAt(deadline, internal.council.timeout, { id: row._id, index: row.turns.length });
+  } else if (!practice) return false;
+  const entry = { seat: args.seat, round: args.round, answer: null, ...worker };
   await ctx.db.patch(row._id, { turns: [...row.turns, entry], updated: Date.now() });
   return true;
 }
 
+// One wake-up per discussion turn so subscriptions update even if a worker dies.
+// All reads and writes also enforce the deadline if this callback runs late.
+export const timeout = internalMutation({
+  args: { id: v.id("councilControls"), index: v.number() }, returns: v.null(),
+  handler: async (ctx, { id, index }) => {
+    const row = await ctx.db.get(id);
+    if (!row || row.rehearsal || row.state !== "active" || row.turns[index]?.answer !== null) return null;
+    const next = state(row, Date.now());
+    if (next !== "active") await ctx.db.patch(id, { state: next });
+    return null;
+  },
+});
+
+// An advisory recheck for the original worker, never a new grant. A pause
+// after this check can still race Stop. The worker must check its own clock.
+export const canSend = internalQuery({
+  args: attempt, returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const row = await bound(ctx, args);
+    const entry = row?.turns.find(matches(args));
+    return !!row && entry?.attemptId === args.attemptId && entry.answer === null &&
+      entry.issuedAt !== undefined && Date.now() < entry.issuedAt + sendWindow &&
+      await effectiveState(ctx, row) === "active";
+  },
+});
+
 export const finish = internalMutation({
-  args: { ...turn, answer: v.string() }, returns: v.boolean(),
+  args: { ...attempt, answer: v.string(), usageMicros: v.number() }, returns: v.boolean(),
   handler: (ctx, args) => recordAnswer(ctx, args, false),
 });
 
-async function recordAnswer(ctx: MutationCtx, args: Turn & { answer: string }, practice: boolean) {
-  const row = await current(ctx, args, practice);
+async function recordAnswer(ctx: MutationCtx,
+  args: Turn & { answer: string; attemptId?: string; usageMicros?: number }, practice: boolean) {
+  const row = await bound(ctx, args, practice);
   const entry = row?.turns.find(matches(args));
-  if (!row || !entry) return false;
+  if (!row || !entry || entry.attemptId !== args.attemptId) return false;
+  const next = await effectiveState(ctx, row);
+  if (!practice) {
+    // Only the winning attempt can record usage. It can arrive after Stop,
+    // a timeout, or even a newer Council. Never overwrite an earlier amount.
+    if (!args.attemptId || !uuid(args.attemptId)) return false;
+    if (args.usageMicros === undefined || !validUsage(args.usageMicros) ||
+        (entry.usageMicros !== undefined && entry.usageMicros !== args.usageMicros)) {
+      if (row.state === "active") await ctx.db.patch(row._id, { state: next === "active" ? "uncertain" : next });
+      return false;
+    }
+    entry.usageMicros = args.usageMicros;
+  }
+  if (next !== "active") {
+    await ctx.db.patch(row._id, { turns: row.turns, state: row.state === "active" ? next : row.state });
+    return false;
+  }
   if (!digest(args.answer) || (entry.answer !== null && entry.answer !== args.answer)) {
-    await ctx.db.patch(row._id, { state: "uncertain", updated: Date.now() });
+    await ctx.db.patch(row._id, { turns: row.turns, state: "uncertain", updated: Date.now() });
     return false;
   }
   if (entry.answer === null) {
@@ -181,12 +272,12 @@ async function recordAnswer(ctx: MutationCtx, args: Turn & { answer: string }, p
 }
 
 export const uncertain = internalMutation({
-  args: turn, returns: v.boolean(),
+  args: attempt, returns: v.boolean(),
   handler: async (ctx, args) => {
     const row = await current(ctx, args);
     // Either start or finish can commit before the worker loses its reply.
     // Close the active discussion even when this receipt is already stored.
-    if (!row || !row.turns.some(matches(args))) return false;
+    if (!row || row.turns.find(matches(args))?.attemptId !== args.attemptId) return false;
     await ctx.db.patch(row._id, { state: "uncertain", updated: Date.now() });
     return true;
   },

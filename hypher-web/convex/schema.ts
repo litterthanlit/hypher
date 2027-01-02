@@ -211,6 +211,10 @@ export default defineSchema({
       seat: v.string(),
       round: v.union(v.literal(1), v.literal(2)),
       answer: v.union(v.null(), v.string()),
+      // Absent on the phone rehearsal and pre-attempt control records.
+      attemptId: v.optional(v.string()),
+      issuedAt: v.optional(v.number()),
+      usageMicros: v.optional(v.number()),
     })),
   })
     .index("by_project", ["projectId"])
