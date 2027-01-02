@@ -6,24 +6,24 @@ import type { LedgerItem, LedgerState } from "./ledgerFold";
 import { wordsKey } from "./structuredHandoff";
 
 /**
- * What Hypher records when a person retires something without a reason, with `#` for an ID, and whether that turns
- * a suggestion down. The others are about its words or the capture behind it. Any reason that is not here is one
- * the person wrote, or read and confirmed in the browser after `hypher retire --reason`.
+ * What Hypher records when a person retires something without a reason, with `#` for an ID, and why it went: they
+ * said "no" to it, something "newer" took its place, or the "note" behind it changed or left. Any reason that is not
+ * here is one the person wrote, or read and confirmed in the browser after `hypher retire --reason`.
  */
 const STOCK_REASONS = {
-  "The builder said no": true,
-  "Rejected by builder in dispute on #": true,
-  "Retired by builder": true,
-  "Retired by builder to resolve dispute": true,
-  "Replaced by #": false,
-  "Removed from ledger by builder": false,
-  "Updated by builder in Hypher": false,
-  "Changed by builder in Hypher": false,
-  "Marked stale by builder": false,
-  "Excluded from handoffs by builder": false,
-  "Archived by builder in Hypher": false,
-  "Deleted by builder in Hypher": false,
-  "Moved out of project by builder": false,
+  "The builder said no": "no",
+  "Rejected by builder in dispute on #": "no",
+  "Retired by builder": "no",
+  "Retired by builder to resolve dispute": "no",
+  "Replaced by #": "newer",
+  "Removed from ledger by builder": "note",
+  "Updated by builder in Hypher": "note",
+  "Changed by builder in Hypher": "note",
+  "Marked stale by builder": "note",
+  "Excluded from handoffs by builder": "note",
+  "Archived by builder in Hypher": "note",
+  "Deleted by builder in Hypher": "note",
+  "Moved out of project by builder": "note",
 } as const;
 
 export type StockReason = keyof typeof STOCK_REASONS;
@@ -32,7 +32,12 @@ export function stockReason(reason: StockReason, id = ""): string {
   return reason.replace("#", id);
 }
 
-const stock = new Map<string, boolean>(Object.entries(STOCK_REASONS));
+const stock = new Map<string, "no" | "newer" | "note">(Object.entries(STOCK_REASONS));
+
+/** Retired only because its note changed or left. Nobody said no to the words, so another note can still say them. */
+export function wentWithItsNote(item: { status: string; retiredReason?: string | null; supersededBy: string[] }): boolean {
+  return item.status === "retired" && !item.supersededBy.length && stock.get(item.retiredReason ?? "") === "note";
+}
 
 export type RejectedIdea = {
   id: string;
@@ -46,9 +51,9 @@ export type RejectedIdea = {
 /** The user's no to a suggestion. Null when they gave none, and for a decision of their own: retiring that only ends it. */
 function noTo({ id, kind, text, retirement, standingSince, retiredReason }: LedgerItem): RejectedIdea | null {
   if (kind !== "decision" || retirement?.origin !== "human" || standingSince !== null) return null;
-  const turnsDown = stock.get((retiredReason ?? "").replace(/\b[dc]-\d+$/, "#"));
-  if (turnsDown === false) return null;
-  return { id, text, reason: turnsDown ? null : retiredReason || null, revision: retirement.revision };
+  const means = stock.get((retiredReason ?? "").replace(/\b[dc]-\d+$/, "#"));
+  if (means && means !== "no") return null;
+  return { id, text, reason: means ? null : retiredReason || null, revision: retirement.revision };
 }
 
 /**

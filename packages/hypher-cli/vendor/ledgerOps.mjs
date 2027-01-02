@@ -90,7 +90,8 @@ const ID_PATTERNS = {
     t: /^t-[1-9]\d{0,8}$/,
     b: /^b-[1-9]\d{0,8}$/,
 };
-const CALL_REF = /^\$(0|[1-9]\d?)$/;
+// The first save in a project can hold as many steps as the log, `LEDGER_MAX_LOG_ENTRIES`.
+const CALL_REF = /^\$(0|[1-9]\d{0,3})$/;
 const TREE_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 function idField(value, field, kind, allowCallRef = false) {
     if (typeof value !== "string")
@@ -380,9 +381,9 @@ export function parseLedgerOp(value, field = "op") {
 }
 /**
  * Check a whole call. One malformed known op refuses the call; nothing is partly applied. Known ops
- * come back rebuilt from their named fields, unknown ones as sent.
+ * come back rebuilt from their named fields, unknown ones as sent. `maxOps` is for a call the server made itself.
  */
-export function parseLedgerCall(value) {
+export function parseLedgerCall(value, maxOps = LEDGER_MAX_OPS_PER_CALL) {
     if (!isObject(value))
         return fail("call must be an object");
     const extra = unknownKey(value, ["baseRevision", "idempotencyKey", "repo", "ops"]);
@@ -409,8 +410,8 @@ export function parseLedgerCall(value) {
         return fail("ops must be an array");
     if (value.ops.length === 0)
         return fail("ops is required");
-    if (value.ops.length > LEDGER_MAX_OPS_PER_CALL) {
-        return fail(`A call carries at most ${LEDGER_MAX_OPS_PER_CALL} ops; this one has ${value.ops.length}.`);
+    if (value.ops.length > maxOps) {
+        return fail(`A call carries at most ${maxOps} ops; this one has ${value.ops.length}.`);
     }
     const ops = [];
     for (let index = 0; index < value.ops.length; index += 1) {

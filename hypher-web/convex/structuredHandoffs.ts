@@ -1,7 +1,7 @@
 import { action, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import {
   runAsApiKeyUser,
   runAsOAuthUser,
@@ -17,16 +17,18 @@ import {
 import { answerForKey } from "./lib/ledgerAnswer";
 import { scheduleLedgerFollowUp } from "./lib/ledgerSchedule";
 import { emptyLedgerRow, newProjectsStartOnLedger } from "./lib/ledgerDefaults";
-import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView, type V1ResumePlan } from "./lib/ledgerEngine";
+import { applyPlan, loadLedgerRow, planV1Commit, planV1Resume, shownView, type LedgerStart, type V1ResumePlan } from "./lib/ledgerEngine";
 import { checkpointAfterSave, coveredBy, lastAgentSave, sameLinkedRepo, storable, storedRepo, targetToolForSource, windowRowDoc, type StoredProposal } from "./lib/handoffRows";
 import { API_CAPTURE_SOURCE, capturePinnedAsDecision, captureStandsInProject, mayBeAgentWritten } from "./lib/captureChecks";
+import { captureGuidanceKeys, guidanceKey } from "./lib/captureLedgerBridge";
+import { ledgerStartFor } from "./lib/webNotes";
 import { verifyProposalHookEvidence } from "./lib/hookEvidenceVerify";
 import { isCheckCommand } from "../shared/checkCommand";
 import { checksOf } from "../shared/handoffCheckpoint";
 import { ledgerModeOf } from "../shared/ledgerStore";
 import type { BranchSave } from "../shared/ledgerNote";
 import { NO_DECISION_YET, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../shared/ledgerV1";
-import { compileHeuristicMemory, expandConstraintLines, isSkeletonSummary, splitSentences } from "../shared/projectMemoryGenerate";
+import { compileHeuristicMemory, isSkeletonSummary } from "../shared/projectMemoryGenerate";
 import { findSecretInValue } from "../shared/secretScan";
 import {
   baseRevisionForSave,
@@ -122,11 +124,20 @@ function decisionBaseline(previous?: HandoffProposalV1 | null) {
   return { ...previous, decisions };
 }
 
-const guidanceKey = (line: string) => clipColdStart(line.replace(/^(constraint|decision|goal|next|blocker):\s*/i, "")).toLowerCase();
-
-function captureGuidanceKeys(raw: string) {
-  const lines = splitSentences(raw);
-  return [raw, ...lines, ...expandConstraintLines(lines)].filter(line => line.trim()).map(guidanceKey);
+/**
+ * What a first save is checked against: the decisions of the ledger that it carries or replaces, and those of the web
+ * notes that it replaces. The others are left out, because it was shown eight of them all, and one that it does not
+ * carry is not dropped (`planV1Commit`). Without web notes it was shown `view`, as every later save is.
+ */
+function withReplacedNotes(view: HandoffProposalV1 | null, start: LedgerStart | null, next: HandoffProposalV1): HandoffProposalV1 | null {
+  const notes = start?.notes?.proposal;
+  if (!notes) return view;
+  const replaced = new Set(next.decisions.map((item) => item.supersedes?.toLowerCase()));
+  const spoken = new Set([...replaced, ...next.decisions.map((item) => item.decision.toLowerCase())]);
+  return { ...(view ?? notes), decisions: [
+    ...(view?.decisions ?? []).filter((item) => spoken.has(item.decision.toLowerCase())),
+    ...notes.decisions.filter((item) => replaced.has(item.decision.toLowerCase())),
+  ] };
 }
 
 // Stored snapshots are immutable. Use the same live view when resuming and when
@@ -517,7 +528,7 @@ async function commitThroughLedger(
   ctx: MutationCtx,
   input: {
     args: { userId: string; projectId: Id<"objects">; source: string; title: string; body: string; repo?: string; now: number };
-    project: { name?: string };
+    project: Doc<"objects">;
     proposal: HandoffProposalV1;
     ledger: NonNullable<Awaited<ReturnType<typeof loadLedgerRow>>>;
     loaded: Extract<LoadedHead, { kind: "head" }> | null;
@@ -553,7 +564,10 @@ async function commitThroughLedger(
 
   const sources = await validateProposalSources(ctx, args.userId, args.projectId, proposal);
   if (sources.error) return { ok: false, status: 400, code: "invalid", error: sources.error };
-  const transitionError = validateDecisionTransition(decisionBaseline(shown ?? loaded?.head.proposal), proposal, sources.pinnedWords);
+  const start = await ledgerStartFor(ctx, args.userId, input.project, input.ledger);
+  const transitionError = validateDecisionTransition(
+    withReplacedNotes(decisionBaseline(shown ?? loaded?.head.proposal), start, proposal), proposal, sources.pinnedWords
+  );
   if (transitionError) return { ok: false, status: 400, code: "invalid", error: transitionError };
   // Key reuse and the head are decided as for any v1 save. A save that merges is not stale to this check.
   const planned = commitStructuredHandoff({
@@ -578,6 +592,7 @@ async function commitThroughLedger(
     userId: args.userId,
     projectId: args.projectId,
     ledger: input.ledger,
+    start,
     headRevision,
     baseRevision: expectedBaseRevision,
     shown,
@@ -1050,6 +1065,7 @@ export const deliverForUser = internalMutation({
     // no receipt, and the stored row is not served in its place.
     let head = loaded?.head ?? null;
     let ledgerView: Extract<V1ResumePlan, { kind: "served" }> | undefined;
+    let start: LedgerStart | null = null;
     let unshown: string[] = [];
     // Only a genuine Git tree hash (`tree:<40|64 hex>`) can match check evidence; never substitute a commit SHA.
     const treeMatch = /^tree:([0-9a-f]{40}|[0-9a-f]{64})$/i.exec(args.currentRepo.dirtyFingerprint?.trim() ?? "");
@@ -1066,31 +1082,34 @@ export const deliverForUser = internalMutation({
         }
       | undefined;
     if (args.result === "prepared") {
-      if (loaded) {
-        const ledger = await readLedgerRow(ctx, args.userId, args.projectId);
-        if (ledger?.row && ledgerModeOf(ledger.row) === "on") {
-          const served = await planV1Resume(ctx, {
-            userId: args.userId,
-            projectId: args.projectId,
-            ledger: ledger.row,
-            head: loaded.head,
-            branch: args.currentRepo.branch,
-            agent: args.destination,
-            now: args.now,
-            currentRepo: args.currentRepo,
-            currentTree,
-          });
-          if (served.kind === "refused") {
-            return { ok: false, status: served.status, code: served.code, error: served.error, headRevision: served.headRevision };
-          }
-          head = { ...loaded.head, proposal: served.window };
-          ledgerView = served;
-        } else {
-          const view = await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal);
-          const withPins = withAwaitingPins(view, await awaitingPins(ctx, args.userId, args.projectId));
-          head = { ...loaded.head, proposal: withPins.proposal };
-          unshown = withPins.unshown;
+      const ledger = await readLedgerRow(ctx, args.userId, args.projectId);
+      if (ledger) start = await ledgerStartFor(ctx, args.userId, project, ledger.row);
+      if (ledger && (start || (loaded && ledgerModeOf(ledger.row) === "on"))) {
+        const served = await planV1Resume(ctx, {
+          userId: args.userId,
+          projectId: args.projectId,
+          ledger: ledger.row,
+          start,
+          head: loaded?.head ?? {
+            revision: 0,
+            proposal: { repo: { ...(project.githubRepo ? { repository: project.githubRepo } : {}), branch: UNOBSERVED_GIT_REF, commit: UNOBSERVED_GIT_REF, dirty: false } },
+          },
+          branch: args.currentRepo.branch,
+          agent: args.destination,
+          now: args.now,
+          currentRepo: args.currentRepo,
+          currentTree,
+        });
+        if (served.kind === "refused") {
+          return { ok: false, status: served.status, code: served.code, error: served.error, headRevision: served.headRevision };
         }
+        if (loaded) head = { ...loaded.head, proposal: served.window };
+        ledgerView = served;
+      } else if (loaded) {
+        const view = await currentCaptureView(ctx, args.userId, args.projectId, loaded.head.proposal);
+        const withPins = withAwaitingPins(view, await awaitingPins(ctx, args.userId, args.projectId));
+        head = { ...loaded.head, proposal: withPins.proposal };
+        unshown = withPins.unshown;
       }
       const latestCp = await ctx.db
         .query("handoffCheckpoints")
@@ -1127,14 +1146,16 @@ export const deliverForUser = internalMutation({
       }
     }
     if (!loaded && args.result === "prepared") {
-      const coldStart = await loadColdStartMemoryProposal(ctx, {
+      const coldStart = start ? null : await loadColdStartMemoryProposal(ctx, {
         userId: args.userId,
         projectId: args.projectId,
         projectName: project.name ?? "Project",
         githubRepo: project.githubRepo,
       });
-      if (coldStart) {
-        const comparison = compareRepoSnapshot(coldStart.proposal.repo, args.currentRepo);
+      const written = start?.notes ?? coldStart;
+      const proposal = ledgerView?.window ?? coldStart?.proposal;
+      if (proposal) {
+        const comparison = compareRepoSnapshot(proposal.repo, args.currentRepo);
         return withoutEmpty({
           ok: true,
           status: 200,
@@ -1143,11 +1164,11 @@ export const deliverForUser = internalMutation({
           matchedProjectName: project.name ?? "Project",
           revision: 0,
           destination: args.destination,
-          sourceAgent: "human",
-          savedAt: coldStart.savedAt,
-          proposal: coldStart.proposal,
-          ...(coldStart.unshown.length ? { unshownDecisions: coldStart.unshown } : {}),
-          repoSnapshot: coldStart.proposal.repo,
+          ...(written ? { sourceAgent: "human", savedAt: written.savedAt } : {}),
+          proposal,
+          ledgerNote: ledgerView?.note,
+          ...(coldStart?.unshown.length ? { unshownDecisions: coldStart.unshown } : {}),
+          repoSnapshot: proposal.repo,
           repoMatch: comparison.match,
           warning: comparison.warning,
           transfersCode: false,

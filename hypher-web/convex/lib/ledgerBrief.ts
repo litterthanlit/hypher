@@ -7,6 +7,7 @@ import { isClosed, workstreamOf } from "../../shared/ledgerFold";
 import { buildV1Window } from "../../shared/ledgerV1";
 import { snapshotWithoutLogin, UNOBSERVED_GIT_REF, type HandoffProposalV1 } from "../../shared/structuredHandoff";
 import { loadLedgerRow, planLedgerRead } from "./ledgerEngine";
+import { ledgerStartFor } from "./webNotes";
 
 /**
  * What the Builder Brief says about a project's decision ledger (M2 slice 5).
@@ -28,7 +29,9 @@ export async function ledgerBriefFor(
 ): Promise<LedgerBrief | { problem: string } | null> {
   const ledger = await loadLedgerRow(ctx, userId, projectId);
   if (!ledger || ledgerModeOf(ledger) !== "on") return null;
-  const plan = await planLedgerRead(ctx, { userId, projectId, ledger, branch: selectedBranch, activeOnly: true });
+  const project = await ctx.db.get(projectId);
+  const start = project && await ledgerStartFor(ctx, userId, project, ledger);
+  const plan = await planLedgerRead(ctx, { userId, projectId, ledger, start, branch: selectedBranch, activeOnly: true });
   if (plan.kind === "refused") return { problem: plan.reason ?? plan.error };
   const closed = new Set(plan.state.workstreams.filter(isClosed).map(ws => ws.branch));
   const repo = snapshotWithoutLogin(workstreamOf(plan.state, plan.branch)?.repo ?? {

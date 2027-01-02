@@ -389,7 +389,9 @@ for (const mode of ["off", "on"] as const) {
       kind: "note", projectId, content: "Don't share private-canary.", excludeFromPackets: true,
       createdAt: 10, modifiedAt: 10,
     });
-    expect((await read()).code).toBe("no-handoff");
+    const empty = await read();
+    expect(empty.code).toBe(mode === "on" ? "prepared" : "no-handoff");
+    expect(JSON.stringify(empty)).not.toContain("private-canary");
     await asUser(fake, "u1", put, {
       kind: "note", projectId, content: "Don't widen OAuth.", createdAt: 11, modifiedAt: 11,
     });

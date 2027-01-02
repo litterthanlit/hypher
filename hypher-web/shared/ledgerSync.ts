@@ -11,7 +11,7 @@
  */
 import { planLedgerCall } from "./ledgerCall";
 import { foldLedgerFrom, type LedgerCheckpoint, type LedgerOutcomeRecord, type LedgerState } from "./ledgerFold";
-import { ledgerCallContentHash, parseLedgerOp, type LedgerCall, type LedgerLogEntry, type LedgerOp } from "./ledgerOps";
+import { LEDGER_MAX_SOURCE_REFS, ledgerCallContentHash, parseLedgerOp, type LedgerCall, type LedgerLogEntry, type LedgerOp } from "./ledgerOps";
 import { compareShadow, type ShadowComparison } from "./ledgerShadow";
 import { agentContext } from "./ledgerStore";
 import { activeItems, workstreamOf } from "./ledgerFold";
@@ -57,6 +57,9 @@ export function v1CallKey(revision: number): string {
   return `v1-${revision}`;
 }
 
+/** The key of what the person wrote on the web before an agent saved. The first agent's save stores it, and it is nobody's save. */
+export const WEB_NOTES_KEY = "web-notes";
+
 /**
  * The files the newest save of a branch was made at. A save is a call with a `seal`, or a v1 save, which carries no
  * `seal` when the goal and the next action stayed the same. Recording a check alone is not a save.
@@ -65,7 +68,7 @@ export function lastSaveOf(
   newestFirst: ReadonlyArray<{ type: string; branch: string; revision: number; idempotencyKey: string; repo?: RepoSnapshot }>,
   branch: string
 ): RepoSnapshot | undefined {
-  return newestFirst.find((op) => op.branch === branch && (op.type === "seal" || op.idempotencyKey === v1CallKey(op.revision)))?.repo;
+  return newestFirst.find((op) => op.branch === branch && op.idempotencyKey !== WEB_NOTES_KEY && (op.type === "seal" || op.idempotencyKey === v1CallKey(op.revision)))?.repo;
 }
 
 /**
@@ -148,6 +151,9 @@ export function prepareV1Snapshot(
   return { snapshot: { ...snapshot, decisions }, downgraded };
 }
 
+/** The captures that say a rule or a decision. A v1 row names only the pin of an approved decision, and none for a rule. */
+export type SourcesOf = (kind: "decision" | "constraint", text: string) => string[];
+
 /**
  * Fold revision `row.revision`. `state` is the ledger as of the previous revision and `checkpoint` is
  * the fold that gave it (null for an empty ledger), so only this revision's ops are folded; a caller
@@ -175,6 +181,7 @@ export function stepV1Save(input: {
   baseRevision?: number;
   /** The row was saved while the ledger was not `on`, so a constraint it left out is gone (see `planV1Save`). */
   snapshotIsWhole?: boolean;
+  sourcesOf?: SourcesOf;
 }): V1SaveStepResult {
   const { state, row } = input;
   const headRevision = row.revision - 1;
@@ -206,7 +213,13 @@ export function stepV1Save(input: {
     const parsed = parseLedgerOp(plan.ops[index], `ops[${index}]`);
     if (!parsed.ok) return { ok: false, kind: "ops", error: parsed.error };
     if (parsed.value.kind !== "known") return { ok: false, kind: "ops", error: `ops[${index}] is not an op this ledger knows` };
-    ops.push(parsed.value.op);
+    const { op } = parsed.value;
+    if (input.sourcesOf && (op.type === "decision.add" || op.type === "constraint.add")) {
+      const said = input.sourcesOf(op.type === "decision.add" ? "decision" : "constraint", op.text);
+      const sourceRefs = [...new Set([...(op.sourceRefs ?? []), ...said])].slice(0, LEDGER_MAX_SOURCE_REFS);
+      if (sourceRefs.length) op.sourceRefs = sourceRefs;
+    }
+    ops.push(op);
   }
 
   let entries: LedgerLogEntry[] = [];
