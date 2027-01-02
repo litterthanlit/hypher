@@ -244,6 +244,39 @@ describe("what the CLI keys its fallback on", () => {
   });
 });
 
+describe("the first save in a project that starts on the ledger", () => {
+  beforeEach(() => vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on"));
+  afterEach(() => vi.unstubAllEnvs());
+
+  async function newProject() {
+    const r = await routeWorld();
+    holder.current = r;
+    const resumed = await mcp("prepare_handoff", { destination: "claude-code", currentRepo: repoAt("main") });
+    expect(resumed.structured).toMatchObject({ ok: true, code: "prepared", revision: 0, ledgerNote: expect.stringContaining("no handoff saved yet") });
+    expect(resumed.structured.receiptId).toBeUndefined();
+    return { r, resumed };
+  }
+
+  it("takes what the CLI sends, open work included, and then a replacement by the number the answer gave", async () => {
+    const { r, resumed } = await newProject();
+    const first = await cliSeal({ nextAction: "Write the tests", goal: "Hold a seat", decisions: [{ decision: "Hold 15 minutes", why: "Long enough to pay" }], open: ["Tests"] }, { base: resumed.structured.revision, decisions: [] });
+    expect(first.answer.structured).toMatchObject({ ok: true, code: "recorded", revision: 1, results: expect.arrayContaining([expect.objectContaining({ type: "decision.add", status: "applied", id: "d-1" })]) });
+    const second = await cliSeal({ nextAction: "Write the tests", decisions: [{ decision: "Hold 10 minutes", why: "People asked", replaces: "d-1" }] }, { base: 1, decisions: [{ id: "d-1", text: "Hold 15 minutes" }] });
+    expect(second.answer.structured).toMatchObject({ ok: true, revision: 2, results: expect.arrayContaining([expect.objectContaining({ type: "decision.supersede", status: "applied", id: "d-2" })]) });
+    expect(workstreamOf(r.w.state(), "main")).toMatchObject({ tasks: [{ text: "Tests", status: "open" }] });
+  });
+
+  it("is the same through the hosted seal, and read_ledger shows the same note before it", async () => {
+    const { resumed } = await newProject();
+    const read = await mcp("read_ledger", { projectId: resumed.structured.projectId, branch: "main" });
+    expect(read.structured).toMatchObject({ ok: true, ledgerOn: true, revision: 0, note: resumed.structured.ledgerNote });
+    const sealed = await mcp("seal", { source: "codex", repo: repoAt("main"), goal: "Hold a seat", nextAction: "Write the tests", open: ["Tests"] });
+    expect(sealed.structured).toMatchObject({ ok: true, revision: 1 });
+    const next = await mcp("prepare_handoff", { destination: "claude-code", currentRepo: repoAt("main") });
+    expect(next.structured.ledgerNote).toMatch(/Goal: Hold a seat\n[^]*Open: Tests\.\n[^]*Next: Write the tests\./);
+  });
+});
+
 describe("the note the CLI shows, from the real server note", () => {
   it("is the real prepare_handoff note with the CLI's changes, from the field the structured answer carries", async () => {
     await onProject();

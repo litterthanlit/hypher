@@ -12,8 +12,9 @@
  * - Approval. A `decision.approve` applies only when the capture it cites is project-owned, active, and
  *   pinned as a decision by a person in the web app (`verifyPinnedCaptures`, which uses the same rule as
  *   a v1 save). An agent can carry the op, never the authority.
- * - Mode. `record_ops` is accepted only for a project whose ledger mode is `on`. In `off` the ledger does
- *   nothing; in `shadow` it follows saves made the v1 way, and a second writer would break that.
+ * - Mode. `record_ops` is accepted only for a project whose ledger mode is `on`, or whose ledger begins with
+ *   this save (`ledgerStartFor`). In `off` the ledger does nothing; in `shadow` it follows saves made the v1
+ *   way, and a second writer would break that.
  */
 import { action, internalMutation, internalQuery } from "./_generated/server";
 import { v } from "convex/values";
@@ -28,8 +29,9 @@ import { answerFor } from "./lib/ledgerAnswer";
 import { projectForRepository } from "../shared/githubRepo";
 import { actorFor, buildLedgerRead, describeResults, ledgerEventSummary, ledgerNotOnMessage, readLedgerQuery, readRecordOpsRequest, type LedgerReadQuery } from "../shared/ledgerApi";
 import { ledgerCallKey, parseLedgerCall, type LedgerRawOp } from "../shared/ledgerOps";
-import { lastSaveOf } from "../shared/ledgerSync";
+import { lastSaveOf, WEB_NOTES_KEY } from "../shared/ledgerSync";
 import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
+import { ledgerStartFor } from "./lib/webNotes";
 
 type Wire = {
   ok: boolean;
@@ -80,13 +82,17 @@ export const recordOpsForUser = internalMutation({
     }
     const matched = { matchedProjectId: String(args.projectId), matchedProjectName: project.name ?? "Project" };
     const ledger = await loadLedgerRow(ctx, args.userId, args.projectId);
+    const start = await ledgerStartFor(ctx, args.userId, project, ledger);
     const mode = ledgerModeOf(ledger);
     const headRevision = ledger?.revision ?? 0;
-    if (mode !== "on") {
+    if (!start && mode !== "on") {
       return { ok: false, status: 409, code: "ledger-not-on", error: ledgerNotOnMessage(mode, "record_ops"), headRevision, ...matched };
     }
     const parsed = parseLedgerCall(args.call);
     if (!parsed.ok) return { ok: false, status: 400, code: "invalid", error: parsed.error, headRevision, ...matched };
+    if (parsed.value.idempotencyKey === WEB_NOTES_KEY) {
+      return { ok: false, status: 400, code: "invalid", error: `idempotencyKey "${WEB_NOTES_KEY}" is Hypher's own. Send another.`, headRevision, ...matched };
+    }
     // Reject before provenance downgrade. A legacy checkpoint cannot authorize a now-disallowed command.
     if (parsed.value.ops.some((op) => op.type === "evidence.record" && op.capturedBy === "hook" && !isCheckCommand(op.command))) {
       return { ok: false, status: 400, code: "invalid", error: "Hook evidence must use an allowlisted check command.", headRevision, ...matched };
@@ -122,6 +128,7 @@ export const recordOpsForUser = internalMutation({
       projectId: args.projectId,
       call,
       actor: actorFor(args.source, args.userAgent),
+      start,
       ...(args.sealFingerprint ? { sealFingerprint: args.sealFingerprint } : {}),
       now: args.now,
       event: ({ revision, outcomes, branch }) => {
@@ -258,21 +265,23 @@ export const readForUser = internalQuery({
       return { ok: false, status: 400, code: "wrong-project", error: "That repository does not match the linked project.", ...matched };
     }
     const ledger = await loadLedgerRow(ctx, args.userId, args.projectId);
+    const start = await ledgerStartFor(ctx, args.userId, project, ledger);
     const mode = ledgerModeOf(ledger);
-    if (!ledger || mode !== "on") {
+    if (!start && mode !== "on") {
       return { ok: true, status: 200, code: "ledger-not-on", ledgerOn: false, mode, message: ledgerNotOnMessage(mode, "read_ledger"), ...matched, transfersCode: false, checksOut: false };
     }
     const plan = await planLedgerRead(ctx, {
       userId: args.userId,
       projectId: args.projectId,
       ledger,
+      start,
       branch: query.branch,
       skipNote: query.section !== "all" || !!query.cursor,
     });
     if (plan.kind === "refused") return { ok: false, status: plan.status, code: plan.code, error: plan.error, headRevision: plan.headRevision, ...matched };
     const read = buildLedgerRead(
       plan.state,
-      { revision: plan.revision, now: args.now, branchSave: plan.branchSave, fallbackBranch: plan.branch },
+      { revision: plan.revision, now: args.now, branchSave: plan.branchSave, fallbackBranch: plan.branch, repository: project.githubRepo },
       query
     );
     // The Stop hook asks this before it asks an agent for a save, so it is answered only beside the workstreams.

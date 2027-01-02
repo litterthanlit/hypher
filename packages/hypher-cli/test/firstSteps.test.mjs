@@ -12,11 +12,24 @@ import { main } from "../src/cli.mjs";
 import { callLocalTool } from "../src/commands/mcp.mjs";
 import { saveLink } from "../src/config.mjs";
 import { handleAgentHook } from "../src/hooks/index.mjs";
+import { NOTHING_SAVED_NEXT, renderNoHandoffNote } from "../vendor/handoffNote.mjs";
 
 const KEY = `hyp_${"c".repeat(64)}`;
 
+/** What Hypher answers where a first save begins the ledger and nobody wrote anything yet. */
+const STARTS_ON_LEDGER = {
+  ok: true, code: "prepared", revision: 0, checkpoint: null,
+  ledgerNote: renderNoHandoffNote({ repository: "acme/widgets", lines: ["Ledger: on for this project. Send small changes with the record_ops tool."] }),
+  proposal: {
+    schemaVersion: 1, goal: "No goal recorded on this branch yet.", constraints: [], completed: [], unverified: [], blockers: [], nextAction: NOTHING_SAVED_NEXT,
+    decisions: [{ decision: "No decision recorded in the ledger yet.", reason: "Placeholder: a handoff needs at least one decision." }],
+    sources: [{ ref: "hypher-ledger", label: "Hypher decision ledger", kind: "agent_report" }],
+    repo: { repository: "acme/widgets", branch: "unobserved", commit: "unobserved", dirty: false },
+  },
+};
+
 /** Hypher with an approval that always comes, and either no handoff yet or one somebody else saved. */
-async function hypher(t, { handoff = null } = {}) {
+async function hypher(t, { handoff = null, revision = 3, startsOnLedger = false } = {}) {
   const saves = [];
   const server = createServer((req, res) => {
     let raw = "";
@@ -35,12 +48,18 @@ async function hypher(t, { handoff = null } = {}) {
       if (req.url === "/api/cli/device/token") return json({ status: "approved", apiKey: KEY, keyId: "k1", keyName: "Hypher CLI" });
       if (message.params?.name === "prepare_handoff") {
         return tool(handoff
-          ? { ok: true, revision: 3, receiptId: "r1", sourceAgent: "codex", savedAt: Date.now(), proposal: handoff, checkpoint: null }
-          : { ok: false, code: "no-handoff", checkpoint: null });
+          ? { ok: true, revision, receiptId: "r1", sourceAgent: "codex", savedAt: Date.now(), proposal: handoff, checkpoint: null }
+          : startsOnLedger ? STARTS_ON_LEDGER : { ok: false, code: "no-handoff", checkpoint: null });
       }
       if (message.params?.name === "post_agent_event") {
         saves.push(message.params.arguments);
         return tool({ ok: true, code: "saved", revision: message.params.arguments.expectedBaseRevision + 1 });
+      }
+      if (message.params?.name === "record_ops") {
+        const { ops, repo, baseRevision } = message.params.arguments;
+        saves.push(message.params.arguments);
+        return tool({ ok: true, code: "recorded", replay: false, revision: baseRevision + 1, headRevision: baseRevision + 1, branch: repo.branch, matchedProjectName: "Widgets",
+          results: ops.map((op, index) => ({ index, type: op.type, status: "applied" })), counts: { applied: ops.length, merged: 0, noop: 0, disputed: 0, refused: 0, unsupported: 0 }, ask: [] });
       }
       return tool({ projects: [] });
     });
@@ -121,22 +140,48 @@ test("the first save from an agent works without a resume when nothing was saved
   assert.equal(server.saves[0].expectedBaseRevision, 0);
 });
 
+test("where the first save begins the ledger it works like a later one, with or without a resume before it", async (t) => {
+  for (const resumed of [false, true]) {
+    const server = await hypher(t, { startsOnLedger: true });
+    const box = laptop(server.url);
+    box.connect();
+    if (resumed) {
+      const { code, text } = await run(["resume"], box);
+      assert.equal(code, 0, text);
+      assert.match(text, /no handoff saved yet/);
+      assert.match(text, /Ledger: on for this project\.[^\n]*`seal` tool/);
+      assert.doesNotMatch(text, /record_ops tool|acknowledge this handoff/);
+    }
+    const result = await sealTool(box, { goal: "Ship checkout", nextAction: "Fix rounding", open: ["Write the tax tests"] });
+    assert.ok(!result.isError, result.content[0].text);
+    assert.equal(server.saves.length, 1);
+    assert.equal(server.saves[0].baseRevision, 0);
+    assert.deepEqual(server.saves[0].ops, [
+      { type: "seal", goal: "Ship checkout", nextAction: "Fix rounding" },
+      { type: "task.upsert", text: "Write the tax tests", status: "open" },
+    ]);
+  }
+});
+
 test("a save without a resume never lands on a handoff the agent has not read", async (t) => {
-  const box = laptop("");
-  const server = await hypher(t, { handoff: {
-    schemaVersion: 1, goal: "Ship guest checkout", constraints: [], decisions: [], completed: [], unverified: [], blockers: [],
-    nextAction: "Fix rounding", sources: [],
-    repo: { repository: "acme/widgets", branch: "main", commit: box.git("rev-parse", "HEAD"), dirty: false },
-  } });
-  box.env.HYPHER_API_URL = server.url;
-  box.connect();
-  const first = await sealTool(box, { decisions, nextAction: "Write tests" });
-  assert.equal(first.isError, true);
-  assert.match(first.content[0].text, /Nothing was saved yet[\s\S]*Ship guest checkout/);
-  assert.equal(server.saves.length, 0);
-  const second = await sealTool(box, { decisions, nextAction: "Write tests" });
-  assert.ok(!second.isError, second.content[0].text);
-  assert.equal(server.saves[0].expectedBaseRevision, 3);
+  // Revision 0 is what a person wrote on the web before any agent saved.
+  for (const revision of [3, 0]) {
+    const box = laptop("");
+    const server = await hypher(t, { revision, handoff: {
+      schemaVersion: 1, goal: "Ship guest checkout", constraints: [], decisions: [], completed: [], unverified: [], blockers: [],
+      nextAction: "Fix rounding", sources: [],
+      repo: { repository: "acme/widgets", branch: "main", commit: box.git("rev-parse", "HEAD"), dirty: false },
+    } });
+    box.env.HYPHER_API_URL = server.url;
+    box.connect();
+    const first = await sealTool(box, { decisions, nextAction: "Write tests" });
+    assert.equal(first.isError, true);
+    assert.match(first.content[0].text, /Nothing was saved yet[\s\S]*Ship guest checkout/);
+    assert.equal(server.saves.length, 0);
+    const second = await sealTool(box, { decisions, nextAction: "Write tests" });
+    assert.ok(!second.isError, second.content[0].text);
+    assert.equal(server.saves[0].expectedBaseRevision, revision);
+  }
 });
 
 test("init prints a link that carries the code, and says what to do next", async (t) => {

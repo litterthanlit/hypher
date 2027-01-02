@@ -29,6 +29,7 @@ import { ledgerModeOf, outcomeRow } from "../shared/ledgerStore";
 import { stockReason } from "../shared/rejectedIdeas";
 import { findSecretInValue } from "../shared/secretScan";
 import { APPROVAL_MAX } from "../shared/decisionApproval";
+import { NOT_AGENTS } from "../shared/otherWork";
 import { isUnobservedRepoSnapshot, saysTheSame, sha256Hex, snapshotWithoutLogin } from "../shared/structuredHandoff";
 
 type HumanWire = {
@@ -572,7 +573,7 @@ export const getDecisions = query({
         text: item.text,
         reason: item.reason ?? null,
         status: item.status,
-        suggestedBy: op?.origin === "agent" ? op.actor?.agent ?? null : null,
+        suggestedBy: op?.origin === "agent" && op.actor?.agent && !NOT_AGENTS.has(op.actor.agent) ? op.actor.agent : null,
         replaces: replaces ? { text: replaces.text, approved: Boolean(replaces.approvedVia), inUse: replaces.status !== "retired" } : null,
         rivals: rivals.map((rival) => ({ id: rival.displayId, text: rival.text })),
         shown,

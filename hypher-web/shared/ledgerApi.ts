@@ -8,7 +8,7 @@
  * decides those (`agentContext` in ledgerStore.ts), and `readRecordOpsRequest` refuses a request that
  * tries, by name, before anything reaches the ledger.
  */
-import { noteText } from "./handoffNote";
+import { noteText, renderNoHandoffNote } from "./handoffNote";
 import type { LedgerDispute, LedgerItem, LedgerState, LedgerWorkstream } from "./ledgerFold";
 import { isClosed, latestWorkstream, workstreamOf } from "./ledgerFold";
 import { renderLedgerNote, type BranchSave } from "./ledgerNote";
@@ -466,7 +466,7 @@ export type LedgerRead = {
  */
 export function buildLedgerRead(
   state: LedgerState,
-  meta: { revision: number; now: number; branchSave?: BranchSave | null; fallbackBranch: string },
+  meta: { revision: number; now: number; branchSave?: BranchSave | null; fallbackBranch: string; repository?: string },
   query: LedgerReadQuery
 ): LedgerRead {
   const latest = latestWorkstream(state);
@@ -486,7 +486,7 @@ export function buildLedgerRead(
   if (query.branch && isClosed(workstreamOf(state, query.branch))) out.branchClosed = true;
   const all = query.section === "all";
   if (all && !query.cursor) {
-    out.note = renderLedgerNote({
+    out.note = state.opSeq === 0 ? renderNoHandoffNote({ repository: meta.repository, now: meta.now, lines: [LEDGER_TOOLS_LINE] }) : renderLedgerNote({
       state,
       branch,
       revision: meta.revision,

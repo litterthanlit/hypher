@@ -359,20 +359,26 @@ export function renderHandoffNote(input: HandoffNoteInput): string {
   return frame(sections(input, 60, 1)).slice(0, NOTE_CHAR_LIMIT - NOTE_FRAME_CLOSE.length - 1) + `\n${NOTE_FRAME_CLOSE}`;
 }
 
+/** What an agent does where nothing is saved yet. The user gave it a task, so it does not ask for one. */
+export const NOTHING_SAVED_NEXT = "work as usual, and save the goal, the decisions and why, and the next action when files changed.";
+
 /** A linked repository with no handoff yet. */
 export function renderNoHandoffNote(input: {
-  repository: string;
+  repository?: string;
   projectName?: string;
   now: number;
   checkpoint?: NoteCheckpoint | null;
   /** Add the checkpoint's capture time (UTC) to its line. The CLI sets it. */
   checkpointClock?: boolean;
+  /** Hypher's own lines, after the preamble: which tools save here, and who else is at work. */
+  lines?: string[];
 }): string {
   return frame([
-    `Hypher · ${noteText(input.repository, 200)}${input.projectName ? ` · project ${noteText(input.projectName, 120)}` : ""} · no handoff saved yet`,
+    `Hypher${input.repository ? ` · ${noteText(input.repository, 200)}` : ""}${input.projectName ? ` · project ${noteText(input.projectName, 120)}` : ""} · no handoff saved yet`,
     NOTE_PREAMBLE,
+    ...(input.lines ?? []),
     ...(input.checkpoint ? [describeCheckpoint(input.checkpoint, input.now, undefined, { clock: input.checkpointClock })] : []),
-    "Next: work as usual, and save the goal, the decisions and why, and the next action when files changed.",
+    `Next: ${NOTHING_SAVED_NEXT}`,
   ]);
 }
 

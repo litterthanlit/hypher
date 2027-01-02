@@ -55,6 +55,29 @@ any handoff row, including a [Copy brief](../convex/handoffs.ts) without a revis
 | Only older briefs without revisions, no mode, default exactly `on` | A human entry leaves the ledger off. The first structured save can still turn it on. |
 | Existing structured handoff or explicit mode | Keeps the existing behavior. Changing the default leaves these projects alone. In `shadow`, writes are compared while readers still get the single handoff. |
 
+A project that starts a ledger behaves as `on` before its first save. A resume
+answers at revision 0 with the ledger's note, and `record_ops` and `read_ledger`
+work, so the first save can do what every later one can. Until an agent saves,
+the note also holds the goal, rules, decisions, tasks, and blockers in what the
+person [wrote on the web](../convex/lib/webNotes.ts), read fresh on every resume,
+the newest first. A line that ends in a question mark is no decision, and no task
+unless the person labelled it `TODO` or `Next`. What GitHub sync reported on the
+project is left out, because it stops being true. So is a line the ledger refuses,
+such as one that starts with `FILL:`. Whatever the ledger already holds
+of those notes appears only as the ledger's own item, and words the person retired
+there stay hidden. If an item left only because its note changed or left, another note
+that says the same is still shown. The first agent's save stores all of them in the
+ledger beside its own changes, also the ones a long note only counts, and also when it
+is a whole-note save (`post_agent_event`) that leaves some out. Decisions the person
+pinned stay approved, and the rest are kept as reports.
+
+A rule or decision taken from web notes names the ones that say it. It is retired once
+none of them does, because the person reworded, excluded, archived, moved, or deleted
+them. New words for a decision replace it even while another note has the old ones. A
+decision the ledger already held at the first save does not name a note that repeats it
+in an ordinary sentence. A task, a blocker, the goal, and the next step name no note, so
+they stay until somebody closes or replaces them.
+
 On a [branch without a saved note](../shared/ledgerNote.ts), the agent can
 see the most recently active work, labeled with its branch. After both
 branches save, each should get its own next step.
@@ -150,7 +173,7 @@ Two limits:
 
 Built and unit-tested through the real route handlers and the real Convex handlers on the strict in-memory database; not deployed, not run on `hypher-demo`, not recorded. Both work only for a project whose ledger mode is `on` (see the section above). Everything an agent does today is unchanged: it still resumes with `prepare_handoff` and saves with `post_agent_event` (a proposal) or `hypher seal`. The CLI moves to `record_ops` in slice 6.
 
-**Who may use them.** The same callers as every agent write: an API key (`Authorization: Bearer hyp_…`), an OAuth token, or a signed-in session, on the project the caller owns and the repository a person linked to it. Both are rate limited (`record_ops` 60 an hour, like a save; `read_ledger` 120 an hour). An agent learns they apply from the note: a project whose ledger is on has the line `Ledger: on for this project.` in its handoff note and Builder Brief, and the tool descriptions and the MCP instructions say to ignore the two tools otherwise. Called on a project in `off` or `shadow`, `record_ops` writes nothing and answers `ledger-not-on` with a plain message, and `read_ledger` answers `ledgerOn: false`.
+**Who may use them.** The same callers as every agent write: an API key (`Authorization: Bearer hyp_…`), an OAuth token, or a signed-in session, on the project the caller owns and the repository a person linked to it. Both are rate limited (`record_ops` 60 an hour, like a save; `read_ledger` 120 an hour). An agent learns they apply from the note: a project whose ledger is on has the line `Ledger: on for this project.` in its handoff note and Builder Brief, and the tool descriptions and the MCP instructions say to ignore the two tools otherwise. A project whose first save will start a ledger counts as `on` ([New-project defaults](#new-project-defaults)): its handoff note has that line at once, and its Builder Brief has it as soon as the ledger holds something. Called on a project in `off` or `shadow`, `record_ops` writes nothing and answers `ledger-not-on` with a plain message, and `read_ledger` answers `ledgerOn: false`.
 
 ### `record_ops`
 
@@ -244,7 +267,7 @@ Built and rehearsed (`npm run baton:rehearse`, check `parallel`, on a stub made 
 
 **What the server adds.** One field. In the structured answer of `prepare_handoff` (the MCP tool, which is what the CLI calls), `ledgerNote` is the ledger's budgeted note for the caller's branch, present only for a project in mode `on`. The text already carried that note; the field is the signal, because an installed CLI never updates itself and must not learn that the ledger is on by reading prose (an agent's own text can say anything). Every other project's answer is as it was: the key is absent, and `shared/fixtures/v1-modes.golden.json` and `mcp-text-modes.golden.json` pass unedited.
 
-**What the CLI does with it.** `typeof ledgerNote === "string" && ledgerNote !== ""` and nothing else. The resume keeps `state.ledger = { on, labeledBranch, branch }` beside `baseRevision` in the worktree state (unset in every other mode, so that file is byte for byte what 0.1.8 wrote), shows the note with its own changes (the server's "Tree: not checked here" line becomes the local truth check; the tools line says how to acknowledge, names `seal` instead of `record_ops`, and says once how to read what was cut, instead of an HTTP route on every cut list; the checkpoint line goes before `Next:`), and asks Hypher for nothing extra at session start. Up to CLI 0.6.1 the acknowledge hint is at the end of `Next:` and `hypher resume --full` is on the tools line. A project with no handoff saves its first one the v1 way in every mode.
+**What the CLI does with it.** `typeof ledgerNote === "string" && ledgerNote !== ""` and nothing else. The resume keeps `state.ledger = { on, labeledBranch, branch }` beside `baseRevision` in the worktree state (unset in every other mode, so that file is byte for byte what 0.1.8 wrote), shows the note with its own changes (the server's "Tree: not checked here" line becomes the local truth check; the tools line says how to acknowledge, names `seal` instead of `record_ops`, and says once how to read what was cut, instead of an HTTP route on every cut list; the checkpoint line goes before `Next:`), and asks Hypher for nothing extra at session start. Up to CLI 0.6.1 the acknowledge hint is at the end of `Next:` and `hypher resume --full` is on the tools line. A project that starts a ledger sends the field at revision 0, so its first save goes through `record_ops` too. Any other project with no handoff saves its first one the v1 way.
 
 **`hypher seal` becomes one `record_ops` call**, `{ source, projectId, baseRevision, repo, ops }` with no key (the server derives one from the base, the branch, and the ops; the session label and the checks' times are stamped to the minute, so an identical retry within the minute replays). The ops, in the order of the v1 diff: `decision.add` or `decision.supersede` (the session is the source), `constraint.add`, then `seal` (`goal` only when given, or the goal of the workstream the note showed when this branch had none yet; `nextAction`), then `task.upsert` for `open`, `unverified` (`completed` wins over both for the same words), `blocker.add`, `evidence.record`, then any raw `ops`. Checked on this computer first with the ledger's own `parseLedgerCall`: secrets, `FILL:`, lengths, 50 ops, and the request's size (25,000 bytes); a refusal is in plain words, names the item, and sends nothing.
 

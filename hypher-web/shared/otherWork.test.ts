@@ -226,6 +226,20 @@ describe("the review of pull request 267", () => {
     expect(line(await resume(w, "claude-code", "fix/checkout", "23:45:00"), OTHER_WORK_PREFIX)).not.toContain("human");
   });
 
+  it("never takes a goal the person chose on the web for an agent's save", async () => {
+    const w = await project("on", "codex");
+    const read = await resume(w, "codex", "main", "23:30:00");
+    expect(await w.append(
+      { repo: repoAt("main"), baseRevision: read.revision, ops: [{ type: "seal", goal: "Prove it twice", nextAction: "Ask for a second run" }] },
+      { actor: { agent: "human", client: "hypher-web" }, origin: "human", now: at("23:42:00") }
+    )).toMatchObject({ ok: true });
+    for (const branch of ["main", "fix/checkout"]) {
+      const note = (await resume(w, "claude-code", branch, "23:45:00")).ledgerNote as string;
+      expect(note).toContain("Goal: Prove it twice");
+      expect(note).not.toMatch(/human (?:seen|saved)/);
+    }
+  });
+
   it("still warns after the reader's own checkpoint replaced the other agent's", async () => {
     const w = await project("on", "codex");
     await checkpoint(w, "codex", "main", at("23:20:00"), ["a.ts"]);

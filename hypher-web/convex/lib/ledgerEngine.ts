@@ -76,14 +76,16 @@ import {
   type OpRow,
   type OutcomeRow,
 } from "../../shared/ledgerStore";
-import { approvalCaptureIds, stepV1Row, stepV1Save, v1CallKey } from "../../shared/ledgerSync";
+import { approvalCaptureIds, stepV1Row, stepV1Save, v1CallKey, WEB_NOTES_KEY, type SourcesOf } from "../../shared/ledgerSync";
 import { lastAgentSave, savesAgentWork, windowRowDoc } from "./handoffRows";
 import { LEDGER_READ_HINT, LEDGER_TOOLS_LINE } from "../../shared/ledgerApi";
+import { NOTHING_SAVED_NEXT, renderNoHandoffNote } from "../../shared/handoffNote";
 import { renderLedgerNote, type BranchSave } from "../../shared/ledgerNote";
-import { findOtherWork, lastSeenAt, leaveTrail, OTHER_WORK_MS, type AgentSighting } from "../../shared/otherWork";
+import { describeOtherWork, findOtherWork, lastSeenAt, leaveTrail, NOT_AGENTS, OTHER_WORK_MS, type AgentSighting } from "../../shared/otherWork";
 import { capturePinnedAsDecision } from "./captureChecks";
+import { wentWithItsNote } from "../../shared/rejectedIdeas";
 import { findSecretInValue } from "../../shared/secretScan";
-import { buildV1Window, NO_GOAL_YET } from "../../shared/ledgerV1";
+import { buildV1Window, NO_GOAL_YET, NO_NEXT_ACTION_YET } from "../../shared/ledgerV1";
 import {
   canonicalJson,
   compareRepoSnapshot,
@@ -94,6 +96,7 @@ import {
   knownFieldsV1,
   saysTheSame,
   UNOBSERVED_GIT_REF,
+  wordsKey,
   type HandoffProposalV1,
   type RepoSnapshot,
   type StructuredHandoffHead,
@@ -188,6 +191,8 @@ type Base = {
   stored: Doc<"ledgerCheckpoints">[];
   /** The log a replay read, to rewrite the outcomes it stored; null when the fold goes on from a checkpoint. */
   log: { docs: Doc<"handoffOps">[]; count: number } | null;
+  /** The ops of the person's web notes, which `state` holds and the log does not yet (`loadStart`). */
+  unsaved?: OpRow[];
 };
 
 type BaseResult = { ok: true; base: Base } | { ok: false; code: "ledger-full" | "corrupt-log" | "fold-failed"; error: string };
@@ -249,6 +254,80 @@ async function loadBase(ctx: Reader, userId: string, projectId: Id<"objects">, l
   } catch (error) {
     return { ok: false, code: "fold-failed", error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** What the person wrote on the web before an agent saved, as a handoff. `sourcesOf` is the notes that say a line of it. */
+export type WebNotes = { proposal: HandoffProposalV1; savedAt: number; sourcesOf: SourcesOf };
+
+/** A project no agent has saved in, whose ledger is on or begins with the first save. `notes` is null when the person wrote none. */
+export type LedgerStart = { notes: WebNotes | null };
+
+/** The person's notes beside what the ledger holds. Words it has already stay as the ledger says, also when the person retired them there. */
+function besideLedger(state: LedgerState, notes: HandoffProposalV1): HandoffProposalV1 {
+  const held = buildV1Window({ state, repo: notes.repo }).proposal;
+  const has = new Set(state.items.filter((item) => !wentWithItsNote(item)).map((item) => wordsKey(item.text)));
+  const isNew = (text: string) => !has.has(wordsKey(text));
+  return {
+    ...notes,
+    goal: held.goal === NO_GOAL_YET ? notes.goal : held.goal,
+    nextAction: held.nextAction === NO_NEXT_ACTION_YET ? notes.nextAction : held.nextAction,
+    constraints: [...held.constraints, ...notes.constraints.filter(isNew)],
+    decisions: [...held.decisions, ...notes.decisions.filter((item) => isNew(item.decision))],
+    sources: [...notes.sources, ...held.sources],
+  };
+}
+
+/**
+ * `loadBase` for a project no agent has saved in. Until one does, the person's web notes are folded in memory on
+ * every read, so a note they change or exclude is never kept. The first agent's accepted call stores them beside
+ * its own ops, at the revision it had read: no writer is told of a change it was shown. They are agent ops, as an
+ * agent can write project memory too, so nothing here counts as the person's approval.
+ *
+ * `into` is that first call. What the person wrote on no branch goes to the branch it works on. A goal the call
+ * sets replaces theirs here, because a second goal in one call would move their tasks out of the note.
+ */
+async function loadStart(
+  ctx: Reader,
+  userId: string,
+  projectId: Id<"objects">,
+  ledger: LedgerRow | null,
+  notes: WebNotes | null | undefined,
+  revision: number,
+  into?: { repo: RepoSnapshot; setsGoal: boolean }
+): Promise<BaseResult> {
+  const loaded = await loadBase(ctx, userId, projectId, ledger);
+  if (!loaded.ok || !notes) return loaded;
+  const { base } = loaded;
+  const proposal = { ...besideLedger(base.state, notes.proposal), ...(into ? { repo: into.repo } : {}) };
+  if (into?.setsGoal) proposal.goal = buildV1Window({ state: base.state, repo: into.repo }).proposal.goal;
+  // A goal is kept with a next action, also where they gave none.
+  if (proposal.goal !== NO_GOAL_YET && proposal.nextAction === NO_NEXT_ACTION_YET) proposal.nextAction = NOTHING_SAVED_NEXT;
+  const step = stepV1Save({
+    checkpoint: base.checkpoint,
+    state: base.state,
+    prev: null,
+    row: { revision, source: "human", savedAt: notes.savedAt, proposal },
+    // `loadWebNotes` checked each pin as it read it. A call may ask the database 4,096 times, and there can be more pins.
+    verifiedCaptures: new Set(approvalCaptureIds(notes.proposal)),
+    sourcesOf: notes.sourcesOf,
+  });
+  if (!step.ok) return { ok: false, code: "fold-failed", error: step.error };
+  if (!step.call) return loaded;
+  const call = { ...step.call, idempotencyKey: WEB_NOTES_KEY };
+  const outcomes = new Map(step.outcomes.map((record) => [record.seq, record.outcome]));
+  return {
+    ok: true,
+    base: {
+      ...base,
+      // No cache row holds them yet, so every one is compared, as after a replay.
+      via: "replay",
+      why: base.why ?? "the web notes are not in the log yet",
+      checkpoint: step.checkpoint,
+      state: { ...step.state, outcomes: [...base.state.outcomes, ...step.outcomes] },
+      lastSeq: base.lastSeq + step.entries.length,
+      unsaved: step.entries.map((entry) => opRow(entry, call, outcomes.get(entry.seq))),
+    },
+  };
 }
 
 /**
@@ -721,6 +800,8 @@ export async function planAppend(
     actor?: LedgerActor;
     origin?: "agent" | "human";
     revokedApprovals?: Record<string, string>;
+    /** Set when this call begins the ledger, which is then in mode `on`. */
+    start?: LedgerStart | null;
     now: number;
   }
 ): Promise<AppendPlan> {
@@ -730,7 +811,8 @@ export async function planAppend(
     result: { ok: false, status, code, error, headRevision },
   });
   if (!(await ownedProject(ctx, userId, projectId))) return refuse(400, "wrong-project", "project-not-found");
-  const parsed = parseLedgerCall(input.call);
+  // The server makes a person's calls from what they do. Deleting one long note can take back more items than an agent may send.
+  const parsed = parseLedgerCall(input.call, input.origin === "human" ? LEDGER_MAX_LOG_ENTRIES : undefined);
   if (!parsed.ok) return refuse(400, "invalid", parsed.error);
   const call: LedgerCall = parsed.value;
   if (input.origin !== "human" && call.ops.some(op => op.type === "workstream.close")) {
@@ -763,18 +845,18 @@ export async function planAppend(
 
   // In mode `on` every accepted call writes the row v1 readers read, so the ledger and the saved
   // handoffs must be at the same revision before this call takes the next one.
-  const onMode = ledgerModeOf(ledger) === "on";
+  const onMode = Boolean(input.start) || ledgerModeOf(ledger) === "on";
   if (onMode && ledger) {
     const newest = await newestSavedRevision(ctx, userId, projectId);
     const apart = outOfStep(ledger, newest);
     if (apart) return refuse(409, "ledger-out-of-step", `In mode on the ledger and the saved handoffs move together, and they are apart: ${apart} Nothing was written.`, headRevision);
   }
 
-  const loaded = await loadBase(ctx, userId, projectId, ledger);
+  const goal = call.ops.find(op => op.type === "seal" && op.goal)?.goal;
+  const loaded = await loadStart(ctx, userId, projectId, ledger, input.start?.notes, call.baseRevision, { repo: call.repo, setsGoal: Boolean(goal) });
   if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error, headRevision);
   const { base } = loaded;
   if (input.origin !== "human") {
-    const goal = call.ops.find(op => op.type === "seal" && op.goal)?.goal;
     const problem = branchSaveProblem(base.state, call.repo.branch, call.baseRevision, goal);
     if (problem) return refuse(409, problem.code, problem.error, headRevision);
   }
@@ -864,8 +946,9 @@ export async function planAppend(
   }
   const plan: WritePlan = {
     ...emptyPlan(userId, projectId, ledger, input.now),
+    ...(input.start ? { mode: "on" } : {}),
     head: { revision: planned.revision, opSeq: folded.state.opSeq, counters: folded.state.counters },
-    newOps: planned.entries.map((entry) => opRow(entry, planned, outcomeBySeq.get(entry.seq))),
+    newOps: [...(base.unsaved ?? []), ...planned.entries.map((entry) => opRow(entry, planned, outcomeBySeq.get(entry.seq)))],
     outcomePatches: base.log ? outcomeRewrites(base.log.docs, base.state.outcomes) : [],
     ...cache,
     checkpoint,
@@ -899,6 +982,7 @@ export async function appendAndStore(
     origin?: "agent" | "human";
     revokedApprovals?: Record<string, string>;
     sealFingerprint?: string;
+    start?: LedgerStart | null;
     now: number;
     /** The writeback to leave, given what the call did; called only for an accepted call that stores a row. */
     event?: (done: { revision: number; outcomes: OpOutcome[]; branch: string }) => AppendEvent;
@@ -911,6 +995,7 @@ export async function appendAndStore(
     actor: input.actor,
     origin: input.origin,
     revokedApprovals: input.revokedApprovals,
+    start: input.start,
     now: input.now,
   });
   if (planned.kind !== "write") return { result: planned.result };
@@ -1235,6 +1320,24 @@ function refusal(what: "save" | "resume" | "read", status: number, code: string,
   return { kind: "refused", status, code, error: text, headRevision, reason: sentence(reason) };
 }
 
+/** What of `view` a snapshot carries, replaces or finishes. Its writer may not have read the rest, so leaving that out says nothing. */
+function spokenOf(snapshot: HandoffProposalV1, view: HandoffProposalV1): HandoffProposalV1 {
+  const key = (text: string) => text.trim().toLowerCase();
+  const said = new Set([
+    ...snapshot.decisions.flatMap((item) => [item.decision, item.supersedes ?? ""]),
+    ...snapshot.constraints, ...snapshot.unverified, ...snapshot.completed, ...snapshot.blockers,
+  ].map(key));
+  const spoken = (text: string) => said.has(key(text));
+  return {
+    ...view,
+    constraints: view.constraints.filter(spoken),
+    decisions: view.decisions.filter((item) => spoken(item.decision)),
+    completed: view.completed.filter(spoken),
+    unverified: view.unverified.filter(spoken),
+    blockers: view.blockers.filter(spoken),
+  };
+}
+
 export type V1CommitPlan = OnRefusal | { kind: "write"; plan: WritePlan; window: HandoffProposalV1; revision: number };
 
 /**
@@ -1254,6 +1357,7 @@ export async function planV1Commit(
     userId: string;
     projectId: Id<"objects">;
     ledger: LedgerRow;
+    start: LedgerStart | null;
     /** The newest saved revision. */
     headRevision: number;
     baseRevision: number;
@@ -1268,7 +1372,8 @@ export async function planV1Commit(
   const apart = outOfStep(ledger, headRevision);
   if (apart) return refuse(409, "ledger-out-of-step", apart);
 
-  const loaded = await loadBase(ctx, userId, projectId, ledger);
+  const into = { repo: input.snapshot.repo, setsGoal: input.snapshot.goal !== NO_GOAL_YET };
+  const loaded = await loadStart(ctx, userId, projectId, ledger, input.start?.notes, input.baseRevision, into);
   if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error);
   const { base } = loaded;
   const problem = branchSaveProblem(base.state, input.snapshot.repo.branch, input.baseRevision, input.snapshot.goal);
@@ -1280,7 +1385,7 @@ export async function planV1Commit(
   const step = stepV1Save({
     checkpoint: base.checkpoint,
     state: base.state,
-    prev: input.shown,
+    prev: input.start ? spokenOf(snapshot, buildV1Window({ state: base.state, repo: snapshot.repo }).proposal) : input.shown,
     row: { revision, source: input.source, savedAt: input.now, proposal: snapshot },
     verifiedCaptures: verified,
     baseRevision: input.baseRevision,
@@ -1316,7 +1421,7 @@ export async function planV1Commit(
   const plan: WritePlan = {
     ...emptyPlan(userId, projectId, ledger, input.now),
     head: { revision, opSeq: step.state.opSeq, counters: step.state.counters },
-    newOps: call ? step.entries.map((entry) => opRow(entry, call, outcomeBySeq.get(entry.seq))) : [],
+    newOps: [...(base.unsaved ?? []), ...(call ? step.entries.map((entry) => opRow(entry, call, outcomeBySeq.get(entry.seq))) : [])],
     outcomePatches: base.log ? outcomeRewrites(base.log.docs, base.state.outcomes) : [],
     ...cache,
     checkpoint,
@@ -1349,8 +1454,6 @@ const SIGHTINGS_READ = 40;
 const LOADS_READ = 200;
 /** Fewer, because each row holds a whole handoff. */
 const SAVES_READ = 20;
-/** The writers that are not agents: a person's approval on the web, and an internal call that names nobody. */
-const NOT_AGENTS = new Set(["human", "ledger"]);
 
 /** Where agents were last seen: the newest saves, which every accepted write adds a row for, each branch's checkpoints, and who loaded a handoff where. */
 async function agentSightings(ctx: Reader, userId: string, projectId: Id<"objects">, now: number, reader: RepoSnapshot): Promise<AgentSighting[]> {
@@ -1391,7 +1494,8 @@ async function agentSightings(ctx: Reader, userId: string, projectId: Id<"object
 /**
  * What a v1 resume serves in a project whose ledger mode is `on`: the ledger's window for the caller's
  * branch. A branch with no workstream yet gets the most recently active one, labeled with its branch
- * (the window's `repo.branch`, so the destination's repository comparison says it too). Only reads; a
+ * (the window's `repo.branch`, so the destination's repository comparison says it too). Before the first save
+ * it is what the person wrote on the web, or a note that says nothing is saved. Only reads; a
  * damaged checkpoint is replayed in memory and mended by the next save.
  */
 export async function planV1Resume(
@@ -1399,8 +1503,10 @@ export async function planV1Resume(
   input: {
     userId: string;
     projectId: Id<"objects">;
-    ledger: LedgerRow;
-    head: StructuredHandoffHead;
+    ledger: LedgerRow | null;
+    /** The newest saved handoff; before the first one, revision 0 of the project's repository. */
+    head: { revision: number; proposal: Pick<HandoffProposalV1, "repo"> };
+    start: LedgerStart | null;
     branch: string;
     /** The agent that is resuming, so the note can name the others. */
     agent: string;
@@ -1412,9 +1518,9 @@ export async function planV1Resume(
 ): Promise<V1ResumePlan> {
   const { userId, projectId, ledger, head } = input;
   const refuse = (status: number, code: string, reason: string) => refusal("resume", status, code, reason, head.revision);
-  const apart = outOfStep(ledger, head.revision);
+  const apart = ledger && outOfStep(ledger, head.revision);
   if (apart) return refuse(409, "ledger-out-of-step", apart);
-  const loaded = await loadBase(ctx, userId, projectId, ledger);
+  const loaded = await loadStart(ctx, userId, projectId, ledger, input.start?.notes, head.revision);
   if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error);
   const { state } = loaded.base;
   const own = workstreamOf(state, input.branch);
@@ -1427,29 +1533,37 @@ export async function planV1Resume(
   if (!built.ok) return refuse(500, "window-invalid", `the window of this branch is not a handoff v1 readers accept (${built.error})`);
   const branchSave = isClosed(own) || allClosed ? null : await lastAgentSave(ctx, userId, projectId, repo.branch, head.revision);
   const sightings = await agentSightings(ctx, userId, projectId, input.now, input.currentRepo);
-  const note = renderLedgerNote({
-    state,
-    branch: input.branch,
-    revision: head.revision,
-    now: input.now,
-    branchSave,
-    readHint: LEDGER_READ_HINT,
-    ledgerTools: LEDGER_TOOLS_LINE,
-    unanchored: isUnobservedRepoSnapshot(repo),
-    otherWork: findOtherWork({
-      reader: { branch: input.branch, agent: input.agent },
-      saved: state.workstreams.filter((ws) => !isClosed(ws) && ws.repo && !isUnobservedRepoSnapshot(ws.repo)),
-      sightings: sightings.filter(({ branch, at }) => {
-        const ws = workstreamOf(state, branch);
-        return !ws?.lastClose || (!isClosed(ws) && at > ws.lastClose.at);
-      }),
-      now: input.now,
+  const otherWork = findOtherWork({
+    reader: { branch: input.branch, agent: input.agent },
+    saved: state.workstreams.filter((ws) => !isClosed(ws) && ws.repo && !isUnobservedRepoSnapshot(ws.repo)),
+    sightings: sightings.filter(({ branch, at }) => {
+      const ws = workstreamOf(state, branch);
+      return !ws?.lastClose || (!isClosed(ws) && at > ws.lastClose.at);
     }),
-    ...(input.currentTree ? { currentTree: input.currentTree } : {}),
+    now: input.now,
   });
+  const empty = state.opSeq === 0;
+  const note = empty
+    ? renderNoHandoffNote({
+      repository: repo.repository,
+      now: input.now,
+      lines: [LEDGER_TOOLS_LINE, ...describeOtherWork(otherWork, { now: input.now, max: 200, listLimit: 3 })],
+    })
+    : renderLedgerNote({
+      state,
+      branch: input.branch,
+      revision: head.revision,
+      now: input.now,
+      branchSave,
+      readHint: LEDGER_READ_HINT,
+      ledgerTools: LEDGER_TOOLS_LINE,
+      unanchored: isUnobservedRepoSnapshot(repo),
+      otherWork,
+      ...(input.currentTree ? { currentTree: input.currentTree } : {}),
+    });
   return {
     kind: "served",
-    window: built.window,
+    window: !branchSave && built.window.nextAction === NO_NEXT_ACTION_YET ? { ...built.window, nextAction: NOTHING_SAVED_NEXT } : built.window,
     branchSave,
     branchClosed: isClosed(own),
     labeledBranch: shown && !own && !isUnobservedRepoSnapshot(repo) ? shown.branch : null,
@@ -1477,7 +1591,7 @@ export type LedgerReadPlan =
  */
 export async function planLedgerRead(
   ctx: Reader,
-  input: { userId: string; projectId: Id<"objects">; ledger: LedgerRow; branch?: string; skipNote?: boolean; activeOnly?: boolean }
+  input: { userId: string; projectId: Id<"objects">; ledger: LedgerRow | null; start: LedgerStart | null; branch?: string; skipNote?: boolean; activeOnly?: boolean }
 ): Promise<LedgerReadPlan> {
   const { userId, projectId, ledger } = input;
   const row = await ctx.db
@@ -1487,9 +1601,9 @@ export async function planLedgerRead(
     .first();
   const newest = typeof row?.revision === "number" ? row.revision : 0;
   const refuse = (status: number, code: string, reason: string) => refusal("read", status, code, reason, newest);
-  const apart = outOfStep(ledger, newest);
+  const apart = ledger && outOfStep(ledger, newest);
   if (apart) return refuse(409, "ledger-out-of-step", apart);
-  const loaded = await loadBase(ctx, userId, projectId, ledger);
+  const loaded = await loadStart(ctx, userId, projectId, ledger, input.start?.notes, newest);
   if (!loaded.ok) return refuse(loaded.code === "fold-failed" ? 500 : 409, loaded.code, loaded.error);
   const { state } = loaded.base;
   const own = input.branch ? workstreamOf(state, input.branch) : undefined;
