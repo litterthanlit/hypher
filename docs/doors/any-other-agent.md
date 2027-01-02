@@ -1,6 +1,6 @@
 # Any other agent
 
-Pilot · not yet recorded. No tool on this page is tested; see the [matrix](README.md#compatibility-matrix). A tool is named here only after someone tries it.
+Pilot · not yet recorded. No tool on this page is tested; see the [matrix](README.md#compatibility-matrix). A few were checked only as far as connecting; the matrix says which.
 
 Any agentic developer tool can reach the same note through open standards. There is nothing tool-specific to build, and no project, revision, or key to fill in. (In a project whose note says `Ledger: on`, decisions have IDs such as `d-3`; the agent names one only to replace it.) Hypher writes no other tool's configuration: that would be a per-tool installer, which `PRODUCT.md` refuses. Only Claude Code, Codex, and Cursor get hooks, so only they are automatic. Everywhere else the agent resumes and saves because the repository's `AGENTS.md` tells it to.
 

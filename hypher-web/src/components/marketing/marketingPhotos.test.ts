@@ -27,7 +27,7 @@ function webpSize(file: string): { width: number; height: number } {
 describe("the photographic backdrops", () => {
   const ids = Object.keys(MARKETING_PHOTOS) as PhotoId[];
 
-  it("are the three scans, each cropped to the scan and exported twice", () => {
+  it("are three scans, light, mid and dark, each exported twice", () => {
     expect(ids.sort()).toEqual(["blue-sweep", "dark-band", "light-streak"]);
     for (const id of ids) {
       const photo = MARKETING_PHOTOS[id];
@@ -48,21 +48,11 @@ describe("the photographic backdrops", () => {
     }
   });
 
-  it("keep the print margin out: no edge of a crop is a white or grey border", () => {
-    // The scans' margins were near-white (and light grey). The crops' outermost columns hold the scan.
-    // Checked on the declared sizes: the crop is narrower than the 1141 px source by the margin cut off.
-    expect(MARKETING_PHOTOS["light-streak"].width).toBeLessThan(1141 - 80);
-    expect(MARKETING_PHOTOS["light-streak"].height).toBeLessThan(640 - 40);
-    expect(MARKETING_PHOTOS["dark-band"].height).toBeLessThan(640 - 180);
-    expect(MARKETING_PHOTOS["blue-sweep"].width).toBeLessThan(1141 - 50);
-    expect(MARKETING_PHOTOS["blue-sweep"].height).toBeLessThan(640 - 35);
-  });
-
-  it("are small: each file is far under a megabyte, the phone ones under 40 KB", () => {
+  it("are small: each file is under 150 KB, the phone ones under 30 KB", () => {
     for (const id of ids) {
       const photo = MARKETING_PHOTOS[id];
-      expect(statSync(path.join(publicDir, photo.src)).size).toBeLessThan(200 * 1024);
-      expect(statSync(path.join(publicDir, photo.small)).size).toBeLessThan(40 * 1024);
+      expect(statSync(path.join(publicDir, photo.src)).size).toBeLessThan(150 * 1024);
+      expect(statSync(path.join(publicDir, photo.small)).size).toBeLessThan(30 * 1024);
     }
   });
 
@@ -71,16 +61,13 @@ describe("the photographic backdrops", () => {
     expect(photoSrcSet(photo)).toBe(`${photo.small} 640w, ${photo.src} ${photo.width}w`);
   });
 
-  it("are placed with a reason, and every placement names a real photo with sizes", () => {
-    const all = [...PHOTO_PLACEMENTS.loop, PHOTO_PLACEMENTS.brief, PHOTO_PLACEMENTS.trust, PHOTO_PLACEMENTS.trustTile, PHOTO_PLACEMENTS.cta];
-    expect(PHOTO_PLACEMENTS.loop).toHaveLength(3);
+  it("are all placed, and every placement names its sizes and its crop", () => {
+    const all = Object.values(PHOTO_PLACEMENTS);
+    expect([...new Set(all.map((placement) => placement.id))].sort()).toEqual([...ids].sort());
     for (const placement of all) {
-      expect(ids).toContain(placement.id);
-      expect(placement.sizes).toMatch(/100vw|\d+px/);
+      expect(placement.sizes).toMatch(/100vw|\d+vw/);
       expect(placement.position).toMatch(/^\d+% \d+%$/);
     }
-    // The set reads as a set: the three tiles use the three scans.
-    expect(new Set(PHOTO_PLACEMENTS.loop.map((p) => p.id)).size).toBe(3);
   });
 });
 
@@ -94,12 +81,10 @@ describe("a photo on the page", () => {
     expect(photoComponent).toContain("width={photo.width}");
   });
 
-  it("sits behind the tiles, the brief, the trust panel and the closing card", () => {
-    expect(landingPage).toContain("<MarketingPhoto placement={PHOTO_PLACEMENTS.loop[index]} />");
-    expect(landingPage).toContain("<MarketingPhoto placement={PHOTO_PLACEMENTS.brief} />");
-    expect(landingPage).toContain("<MarketingPhoto placement={PHOTO_PLACEMENTS.trust} />");
-    expect(landingPage).toContain("<MarketingPhoto placement={PHOTO_PLACEMENTS.trustTile} />");
-    expect(landingPage).toContain("<MarketingPhoto placement={PHOTO_PLACEMENTS.cta} />");
+  it("is behind each of the three steps, the trust cards and the closing panel", () => {
+    const visuals = read("./LandingVisuals.tsx");
+    const placed = [...[...visuals.matchAll(/photo: "(\w+)",/g)], ...[...landingPage.matchAll(/<MarketingPhoto where="(\w+)" \/>/g)]].map((m) => m[1]);
+    expect(placed).toEqual(Object.keys(PHOTO_PLACEMENTS));
   });
 
   it("covers its box, takes its crop from the placement, and has a grain over it", () => {
@@ -107,13 +92,13 @@ describe("a photo on the page", () => {
     expect(css).toMatch(/\.marketing-photo::after \{[^}]*feTurbulence[^}]*mix-blend-mode: overlay;/);
   });
 
-  it("keeps all text off the photos: the copy sits in the panel and the cards", () => {
-    // The trust copy is inside the panel, which is the photo's sibling; the closing copy inside the card.
-    const trust = landingPage.slice(landingPage.indexOf('<div className="marketing-trust" data-reveal>'));
-    expect(trust.indexOf('<div className="marketing-trust__panel">')).toBeGreaterThan(trust.indexOf("PHOTO_PLACEMENTS.trust}"));
-    expect(trust.indexOf("<SectionIntro")).toBeGreaterThan(trust.indexOf('<div className="marketing-trust__panel">'));
-    const cta = landingPage.slice(landingPage.indexOf('<div className="marketing-cta-stage"'));
-    expect(cta.indexOf("{LANDING_CTA.heading}")).toBeGreaterThan(cta.indexOf('<div className="marketing-cta-panel">'));
+  it("stays inside its rounded frame, and always under the window, the cards or the panel that carries the text", () => {
+    for (const frame of [".marketing-step__tile", ".marketing-stage"]) {
+      expect(new RegExp(`\\n${frame.replace(/\./g, "\\.")} \\{([^}]*)\\}`).exec(css)![1], frame).toMatch(/position: relative;[^}]*overflow: hidden;/);
+    }
+    for (const selector of [".mock", ".marketing-edge", ".marketing-end__panel"]) {
+      expect(new RegExp(`\\n${selector.replace(/\./g, "\\.")} \\{([^}]*)\\}`).exec(css)![1], selector).toMatch(/z-index: 1;/);
+    }
   });
 
   it("leaves no purple or rose glow behind on the landing page", () => {

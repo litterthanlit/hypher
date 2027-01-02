@@ -75,6 +75,42 @@ export function loopPhase(clockSeconds: number, loopSeconds: number): number {
   return p < 0 ? p + 1 : p;
 }
 
+const ease = (n: number) => {
+  const x = Math.min(1, Math.max(0, n));
+  return x * x * x * (x * (6 * x - 15) + 10);
+};
+
+/** Shares of a loop, counted from the still frame: when the water starts to turn into a screen and is one, and when it starts back and is water. */
+export type MeltTimes = readonly [number, number, number, number];
+
+/**
+ * How far the water has turned into an old screen, 0 to 1. It is on the water's own loop, so it is as seamless, and it is 0 at the
+ * still frame: the first picture and reduced motion are clean water.
+ */
+export function meltAt(clockSeconds: number, loopSeconds: number, stillPhase: number, [from, on, off, back]: MeltTimes): number {
+  const at = loopPhase(clockSeconds - stillPhase * loopSeconds, loopSeconds);
+  return ease((at - from) / (on - from)) * (1 - ease((at - off) / (back - off)));
+}
+
+/** A screen cell in drawing-buffer pixels: whole, so that every cell and gap is the same size and none shimmer. */
+export function cellPx(cssPx: number, bufferScale: number): number {
+  return Math.max(3, Math.round(cssPx * bufferScale));
+}
+
+/** How many gaps between frames are timed before judging a device, or fewer once they have taken this long: a very slow one should not wait. */
+const JUDGED = { gaps: 60, atLeast: 12, ms: 3000 } as const;
+
+/**
+ * Whether a device keeps up, from the gaps between its frames, or null while it is too soon to say. The two longest are left out, so that a pause while
+ * the page loads does not count.
+ */
+export function keepsUp(gaps: readonly number[], frameMs: number): boolean | null {
+  const total = gaps.reduce((sum, gap) => sum + gap, 0);
+  if (gaps.length < JUDGED.gaps && !(gaps.length >= JUDGED.atLeast && total > JUDGED.ms)) return null;
+  const counted = [...gaps].sort((a, b) => a - b).slice(0, -2);
+  return counted.reduce((sum, gap) => sum + gap, 0) / counted.length <= frameMs * 1.25;
+}
+
 /**
  * Frame pacing for a requestAnimationFrame loop: true once `frameMs` has passed since the last drawn
  * frame. A couple of milliseconds of slack lets a 60 Hz display land on every second tick for a 30 fps

@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { MarketingBrand } from "./MarketingBrand";
 import { MarketingHeaderTone } from "./MarketingHeaderTone";
-import { LANDING_FOOTER_NOTE } from "./landingCopy";
 
 export function MarketingCta({
   href,
@@ -28,14 +27,14 @@ const navLinkClass = "marketing-nav-link";
 function PrimaryNavLinks() {
   return (
     <>
-      <a href="/#handoff" className={navLinkClass}>
-        The handoff
-      </a>
       <a href="/#the-loop" className={navLinkClass}>
         How it works
       </a>
       <a href="/#trust" className={navLinkClass}>
         Trust
+      </a>
+      <a href="/#works-today" className={navLinkClass}>
+        Where it works
       </a>
       <Link href="/pricing" className={navLinkClass}>
         Pricing
@@ -89,7 +88,15 @@ export function MarketingFooter() {
     <footer className="marketing-footer">
       <div className="marketing-wrap marketing-footer__row">
         <MarketingBrand size="sm" />
-        <p className="marketing-footer__note">{LANDING_FOOTER_NOTE}</p>
+        {/* The header has no room for Pricing on a phone. This is where a phone finds it. */}
+        <nav className="marketing-footer__nav" aria-label="Footer">
+          <Link href="/pricing" className={navLinkClass}>
+            Pricing
+          </Link>
+          <Link href="/sign-in" className={navLinkClass}>
+            Log in
+          </Link>
+        </nav>
       </div>
     </footer>
   );

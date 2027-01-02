@@ -2,25 +2,29 @@
 // generator from the owner's brand playground (src/tools/longExposure.ts). Plain
 // GLSL ES 1.00 (WebGL1), which also compiles on WebGL2 contexts.
 //
-// Three passes, like the tool, with the same maths:
+// Four passes. Three are the tool's, with the same maths:
 //   A  field      A domain-warped, anisotropic, perspective-scaled wave field,
 //                 coloured through the deep -> light ramp with foam on the crests
 //                 and a foreground breaker. Packs tone into R and the flow
 //                 direction (cos, sin) into G and B. Noise is the expensive part
 //                 and both fields are smooth, so like the tool this runs on a
 //                 coarse grid (half the working size) and is upsampled bilinearly.
-//   B  smear      Line integral convolution along the flow: 12 steps each way,
+//   B  smear      Line integral convolution along the flow: 14 steps each way,
 //                 triangular weights, edge clamping, a shutter that lengthens
 //                 toward the bottom of the frame, a little crisp detail kept near
-//                 the top, then contrast around mid-grey. The per-pixel hairline
-//                 grain (the tool's `hair`) is multiplied into every texel it
-//                 reads, before the smear, so the convolution turns it into silk.
+//                 the top, then contrast around mid-grey. Per-pixel hairline
+//                 grain (the tool's `hair`) is carried beside the tone.
+//   B2 silk       The smear's steps are several pixels apart, so its grain comes out as dust. A second, short smear
+//                 closes those gaps, and the grain becomes fine, unbroken strands that follow the light.
 //   C  composite  Bilinear upscale to canvas resolution, darker water behind the
 //                 copy so it stays legible, and a film-grain finish: fine monochrome
 //                 grain that is lighter and darker, soft-light blended and weighted by
 //                 luminance (none in deep blacks, strongest in the midtones, soft in
 //                 the highlights). It re-seeds every drawn frame, and is static when
 //                 the renderer is handed frame 0 (the still, and reduced motion).
+//                 It also turns the water into an old screen and back (uMelt). That is one picture changing, not two
+//                 crossfading: each cell gathers the light under it, and the dark between the cells deepens with it,
+//                 starting around the mark and spreading out.
 //
 // B runs at a reduced working resolution (the smear hides the upscale), A at half
 // of that; C runs at canvas resolution. Every number you would want to tune is in
@@ -29,7 +33,7 @@
 //
 // Simplex noise: Ian McEwan / Stefan Gustavson, "webgl-noise" (MIT licence).
 
-import { REFERENCE_ASPECT, type BiasConfig } from "./longExposureLayout";
+import { REFERENCE_ASPECT, type BiasConfig, type MeltTimes } from "./longExposureLayout";
 
 export interface LongExposureTuning {
   // The look: the owner's exact settings from the brand playground.
@@ -68,7 +72,7 @@ export interface LongExposureTuning {
   readonly seed: number;
   /** Where the big foreground breaker sits, as a share of the frame width. */
   readonly breakerX: number;
-  /** Hairline grain amplitude (the tool's `hair`), multiplied in before the smear. */
+  /** How strongly the strands (the tool's `hair`) lighten and darken the light they lie in. */
   readonly hair: number;
   /** Seconds per seamless loop. The brand tool previews at 8; the hero is calmer. */
   readonly loopSeconds: number;
@@ -76,6 +80,19 @@ export interface LongExposureTuning {
   readonly stillPhase: number;
   /** Where a card narrower than 16:9 sits on the frame: 0 = left, 1 = right. Keep in step with the CSS background-position (30% 50%). */
   readonly anchorX: number;
+
+  // The old screen the water turns into. Its cells are as far apart as the scan lines in the mark on a laptop (loopLight.ts).
+  readonly melt: {
+    readonly times: MeltTimes;
+    /** One cell, CSS px. */
+    readonly cellPx: number;
+    /** How dark the glass between the cells gets, 0..1. */
+    readonly depth: number;
+    /** How much later the far corners turn than the middle: 0 = all at once. */
+    readonly spread: number;
+    /** Where it starts, as shares of the card: the middle of the mark. */
+    readonly from: readonly [number, number];
+  };
 
   // Legibility: the water is darkened behind the measured copy, so the type always sits on near-black.
   readonly bias: BiasConfig;
@@ -87,16 +104,19 @@ export interface LongExposureTuning {
   readonly fieldScale: number;
   /** Line integral convolution steps each way. */
   readonly licSteps: number;
+  /** Steps each way in the silk pass, which together cover one step of the smear. */
+  readonly silkSteps: number;
   /** Longest streak as a share of the frame width at streak 1 (the tool's 0.16). */
   readonly streakReach: number;
   /** Canvas pixel ratio cap for pass C. */
   readonly maxDpr: number;
   /**
-   * Drawing-buffer pixel budget for pass C. The hero is the whole window now, so this is what bounds the cost on a big or dense
-   * screen (4K, or a retina laptop): 2.4 million is about what the inset card drew at 1440 by 900 on a retina screen (2.5 million), so
-   * the full-window canvas costs no more than that card did. The water is a soft smear under film grain.
+   * Drawing-buffer pixel budget for pass C. The hero is the whole window, so this is what bounds the cost on a big or dense screen.
+   * 5.2 million is a 1440 by 900 retina laptop at its own resolution, which is what keeps the grain and the screen's cells crisp.
    */
   readonly pixelBudget: number;
+  /** What a device that cannot keep up drops to, once: the sizes the hero had before it was sharpened. */
+  readonly lean: { readonly maxWorkingSide: number; readonly maxDpr: number; readonly pixelBudget: number };
   /** Frame cap. The drift is slow, so 30 is plenty. */
   readonly maxFps: number;
 }
@@ -118,10 +138,12 @@ export const LONG_EXPOSURE_TUNING: LongExposureTuning = {
 
   seed: 7, // the owner used seed 5; this is a different noise function, so seeds were compared by eye and 7 composes best
   breakerX: 0.7,
-  hair: 0.22,
+  hair: 2.2,
   loopSeconds: 26,
   stillPhase: 0.35,
   anchorX: 0.3, // 30% in from the left: on a phone the water below the copy is the swell, not the empty corner
+
+  melt: { times: [0.1, 0.42, 0.62, 0.94], cellPx: 6, depth: 0.8, spread: 0.9, from: [0.5, 0.33] },
 
   bias: {
     floor: 0.1,
@@ -131,12 +153,14 @@ export const LONG_EXPOSURE_TUNING: LongExposureTuning = {
     fallbackBox: [0.03, 0.05, 0.6, 0.68],
   },
 
-  maxWorkingSide: 640,
+  maxWorkingSide: 1280,
   fieldScale: 0.5,
-  licSteps: 12,
+  licSteps: 14,
+  silkSteps: 7,
   streakReach: 0.16,
-  maxDpr: 1.5,
-  pixelBudget: 2_400_000,
+  maxDpr: 2,
+  pixelBudget: 5_200_000,
+  lean: { maxWorkingSide: 640, maxDpr: 1.5, pixelBudget: 2_400_000 },
   maxFps: 30,
 };
 
@@ -213,10 +237,15 @@ export function tuningDefines(t: LongExposureTuning): string {
     ["LX_DETAIL", f(t.detail)],
     ["LX_CONTRAST", f(t.contrast)],
     ["LX_LIC_STEPS", String(Math.max(1, Math.round(t.licSteps)))],
+    ["LX_SILK_STEPS", String(Math.max(1, Math.round(t.silkSteps)))],
     ["LX_GRAIN_AMOUNT", f(t.grainAmount)],
     ["LX_GRAIN_CLUMP", f(t.grainClump)],
     ["LX_GRAIN_LO", f(t.grainFadeIn[0])],
     ["LX_GRAIN_HI", f(t.grainFadeIn[1])],
+    ["LX_MELT_DEPTH", f(t.melt.depth)],
+    ["LX_MELT_SPREAD", f(t.melt.spread)],
+    ["LX_MELT_X", f(t.melt.from[0])],
+    ["LX_MELT_Y", f(t.melt.from[1])],
     ["LX_BIAS_FLOOR", f(t.bias.floor)],
     ["LX_RECT_SLOTS", String(Math.max(1, Math.round(t.bias.slots)))],
   ];
@@ -376,15 +405,14 @@ uniform float uMaxLen;
 
 ${HASH}
 
-// One working texel at a position in working pixels (y counted from the top): the field there, bilinearly
-// upsampled from the coarse grid, with the per-pixel hairline grain multiplied into the tone (the tool's
-// \`hair\`, stronger toward the bottom). Returns tone in R and the flow vector in GB.
+// One working texel at a position in working pixels (y counted from the top). Past the frame it is the tone at the
+// frame's edge, but grain of its own: the same grain over and over would leave hard lines there. The field is bilinearly
+// upsampled from the coarse grid. Returns tone in R, the flow vector in GB and per-pixel hairline grain in A.
 vec4 fetch(vec2 p) {
-  vec2 c = floor(p) + 0.5;
+  vec2 at = floor(p);
+  vec2 c = clamp(at, vec2(0.0), uRes - 1.0) + 0.5;
   vec4 f = texture2D(uField, vec2(c.x, uRes.y - c.y) / uRes);
-  float vy = uWinOff.y + (c.y / uRes.y) * uWinSize.y;
-  float hair = 1.0 + (hash12(c + 31.7) - 0.5) * LX_HAIR * (0.15 + vy * 0.85);
-  return vec4(f.r * hair, f.gb * 2.0 - 1.0, 1.0);
+  return vec4(f.r, f.gb * 2.0 - 1.0, hash12(at + 32.2) - 0.5);
 }
 
 void main() {
@@ -399,7 +427,7 @@ void main() {
 
   vec2 start = vec2(px.x + 0.5, row + 0.5);
   vec4 centre = fetch(start);
-  float sum = centre.r;
+  vec2 sum = centre.ra;
   float wsum = 1.0;
   if (stepLen > 0.0) {
     for (int d = 0; d < 2; d++) {
@@ -408,12 +436,12 @@ void main() {
       vec4 cur = centre;
       for (int s = 1; s <= LX_LIC_STEPS; s++) {
         if (float(s) > steps) break;
-        // Follow the flow stored at the current texel, clamped to the frame (edge extension) so every
-        // pixel gets the same smear; the texel it lands on gives both the sample and the next direction.
-        p = clamp(p + cur.gb * stepLen * dir, vec2(0.0), uRes - 0.01);
+        // Follow the flow stored at the current texel, past the frame's edge too, so every pixel gets the
+        // same smear; the texel it lands on gives both the sample and the next direction.
+        p += cur.gb * stepLen * dir;
         cur = fetch(p);
         float wt = 1.0 - float(s) / (steps + 1.0); // triangular falloff
-        sum += cur.r * wt;
+        sum += cur.ra * wt;
         wsum += wt;
       }
     }
@@ -421,9 +449,41 @@ void main() {
 
   // Keep some crisp detail, mostly near the top of the frame.
   float keep = LX_DETAIL * (1.0 - vy * 0.8) * 0.6;
-  float v = mix(sum / wsum, centre.r, keep);
+  float v = mix(sum.r / wsum, centre.r, keep);
   // Contrast around mid-grey (128 / 255).
   v = (v - 0.50196) * LX_CONTRAST + 0.50196;
+  gl_FragColor = vec4(clamp(v, 0.0, 1.0), clamp(sum.g / wsum * 2.5 + 0.5, 0.0, 1.0), centre.gb * 0.5 + 0.5);
+}
+`;
+}
+
+// --- Pass B2: silk ----------------------------------------------------------
+
+export const SILK_UNIFORMS = ["uSmear", "uRes", "uGap"] as const;
+
+export function buildSilkFragmentShader(t: LongExposureTuning): string {
+  return `${PRECISION}${tuningDefines(t)}
+varying vec2 vUv;
+uniform sampler2D uSmear;
+uniform vec2 uRes;
+uniform float uGap;
+
+void main() {
+  vec4 centre = texture2D(uSmear, vUv);
+  vec2 sum = centre.rg;
+  for (int d = 0; d < 2; d++) {
+    vec2 p = gl_FragCoord.xy;
+    vec4 cur = centre;
+    for (int s = 1; s <= LX_SILK_STEPS; s++) {
+      // The flow is stored with y down, and this pass reads with y up.
+      vec2 dir = (cur.ba * 2.0 - 1.0) * vec2(1.0, -1.0) * (d == 0 ? -1.0 : 1.0);
+      p = clamp(p + dir * uGap / float(2 * LX_SILK_STEPS + 1), vec2(0.5), uRes - 0.5);
+      cur = texture2D(uSmear, p / uRes);
+      sum += cur.rg;
+    }
+  }
+  sum /= float(2 * LX_SILK_STEPS + 1);
+  float v = mix(sum.r, centre.r, LX_DETAIL) * max(0.0, 1.0 + (sum.g - 0.50196) * LX_HAIR);
   gl_FragColor = vec4(vec3(clamp(v, 0.0, 1.0)), 1.0);
 }
 `;
@@ -431,7 +491,7 @@ void main() {
 
 // --- Pass C: composite ------------------------------------------------------
 
-export const COMPOSITE_UNIFORMS = ["uImage", "uRes", "uGrainSeed", "uRects", "uFeather"] as const;
+export const COMPOSITE_UNIFORMS = ["uImage", "uRes", "uGrainSeed", "uRects", "uFeather", "uMelt", "uCell"] as const;
 
 export function buildCompositeFragmentShader(t: LongExposureTuning): string {
   return `${PRECISION}${tuningDefines(t)}
@@ -441,6 +501,8 @@ uniform vec2 uRes;
 uniform vec2 uGrainSeed;
 uniform vec4 uRects[LX_RECT_SLOTS];
 uniform float uFeather;
+uniform float uMelt;
+uniform float uCell;
 
 ${HASH}
 
@@ -463,11 +525,24 @@ float grainAt(vec2 cell) {
 void main() {
   vec2 frag = floor(gl_FragCoord.xy);
   vec2 uv = (frag + 0.5) / uRes;
+  vec2 p = vec2(frag.x + 0.5, uRes.y - frag.y - 0.5);
   float g = texture2D(uImage, uv).r;
+
+  // The old screen. \`melt\` is how far this spot has turned: the middle goes first, and each cell a little before or after its neighbours.
+  vec2 cell = floor(p / uCell);
+  vec2 centre = (cell + 0.5) * uCell;
+  vec2 away = (centre / uRes - vec2(LX_MELT_X, LX_MELT_Y)) * vec2(1.0, uRes.y / uRes.x);
+  float wait = clamp(length(away) * 1.35 + (hash12(cell) - 0.5) * 0.14, 0.0, 1.0);
+  float melt = smoothstep(0.0, 1.0, uMelt * (1.0 + LX_MELT_SPREAD) - wait * LX_MELT_SPREAD);
+  // The cell gathers the light under it into one tone, and the brighter that is, the more of its place it fills.
+  g = mix(g, texture2D(uImage, vec2(centre.x, uRes.y - centre.y) / uRes).r, melt);
+  float reach = mix(0.2, 0.44, sqrt(g));
+  vec2 edge = abs(p - centre) / uCell - reach + 0.16;
+  float spot = 1.0 - smoothstep(-0.13, 0.13, length(max(edge, 0.0)) - 0.16);
+  g *= 1.0 + melt * (spot * 1.3 - 1.0) * LX_MELT_DEPTH;
 
   // Darker water behind the copy, so the type sits on near-black. uRects are the copy's boxes in
   // buffer pixels (y down); the darkening is full inside a box and eases out over uFeather past it.
-  vec2 p = vec2(frag.x + 0.5, uRes.y - frag.y - 0.5);
   float dark = 0.0;
   for (int i = 0; i < LX_RECT_SLOTS; i++) {
     vec4 r = uRects[i];

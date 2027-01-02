@@ -1,19 +1,21 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { frameDue, type Rect } from "./longExposureLayout";
+import { frameDue, keepsUp, type Rect } from "./longExposureLayout";
 import { createLongExposureRenderer, type LongExposureRenderer } from "./longExposureRenderer";
 import { LONG_EXPOSURE_TUNING } from "./longExposureShader";
 
 // Hero background: a live WebGL port of the brand playground's "Long Exposure"
 // generator (see longExposureShader.ts), calm and seamless. Raw WebGL1, no
-// dependencies. The card behind it paints a still frame of the same shader
-// (public/marketing/long-exposure-hero.webp) as its CSS background, so the hero
-// is good before WebGL starts, with no WebGL, after a lost context and after a
-// failed compile; the canvas fades in over it once its first frame is drawn.
+// dependencies. It is faint, behind the mark (.marketing-lx in globals.css). The
+// card behind it is plain black, so the hero is good before WebGL starts, with no
+// WebGL, after a lost context and after a failed compile; the canvas fades in
+// over it once its first frame is drawn.
 //
 // The finish is film grain, not speckle: see the composite pass in longExposureShader.ts.
 // It re-seeds each drawn frame while the water runs, and stays fixed under reduced motion.
+//
+// It is drawn at the screen's own resolution. A device that cannot keep that up drops to the lighter sizes, once, and stays there.
 //
 // The server renders only an empty wrapper; the canvas is created in the
 // effect, so there is nothing heavy to hydrate and a fresh GL context on every
@@ -81,6 +83,11 @@ function measureCopy(card: HTMLElement, copy: HTMLElement | null): Rect[] {
     const box = boxIn(child, card);
     if (box && box.x1 > box.x0 && box.y1 > box.y0) rects.push(box);
   }
+  // The small words over and under the mark.
+  for (const words of Array.from(card.querySelectorAll<HTMLElement>(".hero-mark__next, .hero-mark__labels"))) {
+    const box = boxIn(words, card);
+    if (box) rects.push(box);
+  }
   return rects;
 }
 
@@ -100,7 +107,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
   });
   let renderer: LongExposureRenderer | null = gl ? createLongExposureRenderer(gl, canvas) : null;
   if (!gl || !renderer) {
-    // No WebGL, or it would not build: the card keeps its still image.
+    // No WebGL, or it would not build: the card stays black.
     if (gl) gl.getExtension("WEBGL_lose_context")?.loseContext();
     return () => {};
   }
@@ -115,7 +122,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
   let raf = 0;
   let lastFrame = 0;
   // The clock advances only while frames run, so a pause never skips ahead. It
-  // starts at the still frame, so the first live frame matches the image under it.
+  // starts at the still frame, which is also what reduced motion shows.
   let clock = STILL_CLOCK;
   // Film grain re-seeds on every drawn frame (at most 30 a second), so it shimmers with the water. Frame
   // 0 is the fixed grain of the still; reduced motion always draws it.
@@ -123,6 +130,8 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
   let anchorNow = -1;
   let anchorClock = clock;
   let layoutKey = "";
+  let lean = false;
+  let gaps: number[] = [];
 
   function draw(time: number) {
     if (!renderer || contextLost) return;
@@ -146,11 +155,11 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
     if (w < 1 || h < 1) return null;
     const rects = measureCopy(card, copy);
     const dpr = window.devicePixelRatio || 1;
-    const key = `${w}x${h}@${dpr}|${rects.map((r) => `${r.x0},${r.y0},${r.x1},${r.y1}`).join(";")}`;
+    const key = `${w}x${h}@${dpr}${lean ? " lean" : ""}|${rects.map((r) => `${r.x0},${r.y0},${r.x1},${r.y1}`).join(";")}`;
     if (key === layoutKey) return false;
     layoutKey = key;
     renderer.setCopyRects(rects);
-    renderer.resize(w, h, dpr);
+    renderer.resize(w, h, dpr, lean);
     return true;
   }
 
@@ -161,6 +170,15 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
   function tick(now: number) {
     raf = requestAnimationFrame(tick);
     if (!frameDue(now, lastFrame, FRAME_MS)) return;
+    if (!lean && lastFrame > 0) {
+      gaps.push(now - lastFrame);
+      const fine = keepsUp(gaps, FRAME_MS);
+      if (fine !== null) gaps = [];
+      if (fine === false) {
+        lean = true;
+        layout(); // drawn again just below
+      }
+    }
     lastFrame = now;
     if (anchorNow < 0) {
       anchorNow = now;
@@ -172,7 +190,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
   }
 
   function sync() {
-    const run = !contextLost && visible && !document.hidden && !reduced;
+    const run = !contextLost && visible && !document.hidden && !reduced && card.dataset.paused !== "true";
     if (run && !raf) {
       lastFrame = 0;
       anchorNow = -1;
@@ -206,6 +224,10 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
   );
   intersectionObserver.observe(wrap);
 
+  // The hero's pause button (HeroLoop.tsx) stops this too.
+  const pauseObserver = new MutationObserver(sync);
+  pauseObserver.observe(card, { attributes: true, attributeFilter: ["data-paused"] });
+
   const onVisibility = () => sync();
   document.addEventListener("visibilitychange", onVisibility);
 
@@ -221,13 +243,13 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
     contextLost = true;
     renderer = null;
     shown = false;
-    wrap.removeAttribute("data-ready"); // fades back to the still image
+    wrap.removeAttribute("data-ready"); // fades back to black
     sync();
   };
   const onContextRestored = () => {
     renderer = createLongExposureRenderer(gl, canvas);
     contextLost = false;
-    if (!renderer) return; // would not rebuild: stay on the still image
+    if (!renderer) return; // would not rebuild: stay black
     layoutKey = ""; // the new context has no buffers yet
     if (layout()) redraw();
     sync();
@@ -243,6 +265,7 @@ function startLongExposure(wrap: HTMLElement, copySelector: string): () => void 
     raf = 0;
     resizeObserver.disconnect();
     intersectionObserver.disconnect();
+    pauseObserver.disconnect();
     document.removeEventListener("visibilitychange", onVisibility);
     reducedQuery.removeEventListener("change", onReducedChange);
     canvas.removeEventListener("webglcontextlost", onContextLost);
@@ -261,7 +284,7 @@ export function LongExposureField({ copySelector = ".marketing-hero__copy" }: { 
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
-    // Build after the copy has painted: compiling three shaders can block the main thread for a moment.
+    // Build after the copy has painted: compiling four shaders can block the main thread for a moment.
     let stop: (() => void) | null = null;
     const begin = () => {
       stop = startLongExposure(wrap, copySelector);

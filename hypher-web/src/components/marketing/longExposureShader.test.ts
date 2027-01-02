@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildCompositeFragmentShader,
   buildFieldFragmentShader,
+  buildSilkFragmentShader,
   buildSmearFragmentShader,
   COMPOSITE_UNIFORMS,
   FIELD_UNIFORMS,
@@ -10,6 +11,7 @@ import {
   LONG_EXPOSURE_TUNING,
   LX_VERTEX_SHADER,
   rampGlsl,
+  SILK_UNIFORMS,
   SMEAR_UNIFORMS,
   splitPalette,
   tuningDefines,
@@ -33,12 +35,14 @@ describe("owner's settings", () => {
   it("stays calm, capped and small enough for the budget", () => {
     expect(T.loopSeconds).toBeGreaterThanOrEqual(20);
     expect(T.loopSeconds).toBeLessThanOrEqual(30);
-    expect(T.maxWorkingSide).toBeLessThanOrEqual(640);
-    expect(T.maxDpr).toBeLessThanOrEqual(1.5);
+    expect(T.maxWorkingSide).toBeLessThanOrEqual(1280);
+    expect(T.maxDpr).toBeLessThanOrEqual(2);
     // The canvas is the whole window now: this budget, not the card's size, bounds what a 4K or a retina screen draws.
-    expect(T.pixelBudget).toBeLessThanOrEqual(2_400_000);
+    expect(T.pixelBudget).toBeLessThanOrEqual(5_200_000);
+    // And what a slow device drops to is what every device drew before.
+    expect(T.lean).toEqual({ maxWorkingSide: 640, maxDpr: 1.5, pixelBudget: 2_400_000 });
     expect(T.maxFps).toBeLessThanOrEqual(30);
-    expect(T.licSteps).toBe(12);
+    expect(T.licSteps + T.silkSteps).toBeLessThanOrEqual(21); // texture reads each way, over both smears
     expect(T.fieldScale).toBeGreaterThan(0);
     expect(T.fieldScale).toBeLessThanOrEqual(1);
     expect(T.stillPhase).toBeGreaterThanOrEqual(0);
@@ -140,7 +144,7 @@ describe("tuning defines", () => {
     expect(defines).toContain("#define LX_DEPTH 0.3\n");
     expect(defines).toContain("#define LX_DETAIL 0.35\n");
     expect(defines).toContain("#define LX_CONTRAST 1.3\n");
-    expect(defines).toContain("#define LX_LIC_STEPS 12\n"); // an int: it bounds a loop
+    expect(defines).toContain("#define LX_LIC_STEPS 14\n"); // an int: it bounds a loop
     expect(defines).toContain("#define LX_DIR_X (-1.0)\n"); // 180 degrees: motion runs along -x
     expect(defines).toContain("#define LX_DIR_Y 0.0\n");
   });
@@ -158,6 +162,7 @@ describe("tuning defines", () => {
 const passes = [
   { name: "field", src: buildFieldFragmentShader(T), uniforms: FIELD_UNIFORMS },
   { name: "smear", src: buildSmearFragmentShader(T), uniforms: SMEAR_UNIFORMS },
+  { name: "silk", src: buildSilkFragmentShader(T), uniforms: SILK_UNIFORMS },
   { name: "composite", src: buildCompositeFragmentShader(T), uniforms: COMPOSITE_UNIFORMS },
 ] as const;
 
@@ -198,7 +203,7 @@ describe.each(passes)("$name fragment shader", ({ src, uniforms }) => {
 });
 
 describe("pass contracts", () => {
-  const [field, smear, composite] = passes;
+  const [field, smear, silk, composite] = passes;
 
   it("field: packs tone and flow direction, on a coarse grid with no grain of its own", () => {
     expect(field.src).toMatch(/gl_FragColor = vec4\(grey, cos\(fa\) \* 0\.5 \+ 0\.5, sin\(fa\) \* 0\.5 \+ 0\.5, 1\.0\);/);
@@ -207,14 +212,21 @@ describe("pass contracts", () => {
     expect(field.src).not.toContain("hash12"); // the hairline grain is the smear's: per working pixel, not per coarse one
   });
 
-  it("smear: multiplies hairline grain into every texel it reads, before averaging", () => {
-    expect(smear.src).toContain("float hair = 1.0 + (hash12(c + 31.7) - 0.5) * LX_HAIR * (0.15 + vy * 0.85);");
-    expect(smear.src).toContain("return vec4(f.r * hair, f.gb * 2.0 - 1.0, 1.0);");
+  it("silk: joins the grain the smear carries into strands, across the gap between the smear's steps", () => {
+    expect(smear.src).toContain("return vec4(f.r, f.gb * 2.0 - 1.0, hash12(at + 32.2) - 0.5);");
+    expect(silk.src).toContain("uGap / float(2 * LX_SILK_STEPS + 1)");
+    expect(silk.src).toContain("(sum.g - 0.50196) * LX_HAIR");
   });
 
-  it("smear: 12 steps each way is a define, clamped to the frame, with triangular weights", () => {
+  it("composite: turns into a screen in place, before the copy is darkened, and is untouched water at 0", () => {
+    expect(composite.src).toContain("g = mix(g, texture2D(uImage, vec2(centre.x, uRes.y - centre.y) / uRes).r, melt);");
+    expect(composite.src).toContain("g *= 1.0 + melt * (");
+    expect(composite.src.indexOf("g *= 1.0 + melt")).toBeLessThan(composite.src.indexOf("g *= 1.0 - dark"));
+  });
+
+  it("smear: the steps each way are a define, clamped to the frame, with triangular weights", () => {
     expect(smear.src).toContain("LX_LIC_STEPS");
-    expect(smear.src).toMatch(/clamp\(p \+ cur\.gb \* stepLen \* dir, vec2\(0\.0\), uRes - 0\.01\)/);
+    expect(smear.src).toContain("clamp(at, vec2(0.0), uRes - 1.0)");
     expect(smear.src).toContain("1.0 - float(s) / (steps + 1.0)");
     expect(smear.src).toMatch(/uMaxLen \* \(1\.0 - LX_DEPTH \+ LX_DEPTH \* vy\)/);
   });
