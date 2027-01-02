@@ -811,6 +811,35 @@ describe("more than a v1 handoff can list", () => {
     expect(stored.filter((row) => row.status === "approved").map((row) => row.text).sort()).toEqual(Array.from({ length: pinned }, (_, n) => `Seat rule number ${n + 1}`).sort());
   });
 
+  it("asks the database no more often for sixty pins than for one", async () => {
+    const calls = async (pinned: number) => {
+      vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");
+      const w = await world();
+      for (let n = 1; n <= pinned; n++) await asOwner(w, patchCapture, { id: await note(w, `Seat rule number ${n}`, 10 + n), pinnedAsDecision: true, timestamp: 100 + n });
+      vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
+      await w.resume();
+      const resumed = w.fake.lastRun.calls;
+      expect(await record(w, [seal()])).toMatchObject({ ok: true, revision: 1 });
+      const saved = w.fake.lastRun.calls;
+      expect(w.fake.rows("ledgerItems").filter((row) => row.status === "approved")).toHaveLength(pinned);
+      return { resumed, saved };
+    };
+    expect(await calls(60), "a call may ask 4,096 times, and a project can have more pins than that leaves room for").toEqual(await calls(1));
+  });
+
+  it("answers in the second Convex gives a call, also beside hundreds of rules the ledger holds", async () => {
+    const w = await world();
+    for (let n = 0; n < 50; n++) await note(w, Array.from({ length: 8 }, (_, i) => `Don't touch row ${n * 8 + i + 1}.`).join("\n"), 10 + n);
+    const old = (content: string, n: number, more = {}) => w.fake.seed("objects", { userId: "u1", kind: "note", projectId: String(w.projectId), content, createdAt: 100 + n, modifiedAt: 100 + n, ...more });
+    for (let n = 1; n <= 1_500; n++) await old(`TODO: paint seat ${n}`, n);
+    for (let n = 1; n <= 1_000; n++) await old(`Seat rule number ${n}`, n, { pinnedAsDecision: true });
+    const before = process.cpuUsage();
+    expect(await w.resume()).toMatchObject({ ok: true, revision: 50 });
+    const { user, system } = process.cpuUsage(before);
+    expect((user + system) / 1_000).toBeLessThan(1_000);
+    expect(await read(w, { section: "items", limit: 1 })).toMatchObject({ items: { total: 1_400 } });
+  }, 60_000);
+
   it("shows each pinned note as one decision, also one of two sentences, a rule, or a task", async () => {
     vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");
     const w = await world();

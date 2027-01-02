@@ -96,6 +96,7 @@ import {
   knownFieldsV1,
   saysTheSame,
   UNOBSERVED_GIT_REF,
+  wordsKey,
   type HandoffProposalV1,
   type RepoSnapshot,
   type StructuredHandoffHead,
@@ -264,7 +265,8 @@ export type LedgerStart = { notes: WebNotes | null };
 /** The person's notes beside what the ledger holds. Words it has already stay as the ledger says, also when the person retired them there. */
 function besideLedger(state: LedgerState, notes: HandoffProposalV1): HandoffProposalV1 {
   const held = buildV1Window({ state, repo: notes.repo }).proposal;
-  const isNew = (text: string) => !state.items.some((item) => !wentWithItsNote(item) && saysTheSame(text, item.text));
+  const has = new Set(state.items.filter((item) => !wentWithItsNote(item)).map((item) => wordsKey(item.text)));
+  const isNew = (text: string) => !has.has(wordsKey(text));
   return {
     ...notes,
     goal: held.goal === NO_GOAL_YET ? notes.goal : held.goal,
@@ -300,13 +302,13 @@ async function loadStart(
   if (into?.setsGoal) proposal.goal = buildV1Window({ state: base.state, repo: into.repo }).proposal.goal;
   // A goal is kept with a next action, also where they gave none.
   if (proposal.goal !== NO_GOAL_YET && proposal.nextAction === NO_NEXT_ACTION_YET) proposal.nextAction = NOTHING_SAVED_NEXT;
-  const verified = await verifyPinnedCaptures(ctx, userId, projectId, approvalCaptureIds(proposal));
   const step = stepV1Save({
     checkpoint: base.checkpoint,
     state: base.state,
     prev: null,
-    row: { revision, source: "human", savedAt: notes.savedAt, proposal: await matchingPinFirst(ctx, proposal, verified) },
-    verifiedCaptures: verified,
+    row: { revision, source: "human", savedAt: notes.savedAt, proposal },
+    // `loadWebNotes` checked each pin as it read it. A call may ask the database 4,096 times, and there can be more pins.
+    verifiedCaptures: new Set(approvalCaptureIds(notes.proposal)),
     sourcesOf: notes.sourcesOf,
   });
   if (!step.ok) return { ok: false, code: "fold-failed", error: step.error };

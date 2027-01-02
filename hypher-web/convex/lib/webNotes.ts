@@ -21,8 +21,8 @@ import {
   splitSentences,
 } from "../../shared/projectMemoryGenerate";
 import { wentWithItsNote } from "../../shared/rejectedIdeas";
-import { saysTheSame, UNOBSERVED_GIT_REF, wordsKey } from "../../shared/structuredHandoff";
-import { API_CAPTURE_SOURCE, captureStandsInProject, mayBeAgentWritten } from "./captureChecks";
+import { saysTheSame, UNOBSERVED_GIT_REF, wordsKey, type HandoffDecision } from "../../shared/structuredHandoff";
+import { API_CAPTURE_SOURCE, capturePinnedAsDecision, captureStandsInProject, mayBeAgentWritten } from "./captureChecks";
 import { clipText, extractLedgerOpsForCapture, itemKey, saidIn } from "./captureLedgerBridge";
 import { newProjectsStartOnLedger } from "./ledgerDefaults";
 import type { LedgerStart, WebNotes } from "./ledgerEngine";
@@ -32,6 +32,12 @@ type Note = Doc<"objects">;
 
 const wordsOf = (note: Note) => note.content ?? note.name ?? "";
 const textsOf = (ops: LedgerOp[]) => ops.flatMap((op) => ("text" in op && op.text) || []);
+
+/** Texts by their words. Every line of every note is looked up in what the ledger holds, and there can be thousands of each. */
+const byWords = (texts: string[]): ReadonlySet<string> => new Set(texts.map(wordsKey).filter(Boolean));
+/** `saysTheSame`, for a text that is among `texts`: as it is, or after the cut a long one gets. */
+const isAmong = (texts: ReadonlySet<string>, words: string) =>
+  [words, clipText(words), clipText(words.trim().replace(/^decision:\s*/i, ""))].some((text) => texts.has(wordsKey(text)));
 
 /**
  * What the first agent in a project finds, when its save goes to the decision ledger: new projects start on it, or
@@ -48,7 +54,7 @@ export async function ledgerStartFor(
   const saved = ctx.db.query("handoffs").withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", project._id).gt("revision", 0));
   for await (const row of saved) if (row.sourceAgent !== "human") return null;
   const items = ledger && await ctx.db.query("ledgerItems").withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", project._id)).collect();
-  const held = (items ?? []).filter((item) => !wentWithItsNote(item)).map((item) => item.text);
+  const held = byWords((items ?? []).filter((item) => !wentWithItsNote(item)).map((item) => item.text));
   return { notes: await loadWebNotes(ctx, userId, project, held) };
 }
 
@@ -57,9 +63,9 @@ export async function ledgerStartFor(
  * again, those words would stand beside the person's own item, and stay when they retire it. The bridge takes a labelled
  * or pinned note whole, and only the rules of any other.
  */
-function withoutHeld(note: Note, held: string[]): Note | null {
+function withoutHeld(note: Note, held: ReadonlySet<string>): Note | null {
   const raw = wordsOf(note);
-  const isHeld = (words: string) => held.some((text) => saysTheSame(text, words));
+  const isHeld = (words: string) => isAmong(held, words);
   if (isHeld(raw) || isHeld(raw.replace(/^(constraint|decision|blocker):\s*/i, ""))) return null;
   // A pin approves the whole note, word for word.
   if (note.pinnedAsDecision) return note;
@@ -84,8 +90,8 @@ function unique(texts: string[]): string[] {
   });
 }
 
-/** Null when the person wrote nothing. `held` is the text of every rule and decision in the ledger, also of those the person retired. */
-async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">, held: string[]): Promise<WebNotes | null> {
+/** Null when the person wrote nothing. `held` is the words of every rule and decision in the ledger, also of those the person retired. */
+async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">, held: ReadonlySet<string>): Promise<WebNotes | null> {
   const stored = await ctx.db
     .query("projectMemories")
     .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", project._id))
@@ -114,7 +120,7 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
     }
     const ops = extractLedgerOpsForCapture({ ...left, id: String(left._id) });
     taken.push(...ops);
-    return withoutHeld(left, textsOf(ops)) ?? [];
+    return withoutHeld(left, byWords(textsOf(ops))) ?? [];
   });
   const lines = plain.flatMap((note) => splitSentences(wordsOf(note)));
   // A question can have the words of a decision or a task, and settles neither.
@@ -128,7 +134,7 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
   // No field of the memory says which note it is from. Once the ledger holds or hides any of them, build it again
   // from the others: even its summary and next step may quote one.
   const seed = stored.coldStartSeed;
-  const rebuild = stored.rebuildColdStart || held.length > 0 || taken.length > 0 || plain.length !== notes.length;
+  const rebuild = stored.rebuildColdStart || held.size > 0 || taken.length > 0 || plain.length !== notes.length;
   if (rebuild && ![plain, pins, taken, typedBlockers].some((list) => list.length) && !seed?.goal && !seed?.nextAction) return null;
   const name = project.name ?? "Project";
   const savedAt = stored.lastUpdatedAt ?? stored.generatedAt ?? Date.now();
@@ -162,11 +168,18 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
     lines.flatMap((line) => labelled(line) ?? (looksLikeTask(line) && !asks(line) ? line : [])),
     memory.activeTasks?.map((text) => labelled(text) ?? text),
   );
-  const approved = pins
-    .flatMap((note) => unique([wordsOf(note).trim().replace(/^decision:\s*/i, "")]).map((decision) => ({ decision, ref: String(note._id) })))
-    .filter((pin, at, all) => all.findIndex((other) => wordsKey(other.decision) === wordsKey(pin.decision)) === at);
+  const approved = new Map<string, HandoffDecision>();
+  for (const note of pins) {
+    const [decision] = unique([wordsOf(note).trim().replace(/^decision:\s*/i, "")]);
+    if (!decision || approved.has(wordsKey(decision))) continue;
+    // A pin approves only its own words.
+    const pinned = capturePinnedAsDecision(note, userId, projectId) && saysTheSame(decision, wordsOf(note));
+    approved.set(wordsKey(decision), {
+      decision, reason: "Recorded by builder in Hypher", ...(pinned ? { status: "approved" as const } : {}), sourceRefs: [String(note._id)],
+    });
+  }
   const reported = withMemory([...takenAs("decision.add"), ...lines.filter((line) => looksLikeProductDecision(line) && !asks(line))], memory.importantDecisions, /^decision:\s*/i)
-    .filter((text) => !approved.some((pin) => wordsKey(pin.decision) === wordsKey(text)));
+    .filter((text) => !approved.has(wordsKey(text)));
 
   const real = (text: string | undefined, max: number) => {
     const clean = ledgerText(text, max);
@@ -176,7 +189,7 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
   const goal = real(seed?.goal || memory.currentGoal || memory.currentDirection || summary, LEDGER_MAX_GOAL);
   const suggested = memory.nextActions?.find((action) => action.status !== "dismissed" && action.title?.trim());
   const nextAction = real(seed?.nextAction ?? suggested?.title, LEDGER_MAX_TEXT);
-  if (![constraints, blockers, unverified, approved, reported].some((list) => list.length) && !goal && !nextAction) return null;
+  if (![constraints, blockers, unverified, reported].some((list) => list.length) && !approved.size && !goal && !nextAction) return null;
 
   const saidBy = new Map<string, string[]>();
   for (const note of standing) for (const key of saidIn(note)) saidBy.set(key, [...(saidBy.get(key) ?? []), String(note._id)]);
@@ -194,11 +207,9 @@ async function loadWebNotes(ctx: Reader, userId: string, project: Doc<"objects">
       completed: [],
       decisions: [
         ...reported.map((decision) => ({ decision, reason: "Captured in Hypher project memory", status: "reported" as const })).reverse(),
-        ...approved.map(({ decision, ref }) => ({
-          decision, reason: "Recorded by builder in Hypher", status: "approved" as const, sourceRefs: [ref],
-        })).reverse(),
+        ...[...approved.values()].reverse(),
       ],
-      sources: approved.map(({ ref }) => ({ ref, kind: "capture" as const, sourceId: ref })),
+      sources: [...approved.values()].flatMap((item) => item.sourceRefs ?? []).map((ref) => ({ ref, kind: "capture" as const, sourceId: ref })),
       repo: {
         ...(project.githubRepo ? { repository: project.githubRepo } : {}),
         branch: UNOBSERVED_GIT_REF,
