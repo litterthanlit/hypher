@@ -7009,6 +7009,7 @@ button.marketing-cta {
   cursor: default;
 }
 
+.marketing-brand:focus-visible,
 .marketing-cta:focus-visible,
 .marketing-nav-link:focus-visible,
 .marketing-door:focus-within {
@@ -8625,7 +8626,7 @@ section.marketing-hero {
 }
 
 .marketing-hero__card .marketing-cta--ghost {
-  border-color: rgba(237, 237, 237, 0.35);
+  border-color: rgba(237, 237, 237, 0.45);
   background: transparent;
   color: var(--lx-ink);
 }
@@ -9251,7 +9252,7 @@ section.marketing-hero {
 }
 
 .marketing-cta-panel .marketing-cta--ghost {
-  border-color: rgba(237, 237, 237, 0.35);
+  border-color: rgba(237, 237, 237, 0.45);
   background: transparent;
   color: #ededed;
 }

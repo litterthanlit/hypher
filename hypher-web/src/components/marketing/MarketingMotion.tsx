@@ -26,7 +26,9 @@ export function MarketingMotion() {
             observer?.unobserve(entry.target);
           }
         },
-        { rootMargin: "0px 0px -8% 0px", threshold: 0.12 },
+        // The top margin makes everything above the screen count as seen. Without it, a section skipped by a fast
+        // scroll or a link down the page stays blank until the visitor comes back to it.
+        { rootMargin: "100000px 0px -8% 0px", threshold: 0.12 },
       );
       targets.forEach((el) => observer?.observe(el));
     }

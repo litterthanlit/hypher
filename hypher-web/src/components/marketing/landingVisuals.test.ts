@@ -190,6 +190,13 @@ describe("motion rules", () => {
     expect(motion).toContain("liveObserver?.disconnect()");
   });
 
+  it("count everything above the screen as seen, so a fast scroll or a link down the page leaves no blank section behind", () => {
+    const [top, , bottom] = /rootMargin: "([^"]+)", threshold: 0\.12/.exec(motion)![1].split(" ").map(parseFloat);
+    // Far taller than the page (about 9,000px on a phone), and still held back at the bottom so a section rises as it arrives.
+    expect(top).toBeGreaterThanOrEqual(50_000);
+    expect(bottom).toBeLessThan(0);
+  });
+
   it("have no drifting lights left: the trust panel floats over a still photo, and nothing else glows or drifts", () => {
     expect(landingPage).not.toContain("marketing-trust__light");
     expect(landingPage).not.toContain("marketing-trust__aperture");
@@ -1015,7 +1022,7 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
     expect(marketingCode).not.toMatch(/(?<![\w-])(color|fill|stroke): var\(--m-accent\)/);
     expect(marketingCode).not.toMatch(/(?<![\w-])color: #f7823f/i);
     // Its focus ring (3 to 1 is all it needs, and the bright orange is 2.5) is the ink too.
-    expect(lastRule(".marketing-cta:focus-visible,\n.marketing-nav-link:focus-visible,\n.marketing-door:focus-within")).toMatch(/outline: 2px solid var\(--m-accent-ink\);/);
+    expect(lastRule(".marketing-brand:focus-visible,\n.marketing-cta:focus-visible,\n.marketing-nav-link:focus-visible,\n.marketing-door:focus-within")).toMatch(/outline: 2px solid var\(--m-accent-ink\);/);
   });
 
   it("has neutral chips: ink on a light grey, with AA to spare", () => {
@@ -1079,7 +1086,7 @@ describe("the page's colours: one orange accent, neutral labels, green kept, no 
     expect(withOrange.sort()).toEqual(
       [
         "30%", // vm-lit: the list's numeral, in the ink
-        ".marketing-cta:focus-visible, .marketing-nav-link:focus-visible, .marketing-door:focus-within",
+        ".marketing-brand:focus-visible, .marketing-cta:focus-visible, .marketing-nav-link:focus-visible, .marketing-door:focus-within",
         ".marketing-support__cell--human .marketing-support__glyph",
         ".marketing-vcard.is-revealed .vm-row--decision::after",
         ".vm-pin",
@@ -2455,6 +2462,15 @@ describe("the header: clear over the hero, solid after it, and the same everywhe
 });
 
 describe("buttons", () => {
+  it("outline the quiet button on the dark cards at 3 to 1 or better (WCAG 1.4.11), and brighter still on hover", () => {
+    // The lightest ground each one was measured on: the hero's water, and the closing panel over its photo.
+    for (const [card, ground] of [["hero__card", "#0a0a0a"], ["cta-panel", "#1e1f21"]]) {
+      const alpha = (state: string) => Number(new RegExp(`\\.marketing-${card} \\.marketing-cta--ghost${state} \\{\\s*border-color: rgba\\(237, 237, 237, ([\\d.]+)\\)`).exec(css)![1]);
+      expect(contrast(over("#ededed", alpha(""), ground), ground), card).toBeGreaterThanOrEqual(3);
+      expect(alpha(":hover"), card).toBeGreaterThan(alpha(""));
+    }
+  });
+
   it("are crisp, not pills: every marketing call to action has a 6px corner", () => {
     expect(css).toMatch(/\.marketing-cta \{[^}]*border-radius: 6px;/);
     // No later rule rounds them back into pills.
