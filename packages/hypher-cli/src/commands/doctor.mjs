@@ -118,7 +118,10 @@ export async function run({ io }) {
       const trust = await codexHookTrust(env, io.cwd);
       if (trust.known && trust.trusted) add("✓", label, `hooks ${events.join(", ")} (trusted) · ${mcp}${fallback}`);
       else if (trust.known) {
-        add("!", label, `hooks ${events.join(", ")} are not trusted yet, so Codex skips them · ${mcp}${fallback}`,
+        // After an update only the new hook waits for the person. Codex writes an event as `postToolUse`.
+        const waiting = events.filter((event) => trust.hooks.some((hook) => hook.trustStatus !== "trusted" && hook.eventName?.toLowerCase() === event.toLowerCase()));
+        const named = waiting.length ? waiting : events;
+        add("!", label, `${named.length === 1 ? `hook ${named[0]} is not trusted yet, so Codex skips it` : `hooks ${named.join(", ")} are not trusted yet, so Codex skips them`} · ${mcp}${fallback}`,
           "run /hooks in Codex and approve Hypher (once).");
       } else {
         add("!", label, `hooks ${events.join(", ")} · Codex did not say whether it trusts them · ${mcp}${fallback}`,

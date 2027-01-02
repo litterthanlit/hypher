@@ -13,9 +13,12 @@ import {
   tomlChunks,
   trustKey,
 } from "../src/codex.mjs";
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { addBlock, agentsBlock, alreadyUsesHypher, hasBlock, removeBlock } from "../src/agentsBlock.mjs";
 
 const SHIM = "/Users/you/.hypher/bin/hypher";
@@ -103,6 +106,36 @@ test("Codex hooks go after the builder's own and come out cleanly", () => {
   }]);
   assert.deepEqual(JSON.parse(cleanCodexHooksText(JSON.stringify(merged))), builder);
   assert.equal(cleanCodexHooksText(JSON.stringify(mergeCodexHooks({}, SHIM))), "");
+});
+
+test("doctor names only the hooks Codex does not trust yet", () => {
+  const home = mkdtempSync(path.join(os.tmpdir(), "hypher-codex-doctor-"));
+  try {
+    const codexHome = path.join(home, ".codex");
+    const hooksFile = path.join(codexHome, "hooks.json");
+    mkdirSync(codexHome);
+    writeFileSync(hooksFile, JSON.stringify(mergeCodexHooks({}, SHIM)));
+    const shims = fileURLToPath(new URL("../../../script/baton/shims/codex", import.meta.url));
+    const env = { HOME: home, PATH: `${shims}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HYPHER_API_URL: "http://127.0.0.1:9" };
+    const doctor = () => spawnSync(process.execPath, [fileURLToPath(new URL("../bin/hypher.mjs", import.meta.url)), "doctor"], { cwd: home, env, encoding: "utf8" }).stdout;
+    assert.match(doctor(), /hooks SessionStart, Stop, PostToolUse are not trusted yet, so Codex skips them/);
+
+    // An update from 0.6.1: the two older hooks were trusted before.
+    const config = JSON.parse(readFileSync(hooksFile, "utf8"));
+    const trust = (events) => writeFileSync(path.join(codexHome, "config.toml"), events.map((event) => {
+      const [{ matcher = null, hooks: [hook] }] = config.hooks[event];
+      const hash = createHash("sha256").update(JSON.stringify([event, matcher, hook.command, hook.timeout ?? null])).digest("hex");
+      return `[hooks.state.${JSON.stringify(trustKey(hooksFile, event, 0, 0))}]\ntrusted_hash = "sha256:${hash}"\n`;
+    }).join("\n"));
+    trust(["SessionStart", "Stop"]);
+    const updated = doctor();
+    assert.match(updated, /hook PostToolUse is not trusted yet, so Codex skips it/);
+    assert.match(updated, /run \/hooks in Codex/);
+    trust(["SessionStart", "Stop", "PostToolUse"]);
+    assert.match(doctor(), /hooks SessionStart, Stop, PostToolUse \(trusted\)/);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });
 
 test("the AGENTS.md block is added once, refreshed in place, and removed exactly", () => {
