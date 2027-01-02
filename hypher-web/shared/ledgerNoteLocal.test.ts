@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { branchRule, hiddenRulesNote } from "./branchRule";
 import {
   describeCheckpoint,
   describeVerdict,
@@ -99,6 +100,7 @@ describe("the anchors are the server's own words", () => {
 
   it("knows the server's words for reading what was cut, and has none longer, so a full note still fits", () => {
     expect(LEDGER_NOTE_ANCHORS.more).toBe(LEDGER_READ_HINT);
+    for (const hidden of [1, 2]) expect(hiddenRulesNote(hidden).endsWith(LEDGER_NOTE_ANCHORS.hiddenRules)).toBe(true);
     const added = ledgerToolsLine({ cut: true }).length - ledgerToolsLine({}).length;
     expect(added).toBeLessThanOrEqual(`: ${LEDGER_READ_HINT}`.length);
   });
@@ -178,6 +180,41 @@ describe("the CLI's changes", () => {
     expect(body(composeLedgerNote({ serverNote: lists, now: NOW }))).toContainEqual(expect.stringMatching(/^\d+ more active decisions \(d-\d+, .*…\)\.$/));
     const whole = composeLedgerNote({ serverNote: serverNote(sim(0)), verdict, now: NOW, acknowledge: ACK });
     expect(whole).not.toMatch(/read_ledger|resume --full/);
+  });
+
+  it("says how to read the rules of other branches, also when nothing else was left out", () => {
+    const s = sim(0);
+    s.accept([constraintAdd(branchRule("feat/other", "Keep the old API"))]);
+    const server = serverNote(s);
+    expect(server).not.toMatch(/read_ledger tool \(HTTP|…/);
+    const lines = body(composeLedgerNote({ serverNote: server, verdict, now: NOW, acknowledge: ACK }));
+    expect(lines.find((line) => line.startsWith("Constraints: "))).toMatch(/ \(1 rule for another branch is not shown\.\)$/);
+    expect(lines).toContain(ledgerToolsLine({ acknowledge: ACK, cut: true }));
+  });
+
+  it("says how to read the other ideas the user turned down, in the way this reader has", () => {
+    const s = sim(0);
+    for (let index = 0; index < 60; index += 1) {
+      const id = `d-${s.state().items.filter((item) => item.kind === "decision").length + 1}`;
+      s.accept([decisionAdd(`Idea ${index} ${"with a long reasoned text ".repeat(9)}`, "It looked right")]);
+      s.accept([{ type: "decision.retire", id, reason: `No ${index}` }], { origin: "human" });
+    }
+    const server = serverNote(s);
+    expect(server).toContain(`: ${LEDGER_READ_HINT}; set includeRetired.`);
+    const counted = (command?: string) => {
+      const lines = body(composeLedgerNote({ serverNote: server, verdict, now: NOW, acknowledge: ACK, command }));
+      expect(lines).toContain(ledgerToolsLine({ acknowledge: ACK, command, cut: true }));
+      return lines.find((line) => /^\d+ more rejected/.test(line))?.replace(/^\d+/, "N");
+    };
+    expect(counted()).toBe("N more rejected or retired by the user; with `read_ledger`, set includeRetired.");
+    expect(counted("/bin/hypher")).toBe("N more rejected or retired by the user.");
+  });
+
+  it("names the installed command in the line that says to fetch the rest of a shallow clone", () => {
+    const shallow: NoteVerdict = { kind: "behind", stop: true, commitMissing: true, shallow: true };
+    const tree = (command?: string) => body(composeLedgerNote({ serverNote: serverNote(sim(0)), verdict: shallow, now: NOW, command })).find((line) => line.startsWith("Tree: "));
+    expect(tree()).toContain("run `git fetch --unshallow`, then `hypher resume`.");
+    expect(tree("/bin/hypher")).toContain("run `git fetch --unshallow`, then `/bin/hypher resume`.");
   });
 
   it("keeps the server's tree line when the CLI has no verdict, and adds no checkpoint or hint that it was not given", () => {

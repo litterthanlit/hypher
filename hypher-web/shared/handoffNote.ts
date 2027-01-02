@@ -143,8 +143,9 @@ const STOP = "Stop: tell the user what differs and do not continue until they sa
 /**
  * The truth-check line. Only behind, diverged, and wrong repository say Stop. `maxFiles` is how many
  * changed file names it lists before "and N more" (the CLI's ledger note shortens it to fit the budget).
+ * `command` is how this reader runs Hypher.
  */
-export function describeVerdict(verdict: NoteVerdict, maxFiles: number = MAX_FILES_SHOWN): string {
+export function describeVerdict(verdict: NoteVerdict, maxFiles: number = MAX_FILES_SHOWN, command = "hypher"): string {
   const branch = verdict.branchNote ? ` (${noteText(verdict.branchNote, 200)})` : "";
   const since = verdict.filesUnavailable
     ? " (file names unavailable: the handoff tree is not on this machine)"
@@ -165,7 +166,7 @@ export function describeVerdict(verdict: NoteVerdict, maxFiles: number = MAX_FIL
       return `Tree: the history changed since the handoff (an amend, rebase, squash, or reset), but every edit it made is still here${since || "; nothing else changed"}${branch}.`;
     case "behind":
       if (verdict.commitMissing && verdict.shallow) {
-        return `Tree: the handoff's commit is not in this shallow clone${branch}. Stop: run \`git fetch --unshallow\`, then \`hypher resume\`. Ask the user only if the fetch fails or the new verdict still says Stop.`;
+        return `Tree: the handoff's commit is not in this shallow clone${branch}. Stop: run \`git fetch --unshallow\`, then \`${command} resume\`. Ask the user only if the fetch fails or the new verdict still says Stop.`;
       }
       return verdict.commitMissing
         ? `Tree: the handoff's commit is not in this clone; fetch first${branch}. ${STOP}`
