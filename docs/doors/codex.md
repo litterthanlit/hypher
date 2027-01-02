@@ -33,7 +33,8 @@ The [post-tool hook](https://developers.openai.com/codex/hooks/) notes on
 this computer that the session used `apply_patch`, and recognizes a confirmed
 Hypher handoff or ledger save. It doesn't run after shell commands. It reads
 no patch, sends no requests and queues no checkpoint, so a patch to a file
-that Git ignores counts as an edit too. It has only been simulated.
+that Git ignores counts as an edit too. It ran once in a live Codex 0.180.0 on a Mac, in a
+private try on January 2, 2027.
 
 ## The one human step
 
