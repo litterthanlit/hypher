@@ -798,6 +798,19 @@ describe("more than a v1 handoff can list", () => {
     expect(approved((await w.resume()).ledgerNote)).toEqual(rules);
   });
 
+  it.each([[100, 1], [0, 51], [120, 60]])("stores %i plain decisions and %i pinned ones", async (plain, pinned) => {
+    vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");
+    const w = await world();
+    await note(w, Array.from({ length: plain }, (_, n) => `We decided to use part ${n + 1}.`).join("\n") || "The seats page is calm.", 10);
+    for (let n = 1; n <= pinned; n++) await asOwner(w, patchCapture, { id: await note(w, `Seat rule number ${n}`, 10 + n), pinnedAsDecision: true, timestamp: 100 + n });
+    vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
+    expect(await w.resume()).toMatchObject({ ok: true, revision: 0 });
+    expect(await record(w, [seal()])).toMatchObject({ ok: true, revision: 1 });
+    const stored = w.fake.rows("ledgerItems");
+    expect(stored).toHaveLength(plain + pinned);
+    expect(stored.filter((row) => row.status === "approved").map((row) => row.text).sort()).toEqual(Array.from({ length: pinned }, (_, n) => `Seat rule number ${n + 1}`).sort());
+  });
+
   it("shows each pinned note as one decision, also one of two sentences, a rule, or a task", async () => {
     vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");
     const w = await world();

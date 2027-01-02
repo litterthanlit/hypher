@@ -83,7 +83,7 @@ describe("ledger op validation", () => {
 
   it("accepts a call-local reference only for decision.approve", () => {
     expect(parseLedgerOp({ type: "decision.approve", id: "$0", captureRef: "cap_1" }).ok).toBe(true);
-    expect(parseLedgerOp({ type: "decision.approve", id: "$100", captureRef: "cap_1" }).ok).toBe(false);
+    expect(parseLedgerOp({ type: "decision.approve", id: "$10000", captureRef: "cap_1" }).ok).toBe(false);
     expect(callRefIndex("$3")).toBe(3);
     expect(callRefIndex("d-3")).toBeNull();
   });

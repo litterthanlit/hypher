@@ -189,7 +189,8 @@ const ID_PATTERNS = {
   t: /^t-[1-9]\d{0,8}$/,
   b: /^b-[1-9]\d{0,8}$/,
 } as const;
-const CALL_REF = /^\$(0|[1-9]\d?)$/;
+// The first save in a project can hold as many steps as the log, `LEDGER_MAX_LOG_ENTRIES`.
+const CALL_REF = /^\$(0|[1-9]\d{0,3})$/;
 const TREE_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 
 function idField(value: unknown, field: string, kind: keyof typeof ID_PATTERNS, allowCallRef = false): Parsed<string> {
