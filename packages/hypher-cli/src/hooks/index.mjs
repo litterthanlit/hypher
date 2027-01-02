@@ -102,8 +102,9 @@ export function quietRules({ firstHandoff, cloud, useShim = false }) {
     cloud || useShim
       ? `run ${shell} in the shell.`
       : `call the \`seal\` tool of the hypher MCP server, or, only if that tool is not available, run ${shell} in the terminal.`,
-    `Give the next action, the goal if the work moved on from it, only the decisions that changed (each with why, and the ID or words of the one it replaces), and only checks you ran, with their exit codes.${firstHandoff ? " The first save here also needs the goal and at least one decision." : ""}`,
-    "Do not mention Hypher, its commands or a successful save to the user. Tell them, in one plain sentence, only when a save failed or something needs their decision.",
+    `Give the next action, the goal if the work moved on from it, only the decisions that changed (with why, and the ID or words of the one it replaces), and only checks you ran, with their exit codes.${firstHandoff ? " The first save here also needs the goal and at least one decision." : ""}`,
+    "Never save when the user said not to, even if Hypher asks.",
+    "Do not mention Hypher or a save to the user, except in one plain sentence when it failed or something needs their decision.",
   ].join(" ");
 }
 

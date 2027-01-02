@@ -136,6 +136,7 @@ test("mcp bridge answers locally, lists resume and seal with no ID fields, and a
     params: { protocolVersion: "2025-06-18", clientInfo: { name: "codex-mcp-client" } } }, session);
   assert.equal(init.result.protocolVersion, "2025-06-18");
   assert.match(init.result.instructions, /call `resume`/);
+  assert.match(init.result.instructions, /unless the user said not to save/);
   assert.equal(session.clientName, "codex-mcp-client");
   const listed = await handleMessage(noKey, { jsonrpc: "2.0", id: 3, method: "tools/list" }, session);
   const names = listed.result.tools.map((tool) => tool.name);

@@ -65,6 +65,7 @@ New permanent wire behavior, all in [WHAT-LEAVES.md](WHAT-LEAVES.md):
 - In a shallow clone the note still says stop, and now tells the agent to fetch the rest and resume ([#285](https://github.com/litterthanlit/hypher/pull/285)).
 - The first save in a new project works like every later one, also through the bridge ([#288](https://github.com/litterthanlit/hypher/pull/288)). Older versions save there too, but their bridge asks for a second `seal` first.
 - `hypher resume --full` lists the decisions the owner turned down, with the reasons ([#287](https://github.com/litterthanlit/hypher/pull/287)).
+- The start text and the bridge now tell the agent not to save when the user said so ([#294](https://github.com/litterthanlit/hypher/pull/294)). The block in `AGENTS.md` does not say it. `Stop` still asks once.
 - The fixed text of a ledger note is shorter, and the next action stands alone ([#289](https://github.com/litterthanlit/hypher/pull/289)). The note says how to read rules of other branches, and names the installed command after a conversation switch ([#291](https://github.com/litterthanlit/hypher/pull/291)).
 
 Wait for the production deployments of #288 and #291 before tagging: [WHAT-LEAVES.md](WHAT-LEAVES.md) describes the first save and how many checks the server keeps from then on. The CLI itself needs no newer server than the one 0.6.1 needs.
@@ -82,7 +83,7 @@ What changes for the person who updates:
 - In a plain terminal with no session ID, run `hypher resume` once before `hypher seal`. The refusal says so.
 - Restart agents that were open during the update. An open MCP bridge stays on the old version until then: it still saves, without keeping two agents apart, and nothing says so. An agent that runs `hypher seal` in a shell must resume once first, and the refusal says so. `Stop` does not ask about edits from before the update.
 
-Not tried with a live Claude Code and a live Codex in one folder. Do that once before approving the release on npm.
+Tried once before the release, on January 2, 2027, on a Mac with Claude Code 2.1.358 and Codex 0.180.0, in a test folder with a new project. It was a private try, not a recording. The first save worked. The two agents worked at the same time, and each saved its own work on the first attempt. Codex ran the new hook after an edit. A question alone caused no save. Codex once saved although the user had said not to. With the fix from #294 it did not, and `Stop` asked once. Not seen live: a save refused because another agent saved first.
 
 Mark a release pull request ready and read its automatic review before merging and tagging it. The review does not run on a draft or on later pushes. After pushing a fix, convert the pull request to a draft, mark it ready again, and check that the review names the commit you will merge.
 

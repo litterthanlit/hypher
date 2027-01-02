@@ -1118,6 +1118,7 @@ test("the start tells the agent how to save quietly, and shows the person nothin
     assert.match(context, /the first save here also needs the goal/i);
     assert.match(context, /with their exit codes/);
     assert.match(context, /Do not mention Hypher/);
+    assert.match(context, /Never save when the user said not to, even if Hypher asks/);
   }
   await w.save("codex-1");
   const next = await w.start("later");
