@@ -136,7 +136,7 @@ If the CLI loses a save response or receives an unreadable answer, it sends the 
 
 For both `post_agent_event` and `record_ops`, the server applies the current command allowlist to incoming hook evidence before checking its provenance, even for matches on an older checkpoint. Explicit agent reports remain free-form, secret-scanned claims. Keep sensitive data out of them. A report alone never authorizes a rerun.
 
-Sent on `hypher seal` (and the MCP bridge's `seal` tool) for projects not using the decision ledger, or for a project's first handoff.
+Sent on `hypher seal` (and the MCP bridge's `seal` tool) for projects not using the decision ledger.
 
 | Field | What it is | Example | Source |
 |---|---|---|---|
@@ -175,7 +175,7 @@ Sent on `hypher seal` (and the MCP bridge's `seal` tool) for projects not using 
 
 ### Tool `record_ops`
 
-Sent on `hypher seal` (and the MCP bridge's `seal` tool) when the project's decision ledger is on (`prepared.ledgerNote` was present on resume). Checked locally before sending (at most 50 ops, at most 25,000 bytes).
+Sent on `hypher seal` (and the MCP bridge's `seal` tool) when the project's decision ledger is on (`prepared.ledgerNote` was present on resume), which includes the first save of a project that starts on the ledger. Checked locally before sending (at most 50 ops, at most 25,000 bytes).
 
 | Field | What it is | Example | Source |
 |---|---|---|---|

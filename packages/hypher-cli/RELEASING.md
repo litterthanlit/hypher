@@ -62,15 +62,17 @@ New permanent wire behavior, all in [WHAT-LEAVES.md](WHAT-LEAVES.md):
 
 - Two agents can work in one folder. Each keeps its own record of what it read, its receipt, its checks and its retry key. An agent that edited files itself is asked for its own save, even after another agent saved ([#278](https://github.com/litterthanlit/hypher/pull/278)).
 - In a shallow clone the note still says stop, and now tells the agent to fetch the rest and resume ([#285](https://github.com/litterthanlit/hypher/pull/285)).
+- The first save in a new project works like every later one, also through the bridge ([#288](https://github.com/litterthanlit/hypher/pull/288)). Older versions save there too, but their bridge asks for a second `seal` first.
 - `hypher resume --full` lists the decisions the owner turned down, with the reasons ([#287](https://github.com/litterthanlit/hypher/pull/287)).
 - The fixed text of a ledger note is shorter, and the next action stands alone ([#289](https://github.com/litterthanlit/hypher/pull/289)). The note says how to read rules of other branches, and names the installed command after a conversation switch ([#291](https://github.com/litterthanlit/hypher/pull/291)).
 
-Wait for the production deployment of #291 before tagging: [WHAT-LEAVES.md](WHAT-LEAVES.md) describes how many checks the server keeps from then on. The CLI itself needs no newer server than the one 0.6.1 needs.
+Wait for the production deployments of #288 and #291 before tagging: [WHAT-LEAVES.md](WHAT-LEAVES.md) describes the first save and how many checks the server keeps from then on. The CLI itself needs no newer server than the one 0.6.1 needs.
 
 Changed wire behavior, all in [WHAT-LEAVES.md](WHAT-LEAVES.md). There is no new route and no new tool:
 
 - `record_ops` sends an `idempotencyKey` when the session is known. It is a hash of the session and the request. The key of `post_agent_event` now includes the session in its hash too.
 - `hypher resume --full` sends `includeRetired=true` for the items. When retired ones fill the 20 pages, it reads the active items once more, alone.
+- The first save of a project that starts on the ledger goes through `record_ops`, not `post_agent_event`. The server decides this, so 0.6.1 does the same there.
 - The bridge drops every `_meta` field of a forwarded request except `progressToken`.
 
 What changes for the person who updates:
