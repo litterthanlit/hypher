@@ -25,7 +25,7 @@ To try the Hypher source checkout, use `node packages/hypher-cli/bin/hypher.mjs 
 
 ## What you see
 
-Hypher works in the background (from CLI 0.6.0; built and rehearsed, not tried with a live agent). Normally you see nothing. The session start gives the agent the note and says how to save before its final answer, and the platforms show you neither.
+Hypher works in the background (from CLI 0.6.0; tried once with a live Claude Code and a live Codex on 0.7.0, not recorded). Normally you see nothing. The session start gives the agent the note and says how to save before its final answer, and the platforms show you neither.
 
 | Moment | What reaches you |
 |---|---|
@@ -49,7 +49,8 @@ No platform documents a way for a `Stop` hook to give the agent more work with n
 
 ### Two agents in the same folder
 
-From CLI 0.7.0 (built and rehearsed, not tried with live agents). Run
+From CLI 0.7.0 (tried once with a live Claude Code and a live Codex, not
+recorded; no save was refused in that try). Run
 `npx @litterthanlit/hypher-cli@latest init` to install the updated hooks. In
 Codex, trust the new hook in `/hooks`.
 
