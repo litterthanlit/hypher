@@ -60,7 +60,8 @@ New permanent wire behavior, all in [WHAT-LEAVES.md](WHAT-LEAVES.md):
 
 **0.7.0** carries:
 
-- Two agents can work in one folder. Each keeps its own record of what it read, its receipt, its checks and its retry key. An agent that edited files itself is asked for its own save, even after another agent saved ([#278](https://github.com/litterthanlit/hypher/pull/278)).
+- Two agents can work in one folder. Each keeps its own record of what it read, its receipt, its checks and its retry key. An agent that edited files itself is asked for its own save, even after another agent saved. The Cursor plugin also tells its chats apart ([#278](https://github.com/litterthanlit/hypher/pull/278)).
+- A token that follows a user name starting with `git@` in a remote URL (`https://git@example.com:<token>@…`) is removed too. 0.6.1 kept it ([#284](https://github.com/litterthanlit/hypher/pull/284)).
 - In a shallow clone the note still says stop, and now tells the agent to fetch the rest and resume ([#285](https://github.com/litterthanlit/hypher/pull/285)).
 - The first save in a new project works like every later one, also through the bridge ([#288](https://github.com/litterthanlit/hypher/pull/288)). Older versions save there too, but their bridge asks for a second `seal` first.
 - `hypher resume --full` lists the decisions the owner turned down, with the reasons ([#287](https://github.com/litterthanlit/hypher/pull/287)).
