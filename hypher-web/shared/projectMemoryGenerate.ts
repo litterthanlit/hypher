@@ -243,22 +243,23 @@ export function expandConstraintLines(items: string[]): string[] {
   return result;
 }
 
+/** Whether a line is how one of these texts starts. Each text is read once, however many lines are asked about. */
+function startsOneOf(dumpTexts: string[]): (value: string) => boolean {
+  const starts = dumpTexts.map((dump) => ({
+    hay: normalize(dump).toLowerCase(),
+    first: (splitSentences(dump)[0] ?? "").replace(/[.!?]+$/, "").toLowerCase(),
+  }));
+  return (value) => {
+    const needle = normalize(value)
+      .replace(/^(continue:\s*)/i, "")
+      .replace(/[.!?]+$/, "")
+      .toLowerCase();
+    return needle.length >= 12 && starts.some(({ hay, first }) => hay.startsWith(needle) || first === needle);
+  };
+}
+
 export function isDumpPrefixEcho(value: string, dumpTexts: string[]): boolean {
-  const needle = normalize(value)
-    .replace(/^(continue:\s*)/i, "")
-    .replace(/[.!?]+$/, "")
-    .toLowerCase();
-  if (needle.length < 12) return false;
-  for (const dump of dumpTexts) {
-    const hay = normalize(dump).toLowerCase();
-    if (!hay) continue;
-    if (hay === needle || hay.startsWith(`${needle}.`) || hay.startsWith(`${needle} `) || hay.startsWith(needle)) {
-      return true;
-    }
-    const dumpFirst = (splitSentences(dump)[0] ?? "").replace(/[.!?]+$/, "").toLowerCase();
-    if (dumpFirst && dumpFirst === needle) return true;
-  }
-  return false;
+  return startsOneOf(dumpTexts)(value);
 }
 
 export function isContinueDumpEcho(title: string, _dumpTexts: string[] = []): boolean {
@@ -468,7 +469,7 @@ export function extractProductAim(
   sentences: string[],
   options: { echoCorpus?: string[]; nextTitles?: string[]; summary?: string } = {}
 ): string | undefined {
-  const echoCorpus = options.echoCorpus ?? [];
+  const isEcho = startsOneOf(options.echoCorpus ?? []);
   const next = new Set(
     (options.nextTitles ?? [])
       .map((title) => normalize(title).replace(/[.!?]+$/, "").toLowerCase())
@@ -481,7 +482,7 @@ export function extractProductAim(
     if (looksLikeConstraint(text) || looksLikeDoNotDo(text)) continue;
     if (extractCurrentTask([text])) continue;
     if (extractDirectionLine([text])) continue;
-    if (isUnusableCompiledIdentity(text, echoCorpus)) continue;
+    if (isUnusableCompiledIdentity(text) || isEcho(text)) continue;
     const key = text.replace(/[.!?]+$/, "").toLowerCase();
     if (summary && key === summary) continue;
     if (next.has(key)) continue;
@@ -648,19 +649,19 @@ export function compileHeuristicMemory(input: {
   const currentTask = eventGoal
     || (dumpNextStale ? "" : dumpGoal)
     || (dumpNextStale ? "" : currentGoal);
-  const directionParts = [...sentences, ...eventConstraintSentences].filter((line) => (
+  const isEcho = startsOneOf(echoCorpus);
+  const directionPart = [...sentences, ...eventConstraintSentences].find((line) => (
     !looksLikeConstraint(line)
     && !looksLikeQuestion(line)
     && !extractCurrentTask([line])
-    && !isDumpPrefixEcho(line, dumpTexts)
-    && !isDumpPrefixEcho(line, echoCorpus)
+    && !isEcho(line)
     && !looksLikeBriefSelfTalk(line)
     && !/^(shipped|landed|fixed|merged|closed|added|implemented|wrote|updated|finished|dumped)\b/i.test(line)
   ));
   const existingDirection = normalize(existing?.currentDirection);
   const labeledDirection = extractDirectionLine(sentences) ?? extractDirectionLine(eventConstraintSentences);
   const currentDirection = labeledDirection
-    || directionParts[0]
+    || directionPart
     || (!isUnusableCompiledIdentity(existingDirection, echoCorpus) ? existingDirection : "")
     || normalize(input.projectDescription);
   const taskLines = sentences.filter(looksLikeTask);

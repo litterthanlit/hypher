@@ -855,6 +855,19 @@ describe("more than a v1 handoff can list", () => {
     expect(await read(w, { section: "items", limit: 1 })).toMatchObject({ items: { total: 800 } });
   }, 60_000);
 
+  it.each([
+    ["a thousand short notes", Array.from({ length: 1_000 }, (_, n) => `Students saw seat ${n} on the page and liked it.`)],
+    ["one long note", [Array.from({ length: 2_500 }, (_, n) => `Students saw seat ${n} on the page and liked it.`).join(" ")]],
+  ])("answers in the second Convex gives a call, for a rule beside %s", async (_, texts) => {
+    const w = await world();
+    for (const [n, content] of texts.entries()) await w.fake.seed("objects", { userId: "u1", kind: "note", projectId: String(w.projectId), content, createdAt: 10 + n, modifiedAt: 10 + n });
+    await note(w, "Don't add a second payment provider.", 5_000);
+    const before = process.cpuUsage();
+    expect(await w.resume()).toMatchObject({ ok: true, revision: 1 });
+    const { user, system } = process.cpuUsage(before);
+    expect((user + system) / 1_000).toBeLessThan(1_000);
+  }, 60_000);
+
   it("shows each pinned note as one decision, also one of two sentences, a rule, or a task", async () => {
     vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");
     const w = await world();
