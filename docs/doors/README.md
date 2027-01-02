@@ -49,8 +49,9 @@ No platform documents a way for a `Stop` hook to give the agent more work with n
 
 ### Two agents in the same folder
 
-Run `init` again to install the updated hooks. In Codex, trust the new
-hook in `/hooks`.
+From CLI 0.7.0 (built and rehearsed, not tried with live agents). Run
+`npx @litterthanlit/hypher-cli@latest init` to install the updated hooks. In
+Codex, trust the new hook in `/hooks`.
 
 One save covers the whole folder, so it keeps `Stop` quiet for every agent
 there. The exception is an agent that used its own edit tool since its last
