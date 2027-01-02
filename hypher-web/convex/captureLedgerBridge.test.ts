@@ -531,6 +531,28 @@ describe("bridgeCaptureToLedger", () => {
     }
   });
 
+  it("leaves a replaced decision the approval of a pin that stands", async () => {
+    const { fake, note, pin, sort, remove, record, approveInPulse, inForce } = await onLedger();
+    const [pinned, other] = [await note("Use Stripe"), await note("Decision: Use Stripe")];
+    await pin(pinned);
+    await record({ type: "decision.supersede", id: "d-1", text: "Use Adyen", reason: "Cheaper" });
+    await approveInPulse("d-2");
+    await sort(pinned);
+    await remove(other);
+    expect(inForce()).toEqual([["Use Adyen", "approved"]]);
+    await remove(fake.rows("objects").find((row) => row.pinnedAsDecision && row.content === "Use Adyen")!._id);
+    expect(inForce()).toContainEqual(["Use Stripe", "approved"]);
+  });
+
+  it("takes a note from before the ledger began when the person sorts it, and nothing of one whose pin they take off", async () => {
+    const { fake, projectId, sort, pin, inForce } = await onLedger();
+    const old = (content: string, more = {}) => fake.seed("objects", { userId: "u1", kind: "note", projectId, content, createdAt: 1, modifiedAt: 1, ...more });
+    await pin(await old("Use Stripe", { pinnedAsDecision: true, captureType: "decision" }), false);
+    expect(inForce()).toEqual([]);
+    await sort(await old("Constraint: one page"));
+    expect(inForce()).toEqual([["one page", "reported"]]);
+  });
+
   it("does not bring back what the person retired or replaced when they sort or save its note again", async () => {
     for (const words of ["Decision: Use Stripe", "Don't use Redis."]) {
       const { note, retireInPulse, sort, resave, reword, inForce } = await onLedger();

@@ -676,6 +676,15 @@ describe("what the person wrote on the web when a rule of theirs began the ledge
     expect(w.handoffs()).toEqual([]);
   });
 
+  it("does not let a first save made the old way take the approval from a decision it carries", async () => {
+    const w = await world();
+    await note(w, "TODO: the empty state is still broken on the seats page.");
+    await asOwner(w, patchCapture, { id: await note(w, "Hold seats for 15 minutes", 20), pinnedAsDecision: true, timestamp: 50 });
+    const { proposal: shown, revision } = await w.resume();
+    const decisions = shown.decisions.map((item: object) => ({ ...item, status: "reported" }));
+    expect(await w.save({ ...shown, decisions, repo: repoAt("main") }, { base: revision })).toMatchObject({ ok: false, code: "invalid", error: expect.stringContaining("cannot be downgraded") });
+  });
+
   it("does not ask the person to settle anything when they add a rule while the first agent works", async () => {
     const w = await world();
     await note(w, "Next: wire up the seat timer");
@@ -842,31 +851,45 @@ describe("more than a v1 handoff can list", () => {
     expect(await calls(60), "a call may ask 4,096 times, and a project can have more pins than that leaves room for").toEqual(await calls(1));
   });
 
-  it("answers in the second Convex gives a call, also beside hundreds of rules the ledger holds", async () => {
-    const w = await world();
-    for (let n = 0; n < 50; n++) await note(w, Array.from({ length: 8 }, (_, i) => `Don't touch row ${n * 8 + i + 1}.`).join("\n"), 10 + n);
-    const old = (content: string, n: number, more = {}) => w.fake.seed("objects", { userId: "u1", kind: "note", projectId: String(w.projectId), content, createdAt: 100 + n, modifiedAt: 100 + n, ...more });
-    for (let n = 1; n <= 600; n++) await old(`TODO: paint seat ${n}`, n);
-    for (let n = 1; n <= 400; n++) await old(`Seat rule number ${n}`, n, { pinnedAsDecision: true });
-    const before = process.cpuUsage();
-    expect(await w.resume()).toMatchObject({ ok: true, revision: 50 });
-    const { user, system } = process.cpuUsage(before);
-    expect((user + system) / 1_000).toBeLessThan(1_000);
-    expect(await read(w, { section: "items", limit: 1 })).toMatchObject({ items: { total: 800 } });
+  const many = <T>(n: number, of: (n: number) => T) => Array.from({ length: n }, (_, i) => of(i));
+  const plain = (n: number) => `Students saw seat ${n} on the page and liked it.`;
+  it.each([
+    ["hundreds of rules the ledger holds", 784, (size: number) => ({
+      rules: many(12 * size, (n) => many(8, (i) => `Don't touch row ${n * 8 + i}.`).join("\n")),
+      old: [...many(150 * size, (n) => ({ content: `TODO: paint seat ${n}` })), ...many(100 * size, (n) => ({ content: `Seat rule number ${n}`, pinnedAsDecision: true }))],
+    })],
+    ["a thousand short notes", 1, (size: number) => ({ rules: ["Don't use Redis."], old: many(250 * size, (n) => ({ content: plain(n) })) })],
+    ["one long note", 1, (size: number) => ({ rules: ["Don't use Redis."], old: [{ content: many(625 * size, plain).join(" ") }] })],
+  ])("takes no more than its share of time beside %s", async (_, total, notes) => {
+    const cost = async (size: number) => {
+      const w = await world();
+      const { rules, old } = notes(size);
+      for (const [n, row] of old.entries()) await w.fake.seed("objects", { userId: "u1", kind: "note", projectId: String(w.projectId), createdAt: 100 + n, modifiedAt: 100 + n, ...row });
+      for (const [n, text] of rules.entries()) await note(w, text, 10 + n);
+      const runs: number[] = [];
+      for (let run = 0; run < 3; run++) {
+        const before = process.cpuUsage();
+        expect(await w.resume()).toMatchObject({ ok: true, revision: rules.length });
+        const { user, system } = process.cpuUsage(before);
+        runs.push(user + system);
+      }
+      return { w, least: Math.min(...runs) };
+    };
+    const [small, large] = [await cost(1), await cost(4)];
+    expect(large.least / small.least, "four times as much takes about four times as long. Each line compared with each other one took eleven times or more").toBeLessThan(8);
+    expect(await read(large.w, { section: "items", limit: 1 })).toMatchObject({ items: { total } });
   }, 60_000);
 
-  it.each([
-    ["a thousand short notes", Array.from({ length: 1_000 }, (_, n) => `Students saw seat ${n} on the page and liked it.`)],
-    ["one long note", [Array.from({ length: 2_500 }, (_, n) => `Students saw seat ${n} on the page and liked it.`).join(" ")]],
-  ])("answers in the second Convex gives a call, for a rule beside %s", async (_, texts) => {
-    const w = await world();
-    for (const [n, content] of texts.entries()) await w.fake.seed("objects", { userId: "u1", kind: "note", projectId: String(w.projectId), content, createdAt: 10 + n, modifiedAt: 10 + n });
-    await note(w, "Don't add a second payment provider.", 5_000);
-    const before = process.cpuUsage();
-    expect(await w.resume()).toMatchObject({ ok: true, revision: 1 });
-    const { user, system } = process.cpuUsage(before);
-    expect((user + system) / 1_000).toBeLessThan(1_000);
-  }, 60_000);
+  it("reads no more saves for sixty notes the person wrote before the first agent came than for thirty", async () => {
+    const saves = async (rules: number) => {
+      const w = await world();
+      for (let n = 1; n <= rules; n++) await note(w, `Don't touch row ${n}.`, 10 + n);
+      expect(await record(w, [seal()], { base: rules })).toMatchObject({ ok: true });
+      await w.resume();
+      return w.fake.lastRun.reads.handoffs;
+    };
+    expect(await saves(60)).toBe(await saves(30));
+  });
 
   it("shows each pinned note as one decision, also one of two sentences, a rule, or a task", async () => {
     vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");

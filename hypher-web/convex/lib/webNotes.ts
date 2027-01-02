@@ -51,7 +51,8 @@ export async function ledgerStartFor(
   ledger: Doc<"projectLedger"> | null
 ): Promise<LedgerStart | null> {
   if (ledger ? ledgerModeOf(ledger) !== "on" : !newProjectsStartOnLedger()) return null;
-  const saved = ctx.db.query("handoffs").withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", project._id).gt("revision", 0));
+  // Newest first. Each edit the person made before the first agent came is a row too, and this runs on every read.
+  const saved = ctx.db.query("handoffs").withIndex("by_user_project_revision", (q) => q.eq("userId", userId).eq("projectId", project._id).gt("revision", 0)).order("desc");
   for await (const row of saved) if (row.sourceAgent !== "human") return null;
   const items = ledger && await ctx.db.query("ledgerItems").withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", project._id)).collect();
   const held = byWords((items ?? []).filter((item) => !wentWithItsNote(item)).map((item) => item.text));

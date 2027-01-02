@@ -9,6 +9,7 @@ import {
   fallbackProjectMemory,
   isContinueDumpEcho,
   isDumpLabeledNextEcho,
+  isDumpPrefixEcho,
   isHookShapedReceipt,
   isProductWorkReceipt,
   isSkeletonSummary,
@@ -406,6 +407,14 @@ function briefFromDump(dump: string, existing?: Parameters<typeof compileHeurist
   });
   return { compiled, brief };
 }
+
+describe("isDumpPrefixEcho", () => {
+  it("knows the start of a note, also behind a bullet, and not a few letters or words from its middle", () => {
+    const notes = ["- Students pay for a seat.\n- They like the calm page.", "Hold the seat while they pay, then email a receipt."];
+    for (const echo of ["Students pay for a seat", "Continue: Hold the seat while they pay."]) expect(isDumpPrefixEcho(echo, notes), echo).toBe(true);
+    for (const own of ["Hold the", "They like the calm page", "Email a receipt to every student"]) expect(isDumpPrefixEcho(own, notes), own).toBe(false);
+  });
+});
 
 describe("isDumpLabeledNextEcho", () => {
   it("matches the dump Next clause and ignores wait-for-review", () => {
