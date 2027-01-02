@@ -811,6 +811,21 @@ describe("more than a v1 handoff can list", () => {
     expect(stored.filter((row) => row.status === "approved").map((row) => row.text).sort()).toEqual(Array.from({ length: pinned }, (_, n) => `Seat rule number ${n + 1}`).sort());
   });
 
+  it("takes a v1 save that carries all it was shown, when a decision the ledger holds was not among the eight", async () => {
+    vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");
+    const w = await world();
+    await note(w, Array.from({ length: 10 }, (_, n) => `We decided to use part ${n + 1}.`).join("\n"), 10);
+    vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "on");
+    await note(w, "Decision: Open on Monday", 20);
+    const { proposal: shown, revision } = await w.resume();
+    expect(shown.decisions).toHaveLength(8);
+    expect(JSON.stringify(shown)).not.toContain("Open on Monday");
+    expect(await w.save({ ...shown, repo: repoAt("main") }, { base: revision })).toMatchObject({ ok: true, revision: 2 });
+    const standing = w.fake.rows("ledgerItems").filter((row) => row.status !== "retired");
+    expect(standing).toHaveLength(11);
+    expect(standing.find((row) => row.text === "Open on Monday")).toMatchObject({ origin: "human" });
+  });
+
   it("asks the database no more often for sixty pins than for one", async () => {
     const calls = async (pinned: number) => {
       vi.stubEnv("HYPHER_NEW_PROJECT_LEDGER_MODE", "");

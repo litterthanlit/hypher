@@ -125,14 +125,19 @@ function decisionBaseline(previous?: HandoffProposalV1 | null) {
 }
 
 /**
- * What a first save is checked against: the view it was shown, with the decisions of the web notes that it replaces.
- * The others are left out, because a first save that does not carry them does not drop them (`planV1Commit`).
+ * What a first save is checked against: the decisions of the ledger that it carries or replaces, and those of the web
+ * notes that it replaces. The others are left out, because it was shown eight of them all, and one that it does not
+ * carry is not dropped (`planV1Commit`). Without web notes it was shown `view`, as every later save is.
  */
 function withReplacedNotes(view: HandoffProposalV1 | null, start: LedgerStart | null, next: HandoffProposalV1): HandoffProposalV1 | null {
   const notes = start?.notes?.proposal;
-  const named = new Set(next.decisions.map((item) => item.supersedes?.toLowerCase()));
-  const replaced = notes?.decisions.filter((item) => named.has(item.decision.toLowerCase())) ?? [];
-  return notes && replaced.length ? { ...(view ?? notes), decisions: [...(view?.decisions ?? []), ...replaced] } : view;
+  if (!notes) return view;
+  const replaced = new Set(next.decisions.map((item) => item.supersedes?.toLowerCase()));
+  const spoken = new Set([...replaced, ...next.decisions.map((item) => item.decision.toLowerCase())]);
+  return { ...(view ?? notes), decisions: [
+    ...(view?.decisions ?? []).filter((item) => spoken.has(item.decision.toLowerCase())),
+    ...notes.decisions.filter((item) => replaced.has(item.decision.toLowerCase())),
+  ] };
 }
 
 // Stored snapshots are immutable. Use the same live view when resuming and when
