@@ -65,7 +65,7 @@ New permanent wire behavior, all in [WHAT-LEAVES.md](WHAT-LEAVES.md):
 - In a shallow clone the note still says stop, and now tells the agent to fetch the rest and resume ([#285](https://github.com/litterthanlit/hypher/pull/285)).
 - The first save in a new project works like every later one, also through the bridge ([#288](https://github.com/litterthanlit/hypher/pull/288)). Older versions save there too, but their bridge asks for a second `seal` first.
 - `hypher resume --full` lists the decisions the owner turned down, with the reasons ([#287](https://github.com/litterthanlit/hypher/pull/287)).
-- An agent does not save when the user told it not to ([#294](https://github.com/litterthanlit/hypher/pull/294)).
+- The start text and the bridge now tell the agent not to save when the user said so ([#294](https://github.com/litterthanlit/hypher/pull/294)). The block in `AGENTS.md` does not say it. `Stop` still asks once.
 - The fixed text of a ledger note is shorter, and the next action stands alone ([#289](https://github.com/litterthanlit/hypher/pull/289)). The note says how to read rules of other branches, and names the installed command after a conversation switch ([#291](https://github.com/litterthanlit/hypher/pull/291)).
 
 Wait for the production deployments of #288 and #291 before tagging: [WHAT-LEAVES.md](WHAT-LEAVES.md) describes the first save and how many checks the server keeps from then on. The CLI itself needs no newer server than the one 0.6.1 needs.

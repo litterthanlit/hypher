@@ -116,7 +116,7 @@ test("doctor names only the hooks Codex does not trust yet", () => {
     mkdirSync(codexHome);
     writeFileSync(hooksFile, JSON.stringify(mergeCodexHooks({}, SHIM)));
     const shims = fileURLToPath(new URL("../../../script/baton/shims/codex", import.meta.url));
-    const env = { HOME: home, PATH: `${shims}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HYPHER_API_URL: "http://127.0.0.1:9" };
+    const env = { HOME: home, PATH: `${shims}:${path.dirname(process.execPath)}:/usr/bin:/bin`, HYPHER_CREDENTIAL_STORE: "file", HYPHER_API_URL: "http://127.0.0.1:9" };
     const doctor = () => spawnSync(process.execPath, [fileURLToPath(new URL("../bin/hypher.mjs", import.meta.url)), "doctor"], { cwd: home, env, encoding: "utf8" }).stdout;
     assert.match(doctor(), /hooks SessionStart, Stop, PostToolUse are not trusted yet, so Codex skips them/);
 
