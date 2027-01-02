@@ -79,7 +79,7 @@ What changes for the person who updates:
 
 - Codex gets a third hook, so it asks for trust again in `/hooks`. Until then it runs the two it already trusts.
 - In a plain terminal with no session ID, run `hypher resume` once before `hypher seal`. The refusal says so.
-- Restart agents that were open during the update. One that goes on must resume once before it can save, and the refusal says so. `Stop` does not ask it about edits from before the update.
+- Restart agents that were open during the update. An open MCP bridge stays on the old version until then: it still saves, without keeping two agents apart, and nothing says so. An agent that runs `hypher seal` in a shell must resume once first, and the refusal says so. `Stop` does not ask about edits from before the update.
 
 Not tried with a live Claude Code and a live Codex in one folder. Do that once before approving the release on npm.
 
