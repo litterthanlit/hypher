@@ -14,6 +14,7 @@
  *   - Editing a constraint capture retires the old constraint and adds the updated one.
  *   - Archiving, excluding, or deleting a capture retires its active ledger items, unless another one says them.
  *   - Unpinning one ends the approval its pin gave, and nothing else.
+ *   - What the person retired or replaced stays so while the capture says the same.
  */
 import type { MutationCtx } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -264,24 +265,24 @@ export async function ensureHumanLedgerOn(
   return ledger;
 }
 
-/** Find all active (non-retired) ledger decisions or constraints that cite `captureId` or were approved by its pin. */
-async function findActiveItemsForCapture(
+/** Every ledger decision or constraint that cites `captureId` or was approved by its pin, and which of them are in force. */
+async function findItemsForCapture(
   ctx: Pick<MutationCtx, "db">,
   userId: string,
   projectId: Id<"objects">,
   captureId: string
-): Promise<LedgerItemRow[]> {
-  const items = await ctx.db
+): Promise<{ linked: LedgerItemRow[]; ended: LedgerItemRow[] }> {
+  const rows = await ctx.db
     .query("ledgerItems")
     .withIndex("by_user_project", (q) => q.eq("userId", userId).eq("projectId", projectId))
     .order("desc")
     .collect();
-  return items.filter(
+  const items = rows.filter(
     (item) =>
-      item.status !== "retired" &&
       (item.kind === "decision" || item.kind === "constraint") &&
       (item.approvedVia === captureId || item.sourceRefs.includes(captureId))
   );
+  return { linked: items.filter((item) => item.status !== "retired"), ended: items.filter((item) => item.status === "retired") };
 }
 
 /** A capture that stands in the project, and what it says. */
@@ -326,6 +327,10 @@ function withoutApproval(item: LedgerItemRow, others: Source[]): LedgerOp[] {
     ...(pin ? [{ type: "decision.approve" as const, id: item.displayId, captureRef: pin.id }] : []),
   ];
 }
+
+/** A replaced decision can come back when its replacement goes. It must not come back on the approval of a pin that is gone. */
+const withoutOldApproval = (captureId: string, ended: LedgerItemRow[]): LedgerOp[] =>
+  ended.filter((item) => item.supersededBy.length && item.approvedVia === captureId).map((item) => ({ type: "decision.unapprove", id: item.displayId }));
 
 const retireOp = (item: LedgerItemRow, reason: string): LedgerOp =>
   item.kind === "constraint" ? { type: "constraint.retire", id: item.displayId, reason } : { type: "decision.retire", id: item.displayId, reason };
@@ -387,15 +392,16 @@ export async function bridgeCaptureToLedger(
     : await loadLedgerRow(ctx, input.userId, projectId);
   if (!ledger || ledgerModeOf(ledger) !== "on") return { bridged: false };
 
-  const linked = input.isNew ? [] : await findActiveItemsForCapture(ctx, input.userId, projectId, capture.id);
+  const { linked, ended } = input.isNew ? { linked: [], ended: [] } : await findItemsForCapture(ctx, input.userId, projectId, capture.id);
   // A capture that was excluded, or in another project, said nothing here.
   const before = captureStandsInProject(input.before, input.userId, projectId) ? input.before : null;
-  const left = new Set(before ? linked.filter(leftBy(before, capture)) : []);
+  const leaves = before ? leftBy(before, capture) : () => false;
+  const left = new Set(linked.filter(leaves));
 
   // New words for a decision capture replace its decision, also where another capture has the old ones.
   const replaced = before && markOf(before) === "decision" && intent?.kind === "decision" ? saidIn(before) : new Set<string>();
 
-  const ops: LedgerOp[] = [];
+  const ops = withoutOldApproval(capture.id, ended.filter((item) => unpin || leaves(item)));
   const gone: LedgerItemRow[] = [];
   const losing = linked.filter((item) => left.has(item) || (unpin && item.approvedVia === capture.id));
   const others = await otherSources(ctx, input.userId, projectId, losing, capture.id);
@@ -405,7 +411,9 @@ export async function bridgeCaptureToLedger(
     else if (item.approvedVia === capture.id) ops.push(...withoutApproval(item, others(item)));
   }
 
-  const given = givenBy(before && extractCaptureLedgerIntent(before));
+  // What the ledger took of the capture before this change. A new pin says it anew.
+  const given = givenBy(before && (before.pinnedAsDecision || !capture.pinnedAsDecision) ? extractCaptureLedgerIntent(before) : null);
+  const hasEnded = new Set(ended.map(itemKey));
   // An agent can add the words of a decision again without its full stop. The approved one counts, or else the person's.
   const firstOf = (items: LedgerItemRow[]): LedgerItemRow | undefined =>
     items.find((item) => item.approvedVia) ?? items.find((item) => item.origin === "human") ?? items[0];
@@ -418,6 +426,7 @@ export async function bridgeCaptureToLedger(
   for (const text of intent?.texts ?? []) {
     const key = itemKey({ kind: intent!.kind, text });
     const item = match(key);
+    if (!item && given.has(key) && (unpin || hasEnded.has(key))) continue;
     let id = item?.displayId;
     if (successor) {
       // The pin no longer says the old words. Approved still, they would come back when it is taken off.
@@ -429,14 +438,13 @@ export async function bridgeCaptureToLedger(
         reason: stockReason("Updated by builder in Hypher"),
         sourceRefs: [capture.id],
       });
-    } else if (!item ? !(unpin && given.has(key)) : item.origin === "agent" && !intent!.pinned && !given.has(key)) {
+    } else if (!item || (item.origin === "agent" && !intent!.pinned && !given.has(key))) {
       // An agent's item that the person now says themselves becomes theirs.
       ops.push(addOp(intent!.kind, item?.text ?? text, capture.id));
     }
     id ??= `$${ops.length - 1}`;
     if (intent!.pinned && !item?.approvedVia) ops.push({ type: "decision.approve", id, captureRef: capture.id });
   }
-  // Last, because `$n` can name only the first hundred steps, and a long note can give up more items than that.
   for (const item of gone) {
     if (item === successor) continue;
     ops.push(retireOp(item, stockReason(
@@ -453,7 +461,7 @@ export async function bridgeCaptureToLedger(
     userId: input.userId,
     projectId,
     origin: "human",
-    revokedApprovals: approvedBy(capture.id, linked),
+    revokedApprovals: approvedBy(capture.id, [...linked, ...ended]),
     actor: { agent: "human", client: "hypher-web" },
     call: {
       baseRevision: ledger.revision,
@@ -514,16 +522,15 @@ export async function retireCaptureInLedger(
 
   const ledger = await loadLedgerRow(ctx, input.userId, project._id);
   if (!ledger || ledgerModeOf(ledger) !== "on") return { retired: false };
-  const linked = await findActiveItemsForCapture(ctx, input.userId, project._id, input.captureId);
-  if (linked.length === 0) return { retired: false };
+  const { linked, ended } = await findItemsForCapture(ctx, input.userId, project._id, input.captureId);
 
   const reason = stockReason(input.reason ?? "Deleted by builder in Hypher");
   const quotes = quotesOf(input.before ?? await ctx.db.get(input.captureId as Id<"objects">).catch(() => null) ?? {});
   const others = await otherSources(ctx, input.userId, project._id, linked, input.captureId);
-  const ops = linked.flatMap((item) => {
+  const ops = [...withoutOldApproval(input.captureId, ended), ...linked.flatMap((item) => {
     if (!staysWithout(input.captureId, quotes, item, others(item))) return retireOp(item, reason);
     return item.approvedVia === input.captureId ? withoutApproval(item, others(item)) : [];
-  });
+  })];
   if (!ops.length) return { retired: false };
   const repo = await latestRepoForProject(ctx, input.userId, project._id, project);
   const digest = sha256Hex(JSON.stringify({ ops, base: ledger.revision })).slice(0, 16);
@@ -531,7 +538,7 @@ export async function retireCaptureInLedger(
     userId: input.userId,
     projectId: project._id,
     origin: "human",
-    revokedApprovals: approvedBy(input.captureId, linked),
+    revokedApprovals: approvedBy(input.captureId, [...linked, ...ended]),
     actor: { agent: "human", client: "hypher-web" },
     call: {
       baseRevision: ledger.revision,
